@@ -522,8 +522,15 @@ Design: [`crpa-r4-design.md`](crpa-r4-design.md) (contracts, formulas,
 invariants, layout). Status 2026-11-29: design written; R4A-PROJECTORS
 slice 1 implemented, internal gates pass locally (handoff, Loewdin spreads,
 Fermi-Dirac windows, collinear spin, gauge-import check, real-space XSF
-functions; ADR 0059/0060 amendments), dev08 gate and oracle runs pending;
-cRPA not started.
+functions; ADR 0059/0060 amendments), dev08 gate and oracle runs pending.
+Update 2026-11-29: R4B-CRPA slice 1 and R4C-ORACLE level 1 implemented
+(ADR 0062, Proposed): weighted chi0 (R2/R3 bit identity verified), weighted
+and band schemes with the constrained-gap guard, Wannier pair densities,
+Coulomb module, on-site V and U (static and imaginary axis), Kanamori and
+Hubbard averages, `baandi crpa`; internal gates pass on the Mac. Measured
+deviation from design 5.4: the mini-zone head converges as N_q^(-1/3); the
+default q = 0 head is the Madelung (Ewald) head (ADR 0062 item 9). dev08
+gate, Lean build, SrVO3 t2g series and RESPACK (level 2) pending.
 
 Already in the code: many-band NSCF (R1), pair densities with umklapp and
 the chi0 GEMM (R2), optical head/wings with nonlocal velocity, Cholesky of

@@ -1,0 +1,137 @@
+# ADR 0062: Constrained RPA conventions (R4B-CRPA slice 1)
+
+- Status: **Accepted** 2026-11-29 by the orchestrator on the measured q=0 evidence (Madelung head 1/N_q, mini-bz N_q^(-1/3)); proposed 2026-11-29 ( R4B-CRPA slice 1 and R4C-ORACLE level 1
+  implemented, internal gates pass on the Mac; dev08 gate, Lean build and the
+  RESPACK comparison (R4C level 2) pending; Accepted after level 2).
+- Scope: `dft_response::{chi0, transitions, coulomb, crpa}`,
+  `dft_engine::response::crpa`, `baandi crpa` / `[task] type = "crpa"` /
+  `[crpa]`.
+- Relates to: design [`crpa-r4-design.md`](../roadmap/crpa-r4-design.md)
+  (normative formulas), plan [`rpa-crpa-plan.md`](../roadmap/rpa-crpa-plan.md)
+  stage R4, ADRs 0054 (response conventions), 0055 (RPA energy, MPI units),
+  0059/0060 (subspace handoff), 0017 (writers in the CLI only).
+- Sources: methods from the cited papers only (no RESPACK, Wannier90, QE,
+  ABINIT or VASP source was read): Aryasetiawan et al. PRB 70, 195104 (2004);
+  Sasioglu, Friedrich, Bluegel PRB 83, 121101(R) (2011); Vaugier, Jiang,
+  Biermann PRB 86, 165105 (2012); Gygi and Baldereschi PRB 34, 4405 (1986)
+  (auxiliary-function idea behind the q = 0 head); Nijboer and de Wette,
+  Physica 23, 309 (1957) (simple cubic Wigner constant used as a test value).
+
+## Decision
+
+1. **Weighted chi0.** `chi0::Accumulator::add_weighted(pairs, delta, weights,
+   slopes)` adds column j with `weights[j] 2 D_j / (D_j^2 + w^2) rho_j
+   rho_j^H` (`-(Q Q^H)` form, Hermitian NSD for non-negative weights).
+   Columns of weight exactly 0 are skipped (no sign check); a positive weight
+   needs `D < 0`. `add(.., scale, ..)` delegates with the constant weight
+   `scale`: R2/R3 bit for bit (gate: the R2 dielectric and R3 rpa CLI runs of
+   the synthetic ion produce byte-identical numeric outputs before and after,
+   and `constant_weights_are_bit_identical_to_add`).
+2. **Transitions.** `Transitions::with_left_bands` takes an explicit left
+   list; `new` delegates with `0..occupied` (bits unchanged). The driver uses
+   left = bands with `f > 0`, right = bands with `f < 1` (contiguous for the
+   non-increasing occupations that the handoff guarantees). Degenerate pairs
+   get a zero slope (they carry zero weight).
+3. **Column weights** `s_k c_nm (f_n - f_m)` for `f_n > f_m`, zero otherwise,
+   `s_k = 2 / (N_k Omega)` (design 4.1); with `c = 1`, `f in {0, 1}` the
+   weight is `s_k` bit for bit. Schemes: `weighted` (default, `c = 1 - p_n
+   p_m`), `band` (`c = 0` for n in W(k) and m in W(k+q)); `none` exists in
+   the core for the full-RPA limit and is not accepted by the CLI.
+   Degenerate eigenspaces (found on the Si sp3 smoke, where the per-band
+   form broke the tensor Hermiticity `U_ijkl = conj(U_jilk)` at 2.6e-4):
+   (a) the weighted scheme uses `p` averaged over each degenerate group
+   (consecutive energies closer than `degeneracy_tolerance`, default 1e-6
+   Ha, a numerical zero like the gap floor), which makes the factor constant
+   on every degenerate block and chi0_r independent of the basis inside
+   degenerate sets (test `degenerate_group_mean_makes_weighted_chi0_basis_independent`:
+   3.6e-2 per band, 3.2e-16 with group means); (b) the right band list ends
+   below the top degenerate group of the solved bands at every k (a set cut
+   by the band count would make chi0 basis dependent; its solved members are
+   exactly the top group; at least the top band is always excluded, the
+   count is recorded; the left list stops at the same band, which drops
+   only Fermi-Dirac tails below the handoff's edge fraction 1e-8). With
+   both, the Si smoke has Hermiticity and pair-swap defects of 7e-16.
+4. **Constrained-gap guard** (design 4.3): a column with `c (f_n - f_m) >
+   1e-12` and `|D| < gap_floor` (default 1e-6 Ha) rejects the run naming k,
+   k+q, the q index and both bands; with `c (f_n - f_m) <= 1e-12` the column
+   is dropped and counted (`dropped`, `dropped_max_factor` in `crpa.json`).
+5. **Pair densities** `M^q_ij(G) = (1/N_k) sum_k [U(k)^H R^{k,q}(G)
+   U(k+q)]_ij` from the existing pair FFT on the window bands (left at k,
+   right at k' with `k + q = k' + G0`), stored as columns `i N + j`.
+6. **Tensor ordering** (design 5.2, pair/density ordering): `U_{ij,kl} =
+   (1/(N_k Omega)) sum_q sum_GG' conj(M^q_ji(G)) W_GG'(q) M^q_kl(G')`,
+   held as the pair matrix `T[(j i), (k l)]`; Kanamori `U = U_{ii,ii}`,
+   `U' = U_{ii,jj}`, `J = U_{ij,ji}`; Hubbard averages UU, JJ and `U_eff =
+   UU - JJ` (derived only).
+7. **Contraction** (design 5.3): `S = v^1/2 M`, `V^q = S^H S` on the bare
+   sphere, `U^q = V^q + S_chi^H (B^-1 S_chi - S_chi)` with one Cholesky of `B
+   = 1 - X_r` per q and frequency on the response sphere (a failed Cholesky
+   is an error). The correction is exactly zero for `X_r = 0`.
+8. **Spheres.** Response sphere `|q+G|^2/2 <= E_cut^chi` (q+G mode; G mode
+   is not offered in slice 1). Bare sphere `E_cut^v`: default `density` = 4
+   E_cut clipped to the largest cutoff whose q+G spheres fit the density
+   grid for every q (`(floor((n_i - 1)/2) + 1/2) 2 pi / |a_i|`, recorded),
+   `same` = E_cut^chi, or a value.
+9. **q = 0 head (deviation from design 5.4, measured).** The design's
+   `mini-bz` scheme (WS-cell integral of the head at q = 0, point values of
+   `4 pi / |q+G|^2` elsewhere) converges as `N_q^(-1/3)`, not `N_q^-1`: the
+   midpoint defects of `1 / q^2` in the cells next to Gamma sum to a lattice
+   constant times `Delta q`. Measured on the analytic Gaussian lattice
+   (R4C level 1 A, on-site `V = sqrt(2/pi)/s`): mini-bz error -223, -281,
+   -217 meV at 8^3 for the cubic, fcc and skewed cells (-179, -225, -173
+   meV at 10^3), far outside the 1 meV gate. The default is therefore
+   `madelung`: `H(E) = -phi_E`, the self-image potential of a unit charge on
+   the Born-von Karman supercell of the q mesh with a neutralizing
+   background in a medium of tensor E (Ewald sum with the anisotropic kernel
+   `1 / (sqrt(det E) |r|_E)`), which integrates the singular part exactly
+   over every cell; the remainder is the O(1/N_q) value of the regular part
+   at p = 0. Measured: +0.39, +0.58, +0.33 meV at 8^3 and +0.20, +0.30, +0.17
+   meV at 10^3 (ratio 1.95 = (10/8)^3), within the 1 meV gate and
+   decreasing monotonically. E = 1 for V; for U the constrained macroscopic
+   tensor with local fields `E = 1 - 4 pi L - Q` at the same frequency
+   (equals `dielectric::optical` to 1e-12). `mini-bz` (exact polyhedral
+   WS cell, tetrahedral Duffy cubature; checked against the direction form
+   `(2/pi) <r(q^)/eps(q^)>` to 1.7e-7 relative) and `sphere` stay as
+   diagnostics; all three bare heads are recorded in `crpa.json`.
+10. **q = 0 body.** `(1 - X)^-1_BB = B^-1 + B^-1 x x^H B^-1 / eps_M(q^)` with
+    the second term averaged over the q = 0 cell (`MeshCell::direction_average`);
+    the wings (odd in q^) drop; the O(q) dipole part of `M^0_ij(0)` (i != j)
+    is not integrated (O(1/N_q), design 5.4).
+11. **Frequencies.** `static` = the w = 0 node; `grid` = w = 0 plus the R2
+    mapped Gauss-Legendre grid (`omega0` from the spectrum by the R2 rule,
+    the lowest direct transition floored at the gap floor). The static entry
+    of a grid run is bit-identical to the static run.
+12. **Subspace consistency.** The driver re-runs the NSCF with the
+    subspace's band count, solver and tolerance and requires the
+    eigenvalues to be bit-identical to the subspace's (the gauge must apply
+    to the same Bloch vectors); basis Bloch vectors and the canonical mesh
+    are checked.
+13. **MPI** (as R3): units (q, k) of the pair densities and (q, k, band
+    block) of chi0 are dealt round robin with one counter; per q `M` and
+    chi0 are reduced by `tree_sum_f64`; the contraction runs replicated.
+    np = 1 is bit-identical to the threads-only run (test), np = 2, 3 agree
+    to 1e-12 relative (test); dev08 np 2/4/8 pending.
+14. **Outputs** (CLI only): `crpa.json` (complete record, Ha with eV next to
+    it via `dft_units`), `crpa_U.csv`, `crpa_V.csv` (i j k l R Re Im, Ha and
+    eV), `crpa_kanamori.csv`, `crpa_U_iw.csv` (grid), `results.json`; an
+    independent Python reader (`scripts/tests/test_crpa_outputs.py`)
+    recomputes the averages from the CSV. Foreign layouts (VASP-wiki UIJKL,
+    RESPACK-style) are slice 2.
+
+## Slice-1 limits
+
+Spin-unpolarized densities only (collinear `U^{ss'}`: slice 2); on-site R = 0
+only; no `disentangled` scheme; no per-q checkpoint (`crpa_q_v1`, slice 2);
+the CLI builds the subspace by atomic projection only (the engine accepts any
+validated `CorrelatedSubspace`; the Wannier90-import route of the CLI follows
+in slice 2); the CLI's reference-SCF context rejects finite-temperature
+inputs (`bands.rs`), so Fermi-Dirac metals run through the engine API only
+until that context is extended (outside this ticket's files); full q mesh
+without symmetry (slice 3).
+
+## Consequences
+
+Every earlier response result is unchanged (bit identity). The madelung
+head replaces the design's mini-bz default; design 5.4 and the R4C gate text
+should be read with item 9. The SrVO3 t2g series (dev08) needs the
+finite-temperature CLI context or an engine-level driver run.

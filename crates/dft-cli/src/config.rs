@@ -74,6 +74,8 @@ pub struct Config {
     pub rpa: Option<Rpa>,
     /// R4a: atomic-orbital subspace projection (`baandi subspace`, ADR 0059).
     pub subspace: Option<Subspace>,
+    /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0062; uses `[subspace]`).
+    pub crpa: Option<Crpa>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
     /// D3-DISPERSION (ADR 0048): Grimme D3 correction evaluated once per
@@ -2270,6 +2272,37 @@ pub struct Subspace {
     pub write_functions: Option<bool>,
     /// Cells on each side of the home cell in the function box (default 1).
     pub function_margin: Option<usize>,
+}
+/// `[crpa]` (R4B-CRPA slice 1, `docs/roadmap/crpa-r4-design.md` section 7,
+/// ADR 0062): constrained RPA on-site tensors of the `[subspace]` functions.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Crpa {
+    /// "weighted" (default, c = 1 - p_n p_m) | "band" (window exclusion).
+    pub scheme: Option<String>,
+    /// Response sphere |q+G|^2/2 <= ecut_chi_ha (Ha); default `[response].ecut_chi_ha`.
+    pub ecut_chi_ha: Option<f64>,
+    /// Bare-tensor sphere: "density" (default: 4 E_cut, clipped to the
+    /// density grid), "same" (= ecut_chi_ha) or a value in Ha.
+    pub ecut_bare_ha: Option<toml::Value>,
+    /// NSCF bands (default `[subspace].bands`; must agree when both are set).
+    pub bands: Option<usize>,
+    /// "static" (default, w = 0) | "grid" (w = 0 plus the mapped Gauss-Legendre grid).
+    pub frequencies: Option<String>,
+    /// Grid nodes in "grid" mode (default 12).
+    pub frequency_points: Option<usize>,
+    /// Grid scale in Ha (default: the R2 rule from the computed spectrum).
+    pub omega0_ha: Option<f64>,
+    /// q = 0 head: "madelung" (default) | "mini-bz" | "sphere".
+    pub q0: Option<String>,
+    /// R shells beyond on-site (slice 1: 0 only).
+    pub neighbors: Option<usize>,
+    /// "auto" (slice 1: spin-unpolarized densities only).
+    pub spin: Option<String>,
+    /// Constrained-gap guard floor |D| (Ha), default 1e-6.
+    pub gap_floor_ha: Option<f64>,
+    /// Right bands per transition unit (default 32).
+    pub band_block: Option<usize>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

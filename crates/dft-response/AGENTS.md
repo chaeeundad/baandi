@@ -77,6 +77,24 @@ Diagnostic switch `BAANDI_RESPONSE_VELOCITY=full|local|sp|no-g0|no-g0-all` (engi
   norm/centers, interpolation): `cargo test -p dft-response --test subspace_gauge -- --nocapture`
   (debug, under 1 s).
 
+- `chi0::Accumulator::add_weighted` (R4B-CRPA, ADR 0062): per-column
+  non-negative weights; `add` delegates with a constant weight (R2/R3 bit
+  identity, gate). `transitions::Transitions::with_left_bands`: explicit left
+  list (`new` delegates).
+- `coulomb` (R4B-CRPA): `v`, `v^1/2`, the exact Wigner-Seitz cell of the q
+  mesh (vertex enumeration, tetrahedral Duffy cubature), heads `madelung`
+  (default, anisotropic Ewald self-image), `mini-bz`, `sphere`, the q = 0
+  cell direction average. Oracles: `cargo test -p dft-response --test coulomb -- --nocapture`.
+- `crpa` (R4B-CRPA): constraint factors (`weighted`, `band`, `none`) and
+  column weights with the constrained-gap guard, `WannierPairs` (`M^q`),
+  `contract_finite` / `contract_optical` (one Cholesky per q and frequency),
+  Kanamori and Hubbard reductions, Loewner and symmetry diagnostics. Gates:
+  `cargo test -p dft-response --test crpa -- --nocapture` (limits, pairing,
+  covariance) and `--test crpa_oracles` (R4C level 1: Gaussian lattice,
+  single pole; d shell at 2^3); release:
+  `cargo test --release -p dft-response --test crpa_oracles -- --ignored --nocapture`
+  (Gaussian 10^3, d shell to 8^3; needs `python3`).
+
 Pair fields, products, the scaled GEMM operand and the N_G^2 product are
 reused scratch; the velocity matrices and the frequency worker threads are
 allocated once per transition unit (never per transition or per G). No speed target applies (decision D10); costs are

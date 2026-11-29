@@ -14,7 +14,7 @@ Track B Phase B1 (`ADR 0061`) established typed electrostatics and LPB implicit 
 Add `FermiDirac::evaluate_fixed_mu(layout, energies, mu_ha, output)` reusing `fraction_entropy` directly (zero root-finding bisection), returning exact `electron_count`, `entropy_term_ha`, and edge occupation diagnostics.
 
 ### 2. Direct Inner-SCF Fixed-$\mu$ in `refscf/electronic.rs`
-- Extend `electronic::Policy` with fixed-$\mu$ grand-canonical variants (`GrandCanonical` and `SpinGrandCanonical`) and optional canonical fractional electron target `target_electrons: Option<f64>` (requiring $\kappa > 0$ when $N_e \neq Q_{\mathrm{ion}}$).
+- Extend `electronic::Policy` with fixed-$\mu$ grand-canonical variants (`GrandCanonical` and `SpinGrandCanonical`) and a charged canonical variant `FermiDiracCharged { target_electrons, theta_ha, band_cap }` (requiring $\kappa > 0$ when $N_e \neq Q_{\mathrm{ion}}$).
 - **Triple $G=0$ release & stabilization**:
   1. Do not pin `n(G=0) = Q_ion / Omega` in `electronic::transform` when fixed-$\mu$ is active.
   2. Assign a positive electrolyte-screened charge $G=0$ weight $w_{\mathrm{GC}}(\mathbf{0}) = \frac{4\pi\Omega}{\min(\epsilon_b\kappa^2, G_{\min}^2)}$ in `Metric` (half-sphere unpaired factor $4\pi$).

@@ -2636,6 +2636,7 @@ impl ReferenceContext {
         let bytes = fs::read(input)?;
         let config = crate::config::Config::parse_at(std::str::from_utf8(&bytes)?, input)?;
         config.validate()?;
+        crate::preflight::grand_canonical_check(&config)?;
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {
@@ -2712,6 +2713,7 @@ impl ReferenceContext {
             })
             .sum::<Result<f64, _>>()?;
         let theta = self.config.finite_temperature()?;
+        let fixed_mu = self.config.fixed_chemical_potential_ha()?;
         let sector = self.config.spin_sector(electrons)?;
         let band_cap = if theta.is_some() {
             self.config
@@ -2719,16 +2721,32 @@ impl ReferenceContext {
         } else {
             0
         };
-        request.policy = match (sector, theta) {
-            (None, None) => None,
-            (None, Some(theta_ha)) => Some(Policy::FermiDirac { theta_ha, band_cap }),
-            (Some(s), None) => Some(Policy::FixedSpin(s)),
-            (Some(sector), Some(theta_ha)) => Some(Policy::SpinFermiDirac {
+        request.policy = match (sector, theta, fixed_mu) {
+            (None, None, None) => None,
+            (None, Some(theta_ha), None) => Some(Policy::FermiDirac { theta_ha, band_cap }),
+            (None, Some(theta_ha), Some(mu_ha)) => Some(Policy::GrandCanonical {
+                mu_ha,
+                theta_ha,
+                band_cap,
+            }),
+            (Some(s), None, None) => Some(Policy::FixedSpin(s)),
+            (Some(sector), Some(theta_ha), None) => Some(Policy::SpinFermiDirac {
                 sector,
                 theta_ha,
                 band_cap,
                 constraint: self.config.finite_constraint(),
             }),
+            (Some(sector), Some(theta_ha), Some(mu_ha)) => Some(Policy::SpinGrandCanonical {
+                sector,
+                mu_ha,
+                theta_ha,
+                band_cap,
+            }),
+            (_, None, Some(_)) => {
+                return Err(invalid(
+                    "fixed chemical potential requires finite-temperature Fermi-Dirac smearing",
+                ));
+            }
         };
         request.band_growth = self.config.fd_band_growth(
             request

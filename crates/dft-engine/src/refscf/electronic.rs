@@ -2116,12 +2116,19 @@ fn precondition_grand_canonical<K: Collective>(
             theta_ha,
             band_cap,
             ..
-        } => Policy::SpinFermiDirac {
-            sector: sector.clone(),
-            theta_ha: *theta_ha,
-            constraint: Constraint::Total,
-            band_cap: *band_cap,
-        },
+        } => {
+            if electrons > max_n {
+                // SpinFermiDirac pins total charge to `electrons`; skip
+                // pre-conditioning if explicit GC bands cannot hold `electrons`.
+                return Ok(());
+            }
+            Policy::SpinFermiDirac {
+                sector: sector.clone(),
+                theta_ha: *theta_ha,
+                constraint: Constraint::Total,
+                band_cap: *band_cap,
+            }
+        }
         _ => return Ok(()),
     };
     if let Some(solv) = &mut states[0].solvation {
@@ -2194,7 +2201,11 @@ fn precondition_grand_canonical<K: Collective>(
             comm.allgatherv_f64(&[fraction], &vec![1; comm.size()], &mut fractions)
                 .map_err(super::numerical)?;
             let mixing_fraction = fractions.into_iter().fold(1.0_f64, f64::min);
-            if mixing_fraction.is_finite() && mixing_fraction > 0.0 && mixing_fraction < 1.0 {
+            if !mixing_fraction.is_finite() || mixing_fraction <= 0.0 {
+                *n = pre_step.density;
+                break;
+            }
+            if mixing_fraction < 1.0 {
                 for (old, new) in n.iter().zip(&mut proposal) {
                     for (&a, b) in old.iter().zip(new) {
                         *b = a + mixing_fraction * (*b - a);
@@ -2206,6 +2217,9 @@ fn precondition_grand_canonical<K: Collective>(
             pre_x = next;
         }
         *n = proposal;
+    }
+    if let Some(s) = &mut workspace.symmetry {
+        s.report.maps.clear();
     }
     for cache in kept.iter_mut() {
         cache.invalidate();

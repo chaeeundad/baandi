@@ -375,3 +375,9 @@ QE keeps rotations that do not map a non-cubic explicit FFT grid onto itself (Cl
 
 - Progressive (QE-upscale-style) SCF threshold in relaxations: loose far from the minimum, tight (force_tol^2/3200) only near convergence, to recover most of the 18-33 % extra SCF iterations the force-tied default costs.
 - SCF correction force term (Chan-Bohnen-Ho style) so force errors become second order in the density residual for every run, not only relaxations; needs its own ADR. Motivation: ZnO PBE cold SCF at 5e-9 Ha already has force errors 7.7e-5 Ha/Bohr (C = 5.5 in |dF| = C sqrt(2 eps)).
+
+## Preconditioned relaxation follow-ups (PRELAX-P2 dev08, 2026-11-29)
+
+- Ionic solids: precon_lbfgs gives no gain on MgO8 (ratio 1.00 vs BFGS; A3 1.12); the covalent-radius bond-spring model is a poor Hessian for ionic lattices. Try an Exp (Packwood) or a Coulomb/Born-Mayer-informed stiffness for ionic pairs, tested on MgO, NaCl, ZnO before any default discussion.
+- First-step scale: native precon needs 1-2 more evaluations than the Python A3 on Si (0.53 vs 0.41 on Si8 0.2 Bohr) because of the prior mu; a better curvature estimate for step 1 without an extra evaluation (e.g. from the model's own Rayleigh quotient with element-aware scale) could close the gap.
+- Default discussion only after ions_cell support and the ionic-solid case are covered.

@@ -5846,9 +5846,11 @@ mod tests {
             .as_array()
             .expect("derivative_ledger array");
         assert_eq!(on_ledger.len(), 9);
-        assert!(on_ledger
-            .iter()
-            .any(|e| e["term_id"] == "solvation" && e["active"] == json!(true)));
+        assert!(
+            on_ledger
+                .iter()
+                .any(|e| e["term_id"] == "solvation" && e["active"] == json!(true))
+        );
     }
 }
 

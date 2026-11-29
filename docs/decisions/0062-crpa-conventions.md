@@ -209,3 +209,39 @@ Status: implemented, Mac gates pass; dev08 full gate pending.
    theta 0.01 Ha): 80 left bands dropped over k, kept transitions 3811 ->
    651, neglected-weight bound 1.1e-14, U and V floor vs exhaustive 3.6e-16
    relative (gate 1e-10).
+
+## Amendment 2026-11-29 (task CRPA-MPI-FIX: windows must hold whole degenerate groups)
+
+Item 3 made chi0_r basis independent inside degenerate sets but not the
+gauge: a band window holding only part of a degenerate group (Si sp3 smoke,
+`band_range = [1, 12]`, splits the band 12/13 pair at Gamma and six other
+of 27 k points) gives a Loewdin gauge, Wannier functions and tensors that
+depend on the eigensolver's basis inside the group. That basis changes by
+O(1) under roundoff changes of H, and the SCF density differs by roundoff
+between MPI rank counts, so dev08 np = 2, 3, 4, 8 differed from np = 1 by
+~1e-3 relative (bare UU 8.029793 eV at np = 1; 8.032063, 8.029419, 8.031240,
+8.030021), deterministically per rank count. Simulated ranks on a fixed
+density reproduce the Hamiltonian bits and could not show it.
+
+Rule (`dft_response::crpa::degenerate_window_cut`, grouping of item 3,
+tolerance `DEGENERACY_TOLERANCE` = 1e-6 Ha): `subspace` rejects a window
+that splits a degenerate group of the solved bands; `crpa` rejects any
+group that carries gauge weight (a nonzero gauge row) and is either split
+by the window or contains the highest solved band (a group may continue
+above it; raise the bands). Bands with an exactly zero gauge row (an
+embedded imported gauge outside its own window) do not count. Whole groups
+are rotation covariant (ADR 0059 A7), so accepted windows are roundoff
+stable: engine test `degenerate_window_cut_rejected_and_rank_counts_agree`
+(two-atom cubic fixture with paired bands: cut windows were 9.9e-4 / 2.1e-4
+relative in V under 1e-15 / 1e-14 density changes and are now rejected;
+whole-group window 1.7e-16 / 1.0e-15; full subspace + crpa pipeline on
+simulated np = 2, 3, 4 within 2e-16). The smoke input now uses
+`band_range = [1, 11]`.
+
+Not covered: `baandi wannier-export` and the Wannier90 import tie the gauge
+to the exported Bloch vectors (the import recomputes `A(k)` and refuses a
+relative difference above 1e-10, `GAUGE_IMPORT_TOLERANCE`); an export and an
+import whose degenerate eigenvectors differ (e.g. different rank counts) are
+refused by that check, not made consistent. `rpa` with an explicit `bands` that cuts a degenerate
+group at the top keeps that group's empty states in chi0 (high-energy
+states; small effect, recorded, unchanged here).

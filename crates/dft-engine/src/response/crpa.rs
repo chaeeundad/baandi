@@ -451,6 +451,46 @@ pub fn crpa_with<K: Collective>(
             ));
         }
     }
+    // Every degenerate group that carries gauge weight must lie wholly inside
+    // the window and below the highest solved band: otherwise the Wannier
+    // functions depend on the eigensolver's basis inside the group and V, U
+    // change by O(1) on it under roundoff changes of H (the MPI rank-count
+    // defect of 2026-11-29; see `dft_response::crpa::degenerate_window_cut`).
+    // Bands with an exactly zero gauge row (an embedded imported gauge
+    // outside its own window) do not enter the tensors.
+    for (k, s) in spectra.iter().enumerate() {
+        let window = &channel.windows[k];
+        let gauge = &channel.gauges[k];
+        let carries = |b: usize| {
+            window
+                .binary_search(&b)
+                .is_ok_and(|row| (0..n_orb).any(|i| gauge[(row, i)] != Default::default()))
+        };
+        match core::degenerate_window_cut(
+            &s.eigenvalues,
+            window,
+            options.degeneracy_tolerance_hartree,
+            carries,
+        ) {
+            None => {}
+            Some(core::WindowCut::Split { inside, outside }) => {
+                return Err(super::subspace::window_cut_error(
+                    "crpa",
+                    k,
+                    points[k].fractional,
+                    &s.eigenvalues,
+                    inside,
+                    outside,
+                ));
+            }
+            Some(core::WindowCut::ReachesTop { top }) => {
+                return Err(ScfError::Numerical(format!(
+                    "crpa: the band window at k index {k} contains the highest solved band ({}), so a degenerate group may continue above it; raise the subspace bands",
+                    top + 1
+                )));
+            }
+        }
+    }
     // Occupations (fractions, no spin factor), monotone in the band index.
     let occ = &channel.occupations;
     let mut n_left = Vec::with_capacity(nk);

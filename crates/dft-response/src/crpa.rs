@@ -121,6 +121,65 @@ pub fn degenerate_group_mean(energies: &[f64], weights: &mut [f64], tolerance: f
     groups
 }
 
+/// A window boundary that splits a degenerate band group (the grouping of
+/// [`degenerate_group_mean`]: consecutive ascending energies closer than the
+/// tolerance).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowCut {
+    /// Band `inside` (in the window) and band `outside` (not in it) belong
+    /// to one degenerate group.
+    Split { inside: usize, outside: usize },
+    /// The window contains the highest solved band `top`, so the band above
+    /// it is unknown and a group may continue there.
+    ReachesTop { top: usize },
+}
+
+/// The first degenerate group of `energies` (ascending, Ha; grouping of
+/// [`degenerate_group_mean`]) that `window` (band indices, ascending,
+/// without duplicates) cuts while carrying weight in it: a group is cut when
+/// some band of the group is outside the window (or the group holds the
+/// highest solved band, so it may continue above the solved bands) and some
+/// band of the group inside the window has `carries(band)` (its gauge row is
+/// nonzero; use `|_| true` before a gauge exists). `None`: every group that
+/// carries weight lies wholly inside the window and below the top.
+///
+/// Why it matters (R4B-CRPA MPI defect, 2026-11-29): a gauge built on a
+/// window that holds only part of a degenerate eigenspace depends on the
+/// arbitrary basis the eigensolver returns inside that eigenspace. The
+/// Loewdin gauge, the Wannier functions and every tensor built from them
+/// then change by O(1) on that group when the Hamiltonian changes by
+/// roundoff, e.g. between MPI rank counts (whose SCF densities agree only to
+/// about 1e-14): Si sp3 `band_range = [1, 12]` cuts the band 12/13 pair at
+/// 7 of 27 k points and moved the bare tensor by ~1e-3 relative between
+/// np = 1, 2, 3, 4, 8. Whole groups are rotation covariant (ADR 0059 A7).
+pub fn degenerate_window_cut(
+    energies: &[f64],
+    window: &[usize],
+    tolerance: f64,
+    carries: impl Fn(usize) -> bool,
+) -> Option<WindowCut> {
+    let n = energies.len();
+    let inside = |b: usize| window.binary_search(&b).is_ok();
+    let mut start = 0;
+    while start < n {
+        let mut end = start + 1;
+        while end < n && energies[end] - energies[end - 1] < tolerance {
+            end += 1;
+        }
+        let loaded = (start..end).find(|&b| inside(b) && carries(b));
+        if let Some(b) = loaded {
+            if let Some(outside) = (start..end).find(|&o| !inside(o)) {
+                return Some(WindowCut::Split { inside: b, outside });
+            }
+            if end == n {
+                return Some(WindowCut::ReachesTop { top: n - 1 });
+            }
+        }
+        start = end;
+    }
+    None
+}
+
 /// Guard threshold on `c (f_n - f_m)` (design 4.3).
 pub const GUARD_FACTOR: f64 = 1e-12;
 

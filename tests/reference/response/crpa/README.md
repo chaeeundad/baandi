@@ -57,11 +57,26 @@ covariance 5.5e-16; np = 1 bit-identical, np = 2, 3 within 1e-12.
 
 ## Mac smoke (not evidence): Si sp3, 2 atoms, ecut 12 Ry, 3x3x3 mesh
 
-`baandi crpa` with `[subspace] orbitals = ["sp3"], band_range = [1, 12],
+`baandi crpa` with `[subspace] orbitals = ["sp3"], band_range = [1, 11],
 bands = 24` and `[crpa] ecut_chi_ha = 3.0, frequencies = "grid"`: bare
-UU 8.030 eV, screened static UU 3.791 eV (U 6.264, J 0.310 eV), Hermiticity
-and pair-swap defects 7e-16, about 16 s on the Mac. A synthetic fixture for
-the code path only (low cutoff, small mesh); not a converged Si value.
+UU 7.947 eV, screened static UU 3.829 eV (U 6.243, J 0.305 eV), Hermiticity
+and pair-swap defects 7e-16, about 10 s on the Mac (one process). A
+synthetic fixture for the code path only (low cutoff, small mesh); not a
+converged Si value.
+
+MPI defect of the first smoke input (2026-11-29): `band_range = [1, 12]`
+split the band 12/13 degenerate pair at 7 of 27 k points (Gamma and six
+others), so the Loewdin gauge depended on the eigensolver's basis inside
+that pair. On dev08 (gen85, mpi + mkl) np = 2, 3, 4, 8 differed from np = 1
+by ~1e-3 relative (bare UU 8.029793 eV at np = 1; 8.032063, 8.029419,
+8.031240, 8.030021 at np = 2, 3, 4, 8), because the SCF density, and with it
+H, differs by roundoff between rank counts. `subspace` and `crpa` now reject
+a window that splits a degenerate group (tolerance 1e-6 Ha) and `crpa` a
+window that reaches the highest solved band
+(`dft_response::crpa::degenerate_window_cut`; engine test
+`degenerate_window_cut_rejected_and_rank_counts_agree`). Clean window edges
+of this input: after bands 1, 4, 8, 11, 14, 18, 20, 23. The np series of
+the corrected input on dev08 is pending.
 
 ## Level 2 plan (dev08): SrVO3 t2g
 

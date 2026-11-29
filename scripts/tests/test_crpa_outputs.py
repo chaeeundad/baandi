@@ -1,4 +1,4 @@
-"""Independent reader of the `baandi crpa` outputs (R4B-CRPA slice 1, ADR 0062).
+"""Independent reader of the `baandi crpa` outputs (R4B-CRPA slice 1, ADR 0063).
 
 Usage: python3 -I scripts/tests/test_crpa_outputs.py OUTPUT_DIR
 

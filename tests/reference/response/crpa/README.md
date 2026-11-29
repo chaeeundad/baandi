@@ -1,6 +1,6 @@
 # cRPA validation evidence (R4B-CRPA, R4C-ORACLE)
 
-Conventions: ADR [0062](../../../../docs/decisions/0063-crpa-conventions.md);
+Conventions: ADR [0063](../../../../docs/decisions/0063-crpa-conventions.md);
 design [`crpa-r4-design.md`](../../../../docs/roadmap/crpa-r4-design.md).
 
 No external-code (RESPACK) number is stored here yet. A number enters this

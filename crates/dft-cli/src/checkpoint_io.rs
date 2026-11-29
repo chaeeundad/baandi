@@ -2636,7 +2636,7 @@ impl ReferenceContext {
         let bytes = fs::read(input)?;
         let config = crate::config::Config::parse_at(std::str::from_utf8(&bytes)?, input)?;
         config.validate()?;
-        crate::preflight::grand_canonical_check(&config)?;
+        crate::config::preflight::grand_canonical_check(&config)?;
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {

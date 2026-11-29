@@ -4,59 +4,621 @@
 
 # BAANDI
 
-**재료 연구를 위한 평면파 DFT. 하나의 코드베이스에서 멀티스케일 시뮬레이션을 지향합니다.**
+**재료 연구를 위한 평면파 DFT. 하나의 코드베이스 안에서 멀티스케일 시뮬레이션을 향해 나아갑니다.**
 
 *BAANDI*는 **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces의 약자입니다.
 
-BAANDI는 실험적인 오픈소스 Kohn–Sham DFT 엔진입니다. 현재 솔버는 평면파를 사용합니다. 멀티스케일 계획에는 평면파/원자궤도 결합 솔버(계획), 이미 main에 들어 있는 자기일관 implicit solvation과 고정 전위(grand-canonical) DFT, 연구 브랜치에서 개발 중인 정전기 QM/MM 및 MLIP 결합, 전문 도구와의 명시적 인터페이스가 포함됩니다. 사람, 스크립트, AI 에이전트가 타입이 지정된 인터페이스로 계산을 실행, 관찰, 제어, 검증할 수 있습니다.
+BAANDI는 실험적인 오픈소스 Kohn–Sham DFT 엔진입니다. 현재 솔버는 평면파를 사용합니다. 멀티스케일 계획에는 계획 단계인 평면파/원자궤도 결합 솔버, 이미 main에 들어간 자기일관 implicit solvation(암시적 용매 모형)과 고정 전위(grand-canonical) DFT, 연구 브랜치에서 개발 중인 정전기 QM/MM 및 MLIP(기계학습 원자간 퍼텐셜) 결합, 그리고 전문 도구와의 명시적 인터페이스가 들어 있습니다.
+
+사람, 스크립트, AI 에이전트가 타입이 정해진 인터페이스를 통해 계산을 실행하고, 지켜보고, 제어하고, 검증할 수 있습니다. 구현된 워크플로와 연구 단계의 구분은 [지금 되는 것](#what-baandi-can-do-today)을 보세요.
 
 ## 왜 BAANDI인가?
 
-기존 DFT 워크플로는 계산을 끝까지 돌려 하나의 원자 배치에 대한 수렴된 전자 구조를 돌려줍니다. 이 그림에는 세 가지가 빠져 있습니다.
+기존 DFT 워크플로는 계산을 끝까지 돌린 뒤 하나의 원자 배치에 대해 수렴된 전자 구조를 돌려줍니다. 이 그림에는 세 가지가 빠져 있습니다.
 
-**수렴이 전부는 아닙니다.** 수렴한 SCF가 반드시 가장 낮은 에너지의 전자 상태는 아닙니다. 초기 조건에 따라 서로 다른 자기일관 해로 갈 수 있습니다.
+**수렴이 전부는 아닙니다.** 수렴한 SCF 계산이 반드시 가장 에너지가 낮은 전자 상태인 것은 아닙니다. 초기 조건이 다르면 서로 다른 자기일관 해에 도달할 수 있으며, 복잡한 자성, 전자 구조, 전하 정렬 현상에서 특히 그렇습니다.
 
-**계산은 단일 호출이 아니라 과정입니다.** SCF는 정체하거나 진동하거나 발산하며, 지금은 작업을 죽이고 손으로 다시 시작하는 것이 보통입니다. 실행 중인 계산은 거의 관찰할 수 없고 안전하게 바꿀 수도 없습니다.
+**계산은 한 번의 호출이 아니라 과정입니다.** SCF 계산은 제자리걸음을 하거나, 진동하거나, 발산하며, 지금은 작업을 죽이고 손으로 다시 시작하는 것이 보통의 해결책입니다. 실행 중인 계산의 상태는 거의 들여다볼 수 없고, 도는 동안 안전하게 바꿀 수도 없습니다.
 
-**DFT는 점점 부품이 되어 갑니다.** 분자동역학, 기계학습 원자간 퍼텐셜, 전기화학 환경, 용매·연속체 모형에 입력을 공급하고 AI 에이전트도 이를 구동합니다. 물리적으로 일관되고 기계가 읽을 수 있는 인터페이스가 필요합니다.
+**DFT는 점점 더 하나의 부품이 되고 있습니다.** 전자 구조 계산은 분자동역학, 기계학습 원자간 퍼텐셜, 전기화학 환경, 용매 모형, 연속체 규모 모형에 입력을 공급하고, AI 에이전트가 이를 구동하기 시작했습니다. 이런 사용자들에게는 물리적으로 일관되고 기계가 읽을 수 있는 인터페이스가 필요합니다.
 
-개발은 네 가지 원칙을 따릅니다.
+BAANDI는 이런 과제를 염두에 두고 설계되었습니다. 개발은 네 가지 원칙을 따릅니다.
 
-1. **현대적인 전자 구조 기반.** 물리 모형, 수치 알고리즘, 계산 백엔드를 분리한 모듈형 Rust 평면파 DFT 엔진. 정확성과 재현성이 성급한 최적화보다 우선하며, 테스트를 통과시키려고 허용오차를 완화하지 않습니다.
-2. **전자 상태 지형 탐색.** 수렴한 SCF 하나로 충분하다는 가정을 넘어, 물리 모형이 허용하는 범위에서 준안정 해를 포함한 서로 다른 자기일관 상태를 찾고 비교하고 추적하는 것이 목표입니다. 전역 최소를 보장하지는 않습니다.
-3. **멀티스케일 대응 인터페이스.** [결합 설계](docs/architecture/scientific-coupling.md)는 구조, 밀도, 퍼텐셜, 에너지, 도함수를 다른 방법과 주고받는 방식을 정의합니다. 연속체 용매와 고정 전위 DFT가 먼저 구현되었고(ADR 0061, 0062, main), 정전기 QM/MM과 MLIP 결합은 연구 브랜치에서 개발 중이며, 평면파-원자궤도 결합 솔버는 별도의 연구 방향입니다.
-4. **관찰·제어 가능한 에이전트 친화 런타임.** 수치 핵심은 언어 모델, 네트워크, 도구 프로토콜을 모릅니다. 그 위에 타입이 지정된 과학 상태, 런타임 제어(단계 실행, 일시정지/재개, 체크포인트, 이벤트 스트림), 통합(Python/ASE, MLIP, 외부 솔버), 얇은 MCP 서버 계층을 쌓습니다. 단계 실행과 일괄 실행은 같은 수치 궤적을 유지하고, 수렴 판정은 엔진만 하며, 독립 참조 검증이 기본으로 켜져 있습니다.
+### 1. 현대적인 전자 구조 기반
 
-## 현재 구현 범위
+Rust로 작성한 모듈형 평면파 DFT 엔진으로, 물리 모형, 수치 알고리즘, 계산 백엔드를 명확히 나눕니다. 정확성, 검증, 재현성이 성급한 최적화보다 앞서며, 테스트를 통과시키려고 허용오차를 느슨하게 하지 않습니다.
 
-- 평면파 기저, 주기 경계 조건, Monkhorst–Pack k점, 시간 반전과 선택적 공간 대칭 축소
-- norm-conserving 의사퍼텐셜(UPF v2 일부), LDA와 PBE
-- Davidson 고유값 풀이, Broyden/단순 밀도 혼합, 기본 켜짐 고정점 검증과 에너지 감사
-- 결정론적 멀티스레딩(스레드 수와 무관하게 같은 결과), Quantum ESPRESSO와의 비교 검증
-- 힘, 응력, 이온/셀 완화(BFGS, FIRE, 선택적 전처리 L-BFGS), 공선 스핀과 Fermi–Dirac(검증 한계 있음), DFT-D3, RPA 구성 요소, implicit solvation과 고정 전위 DFT
+### 2. 전자 상태 지형 탐색
+
+수렴한 SCF 계산 하나면 충분하다는 가정을 넘어섭니다. BAANDI는 서로 다른 자기일관 전자 상태를 찾고, 비교하고, 추적하는 일을 지원하는 것을 목표로 하며, 물리 모형이 허용하는 경우 준안정 해도 포함합니다. 목적은 전역 최솟값을 보장하는 것이 아니라, 전자 상태 지형에 접근하고 체계적으로 탐색할 수 있게 하는 것입니다.
+
+### 3. 멀티스케일에 대비한 과학 인터페이스
+
+BAANDI의 [결합 설계](docs/architecture/scientific-coupling.md)는 구조, 밀도, 퍼텐셜, 에너지, 도함수를 다른 방법과 주고받는 방식을 정합니다. 연속체 용매 모형과 고정 전위(grand-canonical) DFT가 처음으로 구현된 트랙이고(ADR 0061과 0062, main에 있음), 정전기 QM/MM과 MLIP 결합은 연구 브랜치에서 개발 중이며, 평면파와 원자궤도를 함께 쓰는 결합 솔버는 별도의 연구 방향으로 남아 있습니다. QM/MM과 기계학습 원자간 퍼텐셜용 인터페이스는 아직 main에 없습니다. BAANDI는 전문적인 분자동역학, 기계학습, 연속체 엔진과 함께 동작하도록 설계되었습니다.
+
+### 4. 관찰하고 제어할 수 있는, 에이전트 친화적 런타임
+
+수치 핵심부는 언어 모델, 네트워크, 도구 프로토콜에 대해 아무것도 모릅니다. 그 주변에 BAANDI는 다음과 같은 층으로 쌓아 올려지고 있습니다.
+
+| 층 | 역할 |
+|---|---|
+| A. 수치 핵심부 | 평면파 DFT, LLM·MCP·HTTP 의존성 없음 |
+| B. 타입이 정해진 과학 상태 | 핵심부 밖으로 나가는 모든 것에 단위, 메타데이터, 스키마 버전 부여 |
+| C. 런타임 제어 | 단계별 실행, 상태 기계, 일시정지/재개, 체크포인트/재시작, 이벤트 스트림, 안전 지점에서의 정책 변경 |
+| D. 통합 | Python/ASE, MLIP 어댑터, 외부 수치 솔버 |
+| E. 에이전트 도구 | 타입이 정해진 도구, 사용 한도, 감사 로그를 갖춘 얇은 MCP 서버 |
+
+규칙: 단계별 실행과 일괄 실행은 같은 수치 궤적을 유지합니다. 제어는 명시적인 안전한 map 경계에서만 적용되고 감사 기록이 남습니다. 수렴 판정은 엔진만 내립니다. 독립 참조 검증은 기본으로 켜져 있으며 지원되는 출력에 대해서는 끌 수 있습니다. 타입이 정해진 상태, reference 런타임, checkpoint v2, Python/ASE, 호스트 내장형 MCP가 이미 있습니다. 예전의 self-healing(자가 회복) 데모는 legacy 방식의 반복 예산 회복을 보여 주며, reference 런타임은 예산 연장을 거부합니다. MLIP/외부 솔버 통합은 아직 설계 단계입니다.
+
+## 기술 방향
+
+현재 구현 범위는 다음과 같습니다.
+
+- 평면파 기저와 역공간 연산
+- 주기 경계 조건과 Monkhorst–Pack k점 샘플링, 시간 반전 및 선택적으로 켜는 호환 공간 대칭 축소
+- Norm-conserving 의사퍼텐셜(UPF v2 일부)
+- 국소 및 비국소 해밀토니안 연산자
+- Hartree 및 교환-상관 퍼텐셜(LDA, 그리고 라이브러리를 통한 PBE)
+- Reference Davidson 고유값 솔버, Broyden/단순 밀도 혼합, 기본으로 켜진 고정점 검증과 에너지 감사, 그리고 검증용으로 기능 플래그 뒤에 있는 strict oracle(엄격 기준 경로)
+- 결정론적 멀티스레딩(스레드 수와 관계없이 결과가 같음)과 k점 풀을 갖춘 선택적 MPI 층
+- 힘, 응력, 고정 셀 이온 완화(BFGS, FIRE, 선택적으로 켜는 전처리 L-BFGS)와 가변 셀 완화
+- 공식 simple-dftd3 라이브러리를 통한 선택적 Grimme DFT-D3 분산 보정
+- 자기일관 implicit solvation(일반화 Poisson, 선형화 Poisson–Boltzmann)과 grand-canonical(고정 전극 전위) DFT
+- 응답 및 다체 구성 요소: 많은 밴드의 NSCF, 유전 행렬, ACFDT–RPA 상관 에너지, 국소 궤도 부분공간, Wannier90 파일 교환, 실험적 constrained RPA(cRPA)
+- Quantum ESPRESSO, Yambo, ABINIT와의 비교 검증(아래 결과 참고), 그리고 용매 모형과 grand-canonical 모형의 바탕이 되는 정확한 항등식에 대한 Lean 4 증명
+
+문서화된 한계와 함께 구현된 것: 선택적 Intel MKL, 밴드/DOS와 표준 체적 데이터 출력, 스핀/FD, 힘/응력, 완화, reference 런타임. 연구/설계 방향에는 정전기 QM/MM과 MLIP 결합(Track C, 연구 브랜치), 평면파/원자궤도 혼합 솔버(Track A), 전자 상태 탐색, GPU 백엔드가 있습니다.
+
+현재 지원되는 워크플로와 한계는 docs/INDEX.md와 ADR 0047에 정리되어 있습니다. 날짜가 붙은 근거 자료는 그것을 만든 당시의 구현을 기준으로 남아 있습니다.
 
 ## 개발 현황
 
-BAANDI는 아직 실험 단계이며 과학적 결론에는 독립 검증이 필요합니다. 기능별 표, 한계, 검증 결과는 영어 [README](README.md#what-baandi-can-do-today)(자동 생성 표)와 [docs/INDEX.md](docs/INDEX.md)에 있으며 번역본에는 복제하지 않습니다.
+BAANDI는 여전히 실험 단계이며, 과학적 결론을 내리려면 독립적인 검증이 필요합니다. 실리콘 절연체 워크플로 외에도, 검증이 제한된 공선(collinear) 스핀, Fermi–Dirac 점유, 힘/응력, 비편극 고정 점유 완화를 구현하고 있습니다. 자유 자기모멘트 PBE는 아직 자격을 갖추지 못했고 strict-oracle 대체 경로를 사용합니다.
+
+최근 작업, 2026-11-26부터 2026-11-30까지(자세한 내용은 아래 표와 연결된 ADR에 있음):
+
+- **RPA와 cRPA.** 많은 밴드의 NSCF(R1, [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)), 유전 행렬(R2, [ADR 0054](docs/decisions/0054-response-chi0-conventions.md)), ACFDT–RPA 상관 에너지(R3, [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md))는 dev08에서 Quantum ESPRESSO, Yambo, ABINIT를 실제로 돌린 비교를 거쳐 채택되었습니다(결과는 아래). R4 단계에서는 `baandi subspace`(원자궤도 사영, [ADR 0059](docs/decisions/0059-subspace-atomic-projection.md)), `baandi wannier-export`(Wannier90 파일과 게이지 가져오기, [ADR 0060](docs/decisions/0060-wannier90-file-interface.md)), `baandi crpa`(Madelung q = 0 head를 쓰는 constrained RPA 1차분, [ADR 0063](docs/decisions/0063-crpa-conventions.md))가 추가되었고, Fermi–Dirac 점유의 금속도 지원합니다. QE `projwfc.x`, Wannier90, RESPACK과의 R4 비교와 SrVO3 계산은 아직 진행 중이므로, 외부 코드와 비교한 cRPA 수치는 아직 없습니다.
+- **완화.** 이온 완화의 종료 조건은 원자 힘의 노름이고 FIRE는 ASE 단위를 씁니다([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)). 완화 안에서의 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 전처리 L-BFGS인 `method = "precon_lbfgs"`([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), Proposed)는 dev08 벤치마크 사례 대부분에서 BFGS보다 적은 계산 횟수로 끝났습니다(현황 표 참고). 대칭 시작 검사는 이제 잘린(clipped) 대칭 원자 시작점을 거부하지 않습니다.
+- **Implicit solvation과 grand-canonical DFT(Track B).** 확장형 DFT 프로그램([결정 기록](docs/research/extensible-dft/decision-log.md))은 자기일관 implicit solvation([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29)과 고정 전위 grand-canonical DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30)를 main에 병합했으며, 각각 `formal/` 아래에 Lean 4 증명이 있습니다([형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 정전기 QM/MM, 뺄셈식 QM/MLIP, DFT-CES 결합(Track C)은 2026-11-30에 연구 브랜치에서 시작되었고, 그중 어떤 것도 main에는 없습니다.
+- **사용 편의성.** 진입점이 하나입니다. `baandi`는 `input.toml`의 `[task]`가 고른 작업을 실행하고, `progress.jsonl` 스트림을 쓰며, `baandi watch`는 실행 중이거나 끝난 작업을 보여 줍니다([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). 입력에는 간결한 `[structure]` 표를 쓰거나 POSCAR나 extended XYZ 파일을 바로 쓸 수 있습니다. DFT-D3 분산 보정([ADR 0048](docs/decisions/0048-dftd3-dispersion.md))은 선택적 빌드 기능입니다.
+- **속도와 일반성.** 가속된 reference 경로는 이제 k점 메시, 스핀, Fermi–Dirac 계산까지 다룹니다(MPI에서의 k점 풀, 전체 결정 군을 쓰는 점별 k 축소, 더 빠른 힘과 응력, 기본으로 켜진 검증 예측기). 측정된 효과는 [docs/performance/](docs/performance/)와 현황 표를 보세요. Materials Project 캠페인에서 29개 구조를 Quantum ESPRESSO 7.6과 비교했습니다(결과는 아래).
+
+빌드 방법, 예제 입력, CLI 실행 방법, Quantum ESPRESSO 비교를 재현하는 방법은 [docs/getting-started.md](docs/getting-started.md)에 있고, 전체 문서 지도는 [docs/INDEX.md](docs/INDEX.md)입니다.
 
 ## 사용법
 
-빌드와 첫 실행(자세한 내용은 [getting-started](docs/getting-started.md)):
+고정된 Rust 툴체인으로 빌드합니다([사전 준비](docs/getting-started.md) 참고).
 
 ```sh
-cargo build --release -p dft-cli   # target/release/baandi
+cargo build --release -p dft-cli   # builds target/release/baandi
+# Optional, with a configured MPI toolchain:
+# cargo build --release -p dft-cli --features mpi
+# Optional, with Intel MKL on supported Linux x86_64 hosts:
+# cargo build --release -p dft-cli --features mkl
 export PSEUDO_DIR=/absolute/path/outside/repository/pseudo
+# First obtain Si.pz-vbc.UPF as described in example 01.
 python3 examples/prepare.py 01-si-gamma-lda
 input=target/tmp/examples/01-si-gamma-lda/input.toml
 target/release/baandi validate "$input"
 target/release/baandi run "$input" --output-dir results/si
 ```
 
-의사퍼텐셜은 배포하지 않습니다. [QE 라이브러리](https://www.quantum-espresso.org/pseudopotentials/)나 [PseudoDojo](https://www.pseudo-dojo.org/)에서 받으세요. 예제 01–14는 [examples/](examples/README.md)에 있습니다.
+가장 작은 실행은 `results.json`(에너지, 고유값, 수렴 정보, 출처 기록),
+`density.bin`, `density.json`을 씁니다. 종료 상태와 검증 결과를 확인하세요.
+종료 코드 3은 반복 예산이 바닥났다는 뜻입니다. 기존의 일반 실행 출력은 덮어씁니다.
+실제 계산용 드라이버는 Reference이고, strict oracle은 명시적으로 쓰는 검증 도구입니다.
 
-## 2026-11-30 기준 요약
+`baandi`는 하나의 프로그램입니다([CLI](docs/cli.md#running-and-monitoring), ADR 0053). `input.toml`이 있는
+디렉터리에서 그냥 `baandi`를 실행하면 `[task]` 표가 고른 작업(`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`)을 실행합니다.
+위의 하위 명령은 별칭으로 계속 쓸 수 있습니다. 모든 작업은 `progress.jsonl`을 쓰고,
+`baandi watch [DIR]`는 실시간 또는 최종 상태를 보여 줍니다(`--plain`은 텍스트 보기).
+구조는 `[system]`으로, 간결한 `[structure]` 표로, 또는 실행 파일이 직접 읽는
+POSCAR나 extended XYZ 파일로 줄 수 있습니다(`[structure] file = "POSCAR"`, 예제 15).
 
-- **지금 쓸 수 있는 것:** 절연체 주기계의 총에너지·고유값·전자밀도, 힘과 응력, 고정 셀 이온 완화와 셀 완화, implicit solvation과 고정 전위 DFT(지원되는 비편극 섹터), 밴드/DOS, RPA 구성 요소.
-- **개발 중:** 정전기 QM/MM과 MLIP 결합(연구 브랜치, main에 없음), 평면파-원자궤도 결합 솔버, 전자 상태 탐색.
-- **아직 없음:** 검증된 자성/금속 재료 정확도, DFT+U, 하이브리드 범함수, 분자동역학, 포논, GPU.
-- **이온 완화:** 선택적 `precon_lbfgs`(ADR 0058, Proposed)는 dev08의 소수 사례에서 BFGS의 0.23–0.67배 평가 횟수로 0.02 eV/Å에 도달했습니다. 일반적인 가속 주장이 아닙니다.
+알맞은 NC UPF v2 파일을 [QE 라이브러리](https://www.quantum-espresso.org/pseudopotentials/)
+나 [PseudoDojo](https://www.pseudo-dojo.org/)에서 받아 쓰세요. 각 튜토리얼에 필요한 파일과 한계가 적혀 있습니다.
+의사퍼텐셜은 배포하지 않습니다. `PSEUDO_DIR`은 준비용 도우미 스크립트가 쓰는 것이고
+CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환경 변수를 펼치지 않습니다.
+[UPF 지원](docs/upf-support.md), [MPI](docs/wiki/mpi.md), [MKL 설정](docs/howto-mkl.md)을 보세요.
+
+| 예제 | 워크플로 |
+| --- | --- |
+| [01-si-gamma-lda](examples/01-si-gamma-lda/) | Si Gamma LDA 에너지와 고유값 |
+| [02-si-kmesh](examples/02-si-kmesh/) | 대칭을 쓰는 Si Monkhorst–Pack 메시 |
+| [03-si-pbe](examples/03-si-pbe/) | Si PBE와 NLCC |
+| [04-bands-dos](examples/04-bands-dos/) | 밴드 경로와 상태 밀도 |
+| [05-al-metal-fd](examples/05-al-metal-fd/) | Fermi–Dirac 점유를 쓰는 Al 금속 |
+| [06-fe-spin](examples/06-fe-spin/) | 자기모멘트를 고정한 Fe 공선 스핀 |
+| [07-forces-relax](examples/07-forces-relax/) | 변위된 Si8의 힘, 응력, 이온 완화 |
+| [08-cell-relax](examples/08-cell-relax/) | Si 가변 셀 완화 |
+| [09-checkpoint-restart](examples/09-checkpoint-restart/) | map 경계 체크포인트와 재시작 |
+| [10-observe](examples/10-observe/) | SCF 이벤트 스트림 관찰 |
+| [11-python](examples/11-python/) | Python 일괄 실행, 힘, 단계별 API |
+| [12-mpi](examples/12-mpi/) | 같은 Si 입력으로 MPI 실행 |
+| [13-strict-oracle](examples/13-strict-oracle/) | 검증용 strict oracle |
+| [14-structure-file](examples/14-structure-file/) | 구조 파일이나 Materials Project id를 입력으로 변환(`baandi-convert`) |
+| [15-poscar-input](examples/15-poscar-input/) | 실행 파일이 직접 읽는 POSCAR, selective dynamics를 완화 제약으로 사용 |
+
+각 [예제](examples/README.md)에는 명령, 출력 해석 방법,
+측정하지 않은 노트북 실행 시간 추정치가 들어 있습니다. 입력은 CI에서 합성 UPF로
+검증하며, 수렴과 재료 정확도는 따로 확인해야 합니다.
+[Python](examples/11-python/)은 `baandi-py` 바인딩을 쓰고, [MCP](crates/baandi-mcp/README.md)는
+호스트에 내장되는 도구 어댑터이며 입력을 읽는 독립 실행 파일은 없습니다.
+자세한 내용은 [시작하기](docs/getting-started.md), [CLI](docs/cli.md), [사용자 안내서](docs/user/)를 보세요.
+
+<!-- translated-status:begin -->
+
+<a id="what-baandi-can-do-today"></a>
+## BAANDI로 지금 할 수 있는 것
+
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 138de0c4에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+
+2026-11-30 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
+
+**지금 쓸 수 있는 것:** LDA나 PBE로, Gamma 또는 k 메시에서 절연성 주기계의 총에너지, 고유값, 전자 밀도. 재현 가능한 실행: 결과 파일에 해시, 옵션, 에너지 감사가 담깁니다. 비편극 고정 점유 계의 고정 셀 이온 완화(선택적으로 켜는 전처리 L-BFGS 최적화기 포함). 지원되는 비편극 PBE/LDA 영역에서의 implicit 용매 계산과 고정 전위(grand-canonical) 계산. 실험적 응답 워크플로: 많은 밴드의 NSCF, 시험한 설정에서의 유전 상수와 RPA 상관 에너지, Wannier90 파일 교환을 포함한 국소 궤도 사영.
+
+**아직 안 되는 것:** 검증된 자성·금속 재료 정확도, 강상관 전이금속 산화물을 위한 DFT+U. cRPA U/J 값은 실험 단계이며 아직 다른 코드와 비교하지 않았습니다. 스핀, NLCC, Fermi-Dirac 옵션은 아래와 같이 검증이 제한적입니다. CLI에서의 스핀 편극 또는 유한 온도 완화, DFT+U 힘, 분자동역학, 포논, 하이브리드 범함수.
+
+**속도:** 현재 시간 관련 주장은 docs/performance/comparison-rules.md와 docs/performance/qe-vs-baandi-current.md에 있는, 날짜가 붙은 같은 병렬 모델끼리의 표와 조건을 맞춘 측정 절차를 따릅니다. 2026-11-05 전달 자료는 이전 구현을 다룬 것이며 현재 reference 드라이버의 성능이 아닙니다. Real-Gamma 경로와 MPI 경로가 구현되어 있습니다. 최신 dev08 스냅숏, MPI 8 rank 대 QE MPI 8 rank, 각 한 번 실행(2026-11-26, [시도 기록 대장](docs/performance/attempts-ledger.md)): BAANDI 벽시계 시간을 QE 벽시계 시간으로 나눈 값이 검증을 끈 상태에서 1.06x(si64)와 1.09x(si128), 검증을 켠 상태에서 1.49x와 1.40x입니다. 목표는 검증을 끈 상태에서 0.90x입니다.
+
+### 지금 되는 것
+
+| 분야 | 기능 | 비고 |
+|---|---|---|
+| 물리 | 평면파 Kohn-Sham DFT | 주기계 NC 평면파 Kohn–Sham DFT. 비편극 및 지원되는 공선 영역이며, 점유/XC 한계는 문서화되어 있습니다. |
+| 물리 | LDA(Perdew-Zunger)와 PBE(GGA) | PBE는 xcx 라이브러리에서 가져오며, 같은 의사퍼텐셜로 QE와 비교 시험했습니다. |
+| 물리 | 고정 점유 절연체 | 고정 점유에는 샘플링된 밴드 갭이 필요합니다. 부분 점유에는 별도의 Fermi-Dirac 옵션을 쓰세요. |
+| k점 | Gamma, Monkhorst-Pack 격자(이동 여부 무관), 명시적 k 목록 | 시간 반전과 선택적으로 켜는 결정 대칭 축소. 모형, 메시, FFT 격자를 보존하는 연산만 씁니다. [근거](tests/reference/symmetry/evidence.json). |
+| SCF | Broyden/단순 밀도 혼합과 reference Davidson | Broyden/단순 밀도 혼합과 reference Davidson. beta 0.7/history 8, 임계값 5e-9 Ha, 검증은 기본으로 켜짐. StrictOracle은 명시적 검증 경로이자 임시 G4D 대체 경로입니다. 검증된 standard 결과는 strict 인증을 받은 것이 아닙니다. 2026-11-29부터 검증 단계는 기본으로 응답 예측기를 씁니다(GV1. dev08 A/B: 검증 실패 시도 10 -> 2, 벽시계 시간 중앙값 비율 0.986). |
+| 입력 | TOML 파일 하나. 단위(Ha, Ry, eV, Angstrom, Bohr, ...)와 1/4 또는 5.43/2 Angstrom 같은 수식 | 잘못된 입력은 문제가 있는 키 경로와 함께 거부됩니다. |
+| 출력 | results.json(에너지, 고유값, 수렴 이력, 출처 기록)과 전자 밀도(바이너리 + 메타데이터) | 모든 실행이 입력과 의사퍼텐셜의 해시를 기록합니다. |
+| 속도 | 스레드 예산과 결정론성 | 스레드 예산은 [scf] threads = N(기본값 1). 같은 빌드/백엔드에서의 결정론성은 MPI rank 수에 따른 정확도와 따로 확인합니다. Reference k/스핀/FD 작업은 MPI에서 분산됩니다. |
+| 검증 | 실리콘에서 Quantum ESPRESSO 7.6과 일치(에너지, 고유값, k 격자, PBE) | 아래 검증 결과 참고. 지금까지는 셀 하나와 의사퍼텐셜 하나뿐입니다. |
+| 출력 | 밴드 구조와 상태 밀도(CSV, SVG 그림, QE/VASP 형식 파일) | `bands`와 `dos` 하위 명령: CSV, SVG, QE 및 VASP 형식 파일. 밀도를 고정한 비자기일관 계산이며, 저장소 테스트로 확인합니다. |
+| 출력 | 전자 밀도, ELF, 퍼텐셜을 cube, XSF, CHGCAR, VTK 파일로 | Cube, XSF, CHGCAR, VTK 출력기. VESTA, VMD, ParaView 같은 뷰어에서 열립니다. 테스트에서 형식 명세와 대조해 확인합니다. |
+| 견고성 | Reference 수렴과 예전의 buffer-band 회복 | Reference 수렴은 Davidson Ritz 변화 일정, Broyden 혼합, 독립 검증을 씁니다. 예전의 buffer-band 회복은 oracle 근거 자료이며 실제 계산용 조정 방법이 아닙니다. |
+| 사용 편의성 | 입력 사전 점검: 원소 대 의사퍼텐셜, SCF 설정, 무엇을 계산할지 쉬운 말로 요약 | `validate`가 원소 대 의사퍼텐셜과 SCF 설정을 확인하고 쉬운 말 요약을 출력합니다. SCF는 돌리지 않습니다. |
+| 속도 | 컴파일 시점에 고르는, FFT와 행렬곱용 선택적 Intel MKL 백엔드 | 선택적 Intel MKL FFT/행렬 백엔드가 컴파일 시점 기능 뒤에 구현되어 있으며, 기본 빌드는 순수 Rust입니다. 전체 측정과 그 한계는 날짜가 붙은 같은 모델끼리의 dev08 표를 보세요. |
+| 속도 | 선택적으로 켜는 reference RMM, reference ladder, 단순/TF 전처리 | Reference RMM과 reference ladder는 따로 떨어진, 선택적으로 켜는 알고리즘으로 남아 있으며, reference 전처리는 단순 또는 TF입니다. 채택된 reference 되돌리기 분기와 기각된 실험은 D3에 따라 정리되었고, 남아 있는 선택지는 현재 스위치 목록에 있습니다. |
+| 런타임 | Reference 런타임, checkpoint v2, Python/ASE, 호스트 내장형 MCP | Reference 스테퍼/런타임, 관찰 및 감독형 CLI, checkpoint v2, Python 단계 실행, 호스트 내장형 MCP가 문서화된 한계와 함께 구현되어 있습니다. Legacy 예산 회복 근거는 예전 자료로 남아 있고, reference 예산 연장 회복은 지원하지 않습니다. 수치 핵심부에는 LLM/네트워크 의존성이 없습니다. |
+| 입력 | 라이선스와 SHA-256 검사를 하는 오프라인 의사퍼텐셜 목록 | `pseudo` 하위 명령. 의사퍼텐셜 파일은 저장소에 절대 포함되지 않습니다. |
+| 물리 | Fermi-Dirac 점유와 화학 퍼텐셜 | 지원되는 비편극/공선 모형에 대한 Fermi–Dirac 점유와 화학 퍼텐셜. 검증은 제한적이며 빈 밴드 검사가 있습니다. Reference 고정 cutoff 전자 스테퍼는 정확한 checkpoint v2를 지원합니다. warm 가져오기와 legacy v1 FD 재시작은 여전히 불가합니다. 자유 자기모멘트 PBE는 G4D oracle 대체 경로를 씁니다. 해석적 합성 oracle과 Al 간이 실행이 있고, QE 금속 비교는 없습니다. [근거](tests/reference/occupations/summary.json). |
+| 물리 | 업/다운 전자 수를 고정한 공선 스핀 | LDA-PW와 PBE. 합성 해석해 oracle과 자기모멘트가 없는 경우의 oracle. 검증된 자성 재료 바닥 상태는 없으며, 비공선과 스핀-궤도는 여전히 불가합니다. [근거](crates/dft-engine/tests/collinear-evidence.json). |
+| 물리 | Grimme DFT-D3 분산 보정(BJ와 zero damping) | 선택적 빌드(`--features dftd3`)로, 실행 시점에 공식 simple-dftd3 1.7.0 라이브러리를 불러옵니다. SCF 후에 에너지, 힘, 응력, 완화에 더해집니다. s-dftd3 프로그램과 1e-16 Ha까지, 유한 차분과 1e-10 Ha/Bohr까지 일치합니다. QE vdw_corr='dft-d3'와의 비교는 대기 중. [ADR](docs/decisions/0048-dftd3-dispersion.md). |
+| 물리 | 비선형 core 보정과 PseudoDojo NC 파일 지원 | 독립적인 헤더 검사와 합성 NLCC oracle. Si/MgO 벌크 간이 실행, QE와의 비교는 대기 중. 데이터셋은 아직 자격을 갖추지 못했으며, ultrasoft와 PAW는 불가합니다. [근거](tests/reference/datasets/p13c-status.json). |
+| 물리 | 원자 힘 | NC LDA/PBE, NLCC, 고정 스핀과 Fermi-Dirac. 검증된 standard 상태(기본) 또는 strict 인증 상태에서 계산. 에너지 유한 차분과 독립적인 스칼라 검사. DFT+U 힘은 미지원, QE와의 비교는 대기 중. [근거](tests/reference/forces/manifest.json). |
+| 물리 | 공간군 대칭(k점 축소, 밀도 대칭화) | 선택적으로 켜는 k점 축소와 밀도 대칭화. 전체/축소, 스핀, 유한 온도 검사. 자성 스핀 교환은 미지원, QE와의 비교는 대기 중. [근거](tests/reference/symmetry/evidence.json). |
+| 응답 | 많은 밴드의 NSCF, 유전 응답, ACFDT–RPA 상관 에너지 | 실험적 `nscf`, `dielectric`, `rpa` 워크플로. [R1–R3 비교](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy)는 시험한 설정과 규약에만 해당합니다. |
+| 국소 궤도 | 원자궤도 사영과 Wannier90 파일 교환 | `subspace`는 평면파 상태를 국소 궤도에 사영하고 실공간 hopping을 내보냅니다. `wannier-export`는 외부 Wannier90용 입력을 쓰며, 그 게이지는 `subspace`가 읽을 수 있습니다. Fermi-Dirac 금속과 공선 스핀을 지원하며, 축퇴된 묶음을 쪼개는 밴드 창은 거부됩니다. [외부 비교](tests/reference/response/r4/README.md)는 대기 중입니다. |
+| 정전기 | 자기일관 연속체 implicit solvation(일반화 Poisson, 선형화 Poisson-Boltzmann) | 선택적 `[solvation]` 입력으로, [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md)에서 채택되어 2026-11-29에 main에 병합되었습니다. 에너지, 힘, 응력에 용매 항이 포함되며, `[solvation]`이 없으면 결과가 순수 평면파 경로와 비트 단위로 같습니다. strict-oracle 경로와 legacy 스핀/유한 T 경로에서는 거부됩니다. PseudoDojo PBE 물 분자로 유한 차분과 대조해 확인했고(힘 오차 2.8e-8 Ha/Bohr), 정확한 항등식에 대한 24개의 Lean 4 증명이 있습니다. 다른 용매 코드나 실험과의 비교는 아직 없습니다. [보고서](docs/research/extensible-dft/gate4-scf-report.md). |
+| 정전기 | Implicit 용매 안의 grand-canonical(고정 전극 전위) DFT | 선형화 Poisson-Boltzmann 용매 안의 대전된 셀에 대해 `[occupations]`에서 선택적으로 화학 퍼텐셜을 고정합니다(kappa > 0 필요). [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30에 main에 병합. 실제 의사퍼텐셜을 쓴 LPB 물 속 O2 훑기(mu를 단조롭게 훑음, Maxwell 관계 오차 1.4e-9 e)와 공리 검사를 거친 59개의 Lean 4 명제로 확인했습니다. 실험이나 다른 코드와는 검증되지 않았으며, 자유 자기모멘트 경로와 strict-oracle 경로는 거부됩니다. [보고서](docs/research/extensible-dft/gate4-gcdft-report.md). |
+| 속도 | MPI 분산 reference 경로 | MPI는 빌드 기능 뒤에 구현되어 있으며, 분산 reference 경로는 문서화된 관문에서 검증되었습니다. k점 풀은 기본으로 켜져 있습니다(`auto`, 2026-11-27. dev08 MPI 8 rank: 실행 시간 GeTe -11 %, B12 -6 %, IrI3 변화 없음; 최대 메모리 -17에서 -25 %). GPU는 구현 없이 설계 주제로 남아 있습니다. |
+| SCF | 고정점 검증을 갖춘 standard 수렴 프로파일 | Reference 드라이버가 독립 검증을 갖춘 유일한 실제 계산용 standard 경로입니다(ADR 0047). StrictOracle은 명시적 검증과 G4D 예외용으로 남아 있습니다. P17A 수치는 검증되지 않은 legacy 프로파일의 예전 근거로 남아 있습니다. |
+| 물리 | 응력과 압력 | 검증된 standard 상태(기본. 응력 입력의 기본값은 5e-11 Ha, 잠정) 또는 strict 상태에서의 NC 고정 기저 변형 도함수. ASE 변형 검사와 별도의 Pulay 추정. 실제 Si/MgO 재료 응력은 판단 불가, QE와의 비교는 대기 중. [근거](tests/reference/stress/validation.json). |
+| 물리 | 고정 셀 이온 완화 | BFGS(기본), FIRE, 직교좌표 제약을 reference SCF와 실시간 warm seed로 수행합니다. 종료 조건은 원자 힘 노름이고([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 `method = "precon_lbfgs"`(결합 그래프 모형 Hessian을 쓰는 전처리 L-BFGS, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), 상태 Proposed): 2026-11-29의 dev08 실행에서 Si8 변형들, Si8AlP, 물 분자, 63원자 Si:Al/P 빈자리 셀에서 0.02 eV/A에 도달하는 데 기본 BFGS 대비 0.23-0.67x의 계산 횟수가 필요했고, 흔든 MgO8에서는 같은 횟수였습니다. 벽시계 시간은 MgO8을 빼면 계산 횟수를 따라갔습니다(실행당 코어 하나, 63원자 셀은 실행당 4 스레드). 이는 적은 사례 집합이며 일반적인 속도 향상 주장이 아닙니다. 최적화기 재개는 최적화기 상태를 복원하지만 reference 궤도 seed가 없어서, 새 원자 시작 대체 경로를 기록합니다. CLI 스핀/FD 완화는 여전히 불가합니다. Gamma만 쓴 MgO는 벌크 자격 검증이 아니며, QE와의 비교는 대기 중. [근거](tests/reference/relaxation/manifest.json); [전처리 L-BFGS 실행](tests/reference/relax-precon/dev08-2026-11-29/). |
+| 물리 | 셀 완화 | 가변 셀 완화는 Miller/FFT 지원 범위를 고정한 reference 드라이버를 쓰고, 마지막에 명목 cutoff로 다시 짓습니다. 예전의 합성/등방 Si/MgO 재구성+다듬기 근거는 원래 드라이버 기준으로 남아 있습니다. gen19는 reference/legacy 격자 차이 6.3e-8 Bohr와 압력 차이 2.3e-9 Ha/Bohr^3를 보고합니다. 이동 메시에서의 전체 텐서 대칭과 cutoff 수렴은 아직 확립되지 않았습니다. QE와의 비교는 대기 중. [예전 근거](tests/reference/relaxation/cell/validation.json); [gen19 전달 자료와 한계](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
+
+### 지금 만들고 있는 것
+
+| 분야 | 기능 | 비고 |
+|---|---|---|
+| 사용 편의성 | 구조 및 입력 가져오기, Materials Project 조회, 라이선스와 해시 검사를 하는 의사퍼텐셜 내려받기, 안내형 또는 자연어 방식 CLI | `baandi-convert`(워크스테이션 쪽, ASE로 확인)는 구조 파일이나 Materials Project id를 입력으로 바꿉니다([예제 14](examples/14-structure-file/)). 진입점 하나인 `baandi`가 `input.toml`의 `[task]`가 고른 작업을 실행합니다([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). 실행 파일은 간결한 `[structure]` 표와 POSCAR나 extended XYZ 파일을 직접 읽고, selective dynamics를 완화 제약으로 씁니다([예제 15](examples/15-poscar-input/)). 모든 작업은 `baandi watch`가 실시간으로 보여 주는 `progress.jsonl` 스트림을 씁니다. 의사퍼텐셜 내려받기와 안내형 또는 자연어 CLI는 아직 설계 중입니다. |
+| 기반 시설 | 일반 벤치마크 및 견고성 모음(실리콘 전용이 아님) | 여러 셀 모양, 밴드 수, 의사퍼텐셜에서 속도와 기본값을 판단하는 데 씁니다. |
+| 응답 | cRPA 차폐 상호작용 파라미터 | 실험적 `crpa` 워크플로, 1차분([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0(weighted, band 또는 none), 기본값인 Madelung q = 0 head, Kanamori 및 Hubbard 축약을 포함한 bare/screened U/V 텐서. 원자궤도 또는 Wannier90 부분공간에서, 절연체와 Fermi-Dirac 금속에 대해 동작합니다. 해석적 oracle과 내부 oracle로만 확인했습니다([cRPA 근거](tests/reference/response/crpa/README.md)). RESPACK 비교와 SrVO3 계산은 대기 중입니다. 아직 DFT+U용 검증된 U/J로 쓸 수 없습니다. [RPA/cRPA 로드맵](docs/roadmap/rpa-crpa-plan.md)을 보세요. |
+| 멀티스케일 | 정전기 QM/MM, 뺄셈식 QM/MLIP, DFT-CES 결합(Track C) | Phase B2 이후 2026-11-30에 착수 승인([결정 D-019](docs/research/extensible-dft/decision-log.md)). 개발은 연구 브랜치 `research/track-c-qmmm-mlip-ces`에서 진행되며, 그중 어떤 것도 main에 없습니다. 평면파/원자궤도 혼합 기저(Track A)는 Track C 다음입니다. |
+
+### 계획 단계, 아직 없음
+
+| 분야 | 기능 | 비고 |
+|---|---|---|
+| 물리 | DFT+U, meta-GGA, 하이브리드 범함수 | 로드맵과 검증 oracle은 docs/research/xc-and-manybody-roadmap.md에 있습니다. |
+| 방법 | 전자 상태 지형 탐색: 여러 자기일관 해, 상태 비교, 갈래 추적 | 설계는 docs/roadmap/esle.md에 있으며, 기본 기능이 완성된 뒤에 시작합니다. |
+| 기저 | 평면파와 원자궤도 혼합(PW+AO) 솔버 | 결합 변분 솔버는 [계획 단계](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28)입니다. 원자궤도 사영은 평면파 해 위에서 동작하며 SCF 기저를 바꾸지 않습니다. |
+| 방법 | 외부 환경과 멀티스케일 결합 | Implicit solvation과 고정 전위 DFT는 main에 있습니다(위 참고). 그 밖의 정전기 embedding, QM/MM, MLIP 결합, 명시적 용매, 외부 장은 [설계 방향](docs/architecture/scientific-coupling.md)입니다. |
+| 속도 | GPU 백엔드 | GPU는 구현 없이 설계 주제로 남아 있습니다. |
+| 물리 | 분자동역학과 포논 | 계획 단계이며 아직 없습니다. |
+
+<!-- translated-status:end -->
+
+<!-- translated-validation:begin -->
+
+## 검증 결과
+
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 138de0c4에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+
+`tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
+
+![Total energy versus cutoff](docs/img/cutoff-scan.svg)
+
+| 검사 (Si, 30 Ry, 두 코드에 같은 의사퍼텐셜) | k점 | QE 반복 수 | 에너지 차이 (Ha/atom) | 최대 고유값 차이 (Ha) | 허용오차 (에너지 / 고유값) | 상태 |
+|---|---|---|---|---|---|---|
+| LDA Gamma만 | 1 | 11 | 1.28e-06 | 1.27e-06 | 1e-4 / 1e-3 | 통과 |
+| LDA 2x2x2 | 8 | 9 | 1.28e-06 | 1.99e-06 | 1e-4 / 1e-3 | 통과 |
+| LDA 2x2x2, 이동 | 4 | 9 | 1.28e-06 | 1.77e-06 | 1e-4 / 1e-3 | 통과 |
+| LDA 4x4x4, 이동 | 32 | 8 | 1.28e-06 | 2.10e-06 | 1e-4 / 1e-3 | 통과 |
+| PBE Gamma (override) | 1 | 12 | 1.70e-06 | 1.27e-06 | 1e-4 / 1e-3 | 통과 |
+| PBE 2x2x2, 이동 (override) | 4 | 9 | 1.69e-06 | 1.82e-06 | 1e-4 / 1e-3 | 통과 |
+
+![k-point comparison](docs/img/kpoint-comparison.svg)
+
+Cutoff 훑기: 20에서 80 Ry까지 cutoff 7개. QE와의 에너지 차이는 모든 cutoff에서 같으며(셀당 2.54에서 2.57 micro-Ha), 이는 G=0 국소 퍼텐셜 적분 규약으로 설명되는 일정한 오프셋입니다(검증 기록 R4). 4x4x4와 PBE 근거는 전달받은 텍스트 요약이고, 나머지 LDA 실행은 파일 전체를 해시로 확인한 출력입니다. PBE 행은 LDA 의사퍼텐셜에 QE의 `input_dft = 'pbe'` override를 쓴 것으로, PBE 구현을 코드 대 코드로 맞춰 보는 일관성 시험이지 이 의사퍼텐셜에 대한 물리적으로 의미 있는 PBE 결과가 아닙니다.
+
+### 공선 스핀: 업/다운 전자 수 고정
+
+LDA-PW와 PBE 합성 검사: 자기모멘트가 없는 계산 23개가 비편극 엔진을 재현하며, 최대 에너지 차이 6.66e-15 Ha, 밀도 거리 6.04e-14 Bohr^-3/2입니다. 나머지 1개 사례는 같은 비절연체 거부를 냅니다. 독립적인 해석적 교환/PW92 공식과의 최대 에너지 오차는 7.08e-15 Ha/electron이고, 유한 차분 퍼텐셜과의 차이는 최대 1.39e-11 Ha입니다. 이는 고정된 스핀 점유를 시험한 것이지, 자성 재료의 바닥 상태나 QE와의 일치를 시험한 것이 아닙니다. [`crates/dft-engine/tests/collinear-evidence.json`](crates/dft-engine/tests/collinear-evidence.json).
+
+### 비선형 core 보정과 PseudoDojo 파일
+
+Rust 헤더 리더와 독립적인 Python 헤더 리더가 파일 5개(O, Ni, Al, Mg, Si)에서 일치합니다. 헤더가 같다고 데이터셋 자격이 검증되는 것은 아닙니다. [`tests/reference/datasets/pseudodojo-headers.json`](tests/reference/datasets/pseudodojo-headers.json).
+
+합성 Gaussian core 변환은 해석 공식과 상대 오차 8.33e-16까지 일치하고, 국소화된 XC 퍼텐셜은 유한 차분과 7.25e-12 Ha까지 일치합니다. 이후의 밀도 하한 도함수 검사는 최대 오차 2.23e-10 Ha Bohr^3입니다. [`tests/reference/datasets/p13c-status.json`](tests/reference/datasets/p13c-status.json); [`tests/reference/materials/verification.json`](tests/reference/materials/verification.json).
+
+한계: 합성 PBE 셀을 평행 이동하면 거친 격자에서 에너지가 3.08e-06 Ha 바뀌며(1e-07 Ha 상한을 넘음), 격자를 세밀하게 하면 5.17e-09 Ha로 줄어듭니다. 저장된 고립 원자 실행에는 실패가 포함되어 있으며, 모든 데이터셋은 이식성, ghost 상태, cutoff 수렴에 대해 아직 자격을 갖추지 못했습니다. NLCC 체크포인트 저장은 예전 legacy v1 범위에서 불가하며, 이것이 reference v2 전체에 대한 제한은 아닙니다. 검증된 NC 힘/응력 도함수는 아래에 보고합니다.
+
+### 실제 재료 벌크 계산: Si와 MgO
+
+외부 PseudoDojo 파일과 양의 균일 시작 밀도를 쓴 PBE 계산입니다. 이는 계산이 성공하는지 확인한 것이지 독립적인 정확도 기준이 아니며, Si와 MgO에 대한 QE 비교는 대기 중입니다. [`tests/reference/materials/results.json`](tests/reference/materials/results.json).
+
+| 사례 | Cutoff (Ha) | SCF 반복 수 | 총에너지 (Ha/cell) | 전자 수 오차 | 간접 갭 (Ha) |
+|---|---:|---:|---:|---:|---:|
+| si-20 | 20 | 15 | -8.462317836906 | 5.86e-14 | 0.043357 |
+| si-30 | 30 | 15 | -8.462329006518 | 3.91e-14 | 0.043356 |
+| si-40 | 40 | 15 | -8.462336822427 | 1.07e-14 | 0.043357 |
+| mgo-40 | 40 | 18 | -76.050880851711 | 1.60e-13 | 0.234595 |
+| mgo-50 | 50 | 19 | -76.050969240430 | 2.84e-14 | 0.234593 |
+| mgo-60 | 60 | 19 | -76.050977170773 | 1.81e-13 | 0.234592 |
+
+이렇게 샘플링한 cutoff로는 수렴된 재료 에너지나 갭이 확립되지 않습니다. 원자 중첩 초기화는 아직 불가합니다. [범위와 검증 기록](tests/reference/materials/verification.json)을 보세요.
+
+### 가장 낮은 전자 상태를 실제로 찾았는가?
+
+최종 고정 해밀토니안에서 독립적인 전체 행렬 조밀 대각화로, 저장된 샘플 k점에서 Si/MgO 사례 6개를 확인합니다. 점유 상태 최대 오차: 3.60e-14 Ha, buffer 상태 최대 오차: 2.84e-11 Ha. 이는 고유값 솔버를 확인한 것이지 다른 DFT 코드와의 일치를 확인한 것이 아닙니다. [`tests/reference/spectral/summary.json`](tests/reference/spectral/summary.json).
+
+합성 비틀린(skew) 셀은 6회 반복 뒤 거짓 성공을 드러냅니다. 점유 상태 오차 1.514952 Ha, 고정 H 밴드 합 초과분 27.958044 Ha. 선택적인 최종 감사가 이를 잡아내며, 수정된 실행은 수렴을 주장하는 대신 100회 반복을 다 씁니다. 밴드 합 초과분은 보정된 SCF 총에너지가 아닙니다. 감사의 기본값은 `off`이며, 큰 연산자 탐색이 보편적인 완전성 증명은 아닙니다. [`tests/reference/spectral/final/summary.json`](tests/reference/spectral/final/summary.json); [`tests/reference/spectral/final/verification.json`](tests/reference/spectral/final/verification.json).
+
+### Standard 수렴 프로파일: strict 대비 작업량
+
+Standard 임계값: 5e-09 Ha. 2026-11-16부터는 수렴 뒤 고정점 검증을 하는 standard 경로가 기본입니다(ADR 0043). 아래 행은 검증하지 않은 standard 프로파일을 P17A 때 예전 legacy 드라이버로 측정한 것입니다. **Standard 결과는 인증된 것이 아닙니다.** 이 표는 BAANDI를 QE가 아니라 자기 자신의 strict 실행과 비교합니다. 에너지 차이는 셀당 값이며, 없음은 성공한 짝이 없다는 뜻입니다. 실패한 실행도 작업량은 남겨 둡니다. [`tests/reference/perf/p17a/final-report.json`](tests/reference/perf/p17a/final-report.json).
+
+| 사례 | 상태 strict / standard | SCF 반복 수 strict / standard | Davidson 단계 strict / standard | E standard - E strict (Ha) |
+|---|---|---:|---:|---:|
+| si8 | 정상 / 정상 | 15 / 14 | 345 / 69 | +1.00e-09 |
+| k444s | 정상 / 정상 | 10 / 9 | 1827 / 866 | +1.33e-10 |
+| si-20 | 정상 / 정상 | 15 / 11 | 2865 / 1042 | +2.59e-10 |
+| mgo-40 | 정상 / 정상 | 18 / 13 | 1306 / 609 | +1.50e-10 |
+| syn20-skew | 정상 / 실패 | 6 / 100 | 15 / 212 | 없음 |
+| syn4-elongated | 정상 / 정상 | 9 / 9 | 31 / 28 | +9.03e-10 |
+| syn4-slab | 실패 / 실패 | 100 / 13 | 539 / 57 | 없음 |
+| syn16-gamma | 정상 / 정상 | 10 / 7 | 69 / 24 | +3.66e-10 |
+| syn16-k211 | 실패 / 실패 | 100 / 100 | 622 / 442 | 없음 |
+
+Strict가 성공했다는 것만으로 스펙트럼 완전성이 증명되지는 않습니다(위의 비틀린 셀 결과 참고). 임계값 보정은 독립적으로 재현한 같은 정확도 측정이 아니라 전달받은 QE 추정 오차를 씁니다. Mac 시간은 관찰값이지 서버 속도 향상 주장이 아닙니다. [`tests/reference/perf/p17a/default-freeze.json`](tests/reference/perf/p17a/default-freeze.json).
+
+### 유한 온도 Fermi-Dirac 점유
+
+참조: 독립적인 해석적 점유/엔트로피 공식, 자유 에너지의 유한 차분, 같은 엔진의 고정 점유 저온 극한. QE 비교는 없습니다. [`tests/reference/occupations/summary.json`](tests/reference/occupations/summary.json); [`tests/reference/occupations/verification.json`](tests/reference/occupations/verification.json).
+
+합성 SCF: E = -0.461893304214 Ha, F = -0.475756247825 Ha, S/kB = 1.386294361120, 11회 반복. 온도-에너지 간격을 0.004에서 0.001 Ha로 줄이면 엔트로피 도함수 오차가 5.67e-06에서 3.46e-07(무차원)로 줄어듭니다. 빈 밴드를 늘려 다듬어도 F는 최대 1.55e-14 Ha만 바뀝니다. kB T = 0.001 Ha에서 에너지는 고정 점유와 4.44e-16 Ha 다릅니다.
+
+외부 파일 Al 간이 실행: kB T = 0.01 Ha, cutoff 20 Ha, 밴드 20개, 메시 2x2x2, E = -2.308957374807 Ha, 8회 반복. 이는 검증된 금속 재료 정확도가 아닙니다. 빈 밴드 수렴은 계산마다 확인해야 합니다. 유한 온도 체크포인트 저장은 예전 legacy v1 범위에서 불가하며, reference v2 전자 계산 이어가기 근거는 아래에 따로 보고합니다.
+
+### 결정 대칭: 같은 계산을 더 적은 k점으로
+
+이동된 Si 메시는 결정 대칭을 쓰면 시간 반전 대표점 32개에서 10개로 줄어듭니다. Mac 벽시계 시간 중앙값(각 3회 샘플): 3.328에서 1.106 s. 이는 관찰값이며 서버 벤치마크나 QE와의 비교가 아닙니다. [`tests/reference/symmetry/mac-k444s.json`](tests/reference/symmetry/mac-k444s.json).
+
+같은 엔진 안에서 전체 메시 대 축소 메시(독립 DFT 코드가 아님): Si, MgO, 합성 사례 7개의 최대 에너지 차이 5.68e-14 Ha, 밀도 거리 1.58e-12 Bohr^-3/2. 고정 스핀 차이: 5.55e-17 Ha, 5.36e-17 Bohr^-3/2, 4.44e-16 mu_B. 유한 온도 차이: E 1.11e-15 Ha, F 1.11e-15 Ha, 밀도 7.88e-16 Bohr^-3/2. [`tests/reference/symmetry/evidence.json`](tests/reference/symmetry/evidence.json).
+
+모형, k 메시, FFT 격자를 보존하는 연산만 남기며, 자성 스핀 교환과 자성 반유니터리 연산은 끕니다. [대칭 범위](docs/validation/symmetry.md)를 보세요. QE와의 비교는 대기 중입니다.
+
+### 원자 힘: 에너지 변화와 대조
+
+중심 변위 유한 차분으로 개별 항과 수렴된 조합을 확인합니다. 저장된 변위 간격: 0.01, 0.005, 0.0025 Bohr. [`tests/reference/forces/manifest.json`](tests/reference/forces/manifest.json).
+
+| 힘 검사 | 최대 차이 (Ha/Bohr) | 참조 |
+|---|---:|---|
+| Ewald | 8.06e-08 | 에너지 유한 차분 |
+| 고정 국소 | 8.16e-09 | 에너지 유한 차분 |
+| 고정 비국소 | 5.36e-07 | 에너지 유한 차분 |
+| 수렴된 국소 + 비국소 | 3.05e-08 | 총에너지 유한 차분 |
+| NLCC 조합 | 5.77e-08 | 총에너지 유한 차분 |
+| PBE + NLCC 조합 | 5.73e-08 | 총에너지 유한 차분 |
+| 유한 온도 | 2.70e-08 | 자유 에너지 유한 차분 |
+| 독립 국소 + Ewald | 5.44e-08 | 두 번째 스칼라 에너지 재구현, 유한 차분 |
+| 자기모멘트가 없는 스핀 축소 | 9.92e-16 | 비편극 엔진 |
+
+분해된 MgO 알짜 힘의 최대 성분: 3.40e-09 Ha/Bohr(상한 1e-08). 같은 manifest의 실제 파일 결과:
+
+| 재료 | 힘 대 유한 차분 (Ha/Bohr) | 합산한 수치 불확도 (Ha/Bohr) |
+|---|---:|---:|
+| Si | 5.43e-09 | 5.55e-07 |
+| MgO | 2.81e-08 | 3.11e-05 |
+
+불확도는 SCF, cutoff, FFT 격자 검사를 포함하며 도함수 오차가 아닙니다. 두 합 모두 실제 힘 상한 1e-04 Ha/Bohr의 삼분의 일보다 작습니다. 이 결과로 의사퍼텐셜 이식성이 확립되지는 않습니다. 저장된 실행은 strict 인증 상태를 썼으며, ADR 0043 이후로는 고정점 검증을 통과한 standard 상태(기본 경로)에서도 힘을 계산하고, 항상 완전한 NC 도함수를 씁니다. DFT+U 힘은 미지원입니다. 스핀과 유한 온도 힘은 엔진/CLI에 있으며, ASE 어댑터는 Gamma/비편극에 머물러 있습니다. [힘 범위](docs/validation/forces.md). QE와의 비교는 대기 중입니다.
+
+Mac 비용 관찰(사례당 샘플 하나, 성능 채택 판정 아님): [`tests/reference/forces/cost.json`](tests/reference/forces/cost.json).
+
+| 사례 | SCF (s) | 힘 계산 (s) | 힘 / (SCF + 힘) |
+|---|---:|---:|---:|
+| si8 | 2.554 | 1.008 | 28.30% |
+| k444s | 2.439 | 0.298 | 10.88% |
+
+### 이온 완화: 셀을 고정하고 원자를 움직이기
+
+BFGS/FIRE를 직교좌표 제약과 함께 쓸 수 있습니다. 독립적인 스칼라 에너지 훑기와 비교하면, 압축/인장된 합성 시작점이 주기 최솟값에 6.04e-10 Bohr 이내로 도달합니다. 이는 주기 모형이지 고립 분자나 전역 최솟값 증명이 아닙니다. Warm SCF와 새 SCF의 에너지 차이는 최대 5.55e-16 Ha입니다. ASE BFGS와 CLI BFGS의 차이는 3.62e-07 Bohr와 7.77e-16 Ha입니다. ASE는 BAANDI 힘을 쓰는 독립 최적화기이지 다른 DFT 코드가 아닙니다. [`tests/reference/relaxation/manifest.json`](tests/reference/relaxation/manifest.json).
+
+Gamma만 쓴 Si는 이상적인 다이아몬드 결합으로 돌아옵니다. 5단계 뒤 최종 원자 분수 좌표 (0.249999999984, 0.249999999987, 0.249999999983), 자유 힘 최댓값 5.57e-11 Ha/Bohr. 예전 legacy 드라이버로 채택된 경계 뒤에서 재시작하면 4단계 고정 시험 사례에서 완전한 출력 파일이 바이트 단위로 같습니다. [`tests/reference/relaxation/logs/cli-all.log`](tests/reference/relaxation/logs/cli-all.log); [`tests/reference/relaxation/manifest.json`](tests/reference/relaxation/manifest.json).
+
+MgO 주의점: Gamma만 쓴 모형은 이상적인 암염 구조에서 벗어나 완화됩니다. 새 SCF 스칼라 에너지 훑기는 이상적인 위치에서 음의 곡률 -0.08178 Ha/Bohr^2를 찾으며, 이는 벌크 구조 자격 검증이 아닙니다. [`tests/reference/relaxation/mgo-curvature.json`](tests/reference/relaxation/mgo-curvature.json). CLI 스핀 편극 또는 유한 온도 완화는 미지원이며, 비편극 고정 점유만 됩니다(저장된 실행은 strict, 기본 실행은 standard 경로에서 단계마다 검증, ADR 0043). [완화 범위](docs/validation/relaxation.md). QE와의 비교는 대기 중입니다.
+
+![Si relaxation force history](docs/img/relaxation-forces.svg)
+
+### 응력: 셀 변형과 대조
+
+인장을 양수로 하는 응력은 원자 분수 좌표와 평면파 지표 집합을 고정한 채 에너지(유한 온도에서는 자유 에너지)를 미분합니다. 이는 유한 기저 도함수를 확인하는 것이지 cutoff 수렴을 확인하는 것이 아닙니다. 변형 간격: 0.002, 0.001, 0.0005. [`tests/reference/stress/validation.json`](tests/reference/stress/validation.json).
+
+변형 에너지 유한 차분과 비교한 개별 항(저장된 가장 작은 간격에서의 최댓값): [`tests/reference/stress/physics-terms.log`](tests/reference/stress/physics-terms.log).
+
+| 항 | 차이 (Ha/Bohr^3) |
+|---|---:|
+| 운동 에너지 | 4.37e-10 |
+| Ewald (배경 포함) | 5.32e-11 |
+| 비국소 | 2.34e-08 |
+| 국소 | 2.45e-10 |
+| Hartree | 1.20e-11 |
+| NLCC core | 5.78e-10 |
+| XC metric (LDA/PBE/스핀) | 3.33e-10 |
+
+합성 총응력 사례 10개(비틀린 셀/slab, 국소/비국소, NLCC, PBE, 스핀, 유한 온도)에서 최종 변형 오차의 최댓값은 1.30e-09 Ha/Bohr^3이고, 원시 반대칭 노름의 최댓값은 8.57e-20 Ha/Bohr^3입니다. BAANDI 에너지를 쓴 ASE 3.26.0의 독립 수치 변형 oracle과의 차이는 3.67e-10 eV/Angstrom^3입니다. [`tests/reference/stress/validation.json`](tests/reference/stress/validation.json).
+
+실제 파일 결과는 수렴된 재료 응력으로서는 **판단 불가**로 남아 있습니다. 변형 오차가 작다고 cutoff/k/격자 불확도가 없어지지 않습니다. 같은 근거 파일:
+
+| 사례 | 변형 오차 (Ha/Bohr^3) | 수치 불확도 (Ha/Bohr^3) | 상태 |
+|---|---:|---:|---|
+| Si-a10.2612 | 1.06e-09 | 1.14e-03 | 판단 불가 |
+| Si-a10.6 | 7.45e-10 | 9.24e-04 | 판단 불가 |
+| MgO-a7.96 | 5.93e-09 | 2.22e-03 | 판단 불가 |
+
+별도의 등방 Pulay 추정은 cutoff 민감도를 잽니다. 그 두 단계 퍼짐은 오차 한계가 아니고, 비등방 수렴을 확립하지 않으며, 해석적 텐서에 몰래 더해지지 않습니다. 저장된 실행은 strict 인증 상태를 썼으며, ADR 0043 이후로는 고정점 검증을 통과한 standard 상태에서도 응력을 계산합니다(기본 경로. 응력 입력의 기본값은 5e-11 Ha, 잠정). [응력 범위](docs/validation/stress.md). QE와의 비교는 대기 중입니다.
+
+Mac 비용 관찰, 사례당 켬/끔 한 쌍. 해석적 시간에는 힘 기반 사전 조건 검사가 포함되며, Pulay 훑기는 별도입니다. [`tests/reference/stress/cost.json`](tests/reference/stress/cost.json).
+
+| 사례 | SCF (s) | 해석적 응력 (s) | 응력 / (SCF + 응력) | Pulay 훑기 (s) | 추가 SCF |
+|---|---:|---:|---:|---:|---:|
+| si8 | 2.553 | 3.585 | 58.41% | 8.745 | 3 |
+| k444s | 2.460 | 1.982 | 44.61% | 8.533 | 3 |
+
+### 셀 완화
+
+드라이버 출처: 아래에 저장된 합성 및 등방 Si/MgO 재구성+다듬기 결과는 예전 legacy 드라이버를 썼으며, 새 reference 드라이버 측정이 아닙니다.
+
+합성 검사는 완화된 격자 상수를, 격자 상수에 따른 에너지를 독립적으로 촘촘히 훑어 포물선을 맞춘 결과(가한 압력에서는 엔탈피)와 비교합니다. 최대 상대 차이: 9.24e-07. 정방정에서 입방정으로의 복귀: 축 상대 차이 1.46e-07. 힘/응력을 합친 기울기를 SCF 엔탈피 방향 유한 차분과 대조합니다(켤레성): 상대 오차 5.85e-10. 재시작: 같은 빌드에서 출력 파일이 바이트 단위로 같습니다. 이는 셀 최적화기 이어가기이지 전자 계산의 정확한 이어가기가 아닙니다. [`tests/reference/relaxation/cell/validation.json`](tests/reference/relaxation/cell/validation.json).
+
+실제 재료 계산은 PseudoDojo PBE Si와 MgO를 씁니다. 다음 고정 기저 실행은 각 시작점에서 고른 평면파 지표를 유지하며, 최종 압력은 명목 cutoff로 다시 지은 기저로 다시 계산합니다. 격자 상수는 관용적인 입방 길이입니다. [`tests/reference/relaxation/cell/real-followup/real-validation.json`](tests/reference/relaxation/cell/real-followup/real-validation.json).
+
+| 재료 | Cutoff (Ha) | 이동 메시 | 시작 (Bohr) | 완화된 격자 (Bohr) | 재구성 후 최종 압력 (Ha/Bohr^3) |
+|---|---:|---|---:|---:|---:|
+| Si | 30 | 4x4x4 | 10.054800 | 10.33446059930 | 3.715e-08 |
+| Si | 30 | 4x4x4 | 10.465200 | 10.33451495242 | -1.028e-08 |
+| Si | 40 | 4x4x4 | 10.054800 | 10.33435486116 | -1.130e-08 |
+| Si | 40 | 4x4x4 | 10.465200 | 10.33435263854 | -9.360e-09 |
+| MgO | 50 | 3x3x3 | 7.791000 | 8.03684243825 | 1.758e-07 |
+| MgO | 50 | 3x3x3 | 8.109000 | 8.03699649487 | -1.158e-07 |
+| MgO | 60 | 3x3x3 | 7.791000 | 8.03704564414 | -2.224e-07 |
+| MgO | 60 | 3x3x3 | 8.109000 | 8.03691490880 | 2.479e-08 |
+
+이 고정 기저 최솟값의 cutoff 의존성(높은 cutoff 값에서 낮은 cutoff 값을 뺀 것):
+
+| 재료 | 시작 / 명목 격자 | 격자 변화 (Bohr) |
+|---|---:|---:|
+| Si | 0.98 | -1.057e-04 |
+| Si | 1.02 | -1.623e-04 |
+| MgO | 0.98 | 2.032e-04 |
+| MgO | 1.02 | -8.159e-05 |
+
+시작 셀이 다르면 서로 다른 고정 평면파 집합과 FFT 격자를 고르게 됩니다. 셀이 변형될 때 이들은 서로 다른 유효 cutoff를 고정하므로, 서로 다른 유한 기저 에너지를 최소화합니다. 고정 기저만 쓴 MgO 시작점 비교는 두 cutoff 모두에서 원래 추정한 격자 허용오차를 넘었으며, 최적화기 잔차가 작다는 것만으로는 이를 해결할 수 없습니다. 후속 작업은 기저를 주기적으로 다시 짓고, 채택된 구조에서 새 기저로 다듬기 주기를 시작합니다. 원래 허용오차와 고정 기저만 쓰는 기본값은 그대로 둡니다. 아래의 N은 이온 이동 단위로 요청한 재구성 간격입니다. [`tests/reference/relaxation/cell/rebuild-followup/validation.json`](tests/reference/relaxation/cell/rebuild-followup/validation.json).
+
+| 재료 | Cutoff (Ha) | 고정 기저 시작점 간 차이 (Bohr, 절댓값) |
+|---|---:|---:|
+| Si | 30 | 5.435e-05 |
+| Si | 40 | 2.223e-06 |
+| MgO | 50 | 1.541e-04 |
+| MgO | 60 | 1.307e-04 |
+
+| 재료 | Cutoff (Ha) | N | 시작 / 명목 격자 | 다듬기 주기 | 완화된 격자 (Bohr) | 재구성 후 최종 압력 (Ha/Bohr^3) |
+|---|---:|---:|---:|---:|---:|---:|
+| MgO | 50 | 3 | 0.98 | 2 | 8.03693534348 | -3.300e-11 |
+| MgO | 50 | 3 | 1.02 | 2 | 8.03693533091 | -9.214e-12 |
+| MgO | 50 | 5 | 0.98 | 2 | 8.03693534985 | -4.507e-11 |
+| MgO | 50 | 5 | 1.02 | 2 | 8.03693535277 | -5.059e-11 |
+| Si | 30 | 3 | 0.98 | 2 | 10.33450308919 | 7.043e-11 |
+| Si | 30 | 3 | 1.02 | 2 | 10.33450315744 | 1.087e-11 |
+| Si | 30 | 5 | 0.98 | 2 | 10.33450310470 | 5.690e-11 |
+| Si | 30 | 5 | 1.02 | 2 | 10.33450306434 | 9.212e-11 |
+
+| 재료 | Cutoff (Ha) | N | 재구성 + 다듬기 시작점 간 차이 (Bohr, 절댓값) |
+|---|---:|---:|---:|
+| MgO | 50 | 3 | 1.257e-08 |
+| MgO | 50 | 5 | 2.919e-09 |
+| Si | 30 | 3 | 6.825e-08 |
+| Si | 30 | 5 | 4.036e-08 |
+
+다듬기 뒤 재구성 후 최종 압력 크기의 최댓값: 9.212e-11 Ha/Bohr^3(바꾸지 않은 허용오차 1e-07 Ha/Bohr^3). 이는 명시된 이동 메시에서의 등방 완화를 검증한 것이지, 이동 메시에서 전체 대칭을 보존하는 전체 텐서 완화를 검증한 것이 아닙니다. cutoff 수렴은 주장하지 않습니다. 실험이나 다른 코드와의 비교는 없으며, QE와의 비교는 대기 중입니다. [사용법](docs/user/cell-relaxation.md)과 [검증 범위](docs/validation/cell-relaxation.md)를 보세요.
+
+### Legacy v1 체크포인트/재시작 동등성(합성 시험 사례)
+
+드라이버: 예전 legacy/oracle 경로, checkpoint v1. 참조: 같은 빌드에서 중단 없이 돈 BAANDI 엔진. 메모리 재시작 비교 162건과 바이너리 파일 재시작 비교 18건이 에너지, 밀도, 궤도, 과학적 반복 이력, 인증서를 비트 단위로 보존합니다(벽시계 시간 제외). 시험 사례는 입방 Gamma, k점 네 개, 원소 두 종류의 비틀린 셀을 다루며, Linear/Pulay/KerkerPulay, 요청 스레드 [1, 4]를 씁니다. 다른 혼합기로 warm start한 경우 최대 에너지 차이는 8.22e-15 Ha입니다(채택 기준: 1e-10 Ha). 일시정지된 런타임/감사 복원과 프로세스를 넘는 CLI 재시작도 통과합니다. 이는 legacy v1 결과이며 v2 런타임 감사 복원의 근거가 아닙니다. 이는 자기 동등성 검사이지 QE 비교나 빌드를 넘는 재시작 약속이 아닙니다. [형식, 명령, 한계](docs/checkpoint-format.md)와 [저장된 근거](tests/reference/checkpoint/results.json)를 보세요.
+
+### Legacy self-healing SCF: 오프라인 예산 회복
+
+드라이버: 예전 legacy/oracle 런타임(P11). 이온 두 개의 합성 Gamma 시험 사례. 참조는 같은 빌드에서 1000회 반복 예산으로 새로 돌려 인증받은 BAANDI 실행입니다(QE 아님). 네 실행 모두 두 번씩 반복했으며, 정규화된 수치 결과와 모든 최종 밀도/궤도 배열이 재실행에서 비트 단위로 같습니다. 규칙 기반 회복과 기록된 에이전트 회복도 참조와 비트 단위로 같습니다. 네트워크나 LLM은 필요 없습니다.
+
+| 갈래 | 수렴 | 반복 수 | 인증된 에너지 (Ha) | 참조 대비 오차 (Ha) | 적용 / 거부 |
+|---|---|---|---|---|---|
+| reference | True | 30 | -4.684561184277879 | 0.0e+00 | 0 / 0 |
+| baseline | False | 1 | — | — | 0 / 0 |
+| rules | True | 30 | -4.684561184277879 | 0.0e+00 | 1 / 0 |
+| agent | True | 30 | -4.684561184277879 | 0.0e+00 | 1 / 1 |
+
+채택 기준은 1e-10 Ha이며, 잘못된 beta=1.1 요청은 상태를 바꾸지 않고 거부됩니다. 이는 초기 예산 수리와 결정론적 제어를 증명할 뿐, 수치 불안정 치유, 속도 향상, 일반적인 회복 기본값, 전역 바닥 상태를 증명하지 않습니다. reference 예산 회복도 확립하지 않으며, reference 런타임은 예산 연장을 거부합니다. `scripts/demo_self_healing.sh`로 [재현하고 출처를 살펴보세요](docs/demos/self-healing-scf.md#executed-p11e-demo).
+
+### Reference checkpoint v2: 별도의 이어가기 근거
+
+저장된 R8B 보고서 상태: **BLOCKED** (2026-11-25T07:24:14.618837+00:00). 소스 상태: 커밋되지 않은 구현. v2 explain 래퍼 소유권 확장은 대기 중. 참조: 같은 시험 사례, 빌드, 스위치, rank 수로 중단 없이 돈 독립 BAANDI 궤적. QE 주장 없음, rank 간 비트 동일성 주장 없음. [`tests/reference/checkpoint/reference-v2-results.json`](tests/reference/checkpoint/reference-v2-results.json).
+
+| 이어가기 검사 | 비트 동일 비교 / 저장된 비교 | 수렴한 행렬 사례 | 추가 사례 |
+|---|---:|---:|---:|
+| 메모리 | 32 / 32 | 27 | 5 |
+| 바이너리 파일 | 32 / 32 | 27 | 5 |
+
+합성 Gamma, 이동 k 메시, 원소 두 종류의 비틀린 셀 시험 사례. rank [1, 3, 8], 스레드 1. 결정론적 collective 시뮬레이터이며 물리적 MPI 실행은 없습니다. 전자 계산 보충: 시뮬레이션 rank 3에서 통과한 FermiDirac, FixedSpin 사례 4개, 예산 2 map. 두 map 소진만 다룹니다. 더 긴, 이어받은 전자 하나짜리 FD 시험 사례는 체크포인트 전에 음의 혼합 XC 밀도를 거부합니다. 허용오차/기본값 변경은 없습니다. 프로세스를 넘는 재시작 동일성: True. explain 검사 통과: False. 저장된 작업공간 관문에는 실패 1건이 있습니다: checkpoint_v2 프로세스 간 explain이 v2 근거 디코딩에 성공한 뒤 inspect.rs의 legacy 디코더를 호출합니다.
+
+Reference `restart`는 일반 결과 파일이나 또 다른 정확한 이어가기가 아니라 ResultExport 컨테이너와 경로 안내 보조 파일을 씁니다. v2는 런타임 감사 상태를 복원하지 않으며, 정책 변경 뒤의 체크포인트는 미지원입니다. warm v2 가져오기, coarse-ladder/외부 seed 이어가기, 종료 시점의 정확한 캡처는 여전히 불가합니다. 이 검사들은 물리적 MPI 전송, rank 간 비트 동일성, 빌드 간 호환성을 확립하지 않습니다. [형식과 현재 한계](docs/checkpoint-format.md)를 보세요.
+
+### Reference 런타임: 관찰과 제어 근거
+
+참조: 같은 빌드의 일반 reference 드라이버. 합성 시험 사례이며 QE 참조는 없습니다. rank 범위: 엔진 테스트는 시뮬레이션 rank 1/3, CLI 하위 프로세스 테스트는 rank 하나. 관찰 기록 16 / 16이 동일성을 유지하며, 일시정지/재개와 검증 끔/켬을 포함합니다. 개수에는 rank별 기록이 포함됩니다. 보고서에는 정책 재실행 기록 8건과 취소 기록 4건도 있습니다. [`tests/reference/runtime/generated/reference-results.json`](tests/reference/runtime/generated/reference-results.json).
+
+저장된 기준선 비교(reference 드라이버, QE 아님):
+
+| 사례 | 반복 수 | 에너지 차이 (Ha) | 밀도 |
+|---|---:|---:|---|
+| gamma | 7 | 0.00e+00 | 동일 |
+| k222s | 7 | 0.00e+00 | 동일 |
+| k222 | 7 | 0.00e+00 | 동일 |
+
+기준선: `docs/performance/baseline-reference.json`, 3회 반복, 스레드 1. 복합 정책 기록은 수렴 동일성 결과뿐 아니라 일치하는 수치 거부도 남겨 둡니다. CLI 에이전트 엔드포인트 상태: 사용 불가(Operation not permitted (os error 1)). 소켓 쌍 테스트는 별도입니다. reference 예산 연장 회복은 미지원이며, 저장된 self-healing 기록은 legacy 예산 정책을 거부하고 회복을 주장하지 않습니다. 네이티브 MPI 시간 측정이나 수치 불안정 치유는 확립되지 않았습니다. 이 런타임 근거는 v2 런타임 감사 복원을 확립하지 않습니다. [런타임 계약](docs/design/reference-scf.md#runtime-control)을 보세요.
+
+### Materials Project 구조 대 Quantum ESPRESSO 7.6
+
+캠페인: MPQE gen66(Materials Project 구조 대 Quantum ESPRESSO 7.6). BAANDI 커밋 `fb419f49`, 2026-11-27. 참조: dev08에서 실행한 Quantum ESPRESSO 7.6, QE는 MPI 8 rank. PseudoDojo norm-conserving PBE 의사퍼텐셜. Materials Project 항목마다 구조 하나(MPQE 01-30, 09는 건너뜀). BAANDI는 검증, 힘, 응력을 켜고 각각 한 번씩 실행했습니다. 출처: dev08 /data/sig-dft/mpqe/RESULT-gen66.md에서 전달받음. 이 파일을 쓸 때 Mac에서 dev08에 접속할 수 없었습니다. 근거 [`tests/reference/mpqe/gen66-summary.json`](tests/reference/mpqe/gen66-summary.json).
+
+항목 29개, 비교 행 40개, 검증 통과 40개, 표시된 것 0개, 실패 0개.
+
+| 모든 행에서의 최대 절대 차이 | 값 | 항목 |
+|---|---:|---|
+| 원자당 자유 에너지 (Ha) | 7.2e-06 | Au |
+| 힘 성분 (Ha/Bohr) | 5.5e-05 | Na4IrO4 |
+| 응력 성분 (Ha/Bohr^3) | 2.8e-07 | |
+| Fermi 에너지 (eV) | 5.0e-05 | |
+| 밴드 갭 (eV) | 5.5e-05 | |
+
+![Wall time ratio per entry](docs/img/mpqe-wall-ratio.svg)
+
+벽시계 시간은 참고용이며, k 집합이 같은 항목만 비교합니다(29개 중 26개. 13 Ti2MnIr, 23 NaCl, 26 LiAlGe는 QE가 자기 허용오차에서 더 작은 대칭 군을 찾아 k 집합이 달라지므로 제외). 합계: BAANDI 2335.2 s 대 QE 2004.8 s (x1.165). BAANDI 내역: 검증 179.1 s(QE에는 없음), SCF만 약 1995.7 s 대 QE electrons 1875.4 s, 힘 48.1 s와 응력 98.5 s 대 QE 힘과 응력 74.6 s. 항목별 비율은 0.82에서 1.95 사이이며, Si, B, Na4IrO4에서는 BAANDI가 더 빠릅니다. 항목 02, 16, 17, 20, 21, 22, 27, 29는 QE의 k 집합에 맞추려고 대칭 허용오차 1e-7을 썼습니다. 한계: 한 번씩 실행, 검증을 포함한 BAANDI 전체 실행을 QE 최적 구성이 아닌 QE 기본 배치와 비교함. 속도 목표는 검증을 끈 실행을 QE 최적 배치와 비교해 따로 판단합니다. 구조와 의사퍼텐셜은 Materials Project 항목 한 묶음이며, 일반적인 정확도 보장이 아닙니다.
+
+<a id="rpa-building-blocks-many-bands-dielectric-constant-correlation-energy"></a>
+### RPA 구성 요소: 많은 밴드, 유전 상수, 상관 에너지
+
+[RPA/cRPA 계획](docs/roadmap/rpa-crpa-plan.md)의 R1에서 R3 단계로, 각각 dev08에서 같은 조건(셀, 의사퍼텐셜 파일, cutoff, FFT 격자, k 메시, 밴드)으로 독립 코드를 실제로 돌린 결과와 비교합니다. 메시와 cutoff는 oracle 비교용 설정이며 수렴된 재료 값이 아닙니다. 절차: [R1](tests/reference/response/r1/README.md), [R2](tests/reference/response/r2/README.md), [R3](tests/reference/response/r3/README.md).
+
+**R1, Quantum ESPRESSO(PWSCF v.7.6)와 비교한 많은 밴드의 NSCF 고유값** (`pw.x` nscf, cg, `nbnd` = N_b + 8, 처음 N_b개 비교. 첫 k의 VBM에서 일정한 오프셋 하나를 뺌). 관문 2e-5 Ha. [`tests/reference/response/r1/dev08-2026-11-27/summary.json`](tests/reference/response/r1/dev08-2026-11-27/summary.json).
+
+| 사례 | k점 | 밴드 | 정렬 후 최대 차이 (Ha) | 오프셋 (Ha) | 평면파 개수 | 상태 |
+|---|---:|---:|---:|---:|---|---|
+| si2-444 | 64 | 400 | 2.32e-06 | -2.07e-06 | 모든 k에서 같음 | 통과 |
+| si2-888 | 512 | 400 | 2.32e-06 | -2.07e-06 | 모든 k에서 같음 | 통과 |
+| lif-222 | 8 | 40 | 8.05e-06 | +6.33e-06 | 모든 k에서 같음 | 통과 |
+| aln-222 | 8 | 80 | 7.84e-06 | +7.25e-06 | 모든 k에서 같음 | 통과 |
+| si2-skewed-222 | 8 | 60 | 2.34e-06 | +8.38e-08 | 모든 k에서 같음 | 통과 |
+
+**R2, Yambo 5.3.0 및 ABINIT 10.8.3과 비교한 정적 유전 상수 eps_inf (omega = 0, q -> 0, RPA)**. Yambo와 ABINIT는 Gamma에서 k+G = 0 비국소 속도 항을 버립니다(Yambo는 [V_NL, r]의 k+G = 0 평면파 전체를, ABINIT는 그 l = 1 기울기를). BAANDI는 이 항이 정확한 dH/dk의 일부이므로 유지합니다(k = 0에서의 유한 차분 증명, R2-GAMMA-VEL). 그래서 조건을 맞춘 비교에서는 BAANDI의 진단용 속도 스위치로 Yambo에 대해 `no-g0-all`, ABINIT에 대해 `no-g0`을 쓰고, 기본값 `full`의 값은 BAANDI의 결과로 따로 적습니다. 관문은 국소장(LF)을 넣은 경우와 뺀 경우 모두, 모든 대각 성분에서 상대 0.5 %. [`tests/reference/response/r2/dev08-2026-11-28/summary.json`](tests/reference/response/r2/dev08-2026-11-28/summary.json); Yambo와 `full`로 한 첫 실행: [`tests/reference/response/r2/dev08-2026-11-27/summary.json`](tests/reference/response/r2/dev08-2026-11-27/summary.json).
+
+| 사례 | N_G | 밴드 | BAANDI 기본 eps_inf LF 포함 / LF 제외 | `full` 대 Yambo (최대 상대) | `no-g0-all` 대 Yambo (최대 상대) | `no-g0` 대 ABINIT (최대 상대) | 조건 맞춘 관문 |
+|---|---:|---:|---|---:|---:|---:|---|
+| si2-444 | 65 | 100 | 22.6813 / 24.8945 | 1.1e-05 | 8.0e-06 | 실행 안 함 | 통과 |
+| c2-444 | 27 | 100 | 7.1525 / 7.4393 | 4.3e-05 | 6.9e-06 | 실행 안 함 | 통과 |
+| lif-444 | 27 | 60 | 1.9988 / 2.0893 | 3.2e-03 | 1.9e-05 | 5.0e-05 | 통과 |
+| aln-444 | 67 | 120 | 4.5744 / 4.5431 ; 4.9347 / 4.9010 | 5.2e-03 | 1.3e-05 | 1.4e-05 | 통과 |
+| si2-888 | 65 | 100 | 13.4268 / 14.8668 | 1.8e-05 | 실행 안 함 | 실행 안 함 | 통과 (`full`만) |
+
+AlN: LF 포함 xx = yy / zz ; LF 제외 xx = yy / zz. ABINIT는 Si.pz-vbc.UPF를 읽지 못해 LiF와 AlN에서만 실행했습니다(작은 q 방향을 따라 출력된 eps, 4에서 5자리. BAANDI 텐서는 그 방향으로 사영). `full`의 차이(LiF 3.2e-03, AlN 5.2e-03)는 이런 거친 메시(Gamma 가중치 1/64, 1/48)에서 oracle들이 Gamma를 다루는 방식 때문이지 BAANDI 오류가 아니며, oracle에 맞추려고 조정한 것은 없습니다. BAANDI 단독: MPI rank 2/4/8 대 1의 차이는 상대 최대 6.2e-14, Chebyshev 대 조밀 밴드 차이는 7.0e-10.
+
+**R3, ABINIT 10.8.3과 비교한 RPA 상관 에너지(ACFDT)** (`gwrpacorr`, nfreqim 32. BAANDI `[rpa] response_sphere = "G"`, 모든 q에 대해 v = 4 pi/|q+G|^2인 |G| 구 하나, 각 메시 q를 첫 번째 영역 상으로 옮김, ABINIT 규약). q = 0 항은 따로 보고합니다. 두 코드는 Coulomb 특이점을 다르게 다룹니다(BAANDI: 방향에 대해 평균한 k.p head와 wings. ABINIT: 보조 함수, `gw_icutcoul` 6. 다른 선택지 3/7/16은 Si q = 0 항을 최대 0.5 % 바꿈). 관문: 조건을 맞춘 각 cutoff에서 유한 q 합이 1 meV/atom 이내. 여기서 Si는 PseudoDojo 파일을 씁니다(ABINIT가 Si.pz-vbc를 읽지 못함). [`tests/reference/response/r3/dev08-2026-11-28/summary.json`](tests/reference/response/r3/dev08-2026-11-28/summary.json).
+
+| 사례 | E_cut^chi (Ha) | 밴드 | BAANDI E_c (Ha/cell) | ABINIT E_c (Ha/cell) | 유한 q 합 차이 (meV/atom) | 단일 q 최대 차이 (meV/atom) | q = 0 항 차이, 가중치 1/N_q (meV/atom) | 유한 q 관문 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| si2-dojo-444 | 6 | 181 | -0.437579 | -0.429884 | -0.004 | 0.003 | -104.69 | 통과 |
+| si2-dojo-444 | 8 | 283 | -0.445863 | -0.438168 | -0.006 | 0.003 | -104.69 | 통과 |
+| si2-dojo-444 | 10 | 411 | -0.450043 | -0.442348 | -0.010 | 0.003 | -104.69 | 통과 |
+| si2-dojo-444 | 12 | 537 | -0.452143 | -0.444447 | -0.014 | 0.004 | -104.69 | 통과 |
+| lif-444 | 4 | 51 | -0.224771 | -0.224094 | -0.065 | 0.021 | -9.15 | 통과 |
+| lif-444 | 5 | 59 | -0.251487 | -0.250803 | -0.062 | 0.025 | -9.25 | 통과 |
+| lif-444 | 6 | 65 | -0.265058 | -0.264370 | -0.063 | 0.023 | -9.30 | 통과 |
+| lif-444 | 8 | 113 | -0.340970 | -0.340265 | -0.063 | 0.021 | -9.53 | 통과 |
+| c2-444 | 4 | 27 | -0.354100 | -0.349503 | +0.273 | 0.112 | -62.82 | 통과 |
+| c2-444 | 5 | 51 | -0.430747 | -0.426086 | -0.005 | 0.011 | -63.42 | 통과 |
+| c2-444 | 6 | 59 | -0.448918 | -0.444247 | +0.037 | 0.055 | -63.59 | 통과 |
+| c2-444 | 8 | 65 | -0.456849 | -0.452174 | +0.010 | 0.004 | -63.61 | 통과 |
+
+따라서 전체 E_c의 차이는 오직 q = 0 항에서 옵니다. 이는 메시가 촘촘해지면 사라지는 규약 차이입니다. 더 촘촘한 q 메시에서의 Si(PseudoDojo, 6 Ha, 두 코드 모두 4x4x4에서 SCF):
+
+| q 메시 | N_q | BAANDI E_c (Ha/cell) | ABINIT E_c (Ha/cell) | 차이 (meV/atom) | 차이 x N_q (Ha/cell) |
+|---|---:|---:|---:|---:|---:|
+| 4x4x4 | 64 | -0.437579 | -0.429884 | -104.7 | -0.492 |
+| 6x6x6 | 216 | -0.436348 | -0.434740 | -21.9 | -0.347 |
+| 8x8x8 | 512 | -0.436708 | -0.436060 | -8.8 | -0.332 |
+
+![RPA q=0 convergence](docs/img/rpa-q0-convergence.svg)
+
+차이 x N_q는 약 -0.33 Ha/cell로 다가가므로, 남은 차이는 1/N_q로 줄어듭니다. 즉 순수한 q = 0 규약 차이입니다(6x6x6과 8x8x8의 ABINIT q = 0 항은 전체에서 BAANDI의 유한 q 부분을 빼서 추정). ABINIT의 진동수 격자(nfreqim 16/32/64)는 E_c를 0.001 meV/atom보다 적게 바꿉니다(Si, 6 Ha). BAANDI 단독: MPI rank 2/4/8 대 1의 E_c 차이는 1.0e-13 Ha 이내(관문 1e-09 Ha. Si.pz-vbc, 4 Ha, 4x4x4). 아직 확인하지 않은 것: cutoff 외삽 값, 분자, 스핀 사례(이후 R3 항목). 규약: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
+
+그 밖의 검증 결과: PBE(xcx)는 발표된 닫힌 형식과 2e-16 Ha까지 일치하고 LDA 경로는 비트 단위로 그대로입니다. Gamma에서의 k점 엔진은 이전 밀도를 비트 단위로 재현합니다. `uom`을 통한 단위 변환과 산술 입력 수식은 실제 Si 밀도를 비트 단위로 바꾸지 않습니다. 빠른 관문(`scripts/check.sh`)과 Python 회귀 테스트가 통과합니다. 결과는 검증된 구현이 끝날 때마다 여기에 추가됩니다.
+
+<!-- translated-validation:end -->
+
+## 아키텍처 철학
+
+- **성능보다 물리가 먼저.** 수치적 정확성과 물리적 일관성을 최적화보다 먼저 확립하며, 모든 최적화는 측정하고 기록합니다.
+- **명시적인 과학 규약.** 단위, 부호, 좌표계, 경계 조건, 수치적 가정을 문서로 남깁니다.
+- **불필요한 추상화 없는 모듈성.** 구성 요소는 각각 독립적으로 시험하고 교체할 수 있습니다.
+- **의존하지 않는 상호 운용성.** AI 에이전트를 포함한 외부 소프트웨어는 DFT 핵심부 밖에서 잘 정의된 인터페이스로 연결됩니다.
+- **관찰하고 제어할 수 있되, 몰래 하지 않음.** 실행 중인 계산을 바꾸는 모든 것은 타입이 정해지고, 검증되고, 안전 지점에서 적용되고, 기록됩니다.
+- **설계 단계부터 재현성.** 계산은 그것을 이해하고 재현하는 데 필요한 메타데이터를 보존합니다.
+- **숨겨진 물리적 가정 없음.** 서로 다른 전자 상태, 근사, 수렴 한계를 드러내 보입니다.
+- **실리콘 전용 코드가 아닌 범용 코드.** 기본값과 알고리즘은 벤치마크 하나가 아니라 다양한 계에서 얻은 근거로 채택합니다.
+- **개방 형식 우선.** 결과는 표준적이고 널리 읽히는 형식으로, 그리고 기존 코드의 관례가 있으면 그 관례로 씁니다.
+
+## 구현
+
+BAANDI는 **Rust**로 작성되었습니다. 개발과 검증은 Apple Silicon에서 하고, Quantum ESPRESSO와의 비교 검증은 Linux 서버에서 합니다. 기본 빌드는 순수 Rust이며, 선택적 Intel MKL 백엔드는 컴파일 시점에 고르고 재배포하지 않습니다. GPU 백엔드는 설계 주제이지 코드가 아닙니다.
+
+구현은 독립적으로 개발됩니다. 기존 코드는 검증을 위한 과학적 참조로 쓰며, 그 소스는 복사하지 않고, 의사퍼텐셜 파일은 저장소에 포함되지 않습니다.
+
+새로운 물리 정식화는 형식적으로도 확인합니다. Mathlib을 쓰는 Lean 4로 implicit solvation 모형과 grand-canonical 모형의 정확한 항등식(변분 도함수, 연산자 양정치성, 부호 및 극한 경우 규칙)을 증명하고, 각 증명의 가정이 Rust 코드의 어디에 해당하는지 대응표를 둡니다([형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 증명은 수치적 유한 차분 검사와 참조 코드 비교를 보완할 뿐, 결코 대신하지 않습니다.
+
+## AI 지원 개발
+
+BAANDI는 역할이 정해진 AI 지원 워크플로로 개발됩니다. 사람은 과학적 목표, 검증 기준, 아키텍처 방향을 정하고 최종 승인을 합니다. AI 에이전트 하나가 설계자와 검토자 역할을 맡고, 다른 AI 에이전트들은 분리된 브랜치에서 티켓을 구현합니다. 모든 완료 주장은 관문(`scripts/check.sh`)을 실제로 돌려 실제 종료 코드와 수치를 보고하는 방식으로 확인합니다. 티켓, 결정 기록(ADR), 검증 기록, 에이전트 실행 로그는 저장소에 보관합니다.
+
+AI가 만든 코드에도 사람이 쓴 코드와 같은 수준의 정확성, 재현성, 과학적 검증 기준을 적용합니다. AI를 썼다는 사실이 수치적 또는 물리적 정확성의 근거가 되지는 않습니다.
+
+BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한데, 이는 별개의 문제입니다. 앞에서 설명한 제어 가능한 런타임은 에이전트가 계산을 안전하고 감사 가능한 방식으로 다룰 수 있게 해 줍니다.
+
+## 이름
+
+**BAANDI**는 **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces의 약자입니다. 또한 반딧불이를 뜻하는 우리말 *반디*(bandi)에서 영감을 받았습니다. 작은 빛 하나가 보이지 않던 것을 드러낼 수 있습니다. 이 이름에는 기존 워크플로가 놓치는 전자 상태와 계산의 움직임을 비추고, 사람과 에이전트와 수치 방법을 잇겠다는 뜻이 담겨 있습니다.
+
+## 로드맵
+
+1. 평면파 DFT의 기초 구현을 세우고 검증하기(실리콘급 절연체 사례에 대해 완료).
+2. 믿을 수 있는 범용 자기일관 워크플로 완성하기: 견고한 SCF, 성능, 표준 출력 형식, 입력 검사(진행 중: 단일 reference 경로가 Gamma, k 메시, 스핀, Fermi–Dirac을 다루며, Quantum ESPRESSO 대비 속도는 아직 0.90x 목표보다 느림).
+3. 관찰하고 제어할 수 있는 런타임: 단계별 SCF, 이벤트, 체크포인트/재시작, 안전한 정책 변경, SCF 진단, self-healing 시연(문서화된 한계와 함께 구현됨).
+4. 에이전트 및 생태계 인터페이스: MCP 서버, Python/ASE, 외부 수치 솔버 계약(MCP와 Python/ASE는 구현됨, 외부 솔버 계약은 설계 단계).
+5. 물리 기능을 넓히고 에너지, 힘, 응력을 검증하기(힘, 응력, 완화, DFT-D3, RPA 구현됨. cRPA 파라미터를 쓰는 DFT+U는 진행 중. 힘과 응력의 QE 비교는 대기 중).
+6. 체계적인 전자 상태 탐색과 외부 물리 환경과의 결합(implicit solvation과 grand-canonical DFT는 main에 있음. QM/MM과 MLIP 결합은 연구 브랜치에 있음. 상태 탐색은 시작 전).
+7. 고급 수치 방법과 가속 백엔드(평면파/원자궤도 혼합 솔버는 Track C 다음으로 계획. GPU는 설계 주제).
+
+순서는 탐색적이며 구현과 과학적 요구에 따라 바뀔 수 있습니다. 자세한 계획: [docs/roadmap/](docs/roadmap/).
+
+## 기여하기
+
+BAANDI는 초기 단계의 연구용 소프트웨어 프로젝트입니다. 개발은 공개되어 있으며, 이슈와 풀 리퀘스트는 GitHub에 있습니다. [AGENTS.md](AGENTS.md)와 [docs/INDEX.md](docs/INDEX.md)(읽는 순서, 소유 범위, 티켓 형식, 검증 관문)부터 보세요. 기여는 `scripts/check.sh`를 통과해야 하며 검증 근거를 정직하게 유지해야 합니다.
+
+## 라이선스
+
+BAANDI는 [MIT License](LICENSE)로 배포됩니다. 내부 검증에 쓰는 실리콘 의사퍼텐셜은 저장소에 포함되지 않으며 이 라이선스의 적용을 받지 않습니다.
+
+---
+
+*BAANDI: 에이전트와 수치 밀도범함수 인터페이스를 잇고, 하나의 전자 상태 너머의 물질을 탐색합니다.*

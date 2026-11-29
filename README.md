@@ -60,16 +60,28 @@ The current implementation covers:
 - Local and nonlocal Hamiltonian operators
 - Hartree and exchange-correlation potentials (LDA, and PBE through a library)
 - Reference Davidson eigensolvers, Broyden/plain density mixing, default-on fixed-point verification and an energy audit; a feature-gated strict oracle for validation
-- Deterministic multithreading (results identical for every thread count)
-- Validation against Quantum ESPRESSO (see the results below)
+- Deterministic multithreading (results identical for every thread count) and an optional MPI layer with k-point pools
+- Forces, stress, fixed-cell ionic relaxation (BFGS, FIRE, opt-in preconditioned L-BFGS) and variable-cell relaxation
+- Optional Grimme DFT-D3 dispersion through the official simple-dftd3 library
+- Self-consistent implicit solvation (generalized Poisson, linearized Poisson–Boltzmann) and grand-canonical (fixed electrode potential) DFT
+- Response and many-body building blocks: many-band NSCF, dielectric matrices, ACFDT–RPA correlation energy, localized-orbital subspaces, Wannier90 file exchange and an experimental constrained RPA (cRPA)
+- Validation against Quantum ESPRESSO, Yambo and ABINIT (see the results below), and Lean 4 proofs of the exact identities behind the solvation and grand-canonical models
 
-Implemented with documented limits: optional Intel MKL, bands/DOS and standard volumetric outputs, spin/FD, forces/stress and reference runtime. Research/design directions include richer algorithms, electronic-state exploration, external coupling and GPU backends.
+Implemented with documented limits: optional Intel MKL, bands/DOS and standard volumetric outputs, spin/FD, forces/stress, relaxation and reference runtime. Research/design directions include electrostatic QM/MM and MLIP coupling (Track C, research branch), a mixed plane-wave/atomic-orbital solver (Track A), electronic-state exploration and GPU backends.
 
 Current supported workflows and limits are indexed in docs/INDEX.md and ADR 0047; dated evidence retains the implementation that produced it.
 
 ## Development Status
 
 BAANDI remains experimental and needs independent validation for scientific conclusions. In addition to the silicon insulating workflow, it implements limited-validation collinear spin, Fermi–Dirac occupations, forces/stress and unpolarized fixed-occupation relaxation. Free-moment PBE remains unqualified and uses the strict-oracle fallback.
+
+Recent work, 2026-11-26 to 2026-11-30 (details in the tables below and in the linked ADRs):
+
+- **RPA and cRPA.** Many-band NSCF (R1, [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)), dielectric matrices (R2, [ADR 0054](docs/decisions/0054-response-chi0-conventions.md)) and the ACFDT–RPA correlation energy (R3, [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md)) are accepted after real runs of Quantum ESPRESSO, Yambo and ABINIT on dev08 (results below). Stage R4 adds `baandi subspace` (atomic-orbital projection, [ADR 0059](docs/decisions/0059-subspace-atomic-projection.md)), `baandi wannier-export` (Wannier90 files and gauge import, [ADR 0060](docs/decisions/0060-wannier90-file-interface.md)) and `baandi crpa` (constrained RPA slice 1 with a Madelung q = 0 head, [ADR 0063](docs/decisions/0063-crpa-conventions.md)); metals with Fermi–Dirac occupations are supported. The R4 comparisons with QE `projwfc.x`, Wannier90 and RESPACK and the SrVO3 runs are still in progress, so no external cRPA number exists yet.
+- **Relaxation.** The ionic stop rule is the atomic force norm and FIRE uses ASE units ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)); the default SCF threshold inside a relaxation is tied to the force tolerance ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)); an opt-in preconditioned L-BFGS, `method = "precon_lbfgs"` ([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), Proposed), needed fewer evaluations than BFGS on most of the dev08 benchmark cases (see the status table). The symmetry start check no longer rejects clipped symmetric atomic starts.
+- **Implicit solvation and grand-canonical DFT (Track B).** The extensible-DFT program ([decision log](docs/research/extensible-dft/decision-log.md)) merged self-consistent implicit solvation ([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29) and fixed-potential grand-canonical DFT ([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30) into main, each with Lean 4 proofs under `formal/` ([formal verification map](docs/research/extensible-dft/formal-verification-map.md)). Electrostatic QM/MM, subtractive QM/MLIP and DFT-CES coupling (Track C) started on a research branch on 2026-11-30; nothing of it is on main.
+- **Usability.** One entry point: `baandi` runs the job chosen by `[task]` in `input.toml`, writes a `progress.jsonl` stream and `baandi watch` shows a running or finished job ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). Inputs can use a compact `[structure]` table or a POSCAR or extended XYZ file directly. DFT-D3 dispersion ([ADR 0048](docs/decisions/0048-dftd3-dispersion.md)) is an optional build feature.
+- **Speed and generality.** The accelerated reference path now covers k-point meshes, spin and Fermi–Dirac runs (k-point pools under MPI, point-wise k reduction with the full crystal group, faster forces and stress, a verification predictor that is on by default); see [docs/performance/](docs/performance/) and the status table for the measured effect. A Materials Project campaign compared 29 structures with Quantum ESPRESSO 7.6 (results below).
 
 Build instructions, example inputs, how to run the CLI and how the Quantum ESPRESSO comparisons are reproduced are in [docs/getting-started.md](docs/getting-started.md); the full documentation map is [docs/INDEX.md](docs/INDEX.md).
 
@@ -96,6 +108,14 @@ provenance), `density.bin` and `density.json`. Check exit status and verificatio
 exit 3 means budget exhaustion. Existing ordinary run outputs are overwritten.
 The production driver is Reference; the strict oracle is an explicit validation tool.
 
+`baandi` is one program ([CLI](docs/cli.md#running-and-monitoring), ADR 0053). In a directory
+with `input.toml`, a bare `baandi` runs the job chosen by the `[task]` table (`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`);
+the subcommands above stay as aliases. Every job writes `progress.jsonl`, and
+`baandi watch [DIR]` shows its live or final state (`--plain` for a text view).
+The structure can be given as `[system]`, as a compact `[structure]` table, or as a
+POSCAR or extended XYZ file read by the executable (`[structure] file = "POSCAR"`, example 15).
+
 Supply matching NC UPF v2 files from [QE's library](https://www.quantum-espresso.org/pseudopotentials/)
 or [PseudoDojo](https://www.pseudo-dojo.org/); each tutorial names its file and limits.
 No pseudopotentials are distributed. `PSEUDO_DIR` is used by the preparation
@@ -118,6 +138,7 @@ See [UPF support](docs/upf-support.md), [MPI](docs/wiki/mpi.md) and [MKL setup](
 | [12-mpi](examples/12-mpi/) | MPI with the same Si input |
 | [13-strict-oracle](examples/13-strict-oracle/) | Strict oracle for validation |
 | [14-structure-file](examples/14-structure-file/) | Structure file or Materials Project id to input (`baandi-convert`) |
+| [15-poscar-input](examples/15-poscar-input/) | POSCAR read by the executable, selective dynamics as relax constraints |
 
 Each [example](examples/README.md) includes commands, output interpretation and
 an unmeasured laptop runtime estimate. Inputs are validated with synthetic UPFs
@@ -132,11 +153,11 @@ Read more in [getting started](docs/getting-started.md), [CLI](docs/cli.md) and 
 
 Status as of 2026-11-30, written for people who run calculations. Source: `docs/feature-status.json` (this section is generated by `scripts/make_readme_figures.py`).
 
-**You can use it today for:** Total energy, eigenvalues and electron density of insulating periodic systems with LDA or PBE, on Gamma or a k mesh. Reproducible runs: the result files carry hashes, options and the energy audit. Fixed-cell ionic relaxation of unpolarized fixed-occupation systems, including an opt-in preconditioned L-BFGS optimizer. Implicit-solvent and fixed-potential (grand-canonical) runs for the supported unpolarized PBE/LDA sectors.
+**You can use it today for:** Total energy, eigenvalues and electron density of insulating periodic systems with LDA or PBE, on Gamma or a k mesh. Reproducible runs: the result files carry hashes, options and the energy audit. Fixed-cell ionic relaxation of unpolarized fixed-occupation systems, including an opt-in preconditioned L-BFGS optimizer. Implicit-solvent and fixed-potential (grand-canonical) runs for the supported unpolarized PBE/LDA sectors. Experimental response workflows: many-band NSCF, dielectric constants and RPA correlation energies at the tested settings, and localized-orbital projection with Wannier90 file exchange.
 
-**Not available yet:** Validated magnetic and metallic material accuracy; DFT+U for correlated transition-metal oxides. Spin, NLCC and Fermi-Dirac options have limited validation below. Spin-polarized or finite-temperature relaxation in the CLI, DFT+U forces, molecular dynamics, phonons and hybrid functionals.
+**Not available yet:** Validated magnetic and metallic material accuracy; DFT+U for correlated transition-metal oxides; cRPA U/J values are experimental and not yet compared with another code. Spin, NLCC and Fermi-Dirac options have limited validation below. Spin-polarized or finite-temperature relaxation in the CLI, DFT+U forces, molecular dynamics, phonons and hybrid functionals.
 
-**Speed:** Current timing claims use the dated same-model tables and matched-condition protocol in docs/performance/comparison-rules.md and docs/performance/qe-vs-baandi-current.md. The 2026-11-05 relay describes earlier implementations and is not current reference-driver performance. Real-Gamma and MPI paths are implemented. No new speed measurement is supplied by this documentation update.
+**Speed:** Current timing claims use the dated same-model tables and matched-condition protocol in docs/performance/comparison-rules.md and docs/performance/qe-vs-baandi-current.md. The 2026-11-05 relay describes earlier implementations and is not current reference-driver performance. Real-Gamma and MPI paths are implemented. Latest dev08 snapshot, MPI 8 ranks against QE MPI 8 ranks, one run each (2026-11-26, [attempts ledger](docs/performance/attempts-ledger.md)): BAANDI wall over QE wall 1.06x (si64) and 1.09x (si128) with verification off, 1.49x and 1.40x with verification on; the target is 0.90x with verification off.
 
 ### Works today
 
@@ -146,7 +167,7 @@ Status as of 2026-11-30, written for people who run calculations. Source: `docs/
 | Physics | LDA (Perdew-Zunger) and PBE (GGA) | PBE comes from the xcx library; tested against QE on the same pseudopotential. |
 | Physics | Insulators with fixed occupations | Fixed occupations require a sampled band gap. Use the separate Fermi-Dirac option for partial occupations. |
 | k points | Gamma, Monkhorst-Pack grids (shifted or not), explicit k lists | Time reversal and opt-in crystal symmetry reduction; only model-, mesh- and FFT-grid-preserving operations. [Evidence](tests/reference/symmetry/evidence.json). |
-| SCF | Broyden/plain density mixing and reference Davidson | Broyden/plain density mixing and reference Davidson; beta 0.7/history 8, threshold 5e-9 Ha and verification on by default. StrictOracle is an explicit validation route and the temporary G4D fallback. Verified standard is not strict-certified. |
+| SCF | Broyden/plain density mixing and reference Davidson | Broyden/plain density mixing and reference Davidson; beta 0.7/history 8, threshold 5e-9 Ha and verification on by default. StrictOracle is an explicit validation route and the temporary G4D fallback. Verified standard is not strict-certified. Since 2026-11-29 the verification step uses a response predictor by default (GV1; dev08 A/B: failed verification attempts 10 -> 2, median wall ratio 0.986). |
 | Input | One TOML file; units (Ha, Ry, eV, Angstrom, Bohr, ...) and expressions such as 1/4 or 5.43/2 Angstrom | Wrong inputs are rejected with the key path of the problem. |
 | Output | results.json (energies, eigenvalues, convergence history, provenance) and the electron density (binary + metadata) | Every run records input and pseudopotential hashes. |
 | Speed | Thread budget and determinism | Thread budget via [scf] threads = N (default 1); same-build/backend determinism is checked separately from MPI rank-count accuracy. Reference k/spin/FD work is distributed under MPI. |
@@ -166,21 +187,22 @@ Status as of 2026-11-30, written for people who run calculations. Source: `docs/
 | Physics | Atomic forces | NC LDA/PBE, NLCC, fixed spin and Fermi-Dirac, from a verified standard state (default) or a strict certified one; energy finite differences and independent scalar checks. DFT+U forces unsupported; comparison with QE pending. [Evidence](tests/reference/forces/manifest.json). |
 | Physics | Space-group symmetry (k-point reduction, density symmetrization) | Opt-in k-point reduction and density symmetrization; full/reduced, spin and finite-temperature checks. Magnetic spin swaps unsupported; comparison with QE pending. [Evidence](tests/reference/symmetry/evidence.json). |
 | Response | Many-band NSCF, dielectric response and ACFDT–RPA correlation energy | Experimental `nscf`, `dielectric` and `rpa` workflows. The [R1–R3 comparisons](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy) apply to the tested settings and conventions. |
-| Localized orbitals | Atomic-orbital projection and Wannier90 file exchange | `subspace` projects plane-wave states onto localized orbitals and exports real-space hoppings. `wannier-export` writes inputs for external Wannier90, whose gauge can be read by `subspace`. [External comparison](tests/reference/response/r4/README.md) is pending. |
+| Localized orbitals | Atomic-orbital projection and Wannier90 file exchange | `subspace` projects plane-wave states onto localized orbitals and exports real-space hoppings. `wannier-export` writes inputs for external Wannier90, whose gauge can be read by `subspace`. Fermi-Dirac metals and collinear spin are supported; a band window that splits a degenerate group is rejected. [External comparison](tests/reference/response/r4/README.md) is pending. |
 | Electrostatics | Self-consistent continuum implicit solvation (Generalized Poisson, linearized Poisson-Boltzmann) | Optional `[solvation]` input, accepted in [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md) and merged to main on 2026-11-29. Energy, forces and stress include the solvation terms; without `[solvation]` results are bit-identical to the pure plane-wave path. Rejected on the strict-oracle and legacy spin/finite-T paths. Checked on a PseudoDojo PBE water molecule against finite differences (force error 2.8e-8 Ha/Bohr) and with 24 Lean 4 proofs of the exact identities; no comparison with another solvation code or with experiment yet. [Report](docs/research/extensible-dft/gate4-scf-report.md). |
 | Electrostatics | Grand-canonical (fixed electrode potential) DFT in implicit solvent | Optional fixed chemical potential in `[occupations]` for charged cells in a linearized Poisson-Boltzmann solvent (kappa > 0 required), [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), merged to main on 2026-11-30. Checked with a real-pseudopotential O2 in LPB water sweep (monotonic mu sweep, Maxwell relation error 1.4e-9 e) and 59 Lean 4 axiom-checked statements. Not validated against experiment or another code; free-moment and strict-oracle paths are rejected. [Report](docs/research/extensible-dft/gate4-gcdft-report.md). |
-| Speed | MPI distributed reference path | MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. GPU remains a design topic with no implementation. |
+| Speed | MPI distributed reference path | MPI is implemented behind a build feature; its distributed reference path is validated under documented gates. k-point pools are on by default (`auto`, 2026-11-27; dev08 MPI 8 ranks: wall time GeTe -11 %, B12 -6 %, IrI3 neutral; peak memory -17 to -25 %). GPU remains a design topic with no implementation. |
 | SCF | Standard convergence profile with fixed-point verification | Reference driver is the single production standard path with independent verification (ADR 0047). StrictOracle remains for explicit validation and the G4D exception. P17A numbers remain historical unverified legacy-profile evidence. |
 | Physics | Stress and pressure | NC frozen-basis strain derivatives from a verified standard state (default; stress inputs default to 5e-11 Ha, provisional) or a strict one; ASE strain check and separate Pulay estimate; real Si/MgO material stresses inconclusive; comparison with QE pending. [Evidence](tests/reference/stress/validation.json). |
-| Physics | Fixed-cell ionic relaxation | BFGS (default), FIRE and Cartesian constraints with reference SCF and live warm seeds; the stop rule is the atomic force norm ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) and the default SCF threshold is tied to the force tolerance ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). Opt-in `method = "precon_lbfgs"` (preconditioned L-BFGS with a bond-graph model Hessian, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), status Proposed): in the dev08 runs of 2026-11-29 it needed 0.23-0.67x the evaluations of native BFGS to reach 0.02 eV/A on Si8 variants, Si8AlP, a water molecule and 63-atom Si:Al/P vacancy cells, and the same count on rattled MgO8; one-core wall time follows. This is a small set of cases and is not a general speedup claim. Optimizer resume restores optimizer state but lacks the reference orbital seed and records a fresh atomic-start fallback. CLI spin/FD relaxation remains unavailable. Gamma-only MgO is not bulk qualification; comparison with QE pending. [Evidence](tests/reference/relaxation/manifest.json); [preconditioned L-BFGS runs](tests/reference/relax-precon/dev08-2026-11-29/). |
+| Physics | Fixed-cell ionic relaxation | BFGS (default), FIRE and Cartesian constraints with reference SCF and live warm seeds; the stop rule is the atomic force norm ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) and the default SCF threshold is tied to the force tolerance ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). Opt-in `method = "precon_lbfgs"` (preconditioned L-BFGS with a bond-graph model Hessian, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), status Proposed): in the dev08 runs of 2026-11-29 it needed 0.23-0.67x the evaluations of native BFGS to reach 0.02 eV/A on Si8 variants, Si8AlP, a water molecule and 63-atom Si:Al/P vacancy cells, and the same count on rattled MgO8; wall time followed the evaluation count except on MgO8 (one core per run; 4 threads per run for the 63-atom cells). This is a small set of cases and is not a general speedup claim. Optimizer resume restores optimizer state but lacks the reference orbital seed and records a fresh atomic-start fallback. CLI spin/FD relaxation remains unavailable. Gamma-only MgO is not bulk qualification; comparison with QE pending. [Evidence](tests/reference/relaxation/manifest.json); [preconditioned L-BFGS runs](tests/reference/relax-precon/dev08-2026-11-29/). |
 | Physics | Cell relaxation | Variable-cell relaxation uses the reference driver with frozen Miller/FFT support and a final nominal-cutoff rebuild. Historical synthetic/isotropic Si/MgO rebuild-plus-polish evidence retains its original driver; gen19 reports reference/legacy lattice difference 6.3e-8 Bohr and pressure difference 2.3e-9 Ha/Bohr^3. Full-tensor shifted-mesh symmetry and cutoff convergence remain unestablished. Comparison with QE pending. [Historical evidence](tests/reference/relaxation/cell/validation.json); [gen19 relay and limits](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
 
 ### Being built now
 
 | Area | Feature | Notes |
 |---|---|---|
-| Usability | Structure and input importers, Materials Project lookup, pseudopotential download with license and hash checks, a guided or natural-language style CLI | `baandi-convert` (workstation side, ASE-verified) turns a structure file or a Materials Project id into an input ([example 14](examples/14-structure-file/)); one entry point `baandi` runs the job chosen by `[task]` in `input.toml` ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). Pseudopotential download and a guided or natural-language CLI are still in design. |
+| Usability | Structure and input importers, Materials Project lookup, pseudopotential download with license and hash checks, a guided or natural-language style CLI | `baandi-convert` (workstation side, ASE-verified) turns a structure file or a Materials Project id into an input ([example 14](examples/14-structure-file/)); one entry point `baandi` runs the job chosen by `[task]` in `input.toml` ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). The executable reads a compact `[structure]` table and POSCAR or extended XYZ files natively, with selective dynamics as relaxation constraints ([example 15](examples/15-poscar-input/)); every job writes a `progress.jsonl` stream that `baandi watch` shows live. Pseudopotential download and a guided or natural-language CLI are still in design. |
 | Infrastructure | General benchmark and robustness suite (not silicon-only) | Used to judge speed and defaults on many cell shapes, band counts and pseudopotentials. |
+| Response | cRPA screened interaction parameters | Experimental `crpa` workflow, slice 1 ([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0 (weighted, band or none), Madelung q = 0 head by default, bare and screened U/V tensors with Kanamori and Hubbard reductions, on atomic-orbital or Wannier90 subspaces, for insulators and Fermi-Dirac metals. Checked only against analytic and internal oracles ([cRPA evidence](tests/reference/response/crpa/README.md)); the RESPACK comparison and the SrVO3 runs are pending. Not yet usable as validated U/J for DFT+U. See the [RPA/cRPA roadmap](docs/roadmap/rpa-crpa-plan.md). |
 | Multiscale | Electrostatic QM/MM, subtractive QM/MLIP and DFT-CES coupling (Track C) | Approved entry on 2026-11-30 after Phase B2 ([decision D-019](docs/research/extensible-dft/decision-log.md)); development is on the research branch `research/track-c-qmmm-mlip-ces`, nothing of it is on main. The mixed plane-wave/atomic-orbital basis (Track A) follows Track C. |
 
 ### Planned, not available yet
@@ -188,7 +210,6 @@ Status as of 2026-11-30, written for people who run calculations. Source: `docs/
 | Area | Feature | Notes |
 |---|---|---|
 | Physics | DFT+U, meta-GGA, hybrid functionals | Roadmap and validation oracles are in docs/research/xc-and-manybody-roadmap.md. |
-| Response | cRPA screened interaction parameters | The localized subspace is a building block. Screened U and J are not yet available. See the [RPA/cRPA roadmap](docs/roadmap/rpa-crpa-plan.md). |
 | Method | Electronic-state landscape exploration: several self-consistent solutions, state comparison, branch tracking | Design in docs/roadmap/esle.md; starts after the baseline is complete. |
 | Basis sets | Mixed plane-wave and atomic-orbital (PW+AO) solver | The joint variational solver is [planned](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28). Atomic-orbital projection works on plane-wave solutions; it does not change the SCF basis. |
 | Method | External environments and multiscale coupling | Implicit solvation and fixed-potential DFT are in main (see above). Electrostatic embedding, QM/MM, MLIP coupling, explicit solvent and external fields beyond them are [design directions](docs/architecture/scientific-coupling.md). |
@@ -558,6 +579,8 @@ BAANDI is written in **Rust**. Development and validation run on Apple Silicon, 
 
 The implementation is developed independently. Established codes serve as scientific references for validation; their source is not copied, and pseudopotential files are not part of the repository.
 
+New physical formulations are also checked formally: Lean 4 with Mathlib proves exact identities (variational derivatives, operator positivity, sign and limiting-case rules) for the implicit-solvation and grand-canonical models, with a map from each proof's assumptions to the Rust code ([formal verification map](docs/research/extensible-dft/formal-verification-map.md)). The proofs complement, and never replace, the numerical finite-difference and reference-code checks.
+
 ## AI-Assisted Development
 
 BAANDI is developed through an AI-assisted workflow with defined roles: humans set scientific objectives, validation criteria and architectural direction and give final approval; one AI agent acts as architect and reviewer; other AI agents implement tickets in isolated branches. Every claim of completion is checked by running the gates (`scripts/check.sh`) and reporting real exit codes and numbers. Tickets, decisions (ADRs), validation records and agent run logs are kept in the repository.
@@ -573,12 +596,12 @@ BAANDI is also being built to be driven by agents, which is a separate matter: t
 ## Roadmap
 
 1. Establish and validate the foundational plane-wave DFT implementation (done for the silicon-class insulating case).
-2. Complete a reliable, general self-consistent workflow: robust SCF, performance, standard output formats, input checks.
-3. Observable and controllable runtime: stepwise SCF, events, checkpoint/restart, safe policy changes, SCF diagnostics, self-healing demonstration.
-4. Agent and ecosystem interfaces: MCP server, Python/ASE, external numerical solver contracts.
-5. Extend physical capabilities and validate energies, forces and stresses.
-6. Systematic electronic-state exploration and coupling to external physical environments (QM/MM, solvation, MLIP workflows).
-7. Advanced numerical methods and accelerated backends.
+2. Complete a reliable, general self-consistent workflow: robust SCF, performance, standard output formats, input checks (in progress: the single reference path covers Gamma, k meshes, spin and Fermi–Dirac; speed against Quantum ESPRESSO is still above the 0.90x target).
+3. Observable and controllable runtime: stepwise SCF, events, checkpoint/restart, safe policy changes, SCF diagnostics, self-healing demonstration (implemented with documented limits).
+4. Agent and ecosystem interfaces: MCP server, Python/ASE, external numerical solver contracts (MCP and Python/ASE implemented; external solver contracts are designs).
+5. Extend physical capabilities and validate energies, forces and stresses (forces, stress, relaxation, DFT-D3 and RPA implemented; DFT+U with cRPA parameters in progress; comparisons with QE for forces and stress pending).
+6. Systematic electronic-state exploration and coupling to external physical environments (implicit solvation and grand-canonical DFT on main; QM/MM and MLIP coupling on a research branch; state exploration not started).
+7. Advanced numerical methods and accelerated backends (mixed plane-wave/atomic-orbital solver planned after Track C; GPU is a design topic).
 
 The order is exploratory and may change with the implementation and scientific requirements. Detailed plans: [docs/roadmap/](docs/roadmap/).
 

@@ -5214,3 +5214,12 @@ Check: `bench_scf.py --require-identical --baseline docs/performance/baseline-re
 `baseline-oracle.json` untouched and still identical (exit 0); `scripts/tests/test_bench_scf.py` 10 tests OK.
 Lesson: a rounding-class adoption on the k path must refresh the stored reference baseline in the same change, or the
 identity gate silently stops being usable for k cases.
+
+## GV1-ADOPT (2026-11-29): VERIFY_RESPONSE_PREDICTOR default on (dev08 A/B on gen70)
+
+dev08, gen70 binary, 28 MP entries x arms A (default), B (VERIFY_RESPONSE_PREDICTOR=on), C (B + VERIFY_FEED=half + VERIFY_SKIPS=run), one run per arm; report /data/sig-dft/gv1/gv1_report.json (tool mpqe/gv1_report.py). Lane-1 entries from 2026-11-27 16:30 on are informational (socket shared); reruns of 05 and 08 B/C clean (2026-11-28 09:16-09:26).
+- Correctness: forces bit-identical to A in every entry except 25-mp-aaacgiyc B/C (max|dF| 4.9e-6 Ha/Bohr, |dE| 4.5e-13 Ha: a false skip delivers the next map's state, within the standard class); si32/si64 C |dE| 3e-11/5e-11 Ha.
+- Failed verification attempts: A 10, B 2, C 2 (the remaining two are si32 and si64, one in every arm).
+- Wall vs A over 19 clean entries: B median 0.986; entries where A had a failed attempt (7): median 0.936 (0.842-1.145), verification seconds 18.8 vs 37.9; entries without (12): median 1.000 (0.914-1.091). C practically equal to B (0.984; 0.936 / 1.000).
+- Outliers: B slower in 12-mp-aaaabrws (1.145) and 08-mp-aaaaacvc (1.091), single runs (dev protocol), within the observed spread of unaffected entries (0.914-1.091) or just above it.
+Decision (adoption rule of 2026-11-10): B adopted as default (median improvement, no correctness regression); C not adopted (no gain over B, more moving parts). Rollback: BAANDI_VERIFY_RESPONSE_PREDICTOR=off.

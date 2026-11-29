@@ -43,6 +43,15 @@ fn chemical(s: &str) -> bool {
     "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split_whitespace().any(|x| x == s)
 }
 
+/// Implicit continuum solvation validation (Track B Phase B1, ADR 0061).
+fn solvation_check(config: &Config) -> Result<(), ConfigError> {
+    if let Some(s) = &config.solvation {
+        s.to_engine_config()
+            .map_err(|e| fail("solvation", e, "correct the [solvation] table"))?;
+    }
+    Ok(())
+}
+
 /// D3-DISPERSION (ADR 0048): `[dispersion]` needs the `dftd3` build, a valid
 /// method and parameter set for the functional, a loadable library of the 1.x
 /// series, and a run model the term is wired into.
@@ -277,6 +286,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     let span = profile.map(|p| p.span(IC::InitStructureCalls, IC::InitStructureNanos));
     let (mut findings, metrics) = structure::review(config)?;
     drop(span);
+    solvation_check(config)?;
     config.validate()?;
     if config.system.atoms.is_empty() {
         return Err(fail(
@@ -617,6 +627,25 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
             IC::InitPreflightGridPoints,
             prepared.grid.dims().iter().product(),
         );
+    }
+    if let Some(solv_cfg) = &options.solvation
+        && solv_cfg.solver.kind == dft_physics::solvation::SolverKind::FisicaroPcg
+    {
+        let cols = prepared.cell.lattice_columns_bohr();
+        let dims = prepared.grid.dims();
+        let max_dx = (0..3)
+            .map(|a| {
+                let norm =
+                    (cols[0][a] * cols[0][a] + cols[1][a] * cols[1][a] + cols[2][a] * cols[2][a])
+                        .sqrt();
+                norm / dims[a] as f64
+            })
+            .fold(0.0_f64, f64::max);
+        if max_dx > 0.25 {
+            warnings.push(format!(
+                "solvation.solver=fisicaro_pcg: max FFT grid spacing {max_dx:.3} Bohr exceeds 0.25 Bohr (ADR 0061); coarse-grid product-rule aliasing may exceed 1e-5 Ha; increase ecutwfc_ry or use solver = \"direct_pcg\""
+            ));
+        }
     }
     let points = config.resolved_points()?;
     if let Some(symmetry) = config.prepared_symmetry()? {

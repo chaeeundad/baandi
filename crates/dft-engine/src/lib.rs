@@ -5,6 +5,9 @@ pub mod model;
 pub mod oracle;
 #[cfg(feature = "strict-oracle")]
 pub mod scf;
+pub use energy::SolvationEnergyLedger;
+#[cfg(feature = "strict-oracle")]
+pub use model::SolvationConfig;
 #[cfg(not(feature = "strict-oracle"))]
 pub use model::*;
 #[cfg(feature = "strict-oracle")]

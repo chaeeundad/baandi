@@ -1,6 +1,6 @@
 # ADR 0061: Typed Electrostatics and Implicit Solvation Seam (Track B Phase B1)
 
-- Status: **Proposed** (Gate 3 Architecture Proposal, 2026-11-28; pending Gate 4 experimental SCF verification on research branch and Gate 5 production merge review).
+- Status: **Accepted** (Gate 3 Architecture Proposal, 2026-11-28; Gate 4 SCF verification & benchmarks complete; Gate 5 Research Lead sign-off & merged to `main`, 2026-11-29).
 - Scope: `dft-units`, `dft-physics::solvation`, `dft-engine` (`ScfOptions`, `refstart`, `refscf/{map,k_map,electronic_map,driver,k_driver,electronic,profile}`, `energy`, `forces`, `stress`, `force_identity`), `dft-cli` (`[solvation]` TOML input and additive `results.json` output).
 - Relates to: `docs/research/extensible-dft/architecture-proposal.md`, `implicit-solvation-theory.md`, `feasibility-report.md`, `formal-verification-map.md`, `decision-log.md` (`D-001`–`D-014`); ADR 0017 (coupling sign/role contracts); ADR 0033 (derivative ledger and force/stress signs); ADR 0047 (single production reference driver); ADR 0049 (potential symmetry projection).
 

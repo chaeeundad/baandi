@@ -69,6 +69,19 @@
 
 ---
 
+### 1.7 Phase B2 Grand Canonical DFT (`BaandiMath.GrandCanonical`)
+
+| Theorem (`BaandiMath.GrandCanonical`) | Formal Hypotheses | Rust Enforcement Site (File, Function, Lines) | Verification Notes |
+| --- | --- | --- | --- |
+| `lpb_electrolyte_neutrality_and_kappa_zero_obstruction` (`lpb_counterion_neutrality`, `kappa_zero_charged_no_solution`, `kappa_zero_const_shift_invariant`) | `dv > 0`, `pi_val ≠ 0`, `D` skew-adjoint, constant-annihilating (`D a 1 = 0`), additive; `gpOp D eps k2 phi = 4 * pi * rho` | `crates/dft-engine/src/refscf/electronic.rs`: fail-closed entry guard requiring `solvation` with `kappa_inv_bohr > 0.0` for `Policy::GrandCanonical` / `SpinGrandCanonical` and charged `FermiDiracCharged`; `crates/dft-cli/src/preflight.rs`: `grand_canonical_check`; `crates/dft-physics/src/solvation/poisson.rs`: keeps `zero_g2_indices` unprojected when `has_kappa` | Certifies exact mobile counterion neutralization `∫ ρ_mob = -Q_net` at `κ > 0`, impossibility of periodic charged cells at `κ = 0`, and constant-potential gauge ambiguity at `κ = 0`. |
+| `fdFrac_eq_rust_branch`, `fraction_entropy_exact_and_bounds` | `x : ℝ` arbitrary (`|x|` branch formula) | `crates/dft-physics/src/occupations.rs`: `fraction_entropy(x)` (`L59-66`), `FermiDirac::evaluate_fixed_mu` | Proves BAANDI's overflow-safe `exp(-|x|)` branch matches `(1 + exp x)⁻¹` and exact binary Shannon entropy with `0 < p < 1`, `s > 0`. |
+| `binaryKL_nonneg_and_strict`, `fermi_dirac_grand_potential_stationarity_and_global_min` | `0 < w`, `0 < T`, `0 < p < 1` | `crates/dft-physics/src/occupations.rs`: `FermiDirac::evaluate_fixed_mu` (validates `theta_ha > 0`, `mu_ha.is_finite()`, spin capacities `> 0`) | Proves fixed-`μ_e` Fermi–Dirac occupations are the unique global minimizer of the non-interacting grand potential (`D_KL ≥ 0`) with exact on-shell value `-w T log(1 + exp(-(ε - μ)/T))`. |
+| `grand_potential_maxwell_and_concavity`, `legendre_grand_potential_concave_and_maxwell` | `0 < T`, nonempty `Finset`, `w_a > 0`; abstract Legendre minimizers `x1, x2` | `crates/dft-engine/src/model/spin.rs`: `ThermodynamicLedger::grand_canonical`; `crates/dft-engine/src/refscf/electronic.rs`: grand-potential verification check; `crates/dft-engine/tests/gc_dft_scf.rs`: `l3_4_maxwell_relation_and_differential_capacitance` | Proves `∂Ω/∂μ = -N_e`, strictly positive number slope / non-negative differential capacitance `C_diff = ∂N_e/∂μ ≥ 0`, and global concavity of `Ω(μ)`. |
+| `charged_cell_potential_bulk_alignment` | Arbitrary `N_e ≠ Q_ion`, `V_ion`, `V_H`, `V_es_solv = -phi_pol - alpha_sm` | `crates/dft-physics/src/solvation/poisson.rs`: `evaluate_inner` (`bg_pot_shift = sum_alpha_z_sm`, `v_es = -(phi_pol + bg_pot_shift)`); `crates/dft-engine/src/refscf/electronic_map.rs`: `local_zero_mode` using `n_out` | Proves exact cancellation of `alpha_sm` in `V_eff` for charged/grand-canonical cells so `V_eff(r_bulk) = -phi_solv(r_bulk) → 0`. |
+| `capacitance_sloshing_stability_criterion` | `0 ≤ D`, `0 < C`, `beta0 : ℝ` | `crates/dft-engine/src/refscf/broyden.rs`: `enable_gc_zero_mode` (overrides `screening[G=0]` to Helmholtz weight clamped to `[0.02, 0.25]`); `crates/dft-engine/src/refscf/metric.rs`: `enable_gc_zero_mode`; `crates/dft-engine/src/refscf/electronic.rs`: `G=0` trust-region step cap | Certifies why `screening[G=0] = 0` freezes `N_e` (`g0 = 1`), why undamped `beta0 ≥ 2/(1 + D/C)` diverges via charge sloshing, and why damped `0 < beta0 < 2/(1 + D/C)` contracts. |
+
+---
+
 ## 2. Formal-to-Numerical Verification Boundary
 
 Lean 4 proofs operate over exact mathematical reals (`ℝ`) and exact algebraic identities. The following gaps between the formal model and the Rust numerical implementation are **outside** the scope of Level-1 Lean proofs and are explicitly verified by Level-2/Level-3 Rust test suites:

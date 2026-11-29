@@ -96,7 +96,7 @@ synthetic UPF, code-path evidence only):
   window around E_F holds band 1 only; window electrons = Loewdin
   population (1.000000000000); cRPA weighted vs band 3.8e-18 relative;
   occupation floor (1e-12) vs exhaustive (0): 80 left bands dropped over
-  k, kept transitions 3811 -> 651, U/V 3.6e-16 relative (gate 1e-10);
+  k, kept transitions 3811 -> 651 (3800 -> 640 since CRPA-FD-GUARD, ADR 0063 amendment 2026-11-30), U/V 3.6e-16 relative (gate 1e-10);
   the gap-floor guard rejects through the CLI.
 - Collinear free-moment FD: two channels; fixed-moment FD rejects; crpa
   spin and FD-on-wannier90 reject; bands keeps rejecting FD.

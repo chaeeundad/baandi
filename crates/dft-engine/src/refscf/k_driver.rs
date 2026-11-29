@@ -766,12 +766,13 @@ pub(super) async fn run_continuation<K: Collective>(
             }
             mixing_s = clock.elapsed().as_secs_f64();
             if failure.is_none() {
+                let electrons = state.electrons;
                 if let Some(solv) = &mut state.solvation {
                     solv.current_tolerance = if solv.config.adaptive_tolerance {
                         next_solvation_tol(
                             solv.current_tolerance,
                             dr2,
-                            state.electrons,
+                            electrons,
                             solv.config.solver.tolerance,
                         )
                     } else {

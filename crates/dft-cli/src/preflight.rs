@@ -52,6 +52,59 @@ fn solvation_check(config: &Config) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Grand-canonical DFT validation (Track B Phase B2, ADR 0062).
+pub(crate) fn grand_canonical_check(config: &Config) -> Result<(), ConfigError> {
+    let fixed_mu = config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| fail("occupations.chemical_potential", e, "correct [occupations]"))?;
+    if fixed_mu.is_none() {
+        return Ok(());
+    }
+    if config.finite_temperature()?.is_none() {
+        return Err(fail(
+            "occupations.smearing",
+            "fixed chemical potential requires occupations.mode = \"fermi_dirac\" with positive smearing",
+            "set occupations.mode = \"fermi_dirac\" and one positive smearing width",
+        ));
+    }
+    if config
+        .spin
+        .as_ref()
+        .is_some_and(|s| s.total_moment.is_some() || s.n_up.is_some() || s.n_down.is_some())
+    {
+        return Err(fail(
+            "spin.constraint",
+            "fixed-moment spin constraints (total_moment, n_up, n_down) are incompatible with fixed chemical potential",
+            "remove total_moment/n_up/n_down to use free-moment grand-canonical spin",
+        ));
+    }
+    let Some(solv) = &config.solvation else {
+        return Err(fail(
+            "solvation",
+            "grand-canonical DFT (fixed chemical potential) requires [solvation] with kappa_inv_bohr > 0.0 to pin the bulk electrostatic potential reference (phi_bulk = 0) and provide mobile counterion neutralization",
+            "add [solvation] with kappa_inv_bohr > 0.0 (e.g. kappa_inv_bohr = 0.15)",
+        ));
+    };
+    let eng = solv
+        .to_engine_config()
+        .map_err(|e| fail("solvation", e, "correct the [solvation] table"))?;
+    if !eng.params.kappa_inv_bohr.is_finite() || eng.params.kappa_inv_bohr <= 0.0 {
+        return Err(fail(
+            "solvation.kappa_inv_bohr",
+            "grand-canonical DFT requires kappa_inv_bohr > 0.0 to pin the bulk potential reference (phi_bulk = 0) and neutralize net solute charge via mobile electrolyte counterions",
+            "set solvation.kappa_inv_bohr > 0.0 (e.g. 0.15)",
+        ));
+    }
+    if config.wants_stress() {
+        return Err(fail(
+            "output.stress",
+            "grand-canonical DFT stress is unavailable (incomplete derivative coverage: solvation, grand_potential)",
+            "disable output.stress and variable-cell relaxation",
+        ));
+    }
+    Ok(())
+}
+
 /// D3-DISPERSION (ADR 0048): `[dispersion]` needs the `dftd3` build, a valid
 /// method and parameter set for the functional, a loadable library of the 1.x
 /// series, and a run model the term is wired into.
@@ -287,6 +340,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     let (mut findings, metrics) = structure::review(config)?;
     drop(span);
     solvation_check(config)?;
+    grand_canonical_check(config)?;
     config.validate()?;
     if config.system.atoms.is_empty() {
         return Err(fail(

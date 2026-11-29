@@ -51,6 +51,9 @@ pub struct ThermodynamicLedger {
     /// Positive TS; the correction in the free-energy ledger is its negative.
     pub entropy_term_ha: f64,
     pub free_energy_ha: f64,
+    pub chemical_potential_ha: Option<f64>,
+    pub electron_count: Option<f64>,
+    pub grand_potential_ha: Option<f64>,
 }
 impl ThermodynamicLedger {
     pub fn new(energy: f64, entropy_term: f64) -> Self {
@@ -58,6 +61,25 @@ impl ThermodynamicLedger {
             internal_energy_ha: energy,
             entropy_term_ha: entropy_term,
             free_energy_ha: energy - entropy_term,
+            chemical_potential_ha: None,
+            electron_count: None,
+            grand_potential_ha: None,
+        }
+    }
+    pub fn grand_canonical(
+        internal_energy_ha: f64,
+        entropy_term_ha: f64,
+        chemical_potential_ha: f64,
+        electron_count: f64,
+    ) -> Self {
+        let free_energy_ha = internal_energy_ha - entropy_term_ha;
+        Self {
+            internal_energy_ha,
+            entropy_term_ha,
+            free_energy_ha,
+            chemical_potential_ha: Some(chemical_potential_ha),
+            electron_count: Some(electron_count),
+            grand_potential_ha: Some(free_energy_ha - chemical_potential_ha * electron_count),
         }
     }
 }

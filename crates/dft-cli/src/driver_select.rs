@@ -125,6 +125,8 @@ fn l1(c: &Config, _: Mode, _: Command, _: &[&Pseudopotential]) -> bool {
             c.finite_constraint(),
             dft_physics::occupations::Constraint::Total
         )
+        && c.solvation.is_none()
+        && !matches!(c.fixed_chemical_potential_ha(), Ok(Some(_)))
 }
 
 /// An empty UPF slice is a preliminary input-only decision. Commands must pass

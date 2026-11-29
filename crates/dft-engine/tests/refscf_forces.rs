@@ -1022,6 +1022,13 @@ mod electronic_derivatives {
                     oracle(ElectronicState::Collinear(&r)),
                 )
             }
+            Policy::FermiDiracCharged { .. }
+            | Policy::GrandCanonical { .. }
+            | Policy::SpinGrandCanonical { .. } => {
+                unreachable!(
+                    "legacy strict oracle does not support charged or grand-canonical policies"
+                )
+            }
         };
         let df = delta(force.iter().flatten(), old_f.iter().flatten());
         let ds = delta(stress.iter().flatten(), old_s.iter().flatten());

@@ -164,6 +164,41 @@ impl Broyden {
         );
         Ok(mixer)
     }
+    /// Grand-canonical charge `G = 0` release (ADR 0062): under Thomas-Fermi
+    /// preconditioning, override `screening[G = 0]` in the charge block from
+    /// `0.0` (which freezes `N_e`) to a Helmholtz-screened weight clamped to
+    /// `[0.02, 0.5]`. Canonical runs never call this method.
+    pub(crate) fn enable_gc_zero_mode(
+        &mut self,
+        eps_b_kappa2: f64,
+        g2: &[f64],
+        electrons: f64,
+        volume: f64,
+    ) -> Result<(), Error> {
+        assert_eq!(self.iteration, 0, "configure GC G=0 screening before mixing");
+        if !eps_b_kappa2.is_finite()
+            || eps_b_kappa2 <= 0.0
+            || !volume.is_finite()
+            || volume <= 0.0
+            || !electrons.is_finite()
+            || electrons <= 0.0
+            || (self.screening.len() != g2.len() && self.screening.len() != 2 * g2.len())
+        {
+            return Err(invalid("Broyden GC G=0 geometry/parameters"));
+        }
+        if self.profile.preconditioning == Preconditioning::ThomasFermi {
+            let rs = (3.0 * volume / (4.0 * PI * electrons)).cbrt();
+            let a_tf = (12.0 / PI).powf(2.0 / 3.0) / rs; // bohr^-2
+            let weight = (eps_b_kappa2 / (eps_b_kappa2 + a_tf)).clamp(0.02, 0.5);
+            for (i, &g) in g2.iter().enumerate() {
+                if g == 0.0 {
+                    self.screening[i] = weight;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Opt-in before the first update. Ordinary drivers retain rejection.
     pub fn condition_history(&mut self) {
         assert_eq!(self.iteration, 0, "configure history before mixing");

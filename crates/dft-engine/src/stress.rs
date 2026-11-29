@@ -138,6 +138,13 @@ fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
             "observables.stress: incomplete derivative coverage: solvation",
         ));
     }
+    if let ElectronicState::Reference(r) = &state.electronic
+        && r.policy.is_grand_canonical()
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: incomplete derivative coverage: grand_potential",
+        ));
+    }
     Ok(())
 }
 
@@ -457,7 +464,8 @@ fn frozen_pass(
     };
     let mut ledger = validated.ledger;
     for entry in &mut ledger {
-        entry.stress_available = entry.term_id != "solvation";
+        entry.stress_available =
+            entry.term_id != "solvation" && entry.term_id != "chemical_potential";
         entry.owner = match entry.term_id {
             "local" | "nonlocal" | "core" | "hartree" => "physics::stress",
             "xc" => "physics::xc/gga/spin",
@@ -467,6 +475,8 @@ fn frozen_pass(
             "stationary F at fixed theta,N,M: no explicit entropy strain term"
         } else if entry.term_id == "solvation" {
             "analytic solvation stress unavailable in Phase B1"
+        } else if entry.term_id == "chemical_potential" {
+            "analytic grand-potential stress unavailable in Phase B2"
         } else {
             "complete NC frozen-Miller strain derivative"
         };
@@ -889,7 +899,10 @@ fn energy_at_prepared(
                     "reference stress scan did not converge",
                 ));
             }
-            Ok(run.thermodynamics.free_energy_ha)
+            Ok(run
+                .thermodynamics
+                .grand_potential_ha
+                .unwrap_or(run.thermodynamics.free_energy_ha))
         }
         #[cfg(feature = "strict-oracle")]
         ElectronicState::Fixed(r) => {

@@ -94,6 +94,16 @@ pub(super) fn execute(
             "solvation: the legacy collinear spin driver does not support implicit solvation; use the production reference path",
         ));
     }
+    if config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| error(1, e))?
+        .is_some()
+    {
+        return Err(error(
+            1,
+            "occupations.chemical_potential: the legacy collinear spin driver does not support grand-canonical fixed chemical potential; use the production reference path",
+        ));
+    }
     let mut problem = CollinearProblem::new(
         &prepared.cell,
         atoms,

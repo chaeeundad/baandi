@@ -575,6 +575,8 @@ record!(super::electronic::Iteration {
     energy_ha,
     entropy_term_ha,
     free_energy_ha,
+    electron_count,
+    grand_potential_ha,
     moment_mu_b,
     residual_guard_ha,
     mixing,

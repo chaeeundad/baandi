@@ -164,6 +164,38 @@ impl Broyden {
         );
         Ok(mixer)
     }
+    /// Grand-canonical charge `G = 0` release (ADR 0062): enforce uniform
+    /// real-space-local screening (`screening[G] = 1.0` for all `G`, including
+    /// `G = 0`) so Broyden updates remain exact affine combinations of localized
+    /// KS densities and never inject uniform `(s(0) - s(G)) * Delta N / Omega`
+    /// ghost density into the bulk solvent cavity (`n_c ~ 3.7e-4 Bohr^-3`), while
+    /// the LPB-weighted `Metric` enables Broyden's secant model to learn the full
+    /// `1 + D / C` capacitance Jacobian. Canonical runs never call this method.
+    pub(crate) fn enable_gc_zero_mode(
+        &mut self,
+        eps_b_kappa2: f64,
+        g2: &[f64],
+        electrons: f64,
+        volume: f64,
+    ) -> Result<(), Error> {
+        assert_eq!(
+            self.iteration, 0,
+            "configure GC G=0 screening before mixing"
+        );
+        if !eps_b_kappa2.is_finite()
+            || eps_b_kappa2 <= 0.0
+            || !volume.is_finite()
+            || volume <= 0.0
+            || !electrons.is_finite()
+            || electrons <= 0.0
+            || (self.screening.len() != g2.len() && self.screening.len() != 2 * g2.len())
+        {
+            return Err(invalid("Broyden GC G=0 geometry/parameters"));
+        }
+        self.screening[..g2.len()].fill(1.0);
+        Ok(())
+    }
+
     /// Opt-in before the first update. Ordinary drivers retain rejection.
     pub fn condition_history(&mut self) {
         assert_eq!(self.iteration, 0, "configure history before mixing");

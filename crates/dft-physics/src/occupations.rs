@@ -64,7 +64,93 @@ fn fraction_entropy(x: f64) -> (f64, f64) {
     let entropy = t.ln_1p() + if a.is_infinite() { 0.0 } else { a * q };
     (p, entropy)
 }
+fn validate_layout(
+    layout: Layout<'_>,
+    energies: &[f64],
+    output_len: usize,
+) -> Result<(usize, usize), OccupationError> {
+    let ns = layout.capacities.len();
+    let nk = layout.weights.len();
+    let len = ns.checked_mul(nk).and_then(|v| v.checked_mul(layout.bands));
+    if !matches!(layout.capacities, [2.0] | [1.0, 1.0])
+        || nk == 0
+        || layout.bands == 0
+        || len != Some(energies.len())
+        || output_len != energies.len()
+        || layout.weights.iter().any(|w| !w.is_finite() || *w <= 0.0)
+        || (layout.weights.iter().sum::<f64>() - 1.0).abs() > 1e-14
+        || energies.iter().any(|v| !v.is_finite())
+        || energies
+            .chunks(layout.bands)
+            .any(|b| b.windows(2).any(|w| w[0] > w[1]))
+    {
+        return Err(OccupationError(
+            "occupations.layout: invalid sorted spin/k/band layout or weights",
+        ));
+    }
+    Ok((ns, nk))
+}
+
 impl FermiDirac {
+    /// Evaluates Fermi-Dirac occupations and entropy directly at a fixed
+    /// electron chemical potential `mu_ha` (Ha), with zero root-finding
+    /// bisection. No allocations, clipping, or endpoint approximation.
+    pub fn evaluate_fixed_mu(
+        self,
+        layout: Layout<'_>,
+        energies: &[f64],
+        mu_ha: f64,
+        output: &mut [f64],
+    ) -> Result<Evaluation, OccupationError> {
+        let fail = |s| Err(OccupationError(s));
+        let (_ns, nk) = validate_layout(layout, energies, output.len())?;
+        if !self.theta_ha.is_finite() || self.theta_ha <= 0.0 {
+            return fail(
+                "occupations.smearing: require positive finite theta in Ha; use fixed occupations for zero temperature",
+            );
+        }
+        if !mu_ha.is_finite() {
+            return fail("occupations.fixed_mu: require finite chemical potential in Ha");
+        }
+        let mut result = Evaluation {
+            roots: [
+                Some(Root {
+                    mu_ha,
+                    bracket_ha: [mu_ha, mu_ha],
+                    iterations: 0,
+                }),
+                None,
+            ],
+            electron_count: 0.0,
+            electron_residual: 0.0,
+            moment_residual: None,
+            entropy_over_kb: 0.0,
+            entropy_term_ha: 0.0,
+            edge_max_fraction: 0.0,
+            edge_electrons: 0.0,
+        };
+        let mut channel_counts = [0.0; 2];
+        for (i, (&energy, slot)) in energies.iter().zip(output.iter_mut()).enumerate() {
+            let s = i / (nk * layout.bands);
+            let k = (i / layout.bands) % nk;
+            let (p, entropy) = fraction_entropy((energy - mu_ha) / self.theta_ha);
+            *slot = layout.capacities[s] * p;
+            let weighted = layout.weights[k] * *slot;
+            channel_counts[s] += weighted;
+            result.entropy_over_kb += layout.weights[k] * layout.capacities[s] * entropy;
+            if i % layout.bands == layout.bands - 1 {
+                result.edge_max_fraction = result.edge_max_fraction.max(p);
+                result.edge_electrons += weighted;
+            }
+        }
+        result.electron_count = channel_counts.iter().sum();
+        result.entropy_term_ha = self.theta_ha * result.entropy_over_kb;
+        if !result.electron_count.is_finite() || !result.entropy_term_ha.is_finite() {
+            return fail("occupations.entropy: unrepresentable TS");
+        }
+        Ok(result)
+    }
+
     /// Expands a monotone bracket, then bisects until the number residual meets
     /// the relative target. A narrow bracket alone never certifies a root.
     /// No allocations, root hints, clipping, or endpoint approximation.
@@ -77,23 +163,7 @@ impl FermiDirac {
         output: &mut [f64],
     ) -> Result<Evaluation, OccupationError> {
         let fail = |s| Err(OccupationError(s));
-        let ns = layout.capacities.len();
-        let nk = layout.weights.len();
-        let len = ns.checked_mul(nk).and_then(|v| v.checked_mul(layout.bands));
-        if !matches!(layout.capacities, [2.0] | [1.0, 1.0])
-            || nk == 0
-            || layout.bands == 0
-            || len != Some(energies.len())
-            || output.len() != energies.len()
-            || layout.weights.iter().any(|w| !w.is_finite() || *w <= 0.0)
-            || (layout.weights.iter().sum::<f64>() - 1.0).abs() > 1e-14
-            || energies.iter().any(|v| !v.is_finite())
-            || energies
-                .chunks(layout.bands)
-                .any(|b| b.windows(2).any(|w| w[0] > w[1]))
-        {
-            return fail("occupations.layout: invalid sorted spin/k/band layout or weights");
-        }
+        let (ns, nk) = validate_layout(layout, energies, output.len())?;
         if !self.theta_ha.is_finite() || self.theta_ha <= 0.0 {
             return fail(
                 "occupations.smearing: require positive finite theta in Ha; use fixed occupations for zero temperature",
@@ -341,6 +411,193 @@ mod tests {
             }
             .evaluate(layout, &[-1.0, 1.0], 1.3, Constraint::Total, &mut [0.0; 2])
             .is_err()
+        );
+    }
+
+    #[test]
+    fn fixed_mu_extreme_tails_and_exact_entropy() {
+        let theta = 0.01;
+        let mu = -0.15;
+        // Spans |x| from 0 up to 1000 without overflow or NaN.
+        let xs = [-1000.0, -50.0, -5.0, 0.0, 5.0, 50.0, 1000.0];
+        let energies_single: Vec<f64> = xs.iter().map(|x| mu + x * theta).collect();
+        let layout_unpol = Layout {
+            capacities: &[2.0],
+            weights: &[1.0],
+            bands: xs.len(),
+        };
+        let mut f_unpol = vec![0.0; xs.len()];
+        let r = FermiDirac::new(theta)
+            .evaluate_fixed_mu(layout_unpol, &energies_single, mu, &mut f_unpol)
+            .unwrap();
+        let root = r.roots[0].unwrap();
+        assert_eq!(root.mu_ha, mu);
+        assert_eq!(root.bracket_ha, [mu, mu]);
+        assert_eq!(root.iterations, 0);
+        assert!(r.roots[1].is_none());
+        assert_eq!(r.electron_residual, 0.0);
+        assert!(r.moment_residual.is_none());
+
+        let mut expected_n = 0.0;
+        let mut expected_s = 0.0;
+        for (i, &e) in energies_single.iter().enumerate() {
+            let p = analytic(e, mu, theta);
+            assert!(f_unpol[i].is_finite());
+            assert!((f_unpol[i] - 2.0 * p).abs() < 1e-13);
+            expected_n += 2.0 * p;
+            expected_s += 2.0 * entropy(p);
+        }
+        assert!((r.electron_count - expected_n).abs() < 1e-13);
+        assert!((r.entropy_over_kb - expected_s).abs() < 1e-13);
+        assert!((r.entropy_term_ha - theta * r.entropy_over_kb).abs() < 1e-15);
+        assert_eq!(r.edge_max_fraction, 0.0);
+        assert_eq!(r.edge_electrons, 0.0);
+
+        // Collinear (w_s = 1) with unequal k-weights and non-zero edge occupation.
+        let e_spin = [
+            -10.0, -0.2, 0.0, -0.5, -0.1, 0.02, // up, k=0..2
+            -10.0, -0.15, 0.05, -0.4, 0.0, 0.03, // down, k=0..2
+        ];
+        let layout_spin = Layout {
+            capacities: &[1.0, 1.0],
+            weights: &[0.35, 0.65],
+            bands: 3,
+        };
+        let mut f_spin = [0.0; 12];
+        let rs = FermiDirac::new(0.05)
+            .evaluate_fixed_mu(layout_spin, &e_spin, -0.1, &mut f_spin)
+            .unwrap();
+        assert_eq!(rs.roots[0].unwrap().mu_ha, -0.1);
+        assert_eq!(rs.roots[0].unwrap().iterations, 0);
+        assert!(rs.roots[1].is_none());
+        assert_eq!(rs.electron_residual, 0.0);
+        assert!(rs.moment_residual.is_none());
+
+        let mut exp_n = 0.0;
+        let mut exp_s = 0.0;
+        let mut exp_edge_f = 0.0_f64;
+        let mut exp_edge_e = 0.0;
+        for (i, &e) in e_spin.iter().enumerate() {
+            let k = (i / 3) % 2;
+            let p = analytic(e, -0.1, 0.05);
+            assert!((f_spin[i] - p).abs() < 1e-13);
+            exp_n += layout_spin.weights[k] * p;
+            exp_s += layout_spin.weights[k] * entropy(p);
+            if i % 3 == 2 {
+                exp_edge_f = exp_edge_f.max(p);
+                exp_edge_e += layout_spin.weights[k] * p;
+            }
+        }
+        assert!((rs.electron_count - exp_n).abs() < 1e-13);
+        assert!((rs.entropy_over_kb - exp_s).abs() < 1e-13);
+        assert!((rs.entropy_term_ha - 0.05 * exp_s).abs() < 1e-13);
+        assert!((rs.edge_max_fraction - exp_edge_f).abs() < 1e-13);
+        assert!((rs.edge_electrons - exp_edge_e).abs() < 1e-13);
+    }
+
+    #[test]
+    fn fixed_mu_round_trip_with_canonical_evaluate() {
+        struct Case<'a> {
+            capacities: &'a [f64],
+            weights: &'a [f64],
+            bands: usize,
+            energies: &'a [f64],
+            theta: f64,
+            target: f64,
+        }
+        let cases = [
+            Case {
+                capacities: &[2.0],
+                weights: &[0.25, 0.75],
+                bands: 4,
+                energies: &[-0.4, -0.1, 0.05, 0.3, -0.35, -0.05, 0.1, 0.45],
+                theta: 0.02,
+                target: 3.37,
+            },
+            Case {
+                capacities: &[1.0, 1.0],
+                weights: &[0.3, 0.7],
+                bands: 3,
+                energies: &[
+                    -0.3, 0.0, 0.4, -0.2, 0.1, 0.5, -0.25, 0.05, 0.35, -0.15, 0.15, 0.6,
+                ],
+                theta: 0.05,
+                target: 2.83,
+            },
+        ];
+        for case in &cases {
+            let layout = Layout {
+                capacities: case.capacities,
+                weights: case.weights,
+                bands: case.bands,
+            };
+            let fd = FermiDirac::new(case.theta);
+            let mut f_can = vec![0.0; case.energies.len()];
+            let can = fd
+                .evaluate(
+                    layout,
+                    case.energies,
+                    case.target,
+                    Constraint::Total,
+                    &mut f_can,
+                )
+                .unwrap();
+            let mu = can.roots[0].unwrap().mu_ha;
+
+            let mut f_gc = vec![0.0; case.energies.len()];
+            let gc = fd
+                .evaluate_fixed_mu(layout, case.energies, mu, &mut f_gc)
+                .unwrap();
+            for (a, b) in f_can.iter().zip(&f_gc) {
+                assert!((a - b).abs() < 1e-14);
+            }
+            assert!((gc.electron_count - can.electron_count).abs() < 1e-13);
+            assert!((gc.entropy_over_kb - can.entropy_over_kb).abs() < 1e-13);
+            assert!((gc.entropy_term_ha - can.entropy_term_ha).abs() < 1e-13);
+            assert!((gc.edge_max_fraction - can.edge_max_fraction).abs() < 1e-14);
+            assert!((gc.edge_electrons - can.edge_electrons).abs() < 1e-14);
+
+            // Reverse round-trip: fixed-mu -> canonical evaluate at returned N_e.
+            let mut f_back = vec![0.0; case.energies.len()];
+            let back = fd
+                .evaluate(
+                    layout,
+                    case.energies,
+                    gc.electron_count,
+                    Constraint::Total,
+                    &mut f_back,
+                )
+                .unwrap();
+            assert!((back.roots[0].unwrap().mu_ha - mu).abs() < 1e-13);
+        }
+    }
+
+    #[test]
+    fn fixed_mu_rejects_invalid_inputs() {
+        let layout = Layout {
+            capacities: &[2.0],
+            weights: &[1.0],
+            bands: 2,
+        };
+        for mu in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(
+                FermiDirac::new(0.01)
+                    .evaluate_fixed_mu(layout, &[-1.0, 1.0], mu, &mut [0.0; 2])
+                    .is_err()
+            );
+        }
+        for theta in [0.0, -0.01, f64::NAN, f64::INFINITY] {
+            assert!(
+                FermiDirac::new(theta)
+                    .evaluate_fixed_mu(layout, &[-1.0, 1.0], 0.0, &mut [0.0; 2])
+                    .is_err()
+            );
+        }
+        // Unsorted energies rejected.
+        assert!(
+            FermiDirac::new(0.01)
+                .evaluate_fixed_mu(layout, &[1.0, -1.0], 0.0, &mut [0.0; 2])
+                .is_err()
         );
     }
 }

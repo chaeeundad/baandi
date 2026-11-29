@@ -37,6 +37,22 @@ pub enum Policy {
         theta_ha: f64,
         band_cap: usize,
     },
+    /// Canonical Fermi-Dirac at an explicit (possibly fractional) total
+    /// electron count. Requires implicit solvation with `kappa_inv_bohr > 0`
+    /// whenever `target_electrons != Q_ion`.
+    FermiDiracCharged {
+        target_electrons: f64,
+        theta_ha: f64,
+        band_cap: usize,
+    },
+    /// Grand-canonical Fermi-Dirac at fixed electron chemical potential
+    /// `mu_ha` (relative to bulk electrolyte potential = 0). Requires implicit
+    /// solvation with `kappa_inv_bohr > 0`.
+    GrandCanonical {
+        mu_ha: f64,
+        theta_ha: f64,
+        band_cap: usize,
+    },
     FixedSpin(SpinSector),
     SpinFermiDirac {
         sector: SpinSector,
@@ -44,28 +60,65 @@ pub enum Policy {
         constraint: Constraint,
         band_cap: usize,
     },
+    /// Collinear free-moment grand-canonical Fermi-Dirac at fixed `mu_ha`.
+    /// Requires implicit solvation with `kappa_inv_bohr > 0`.
+    SpinGrandCanonical {
+        sector: SpinSector,
+        mu_ha: f64,
+        theta_ha: f64,
+        band_cap: usize,
+    },
 }
 impl Policy {
     pub fn channels(&self) -> usize {
-        if matches!(self, Self::FermiDirac { .. }) {
+        if matches!(
+            self,
+            Self::FermiDirac { .. } | Self::FermiDiracCharged { .. } | Self::GrandCanonical { .. }
+        ) {
             1
         } else {
             2
         }
     }
-    /// Fermi-Dirac occupations (the variational quantity is F = E - TS).
+    /// Fixed electron chemical potential (Ha), if grand-canonical.
+    pub fn fixed_mu(&self) -> Option<f64> {
+        match self {
+            Self::GrandCanonical { mu_ha, .. } | Self::SpinGrandCanonical { mu_ha, .. } => {
+                Some(*mu_ha)
+            }
+            _ => None,
+        }
+    }
+    /// Grand-canonical occupations (the variational quantity is Omega = F - mu_e N_e).
+    pub fn is_grand_canonical(&self) -> bool {
+        self.fixed_mu().is_some()
+    }
+    /// Target total electron count for canonical policies; returns
+    /// `neutral_electrons` for neutral and grand-canonical policies.
+    pub fn target_electrons(&self, neutral_electrons: f64) -> f64 {
+        match self {
+            Self::FermiDiracCharged {
+                target_electrons, ..
+            } => *target_electrons,
+            _ => neutral_electrons,
+        }
+    }
+    /// Fermi-Dirac occupations (variational quantity is F = E - TS, or Omega for GC-DFT).
     pub fn is_finite(&self) -> bool {
         self.finite().is_some()
     }
     pub(super) fn finite(&self) -> Option<(f64, Constraint)> {
         match self {
-            Self::FermiDirac { theta_ha, .. } => Some((*theta_ha, Constraint::Total)),
+            Self::FermiDirac { theta_ha, .. }
+            | Self::FermiDiracCharged { theta_ha, .. }
+            | Self::GrandCanonical { theta_ha, .. }
+            | Self::SpinGrandCanonical { theta_ha, .. } => Some((*theta_ha, Constraint::Total)),
             Self::SpinFermiDirac {
                 theta_ha,
                 constraint,
                 ..
             } => Some((*theta_ha, *constraint)),
-            _ => None,
+            Self::FixedSpin(_) => None,
         }
     }
     pub(super) fn fixed_count(&self, s: usize) -> usize {
@@ -167,6 +220,8 @@ pub struct Iteration {
     pub energy_ha: f64,
     pub entropy_term_ha: f64,
     pub free_energy_ha: f64,
+    pub electron_count: f64,
+    pub grand_potential_ha: Option<f64>,
     pub moment_mu_b: f64,
     pub residual_guard_ha: f64,
     pub mixing: Diagnostics,
@@ -224,29 +279,80 @@ impl Run {
         }
         Ok(())
     }
-    /// Derivatives evaluate the Mermin free energy F = E - TS for finite
-    /// temperature and the internal energy for a fixed spin sector.
+    /// Derivatives evaluate the grand potential Omega = F - mu_e N_e for
+    /// grand-canonical runs, the Mermin free energy F = E - TS for canonical
+    /// finite temperature, and the internal energy E for a fixed spin sector.
     pub fn quantity(&self) -> &'static str {
-        if self.policy.is_finite() { "F" } else { "E" }
+        if self.policy.is_grand_canonical() {
+            "Omega"
+        } else if self.policy.is_finite() {
+            "F"
+        } else {
+            "E"
+        }
     }
     pub(crate) fn occupation_identity(&self) -> crate::force_identity::OccupationIdentity {
         occupation_identity(&self.policy)
     }
 }
 fn occupation_identity(policy: &Policy) -> crate::force_identity::OccupationIdentity {
-    let (finite, sector) = match policy {
-        Policy::FermiDirac { theta_ha, band_cap } => {
-            (Some((*theta_ha, Constraint::Total, *band_cap)), None)
-        }
-        Policy::FixedSpin(sector) => (None, Some(sector)),
+    let (finite, sector, fixed_mu_ha, target_electrons) = match policy {
+        Policy::FermiDirac { theta_ha, band_cap } => (
+            Some((*theta_ha, Constraint::Total, *band_cap)),
+            None,
+            None,
+            None,
+        ),
+        Policy::FermiDiracCharged {
+            target_electrons,
+            theta_ha,
+            band_cap,
+        } => (
+            Some((*theta_ha, Constraint::Total, *band_cap)),
+            None,
+            None,
+            Some(*target_electrons),
+        ),
+        Policy::GrandCanonical {
+            mu_ha,
+            theta_ha,
+            band_cap,
+        } => (
+            Some((*theta_ha, Constraint::Total, *band_cap)),
+            None,
+            Some(*mu_ha),
+            None,
+        ),
+        Policy::FixedSpin(sector) => (None, Some(sector), None, None),
         Policy::SpinFermiDirac {
             sector,
             theta_ha,
             constraint,
             band_cap,
-        } => (Some((*theta_ha, *constraint, *band_cap)), Some(sector)),
+        } => (
+            Some((*theta_ha, *constraint, *band_cap)),
+            Some(sector),
+            None,
+            None,
+        ),
+        Policy::SpinGrandCanonical {
+            sector,
+            mu_ha,
+            theta_ha,
+            band_cap,
+        } => (
+            Some((*theta_ha, Constraint::Total, *band_cap)),
+            Some(sector),
+            Some(*mu_ha),
+            None,
+        ),
     };
-    crate::force_identity::OccupationIdentity::reference(finite, sector)
+    crate::force_identity::OccupationIdentity::reference(
+        finite,
+        sector,
+        fixed_mu_ha,
+        target_electrons,
+    )
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct BandGrowthReport {
@@ -713,10 +819,70 @@ pub(super) async fn run_continuation<K: Collective>(
             .map(|p| n + p.potential.z_valence())
             .ok_or(ScfError::InvalidInput("unknown species"))
     })?;
+    let grand_canonical = policy.is_grand_canonical();
+    let target_n = policy.target_electrons(electrons);
+    let gc_eps_b_kappa2 = match &policy {
+        Policy::GrandCanonical {
+            mu_ha, theta_ha, ..
+        }
+        | Policy::SpinGrandCanonical {
+            mu_ha, theta_ha, ..
+        } => {
+            if !mu_ha.is_finite() {
+                return Err(ScfError::InvalidInput(
+                    "occupations.chemical_potential: require finite mu_e in Ha",
+                ));
+            }
+            if !theta_ha.is_finite() || *theta_ha <= 0.0 {
+                return Err(ScfError::InvalidInput(
+                    "occupations.smearing: require positive finite theta; use fixed for zero temperature",
+                ));
+            }
+            let Some(solv) = opts.solvation.as_deref() else {
+                return Err(ScfError::InvalidInput(
+                    "grand-canonical SCF requires implicit solvation with kappa_inv_bohr > 0",
+                ));
+            };
+            if !solv.params.kappa_inv_bohr.is_finite()
+                || solv.params.kappa_inv_bohr <= 0.0
+                || !solv.params.epsilon_bulk.is_finite()
+                || solv.params.epsilon_bulk <= 0.0
+            {
+                return Err(ScfError::InvalidInput(
+                    "grand-canonical SCF requires implicit solvation with kappa_inv_bohr > 0",
+                ));
+            }
+            Some(solv.params.epsilon_bulk * solv.params.kappa_inv_bohr * solv.params.kappa_inv_bohr)
+        }
+        Policy::FermiDiracCharged {
+            target_electrons, ..
+        } => {
+            if !target_electrons.is_finite() || *target_electrons <= 0.0 {
+                return Err(ScfError::InvalidInput(
+                    "occupations.target_electrons: require positive finite electron count",
+                ));
+            }
+            if (target_electrons - electrons).abs() > 1e-12
+                && !opts.solvation.as_deref().is_some_and(|s| {
+                    s.params.kappa_inv_bohr.is_finite() && s.params.kappa_inv_bohr > 0.0
+                })
+            {
+                return Err(ScfError::InvalidInput(
+                    "charged canonical SCF requires implicit solvation with kappa_inv_bohr > 0",
+                ));
+            }
+            None
+        }
+        _ => None,
+    };
     let mut options = opts.clone();
     options.gamma_real = crate::model::GammaReal::Off;
     let cap = match &policy {
-        Policy::FermiDirac { band_cap, .. } | Policy::SpinFermiDirac { band_cap, .. } => *band_cap,
+        Policy::FermiDirac { band_cap, .. }
+        | Policy::FermiDiracCharged { band_cap, .. }
+        | Policy::GrandCanonical { band_cap, .. }
+        | Policy::SpinFermiDirac { band_cap, .. }
+        | Policy::SpinGrandCanonical { band_cap, .. } => *band_cap,
         Policy::FixedSpin(sector) => options.bands.unwrap_or(
             sector
                 .n_up
@@ -739,11 +905,12 @@ pub(super) async fn run_continuation<K: Collective>(
                 Policy::SpinFermiDirac {
                     constraint: Constraint::FixedMoment(m),
                     ..
-                } => (electrons + m.abs()) / 2.,
-                Policy::SpinFermiDirac { sector, .. } => {
-                    (electrons / 2.).max(sector.n_up.max(sector.n_down) as f64)
+                } => (target_n + m.abs()) / 2.,
+                Policy::SpinFermiDirac { sector, .. }
+                | Policy::SpinGrandCanonical { sector, .. } => {
+                    (target_n / 2.).max(sector.n_up.max(sector.n_down) as f64)
                 }
-                _ => electrons / 2.,
+                _ => target_n / 2.,
             };
             BandGrowth::automatic_initial(channel).min(cap)
         }
@@ -757,16 +924,14 @@ pub(super) async fn run_continuation<K: Collective>(
             || theta <= 0.
             || bands == 0
             || options.bands.is_some_and(|b| b > bands)
-            || electrons >= 2. * bands as f64
+            || (!grand_canonical && target_n >= 2. * bands as f64)
         {
             return Err(ScfError::InvalidInput(
                 "occupations: positive theta and band cap with empty-state capacity required",
             ));
         }
         if let Constraint::FixedMoment(m) = constraint
-            && (!m.is_finite()
-                || m.abs() >= electrons
-                || (electrons + m.abs()) / 2. >= bands as f64)
+            && (!m.is_finite() || m.abs() >= target_n || (target_n + m.abs()) / 2. >= bands as f64)
         {
             return Err(ScfError::InvalidInput(
                 "occupations.electron_target: fixed moment requires interior channel targets",
@@ -784,6 +949,10 @@ pub(super) async fn run_continuation<K: Collective>(
             policy
                 .target_moment()
                 .unwrap_or(sector.initial_moment_seed.unwrap_or(0.))
+        }
+        Policy::SpinGrandCanonical { sector, .. } => {
+            sector.validate(electrons)?;
+            sector.initial_moment_seed.unwrap_or(0.)
         }
         _ => 0.,
     };
@@ -821,15 +990,24 @@ pub(super) async fn run_continuation<K: Collective>(
     // the start has an atomic density, each channel starts from it scaled to
     // its count (N +- m) / 2, the spin analogue of the unpolarized atomic
     // start (zeros of the clipped atomic density are kept).
-    let atomic_channels = matches!(policy, Policy::SpinFermiDirac { .. })
-        && states[0].report.density == refstart::DensityStartKind::Atomic
+    let atomic_channels = matches!(
+        policy,
+        Policy::SpinFermiDirac { .. } | Policy::SpinGrandCanonical { .. }
+    ) && states[0].report.density == refstart::DensityStartKind::Atomic
         && config.on(Id::SPIN_FD_ATOMIC_DENSITY);
     let mut n: Vec<Vec<f64>> = states
         .iter()
         .enumerate()
         .map(|(s, state)| {
             if policy.channels() == 1 {
-                state.density.clone()
+                if matches!(policy, Policy::FermiDiracCharged { .. })
+                    && (target_n - electrons).abs() > 1e-12
+                {
+                    let scale = target_n / electrons;
+                    state.density.iter().map(|v| v * scale).collect()
+                } else {
+                    state.density.clone()
+                }
             } else if atomic_channels {
                 let scale = (electrons + if s == 0 { seed_moment } else { -seed_moment })
                     / (2. * electrons);
@@ -872,11 +1050,17 @@ pub(super) async fn run_continuation<K: Collective>(
     } else {
         Metric::new(volume, &plan.g2, &plan.smooth, comm.size(), 350)?
     };
+    if let Some(eps_b_kappa2) = gc_eps_b_kappa2 {
+        metric.enable_gc_zero_mode(comm, &plan.g2, &plan.smooth, volume, eps_b_kappa2)?;
+    }
     let mut mixer = if policy.channels() == 2 {
-        Broyden::spin(profile, &plan.g2, &plan.smooth, volume, electrons)?
+        Broyden::spin(profile, &plan.g2, &plan.smooth, volume, target_n)?
     } else {
-        Broyden::new(profile, &plan.g2, &plan.smooth, volume, electrons)?
+        Broyden::new(profile, &plan.g2, &plan.smooth, volume, target_n)?
     };
+    if let Some(eps_b_kappa2) = gc_eps_b_kappa2 {
+        mixer.enable_gc_zero_mode(eps_b_kappa2, &plan.g2, target_n, volume)?;
+    }
     let mut pulay = if dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_SPIN_PULAY) {
         if comm.size() != 1 || policy.finite().is_some() {
             return Err(ScfError::InvalidInput("serial fixed research only"));
@@ -891,13 +1075,16 @@ pub(super) async fn run_continuation<K: Collective>(
     } else {
         None
     };
-    let spin_fd = matches!(policy, Policy::SpinFermiDirac { .. });
+    let spin_fd = matches!(
+        policy,
+        Policy::SpinFermiDirac { .. } | Policy::SpinGrandCanonical { .. }
+    );
     let stiffness = spin_fd;
-    if spin_fd {
+    if spin_fd || grand_canonical {
         mixer.condition_history();
     }
     let mut kept: Vec<_> = (0..policy.channels()).map(|_| KeptHx::new(true)).collect();
-    let mut x = transform(&mut plan, comm, &n, &policy, electrons, volume)?;
+    let mut x = transform(&mut plan, comm, &n, &policy, target_n, volume)?;
     let mut workspace = map::Workspace::new(
         &states[0],
         comm,
@@ -965,11 +1152,19 @@ pub(super) async fn run_continuation<K: Collective>(
                         let next = patch.prepare(profile)?;
                         if patch.beta.is_some() || patch.history.is_some() {
                             let mut replacement = if policy.channels() == 2 {
-                                Broyden::spin(next, &plan.g2, &plan.smooth, volume, electrons)?
+                                Broyden::spin(next, &plan.g2, &plan.smooth, volume, target_n)?
                             } else {
-                                Broyden::new(next, &plan.g2, &plan.smooth, volume, electrons)?
+                                Broyden::new(next, &plan.g2, &plan.smooth, volume, target_n)?
                             };
-                            if spin_fd {
+                            if let Some(eps_b_kappa2) = gc_eps_b_kappa2 {
+                                replacement.enable_gc_zero_mode(
+                                    eps_b_kappa2,
+                                    &plan.g2,
+                                    target_n,
+                                    volume,
+                                )?;
+                            }
+                            if spin_fd || grand_canonical {
                                 replacement.condition_history();
                             }
                             mixer = replacement;
@@ -1103,11 +1298,39 @@ pub(super) async fn run_continuation<K: Collective>(
             }
         }
     }
+    // Grand-canonical cavity-formation pre-conditioning (ADR 0062):
+    // Initial atomic/uniform densities have unconverged potentials and unformed
+    // VASPsol cavities (`n(r)` far from self-consistency), which can push
+    // iter-1 eigenvalues by >0.5 Ha and cause immediate fixed-mu runaway or
+    // cavity collapse. Run a brief neutral-canonical pre-relaxation (at most 8
+    // loose steps, stopping once dr2 < 1e-2 Ry) to establish the physical
+    // solute density and solvent cavity before releasing G = 0 to fixed mu_e.
+    if grand_canonical && completed == 0 {
+        precondition_grand_canonical(
+            &mut workspace,
+            &mut states,
+            &mut kept,
+            &mut plan,
+            comm,
+            input.cell,
+            opts.functional,
+            &policy,
+            profile,
+            &mut n,
+            &mut x,
+            bands,
+            electrons,
+            volume,
+            diagnostic,
+        )?;
+    }
     // GB2 (`FD_GROWTH_AT_STOP`, default on): automatic growth reacts to a
     // coverage miss only at a stopping, budget-final or verification map;
     // off restores the pre-GB2 growth on every map.
     let legacy_growth = !config.on(Id::FD_GROWTH_AT_STOP);
     let mut transient_shortfall = map::Shortfall::default();
+
+    let xc_budget = (!grand_canonical).then_some(target_n);
 
     for iteration in completed + 1..=opts.max_iterations {
         if let Some(s) = &mut workspace.symmetry {
@@ -1115,17 +1338,13 @@ pub(super) async fn run_continuation<K: Collective>(
             s.verification = false;
         }
         if iteration > 1 {
-            ethr = next_ethr_ry(
-                if iteration == 2 { 1e-2 } else { ethr },
-                previous,
-                electrons,
-            );
+            ethr = next_ethr_ry(if iteration == 2 { 1e-2 } else { ethr }, previous, target_n);
             if let Some(solv) = &mut states[0].solvation {
                 solv.current_tolerance = if solv.config.adaptive_tolerance {
                     next_solvation_tol(
                         solv.current_tolerance,
                         previous,
-                        electrons,
+                        target_n,
                         solv.config.solver.tolerance,
                     )
                 } else {
@@ -1144,7 +1363,7 @@ pub(super) async fn run_continuation<K: Collective>(
         let mut reported_columns = 0;
         let mut verification_grew = false;
         let (mut step, y, f, dr2) = loop {
-            let xc_stage = dft_physics::xc::screening_scope("map", false, Some(electrons));
+            let xc_stage = dft_physics::xc::screening_scope("map", false, xc_budget);
             // GB2: the ordinary map is never rejected for coverage; a miss is
             // judged below once its residual is known (growth only at a
             // stopping or budget-final map, a recorded transient otherwise).
@@ -1187,7 +1406,7 @@ pub(super) async fn run_continuation<K: Collective>(
             if empty_rule {
                 previous_occupations = Some(occupations_of(&step));
             }
-            let y = transform(&mut plan, comm, &step.density, &policy, electrons, volume)?;
+            let y = transform(&mut plan, comm, &step.density, &policy, target_n, volume)?;
             let f: Vec<_> = y.iter().zip(&x).map(|(a, b)| a - b).collect();
             let base_dr2 = metric.norm(comm, &f)?;
             let stiffness_ha = if stiffness {
@@ -1226,12 +1445,21 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(miss) = step.coverage {
                 let stopping = dr2 < profile.threshold_ry
                     && (!guard || step.guard < profile.threshold_ry / 2.)
-                    && valid(&step, &policy, electrons);
-                if growth.is_some() && (stopping || iteration == opts.max_iterations) {
+                    && valid(&step, &policy, target_n);
+                // Two-tier dynamic band growth for GC-DFT (ADR 0062): eagerly
+                // grow on any ordinary map where top-band occupation exceeds
+                // 1e-4 so high mu_e never saturates N_e against the band edge.
+                let eager_gc = grand_canonical
+                    && miss.edge_max_fraction > 1.0e-4
+                    && bands < cap.min(min_basis(&states[0]));
+                if growth.is_some() && (stopping || iteration == opts.max_iterations || eager_gc) {
                     // GB2: a map that would be delivered misses the criterion:
                     // grow from its solved orbitals and solve the same input
                     // density again (mixing history untouched).
                     warm(&mut states, &step);
+                    if eager_gc {
+                        previous_occupations = None;
+                    }
                     grow(
                         &mut states,
                         &mut kept,
@@ -1262,7 +1490,7 @@ pub(super) async fn run_continuation<K: Collective>(
             // The first-map rule; with GM1 `SCF_ETHR_GUARD` redo on every
             // ordinary map: a residual below the map's own diagonalization
             // error estimate is not trusted for mixing.
-            if (iteration == 1 || redo_every_map) && !redo && dr2 < ethr * electrons.max(1.) {
+            if (iteration == 1 || redo_every_map) && !redo && dr2 < ethr * target_n.max(1.) {
                 let report = StepReport::new(
                     iteration,
                     StepKind::Ordinary,
@@ -1273,13 +1501,13 @@ pub(super) async fn run_continuation<K: Collective>(
                 );
                 reported_columns = report.h_columns;
                 boundary.emit(report).await;
-                ethr = next_ethr_ry(ethr, dr2, electrons);
+                ethr = next_ethr_ry(ethr, dr2, target_n);
                 if let Some(solv) = &mut states[0].solvation {
                     solv.current_tolerance = if solv.config.adaptive_tolerance {
                         next_solvation_tol(
                             solv.current_tolerance,
                             dr2,
-                            electrons,
+                            target_n,
                             solv.config.solver.tolerance,
                         )
                     } else {
@@ -1297,7 +1525,7 @@ pub(super) async fn run_continuation<K: Collective>(
         };
         let ordinary_trace = trace.as_ref().map(|t| t.used - 1);
         previous = dr2;
-        let valid = valid(&step, &policy, electrons);
+        let valid = valid(&step, &policy, target_n);
         let stopped = dr2 < profile.threshold_ry
             && (!guard || step.guard < profile.threshold_ry / 2.)
             && valid;
@@ -1338,15 +1566,14 @@ pub(super) async fn run_continuation<K: Collective>(
             for cache in &mut kept {
                 cache.preserve_input(true);
             }
-            let tolerance = next_ethr_ry(ethr, dr2, electrons);
+            let tolerance = next_ethr_ry(ethr, dr2, target_n);
             if let Some(solv) = &mut states[0].solvation {
                 solv.current_tolerance = solv.config.solver.tolerance;
             }
             if let Some(s) = &mut workspace.symmetry {
                 s.verification = true;
             }
-            let _xc_stage =
-                dft_physics::xc::screening_scope("verification", false, Some(electrons));
+            let _xc_stage = dft_physics::xc::screening_scope("verification", false, xc_budget);
             let before = bands;
             let mut shortfall = map::Shortfall::default();
             let fresh = loop {
@@ -1399,7 +1626,7 @@ pub(super) async fn run_continuation<K: Collective>(
             collect_calls(&fresh, &mut verification_calls);
             delivered_coverage(&fresh, comm, bands, true)?;
             check_gaps(&fresh, &policy, opts.eigen_tolerance)?;
-            let z = transform(&mut plan, comm, &fresh.density, &policy, electrons, volume)?;
+            let z = transform(&mut plan, comm, &fresh.density, &policy, target_n, volume)?;
             let residual: Vec<_> = z.iter().zip(&y).map(|(a, b)| a - b).collect();
             if let Some(trace) = trace.as_deref_mut() {
                 trace.record(
@@ -1429,7 +1656,12 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(trace) = trace.as_deref_mut() {
                 trace.records[trace.used - 1].stiffness_ha = stiffness_ha;
             }
-            let distance = distances(comm, &step, &fresh, dv, electrons)?;
+            let n_ref = if grand_canonical {
+                step.electron_count().max(1.0)
+            } else {
+                target_n
+            };
+            let distance = distances(comm, &step, &fresh, dv, n_ref)?;
             let mut eig_change = 0_f64;
             let mut occ_change = 0.;
             let mut eigen_residual = 0_f64;
@@ -1461,7 +1693,7 @@ pub(super) async fn run_continuation<K: Collective>(
             });
             passed = error < profile.threshold_ry / 2.
                 && (!guard || fresh.guard < profile.threshold_ry / 2.)
-                && valid_map(&fresh, &policy, electrons);
+                && valid_map(&fresh, &policy, target_n);
             // GV1: a band-count change inside the attempt leaves the pair
             // consistent (both densities are full densities), so it is kept.
             if !passed && feed != super::driver::VerifyFeed::Off && pulay.is_none() {
@@ -1489,9 +1721,10 @@ pub(super) async fn run_continuation<K: Collective>(
                 strict_criteria_met: distance.0 <= opts.density_tolerance
                     && distance.1 <= opts.density_tolerance
                     && eigen_residual <= opts.eigen_tolerance
-                    && (step.free_energy() - fresh.free_energy()).abs() <= opts.energy_tolerance
+                    && (step.variational_energy(&policy) - fresh.variational_energy(&policy)).abs()
+                        <= opts.energy_tolerance
                     && if policy.finite().is_some() {
-                        occ_change <= 1e-8 * electrons.max(1.)
+                        occ_change <= 1e-8 * n_ref.max(1.)
                     } else {
                         eig_change <= 1e-7
                     },
@@ -1547,6 +1780,35 @@ pub(super) async fn run_continuation<K: Collective>(
                     previous = previous.min(reduced);
                 }
             }
+            if grand_canonical {
+                let max_step = (0.25 * electrons).min(0.5);
+                let floor_g0 = 1.0e-6 / volume;
+                let mut local_delta = 0.0_f64;
+                for (i, m) in plan.miller.iter().enumerate() {
+                    if *m == [0; 3] {
+                        next[i].im = 0.0;
+                        local_delta = (next[i].re - x[i].re) * volume;
+                    }
+                }
+                let mut glob_delta = [0.0_f64];
+                comm.tree_sum_f64(&[local_delta], &mut glob_delta)
+                    .map_err(super::numerical)?;
+                let delta_n = glob_delta[0];
+                if delta_n.abs() > max_step {
+                    let alpha = max_step / delta_n.abs();
+                    for (dst, &src) in next.iter_mut().zip(&x) {
+                        *dst = src + (*dst - src) * alpha;
+                    }
+                }
+                for (i, m) in plan.miller.iter().enumerate() {
+                    if *m == [0; 3] {
+                        next[i].im = 0.0;
+                        if next[i].re < floor_g0 {
+                            next[i].re = floor_g0;
+                        }
+                    }
+                }
+            }
             let mut proposal = inverse(&mut plan, comm, &next, policy.channels())?;
             if let Some(mixers) = &mut pulay {
                 use dft_solvers::mixing::DensityMixer;
@@ -1598,7 +1860,7 @@ pub(super) async fn run_continuation<K: Collective>(
                         }
                     }
                 }
-                x = transform(&mut plan, comm, &proposal, &policy, electrons, volume)?;
+                x = transform(&mut plan, comm, &proposal, &policy, target_n, volume)?;
             } else {
                 x = next;
             }
@@ -1620,6 +1882,8 @@ pub(super) async fn run_continuation<K: Collective>(
             energy_ha: step.energy.total_hartree(),
             entropy_term_ha: step.entropy(),
             free_energy_ha: step.free_energy(),
+            electron_count: step.electron_count(),
+            grand_potential_ha: policy.fixed_mu().map(|mu| step.grand_potential(mu)),
             moment_mu_b: step.moment,
             residual_guard_ha: step.guard,
             mixing,
@@ -1761,10 +2025,16 @@ pub(super) async fn run_continuation<K: Collective>(
                 converged: passed,
                 density: densities,
                 blocks,
-                thermodynamics: ThermodynamicLedger::new(
-                    step.energy.total_hartree(),
-                    step.entropy(),
-                ),
+                thermodynamics: if let Some(mu_ha) = policy.fixed_mu() {
+                    ThermodynamicLedger::grand_canonical(
+                        step.energy.total_hartree(),
+                        step.entropy(),
+                        mu_ha,
+                        step.electron_count(),
+                    )
+                } else {
+                    ThermodynamicLedger::new(step.energy.total_hartree(), step.entropy())
+                },
                 energy: step.energy,
                 occupations: step.evaluation,
                 channel_electrons: step.charges,
@@ -1795,6 +2065,169 @@ pub(super) async fn run_continuation<K: Collective>(
     }
     unreachable!("positive budget checked")
 }
+/// Brief neutral-canonical pre-relaxation for grand-canonical SCF (`completed == 0`).
+/// Establishes a physical solute density and solvent cavity before releasing `G = 0`
+/// to fixed `mu_e`, preventing iter-1 runaway or cavity collapse from crude atomic or
+/// uniform starting densities. Never called for canonical policies.
+#[allow(clippy::too_many_arguments)]
+fn precondition_grand_canonical<K: Collective>(
+    workspace: &mut map::Workspace,
+    states: &mut [refstart::KStartState],
+    kept: &mut [KeptHx],
+    plan: &mut DensityPlan,
+    comm: &K,
+    cell: &dft_geometry::Cell,
+    functional: Functional,
+    policy: &Policy,
+    profile: Profile,
+    n: &mut Vec<Vec<f64>>,
+    x: &mut Vec<C>,
+    bands: usize,
+    electrons: f64,
+    volume: f64,
+    diagnostic: bool,
+) -> Result<(), ScfError> {
+    const MAX_PRE_ITERS: usize = 8;
+    const PRE_DR2_STOP_RY: f64 = 1.0e-2;
+    let max_n = 1.9 * bands as f64;
+    let pre_target = electrons.min(max_n);
+    if pre_target <= 0.0 {
+        return Ok(());
+    }
+    let pre_policy = match policy {
+        Policy::GrandCanonical {
+            theta_ha, band_cap, ..
+        } => {
+            if (pre_target - electrons).abs() <= 1.0e-12 {
+                Policy::FermiDirac {
+                    theta_ha: *theta_ha,
+                    band_cap: *band_cap,
+                }
+            } else {
+                Policy::FermiDiracCharged {
+                    target_electrons: pre_target,
+                    theta_ha: *theta_ha,
+                    band_cap: *band_cap,
+                }
+            }
+        }
+        Policy::SpinGrandCanonical {
+            sector,
+            theta_ha,
+            band_cap,
+            ..
+        } => {
+            if electrons > max_n {
+                // SpinFermiDirac pins total charge to `electrons`; skip
+                // pre-conditioning if explicit GC bands cannot hold `electrons`.
+                return Ok(());
+            }
+            Policy::SpinFermiDirac {
+                sector: sector.clone(),
+                theta_ha: *theta_ha,
+                constraint: Constraint::Total,
+                band_cap: *band_cap,
+            }
+        }
+        _ => return Ok(()),
+    };
+    if let Some(solv) = &mut states[0].solvation {
+        solv.current_tolerance = if solv.config.adaptive_tolerance {
+            1.0e-4_f64.max(solv.config.solver.tolerance)
+        } else {
+            solv.config.solver.tolerance
+        };
+    }
+    let mut pre_metric = if pre_policy.channels() == 2 {
+        Metric::spin(comm, volume, &plan.g2, &plan.smooth, 350)?
+    } else {
+        Metric::new(volume, &plan.g2, &plan.smooth, comm.size(), 350)?
+    };
+    let mut pre_mixer = if pre_policy.channels() == 2 {
+        Broyden::spin(profile, &plan.g2, &plan.smooth, volume, pre_target)?
+    } else {
+        Broyden::new(profile, &plan.g2, &plan.smooth, volume, pre_target)?
+    };
+    pre_mixer.condition_history();
+    let mut pre_x = transform(plan, comm, n, &pre_policy, pre_target, volume)?;
+    for pre_iter in 1..=MAX_PRE_ITERS {
+        let xc_stage = dft_physics::xc::screening_scope("map", false, Some(pre_target));
+        let pre_step = map::evaluate(
+            workspace,
+            states,
+            kept,
+            comm,
+            cell,
+            functional,
+            n,
+            &pre_policy,
+            1.0e-2,
+            pre_iter == 1,
+            diagnostic,
+            false,
+            None,
+            bands,
+            None,
+        )?;
+        drop(xc_stage);
+        let pre_y = transform(
+            plan,
+            comm,
+            &pre_step.density,
+            &pre_policy,
+            pre_target,
+            volume,
+        )?;
+        let pre_f: Vec<_> = pre_y.iter().zip(&pre_x).map(|(a, b)| a - b).collect();
+        let pre_dr2 = pre_metric.norm(comm, &pre_f)?;
+        warm(states, &pre_step);
+        if pre_dr2 < PRE_DR2_STOP_RY || pre_iter == MAX_PRE_ITERS {
+            *n = pre_step.density;
+            break;
+        }
+        let mut next = pre_x.clone();
+        pre_mixer.update(comm, &mut pre_metric, &pre_x, &pre_f, &mut next)?;
+        let mut proposal = inverse(plan, comm, &next, pre_policy.channels())?;
+        if pre_policy.channels() == 2 {
+            let mut fraction = 1.0_f64;
+            for (old, new) in n.iter().zip(&proposal) {
+                for (&a, &b) in old.iter().zip(new) {
+                    if b < 0.0 {
+                        fraction = fraction.min(0.9 * a / (a - b));
+                    }
+                }
+            }
+            let mut fractions = vec![0.0; comm.size()];
+            comm.allgatherv_f64(&[fraction], &vec![1; comm.size()], &mut fractions)
+                .map_err(super::numerical)?;
+            let mixing_fraction = fractions.into_iter().fold(1.0_f64, f64::min);
+            if !mixing_fraction.is_finite() || mixing_fraction <= 0.0 {
+                *n = pre_step.density;
+                break;
+            }
+            if mixing_fraction < 1.0 {
+                for (old, new) in n.iter().zip(&mut proposal) {
+                    for (&a, b) in old.iter().zip(new) {
+                        *b = a + mixing_fraction * (*b - a);
+                    }
+                }
+            }
+            pre_x = transform(plan, comm, &proposal, &pre_policy, pre_target, volume)?;
+        } else {
+            pre_x = next;
+        }
+        *n = proposal;
+    }
+    if let Some(s) = &mut workspace.symmetry {
+        s.report.maps.clear();
+    }
+    for cache in kept.iter_mut() {
+        cache.invalidate();
+    }
+    *x = transform(plan, comm, n, policy, electrons, volume)?;
+    Ok(())
+}
+
 /// One automatic growth step after a coverage rejection: extend every channel
 /// and k block with the start's kinetic-ordered complements and drop the kept
 /// H X entries (their column count changed). Density, Broyden history, ethr
@@ -1914,6 +2347,19 @@ fn valid(step: &Map, policy: &Policy, electrons: f64) -> bool {
     valid_map(step, policy, electrons)
 }
 fn valid_map(step: &Map, policy: &Policy, electrons: f64) -> bool {
+    if policy.is_grand_canonical() {
+        let Some(eval) = step.evaluation else {
+            return false;
+        };
+        let n_out = eval.electron_count;
+        if !n_out.is_finite() || n_out <= 0.0 {
+            return false;
+        }
+        let tolerance = 1e-10 * n_out.max(1.);
+        return (step.charges.iter().sum::<f64>() - n_out).abs() <= tolerance
+            && eval.electron_residual.abs() <= tolerance
+            && eval.moment_residual.unwrap_or(0.).abs() <= tolerance;
+    }
     let tolerance = 1e-10 * electrons.max(1.);
     (step.charges.iter().sum::<f64>() - electrons).abs() <= tolerance
         && policy
@@ -1974,7 +2420,11 @@ fn transform<K: Collective>(
     }
     for (i, m) in plan.miller.iter().enumerate() {
         if *m == [0; 3] {
-            values[i] = C::new(electrons / volume, 0.);
+            if policy.is_grand_canonical() {
+                values[i].im = 0.;
+            } else {
+                values[i] = C::new(electrons / volume, 0.);
+            }
             if let Some(moment) = policy.target_moment() {
                 values[size + i] = C::new(moment / volume, 0.);
             }

@@ -362,6 +362,16 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
             "solvation: implicit solvation is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [solvation]",
         ));
     }
+    if config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| error(1, e))?
+        .is_some()
+    {
+        return Err(error(
+            1,
+            "occupations.chemical_potential: grand-canonical fixed chemical potential is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove chemical_potential_ha/ev",
+        ));
+    }
     let mut o = ScfOptions {
         compat_mode: if config.compat.reference() {
             dft_engine::CompatMode::Reference
@@ -3140,6 +3150,9 @@ fn reference_electronic_run(
 ) -> Result<RunReport, RunError> {
     use dft_engine::refscf::electronic::Policy;
     let theta = config.finite_temperature().map_err(|e| error(1, e))?;
+    let fixed_mu = config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| error(1, e))?;
     let sector = config.spin_sector(electrons).map_err(|e| error(1, e))?;
     let cap = if theta.is_some() {
         config
@@ -3149,13 +3162,24 @@ fn reference_electronic_run(
     } else {
         0
     };
-    let policy = match (sector.clone(), theta) {
-        (None, Some(theta_ha)) => Policy::FermiDirac {
+    let policy = match (sector.clone(), theta, fixed_mu) {
+        (None, Some(theta_ha), Some(mu_ha)) => Policy::GrandCanonical {
+            mu_ha,
             theta_ha,
             band_cap: cap,
         },
-        (Some(sector), None) => Policy::FixedSpin(sector),
-        (Some(sector), Some(theta_ha)) => Policy::SpinFermiDirac {
+        (Some(sector), Some(theta_ha), Some(mu_ha)) => Policy::SpinGrandCanonical {
+            sector,
+            mu_ha,
+            theta_ha,
+            band_cap: cap,
+        },
+        (None, Some(theta_ha), None) => Policy::FermiDirac {
+            theta_ha,
+            band_cap: cap,
+        },
+        (Some(sector), None, None) => Policy::FixedSpin(sector),
+        (Some(sector), Some(theta_ha), None) => Policy::SpinFermiDirac {
             sector,
             theta_ha,
             constraint: config.finite_constraint(),
@@ -3270,6 +3294,10 @@ fn reference_electronic_run(
         "entropy_term_ha":h.entropy_term_ha,"free_energy_ha":h.free_energy_ha,
         "moment_mu_b":h.moment_mu_b,"residual_guard_ha":h.residual_guard_ha,
         "mixing":{"fraction":h.mixing_fraction,"history_used":h.mixing.occupancy,"condition":h.mixing.condition},"calls":calls(&h.calls)});
+        if let Some(omega_ha) = h.grand_potential_ha {
+            row["electron_count"] = json!(h.electron_count);
+            row["grand_potential_ha"] = json!(omega_ha);
+        }
         reference_map_json(&mut row, h.iteration, &r.map_diagnostics, &r.stalls, h.mixing.condition, h.dr2_ry);
         row
     }).collect();
@@ -3376,6 +3404,13 @@ fn reference_electronic_run(
     result["execution"]["effective_solver"] = json!("reference_complex_davidson");
     let run_config = dft_numerics::switches::RunConfig::current();
     let mut tables = String::new();
+    apply_grand_canonical_json(
+        &mut result,
+        &r.policy,
+        &r.thermodynamics,
+        &r.energy,
+        electrons,
+    );
     // D3-DISPERSION (ADR 0048): once after the SCF, as on the scalar path.
     let dispersion = dispersion_term(config, &prepared.cell, atoms, potentials)?;
     if let Some(d) = &dispersion {
@@ -3475,9 +3510,27 @@ fn reference_electronic_run(
     launch::timed("results_write", || write_json(&result_path, &result))?;
     launch::output(&result_path);
     launch::mark("outputs_complete");
-    Ok(RunReport {
-        converged: r.converged,
-        console: format!(
+    let console = if r.policy.is_grand_canonical()
+        && let (Some(omega_ha), Some(n_e)) = (
+            r.thermodynamics.grand_potential_ha,
+            r.thermodynamics.electron_count,
+        ) {
+        let disp = dispersion.as_ref().map_or(0.0, |d| d.energy_ha);
+        let q_net = electrons - n_e;
+        format!(
+            "Reference spin/FD: E={:.16e} Ha; -TS={:.16e} Ha; F={:.16e} Ha; Grand potential (Omega = F - mu_e N_e)={:.16e} Ha; N_e={:.12e} e; Q_net={:.12e} e; M={:.12e} mu_B; iterations={}; converged={}\n{tables}",
+            r.thermodynamics.internal_energy_ha + disp,
+            -r.thermodynamics.entropy_term_ha,
+            r.thermodynamics.free_energy_ha + disp,
+            omega_ha + disp,
+            n_e,
+            q_net,
+            r.moment_mu_b,
+            r.history.len(),
+            r.converged
+        )
+    } else {
+        format!(
             "Reference spin/FD: E={:.16e} Ha; -TS={:.16e} Ha; F={:.16e} Ha; M={:.12e} mu_B; iterations={}; converged={}\n{tables}",
             dispersion
                 .as_ref()
@@ -3495,8 +3548,48 @@ fn reference_electronic_run(
             r.moment_mu_b,
             r.history.len(),
             r.converged
-        ),
+        )
+    };
+    Ok(RunReport {
+        converged: r.converged,
+        console,
     })
+}
+
+/// Emit additive grand-canonical fields into `results.json` ONLY when
+/// `policy.is_grand_canonical()` is true (ADR 0062). Non-GC runs remain
+/// byte-for-byte identical.
+fn apply_grand_canonical_json(
+    result: &mut Value,
+    policy: &dft_engine::refscf::electronic::Policy,
+    thermo: &dft_engine::model::ThermodynamicLedger,
+    energy: &dft_engine::energy::EnergyAudit,
+    neutral_electrons: f64,
+) {
+    if !policy.is_grand_canonical() {
+        return;
+    }
+    let Some(mu_ha) = thermo.chemical_potential_ha.or_else(|| policy.fixed_mu()) else {
+        return;
+    };
+    let n_e = thermo.electron_count.unwrap_or(neutral_electrons);
+    let omega_ha = thermo
+        .grand_potential_ha
+        .unwrap_or(thermo.free_energy_ha - mu_ha * n_e);
+    let excess_electrons = n_e - neutral_electrons;
+    let net_charge = neutral_electrons - n_e;
+    result["occupations"]["chemical_potential_kind"] = json!("fixed");
+    result["occupations"]["electron_count"] = json!(n_e);
+    result["occupations"]["net_charge"] = json!(net_charge);
+    result["thermodynamics"]["variational_quantity"] = json!("grand_potential");
+    result["thermodynamics"]["chemical_potential_ha"] = json!(mu_ha);
+    result["thermodynamics"]["electron_count"] = json!(n_e);
+    result["thermodynamics"]["excess_electrons"] = json!(excess_electrons);
+    result["thermodynamics"]["net_charge"] = json!(net_charge);
+    result["thermodynamics"]["grand_potential_ha"] = json!(omega_ha);
+    result["energy_audit"]["grand_potential_band_ha"] =
+        json!(energy.band_form - thermo.entropy_term_ha - mu_ha * n_e);
+    result["energy_audit"]["grand_potential_direct_ha"] = json!(omega_ha);
 }
 
 /// `reference_scf.band_count_growth`: automatic FD band count (scf.nbands
@@ -3968,7 +4061,7 @@ pub(crate) fn add_dispersion_energy(result: &mut Value, d: &DispersionTerm) {
         result["total_energy"] = json!({"ha":total,"ry":from_hartree(total, EnergyUnit::Rydberg),
             "ev":from_hartree(total, EnergyUnit::ElectronVolt),"dispersion_ha":e,"without_dispersion_ha":old});
     }
-    for key in ["internal_energy_ha", "free_energy_ha"] {
+    for key in ["internal_energy_ha", "free_energy_ha", "grand_potential_ha"] {
         if let Some(old) = result["thermodynamics"][key].as_f64() {
             result["thermodynamics"][key] = json!(old + e);
         }
@@ -5850,6 +5943,250 @@ mod tests {
             on_ledger
                 .iter()
                 .any(|e| e["term_id"] == "solvation" && e["active"] == json!(true))
+        );
+    }
+
+    #[test]
+    fn grand_canonical_cli_parsing_preflight_routing_and_additive_json() {
+        let base = include_str!("../../../examples/si_lda.toml");
+
+        // 1. Parsing `chemical_potential_ha` and `chemical_potential_ev` using `HARTREE_IN_EV`.
+        let ha_cfg = Config::parse(&format!(
+            "{base}\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.15\n[solvation]\nkappa_inv_bohr = 0.15\n"
+        ))
+        .unwrap();
+        assert_eq!(ha_cfg.fixed_chemical_potential_ha().unwrap(), Some(-0.15));
+        assert!(crate::config::preflight::grand_canonical_check(&ha_cfg).is_ok());
+
+        let ev_val = -4.0817;
+        let ev_cfg = Config::parse(&format!(
+            "{base}\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ev = {ev_val}\n[solvation]\nkappa_inv_bohr = 0.15\n"
+        ))
+        .unwrap();
+        let expected_ha = ev_val / dft_units::HARTREE_IN_EV;
+        assert_eq!(
+            ev_cfg
+                .fixed_chemical_potential_ha()
+                .unwrap()
+                .unwrap()
+                .to_bits(),
+            expected_ha.to_bits()
+        );
+        assert!(crate::config::preflight::grand_canonical_check(&ev_cfg).is_ok());
+
+        // 2. Reject conflicting units, non-finite mu, `mode = "fixed"`, and `FixedMoment`.
+        for bad in [
+            "[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.1\nchemical_potential_ev = -2.7\n",
+            "[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = nan\n",
+            "[occupations]\nmode = 'fixed'\nchemical_potential_ha = -0.1\n",
+            "[occupations]\nmode = 'fixed'\nchemical_potential_ev = -2.7\n",
+            "[occupations]\nmode = 'fermi_dirac'\nchemical_potential_ha = -0.1\n",
+            "[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.1\n[spin]\nmode = 'collinear'\ntotal_moment = 1.0\n",
+            "[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.1\n[spin]\nmode = 'collinear'\nn_up = 5\nn_down = 3\n",
+        ] {
+            assert!(
+                Config::parse(&format!("{base}\n{bad}")).is_err(),
+                "expected invalid GC config to be rejected: {bad}"
+            );
+        }
+
+        // 3. Preflight rejects missing `[solvation]`, `kappa_inv_bohr == 0.0`, and `stress = true`.
+        let no_solv = Config::parse(&format!(
+            "{base}\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.15\n"
+        ))
+        .unwrap();
+        let err_no_solv = crate::config::preflight::grand_canonical_check(&no_solv)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_no_solv.contains("phi_bulk = 0") && err_no_solv.contains("kappa_inv_bohr > 0.0"),
+            "unexpected missing-solvation preflight error: {err_no_solv}"
+        );
+
+        let zero_kappa = Config::parse(&format!(
+            "{base}\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.15\n[solvation]\nkappa_inv_bohr = 0.0\n"
+        ))
+        .unwrap();
+        let err_zero_kappa = crate::config::preflight::grand_canonical_check(&zero_kappa)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_zero_kappa.contains("kappa_inv_bohr > 0.0")
+                && err_zero_kappa.contains("phi_bulk = 0"),
+            "unexpected zero-kappa preflight error: {err_zero_kappa}"
+        );
+
+        let gc_stress = Config::parse(&format!(
+            "{base}\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.15\n[solvation]\nkappa_inv_bohr = 0.15\n[output]\nstress = true\n"
+        ))
+        .unwrap();
+        assert!(crate::config::preflight::grand_canonical_check(&gc_stress).is_err());
+
+        // Strict oracle rejects fixed chemical potential cleanly.
+        let strict_path = ha_cfg.scf_path_with(true).unwrap();
+        assert!(oracle_options(&ha_cfg, strict_path).is_err());
+
+        // 4. Driver routing: collinear GC-DFT and solvated collinear FD+PBE stay on Reference,
+        //    while non-solvated canonical collinear FD+PBE keeps its G4D fallback unchanged.
+        let base_pbe = base.replace("functional = \"lda-pz\"", "functional = \"pbe\"");
+        let off_path_pbe = Config::parse(&format!(
+            "{base_pbe}\n[spin]\nmode = 'collinear'\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\n"
+        ))
+        .unwrap();
+        assert!(crate::driver_select::preliminary(&off_path_pbe).strict());
+
+        let gc_pbe = Config::parse(&format!(
+            "{base_pbe}\n[spin]\nmode = 'collinear'\n[occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.01\nchemical_potential_ha = -0.15\n[solvation]\nkappa_inv_bohr = 0.15\n"
+        ))
+        .unwrap();
+        assert!(crate::driver_select::preliminary(&gc_pbe).reference());
+
+        // 5. Additive JSON: zero GC keys on canonical FD runs, full GC keys when active.
+        let energy = dft_engine::energy::EnergyAudit {
+            xc_floor: None,
+            nlcc: None,
+            solvation: None,
+            kinetic: 1.0,
+            local: -2.0,
+            local_zero_mode: 0.0,
+            nonlocal: 0.5,
+            hartree: 0.4,
+            xc: -0.3,
+            ewald: -0.1,
+            band_sum: -0.2,
+            double_counting: 0.2,
+            band_form: -0.5,
+            harris_foulkes: -0.5,
+            functional_difference_bound: 1e-12,
+        };
+        let template = json!({
+            "occupations": {
+                "policy": "fermi_dirac",
+                "chemical_potential_kind": "common"
+            },
+            "thermodynamics": {
+                "internal_energy_ha": -0.5,
+                "entropy_term_ha": 0.01,
+                "free_energy_ha": -0.51,
+                "variational_quantity": "free_energy"
+            },
+            "energy_audit": {
+                "free_energy_band_ha": -0.51,
+                "free_energy_direct_ha": -0.51
+            }
+        });
+
+        let mut canonical_json = template.clone();
+        let canonical_policy = dft_engine::refscf::electronic::Policy::FermiDirac {
+            theta_ha: 0.01,
+            band_cap: 16,
+        };
+        let canonical_thermo = dft_engine::model::ThermodynamicLedger::new(-0.5, 0.01);
+        super::apply_grand_canonical_json(
+            &mut canonical_json,
+            &canonical_policy,
+            &canonical_thermo,
+            &energy,
+            4.0,
+        );
+        assert_eq!(canonical_json, template);
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("grand_potential_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("chemical_potential_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("electron_count")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("excess_electrons")
+                .is_none()
+        );
+        assert!(canonical_json["thermodynamics"].get("net_charge").is_none());
+        assert!(
+            canonical_json["occupations"]
+                .get("electron_count")
+                .is_none()
+        );
+        assert!(canonical_json["occupations"].get("net_charge").is_none());
+        assert!(
+            canonical_json["energy_audit"]
+                .get("grand_potential_band_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["energy_audit"]
+                .get("grand_potential_direct_ha")
+                .is_none()
+        );
+
+        let mut gc_json = template;
+        let gc_policy = dft_engine::refscf::electronic::Policy::GrandCanonical {
+            mu_ha: -0.15,
+            theta_ha: 0.01,
+            band_cap: 16,
+        };
+        let gc_thermo =
+            dft_engine::model::ThermodynamicLedger::grand_canonical(-0.5, 0.01, -0.15, 4.25);
+        super::apply_grand_canonical_json(&mut gc_json, &gc_policy, &gc_thermo, &energy, 4.0);
+        assert_eq!(
+            gc_json["occupations"]["chemical_potential_kind"],
+            json!("fixed")
+        );
+        assert_eq!(gc_json["occupations"]["electron_count"], json!(4.25));
+        assert!((gc_json["occupations"]["net_charge"].as_f64().unwrap() - (-0.25)).abs() < 1e-15);
+        assert_eq!(
+            gc_json["thermodynamics"]["variational_quantity"],
+            json!("grand_potential")
+        );
+        assert_eq!(
+            gc_json["thermodynamics"]["chemical_potential_ha"],
+            json!(-0.15)
+        );
+        assert_eq!(gc_json["thermodynamics"]["electron_count"], json!(4.25));
+        assert!(
+            (gc_json["thermodynamics"]["excess_electrons"]
+                .as_f64()
+                .unwrap()
+                - 0.25)
+                .abs()
+                < 1e-15
+        );
+        assert!(
+            (gc_json["thermodynamics"]["net_charge"].as_f64().unwrap() - (-0.25)).abs() < 1e-15
+        );
+        let expected_omega = -0.51 - (-0.15) * 4.25;
+        assert!(
+            (gc_json["thermodynamics"]["grand_potential_ha"]
+                .as_f64()
+                .unwrap()
+                - expected_omega)
+                .abs()
+                < 1e-15
+        );
+        assert!(
+            (gc_json["energy_audit"]["grand_potential_band_ha"]
+                .as_f64()
+                .unwrap()
+                - expected_omega)
+                .abs()
+                < 1e-15
+        );
+        assert!(
+            (gc_json["energy_audit"]["grand_potential_direct_ha"]
+                .as_f64()
+                .unwrap()
+                - expected_omega)
+                .abs()
+                < 1e-15
         );
     }
 }

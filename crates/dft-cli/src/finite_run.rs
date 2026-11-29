@@ -28,6 +28,16 @@ pub(super) fn execute(
             "solvation: the legacy finite-temperature driver does not support implicit solvation; use the production reference path",
         ));
     }
+    if config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| error(1, e))?
+        .is_some()
+    {
+        return Err(error(
+            1,
+            "occupations.chemical_potential: the legacy finite-temperature driver does not support grand-canonical fixed chemical potential; use the production reference path",
+        ));
+    }
     let cap = config
         .fd_channel_target(target)
         .and_then(|n| config.fd_band_count(n))

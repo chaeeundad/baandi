@@ -469,12 +469,47 @@ pub struct Occupations {
     pub smearing_ev: Option<f64>,
     pub smearing_kelvin: Option<f64>,
     pub band_cap: Option<usize>,
+    #[serde(default)]
+    pub chemical_potential_ha: Option<f64>,
+    #[serde(default)]
+    pub chemical_potential_ev: Option<f64>,
 }
 impl Config {
+    /// Fixed electron chemical potential (Ha, relative to bulk electrolyte
+    /// potential = 0) for grand-canonical DFT, if configured in `[occupations]`.
+    pub fn fixed_chemical_potential_ha(&self) -> Result<Option<f64>, String> {
+        let Some(o) = &self.occupations else {
+            return Ok(None);
+        };
+        let mu_ha = match (o.chemical_potential_ha, o.chemical_potential_ev) {
+            (None, None) => return Ok(None),
+            (Some(_), Some(_)) => {
+                return Err(
+                    "occupations.chemical_potential: cannot specify both chemical_potential_ha and chemical_potential_ev"
+                        .into(),
+                );
+            }
+            (Some(ha), None) => ha,
+            (None, Some(ev)) => ev / dft_units::HARTREE_IN_EV,
+        };
+        if !mu_ha.is_finite() {
+            return Err("occupations.chemical_potential: finite value required".into());
+        }
+        if o.mode != "fermi_dirac" {
+            return Err(
+                "occupations.chemical_potential: fixed chemical potential requires mode = \"fermi_dirac\" with positive smearing"
+                    .into(),
+            );
+        }
+        Ok(Some(mu_ha))
+    }
     pub fn finite_temperature(&self) -> Result<Option<f64>, ConfigError> {
         let Some(o) = &self.occupations else {
             return Ok(None);
         };
+        let fixed_mu = self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?;
         let values = [
             o.smearing_ha,
             o.smearing_ev
@@ -489,6 +524,16 @@ impl Config {
                 let theta = values.into_iter().flatten().next().unwrap();
                 if !theta.is_finite() || theta <= 0.0 || o.band_cap == Some(0) {
                     return Err(ConfigError::Invalid("occupations.smearing: positive finite width and band cap required; use fixed mode for zero temperature".into()));
+                }
+                if fixed_mu.is_some()
+                    && self.spin.as_ref().is_some_and(|s| {
+                        s.total_moment.is_some() || s.n_up.is_some() || s.n_down.is_some()
+                    })
+                {
+                    return Err(ConfigError::Invalid(
+                        "occupations.chemical_potential: fixed-moment spin constraints (total_moment, n_up, n_down) are incompatible with fixed chemical potential; omit them for free-moment grand-canonical spin"
+                            .into(),
+                    ));
                 }
                 Ok(Some(theta))
             }

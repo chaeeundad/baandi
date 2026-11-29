@@ -2272,6 +2272,12 @@ pub struct Subspace {
     pub write_functions: Option<bool>,
     /// Cells on each side of the home cell in the function box (default 1).
     pub function_margin: Option<usize>,
+    /// R4-SLICE1B (`atomic-projection`, spin-unpolarized): write the Loewdin
+    /// gauge in the Wannier90 `_u.mat` / `_u_dis.mat` layout
+    /// (`subspace_u.mat` = identity, `subspace_u_dis.mat` = U(k) over all
+    /// solved bands, zero outside the window; full f64 precision), so the
+    /// same gauge can be imported through `method = "wannier90"` (default false).
+    pub write_gauge: Option<bool>,
 }
 /// `[crpa]` (R4B-CRPA slice 1, `docs/roadmap/crpa-r4-design.md` section 7,
 /// ADR 0062): constrained RPA on-site tensors of the `[subspace]` functions.
@@ -2303,6 +2309,10 @@ pub struct Crpa {
     pub gap_floor_ha: Option<f64>,
     /// Right bands per transition unit (default 32).
     pub band_block: Option<usize>,
+    /// Occupation floor of the left band list (fraction of the channel
+    /// maximum occupation; default 1e-12, 0 = exhaustive f > 0; inactive for
+    /// fixed occupations; ADR 0062 amendment item 7).
+    pub occupation_floor: Option<f64>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -134,4 +134,78 @@ without symmetry (slice 3).
 Every earlier response result is unchanged (bit identity). The madelung
 head replaces the design's mini-bz default; design 5.4 and the R4C gate text
 should be read with item 9. The SrVO3 t2g series (dev08) needs the
-finite-temperature CLI context or an engine-level driver run.
+finite-temperature CLI context or an engine-level driver run (provided by the
+amendment below).
+
+## Amendment 2026-11-29 (task R4-SLICE1B: CLI Fermi-Dirac and Wannier90 routes)
+
+Status: implemented, Mac gates pass; dev08 full gate pending.
+
+1. **Finite-temperature CLI context.** `Context::load_finite`
+   (`crates/dft-cli/src/bands.rs`) admits Fermi-Dirac inputs (unpolarized
+   and collinear) for `baandi subspace` and `baandi crpa` only. Its SCF runs
+   the reference electronic policy of `baandi run` (`FermiDirac` or
+   `SpinFermiDirac`, the same band cap and automatic band growth). bands,
+   DOS, NSCF, dielectric, rpa and wannier-export keep `Context::load` and
+   reject Fermi-Dirac inputs (decision D6 for the response drivers). The
+   subspace re-solves one Fermi level on its mesh (ADR 0059 amendment), so a
+   fixed-moment collinear FD input (one chemical potential per channel)
+   rejects; crpa keeps the slice-1 spin rejection. The smearing is recorded in
+   `crpa.json` (`settings.occupations`, `summary.fermi_level_ha`,
+   `summary.fermi_edge_fraction`); these keys exist only on FD runs.
+2. **Odd electron counts.** The fixed-density NSCF start
+   (`refstart::start_kpoints_from_density`) no longer rejects an odd electron
+   count with one density (SrVO3 with semicore has 41); its start-band
+   minimum uses ceil(N/2) + 4 (N/2 + 4 unchanged for even N). The insulating
+   consumers keep their own odd-count rejections.
+3. **Wannier90 route.** `[subspace] method = "wannier90"` in a crpa input
+   imports `<seedname>_u.mat` / `_u_dis.mat` with the export's gauge-import
+   check (ADR 0060 amendment, item 5), builds the imported
+   `CorrelatedSubspace` (window = all exported bands) and runs `crpa_with` on
+   it; the band count is the gauge's row count (a differing `crpa.bands` /
+   `subspace.bands` rejects). Fixed (insulator) occupations only: the import
+   builds integer occupations, so an FD input rejects on this route.
+   `crpa.json` adds `subspace_method` and `gauge_import_check`.
+4. **Loewdin gauge export.** `[subspace] write_gauge = true`
+   (atomic-projection, unpolarized) writes `subspace_u.mat` (identity) and
+   `subspace_u_dis.mat` (U(k) on all solved bands, zero outside the window,
+   17 significant digits) in the Wannier90 layout read back by item 3.
+   Gate: Loewdin route and imported route give the same tensors (test
+   `crpa_slice1b::wannier90_route_equals_loewdin_crpa`: max relative
+   difference 0 on the synthetic fixture, gate 1e-12).
+5. **Identity.** Fixed-occupation outputs of subspace (atomic, window,
+   collinear, wannier90 import), crpa, wannier-export and dielectric are
+   byte-identical to d300f7ed on the synthetic fixture (42 files; only
+   `progress.jsonl` time stamps, the log's output path and, from item 6,
+   the crpa `ecut_bare_ha` record and `crpa_fingerprint` differ).
+6. **Default bare-sphere clip margin.** The clip of the default bare cutoff
+   to the density grid used a relative margin of 1e-12, equal to the
+   basis cutoff tolerance; on a cubic cell with an even grid and q_i = -1/2
+   (first SrVO3 smoke, 2x2x2) a vector exactly on the box edge was admitted
+   and the run stopped with "the bare sphere does not fit the density
+   grid" (with the 1e-12 margin the two tolerances cancel: the sphere admits
+   `|q+G|^2/2 <= safe (1 - 1e-12)(1 + 1e-12)`). The margin is now 1e-9. Where
+   the clip is active the recorded `settings.ecut_bare_ha` moves by 1e-9
+   relative (and with it `crpa_fingerprint`); on the synthetic R4B fixture
+   (clip active, 13.0032198518 -> 13.0032198388 Ha) every tensor, CSV and
+   other record entry stays bit-identical.
+7. **Occupation floor of the left band list (FD).** Without a floor the
+   left list of the FD chi0 is every band with `f > 0`; Fermi-Dirac tails
+   underflow to zero only about 745 theta above E_F, so nearly every solved
+   band was a left band (chi0 about `bands / N_occ` times the insulator
+   count of pair densities). Left bands are now the bands with occupation
+   fraction `f > f_floor`, `CrpaOptions::occupation_floor`, default
+   `OCCUPATION_FLOOR = 1e-12` of the channel maximum occupation (a
+   numerical zero equal to the guard factor below which columns were
+   already dropped, design 4.3; not a system-tuned value); `[crpa]
+   occupation_floor` overrides it, `0` restores the exhaustive list. Each
+   neglected column weight `c (f_n - f_m)` is at most `f_n <= f_floor`;
+   `crpa.json` `summary.occupation_floor` records the floor, the dropped
+   left bands summed over k and the bound `max_(k,q) (sum of dropped f_n at
+   k) x (max right-band count)` on the neglected weight sum (fractions,
+   without `s_k`). Fixed occupations (f in {0, 1}): the floor cannot act,
+   the left list and all bits are unchanged, and nothing is recorded (also
+   not in the settings/fingerprint). Gate (`crpa_slice1b`, FD metal,
+   theta 0.01 Ha): 80 left bands dropped over k, kept transitions 3811 ->
+   651, neglected-weight bound 1.1e-14, U and V floor vs exhaustive 3.6e-16
+   relative (gate 1e-10).

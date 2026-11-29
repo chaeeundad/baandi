@@ -67,3 +67,94 @@ the code path only (low cutoff, small mesh); not a converged Si value.
 
 See the R4B-CRPA report of 2026-11-29: BAANDI-only mesh series first
 (4^3, 6^3; static and grid), then RESPACK chain W.
+
+## CLI routes (R4-SLICE1B, 2026-11-29; ADR 0062 amendment)
+
+`baandi subspace` and `baandi crpa` accept Fermi-Dirac inputs (the SCF runs
+the reference FD policy of `baandi run`; the subspace re-solves E_F on its
+mesh). `[subspace] method = "wannier90"` in a crpa input imports a
+Wannier90 gauge with the export fingerprint check (insulators only).
+Gates (`cargo test -p dft-cli --test crpa_slice1b -- --nocapture`, Mac,
+synthetic UPF, code-path evidence only):
+
+- FD metal (one electron, E_F inside the isolated s band, theta 0.01 Ha):
+  window around E_F holds band 1 only; window electrons = Loewdin
+  population (1.000000000000); cRPA weighted vs band 3.8e-18 relative;
+  occupation floor (1e-12) vs exhaustive (0): 80 left bands dropped over
+  k, kept transitions 3811 -> 651, U/V 3.6e-16 relative (gate 1e-10);
+  the gap-floor guard rejects through the CLI.
+- Collinear free-moment FD: two channels; fixed-moment FD rejects; crpa
+  spin and FD-on-wannier90 reject; bands keeps rejecting FD.
+- Loewdin gauge written by `subspace` (`write_gauge = true`) and imported
+  next to a `wannier-export` of the same 12 bands: crpa tensors, every
+  Kanamori/Hubbard number and U(i w) on 5 frequencies equal the
+  atomic-projection route (max relative difference 0, gate 1e-12).
+- Insulator outputs byte-identical to d300f7ed (subspace atomic, window,
+  collinear, wannier90 import, crpa grid, wannier-export, dielectric: 42
+  files; only `progress.jsonl` time stamps differ), except the crpa record
+  of the default bare-sphere clip (`settings.ecut_bare_ha` 1e-9 relative
+  lower and `crpa_fingerprint`; ADR 0062 amendment item 6); the crpa
+  tensors and CSV files are bit-identical.
+
+## SrVO3 t2g on dev08 (inputs: `srvo3-t2g-static.toml`, `srvo3-t2g-grid.toml`)
+
+Cubic a = 3.84 Angstrom, PseudoDojo nc-sr-04 PBE standard `Sr.upf`,
+`V.upf`, `O.upf` (from `nc-sr-04_pbe_standard_upf.tgz`; not committed;
+record their SHA-256 from `crpa.json` `pseudopotentials`), 41 electrons,
+Fermi-Dirac 0.0025 Ha, 90 Ry, SCF 4x4x4, subspace/cRPA mesh 4x4x4, t2g
+on V by `band_range = [21, 23]`, 120 bands, `ecut_chi_ha = 4.0`, bare
+sphere `density`, `weighted`, `madelung`.
+
+Mac smoke (2026-11-29, release, one rank, default `scf.threads` = 1; NOT evidence,
+reduced settings: 60 Ry, subspace/cRPA mesh 2x2x2, 40 bands, ecut_chi 2.0
+Ha; same UPFs): FD SCF 14 iterations 36 s; subspace 140 s in total (dense
+NSCF about 13 s per k at about 3000 plane waves); crpa 253 s in total
+(SCF, the subspace NSCF and the crpa NSCF again, chi0 about 10 s for
+37875 kept transitions). t2g isolated per k: e(24) - e(23) >= 0.35 eV,
+e(21) - e(20) >= 1.50 eV; but the t2g range (-0.12 to +2.40 eV rel. E_F)
+overlaps the e_g range (from +2.16 eV) across k, hence `band_range`, not
+`window_ha`. Smoke values (2x2x2, low cutoff; not physics): bare UU 15.72
+eV, static screened UU 3.31 eV, U 4.16, U' 2.89, J 0.62 eV; M0 defect
+8.9e-16, Loewner margin -7.8e-18, Hermiticity 9e-17.
+
+Cost estimate for the inputs (scaled from the smoke, uncertain by about a
+factor 2): plane waves about 5500 (x1.8), dense EVD x6 per k, 64 k:
+about 5200 s of dense NSCF per pass on the Mac, two passes per crpa run
+(subspace and crpa); chi0 about 64 x 64 x left x right pair densities
+with a density grid of about 45^3 (about 0.5 ms each on the Mac). With
+Fermi-Dirac without a floor, `left` is every band with f > 0 (tails reach
+about 745 theta = 1.9 Ha above E_F, so nearly all 120 bands): about 49 M
+pair densities, about 7 h on the Mac. With the default occupation floor
+(f > 1e-12, ADR 0062 amendment item 7) the left list stops after the t2g
+bands. Measured on the Mac smoke (2x2x2, 40 bands): 133 left bands dropped
+over the 8 k points (16.6 per k, about 39 -> 23 left bands per k), kept
+transitions 37875 -> 29278, neglected-weight bound 7.9e-13, static U, J,
+UU changed by 1.2e-13, 7e-16, 1.5e-13 relative against `occupation_floor
+= 0`. For the inputs (120 bands) that is about 23 instead of about 119 left
+bands: about 9 M pair densities, about 1.4 h on the Mac. Serial total
+about 4 h (2 x 1.4 h NSCF + 1.4 h chi0). On dev08 with 8 ranks (units
+dealt round robin): expect about 30 to 60 min for the static run
+(grid adds the per-frequency GEMM, small next to the pair FFTs). Start
+with a quick check at `ecutwfc_ry = 60`, `bands = 60` (about 15 to 30 min
+on 8 ranks) before the full input.
+
+```sh
+# dev08, through the master session; build with MPI as for R3.
+cargo build --release -p dft-cli --features mpi
+B=$PWD/target/release/baandi; R=tests/reference/response/crpa
+mkdir -p run-srvo3 && cp $R/srvo3-t2g-static.toml $R/srvo3-t2g-grid.toml run-srvo3/
+cp <pseudodojo nc-sr-04 PBE standard>/{Sr,V,O}.upf run-srvo3/ && cd run-srvo3
+sha256sum Sr.upf V.upf O.upf
+mpirun -np 8 $B subspace srvo3-t2g-static.toml --output-dir subspace   # check window_bands_1based = [21,22,23] at every k
+mpirun -np 8 $B crpa srvo3-t2g-static.toml --output-dir static
+mpirun -np 8 $B crpa srvo3-t2g-grid.toml --output-dir grid             # static entry must equal the static run bit for bit
+```
+
+Record per run: `crpa.json` (settings, `summary.fermi_level_ha`,
+`fermi_edge_fraction`, `transitions`, Loewner and symmetry defects, the
+static and U(i w) reductions), `crpa_kanamori.csv`, wall times, rank and
+thread counts, host, UPF SHA-256, commit. Series after the first run:
+bands 120 -> 200, ecut_chi 4 -> 6 Ha, mesh 4^3 -> 6^3 (SCF mesh kept
+>= the subspace mesh). Published sanity values (not an oracle): Vaugier,
+Jiang, Biermann PRB 86, 165105 (2012) Table III t2g U = 3.2 eV, J = 0.44
+eV (different code, Wannier functions and pseudopotentials).

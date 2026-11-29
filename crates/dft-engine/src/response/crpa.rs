@@ -87,7 +87,21 @@ pub struct CrpaOptions {
     pub gap_floor_hartree: f64,
     /// Degenerate-group tolerance of the weighted scheme (Ha).
     pub degeneracy_tolerance_hartree: f64,
+    /// Occupation floor of the left (occupied-side) band list: a band is a
+    /// left band only if its occupation fraction (of the channel maximum, 1)
+    /// exceeds this value (R4-SLICE1B, ADR 0062 amendment item 7). A
+    /// numerical zero, [`OCCUPATION_FLOOR`] by default; `0` = every band
+    /// with `f > 0` (exhaustive). Inactive for fixed occupations (f in
+    /// {0, 1}): the left list and every bit are unchanged.
+    pub occupation_floor: f64,
 }
+
+/// Default occupation floor: 1e-12 of the channel maximum occupation. Every
+/// neglected transition weight `c (f_n - f_m)` is at most `f_n <= 1e-12`,
+/// the guard factor below which columns are already dropped (design 4.3);
+/// the per-(k, q) sum of the neglected weights is bounded and recorded
+/// ([`CrpaResult::floor_neglected_weight_bound`]).
+pub const OCCUPATION_FLOOR: f64 = 1e-12;
 impl CrpaOptions {
     pub fn new(ecut_chi_hartree: f64) -> Self {
         Self {
@@ -101,6 +115,7 @@ impl CrpaOptions {
             band_block: 32,
             gap_floor_hartree: 1e-6,
             degeneracy_tolerance_hartree: dft_response::crpa::DEGENERACY_TOLERANCE,
+            occupation_floor: OCCUPATION_FLOOR,
         }
     }
 }
@@ -166,6 +181,15 @@ pub struct CrpaResult {
     /// Top-group bands excluded from the right lists, summed over k.
     pub excluded_top_bands: usize,
     pub largest_transition: f64,
+    /// Occupation floor used (fraction of the channel maximum).
+    pub occupation_floor: f64,
+    /// Left bands removed by the floor (`0 < f <= floor`), summed over k.
+    pub floor_dropped_bands: usize,
+    /// Upper bound, over (k, q), of the neglected weight sum
+    /// `sum_{n dropped at k} sum_{m right at k+q} c (f_n - f_m)^+`
+    /// `<= (sum_{n dropped at k} f_n) x max_k' (right bands at k')`
+    /// (fractions, without `s_k`; `0` when nothing is dropped).
+    pub floor_neglected_weight_bound: f64,
 }
 
 /// [`crpa_with`] on the registered communicator (or serially).
@@ -367,8 +391,12 @@ pub fn crpa_with<K: Collective>(
         || options.gap_floor_hartree <= 0.
         || !options.degeneracy_tolerance_hartree.is_finite()
         || options.degeneracy_tolerance_hartree < 0.
+        || !options.occupation_floor.is_finite()
+        || !(0. ..1e-3).contains(&options.occupation_floor)
     {
-        return Err(invalid("crpa: band block and gap floor must be positive"));
+        return Err(invalid(
+            "crpa: band block and gap floor must be positive, the occupation floor in [0, 1e-3)",
+        ));
     }
     if density.len() != 1 || subspace.channels().len() != 1 {
         return Err(invalid(
@@ -433,7 +461,12 @@ pub fn crpa_with<K: Collective>(
                 "crpa: occupations must be non-increasing in the band index",
             ));
         }
-        let left = f.iter().take_while(|x| **x > 0.).count();
+        // Left bands: f above the occupation floor (fixed occupations: the
+        // same list as f > 0).
+        let left = f
+            .iter()
+            .take_while(|x| **x > options.occupation_floor)
+            .count();
         let right = f.iter().position(|x| *x < 1.).unwrap_or(bands);
         if left == 0 || right == bands {
             return Err(invalid("crpa: no occupied or no empty band at some k"));
@@ -467,6 +500,21 @@ pub fn crpa_with<K: Collective>(
         n_left[k] = n_left[k].min(right_end[k]);
     }
     let excluded_top_bands: usize = right_end.iter().map(|&e| bands - e).sum();
+    // Floor record: bands with 0 < f <= floor below the right end, and the
+    // bound on the weight they would have carried (struct field docs).
+    let max_right = (0..nk)
+        .map(|k| right_end[k] - m_right[k])
+        .max()
+        .unwrap_or(0);
+    let mut floor_dropped_bands = 0;
+    let mut floor_neglected_weight_bound = 0_f64;
+    for k in 0..nk {
+        let tail = &occ[k][n_left[k]..right_end[k].max(n_left[k])];
+        let dropped: Vec<f64> = tail.iter().copied().filter(|x| *x > 0.).collect();
+        floor_dropped_bands += dropped.len();
+        floor_neglected_weight_bound =
+            floor_neglected_weight_bound.max(dropped.iter().sum::<f64>() * max_right as f64);
+    }
     // Weighted scheme: p averaged over degenerate groups (basis-independent
     // inside degenerate eigenspaces, ADR 0062 item 3).
     let mut degenerate_groups = 0;
@@ -528,7 +576,12 @@ pub fn crpa_with<K: Collective>(
                     0.5 * (c * 2. * std::f64::consts::PI / a).powi(2)
                 })
                 .fold(f64::INFINITY, f64::min);
-            (4. * cutoff).min(safe * (1. - 1e-12))
+            // Margin 1e-9 (R4-SLICE1B): the sphere test admits
+            // |q+G|^2/2 <= E (1 + CUTOFF_TOLERANCE = 1e-12) and |q+G|^2 is
+            // rounded, so with a 1e-12 margin a vector exactly on the box
+            // edge (cubic cell, even grid, q_i = -1/2: |q_i + G_i| = m + 1/2)
+            // was admitted and the run failed ("bare sphere does not fit").
+            (4. * cutoff).min(safe * (1. - 1e-9))
         }
     };
     if bare < chi {
@@ -878,6 +931,9 @@ pub fn crpa_with<K: Collective>(
         lowest_direct: direct,
         degenerate_groups,
         excluded_top_bands,
+        occupation_floor: options.occupation_floor,
+        floor_dropped_bands,
+        floor_neglected_weight_bound,
         largest_transition: largest,
     })
 }

@@ -2877,12 +2877,16 @@ pub fn start_kpoints_from_density<K: Collective>(
         || electrons <= 0.
         || electrons > usize::MAX as f64
         || (electrons - electrons.round()).abs() > 1e-10
-        || (density.len() == 1 && !(electrons.round() as usize).is_multiple_of(2))
     {
         return Err(ScfError::InvalidInput(
             "reference NSCF: invalid electron count",
         ));
     }
+    // R4-SLICE1B: an odd electron count with one (unpolarized) density is a
+    // Fermi-Dirac metal (for example SrVO3 with semicore, 41 electrons); the
+    // fixed-density solve does not depend on the parity. The insulating
+    // consumers (dielectric, rpa, fixed-occupation subspace, wannier) keep
+    // their own OddElectronCount checks. Even counts are unchanged (N / 2).
     let volume = cell.volume_bohr3();
     let charges: Vec<_> = density
         .iter()
@@ -2896,7 +2900,7 @@ pub fn start_kpoints_from_density<K: Collective>(
     // Spin densities need not integrate to integer sectors (e.g. a metal).
     // Round only charge-check-sized noise before taking the occupied ceiling.
     let occupied = if density.len() == 1 {
-        electrons as usize / 2
+        (electrons.round() as usize).div_ceil(2)
     } else {
         charges
             .iter()

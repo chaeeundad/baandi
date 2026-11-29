@@ -91,9 +91,16 @@ pub struct CrpaOptions {
     /// left band only if its occupation fraction (of the channel maximum, 1)
     /// exceeds this value (R4-SLICE1B, ADR 0063 amendment item 7). A
     /// numerical zero, [`OCCUPATION_FLOOR`] by default; `0` = every band
-    /// with `f > 0` (exhaustive). Inactive for fixed occupations (f in
-    /// {0, 1}): the left list and every bit are unchanged.
+    /// with `f > 0` (exhaustive). The right (empty-side) list uses the
+    /// mirror rule `1 - f > floor` (CRPA-FD-GUARD, 2026-11-30). Inactive for
+    /// fixed occupations (f in {0, 1}): the lists and every bit are
+    /// unchanged.
     pub occupation_floor: f64,
+    /// Fermi-Dirac width theta (Ha) of the delivered occupations, for the
+    /// degenerate limit of near-degenerate pairs (`df/de = -f (1 - f) /
+    /// theta`, CRPA-FD-GUARD); `None` for fixed occupations (a
+    /// near-degenerate pair with fractional occupations then rejects).
+    pub fermi_dirac_theta_hartree: Option<f64>,
 }
 
 /// Default occupation floor: 1e-12 of the channel maximum occupation. Every
@@ -116,6 +123,7 @@ impl CrpaOptions {
             gap_floor_hartree: 1e-6,
             degeneracy_tolerance_hartree: dft_response::crpa::DEGENERACY_TOLERANCE,
             occupation_floor: OCCUPATION_FLOOR,
+            fermi_dirac_theta_hartree: None,
         }
     }
 }
@@ -188,7 +196,10 @@ pub struct CrpaResult {
     /// Upper bound, over (k, q), of the neglected weight sum
     /// `sum_{n dropped at k} sum_{m right at k+q} c (f_n - f_m)^+`
     /// `<= (sum_{n dropped at k} f_n) x max_k' (right bands at k')`
-    /// (fractions, without `s_k`; `0` when nothing is dropped).
+    /// (fractions, without `s_k`; `0` when nothing is dropped), and of the
+    /// mirror term `(sum_{m below the right list at k} (1 - f_m)) x max_k'
+    /// (left bands at k')` (bands with `0 < 1 - f <= floor`, never right
+    /// bands).
     pub floor_neglected_weight_bound: f64,
 }
 
@@ -393,9 +404,12 @@ pub fn crpa_with<K: Collective>(
         || options.degeneracy_tolerance_hartree < 0.
         || !options.occupation_floor.is_finite()
         || !(0. ..1e-3).contains(&options.occupation_floor)
+        || options
+            .fermi_dirac_theta_hartree
+            .is_some_and(|t| !t.is_finite() || t <= 0.)
     {
         return Err(invalid(
-            "crpa: band block and gap floor must be positive, the occupation floor in [0, 1e-3)",
+            "crpa: band block, gap floor and Fermi-Dirac width must be positive, the occupation floor in [0, 1e-3)",
         ));
     }
     if density.len() != 1 || subspace.channels().len() != 1 {
@@ -491,23 +505,33 @@ pub fn crpa_with<K: Collective>(
             }
         }
     }
-    // Occupations (fractions, no spin factor), monotone in the band index.
+    // Occupations (fractions, no spin factor), monotone in the band index,
+    // used as delivered (near-degenerate pairs take the degenerate limit in
+    // the transition weights, `core::DegenerateLimit`).
     let occ = &channel.occupations;
-    let mut n_left = Vec::with_capacity(nk);
-    let mut m_right = Vec::with_capacity(nk);
     for f in occ {
         if f.len() != bands || f.windows(2).any(|w| w[1] > w[0]) {
             return Err(invalid(
                 "crpa: occupations must be non-increasing in the band index",
             ));
         }
+    }
+    let mut n_left = Vec::with_capacity(nk);
+    let mut m_right = Vec::with_capacity(nk);
+    for f in occ {
         // Left bands: f above the occupation floor (fixed occupations: the
-        // same list as f > 0).
+        // same list as f > 0). Right bands: the mirror rule, 1 - f above
+        // the floor (floor 0: f < 1), so that a full band whose f differs
+        // from 1 by roundoff (Fermi-Dirac deep states, rank-count dependent)
+        // is never a right band.
         let left = f
             .iter()
             .take_while(|x| **x > options.occupation_floor)
             .count();
-        let right = f.iter().position(|x| *x < 1.).unwrap_or(bands);
+        let right = f
+            .iter()
+            .position(|x| 1. - *x > options.occupation_floor)
+            .unwrap_or(bands);
         if left == 0 || right == bands {
             return Err(invalid("crpa: no occupied or no empty band at some k"));
         }
@@ -546,6 +570,7 @@ pub fn crpa_with<K: Collective>(
         .map(|k| right_end[k] - m_right[k])
         .max()
         .unwrap_or(0);
+    let max_left = n_left.iter().copied().max().unwrap_or(0);
     let mut floor_dropped_bands = 0;
     let mut floor_neglected_weight_bound = 0_f64;
     for k in 0..nk {
@@ -554,6 +579,13 @@ pub fn crpa_with<K: Collective>(
         floor_dropped_bands += dropped.len();
         floor_neglected_weight_bound =
             floor_neglected_weight_bound.max(dropped.iter().sum::<f64>() * max_right as f64);
+        // Mirror: bands with 0 < 1 - f <= floor kept out of the right list.
+        let head: f64 = occ[k][..m_right[k]]
+            .iter()
+            .map(|x| 1. - x)
+            .filter(|h| *h > 0.)
+            .sum();
+        floor_neglected_weight_bound = floor_neglected_weight_bound.max(head * max_left as f64);
     }
     // Weighted scheme: p averaged over degenerate groups (basis-independent
     // inside degenerate eigenspaces, ADR 0063 item 3).
@@ -700,6 +732,9 @@ pub fn crpa_with<K: Collective>(
     let (mut min_pivot, mut max_herm, mut m0_defect) = (f64::INFINITY, 0_f64, 0_f64);
     let mut unit = 0_usize;
     let mut weights_scratch = Vec::new();
+    let mut delta_scratch = Vec::new();
+    let mut limit_columns = Vec::new();
+    let mut slope_scratch = Vec::new();
     for (qi, qp) in points.iter().enumerate() {
         let q_mesh = mesh_index(mesh, qp.fractional)?;
         let optical = q_mesh == [0; 3];
@@ -811,6 +846,13 @@ pub fn crpa_with<K: Collective>(
                     let b = transitions
                         .block(&mut fft_chi, ro, block.clone(), velocity)
                         .map_err(numerical)?;
+                    let limit = core::DegenerateLimit {
+                        tolerance: options.degeneracy_tolerance_hartree,
+                        theta: options.fermi_dirac_theta_hartree,
+                        k_left: k,
+                        k_right: kq,
+                        right_start: block.start,
+                    };
                     core::column_weights(
                         options.scheme,
                         left_factors,
@@ -818,10 +860,21 @@ pub fn crpa_with<K: Collective>(
                         b.delta,
                         s_k,
                         options.gap_floor_hartree,
+                        &limit,
                         &mut weights_scratch,
+                        &mut delta_scratch,
+                        &mut limit_columns,
                         &mut q_weights,
                     )
                     .map_err(|v| {
+                        if v.missing_width {
+                            return ScfError::Numerical(format!(
+                                "crpa: transition k {k} -> k+q {kq} (q index {qi}), bands {} -> {}: near-degenerate states (D = {:.3e} Ha) with fractional occupations need the Fermi-Dirac width for the degenerate limit (CrpaOptions::fermi_dirac_theta_hartree)",
+                                v.left + 1,
+                                block.start + v.right + 1,
+                                v.delta
+                            ));
+                        }
                         ScfError::Numerical(format!(
                             "crpa: constrained-gap guard: transition k {k} -> k+q {kq} (q index {qi}), bands {} -> {} has weight factor c (f_n - f_m) = {:.3e} (guard 1e-12) and D = e_n - e_m = {:.3e} Ha (a weighted column needs D <= -gap_floor = -{:.1e} Ha) (an entangled metal: use scheme 'band' only for an isolated target, or wait for the disentangled scheme / metallic response)",
                             v.left + 1,
@@ -831,8 +884,24 @@ pub fn crpa_with<K: Collective>(
                             options.gap_floor_hartree
                         ))
                     })?;
-                    acc.add_weighted(b.pairs, b.delta, &weights_scratch, b.slopes)
-                        .map_err(numerical)?;
+                    if limit_columns.is_empty() {
+                        acc.add_weighted(b.pairs, b.delta, &weights_scratch, b.slopes)
+                            .map_err(numerical)?;
+                    } else {
+                        // Degenerate-limit columns: effective energies, and
+                        // no q -> 0 slope (the intraband head of a metal is
+                        // not part of slice 1).
+                        let slopes = b.slopes.map(|s| {
+                            slope_scratch.clear();
+                            slope_scratch.extend_from_slice(s);
+                            for &c in &limit_columns {
+                                slope_scratch[c] = Default::default();
+                            }
+                            slope_scratch.as_slice()
+                        });
+                        acc.add_weighted(b.pairs, &delta_scratch, &weights_scratch, slopes)
+                            .map_err(numerical)?;
+                    }
                 }
                 Ok(())
             })();
@@ -847,7 +916,7 @@ pub fn crpa_with<K: Collective>(
                 q_weights.kept as f64,
                 q_weights.removed as f64,
                 q_weights.dropped as f64,
-                0.,
+                q_weights.limit as f64,
             ],
             &mut counts,
         )
@@ -863,6 +932,7 @@ pub fn crpa_with<K: Collective>(
             kept: counts[0] as u64,
             removed: counts[1] as u64,
             dropped: counts[2] as u64,
+            limit: counts[3] as u64,
             dropped_max_factor: dropped_max.iter().copied().fold(0., f64::max),
         };
         total_weights.merge(&q_stats);

@@ -6,7 +6,7 @@
 //!   window around E_F isolates the s band (an isolated target crossing E_F),
 //!   cRPA `weighted == band` to 1e-12 relative (design 4.2 on an isolated
 //!   manifold) with the Loewner order; the constrained-gap guard rejects
-//!   through the CLI; collinear free-moment FD gives one projection per
+//!   an entangled sp3 target through the CLI (not the isolated one); collinear free-moment FD gives one projection per
 //!   channel; fixed-moment FD and the wannier90 route reject FD.
 //! - Wannier90 route of `baandi crpa` (`[subspace] method = "wannier90"`):
 //!   the Loewdin gauge written by `baandi subspace` (`write_gauge = true`,
@@ -285,14 +285,25 @@ fn fermi_dirac_subspace_and_crpa() {
         x["summary"]["transitions"]["kept"]
     );
     assert!(worst <= 1e-10, "floor vs exhaustive {worst:e}");
-    // The constrained-gap guard through the CLI (a floor above every
-    // transition stands in for an entangled metal).
-    fails_with(
-        &case.run(
-            "crpa",
-            &crpa_input("guard", "weighted", "gap_floor_ha=50.0\n"),
-            "guard",
+    // A floor above every transition: the isolated target's pairs with a
+    // state outside the target are never rejected for a small D (ADR 0063
+    // amendment 2026-11-30) ...
+    ok(&case.run(
+        "crpa",
+        &crpa_input("guard", "weighted", "gap_floor_ha=50.0\n"),
+        "guard",
+    ));
+    // ... while an entangled target (sp3 on bands 1-8 of the FD state: both
+    // states of a pair carry target weight) rejects through the CLI.
+    let entangled = case.input(
+        "guard_sp3",
+        "",
+        &format!(
+            "{FD}[subspace]\nspecies='Xx'\norbitals=['sp3']\nk_mesh=[2,2,2]\nbands=12\nband_range=[1,8]\n[crpa]\necut_chi_ha=2.0\nband_block=5\ngap_floor_ha=50.0\n"
         ),
+    );
+    fails_with(
+        &case.run("crpa", &entangled, "guard_sp3"),
         "constrained-gap guard",
     );
 }

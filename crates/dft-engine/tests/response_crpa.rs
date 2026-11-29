@@ -13,6 +13,10 @@
 //!   density changes (1e-12) and the complete subspace + crpa pipeline on
 //!   simulated np = 2, 3, 4 agrees with one rank (the dev08 rank-count
 //!   defect of 2026-11-29, ADR 0063 amendment);
+//! - occupations averaged over degenerate groups: an FD tail split inside
+//!   a near-degenerate empty pair passes the guard (dev08 SrVO3, 2026-11-30);
+//!   transition classification (kept/removed/dropped) identical under
+//!   roundoff density changes and simulated rank counts;
 //! - Fermi-Dirac isolated-target fixture runs; the constrained-gap guard
 //!   rejects (forced by a large floor); bands of another solve reject.
 //!
@@ -322,15 +326,29 @@ fn metal_fixture_guard_and_band_check() {
     let metal = fx.crpa(&opts, &sub, &eig, &serial).unwrap();
     report("Fermi-Dirac s target", &metal);
     assert!(metal.loewner_v_u >= -1e-12);
-    // The guard rejects a column with weight > 1e-12 below the gap floor
-    // (an entangled metal; forced here by a floor above every transition).
+    // A floor above every transition: pairs with a state outside the
+    // isolated target (1 - p_n p_m = 1) are never rejected for a small D.
     opts.scheme = Scheme::Weighted;
     opts.gap_floor_hartree = 50.;
-    let e = fx.crpa(&opts, &sub, &eig, &serial).unwrap_err().to_string();
+    fx.crpa(&opts, &sub, &eig, &serial).unwrap();
+    // The guard rejects a column whose two states both carry target weight
+    // below the gap floor (an entangled metallic target: sp3 on bands 1-8 of
+    // the Fermi-Dirac state, forced by the same floor).
+    let mut entangled = SubspaceOptions::new([2, 2, 2], selector(&["sp3"]));
+    entangled.bands = Some(12);
+    entangled.window = BandWindow::BandRange { first: 0, last: 7 };
+    entangled.occupations = SubspaceOccupations::FermiDirac { theta_ha: 0.05 };
+    let (esub, eeig) = fx.subspace(&entangled);
+    opts.fermi_dirac_theta_hartree = Some(0.05);
+    let e = fx
+        .crpa(&opts, &esub, &eeig, &serial)
+        .unwrap_err()
+        .to_string();
     println!("guard: {e}");
     assert!(e.contains("constrained-gap guard"), "{e}");
-    // Eigenvalues of another solve reject (gauge consistency).
     opts.gap_floor_hartree = 1e-6;
+    fx.crpa(&opts, &esub, &eeig, &serial).unwrap();
+    // Eigenvalues of another solve reject (gauge consistency).
     let mut other = eig.clone();
     other[1][0] += 1e-15;
     let e = fx
@@ -447,4 +465,208 @@ fn degenerate_window_cut_rejected_and_rank_counts_agree() {
         }
         assert_eq!(bits(&many[0].v), bits(&many[np - 1].v), "replicated bits");
     }
+}
+
+fn perturbed(mut sys: System, eps: f64) -> System {
+    for (i, v) in sys.density.iter_mut().enumerate() {
+        *v *= 1. + eps * (0.7 * i as f64).sin();
+    }
+    sys
+}
+
+/// Subspace (window bands 1..=last+1, s functions, 12 bands) and crpa on
+/// `comm`; `occupations` may rewrite the handoff occupations from the
+/// eigenvalues before the handoff is built; `tune` adjusts the crpa
+/// options (the subspace Fermi-Dirac width is passed by default).
+fn subspace_crpa_occ<K: dft_mpi::Collective>(
+    sys: &System,
+    last: usize,
+    fermi_dirac: Option<f64>,
+    occupations: impl Fn(&[Vec<f64>], &mut Vec<Vec<f64>>),
+    tune: impl Fn(&mut CrpaOptions),
+    comm: &K,
+) -> Result<CrpaResult, ScfError> {
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &sys.p,
+    }];
+    let input = || StartInput {
+        cell: &sys.cell,
+        atoms: &sys.atoms,
+        potentials: &potentials,
+        options: &sys.options,
+    };
+    let mut so = SubspaceOptions::new([2, 2, 2], selector(&["s"]));
+    so.bands = Some(12);
+    so.window = BandWindow::BandRange { first: 0, last };
+    if let Some(theta_ha) = fermi_dirac {
+        so.occupations = SubspaceOccupations::FermiDirac { theta_ha };
+    }
+    let density = std::slice::from_ref(&sys.density);
+    let mut res = subspace_with(input(), density, &so, comm)?;
+    let eig = res.channels[0].eigenvalues.clone();
+    occupations(&eig, &mut res.channels[0].occupations);
+    let sub = res.correlated_subspace("test".into()).unwrap();
+    let mut opts = CrpaOptions::new(2.0);
+    opts.band_block = 3;
+    opts.fermi_dirac_theta_hartree = fermi_dirac;
+    tune(&mut opts);
+    crpa_with(input(), density, &opts, &sub, Some(&eig), comm)
+}
+
+/// dev08 2026-11-30 (SrVO3 t2g, FD 0.0025 Ha): the constrained-gap guard
+/// rejected "transition k 0 -> k+q 0 (q 0), bands 24 -> 25, c (f_n - f_m) =
+/// 1.36e-12, D = -1.29e-7 Ha": an EMPTY near-degenerate pair outside the
+/// target whose Fermi-Dirac tails differ (and, on a reduced Mac run, the
+/// same across symmetry-equivalent k: "k 18 -> k+q 1, bands 24 -> 24,
+/// D = -2.86e-7 Ha"). Occupations stay as delivered; for |D| below the
+/// degeneracy tolerance the transition weight takes the degenerate limit
+/// `(f_n - f_m) / D -> df/de = -f (1 - f) / theta` at the mean (f the mean
+/// of the pair's fractions), and the guard rejects only pairs whose two
+/// states both carry target weight.
+///
+/// Synthetic reproduction: the paired fixture with Fermi-Dirac occupations
+/// f(e) = 1 / (1 + exp((e - mu) / theta)) of its own eigenvalues (theta 0.05
+/// Ha, mu 0.04 Ha between bands 2 and 3), and the second member of every
+/// degenerate pair above mu scaled by (1 - 1e-4) (within k), or every state
+/// above mu at one of three symmetry-equivalent k (across k). Old code:
+/// "constrained-gap guard: transition k 0 -> k+q 0 (q index 0), bands 4 -> 5,
+/// c (f_n - f_m) = 8.321e-8, D = -5.940e-15 Ha" (within k) and "k 1 -> k+q 2
+/// (q index 3), bands 3 -> 3, 5.402e-9, D = 7.8e-16 Ha" (across k). Now both
+/// run; V is bit-identical to the unsplit run and U within 1e-6. Without the
+/// width such pairs reject. (The forced-floor guard check on an entangled
+/// target is in `metal_fixture_guard_and_band_check`.)
+#[test]
+fn degenerate_group_occupations_pass_the_guard() {
+    let serial = refscf::metric::Serial;
+    let sys = paired_system(0.);
+    let (theta, mu) = (0.05, 0.04);
+    let fd_width = |o: &mut CrpaOptions| o.fermi_dirac_theta_hartree = Some(theta);
+    let fd = |split: f64| {
+        move |eig: &[Vec<f64>], occ: &mut Vec<Vec<f64>>| {
+            for (e, f) in eig.iter().zip(occ.iter_mut()) {
+                for b in 0..e.len() {
+                    f[b] = 1. / (1. + ((e[b] - mu) / theta).exp());
+                    if b > 0 && e[b] > mu && e[b] - e[b - 1] < 1e-6 {
+                        f[b] = f[b - 1] * (1. - split);
+                    }
+                }
+            }
+        }
+    };
+    // Across k: the tails of every state above mu at k index 2 (equivalent
+    // to k index 1 by symmetry) scaled by (1 - 1e-4), as SCF noise splits
+    // symmetry copies (Mac SrVO3 40 Ry: "k 18 -> k+q 1, bands 24 -> 24,
+    // D = -2.86e-7 Ha" with per-k averaging only).
+    let cross = move |eig: &[Vec<f64>], occ: &mut Vec<Vec<f64>>| {
+        fd(0.)(eig, occ);
+        for (e, f) in eig[2].iter().zip(occ[2].iter_mut()) {
+            if *e > mu {
+                *f *= 1. - 1e-4;
+            }
+        }
+    };
+    let rc = subspace_crpa_occ(&sys, 1, None, cross, fd_width, &serial)
+        .unwrap_or_else(|e| panic!("split FD tails across k: {e}"));
+    let r = subspace_crpa_occ(&sys, 1, None, fd(1e-4), fd_width, &serial)
+        .unwrap_or_else(|e| panic!("split FD pair: {e}"));
+    report("paired s, FD tails split in degenerate pairs", &r);
+    assert_eq!(bits(&rc.v), bits(&r.v));
+    let plain = subspace_crpa_occ(&sys, 1, None, fd(0.), fd_width, &serial).unwrap();
+    let (dv, du) = (max_rel(&r.v, &plain.v), max_rel(&r.u[0], &plain.u[0]));
+    println!("split vs unsplit: V {dv:.2e}, U {du:.2e}");
+    assert_eq!(bits(&r.v), bits(&plain.v));
+    assert!(du < 1e-6, "{du:e}");
+    // Without the Fermi-Dirac width the fractional near-degenerate pairs
+    // cannot take the limit and reject.
+    let e = subspace_crpa_occ(&sys, 1, None, fd(1e-4), |_| {}, &serial)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("need the Fermi-Dirac width"), "{e}");
+    // Smooth switch: moving the degeneracy tolerance across pairs moves them
+    // between the explicit quotient and the limit form, O((D/theta)^2) each.
+    for t in [3e-6, 1e-5, 1e-4, 1e-3] {
+        let r = subspace_crpa_occ(
+            &sys,
+            1,
+            None,
+            fd(0.),
+            |o: &mut CrpaOptions| {
+                fd_width(o);
+                o.degeneracy_tolerance_hartree = t;
+            },
+            &serial,
+        )
+        .unwrap();
+        let du = max_rel(&r.u[0], &plain.u[0]);
+        println!(
+            "tolerance {t:e}: limit columns {} (default {}), U vs default {du:.2e}",
+            r.weights.limit, plain.weights.limit
+        );
+        assert!(du < 1e-10, "{du:e}");
+    }
+}
+
+/// dev08 2026-11-30 (SrVO3 t2g): kept/removed transition counts depended on
+/// the rank count (np 1: 55243/161, np 4: 55302/102, total 55404): on an
+/// isolated target p = 1 only up to roundoff, so `1 - p_n p_m` fell on
+/// either side of 0. Factors at or below `CONSTRAINT_ZERO` are now exact
+/// zeros. Isolated s target crossing the Fermi level (FD 0.05 Ha), density
+/// changed at roundoff level (what differs between real rank counts) and
+/// simulated np = 1..4: every count identical, tensors within 1e-12.
+/// Before the fix (kept/removed): 3809/19 unperturbed, 3812/16, 3814/14,
+/// 3806/22, 3818/10 at eps = 1e-15, 3e-15, 1e-14, 3e-14 (total 3828, the
+/// dev08 signature); now 3800/28 for every eps and rank count.
+#[test]
+fn transition_classification_is_rank_count_independent() {
+    let keep = |_: &[Vec<f64>], _: &mut Vec<Vec<f64>>| {};
+    let serial = refscf::metric::Serial;
+    let reference =
+        subspace_crpa_occ(&build_system(), 0, Some(0.05), keep, |_| {}, &serial).unwrap();
+    let counts = |r: &CrpaResult| {
+        (
+            r.weights.kept,
+            r.weights.removed,
+            r.weights.dropped,
+            r.q_points
+                .iter()
+                .map(|q| (q.weights.kept, q.weights.removed, q.weights.dropped))
+                .collect::<Vec<_>>(),
+        )
+    };
+    println!(
+        "reference kept {} removed {} dropped {}",
+        reference.weights.kept, reference.weights.removed, reference.weights.dropped
+    );
+    assert!(reference.weights.removed > 0);
+    let mut differing = 0;
+    for eps in [1e-15, 3e-15, 1e-14, 3e-14] {
+        let sys = perturbed(build_system(), eps);
+        for np in [1, 2, 3, 4] {
+            let runs = dft_mpi::simulate(np, |comm| {
+                subspace_crpa_occ(&sys, 0, Some(0.05), keep, |_| {}, comm).unwrap()
+            });
+            for r in &runs {
+                if counts(r) != counts(&reference) {
+                    differing += 1;
+                    println!(
+                        "eps {eps:e} np {np}: kept {} removed {} dropped {}",
+                        r.weights.kept, r.weights.removed, r.weights.dropped
+                    );
+                }
+                let (dv, du) = (
+                    max_rel(&r.v, &reference.v),
+                    max_rel(&r.u[0], &reference.u[0]),
+                );
+                assert!(
+                    dv < 1e-12 && du < 1e-12,
+                    "eps {eps:e} np {np}: {dv:e} {du:e}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        differing, 0,
+        "classification changed with roundoff or ranks"
+    );
 }

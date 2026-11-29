@@ -25,6 +25,15 @@ use dft_response::{
     dielectric,
 };
 use num_complex::Complex64 as C;
+
+/// Degenerate limit off (tolerance 0): the explicit quotient everywhere.
+const LIMIT: dft_response::crpa::DegenerateLimit = dft_response::crpa::DegenerateLimit {
+    tolerance: 0.,
+    theta: None,
+    k_left: 0,
+    k_right: 1,
+    right_start: 0,
+};
 use std::f64::consts::PI;
 
 struct Rng(u64);
@@ -193,7 +202,10 @@ fn fractional_occupations_fold_by_time_reversal() {
             &delta,
             s_k,
             1e-6,
+            &LIMIT,
             &mut w,
+            &mut Vec::new(),
+            &mut Vec::new(),
             &mut stats,
         )
         .unwrap();
@@ -257,7 +269,10 @@ fn constraint_factors_and_guard() {
         &[-0.3, -0.2],
         s_k,
         1e-6,
+        &LIMIT,
         &mut w,
+        &mut Vec::new(),
+        &mut Vec::new(),
         &mut st,
     )
     .unwrap();
@@ -330,10 +345,17 @@ fn constraint_factors_and_guard() {
         &[-1e-8],
         1.,
         1e-6,
+        &LIMIT,
         &mut w,
+        &mut Vec::new(),
+        &mut Vec::new(),
         &mut st,
     );
     assert!(e.is_err());
+    // c = 1 - p_n p_m at roundoff level (an isolated target, p = 1 +- ulp)
+    // is an exact zero (`CONSTRAINT_ZERO`): removed, never kept or dropped
+    // depending on the rounding (rank-count independent classification).
+    let removed = st.removed;
     column_weights(
         Scheme::Weighted,
         &[f(0.7, 1. - 1e-15, true)],
@@ -341,11 +363,24 @@ fn constraint_factors_and_guard() {
         &[-1e-8],
         1.,
         1e-6,
+        &LIMIT,
         &mut w,
+        &mut Vec::new(),
+        &mut Vec::new(),
         &mut st,
     )
     .unwrap();
-    assert_eq!((w[0], st.dropped), (0., 1));
+    assert_eq!((w[0], st.dropped, st.removed), (0., 0, removed + 1));
+    assert_eq!(
+        constraint(
+            Scheme::Weighted,
+            f(0.7, 1. - 1e-15, true),
+            f(0.4, 1. + 1e-16, true)
+        ),
+        0.
+    );
+    let c = constraint(Scheme::Weighted, f(0.7, 1. - 1e-9, true), f(0.4, 1., true));
+    assert!(c > 0. && c < 2e-9);
     // Band scheme removes the intra-window pair exactly.
     column_weights(
         Scheme::Band,
@@ -354,11 +389,14 @@ fn constraint_factors_and_guard() {
         &[-1e-8],
         1.,
         1e-6,
+        &LIMIT,
         &mut w,
+        &mut Vec::new(),
+        &mut Vec::new(),
         &mut st,
     )
     .unwrap();
-    assert_eq!((w[0], st.removed), (0., 1));
+    assert_eq!((w[0], st.removed), (0., removed + 2));
 }
 
 /// Random chi0 (NSD) from random transitions; `keep[j]` scales column j.
@@ -650,7 +688,10 @@ fn degenerate_group_mean_makes_weighted_chi0_basis_independent() {
             &[-0.5, -0.5],
             0.01,
             1e-6,
+            &LIMIT,
             &mut out,
+            &mut Vec::new(),
+            &mut Vec::new(),
             &mut st,
         )
         .unwrap();
@@ -752,4 +793,155 @@ fn degenerate_window_cut_detects_split_groups() {
             outside: 6
         })
     );
+}
+
+/// Degenerate limit of the transition weights (CRPA-FD-GUARD, ADR 0063
+/// amendment 2026-11-30): for `|D|` below the tolerance `(f_n - f_m) / D`
+/// becomes `df/de = -f (1 - f) / theta` at the mean energy (f the mean of the
+/// delivered fractions); the switch is smooth (limit vs explicit quotient
+/// O((D / theta)^2)), each unordered pair counts once, and the guard rejects
+/// only pairs whose two states both carry target weight.
+#[test]
+fn degenerate_limit_is_smooth_and_guarded() {
+    use dft_response::crpa::{DegenerateLimit, WeightStats};
+    let theta = 0.0025;
+    let fd = |e: f64| 1. / (1. + (e / theta).exp());
+    let band = |occupation: f64, weight: f64| BandFactor {
+        occupation,
+        weight,
+        in_window: weight > 0.,
+    };
+    // Accumulator factor `w 2 d / (d^2 + w^2)` of a one-column block.
+    let factor = |w: f64, d: f64, omega: f64| w * 2. * d / (d * d + omega * omega);
+    let run = |tolerance: f64, e_n: f64, e_m: f64, p: (f64, f64)| {
+        let limit = DegenerateLimit {
+            tolerance,
+            theta: Some(theta),
+            k_left: 0,
+            k_right: 1,
+            right_start: 0,
+        };
+        let (mut w, mut d, mut cols, mut st) =
+            (Vec::new(), Vec::new(), Vec::new(), WeightStats::default());
+        column_weights(
+            Scheme::Weighted,
+            &[band(fd(e_n), p.0)],
+            &[band(fd(e_m), p.1)],
+            &[e_n - e_m],
+            1.,
+            1e-6,
+            &limit,
+            &mut w,
+            &mut d,
+            &mut cols,
+            &mut st,
+        )
+        .map(|()| (w[0], d[0], st))
+    };
+    for e in [0.0, 0.004, 0.03] {
+        for omega in [0., 0.01, 0.2] {
+            // Limit vs the exact FD quotient at the same D, both sides of the switch.
+            for dd in [0.99e-6, 1.01e-6] {
+                let (en, em) = (e - 0.5 * dd, e + 0.5 * dd);
+                let exact = factor(fd(en) - fd(em), en - em, omega);
+                let (wl, dl, st) = run(2e-6, en, em, (0., 0.)).unwrap();
+                assert_eq!(st.limit, 1);
+                let lim = factor(wl, dl, omega);
+                let rel = ((lim - exact) / exact).abs();
+                println!("e {e} w {omega} D {dd:e}: limit vs exact {rel:.2e}");
+                assert!(
+                    rel < 2. * (dd / theta).powi(2),
+                    "e {e} w {omega} D {dd}: {rel:e}"
+                );
+            }
+            // Across the switch at tolerance 1e-6: explicit at 1.01e-6, limit at 0.99e-6.
+            let (a, b) = ((e - 0.505e-6, e + 0.505e-6), (e - 0.495e-6, e + 0.495e-6));
+            let (wa, da, sa) = run(1e-6, a.0, a.1, (0., 0.)).unwrap();
+            let (wb, db, sb) = run(1e-6, b.0, b.1, (0., 0.)).unwrap();
+            assert_eq!((sa.limit, sb.limit), (0, 1));
+            let (fa, fb) = (factor(wa, da, omega), factor(wb, db, omega));
+            if omega == 0. {
+                let rel = ((fa - fb) / fa).abs();
+                println!("e {e}: switch at w = 0, explicit 1.01e-6 vs limit 0.99e-6 {rel:.2e}");
+                assert!(rel < 1e-6, "switch jump at e {e}: {rel:e}");
+            } else {
+                // Both ~ 2 f' D^2 / w^2: continuous up to the D^2 change (4 %).
+                assert!((fa - fb).abs() <= 0.05 * fa.abs(), "{fa:e} {fb:e}");
+            }
+        }
+    }
+    // D = 0: counted once (k 0 < k 1 on the left), exactly 2 df/de at w = 0;
+    // nothing in the reverse orientation.
+    let (w, d, _) = run(1e-6, 0.004, 0.004, (0., 0.)).unwrap();
+    let f = fd(0.004);
+    let df = -f * (1. - f) / theta;
+    assert!((factor(w, d, 0.) - 2. * df).abs() <= 1e-12 * df.abs());
+    let reverse = DegenerateLimit {
+        tolerance: 1e-6,
+        theta: Some(theta),
+        k_left: 1,
+        k_right: 0,
+        right_start: 0,
+    };
+    let (mut ws, mut ds, mut cs, mut st) =
+        (Vec::new(), Vec::new(), Vec::new(), WeightStats::default());
+    column_weights(
+        Scheme::Weighted,
+        &[band(f, 0.)],
+        &[band(f, 0.)],
+        &[0.],
+        1.,
+        1e-6,
+        &reverse,
+        &mut ws,
+        &mut ds,
+        &mut cs,
+        &mut st,
+    )
+    .unwrap();
+    assert_eq!((ws[0], st.kept), (0., 0));
+    // Guard: both states in the target (p_n p_m > 0, c > 0) below the floor
+    // rejects; one state outside the target or a zero constraint does not.
+    let v = run(1e-6, 0.004, 0.004 + 3e-7, (0.6, 0.5)).unwrap_err();
+    assert!(!v.missing_width && v.factor > 1e-12);
+    assert!(run(1e-6, 0.004, 0.004 + 3e-7, (0.6, 0.)).is_ok());
+    let (w, _, st) = run(1e-6, 0.004, 0.004 + 3e-7, (1., 1.)).unwrap();
+    assert_eq!((w, st.removed), (0., 1));
+    // Fixed occupations: equal f, nothing counted, delta unchanged;
+    // fractional f without a width rejects.
+    let none = DegenerateLimit {
+        theta: None,
+        ..reverse
+    };
+    let mut st = WeightStats::default();
+    column_weights(
+        Scheme::Weighted,
+        &[band(1., 0.)],
+        &[band(1., 0.)],
+        &[-1e-9],
+        1.,
+        1e-6,
+        &none,
+        &mut ws,
+        &mut ds,
+        &mut cs,
+        &mut st,
+    )
+    .unwrap();
+    assert_eq!((ws[0], ds[0], st), (0., -1e-9, WeightStats::default()));
+    let e = column_weights(
+        Scheme::Weighted,
+        &[band(0.3, 0.)],
+        &[band(0.2, 0.)],
+        &[-1e-9],
+        1.,
+        1e-6,
+        &none,
+        &mut ws,
+        &mut ds,
+        &mut cs,
+        &mut st,
+    )
+    .unwrap_err();
+    assert!(e.missing_width);
 }

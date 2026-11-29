@@ -7158,6 +7158,15 @@ fn g4_si_gap() {
 
 #[test]
 fn g4_rejections_and_unverified_delivery() {
+    // Verification must not change the delivered state; that property is
+    // exact with the GV1 predictor off (a predicted false skip adds one map).
+    // The predictor's own behaviour is covered by the GV1 tests.
+    let gv1_off = dft_numerics::switches::RunConfig::from_pairs(&[(
+        "verify_response_predictor",
+        "off",
+    )])
+    .unwrap();
+    let _gv1_scope = gv1_off.enter();
     use dft_engine::{
         Functional, ScfOptions, SpeciesPotential, Verification,
         collinear::SpinSector,
@@ -9992,16 +10001,28 @@ fn fd_band_growth_matches_explicit_count_and_reports_cap() {
         )
         .and_then(|d| d.run.into_electronic())
     };
-    let explicit = run(Some(12), 12, None).unwrap();
+    // Both arms pin the GV1 verification predictor off (default on since
+    // GV1-ADOPT): a predicted skip can change the stop map of one arm and not
+    // the other, which moves mu by more than this test's 1e-6 Ha bound while
+    // F/E stay inside the standard class. The comparison is about band growth.
+    let explicit = {
+        let config = dft_numerics::switches::RunConfig::from_pairs(&[(
+            "verify_response_predictor",
+            "off",
+        )])
+        .unwrap();
+        let _scope = config.enter();
+        run(Some(12), 12, None).unwrap()
+    };
     assert!(explicit.converged && explicit.band_growth.is_none());
     let mu =
         |r: &dft_engine::refscf::electronic::Run| r.occupations.unwrap().roots[0].unwrap().mu_ha;
     for legacy in [true, false] {
         let grown = {
-            let config = dft_numerics::switches::RunConfig::from_pairs(&[(
-                "fd_growth_at_stop",
-                if legacy { "off" } else { "on" },
-            )])
+            let config = dft_numerics::switches::RunConfig::from_pairs(&[
+                ("fd_growth_at_stop", if legacy { "off" } else { "on" }),
+                ("verify_response_predictor", "off"),
+            ])
             .unwrap();
             let _scope = config.enter();
             run(None, 12, Some(BandGrowth::From(2))).unwrap()

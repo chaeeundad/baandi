@@ -186,14 +186,12 @@ impl Broyden {
         {
             return Err(invalid("Broyden GC G=0 geometry/parameters"));
         }
-        if self.profile.preconditioning == Preconditioning::ThomasFermi {
-            let rs = (3.0 * volume / (4.0 * PI * electrons)).cbrt();
-            let a_tf = (12.0 / PI).powf(2.0 / 3.0) / rs; // bohr^-2
-            let weight = (eps_b_kappa2 / (eps_b_kappa2 + a_tf)).clamp(0.02, 0.5);
-            for (i, &g) in g2.iter().enumerate() {
-                if g == 0.0 {
-                    self.screening[i] = weight;
-                }
+        let rs = (3.0 * volume / (4.0 * PI * electrons)).cbrt();
+        let a_tf = (12.0 / PI).powf(2.0 / 3.0) / rs; // bohr^-2
+        let weight = (eps_b_kappa2 / (eps_b_kappa2 + a_tf)).clamp(0.02, 0.25);
+        for (i, &g) in g2.iter().enumerate() {
+            if g == 0.0 {
+                self.screening[i] = weight;
             }
         }
         Ok(())

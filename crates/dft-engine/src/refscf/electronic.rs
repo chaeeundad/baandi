@@ -1763,16 +1763,14 @@ pub(super) async fn run_continuation<K: Collective>(
                 }
             }
             if grand_canonical {
-                let max_step = (0.25 * electrons).min(1.0);
+                let max_step = (0.25 * electrons).min(0.5);
                 let floor_g0 = 1.0e-6 / volume;
                 for (i, m) in plan.miller.iter().enumerate() {
                     if *m == [0; 3] {
                         next[i].im = 0.0;
-                        if iteration == 1 {
-                            let delta_n = (next[i].re - x[i].re) * volume;
-                            if delta_n.abs() > max_step {
-                                next[i].re = x[i].re + delta_n.signum() * max_step / volume;
-                            }
+                        let delta_n = (next[i].re - x[i].re) * volume;
+                        if delta_n.abs() > max_step {
+                            next[i].re = x[i].re + delta_n.signum() * max_step / volume;
                         }
                         if next[i].re < floor_g0 {
                             next[i].re = floor_g0;

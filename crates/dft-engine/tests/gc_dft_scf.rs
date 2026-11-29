@@ -278,7 +278,7 @@ fn l3_1_off_path_canonical_bit_identity() {
             let mut req = Request::new(profile, gamma_kpoints());
             req.policy = Some(Policy::FermiDirac {
                 theta_ha: 0.02,
-                band_cap: 16,
+                band_cap: 24,
             });
             req.derivatives = Derivatives {
                 forces: true,
@@ -372,7 +372,7 @@ fn l3_2_fail_closed_gc_contracts() {
         valid_solv,
         0.015,
         12,
-        16,
+        24,
         3.60,
     );
 
@@ -383,7 +383,7 @@ fn l3_2_fail_closed_gc_contracts() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         });
         let res = solve(
             StartInput {
@@ -416,7 +416,7 @@ fn l3_2_fail_closed_gc_contracts() {
                 Policy::GrandCanonical {
                     mu_ha: mu_e,
                     theta_ha: 0.015,
-                    band_cap: 16,
+                    band_cap: 24,
                 },
             ),
             (
@@ -424,7 +424,7 @@ fn l3_2_fail_closed_gc_contracts() {
                 Policy::FermiDiracCharged {
                     target_electrons: 3.60,
                     theta_ha: 0.015,
-                    band_cap: 16,
+                    band_cap: 24,
                 },
             ),
         ] {
@@ -459,7 +459,7 @@ fn l3_2_fail_closed_gc_contracts() {
             },
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         });
         let res = solve(
             StartInput {
@@ -496,7 +496,7 @@ fn l3_2_fail_closed_gc_contracts() {
             req.policy = Some(Policy::GrandCanonical {
                 mu_ha: mu_bad,
                 theta_ha: theta_bad,
-                band_cap: 16,
+                band_cap: 24,
             });
             let res = solve(
                 StartInput {
@@ -534,7 +534,7 @@ fn l3_2_fail_closed_gc_contracts() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         });
         req.derivatives = Derivatives {
             forces: true,
@@ -563,7 +563,7 @@ fn l3_2_fail_closed_gc_contracts() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         });
         req.derivatives = Derivatives {
             forces: true,
@@ -583,7 +583,7 @@ fn l3_2_fail_closed_gc_contracts() {
         run.policy = Policy::GrandCanonical {
             mu_ha: mu_e + 0.05,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         };
         let eval_err = delivered
             .derivatives
@@ -625,7 +625,7 @@ fn l3_2_fail_closed_gc_contracts() {
         run.policy = Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 16,
+            band_cap: 24,
         };
         delivered
             .derivatives
@@ -670,7 +670,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
         solv,
         theta_ha,
         14,
-        16,
+        24,
         3.60,
     );
 
@@ -695,7 +695,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
     gc_req.policy = Some(Policy::GrandCanonical {
         mu_ha: mu_e,
         theta_ha,
-        band_cap: 16,
+        band_cap: 24,
     });
     let run_gc = solve(input(), gc_req)
         .unwrap()
@@ -726,7 +726,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
     can_req.policy = Some(Policy::FermiDiracCharged {
         target_electrons: n_e_star,
         theta_ha,
-        band_cap: 16,
+        band_cap: 24,
     });
     let run_can = solve(input(), can_req)
         .unwrap()
@@ -786,7 +786,7 @@ fn l3_4_maxwell_relation_and_differential_capacitance() {
         solv,
         theta_ha,
         14,
-        16,
+        24,
         3.60,
     );
 
@@ -805,7 +805,7 @@ fn l3_4_maxwell_relation_and_differential_capacitance() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha,
             theta_ha,
-            band_cap: 16,
+            band_cap: 24,
         });
         let run = solve(
             StartInput {
@@ -881,7 +881,7 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
         solv,
         theta_ha,
         14,
-        16,
+        24,
         3.60,
     );
 
@@ -899,7 +899,7 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
     center_req.policy = Some(Policy::GrandCanonical {
         mu_ha: mu_e,
         theta_ha,
-        band_cap: 16,
+        band_cap: 24,
     });
     center_req.derivatives.forces = true;
     let center = solve(
@@ -946,7 +946,7 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
             req.policy = Some(Policy::GrandCanonical {
                 mu_ha: mu_e,
                 theta_ha,
-                band_cap: 16,
+                band_cap: 24,
             });
             let run = solve(
                 StartInput {
@@ -1011,7 +1011,7 @@ fn l3_6_grand_canonical_bregman_and_width_invariance() {
         solv_ref,
         theta_ha,
         14,
-        16,
+        24,
         3.60,
     );
 
@@ -1029,7 +1029,7 @@ fn l3_6_grand_canonical_bregman_and_width_invariance() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha,
-            band_cap: 16,
+            band_cap: 24,
         });
         let run = solve(
             StartInput {
@@ -1107,7 +1107,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
             solv,
             theta_ha,
             14,
-            16,
+            24,
             3.60,
         );
         let profile = gc_profile(threshold_ha, Preconditioning::Plain);
@@ -1132,7 +1132,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
                 sector: sector.clone(),
                 mu_ha,
                 theta_ha,
-                band_cap: 16,
+                band_cap: 24,
             });
             let run = solve(
                 StartInput {
@@ -1311,7 +1311,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
             solv,
             theta_ha,
             14,
-            16,
+            24,
             3.60,
         );
         let profile = gc_profile(threshold_ha, Preconditioning::Plain);
@@ -1332,7 +1332,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
                 req.policy = Some(Policy::GrandCanonical {
                     mu_ha: mu_e,
                     theta_ha,
-                    band_cap: 16,
+                    band_cap: 24,
                 });
                 let run = solve(
                     StartInput {

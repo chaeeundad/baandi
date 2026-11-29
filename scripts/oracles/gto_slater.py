@@ -8,7 +8,7 @@ r1^2 r2^2 dr1 dr2 by Gauss-Legendre quadrature (own nodes, nested on
 [0, r1]); real Gaunt coefficients G(m1, m2, k q) = int Y_m1 Y_m2 Y_kq dOmega by
 an own product rule (Gauss-Legendre in cos theta x uniform phi, exact for the
 polynomial degree); U_{ij,kl} = sum_k 4 pi / (2k + 1) F^k sum_q
-G(i, j, kq) G(k, l, kq) (pair/density ordering of ADR 0062). Hartree units.
+G(i, j, kq) G(k, l, kq) (pair/density ordering of ADR 0063). Hartree units.
 
 Checks (scripts/tests/test_crpa_oracle_scripts.py): the s shell F0 equals the
 closed form sqrt(2/pi) / s to 1e-12; Gaunt orthonormality; U_{ij,kl}

@@ -24,17 +24,26 @@ use dft_cli::run::{RunError, sha256};
 use dft_engine::{
     refscf::nscf::BandSolver,
     refstart::StartInput,
-    response::subspace::{
-        BandWindow, ProjectionSelector, RealSpaceHamiltonian, ReferenceKind, SubspaceOccupations,
-        SubspaceOptions, SubspaceResult, WannierGrid, subspace,
+    response::{
+        subspace::{
+            BandWindow, ProjectionSelector, RealSpaceHamiltonian, ReferenceKind,
+            SubspaceOccupations, SubspaceOptions, SubspaceResult, WannierGrid, subspace,
+        },
+        wannier::{
+            DEFAULT_GAUGE_TOLERANCE, GAUGE_IMPORT_TOLERANCE, GaugeImportCheck,
+            ImportedSubspaceResult, WannierImportOptions, subspace_from_wannier,
+        },
     },
 };
 use dft_geometry::kpath;
 use dft_units::{LengthUnit, from_bohr};
 use serde_json::{Value, json};
-use std::{fmt::Write as _, path::Path};
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+};
 
-const OUTPUTS: [&str; 8] = [
+const OUTPUTS: [&str; 10] = [
     "subspace.json",
     "subspace_hr.dat",
     "subspace_up_hr.dat",
@@ -42,8 +51,63 @@ const OUTPUTS: [&str; 8] = [
     "subspace_populations.csv",
     "subspace_weights.csv",
     "subspace_bands.csv",
+    "subspace_u.mat",
+    "subspace_u_dis.mat",
     "results.json",
 ];
+
+/// Wannier90 `_u.mat` / `_u_dis.mat` text (public Wannier90 3.x file
+/// description: comment line, `num_kpts num_wann rows`, then per k a blank
+/// line, the fractional k point and the matrix column by column, one
+/// `Re Im` pair per line). `rows = None` writes the `num_wann x num_wann`
+/// identity (`_u.mat`); `Some(bands)` writes the Loewdin gauge on all
+/// `bands` solved bands, zero outside the window (`_u_dis.mat`, row = band
+/// index, the layout `baandi subspace` / `crpa` read back with
+/// `method = "wannier90"`). Values with 17 significant digits (exact f64
+/// round trip); dimensionless.
+fn format_gauge_mat(res: &SubspaceResult, rows: Option<usize>) -> String {
+    let ch = &res.channels[0];
+    let n = res.orbitals.len();
+    let (what, nrows) = match rows {
+        None => ("_u.mat: identity rotation", n),
+        Some(b) => (
+            "_u_dis.mat: Loewdin gauge U(k) (rows = all solved bands, zero outside the window)",
+            b,
+        ),
+    };
+    let mut out = format!(
+        "written by BAANDI subspace (R4-SLICE1B, atomic-projection Loewdin gauge); {what}\n{:>12}{n:>12}{nrows:>12}\n",
+        res.k_points.len()
+    );
+    for (pt, proj) in res.k_points.iter().zip(&ch.projections) {
+        writeln!(
+            out,
+            "\n{:>18.12}{:>18.12}{:>18.12}",
+            pt.fractional[0], pt.fractional[1], pt.fractional[2]
+        )
+        .unwrap();
+        for i in 0..n {
+            for r in 0..nrows {
+                let z = match rows {
+                    None => {
+                        if r == i {
+                            dft_physics::data::Complex64::new(1.0, 0.0)
+                        } else {
+                            dft_physics::data::Complex64::new(0.0, 0.0)
+                        }
+                    }
+                    Some(_) => proj
+                        .window_bands
+                        .binary_search(&r)
+                        .map(|w| proj.gauge[(w, i)])
+                        .unwrap_or_default(),
+                };
+                writeln!(out, "{:>25.16e}{:>25.16e}", z.re, z.im).unwrap();
+            }
+        }
+    }
+    out
+}
 
 fn ang(bohr: f64) -> f64 {
     from_bohr(bohr, LengthUnit::Angstrom)
@@ -531,151 +595,211 @@ fn spreads_json(s: &dft_engine::response::wannier::SpreadReport) -> Value {
     })
 }
 
-fn execute_wannier_import(
-    input: &Path,
-    ctx: &Context,
-    section: &dft_cli::config::Subspace,
-) -> Result<(), RunError> {
-    use dft_engine::response::wannier::{
-        DEFAULT_GAUGE_TOLERANCE, GAUGE_IMPORT_TOLERANCE, GaugeImportCheck, WannierImportOptions,
-        subspace_from_wannier,
-    };
+/// Inputs of the Wannier90 gauge import, read and checked before any
+/// computation (`[subspace] method = "wannier90"`; shared by `baandi
+/// subspace` and `baandi crpa`).
+pub(crate) struct WannierPlan {
+    pub seedname: String,
+    pub u_path: PathBuf,
+    pub u_dis_path: PathBuf,
+    pub export_path: PathBuf,
+    pub record: Value,
+    pub amn_file_sha: String,
+    pub options: WannierImportOptions,
+}
 
-    if section.write_functions.is_some() || section.function_margin.is_some() {
-        return Err(err(
-            1,
-            "subspace.write_functions is implemented for method = 'atomic-projection' only",
-        ));
-    }
-    let k_mesh = section
-        .k_mesh
-        .or_else(|| ctx.config.response.as_ref().map(|r| r.k_mesh))
-        .ok_or_else(|| {
-            err(
-                1,
-                "subspace(wannier90) requires k_mesh (or [response].k_mesh)",
-            )
-        })?;
-    let solver = parse_solver(section.band_solver.as_deref())?;
-    let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
-    if !eigen_tolerance.is_finite() || eigen_tolerance <= 0.0 {
-        return Err(err(1, "subspace.eigen_tolerance_ha must be positive"));
-    }
-    let gauge_tolerance = section.gauge_tolerance.unwrap_or(DEFAULT_GAUGE_TOLERANCE);
-    if !gauge_tolerance.is_finite() || gauge_tolerance <= 0.0 {
-        return Err(err(1, "subspace.gauge_tolerance must be positive"));
-    }
-    let seedname = section.seedname.as_deref().unwrap_or("baandi");
-    let wdir_rel = section.wannier_dir.as_ref().ok_or_else(|| {
-        err(
-            1,
-            "subspace.method = 'wannier90' requires subspace.wannier_dir",
-        )
-    })?;
-    let wdir = input.parent().unwrap_or(Path::new(".")).join(wdir_rel);
-    let u_path = wdir.join(format!("{seedname}_u.mat"));
-    let u_dis_path = wdir.join(format!("{seedname}_u_dis.mat"));
-
-    // Gauge-import consistency record of the export (R4A-PROJECTORS item 5).
-    let export_path = wdir.join("wannier_export.json");
-    let export: Value = serde_json::from_slice(&std::fs::read(&export_path).map_err(|e| {
-        err(
-            1,
-            format!(
-                "subspace(wannier90): {} is required (the gauge must be checked against the export; re-export with this BAANDI version): {e}",
-                export_path.display()
-            ),
-        )
-    })?)
-    .map_err(|e| err(1, format!("{}: {e}", export_path.display())))?;
-    let record = &export["gauge_consistency"];
-    if record["version"] != GAUGE_CHECK_VERSION {
-        return Err(err(
-            1,
-            format!(
-                "subspace(wannier90): {} has no '{GAUGE_CHECK_VERSION}' gauge_consistency record; re-export",
-                export_path.display()
-            ),
-        ));
-    }
-    let amn_name = record["amn_file"]
-        .as_str()
-        .ok_or_else(|| err(1, "gauge_consistency.amn_file missing"))?;
-    let amn_path = wdir.join(amn_name);
-    let amn_bytes = std::fs::read(&amn_path)?;
-    let amn_file_sha = sha256(&amn_bytes);
-    if record["amn_file_sha256"].as_str() != Some(amn_file_sha.as_str()) {
-        return Err(err(
-            1,
-            format!(
-                "subspace(wannier90): {} changed after the export (SHA-256 differs from wannier_export.json); re-export",
-                amn_path.display()
-            ),
-        ));
-    }
-    let exported_amn = parse_amn(&amn_path)?;
-    let check = GaugeImportCheck {
-        projections: projections_from_json(&record["projections"])?,
-        exported_amn,
-        tolerance: GAUGE_IMPORT_TOLERANCE,
-    };
-
-    let (k_fractional, u_matrices) = crate::wannier::parse_wannier_mat(&u_path)?;
-    let u_dis_matrices = if u_dis_path.is_file() {
-        let (k_dis, mats) = crate::wannier::parse_wannier_mat(&u_dis_path)?;
-        if k_dis.len() != k_fractional.len() {
+impl WannierPlan {
+    /// Read and check `wannier_export.json`, the `.amn` and the `_u.mat` /
+    /// `_u_dis.mat` gauges. Fermi-Dirac ground states reject: the import
+    /// builds insulator occupations, so a metal would get integer
+    /// occupations (or an odd-electron error); metals use the
+    /// atomic-projection subspace until the import re-solves the Fermi level.
+    pub(crate) fn prepare(
+        input: &Path,
+        ctx: &Context,
+        section: &dft_cli::config::Subspace,
+    ) -> Result<Self, RunError> {
+        if ctx.smearing_ha.is_some() {
             return Err(err(
                 1,
-                "subspace(wannier90): _u_dis.mat k-point count does not match _u.mat",
+                "subspace(wannier90): the gauge import supports fixed (insulator) occupations only; use method = 'atomic-projection' for a Fermi-Dirac ground state",
             ));
         }
-        Some(mats)
-    } else {
-        None
-    };
+        if section.write_gauge.is_some() {
+            return Err(err(
+                1,
+                "subspace.write_gauge is implemented for method = 'atomic-projection' only",
+            ));
+        }
+        let k_mesh = section
+            .k_mesh
+            .or_else(|| ctx.config.response.as_ref().map(|r| r.k_mesh))
+            .ok_or_else(|| {
+                err(
+                    1,
+                    "subspace(wannier90) requires k_mesh (or [response].k_mesh)",
+                )
+            })?;
+        let solver = parse_solver(section.band_solver.as_deref())?;
+        let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
+        if !eigen_tolerance.is_finite() || eigen_tolerance <= 0.0 {
+            return Err(err(1, "subspace.eigen_tolerance_ha must be positive"));
+        }
+        let gauge_tolerance = section.gauge_tolerance.unwrap_or(DEFAULT_GAUGE_TOLERANCE);
+        if !gauge_tolerance.is_finite() || gauge_tolerance <= 0.0 {
+            return Err(err(1, "subspace.gauge_tolerance must be positive"));
+        }
+        let seedname = section.seedname.as_deref().unwrap_or("baandi");
+        let wdir_rel = section.wannier_dir.as_ref().ok_or_else(|| {
+            err(
+                1,
+                "subspace.method = 'wannier90' requires subspace.wannier_dir",
+            )
+        })?;
+        let wdir = input.parent().unwrap_or(Path::new(".")).join(wdir_rel);
+        let u_path = wdir.join(format!("{seedname}_u.mat"));
+        let u_dis_path = wdir.join(format!("{seedname}_u_dis.mat"));
 
-    let scf = ctx.scf()?;
-    let potentials: Vec<_> = ctx
-        .potentials
-        .iter()
-        .map(|(label, potential)| dft_engine::SpeciesPotential { label, potential })
-        .collect();
-    let start = StartInput {
-        cell: &ctx.cell,
-        atoms: &ctx.atoms,
-        potentials: &potentials,
-        options: &ctx.options,
-    };
-    let opts = WannierImportOptions {
-        k_mesh,
-        solver,
-        eigen_tolerance,
-        k_fractional,
-        u_matrices,
-        u_dis_matrices,
-        gauge_tolerance,
-        gauge_check: check,
-    };
-    let res = subspace_from_wannier(start, &scf.density, &opts).map_err(|e| err(4, e))?;
-    let interp_k_points = write_interpolated_bands_from_hr(
-        ctx,
-        &[("total", &res.real_space)],
-        res.reference_energy_ha,
-        "R4b Wannier90, ADR 0060",
-    )?;
+        // Gauge-import consistency record of the export (R4A-PROJECTORS item 5).
+        let export_path = wdir.join("wannier_export.json");
+        let export: Value = serde_json::from_slice(&std::fs::read(&export_path).map_err(|e| {
+            err(
+                1,
+                format!(
+                    "subspace(wannier90): {} is required (the gauge must be checked against the export; re-export with this BAANDI version): {e}",
+                    export_path.display()
+                ),
+            )
+        })?)
+        .map_err(|e| err(1, format!("{}: {e}", export_path.display())))?;
+        let record = export["gauge_consistency"].clone();
+        if record["version"] != GAUGE_CHECK_VERSION {
+            return Err(err(
+                1,
+                format!(
+                    "subspace(wannier90): {} has no '{GAUGE_CHECK_VERSION}' gauge_consistency record; re-export",
+                    export_path.display()
+                ),
+            ));
+        }
+        let amn_name = record["amn_file"]
+            .as_str()
+            .ok_or_else(|| err(1, "gauge_consistency.amn_file missing"))?;
+        let amn_path = wdir.join(amn_name);
+        let amn_bytes = std::fs::read(&amn_path)?;
+        let amn_file_sha = sha256(&amn_bytes);
+        if record["amn_file_sha256"].as_str() != Some(amn_file_sha.as_str()) {
+            return Err(err(
+                1,
+                format!(
+                    "subspace(wannier90): {} changed after the export (SHA-256 differs from wannier_export.json); re-export",
+                    amn_path.display()
+                ),
+            ));
+        }
+        let exported_amn = parse_amn(&amn_path)?;
+        let check = GaugeImportCheck {
+            projections: projections_from_json(&record["projections"])?,
+            exported_amn,
+            tolerance: GAUGE_IMPORT_TOLERANCE,
+        };
 
-    if dft_cli::parallel::rank() == 0 {
-        let u_bytes = std::fs::read(&u_path)?;
-        let u_dis_sha = if u_dis_path.is_file() {
-            Some(sha256(&std::fs::read(&u_dis_path)?))
+        let (k_fractional, u_matrices) = crate::wannier::parse_wannier_mat(&u_path)?;
+        let u_dis_matrices = if u_dis_path.is_file() {
+            let (k_dis, mats) = crate::wannier::parse_wannier_mat(&u_dis_path)?;
+            if k_dis.len() != k_fractional.len() {
+                return Err(err(
+                    1,
+                    "subspace(wannier90): _u_dis.mat k-point count does not match _u.mat",
+                ));
+            }
+            Some(mats)
         } else {
             None
         };
-        let per_k = record["per_k"].as_array().cloned().unwrap_or_default();
-        let export_hashes: Vec<Value> = per_k
+        Ok(Self {
+            seedname: seedname.to_owned(),
+            u_path,
+            u_dis_path,
+            export_path,
+            record,
+            amn_file_sha,
+            options: WannierImportOptions {
+                k_mesh,
+                solver,
+                eigen_tolerance,
+                k_fractional,
+                u_matrices,
+                u_dis_matrices,
+                gauge_tolerance,
+                gauge_check: check,
+            },
+        })
+    }
+
+    /// The imported subspace on the SCF density (collective).
+    pub(crate) fn import(
+        &self,
+        ctx: &Context,
+        density: &[dft_physics::data::Array3<f64>],
+    ) -> Result<ImportedSubspaceResult, RunError> {
+        let potentials: Vec<_> = ctx
+            .potentials
+            .iter()
+            .map(|(label, potential)| dft_engine::SpeciesPotential { label, potential })
+            .collect();
+        let start = StartInput {
+            cell: &ctx.cell,
+            atoms: &ctx.atoms,
+            potentials: &potentials,
+            options: &ctx.options,
+        };
+        subspace_from_wannier(start, density, &self.options).map_err(|e| err(4, e))
+    }
+
+    fn per_k(&self) -> Vec<Value> {
+        self.record["per_k"].as_array().cloned().unwrap_or_default()
+    }
+
+    /// Projector fingerprint of the imported gauge (ADR 0060 amendment):
+    /// gauge files, export hashes and pseudopotentials.
+    pub(crate) fn fingerprint(
+        &self,
+        ctx: &Context,
+        res: &ImportedSubspaceResult,
+    ) -> Result<String, RunError> {
+        let u_bytes = std::fs::read(&self.u_path)?;
+        let u_dis_sha = if self.u_dis_path.is_file() {
+            Some(sha256(&std::fs::read(&self.u_dis_path)?))
+        } else {
+            None
+        };
+        let export_hashes: Vec<Value> = self
+            .per_k()
             .iter()
             .map(|e| json!([e["coefficients_sha256"], e["amn_sha256"]]))
             .collect();
+        let fp_payload = json!({
+            "version": "baandi_subspace_projector_v1",
+            "method": "wannier90",
+            "k_mesh": res.k_mesh,
+            "seedname": self.seedname,
+            "u_mat_sha256": sha256(&u_bytes),
+            "u_dis_mat_sha256": u_dis_sha,
+            "pseudopotentials": ctx.pp_metadata,
+            "export_gauge": {
+                "amn_file_sha256": self.amn_file_sha,
+                "per_k_coefficients_amn_sha256": export_hashes,
+            },
+        });
+        Ok(sha256(
+            serde_json::to_string(&fp_payload).unwrap().as_bytes(),
+        ))
+    }
+
+    /// The `gauge_import_check` record of `subspace.json` and `crpa.json`.
+    pub(crate) fn check_json(&self, res: &ImportedSubspaceResult) -> Value {
+        let per_k = self.per_k();
         let coefficients_bit_identical: Vec<bool> = res
             .eigenvectors
             .iter()
@@ -685,20 +809,50 @@ fn execute_wannier_import(
                     == Some(matrix_bits_sha256(c).as_str())
             })
             .collect();
-        let fp_payload = json!({
-            "version": "baandi_subspace_projector_v1",
-            "method": "wannier90",
-            "k_mesh": res.k_mesh,
-            "seedname": seedname,
-            "u_mat_sha256": sha256(&u_bytes),
-            "u_dis_mat_sha256": u_dis_sha,
-            "pseudopotentials": ctx.pp_metadata,
-            "export_gauge": {
-                "amn_file_sha256": amn_file_sha,
-                "per_k_coefficients_amn_sha256": export_hashes,
-            },
-        });
-        let fingerprint = sha256(serde_json::to_string(&fp_payload).unwrap().as_bytes());
+        json!({
+            "version": GAUGE_CHECK_VERSION,
+            "export_record": self.export_path.display().to_string(),
+            "amn_file_sha256": self.amn_file_sha,
+            "tolerance_relative": GAUGE_IMPORT_TOLERANCE,
+            "max_relative_defect": max_gauge_defect(res),
+            "per_k_relative_defect": res.gauge_check_defects,
+            "coefficients_bit_identical": coefficients_bit_identical,
+        })
+    }
+}
+
+pub(crate) fn max_gauge_defect(res: &ImportedSubspaceResult) -> f64 {
+    res.gauge_check_defects
+        .iter()
+        .fold(0.0_f64, |a, &b| a.max(b))
+}
+
+fn execute_wannier_import(
+    input: &Path,
+    ctx: &Context,
+    section: &dft_cli::config::Subspace,
+) -> Result<(), RunError> {
+    if section.write_functions.is_some() || section.function_margin.is_some() {
+        return Err(err(
+            1,
+            "subspace.write_functions is implemented for method = 'atomic-projection' only",
+        ));
+    }
+    let plan = WannierPlan::prepare(input, ctx, section)?;
+    let seedname = plan.seedname.as_str();
+    let (u_path, u_dis_path) = (&plan.u_path, &plan.u_dis_path);
+
+    let scf = ctx.scf()?;
+    let res = plan.import(ctx, &scf.density)?;
+    let interp_k_points = write_interpolated_bands_from_hr(
+        ctx,
+        &[("total", &res.real_space)],
+        res.reference_energy_ha,
+        "R4b Wannier90, ADR 0060",
+    )?;
+
+    if dft_cli::parallel::rank() == 0 {
+        let fingerprint = plan.fingerprint(ctx, &res)?;
         let handoff = res
             .correlated_subspace(fingerprint.clone())
             .map_err(|e| err(4, e))?;
@@ -743,10 +897,7 @@ fn execute_wannier_import(
             }
         }
 
-        let max_defect = res
-            .gauge_check_defects
-            .iter()
-            .fold(0.0_f64, |a, &b| a.max(b));
+        let max_defect = max_gauge_defect(&res);
         let record = json!({
             "kind": "baandi_subspace_r4b_wannier90",
             "schema_version": 1,
@@ -763,15 +914,7 @@ fn execute_wannier_import(
                 "iterations": scf.iterations,
                 "path": scf.path,
             },
-            "gauge_import_check": {
-                "version": GAUGE_CHECK_VERSION,
-                "export_record": export_path.display().to_string(),
-                "amn_file_sha256": amn_file_sha,
-                "tolerance_relative": GAUGE_IMPORT_TOLERANCE,
-                "max_relative_defect": max_defect,
-                "per_k_relative_defect": res.gauge_check_defects,
-                "coefficients_bit_identical": coefficients_bit_identical,
-            },
+            "gauge_import_check": plan.check_json(&res),
             "handoff": {
                 "gauge_kind": handoff.gauge_kind().name(),
                 "reference_kind": handoff.reference_kind().name(),
@@ -834,7 +977,9 @@ fn execute_wannier_import(
 }
 
 pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load(
+    // Fermi-Dirac inputs admitted (R4-SLICE1B; the engine re-solves the Fermi
+    // level on the subspace mesh). Fixed-occupation runs are unchanged.
+    let ctx = Context::load_finite(
         input,
         output,
         dft_cli::driver_select::Command::Bands,
@@ -882,9 +1027,28 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         }
         _ => None,
     };
+    let write_gauge = section.write_gauge == Some(true);
+    if write_gauge && ctx.config.collinear() {
+        return Err(err(
+            1,
+            "subspace.write_gauge: the Wannier90 gauge import is spin-unpolarized; collinear gauges are not written",
+        ));
+    }
+    // The subspace driver re-solves ONE Fermi level over both channels
+    // (`Constraint::Total`); a fixed-moment FD ground state has two channel
+    // chemical potentials, so it would be re-occupied inconsistently.
+    if ctx.smearing_ha.is_some()
+        && ctx.config.collinear()
+        && ctx.config.finite_constraint() != dft_physics::occupations::Constraint::Total
+    {
+        return Err(err(
+            1,
+            "subspace: a fixed-moment Fermi-Dirac ground state has one chemical potential per channel; the subspace re-solves one Fermi level (free moment only); remove spin.total_moment / n_up / n_down",
+        ));
+    }
     // Fermi-Dirac ground states (the only smearing the input layer accepts:
     // non-monotone schemes are rejected by `occupations.mode`).
-    let occupations = match ctx.config.finite_temperature().map_err(|e| err(1, e))? {
+    let occupations = match ctx.smearing_ha {
         Some(theta_ha) => SubspaceOccupations::FermiDirac { theta_ha },
         None => SubspaceOccupations::Fixed,
     };
@@ -1030,7 +1194,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                 .collect()
         });
 
-        let record = json!({
+        let mut record = json!({
             "kind": "baandi_subspace_r4a",
             "schema_version": 1,
             "adr": "0059",
@@ -1141,6 +1305,19 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                 "functions_xsf": function_files.concat(),
             },
         });
+        if write_gauge {
+            record["outputs"]["gauge_mat"] = json!({
+                "u_mat": "subspace_u.mat",
+                "u_dis_mat": "subspace_u_dis.mat",
+                "layout": "Wannier90 _u.mat / _u_dis.mat (num_kpts num_wann rows; per k: fractional k, column-major Re Im pairs); _u.mat = identity, _u_dis.mat rows = all solved bands (zero outside the window); 17 significant digits",
+                "import": "copy to <seedname>_u.mat / <seedname>_u_dis.mat next to the wannier-export files of the same bands, mesh, solver and projections; [subspace] method = 'wannier90'",
+            });
+            std::fs::write(ctx.out.join("subspace_u.mat"), format_gauge_mat(&res, None))?;
+            std::fs::write(
+                ctx.out.join("subspace_u_dis.mat"),
+                format_gauge_mat(&res, Some(res.bands)),
+            )?;
+        }
         let text = serde_json::to_string_pretty(&record).expect("json");
         std::fs::write(ctx.out.join("subspace.json"), &text)?;
         std::fs::write(ctx.out.join("results.json"), &text)?;

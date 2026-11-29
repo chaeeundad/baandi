@@ -86,22 +86,48 @@ pub(crate) struct Context {
     pub out: PathBuf,
     pub input_hash: String,
     pub pp_metadata: Value,
+    /// Fermi-Dirac smearing (Ha) of a finite-temperature context (only
+    /// [`Context::load_finite`] admits one; `None` = fixed occupations).
+    pub smearing_ha: Option<f64>,
 }
 impl Context {
+    /// Fixed-occupation context (bands, DOS, NSCF, dielectric, rpa,
+    /// wannier-export): Fermi-Dirac inputs reject (decision D6 for the
+    /// response drivers; the band writers need an insulating VBM reference).
     pub fn load(
         input: &Path,
         output: Option<&Path>,
         command: dft_cli::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
+        Self::load_with(input, output, command, names, false)
+    }
+    /// Context that also admits Fermi-Dirac (finite-temperature) inputs,
+    /// unpolarized and collinear (R4-SLICE1B: `subspace` and `crpa`, whose
+    /// engine paths re-solve the Fermi level on their own mesh). The SCF of
+    /// such a context runs the reference electronic FD policy exactly as
+    /// `baandi run` does (`run::reference_electronic_run`); fixed-occupation
+    /// inputs take the unchanged fixed path.
+    pub fn load_finite(
+        input: &Path,
+        output: Option<&Path>,
+        command: dft_cli::driver_select::Command,
+        names: &[&str],
+    ) -> Result<Self, RunError> {
+        Self::load_with(input, output, command, names, true)
+    }
+    fn load_with(
+        input: &Path,
+        output: Option<&Path>,
+        command: dft_cli::driver_select::Command,
+        names: &[&str],
+        allow_finite: bool,
+    ) -> Result<Self, RunError> {
         let bytes = fs::read(input)?;
         let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| err(1, e))?, input)
             .map_err(|e| err(1, e))?;
-        if config
-            .finite_temperature()
-            .map_err(|e| err(1, e))?
-            .is_some()
-        {
+        let smearing_ha = config.finite_temperature().map_err(|e| err(1, e))?;
+        if smearing_ha.is_some() && !allow_finite {
             return Err(err(
                 1,
                 "occupations: bands/DOS requires fixed mode; use the finite-T SCF band data",
@@ -178,6 +204,7 @@ impl Context {
             out,
             input_hash: sha256(&bytes),
             pp_metadata: json!(pp),
+            smearing_ha,
         })
     }
     fn refs(&self) -> Vec<SpeciesPotential<'_>> {
@@ -189,6 +216,12 @@ impl Context {
     pub fn scf(&self) -> Result<Scf, RunError> {
         if self.selection.reference() {
             return self.reference_scf();
+        }
+        if self.smearing_ha.is_some() {
+            return Err(err(
+                1,
+                "Fermi-Dirac post-processing requires the reference driver",
+            ));
         }
         if self.config.collinear() {
             return Err(err(
@@ -263,7 +296,30 @@ impl Context {
         let sector = self.config.spin_sector(electrons).map_err(|e| err(1, e))?;
         let mut request =
             refscf::api::Request::new(dft_cli::run::reference_profile(&self.config)?, points);
-        request.policy = sector.map(refscf::electronic::Policy::FixedSpin);
+        match self.smearing_ha {
+            // Fixed occupations: unchanged (scalar, or a fixed spin sector).
+            None => request.policy = sector.map(refscf::electronic::Policy::FixedSpin),
+            // Fermi-Dirac: the policy, band cap and automatic band growth of
+            // `run::reference_electronic_run` (same input, same SCF).
+            Some(theta_ha) => {
+                use refscf::electronic::Policy;
+                let band_cap = self
+                    .config
+                    .fd_channel_target(electrons)
+                    .and_then(|n| self.config.fd_band_count(n))
+                    .map_err(|e| err(1, e))?;
+                request.policy = Some(match sector {
+                    None => Policy::FermiDirac { theta_ha, band_cap },
+                    Some(sector) => Policy::SpinFermiDirac {
+                        sector,
+                        theta_ha,
+                        constraint: self.config.finite_constraint(),
+                        band_cap,
+                    },
+                });
+                request.band_growth = self.config.fd_band_growth(true);
+            }
+        }
         request.symmetry = self
             .config
             .prepared_symmetry()

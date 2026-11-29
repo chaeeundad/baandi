@@ -19,7 +19,7 @@
 //! W(r, r') conj(w_k0(r')) w_l0(r') dr dr'`; Kanamori `U = U_{ii,ii}`,
 //! `U' = U_{ii,jj}`, `J = U_{ij,ji}` (i != j).
 use crate::bands::{Context, err, ev};
-use crate::subspace::{parse_projections, parse_solver};
+use crate::subspace::{WannierPlan, parse_projections, parse_solver};
 use dft_cli::run::{RunError, sha256};
 use dft_engine::{
     refstart::StartInput,
@@ -29,8 +29,8 @@ use dft_engine::{
             TensorReductions as Reductions, crpa, element,
         },
         subspace::{
-            BandWindow, ReferenceKind, SubspaceOccupations, SubspaceOptions, SubspaceResult,
-            subspace,
+            BandWindow, CorrelatedSubspace, ReferenceKind, SubspaceOccupations, SubspaceOptions,
+            SubspaceResult, subspace,
         },
     },
 };
@@ -232,8 +232,26 @@ fn iw_csv(r: &CrpaResult) -> String {
     out
 }
 
+/// The subspace a crpa run consumes, from either method, with what the
+/// record needs from it.
+struct Built {
+    handoff: CorrelatedSubspace,
+    fingerprint: String,
+    eigenvalues: Vec<Vec<f64>>,
+    orbitals: Vec<Value>,
+    reference_kind: &'static str,
+    reference_energy_ha: f64,
+    /// Wannier90 route: the gauge-import check record.
+    import_check: Option<Value>,
+    /// Fermi-Dirac route: Fermi level re-solved on the mesh and the edge fraction.
+    fermi: Option<(f64, Option<f64>)>,
+}
+
 pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load(
+    // Fermi-Dirac inputs admitted (R4-SLICE1B): an isolated target crossing
+    // the Fermi level passes the constrained-gap guard (design 4.3); an
+    // entangled metal is rejected by the engine guard, never here.
+    let ctx = Context::load_finite(
         input,
         output,
         dft_cli::driver_select::Command::Bands,
@@ -253,12 +271,16 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         return Err(err(1, "crpa requires the reference driver"));
     }
     let method = section.method.as_deref().unwrap_or("atomic-projection");
-    if method != "atomic-projection" {
+    if method != "atomic-projection" && method != "wannier90" {
         return Err(err(
             1,
-            format!(
-                "crpa slice 1 builds its subspace with method = 'atomic-projection' only (got '{method}'; the engine accepts any validated handoff, the wannier90 import route follows in slice 2)"
-            ),
+            format!("crpa: subspace.method '{method}' must be 'atomic-projection' or 'wannier90'"),
+        ));
+    }
+    if section.write_gauge.is_some() {
+        return Err(err(
+            1,
+            "crpa: subspace.write_gauge is a `baandi subspace` output; run that command for it",
         ));
     }
     if table.neighbors.unwrap_or(0) != 0 {
@@ -274,17 +296,6 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             1,
             "crpa slice 1: collinear spin densities are R4B slice 2",
         ));
-    }
-    let k_mesh = section
-        .k_mesh
-        .or_else(|| ctx.config.response.as_ref().map(|r| r.k_mesh))
-        .ok_or_else(|| err(1, "crpa requires subspace.k_mesh (or [response].k_mesh)"))?;
-    let solver = parse_solver(section.band_solver.as_deref())?;
-    let window = parse_window(section)?;
-    let projections = parse_projections(section)?;
-    let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
-    if !eigen_tolerance.is_finite() || eigen_tolerance <= 0. {
-        return Err(err(1, "subspace.eigen_tolerance_ha must be positive"));
     }
     let bands = match (table.bands, section.bands) {
         (Some(a), Some(b)) if a != b => {
@@ -352,12 +363,6 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             ));
         }
     };
-    let occupations = match ctx.config.finite_temperature().map_err(|e| err(1, e))? {
-        Some(theta_ha) => SubspaceOccupations::FermiDirac { theta_ha },
-        None => SubspaceOccupations::Fixed,
-    };
-
-    let scf = ctx.scf()?;
     let potentials: Vec<_> = ctx
         .potentials
         .iter()
@@ -369,20 +374,123 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         potentials: &potentials,
         options: &ctx.options,
     };
-    let mut sopts = SubspaceOptions::new(k_mesh, projections);
-    sopts.bands = bands;
-    sopts.solver = solver;
-    sopts.eigen_tolerance = eigen_tolerance;
-    sopts.window = window;
-    sopts.singular_tolerance = section
-        .singular_tolerance
-        .unwrap_or(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE);
-    sopts.occupations = occupations;
-    let sres = subspace(start(), &scf.density, &sopts).map_err(|e| err(4, e))?;
-    let fingerprint = projector_fingerprint(&ctx, &sres, window);
-    let handoff = sres
-        .correlated_subspace(fingerprint.clone())
-        .map_err(|e| err(4, e))?;
+    let (scf, built, solver, eigen_tolerance) = if method == "wannier90" {
+        // Imported Wannier90 gauge (R4-SLICE1B): the export's bands, mesh,
+        // solver and projections, checked against this NSCF's Bloch vectors
+        // (gauge-import fingerprint check, ADR 0060 amendment).
+        let plan = WannierPlan::prepare(input, &ctx, section)?;
+        let gauge_bands = plan
+            .options
+            .u_dis_matrices
+            .as_ref()
+            .map_or(plan.options.u_matrices[0].cols(), |m| m[0].rows());
+        if bands.is_some_and(|b| b != gauge_bands) {
+            return Err(err(
+                1,
+                format!(
+                    "crpa: with method = 'wannier90' the band count is the gauge's ({gauge_bands} rows of the imported U); crpa.bands / subspace.bands differ"
+                ),
+            ));
+        }
+        let (solver, eigen_tolerance) = (plan.options.solver, plan.options.eigen_tolerance);
+        let scf = ctx.scf()?;
+        let res = plan.import(&ctx, &scf.density)?;
+        let fingerprint = plan.fingerprint(&ctx, &res)?;
+        let handoff = res
+            .correlated_subspace(fingerprint.clone())
+            .map_err(|e| err(4, e))?;
+        let orbitals = (0..res.num_wann)
+            .map(|i| {
+                json!({
+                    "index_1based": i + 1,
+                    "orbital_name": format!("wannier {}", i + 1),
+                    "spread_bohr2": res.spreads.orbital_spreads_bohr2[i],
+                    "center_bohr": res.spreads.centers_bohr[i],
+                })
+            })
+            .collect();
+        let built = Built {
+            import_check: Some(plan.check_json(&res)),
+            handoff,
+            fingerprint,
+            eigenvalues: res.eigenvalues,
+            orbitals,
+            reference_kind: ReferenceKind::ValenceMaximum.name(),
+            reference_energy_ha: res.reference_energy_ha,
+            fermi: None,
+        };
+        (scf, built, solver, eigen_tolerance)
+    } else {
+        let k_mesh = section
+            .k_mesh
+            .or_else(|| ctx.config.response.as_ref().map(|r| r.k_mesh))
+            .ok_or_else(|| err(1, "crpa requires subspace.k_mesh (or [response].k_mesh)"))?;
+        let solver = parse_solver(section.band_solver.as_deref())?;
+        let window = parse_window(section)?;
+        let projections = parse_projections(section)?;
+        let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
+        if !eigen_tolerance.is_finite() || eigen_tolerance <= 0. {
+            return Err(err(1, "subspace.eigen_tolerance_ha must be positive"));
+        }
+        let occupations = match ctx.smearing_ha {
+            Some(theta_ha) => SubspaceOccupations::FermiDirac { theta_ha },
+            None => SubspaceOccupations::Fixed,
+        };
+        let scf = ctx.scf()?;
+        let mut sopts = SubspaceOptions::new(k_mesh, projections);
+        sopts.bands = bands;
+        sopts.solver = solver;
+        sopts.eigen_tolerance = eigen_tolerance;
+        sopts.window = window;
+        sopts.singular_tolerance = section
+            .singular_tolerance
+            .unwrap_or(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE);
+        sopts.occupations = occupations;
+        let sres = subspace(start(), &scf.density, &sopts).map_err(|e| err(4, e))?;
+        let fingerprint = projector_fingerprint(&ctx, &sres, window);
+        let handoff = sres
+            .correlated_subspace(fingerprint.clone())
+            .map_err(|e| err(4, e))?;
+        let orbitals = sres
+            .orbitals
+            .iter()
+            .enumerate()
+            .map(|(i, o)| {
+                json!({
+                    "index_1based": i + 1,
+                    "atom_index": o.atom_index,
+                    "species": o.species,
+                    "orbital_name": o.orbital_name,
+                    "l_values": o.l_values,
+                    "position_cartesian_bohr": o.position_cartesian_bohr,
+                    "spread_bohr2": sres.channels[0].spreads.orbital_spreads_bohr2[i],
+                    "center_bohr": sres.channels[0].spreads.centers_bohr[i],
+                })
+            })
+            .collect();
+        let built = Built {
+            handoff,
+            fingerprint,
+            eigenvalues: sres.channels[0].eigenvalues.clone(),
+            orbitals,
+            reference_kind: sres.reference_kind.name(),
+            reference_energy_ha: sres.reference_energy_ha,
+            import_check: None,
+            fermi: (sres.reference_kind == ReferenceKind::FermiLevel)
+                .then_some((sres.reference_energy_ha, sres.fermi_edge_fraction)),
+        };
+        (scf, built, solver, eigen_tolerance)
+    };
+    let Built {
+        handoff,
+        fingerprint,
+        eigenvalues,
+        orbitals,
+        reference_kind,
+        reference_energy_ha,
+        import_check,
+        fermi,
+    } = built;
     let mut copts = CrpaOptions::new(ecut_chi);
     copts.scheme = scheme;
     copts.ecut_bare_hartree = ecut_bare;
@@ -396,20 +504,17 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     if let Some(g) = table.gap_floor_ha {
         copts.gap_floor_hartree = g;
     }
-    let res = crpa(
-        start(),
-        &scf.density,
-        &copts,
-        &handoff,
-        Some(&sres.channels[0].eigenvalues),
-    )
-    .map_err(|e| err(4, e))?;
+    if let Some(f) = table.occupation_floor {
+        copts.occupation_floor = f;
+    }
+    let res =
+        crpa(start(), &scf.density, &copts, &handoff, Some(&eigenvalues)).map_err(|e| err(4, e))?;
 
     if dft_cli::parallel::rank() > 0 {
         return Ok(());
     }
     let n = res.n_orb;
-    let settings = json!({
+    let mut settings = json!({
         "scheme": res.scheme.name(),
         "q0": res.q0.name(),
         "ecut_chi_ha": res.ecut_chi_hartree,
@@ -432,6 +537,21 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         "neighbors": 0,
         "spin": "unpolarized",
     });
+    // R4-SLICE1B keys exist only on the new routes, so the settings (and the
+    // crpa fingerprint) of a fixed-occupation atomic-projection run are
+    // unchanged byte for byte.
+    if method == "wannier90" {
+        settings["subspace_method"] = json!("wannier90");
+    }
+    if let Some(theta) = ctx.smearing_ha {
+        settings["occupations"] = json!({"kind": "fermi_dirac", "smearing_ha": theta});
+    }
+    // The occupation floor is inactive for fixed occupations; it is recorded
+    // when it can act (Fermi-Dirac) or was set explicitly.
+    let floor_record = ctx.smearing_ha.is_some() || table.occupation_floor.is_some();
+    if floor_record {
+        settings["occupation_floor"] = json!(res.occupation_floor);
+    }
     let crpa_fingerprint = sha256(
         format!(
             "crpa_r4b_v1|{}|{}|{}",
@@ -467,23 +587,6 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             })
         })
         .collect();
-    let orbitals: Vec<Value> = sres
-        .orbitals
-        .iter()
-        .enumerate()
-        .map(|(i, o)| {
-            json!({
-                "index_1based": i + 1,
-                "atom_index": o.atom_index,
-                "species": o.species,
-                "orbital_name": o.orbital_name,
-                "l_values": o.l_values,
-                "position_cartesian_bohr": o.position_cartesian_bohr,
-                "spread_bohr2": sres.channels[0].spreads.orbital_spreads_bohr2[i],
-                "center_bohr": sres.channels[0].spreads.centers_bohr[i],
-            })
-        })
-        .collect();
     let static_u = &res.u_reductions[0];
     let summary = json!({
             "n_orb": n,
@@ -515,11 +618,11 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             "max_nscf_residual_ha": res.max_residual,
             "lowest_direct_transition_ha": res.lowest_direct,
             "largest_transition_ha": res.largest_transition,
-            "subspace_reference_kind": sres.reference_kind.name(),
-            "subspace_reference_energy_ha": sres.reference_energy_ha,
+            "subspace_reference_kind": reference_kind,
+            "subspace_reference_energy_ha": reference_energy_ha,
             "subspace_max_orthonormality_defect": handoff.max_orthonormality_defect(),
     });
-    let record = json!({
+    let mut record = json!({
         "kind": "baandi_crpa_r4b",
         "schema_version": 1,
         "adr": "0062",
@@ -553,6 +656,23 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         },
         "lost_in_formats": "the CSV files carry the on-site tensors and averages only; spin blocks (none in slice 1), q diagnostics and conventions are in crpa.json",
     });
+    if let Some(check) = import_check {
+        record["subspace_method"] = json!("wannier90");
+        record["gauge_import_check"] = check;
+    }
+    if floor_record {
+        record["summary"]["occupation_floor"] = json!({
+            "floor_fraction": res.occupation_floor,
+            "definition": "left bands have occupation fraction f > floor (fraction of the channel maximum); 0 = every f > 0",
+            "dropped_left_bands_over_k": res.floor_dropped_bands,
+            "neglected_weight_bound": res.floor_neglected_weight_bound,
+            "bound_definition": "max over (k, q) of sum over dropped n at k and right m at k+q of c (f_n - f_m)^+ <= (sum of dropped f_n at k) x max right-band count; fractions, without s_k",
+        });
+    }
+    if let Some((mu, edge)) = fermi {
+        record["summary"]["fermi_level_ha"] = json!(mu);
+        record["summary"]["fermi_edge_fraction"] = json!(edge);
+    }
     let text = serde_json::to_string_pretty(&record).expect("json");
     std::fs::write(ctx.out.join("crpa.json"), &text)?;
     std::fs::write(ctx.out.join("results.json"), &text)?;

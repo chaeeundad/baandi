@@ -1,5 +1,6 @@
 TASK_ID: R4A-PROJECTORS
-STATUS: design approved for implementation after orchestrator review (written 2026-11-29, task R4-DESIGN). Builds on RPA-R4A-ATOMIC-PROJECTION (ADR 0059) and RPA-R4B-WANNIER90 (ADR 0060), both implemented and Proposed.
+STATUS: design approved for implementation after orchestrator review (written 2026-11-29, task R4-DESIGN).
+IMPLEMENTATION (slice 1, 2026-11-29, Claude subagent, uncommitted in worktree branch r4a-slice1): scope items 1-7 implemented; local gates pass (numbers in `tests/reference/response/r4/README.md`, ADR 0059 amendment, ADR 0060 amendment). Open: item 8 (dev08 oracle runs) and the dev08 full gate; CLI Fermi-Dirac inputs still stop at the shared `Context` guard in `crates/dft-cli/src/bands.rs` (not owned). Builds on RPA-R4A-ATOMIC-PROJECTION (ADR 0059) and RPA-R4B-WANNIER90 (ADR 0060), both implemented and Proposed.
 DESIGN: `docs/roadmap/crpa-r4-design.md` sections 1-3, 7, 8, 10; plan `docs/roadmap/rpa-crpa-plan.md` stage R4.
 
 GOAL: Turn the existing localized-subspace code (atomic projection with Loewdin orthonormalization, Wannier90 gauge import) into the single, validated, cRPA-ready subspace: one typed handoff for every method, spreads and centers for the Loewdin functions, metallic and collinear-spin ground states, a consistency check on imported gauges, gauge-invariance tests, real-space Wannier functions for inspection, and the pending dev08 oracle runs of R4a/R4b. SCDM is an optional slice 2; an own MLWF minimizer stays out (decision D2) unless a measured need appears.

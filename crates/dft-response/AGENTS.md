@@ -66,6 +66,16 @@ Diagnostic switch `BAANDI_RESPONSE_VELOCITY=full|local|sp|no-g0|no-g0-all` (engi
   Marzari-Vanderbilt spread decomposition (`Omega_I`, `Omega_tilde`, `Omega`,
   centers) and imported Wannier90 gauge projection (`project_with_gauge`).
   Internal oracles: `cargo test -p dft-response --test wannier`.
+- `subspace::CorrelatedSubspace` (R4A-PROJECTORS, ADR 0059 amendment A1): the
+  validated cRPA handoff for every method (Loewdin gate 1e-12, imported 1e-8,
+  weight sum rule, canonical Gamma mesh, wrapped basis vectors); helpers
+  `orthonormality_defect`, `subspace_weights`, `embed_gauge`.
+- `wfgrid` (R4A-PROJECTORS): Wannier functions on a box of whole BvK cells
+  from the window coefficients (one-rank pair FFT plan, Bloch phase of the
+  basis vector); supercell norm and `M^0(G = 0)` are exact on the density
+  grid. Gauge-invariance oracles (Loewdin covariance, `U -> U Q`, grid
+  norm/centers, interpolation): `cargo test -p dft-response --test subspace_gauge -- --nocapture`
+  (debug, under 1 s).
 
 Pair fields, products, the scaled GEMM operand and the N_G^2 product are
 reused scratch; the velocity matrices and the frequency worker threads are

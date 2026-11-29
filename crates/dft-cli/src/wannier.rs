@@ -6,10 +6,13 @@
 //! conversions go through `dft_units`.
 use crate::bands::{Context, err, ev};
 use crate::subspace::{parse_projections, parse_solver};
-use dft_cli::run::RunError;
+use dft_cli::run::{RunError, sha256};
 use dft_engine::{
     refstart::StartInput,
-    response::wannier::{KNeighbor, WannierExportOptions, WannierExportResult, wannier_export},
+    response::{
+        subspace::ProjectionSelector,
+        wannier::{KNeighbor, WannierExportOptions, WannierExportResult, wannier_export},
+    },
 };
 use dft_numerics::linalg::ComplexMatrix;
 use dft_physics::data::Complex64;
@@ -28,6 +31,135 @@ fn ang(bohr: f64) -> f64 {
 fn ang2(bohr2: f64) -> f64 {
     let s = from_bohr(1.0, LengthUnit::Angstrom);
     bohr2 * s * s
+}
+
+/// Version tag of the gauge-import consistency record (R4A-PROJECTORS item 5).
+pub const GAUGE_CHECK_VERSION: &str = "baandi_gauge_check_v1";
+/// How the per-k hashes of the record are formed.
+pub const HASH_CONVENTION: &str = "SHA-256 of the IEEE-754 bits of the matrix: column-major entries, each as little-endian bytes of (re, im)";
+
+/// SHA-256 of the IEEE-754 bits of a complex matrix ([`HASH_CONVENTION`]).
+pub fn matrix_bits_sha256(m: &ComplexMatrix) -> String {
+    let mut bytes = Vec::with_capacity(m.as_slice().len() * 16);
+    for z in m.as_slice() {
+        bytes.extend_from_slice(&z.re.to_le_bytes());
+        bytes.extend_from_slice(&z.im.to_le_bytes());
+    }
+    sha256(&bytes)
+}
+
+/// Projection selectors as a JSON array (export record, import rebuild).
+pub fn projections_json(selectors: &[ProjectionSelector]) -> serde_json::Value {
+    json!(
+        selectors
+            .iter()
+            .map(|p| json!({
+                "species": p.species,
+                "atoms": p.atoms,
+                "l": p.l,
+                "channel": p.channel,
+                "orbitals": p.orbitals,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// Inverse of [`projections_json`].
+pub fn projections_from_json(v: &serde_json::Value) -> Result<Vec<ProjectionSelector>, RunError> {
+    let bad = || err(1, "gauge_consistency.projections: malformed selector list");
+    v.as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|p| {
+            Ok(ProjectionSelector {
+                species: p["species"].as_str().ok_or_else(bad)?.to_owned(),
+                atoms: match &p["atoms"] {
+                    serde_json::Value::Null => None,
+                    a => Some(
+                        a.as_array()
+                            .ok_or_else(bad)?
+                            .iter()
+                            .map(|x| x.as_u64().map(|x| x as usize).ok_or_else(bad))
+                            .collect::<Result<_, _>>()?,
+                    ),
+                },
+                l: match &p["l"] {
+                    serde_json::Value::Null => None,
+                    l => Some(l.as_u64().ok_or_else(bad)? as usize),
+                },
+                channel: p["channel"].as_str().map(str::to_owned),
+                orbitals: p["orbitals"]
+                    .as_array()
+                    .ok_or_else(bad)?
+                    .iter()
+                    .map(|x| x.as_str().map(str::to_owned).ok_or_else(bad))
+                    .collect::<Result<_, _>>()?,
+            })
+        })
+        .collect()
+}
+
+/// Parse a Wannier90 `.amn` file (public format: comment line, `num_bands
+/// num_kpts num_wann`, then rows `m n k Re Im` with `m` fastest) into
+/// `A(k)` matrices (`num_bands x num_wann`).
+pub fn parse_amn(path: &Path) -> Result<Vec<ComplexMatrix>, RunError> {
+    let text =
+        fs::read_to_string(path).map_err(|e| err(1, format!("amn {}: {e}", path.display())))?;
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let _header = lines.next().ok_or_else(|| err(1, "amn: empty file"))?;
+    let dims: Vec<usize> = lines
+        .next()
+        .ok_or_else(|| err(1, "amn: missing dimensions"))?
+        .split_whitespace()
+        .map(|t| {
+            t.parse()
+                .map_err(|_| err(1, format!("amn: bad dimension '{t}'")))
+        })
+        .collect::<Result<_, _>>()?;
+    if dims.len() != 3 || dims.contains(&0) {
+        return Err(err(1, "amn: expected 'num_bands num_kpts num_wann'"));
+    }
+    let (nb, nk, nw) = (dims[0], dims[1], dims[2]);
+    let mut out = (0..nk)
+        .map(|_| ComplexMatrix::zeros(nb, nw).map_err(|e| err(4, e)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut seen = vec![false; nb * nw * nk];
+    for line in lines {
+        let t: Vec<&str> = line.split_whitespace().collect();
+        if t.len() != 5 {
+            return Err(err(1, format!("amn: expected 'm n k re im', got '{line}'")));
+        }
+        let idx: Vec<usize> = t[..3]
+            .iter()
+            .map(|x| {
+                x.parse()
+                    .map_err(|_| err(1, format!("amn: bad index in '{line}'")))
+            })
+            .collect::<Result<_, _>>()?;
+        let (m, n, k) = (idx[0], idx[1], idx[2]);
+        if !(1..=nb).contains(&m) || !(1..=nw).contains(&n) || !(1..=nk).contains(&k) {
+            return Err(err(1, format!("amn: index out of range in '{line}'")));
+        }
+        let re: f64 = t[3]
+            .parse()
+            .map_err(|_| err(1, format!("amn: bad value in '{line}'")))?;
+        let im: f64 = t[4]
+            .parse()
+            .map_err(|_| err(1, format!("amn: bad value in '{line}'")))?;
+        let at = ((k - 1) * nw + (n - 1)) * nb + (m - 1);
+        if seen[at] || !re.is_finite() || !im.is_finite() {
+            return Err(err(
+                1,
+                format!("amn: duplicate or non-finite entry '{line}'"),
+            ));
+        }
+        seen[at] = true;
+        out[k - 1][(m - 1, n - 1)] = Complex64::new(re, im);
+    }
+    if seen.iter().any(|s| !s) {
+        return Err(err(1, "amn: missing entries"));
+    }
+    Ok(out)
 }
 
 /// Parse the `begin nnkpts` ... `end nnkpts` block of a Wannier90 `.nnkp` file.
@@ -444,6 +576,7 @@ pub fn execute(
     opts.eigen_tolerance = eigen_tolerance;
     opts.explicit_neighbors = explicit_neighbors;
 
+    let export_projections = projections_json(&opts.projections);
     let res = wannier_export(start, &scf.density, &opts).map_err(|e| err(4, e))?;
 
     if dft_cli::parallel::rank() == 0 {
@@ -453,8 +586,29 @@ pub fn execute(
         let mmn_name = format!("{seedname}.mmn");
         fs::write(ctx.out.join(&win_name), format_win(&ctx, &res, section))?;
         fs::write(ctx.out.join(&eig_name), format_eig(&res))?;
-        fs::write(ctx.out.join(&amn_name), format_amn(&res))?;
+        let amn_text = format_amn(&res);
+        fs::write(ctx.out.join(&amn_name), &amn_text)?;
         fs::write(ctx.out.join(&mmn_name), format_mmn(&res))?;
+        // Gauge-import consistency record: what an imported gauge must be
+        // applied to (`baandi subspace` with method = "wannier90" checks it).
+        let gauge_consistency = json!({
+            "version": GAUGE_CHECK_VERSION,
+            "hash_convention": HASH_CONVENTION,
+            "amn_file": amn_name,
+            "amn_file_sha256": sha256(amn_text.as_bytes()),
+            "band_solver": solver.name(),
+            "eigen_tolerance_ha": eigen_tolerance,
+            "num_bands": res.bands,
+            "projections": export_projections,
+            "per_k": res.k_points.iter().enumerate().map(|(k, pt)| json!({
+                "k_index": k,
+                "k_fractional": pt.fractional,
+                "k_basis_fractional": res.k_basis_fractional[k],
+                "plane_waves": res.eigenvectors[k].rows(),
+                "coefficients_sha256": matrix_bits_sha256(&res.eigenvectors[k]),
+                "amn_sha256": matrix_bits_sha256(&res.amn[k]),
+            })).collect::<Vec<_>>(),
+        });
 
         let record = json!({
             "kind": "baandi_wannier_export_r4b",
@@ -498,6 +652,7 @@ pub fn execute(
                     "centers_ang": s.centers_bohr.iter().map(|c| [ang(c[0]), ang(c[1]), ang(c[2])]).collect::<Vec<_>>(),
                 })),
             },
+            "gauge_consistency": gauge_consistency,
             "outputs": {
                 "win": win_name,
                 "eig": eig_name,

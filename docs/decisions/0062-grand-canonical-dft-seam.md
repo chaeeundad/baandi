@@ -1,6 +1,6 @@
 # ADR 0062: Grand Canonical DFT Seam (Track B Phase B2)
 
-- Status: **Proposed** (Gate 3 Architecture Proposal, 2026-11-29; pending Gate 4 experimental SCF verification on `research/track-b-phase-b2-gcdft` and Gate 5 production merge review).
+- Status: **Accepted** (Gate 5 Research Lead approval 2026-11-30; merged into `main` after full `dev08` `gate.sh d49de6b5` `GATE_DONE check_rc=0 hard=0 known_platform=0 new=0`, `scripts/check_lean.sh` `LEAN_CHECK_PASS axioms_checked=59`, independent production audit, and L1–L5 real PseudoDojo PBE verification).
 - Scope: `dft-physics::occupations`, `dft-engine` (`model::spin::ThermodynamicLedger`, `refscf/{electronic,electronic_map,map,metric,broyden,checkpoint}`, `force_identity`, `forces`, `stress`), `dft-cli` (`[occupations]` fixed-$\mu$ TOML input, `preflight`, `driver_select`, additive `results.json` grand-potential output).
 - Relates to: [ADR 0061 (Accepted)](0061-typed-electrostatics-and-solvation-seam.md), [ADR 0032](0032-occupations-scf-certificate.md), [ADR 0033](0033-grids-derivative-ledger.md), [ADR 0047](0047-reference-driver-single-path.md), [gc-dft-theory-and-architecture.md](../research/extensible-dft/gc-dft-theory-and-architecture.md), [decision-log.md](../research/extensible-dft/decision-log.md) (`D-017`).
 

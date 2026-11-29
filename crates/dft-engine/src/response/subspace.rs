@@ -723,6 +723,27 @@ pub fn select_window_bands(
     }
 }
 
+/// The error of a band window that splits a degenerate group (shared by
+/// `subspace` and `crpa`; bands 1-based in the message).
+pub(crate) fn window_cut_error(
+    what: &str,
+    k: usize,
+    fractional: [f64; 3],
+    energies: &[f64],
+    inside: usize,
+    outside: usize,
+) -> ScfError {
+    ScfError::Numerical(format!(
+        "{what}: the band window splits a degenerate group at k index {k} ({fractional:?}): band {} (in the window, {:.10} Ha) and band {} (outside, {:.10} Ha) differ by {:.2e} Ha < {:.0e} Ha; the gauge would depend on the eigensolver's arbitrary basis inside the group (results change with the MPI rank count); move the window edge so that every degenerate group lies wholly inside or outside it",
+        inside + 1,
+        energies[inside],
+        outside + 1,
+        energies[outside],
+        (energies[inside] - energies[outside]).abs(),
+        dft_response::crpa::DEGENERACY_TOLERANCE
+    ))
+}
+
 /// [`subspace_with`] on the registered communicator (or serially).
 pub fn subspace(
     input: StartInput<'_>,
@@ -962,6 +983,28 @@ pub fn subspace_with<K: Collective>(
             let trial = build_trial_matrix_at_k(basis, volume, potentials, &orbitals, radial_rule)?;
             let window_bands =
                 select_window_bands(&spectrum.eigenvalues, options.window, reference_energy_ha)?;
+            // A window holding part of a degenerate group makes the gauge
+            // depend on the eigensolver's basis inside that group (O(1)
+            // under roundoff changes of H, e.g. between MPI rank counts).
+            // A window reaching the highest solved band cannot be checked
+            // here; `crpa` rejects it (its band above must be solved).
+            if let Some(dft_response::crpa::WindowCut::Split { inside, outside }) =
+                dft_response::crpa::degenerate_window_cut(
+                    &spectrum.eigenvalues,
+                    &window_bands,
+                    dft_response::crpa::DEGENERACY_TOLERANCE,
+                    |_| true,
+                )
+            {
+                return Err(window_cut_error(
+                    "subspace",
+                    k_idx,
+                    points[k_idx].fractional,
+                    &spectrum.eigenvalues,
+                    inside,
+                    outside,
+                ));
+            }
             let proj = project_k(
                 &full,
                 &spectrum.eigenvalues,

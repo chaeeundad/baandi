@@ -15,8 +15,9 @@ Level-1 statements behind the cRPA constraint and the Loewner-order gates of
 3. Isolated manifold: with weights in `{0, 1}` the weighted factor equals the
    band-exclusion factor.
 4. Operator order, scalar core and congruence: `x ≤ 0 ⇒ 1/(1-x) ≤ 1`,
-   `x_f ≤ x_r ≤ 0 ⇒ 1/(1-x_r) ≤ 1/(1-x_f)` (the eigenvalue form of
-   `(1 - X)^-1`), and quadratic-form order is preserved by the congruence
+   `x_f ≤ x_r ≤ 0 ⇒ 1/(1-x_f) ≤ 1/(1-x_r)` (the eigenvalue form of
+   `(1 - X)^-1`: the more strongly screened full response gives the smaller
+   interaction, `U_full ≤ U_r ≤ V`), and quadratic-form order is preserved by the congruence
    `Sᵀ (·) S` (the map `W ↦ M^H v^1/2 W v^1/2 M` of the tensor).
 
 The row bound `p_r ≤ 1` is stated from the projector diagonal inequality
@@ -93,10 +94,18 @@ theorem screened_le_bare {x : ℝ} (hx : x ≤ 0) : 1 / (1 - x) ≤ 1 := by
   rw [div_le_one (by linarith)]
   linarith
 
-/-- Item 4 (eigenvalue form): more screening, smaller interaction. -/
+/-- Item 4 (eigenvalue form): more screening, smaller interaction. With
+`x_f ≤ x_r ≤ 0` (`x_f`: eigenvalue of the full `X = v^1/2 chi0 v^1/2`, `x_r`:
+of the constrained one, `chi0_full ≤ chi0_r ≤ 0`), the full screened value
+`1/(1 - x_f)` is at most the constrained one `1/(1 - x_r)` (Rust order
+`V ≥ U_r ≥ U_full`). Proof: `0 < 1 - x_r ≤ 1 - x_f` and `1/·` is antitone on
+the positive reals (`one_div_le_one_div_of_le : 0 < a → a ≤ b → 1/b ≤ 1/a`
+with `a = 1 - x_r`, `b = 1 - x_f`). The earlier statement had the conclusion
+reversed (false: `x_f = -1`, `x_r = 0` gives `1 ≤ 1/2`). -/
 theorem screening_antitone {xf xr : ℝ} (h1 : xf ≤ xr) (h2 : xr ≤ 0) :
-    1 / (1 - xr) ≤ 1 / (1 - xf) :=
-  one_div_le_one_div_of_le (by linarith) (by linarith)
+    1 / (1 - xf) ≤ 1 / (1 - xr) :=
+  one_div_le_one_div_of_le (show (0 : ℝ) < 1 - xr by linarith)
+    (show 1 - xr ≤ 1 - xf by linarith)
 
 /-- Item 4 (congruence): quadratic-form order is preserved by `Sᵀ (·) S`. -/
 theorem congruence_le (A B : Matrix m m ℝ) (S : Matrix m n ℝ)

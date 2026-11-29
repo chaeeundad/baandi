@@ -698,3 +698,58 @@ fn reductions_of_a_kanamori_tensor() {
     let one = reductions(&ComplexMatrix::zeros(1, 1).unwrap(), 1).unwrap();
     assert!(one.u_prime.is_none() && one.j.is_none());
 }
+
+/// Window boundaries that split a degenerate group (the MPI rank-count
+/// defect of 2026-11-29): the lower and upper edge, an interior hole, the
+/// highest solved band, and whole groups (accepted).
+#[test]
+fn degenerate_window_cut_detects_split_groups() {
+    use dft_response::crpa::{WindowCut, degenerate_window_cut};
+    // Groups: {0}, {1, 2}, {3}, {4, 5, 6}, {7}.
+    let e = [-1.0, 0.0, 1e-9, 0.5, 1.0, 1.0 + 4e-7, 1.0 + 8e-7, 2.0];
+    let cut = |w: &[usize]| degenerate_window_cut(&e, w, 1e-6, |_| true);
+    assert_eq!(cut(&[0, 1, 2, 3]), None);
+    assert_eq!(cut(&[3, 4, 5, 6]), None);
+    assert_eq!(
+        cut(&[0, 1]),
+        Some(WindowCut::Split {
+            inside: 1,
+            outside: 2
+        })
+    );
+    assert_eq!(
+        cut(&[2, 3]),
+        Some(WindowCut::Split {
+            inside: 2,
+            outside: 1
+        })
+    );
+    // Chained grouping: 4 and 6 differ by 8e-7 through 5.
+    assert_eq!(
+        cut(&[0, 4, 5]),
+        Some(WindowCut::Split {
+            inside: 4,
+            outside: 6
+        })
+    );
+    assert_eq!(cut(&[4, 5, 6, 7]), Some(WindowCut::ReachesTop { top: 7 }));
+    assert_eq!(cut(&[]), None);
+    // Only bands that carry gauge weight count (an embedded gauge with zero
+    // rows outside its own window, e.g. an imported Wannier90 gauge).
+    let all: Vec<usize> = (0..8).collect();
+    assert_eq!(degenerate_window_cut(&e, &all, 1e-6, |b| b < 4), None);
+    assert_eq!(degenerate_window_cut(&e, &all, 1e-6, |b| b < 7), None);
+    assert_eq!(
+        degenerate_window_cut(&e, &all, 1e-6, |_| true),
+        Some(WindowCut::ReachesTop { top: 7 })
+    );
+    let w: Vec<usize> = (0..6).collect();
+    assert_eq!(degenerate_window_cut(&e, &w, 1e-6, |b| b < 4), None);
+    assert_eq!(
+        degenerate_window_cut(&e, &w, 1e-6, |b| b < 5),
+        Some(WindowCut::Split {
+            inside: 4,
+            outside: 6
+        })
+    );
+}

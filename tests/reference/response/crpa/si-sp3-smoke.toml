@@ -26,7 +26,7 @@ species = "Si"
 orbitals = ["sp3"]
 k_mesh = [3, 3, 3]
 bands = 24
-band_range = [1, 12]
+band_range = [1, 11]
 
 [crpa]
 scheme = "weighted"

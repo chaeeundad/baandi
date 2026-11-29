@@ -8,6 +8,11 @@
 //!   for bit, `U(i w)` non-decreasing towards V;
 //! - MPI: np = 1 bit-identical to the threads-only run, np = 2 and 3 within
 //!   1e-12 relative;
+//! - windows that split a degenerate group (or, in crpa, reach the highest
+//!   solved band) reject; whole-group windows are stable under roundoff
+//!   density changes (1e-12) and the complete subspace + crpa pipeline on
+//!   simulated np = 2, 3, 4 agrees with one rank (the dev08 rank-count
+//!   defect of 2026-11-29, ADR 0062 amendment);
 //! - Fermi-Dirac isolated-target fixture runs; the constrained-gap guard
 //!   rejects (forced by a large floor); bands of another solve reject.
 //!
@@ -35,6 +40,10 @@ struct System {
 
 fn build_system() -> System {
     let cell = Cell::from_user_rows_bohr([[6.0, 0., 0.], [0.7, 5.5, 0.], [0.3, 0.4, 6.5]]).unwrap();
+    build_system_in(cell, vec![Atom::new("Xx", [0.13, 0.21, 0.37])])
+}
+
+fn build_system_in(cell: Cell, atoms: Vec<Atom>) -> System {
     let p = common::potential_with_atomic_start_dij(
         2.,
         0.8,
@@ -43,7 +52,6 @@ fn build_system() -> System {
         "SLA PZ",
         "-1 0.1 0 0.1 -0.5 0 0 0 0.8",
     );
-    let atoms = vec![Atom::new("Xx", [0.13, 0.21, 0.37])];
     let options = ScfOptions {
         cutoff_hartree: 4.0,
         bands: Some(8),
@@ -337,4 +345,106 @@ fn metal_fixture_guard_and_band_check() {
     }];
     let two = [fx.sys.density.clone(), fx.sys.density.clone()];
     assert!(crpa_with(fx.input(&potentials), &two, &opts, &sub, None, &serial).is_err());
+}
+
+/// Two atoms on a body-centred arrangement of a cubic cell (one s function
+/// each): the folded s bands are degenerate in pairs at most mesh points.
+fn paired_system(perturbation: f64) -> System {
+    let cell = Cell::from_user_rows_bohr([[6.0, 0., 0.], [0., 6.0, 0.], [0., 0., 6.0]]).unwrap();
+    let mut sys = build_system_in(
+        cell,
+        vec![
+            Atom::new("Xx", [0., 0., 0.]),
+            Atom::new("Xx", [0.5, 0.5, 0.5]),
+        ],
+    );
+    // Roundoff-level change of the density: what differs between real MPI
+    // rank counts upstream of the response (SCF energies agree to ~1e-14).
+    // Simulated ranks on a fixed density reproduce the Hamiltonian bits
+    // exactly and so never exposed the defect.
+    for (i, v) in sys.density.iter_mut().enumerate() {
+        *v *= 1. + perturbation * (0.7 * i as f64).sin();
+    }
+    sys
+}
+
+/// `baandi crpa` order: subspace, then crpa, both on `comm`.
+fn subspace_crpa<K: dft_mpi::Collective>(
+    sys: &System,
+    last: usize,
+    comm: &K,
+) -> Result<CrpaResult, ScfError> {
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &sys.p,
+    }];
+    let input = || StartInput {
+        cell: &sys.cell,
+        atoms: &sys.atoms,
+        potentials: &potentials,
+        options: &sys.options,
+    };
+    let mut so = SubspaceOptions::new([2, 2, 2], selector(&["s"]));
+    so.bands = Some(12);
+    so.window = BandWindow::BandRange { first: 0, last };
+    let density = std::slice::from_ref(&sys.density);
+    let res = subspace_with(input(), density, &so, comm)?;
+    let eig = res.channels[0].eigenvalues.clone();
+    let sub = res.correlated_subspace("test".into()).unwrap();
+    let mut opts = CrpaOptions::new(2.0);
+    opts.band_block = 3;
+    crpa_with(input(), density, &opts, &sub, Some(&eig), comm)
+}
+
+/// MPI rank-count defect (dev08 2026-11-29, Si sp3 `band_range = [1, 12]`:
+/// np = 2, 3, 4, 8 differed from np = 1 by ~1e-3 relative). A window that
+/// splits a degenerate group makes the gauge depend on the eigensolver's
+/// basis inside the group, which changes under roundoff of H. Before the
+/// fix, window bands 1-3 here (splits the band 3/4 pair) moved V by 9.9e-4
+/// and 2.1e-4 relative for density changes of 1e-15 and 1e-14 (bands 1-5:
+/// 2.3e-4); it is now rejected. Whole-group windows are roundoff-stable,
+/// and the complete pipeline (subspace and crpa both collective, as
+/// `baandi crpa` runs them) agrees across simulated rank counts.
+#[test]
+fn degenerate_window_cut_rejected_and_rank_counts_agree() {
+    let serial = refscf::metric::Serial;
+    let base = paired_system(0.);
+    // Cut windows: rejected by the subspace (old code: accepted).
+    for last in [2, 4] {
+        let e = subspace_crpa(&base, last, &serial).unwrap_err().to_string();
+        println!("bands 1-{}: {e}", last + 1);
+        assert!(e.contains("splits a degenerate group"), "{e}");
+    }
+    // A window reaching the highest solved band: the subspace cannot check
+    // the band above it, crpa rejects it.
+    let e = subspace_crpa(&base, 11, &serial).unwrap_err().to_string();
+    assert!(e.contains("highest solved band"), "{e}");
+    // Whole groups: roundoff-stable.
+    let reference = subspace_crpa(&base, 1, &serial).unwrap();
+    report("paired s, whole groups", &reference);
+    for eps in [1e-15, 1e-14] {
+        let r = subspace_crpa(&paired_system(eps), 1, &serial).unwrap();
+        let (dv, du) = (
+            max_rel(&r.v, &reference.v),
+            max_rel(&r.u[0], &reference.u[0]),
+        );
+        println!("density x (1 + {eps:e} sin): V {dv:.2e}, U {du:.2e}");
+        assert!(dv < 1e-12 && du < 1e-12);
+    }
+    // Complete pipeline on simulated ranks.
+    let one = dft_mpi::simulate(1, |comm| subspace_crpa(&base, 1, comm).unwrap());
+    assert_eq!(bits(&one[0].v), bits(&reference.v));
+    assert_eq!(bits(&one[0].u[0]), bits(&reference.u[0]));
+    for np in [2, 3, 4] {
+        let many = dft_mpi::simulate(np, |comm| subspace_crpa(&base, 1, comm).unwrap());
+        for r in &many {
+            let (dv, du) = (
+                max_rel(&r.v, &reference.v),
+                max_rel(&r.u[0], &reference.u[0]),
+            );
+            println!("np {np}: V {dv:.2e}, U {du:.2e}");
+            assert!(dv < 1e-12 && du < 1e-12, "np {np}: V {dv:e} U {du:e}");
+        }
+        assert_eq!(bits(&many[0].v), bits(&many[np - 1].v), "replicated bits");
+    }
 }

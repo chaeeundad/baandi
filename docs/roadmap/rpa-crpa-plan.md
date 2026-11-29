@@ -524,12 +524,12 @@ slice 1 implemented, internal gates pass locally (handoff, Loewdin spreads,
 Fermi-Dirac windows, collinear spin, gauge-import check, real-space XSF
 functions; ADR 0059/0060 amendments), dev08 gate and oracle runs pending.
 Update 2026-11-29: R4B-CRPA slice 1 and R4C-ORACLE level 1 implemented
-(ADR 0062, Proposed): weighted chi0 (R2/R3 bit identity verified), weighted
+(ADR 0063, Proposed): weighted chi0 (R2/R3 bit identity verified), weighted
 and band schemes with the constrained-gap guard, Wannier pair densities,
 Coulomb module, on-site V and U (static and imaginary axis), Kanamori and
 Hubbard averages, `baandi crpa`; internal gates pass on the Mac. Measured
 deviation from design 5.4: the mini-zone head converges as N_q^(-1/3); the
-default q = 0 head is the Madelung (Ewald) head (ADR 0062 item 9). dev08
+default q = 0 head is the Madelung (Ewald) head (ADR 0063 item 9). dev08
 gate, Lean build, SrVO3 t2g series and RESPACK (level 2) pending.
 
 Already in the code: many-band NSCF (R1), pair densities with umklapp and
@@ -555,7 +555,7 @@ Tickets:
   schemes, constrained-gap guard (metals accepted only when every
   remaining transition is gapped, e.g. SrVO3 t2g), bare and screened
   on-site tensors at w = 0 and on the R2 grid, Kanamori and Hubbard
-  averages, full q mesh, `baandi crpa`, ADR 0062, Lean items. Slice 2:
+  averages, full q mesh, `baandi crpa`, ADR 0063, Lean items. Slice 2:
   disentangled scheme (Miyake et al. 2009), spin U^{ss'} (NiO), R != 0,
   Slater fit, foreign layouts, `crpa_q_v1` checkpoint. Slice 3: q symmetry.
 - **R4C-ORACLE** (`tickets/R4C-ORACLE.md`): level 1 analytic Gaussian

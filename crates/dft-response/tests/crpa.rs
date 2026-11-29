@@ -1,5 +1,5 @@
 //! R4B-CRPA slice 1 core gates (design `docs/roadmap/crpa-r4-design.md`
-//! sections 4-6; ADR 0062), synthetic data only:
+//! sections 4-6; ADR 0063), synthetic data only:
 //! - `add_weighted` with constant weights is bit-identical to `add` (R2/R3);
 //!   zero-weight columns are skipped, positive weights need D < 0;
 //! - occupation pairing: the folded weighted chi0 with fractional

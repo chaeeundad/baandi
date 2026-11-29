@@ -1,6 +1,6 @@
 # cRPA validation evidence (R4B-CRPA, R4C-ORACLE)
 
-Conventions: ADR [0062](../../../../docs/decisions/0062-crpa-conventions.md);
+Conventions: ADR [0062](../../../../docs/decisions/0063-crpa-conventions.md);
 design [`crpa-r4-design.md`](../../../../docs/roadmap/crpa-r4-design.md).
 
 No external-code (RESPACK) number is stored here yet. A number enters this
@@ -33,7 +33,7 @@ vector / 12), error of the `madelung` head (meV):
 
 O(1/N_q) (8^3 -> 10^3 ratio 1.95 = (10/8)^3). The design's `mini-bz` head
 gives -223, -281, -217 meV at 8^3 and -179, -225, -173 meV at 10^3
-(N_q^(-1/3)); `sphere` -201, -274, -193 meV at 8^3 (ADR 0062 item 9).
+(N_q^(-1/3)); `sphere` -201, -274, -193 meV at 8^3 (ADR 0063 item 9).
 
 B. Gaussian d shell (`r^2 exp(-r^2/(2 s^2)) Y_2m`, s = 0.6 Bohr, cubic a = 8
 Bohr) against `scripts/oracles/gto_slater.py` (F0 0.8366, J and JJ exact to
@@ -83,7 +83,7 @@ the corrected input on dev08 is pending.
 See the R4B-CRPA report of 2026-11-29: BAANDI-only mesh series first
 (4^3, 6^3; static and grid), then RESPACK chain W.
 
-## CLI routes (R4-SLICE1B, 2026-11-29; ADR 0062 amendment)
+## CLI routes (R4-SLICE1B, 2026-11-29; ADR 0063 amendment)
 
 `baandi subspace` and `baandi crpa` accept Fermi-Dirac inputs (the SCF runs
 the reference FD policy of `baandi run`; the subspace re-solves E_F on its
@@ -108,7 +108,7 @@ synthetic UPF, code-path evidence only):
   collinear, wannier90 import, crpa grid, wannier-export, dielectric: 42
   files; only `progress.jsonl` time stamps differ), except the crpa record
   of the default bare-sphere clip (`settings.ecut_bare_ha` 1e-9 relative
-  lower and `crpa_fingerprint`; ADR 0062 amendment item 6); the crpa
+  lower and `crpa_fingerprint`; ADR 0063 amendment item 6); the crpa
   tensors and CSV files are bit-identical.
 
 ## SrVO3 t2g on dev08 (inputs: `srvo3-t2g-static.toml`, `srvo3-t2g-grid.toml`)
@@ -140,7 +140,7 @@ with a density grid of about 45^3 (about 0.5 ms each on the Mac). With
 Fermi-Dirac without a floor, `left` is every band with f > 0 (tails reach
 about 745 theta = 1.9 Ha above E_F, so nearly all 120 bands): about 49 M
 pair densities, about 7 h on the Mac. With the default occupation floor
-(f > 1e-12, ADR 0062 amendment item 7) the left list stops after the t2g
+(f > 1e-12, ADR 0063 amendment item 7) the left list stops after the t2g
 bands. Measured on the Mac smoke (2x2x2, 40 bands): 133 left bands dropped
 over the 8 k points (16.6 per k, about 39 -> 23 left bands per k), kept
 transitions 37875 -> 29278, neglected-weight bound 7.9e-13, static U, J,

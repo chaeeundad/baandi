@@ -1,5 +1,5 @@
 //! R4B-CRPA slice 1 engine gates (design `docs/roadmap/crpa-r4-design.md`
-//! section 6, ADR 0062) on the synthetic s+p ion in a skewed cell (never
+//! section 6, ADR 0063) on the synthetic s+p ion in a skewed cell (never
 //! reference evidence):
 //! - isolated one-band target crossing the Fermi level (Fermi-Dirac): `weighted == band` (1e-12 relative), Loewner
 //!   order `V >= U_r >= U_full` in pair space, `M^0(0) = I` (1e-10), tensor
@@ -12,7 +12,7 @@
 //!   solved band) reject; whole-group windows are stable under roundoff
 //!   density changes (1e-12) and the complete subspace + crpa pipeline on
 //!   simulated np = 2, 3, 4 agrees with one rank (the dev08 rank-count
-//!   defect of 2026-11-29, ADR 0062 amendment);
+//!   defect of 2026-11-29, ADR 0063 amendment);
 //! - Fermi-Dirac isolated-target fixture runs; the constrained-gap guard
 //!   rejects (forced by a large floor); bands of another solve reject.
 //!
@@ -242,7 +242,7 @@ fn isolated_manifold_schemes_limits_and_order() {
     assert!(band.weights.removed > 0 && full.weights.removed == 0);
     assert!(loewner_margin(&band.u[0], &full.u[0]).unwrap() >= -1e-12);
     // V is the same tensor for every q0 scheme up to the head; the Madelung
-    // head is larger than the mini-zone head (point-sampled cells, ADR 0062).
+    // head is larger than the mini-zone head (point-sampled cells, ADR 0063).
     let heads: Vec<f64> = weighted.bare_heads.iter().map(|h| h.1).collect();
     println!("bare heads (madelung, mini-bz, sphere) {heads:?} Ha");
     assert!(heads[0] > heads[1]);

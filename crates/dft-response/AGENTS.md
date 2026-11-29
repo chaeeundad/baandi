@@ -77,7 +77,7 @@ Diagnostic switch `BAANDI_RESPONSE_VELOCITY=full|local|sp|no-g0|no-g0-all` (engi
   norm/centers, interpolation): `cargo test -p dft-response --test subspace_gauge -- --nocapture`
   (debug, under 1 s).
 
-- `chi0::Accumulator::add_weighted` (R4B-CRPA, ADR 0062): per-column
+- `chi0::Accumulator::add_weighted` (R4B-CRPA, ADR 0063): per-column
   non-negative weights; `add` delegates with a constant weight (R2/R3 bit
   identity, gate). `transitions::Transitions::with_left_bands`: explicit left
   list (`new` delegates).

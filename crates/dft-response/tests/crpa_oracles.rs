@@ -1,5 +1,5 @@
 //! R4C-ORACLE level 1 (internal and analytic oracles, no external code) for
-//! the R4B-CRPA slice 1 core (ADR 0062):
+//! the R4B-CRPA slice 1 core (ADR 0063):
 //! A. Gaussian-lattice bare V: synthetic lattice of normalized Gaussians
 //!    `g = (pi s^2)^(-3/4) exp(-r^2 / (2 s^2))` (neighbour overlap and
 //!    plane-wave tail asserted below 1e-14), exact on-site `V = sqrt(2/pi)/s`.
@@ -8,7 +8,7 @@
 //!    series 2^3 .. 8^3 through `contract_finite` / `contract_optical`:
 //!    madelung within 1 meV at 8^3 and the error decreasing over the last
 //!    three meshes, for a cubic, an fcc and a skewed cell; mini-bz and
-//!    sphere reported (mini-bz converges as N_q^(-1/3), ADR 0062).
+//!    sphere reported (mini-bz converges as N_q^(-1/3), ADR 0063).
 //! B. Gaussian d shell (`r^2 exp(-r^2/(2 s^2)) Y_2m`): Kanamori U, U', J and
 //!    UU, JJ of the bare tensor (pair densities by the pair FFT) against the
 //!    independent script `scripts/oracles/gto_slater.py` (radial Slater

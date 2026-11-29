@@ -1,5 +1,5 @@
 //! Coulomb kernel and the q = 0 treatments of the cRPA tensors (R4B-CRPA,
-//! design `docs/roadmap/crpa-r4-design.md` section 5.4, ADR 0062).
+//! design `docs/roadmap/crpa-r4-design.md` section 5.4, ADR 0063).
 //!
 //! `v(p) = 4 pi / |p|^2` (Hartree, Bohr), `v^1/2(p) = sqrt(4 pi) / |p|`.
 //!
@@ -10,7 +10,7 @@
 //! q = 0, G = 0 term is replaced by a head constant `H(E)` (Ha) that is added
 //! to the density-density entries. Three schemes:
 //!
-//! - `madelung` (default, ADR 0062): `H = -phi_E`, the self-image potential of
+//! - `madelung` (default, ADR 0063): `H = -phi_E`, the self-image potential of
 //!   a unit point charge on the Born-von Karman supercell of the q mesh with
 //!   a neutralizing background in a medium of dielectric tensor E (Ewald sum
 //!   with the anisotropic kernel `1 / (sqrt(det E) |r|_E)`, `|r|_E^2 =
@@ -24,7 +24,7 @@
 //!   cells keep point values of `4 pi / p^2`, whose midpoint-rule defect sums
 //!   to a lattice constant times `Delta q`: the bare tensor then converges as
 //!   `N_q^(-1/3)`, not as `N_q^-1` (measured in the R4C Gaussian gate and
-//!   recorded in ADR 0062). Kept as a diagnostic and for comparisons.
+//!   recorded in ADR 0063). Kept as a diagnostic and for comparisons.
 //! - `sphere`: the WS cell replaced by the sphere of equal volume (diagnostic).
 //!
 //! The WS cell of the q mesh is built exactly (vertex enumeration of the

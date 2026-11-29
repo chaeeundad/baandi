@@ -1,5 +1,5 @@
 //! R4B-CRPA / R4C-ORACLE level 1 F: the q-mesh Wigner-Seitz cell and the
-//! q = 0 head constants of `dft_response::coulomb` (ADR 0062).
+//! q = 0 head constants of `dft_response::coulomb` (ADR 0063).
 //! - exact cell construction (volume, face counts of the cubic, fcc, bcc,
 //!   hexagonal and a skewed q lattice);
 //! - mini-zone integral `int_cell d^3q / q.E.q` by the tetrahedral cubature

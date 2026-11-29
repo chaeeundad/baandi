@@ -74,7 +74,7 @@ pub struct Config {
     pub rpa: Option<Rpa>,
     /// R4a: atomic-orbital subspace projection (`baandi subspace`, ADR 0059).
     pub subspace: Option<Subspace>,
-    /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0062; uses `[subspace]`).
+    /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0063; uses `[subspace]`).
     pub crpa: Option<Crpa>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
@@ -2325,7 +2325,7 @@ pub struct Subspace {
     pub write_gauge: Option<bool>,
 }
 /// `[crpa]` (R4B-CRPA slice 1, `docs/roadmap/crpa-r4-design.md` section 7,
-/// ADR 0062): constrained RPA on-site tensors of the `[subspace]` functions.
+/// ADR 0063): constrained RPA on-site tensors of the `[subspace]` functions.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Crpa {
@@ -2356,7 +2356,7 @@ pub struct Crpa {
     pub band_block: Option<usize>,
     /// Occupation floor of the left band list (fraction of the channel
     /// maximum occupation; default 1e-12, 0 = exhaustive f > 0; inactive for
-    /// fixed occupations; ADR 0062 amendment item 7).
+    /// fixed occupations; ADR 0063 amendment item 7).
     pub occupation_floor: Option<f64>,
 }
 #[derive(Debug, Deserialize)]

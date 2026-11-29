@@ -1,5 +1,5 @@
 //! `baandi crpa` (R4B-CRPA slice 1, `docs/roadmap/crpa-r4-design.md`
-//! section 7, ADR 0062): reference SCF, the `[subspace]` atomic-projection
+//! section 7, ADR 0063): reference SCF, the `[subspace]` atomic-projection
 //! subspace (R4a, Loewdin gauge; the validated `CorrelatedSubspace`
 //! handoff), then the constrained RPA tensors of
 //! `dft_engine::response::crpa` with the `[crpa]` settings.
@@ -136,7 +136,7 @@ fn reductions_json(r: &Reductions) -> Value {
 
 fn tensor_csv(t: &dft_numerics::linalg::ComplexMatrix, n: usize, what: &str) -> String {
     let mut out = format!(
-        "# baandi crpa {what} on-site tensor (R4B-CRPA, ADR 0062): U_ijkl = <<conj(w_i) w_j | W | conj(w_k) w_l>> (pair/density ordering), 1-based orbital indices, R = lattice vector of the k, l pair (slice 1: 0 0 0), values in Ha and eV\ni,j,k,l,R1,R2,R3,re_ha,im_ha,re_ev,im_ev\n"
+        "# baandi crpa {what} on-site tensor (R4B-CRPA, ADR 0063): U_ijkl = <<conj(w_i) w_j | W | conj(w_k) w_l>> (pair/density ordering), 1-based orbital indices, R = lattice vector of the k, l pair (slice 1: 0 0 0), values in Ha and eV\ni,j,k,l,R1,R2,R3,re_ha,im_ha,re_ev,im_ev\n"
     );
     for i in 0..n {
         for j in 0..n {
@@ -202,7 +202,7 @@ fn kanamori_csv(r: &CrpaResult) -> String {
 fn iw_csv(r: &CrpaResult) -> String {
     let n = r.n_orb;
     let mut out = String::from(
-        "# baandi crpa screened on-site tensor on the imaginary axis (R4B-CRPA, ADR 0062), pair/density ordering, 1-based indices, frequency w (Ha) on the imaginary axis (index 0 is w = 0), values in Ha and eV\nfrequency_index,frequency_ha,i,j,k,l,re_ha,im_ha,re_ev,im_ev\n",
+        "# baandi crpa screened on-site tensor on the imaginary axis (R4B-CRPA, ADR 0063), pair/density ordering, 1-based indices, frequency w (Ha) on the imaginary axis (index 0 is w = 0), values in Ha and eV\nfrequency_index,frequency_ha,i,j,k,l,re_ha,im_ha,re_ev,im_ev\n",
     );
     for (w, t) in r.u.iter().enumerate() {
         for i in 0..n {
@@ -625,7 +625,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     let mut record = json!({
         "kind": "baandi_crpa_r4b",
         "schema_version": 1,
-        "adr": "0062",
+        "adr": "0063",
         "status": "R4B-CRPA slice 1; internal (R4C level 1) gates only, no external oracle yet",
         "units": {"energy": "Ha (the *_ev fields via dft_units)", "length": "Bohr", "frequency": "Ha on the imaginary axis"},
         "conventions": {

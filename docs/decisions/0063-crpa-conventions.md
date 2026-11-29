@@ -1,4 +1,4 @@
-# ADR 0062: Constrained RPA conventions (R4B-CRPA slice 1)
+# ADR 0063: Constrained RPA conventions (R4B-CRPA slice 1)
 
 - Status: **Accepted** 2026-11-29 by the orchestrator on the measured q=0 evidence (Madelung head 1/N_q, mini-bz N_q^(-1/3)); proposed 2026-11-29 ( R4B-CRPA slice 1 and R4C-ORACLE level 1
   implemented, internal gates pass on the Mac; dev08 gate, Lean build and the

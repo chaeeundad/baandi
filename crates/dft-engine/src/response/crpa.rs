@@ -1,4 +1,4 @@
-//! R4B-CRPA slice 1 (design `docs/roadmap/crpa-r4-design.md`, ADR 0062):
+//! R4B-CRPA slice 1 (design `docs/roadmap/crpa-r4-design.md`, ADR 0063):
 //! constrained RPA on-site tensors of a localized subspace,
 //!
 //! `U_{ij,kl}(R = 0, i w) = (1/(N_k Omega)) sum_q sum_GG' conj(M^q_ji(G))
@@ -89,7 +89,7 @@ pub struct CrpaOptions {
     pub degeneracy_tolerance_hartree: f64,
     /// Occupation floor of the left (occupied-side) band list: a band is a
     /// left band only if its occupation fraction (of the channel maximum, 1)
-    /// exceeds this value (R4-SLICE1B, ADR 0062 amendment item 7). A
+    /// exceeds this value (R4-SLICE1B, ADR 0063 amendment item 7). A
     /// numerical zero, [`OCCUPATION_FLOOR`] by default; `0` = every band
     /// with `f > 0` (exhaustive). Inactive for fixed occupations (f in
     /// {0, 1}): the left list and every bit are unchanged.
@@ -556,7 +556,7 @@ pub fn crpa_with<K: Collective>(
             floor_neglected_weight_bound.max(dropped.iter().sum::<f64>() * max_right as f64);
     }
     // Weighted scheme: p averaged over degenerate groups (basis-independent
-    // inside degenerate eigenspaces, ADR 0062 item 3).
+    // inside degenerate eigenspaces, ADR 0063 item 3).
     let mut degenerate_groups = 0;
     let factors: Vec<Vec<BandFactor>> = (0..nk)
         .map(|k| {

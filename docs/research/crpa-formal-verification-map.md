@@ -2,7 +2,7 @@
 
 Lean module: [`formal/BaandiMath/BaandiMath/Crpa.lean`](../../formal/BaandiMath/BaandiMath/Crpa.lean)
 (design [`crpa-r4-design.md`](../roadmap/crpa-r4-design.md) section 8 items
-1-4; ADR [0062](../decisions/0062-crpa-conventions.md)).
+1-4; ADR [0062](../decisions/0063-crpa-conventions.md)).
 
 Build status: **not built**. The module was written on the Mac, which has no
 Lean toolchain; it must pass `bash scripts/check_lean.sh` on dev08 (Lean

@@ -1,7 +1,7 @@
 TASK_ID: R4B-CRPA
 STATUS: design written 2026-11-29 (task R4-DESIGN); starts after R4A-PROJECTORS slice 1 is merged. Former stage "R5" of the plan.
-STATUS UPDATE 2026-11-29: slice 1 implemented (branch r4b-slice1 on b0a5de40, uncommitted), ADR 0062 Proposed; internal gates pass on the Mac; dev08 gate, MPI 2/4/8, `scripts/check_lean.sh` and the SrVO3 t2g series pending. Deviations: default q0 head `madelung` (the design's `mini-bz` converges as N_q^(-1/3), ADR 0062 item 9); CLI subspace route atomic-projection only and fixed occupations only (finite-T CLI context outside the owned files); no `crpa_q_v1` checkpoint (slice 2 per this ticket).
-STATUS UPDATE 2026-11-29 (R4-SLICE1B, uncommitted): CLI Fermi-Dirac context for `subspace`/`crpa`, odd-electron unpolarized NSCF start, `[subspace] method = "wannier90"` route in crpa, `write_gauge` Loewdin export, bare-sphere clip margin fix, SrVO3 t2g inputs and dev08 instructions (`tests/reference/response/crpa/`); ADR 0062 amendment. FD left-band occupation floor (default 1e-12, ADR 0062 amendment item 7). Open: dev08 SrVO3 runs.
+STATUS UPDATE 2026-11-29: slice 1 implemented (branch r4b-slice1 on b0a5de40, uncommitted), ADR 0063 Proposed; internal gates pass on the Mac; dev08 gate, MPI 2/4/8, `scripts/check_lean.sh` and the SrVO3 t2g series pending. Deviations: default q0 head `madelung` (the design's `mini-bz` converges as N_q^(-1/3), ADR 0063 item 9); CLI subspace route atomic-projection only and fixed occupations only (finite-T CLI context outside the owned files); no `crpa_q_v1` checkpoint (slice 2 per this ticket).
+STATUS UPDATE 2026-11-29 (R4-SLICE1B, uncommitted): CLI Fermi-Dirac context for `subspace`/`crpa`, odd-electron unpolarized NSCF start, `[subspace] method = "wannier90"` route in crpa, `write_gauge` Loewdin export, bare-sphere clip margin fix, SrVO3 t2g inputs and dev08 instructions (`tests/reference/response/crpa/`); ADR 0063 amendment. FD left-band occupation floor (default 1e-12, ADR 0063 amendment item 7). Open: dev08 SrVO3 runs.
 DESIGN: `docs/roadmap/crpa-r4-design.md` (all sections; formulas are normative); plan `docs/roadmap/rpa-crpa-plan.md` 2.9-2.11 and stage R4; ADRs 0054, 0055, 0059, 0060.
 
 GOAL: Constrained RPA for a localized subspace: constrained chi0 (projector-weighted default, band exclusion, later disentangled), the partially screened interaction W_r, bare V and screened U four-index tensors in the localized basis at omega = 0 and on the imaginary frequency grid, Kanamori U, U', J and Hubbard averages for DFT+U, collinear-spin blocks, with exact limits and determinism, as `baandi crpa`.
@@ -19,7 +19,7 @@ SCOPE, slice 1 (first implementation slice):
 6. Bare sphere `ecut_bare_ha` (default density sphere) separate from `ecut_chi_ha`; oracle-matched mode `same`.
 7. `dft_engine::response::crpa::{crpa, crpa_with}`: verified ground state (spin-unpolarized slice 1), full-mesh NSCF (`bands`, dense default), occupations (insulator integers, or Fermi-Dirac re-solved), `CorrelatedSubspace` from R4A, units (q, k, band block) dealt round robin with one counter, per-q reduction by `tree_sum_f64`, contraction replicated on identical bits. Frequencies: `static` (omega = 0) or `grid` (R2 grid; U(i w) output).
 8. CLI `baandi crpa <input.toml> [--output-dir]`, `[task] type = "crpa"`, `[crpa]` table (design 7); writers `crpa.json`, `crpa_U.csv`, `crpa_V.csv`, `crpa_kanamori.csv`, `crpa_U_iw.csv` (grid); Python reader test of the CSV/JSON consistency.
-9. ADR `docs/decisions/0062-crpa-conventions.md` (Proposed until R4C level 2): tensor ordering, M^q definition, schemes, guard, q = 0 scheme, bare sphere, outputs.
+9. ADR `docs/decisions/0063-crpa-conventions.md` (Proposed until R4C level 2): tensor ordering, M^q definition, schemes, guard, q = 0 scheme, bare sphere, outputs.
 10. Lean: `formal/BaandiMath/BaandiMath/Crpa.lean` items 1-4 of design section 8 (weights in [0,1], projector invariance, isolated equality, operator order) with a theorem-to-Rust map `docs/research/crpa-formal-verification-map.md`; `scripts/check_lean.sh` on dev08 with exit code and toolchain recorded.
 
 SCOPE, slice 2 (separate run after slice 1 gates):
@@ -54,7 +54,7 @@ OWNED_FILES (slice 1; slice 2 adds the listed test files and writers in the same
 - formal/BaandiMath/BaandiMath.lean
 - formal/BaandiMath/BaandiMath/Crpa.lean
 - docs/research/crpa-formal-verification-map.md
-- docs/decisions/0062-crpa-conventions.md
+- docs/decisions/0063-crpa-conventions.md
 - docs/roadmap/rpa-crpa-plan.md (R4 status line only)
 - artifacts/task_titles.json
 - tickets/R4B-CRPA.md

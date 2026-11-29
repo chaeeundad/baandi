@@ -1,5 +1,5 @@
 //! Constrained RPA core (R4B-CRPA slice 1; design
-//! `docs/roadmap/crpa-r4-design.md` sections 4-6, ADR 0062).
+//! `docs/roadmap/crpa-r4-design.md` sections 4-6, ADR 0063).
 //!
 //! - Constraint factors `c_nm` (`weighted`: `1 - p_nk p_m,k+q`, Sasioglu,
 //!   Friedrich, Bluegel PRB 83, 121101 (2011); `band`: window exclusion,
@@ -17,7 +17,7 @@
 //! - Tensor (design 5.2): `U_{ij,kl} = (1/(N_k Omega)) sum_q sum_GG'
 //!   conj(M^q_ji(G)) W_GG'(q) M^q_kl(G')`, stored as the pair-space matrix
 //!   `T[(j i), (k l)]` (Hermitian positive semidefinite for V and U).
-//! - q = 0 (design 5.4 with the head of ADR 0062): the G = 0 head is the
+//! - q = 0 (design 5.4 with the head of ADR 0063): the G = 0 head is the
 //!   constant `H(E)` of [`crate::coulomb`] on the density-density entries
 //!   (`M^0_ij(0) = delta_ij`); body over G != 0 with `(1 - X)^-1_BB = B^-1 +
 //!   B^-1 x x^H B^-1 / eps_M(q^)` (the second term direction-averaged over the
@@ -99,7 +99,7 @@ pub const DEGENERACY_TOLERANCE: f64 = 1e-6;
 /// degenerate eigenspace (only its group sum is invariant); with the group
 /// mean the factor `1 - p_n p_m` is constant on every degenerate block, so
 /// the weighted chi0_r is invariant under rotations inside degenerate sets
-/// and time-reversal consistent (ADR 0062 item 3). Weights already constant
+/// and time-reversal consistent (ADR 0063 item 3). Weights already constant
 /// on each group (isolated manifolds, p in {0, 1}) are unchanged.
 pub fn degenerate_group_mean(energies: &[f64], weights: &mut [f64], tolerance: f64) -> usize {
     let mut groups = 0;

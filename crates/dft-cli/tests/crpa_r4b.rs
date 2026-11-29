@@ -131,7 +131,7 @@ fn crpa_outputs_reader_and_task_entry() {
     }
     let record: Value =
         serde_json::from_str(&fs::read_to_string(out.join("crpa.json")).unwrap()).unwrap();
-    assert_eq!(record["adr"], "0062");
+    assert_eq!(record["adr"], "0063");
     assert_eq!(record["settings"]["scheme"], "weighted");
     assert_eq!(record["settings"]["q0"], "madelung");
     let s = &record["summary"];

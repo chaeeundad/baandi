@@ -98,11 +98,17 @@ pub struct WannierExportResult {
     /// Initial Marzari-Vanderbilt spreads of the R4a Loewdin projection (when
     /// standalone B1 shells are active and projection over all bands succeeds).
     pub initial_spreads: Option<SpreadReport>,
+    /// Gathered NSCF coefficients per k (`N_pw x bands`, global row order):
+    /// the Bloch vectors `amn` and `mmn` were computed from (their IEEE bits
+    /// are hashed into the export record for the gauge-import check).
+    pub eigenvectors: Vec<ComplexMatrix>,
+    /// Bloch vector of the coefficients per k (mesh point wrapped to [-1/2, 1/2)).
+    pub k_basis_fractional: Vec<[f64; 3]>,
 }
 
 /// Compute Bloch overlaps `M^(k,b)` and adjointness defect for a gathered NSCF
 /// state on `points`.
-fn compute_mmn(
+pub(super) fn compute_mmn(
     points: &[KPoint],
     bases: &[PlaneWaveBasis],
     full_evecs: &[ComplexMatrix],
@@ -210,7 +216,7 @@ pub fn wannier_export_with<K: Collective>(
 ) -> Result<WannierExportResult, ScfError> {
     if density.len() != 1 {
         return Err(invalid(
-            "wannier-export: spin-polarized export is deferred to R5b",
+            "wannier-export: per-channel (collinear) export is not implemented; use the atomic-projection subspace for spin",
         ));
     }
     let points = gamma_mesh(options.k_mesh)?;
@@ -324,6 +330,7 @@ pub fn wannier_export_with<K: Collective>(
         (Some(b), Some(gs)) => evaluate_spreads(b, &neighbors, &mmn, gs).ok(),
         _ => None,
     };
+    let k_basis_fractional = nscf.bases.iter().map(|b| b.k_fractional()).collect();
 
     Ok(WannierExportResult {
         k_mesh: options.k_mesh,
@@ -342,6 +349,8 @@ pub fn wannier_export_with<K: Collective>(
         mmn,
         max_adjoint_defect,
         initial_spreads,
+        eigenvectors: full_evecs,
+        k_basis_fractional,
     })
 }
 
@@ -360,6 +369,29 @@ pub struct WannierImportOptions {
     pub u_dis_matrices: Option<Vec<ComplexMatrix>>,
     /// Maximum acceptable semi-unitarity defect `max |U^H U - I|`.
     pub gauge_tolerance: f64,
+    /// The exported data the gauge belongs to (consistency check).
+    pub gauge_check: GaugeImportCheck,
+}
+
+/// Default gate of the gauge-import check: `max |A_now - A_exported|` over
+/// the entries of one k, relative to `max |A_exported|` at that k.
+pub const GAUGE_IMPORT_TOLERANCE: f64 = 1e-10;
+
+/// What an imported gauge must be applied to (R4A-PROJECTORS scope item 5):
+/// the projections `A(k) = <psi_mk | g_n>` exported in `<seedname>.amn`.
+/// [`subspace_from_wannier_with`] recomputes `A(k)` from its own NSCF with
+/// the same trial orbitals and rejects when they differ: a different
+/// rotation inside a degenerate set, a different eigenvector phase or a
+/// different solver gives different Bloch vectors, and the imported `U(k)`
+/// would silently describe other functions.
+#[derive(Clone, Debug)]
+pub struct GaugeImportCheck {
+    /// Projection selectors of the export (rebuild the trial orbitals).
+    pub projections: Vec<ProjectionSelector>,
+    /// Exported `A(k)` (`num_bands x N_trial`) per mesh k.
+    pub exported_amn: Vec<ComplexMatrix>,
+    /// Gate on the relative difference (default [`GAUGE_IMPORT_TOLERANCE`]).
+    pub tolerance: f64,
 }
 
 /// Complete imported-gauge subspace result (R4b -> R5 cRPA compatible).
@@ -384,6 +416,66 @@ pub struct ImportedSubspaceResult {
     pub hr_hermiticity_defect: f64,
     pub spreads: SpreadReport,
     pub max_mmn_adjoint_defect: f64,
+    /// Bloch vector of the coefficients per k (mesh point wrapped to [-1/2, 1/2)).
+    pub k_basis_fractional: Vec<[f64; 3]>,
+    /// Gathered NSCF coefficients per k (`N_pw x bands`).
+    pub eigenvectors: Vec<ComplexMatrix>,
+    /// Recomputed `A(k)` per k and its relative difference from the export.
+    pub amn: Vec<ComplexMatrix>,
+    pub gauge_check_defects: Vec<f64>,
+}
+
+impl ImportedSubspaceResult {
+    /// The typed cRPA handoff (imported gauge on all bands; insulator
+    /// occupations) with a caller-supplied fingerprint.
+    pub fn correlated_subspace(
+        &self,
+        fingerprint: String,
+    ) -> Result<dft_response::subspace::CorrelatedSubspace, ScfError> {
+        use dft_response::subspace::{
+            ChannelGauge, CorrelatedSubspace, CorrelatedSubspaceParts, GaugeKind, OrbitalLabel,
+            ReferenceKind,
+        };
+        let window: Vec<usize> = (0..self.bands).collect();
+        let occupations: Vec<Vec<f64>> = (0..self.k_points.len())
+            .map(|_| {
+                (0..self.bands)
+                    .map(|b| if b < self.occupied { 1.0 } else { 0.0 })
+                    .collect()
+            })
+            .collect();
+        let parts = CorrelatedSubspaceParts {
+            mesh: self.k_mesh,
+            k_mesh_fractional: self.k_points.iter().map(|p| p.fractional).collect(),
+            k_basis_fractional: self.k_basis_fractional.clone(),
+            bands: self.bands,
+            gauge_kind: GaugeKind::Imported,
+            reference_kind: ReferenceKind::ValenceMaximum,
+            reference_energy_ha: self.reference_energy_ha,
+            orbitals: (0..self.num_wann)
+                .map(|i| OrbitalLabel {
+                    label: format!("wannier {}", i + 1),
+                    atom: None,
+                    l: None,
+                    m: None,
+                    site_bohr: None,
+                })
+                .collect(),
+            channels: vec![ChannelGauge {
+                windows: vec![window; self.k_points.len()],
+                gauges: self.projections.iter().map(|p| p.gauge.clone()).collect(),
+                weights: self
+                    .projections
+                    .iter()
+                    .map(|p| p.band_weights.clone())
+                    .collect(),
+                occupations,
+                centers_bohr: self.spreads.centers_bohr.clone(),
+            }],
+            fingerprint,
+        };
+        CorrelatedSubspace::new(parts).map_err(numerical)
+    }
 }
 
 /// [`subspace_from_wannier_with`] on the registered communicator (or serially).
@@ -410,7 +502,7 @@ pub fn subspace_from_wannier_with<K: Collective>(
 ) -> Result<ImportedSubspaceResult, ScfError> {
     if density.len() != 1 {
         return Err(invalid(
-            "subspace(wannier90): spin-polarized import is deferred to R5b",
+            "subspace(wannier90): per-channel (collinear) import is not implemented; use the atomic-projection subspace for spin",
         ));
     }
     let points = gamma_mesh(options.k_mesh)?;
@@ -487,6 +579,30 @@ pub fn subspace_from_wannier_with<K: Collective>(
     };
 
     let cell = input.cell;
+    let check = &options.gauge_check;
+    if check.exported_amn.len() != nk || !check.tolerance.is_finite() || check.tolerance <= 0.0 {
+        return Err(ScfError::Numerical(format!(
+            "subspace(wannier90): gauge check needs {nk} exported A(k) and a positive tolerance"
+        )));
+    }
+    let check_orbitals = resolve_trial_orbitals(
+        input.cell,
+        input.atoms,
+        input.potentials,
+        &check.projections,
+    )?;
+    for (k, a) in check.exported_amn.iter().enumerate() {
+        if a.rows() != bands || a.cols() != check_orbitals.len() {
+            return Err(ScfError::Numerical(format!(
+                "subspace(wannier90): exported A(k={k}) is {}x{}, expected {bands}x{} (bands x trial orbitals of the export)",
+                a.rows(),
+                a.cols(),
+                check_orbitals.len()
+            )));
+        }
+    }
+    let potentials = input.potentials;
+    let radial_rule = input.options.radial_even_rule;
     let band_options = BandOptions::new(bands, options.eigen_tolerance, options.solver);
     let nscf = nscf_bands_with(input, density, &points, band_options, comm, &mut NoStore)?;
     let half = nscf.electrons / 2.0;
@@ -516,9 +632,37 @@ pub fn subspace_from_wannier_with<K: Collective>(
     let mut k_fracs = Vec::with_capacity(nk);
     let mut populations = vec![0.0_f64; num_wann];
     let mut gauges_for_spread = Vec::with_capacity(nk);
+    let mut amn_now = Vec::with_capacity(nk);
+    let mut gauge_check_defects = Vec::with_capacity(nk);
+    let volume = cell.volume_bohr3();
 
     for (k, ((spectrum, basis), u_k)) in spectra.iter().zip(&nscf.bases).zip(u_total).enumerate() {
         let full = gather(comm, spectrum, basis.vectors().len())?;
+        // Gauge-import consistency: A(k) of these Bloch vectors must be the
+        // exported one.
+        let trial =
+            build_trial_matrix_at_k(basis, volume, potentials, &check_orbitals, radial_rule)?;
+        let a_now = raw_overlap_all_bands(&full, &trial).map_err(numerical)?;
+        let exported = &check.exported_amn[k];
+        let mut diff = 0.0_f64;
+        let mut scale = 0.0_f64;
+        for (x, y) in a_now.as_slice().iter().zip(exported.as_slice()) {
+            diff = diff.max((x - y).norm());
+            scale = scale.max(y.norm());
+        }
+        let defect = if scale > 0.0 {
+            diff / scale
+        } else {
+            f64::INFINITY
+        };
+        if defect.is_nan() || defect > check.tolerance {
+            return Err(ScfError::Numerical(format!(
+                "subspace(wannier90): imported gauge does not match these Bloch vectors; re-export (k={k}: max |A_now - A_exported| / max |A| = {defect:.3e} > {:.0e})",
+                check.tolerance
+            )));
+        }
+        gauge_check_defects.push(defect);
+        amn_now.push(a_now);
         let proj = project_with_gauge(&spectrum.eigenvalues, u_k, options.gauge_tolerance)
             .map_err(|e| ScfError::Numerical(format!("subspace(wannier90) k={k}: {e}")))?;
         let wk = points[k].weight;
@@ -574,5 +718,9 @@ pub fn subspace_from_wannier_with<K: Collective>(
         hr_hermiticity_defect,
         spreads,
         max_mmn_adjoint_defect,
+        k_basis_fractional: nscf.bases.iter().map(|b| b.k_fractional()).collect(),
+        eigenvectors: full_evecs,
+        amn: amn_now,
+        gauge_check_defects,
     })
 }

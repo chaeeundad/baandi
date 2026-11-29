@@ -2265,6 +2265,11 @@ pub struct Subspace {
     pub wannier_dir: Option<PathBuf>,
     /// R4b (`method = "wannier90"`): semi-unitarity tolerance `max |U^H U - I|` (default 1e-8).
     pub gauge_tolerance: Option<f64>,
+    /// R4A-PROJECTORS (`atomic-projection`): write the real-space functions
+    /// as XSF (`subspace_wf_<i>.xsf`; default false).
+    pub write_functions: Option<bool>,
+    /// Cells on each side of the home cell in the function box (default 1).
+    pub function_margin: Option<usize>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -30,6 +30,7 @@ pub mod subspace;
 pub mod transitions;
 pub mod velocity;
 pub mod wannier;
+pub mod wfgrid;
 
 pub use num_complex::Complex64;
 

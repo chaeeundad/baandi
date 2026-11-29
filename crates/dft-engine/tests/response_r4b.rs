@@ -8,6 +8,9 @@
 //!   and Marzari-Vanderbilt spreads to `< 1e-12`
 //! - Unitary gauge rotation invariance of `Omega_I` and isolated eigenvalues
 //! - MPI collective rank independence (`np = 1` bit-identical, `np = 2` within `1e-12`)
+//! - R4A-PROJECTORS gauge-import consistency: the import recomputes `A(k)`
+//!   from its own NSCF and rejects a rotated degenerate pair, a changed
+//!   phase and changed solver bits; the typed handoff builds on both paths
 //!
 //! Fast gate: `cargo test -p dft-engine --test response_r4b -- --nocapture`
 #[allow(dead_code)]
@@ -15,8 +18,8 @@ mod common;
 use dft_engine::response::{
     subspace::{BandWindow, ProjectionSelector, SubspaceOptions, gamma_mesh, subspace_with},
     wannier::{
-        DEFAULT_GAUGE_TOLERANCE, WannierExportOptions, WannierImportOptions,
-        subspace_from_wannier_with, wannier_export_with,
+        DEFAULT_GAUGE_TOLERANCE, GAUGE_IMPORT_TOLERANCE, GaugeImportCheck, WannierExportOptions,
+        WannierImportOptions, subspace_from_wannier_with, wannier_export_with,
     },
 };
 use dft_engine::{refstart::StartInput, *};
@@ -142,6 +145,7 @@ fn wannier_export_adjointness_and_import_roundtrip() {
     assert!(init_spreads.omega_total_bohr2 >= init_spreads.omega_i_bohr2 - 1e-12);
 
     // Run R4a subspace on all 8 bands with sp3 -> import its Loewdin gauge via R4b import!
+    let sel_check = sel.clone();
     let mut sub_opts = SubspaceOptions::new([2, 2, 2], sel);
     sub_opts.bands = Some(8);
     sub_opts.window = BandWindow::BandRange { first: 0, last: 7 };
@@ -153,7 +157,16 @@ fn wannier_export_adjointness_and_import_roundtrip() {
     )
     .unwrap();
 
-    let u_dis: Vec<ComplexMatrix> = r4a.projections.iter().map(|p| p.gauge.clone()).collect();
+    let u_dis: Vec<ComplexMatrix> = r4a.channels[0]
+        .projections
+        .iter()
+        .map(|p| p.gauge.clone())
+        .collect();
+    let check = GaugeImportCheck {
+        projections: sel_check.clone(),
+        exported_amn: exp.amn.clone(),
+        tolerance: GAUGE_IMPORT_TOLERANCE,
+    };
     let u_id: Vec<ComplexMatrix> = (0..8).map(|_| identity_matrix(4)).collect();
     let k_fracs: Vec<[f64; 3]> = r4a.k_points.iter().map(|p| p.fractional).collect();
 
@@ -165,6 +178,7 @@ fn wannier_export_adjointness_and_import_roundtrip() {
         u_matrices: u_id,
         u_dis_matrices: Some(u_dis.clone()),
         gauge_tolerance: DEFAULT_GAUGE_TOLERANCE,
+        gauge_check: check.clone(),
     };
     let imp = subspace_from_wannier_with(
         make_input(),
@@ -176,7 +190,22 @@ fn wannier_export_adjointness_and_import_roundtrip() {
     assert!(imp.max_orthonormality_defect < 1e-12);
     assert!(imp.hr_hermiticity_defect < 1e-13);
     // Exact match with R4a populations, spreads and interpolated bands!
-    for (a, b) in imp.populations.iter().zip(&r4a.lowdin_populations) {
+    let max_check = imp
+        .gauge_check_defects
+        .iter()
+        .fold(0.0_f64, |a, &b| a.max(b));
+    println!(
+        "gauge-import check, same solver: max relative |A_now - A_exported| = {max_check:.3e}"
+    );
+    assert_eq!(
+        max_check, 0.0,
+        "same dense solve must reproduce A(k) bit for bit"
+    );
+    for (a, b) in imp
+        .populations
+        .iter()
+        .zip(&r4a.channels[0].lowdin_populations)
+    {
         assert!((a - b).abs() < 1e-12, "pop diff: {a} vs {b}");
     }
     assert!(
@@ -185,7 +214,7 @@ fn wannier_export_adjointness_and_import_roundtrip() {
         imp.spreads.omega_i_bohr2,
         init_spreads.omega_i_bohr2
     );
-    let e_r4a = r4a
+    let e_r4a = r4a.channels[0]
         .real_space
         .interpolate_eigenvalues([0.125, 0.25, 0.375])
         .unwrap();
@@ -205,8 +234,9 @@ fn wannier_export_adjointness_and_import_roundtrip() {
         eigen_tolerance: 1e-6,
         k_fractional: k_fracs,
         u_matrices: u_rot,
-        u_dis_matrices: Some(u_dis),
+        u_dis_matrices: Some(u_dis.clone()),
         gauge_tolerance: DEFAULT_GAUGE_TOLERANCE,
+        gauge_check: check.clone(),
     };
     let rot = subspace_from_wannier_with(
         make_input(),
@@ -221,6 +251,62 @@ fn wannier_export_adjointness_and_import_roundtrip() {
         rot.spreads.omega_i_bohr2,
         imp.spreads.omega_i_bohr2
     );
+
+    // Typed handoff from both paths.
+    let h_imp = imp.correlated_subspace("import".into()).unwrap();
+    assert_eq!(
+        h_imp.gauge_kind(),
+        dft_response::subspace::GaugeKind::Imported
+    );
+    assert!(h_imp.max_weight_sum_defect() < 1e-10);
+    let h_r4a = r4a.correlated_subspace("lowdin".into()).unwrap();
+    assert!(h_r4a.max_orthonormality_defect() <= 1e-12);
+    for (a, b) in h_imp
+        .populations(0)
+        .unwrap()
+        .iter()
+        .zip(&h_r4a.populations(0).unwrap())
+    {
+        assert!((a - b).abs() < 1e-12, "handoff populations {a} vs {b}");
+    }
+
+    // Gauge-import mismatch rejects: (a) the exported A(k) of a rotated pair
+    // of bands (what a different rotation inside a degenerate set gives),
+    // (b) one changed eigenvector phase, (c) changed solver bits.
+    let rejects = |opts: &WannierImportOptions| {
+        let e = subspace_from_wannier_with(
+            make_input(),
+            std::slice::from_ref(&density),
+            opts,
+            &refscf::metric::Serial,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("imported gauge does not match these Bloch vectors; re-export"),
+            "{e}"
+        );
+        e
+    };
+    let mut rotated = imp_opts.clone();
+    let q = det_unitary(2, 4242);
+    let a = &mut rotated.gauge_check.exported_amn[3];
+    for n in 0..a.cols() {
+        let (x, y) = (a[(1, n)], a[(2, n)]);
+        a[(1, n)] = q[(0, 0)].conj() * x + q[(1, 0)].conj() * y;
+        a[(2, n)] = q[(0, 1)].conj() * x + q[(1, 1)].conj() * y;
+    }
+    println!("rotated pair: {}", rejects(&rotated));
+    let mut phased = imp_opts.clone();
+    let a = &mut phased.gauge_check.exported_amn[5];
+    for n in 0..a.cols() {
+        a[(0, n)] *= Complex64::from_polar(1.0, 0.3);
+    }
+    println!("changed phase: {}", rejects(&phased));
+    let mut other_solver = imp_opts.clone();
+    other_solver.solver = refscf::nscf::BandSolver::Davidson;
+    other_solver.eigen_tolerance = 1e-9;
+    println!("changed solver: {}", rejects(&other_solver));
 
     // MPI rank independence: np = 1 bit-identical; np = 2 agrees within 1e-12.
     let one = dft_mpi::simulate(1, |comm| {

@@ -321,6 +321,78 @@ fn wannier_export_nnkp_and_gauge_import_roundtrip() {
     assert!(imp_dir.join("subspace_hr.dat").is_file());
     assert!(imp_dir.join("subspace_weights.csv").is_file());
 
+    // R4A-PROJECTORS gauge-import check: the export records per-k hashes of
+    // the coefficient and A(k) bits; the import recomputes A(k) (text .amn,
+    // 12 decimals) and records bit identity of its own coefficients.
+    let rec = &meta["gauge_consistency"];
+    assert_eq!(rec["version"], "baandi_gauge_check_v1");
+    assert_eq!(rec["per_k"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        rec["per_k"][0]["coefficients_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let check = &imp_meta["gauge_import_check"];
+    let max_defect = check["max_relative_defect"].as_f64().unwrap();
+    println!("CLI gauge-import check: max relative |A_now - A_exported| = {max_defect:.3e}");
+    assert!(max_defect <= 1e-10);
+    assert!(
+        check["coefficients_bit_identical"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|b| b.as_bool() == Some(true))
+    );
+    assert_eq!(imp_meta["handoff"]["gauge_kind"], "wannier90");
+    // (a) an .amn edited after the export rejects (file hash);
+    let amn_path = out_dir.join("toy.amn");
+    let amn_text = fs::read_to_string(&amn_path).unwrap();
+    let mut lines: Vec<String> = amn_text.lines().map(str::to_owned).collect();
+    let cols: Vec<&str> = lines[2].split_whitespace().collect();
+    let flipped: f64 = -cols[3].parse::<f64>().unwrap() + 0.25;
+    lines[2] = format!(
+        "{:>5}{:>5}{:>5}{:>18.12}{:>18}",
+        cols[0], cols[1], cols[2], flipped, cols[4]
+    );
+    let tampered = lines.join("\n") + "\n";
+    fs::write(&amn_path, &tampered).unwrap();
+    let run_import = |tag: &str| {
+        case.command()
+            .arg("subspace")
+            .arg(&import_input)
+            .arg("--output-dir")
+            .arg(case.0.join(tag))
+            .output()
+            .unwrap()
+    };
+    let o = run_import("imp_tampered");
+    assert!(!o.status.success());
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("changed after the export"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    // (b) with the record re-hashed, the recomputed A(k) no longer matches.
+    let mut export_json: Value =
+        serde_json::from_slice(&fs::read(out_dir.join("wannier_export.json")).unwrap()).unwrap();
+    export_json["gauge_consistency"]["amn_file_sha256"] =
+        Value::from(dft_cli::run::sha256(tampered.as_bytes()));
+    fs::write(
+        out_dir.join("wannier_export.json"),
+        serde_json::to_string_pretty(&export_json).unwrap(),
+    )
+    .unwrap();
+    let o = run_import("imp_mismatch");
+    assert!(!o.status.success());
+    assert!(
+        String::from_utf8_lossy(&o.stderr)
+            .contains("imported gauge does not match these Bloch vectors; re-export"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+
     // Single entry [task] type = "wannier-export".
     let single = case.input(
         "single",

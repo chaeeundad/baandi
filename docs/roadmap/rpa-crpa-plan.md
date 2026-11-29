@@ -519,8 +519,11 @@ two k meshes about 4 to 8 h per material; ABINIT comparable.
 ### R4: localized subspace and cRPA (redefined 2026-11-29)
 
 Design: [`crpa-r4-design.md`](crpa-r4-design.md) (contracts, formulas,
-invariants, layout). Status 2026-11-29: design written; projection code of
-the original R4a/R4b exists (status line below); cRPA not started.
+invariants, layout). Status 2026-11-29: design written; R4A-PROJECTORS
+slice 1 implemented, internal gates pass locally (handoff, Loewdin spreads,
+Fermi-Dirac windows, collinear spin, gauge-import check, real-space XSF
+functions; ADR 0059/0060 amendments), dev08 gate and oracle runs pending;
+cRPA not started.
 
 Already in the code: many-band NSCF (R1), pair densities with umklapp and
 the chi0 GEMM (R2), optical head/wings with nonlocal velocity, Cholesky of

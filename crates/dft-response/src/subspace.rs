@@ -557,3 +557,419 @@ impl RealSpaceHamiltonian {
         defect
     }
 }
+
+// ---------------------------------------------------------------------------
+// R4A-PROJECTORS slice 1 (docs/roadmap/crpa-r4-design.md sections 3 and 7):
+// the typed cRPA handoff `CorrelatedSubspace`, built by both the atomic-
+// projection (Loewdin) and the imported Wannier90 paths.
+// ---------------------------------------------------------------------------
+
+/// Orthonormality gate `max |U^H U - I|` of a Loewdin gauge (design section 3).
+pub const LOEWDIN_ORTHONORMALITY_TOLERANCE: f64 = 1e-12;
+/// Orthonormality gate `max |U^H U - I|` of an imported (Wannier90) gauge.
+pub const IMPORTED_ORTHONORMALITY_TOLERANCE: f64 = 1e-8;
+/// Weight sum rule gate `|sum_m p_mk - N_orb|` of a Loewdin gauge. An imported
+/// gauge adds `N_orb` times its orthonormality gate (the sum equals
+/// `Tr(U^H U)`, which differs from `N_orb` by at most that defect per entry).
+pub const WEIGHT_SUM_TOLERANCE: f64 = 1e-12;
+/// Tolerance of the mesh and basis Bloch-vector checks (fractional units).
+pub const MESH_TOLERANCE: f64 = 1e-10;
+
+/// Origin of a subspace gauge; selects the orthonormality gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaugeKind {
+    /// Atomic projection with Loewdin orthonormalization (`U = A S^-1/2`).
+    Loewdin,
+    /// Gauge imported from Wannier90 `_u.mat` / `_u_dis.mat`.
+    Imported,
+}
+impl GaugeKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Loewdin => "lowdin",
+            Self::Imported => "wannier90",
+        }
+    }
+    pub fn orthonormality_tolerance(self) -> f64 {
+        match self {
+            Self::Loewdin => LOEWDIN_ORTHONORMALITY_TOLERANCE,
+            Self::Imported => IMPORTED_ORTHONORMALITY_TOLERANCE,
+        }
+    }
+}
+
+/// Energy reference of the band window (`reference_kind` in the records).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReferenceKind {
+    /// Insulator: valence-band maximum over the mesh and channels.
+    ValenceMaximum,
+    /// Fermi-Dirac ground state: Fermi level re-solved on the NSCF mesh.
+    FermiLevel,
+}
+impl ReferenceKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ValenceMaximum => "vbm",
+            Self::FermiLevel => "fermi",
+        }
+    }
+}
+
+/// One row of the orbital table: a label, the atom it sits on, `(l, m)` for a
+/// pure real harmonic (`None` for hybrids such as `sp3` and for Wannier90
+/// functions, which are labelled `"wannier i"`), and the site (Bohr).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrbitalLabel {
+    pub label: String,
+    pub atom: Option<usize>,
+    pub l: Option<usize>,
+    pub m: Option<isize>,
+    pub site_bohr: Option<[f64; 3]>,
+}
+
+/// One spin channel of a [`CorrelatedSubspace`]: per mesh k the window band
+/// indices `W_s(k)`, the semi-unitary gauge `U_s(k)` (`|W_s(k)| x N_orb`), the
+/// weights `p_s,mk` over ALL solved bands (zero outside the window), the
+/// occupations used (fraction in `[0, 1]` per band, without the spin factor)
+/// and the function centers (Cartesian Bohr).
+#[derive(Clone, Debug)]
+pub struct ChannelGauge {
+    pub windows: Vec<Vec<usize>>,
+    pub gauges: Vec<ComplexMatrix>,
+    pub weights: Vec<Vec<f64>>,
+    pub occupations: Vec<Vec<f64>>,
+    pub centers_bohr: Vec<[f64; 3]>,
+}
+
+/// Unchecked parts of a [`CorrelatedSubspace`]; [`CorrelatedSubspace::new`]
+/// validates every contract before the handoff exists.
+#[derive(Clone, Debug)]
+pub struct CorrelatedSubspaceParts {
+    /// Gamma-centred mesh `N1 x N2 x N3`.
+    pub mesh: [usize; 3],
+    /// Mesh coordinates in `[0, 1)^3`, order `(i0 * N1 + i1) * N2 + i2`.
+    pub k_mesh_fractional: Vec<[f64; 3]>,
+    /// Bloch vector of the coefficients (wrapped to `[-1/2, 1/2)^3`).
+    pub k_basis_fractional: Vec<[f64; 3]>,
+    /// Solved bands per k (length of every weight and occupation row).
+    pub bands: usize,
+    pub gauge_kind: GaugeKind,
+    pub reference_kind: ReferenceKind,
+    /// Window reference energy (Ha): VBM or Fermi level.
+    pub reference_energy_ha: f64,
+    pub orbitals: Vec<OrbitalLabel>,
+    /// One (spin-unpolarized, spin factor 2) or two (collinear up, down;
+    /// spin factor 1) channels.
+    pub channels: Vec<ChannelGauge>,
+    /// Caller-supplied fingerprint (the CLI's `projector_fingerprint`).
+    pub fingerprint: String,
+}
+
+/// The validated localized subspace consumed by cRPA (design sections 3, 7):
+/// one type for every method. Invariants established by [`Self::new`]:
+/// `U^H U = I` (1e-12 Loewdin, 1e-8 imported), `p_mk = sum_i |U_mi|^2` in
+/// `[0, 1]`, zero outside the window, `sum_m p_mk = N_orb` (1e-12, plus
+/// `N_orb` times the orthonormality gate for imported gauges), the full
+/// Gamma-centred mesh in canonical order and basis Bloch vectors that are the
+/// mesh points wrapped to `[-1/2, 1/2)^3` (periodic gauge `U(k + G0) = U(k)`:
+/// one gauge per mesh point, applied to the state relabelled by `G0`).
+#[derive(Clone, Debug)]
+pub struct CorrelatedSubspace {
+    parts: CorrelatedSubspaceParts,
+    max_orthonormality_defect: f64,
+    max_weight_sum_defect: f64,
+}
+
+/// `max_{ij} |(U^H U - I)_ij|`.
+pub fn orthonormality_defect(gauge: &ComplexMatrix) -> Result<f64, ResponseError> {
+    let gram = gemm(gauge, MatrixOp::Adjoint, gauge, MatrixOp::Identity).map_err(numerical)?;
+    let n = gauge.cols();
+    let mut defect = 0.0_f64;
+    for j in 0..n {
+        for i in 0..n {
+            let target = if i == j { 1.0 } else { 0.0 };
+            defect = defect.max((gram[(i, j)] - Complex64::new(target, 0.0)).norm());
+        }
+    }
+    if !defect.is_finite() {
+        return Err(numerical("subspace: non-finite gauge"));
+    }
+    Ok(defect)
+}
+
+/// Weights `p_m = sum_i |U_mi|^2` over all `bands` (zero outside `window`).
+pub fn subspace_weights(
+    window: &[usize],
+    gauge: &ComplexMatrix,
+    bands: usize,
+) -> Result<Vec<f64>, ResponseError> {
+    if gauge.rows() != window.len() {
+        return Err(input("subspace: gauge rows do not match the window"));
+    }
+    let mut out = vec![0.0_f64; bands];
+    for (row, &b) in window.iter().enumerate() {
+        let slot = out
+            .get_mut(b)
+            .ok_or_else(|| input("subspace: window band beyond the band count"))?;
+        let mut w = 0.0;
+        for i in 0..gauge.cols() {
+            w += gauge[(row, i)].norm_sqr();
+        }
+        *slot = w;
+    }
+    Ok(out)
+}
+
+/// The gauge on ALL bands (`bands x N_orb`, zero rows outside `window`), the
+/// layout of `wannier::evaluate_spreads` and `wfgrid`.
+pub fn embed_gauge(
+    window: &[usize],
+    gauge: &ComplexMatrix,
+    bands: usize,
+) -> Result<ComplexMatrix, ResponseError> {
+    if gauge.rows() != window.len() {
+        return Err(input("subspace: gauge rows do not match the window"));
+    }
+    let mut out = ComplexMatrix::zeros(bands, gauge.cols()).map_err(numerical)?;
+    for (row, &b) in window.iter().enumerate() {
+        if b >= bands {
+            return Err(input("subspace: window band beyond the band count"));
+        }
+        for i in 0..gauge.cols() {
+            out[(b, i)] = gauge[(row, i)];
+        }
+    }
+    Ok(out)
+}
+
+fn near_integer(x: f64) -> bool {
+    (x - x.round()).abs() <= MESH_TOLERANCE
+}
+
+impl CorrelatedSubspace {
+    /// Validate `parts` (see the type documentation) and build the handoff.
+    pub fn new(parts: CorrelatedSubspaceParts) -> Result<Self, ResponseError> {
+        let mesh = parts.mesh;
+        if mesh.contains(&0) {
+            return Err(input("subspace handoff: mesh entries must be positive"));
+        }
+        let nk = mesh[0] * mesh[1] * mesh[2];
+        if parts.k_mesh_fractional.len() != nk || parts.k_basis_fractional.len() != nk {
+            return Err(input(format!(
+                "subspace handoff: mesh {mesh:?} needs {nk} k points, got {} mesh and {} basis",
+                parts.k_mesh_fractional.len(),
+                parts.k_basis_fractional.len()
+            )));
+        }
+        for k in 0..nk {
+            let idx = [
+                k / (mesh[1] * mesh[2]),
+                (k / mesh[2]) % mesh[1],
+                k % mesh[2],
+            ];
+            let got = parts.k_mesh_fractional[k];
+            let basis = parts.k_basis_fractional[k];
+            for a in 0..3 {
+                let expected = idx[a] as f64 / mesh[a] as f64;
+                if (got[a] - expected).abs() > MESH_TOLERANCE {
+                    return Err(input(format!(
+                        "subspace handoff: k {k} is {got:?}, not the Gamma-centred mesh point (canonical order)"
+                    )));
+                }
+                if !near_integer(basis[a] - got[a])
+                    || basis[a] < -0.5 - MESH_TOLERANCE
+                    || basis[a] >= 0.5 + MESH_TOLERANCE
+                {
+                    return Err(input(format!(
+                        "subspace handoff: basis Bloch vector {basis:?} of k {k} is not the mesh point wrapped to [-1/2, 1/2)"
+                    )));
+                }
+            }
+        }
+        let n_orb = parts.orbitals.len();
+        if n_orb == 0 || parts.bands < n_orb {
+            return Err(input("subspace handoff: need 1 <= N_orb <= bands orbitals"));
+        }
+        if !(1..=2).contains(&parts.channels.len()) {
+            return Err(input("subspace handoff: one or two spin channels"));
+        }
+        if !parts.reference_energy_ha.is_finite() || parts.fingerprint.is_empty() {
+            return Err(input(
+                "subspace handoff: finite reference energy and a fingerprint are required",
+            ));
+        }
+        let orth_tol = parts.gauge_kind.orthonormality_tolerance();
+        let sum_tol = WEIGHT_SUM_TOLERANCE
+            + match parts.gauge_kind {
+                GaugeKind::Loewdin => 0.0,
+                GaugeKind::Imported => n_orb as f64 * IMPORTED_ORTHONORMALITY_TOLERANCE,
+            };
+        let mut max_orth = 0.0_f64;
+        let mut max_sum = 0.0_f64;
+        for (s, ch) in parts.channels.iter().enumerate() {
+            if ch.windows.len() != nk
+                || ch.gauges.len() != nk
+                || ch.weights.len() != nk
+                || ch.occupations.len() != nk
+                || ch.centers_bohr.len() != n_orb
+            {
+                return Err(input(format!(
+                    "subspace handoff: channel {s} needs {nk} windows, gauges, weights, occupations and {n_orb} centers"
+                )));
+            }
+            if ch.centers_bohr.iter().flatten().any(|x| !x.is_finite()) {
+                return Err(input("subspace handoff: non-finite center"));
+            }
+            for k in 0..nk {
+                let w = &ch.windows[k];
+                let u = &ch.gauges[k];
+                if w.len() < n_orb || w.windows(2).any(|p| p[0] >= p[1]) {
+                    return Err(input(format!(
+                        "subspace handoff: channel {s} k {k}: window of {} bands (strictly ascending, at least {n_orb})",
+                        w.len()
+                    )));
+                }
+                if u.rows() != w.len() || u.cols() != n_orb {
+                    return Err(input(format!(
+                        "subspace handoff: channel {s} k {k}: gauge {}x{}, expected {}x{n_orb}",
+                        u.rows(),
+                        u.cols(),
+                        w.len()
+                    )));
+                }
+                let defect = orthonormality_defect(u)?;
+                if defect > orth_tol {
+                    return Err(numerical(format!(
+                        "subspace handoff: channel {s} k {k}: max |U^H U - I| = {defect:.3e} > {orth_tol:.0e} ({})",
+                        parts.gauge_kind.name()
+                    )));
+                }
+                max_orth = max_orth.max(defect);
+                let recomputed = subspace_weights(w, u, parts.bands)?;
+                let p = &ch.weights[k];
+                let f = &ch.occupations[k];
+                if p.len() != parts.bands || f.len() != parts.bands {
+                    return Err(input(format!(
+                        "subspace handoff: channel {s} k {k}: weight and occupation rows need {} bands",
+                        parts.bands
+                    )));
+                }
+                for b in 0..parts.bands {
+                    // Same arithmetic as `subspace_weights`: bit-equal unless
+                    // the caller changed the rows after building them.
+                    if (p[b] - recomputed[b]).abs() > 1e-14
+                        || !(-1e-12..=1.0 + 1e-12).contains(&p[b])
+                    {
+                        return Err(numerical(format!(
+                            "subspace handoff: channel {s} k {k} band {b}: weight {} is not sum_i |U_bi|^2 = {} in [0, 1]",
+                            p[b], recomputed[b]
+                        )));
+                    }
+                    if !(0.0..=1.0).contains(&f[b]) {
+                        return Err(input(format!(
+                            "subspace handoff: channel {s} k {k} band {b}: occupation {} outside [0, 1]",
+                            f[b]
+                        )));
+                    }
+                }
+                let sum: f64 = p.iter().sum();
+                let defect = (sum - n_orb as f64).abs();
+                if defect.is_nan() || defect > sum_tol {
+                    return Err(numerical(format!(
+                        "subspace handoff: channel {s} k {k}: sum_m p_mk = {sum}, expected {n_orb} within {sum_tol:.1e}"
+                    )));
+                }
+                max_sum = max_sum.max(defect);
+            }
+        }
+        Ok(Self {
+            parts,
+            max_orthonormality_defect: max_orth,
+            max_weight_sum_defect: max_sum,
+        })
+    }
+    pub fn mesh(&self) -> [usize; 3] {
+        self.parts.mesh
+    }
+    pub fn nk(&self) -> usize {
+        self.parts.k_mesh_fractional.len()
+    }
+    pub fn n_orb(&self) -> usize {
+        self.parts.orbitals.len()
+    }
+    pub fn bands(&self) -> usize {
+        self.parts.bands
+    }
+    pub fn k_mesh_fractional(&self) -> &[[f64; 3]] {
+        &self.parts.k_mesh_fractional
+    }
+    pub fn k_basis_fractional(&self) -> &[[f64; 3]] {
+        &self.parts.k_basis_fractional
+    }
+    pub fn gauge_kind(&self) -> GaugeKind {
+        self.parts.gauge_kind
+    }
+    pub fn reference_kind(&self) -> ReferenceKind {
+        self.parts.reference_kind
+    }
+    pub fn reference_energy_ha(&self) -> f64 {
+        self.parts.reference_energy_ha
+    }
+    /// 2 for one (spin-unpolarized) channel, 1 for two collinear channels.
+    pub fn spin_factor(&self) -> f64 {
+        if self.parts.channels.len() == 1 {
+            2.0
+        } else {
+            1.0
+        }
+    }
+    pub fn orbitals(&self) -> &[OrbitalLabel] {
+        &self.parts.orbitals
+    }
+    pub fn channels(&self) -> &[ChannelGauge] {
+        &self.parts.channels
+    }
+    pub fn fingerprint(&self) -> &str {
+        &self.parts.fingerprint
+    }
+    pub fn max_orthonormality_defect(&self) -> f64 {
+        self.max_orthonormality_defect
+    }
+    pub fn max_weight_sum_defect(&self) -> f64 {
+        self.max_weight_sum_defect
+    }
+    /// `U_s(k)` on all bands (`bands x N_orb`, zero rows outside the window).
+    pub fn full_gauge(&self, channel: usize, k: usize) -> Result<ComplexMatrix, ResponseError> {
+        let ch = self
+            .parts
+            .channels
+            .get(channel)
+            .ok_or_else(|| input("subspace handoff: channel index"))?;
+        let w = ch
+            .windows
+            .get(k)
+            .ok_or_else(|| input("subspace handoff: k index"))?;
+        embed_gauge(w, &ch.gauges[k], self.parts.bands)
+    }
+    /// Orbital populations of a channel: `spin_factor (1/N_k) sum_k sum_m
+    /// f_mk |U_mi(k)|^2` (equal weights of the full mesh).
+    pub fn populations(&self, channel: usize) -> Result<Vec<f64>, ResponseError> {
+        let ch = self
+            .parts
+            .channels
+            .get(channel)
+            .ok_or_else(|| input("subspace handoff: channel index"))?;
+        let n_orb = self.n_orb();
+        let scale = self.spin_factor() / self.nk() as f64;
+        let mut out = vec![0.0_f64; n_orb];
+        for k in 0..self.nk() {
+            for (row, &b) in ch.windows[k].iter().enumerate() {
+                let f = ch.occupations[k][b];
+                for (i, o) in out.iter_mut().enumerate() {
+                    *o += scale * f * ch.gauges[k][(row, i)].norm_sqr();
+                }
+            }
+        }
+        Ok(out)
+    }
+}

@@ -7161,11 +7161,9 @@ fn g4_rejections_and_unverified_delivery() {
     // Verification must not change the delivered state; that property is
     // exact with the GV1 predictor off (a predicted false skip adds one map).
     // The predictor's own behaviour is covered by the GV1 tests.
-    let gv1_off = dft_numerics::switches::RunConfig::from_pairs(&[(
-        "verify_response_predictor",
-        "off",
-    )])
-    .unwrap();
+    let gv1_off =
+        dft_numerics::switches::RunConfig::from_pairs(&[("verify_response_predictor", "off")])
+            .unwrap();
     let _gv1_scope = gv1_off.enter();
     use dft_engine::{
         Functional, ScfOptions, SpeciesPotential, Verification,
@@ -10006,11 +10004,9 @@ fn fd_band_growth_matches_explicit_count_and_reports_cap() {
     // the other, which moves mu by more than this test's 1e-6 Ha bound while
     // F/E stay inside the standard class. The comparison is about band growth.
     let explicit = {
-        let config = dft_numerics::switches::RunConfig::from_pairs(&[(
-            "verify_response_predictor",
-            "off",
-        )])
-        .unwrap();
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("verify_response_predictor", "off")])
+                .unwrap();
         let _scope = config.enter();
         run(Some(12), 12, None).unwrap()
     };

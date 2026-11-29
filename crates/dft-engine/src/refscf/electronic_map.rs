@@ -345,6 +345,22 @@ impl Map {
     pub fn free_energy(&self) -> f64 {
         self.energy.total_hartree() - self.entropy()
     }
+    pub fn electron_count(&self) -> f64 {
+        self.evaluation
+            .map_or_else(|| self.charges.iter().sum(), |e| e.electron_count)
+    }
+    pub fn grand_potential(&self, mu_ha: f64) -> f64 {
+        self.free_energy() - mu_ha * self.electron_count()
+    }
+    pub fn variational_energy(&self, policy: &Policy) -> f64 {
+        if let Some(mu_ha) = policy.fixed_mu() {
+            self.grand_potential(mu_ha)
+        } else if policy.is_finite() {
+            self.free_energy()
+        } else {
+            self.energy.total_hartree()
+        }
+    }
 }
 pub(super) fn sum<K: Collective>(comm: &K, v: &[f64]) -> Result<Vec<f64>, ScfError> {
     let mut out = vec![0.; v.len()];
@@ -368,6 +384,18 @@ pub(super) fn fields<K: Collective>(
     functional: Functional,
     density: &[Vec<f64>],
 ) -> Result<Fields, ScfError> {
+    let budget = Some(state.electrons);
+    fields_with_budget(workspace, state, comm, cell, functional, density, budget)
+}
+pub(super) fn fields_with_budget<K: Collective>(
+    workspace: &mut Workspace,
+    state: &mut KStartState,
+    comm: &K,
+    cell: &Cell,
+    functional: Functional,
+    density: &[Vec<f64>],
+    electron_budget: Option<f64>,
+) -> Result<Fields, ScfError> {
     let total: Vec<_> = (0..density[0].len())
         .map(|i| density.iter().map(|n| n[i]).sum::<f64>())
         .collect();
@@ -382,7 +410,14 @@ pub(super) fn fields<K: Collective>(
     // consume the screening budget or publish its field audit.
     let scalar_scope = (density.len() == 2 && dft_physics::xc::screen_negative())
         .then(|| dft_physics::xc::screening_scope(dft_physics::xc::screening_stage(), true, None));
-    let scalar = super::map::fields(&mut state.common, comm, cell, scalar_functional, &total)?;
+    let scalar = super::map::fields_with_budget(
+        &mut state.common,
+        comm,
+        cell,
+        scalar_functional,
+        &total,
+        electron_budget,
+    )?;
     drop(scalar_scope);
     if density.len() == 1 {
         return Ok(Fields {
@@ -416,16 +451,12 @@ pub(super) fn fields<K: Collective>(
                 &combined,
                 dv,
                 if s == 0 { "up" } else { "down" },
-                Some(state.electrons),
+                electron_budget,
             )?;
         }
     }
     let _scope = screening.then(|| {
-        dft_physics::xc::screening_scope(
-            dft_physics::xc::screening_stage(),
-            true,
-            Some(state.electrons),
-        )
+        dft_physics::xc::screening_scope(dft_physics::xc::screening_stage(), true, electron_budget)
     });
     if let Some(pbe) = &mut workspace.pbe {
         let core = state.common.core_density.as_deref();
@@ -588,7 +619,18 @@ pub(super) fn evaluate<K: Collective>(
     bands: usize,
     previous_occupations: Option<&[Vec<Vec<f64>>]>,
 ) -> Result<Map, ScfError> {
-    let fields = fields(workspace, &mut states[0], comm, cell, functional, input)?;
+    let electrons = states[0].electrons;
+    let target_n = policy.target_electrons(electrons);
+    let electron_budget = (!policy.is_grand_canonical()).then_some(target_n);
+    let fields = fields_with_budget(
+        workspace,
+        &mut states[0],
+        comm,
+        cell,
+        functional,
+        input,
+        electron_budget,
+    )?;
     // Solved columns: the retained `bands` plus the FD buffer (`solve_width`).
     let width = states[0].orbitals.cols();
     if bands == 0 || bands > width {
@@ -599,7 +641,6 @@ pub(super) fn evaluate<K: Collective>(
     // Local k blocks: every k without pools, this rank's own with GK9 pools.
     let nk = states[0].blocks.len();
     let ns = states.len();
-    let electrons = states[0].electrons;
     let dims = states[0].grid.dims();
     let points = dims.iter().product::<usize>();
     let dv = cell.volume_bohr3() / points as f64;
@@ -788,21 +829,27 @@ pub(super) fn evaluate<K: Collective>(
             .flat_map(|b| b.eigenvalues.iter().copied())
             .collect();
         let mut occupations = vec![0.; energies.len()];
-        let evaluation = FermiDirac::new(theta)
-            .evaluate(
-                Layout {
-                    capacities: if ns == 1 { &[2.] } else { &[1., 1.] },
-                    weights: &weights,
-                    bands,
-                },
-                &energies,
-                electrons,
-                constraint,
-                &mut occupations,
-            )
-            .map_err(numerical)?;
+        let layout = Layout {
+            capacities: if ns == 1 { &[2.] } else { &[1., 1.] },
+            weights: &weights,
+            bands,
+        };
+        let evaluation = if let Some(mu_ha) = policy.fixed_mu() {
+            FermiDirac::new(theta)
+                .evaluate_fixed_mu(layout, &energies, mu_ha, &mut occupations)
+                .map_err(numerical)?
+        } else {
+            FermiDirac::new(theta)
+                .evaluate(layout, &energies, target_n, constraint, &mut occupations)
+                .map_err(numerical)?
+        };
+        let n_ref = if policy.is_grand_canonical() {
+            evaluation.electron_count.max(1.)
+        } else {
+            target_n.max(1.)
+        };
         if evaluation.edge_max_fraction > EDGE_FRACTION
-            || evaluation.edge_electrons > EDGE_ELECTRONS * electrons.max(1.)
+            || evaluation.edge_electrons > EDGE_ELECTRONS * n_ref
         {
             coverage = Some(Shortfall {
                 edge_max_fraction: evaluation.edge_max_fraction,
@@ -1022,7 +1069,15 @@ pub(super) fn evaluate<K: Collective>(
                 .sum::<f64>(),
         ],
     )?;
-    let output = fields_output(workspace, &mut states[0], comm, cell, functional, &density)?;
+    let output = fields_output(
+        workspace,
+        &mut states[0],
+        comm,
+        cell,
+        functional,
+        &density,
+        electron_budget,
+    )?;
     let l_solv = if let Some(in_s) = &fields.solvation {
         Some(
             sum(
@@ -1049,7 +1104,7 @@ pub(super) fn evaluate<K: Collective>(
             Policy::SpinFermiDirac {
                 constraint: dft_physics::occupations::Constraint::Total,
                 ..
-            }
+            } | Policy::SpinGrandCanonical { .. }
         );
     let (xc_response_ha, xc_remainder_ha, fd_number_slope_e_per_ha, xc_mask_crossings) =
         if response_diagnostics {
@@ -1146,7 +1201,13 @@ pub(super) fn evaluate<K: Collective>(
         kinetic: integral[0],
         local: integral[1],
         nonlocal,
-        local_zero_mode: electrons * integral[3],
+        local_zero_mode: if policy.is_grand_canonical()
+            || matches!(policy, Policy::FermiDiracCharged { .. })
+        {
+            (integral[4] + integral[5]) * integral[3]
+        } else {
+            electrons * integral[3]
+        },
         hartree: output.hartree,
         xc: output.xc,
         ewald,
@@ -1264,8 +1325,17 @@ fn fields_output<K: Collective>(
     cell: &Cell,
     functional: Functional,
     density: &[Vec<f64>],
+    electron_budget: Option<f64>,
 ) -> Result<Fields, ScfError> {
-    fields(workspace, state, comm, cell, functional, density)
+    fields_with_budget(
+        workspace,
+        state,
+        comm,
+        cell,
+        functional,
+        density,
+        electron_budget,
+    )
 }
 
 #[cfg(test)]

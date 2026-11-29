@@ -243,27 +243,23 @@ log_text = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
-dep_re = re.compile(r"^'([^']+)' depends on axioms: \[([^\]]*)\]\s*$")
-none_re = re.compile(r"^'([^']+)' does not depend on any axioms\s*$")
+dep_re = re.compile(r"^'([^']+)'\s+depends on axioms:\s*\[([^\]]*)\]", re.MULTILINE)
+none_re = re.compile(r"^'([^']+)'\s+does not depend on any axioms\b", re.MULTILINE)
 
 observed = {}
 bad_axioms = []
 
-for line in log_text.splitlines():
-    s = line.strip()
-    m_dep = dep_re.match(s)
-    if m_dep:
-        name = m_dep.group(1)
-        raw = m_dep.group(2).strip()
-        axioms = [a.strip() for a in raw.split(",") if a.strip()]
-        observed[name] = axioms
-        disallowed = [a for a in axioms if a not in ALLOWED]
-        if disallowed:
-            bad_axioms.append((name, disallowed))
-        continue
-    m_none = none_re.match(s)
-    if m_none:
-        observed[m_none.group(1)] = []
+for m_dep in dep_re.finditer(log_text):
+    name = m_dep.group(1)
+    raw = m_dep.group(2).strip()
+    axioms = [a.strip() for a in raw.split(",") if a.strip()]
+    observed[name] = axioms
+    disallowed = [a for a in axioms if a not in ALLOWED]
+    if disallowed:
+        bad_axioms.append((name, disallowed))
+
+for m_none in none_re.finditer(log_text):
+    observed.setdefault(m_none.group(1), [])
 
 if bad_axioms:
     print("ERROR: Disallowed axioms detected:", file=sys.stderr)

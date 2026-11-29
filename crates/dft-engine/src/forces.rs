@@ -1256,6 +1256,17 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             "observables.forces: solvation energy audit does not match model configuration",
         ));
     }
+    let grand_canonical = match &state.electronic {
+        ElectronicState::Reference(r) => r.policy.fixed_mu().map(|mu_ha| {
+            let n_el = r
+                .thermodynamics
+                .electron_count
+                .or_else(|| r.occupations.map(|e| e.electron_count))
+                .unwrap_or_else(|| r.channel_electrons.iter().sum());
+            (mu_ha, n_el)
+        }),
+        _ => None,
+    };
     let mut ledger = derivative_ledger();
     for entry in &mut ledger {
         entry.energy_ha = Some(match entry.term_id {
@@ -1268,6 +1279,9 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             "entropy" => {
                 entry.active = entropy.is_some();
                 entry.included_in = "correction";
+                if grand_canonical.is_some() {
+                    entry.reason = "stationary grand potential at fixed mu_e, T";
+                }
                 -entropy.unwrap_or(0.0)
             }
             "core" => {
@@ -1290,6 +1304,19 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             force_available: true,
             stress_available: false,
             reason: "analytic Gaussian ionic solvation force",
+        });
+    }
+    if let Some((mu_ha, n_el)) = grand_canonical {
+        ledger.push(DerivativeEntry {
+            term_id: "chemical_potential",
+            owner: "engine::occupations",
+            active: true,
+            energy_ha: Some(-mu_ha * n_el),
+            included_in: "correction",
+            dependencies: Vec::new(),
+            force_available: true,
+            stress_available: false,
+            reason: "stationary grand potential at fixed mu_e, T",
         });
     }
     require_complete(&ledger).map_err(ScfError::Numerical)?;

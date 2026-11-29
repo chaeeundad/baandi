@@ -52,6 +52,21 @@ pub(super) fn fields<K: Collective>(
     functional: Functional,
     density: &[f64],
 ) -> Result<Fields, ScfError> {
+    let budget = Some(state.electrons);
+    fields_with_budget(state, comm, cell, functional, density, budget)
+}
+
+/// Same as [`fields`], with an explicit optional total-electron budget for
+/// negative-density XC screening (`None` for variable-`N_e` grand-canonical
+/// runs so `xc::finish_screening` uses the actual integrated electron count).
+pub(super) fn fields_with_budget<K: Collective>(
+    state: &mut StartState,
+    comm: &K,
+    cell: &Cell,
+    functional: Functional,
+    density: &[f64],
+    electron_budget: Option<f64>,
+) -> Result<Fields, ScfError> {
     let dims = state.grid.dims();
     let dv = cell.volume_bohr3() / dims.iter().product::<usize>() as f64;
     let screening = dft_physics::xc::screen_negative();
@@ -69,15 +84,11 @@ pub(super) fn fields<K: Collective>(
             total,
             dv,
             "total",
-            Some(state.electrons),
+            electron_budget,
         )?;
     }
     let _scope = screening.then(|| {
-        dft_physics::xc::screening_scope(
-            dft_physics::xc::screening_stage(),
-            true,
-            Some(state.electrons),
-        )
+        dft_physics::xc::screening_scope(dft_physics::xc::screening_stage(), true, electron_budget)
     });
     let mut coeff = state.fields.forward(comm, density)?;
     // Reuse rho(G) before the Poisson multiplier overwrites it. GGA owns only

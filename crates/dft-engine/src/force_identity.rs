@@ -196,6 +196,8 @@ pub(crate) struct OccupationIdentity {
     fixed: Vec<Vec<u64>>,
     finite: Option<(u64, Constraint, usize)>,
     sector: Option<(usize, usize, [u64; 3])>,
+    fixed_mu_ha: Option<u64>,
+    target_electrons: Option<u64>,
 }
 impl OccupationIdentity {
     pub(crate) fn new(
@@ -211,20 +213,27 @@ impl OccupationIdentity {
             },
             finite: finite.map(|f| (f.theta_ha().to_bits(), f.constraint(), f.bands)),
             sector: sector.map(|s| (s.n_up, s.n_down, s.axis_cartesian.map(f64::to_bits))),
+            fixed_mu_ha: None,
+            target_electrons: None,
         }
     }
 }
 impl OccupationIdentity {
     /// Reference spin/FD policy: theta, constraint and band cap, or the fixed
-    /// sector; the delivered fractional occupations follow from the model.
+    /// sector, plus optional fixed chemical potential or charged electron
+    /// target; the delivered fractional occupations follow from the model.
     pub(crate) fn reference(
         finite: Option<(f64, Constraint, usize)>,
         sector: Option<&SpinSector>,
+        fixed_mu_ha: Option<f64>,
+        target_electrons: Option<f64>,
     ) -> Self {
         Self {
             fixed: Vec::new(),
             finite: finite.map(|(theta, constraint, bands)| (theta.to_bits(), constraint, bands)),
             sector: sector.map(|s| (s.n_up, s.n_down, s.axis_cartesian.map(f64::to_bits))),
+            fixed_mu_ha: fixed_mu_ha.map(f64::to_bits),
+            target_electrons: target_electrons.map(f64::to_bits),
         }
     }
 }

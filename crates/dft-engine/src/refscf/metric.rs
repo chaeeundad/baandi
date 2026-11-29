@@ -9,6 +9,11 @@ use dft_mpi::Collective;
 use dft_physics::data::Complex64 as C;
 use std::f64::consts::PI;
 
+fn next_identity() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct Metric {
     identity: u64,
     weights: Vec<f64>,
@@ -45,10 +50,7 @@ impl Metric {
             })
             .collect();
         let metric = Self {
-            identity: {
-                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            },
+            identity: next_identity(),
             weights,
             local: vec![0.; max_batch],
             gathered: vec![0.; ranks * max_batch],
@@ -100,6 +102,51 @@ impl Metric {
             .collect();
         metric.weights.extend(spin);
         Ok(metric)
+    }
+    /// Grand-canonical charge `G = 0` weight (ADR 0062), in Ry: assigns the
+    /// unpaired half-sphere factor `4 * pi * volume / min(eps_b * kappa^2, G_min^2)`
+    /// to the charge-channel `G = 0` mode so `dr2`, verification error, and
+    /// Broyden's Gram matrix respond to `Delta N_e`. Canonical runs never call
+    /// this method.
+    pub(crate) fn enable_gc_zero_mode<K: Collective>(
+        &mut self,
+        comm: &K,
+        g2: &[f64],
+        smooth: &[bool],
+        volume: f64,
+        eps_b_kappa2: f64,
+    ) -> Result<(), Error> {
+        if !volume.is_finite()
+            || volume <= 0.0
+            || !eps_b_kappa2.is_finite()
+            || eps_b_kappa2 <= 0.0
+            || g2.len() != smooth.len()
+            || (self.weights.len() != g2.len() && self.weights.len() != 2 * g2.len())
+            || comm.size() != self.counts.len()
+        {
+            return Err(invalid("grand-canonical metric geometry/parameters"));
+        }
+        let local = g2
+            .iter()
+            .zip(smooth)
+            .filter(|(g, low)| **g > 0. && **low)
+            .map(|(g, _)| *g)
+            .fold(f64::MAX, f64::min);
+        let mut minima = vec![0.; comm.size()];
+        comm.allgatherv_f64(&[local], &vec![1; comm.size()], &mut minima)
+            .map_err(numerical)?;
+        let g2_min = minima.into_iter().fold(f64::MAX, f64::min);
+        if g2_min == f64::MAX {
+            return Err(invalid("grand-canonical metric requires a nonzero G"));
+        }
+        let weight = 4.0 * PI * volume / eps_b_kappa2.min(g2_min);
+        for (i, &g) in g2.iter().enumerate() {
+            if g == 0.0 {
+                self.weights[i] = weight;
+            }
+        }
+        self.identity = next_identity();
+        Ok(())
     }
     /// Diagnostic decomposition in Ry, without changing the production norm.
     /// The three entries are charge, nonuniform spin, and uniform spin.

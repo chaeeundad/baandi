@@ -1,5 +1,7 @@
 #[path = "bands.rs"]
 mod bands;
+#[path = "crpa.rs"]
+mod crpa;
 #[path = "dielectric.rs"]
 mod dielectric;
 #[path = "dos.rs"]
@@ -172,6 +174,14 @@ enum Command {
     /// R4a): Loewdin orthonormalization, populations, subspace weights p_nk
     /// and Wigner-Seitz real-space hoppings H(R).
     Subspace {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+    },
+    /// SCF followed by the constrained RPA tensors ([subspace] and [crpa]
+    /// tables; R4B-CRPA): bare V and screened U on-site four-index tensors,
+    /// Kanamori U, U', J and Hubbard averages (static or on the imaginary axis).
+    Crpa {
         input: PathBuf,
         #[arg(long)]
         output_dir: Option<PathBuf>,
@@ -406,6 +416,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Dielectric { .. }
         | Command::Rpa { .. }
         | Command::Subspace { .. }
+        | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Run { .. }
@@ -436,6 +447,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Dielectric { .. }
         | Command::Rpa { .. }
         | Command::Subspace { .. }
+        | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Run { .. }
@@ -624,6 +636,10 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             input,
             output_dir: None,
         },
+        task::TaskType::Crpa => Command::Crpa {
+            input,
+            output_dir: None,
+        },
         task::TaskType::WannierExport => Command::WannierExport {
             input,
             output_dir: None,
@@ -661,6 +677,7 @@ fn progress_session(
             input, output_dir, ..
         } => (input, output_dir.as_ref(), "rpa"),
         Command::Subspace { input, output_dir } => (input, output_dir.as_ref(), "subspace"),
+        Command::Crpa { input, output_dir } => (input, output_dir.as_ref(), "crpa"),
         Command::WannierExport {
             input, output_dir, ..
         } => (input, output_dir.as_ref(), "wannier-export"),
@@ -704,6 +721,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Dielectric { input, .. }
         | Command::Rpa { input, .. }
         | Command::Subspace { input, .. }
+        | Command::Crpa { input, .. }
         | Command::WannierExport { input, .. }
         | Command::Dos { input, .. }
         | Command::Run { input, .. }
@@ -770,6 +788,7 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         Command::Subspace { input, output_dir } => {
             Some(subspace::execute(input, output_dir.as_deref()))
         }
+        Command::Crpa { input, output_dir } => Some(crpa::execute(input, output_dir.as_deref())),
         Command::WannierExport {
             input,
             output_dir,

@@ -1,5 +1,6 @@
 TASK_ID: R4C-ORACLE
-STATUS: design written 2026-11-29 (task R4-DESIGN). Level 1 runs alongside R4B-CRPA slice 1 (tests land with or right after it); level 2 needs R4B slice 1 merged and the RESPACK build on dev08; level 3 needs R4B slice 2.
+STATUS: design written 2026-11-29 (task R4-DESIGN).
+STATUS UPDATE 2026-11-29: level 1 A, B, D, E, F implemented with R4B slice 1 (`crates/dft-response/tests/{crpa_oracles,coulomb,crpa}.rs`, `crates/dft-engine/tests/response_crpa.rs`, `scripts/oracles/{gto_slater,single_pole_screening}.py`); gate A is met by the `madelung` head and fails by design for `mini-bz` (ADR 0062 item 9; mini-bz numbers reported); neighbour V(R) of A is slice 2 (R != 0); C (hydrogen-like) not done; level 2 pending. Level 1 runs alongside R4B-CRPA slice 1 (tests land with or right after it); level 2 needs R4B slice 1 merged and the RESPACK build on dev08; level 3 needs R4B slice 2.
 DESIGN: `docs/roadmap/crpa-r4-design.md` sections 4-6, 8, 10; plan `docs/roadmap/rpa-crpa-plan.md` stage R4 and section 4 common rules.
 
 GOAL: Validate the localized subspace and cRPA with (1) independent analytic and exact-limit oracles that need no external code, and (2) real runs of an independent cRPA code (RESPACK, open source, GPL, run as an external program on dev08 in user space; covered by decision D3 of 2026-11-26, which names RESPACK) under identical conditions, plus published values as sanity bands only. Every external number is recorded with command, code version, input, UPF SHA-256, machine and BAANDI tree under `tests/reference/response/crpa/`.

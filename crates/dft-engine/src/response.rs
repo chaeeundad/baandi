@@ -35,6 +35,7 @@ use dft_response::{
 };
 use dft_units::Hartree;
 
+pub mod crpa;
 pub mod rpa;
 pub mod subspace;
 pub mod wannier;

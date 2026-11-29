@@ -36,6 +36,8 @@ pub enum TaskType {
     Subspace,
     /// SCF followed by Wannier90 `.win/.eig/.amn/.mmn` export (`baandi wannier-export`, R4b).
     WannierExport,
+    /// SCF followed by the constrained RPA tensors (`baandi crpa`, R4B-CRPA).
+    Crpa,
 }
 impl TaskType {
     pub fn name(self) -> &'static str {
@@ -50,6 +52,7 @@ impl TaskType {
             Self::Rpa => "rpa",
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
+            Self::Crpa => "crpa",
         }
     }
     /// The alias subcommand that runs this task.
@@ -64,6 +67,7 @@ impl TaskType {
             Self::Rpa => "rpa",
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
+            Self::Crpa => "crpa",
         }
     }
 }
@@ -156,6 +160,9 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         TaskType::WannierExport if value.get("subspace").is_none() => {
             return Err("task.type = \"wannier-export\" requires a [subspace] table".into());
         }
+        TaskType::Crpa if value.get("subspace").is_none() || value.get("crpa").is_none() => {
+            return Err("task.type = \"crpa\" requires [subspace] and [crpa] tables".into());
+        }
         TaskType::Scf if relax.is_some() => {
             return Err(if explicit {
                 "task.type = \"scf\" with a [relax] table: remove [relax] or set task.type = \"relax\" / \"cell-relax\"".into()
@@ -237,6 +244,11 @@ mod tests {
                 TaskType::WannierExport,
                 "wannier-export",
             ),
+            (
+                "[task]\ntype='crpa'\n[subspace]\n[crpa]\n",
+                TaskType::Crpa,
+                "crpa",
+            ),
         ];
         for (extra, task, alias) in cases {
             let r = resolve(extra).unwrap_or_else(|e| panic!("{extra}: {e}"));
@@ -268,6 +280,7 @@ mod tests {
             ("[task]\ntype='rpa'\n[rpa]\n", "[response]"),
             ("[task]\ntype='subspace'\n", "[subspace]"),
             ("[task]\ntype='wannier-export'\n", "[subspace]"),
+            ("[task]\ntype='crpa'\n[subspace]\n", "[crpa]"),
             ("[task]\ntype='phonon'\n", "unknown variant"),
             (
                 "[task]\ntype='scf'\nresume=true\n",

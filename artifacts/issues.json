@@ -214,5 +214,13 @@
     "status": "mitigated",
     "phase": "found in gen79/gen81 extended relax line (2026-11-28)",
     "detail": "dev08: ignored test api_identity cli_results_match_pre_facade_binary fails at api_identity.rs:263 'gamma: density bytes' against the gen73 dft-cli baseline; first doubles differ only in the low bytes (~1e-12 relative or below). Production identity runs (si32, si8 strict, si64) are bit-identical in gen81, and the GaAs symmetry probe converges. Candidates between gen73 and gen79: SYM-START-CHECK start path, summation order in a changed module. To do: bisect gen73..gen81 on this test, decide whether the baseline must be refreshed. 2026-11-28 Mac: no code change between 25bf99de and 47c42b26 moves plain gamma bits (identical density bytes on aarch64). Likely dev08 baseline/test build mismatch (target-cpu=native and/or mkl backend vs plain cargo test build). Test now checks /execution/backend first, masks commit ids/switch help, and documents the baseline policy (same flags/features, commit >= RELAX-STOP-RULE). Close after one dev08 run with a matched baseline."
+  },
+  {
+    "id": "I-SOLV-FD-MARGIN",
+    "title": "Track B solvation_gate2 variational FD test is at the noise floor (fails on aarch64)",
+    "severity": "low",
+    "status": "open",
+    "phase": "Track B (owner: the Track B session); found 2026-11-29",
+    "detail": "solvation_gate2::variational_potential_matches_central_finite_differences_vaspsol_and_sccs: Mac aarch64 vaspsol_water idx=497 abs_err 1.761e-10 > tol 1e-10 (fails); dev08 x86 at 69619fde passes with diel_and_es_kappa0 max 8.587e-11 (0.86 of tol), cavitation_only 2.155e-11, scr_and_es_eps1 2.627e-11. FD-rounding limited, not a platform defect. Fix belongs to Track B: choose the FD step for the noise (or Richardson / higher-order stencil) rather than loosening the tolerance."
   }
 ]

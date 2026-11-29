@@ -69,6 +69,7 @@ Conventions: docs are English; one fact lives in one place and others link to it
 | Scientific integration specs (P11I): workflow API, low-level coupling API, active-learning contract | `architecture/workflow-api.md`, `architecture/coupling-api-lowlevel.md`, `architecture/active-learning-contract.md`, `research/external-coupling-efficiency.md`, ADR 0027 |
 | Three execution modes (Classic, Observed, AgentControlled) | `architecture/execution-modes.md`, `architecture/runtime-control.md`, `architecture/scientific-state-api.md`, ADR 0028 |
 - `docs/research/dft-feature-matrix.md`: feature matrix of 11 DFT codes from public documentation (P8F; weak-evidence items marked).
+- `docs/roadmap/rpa-crpa-plan.md`: RPA and cRPA design and validation plan (U11; R1-R3 validated) and `docs/roadmap/crpa-r4-design.md`: stage R4 localized subspace and cRPA design (tickets R4A-PROJECTORS, R4B-CRPA, R4C-ORACLE; 2026-11-29).
 - `docs/roadmap/master-plan-proposal.md`: proposed master roadmap and first 20 tickets with prerequisites (P8F; proposal, user approval pending).
 - [Optional agent preflight](architecture/agent-preflight.md): deterministic structure findings, failure JSON, proposal validation and explicit decision provenance (P11K).
 

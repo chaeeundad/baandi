@@ -88,11 +88,7 @@ pub(super) fn fields_with_budget<K: Collective>(
         )?;
     }
     let _scope = screening.then(|| {
-        dft_physics::xc::screening_scope(
-            dft_physics::xc::screening_stage(),
-            true,
-            electron_budget,
-        )
+        dft_physics::xc::screening_scope(dft_physics::xc::screening_stage(), true, electron_budget)
     });
     let mut coeff = state.fields.forward(comm, density)?;
     // Reuse rho(G) before the Poisson multiplier overwrites it. GGA owns only

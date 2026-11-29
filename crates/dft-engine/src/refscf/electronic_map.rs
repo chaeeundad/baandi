@@ -456,11 +456,7 @@ pub(super) fn fields_with_budget<K: Collective>(
         }
     }
     let _scope = screening.then(|| {
-        dft_physics::xc::screening_scope(
-            dft_physics::xc::screening_stage(),
-            true,
-            electron_budget,
-        )
+        dft_physics::xc::screening_scope(dft_physics::xc::screening_stage(), true, electron_budget)
     });
     if let Some(pbe) = &mut workspace.pbe {
         let core = state.common.core_density.as_deref();

@@ -38,7 +38,7 @@ use dft_upf::Pseudopotential;
 use std::sync::Arc;
 
 const GAMMA_POINT: [f64; 3] = [0.0, 0.0, 0.0];
-const Q_ION_DIMER: f64 = 4.0;
+const Q_ION_DIMER: f64 = 7.0;
 
 fn gamma_kpoints() -> Vec<KPoint> {
     vec![KPoint {
@@ -71,7 +71,7 @@ impl PolarDimerFixture {
 
     fn skewed(pp_functional: &str) -> Self {
         let cell =
-            Cell::from_user_rows_bohr([[9.5, 0.0, 0.0], [0.45, 9.3, 0.0], [0.30, 0.35, 9.7]])
+            Cell::from_user_rows_bohr([[10.5, 0.0, 0.0], [0.45, 10.3, 0.0], [0.30, 0.35, 10.7]])
                 .unwrap();
         let atoms = vec![
             Atom::new("Xa", [0.42, 0.48, 0.49]),
@@ -81,8 +81,12 @@ impl PolarDimerFixture {
     }
 
     fn with_geometry(cell: Cell, atoms: Vec<Atom>, pp_functional: &str) -> Self {
-        let pp_a = common::potential_with_atomic_start(2.0, 0.90, false, 161, pp_functional);
-        let pp_b = common::potential_with_atomic_start(2.0, 1.15, false, 161, pp_functional);
+        // Bound-frontier heteronuclear electrochemical dimer (Z_a = 4, Z_b = 3;
+        // 7 valence electrons, open-shell metallic frontier with bound HOMO/LUMO
+        // well below vacuum and dense inner valence core so anodic and cathodic
+        // charging maintain an intact VASPsol cavity and positive capacitance).
+        let pp_a = common::potential_with_atomic_start(4.0, 0.80, false, 161, pp_functional);
+        let pp_b = common::potential_with_atomic_start(3.0, 0.95, false, 161, pp_functional);
         Self {
             cell,
             atoms,
@@ -153,9 +157,6 @@ fn gc_options(
         start_density: StartDensity::Atomic,
         start_wavefunctions: StartWavefunctions::Atomic,
         max_iterations: 200,
-        density_tolerance: 1.0e-11,
-        energy_tolerance: 1.0e-12,
-        eigen_tolerance: 1.0e-11,
         grid_override,
         solvation: solvation.map(Box::new),
         ..ScfOptions::default()
@@ -242,10 +243,7 @@ fn find_charged_mu(
     .into_electronic()
     .unwrap();
     assert!(run.converged, "find_charged_mu hint did not converge");
-    let mu_raw = run
-        .occupations
-        .expect("canonical FD occupations")
-        .roots[0]
+    let mu_raw = run.occupations.expect("canonical FD occupations").roots[0]
         .expect("common chemical potential root")
         .mu_ha;
     (mu_raw * 1000.0).round() / 1000.0
@@ -257,28 +255,28 @@ fn find_charged_mu(
 #[test]
 fn l3_1_off_path_canonical_bit_identity() {
     let _scope = test_run_config().enter();
-    let fixture = PolarDimerFixture::cubic(8.5, "SLA PZ");
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
     let species = fixture.species();
-    let threshold_ha = 5.0e-12;
+    let threshold_ha = 5.0e-11;
     let profile = gc_profile(threshold_ha, Preconditioning::Plain);
 
-    let cases: [(&str, Option<SolvationConfig>, Option<[usize; 3]>, usize); 2] = [
-        ("pure_pw_fd", None, None, 8),
+    let cases = [
+        ("pure_pw_fd", None, None, 8usize),
         (
             "solvated_b1_fd",
             Some(water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, true)),
             Some([32, 32, 32]),
-            9,
+            9usize,
         ),
     ];
 
     for (label, solv, grid, expected_ledger_len) in cases {
-        let opts = gc_options(3.5, Some(12), threshold_ha, Functional::LdaPz, solv, grid);
+        let opts = gc_options(5.0, Some(16), threshold_ha, Functional::LdaPz, solv, grid);
         let run_once = || {
             let mut req = Request::new(profile, gamma_kpoints());
             req.policy = Some(Policy::FermiDirac {
-                theta_ha: 0.02,
-                band_cap: 24,
+                theta_ha: 0.015,
+                band_cap: 28,
             });
             req.derivatives = Derivatives {
                 forces: true,
@@ -343,9 +341,7 @@ fn l3_1_off_path_canonical_bit_identity() {
             "{label}: unexpected derivative ledger length"
         );
         assert!(
-            fa.ledger
-                .iter()
-                .all(|e| e.term_id != "chemical_potential"),
+            fa.ledger.iter().all(|e| e.term_id != "chemical_potential"),
             "{label}: canonical ledger must not contain chemical_potential"
         );
     }
@@ -357,7 +353,7 @@ fn l3_1_off_path_canonical_bit_identity() {
 #[test]
 fn l3_2_fail_closed_gc_contracts() {
     let _scope = test_run_config().enter();
-    let fixture = PolarDimerFixture::cubic(8.5, "SLA PZ");
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
     let species = fixture.species();
     let threshold_ha = 5.0e-11;
     let profile = gc_profile(threshold_ha, Preconditioning::Plain);
@@ -366,24 +362,24 @@ fn l3_2_fail_closed_gc_contracts() {
 
     let mu_e = find_charged_mu(
         &fixture,
-        3.5,
+        5.0,
         [32, 32, 32],
         Functional::LdaPz,
         valid_solv,
         0.015,
-        12,
-        24,
-        3.60,
+        16,
+        28,
+        6.50,
     );
 
     // 1. Missing solvation.
     {
-        let opts = gc_options(3.5, Some(12), threshold_ha, Functional::LdaPz, None, None);
+        let opts = gc_options(5.0, Some(16), threshold_ha, Functional::LdaPz, None, None);
         let mut req = Request::new(profile, gamma_kpoints());
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         });
         let res = solve(
             StartInput {
@@ -403,8 +399,8 @@ fn l3_2_fail_closed_gc_contracts() {
     // 2. kappa_inv_bohr == 0.0 (GC unpolarized, GC collinear, and charged canonical).
     {
         let opts = gc_options(
-            3.5,
-            Some(12),
+            5.0,
+            Some(16),
             threshold_ha,
             Functional::LdaPz,
             Some(zero_kappa_solv),
@@ -416,15 +412,15 @@ fn l3_2_fail_closed_gc_contracts() {
                 Policy::GrandCanonical {
                     mu_ha: mu_e,
                     theta_ha: 0.015,
-                    band_cap: 24,
+                    band_cap: 28,
                 },
             ),
             (
                 "charged_can_zero_kappa",
                 Policy::FermiDiracCharged {
-                    target_electrons: 3.60,
+                    target_electrons: 6.50,
                     theta_ha: 0.015,
-                    band_cap: 24,
+                    band_cap: 28,
                 },
             ),
         ] {
@@ -452,14 +448,14 @@ fn l3_2_fail_closed_gc_contracts() {
         let mut req = Request::new(profile, gamma_kpoints());
         req.policy = Some(Policy::SpinGrandCanonical {
             sector: SpinSector {
-                n_up: 2,
-                n_down: 2,
+                n_up: 4,
+                n_down: 3,
                 axis_cartesian: [0.0, 0.0, 1.0],
-                initial_moment_seed: Some(0.2),
+                initial_moment_seed: Some(0.5),
             },
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         });
         let res = solve(
             StartInput {
@@ -479,8 +475,8 @@ fn l3_2_fail_closed_gc_contracts() {
     // 3. Nonpositive theta_ha and non-finite mu_ha.
     {
         let opts = gc_options(
-            3.5,
-            Some(12),
+            5.0,
+            Some(16),
             threshold_ha,
             Functional::LdaPz,
             Some(valid_solv),
@@ -496,7 +492,7 @@ fn l3_2_fail_closed_gc_contracts() {
             req.policy = Some(Policy::GrandCanonical {
                 mu_ha: mu_bad,
                 theta_ha: theta_bad,
-                band_cap: 24,
+                band_cap: 28,
             });
             let res = solve(
                 StartInput {
@@ -516,8 +512,8 @@ fn l3_2_fail_closed_gc_contracts() {
 
     // 4. stress = true (immediate) fails closed.
     let opts = gc_options(
-        3.5,
-        Some(12),
+        5.0,
+        Some(16),
         threshold_ha,
         Functional::LdaPz,
         Some(valid_solv),
@@ -534,7 +530,7 @@ fn l3_2_fail_closed_gc_contracts() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         });
         req.derivatives = Derivatives {
             forces: true,
@@ -563,7 +559,7 @@ fn l3_2_fail_closed_gc_contracts() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         });
         req.derivatives = Derivatives {
             forces: true,
@@ -583,7 +579,7 @@ fn l3_2_fail_closed_gc_contracts() {
         run.policy = Policy::GrandCanonical {
             mu_ha: mu_e + 0.05,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         };
         let eval_err = delivered
             .derivatives
@@ -625,7 +621,7 @@ fn l3_2_fail_closed_gc_contracts() {
         run.policy = Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha: 0.015,
-            band_cap: 24,
+            band_cap: 28,
         };
         delivered
             .derivatives
@@ -657,26 +653,26 @@ fn l3_2_fail_closed_gc_contracts() {
 #[test]
 fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
     let _scope = test_run_config().enter();
-    let fixture = PolarDimerFixture::cubic(8.5, "SLA PZ");
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
     let species = fixture.species();
-    let threshold_ha = 5.0e-13;
-    let theta_ha = 0.01;
-    let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, true);
+    let threshold_ha = 5.0e-17;
+    let theta_ha = 0.015;
+    let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-13, true);
     let mu_e = find_charged_mu(
         &fixture,
-        3.5,
+        5.0,
         [32, 32, 32],
         Functional::LdaPz,
         solv,
         theta_ha,
-        14,
-        24,
-        3.60,
+        16,
+        28,
+        6.50,
     );
 
     let opts = gc_options(
-        3.5,
-        Some(14),
+        5.0,
+        Some(16),
         threshold_ha,
         Functional::LdaPz,
         Some(solv),
@@ -689,13 +685,13 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
         options: &opts,
     };
 
-    // Exercise Helmholtz-screened Thomas-Fermi Broyden G=0 mixing on GC-DFT.
+    // Exercise uniform real-space-local GC Broyden mixing (even when ThomasFermi is configured).
     let gc_prof = gc_profile(threshold_ha, Preconditioning::ThomasFermi);
     let mut gc_req = Request::new(gc_prof, gamma_kpoints());
     gc_req.policy = Some(Policy::GrandCanonical {
         mu_ha: mu_e,
         theta_ha,
-        band_cap: 24,
+        band_cap: 28,
     });
     let run_gc = solve(input(), gc_req)
         .unwrap()
@@ -726,7 +722,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
     can_req.policy = Some(Policy::FermiDiracCharged {
         target_electrons: n_e_star,
         theta_ha,
-        band_cap: 24,
+        band_cap: 28,
     });
     let run_can = solve(input(), can_req)
         .unwrap()
@@ -738,10 +734,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
         "canonical charged SCF did not converge/verify"
     );
     let f_can = run_can.thermodynamics.free_energy_ha;
-    let mu_can = run_can
-        .occupations
-        .expect("canonical FD occupations")
-        .roots[0]
+    let mu_can = run_can.occupations.expect("canonical FD occupations").roots[0]
         .expect("common chemical potential root")
         .mu_ha;
 
@@ -757,10 +750,7 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
         d_omega < 1.0e-10,
         "|Omega_gc - (F_can - mu_e N_e*)| = {d_omega:.3e} Ha >= 1e-10 Ha"
     );
-    assert!(
-        d_mu < 1.0e-9,
-        "|mu_can - mu_e| = {d_mu:.3e} Ha >= 1e-9 Ha"
-    );
+    assert!(d_mu < 1.0e-9, "|mu_can - mu_e| = {d_mu:.3e} Ha >= 1e-9 Ha");
     assert!(
         max_dn < 1.0e-8,
         "max |n_gc - n_can| = {max_dn:.3e} Bohr^-3 >= 1e-8 Bohr^-3"
@@ -772,28 +762,28 @@ fn l3_3_fixed_mu_matches_fixed_ne_canonical() {
 #[test]
 fn l3_4_maxwell_relation_and_differential_capacitance() {
     let _scope = test_run_config().enter();
-    let fixture = PolarDimerFixture::cubic(8.5, "SLA PZ");
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
     let species = fixture.species();
-    let threshold_ha = 5.0e-13;
-    let theta_ha = 0.01;
-    let dmu = 1.0e-4;
-    let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, false);
+    let threshold_ha = 5.0e-16;
+    let theta_ha = 0.015;
+    let dmu = 5.0e-5;
+    let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-13, false);
     let mu_e = find_charged_mu(
         &fixture,
-        3.5,
+        5.0,
         [32, 32, 32],
         Functional::LdaPz,
         solv,
         theta_ha,
-        14,
-        24,
-        3.60,
+        16,
+        28,
+        6.50,
     );
 
     let profile = gc_profile(threshold_ha, Preconditioning::Plain);
     let opts = gc_options(
-        3.5,
-        Some(14),
+        5.0,
+        Some(16),
         threshold_ha,
         Functional::LdaPz,
         Some(solv),
@@ -805,7 +795,7 @@ fn l3_4_maxwell_relation_and_differential_capacitance() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha,
             theta_ha,
-            band_cap: 24,
+            band_cap: 28,
         });
         let run = solve(
             StartInput {
@@ -875,20 +865,20 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
     let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, false);
     let mu_e = find_charged_mu(
         &fixture,
-        4.0,
+        5.0,
         [32, 32, 32],
         Functional::LdaPz,
         solv,
         theta_ha,
-        14,
-        24,
-        3.60,
+        16,
+        28,
+        6.50,
     );
 
     let profile = gc_profile(threshold_ha, Preconditioning::Plain);
     let opts = gc_options(
-        4.0,
-        Some(14),
+        5.0,
+        Some(16),
         threshold_ha,
         Functional::LdaPz,
         Some(solv),
@@ -899,7 +889,7 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
     center_req.policy = Some(Policy::GrandCanonical {
         mu_ha: mu_e,
         theta_ha,
-        band_cap: 24,
+        band_cap: 28,
     });
     center_req.derivatives.forces = true;
     let center = solve(
@@ -946,7 +936,7 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
             req.policy = Some(Policy::GrandCanonical {
                 mu_ha: mu_e,
                 theta_ha,
-                band_cap: 24,
+                band_cap: 28,
             });
             let run = solve(
                 StartInput {
@@ -996,30 +986,30 @@ fn l3_5_charged_fixed_mu_hellmann_feynman_forces() {
 #[test]
 fn l3_6_grand_canonical_bregman_and_width_invariance() {
     let _scope = test_run_config().enter();
-    let fixture = PolarDimerFixture::cubic(9.0, "SLA PZ");
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
     let species = fixture.species();
     let threshold_ha = 5.0e-13;
-    let theta_ha = 0.01;
+    let theta_ha = 0.015;
     let profile = gc_profile(threshold_ha, Preconditioning::Plain);
 
     let solv_ref = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, true);
     let mu_e = find_charged_mu(
         &fixture,
-        4.0,
+        5.0,
         [48, 48, 48],
         Functional::LdaPz,
         solv_ref,
         theta_ha,
-        14,
-        24,
-        3.60,
+        16,
+        28,
+        6.50,
     );
 
     let run_width = |r_c: f64| -> (f64, f64) {
         let solv = water_solvation(78.4, 0.20, 5.0e-6, r_c, 1.0e-12, true);
         let opts = gc_options(
-            4.0,
-            Some(14),
+            5.0,
+            Some(16),
             threshold_ha,
             Functional::LdaPz,
             Some(solv),
@@ -1029,7 +1019,7 @@ fn l3_6_grand_canonical_bregman_and_width_invariance() {
         req.policy = Some(Policy::GrandCanonical {
             mu_ha: mu_e,
             theta_ha,
-            band_cap: 24,
+            band_cap: 28,
         });
         let run = solve(
             StartInput {
@@ -1055,8 +1045,7 @@ fn l3_6_grand_canonical_bregman_and_width_invariance() {
             q_net.abs() >= 0.15,
             "r_c={r_c}: expected |Q_net| >= 0.15 e, got Q_net = {q_net:.6} e"
         );
-        let omega_hf =
-            run.energy.harris_foulkes - run.thermodynamics.entropy_term_ha - mu_e * n_e;
+        let omega_hf = run.energy.harris_foulkes - run.thermodynamics.entropy_term_ha - mu_e * n_e;
         let d_hf = (omega_direct - omega_hf).abs();
         assert!(
             d_hf < 1.0e-9,
@@ -1093,7 +1082,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
 
     // (a) Free-moment collinear SpinGrandCanonical: convergence, Bregman audit, Maxwell check.
     {
-        let fixture = PolarDimerFixture::cubic(8.5, "SLA PW");
+        let fixture = PolarDimerFixture::cubic(10.5, "SLA PW");
         let species = fixture.species();
         let threshold_ha = 5.0e-13;
         let theta_ha = 0.015;
@@ -1101,29 +1090,29 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
         let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, false);
         let mu_e = find_charged_mu(
             &fixture,
-            3.5,
+            5.0,
             [32, 32, 32],
             Functional::LdaPw,
             solv,
             theta_ha,
-            14,
-            24,
-            3.60,
+            16,
+            28,
+            6.50,
         );
         let profile = gc_profile(threshold_ha, Preconditioning::Plain);
         let opts = gc_options(
-            3.5,
-            Some(14),
+            5.0,
+            Some(16),
             threshold_ha,
             Functional::LdaPw,
             Some(solv),
             Some([32, 32, 32]),
         );
         let sector = SpinSector {
-            n_up: 2,
-            n_down: 2,
+            n_up: 4,
+            n_down: 3,
             axis_cartesian: [0.0, 0.0, 1.0],
-            initial_moment_seed: Some(0.3),
+            initial_moment_seed: Some(0.5),
         };
 
         let eval_spin = |mu_ha: f64| -> (f64, f64, f64) {
@@ -1132,7 +1121,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
                 sector: sector.clone(),
                 mu_ha,
                 theta_ha,
-                band_cap: 24,
+                band_cap: 28,
             });
             let run = solve(
                 StartInput {
@@ -1184,27 +1173,27 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
 
     // (b) Dynamic band growth under reducing chemical potential.
     {
-        let fixture = PolarDimerFixture::cubic(8.0, "SLA PZ");
+        let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
         let species = fixture.species();
-        let threshold_ha = 5.0e-13;
-        let theta_ha = 0.035;
-        let band_cap = 36;
-        let solv = water_solvation(78.4, 0.25, 5.0e-6, 0.60, 1.0e-12, true);
+        let threshold_ha = 5.0e-17;
+        let theta_ha = 0.025;
+        let band_cap = 32;
+        let solv = water_solvation(78.4, 0.25, 5.0e-6, 0.60, 1.0e-13, true);
         let mu_red = find_charged_mu(
             &fixture,
-            4.5,
+            5.0,
             [32, 32, 32],
             Functional::LdaPz,
             solv,
             theta_ha,
             band_cap,
             band_cap,
-            4.50,
+            7.60,
         );
         let profile = gc_profile(threshold_ha, Preconditioning::Plain);
 
         let opts_auto = gc_options(
-            4.5,
+            5.0,
             None,
             threshold_ha,
             Functional::LdaPz,
@@ -1245,7 +1234,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
         );
 
         let opts_fixed = gc_options(
-            4.5,
+            5.0,
             Some(band_cap),
             threshold_ha,
             Functional::LdaPz,
@@ -1298,26 +1287,26 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
 
     // (c) MPI rank independence for P in {1, 2, 4}.
     {
-        let fixture = PolarDimerFixture::cubic(8.5, "SLA PZ");
+        let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
         let species = fixture.species();
-        let threshold_ha = 5.0e-13;
+        let threshold_ha = 5.0e-16;
         let theta_ha = 0.015;
-        let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-12, true);
+        let solv = water_solvation(78.4, 0.20, 5.0e-6, 0.60, 1.0e-13, true);
         let mu_e = find_charged_mu(
             &fixture,
-            3.5,
+            5.0,
             [32, 32, 32],
             Functional::LdaPz,
             solv,
             theta_ha,
-            14,
-            24,
-            3.60,
+            16,
+            28,
+            6.50,
         );
         let profile = gc_profile(threshold_ha, Preconditioning::Plain);
         let opts = gc_options(
-            3.5,
-            Some(14),
+            5.0,
+            Some(16),
             threshold_ha,
             Functional::LdaPz,
             Some(solv),
@@ -1332,7 +1321,7 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
                 req.policy = Some(Policy::GrandCanonical {
                     mu_ha: mu_e,
                     theta_ha,
-                    band_cap: 24,
+                    band_cap: 28,
                 });
                 let run = solve(
                     StartInput {

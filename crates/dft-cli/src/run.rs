@@ -3514,8 +3514,7 @@ fn reference_electronic_run(
         && let (Some(omega_ha), Some(n_e)) = (
             r.thermodynamics.grand_potential_ha,
             r.thermodynamics.electron_count,
-        )
-    {
+        ) {
         let disp = dispersion.as_ref().map_or(0.0, |d| d.energy_ha);
         let q_net = electrons - n_e;
         format!(
@@ -5966,7 +5965,11 @@ mod tests {
         .unwrap();
         let expected_ha = ev_val / dft_units::HARTREE_IN_EV;
         assert_eq!(
-            ev_cfg.fixed_chemical_potential_ha().unwrap().unwrap().to_bits(),
+            ev_cfg
+                .fixed_chemical_potential_ha()
+                .unwrap()
+                .unwrap()
+                .to_bits(),
             expected_ha.to_bits()
         );
         assert!(crate::config::preflight::grand_canonical_check(&ev_cfg).is_ok());
@@ -6087,15 +6090,43 @@ mod tests {
             4.0,
         );
         assert_eq!(canonical_json, template);
-        assert!(canonical_json["thermodynamics"].get("grand_potential_ha").is_none());
-        assert!(canonical_json["thermodynamics"].get("chemical_potential_ha").is_none());
-        assert!(canonical_json["thermodynamics"].get("electron_count").is_none());
-        assert!(canonical_json["thermodynamics"].get("excess_electrons").is_none());
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("grand_potential_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("chemical_potential_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("electron_count")
+                .is_none()
+        );
+        assert!(
+            canonical_json["thermodynamics"]
+                .get("excess_electrons")
+                .is_none()
+        );
         assert!(canonical_json["thermodynamics"].get("net_charge").is_none());
-        assert!(canonical_json["occupations"].get("electron_count").is_none());
+        assert!(
+            canonical_json["occupations"]
+                .get("electron_count")
+                .is_none()
+        );
         assert!(canonical_json["occupations"].get("net_charge").is_none());
-        assert!(canonical_json["energy_audit"].get("grand_potential_band_ha").is_none());
-        assert!(canonical_json["energy_audit"].get("grand_potential_direct_ha").is_none());
+        assert!(
+            canonical_json["energy_audit"]
+                .get("grand_potential_band_ha")
+                .is_none()
+        );
+        assert!(
+            canonical_json["energy_audit"]
+                .get("grand_potential_direct_ha")
+                .is_none()
+        );
 
         let mut gc_json = template;
         let gc_policy = dft_engine::refscf::electronic::Policy::GrandCanonical {
@@ -6106,34 +6137,53 @@ mod tests {
         let gc_thermo =
             dft_engine::model::ThermodynamicLedger::grand_canonical(-0.5, 0.01, -0.15, 4.25);
         super::apply_grand_canonical_json(&mut gc_json, &gc_policy, &gc_thermo, &energy, 4.0);
-        assert_eq!(gc_json["occupations"]["chemical_potential_kind"], json!("fixed"));
+        assert_eq!(
+            gc_json["occupations"]["chemical_potential_kind"],
+            json!("fixed")
+        );
         assert_eq!(gc_json["occupations"]["electron_count"], json!(4.25));
         assert!((gc_json["occupations"]["net_charge"].as_f64().unwrap() - (-0.25)).abs() < 1e-15);
         assert_eq!(
             gc_json["thermodynamics"]["variational_quantity"],
             json!("grand_potential")
         );
-        assert_eq!(gc_json["thermodynamics"]["chemical_potential_ha"], json!(-0.15));
+        assert_eq!(
+            gc_json["thermodynamics"]["chemical_potential_ha"],
+            json!(-0.15)
+        );
         assert_eq!(gc_json["thermodynamics"]["electron_count"], json!(4.25));
         assert!(
-            (gc_json["thermodynamics"]["excess_electrons"].as_f64().unwrap() - 0.25).abs() < 1e-15
+            (gc_json["thermodynamics"]["excess_electrons"]
+                .as_f64()
+                .unwrap()
+                - 0.25)
+                .abs()
+                < 1e-15
         );
         assert!(
             (gc_json["thermodynamics"]["net_charge"].as_f64().unwrap() - (-0.25)).abs() < 1e-15
         );
         let expected_omega = -0.51 - (-0.15) * 4.25;
         assert!(
-            (gc_json["thermodynamics"]["grand_potential_ha"].as_f64().unwrap() - expected_omega)
+            (gc_json["thermodynamics"]["grand_potential_ha"]
+                .as_f64()
+                .unwrap()
+                - expected_omega)
                 .abs()
                 < 1e-15
         );
         assert!(
-            (gc_json["energy_audit"]["grand_potential_band_ha"].as_f64().unwrap() - expected_omega)
+            (gc_json["energy_audit"]["grand_potential_band_ha"]
+                .as_f64()
+                .unwrap()
+                - expected_omega)
                 .abs()
                 < 1e-15
         );
         assert!(
-            (gc_json["energy_audit"]["grand_potential_direct_ha"].as_f64().unwrap()
+            (gc_json["energy_audit"]["grand_potential_direct_ha"]
+                .as_f64()
+                .unwrap()
                 - expected_omega)
                 .abs()
                 < 1e-15

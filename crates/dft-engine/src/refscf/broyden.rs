@@ -164,10 +164,13 @@ impl Broyden {
         );
         Ok(mixer)
     }
-    /// Grand-canonical charge `G = 0` release (ADR 0062): under Thomas-Fermi
-    /// preconditioning, override `screening[G = 0]` in the charge block from
-    /// `0.0` (which freezes `N_e`) to a Helmholtz-screened weight clamped to
-    /// `[0.02, 0.5]`. Canonical runs never call this method.
+    /// Grand-canonical charge `G = 0` release (ADR 0062): enforce uniform
+    /// real-space-local screening (`screening[G] = 1.0` for all `G`, including
+    /// `G = 0`) so Broyden updates remain exact affine combinations of localized
+    /// KS densities and never inject uniform `(s(0) - s(G)) * Delta N / Omega`
+    /// ghost density into the bulk solvent cavity (`n_c ~ 3.7e-4 Bohr^-3`), while
+    /// the LPB-weighted `Metric` enables Broyden's secant model to learn the full
+    /// `1 + D / C` capacitance Jacobian. Canonical runs never call this method.
     pub(crate) fn enable_gc_zero_mode(
         &mut self,
         eps_b_kappa2: f64,
@@ -175,7 +178,10 @@ impl Broyden {
         electrons: f64,
         volume: f64,
     ) -> Result<(), Error> {
-        assert_eq!(self.iteration, 0, "configure GC G=0 screening before mixing");
+        assert_eq!(
+            self.iteration, 0,
+            "configure GC G=0 screening before mixing"
+        );
         if !eps_b_kappa2.is_finite()
             || eps_b_kappa2 <= 0.0
             || !volume.is_finite()
@@ -186,14 +192,7 @@ impl Broyden {
         {
             return Err(invalid("Broyden GC G=0 geometry/parameters"));
         }
-        let rs = (3.0 * volume / (4.0 * PI * electrons)).cbrt();
-        let a_tf = (12.0 / PI).powf(2.0 / 3.0) / rs; // bohr^-2
-        let weight = (eps_b_kappa2 / (eps_b_kappa2 + a_tf)).clamp(0.02, 0.25);
-        for (i, &g) in g2.iter().enumerate() {
-            if g == 0.0 {
-                self.screening[i] = weight;
-            }
-        }
+        self.screening[..g2.len()].fill(1.0);
         Ok(())
     }
 

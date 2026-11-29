@@ -18,7 +18,8 @@ Add `FermiDirac::evaluate_fixed_mu(layout, energies, mu_ha, output)` reusing `fr
 - **Triple $G=0$ release & stabilization**:
   1. Do not pin `n(G=0) = Q_ion / Omega` in `electronic::transform` when fixed-$\mu$ is active.
   2. Assign a positive electrolyte-screened charge $G=0$ weight $w_{\mathrm{GC}}(\mathbf{0}) = \frac{4\pi\Omega}{\min(\epsilon_b\kappa^2, G_{\min}^2)}$ in `Metric` (half-sphere unpaired factor $4\pi$).
-  3. Override `Broyden::screening[G=0]` from `0.0` to $s_{\mathrm{GC}}(0) = \operatorname{clamp}(\frac{\epsilon_b\kappa^2}{\epsilon_b\kappa^2 + a_{\mathrm{TF}}}, 0.02, 0.5)$ under Thomas–Fermi preconditioning, enable `mixer.condition_history()`, and apply an iteration-1 $G=0$ trust step cap $|\Delta N_{\mathrm{in}}^{(1)}| \le \min(0.25\,Q_{\mathrm{ion}}, 1.0\,e)$.
+  3. Enforce uniform real-space-local charge screening (`Broyden::screening[G] = 1.0` for all charge modes, preventing bulk ghost-density injection `(s(0) - s(G)) * Delta N / Omega` into the VASPsol cavity), enable `mixer.condition_history()`, and apply MPI-consistent full-vector trust-region scaling when `|Delta N_in| > min(0.25 * Q_ion, 0.5 e)`.
+  4. At `completed == 0`, run a brief neutral-canonical cavity-formation pre-relaxation (at most 8 loose steps, stopping at `dr2 < 1e-2 Ry`) before releasing `G = 0` with a fresh GC-DFT Broyden history, preventing step-1 cavity collapse or runaway from crude atomic/uniform initial guesses.
 - **Dynamic band growth**: Trigger eager `grow()` whenever `edge_max_fraction > 1e-4` on ordinary GC maps, and enforce strict `1e-8` / `1e-10 * max(N_out, 1)` coverage at stop and verification.
 - **Variational verification & audit**: Validate `|sum(charges) - eval.electron_count|`, verify grand potential `|Omega(step) - Omega(fresh)| <= energy_tolerance`, compute `local_zero_mode` from `n_out` rather than `Q_ion`, and extend `ThermodynamicLedger` with additive `chemical_potential_ha`, `electron_count`, and `grand_potential_ha`.
 

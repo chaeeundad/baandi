@@ -1,7 +1,7 @@
 # Track C Theory & Architecture: Electrostatic QM/MM, DFT-CES(2) Grid Coupling, and Subtractive QM/MLIP
 
 - **ADR**: [ADR 0064](../../decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)
-- **Branch**: `research/track-c-qmmm-mlip-ces` (branched from `main = c48696dc`)
+- **Branch**: `trackb/qmmm-dft-ces` (branched from `main = c48696dc`, merged with `998952ca`)
 - **Formal Proofs**: `formal/BaandiMath/BaandiMath/Embedding.lean`
 
 ## 1. Unified Electrostatic Sign & Unit Contract

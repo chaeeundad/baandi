@@ -1144,7 +1144,7 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     );
     selection.announce();
     let mut opts = crate::run::options_for(&config, selection)?;
-    if config.embedding.is_some() {
+    if let Some(emb) = &config.embedding {
         let prepared = config.prepare().map_err(|e| error(1, e))?;
         let dims = config
             .resolved_fft_grid_dims(&prepared)
@@ -1153,6 +1153,15 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
+        for rel in [emb.rho_mm_cube.as_deref(), emb.v_pauli_cube.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let cube_path = base_dir.join(rel);
+            let cube_bytes = fs::read(&cube_path)?;
+            identity_bytes.extend(sha256(&cube_bytes).as_bytes());
+            inputs.push(fs::canonicalize(&cube_path)?);
+        }
         opts.embedding = config
             .build_engine_embedding(&cell, dims, base_dir)
             .map_err(|e| error(1, format!("embedding: {e}")))?

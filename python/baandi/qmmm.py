@@ -666,7 +666,7 @@ def _evaluate_backend(
         energy = float(calc.results["energy"])
         forces = _to_vec3_rows(calc.results["forces"], name="forces") if need_forces else None
         mm_forces = None
-        if mm_sites is not None and need_forces:
+        if mm_sites is not None and len(mm_sites) > 0 and need_forces:
             if "mm_forces" not in calc.results:
                 raise RuntimeError(
                     f"calculator {type(calc).__name__} accepted mm_charges but did not populate results['mm_forces']"
@@ -1181,7 +1181,18 @@ def read_cube_grid(
                 )
             return fields
 
-        header = read_fields(4, "atom count and origin")
+        raw_header = f.readline()
+        if not raw_header:
+            raise ValueError("unexpected EOF reading atom count and origin")
+        header = raw_header.split()
+        if len(header) not in (4, 5):
+            raise ValueError(
+                f"expected 4 or 5 fields for atom count and origin, got {len(header)}"
+            )
+        if len(header) == 5 and int(header[4]) != 1:
+            raise ValueError(
+                f"only scalar cubes (nval=1) are supported, got nval={header[4]}"
+            )
         natoms = int(header[0])
         if natoms < 0:
             raise ValueError("negative atom count (orbital cube) is unsupported")
@@ -1744,7 +1755,33 @@ class BaandiCliCesQmRunner:
     ) -> None:
         self.baandi_bin = str(baandi_bin)
         if isinstance(base_toml, Path):
-            self.base_toml_text = base_toml.read_text(encoding="utf-8")
+            raw_toml = base_toml.read_text(encoding="utf-8")
+            base_dir = base_toml.resolve().parent
+            # Absolutize relative paths inside [pseudopotentials] so running
+            # generated input.toml in a step/temp directory resolves UPFs cleanly.
+            rewritten: List[str] = []
+            in_pp = False
+            for line in raw_toml.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("[") and stripped.endswith("]"):
+                    in_pp = stripped == "[pseudopotentials]"
+                    rewritten.append(line)
+                    continue
+                if in_pp and "=" in line and not stripped.startswith("#"):
+                    lhs, rhs = line.split("=", 1)
+                    rhs_s = rhs.strip()
+                    if (
+                        len(rhs_s) >= 2
+                        and rhs_s[0] == rhs_s[-1]
+                        and rhs_s[0] in ('"', "'")
+                    ):
+                        p = Path(rhs_s[1:-1])
+                        if not p.is_absolute():
+                            abs_p = (base_dir / p).resolve()
+                            rewritten.append(f"{lhs}= {json.dumps(str(abs_p))}")
+                            continue
+                rewritten.append(line)
+            self.base_toml_text = "\n".join(rewritten)
         else:
             self.base_toml_text = str(base_toml)
         self.cell_bohr = _to_cell_3x3(cell_bohr, name="cell_bohr")

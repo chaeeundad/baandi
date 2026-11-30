@@ -92,7 +92,11 @@ impl MmCharge {
 }
 
 /// DFT-CES / DFT-CES2 3D grid coupling inputs on the exact QM FFT grid (C-order, z-fastest).
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Uses a custom compact [`std::fmt::Debug`] implementation (recording dimensions, lengths, and
+/// SHA-256 digest rather than dumping all `f64` samples) so checkpoint headers stay O(1) per rank
+/// while still detecting any grid mutation.
+#[derive(Clone, PartialEq)]
 pub struct CesGridInput {
     pub dims: [usize; 3],
     /// Time-averaged MM electric charge density in `e / Bohr^3` (positive = positive charge).
@@ -100,6 +104,24 @@ pub struct CesGridInput {
     /// Optional Pauli / external electron potential energy in Hartree (added directly to `V_eff`,
     /// preserving its `G = 0` mean).
     pub v_pauli_ha: Option<Vec<f64>>,
+}
+
+impl std::fmt::Debug for CesGridInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let digest = ces_grid_digest(self);
+        f.debug_struct("CesGridInput")
+            .field("dims", &self.dims)
+            .field("rho_mm_len", &self.rho_mm_e_per_bohr3.len())
+            .field("v_pauli_len", &self.v_pauli_ha.as_ref().map(Vec::len))
+            .field(
+                "digest",
+                &format_args!(
+                    "{:016x}{:016x}{:016x}{:016x}",
+                    digest[0], digest[1], digest[2], digest[3]
+                ),
+            )
+            .finish()
+    }
 }
 
 impl CesGridInput {
@@ -500,21 +522,19 @@ pub fn ewald_qm_mm(
                         if r2 > r_cut2 {
                             continue;
                         }
-                        if r2 == 0.0 {
-                            match alpha {
-                                None => {
-                                    return Err(EmbeddingError::CoincidentSite {
-                                        qm_index: i,
-                                        mm_index: idx_a,
-                                    });
-                                }
-                                Some(alpha_a) => {
-                                    // Exact removable limit r -> 0 of
-                                    // (erfc(eta * r) - erfc(alpha_a * r)) / r.
-                                    real_ha += zq * two_over_sqrt_pi * (alpha_a - eta);
-                                    continue;
-                                }
-                            }
+                        if alpha.is_none() && r2 <= 1.0e-24 {
+                            return Err(EmbeddingError::CoincidentSite {
+                                qm_index: i,
+                                mm_index: idx_a,
+                            });
+                        }
+                        if r2 == 0.0
+                            && let Some(alpha_a) = alpha
+                        {
+                            // Exact removable limit r -> 0 of
+                            // (erfc(eta * r) - erfc(alpha_a * r)) / r.
+                            real_ha += zq * two_over_sqrt_pi * (alpha_a - eta);
+                            continue;
                         }
                         let r = r2.sqrt();
                         let (e_kernel, f_kernel) = match alpha {

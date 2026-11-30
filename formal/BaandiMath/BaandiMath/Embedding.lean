@@ -217,8 +217,8 @@ private theorem sum_indicator_plain {n_host n_link : ℕ}
     (∑ h : Fin n_host, ∑ l : Fin n_link, if host l = h then w l else 0) =
       ∑ l : Fin n_link, w l := by
   calc
-    ∑ h : Fin n_host, ∑ l : Fin n_link, if host l = h then w l else 0
-      = ∑ l : Fin n_link, ∑ h : Fin n_host, if host l = h then w l else 0 := Finset.sum_comm
+    (∑ h : Fin n_host, ∑ l : Fin n_link, if host l = h then w l else (0 : ℝ))
+      = ∑ l : Fin n_link, ∑ h : Fin n_host, if host l = h then w l else (0 : ℝ) := Finset.sum_comm
     _ = ∑ l : Fin n_link, w l := by
           apply Finset.sum_congr rfl
           intro l _
@@ -322,8 +322,8 @@ theorem qmmm_pairwise_newton_third_law {n_qm n_mm : ℕ}
               q a * q b * f_mm (fun k => R_MM a k - R_MM b k) c) := by
               apply Finset.sum_congr rfl
               intro a _
-              exact Finset.sum_neg_distrib
-        _ = -S := Finset.sum_neg_distrib
+              rw [Finset.sum_neg_distrib]
+        _ = -S := by rw [Finset.sum_neg_distrib]
     linarith
 
 /-- Analytic `HasDerivAt` reciprocal-space Ewald cross-term force signs on
@@ -346,16 +346,16 @@ theorem qmmm_reciprocal_force_signs (w g r_I r_a : ℝ) :
     hsubI.const_mul g
   have hcosI :
       HasDerivAt (fun x => Real.cos (g * (x - r_a)))
-        (-Real.sin (g * (r_I - r_a)) * (g * 1)) r_I :=
-    (Real.hasDerivAt_cos (g * (r_I - r_a))).comp r_I hmulI
+        (-Real.sin (g * (r_I - r_a)) * (g * 1)) r_I := by
+    simpa [Function.comp_def] using (Real.hasDerivAt_cos (g * (r_I - r_a))).comp r_I hmulI
   have hsubA : HasDerivAt (fun y => r_I - y) (-1) r_a := by
     simpa using (hasDerivAt_id r_a).const_sub r_I
   have hmulA : HasDerivAt (fun y => g * (r_I - y)) (g * (-1)) r_a :=
     hsubA.const_mul g
   have hcosA :
       HasDerivAt (fun y => Real.cos (g * (r_I - y)))
-        (-Real.sin (g * (r_I - r_a)) * (g * (-1))) r_a :=
-    (Real.hasDerivAt_cos (g * (r_I - r_a))).comp r_a hmulA
+        (-Real.sin (g * (r_I - r_a)) * (g * (-1))) r_a := by
+    simpa [Function.comp_def] using (Real.hasDerivAt_cos (g * (r_I - r_a))).comp r_a hmulA
   refine ⟨?_, ?_, ?_, ?_, by ring⟩
   · have hfun : (fun x => -Real.cos (g * (x - r_a))) =
         fun x => (-1 : ℝ) * Real.cos (g * (x - r_a)) := by
@@ -560,7 +560,8 @@ theorem qmmm_smearing_g0_invariance {n n_qm n_mm : ℕ}
     by_cases hni : n_e i = 0
     · rw [hni]
       ring
-    · rw [hpt i (h_shell_grid i hni)]
+    · dsimp only
+      rw [hpt i (h_shell_grid i hni)]
   have h_ion :
       (∑ I : Fin n_qm, Z I * (phi_ion2 I - alpha2)) =
         ∑ I : Fin n_qm, Z I * (phi_ion1 I - alpha1) := by
@@ -591,6 +592,7 @@ theorem qmmm_smearing_g0_invariance {n n_qm n_mm : ℕ}
         ring
       · have hs : -phi_tilde2 i - -phi_tilde1 i = -(alpha2 - alpha1) * 1 := by
           linarith [h_shell_grid i hni]
+        dsimp only
         rw [hs]
     rw [hfun, wdot_smul_right]
     ring
@@ -895,8 +897,8 @@ theorem subtractive_zero_mismatch_identity {n_Q n_M n_L : ℕ}
         (∑ l : Fin n_L,
           if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else 0) = 0 := by
       calc
-        ∑ l : Fin n_L,
-            if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else 0
+        (∑ l : Fin n_L,
+            if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else (0 : ℝ))
           = ∑ _l : Fin n_L, (0 : ℝ) := by
               apply Finset.sum_congr rfl
               intro l _
@@ -911,8 +913,8 @@ theorem subtractive_zero_mismatch_identity {n_Q n_M n_L : ℕ}
         (∑ l : Fin n_L,
           if mHost l = J then g l * (F_high_core_L l c - F_low_core_L l c) else 0) = 0 := by
       calc
-        ∑ l : Fin n_L,
-            if mHost l = J then g l * (F_high_core_L l c - F_low_core_L l c) else 0
+        (∑ l : Fin n_L,
+            if mHost l = J then g l * (F_high_core_L l c - F_low_core_L l c) else (0 : ℝ))
           = ∑ _l : Fin n_L, (0 : ℝ) := by
               apply Finset.sum_congr rfl
               intro l _
@@ -942,8 +944,8 @@ theorem subtractive_full_qm_limit {n_Q : ℕ}
         (∑ l : Fin 0,
           if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else 0) = 0 := by
       calc
-        ∑ l : Fin 0,
-            if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else 0
+        (∑ l : Fin 0,
+            if qHost l = I then (1 - g l) * (F_high_core_L l c - F_low_core_L l c) else (0 : ℝ))
           = ∑ _l : Fin 0, (0 : ℝ) := by
               apply Finset.sum_congr rfl
               intro l _

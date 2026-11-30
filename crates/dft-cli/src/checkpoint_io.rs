@@ -2689,13 +2689,21 @@ impl ReferenceContext {
         }
         let mut options = crate::run::options_for(&config, selection)?;
         let cell = config.cell()?;
-        if config.embedding.is_some() {
+        let mut input_identity_bytes = bytes.clone();
+        if let Some(emb) = &config.embedding {
             let prepared = config.prepare()?;
             let dims = config.resolved_fft_grid_dims(&prepared)?;
             let base_dir = input
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
+            for rel in [emb.rho_mm_cube.as_deref(), emb.v_pauli_cube.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                let cube_bytes = fs::read(base_dir.join(rel))?;
+                input_identity_bytes.extend(crate::run::sha256(&cube_bytes).as_bytes());
+            }
             options.embedding = config
                 .build_engine_embedding(&cell, dims, base_dir)
                 .map_err(|e| invalid(&format!("embedding: {e}")))?
@@ -2713,7 +2721,7 @@ impl ReferenceContext {
             return Err(invalid("v2 execution platform unavailable"));
         }
         let identity = ReferenceIdentity {
-            input_sha256: crate::run::sha256(&bytes),
+            input_sha256: crate::run::sha256(&input_identity_bytes),
             upf_sha256,
             binary_sha256: crate::run::sha256(&executable),
             platform: format!(

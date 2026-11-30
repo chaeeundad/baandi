@@ -84,9 +84,9 @@ By making a contribution to this project, I certify that:
   authorization.
 - Commits written by the project's AI development agents carry no
   `Signed-off-by` line (owner decision, 2026-11-30). They reach `main` only
-  through a pull request merged by the project owner, or by the orchestrating
-  agent under the owner's standing instruction after the required checks; that
-  merge is the owner's acceptance of the change. When automatic DCO checking is
+  through a pull request that only the project owner merges (owner decision,
+  2026-11-30: agents open pull requests and report checks but never merge);
+  that merge is the owner's acceptance of the change. When automatic DCO checking is
   introduced, these agent identities are exempted and listed with the check.
 
 ## Third-party code and external research

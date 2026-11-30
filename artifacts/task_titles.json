@@ -274,5 +274,6 @@
  "R4C-ORACLE": "RPA 4단계 C: cRPA 검증 — 해석해 시험, 극한 시험, RESPACK 실제 계산과 비교",
  "DFTU-DESIGN": "DFT+U 설계: Dudarev 방식 에너지·퍼텐셜·점유행렬·SCF 연결·힘/응력·Lean 증명 항목·QE 비교 계획과 작업표 2개 작성",
  "DFTU-1": "DFT+U 1단계: 원자 오비탈 투영(직교화 포함)·점유행렬·에너지·퍼텐셜을 SCF에 연결하고 결과 출력과 시험 (힘·응력 제외)",
- "DFTU-2": "DFT+U 2단계: 힘·응력, Lean 증명, QE 7.6과 NiO·MnO·FeO·ZnO·SrVO3 비교 검증"
+ "DFTU-2": "DFT+U 2단계: 힘·응력, Lean 증명, QE 7.6과 NiO·MnO·FeO·ZnO·SrVO3 비교 검증",
+"C1": "비등방 유전율의 Madelung 합산 작업량 제한"
 }

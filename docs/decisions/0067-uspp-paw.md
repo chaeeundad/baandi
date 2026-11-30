@@ -101,3 +101,14 @@ A codebase audit on `main` (`d84b637d`) identified six structural boundaries tha
 4. **PAW Broyden mixing of atomic occupancies $\rho_{ij}^I$ in S3** (design §7.5):
    - *Option A (Recommended)*: Joint Broyden mixing of `(rho(G), rho_{ij}^I)` by default (mirroring ADR 0066 DFT+U joint mixing, with positive energy-curvature metric weights and an A/B `lagged` switch).
    - *Option B*: Mix only total `rho(G)` and reconstruct `rho_{ij}^I` from the latest wavefunctions (`lagged`).
+
+## S1 status note (2026-12-01, USPP-S1, branch `orch/uspp-s1`)
+
+Implemented on synthetic data, awaiting the dev08 real-dataset sweep and
+review: native USPP/PAW UPF v2 reader (`parse_upf_any_class`, both
+`q_with_l = "T"` and `"F"` per the owner's answer to open question 2),
+named `UpfError::UnsupportedFeature` rejections, L <= 7 Bessel / L <= 6
+harmonics (new `*_extended` functions; the l <= 3 functions and their l > 3
+rejections are unchanged for NC bit identity), real-harmonic Gaunt table,
+augmentation transforms, CLI inspection and fail-closed SCF preflight. Gates
+and measured numbers: `docs/upf-support.md`, section "USPP and PAW reader".

@@ -342,3 +342,121 @@ requested functional and unchanged UPF header, plus the permission/applied
 flags in results.json and the console. It does not bypass any UPF structural
 restriction (NC, no NLCC, spin-unpolarized). Parser acceptance alone is not
 functional compatibility.
+
+## USPP and PAW reader (USPP-S1, ADR 0067)
+
+Stage S1 adds a native UPF v2 reader for ultrasoft (USPP) and PAW datasets in
+`crates/dft-upf/src/upf2.rs` (zero new crates; written from the published UPF
+v2.0.1 format description and the USPP/PAW papers only, no DFT code read).
+**SCF with USPP/PAW is not supported yet** (S2: USPP, S3: PAW): every SCF entry
+point stays fail-closed.
+
+Entry points:
+
+- `parse_upf` / `from_file` are unchanged and still read norm-conserving files
+  only; they reject every USPP/PAW file, so no engine path can run an augmented
+  dataset as if it were NC.
+- `parse_upf_any_class` / `from_file_any_class` read NC (delegated to
+  `parse_upf`, bit-identical, `class() == NormConserving`), USPP and PAW.
+  `pseudopotential_class(text)` classifies a file from its header and applies
+  the named header rejections without reading arrays.
+- `Pseudopotential::class()`, `augmentation()` (`None` iff NC) and `paw()`
+  (`Some` iff PAW). `raw()` of an augmented file is the NC-shaped subset
+  (header, mesh, local, betas, D, NLCC, PSWFC, RHOATOM) in UPF units.
+
+What is read and how (units: Ry -> Ha once for `PP_LOCAL`, `PP_DIJ`,
+`PP_AE_VLOC`, `PP_PAW/@core_energy`; Bohr kept):
+
+- Any projector count, `l <= 3`. Betas follow the NC support rule.
+- `PP_AUGMENTATION` (inside `PP_NONLOCAL`): `q_with_l`, `nqf`, `nqlc`
+  (default `2 lmax + 1`, at most 7), `shape` (PSQ, GAUSS, SINC, BESSEL; absent
+  = none), `PP_Q` (np x np), `PP_MULTIPOLES` (PAW, stored as given),
+  `PP_QFCOEF` and `PP_RINNER` (when `nqf > 0`). Augmentation functions are
+  stored r^2-weighted (Bohr^-1), so `q_ij = int Q_ij^0(r) dr`.
+- `q_with_l = "T"`: `PP_QIJL.i.j.L` for every `i <= j` and every allowed
+  `L = |l_i-l_j| .. l_i+l_j` step 2 (missing or forbidden channels are errors).
+  `q_with_l = "F"`: `PP_QIJ.i.j` copied into every allowed L. Both then apply,
+  when `nqf > 0` and `r_inner[L] > 0`, the inner replacement
+  `Q_ij^L(r) = r^(L+2) sum_k c_k r^(2k)` for `r < r_inner[L]` with
+  `c_k = PP_QFCOEF[k + nqf (L + nqlc (i + np j))]` (zero-based; the Fortran
+  order of `qfcoef(nqf, nqlc, np, np)`). Downstream code sees one uniform
+  L-resolved list `qfuncl` either way. `max_inner_join_defect` reports the jump
+  between the polynomial and the file function at the first point
+  `r >= r_inner`; a large value on a real file would point to a different
+  coefficient layout (checked in the dev08 sweep).
+- PAW: `PP_FULL_WFC` (`PP_AEWFC.i`, `PP_PSWFC.i`, one per projector),
+  `PP_PAW` (`paw_data_format`, `core_energy`, `PP_OCCUPATIONS`,
+  `PP_AE_NLCC` or alias `PP_AE_RHO_ATC` = AE core density n_c(r) in Bohr^-3,
+  `PP_AE_VLOC` or alias `PP_AEVLOC`, `PP_PS_RHO_ATC` as an alias of `PP_NLCC`),
+  `PP_AUGMENTATION/@cutoff_r` (alias `raug`), `@cutoff_r_index` (alias
+  `iraug`), `@l_max_aug`. `ae_core_charge = 4 pi int r^2 n_c dr` is reported
+  (not validated; to be compared with Z - Z_val on real files on dev08).
+- Ultrasoft files with `has_wfc` keep `PP_FULL_WFC` in
+  `AugmentationData::full_wavefunctions`.
+
+Validation (named tolerances in `dft_upf`): `PP_DIJ` (Ha) and `PP_Q` symmetric
+within 1e-12, zero between different l; `|q_ij - int Q_ij^0 dr| <= 1e-5`
+(`max_q_integral_defect`); PAW `max |AE_i - PS_i|` beyond `cutoff_r`
+`<= 1e-5` Bohr^-1/2 and `|int_0^{r(iraug)} (AE AE - PS PS) dr - q_ij| <= 1e-4`;
+header class flags consistent with the sections (NC: no augmentation; USPP:
+`pseudo_type` US/USPP, `is_ultrasoft`, not `is_paw`, `PP_AUGMENTATION`, no
+`PP_PAW`; PAW: `pseudo_type` PAW, `is_paw`, `PP_AUGMENTATION`, `PP_PAW`,
+`PP_FULL_WFC`), else `UpfError::Invalid`.
+
+Named rejections (`UpfError::UnsupportedFeature`, stable `code()`): UPF v1 or
+another version (`upf_version`), `has_so` / `PP_SPIN_ORB` (`spin_orbit`),
+`relativistic = "full"` / `PP_AEWFC_REL.*` (`fully_relativistic`), `has_gipaw`
+/ `PP_GIPAW` (`gipaw`), `paw_as_gipaw`, `is_coulomb` (`bare_coulomb`),
+projector `l > 3` (`projector_l`), unknown `shape` (`augmentation_shape`),
+explicit non-nominal `units` (`units`), and any section the reader does not
+interpret (`section`, fail closed rather than skipped).
+
+Radial primitives (`dft_upf::radial`, `dft_upf::gaunt`): the l <= 3 functions
+(`spherical_bessel`, `real_spherical_harmonic(s_upto)`, `projector_transform`)
+are unchanged, including their l > 3 rejections. New: `spherical_bessel_extended`
+/ `spherical_bessel_upto` (L <= 7; power series below x = L + 4, upward
+recurrence above; bit-identical to `spherical_bessel` for L <= 3),
+`spherical_bessel_derivative` (L <= 6), `real_spherical_harmonic_extended` /
+`real_spherical_harmonics_extended_upto` (L <= 6, same phase convention,
+bit-identical for l <= 3), `real_spherical_harmonic_gradient` (solid-harmonic
+polynomials), `augmentation_transform` `4 pi int Q(r) j_L(qr) dr` and its slope
+`4 pi int r Q(r) j_L'(qr) dr`, and the real-harmonic Gaunt table
+`gaunt::real_gaunt` (l1, l2 <= 3, L <= 6; 16-point Gauss-Legendre x 32-point
+trapezoid, exact for the degree-12 integrands; |G| < 1e-14 pruned).
+
+Known limit (kept for bit identity): the l <= 3 harmonic forms sin(theta) as
+sqrt((1-z)(1+z)) and loses about 1e-16/sin(theta) absolute accuracy near the
+poles (measured 1.8e-9 at sin(theta) = 1e-9). The extended l >= 4 harmonics use
+hypot(x, y)/|q| and have no such loss. Lattice G vectors lie either on an axis
+(exact) or at sin(theta) >= 1/n_max.
+
+Gates (USPP-S1, measured on synthetic data, Mac, 2026-12-01):
+
+| Gate | Cap | Measured |
+| --- | --- | --- |
+| Synthetic USPP T, USPP F (nqf = 8), PAW vs `scripts/oracles/parse_uspp_paw_upf.py` | 1e-14 rel | 0 (all arrays, scalars, energies) |
+| Monopole `|q_ij - int Q_ij^0 dr|`, synthetic meshes | 1e-11 | 7.4e-13 (USPP), 2.9e-13 (PAW) |
+| `j_L`, L <= 7, x in [0, 200], 6256 values vs `check_bessel_gaunt.py` | 1e-14 | 5.1e-15 |
+| `Y_LM`, L <= 6, 3626 values | 1e-14 | 2.2e-15 (l <= 3 near-pole exception above) |
+| Gaunt, l1, l2 <= 3, L <= 6, 12544 entries (708 nonzero) | 1e-14 | 1.3e-15 |
+
+Tests: `crates/dft-upf/tests/uspp_paw_parser.rs`,
+`crates/dft-upf/tests/radial_high_l_and_gaunt.rs`,
+`crates/dft-cli/tests/inspect_uspp_paw.rs`,
+`python3 -I scripts/tests/test_uspp_paw_oracles.py`.
+
+CLI: `inspect-upf --json` adds `uspp_paw` (class, projector count and l,
+`q_with_l`, `nqf`, `nqlc`, max augmentation L, shape, `max_q_integral_defect`,
+`max_inner_join_defect`, and for PAW `raug_bohr`, `iraug`, `lmax_aug`,
+`core_energy_ha`, `ae_core_charge_electrons`, tail/charge/multipole defects) or
+`uspp_paw_rejection` (`code`, reason); `supported_by_engine` stays false and
+the blocker names the stage. `validate`, `run` and `explain` fail with
+"<class> pseudopotential read by the USPP-S1 reader; SCF with <class> is not
+supported until stage S2/S3 (ADR 0067)". The text form of `inspect-upf` prints
+that blocker and then exits nonzero (its NC summary lives in `main.rs`,
+outside the S1 ticket).
+
+Real-dataset sweep (dev08, files never committed): `BAANDI_UPF_SWEEP_DIR=<dir>
+cargo test --release -p dft-upf --test uspp_paw_parser -- --ignored
+--nocapture real_dataset_sweep` prints one line per file (SHA-256, class,
+defects, agreement with the Python oracle) and fails on any disagreement.

@@ -1,5 +1,9 @@
 TASK_ID: USPP-S1
-STATUS: design written 2026-11-30 (Issue #82, stage S0); implementation waits for owner approval of ADR 0067 (Proposed).
+STATUS: design written 2026-11-30 (Issue #82, stage S0). Implemented 2026-12-01 on branch `orch/uspp-s1` (Issue #104) with Q2 = Option A (both `q_with_l` dialects); synthetic and oracle gates PASS (numbers in `docs/upf-support.md`, "USPP and PAW reader"); dev08 real-dataset sweep and dev08 full gate pending.
+IMPLEMENTATION NOTES (2026-12-01):
+- Contract conflict resolved in favour of NC bit identity: existing tests assert that `spherical_bessel(4, ..)`, `real_spherical_harmonics_upto(4, ..)` and `projector_transform(.., 4, ..)` are rejected, so those l <= 3 functions are unchanged; the high-L versions are new functions (`spherical_bessel_extended`, `spherical_bessel_upto`, `spherical_bessel_derivative`, `real_spherical_harmonic_extended`, `real_spherical_harmonics_extended_upto`, `real_spherical_harmonic_gradient`), bit-identical to the old ones for l <= 3.
+- `parse_upf` stays NC-only (fail closed for every engine entry point outside OWNED_FILES); the augmented reader is `parse_upf_any_class`.
+- Named rejections are `UpfError::UnsupportedFeature(UnsupportedFeature::*)` with stable `code()` strings shared with the Python oracle.
 DESIGN: `docs/roadmap/uspp-paw-design.md` sections 1–3, 11.1; ADR `docs/decisions/0067-uspp-paw.md` decisions 1–3.
 
 GOAL: Implement native UPF v2 USPP and PAW parsing in `dft-upf` (zero new crate dependencies), extend radial transforms and real spherical harmonics up to $L \le 6$ ($j_L$ up to $L = 7$ for derivatives) plus real-harmonic Gaunt coefficient tables, update `baandi inspect-upf` / `pseudo.rs` to report USPP/PAW metadata cleanly while keeping SCF fail-closed until S2, and validate against an independent Python UPF reader and real GBRV / PSlibrary / PseudoDojo-PAW files on `dev08` (never committed).

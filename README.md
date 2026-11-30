@@ -562,6 +562,26 @@ The total E_c therefore differs by the q = 0 term alone. It is a convention that
 
 Difference x N_q tends to about -0.33 Ha/cell, so the remaining difference falls as 1/N_q: a pure q = 0 convention (the 6x6x6 and 8x8x8 ABINIT q = 0 terms are inferred as total minus BAANDI's finite-q part). ABINIT's frequency grid (nfreqim 16/32/64) changes its E_c by less than 0.001 meV/atom (Si, 6 Ha). BAANDI-only: MPI ranks 2/4/8 against 1 give E_c within 1.0e-13 Ha (gate 1e-09 Ha; Si.pz-vbc, 4 Ha, 4x4x4). Not yet checked: extrapolated-cutoff values, molecules and spin cases (later R3 items). Conventions: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
 
+### Electrostatic QM/MM and DFT-CES(2) embedding (Track C, ADR 0064)
+
+Driver: reference (production mpi+mkl release build) (merged PR #39, commit `eed057fd`, plus independent physics/cube/link-atom oracles in PR #46). Real-pseudopotential benchmark: `H2O` in a 12 Bohr cubic box, PBE (PseudoDojo NC-SR v0.4 PBE standard (O.upf, H.upf; external, not committed)), 80 Ry, 72x72x72 FFT grid, Gamma, `standard_threshold_ha = 1e-11`, MPI `np=1` and `np=4`, central finite-difference step `dh = 2e-03` Bohr.
+
+![QM/MM and DFT-CES(2) validation errors](docs/img/qmmm-validation.svg)
+
+| Suite / check | Measured result | Acceptance gate | Status |
+|---|---|---|---|
+| Suite A: off-path pure PBE `H2O` vs `main` (`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr; stray keys `False` | `< 1e-12` / `False` | pass |
+| Suite B: QM/MM TIP3P-like water embedding energy (`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | finite, additive ledger | pass |
+| Suite B: QM/MM MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | pass |
+| Suite B: QM/MM central FD forces (QM `O_x` / smeared MM `O_x` / point MM `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | pass |
+| Suite B: global momentum conservation `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr (pure PBE `main` egg-box 3.36e-05; >99.97% cancellation of 0.1377 Ha/Bohr coupling) | matches egg-box baseline | pass |
+| Suite C: DFT-CES(2) 3D grid (`rho_mm.cube` + `v_pauli.cube`) Pauli / total shift | `pauli_ha` = +0.004488 Ha (> 0) / total = -0.008383 Ha | `pauli_ha > 0` | pass |
+| Suite C: DFT-CES(2) MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | pass |
+| Suite C: DFT-CES(2) QM `O_x` central FD force & `electrostatic_potential.cube` mean | 6.33e-07 Ha/Bohr; `|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | pass |
+| L1–L3 & independent oracles (Lean 4 / unit / SCF / CLI / Python / PR #46) | 21 Lean 4 theorems (80 axioms total), 8 unit, 6 SCF, 4 CLI, 8 Python (+1 optional ASE), 3 oracle suites (`SubtractiveQMMM |sum F|` = 2.22e-16) | all pass, 0 `sorry` | pass |
+
+Scope and limits: Internal numerical verification (central finite differences, MPI rank parity, Lean 4 algebraic proofs, and independent physics/cube/link-atom oracles). No energy comparison against an external QM/MM or DFT-CES code or against experiment yet. Rejected on solvation, grand-canonical, symmetry!=off, stress, and strict-oracle paths. See [stored evidence](tests/reference/embedding/validation.json) and [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md).
+
 Other verified results: PBE (xcx) matches the published closed forms to 2e-16 Ha and the LDA path is unchanged bit for bit; k-point engine at Gamma reproduces the previous density bit for bit; unit conversion through `uom` and arithmetic input expressions leave the real-Si density bit-identical; fast gates (`scripts/check.sh`) and the Python regression tests pass. Results are added here after each verified implementation.
 
 <!-- validation:end -->

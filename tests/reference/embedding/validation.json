@@ -1,0 +1,73 @@
+{
+  "schema": "embedding-validation-1",
+  "date": "2026-11-30",
+  "adr": "docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md",
+  "commit": "eed057fd",
+  "pr_implementation": 39,
+  "pr_oracles": 46,
+  "driver": "reference (production mpi+mkl release build)",
+  "system": {
+    "molecule": "H2O",
+    "cell_bohr": [12.0, 12.0, 12.0],
+    "functional": "PBE",
+    "pseudopotentials": "PseudoDojo NC-SR v0.4 PBE standard (O.upf, H.upf; external, not committed)",
+    "ecutwfc_ry": 80.0,
+    "fft_grid": [72, 72, 72],
+    "kpoints": "Gamma",
+    "standard_threshold_ha": 1e-11,
+    "mpi_ranks": [1, 4],
+    "fd_step_bohr": 2e-3
+  },
+  "suite_a_off_path": {
+    "e_main_ha": -17.716425742270,
+    "delta_e_ha": 0.0,
+    "max_delta_f_ha_per_bohr": 0.0,
+    "stray_embedding_keys": false,
+    "pure_pbe_eggbox_net_force_ha_per_bohr": 3.361e-5
+  },
+  "suite_b_electrostatic_qmmm": {
+    "mm_model": "charge-neutral TIP3P-like MM water (smeared O sigma=0.5 Bohr q=-0.834 e; point H sigma=0.0 Bohr q=+0.417 e x2)",
+    "e_qmmm_ha": -17.727191718196,
+    "e_el_mm_ha": 0.13518475530029203,
+    "e_ion_mm_ha": -0.14750935309638172,
+    "e_pauli_ha": 0.0,
+    "e_embedding_total_ha": -0.012324597796089687,
+    "mpi_delta_e_ha": 6.182e-13,
+    "mpi_max_delta_f_qm_ha_per_bohr": 1.295e-13,
+    "mpi_max_delta_f_mm_ha_per_bohr": 3.247e-15,
+    "fd_qm_o_x_err_ha_per_bohr": 7.037e-7,
+    "fd_mm_o_smeared_x_err_ha_per_bohr": 7.224e-9,
+    "fd_mm_h_point_x_err_ha_per_bohr": 5.715e-9,
+    "coupling_force_norm_ha_per_bohr": 0.1377,
+    "newton3_net_force_ha_per_bohr": 3.600e-5,
+    "fd_gate_ha_per_bohr": 1e-6,
+    "mpi_gate_ha": 1e-11
+  },
+  "suite_c_dft_ces2": {
+    "grid_model": "smooth zero-mean rho_mm.cube + positive Gaussian v_pauli.cube (72x72x72) + exported zero-mean electrostatic_potential.cube",
+    "e_ces_ha": -17.722901175223,
+    "e_el_mm_ha": 0.13463751364307122,
+    "e_ion_mm_ha": -0.14750909485954716,
+    "e_pauli_ha": 0.004488208798152096,
+    "e_embedding_total_ha": -0.008383372418323844,
+    "mpi_delta_e_ha": 6.644e-13,
+    "mpi_max_delta_f_qm_ha_per_bohr": 2.115e-13,
+    "mpi_max_delta_phi_cube_ha_per_e": 3.180e-13,
+    "fd_qm_o_x_err_ha_per_bohr": 6.332e-7,
+    "phi_qm_cube_abs_mean_ha_per_e": 2.417e-15,
+    "fd_gate_ha_per_bohr": 1e-6,
+    "phi_mean_gate_ha_per_e": 1e-11
+  },
+  "automated_and_formal": {
+    "lean4_embedding_theorems": 21,
+    "lean4_total_axioms_checked": 80,
+    "dft_physics_unit_passed": 8,
+    "dft_engine_scf_passed": 6,
+    "dft_cli_integration_passed": 4,
+    "python_qmmm_passed": 8,
+    "python_qmmm_ase_optional_skipped": 1,
+    "independent_oracle_suites_merged": 3,
+    "subtractive_qmmlip_net_force": 2.22e-16
+  },
+  "limits": "Internal numerical verification (central finite differences, MPI rank parity, Lean 4 algebraic proofs, and independent physics/cube/link-atom oracles). No energy comparison against an external QM/MM or DFT-CES code or against experiment yet. Rejected on solvation, grand-canonical, symmetry!=off, stress, and strict-oracle paths."
+}

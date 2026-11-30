@@ -1,0 +1,523 @@
+{
+ "schema": "baandi-acwf-pseudo-hints-1",
+ "dataset": "PseudoDojo NC-SR v0.4 PBE standard (UPF file names <Element>.upf in nc-sr-04_pbe_standard_upf.tgz)",
+ "unit": "Ha (multiply by 2 for ecutwfc_ry)",
+ "source": {
+  "url": "https://raw.githubusercontent.com/abinit/pseudo_dojo/4048962957711c04281ffe6c2bd2c96f0f7110aa/pseudo_dojo/pseudos/ONCVPSP-PBE-PDv0.4/standard.djson",
+  "repository_commit": "4048962957711c04281ffe6c2bd2c96f0f7110aa",
+  "sha256": "c22539521bd9b6ec0859eb53ab9948fd095d6e695437a4f6f1b1cd27fb080f26",
+  "license": "CC-BY-4.0 (PseudoDojo project, https://github.com/abinit/pseudo_dojo#license); numbers extracted with attribution",
+  "extracted": "2026-11-30, fields pseudos_metadata.<el>.hints.{low,normal,high}.ecut, basename and Z_val; no other content"
+ },
+ "upf_archive": {
+  "url": "http://www.pseudo-dojo.org/pseudos/nc-sr-04_pbe_standard_upf.tgz",
+  "sha256": "603d7f07d364b60b321aa5c8eb0ae809aab339c3e884e4b62f31c35370991067",
+  "note": "sha256 of the copy used by this project since 2026-11 (docs/data/nc-datasets.json lists per-file hashes for O, Ni, Al, Mg, Si)"
+ },
+ "elements": {
+  "H": {
+   "z_valence": 1.0,
+   "psp8_basename": "H.psp8",
+   "low": 32.0,
+   "normal": 36.0,
+   "high": 42.0
+  },
+  "He": {
+   "z_valence": 2.0,
+   "psp8_basename": "He.psp8",
+   "low": 39.0,
+   "normal": 45.0,
+   "high": 49.0
+  },
+  "Li": {
+   "z_valence": 3.0,
+   "psp8_basename": "Li-s.psp8",
+   "low": 33.0,
+   "normal": 37.0,
+   "high": 41.0
+  },
+  "Be": {
+   "z_valence": 4.0,
+   "psp8_basename": "Be-s.psp8",
+   "low": 38.0,
+   "normal": 44.0,
+   "high": 50.0
+  },
+  "B": {
+   "z_valence": 3.0,
+   "psp8_basename": "B.psp8",
+   "low": 34.0,
+   "normal": 38.0,
+   "high": 44.0
+  },
+  "C": {
+   "z_valence": 4.0,
+   "psp8_basename": "C.psp8",
+   "low": 37.0,
+   "normal": 41.0,
+   "high": 45.0
+  },
+  "N": {
+   "z_valence": 5.0,
+   "psp8_basename": "N.psp8",
+   "low": 36.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "O": {
+   "z_valence": 6.0,
+   "psp8_basename": "O.psp8",
+   "low": 36.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "F": {
+   "z_valence": 7.0,
+   "psp8_basename": "F.psp8",
+   "low": 36.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Ne": {
+   "z_valence": 8.0,
+   "psp8_basename": "Ne.psp8",
+   "low": 30.0,
+   "normal": 34.0,
+   "high": 40.0
+  },
+  "Na": {
+   "z_valence": 9.0,
+   "psp8_basename": "Na-sp.psp8",
+   "low": 38.0,
+   "normal": 44.0,
+   "high": 48.0
+  },
+  "Mg": {
+   "z_valence": 10.0,
+   "psp8_basename": "Mg-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Al": {
+   "z_valence": 3.0,
+   "psp8_basename": "Al.psp8",
+   "low": 16.0,
+   "normal": 20.0,
+   "high": 26.0
+  },
+  "Si": {
+   "z_valence": 4.0,
+   "psp8_basename": "Si.psp8",
+   "low": 14.0,
+   "normal": 18.0,
+   "high": 24.0
+  },
+  "P": {
+   "z_valence": 5.0,
+   "psp8_basename": "P.psp8",
+   "low": 18.0,
+   "normal": 22.0,
+   "high": 28.0
+  },
+  "S": {
+   "z_valence": 6.0,
+   "psp8_basename": "S.psp8",
+   "low": 20.0,
+   "normal": 26.0,
+   "high": 32.0
+  },
+  "Cl": {
+   "z_valence": 7.0,
+   "psp8_basename": "Cl.psp8",
+   "low": 25.0,
+   "normal": 29.0,
+   "high": 33.0
+  },
+  "Ar": {
+   "z_valence": 8.0,
+   "psp8_basename": "Ar.psp8",
+   "low": 29.0,
+   "normal": 33.0,
+   "high": 37.0
+  },
+  "K": {
+   "z_valence": 9.0,
+   "psp8_basename": "K-sp.psp8",
+   "low": 33.0,
+   "normal": 37.0,
+   "high": 43.0
+  },
+  "Ca": {
+   "z_valence": 10.0,
+   "psp8_basename": "Ca-sp.psp8",
+   "low": 28.0,
+   "normal": 34.0,
+   "high": 38.0
+  },
+  "Sc": {
+   "z_valence": 11.0,
+   "psp8_basename": "Sc-sp.psp8",
+   "low": 35.0,
+   "normal": 39.0,
+   "high": 45.0
+  },
+  "Ti": {
+   "z_valence": 12.0,
+   "psp8_basename": "Ti-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 46.0
+  },
+  "V": {
+   "z_valence": 13.0,
+   "psp8_basename": "V-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Cr": {
+   "z_valence": 14.0,
+   "psp8_basename": "Cr-sp.psp8",
+   "low": 43.0,
+   "normal": 47.0,
+   "high": 55.0
+  },
+  "Mn": {
+   "z_valence": 15.0,
+   "psp8_basename": "Mn-sp.psp8",
+   "low": 42.0,
+   "normal": 48.0,
+   "high": 54.0
+  },
+  "Fe": {
+   "z_valence": 16.0,
+   "psp8_basename": "Fe-sp.psp8",
+   "low": 41.0,
+   "normal": 45.0,
+   "high": 53.0
+  },
+  "Co": {
+   "z_valence": 17.0,
+   "psp8_basename": "Co-sp.psp8",
+   "low": 42.0,
+   "normal": 48.0,
+   "high": 54.0
+  },
+  "Ni": {
+   "z_valence": 18.0,
+   "psp8_basename": "Ni-sp.psp8",
+   "low": 45.0,
+   "normal": 49.0,
+   "high": 55.0
+  },
+  "Cu": {
+   "z_valence": 19.0,
+   "psp8_basename": "Cu-sp.psp8",
+   "low": 42.0,
+   "normal": 46.0,
+   "high": 52.0
+  },
+  "Zn": {
+   "z_valence": 20.0,
+   "psp8_basename": "Zn-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Ga": {
+   "z_valence": 13.0,
+   "psp8_basename": "Ga-d.psp8",
+   "low": 36.0,
+   "normal": 40.0,
+   "high": 46.0
+  },
+  "Ge": {
+   "z_valence": 14.0,
+   "psp8_basename": "Ge-d.psp8",
+   "low": 35.0,
+   "normal": 39.0,
+   "high": 45.0
+  },
+  "As": {
+   "z_valence": 15.0,
+   "psp8_basename": "As-d.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Se": {
+   "z_valence": 16.0,
+   "psp8_basename": "Se-d.psp8",
+   "low": 39.0,
+   "normal": 43.0,
+   "high": 49.0
+  },
+  "Br": {
+   "z_valence": 7.0,
+   "psp8_basename": "Br.psp8",
+   "low": 19.0,
+   "normal": 23.0,
+   "high": 29.0
+  },
+  "Kr": {
+   "z_valence": 8.0,
+   "psp8_basename": "Kr.psp8",
+   "low": 22.0,
+   "normal": 26.0,
+   "high": 34.0
+  },
+  "Rb": {
+   "z_valence": 9.0,
+   "psp8_basename": "Rb-sp.psp8",
+   "low": 19.0,
+   "normal": 23.0,
+   "high": 29.0
+  },
+  "Sr": {
+   "z_valence": 10.0,
+   "psp8_basename": "Sr-sp.psp8",
+   "low": 28.0,
+   "normal": 34.0,
+   "high": 40.0
+  },
+  "Y": {
+   "z_valence": 11.0,
+   "psp8_basename": "Y-sp.psp8",
+   "low": 30.0,
+   "normal": 36.0,
+   "high": 42.0
+  },
+  "Zr": {
+   "z_valence": 12.0,
+   "psp8_basename": "Zr-sp.psp8",
+   "low": 29.0,
+   "normal": 33.0,
+   "high": 49.0
+  },
+  "Nb": {
+   "z_valence": 13.0,
+   "psp8_basename": "Nb-sp.psp8",
+   "low": 37.0,
+   "normal": 41.0,
+   "high": 49.0
+  },
+  "Mo": {
+   "z_valence": 14.0,
+   "psp8_basename": "Mo-sp.psp8",
+   "low": 36.0,
+   "normal": 40.0,
+   "high": 46.0
+  },
+  "Tc": {
+   "z_valence": 15.0,
+   "psp8_basename": "Tc-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 48.0
+  },
+  "Ru": {
+   "z_valence": 16.0,
+   "psp8_basename": "Ru-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 50.0
+  },
+  "Rh": {
+   "z_valence": 17.0,
+   "psp8_basename": "Rh-sp.psp8",
+   "low": 40.0,
+   "normal": 44.0,
+   "high": 50.0
+  },
+  "Pd": {
+   "z_valence": 18.0,
+   "psp8_basename": "Pd-sp.psp8",
+   "low": 37.0,
+   "normal": 41.0,
+   "high": 49.0
+  },
+  "Ag": {
+   "z_valence": 19.0,
+   "psp8_basename": "Ag-sp.psp8",
+   "low": 37.0,
+   "normal": 41.0,
+   "high": 47.0
+  },
+  "Cd": {
+   "z_valence": 20.0,
+   "psp8_basename": "Cd-sp.psp8",
+   "low": 47.0,
+   "normal": 51.0,
+   "high": 57.0
+  },
+  "In": {
+   "z_valence": 13.0,
+   "psp8_basename": "In-d.psp8",
+   "low": 31.0,
+   "normal": 35.0,
+   "high": 41.0
+  },
+  "Sn": {
+   "z_valence": 14.0,
+   "psp8_basename": "Sn-d.psp8",
+   "low": 32.0,
+   "normal": 36.0,
+   "high": 42.0
+  },
+  "Sb": {
+   "z_valence": 15.0,
+   "psp8_basename": "Sb-d.psp8",
+   "low": 36.0,
+   "normal": 40.0,
+   "high": 44.0
+  },
+  "Te": {
+   "z_valence": 16.0,
+   "psp8_basename": "Te-d.psp8",
+   "low": 34.0,
+   "normal": 40.0,
+   "high": 46.0
+  },
+  "I": {
+   "z_valence": 7.0,
+   "psp8_basename": "I.psp8",
+   "low": 31.0,
+   "normal": 35.0,
+   "high": 41.0
+  },
+  "Xe": {
+   "z_valence": 8.0,
+   "psp8_basename": "Xe.psp8",
+   "low": 28.0,
+   "normal": 34.0,
+   "high": 42.0
+  },
+  "Cs": {
+   "z_valence": 9.0,
+   "psp8_basename": "Cs-sp.psp8",
+   "low": 19.0,
+   "normal": 25.0,
+   "high": 29.0
+  },
+  "Ba": {
+   "z_valence": 10.0,
+   "psp8_basename": "Ba-sp.psp8",
+   "low": 18.0,
+   "normal": 22.0,
+   "high": 28.0
+  },
+  "La": {
+   "z_valence": 11.0,
+   "psp8_basename": "La-sp.psp8",
+   "low": 50.0,
+   "normal": 55.0,
+   "high": 65.0
+  },
+  "Lu": {
+   "z_valence": 25.0,
+   "psp8_basename": "Lu-fsp.psp8",
+   "low": 46.0,
+   "normal": 50.0,
+   "high": 58.0
+  },
+  "Hf": {
+   "z_valence": 12.0,
+   "psp8_basename": "Hf-sp.psp8",
+   "low": 25.0,
+   "normal": 29.0,
+   "high": 35.0
+  },
+  "Ta": {
+   "z_valence": 13.0,
+   "psp8_basename": "Ta-sp.psp8",
+   "low": 25.0,
+   "normal": 29.0,
+   "high": 35.0
+  },
+  "W": {
+   "z_valence": 14.0,
+   "psp8_basename": "W-sp.psp8",
+   "low": 31.0,
+   "normal": 37.0,
+   "high": 41.0
+  },
+  "Re": {
+   "z_valence": 15.0,
+   "psp8_basename": "Re-sp.psp8",
+   "low": 30.0,
+   "normal": 36.0,
+   "high": 42.0
+  },
+  "Os": {
+   "z_valence": 16.0,
+   "psp8_basename": "Os-sp.psp8",
+   "low": 33.0,
+   "normal": 37.0,
+   "high": 43.0
+  },
+  "Ir": {
+   "z_valence": 17.0,
+   "psp8_basename": "Ir-sp.psp8",
+   "low": 30.0,
+   "normal": 34.0,
+   "high": 40.0
+  },
+  "Pt": {
+   "z_valence": 18.0,
+   "psp8_basename": "Pt-sp.psp8",
+   "low": 38.0,
+   "normal": 42.0,
+   "high": 50.0
+  },
+  "Au": {
+   "z_valence": 19.0,
+   "psp8_basename": "Au-sp.psp8",
+   "low": 32.0,
+   "normal": 38.0,
+   "high": 44.0
+  },
+  "Hg": {
+   "z_valence": 20.0,
+   "psp8_basename": "Hg-sp.psp8",
+   "low": 29.0,
+   "normal": 33.0,
+   "high": 39.0
+  },
+  "Tl": {
+   "z_valence": 13.0,
+   "psp8_basename": "Tl-d.psp8",
+   "low": 27.0,
+   "normal": 31.0,
+   "high": 37.0
+  },
+  "Pb": {
+   "z_valence": 14.0,
+   "psp8_basename": "Pb-d.psp8",
+   "low": 24.0,
+   "normal": 28.0,
+   "high": 34.0
+  },
+  "Bi": {
+   "z_valence": 15.0,
+   "psp8_basename": "Bi-d.psp8",
+   "low": 29.0,
+   "normal": 33.0,
+   "high": 37.0
+  },
+  "Po": {
+   "z_valence": 16.0,
+   "psp8_basename": "Po-d.psp8",
+   "low": 28.0,
+   "normal": 32.0,
+   "high": 38.0
+  },
+  "Rn": {
+   "z_valence": 18.0,
+   "psp8_basename": "Rn-d.psp8",
+   "low": 32.0,
+   "normal": 36.0,
+   "high": 42.0
+  }
+ }
+}

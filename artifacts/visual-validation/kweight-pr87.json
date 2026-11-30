@@ -1,0 +1,363 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] #87 Occupations: pairwise sum in the k-weight normalization check",
+ "scope": "The preflight check |sum(w) - 1| <= 1e-14 on the irreducible k weights. The old forward (naive) f64 sum rejected exact weights of large reduced meshes (ACWF smoke, 34^3); the fix sums pairwise. Independent dev08 script: irreducible weights of Gamma-centred n^3 meshes under the full cubic group plus time reversal.",
+ "limits": "Old-check values are signed forward-sum errors per n (dev08 independent script, relayed by claude-main); the new-check value is the worst over n = 34, 36, 46, 52, 55 and 24 summation orders, not a per-n number. The gate table holds the NEW check and the post-fix probes only; the old check (FAIL at n = 34, 46) is shown side by side below and is not counted in the verdicts. Probe energies have no reference value (the old build stopped before the first SCF map).",
+ "provenance": {
+  "engine_sha": "b31603cf04f4d63d0bc46e85dba374dbe6796aac",
+  "author": "claude-main; gate by dev08 session",
+  "command": "cargo test -p dft-physics -- occupations; baandi run (ACWF Al-FCC / Si-Diamond 0.94, kgrid 34^3)",
+  "backend": "dev08 x86_64, release mpi,mkl",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143",
+   "https://github.com/chaeeundad/baandi/blob/main/crates/dft-physics/src/occupations.rs"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "NEW pairwise sum: worst |sum(w) - 1| over n = 34, 36, 46, 52, 55 and 24 summation orders",
+   "unit": "abs",
+   "error": 2.2e-16,
+   "tolerance": 1e-14,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143"
+  },
+  {
+   "name": "Probe Al-FCC 0.94, 34^3 (1059 k), np 1: exit code (before fix: occupations.layout error)",
+   "unit": "rc",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143"
+  },
+  {
+   "name": "Probe Si-Diamond 0.94, 34^3 (1059 k), np 8: exit code (before fix: same error)",
+   "unit": "rc",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143"
+  },
+  {
+   "name": "Identity runs si32 / si8 / si64 / GaAs, MPI 8: differing energy or density bits",
+   "unit": "cases",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143"
+  },
+  {
+   "name": "dev08 scripts/check.sh full: failed tests (1248 passed, 249 ignored)",
+   "unit": "tests",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/87#issuecomment-7276753143"
+  }
+ ],
+ "views": [
+  {
+   "type": "bars",
+   "title": "Old vs new: |sum(w) - 1| per mesh (log scale)",
+   "note": "Exact zero (n = 32, old) is printed without a bar. The new value is one worst-case bound for all five meshes.",
+   "unit": "abs",
+   "scale": "log",
+   "min": 1e-17,
+   "max": 1e-13,
+   "threshold": {
+    "value": 1e-14,
+    "label": "check 1e-14"
+   },
+   "series": [
+    "old forward sum |error|",
+    "new pairwise sum, worst bound"
+   ],
+   "groups": {
+    "old and new": [
+     {
+      "label": "n = 12",
+      "value": 4.4e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 13",
+      "value": 2.2e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 22",
+      "value": 2e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 24",
+      "value": 3.3e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 26",
+      "value": 8.9e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 30",
+      "value": 1.3e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 32",
+      "value": 0.0,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 34",
+      "value": 1.68e-14,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 36",
+      "value": 5.1e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 46",
+      "value": 1.77e-14,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 34",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 36",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 46",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 52",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 55",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     }
+    ],
+    "old forward sum only": [
+     {
+      "label": "n = 12",
+      "value": 4.4e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 13",
+      "value": 2.2e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 22",
+      "value": 2e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 24",
+      "value": 3.3e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 26",
+      "value": 8.9e-16,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 30",
+      "value": 1.3e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 32",
+      "value": 0.0,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 34",
+      "value": 1.68e-14,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 36",
+      "value": 5.1e-15,
+      "series": "old forward sum |error|"
+     },
+     {
+      "label": "n = 46",
+      "value": 1.77e-14,
+      "series": "old forward sum |error|"
+     }
+    ],
+    "new pairwise only": [
+     {
+      "label": "n = 34",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 36",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 46",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 52",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     },
+     {
+      "label": "n = 55",
+      "value": 2.2e-16,
+      "series": "new pairwise sum, worst bound"
+     }
+    ]
+   }
+  },
+  {
+   "type": "table",
+   "title": "Side by side: old forward sum vs new pairwise sum",
+   "columns": [
+    "mesh",
+    "old signed error",
+    "old check",
+    "new pairwise",
+    "new check"
+   ],
+   "rows": [
+    [
+     "12^3",
+     "-4.40e-16",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "13^3",
+     "-2.20e-16",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "22^3",
+     "-2.00e-15",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "24^3",
+     "-3.30e-16",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "26^3",
+     "-8.90e-16",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "30^3",
+     "-1.30e-15",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "32^3",
+     "0",
+     "pass",
+     "not listed separately",
+     "-"
+    ],
+    [
+     "34^3",
+     "-1.68e-14",
+     "FAIL",
+     "<= 2.2e-16 (worst over 24 orders)",
+     "pass"
+    ],
+    [
+     "36^3",
+     "-5.10e-15",
+     "pass",
+     "<= 2.2e-16 (worst over 24 orders)",
+     "pass"
+    ],
+    [
+     "46^3",
+     "-1.77e-14",
+     "FAIL",
+     "<= 2.2e-16 (worst over 24 orders)",
+     "pass"
+    ],
+    [
+     "52^3",
+     "not recorded per n",
+     "abs",
+     "<= 2.2e-16 (worst over 24 orders)",
+     "pass"
+    ],
+    [
+     "55^3",
+     "not recorded per n",
+     "abs",
+     "<= 2.2e-16 (worst over 24 orders)",
+     "pass"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "title": "Probes after the fix (dev08)",
+   "columns": [
+    "case",
+    "ranks",
+    "result",
+    "SCF maps",
+    "E (Ha)",
+    "F (Ha)"
+   ],
+   "rows": [
+    [
+     "Al-FCC 0.94, 34^3 (1059 k)",
+     "np 1",
+     "rc 0, verified first attempt",
+     "6",
+     "-2.3169713494172814",
+     "-2.3171513922442317"
+    ],
+    [
+     "Si-Diamond 0.94, 34^3 (1059 k)",
+     "np 8",
+     "rc 0, verified first attempt",
+     "7",
+     "-8.461003710297392",
+     "-8.461006241747334"
+    ]
+   ]
+  }
+ ]
+}

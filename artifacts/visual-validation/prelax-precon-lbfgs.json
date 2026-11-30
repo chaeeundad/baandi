@@ -1,0 +1,816 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058), dev08 stages 2-3",
+ "scope": "Force evaluations needed to reach max atomic force < 0.1 / 0.05 / 0.02 eV/A for the native preconditioned L-BFGS (warm), the native BFGS (warm) and the Python A3 L-BFGS harness (cold), per case and start. Stage 2: one thread per run (Si8-AlP, MgO8, H2O); stage 3: four threads per run (Si-AlP vacancy cells, G48).",
+ "limits": "No pre-registered gate: rows are N/A and the Error column holds the median ratio precon / BFGS (lower is fewer evaluations). Counts are evaluations, not wall time; walls are in the JSON records only. Stage 3 has one or two starts per case (si_alp_vac s1 excluded: near-gap start). For si8_AlP s3 the precon and BFGS arms may end in different nearly degenerate minima (dE 4.9e-6 Ha, |dx| 0.15 Bohr, flagged by summarize). The A3 arm runs cold, the native arms warm; comparisons of walls are only meaningful within a start class.",
+ "provenance": {
+  "engine_sha": "gen81 47c42b26 gate build (cargo build --release -p dft-cli --features mpi,mkl); arms baandi-precon:warm (ADR 0058 precon_lbfgs), baandi-bfgs:warm, a3-lbfgs:cold",
+  "author": "claude-main (optimizer), dev08 session (runs)",
+  "command": "gate/gen81 47c42b26 tests/reference/relax-precon (run_bench.py --scf-threshold-ha force-tied default = 4.73e-11 Ha for every arm; summarize.py)",
+  "backend": "dev08; OMP/MKL threads 1, BAANDI_* unset, each run (driver + every baandi) pinned with taskset to its own core(s)",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage2.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage3.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/provenance.json",
+   "https://github.com/chaeeundad/baandi/blob/main/docs/decisions/0058-precon-lbfgs-ionic-optimizer.md"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "stage 2 h2o-pbe-box12-a0.15: median evaluations to 0.02 eV/A, precon / BFGS = 5 / 8 (ratio)",
+   "unit": "ratio",
+   "error": 0.667,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage2.json",
+   "ratio_vs_a3_lbfgs": 0.455
+  },
+  {
+   "name": "stage 2 mgo8-pbe-k222-a0.1: median evaluations to 0.02 eV/A, precon / BFGS = 8 / 8 (ratio)",
+   "unit": "ratio",
+   "error": 1.0,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage2.json",
+   "ratio_vs_a3_lbfgs": 0.889
+  },
+  {
+   "name": "stage 2 si8_AlP-pbe-k222: median evaluations to 0.02 eV/A, precon / BFGS = 8 / 16 (ratio)",
+   "unit": "ratio",
+   "error": 0.4,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage2.json",
+   "ratio_vs_a3_lbfgs": 1.333
+  },
+  {
+   "name": "stage 3 si_alp_vac-pbe-g48: median evaluations to 0.02 eV/A, precon / BFGS = 8 / 33 (ratio)",
+   "unit": "ratio",
+   "error": 0.242,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage3.json",
+   "ratio_vs_a3_lbfgs": 1.143
+  },
+  {
+   "name": "stage 3 si_alp_vac2-pbe-g48: median evaluations to 0.02 eV/A, precon / BFGS = 9.0 / 39.5 (ratio)",
+   "unit": "ratio",
+   "error": 0.228,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/relax-precon/dev08-2026-11-29/stage3.json",
+   "ratio_vs_a3_lbfgs": 1.0
+  }
+ ],
+ "views": [
+  {
+   "type": "bars",
+   "title": "Evaluations to the force threshold, per case and start",
+   "note": "Choose a stage, case and threshold. A missing bar means the threshold was not reached (null in the record).",
+   "unit": "evaluations",
+   "scale": "linear",
+   "min": 0,
+   "series": [
+    "baandi-precon:warm",
+    "baandi-bfgs:warm",
+    "a3-lbfgs:cold"
+   ],
+   "groups": {
+    "stage 2 · h2o-pbe-box12-a0.15 · 0.1 eV/A": [
+     {
+      "label": "start 1",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 10,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 10,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 7,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · h2o-pbe-box12-a0.15 · 0.05 eV/A": [
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 7,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 10,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 8,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 10,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 12,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · h2o-pbe-box12-a0.15 · 0.02 eV/A": [
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 11,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 9,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 11,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 6,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 12,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · mgo8-pbe-k222-a0.1 · 0.1 eV/A": [
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 3,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · mgo8-pbe-k222-a0.1 · 0.05 eV/A": [
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 7,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 8,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 6,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · mgo8-pbe-k222-a0.1 · 0.02 eV/A": [
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 9,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 10,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 9,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 8,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 8,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · si8_AlP-pbe-k222 · 0.1 eV/A": [
+     {
+      "label": "start 1",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 3,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 3,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 4,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 3,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · si8_AlP-pbe-k222 · 0.05 eV/A": [
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 15,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 15,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 4,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 14,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 2 · si8_AlP-pbe-k222 · 0.02 eV/A": [
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 16,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 16,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 3",
+      "value": 14,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 35,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 3",
+      "value": 9,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac-pbe-g48 · 0.1 eV/A": [
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 15,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 5,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac-pbe-g48 · 0.05 eV/A": [
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 24,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac-pbe-g48 · 0.02 eV/A": [
+     {
+      "label": "start 2",
+      "value": 8,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 33,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac2-pbe-g48 · 0.1 eV/A": [
+     {
+      "label": "start 1",
+      "value": 7,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 21,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 21,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 6,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac2-pbe-g48 · 0.05 eV/A": [
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 36,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 8,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 8,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 33,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 7,
+      "series": "a3-lbfgs:cold"
+     }
+    ],
+    "stage 3 · si_alp_vac2-pbe-g48 · 0.02 eV/A": [
+     {
+      "label": "start 1",
+      "value": 9,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 38,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 1",
+      "value": 9,
+      "series": "a3-lbfgs:cold"
+     },
+     {
+      "label": "start 2",
+      "value": 9,
+      "series": "baandi-precon:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 41,
+      "series": "baandi-bfgs:warm"
+     },
+     {
+      "label": "start 2",
+      "value": 9,
+      "series": "a3-lbfgs:cold"
+     }
+    ]
+   }
+  },
+  {
+   "type": "table",
+   "title": "Evaluations to 0.02 eV/A per start and the medians",
+   "columns": [
+    "stage",
+    "case",
+    "start",
+    "baandi-precon:warm",
+    "baandi-bfgs:warm",
+    "a3-lbfgs:cold",
+    "end energy spread (Ha)"
+   ],
+   "rows": [
+    [
+     "2",
+     "h2o-pbe-box12-a0.15",
+     "1",
+     "5",
+     "8",
+     "11",
+     "1.42e-06"
+    ],
+    [
+     "2",
+     "h2o-pbe-box12-a0.15",
+     "2",
+     "6",
+     "9",
+     "11",
+     "6.86e-06"
+    ],
+    [
+     "2",
+     "h2o-pbe-box12-a0.15",
+     "3",
+     "5",
+     "6",
+     "12",
+     "2.90e-06"
+    ],
+    [
+     "2",
+     "h2o-pbe-box12-a0.15",
+     "median",
+     "5",
+     "8",
+     "11",
+     "-"
+    ],
+    [
+     "2",
+     "mgo8-pbe-k222-a0.1",
+     "1",
+     "8",
+     "8",
+     "9",
+     "4.24e-07"
+    ],
+    [
+     "2",
+     "mgo8-pbe-k222-a0.1",
+     "2",
+     "7",
+     "7",
+     "10",
+     "4.87e-06"
+    ],
+    [
+     "2",
+     "mgo8-pbe-k222-a0.1",
+     "3",
+     "9",
+     "8",
+     "8",
+     "4.86e-06"
+    ],
+    [
+     "2",
+     "mgo8-pbe-k222-a0.1",
+     "median",
+     "8",
+     "8",
+     "9",
+     "-"
+    ],
+    [
+     "2",
+     "si8_AlP-pbe-k222",
+     "1",
+     "8",
+     "16",
+     "6",
+     "2.54e-06"
+    ],
+    [
+     "2",
+     "si8_AlP-pbe-k222",
+     "2",
+     "6",
+     "16",
+     "6",
+     "1.88e-06"
+    ],
+    [
+     "2",
+     "si8_AlP-pbe-k222",
+     "3",
+     "14",
+     "35",
+     "9",
+     "4.94e-06"
+    ],
+    [
+     "2",
+     "si8_AlP-pbe-k222",
+     "median",
+     "8",
+     "16",
+     "6",
+     "-"
+    ],
+    [
+     "3",
+     "si_alp_vac-pbe-g48",
+     "2",
+     "8",
+     "33",
+     "7",
+     "2.97e-05"
+    ],
+    [
+     "3",
+     "si_alp_vac-pbe-g48",
+     "median",
+     "8",
+     "33",
+     "7",
+     "-"
+    ],
+    [
+     "3",
+     "si_alp_vac2-pbe-g48",
+     "1",
+     "9",
+     "38",
+     "9",
+     "1.22e-05"
+    ],
+    [
+     "3",
+     "si_alp_vac2-pbe-g48",
+     "2",
+     "9",
+     "41",
+     "9",
+     "1.77e-05"
+    ],
+    [
+     "3",
+     "si_alp_vac2-pbe-g48",
+     "median",
+     "9.0",
+     "39.5",
+     "9.0",
+     "-"
+    ]
+   ]
+  }
+ ]
+}

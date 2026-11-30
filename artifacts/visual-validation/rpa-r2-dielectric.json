@@ -1,0 +1,221 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] RPA R2: macroscopic dielectric constant vs Yambo and ABINIT (dev08)",
+ "scope": "eps_inf (RPA, omega = 0) with and without local fields, every diagonal component, for Si2 (4x4x4, 8x8x8), C, LiF and AlN against Yambo 5.3.0 (QE 7.6 ground state) and ABINIT 10.8.3. Gate 0.5 % relative (gate_rel in the 11-28 record). BAANDI-only rank and band-solver checks with their documented gates.",
+ "limits": "Two comparisons are shown. 11-28: BAANDI run with the oracle's Gamma (k+G = 0) nonlocal-velocity convention (no-g0-all for Yambo, no-g0 for ABINIT); this is the matched gate. 11-27: BAANDI default 'full' (exact dH/dk) against Yambo; the record marks AlN as FAIL (5.18e-3 > 5e-3) and LiF at 3.2e-3, which the R2 README attributes to the oracles' Gamma treatment on coarse meshes, not to a BAANDI error. The FAIL is kept as recorded. Si2 4x4x4 cannot be compared with ABINIT (it cannot read Si.pz-vbc.UPF). The 11-27 per-case max_rel is over x, y, z and LF/noLF as recorded.",
+ "provenance": {
+  "engine_sha": "gen75 be57c04c (11-28); gen72 fa7fa781 (11-27)",
+  "author": "claude-main; dev08 session (runs)",
+  "command": "BAANDI_RESPONSE_VELOCITY=<full|no-g0-all|no-g0> baandi dielectric in.toml (8 threads)",
+  "backend": "dev08; oracles Yambo 5.3.0, ABINIT 10.8.3, QE 7.6 pw.x",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/README.md"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "11-28 si2-444: no-g0-all (Yambo convention) vs Yambo, max rel over x,y,z and LF/noLF",
+   "unit": "rel",
+   "error": 7.98e-06,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-28 c2-444: no-g0-all (Yambo convention) vs Yambo, max rel over x,y,z and LF/noLF",
+   "unit": "rel",
+   "error": 6.88e-06,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-28 lif-444: no-g0-all (Yambo convention) vs Yambo, max rel over x,y,z and LF/noLF",
+   "unit": "rel",
+   "error": 1.93e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-28 lif-444: no-g0 (ABINIT convention) vs ABINIT, max rel LF/noLF",
+   "unit": "rel",
+   "error": 4.96e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-28 aln-444: no-g0-all (Yambo convention) vs Yambo, max rel over x,y,z and LF/noLF",
+   "unit": "rel",
+   "error": 1.29e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-28 aln-444: no-g0 (ABINIT convention) vs ABINIT, max rel LF/noLF",
+   "unit": "rel",
+   "error": 1.41e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "11-27 si2-444: BAANDI default 'full' vs Yambo, max rel (record gate: PASS; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 1.0643118534419377e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 si2-888: BAANDI default 'full' vs Yambo, max rel (record gate: PASS; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 1.8005982127991866e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 c2-444: BAANDI default 'full' vs Yambo, max rel (record gate: PASS; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 4.345927423473897e-05,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 lif-444: BAANDI default 'full' vs Yambo, max rel (record gate: PASS; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 0.003161242885055452,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 lif-444-nb68: BAANDI default 'full' vs Yambo, max rel (record gate: PASS; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 0.0031612286575295,
+   "tolerance": 0.005,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 aln-444: BAANDI default 'full' vs Yambo, max rel (record gate: FAIL; convention mismatch at Gamma, see limits)",
+   "unit": "rel",
+   "error": 0.005179488336139798,
+   "tolerance": 0.005,
+   "status": "FAIL",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 BAANDI only: MPI np 2/4/8 vs np 1, max rel on eps",
+   "unit": "rel",
+   "error": 6.23e-14,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 BAANDI only: np 1 vs threads, differing bits",
+   "unit": "bits",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  },
+  {
+   "name": "11-27 BAANDI only: Chebyshev vs dense band solver, max rel on eps",
+   "unit": "rel",
+   "error": 6.96e-10,
+   "tolerance": 1e-08,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r2/dev08-2026-11-27/summary.json"
+  }
+ ],
+ "views": [
+  {
+   "type": "bars",
+   "title": "Max relative difference to the oracle per case (log scale)",
+   "unit": "rel",
+   "scale": "log",
+   "threshold": {
+    "value": 0.005,
+    "label": "gate 0.5 %"
+   },
+   "series": [
+    "no-g0-all vs Yambo (11-28)",
+    "no-g0 vs ABINIT (11-28)",
+    "full vs Yambo (11-27)"
+   ],
+   "groups": {
+    "all comparisons": [
+     {
+      "label": "si2-444",
+      "value": 7.98e-06,
+      "series": "no-g0-all vs Yambo (11-28)"
+     },
+     {
+      "label": "c2-444",
+      "value": 6.88e-06,
+      "series": "no-g0-all vs Yambo (11-28)"
+     },
+     {
+      "label": "lif-444",
+      "value": 1.93e-05,
+      "series": "no-g0-all vs Yambo (11-28)"
+     },
+     {
+      "label": "lif-444",
+      "value": 4.96e-05,
+      "series": "no-g0 vs ABINIT (11-28)"
+     },
+     {
+      "label": "aln-444",
+      "value": 1.29e-05,
+      "series": "no-g0-all vs Yambo (11-28)"
+     },
+     {
+      "label": "aln-444",
+      "value": 1.41e-05,
+      "series": "no-g0 vs ABINIT (11-28)"
+     },
+     {
+      "label": "si2-444",
+      "value": 1.0643118534419377e-05,
+      "series": "full vs Yambo (11-27)"
+     },
+     {
+      "label": "si2-888",
+      "value": 1.8005982127991866e-05,
+      "series": "full vs Yambo (11-27)"
+     },
+     {
+      "label": "c2-444",
+      "value": 4.345927423473897e-05,
+      "series": "full vs Yambo (11-27)"
+     },
+     {
+      "label": "lif-444",
+      "value": 0.003161242885055452,
+      "series": "full vs Yambo (11-27)"
+     },
+     {
+      "label": "lif-444-nb68",
+      "value": 0.0031612286575295,
+      "series": "full vs Yambo (11-27)"
+     },
+     {
+      "label": "aln-444",
+      "value": 0.005179488336139798,
+      "series": "full vs Yambo (11-27)"
+     }
+    ]
+   }
+  }
+ ]
+}

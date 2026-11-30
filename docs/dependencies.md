@@ -37,13 +37,31 @@ check in tests, not a PZ81 oracle. Its MPL-2.0 component is file-level copyleft
 derived from libxc and is now linked into released binaries.
 [ADR 0018](decisions/0018-pbe-via-xcx.md) supersedes the dev-only restriction
 of ADR 0007. The production LDA-PZ path remains in-tree in `dft-physics`.
-There are no direct external dev-only packages.
+Direct external dev-only packages are listed under "Direct dev-only dependencies".
 
 dft-units also uses uom as a build-dependency to preserve its public constant API.
 The CLI build script uses std only.
 Workspace dev edges additionally include `dft-basis -> dft-numerics` and
 `dft-cli -> dft-physics`; all workspace edges are in
 [architecture](architecture.md). `dft-units` uses uom with default features disabled and `f64`, `si`, `std` enabled.
+
+## Direct dev-only dependencies
+
+| Package | Locked version | Declared license | Consumers |
+| --- | --- | --- | --- |
+| jsonschema | 0.63.2 | MIT | dft-cli (dev-dependency, `default-features = false`; INTENT-I1 `tests/schema.rs` validates `examples/**/*.toml` against the generated `docs/reference/input-schema.json`) |
+
+`jsonschema` (Stranger6667/jsonschema, actively maintained, pure Rust, builds on
+Apple Silicon) was added on 2026-11-30 as an independent JSON Schema draft
+2020-12 validator; the generated schema is not checked by the code that wrote
+it. Default features are off, so no HTTP client, TLS or file resolver is built.
+It is a test-only edge and is not linked into release binaries. It added 24
+package/version entries to the lock file, all with GPL-3.0-or-later compatible
+declarations (MIT, MIT OR Apache-2.0, Apache-2.0, MIT-0; `r-efi` 6.0.0 again as
+`MIT OR Apache-2.0 OR LGPL-2.1-or-later`), and raised the shared `regex`
+1.13.1 -> 1.13.2, `regex-automata` 0.4.18 -> 0.4.19 and `regex-syntax`
+0.8.11 -> 0.8.12 (patch releases, required by `jsonschema`). The counts in the
+next section predate this addition.
 
 ## Transitive inventory and licenses
 

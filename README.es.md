@@ -230,7 +230,7 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 
 ## Resultados de validación
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base 138de0c4; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base 7225f1f3; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Generado por `scripts/make_readme_figures.py` a partir de la evidencia almacenada en `tests/reference` y del informe colineal enlazado (no editar a mano). Referencia: Quantum ESPRESSO 7.6 ejecutado en un servidor remoto (véase el [registro de validación](docs/validation.md)). La tabla de QE almacenada y el barrido de corte los produjo el driver heredado histórico, no el driver de referencia actual. La comparación con QE de abajo cubre una celda (Si diamante) y un pseudopotencial de procedencia no verificada; no es una afirmación sobre la precisión general para materiales.
 
@@ -567,6 +567,26 @@ Por tanto, la E_c total difiere solo en el término q = 0 y en nada más. Es un 
 ![RPA q=0 convergence](docs/img/rpa-q0-convergence.svg)
 
 Diferencia x N_q tiende a unos -0.33 Ha/celda, de modo que la diferencia restante cae como 1/N_q: un convenio puro de q = 0 (los términos q = 0 de ABINIT en 6x6x6 y 8x8x8 se infieren como el total menos la parte en q finito de BAANDI). La rejilla de frecuencias de ABINIT (nfreqim 16/32/64) cambia su E_c en menos de 0.001 meV/átomo (Si, 6 Ha). Solo BAANDI: los ranks MPI 2/4/8 frente a 1 dan E_c dentro de 1.0e-13 Ha (criterio 1e-09 Ha; Si.pz-vbc, 4 Ha, 4x4x4). Aún sin comprobar: valores con corte extrapolado, moléculas y casos con espín (puntos posteriores de R3). Convenios: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
+
+### Embedding electrostático QM/MM y DFT-CES(2) (Track C, ADR 0064)
+
+Driver: referencia (compilación release de producción mpi+mkl) (PR #39 integrada, commit `eed057fd`, más oráculos independientes de física/cube/átomos enlace en PR #46). Benchmark con pseudopotencial real: `H2O` en una caja cúbica de 12 Bohr, PBE (PseudoDojo NC-SR v0.4 PBE estándar (O.upf, H.upf; externos, no incluidos en el repositorio)), 80 Ry, rejilla FFT 72x72x72, Gamma, `standard_threshold_ha = 1e-11`, MPI `np=1` y `np=4`, paso de diferencias finitas centrales `dh = 2e-03` Bohr.
+
+![Errores de validación de QM/MM y DFT-CES(2)](docs/img/qmmm-validation.svg)
+
+| Suite / comprobación | Resultado medido | Criterio de aceptación | Estado |
+|---|---|---|---|
+| Suite A: PBE puro `H2O` sin embedding frente a `main` (`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr; claves espurias `False` | `< 1e-12` / `False` | aprobado |
+| Suite B: energía de embedding QM/MM de agua tipo TIP3P (`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | desglose finito y aditivo | aprobado |
+| Suite B: QM/MM MPI `np=1` frente a `np=4` (`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | aprobado |
+| Suite B: fuerzas por diferencias finitas centrales QM/MM (QM `O_x` / MM difuminada `O_x` / MM puntual `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | aprobado |
+| Suite B: conservación global del momento `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr (efecto egg-box de PBE puro en `main` 3.36e-05; cancelación >99.97% del acoplamiento de 0.1377 Ha/Bohr) | coincide con la línea base de egg-box | aprobado |
+| Suite C: rejilla 3D DFT-CES(2) (`rho_mm.cube` + `v_pauli.cube`) desplazamiento de Pauli / total | `pauli_ha` = +0.004488 Ha (> 0) / total = -0.008383 Ha | `pauli_ha > 0` | aprobado |
+| Suite C: DFT-CES(2) MPI `np=1` frente a `np=4` (`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | aprobado |
+| Suite C: fuerza QM `O_x` por FD centrales en DFT-CES(2) y media de `electrostatic_potential.cube` | 6.33e-07 Ha/Bohr; `|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | aprobado |
+| L1–L3 y oráculos independientes (Lean 4 / unitarios / SCF / CLI / Python / PR #46) | 21 teoremas en Lean 4 (80 axiomas en total), 8 unitarios, 6 SCF, 4 CLI, 8 Python (+1 ASE opcional), 3 suites de oráculos (`SubtractiveQMMM |sum F|` = 2.22e-16) | todo aprobado, 0 `sorry` | aprobado |
+
+Alcance y límites: verificación numérica interna (diferencias finitas centrales, paridad entre ranks MPI, demostraciones algebraicas en Lean 4 y oráculos independientes de física/cube/átomos enlace). Aún no hay comparación de energías frente a un código externo de QM/MM o DFT-CES ni frente a experimentos. Se rechaza en las rutas de solvatación, gran canónico, symmetry!=off, tensión y oráculo estricto. Véanse la [evidencia almacenada](tests/reference/embedding/validation.json) y el [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md).
 
 Otros resultados verificados: PBE (xcx) coincide con las formas cerradas publicadas a 2e-16 Ha y la ruta LDA no cambia bit a bit; el motor de puntos k en Gamma reproduce la densidad anterior bit a bit; la conversión de unidades mediante `uom` y las expresiones aritméticas en la entrada dejan la densidad del Si real idéntica bit a bit; las compuertas rápidas (`scripts/check.sh`) y los tests de regresión de Python pasan. Los resultados se añaden aquí tras cada implementación verificada.
 

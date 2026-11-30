@@ -275,9 +275,32 @@ class ReadmeIsCurrent(unittest.TestCase):
         for name, svg in (("cutoff-scan.svg", m.fig_cutoff(rows)), ("kpoint-comparison.svg", m.fig_kpoints(gamma, kruns)),
                           ("relaxation-forces.svg", m.fig_relaxation()), ("mpqe-wall-ratio.svg", m.fig_mpqe()),
                           ("rpa-q0-convergence.svg", m.fig_rpa_q0()),
+                          ("qmmm-validation.svg", m.fig_embedding()),
                           ("performance.svg", m.fig_perf(m.perf_data())), ("thread-scaling.svg", m.fig_threads(m.threads_data()))):
             self.assertEqual(Path(ROOT, "docs", "img", name).read_text(), svg, name + " is stale")
         self.assertTrue(all(k["ok"] for k in kruns))
+
+    def test_embedding_evidence_changes_invalidate_generated_results(self):
+        import re
+        m = load()
+        baseline = m.embedding_results()
+        fig = m.fig_embedding()
+        original = m.load
+
+        def changed(path):
+            data = original(path)
+            if os.path.relpath(path, ROOT) == m.EMBEDDING_REF:
+                data["suite_b_electrostatic_qmmm"]["fd_qm_o_x_err_ha_per_bohr"] = 9.9e-7
+            return data
+
+        with patch.object(m, "load", side_effect=changed):
+            self.assertNotEqual(baseline, m.embedding_results())
+            self.assertNotEqual(fig, m.fig_embedding())
+        text = "\n".join(baseline)
+        self.assertIn("ADR 0064", text)
+        self.assertIn("No energy comparison against an external QM/MM or DFT-CES code", text)
+        for target in re.findall(r"\]\(([^)]+)\)", text):
+            self.assertTrue(Path(ROOT, target).is_file(), target)
 
 
 if __name__ == "__main__":

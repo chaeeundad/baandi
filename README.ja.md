@@ -212,7 +212,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 ## 検証結果
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 138de0c4 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 7225f1f3 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 `tests/reference` に保存された証拠とリンク先の共線スピンの報告から、`scripts/make_readme_figures.py` が生成します(手で編集しないでください)。参照: リモートサーバーで実行したQuantum ESPRESSO 7.6([検証記録](docs/validation.md)を参照)。保存されているQEの表とカットオフスキャンは、現在のリファレンスドライバーではなく、歴史的なレガシードライバーで生成されたものです。下記のQEとの比較は一つのセル(Siダイヤモンド構造)と、由来が未確認の一つの擬ポテンシャルを対象としたもので、一般的な材料の精度についての主張ではありません。
 
@@ -549,6 +549,26 @@ AlN: LFあり xx = yy / zz ; LFなし xx = yy / zz。ABINITは Si.pz-vbc.UPF を
 ![RPA q=0 の収束](docs/img/rpa-q0-convergence.svg)
 
 差 x N_q は約 -0.33 Ha/cell に近づくため、残りの差は 1/N_q で減少します。これは純粋に q = 0 の規約によるものです(6x6x6 と 8x8x8 でのABINITの q = 0 の項は、全体からBAANDIの有限q部分を引いたものとして推定)。ABINITの周波数グリッド(nfreqim 16/32/64)によるE_cの変化は 0.001 meV/atom 未満です(Si、6 Ha)。BAANDIのみ: MPIランク 2/4/8 と 1 のE_cは 1.0e-13 Ha 以内で一致(ゲート 1e-09 Ha。Si.pz-vbc、4 Ha、4x4x4)。まだ確認していないもの: カットオフ外挿値、分子、スピンのケース(R3 の後続項目)。規約: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)、[ADR 0054](docs/decisions/0054-response-chi0-conventions.md)、[ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md)。
+
+### 静電QM/MMおよびDFT-CES(2)埋め込み(Track C、ADR 0064)
+
+ドライバー: リファレンス(本番用 mpi+mkl リリースビルド)(マージ済み PR #39、コミット `eed057fd`、および PR #46 の独立した物理/cube/リンク原子オラクル)。実擬ポテンシャルベンチマーク: 12 Bohr 立方ボックス中の `H2O`、PBE(PseudoDojo NC-SR v0.4 PBE standard(O.upf、H.upf。外部ファイル、リポジトリには未収録))、80 Ry、72x72x72 FFTグリッド、Gamma、`standard_threshold_ha = 1e-11`、MPI `np=1` と `np=4`、中心有限差分ステップ `dh = 2e-03` Bohr。
+
+![QM/MMおよびDFT-CES(2)の検証誤差](docs/img/qmmm-validation.svg)
+
+| スイート / チェック | 測定結果 | 受理ゲート | 状態 |
+|---|---|---|---|
+| Suite A: オフパス純粋PBE `H2O` 対 `main`(`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr。余分なキー `False` | `< 1e-12` / `False` | 合格 |
+| Suite B: QM/MM TIP3P様水分子の埋め込みエネルギー(`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | 有限、加法的な内訳 | 合格 |
+| Suite B: QM/MM MPI `np=1` 対 `np=4`(`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | 合格 |
+| Suite B: QM/MM中心有限差分の力(QM `O_x` / ガウス広がりMM `O_x` / 点MM `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | 合格 |
+| Suite B: 大域的運動量保存 `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr(純粋PBE `main` のegg-box 3.36e-05。0.1377 Ha/Bohr 結合の >99.97% が相殺) | egg-box ベースラインと一致 | 合格 |
+| Suite C: DFT-CES(2) 3Dグリッド(`rho_mm.cube` + `v_pauli.cube`)Pauli / 全シフト | `pauli_ha` = +0.004488 Ha (> 0) / 合計 = -0.008383 Ha | `pauli_ha > 0` | 合格 |
+| Suite C: DFT-CES(2) MPI `np=1` 対 `np=4`(`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | 合格 |
+| Suite C: DFT-CES(2) QM `O_x` 中心有限差分の力と `electrostatic_potential.cube` 平均 | 6.33e-07 Ha/Bohr。`|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | 合格 |
+| L1–L3 および独立オラクル(Lean 4 / ユニット / SCF / CLI / Python / PR #46) | Lean 4 定理 21 個(公理合計 80 個)、ユニット 8、SCF 6、CLI 4、Python 8(+1 オプションASE)、オラクルスイート 3(`SubtractiveQMMM |sum F|` = 2.22e-16) | すべて合格、0 `sorry` | 合格 |
+
+範囲と制約: 内部の数値検証(中心有限差分、MPIランク間の一致、Lean 4の代数的証明、および独立した物理/cube/リンク原子オラクル)です。外部のQM/MMコードやDFT-CESコード、または実験とのエネルギー比較はまだありません。溶媒和、grand-canonical、symmetry!=off、応力、厳密オラクルのパスでは拒否されます。[保存された証拠](tests/reference/embedding/validation.json)と[ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)を参照してください。
 
 その他の検証済みの結果: PBE(xcx)は公表されている閉じた形の式と 2e-16 Ha まで一致し、LDAのパスはビット単位で変化していません。Gammaでのk点エンジンは以前の密度をビット単位で再現します。`uom` による単位変換と入力の算術式は、実際のSiの密度をビット単位で同一に保ちます。高速ゲート(`scripts/check.sh`)とPythonの回帰テストは合格します。結果は、検証済みの実装のたびにここへ追加されます。
 

@@ -8,7 +8,7 @@
 
 *BAANDI* は **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces の略です。
 
-BAANDIは実験的なオープンソースのKohn–Sham DFTエンジンです。現在のソルバーは平面波を用います。マルチスケール計画には、計画段階の平面波/原子軌道の結合ソルバー、すでにmainに入っている自己無撞着なimplicit solvationと固定電位(grand-canonical)DFT、研究ブランチで開発中の静電QM/MMおよびMLIP結合、そして専門ツールとの明示的なインターフェースが含まれます。
+BAANDIは実験的なオープンソースのKohn–Sham DFTエンジンです。現在のソルバーは平面波を用います。マルチスケール計画には、mainに入っている自己無撞着なimplicit solvation、固定電位(grand-canonical)DFT、静電QM/MM、DFT-CES(2) 3Dグリッド結合および減算型QM/MLIP、計画段階の平面波/原子軌道の結合ソルバー、そして専門ツールとの明示的なインターフェースが含まれます。
 
 人、スクリプト、AIエージェントは、型付きインターフェースを通じて計算を実行・観測・制御・検証できます。実装済みのワークフローと研究段階のものの区別は[現在できること](#what-baandi-can-do-today)を参照してください。
 
@@ -34,7 +34,7 @@ BAANDIはこれらの課題を念頭に設計されています。開発は四�
 
 ### 3. マルチスケール対応の科学インターフェース
 
-BAANDIの[結合設計](docs/architecture/scientific-coupling.md)は、構造、密度、ポテンシャル、エネルギー、微分を他の手法とやり取りする方法を定めます。連続体溶媒和と固定電位(grand-canonical)DFTが最初に実装されたトラックです(ADR 0061 と 0062、main上)。静電QM/MMとMLIP結合は研究ブランチで開発中で、平面波と原子軌道の結合ソルバーは別の研究方向として残っています。QM/MMと機械学習原子間ポテンシャルのインターフェースはまだmainにはありません。BAANDIは、専門の分子動力学、機械学習、連続体エンジンと連携するよう設計されています。
+BAANDIの[結合設計](docs/architecture/scientific-coupling.md)は、構造、密度、ポテンシャル、エネルギー、微分を他の手法とやり取りする方法を定めます。連続体溶媒和(ADR 0061)、固定電位のgrand-canonical DFT(ADR 0062)、および静電QM/MM、DFT-CES(2) 3Dグリッド結合と減算型QM/MLIP(ADR 0064)はmainにあります。平面波と原子軌道の結合ソルバーは次の研究方向として残っています。BAANDIは、専門の分子動力学、機械学習、連続体エンジンと連携するよう設計されています。
 
 ### 4. 観測・制御可能なエージェントネイティブ実行環境
 
@@ -48,7 +48,7 @@ BAANDIの[結合設計](docs/architecture/scientific-coupling.md)は、構造、
 | D. 統合 | Python/ASE、MLIPアダプタ、外部数値ソルバー |
 | E. エージェントツール | 型付きツール、クォータ、監査ログを備えた薄いMCPサーバー |
 
-規則: ステップ実行と一括実行は同じ数値軌道を保ちます。制御は明示的な安全なマップ境界で適用され、監査されます。収束を判定するのはエンジンだけです。独立した参照検証は既定で有効で、対応する出力については無効にできます。型付き状態、リファレンスランタイム、チェックポイント v2、Python/ASE、ホスト組み込みMCPは実装済みです。歴史的なself-healingデモはレガシーの予算回復を示すもので、リファレンスランタイムは予算延長を拒否します。MLIP/外部ソルバーの統合は設計段階のままです。
+規則: ステップ実行と一括実行は同じ数値軌道を保ちます。制御は明示的な安全なマップ境界で適用され、監査されます。収束を判定するのはエンジンだけです。独立した参照検証は既定で有効で、対応する出力については無効にできます。型付き状態、リファレンスランタイム、チェックポイント v2、Python/ASE、減算型QM/MLIPとDFT-CES(2)アダプタ(`python/baandi/qmmm.py`)、ホスト組み込みMCPは実装済みです。歴史的なself-healingデモはレガシーの予算回復を示すもので、リファレンスランタイムは予算延長を拒否します。より広範な外部MDおよびソルバーの統合は設計段階のままです。
 
 ## 技術的方向性
 
@@ -64,10 +64,11 @@ BAANDIの[結合設計](docs/architecture/scientific-coupling.md)は、構造、
 - 力、応力、固定セルのイオン緩和(BFGS、FIRE、オプトインの前処理付きL-BFGS)と可変セル緩和
 - 公式のsimple-dftd3ライブラリによるオプションのGrimme DFT-D3分散補正
 - 自己無撞着なimplicit solvation(一般化Poisson、線形化Poisson–Boltzmann)とgrand-canonical(電極電位固定)DFT
+- 周期的静電QM/MM埋め込み、DFT-CES(2) 3Dグリッド結合(ゼロ平均の `electrostatic_potential` `.cube` エクスポートを含む)、およびPBC対応のアフィンリンク原子射影を備えた減算型QM/MLIP
 - 応答と多体の構成要素: 多バンドNSCF、誘電行列、ACFDT–RPA相関エネルギー、局在軌道部分空間、Wannier90ファイル交換、実験的な制約付きRPA(cRPA)
-- Quantum ESPRESSO、Yambo、ABINITとの比較検証(下記の結果を参照)、および溶媒和とgrand-canonicalモデルの背後にある厳密な恒等式のLean 4による証明
+- Quantum ESPRESSO、Yambo、ABINITとの比較検証(下記の結果を参照)、および溶媒和、grand-canonical、マルチスケール埋め込みモデルの背後にある厳密な恒等式のLean 4による証明
 
-文書化された制約付きで実装済み: オプションのIntel MKL、バンド/DOSと標準の体積データ出力、スピン/FD、力/応力、緩和、リファレンスランタイム。研究/設計の方向性には、静電QM/MMとMLIP結合(Track C、研究ブランチ)、平面波/原子軌道の混合ソルバー(Track A)、電子状態探索、GPUバックエンドが含まれます。
+文書化された制約付きで実装済み: オプションのIntel MKL、バンド/DOSと標準の体積データ出力、スピン/FD、力/応力、緩和、implicit solvation、grand-canonical DFT、QM/MM / DFT-CES(2)埋め込み、リファレンスランタイム。研究/設計の方向性には、平面波/原子軌道の混合ソルバー(Track A)、電子状態探索、GPUバックエンドが含まれます。
 
 現在サポートされるワークフローと制約は docs/INDEX.md と ADR 0047 に索引があります。日付付きの証拠は、それを生成した実装を保持しています。
 
@@ -79,7 +80,7 @@ BAANDIは依然として実験段階であり、科学的結論には独立し�
 
 - **RPAとcRPA。** 多バンドNSCF(R1、[ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md))、誘電行列(R2、[ADR 0054](docs/decisions/0054-response-chi0-conventions.md))、ACFDT–RPA相関エネルギー(R3、[ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md))は、dev08でのQuantum ESPRESSO、Yambo、ABINITの実計算との比較を経て受理されました(結果は下記)。ステージR4では `baandi subspace`(原子軌道射影、[ADR 0059](docs/decisions/0059-subspace-atomic-projection.md))、`baandi wannier-export`(Wannier90ファイルとゲージの取り込み、[ADR 0060](docs/decisions/0060-wannier90-file-interface.md))、`baandi crpa`(Madelung q = 0 ヘッドを持つ制約付きRPAのスライス1、[ADR 0063](docs/decisions/0063-crpa-conventions.md))が追加されました。Fermi–Dirac占有の金属に対応しています。QE `projwfc.x`、Wannier90、RESPACKとのR4比較とSrVO3の計算はまだ進行中のため、外部と比較したcRPAの数値はまだありません。
 - **緩和。** イオンの停止規則は原子力のノルムで、FIREはASE単位を使います([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md))。緩和中のSCF閾値の既定値は力の許容値に連動します([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。オプトインの前処理付きL-BFGS、`method = "precon_lbfgs"`([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md)、Proposed)は、dev08ベンチマークの大半のケースでBFGSより少ない評価回数で済みました(状況表を参照)。対称性の開始チェックは、クリップされた対称な原子の開始配置を拒否しなくなりました。
-- **implicit solvationとgrand-canonical DFT(Track B)。** 拡張可能DFT計画([決定ログ](docs/research/extensible-dft/decision-log.md))は、自己無撞着なimplicit solvation([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md)、2026-11-29)と固定電位のgrand-canonical DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md)、2026-11-30)をmainに統合し、それぞれ `formal/` 以下にLean 4による証明があります([形式検証マップ](docs/research/extensible-dft/formal-verification-map.md))。静電QM/MM、減算型QM/MLIP、DFT-CES結合(Track C)は2026-11-30に研究ブランチで開始され、そのいずれもmainにはありません。
+- **implicit solvation、grand-canonical DFT、およびQM/MM / DFT-CES(2)埋め込み(Track BとTrack C)。** 拡張可能DFT計画([決定ログ](docs/research/extensible-dft/decision-log.md))は、自己無撞着なimplicit solvation([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md)、2026-11-29)、固定電位のgrand-canonical DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md)、2026-11-30)、および周期的静電QM/MM、DFT-CES(2) 3Dグリッド結合と減算型QM/MLIP([ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)、2026-11-30)をmainに統合し、それぞれ `formal/` 以下にLean 4による証明があります(合計 80 個の公理チェック済み命題、[形式検証マップ](docs/research/extensible-dft/formal-verification-map.md))。次は平面波/原子軌道の混合基底(Track A)が続きます。
 - **使いやすさ。** 入口は一つ: `baandi` は `input.toml` の `[task]` で選ばれたジョブを実行し、`progress.jsonl` ストリームを書き出し、`baandi watch` が実行中または終了したジョブを表示します([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md)、Proposed)。入力にはコンパクトな `[structure]` テーブル、またはPOSCARや拡張XYZファイルを直接使えます。DFT-D3分散補正([ADR 0048](docs/decisions/0048-dftd3-dispersion.md))はオプションのビルドフィーチャーです。
 - **速度と汎用性。** 高速化されたリファレンスパスは、k点メッシュ、スピン、Fermi–Dirac計算をカバーするようになりました(MPI下のk点プール、結晶群全体による点ごとのk縮約、より高速な力と応力、既定で有効な検証予測子)。測定された効果は[docs/performance/](docs/performance/)と状況表を参照してください。Materials Projectキャンペーンでは、29 個の構造をQuantum ESPRESSO 7.6と比較しました(結果は下記)。
 
@@ -126,6 +127,10 @@ target/release/baandi run "$input" --output-dir results/si
 | [13-strict-oracle](examples/13-strict-oracle/) | 検証用の厳密オラクル |
 | [14-structure-file](examples/14-structure-file/) | 構造ファイルまたはMaterials Project IDから入力へ(`baandi-convert`) |
 | [15-poscar-input](examples/15-poscar-input/) | 実行ファイルによるPOSCARの読み込み、selective dynamicsを緩和の拘束として使用 |
+| [16-implicit-solvation](examples/16-implicit-solvation/) | 暗黙的水溶媒中のH2O(一般化Poisson / VASPsol、ADR 0061) |
+| [17-grand-canonical-dft](examples/17-grand-canonical-dft/) | LPB水溶液中で化学ポテンシャルを固定したO2のgrand-canonical DFT(ADR 0062) |
+| [18-qmmm-embedding](examples/18-qmmm-embedding/) | ガウス広がりMM電荷と点MM電荷を用いたH2Oの周期的静電QM/MM(ADR 0064) |
+| [19-dft-ces-and-qmmlip](examples/19-dft-ces-and-qmmlip/) | H2OのDFT-CES(2) 3Dグリッド結合、静電ポテンシャルのcube出力、および減算型QM/MLIP(ADR 0064) |
 
 各[例](examples/README.md)には、コマンド、出力の解釈、未測定のノートPCでの実行時間の目安が含まれます。入力はCIで合成UPFを用いて検証されています。収束と材料の精度には別途確認が必要です。[Python](examples/11-python/)は `baandi-py` バインディングを使います。[MCP](crates/baandi-mcp/README.md)はホスト組み込みのツールアダプタで、入力を読み込む単独の実行ファイルはありません。詳しくは[はじめに](docs/getting-started.md)、[CLI](docs/cli.md)、[ユーザーガイド](docs/user/)を参照してください。
 
@@ -134,11 +139,11 @@ target/release/baandi run "$input" --output-dir results/si
 <a id="what-baandi-can-do-today"></a>
 ## BAANDIで現在できること
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 138de0c4 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット b3f15500 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 2026-11-30 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
 
-**現在使える用途:** LDAまたはPBEによる、Gammaまたはkメッシュ上の絶縁体周期系の全エネルギー、固有値、電子密度。再現可能な実行: 結果ファイルにはハッシュ、オプション、エネルギー監査が記録されます。非分極・固定占有系の固定セルのイオン緩和(オプトインの前処理付きL-BFGSオプティマイザを含む)。対応する非分極PBE/LDAセクターでのimplicit solvent計算と固定電位(grand-canonical)計算。実験的な応答ワークフロー: 多バンドNSCF、テスト済みの設定での誘電率とRPA相関エネルギー、Wannier90ファイル交換を伴う局在軌道射影。
+**現在使える用途:** LDAまたはPBEによる、Gammaまたはkメッシュ上の絶縁体周期系の全エネルギー、固有値、電子密度。再現可能な実行: 結果ファイルにはハッシュ、オプション、エネルギー監査が記録されます。非分極・固定占有系の固定セルのイオン緩和(オプトインの前処理付きL-BFGSオプティマイザを含む)。対応する非分極PBE/LDAセクターでのimplicit solvent、固定電位(grand-canonical)、静電QM/MM、およびDFT-CES(2)計算。実験的な応答ワークフロー: 多バンドNSCF、テスト済みの設定での誘電率とRPA相関エネルギー、Wannier90ファイル交換を伴う局在軌道射影。
 
 **まだ使えないもの:** 検証済みの磁性材料・金属材料の精度。相関の強い遷移金属酸化物向けのDFT+U。cRPAのU/J値は実験的で、まだ他のコードと比較されていません。スピン、NLCC、Fermi-Diracのオプションは、下記のとおり検証が限られています。CLIでのスピン分極または有限温度の緩和、DFT+Uの力、分子動力学、フォノン、ハイブリッド汎関数。
 
@@ -180,6 +185,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 物理 | 応力と圧力 | 検証済みのstandard状態(既定。応力の入力は既定で 5e-11 Ha、暫定)または厳密な状態からの、NC凍結基底での歪み微分。ASEによる歪みチェックと別個のPulay推定。実材料のSi/MgOの応力は結論が出ていない。QEとの比較は未実施。[証拠](tests/reference/stress/validation.json)。 |
 | 物理 | 固定セルのイオン緩和 | BFGS(既定)、FIRE、デカルト座標の拘束。リファレンスSCFと実行中のウォームシードを使う。停止規則は原子力のノルム([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md))で、SCF閾値の既定値は力の許容値に連動([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。オプトインの `method = "precon_lbfgs"`(結合グラフのモデルヘシアンを用いる前処理付きL-BFGS、[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md)、状態 Proposed): 2026-11-29 のdev08の実行では、Si8の変種、Si8AlP、水分子、63 原子のSi:Al/P空孔セルで 0.02 eV/A に到達するのに、ネイティブBFGSの 0.23-0.67x の評価回数で済み、ランダムに揺らしたMgO8では同じ回数だった。経過時間はMgO8を除いて評価回数に追従した(実行ごとに一コア、63 原子のセルでは実行ごとに 4 スレッド)。これは少数のケースであり、一般的な高速化の主張ではない。オプティマイザの再開はオプティマイザの状態を復元するが、リファレンスの軌道シードを欠き、新たな原子初期配置へのフォールバックを記録する。CLIでのスピン/FD緩和は使えない。Gammaのみ のMgOはバルクの認定ではない。QEとの比較は未実施。[証拠](tests/reference/relaxation/manifest.json)、[前処理付きL-BFGSの実行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
 | 物理 | セル緩和 | 可変セル緩和は、Miller/FFTの台を凍結したリファレンスドライバーを使い、最後に公称カットオフで再構築する。歴史的な合成/等方的Si/MgOの再構築+仕上げの証拠は元のドライバーのまま。gen19 はリファレンス/レガシーの格子の差 6.3e-8 Bohr、圧力の差 2.3e-9 Ha/Bohr^3 を報告。シフトメッシュでの全テンソルの対称性とカットオフ収束は未確立。QEとの比較は未実施。[歴史的な証拠](tests/reference/relaxation/cell/validation.json)、[gen19 の中継結果と制約](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)。 |
+| マルチスケール | 静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIP(Track C) | オプションの `[embedding]` 入力(厳密な周期的QM-MM Ewald交差和を伴う点MM電荷およびガウス広がりMM電荷、またはDFT-CES(2)の `rho_mm_cube` / `v_pauli_cube` 3Dグリッドとゼロ平均の `electrostatic_potential` `.cube` エクスポート)、PBC対応のアフィンリンク原子射影を備えたPythonの `SubtractiveQMMM` と `DftCesDriver`。[ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)で受理され、2026-11-30 にmainへ統合。`[embedding]` がなければ、結果は純粋な平面波の実行とビット単位で同一(PseudoDojo PBE H2Oで |dE|=0、max|dF|=0)。実擬ポテンシャルを用いたPseudoDojo PBE H2Oで中心有限差分と照合(QM力の誤差 7.0e-7 Ha/Bohr、ガウス広がり/点MM力の誤差 7.2e-9 および 5.7e-9 Ha/Bohr、DFT-CES(2) QM力の誤差 6.3e-7 Ha/Bohr、MPI 1 対 4 ランクの差 6.6e-13 Ha 以内)し、21 個のLean 4による証明(溶媒和、grand-canonical、cRPA、埋め込みの全体で合計 80 個の公理チェック済み命題)あり。溶媒和、grand-canonical、symmetry!=off、応力、厳密オラクルのパスでは拒否される。他のQM/MMコードやDFT-CESコードとの比較はまだない。 |
 
 ### 現在開発中
 
@@ -188,7 +194,6 @@ target/release/baandi run "$input" --output-dir results/si
 | 使いやすさ | 構造と入力のインポーター、Materials Projectの検索、ライセンスとハッシュのチェック付き擬ポテンシャルのダウンロード、ガイド付きまたは自然言語風のCLI | `baandi-convert`(ワークステーション側、ASEで検証済み)は、構造ファイルまたはMaterials Project IDを入力に変換する([例 14](examples/14-structure-file/))。入口となる `baandi` は `input.toml` の `[task]` で選ばれたジョブを実行する([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md)、Proposed)。実行ファイルはコンパクトな `[structure]` テーブルとPOSCARや拡張XYZファイルをネイティブに読み、selective dynamicsを緩和の拘束として扱う([例 15](examples/15-poscar-input/))。すべてのジョブは `progress.jsonl` ストリームを書き出し、`baandi watch` がそれをリアルタイムに表示する。擬ポテンシャルのダウンロードとガイド付きまたは自然言語のCLIはまだ設計中。 |
 | 基盤 | 汎用のベンチマークと堅牢性のスイート(シリコン専用ではない) | 多様なセル形状、バンド数、擬ポテンシャルで速度と既定値を判断するために使う。 |
 | 応答 | cRPAの遮蔽相互作用パラメータ | 実験的な `crpa` ワークフロー、スライス1([ADR 0063](docs/decisions/0063-crpa-conventions.md)): 制約付きchi0(weighted、bandまたはnone)、既定でMadelung q = 0 ヘッド、KanamoriとHubbardへの縮約を伴う裸および遮蔽されたU/Vテンソル。原子軌道またはWannier90の部分空間上で、絶縁体とFermi-Diracの金属に対応。解析的オラクルと内部オラクルとのみ照合済み([cRPAの証拠](tests/reference/response/crpa/README.md))。RESPACKとの比較とSrVO3の計算は未実施。DFT+Uのための検証済みU/Jとしてはまだ使えない。[RPA/cRPAロードマップ](docs/roadmap/rpa-crpa-plan.md)を参照。 |
-| マルチスケール | 静電QM/MM、減算型QM/MLIP、DFT-CES結合(Track C) | Phase B2 の後、2026-11-30 に開始が承認された([決定 D-019](docs/research/extensible-dft/decision-log.md))。開発は研究ブランチ `research/track-c-qmmm-mlip-ces` で行われ、そのいずれもmainにはない。平面波/原子軌道の混合基底(Track A)はTrack Cの後に続く。 |
 
 ### 計画中、まだ使えないもの
 
@@ -197,7 +202,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 物理 | DFT+U、meta-GGA、ハイブリッド汎関数 | ロードマップと検証オラクルは docs/research/xc-and-manybody-roadmap.md にある。 |
 | 手法 | 電子状態の地形探索: 複数の自己無撞着解、状態の比較、分岐の追跡 | 設計は docs/roadmap/esle.md。ベースラインの完成後に開始。 |
 | 基底 | 平面波と原子軌道の混合(PW+AO)ソルバー | 結合変分ソルバーは[計画中](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28)。原子軌道射影は平面波の解に対して機能するもので、SCFの基底は変えない。 |
-| 手法 | 外部環境とマルチスケール結合 | implicit solvationと固定電位DFTはmainにある(上記参照)。静電埋め込み、QM/MM、MLIP結合、陽溶媒、およびそれ以外の外部場は[設計の方向性](docs/architecture/scientific-coupling.md)。 |
+| 手法 | 外部環境とマルチスケール結合 | implicit solvation、固定電位DFT、周期的静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIPはmainにある(上記参照)。陽溶媒MD結合およびそれ以外の外部場は[設計の方向性](docs/architecture/scientific-coupling.md)のまま。 |
 | 速度 | GPUバックエンド | GPUは実装のない設計課題のまま。 |
 | 物理 | 分子動力学とフォノン | 計画中。まだ使えない。 |
 
@@ -567,7 +572,7 @@ BAANDIは **Rust** で書かれています。開発と検証はApple Siliconで
 
 実装は独立に開発されています。確立されたコードは検証のための科学的な参照として使い、そのソースはコピーしません。擬ポテンシャルファイルはリポジトリに含まれません。
 
-新しい物理の定式化は形式的にも確認されます: Mathlibを用いたLean 4 により、implicit solvationとgrand-canonicalモデルの厳密な恒等式(変分微分、演算子の正値性、符号と極限の規則)を証明し、各証明の仮定からRustコードへの対応表を用意しています([形式検証マップ](docs/research/extensible-dft/formal-verification-map.md))。証明は、数値的な有限差分と参照コードによるチェックを補完するもので、決して置き換えるものではありません。
+新しい物理の定式化は形式的にも確認されます: Mathlibを用いたLean 4 により、implicit solvation、grand-canonical、およびマルチスケール埋め込みモデルの厳密な恒等式(変分微分、演算子の正値性、運動量保存、符号と極限の規則)を証明し、各証明の仮定からRustコードへの対応表を用意しています([形式検証マップ](docs/research/extensible-dft/formal-verification-map.md))。証明は、数値的な有限差分と参照コードによるチェックを補完するもので、決して置き換えるものではありません。
 
 ## AI支援による開発
 
@@ -588,8 +593,8 @@ BAANDIはエージェントに駆動されるようにも作られています�
 3. 観測・制御可能なランタイム: ステップ実行のSCF、イベント、チェックポイント/再開、安全なポリシー変更、SCF診断、self-healingのデモ(文書化された制約付きで実装済み)。
 4. エージェントとエコシステムのインターフェース: MCPサーバー、Python/ASE、外部数値ソルバーの契約(MCPとPython/ASEは実装済み、外部ソルバーの契約は設計段階)。
 5. 物理的な機能の拡張と、エネルギー・力・応力の検証(力、応力、緩和、DFT-D3、RPAは実装済み。cRPAパラメータを用いたDFT+Uは進行中。力と応力のQEとの比較は未実施)。
-6. 体系的な電子状態探索と外部の物理環境との結合(implicit solvationとgrand-canonical DFTはmainにある。QM/MMとMLIP結合は研究ブランチ。状態探索は未着手)。
-7. 高度な数値手法と高速化バックエンド(平面波/原子軌道の混合ソルバーはTrack Cの後に計画。GPUは設計課題)。
+6. 体系的な電子状態探索と外部の物理環境との結合(implicit solvation、grand-canonical DFT、静電QM/MM、DFT-CES(2)、減算型QM/MLIPはmainにある。状態探索は未着手)。
+7. 高度な数値手法と高速化バックエンド(平面波/原子軌道の混合ソルバーを次に計画。GPUは設計課題)。
 
 この順序は探索的なもので、実装と科学的な要件に応じて変わることがあります。詳細な計画: [docs/roadmap/](docs/roadmap/)。
 

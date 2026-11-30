@@ -104,6 +104,35 @@ impl SolvationIdentity {
     }
 }
 #[derive(Clone, PartialEq)]
+struct EmbeddingIdentity {
+    mm_charges: Vec<(u64, [u64; 3], u64)>,
+    ewald_eta: Option<u64>,
+    ewald_tail_target: u64,
+    ces_grid_dims: Option<[usize; 3]>,
+    ces_grid_digest: [u64; 4],
+}
+impl EmbeddingIdentity {
+    fn from_config(cfg: &dft_physics::embedding::EmbeddingConfig) -> Self {
+        Self {
+            mm_charges: cfg
+                .mm_charges
+                .iter()
+                .map(|c| {
+                    (
+                        c.charge_e.to_bits(),
+                        c.fractional_position.map(f64::to_bits),
+                        c.sigma_bohr.to_bits(),
+                    )
+                })
+                .collect(),
+            ewald_eta: cfg.ewald_eta.map(f64::to_bits),
+            ewald_tail_target: cfg.ewald_tail_target.to_bits(),
+            ces_grid_dims: cfg.ces_grid.as_ref().map(|g| g.dims),
+            ces_grid_digest: cfg.grid_digest(),
+        }
+    }
+}
+#[derive(Clone, PartialEq)]
 pub(crate) struct ModelDescription {
     cell: [[u64; 3]; 3],
     atoms: Vec<(String, [u64; 3])>,
@@ -115,6 +144,7 @@ pub(crate) struct ModelDescription {
     local_mesh: crate::LocalMesh,
     radial_even_rule: crate::RadialEvenRule,
     solvation: Option<SolvationIdentity>,
+    embedding: Option<EmbeddingIdentity>,
     pub(crate) grid: [usize; 3],
     pub(crate) floor: Option<f64>,
     pub(crate) symmetry: Vec<SymmetryOperation>,
@@ -176,6 +206,10 @@ impl ModelDescription {
                 .as_deref()
                 .copied()
                 .map(SolvationIdentity::from_config),
+            embedding: options
+                .embedding
+                .as_deref()
+                .map(EmbeddingIdentity::from_config),
             grid,
             floor: None,
             symmetry: Vec::new(),

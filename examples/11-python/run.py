@@ -10,12 +10,43 @@ except ModuleNotFoundError:
 from baandi import Options, Session
 
 
+def structure_table(config):
+    """Lattice rows, species and fractional positions of the input.
+
+    The input uses the compact `[structure]` form (docs/cli.md, "Structure
+    input"); the explicit `[system]` form with `[[system.atoms]]` is accepted
+    too. Only plain numbers and fractional coordinates are handled here (the
+    CLI also accepts expressions, Cartesian coordinates and per-atom flags).
+    """
+    if "system" in config:
+        return config["system"]
+    structure = config["structure"]
+    if structure.get("coordinates") != "fractional" or "atoms" not in structure:
+        raise ValueError("this script expects fractional coordinates in [structure] atoms")
+    atoms = []
+    for line in structure["atoms"].splitlines():
+        fields = line.split("#", 1)[0].split()
+        if not fields:
+            continue
+        if len(fields) != 4:
+            raise ValueError(f"expected 'species x y z' without flags: {line!r}")
+        atoms.append({"species": fields[0], "fractional": [float(x) for x in fields[1:]]})
+    return {
+        "lattice_unit": structure["lattice_unit"],
+        "lattice_vectors": structure["lattice"],
+        "atoms": atoms,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
     config = tomllib.loads(args.input.read_text())
-    system = config["system"]
+    try:
+        system = structure_table(config)
+    except ValueError as error:
+        parser.error(str(error))
     # This example deliberately uses Bohr, matching the native Session boundary.
     if system["lattice_unit"] != "bohr":
         parser.error("this script expects the supplied Bohr input")

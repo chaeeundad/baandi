@@ -31,16 +31,17 @@ pub enum ScfError {
         reason: String,
         history: Vec<IterationRecord>,
     },
+    Embedding(dft_physics::embedding::EmbeddingError),
 }
 impl fmt::Display for ScfError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Self::UnsupportedFunctional(label) = self {
-            write!(
+        match self {
+            Self::UnsupportedFunctional(label) => write!(
                 f,
                 "unsupported UPF functional {label:?}: requires SLA PZ or SLA PZ NOGX NOGC"
-            )
-        } else {
-            write!(f, "{self:?}")
+            ),
+            Self::Embedding(e) => write!(f, "embedding: {e}"),
+            _ => write!(f, "{self:?}"),
         }
     }
 }
@@ -81,5 +82,10 @@ impl From<dft_physics::solvation::SolvationError> for ScfError {
             dft_physics::solvation::SolvationError::NonFinite => Self::NonFinite,
             other => Self::Numerical(other.to_string()),
         }
+    }
+}
+impl From<dft_physics::embedding::EmbeddingError> for ScfError {
+    fn from(e: dft_physics::embedding::EmbeddingError) -> Self {
+        Self::Embedding(e)
     }
 }

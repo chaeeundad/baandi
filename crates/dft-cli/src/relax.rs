@@ -1061,6 +1061,7 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
+    crate::config::preflight::embedding_check(&config).map_err(|e| error(1, e))?;
     if config.compat.reference() {
         return Err(error(1, crate::config::REFERENCE_SCOPE));
     }
@@ -1142,7 +1143,30 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
         &upfs,
     );
     selection.announce();
-    let opts = crate::run::options_for(&config, selection)?;
+    let mut opts = crate::run::options_for(&config, selection)?;
+    if let Some(emb) = &config.embedding {
+        let prepared = config.prepare().map_err(|e| error(1, e))?;
+        let dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        let base_dir = input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        for rel in [emb.rho_mm_cube.as_deref(), emb.v_pauli_cube.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let cube_path = base_dir.join(rel);
+            let cube_bytes = fs::read(&cube_path)?;
+            identity_bytes.extend(sha256(&cube_bytes).as_bytes());
+            inputs.push(fs::canonicalize(&cube_path)?);
+        }
+        opts.embedding = config
+            .build_engine_embedding(&cell, dims, base_dir)
+            .map_err(|e| error(1, format!("embedding: {e}")))?
+            .map(Box::new);
+    }
     if opts.energy_tolerance > 1e-8 || opts.eigen_tolerance > 1e-8 || opts.density_tolerance > 1e-7
     {
         return Err(error(

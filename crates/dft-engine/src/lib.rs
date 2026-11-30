@@ -5,6 +5,9 @@ pub mod model;
 pub mod oracle;
 #[cfg(feature = "strict-oracle")]
 pub mod scf;
+pub use dft_physics::embedding::{
+    CesGridInput, EmbeddingConfig, EmbeddingEnergyLedger, EmbeddingError, MmCharge,
+};
 pub use energy::SolvationEnergyLedger;
 #[cfg(feature = "strict-oracle")]
 pub use model::SolvationConfig;

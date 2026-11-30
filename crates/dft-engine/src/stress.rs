@@ -138,6 +138,11 @@ fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
             "observables.stress: incomplete derivative coverage: solvation",
         ));
     }
+    if state.options.embedding.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: incomplete derivative coverage: embedding",
+        ));
+    }
     if let ElectronicState::Reference(r) = &state.electronic
         && r.policy.is_grand_canonical()
     {
@@ -456,6 +461,8 @@ fn frozen_pass(
             nonlocal,
             core,
             None,
+            None,
+            None,
             band_passes,
             timings.clone(),
             start,
@@ -464,8 +471,9 @@ fn frozen_pass(
     };
     let mut ledger = validated.ledger;
     for entry in &mut ledger {
-        entry.stress_available =
-            entry.term_id != "solvation" && entry.term_id != "chemical_potential";
+        entry.stress_available = entry.term_id != "solvation"
+            && entry.term_id != "embedding"
+            && entry.term_id != "chemical_potential";
         entry.owner = match entry.term_id {
             "local" | "nonlocal" | "core" | "hartree" => "physics::stress",
             "xc" => "physics::xc/gga/spin",
@@ -475,6 +483,8 @@ fn frozen_pass(
             "stationary F at fixed theta,N,M: no explicit entropy strain term"
         } else if entry.term_id == "solvation" {
             "analytic solvation stress unavailable in Phase B1"
+        } else if entry.term_id == "embedding" {
+            "analytic embedding stress unavailable in Track C"
         } else if entry.term_id == "chemical_potential" {
             "analytic grand-potential stress unavailable in Phase B2"
         } else {

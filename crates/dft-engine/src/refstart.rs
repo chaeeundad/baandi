@@ -131,6 +131,57 @@ pub struct SolvationState {
     pub current_tolerance: f64,
 }
 
+/// Owned static Track C embedding state attached to `StartState` (and shared by
+/// `KStartState` via `DerefMut`). Allocated only when `ScfOptions::embedding` is `Some`.
+pub struct EmbeddingState {
+    pub prepared: dft_physics::embedding::PreparedEmbedding,
+    pub v_mm_es_planes: Vec<f64>,
+    pub v_pauli_planes: Option<Vec<f64>>,
+    pub v_ext_planes: Vec<f64>,
+}
+
+fn build_embedding_state(
+    cell: &Cell,
+    dims: [usize; 3],
+    density_basis: &PlaneWaveBasis,
+    atoms: &[Atom],
+    potentials: &[SpeciesPotential<'_>],
+    config: Option<&dft_physics::embedding::EmbeddingConfig>,
+    fields: &StartFields,
+) -> Result<Option<Box<EmbeddingState>>, ScfError> {
+    let Some(config) = config else {
+        return Ok(None);
+    };
+    let mut qm_ions = Vec::with_capacity(atoms.len());
+    for atom in atoms {
+        let pot = potentials
+            .iter()
+            .find(|p| p.label == atom.species)
+            .ok_or(ScfError::InvalidInput("unknown species"))?;
+        if atom.fractional_position.iter().any(|r| !r.is_finite()) {
+            return Err(ScfError::NonFinite);
+        }
+        qm_ions.push(Ion {
+            charge: pot.potential.z_valence(),
+            fractional_position: atom.fractional_position,
+        });
+    }
+    let prepared = dft_physics::embedding::prepare(cell, dims, density_basis, &qm_ions, config)?;
+    let offsets = fields.plane_offsets();
+    let v_mm_es_planes: Vec<f64> = offsets.iter().map(|&i| prepared.v_mm_es_full[i]).collect();
+    let v_pauli_planes = prepared
+        .v_pauli_full
+        .as_ref()
+        .map(|vp| offsets.iter().map(|&i| vp[i]).collect());
+    let v_ext_planes: Vec<f64> = offsets.iter().map(|&i| prepared.v_ext_full[i]).collect();
+    Ok(Some(Box::new(EmbeddingState {
+        prepared,
+        v_mm_es_planes,
+        v_pauli_planes,
+        v_ext_planes,
+    })))
+}
+
 fn build_solvation_state<K: Collective>(
     cell: &Cell,
     dims: [usize; 3],
@@ -204,6 +255,9 @@ pub struct StartState {
     /// Optional implicit continuum solvation state (ADR 0061). `None` allocates
     /// zero heap memory and zero FFT plans.
     pub solvation: Option<Box<SolvationState>>,
+    /// Optional static Track C embedding state (ADR 0064). `None` allocates
+    /// zero heap memory and zero FFT plans.
+    pub embedding: Option<Box<EmbeddingState>>,
 }
 
 /// Owned NLCC inputs for PBE. The core coefficients are prepared once from
@@ -521,6 +575,14 @@ fn start_inner<K: Collective>(
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
+    if let Some(emb) = &o.embedding {
+        if o.solvation.is_some() {
+            return Err(ScfError::InvalidInput(
+                "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
+            ));
+        }
+        emb.validate_parameters()?;
+    }
     if comm.size() == 0
         || comm.rank() >= comm.size()
         || atoms.is_empty()
@@ -730,6 +792,15 @@ fn start_inner<K: Collective>(
         ion: ion_hat,
         core: core_hat,
     } = coeff?;
+    let embedding = build_embedding_state(
+        cell,
+        grid.dims(),
+        &db,
+        atoms,
+        potentials,
+        o.embedding.as_deref(),
+        &fields,
+    )?;
     drop(db);
     setup.record("atomic_local_tables_structure_factors", clock);
     let clock = Instant::now();
@@ -908,6 +979,11 @@ fn start_inner<K: Collective>(
     for ((v, &ion), &x) in potential.iter_mut().zip(&ionic).zip(&xc) {
         *v = ion + (*v + x);
     }
+    if let Some(emb) = &embedding {
+        for (v, &ve) in potential.iter_mut().zip(&emb.v_ext_planes) {
+            *v += ve;
+        }
+    }
     drop(xc);
     drop(_local_scope);
     drop(_xc_scope);
@@ -1031,6 +1107,7 @@ fn start_inner<K: Collective>(
         memory,
         potential_symmetry: None,
         solvation,
+        embedding,
     })
 }
 
@@ -2079,6 +2156,14 @@ fn start_kpoints_inner<K: Collective>(
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
+    if let Some(emb) = &o.embedding {
+        if o.solvation.is_some() {
+            return Err(ScfError::InvalidInput(
+                "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
+            ));
+        }
+        emb.validate_parameters()?;
+    }
     let bases_clock = Instant::now();
     let db = o.basis(cell, [0.; 3], 4.)?;
     // GK18: without a strain reference the k bases are first known by their
@@ -2154,12 +2239,13 @@ fn start_kpoints_inner<K: Collective>(
     let mut common_options = o.clone();
     common_options.gamma_real = crate::model::GammaReal::On;
     common_options.grid_override = Some(dims);
-    let mut commons = Vec::with_capacity(channels);
+    let mut commons: Vec<StartState> = Vec::with_capacity(channels);
     for c in 0..channels.max(1) {
         let mut channel_options = common_options.clone();
-        // Electronic maps evaluate spin-independent solvation once on channel 0.
+        // Electronic maps evaluate spin-independent solvation and embedding once on channel 0.
         if c > 0 {
             channel_options.solvation = None;
+            channel_options.embedding = None;
         }
         let common_clock = Instant::now();
         let timed = TimedCollective::new(comm);
@@ -2175,6 +2261,13 @@ fn start_kpoints_inner<K: Collective>(
             true,
             general_occupations,
         )?;
+        if c > 0
+            && let Some(emb) = commons[0].embedding.as_deref()
+        {
+            for (v, &ve) in common.potential.iter_mut().zip(&emb.v_ext_planes) {
+                *v += ve;
+            }
+        }
         common.setup.total_s = common_clock.elapsed().as_secs_f64();
         common.setup.collective_s = timed.seconds();
         *common
@@ -2824,6 +2917,14 @@ pub fn start_kpoints_from_density<K: Collective>(
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
+    if let Some(emb) = &o.embedding {
+        if o.solvation.is_some() {
+            return Err(ScfError::InvalidInput(
+                "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
+            ));
+        }
+        emb.validate_parameters()?;
+    }
     if comm.size() == 0
         || comm.rank() >= comm.size()
         || input.atoms.is_empty()
@@ -3024,6 +3125,15 @@ pub fn start_kpoints_from_density<K: Collective>(
         o.solvation.as_deref().copied(),
         comm,
     )?;
+    let embedding = build_embedding_state(
+        cell,
+        dims,
+        &db,
+        input.atoms,
+        input.potentials,
+        o.embedding.as_deref(),
+        &fields,
+    )?;
     let common = StartState {
         report: StartReport {
             density: DensityStartKind::Supplied,
@@ -3091,6 +3201,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         },
         potential_symmetry: None,
         solvation,
+        embedding,
     };
     let mut state = KStartState {
         initial_h_columns: 0,

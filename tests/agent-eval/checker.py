@@ -1224,6 +1224,11 @@ def kpoint_summary(cfg, lattice):
     blen = reciprocal_lengths(lattice)
     if "kgrid" in basis:
         grid = [int(round(num(x))) for x in basis["kgrid"]]
+        shift = [num(x) for x in basis.get("kshift", [0, 0, 0])]
+        if grid == [1, 1, 1] and all(abs(x) < 1e-12 for x in shift):
+            # An unshifted 1x1x1 mesh samples Gamma only: same physics and the
+            # same real-Gamma path (`baandi explain`: gamma_real On for both).
+            return {"kind": "gamma", "grid": grid, "spacing": max(blen)}
         return {"kind": "mesh", "grid": grid, "spacing": max(blen[i] / grid[i] for i in range(3))}
     kpts = basis.get("kpoints")
     if kpts is not None and len(kpts) == 1 and all(abs(num(x)) < 1e-12 for x in kpts[0][:3]):

@@ -204,6 +204,17 @@ class MutationsFail(unittest.TestCase):
         v = Mutated("10-methanol-implicit-water", [("H  6.861982  4.943245  6.000000\n", "")]).check()
         self.assertFailsWith(v, "structure")
 
+    def test_unshifted_one_point_mesh_is_gamma(self):
+        # Baseline run 2026-11-30: `kgrid = [1, 1, 1]` without a shift samples
+        # Gamma only and must pass a Gamma-only intent; a shifted one must not.
+        ref = (intent("05-h2o-molecule-gamma") / "reference.toml").read_text(encoding="utf-8")
+        import re
+        kline = re.search(r"^(kpoints|kgrid)\s*=.*$", ref, re.M).group(0)
+        v = Mutated("05-h2o-molecule-gamma", [(kline, "kgrid = [1, 1, 1]")]).check()
+        self.assertTrue(v["pass"], v)
+        v = Mutated("05-h2o-molecule-gamma", [(kline, "kgrid = [1, 1, 1]\nkshift = [0.5, 0.5, 0.5]")]).check()
+        self.assertFailsWith(v, "kpoints")
+
     def test_disconnected_fragments_fail(self):
         # Owner review of #68: CH2 + H2O has methanol's composition and every
         # atom has a neighbour, but it is two molecules.

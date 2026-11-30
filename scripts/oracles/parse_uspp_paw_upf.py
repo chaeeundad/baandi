@@ -18,8 +18,11 @@ Conventions (stated, not inferred from any code):
   r^(L+2) by repeated multiplication (same IEEE operation order as BAANDI);
 - radial integrals: composite Simpson in the mesh index, f_i = g(r_i) rab_i,
   final 3/8 panel for an even point count (BAANDI's documented rule);
-- PAW: tail defect max |AE_i - PS_i| for r > cutoff_r; charge identity
-  int_0^{r(iraug)} (AE_i AE_j - PS_i PS_j) dr vs q_ij for l_i = l_j;
+- PAW: r_aug = cutoff_r, or r(cutoff_r_index) (one-based) when cutoff_r < 0
+  (ld1 sentinel); tail radius r_t = max(r_aug, largest PP_BETA
+  ultrasoft_cutoff_radius); tail defect max |AE_i - PS_i| for r > r_t; charge
+  identity int (AE_i AE_j - PS_i PS_j) dr over the mesh points up to the first
+  one at or beyond r_t, vs q_ij for l_i = l_j;
   ae_core_charge = 4 pi int r^2 n_c^AE dr (PP_AE_NLCC is a density).
 
 Usage:
@@ -30,6 +33,7 @@ GIPAW reconstruction data of USPP/PAW files is ignored and reported as
 Exit status: 0 parsed, 2 named rejection (`status rejected <code> ...`),
 3 invalid file (`status invalid ...`). First output line is `sha256 <hex>`.
 """
+import bisect
 import hashlib
 import math
 import re
@@ -174,6 +178,8 @@ class Cursor:
 
 def v1_to_v2(text):
     """Independent reading of the published UPF v1 layout into a v2 document."""
+    if "<PP_ADDINFO>" in text:
+        raise Rejected("spin_orbit")
     secs = {}
     gipaw = False
     for name, body in v1_sections(text):
@@ -200,6 +206,10 @@ def v1_to_v2(text):
     ecutwfc, ecutrho = h.head(2)
     lmax, mesh = int(h.head(1)[0]), int(h.head(1)[0])
     nwfc, nbeta = (int(v) for v in h.head(2))
+    if lmax < 0:
+        if lmax != -1 or nbeta != 0:
+            raise Invalid("UPF v1 lmax")
+        lmax = 0  # local-only dataset
     mesh_txt = secs["PP_MESH"]
     r = Cursor(v1_blocks(mesh_txt, "PP_R")[0]).array(mesh)
     rab = Cursor(v1_blocks(mesh_txt, "PP_RAB")[0]).array(mesh)
@@ -380,12 +390,15 @@ def read(text):
     out["local_ha"] = [0.5 * v for v in local]
     nl = only(root, "PP_NONLOCAL")
     ls = []
+    rcutus = []
     for i in range(1, np_ + 1):
         b = only(nl, f"PP_BETA.{i}")
         l = int(b.get("angular_momentum"))
         if l > 3:
             raise Rejected("projector_l", str(l))
         ls.append(l)
+        if b.get("ultrasoft_cutoff_radius") is not None:
+            rcutus.append(float(b.get("ultrasoft_cutoff_radius")))
         bv = numbers(b)
         if not bv or len(bv) > n:
             raise Invalid("PP_BETA length")
@@ -473,7 +486,18 @@ def read(text):
             out["core_energy_ha"] = 0.5 * float(paw.get("core_energy").replace("d", "e").replace("D", "e"))
         raug = float(aug.get("cutoff_r", aug.get("raug")))
         iraug = int(aug.get("cutoff_r_index", aug.get("iraug")))
+        if not 2 <= iraug <= n:
+            raise Invalid("cutoff_r_index outside the mesh")
+        from_index = raug < 0.0  # ld1 sentinel cutoff_r = -1: use r(cutoff_r_index), one-based
+        if from_index:
+            raug = r[iraug - 1]
+        if not raug > 0.0:
+            raise Invalid("cutoff_r must be positive or negative (sentinel)")
         out["raug"], out["iraug"] = raug, float(iraug)
+        out["raug_from_index"] = 1.0 if from_index else 0.0
+        tail_r = max([raug] + rcutus)
+        out["tail_check_radius"] = tail_r
+        n_int = min(max(bisect.bisect_left(r, tail_r) + 1, 2), n)
         out["lmax_aug"] = float(int(aug.get("l_max_aug", aug.get("lmax_aug", str(2 * max(ls))))))
         ae_core = only(paw, "PP_AE_NLCC", False)
         if ae_core is None:
@@ -494,14 +518,19 @@ def read(text):
             ae.append(a + [0.0] * (n - len(a)))
             ps.append(p + [0.0] * (n - len(p)))
             out[f"ae_wfc.{i - 1}"], out[f"ps_wfc.{i - 1}"] = ae[-1], ps[-1]
-        tail = max([abs(ae[i][k] - ps[i][k]) for i in range(np_) for k in range(n) if r[k] > raug] + [0.0])
+        tail = max([abs(ae[i][k] - ps[i][k]) for i in range(np_) for k in range(n) if r[k] > tail_r] + [0.0])
+        out["ae_ps_support_index"] = float(max([k + 1 for i in range(np_) for k in range(n)
+                                                if abs(ae[i][k] - ps[i][k]) > TAIL_TOL] + [0]))
+        out["q_support_index"] = float(max(
+            max([k + 1 for k, v in enumerate(vals) if v != 0.0] + [0])
+            for key, vals in out.items() if key.startswith("qfuncl.")))
         if tail > TAIL_TOL:
             raise Invalid(f"PAW tail defect {tail}")
         charge = 0.0
         for i in range(np_):
             for j in range(i, np_):
                 if ls[i] == ls[j]:
-                    m = simpson([ae[i][k] * ae[j][k] - ps[i][k] * ps[j][k] for k in range(iraug)], rab, iraug)
+                    m = simpson([ae[i][k] * ae[j][k] - ps[i][k] * ps[j][k] for k in range(n_int)], rab, n_int)
                     charge = max(charge, abs(m - q[i * np_ + j]))
         if charge > CHARGE_TOL:
             raise Invalid(f"PAW charge defect {charge}")

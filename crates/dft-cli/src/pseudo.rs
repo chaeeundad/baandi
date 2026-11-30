@@ -596,6 +596,10 @@ pub fn augmented_summary(p: &dft_upf::Pseudopotential) -> Value {
         v["paw"] = json!({
             "raug_bohr": w.raug_bohr,
             "iraug": w.iraug,
+            "raug_from_index": w.raug_from_index,
+            "tail_check_radius_bohr": w.tail_check_radius_bohr,
+            "q_support_index": w.q_support_index,
+            "ae_ps_support_index": w.ae_ps_support_index,
             "lmax_aug": w.lmax_aug,
             "core_energy_ha": w.core_energy_ha,
             "ae_core_charge_electrons": w.ae_core_charge,

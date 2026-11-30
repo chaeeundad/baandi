@@ -161,9 +161,22 @@ pub struct PawData {
     pub data_format: Option<String>,
     /// `PP_PAW/@core_energy`, Ry -> Ha.
     pub core_energy_ha: Option<f64>,
+    /// r_aug: `cutoff_r`, or `r[cutoff_r_index]` (one-based) when the file
+    /// writes the sentinel `cutoff_r < 0` (ld1 output, e.g. `cutoff_r="-1.0"`).
     pub raug_bohr: f64,
     /// One-based mesh index `cutoff_r_index`.
     pub iraug: usize,
+    /// True when `raug_bohr` was taken from `cutoff_r_index` (sentinel).
+    pub raug_from_index: bool,
+    /// Radius beyond which AE and PS partial waves must agree:
+    /// max(r_aug, largest `PP_BETA/@ultrasoft_cutoff_radius`). ld1 may place the
+    /// compensation shape radius inside the partial-wave matching radius.
+    pub tail_check_radius_bohr: f64,
+    /// Diagnostic (one-based): last mesh point where any Q_ij^L is nonzero.
+    pub q_support_index: usize,
+    /// Diagnostic (one-based): last mesh point where some |AE_i - PS_i| exceeds
+    /// `PAW_TAIL_TOLERANCE` (0 if none).
+    pub ae_ps_support_index: usize,
     pub lmax_aug: usize,
     pub wavefunctions: FullWavefunctions,
     /// `PP_AE_NLCC`: all-electron core density n_c(r), Bohr^-3 (not 4 pi r^2 n).
@@ -176,12 +189,13 @@ pub struct PawData {
     pub ae_vloc_ha: Option<Vec<f64>>,
     /// `PP_OCCUPATIONS`, one per projector.
     pub occupations: Vec<f64>,
-    /// `int_0^{r(iraug)} r^L (AE_i AE_j - PS_i PS_j) dr`, flat `i + np*(j + np*L)`
+    /// `int_0^{r_t} r^L (AE_i AE_j - PS_i PS_j) dr` with r_t the last mesh point
+    /// at or beyond `tail_check_radius_bohr`,, flat `i + np*(j + np*L)`
     /// for `L <= lmax_aug` (zero where the selection rules forbid L).
     pub aug_multipoles: Vec<f64>,
     /// max over projectors and `r > raug` of `|AE_i - PS_i|`, Bohr^-1/2.
     pub max_tail_defect: f64,
-    /// max over `l_i == l_j` of `|int_0^{r(iraug)} (AE AE - PS PS) dr - q_ij|`.
+    /// max over `l_i == l_j` of `|int_0^{r_t} (AE AE - PS PS) dr - q_ij|`.
     pub max_charge_defect: f64,
     /// max over allowed (i, j, L) of `|aug_multipoles - int r^L Q_ij^L dr|`
     /// (diagnostic only).
@@ -946,6 +960,10 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     };
     let paw = if class == PseudopotentialClass::Paw {
         let full = full.ok_or_else(|| UpfError::Missing("PP_FULL_WFC".into()))?;
+        let match_radius = raw_betas
+            .iter()
+            .filter_map(|b| b.ultrasoft_cutoff_radius)
+            .fold(0.0_f64, f64::max);
         Some(Box::new(paw_data(
             root.require("PP_PAW")?,
             aug_node,
@@ -954,6 +972,7 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
             ps_core.clone(),
             &mesh,
             &ls,
+            match_radius,
         )?))
     } else {
         augmentation.full_wavefunctions = full;
@@ -1331,6 +1350,8 @@ fn full_wavefunctions(node: &Node, ls: &[usize], n: usize) -> Result<FullWavefun
     })
 }
 
+// Private assembly step; the inputs are the already validated parts.
+#[allow(clippy::too_many_arguments)]
 fn paw_data(
     node: &Node,
     aug_node: &Node,
@@ -1339,6 +1360,7 @@ fn paw_data(
     ps_core_density: Option<Vec<f64>>,
     mesh: &RadialMesh,
     ls: &[usize],
+    match_radius: f64,
 ) -> Result<PawData, UpfError> {
     let np = ls.len();
     let n = mesh.r().len();
@@ -1381,8 +1403,31 @@ fn paw_data(
         .trim()
         .parse()
         .map_err(|_| invalid("PP_AUGMENTATION/cutoff_r_index", "not an integer"))?;
-    if !raug_bohr.is_finite() || raug_bohr <= 0.0 || iraug < 2 || iraug > n {
-        return Err(invalid("PP_AUGMENTATION/cutoff_r", "outside the mesh"));
+    if iraug < 2 || iraug > n {
+        return Err(invalid(
+            "PP_AUGMENTATION/cutoff_r_index",
+            "outside the mesh",
+        ));
+    }
+    // ld1 writes cutoff_r = -1 ("not given"); the radius is then the mesh point
+    // of the one-based cutoff_r_index (UPF indices are one-based throughout).
+    let raug_from_index = raug_bohr < 0.0;
+    let raug_bohr = if raug_from_index {
+        mesh.r()[iraug - 1]
+    } else {
+        raug_bohr
+    };
+    if !raug_bohr.is_finite() || raug_bohr <= 0.0 {
+        return Err(invalid(
+            "PP_AUGMENTATION/cutoff_r",
+            "must be positive (or negative = use cutoff_r_index)",
+        ));
+    }
+    if !match_radius.is_finite() || match_radius < 0.0 {
+        return Err(invalid(
+            "PP_BETA/ultrasoft_cutoff_radius",
+            "must be finite and nonnegative",
+        ));
     }
     let lmax_aug = match aug_node.attr_any(&["l_max_aug", "lmax_aug"]) {
         Some(s) => s
@@ -1433,17 +1478,34 @@ fn paw_data(
         .map_err(|e| invalid("PP_AE_NLCC", &e.to_string()))?;
 
     let (ae, ps) = (&wavefunctions.ae, &wavefunctions.ps);
+    let tail_check_radius_bohr = raug_bohr.max(match_radius);
+    // Integration prefix: every point up to and including the first one at or
+    // beyond the tail radius.
+    let n_int = (r.partition_point(|&x| x < tail_check_radius_bohr) + 1).clamp(2, n);
     let mut max_tail_defect = 0.0_f64;
+    let mut ae_ps_support_index = 0;
     for i in 0..np {
-        for k in (0..n).filter(|&k| r[k] > raug_bohr) {
-            max_tail_defect = max_tail_defect.max((ae[i][k] - ps[i][k]).abs());
+        for k in 0..n {
+            let d = (ae[i][k] - ps[i][k]).abs();
+            if d > PAW_TAIL_TOLERANCE {
+                ae_ps_support_index = ae_ps_support_index.max(k + 1);
+            }
+            if r[k] > tail_check_radius_bohr {
+                max_tail_defect = max_tail_defect.max(d);
+            }
         }
     }
+    let q_support_index = aug
+        .qfuncl
+        .iter()
+        .map(|c| c.effective_support_index)
+        .max()
+        .unwrap_or(0);
     if max_tail_defect > PAW_TAIL_TOLERANCE {
         return Err(invalid(
             "PP_FULL_WFC",
             &format!(
-                "AE and PS partial waves differ by {max_tail_defect:e} beyond r_aug (> {PAW_TAIL_TOLERANCE:e})"
+                "AE and PS partial waves differ by {max_tail_defect:e} beyond r_aug / rcutus = {tail_check_radius_bohr} Bohr (> {PAW_TAIL_TOLERANCE:e})"
             ),
         ));
     }
@@ -1458,14 +1520,14 @@ fn paw_data(
                 if !allowed {
                     continue;
                 }
-                for k in 0..iraug {
+                for k in 0..n_int {
                     let mut rl = 1.0;
                     for _ in 0..l {
                         rl *= r[k];
                     }
                     buf[k] = rl * (ae[i][k] * ae[j][k] - ps[i][k] * ps[j][k]);
                 }
-                let m = integrate_prefix(mesh, &buf, iraug)?;
+                let m = integrate_prefix(mesh, &buf, n_int)?;
                 aug_multipoles[i + np * (j + np * l)] = m;
                 aug_multipoles[j + np * (i + np * l)] = m;
                 let c = aug
@@ -1506,6 +1568,10 @@ fn paw_data(
         core_energy_ha,
         raug_bohr,
         iraug,
+        raug_from_index,
+        tail_check_radius_bohr,
+        q_support_index,
+        ae_ps_support_index,
         lmax_aug,
         wavefunctions,
         ae_core_density,
@@ -1771,7 +1837,10 @@ fn v1_sections(text: &str) -> Result<Vec<(String, &str)>, UpfError> {
             .ok_or_else(|| UpfError::Parse("UPF v1: unterminated tag".into()))?;
         let name = r[..end].split_whitespace().next().unwrap_or("").to_string();
         if name.is_empty() || name.starts_with('/') {
-            return Err(UpfError::Parse("UPF v1: unexpected closing tag".into()));
+            return Err(UpfError::Parse(format!(
+                "UPF v1: unexpected closing tag <{name}> after section {:?}",
+                out.last().map(|(n, _): &(String, &str)| n.as_str())
+            )));
         }
         let body = &r[end + 1..];
         let close = format!("</{name}>");
@@ -1817,6 +1886,11 @@ fn v1_blocks<'a>(text: &'a str, tag: &str) -> Vec<&'a str> {
 /// rejected; GIPAW reconstruction data is ignored for ultrasoft files (and
 /// rejected for NC files by the NC reader).
 pub(crate) fn upf_v1_to_v2(text: &str) -> Result<String, UpfError> {
+    // Spin-orbit (j-dependent) v1 files carry PP_ADDINFO; name them before
+    // any structural check, whatever else their layout contains.
+    if text.contains("<PP_ADDINFO>") {
+        return Err(unsupported(UnsupportedFeature::SpinOrbit));
+    }
     let sections = v1_sections(text)?;
     let mut map: BTreeMap<&str, &str> = BTreeMap::new();
     let mut gipaw = false;
@@ -1865,13 +1939,27 @@ pub(crate) fn upf_v1_to_v2(text: &str) -> Result<String, UpfError> {
     let etot = h.head(1)?[0].to_string();
     let cut = h.head(2)?;
     let (ecutwfc, ecutrho) = (cut[0].to_string(), cut[1].to_string());
-    let lmax = usize_token(h.head(1)?[0], "lmax")?;
+    // lmax = -1 marks a local-only dataset (no projectors).
+    let lmax_token = h.head(1)?[0];
+    let lmax_signed: i64 = lmax_token
+        .parse()
+        .map_err(|_| invalid("UPF v1 lmax", &format!("not an integer: {lmax_token:?}")))?;
     let mesh = usize_token(h.head(1)?[0], "mesh")?;
     let counts = h.head(2)?;
     let (nwfc, nbeta) = (
         usize_token(counts[0], "nwfc")?,
         usize_token(counts[1], "nbeta")?,
     );
+    let lmax = match usize::try_from(lmax_signed) {
+        Ok(l) => l,
+        Err(_) if lmax_signed == -1 && nbeta == 0 => 0,
+        Err(_) => {
+            return Err(invalid(
+                "UPF v1 lmax",
+                &format!("{lmax_signed} with {nbeta} projectors"),
+            ));
+        }
+    };
     for (t, what) in [
         (&z_valence, "z_valence"),
         (&etot, "total energy"),
@@ -1950,7 +2038,15 @@ pub(crate) fn upf_v1_to_v2(text: &str) -> Result<String, UpfError> {
                     radii.push_str(&format!(" ultrasoft_cutoff_radius=\"{}\"", extra[1]));
                 }
             }
-            _ => return Err(invalid("UPF v1 PP_BETA", "unexpected trailing values")),
+            k => {
+                return Err(invalid(
+                    "UPF v1 PP_BETA",
+                    &format!(
+                        "{k} unexpected trailing values after kkbeta samples, starting {:?}",
+                        &extra[..k.min(4)]
+                    ),
+                ));
+            }
         }
         ls.push(l);
         beta_xml.push_str(&format!(

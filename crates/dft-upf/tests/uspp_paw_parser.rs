@@ -418,6 +418,16 @@ fn baandi_values(p: &dft_upf::Pseudopotential) -> BTreeMap<String, Vec<f64>> {
             m.insert("core_energy_ha".into(), vec![e]);
         }
         m.insert("raug".into(), vec![w.raug_bohr]);
+        m.insert(
+            "raug_from_index".into(),
+            vec![if w.raug_from_index { 1.0 } else { 0.0 }],
+        );
+        m.insert("tail_check_radius".into(), vec![w.tail_check_radius_bohr]);
+        m.insert("q_support_index".into(), vec![w.q_support_index as f64]);
+        m.insert(
+            "ae_ps_support_index".into(),
+            vec![w.ae_ps_support_index as f64],
+        );
         m.insert("iraug".into(), vec![w.iraug as f64]);
         m.insert("lmax_aug".into(), vec![w.lmax_aug as f64]);
         m.insert("ae_core".into(), w.ae_core_density.clone());
@@ -817,7 +827,10 @@ fn header_flag_and_section_consistency() {
         .map(|t| t.parse().unwrap())
         .collect();
     ae[1000] += 1e-4;
-    assert!(invalid(&format!("{}{}{}", &paw[..s], arr(&ae), &paw[e2..])).contains("beyond r_aug"));
+    assert!(
+        invalid(&format!("{}{}{}", &paw[..s], arr(&ae), &paw[e2..]))
+            .contains("beyond r_aug / rcutus")
+    );
     // Missing required PAW arrays.
     let no_core = {
         let s = paw.find("<PP_AE_NLCC>").unwrap();
@@ -1255,6 +1268,98 @@ fn unescaped_pp_inputfile_is_opaque_text() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn paw_cutoff_r_sentinel_uses_the_one_based_index() {
+    // ld1 writes cutoff_r = "-1.0": r_aug = r(cutoff_r_index), one-based.
+    let explicit = fixture(Kind::Paw);
+    let sentinel = explicit.replace("cutoff_r=\"1.8\"", "cutoff_r=\"-1.0\"");
+    assert_ne!(explicit, sentinel);
+    let a = parse_upf_any_class(&sentinel).unwrap();
+    let b = parse_upf_any_class(&explicit).unwrap();
+    let (wa, wb) = (a.paw().unwrap(), b.paw().unwrap());
+    assert!(wa.raug_from_index && !wb.raug_from_index);
+    assert_eq!(wa.iraug, 361);
+    assert_eq!(wa.raug_bohr, a.mesh().r()[360]);
+    assert!((wa.raug_bohr - 1.8).abs() < 1e-12);
+    assert_eq!(wa.max_charge_defect, wb.max_charge_defect);
+    // Diagnostics: Q vanishes at r = 1.6 (one-based index 321 is r = 1.6, the
+    // last nonzero sample is index 320); AE - PS vanishes beyond r = 1.5.
+    assert_eq!(wa.q_support_index, 320);
+    assert!(wa.ae_ps_support_index <= 301, "{}", wa.ae_ps_support_index);
+    let dir = scratch("sentinel");
+    for (name, text, p) in [("sentinel", &sentinel, &a), ("explicit", &explicit, &b)] {
+        let path = dir.join(format!("{name}.upf"));
+        std::fs::write(&path, text).unwrap();
+        let o = run_oracle(&path);
+        assert!(o.status.starts_with("status ok"), "{name}: {}", o.status);
+        compare(&baandi_values(p), &o.values).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    // A sentinel with an index outside the mesh is invalid.
+    assert!(
+        invalid(&sentinel.replace("cutoff_r_index=\"361\"", "cutoff_r_index=\"99999\""))
+            .contains("cutoff_r_index")
+    );
+}
+
+#[test]
+fn paw_tail_is_checked_beyond_the_partial_wave_matching_radius() {
+    // r_aug = 1.2 inside the partial-wave matching radius (AE != PS up to 1.5,
+    // ultrasoft_cutoff_radius = 1.6): legal ld1 layout, tail radius 1.6.
+    let inner = fixture(Kind::Paw)
+        .replace("cutoff_r=\"1.8\"", "cutoff_r=\"1.2\"")
+        .replace("cutoff_r_index=\"361\"", "cutoff_r_index=\"241\"");
+    let p = parse_upf_any_class(&inner).unwrap();
+    let w = p.paw().unwrap();
+    assert_eq!(w.raug_bohr, 1.2);
+    assert_eq!(w.tail_check_radius_bohr, 1.6);
+    assert_eq!(w.max_tail_defect, 0.0);
+    assert!(w.max_charge_defect <= 1e-8);
+    // Without the matching radius the same file fails the tail check by name.
+    let no_rcutus = inner.replace(" ultrasoft_cutoff_radius=\"1.6\"", "");
+    assert!(invalid(&no_rcutus).contains("beyond r_aug / rcutus"));
+    let dir = scratch("tailradius");
+    let path = dir.join("inner.upf");
+    std::fs::write(&path, &inner).unwrap();
+    let o = run_oracle(&path);
+    assert!(o.status.starts_with("status ok"), "{}", o.status);
+    compare(&baandi_values(&p), &o.values).unwrap();
+    let path = dir.join("no_rcutus.upf");
+    std::fs::write(&path, &no_rcutus).unwrap();
+    assert!(run_oracle(&path).status.starts_with("status invalid"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn upf_v1_local_only_lmax_minus_one() {
+    let (v1, _) = v1_pair(false);
+    // Remove every projector block and PP_DIJ, declare lmax = -1, nbeta = 0.
+    let mut t = v1.clone();
+    for tag in ["PP_BETA", "PP_DIJ"] {
+        while let Some(s) = t.find(&format!("<{tag}>")) {
+            let e = t.find(&format!("</{tag}>")).unwrap() + tag.len() + 3;
+            t.replace_range(s..e, "");
+        }
+    }
+    let t = t
+        .replace(
+            "    1                  Max angular",
+            "   -1                  Max angular",
+        )
+        .replace(
+            "    2    2             Number of Wavefunctions",
+            "    2    0             Number of Wavefunctions",
+        );
+    let p = parse_upf(&t).unwrap();
+    assert!(p.projectors().is_empty());
+    // lmax = -1 with projectors is invalid and names the field.
+    let bad = v1.replace(
+        "    1                  Max angular",
+        "   -1                  Max angular",
+    );
+    assert!(invalid(&bad).contains("lmax"));
+}
+
 /// dev08 real-dataset reader sweep (design 11.1 item 4). Never commit the
 /// files. Run:
 ///   BAANDI_UPF_SWEEP_DIR=/path/to/upf cargo test --release -p dft-upf \
@@ -1295,7 +1400,13 @@ fn real_dataset_sweep() {
                 let a = p.augmentation().unwrap();
                 let paw = p.paw().map_or(String::new(), |w| {
                     format!(
-                        " tail={:.2e} charge={:.2e} multipole={:.2e} ae_core_charge={:.6} z_valence={} core_energy_ha={:?}",
+                        " raug={} from_index={} iraug={} q_support_index={} ae_ps_support_index={} tail_radius={} tail={:.2e} charge={:.2e} multipole={:.2e} ae_core_charge={:.6} z_valence={} core_energy_ha={:?}",
+                        w.raug_bohr,
+                        w.raug_from_index,
+                        w.iraug,
+                        w.q_support_index,
+                        w.ae_ps_support_index,
+                        w.tail_check_radius_bohr,
                         w.max_tail_defect,
                         w.max_charge_defect,
                         w.max_multipole_defect,

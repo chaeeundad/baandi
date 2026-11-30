@@ -445,6 +445,30 @@ PR #107; the design's section 2.5 said reject, this records the change):
   cannot be markup are escaped. Well-formed files are passed through
   unchanged, so every NC v2 file read before reads bit-identically.
 
+Second dev08 round (2026-12-01, `f468df5e`: GBRV v1 72/75 USPP AGREE, QFCOEF
+order confirmed by join median 1.1e-4, max 3.4e-3):
+
+- PAW radius: ld1 (PSlibrary 1.0.0) writes `cutoff_r="-1.0"` as "not given";
+  a negative `cutoff_r` now means r_aug = r(`cutoff_r_index`) with the
+  one-based UPF index convention (`raug_from_index`). The PAW tail and charge
+  checks start at r_t = max(r_aug, largest `PP_BETA/@ultrasoft_cutoff_radius`):
+  ld1 may put the compensation-shape radius inside the partial-wave matching
+  radius, so AE = PS is only guaranteed beyond the matching radius (this also
+  explains the PSL 0.2 As/Ga tail defects of 1e-2, to be confirmed by the
+  re-sweep). The charge identity integrates up to the first mesh point at or
+  beyond r_t. Diagnostics for the index convention: `q_support_index` (last
+  nonzero Q sample) and `ae_ps_support_index` (last point with |AE - PS| >
+  1e-5), both one-based, in the sweep line and `inspect-upf --json`.
+- UPF v1 `lmax = -1` is accepted for local-only files (no projectors);
+  otherwise it is an `Invalid` naming `lmax`. Any v1 file with `PP_ADDINFO`
+  is a named `spin_orbit` rejection before structural parsing (covers j-
+  dependent files such as the 3pj datasets). More than two values after the
+  `kkbeta` samples of a v1 `PP_BETA` stays an error (now printing the count and
+  the first values): they are not a documented v1 field, and the reader never
+  drops data silently.
+- The 1e-5 monopole bound is unchanged (mg_pbe_v1.4 2.12e-5 and sn_pbe_v1.4
+  1.15e-5 exceed it; owner decision pending).
+
 Radial primitives (`dft_upf::radial`, `dft_upf::gaunt`): the l <= 3 functions
 (`spherical_bessel`, `real_spherical_harmonic(s_upto)`, `projector_transform`)
 are unchanged, including their l > 3 rejections. New: `spherical_bessel_extended`

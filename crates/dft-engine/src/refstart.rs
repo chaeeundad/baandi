@@ -258,6 +258,10 @@ pub struct StartState {
     /// Optional static Track C embedding state (ADR 0064). `None` allocates
     /// zero heap memory and zero FFT plans.
     pub embedding: Option<Box<EmbeddingState>>,
+    /// Site-resolved starting magnetization density on the owned planes
+    /// (`sum_I mu_I rho_atom,I`, design 7.5); `None` unless
+    /// `ScfOptions::starting_magnetization` is set and the start is atomic.
+    pub magnetization: Option<Vec<f64>>,
 }
 
 /// Owned NLCC inputs for PBE. The core coefficients are prepared once from
@@ -780,7 +784,27 @@ fn start_inner<K: Collective>(
     } else {
         None
     };
-    let coeff = atomic_fields(&fields, &db, volume, &species, o, field_tables.as_deref());
+    // Design 7.5: species starting magnetization (potential order); absent
+    // labels start unpolarized.
+    let species_mu: Option<Vec<f64>> = o.starting_magnetization.as_ref().map(|list| {
+        potentials
+            .iter()
+            .map(|p| {
+                list.iter()
+                    .find(|(l, _)| l == p.label)
+                    .map_or(0., |(_, m)| *m)
+            })
+            .collect()
+    });
+    let coeff = atomic_fields(
+        &fields,
+        &db,
+        volume,
+        &species,
+        o,
+        field_tables.as_deref(),
+        species_mu.as_deref(),
+    );
     drop(field_tables);
     agree(
         comm,
@@ -791,6 +815,7 @@ fn start_inner<K: Collective>(
         rho: rho_hat,
         ion: ion_hat,
         core: core_hat,
+        mag: mag_hat,
     } = coeff?;
     let embedding = build_embedding_state(
         cell,
@@ -842,6 +867,7 @@ fn start_inner<K: Collective>(
     let prolonged = seed
         .map(|s| s.inject(&basis, &grid, &half, operator.local_rows(), &fields, comm))
         .transpose()?;
+    let mut magnetization = None;
     let (density, density_g, warm_orbitals) = if let Some((density_g, orbitals)) = prolonged {
         drop(rho_hat);
         let density = fields.inverse(comm, &density_g)?;
@@ -870,6 +896,14 @@ fn start_inner<K: Collective>(
         }
         for x in &mut density {
             *x *= electrons / charge;
+        }
+        if let Some(m) = &mag_hat {
+            // Same scale as the density; no clipping (the channels clip).
+            let mut planes = fields.inverse(comm, m)?;
+            for x in &mut planes {
+                *x *= electrons / charge;
+            }
+            magnetization = Some(planes);
         }
         let mut density_g = fields.forward(comm, &density)?;
         for (z, &g) in density_g.iter_mut().zip(fields.reciprocal_indices()) {
@@ -1108,6 +1142,7 @@ fn start_inner<K: Collective>(
         potential_symmetry: None,
         solvation,
         embedding,
+        magnetization,
     })
 }
 
@@ -1141,6 +1176,9 @@ struct AtomicFields {
     rho: Vec<C>,
     ion: Vec<C>,
     core: Option<Vec<C>>,
+    /// Site-resolved starting magnetization `sum_I mu_I rho_atom,I` (design
+    /// 7.5); `None` unless requested (the other fields are unchanged).
+    mag: Option<Vec<C>>,
 }
 
 fn core_radial(s: &Species<'_>, q: f64, volume: f64, o: &ScfOptions) -> Result<f64, ScfError> {
@@ -1286,6 +1324,7 @@ fn atomic_fields(
     species: &[Species<'_>],
     o: &ScfOptions,
     tables: Option<&[FieldTables]>,
+    magnetization: Option<&[f64]>,
 ) -> Result<AtomicFields, ScfError> {
     let mut core = species
         .iter()
@@ -1318,6 +1357,7 @@ fn atomic_fields(
     };
     let mut rho = vec![C::default(); fields.fft.local_len()];
     let mut ion = rho.clone();
+    let mut mag = magnetization.map(|_| rho.clone());
     for (si, s) in species.iter().enumerate() {
         let mesh = s.potential.mesh();
         let samples = &s.potential.raw().rhoatom.values;
@@ -1381,6 +1421,9 @@ fn atomic_fields(
             for &pos in s.positions_bohr {
                 let phase = structure_factor(g.cartesian, &[pos])?;
                 rho[i] += phase * r;
+                if let (Some(m), Some(mu)) = (&mut mag, magnetization) {
+                    m[i] += phase * (r * mu[si]);
+                }
                 {
                     phases.push(phase);
                 }
@@ -1392,7 +1435,12 @@ fn atomic_fields(
             }
         }
     }
-    Ok(AtomicFields { rho, ion, core })
+    Ok(AtomicFields {
+        rho,
+        ion,
+        core,
+        mag,
+    })
 }
 
 fn gram<K: Collective>(
@@ -3063,7 +3111,15 @@ pub fn start_kpoints_from_density<K: Collective>(
             .sqrt();
         field_radial_tables(&species, volume, q_max, o, comm)?
     });
-    let atomic = atomic_fields(&fields, &db, volume, &species, o, field_tables.as_deref());
+    let atomic = atomic_fields(
+        &fields,
+        &db,
+        volume,
+        &species,
+        o,
+        field_tables.as_deref(),
+        None,
+    );
     drop(field_tables);
     agree(
         comm,
@@ -3202,6 +3258,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         potential_symmetry: None,
         solvation,
         embedding,
+        magnetization: None,
     };
     let mut state = KStartState {
         initial_h_columns: 0,

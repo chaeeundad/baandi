@@ -16,6 +16,10 @@ pub struct EnergyAudit {
     /// Electrostatic QM/MM and/or DFT-CES(2) embedding energy ledger (ADR 0064).
     /// `None` preserves bit-identical pure-PW summation.
     pub embedding: Option<dft_physics::embedding::EmbeddingEnergyLedger>,
+    /// DFT+U (Dudarev) ledger of the map (ADR 0065): `E_U[n_out]` enters the
+    /// total; band form and Harris-Foulkes carry their Hubbard parts and
+    /// `|R_U|` is in the bound. `None` keeps every sum bit-identical.
+    pub hubbard: Option<HubbardEnergyLedger>,
     pub kinetic: f64,
     pub local: f64,
     pub local_zero_mode: f64,
@@ -32,6 +36,21 @@ pub struct EnergyAudit {
     /// Bound using exact Hartree remainder, absolute XC remainder, and
     /// sum f_b ||H c_b-eps_b c_b|| (normalized orbitals).
     pub functional_difference_bound: f64,
+}
+/// Hubbard energy ledger of one map (Ha; design 6.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HubbardEnergyLedger {
+    /// `E_U[n_out]` (enters the direct functional).
+    pub energy_ha: f64,
+    pub per_block_ha: Vec<f64>,
+    /// `Re Tr[V(n_in) n_out]` (inside the band sum).
+    pub band_term_ha: f64,
+    /// `E_U[n_in]` and `Re Tr[V(n_in) n_in]` (Harris-Foulkes part).
+    pub input_energy_ha: f64,
+    pub input_band_term_ha: f64,
+    /// `R_U = -(U/2) ||n_out - n_in||_F^2` (exact functional difference).
+    pub remainder_ha: f64,
+    pub max_abs_delta_n: f64,
 }
 /// Implicit continuum solvation energy breakdown and inner-solver telemetry (ADR 0061).
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +114,9 @@ impl EnergyAudit {
         }
         if let Some(e) = &self.embedding {
             total += e.total_ha;
+        }
+        if let Some(h) = &self.hubbard {
+            total += h.energy_ha;
         }
         total
     }
@@ -391,6 +413,7 @@ pub(crate) fn evaluate_with_core_xc(
         .sum::<f64>();
     let audit = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc: core_ledger(core, n, x, volume),
         solvation: None,
         embedding: None,
@@ -643,6 +666,7 @@ pub(crate) fn evaluate_shared_with_kinetic(
         .sum::<f64>();
     let audit = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc: shared.nlcc.clone(),
         solvation: None,
         embedding: None,
@@ -686,6 +710,7 @@ pub(crate) fn weighted_audits(audits: &[(f64, EnergyAudit)]) -> EnergyAudit {
     }
     EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc: audits.first().and_then(|(_, a)| a.nlcc.clone()),
         solvation: None,
         embedding: None,

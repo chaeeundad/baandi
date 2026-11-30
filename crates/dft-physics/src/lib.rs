@@ -8,6 +8,7 @@ pub mod forces;
 pub mod gga;
 pub mod hamiltonian;
 pub mod hartree;
+pub mod hubbard;
 pub mod kinetic;
 pub mod radial_shells;
 pub mod real_gamma;

@@ -1,5 +1,5 @@
 TASK_ID: DFTU-1
-STATUS: design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0065 (Proposed).
+STATUS: implemented 2026-11-30 on orch/dftu-impl (PR, needs gate; see ADR 0065 implementation amendment for the parts left out); design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0065 (Proposed).
 DESIGN: `docs/roadmap/dftu-design.md` sections 1-7, 9, 11.1, 12; ADR `docs/decisions/0065-dft-plus-u.md`.
 
 GOAL: First DFT+U slice: Dudarev `U_eff` functional with `ortho-atomic` (default) and `atomic` projectors built from UPF `PP_CHI`, occupation matrices recomputed from the orbitals of every SCF map, Hubbard energy and potential, the Hubbard operator in `H|psi>`, joint density/occupation mixing, energy and free-energy accounting, symmetrization, site-resolved starting magnetization, `[hubbard]` input, outputs and level-1 tests. Unpolarized and collinear, fixed and Fermi-Dirac occupations, k points and Gamma (complex path), symmetry. NO forces or stress (requests reject through the derivative ledger).

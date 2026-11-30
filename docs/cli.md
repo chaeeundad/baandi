@@ -1866,3 +1866,68 @@ the requested external pressure by at least `stress_tol_ha_bohr3`. This check is
 separate from the Pulay tensor-difference threshold; frozen-only convergence
 alone is not a nominal-cutoff equilibrium claim. The default `rebuild_every=0`
 remains unchanged.
+
+## DFT+U `[hubbard]` and site-resolved starting magnetization (DFTU-1, ADR 0065)
+
+Slice 1 of MF10: the simplified rotationally invariant (Dudarev) functional
+`E_U = sum_I (U_eff,I/2) sum_s Tr[n^{Is}(1 - n^{Is})]`, `U_eff = U - J`, with
+the fully localized limit double counting built in
+([design](roadmap/dftu-design.md), [ADR 0065](decisions/0065-dft-plus-u.md)).
+
+```toml
+[hubbard]
+form = "dudarev"            # only value in slice 1 ("liechtenstein" reserved, rejected)
+projector = "ortho-atomic"  # ortho-atomic (default; Loewdin of the full AO set per k) | atomic
+mixing = "joint"            # joint (default) | lagged (A/B only)
+
+[[hubbard.site]]
+species = "Ni1"             # every atom of the label gets the shell
+shell = "3D"                # UPF PP_CHI label; or l = 2 (+ channel = "3D" when ambiguous)
+u_ev = 6.0                  # exactly one of u_ev | u_ha
+j_ev = 0.0                  # j_ev | j_ha (default 0)
+
+[spin]
+mode = "collinear"
+total_moment = 0.0
+starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-1, 1]
+```
+
+- Units are converted at the input boundary through `dft_units`; Hartree
+  internally. `U_eff < 0` rejects (owner review 2026-11-30).
+- Route: the reference spin/Fermi-Dirac driver (`[spin] mode = "collinear"`
+  or Fermi-Dirac occupations). Unpolarized fixed occupations, the real-Gamma
+  and the legacy/strict-oracle drivers, runtime control (`observe`/`agent`),
+  k-point pools (Hubbard runs keep the distributed layout), checkpoints,
+  `u_source` (cRPA handoff), forces, stress, relaxation and the non-SCF
+  commands (`[bands]`, `[dos]`, `[nscf]`, `[response]`, `[rpa]`,
+  `[subspace]`, `[crpa]`, `[relax]`) reject with the key named. An
+  insulator's unpolarized state is the collinear run at `total_moment = 0`
+  (equal to the unpolarized FD result within 6.5e-13 Ha on the synthetic
+  gate).
+- Every `U_eff = 0`: no operator, no mixer block, no energy change
+  (bit-identical to the run without `[hubbard]`); the occupation matrices are
+  still reported.
+- `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
+  dataset): channel start densities `max((rho +- m)/2, 0)` with
+  `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or
+  fixed moment, else the integral of `m`). It also seeds the Hubbard start
+  matrices. Absent: unchanged start.
+- Verification after convergence (design 6.4) adds two checks between the
+  delivered and the verification map, both reported: per site and spin
+  `||Delta n||_F <= tau_n` (1e-5 strict class, 1e-4 otherwise, U-independent)
+  and the budget `sum (|U_eff|/2) ||Delta n||_F^2 <= eps_class / 2`.
+- Switch `BAANDI_HUBBARD_MIX_WEIGHT` (default 1) scales the metric weight
+  `|U_eff|` (Ry per squared Frobenius entry) of the occupation block of the
+  joint Broyden vector.
+
+Outputs (reference spin/FD `results.json`): `hubbard_model` (form,
+projector, mixing, sites with U, J, U_eff in Ha and eV, AO set count and
+labels, projector fingerprint = SHA-256 of the canonical projector record and
+the dataset hashes) or `"none"`; `hubbard` (E_U in Ha and eV, band term,
+remainder `R_U`, per site and spin matrix, eigenvalues, eigenvectors, trace,
+site moments, orthonormality and Hermiticity defects, symmetrization defect,
+occupation residual per map, verification checks); `spin.starting_magnetization`;
+and `hubbard_occupations.csv` (`section,atom,species,channel,spin,m,m_prime,re,im`;
+`matrix` rows of `n_mm'`, then `eigenvalue` rows; atoms 1-based, real
+harmonics `m = -l..l`, spin `up`/`down`, or `each` for unpolarized storage).
+`crates/dft-cli/tests/read_hubbard_outputs.py` is the independent reader.

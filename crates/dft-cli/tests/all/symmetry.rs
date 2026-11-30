@@ -18,7 +18,6 @@ fn defaults_mesh_weights_and_invalid_models() {
     for block in [
         "[external_field]\nactive=true",
         "[constraints]\nactive=true",
-        "[hubbard]\nactive=true",
         "[symmetry]\nmode='invalid'",
         "[symmetry]\nmode='auto'\ntolerance_bohr=-1.0",
     ] {

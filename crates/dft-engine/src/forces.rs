@@ -77,6 +77,28 @@ pub fn derivative_ledger() -> Vec<DerivativeEntry> {
     })
     .collect()
 }
+/// The DFT+U term (ADR 0065): active with a Hubbard model; forces and stress
+/// are not available in DFTU-1, so a force, stress or relaxation request on
+/// an active model fails closed through [`require_complete`].
+pub fn hubbard_entry(active: bool) -> DerivativeEntry {
+    DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id: "hubbard",
+        owner: "physics::hubbard",
+        force_available: false,
+        stress_available: false,
+        reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0065 section 7)",
+    }
+}
+/// [`derivative_ledger`] with the Hubbard entry appended.
+pub fn derivative_ledger_with_hubbard(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger();
+    ledger.push(hubbard_entry(active));
+    ledger
+}
 /// Check the complete active ledger before calculating any derivative. Hosts
 /// adding a physical term must append its capability here, never omit it.
 pub fn require_complete(ledger: &[DerivativeEntry]) -> Result<(), String> {
@@ -1291,6 +1313,7 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     // force-coverage review instead of silently retaining a partial total.
     let crate::energy::EnergyAudit {
         xc_floor: _,
+        hubbard: _,
         nlcc,
         solvation,
         embedding,

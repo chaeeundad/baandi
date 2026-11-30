@@ -15,6 +15,7 @@ pub mod density;
 pub mod driver;
 pub mod electronic;
 mod electronic_map;
+pub mod hubbard;
 pub mod k_driver;
 mod k_kept;
 mod k_map;

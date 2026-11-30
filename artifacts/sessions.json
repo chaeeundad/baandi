@@ -5326,5 +5326,23 @@
     "ended_at": "2026-11-24T15:34:43Z",
     "exit_code": 0,
     "note": ""
+  },
+  {
+    "run_id": "C1#1",
+    "task_id": "C1",
+    "mode": "direct",
+    "role": "implementer",
+    "status": "done",
+    "codex_pid": null,
+    "wrapper_pid": null,
+    "session_id": null,
+    "branch": "codex/madelung-aniso",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex",
+    "ticket": "docs/handoff/codex-2026-11-30.md",
+    "report": ".delegate/C1/report.json",
+    "started_at": "2026-11-30T02:52:58Z",
+    "ended_at": "2026-11-30T03:35:59Z",
+    "exit_code": 0,
+    "note": "C1 hard-cap fallback complete. User-authorized dev08 crate/full gates exit 0: 49/1217 passed, 0 failed. 75 Mac baseline comparisons bit-identical (0 Ha). Owner requested commit and push on codex/madelung-aniso; PR review pending. Owner-directed interactive run; PID/session ID unavailable."
   }
 ]

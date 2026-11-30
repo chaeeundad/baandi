@@ -165,3 +165,51 @@ fn madelung_heads_are_exact() {
         assert!(m > 0.);
     }
 }
+
+#[test]
+fn excessive_madelung_search_rejects_before_summation() {
+    // C1's explicitly permitted resource-guard fallback: reject, never return
+    // a truncated physical result. Exercise both diagonal and rotated SPD
+    // tensors, without a material-specific dielectric threshold.
+    let g = [[2. * PI, 0., 0.], [0., 2. * PI, 0.], [0., 0., 2. * PI]];
+    for ratio in [1e3, 1e4] {
+        for rotated in [false, true] {
+            let e = if rotated {
+                let a = 0.5 * (ratio + 1.);
+                let b = 0.5 * (ratio - 1.);
+                [[a, b, 0.], [b, a, 0.], [0., 0., 1.]]
+            } else {
+                [[ratio, 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+            };
+            let start = std::time::Instant::now();
+            let error = madelung_potential(&g, &e).unwrap_err().to_string();
+            let elapsed = start.elapsed();
+            assert!(error.contains("1000000 lattice candidates"), "{error}");
+            assert!(
+                error.contains("anisotropy ratio lambda_max/lambda_min="),
+                "{error}"
+            );
+            assert!(error.contains("No truncated Madelung value"), "{error}");
+            println!("ratio={ratio:e}, rotated={rotated}: rejected in {elapsed:?}");
+            assert!(elapsed.as_secs_f64() < 1., "guard took {elapsed:?}");
+        }
+    }
+}
+
+#[test]
+fn excessive_explicit_eta_and_cell_aspect_are_guarded_too() {
+    let g = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let identity = dft_response::coulomb::identity();
+    // Both reciprocal and real searches, including overflow-prone bounds.
+    for eta in [1e-200, 1e-4, 1e4, 1e200] {
+        let error = madelung_potential_eta(&g, &identity, eta)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("anisotropy ratio lambda_max/lambda_min=1e0"),
+            "{error}"
+        );
+    }
+    let elongated = [[1e-8, 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    assert!(madelung_potential(&elongated, &identity).is_err());
+}

@@ -219,8 +219,9 @@
     "id": "I-SOLV-FD-MARGIN",
     "title": "Track B solvation_gate2 variational FD test is at the noise floor (fails on aarch64)",
     "severity": "low",
-    "status": "open",
-    "phase": "Track B (owner: the Track B session); found 2026-11-29",
+    "status": "mitigated",
+    "phase": "Track B (owner: the Track B session); found 2026-11-29; test fixed 2026-11-30 on branch orch/solv-fd-margin (x86 dev08 confirmation pending)",
+    "resolution": "Test-only change, tolerance unchanged (1e-10 Ha / 1e-9 rel). Measured noise: electrostatic energy ~4-7e-17 Ha cold-start (dielectric-solve attainable accuracy, independent of solver tol 1e-15..1e-18), ~1e-17 Ha warm-started; cavitation energy ~1e-18 Ha. The energy is differentiated in two parts (E_es+E_bg with warm-started solves; E_cav with electrostatics off, decoupling asserted bit-for-bit), each with a step ladder over shared nodes (8th-order and 2-point stencils, step chosen by min of halving differences, no use of the analytic potential). aarch64 max abs errors after: vaspsol_water 9.3e-12, sccs_log 1.55e-11, sccs_linear 1.18e-11, cavitation_only 1.7e-12, diel_and_es_kappa0 1.07e-11, scr_and_es_eps1 2.1e-12 (all <= 0.16 tol). Best-resolved errors 1e-13..1e-12, so no analytic-potential error at the 1e-10 level.",
     "detail": "solvation_gate2::variational_potential_matches_central_finite_differences_vaspsol_and_sccs: Mac aarch64 vaspsol_water idx=497 abs_err 1.761e-10 > tol 1e-10 (fails); dev08 x86 at 69619fde passes with diel_and_es_kappa0 max 8.587e-11 (0.86 of tol), cavitation_only 2.155e-11, scr_and_es_eps1 2.627e-11. FD-rounding limited, not a platform defect. Fix belongs to Track B: choose the FD step for the noise (or Richardson / higher-order stencil) rather than loosening the tolerance."
   },
   {

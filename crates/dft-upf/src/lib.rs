@@ -1,9 +1,20 @@
-//! Validated UPF v2 NC data and radial transforms in Hartree atomic units.
+//! Validated UPF v2 data and radial transforms in Hartree atomic units.
+//! `parse_upf` reads norm-conserving files only; `parse_upf_any_class` also
+//! reads ultrasoft and PAW files (USPP-S1, ADR 0067) for inspection and for
+//! the later augmented stages.
+pub mod gaunt;
 mod parser;
 pub mod radial;
+mod upf2;
 pub use parser::{
-    AtomicWavefunction, HeaderFacts, Projector, Pseudopotential, UpfError, from_file, header_facts,
-    parse_upf,
+    AtomicWavefunction, HeaderFacts, Projector, Pseudopotential, UnsupportedFeature, UpfError,
+    from_file, header_facts, parse_upf,
+};
+pub use upf2::{
+    AugmentationChannel, AugmentationData, AugmentationShape, FullWavefunctions,
+    MAX_AUGMENTATION_L, MAX_PROJECTOR_L, PAW_CHARGE_TOLERANCE, PAW_TAIL_TOLERANCE, PawData,
+    PseudopotentialClass, Q_INTEGRAL_TOLERANCE, SYMMETRY_TOLERANCE, from_file_any_class,
+    parse_upf_any_class, pseudopotential_class,
 };
 
 /// Whether a UPF label explicitly specifies Slater exchange and PZ correlation

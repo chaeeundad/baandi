@@ -61,6 +61,10 @@ establish numerical convergence or physical accuracy.
 | [13-strict-oracle](13-strict-oracle/) | Strict oracle for validation |
 | [14-structure-file](14-structure-file/) | Structure file or Materials Project id to input (`baandi-convert`) |
 | [15-poscar-input](15-poscar-input/) | POSCAR read by the executable, selective dynamics as relax constraints |
+| [16-implicit-solvation](16-implicit-solvation/) | H2O in implicit water (generalized Poisson / VASPsol, ADR 0061) |
+| [17-grand-canonical-dft](17-grand-canonical-dft/) | O2 grand-canonical DFT at fixed chemical potential in LPB water (ADR 0062) |
+| [18-qmmm-embedding](18-qmmm-embedding/) | H2O periodic electrostatic QM/MM with smeared and point MM charges (ADR 0064) |
+| [19-dft-ces-and-qmmlip](19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D grid coupling, electrostatic potential cube export and subtractive QM/MLIP (ADR 0064) |
 
 Examples 01, 06 and 07 write the structure in the compact `[structure]` form
 (one atom per line); the `[system]` form with `[[system.atoms]]` keeps working

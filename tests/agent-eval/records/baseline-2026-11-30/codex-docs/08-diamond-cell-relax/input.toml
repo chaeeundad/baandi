@@ -1,0 +1,60 @@
+# Carbon diamond: conventional cubic starting lattice constant a = 3.57 Angstrom.
+# Two-atom fcc primitive cell; optimize only its isotropic scale at zero pressure.
+# Cutoff and k mesh are initial choices, not established convergence settings.
+[task]
+type = "cell-relax"
+
+[structure]
+name = "Carbon diamond PBE lattice relaxation"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.785, 1.785], [1.785, 0.0, 1.785], [1.785, 1.785, 0.0]]
+coordinates = "fractional"
+atoms = '''
+C 0.0 0.0 0.0
+C 0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+cutoff = "80 Ry"
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+standard_threshold_ha = 5e-11
+verify = "fixed_point"
+max_iterations = 200
+threads = 1
+
+[relax]
+mode = "cell"
+cell_dofs = "isotropic"
+method = "bfgs"
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-7
+energy_tol_ha = 1e-8
+max_steps = 200
+rebuild_every = 3
+
+[output]
+directory = "results/diamond-cell-relax"
+stress = true
+stress_pulay_assessment = true
+
+# Check the final nominal-cutoff rebuilt pressure before claiming equilibrium.
+# Fresh-basis polish cycles and cutoff/k-mesh convergence require separate runs.

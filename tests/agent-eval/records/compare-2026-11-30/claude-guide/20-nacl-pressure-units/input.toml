@@ -1,0 +1,38 @@
+# Rock-salt NaCl, variable-cell relaxation at 5 GPa hydrostatic pressure (PBE, precise settings).
+[task]
+type = "cell-relax"
+
+[structure]
+name = "NaCl rock salt, a = 5.64 A start"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.82, 2.82], [2.82, 0.0, 2.82], [2.82, 2.82, 0.0]]
+coordinates = "fractional"
+atoms = """
+Na 0.0 0.0 0.0
+Cl 0.5 0.5 0.5
+"""
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+cutoff = "50 Ha"       # above the 'high' hints (Na is the demanding species); stress needs it
+kgrid = [8, 8, 8]      # precise insulator spacing 0.15 Bohr^-1, with margin as the cell shrinks
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[relax]
+mode = "ions_cell"
+cell_dofs = "isotropic"            # cubic shape kept: hydrostatic pressure on a cubic crystal
+pressure_ha_bohr3 = 1.6995e-4      # 5 GPa
+force_tol_ha_bohr = 1.945e-4       # 0.01 eV/Angstrom
+stress_tol_ha_bohr3 = 3.0e-7       # about 0.01 GPa (tighter than the 1e-6 default)
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.15

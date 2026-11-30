@@ -1,0 +1,35 @@
+# Rock-salt MgO, a = 4.21 Angstrom, PBE single point (functional matches Materials Project)
+[structure]
+name = "MgO rocksalt"
+lattice_unit = "angstrom"
+lattice = [["0", "4.21/2", "4.21/2"], ["4.21/2", "0", "4.21/2"], ["4.21/2", "4.21/2", "0"]]
+coordinates = "fractional"
+atoms = '''
+Mg 0.0 0.0 0.0
+O  0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "90 Ry"
+kgrid = [6, 6, 6]       # Gamma-centred, so the direct gap at Gamma is sampled
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+nbands = 12             # 8 occupied (Mg 2s2p3s + O 2s2p) + empty bands for the gap
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+
+[symmetry]
+mode = "auto"
+
+[output]
+directory = "results"

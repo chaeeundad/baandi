@@ -1,0 +1,25 @@
+I wrote `input.toml` for fcc Al. I did not run `baandi validate` or the calculation.
+
+**What it sets up**
+- **Structure:** primitive fcc cell with a = 4.05 Å, so the lattice vectors have entries of 2.025 Å. There is one Al atom at the origin.
+- **Functional:** PBE, with `/absolute/path/to/pseudo/Al.upf` (PseudoDojo NC-SR PBE standard).
+- **Occupations:** `fermi_dirac` with `smearing_ev = 0.1`, the standard width for metals. It is the only smearing BAANDI offers.
+- **k mesh:** 15×15×15, Gamma-centred. The reciprocal vector length is about 1.42 Bohr⁻¹, giving a spacing of about 0.095 Bohr⁻¹. That meets the 0.10 metal target, which `[preflight]` also checks.
+- **Symmetry:** `[symmetry] mode = "auto"`, to reduce the k mesh.
+
+**Assumptions**
+- **Cutoff:** 20 Ha, taken from the recipe's Al example. I could not look up the Al hint in the PseudoDojo hints file, so please check it against the file. Raise it if the "normal" hint is higher.
+- **Accuracy level:** "standard", meaning the default SCF threshold and the 0.10 Bohr⁻¹ metal k spacing.
+- **Smearing:** 0.1 eV kT.
+- **Lattice constant:** 4.05 Å taken as given, with no cell relaxation.
+- **Spin:** unpolarized, since Al is non-magnetic.
+
+**What to read from the result**
+- **Energy to report:** compare the free energy F = E − TS in `thermodynamics.free_energy_ha`, not just the internal energy. The run also reports `internal_energy_ha`, `entropy_term_ha` and the Fermi level.
+- **Comparisons:** an energy is only comparable with other runs that use the same smearing, cutoff and k mesh.
+- **Convergence:** check that `verified` is true.
+
+**Questions for you**
+- Do you want a different accuracy level or smearing width, for example 0.05 eV with a denser mesh?
+- Is 4.05 Å fixed, or should I add a cell relaxation? Cell relaxation is refused for metals, so I would instead scan a few lattice constants.
+- Do you need forces or stress? These are zero by symmetry for single-atom fcc Al, so I left them out.

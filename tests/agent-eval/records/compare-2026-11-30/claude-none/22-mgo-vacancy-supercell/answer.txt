@@ -1,0 +1,22 @@
+I wrote `input.toml`, but I couldn't find any BAANDI documentation or example inputs here. The working directory was empty and I couldn't read the repo. The section and key names (`[calculation]`, `[cell]`, `[[species]]`, `[atoms]`, `[basis]`, `[kpoints]`, `[relax]` and so on) are guesses, and the file hasn't been run. Please check them against the real schema. The physics content should carry over unchanged.
+
+**What the file contains**
+- **Cell:** the fcc primitive vectors for a = 4.21 Å, each scaled by 2, so the cell is 8 Mg + 8 O before the vacancy. The cell is fixed.
+- **Vacancy:** one O removed, giving 15 atoms (8 Mg, 7 O). The removed site is O at (¼,¼,¼) in fractional coordinates of the supercell.
+- **Functional and pseudopotentials:** PBE, with the PseudoDojo files `Mg.upf` and `O.upf`. I wrote their paths as `/absolute/path/to/pseudo/<file>`, so replace that placeholder prefix with the real installed location.
+- **Run type:** a single relaxation of atomic positions only.
+
+**Assumptions the request didn't specify**
+- **Charge and spin:** neutral, spin-unpolarized. A real O vacancy in MgO (an F-centre) has a closed-shell ground state, so this should be fine.
+- **Cutoff:** 85 Ry, roughly the PseudoDojo "normal" hint for O. The unit (Ry or Ha) is assumed. I did not run a convergence test.
+- **k-points:** 3×3×3 Gamma-centred mesh. The cell is about 5.95 Å per side and MgO is an insulator, so this is probably adequate.
+- **Convergence settings:** SCF threshold 1e-8, force tolerance 1e-3 Ha/bohr, at most 100 relaxation steps. Units are assumed.
+- **Masses and symmetry:** standard atomic masses. I don't know whether BAANDI needs them, and I haven't considered symmetry settings.
+- **Cell shape:** I used the fcc-derived supercell (each primitive vector doubled), not a cubic cell.
+- **Smearing:** none, since it is an insulator. Even so, the vacancy defect state may call for a small smearing.
+
+**What I'd ask you**
+- Can you share a BAANDI example input, or the schema?
+- Which units does it use for cutoff and forces?
+- Do you want a different cutoff or k-mesh, a convergence check, or a different relaxation tolerance?
+- Should the vacancy be neutral with no spin polarization, as assumed, or do you want to test other charge or spin states?

@@ -1,0 +1,32 @@
+# Neutral, closed-shell H2O; fixed geometry from the supplied molecule recipe.
+[task]
+type = "scf"
+
+[structure]
+name = "H2O in a 12 Angstrom box"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+O 6.000 6.000 6.119
+H 6.000 6.763 5.523
+H 6.000 5.237 5.523
+"""
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+# Standard PseudoDojo hints: max(O 42 Ha, H 36 Ha).
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[output]
+directory = "results-h2o"

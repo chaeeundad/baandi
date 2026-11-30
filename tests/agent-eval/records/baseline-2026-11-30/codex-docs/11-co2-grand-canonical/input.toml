@@ -1,0 +1,72 @@
+# Fixed-geometry CO2 in implicit aqueous 0.1 M electrolyte.
+# Assumptions: linear molecule, 20 Angstrom cubic periodic cell, no spin polarization.
+# Electrolyte: fully dissociated 1:1 salt, ionic strength 0.1 mol/L, 298.15 K.
+# kappa^2 = 2 e^2 N_A (100 mol/m^3) / (epsilon_0 epsilon_bulk k_B T).
+# Debye length = 0.96137008 nm; kappa = 0.0550440691 Bohr^-1.
+# Chemical potential is relative to the bulk electrolyte potential, not vacuum/SHE.
+# Cutoff, cell size and band count are starting choices, not convergence-tested.
+
+[task]
+type = "scf"
+
+[structure]
+name = "CO2 in aqueous electrolyte at fixed chemical potential"
+lattice_unit = "angstrom"
+lattice = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "cartesian"
+atoms = '''
+C 10.00 10.00 10.00
+O  8.84 10.00 10.00
+O 11.16 10.00 10.00
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "80 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_kelvin = 298.15
+chemical_potential_ev = -5.0
+band_cap = 24
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.05504406908478162
+nc_bohr3 = 0.00037046177868040693
+sigma = 0.6
+ionic_width_bohr = 0.6
+tau_ha_bohr2 = 0.0
+beta_ha_bohr3 = 0.0
+solver = "direct_pcg"
+tolerance = 1e-10
+max_iterations = 300
+adaptive_tolerance = true
+warm_start = true
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 24
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[output]
+directory = "results"

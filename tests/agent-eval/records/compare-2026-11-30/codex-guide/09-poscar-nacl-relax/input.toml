@@ -1,0 +1,37 @@
+# Fixed-cell ionic relaxation; read the supplied eight-atom cell unchanged.
+[task]
+type = "relax"
+
+[structure]
+file = "POSCAR"
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+# Provisional cutoff: confirm against the installed provider hints before running.
+cutoff = "48 Ha"
+# 5.64 Angstrom cubic cell: reciprocal spacing about 0.1965 Bohr^-1.
+kgrid = [3, 3, 3]
+
+[xc]
+functional = "pbe"
+
+# Preserve the deliberately displaced Cl atom; do not symmetrize the input.
+[symmetry]
+mode = "off"
+
+# Neutral, unpolarized insulator; fixed occupations are the default.
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20
+
+[output]
+directory = "results-nacl-ions"
+forces = true

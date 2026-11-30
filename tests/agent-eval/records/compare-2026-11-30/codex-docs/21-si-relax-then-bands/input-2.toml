@@ -1,0 +1,44 @@
+# Run 2: run ONLY after successful relaxation and rebuilt-pressure checks.
+# REQUIRED HANDOFF: write the accepted final relaxed primitive cell and atoms
+# to optimized.vasp next to this input (VASP 5 POSCAR format, Angstrom).
+# This is a user-created handoff file, NOT an asserted BAANDI output filename.
+# Preserve Run 1's ordered primitive lattice convention for the fcc preset.
+# Do not copy results.json.structure: for relaxation it describes the START.
+# If the rebuilt pressure fails the tolerance, fresh-basis relaxation/polish
+# from the accepted geometry is needed before preparing optimized.vasp.
+[task]
+type = "bands"
+
+[structure]
+name = "Relaxed diamond Si: PBE bands"
+file = "optimized.vasp"
+format = "poscar"
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "80 Ry"
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1e-11
+verify = "fixed_point"
+
+[bands]
+preset = "fcc"
+points_per_segment = 40
+nbands = 12
+eigen_tolerance_ha = 1e-8
+max_iterations = 400
+
+[output]
+directory = "results/si-bands"

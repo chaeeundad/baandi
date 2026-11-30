@@ -1,0 +1,66 @@
+# Starting settings, not a demonstrated publication-quality convergence result.
+# Establish cutoff, k-mesh and rebuilt-basis pressure convergence separately.
+[task]
+type = "cell-relax"
+
+[structure]
+name = "Rock-salt NaCl at 5 GPa"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.82, 2.82], [2.82, 0.0, 2.82], [2.82, 2.82, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Na 0.0 0.0 0.0
+Cl 0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+cutoff = "100 Ry"
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+standard_threshold_ha = 1e-12
+verify = "fixed_point"
+max_iterations = 300
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+extra_bands = 8
+threads = 1
+
+[symmetry]
+mode = "auto"
+
+[relax]
+mode = "ions_cell"
+method = "bfgs"
+# Retain the cubic rock-salt branch; only isotropic cell scaling is allowed.
+cell_dofs = "isotropic"
+max_steps = 200
+force_criterion = "norm"
+# 0.01 eV/Angstrom converted to Ha/Bohr.
+force_tol_ha_bohr = 0.00019446903811488875
+# Positive external pressure is compressive: minimize E + P V.
+# 5 GPa converted to Ha/Bohr^3; this key requires a number.
+pressure_ha_bohr3 = 0.00016994654608715846
+# Assumed pressure tolerance: 0.01 GPa.
+stress_tol_ha_bohr3 = 3.3989309217431695e-7
+energy_tol_ha = 1e-8
+rebuild_every = 3
+
+[output]
+directory = "results/nacl-5gpa"
+forces = true
+stress = true
+stress_pulay_assessment = true

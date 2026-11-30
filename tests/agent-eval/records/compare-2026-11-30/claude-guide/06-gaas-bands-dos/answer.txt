@@ -1,0 +1,19 @@
+I wrote two inputs, because BAANDI runs bands and DOS as separate jobs. I did not run `baandi validate` or any calculation.
+
+- `input-1.toml` is the band structure (`type = "bands"`, `preset = "fcc"`, 20 points per segment).
+- `input-2.toml` is the DOS (`type = "dos"`, 12×12×12 grid, 0.1 eV Gaussian broadening).
+
+Both use a 2-atom fcc primitive cell with a = 5.65 Å, Ga at (0,0,0) and As at (¼,¼,¼). They use PBE with the PseudoDojo `Ga.upf` and `As.upf`, a 6×6×6 SCF mesh and fixed occupations. Each writes to its own output directory (`results-bands`, `results-dos`).
+
+**Assumptions**
+- **Cutoff:** I set 44 Ha. I could not open the PseudoDojo hints file, so this is an estimate above the usual "normal" hints for Ga and As (about 40–42 Ha). Please check it against the hints file and raise it if either element's hint is higher.
+- **k mesh:** The reciprocal vector length is about 1.02 Bohr⁻¹, so 6×6×6 gives a spacing of about 0.17 Bohr⁻¹. That meets the standard insulator target of 0.20, and I added the preflight check for it.
+- **Accuracy and metallicity:** I used the standard level and treated GaAs as a semiconductor with fixed occupations. PBE underestimates the GaAs gap, so the computed gap will be too small.
+- **Number of bands:** I set `nbands = 20` for the band run. I don't know whether the As file includes the 3d states, so I took a safe margin over occupied bands plus 4. Reduce it if you want fewer conduction bands.
+- **Path:** The FCC preset gives the standard Γ–X–W–K–Γ–L path. No spin-orbit coupling is included; BAANDI cannot do it.
+- **Not set:** No ionic or cell relaxation, no spin polarization, and no explicit SCF settings.
+
+**Questions I'd ask you**
+- Do you want the 5.65 Å lattice constant kept fixed, or relaxed first with a cell relaxation?
+- What accuracy level do you want (denser k mesh, higher cutoff)?
+- How many conduction bands do you want shown?

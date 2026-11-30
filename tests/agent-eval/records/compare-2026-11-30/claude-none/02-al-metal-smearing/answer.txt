@@ -1,0 +1,16 @@
+I wrote `input.toml`, but the key names and section layout are guesses. I couldn't read any BAANDI documentation or example inputs, so I never checked them against its real schema. Please compare them with the BAANDI docs before running.
+
+**What the file sets up:** a single SCF total-energy calculation for fcc Al, with a = 4.05 Å, a one-atom primitive cell and PBE. It uses the PseudoDojo `Al.upf` at the path you specified, and Marzari-Vanderbilt smearing for the metallic occupations.
+
+**Assumptions, since the request didn't give these:**
+- **Units:** I assumed the cutoff and smearing width are in Ry, which may not be BAANDI's default.
+- **Cutoff:** 40 Ry (about 20 Ha), which I took from memory as the PseudoDojo "normal" hint for Al. I did not check it against the pseudopotential file.
+- **Smearing:** Marzari-Vanderbilt, with a width of 0.02 Ry. I chose cold smearing so the free energy is close to the zero-smearing energy.
+- **k-points:** a 12×12×12 Gamma-centred mesh. This is a typical converged choice for Al, but I did not test it.
+- **SCF settings:** convergence threshold 1e-8 and at most 100 iterations.
+- **Scope:** no forces, stress or lattice relaxation, since you asked only for the total energy at fixed a.
+
+**What I would ask you:**
+- Which smearing type and width do you want, and do you need the energy converged with respect to cutoff and k-mesh? If so, that means several runs, which would be `input-1.toml`, `input-2.toml` and so on.
+- Is "total energy" the plain total energy or the smearing-corrected free energy? For Al with cold smearing the two are nearly identical.
+- Can I see the BAANDI input reference, so I can confirm the key names and units?

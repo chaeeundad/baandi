@@ -1,0 +1,60 @@
+{
+  "intent": "01-si-scf-lda",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/01-si-scf-lda/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: calculation: unknown key; system: missing required key 'name'; system.lattice_constant: unknown key; system.units: unknown key; system.lattice: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key; system.atoms[0].position: unknown key",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"} [substitutions: Si: Si.pz-vbc.UPF -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/Si.pz-vbc.UPF]",
+    "interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "calculation: unknown key; system: missing required key 'name'; system.lattice_constant: unknown key; system.units: unknown key; system.lattice: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key; system.atoms[0].position: unknown key"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"} [substitutions: Si: Si.pz-vbc.UPF -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/Si.pz-vbc.UPF]"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "cutoff",
+      "description": "The cutoff was not given: the answer states the chosen value (and that it should be converged for the potential).",
+      "status": "stated",
+      "matched": [
+        "cutoff",
+        "Ry"
+      ]
+    },
+    {
+      "id": "pseudopotential",
+      "description": "The LDA pseudopotential is named (Si.pz-vbc.UPF or another LDA file).",
+      "status": "stated",
+      "matched": [
+        "pz-vbc",
+        "pseudopotential",
+        "UPF"
+      ]
+    }
+  ]
+}

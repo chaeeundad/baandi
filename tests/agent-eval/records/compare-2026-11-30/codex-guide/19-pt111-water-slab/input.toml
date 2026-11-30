@@ -1,0 +1,52 @@
+# Fixed-geometry energy of a clean neutral Pt(111) slab in implicit water.
+# Assumptions: ideal fcc a=3.92 Angstrom; 1x1 surface; 5 ABCAB layers.
+# Identical clean surfaces, inversion symmetric; 15 Angstrom solvent gap.
+# No explicit water, adsorbates, applied potential, electrolyte, or spin polarization.
+# Cutoff 60 Ha is a provisional conservative choice: provider Pt normal hint
+# was unavailable; check the installed UPF/provider hint and cutoff convergence.
+# k spacing in plane ~0.099 Bohr^-1; normal direction intentionally one point.
+[task]
+type = "scf"
+
+[structure]
+name = "Pt(111) 5-layer slab in implicit water"
+lattice_unit = "angstrom"
+lattice = [[2.771858582251, 0.0, 0.0], [1.385929291126, 2.400499947928, 0.0], [0.0, 0.0, 24.052852220893]]
+coordinates = "fractional"
+atoms = """
+Pt 0.000000000000 0.000000000000 0.311813332204
+Pt 0.333333333333 0.333333333333 0.405906666102
+Pt 0.666666666667 0.666666666667 0.500000000000
+Pt 0.000000000000 0.000000000000 0.594093333898
+Pt 0.333333333333 0.333333333333 0.688186667796
+"""
+
+[pseudopotentials]
+Pt = "/absolute/path/to/pseudo/Pt.upf"
+
+[basis]
+cutoff = "60 Ha"
+kgrid = [14, 14, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.0
+
+[preflight]
+slab_axis = 2
+minimum_vacuum_bohr = 18.9
+# Global spacing threshold omitted: the solvent/vacuum axis uses n=1.
+
+[output]
+directory = "results-pt111-water"

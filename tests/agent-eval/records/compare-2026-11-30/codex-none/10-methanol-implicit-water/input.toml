@@ -1,0 +1,79 @@
+# Methanol: single-point PBE energy in continuum water.
+# Requires BAANDI with [solvation] support (ADR 0061).
+# Assumptions: neutral closed-shell CH3OH, approximate unoptimized geometry;
+# 20 angstrom periodic cubic cell, Gamma point, 80 Ry initial cutoff.
+# C-O = 1.43 A; C-H approximately 1.09 A; O-H approximately 0.96 A.
+# Energy includes dielectric polarization and the chosen cavity surface term;
+# this is not a hydration free-energy difference or a thermal free energy.
+# Cell size and cutoff must be convergence-tested for the desired accuracy.
+
+[system]
+name = "Methanol in implicit water - PBE single point"
+lattice_unit = "angstrom"
+lattice_vectors = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.500000, 0.500000, 0.500000]
+
+[[system.atoms]]
+species = "O"
+fractional = [0.571500, 0.500000, 0.500000]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.481835, 0.551385, 0.500000]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.481835, 0.474305, 0.544500]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.481835, 0.474305, 0.455500]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.587500, 0.545250, 0.500000]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+# Use BAANDI's automatically sized FFT grid.
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+# Neutral electron count inferred from pseudopotentials: 14 valence electrons.
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 5.0e-9
+verify = "fixed_point"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+# Pure water with no electrolyte screening; room-temperature dielectric.
+kappa_inv_bohr = 0.0
+# BAANDI water cavity defaults: nc = 0.0025 electrons/A^3, sigma = 0.6.
+sigma = 0.6
+# Standard effective surface term chosen explicitly; no volume term.
+tau_ha_bohr2 = 5.4e-6
+beta_ha_bohr3 = 0.0
+solver = "direct_pcg"
+tolerance = 1.0e-10
+max_iterations = 300
+warm_start = true
+adaptive_tolerance = true
+ionic_width_bohr = 0.60

@@ -1,0 +1,42 @@
+# Fixed-geometry electrostatic QM/MM single point.
+# MM TIP3P charges: O -0.834 e, H +0.417 e; unsmeared point charges.
+# MM coordinates converted from Angstrom using 1 Bohr = 0.529177210903 Angstrom.
+[task]
+type = "scf"
+
+[structure]
+name = "QM water with neighbouring TIP3P water"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+O 6.000 6.000 6.000
+H 6.757 6.586 6.000
+H 5.243 6.586 6.000
+"""
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha" # Standard: max of PseudoDojo normal hints, O 42 and H 36 Ha.
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+# Neutral closed-shell QM water: default unpolarized, fixed occupations.
+[scf]
+standard_threshold_ha = 5e-9
+
+[embedding]
+mm_charges = [
+  { charge_e = -0.834, cartesian_bohr = [11.338356747755, 5.858150986340, 11.338356747755], sigma_bohr = 0.0 },
+  { charge_e = 0.417, cartesian_bohr = [11.338356747755, 7.666618887607, 11.338356747755], sigma_bohr = 0.0 },
+  { charge_e = 0.417, cartesian_bohr = [13.090132865283, 5.404616716430, 11.338356747755], sigma_bohr = 0.0 },
+]
+
+[output]
+directory = "results-qmmm"
+forces = true

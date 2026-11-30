@@ -1,0 +1,19 @@
+`input.toml` is written. I haven't run anything, so I can't say whether it converges or how long it will take.
+
+**VASP → BAANDI conversions**
+- **ENCUT = 500 eV:** I wrote `basis.cutoff = "500 eV"`, which BAANDI converts to 36.75 Ry. VASP's ENCUT and BAANDI's wavefunction cutoff are the same kind of quantity, so the number carries over directly.
+- **KSPACING = 0.2 Å⁻¹:** VASP counts 2π in its reciprocal lengths. In the fcc primitive cell with a = 4.03 Å, |b| = 2π√3/a ≈ 2.700 Å⁻¹. That gives N = ceil(2.700/0.2) = ceil(13.5) = **14 on each axis**, so `kgrid = [14,14,14]`.
+- **Mesh centring:** VASP's default for KSPACING is Gamma-centred, so I used `kshift = [0,0,0]`.
+
+**Other assumptions**
+1. I used the 2-atom fcc primitive cell, with Li at (0,0,0) and F at (½,½,½) in fractional coordinates. The k-mesh count above only holds for this cell. The conventional 8-atom cell would need a different mesh.
+2. I used the PseudoDojo `Li.upf` and `F.upf`, which are PBE. Li includes the 1s semicore, so the cell has 10 valence electrons. That is an even count with a gap, so the default fixed occupations apply.
+3. I turned on `symmetry.mode = "auto"` to reduce the 14³ mesh. It is off by default and only changes cost, not the result. If you'd rather not have the input projected onto the symmetry group, remove it.
+4. I used the default SCF settings: threshold 5e-9 Ha, Broyden mixing, 4 extra bands, verification on, and 1 thread.
+5. I left forces and stress off, since you asked only for the total energy.
+
+**Caveats and questions**
+- **Cutoff may be too low:** 500 eV (about 18 Ha) is low for PseudoDojo files. The Li and F hints are usually well above that, around 35–45 Ha. VASP's PAW potentials need much less, so the 500 eV setting may not transfer. I kept your value as requested. Do you want a cutoff convergence scan (for example 30 to 45 Ha), or are you reproducing the VASP number exactly?
+- **Lattice constant:** Is a = 4.03 Å a fixed experimental value, or do you want a relaxation afterwards? I assumed fixed.
+- **Absolute energies:** BAANDI and VASP use different pseudopotentials, so total energies will not match VASP's. Only energy differences are comparable.
+- **Path placeholder:** The UPF paths use the placeholder `/absolute/path/to/pseudo/`, as instructed. Replace it with the real directory before running.

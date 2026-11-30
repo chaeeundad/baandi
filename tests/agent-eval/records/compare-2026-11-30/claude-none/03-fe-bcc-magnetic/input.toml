@@ -1,0 +1,30 @@
+# bcc Fe, ferromagnetic, PBE  (key names are a best guess; schema not verified)
+[system]
+lattice = "bcc"
+a = 2.87                # Angstrom, experimental bcc Fe
+
+[[atoms]]
+element = "Fe"
+position = [0.0, 0.0, 0.0]
+pseudo = "/absolute/path/to/pseudo/Fe.upf"
+magnetization = 3.0     # initial moment (mu_B) -> ferromagnetic start
+
+[dft]
+functional = "PBE"
+spin = "collinear"      # spin-polarized
+
+[basis]
+ecut = 90.0             # Ry, PseudoDojo Fe is hard (~45 Ha)
+
+[kpoints]
+mesh = [14, 14, 14]
+shift = [0, 0, 0]
+
+[occupations]
+smearing = "marzari-vanderbilt"
+width = 0.02            # Ry
+
+[scf]
+max_iter = 100
+conv_thr = 1.0e-8
+mixing_beta = 0.3

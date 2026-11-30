@@ -1,0 +1,24 @@
+`input.toml`을 작성했습니다. 실행은 하지 않았고 `baandi validate`도 돌리지 않았습니다.
+
+**입력 내용**
+- 작업은 `type = "rpa"`입니다.
+- 구조는 다이아몬드 Si, a = 5.43 Å입니다. 원시 fcc 셀의 격자 벡터는 a/2 = 2.715 Å 기반이고, 원자는 (0,0,0)과 (¼,¼,¼)에 둡니다.
+- 의사퍼텐셜은 `/absolute/path/to/pseudo/Si.pz-vbc.UPF`이고, `[xc] functional = "lda-pz"`로 UPF와 맞췄습니다.
+- k점은 SCF `kgrid`와 응답 `k_mesh` 모두 4×4×4이고, `[symmetry] mode = "auto"`를 켰습니다.
+- 응답 함수 컷오프는 `ecut_chi_ha_series = [3.0, 3.5, 4.0, 4.5]` Ha입니다. 여러 값이 있으므로 (E_cut)^-3/2 외삽이 수행됩니다. `ecut_chi_ha`는 4.5(시리즈 최대)로 두었고 `bands = "auto"`입니다.
+
+**제가 가정한 값 (요청에 없던 것)**
+1. **파동함수 컷오프 18 Ha.** Si.pz-vbc는 PseudoDojo가 아니라서 힌트가 없습니다. PseudoDojo Si의 normal 힌트를 가져왔습니다. `baandi inspect-upf`로 UPF 자체의 힌트를 확인하고, 검증 시 `PF_CUTOFF_BELOW_SUGGESTED` 경고가 나오면 올려야 합니다.
+2. **응답 컷오프 시리즈 3.0~4.5 Ha, 4점.** 가이드 예제를 따라 정했습니다. 외삽이 안정적인지는 직접 확인해야 하고, 필요하면 더 높은 값을 추가해야 합니다.
+3. **밴드 수 `auto`, 대칭 `auto`.**
+4. **정확도 수준은 standard.**
+
+**주의할 점**
+- RPA는 실험적 워크플로이고 계산이 무겁습니다. 4×4×4 k-mesh는 수렴 기준으로는 거칠어서, 절대 상관에너지는 k-mesh와 밴드 수에 따라 달라질 수 있습니다.
+- 결과는 `rpa.json`(컷오프별 E_c, Ha/cell과 meV/atom 단위, 외삽값)과 `rpa_extrapolation.csv`에 나옵니다.
+- RPA 상관에너지는 LDA 오비탈로 계산한 값이며, 에너지 차이는 같은 설정끼리만 비교해야 합니다.
+
+**확인하고 싶은 것**
+- 이 vbc 퍼텐셜에 권장되는 컷오프가 있나요?
+- 외삽에 쓸 응답 컷오프 범위(예: 최대 몇 Ha까지)가 정해져 있나요?
+- 결과를 절대 E_c로 볼지, 다른 계산과 비교할지에 따라 k-mesh 수렴 확인이 필요한가요?

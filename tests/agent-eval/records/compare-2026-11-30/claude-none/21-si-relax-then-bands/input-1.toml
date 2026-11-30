@@ -1,0 +1,29 @@
+# Run 1/3: variable-cell relaxation of Si (PBE). SCHEMA UNVERIFIED (BAANDI docs not available).
+[calculation]
+type = "vc-relax"
+
+[system]
+ecut = 40.0            # Ry, assumed (PseudoDojo Si normal hint is ~18 Ha)
+xc = "PBE"
+
+[cell]
+unit = "angstrom"
+lattice = "fcc"        # diamond = fcc primitive cell + 2-atom basis
+a = 5.43
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.00, 0.00, 0.00]
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.25, 0.25, 0.25]
+
+[kpoints]
+mesh = [8, 8, 8]
+
+[relax]
+force_threshold = 1.0e-4
+stress_threshold = 0.1   # kbar

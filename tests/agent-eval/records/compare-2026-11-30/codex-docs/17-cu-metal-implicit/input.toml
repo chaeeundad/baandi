@@ -1,0 +1,49 @@
+# Bulk fcc Cu: fixed-geometry PBE SCF, without solvent.
+# Assumed conventional cubic lattice constant: a = 3.615 Angstrom.
+# Cutoff, k mesh and smearing are starting settings, not convergence-tested.
+[task]
+type = "scf"
+
+[structure]
+name = "fcc Cu PBE"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.8075, 1.8075], [1.8075, 0.0, 1.8075], [1.8075, 1.8075, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Cu 0.0 0.0 0.0
+'''
+
+[pseudopotentials]
+Cu = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+cutoff = "80 Ry"
+kgrid = [12, 12, 12]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 32
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[output]
+directory = "results/cu-pbe"

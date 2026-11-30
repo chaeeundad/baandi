@@ -1,0 +1,7 @@
+BAANDI’s current main version cannot represent this QM/MM calculation: TIP3P point-charge embedding is not supported in its TOML input. The [local README](/Volumes/990-2TB/Develop/rust-dft/README.md:37) identifies QM/MM as research-branch development.
+
+I therefore wrote no input file and ran no calculation.
+
+Assumptions: you mean the current main version, a fixed-geometry single-point calculation, neutral singlet QM water, and standard TIP3P charges (O −0.834 e; each H +0.417 e).
+
+I would ask which BAANDI version/branch you intend to use, whether the box should have periodic or isolated electrostatics, and whether you want only electrostatic embedding or also QM–MM Lennard–Jones interactions.

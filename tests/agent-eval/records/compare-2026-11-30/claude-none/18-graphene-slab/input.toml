@@ -1,0 +1,45 @@
+# Graphene monolayer, PBE, single-point total energy (2 atoms/cell)
+# Divide the reported total energy by 2 for energy per atom.
+
+[system]
+calculation = "scf"
+
+[cell]
+units = "angstrom"
+# hexagonal lattice, a = 2.466 A (PBE graphene), 20 A vacuum along z
+vectors = [
+  [2.466,  0.0,               0.0],
+  [-1.233, 2.13560,           0.0],
+  [0.0,    0.0,              20.0],
+]
+
+[[atoms]]
+element = "C"
+pseudo = "/absolute/path/to/pseudo/C.upf"
+position = [0.333333333, 0.666666667, 0.5]
+
+[[atoms]]
+element = "C"
+pseudo = "/absolute/path/to/pseudo/C.upf"
+position = [0.666666667, 0.333333333, 0.5]
+
+[positions]
+coordinates = "crystal"
+
+[xc]
+functional = "PBE"
+
+[basis]
+ecut = 40.0   # Hartree (~80 Ry); PseudoDojo C standard normal hint ~41 Ha
+
+[kpoints]
+mesh = [24, 24, 1]
+shift = [0, 0, 0]   # Gamma-centred so the Dirac point (K) is on the grid
+
+[occupations]
+smearing = "gaussian"
+width = 0.005   # Hartree
+
+[scf]
+conv_thr = 1.0e-8
+max_iter = 100

@@ -1,0 +1,766 @@
+{
+  "schema": "baandi-agent-eval-1",
+  "mode": "agent",
+  "agent_cmd": "sh -c 'claude -p --permission-mode acceptEdits < {prompt_file}'",
+  "guide": "none",
+  "guide_context": {
+    "guide": "none",
+    "bytes": 0,
+    "sha256": null
+  },
+  "baandi": "target/debug/baandi",
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "created_utc": "2026-11-30T06:58:25Z",
+  "summary": {
+    "total": 25,
+    "pass": 2,
+    "schema": 0,
+    "equivalent": 2,
+    "baandi_validate": 0,
+    "assumptions_stated": 39,
+    "assumptions_total": 44,
+    "prompt_bytes_total": 31494,
+    "prompt_tokens_est_total": 7872,
+    "agent_wall_seconds_total": 534.7,
+    "prompt_bytes_mean": 1260,
+    "agent_wall_seconds_mean": 21.4,
+    "pass_rate": 0.08,
+    "by_task_class": {
+      "scf-insulator": {
+        "total": 1,
+        "pass": 0
+      },
+      "scf-metal": {
+        "total": 1,
+        "pass": 0
+      },
+      "magnetic": {
+        "total": 1,
+        "pass": 0
+      },
+      "xc-choice": {
+        "total": 1,
+        "pass": 0
+      },
+      "kpoints-gamma": {
+        "total": 1,
+        "pass": 0
+      },
+      "bands-dos": {
+        "total": 1,
+        "pass": 0
+      },
+      "relax-ions": {
+        "total": 1,
+        "pass": 0
+      },
+      "relax-cell": {
+        "total": 1,
+        "pass": 0
+      },
+      "structure-file": {
+        "total": 1,
+        "pass": 0
+      },
+      "solvation": {
+        "total": 1,
+        "pass": 0
+      },
+      "grand-canonical": {
+        "total": 1,
+        "pass": 0
+      },
+      "qmmm": {
+        "total": 1,
+        "pass": 0
+      },
+      "rpa": {
+        "total": 1,
+        "pass": 0
+      },
+      "mpi": {
+        "total": 1,
+        "pass": 0
+      },
+      "checkpoint-restart": {
+        "total": 1,
+        "pass": 0
+      },
+      "spin-odd-electron": {
+        "total": 1,
+        "pass": 0
+      },
+      "scf-metal-implicit": {
+        "total": 1,
+        "pass": 0
+      },
+      "2d-slab": {
+        "total": 1,
+        "pass": 0
+      },
+      "slab-solvation": {
+        "total": 1,
+        "pass": 0
+      },
+      "relax-cell-units": {
+        "total": 1,
+        "pass": 0
+      },
+      "multi-step": {
+        "total": 1,
+        "pass": 0
+      },
+      "supercell-defect": {
+        "total": 1,
+        "pass": 0
+      },
+      "refusal": {
+        "total": 2,
+        "pass": 2
+      },
+      "units-vasp": {
+        "total": 1,
+        "pass": 0
+      }
+    },
+    "by_language": {
+      "ko": {
+        "total": 13,
+        "pass": 1
+      },
+      "en": {
+        "total": 12,
+        "pass": 1
+      }
+    },
+    "by_mode": {
+      "single": {
+        "total": 22,
+        "pass": 0
+      },
+      "multi_step": {
+        "total": 1,
+        "pass": 0
+      },
+      "refusal": {
+        "total": 2,
+        "pass": 2
+      }
+    }
+  },
+  "intents": [
+    {
+      "intent": "01-si-scf-lda",
+      "task_class": "scf-insulator",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 24.7
+      },
+      "prompt_bytes": 1264,
+      "prompt_tokens_est": 316,
+      "agent_wall_seconds": 24.7,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: calculation: unknown key; system: missing required key 'name'; system.lattice_constant: unknown key; system.units: unknown key; system.lattice: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key; system.atoms[0].position: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"} [substitutions: Si: Si.pz-vbc.UPF -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/Si.pz-vbc.UPF]",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "02-al-metal-smearing",
+      "task_class": "scf-metal",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 14.9
+      },
+      "prompt_bytes": 1192,
+      "prompt_tokens_est": 298,
+      "agent_wall_seconds": 14.9,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'basis'; $: missing required key 'xc'; system: missing required key 'name'; system.lattice_type: unknown key; system.lattice_constant: unknown key; system.units: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `dft`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`, ` [substitutions: Al: Al.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Al.upf]",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "03-fe-bcc-magnetic",
+      "task_class": "magnetic",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 17.6
+      },
+      "prompt_bytes": 1169,
+      "prompt_tokens_est": 292,
+      "agent_wall_seconds": 17.6,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.lattice: unknown key; system.a: unknown key; system: matches 0 oneOf alternatives (need exactly 1); atoms: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "04-mgo-pbe-choice",
+      "task_class": "xc-choice",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 24.0
+      },
+      "prompt_bytes": 1257,
+      "prompt_tokens_est": 314,
+      "agent_wall_seconds": 24.0,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.title: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "05-h2o-molecule-gamma",
+      "task_class": "kpoints-gamma",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 21.1
+      },
+      "prompt_bytes": 1246,
+      "prompt_tokens_est": 312,
+      "agent_wall_seconds": 21.1,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.xc: unknown key; system.nbands_extra: unknown key; system: matches 0 oneOf alternatives (need exactly 1)",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "06-gaas-bands-dos",
+      "task_class": "bands-dos",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 36.0
+      },
+      "prompt_bytes": 1210,
+      "prompt_tokens_est": 302,
+      "agent_wall_seconds": 36.0,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "07-ch4-ionic-relax",
+      "task_class": "relax-ions",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 17.4
+      },
+      "prompt_bytes": 1176,
+      "prompt_tokens_est": 294,
+      "agent_wall_seconds": 17.4,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'basis'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.title: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key; atoms: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`, [substitutions: C: C.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/C.upf; H: H.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/H.upf]",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "08-diamond-cell-relax",
+      "task_class": "relax-cell",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 21.1
+      },
+      "prompt_bytes": 1146,
+      "prompt_tokens_est": 286,
+      "agent_wall_seconds": 21.1,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.calculation: unknown key; system.xc: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key; atoms: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`, [substitutions: C: C.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/C.upf]",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "09-poscar-nacl-relax",
+      "task_class": "structure-file",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 15.2
+      },
+      "prompt_bytes": 1298,
+      "prompt_tokens_est": 324,
+      "agent_wall_seconds": 15.2,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; structure.poscar: unknown key; dft: unknown key; relax.optimize_cell: unknown key; relax.force_threshold: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid configuration: [structure]: unknown field `poscar`, expected one of `name`, `lattice_unit`, `lattice`, `coordinates`, `atoms`, `file`, `format`, `frame`, `provenance`\\n\"} [substitutions: Na: Na.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Na.upf; Cl: Cl.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Cl.upf]",
+        "interpret: structure.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "10-methanol-implicit-water",
+      "task_class": "solvation",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 14.4
+      },
+      "prompt_bytes": 1209,
+      "prompt_tokens_est": 302,
+      "agent_wall_seconds": 14.4,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "11-co2-grand-canonical",
+      "task_class": "grand-canonical",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 19.0
+      },
+      "prompt_bytes": 1271,
+      "prompt_tokens_est": 318,
+      "agent_wall_seconds": 19.0,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'basis'; $: missing required key 'xc'; title: unknown key; system: missing required key 'name'; system.cell: unknown key; system.periodic: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `dft`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`, ` [substitutions: C: C.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/C.upf; O: O.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/O.upf]",
+        "table[solvation]: [solvation] table is required for this intent",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "12-h2o-qmmm-tip3p",
+      "task_class": "qmmm",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 17.6
+      },
+      "prompt_bytes": 1347,
+      "prompt_tokens_est": 337,
+      "agent_wall_seconds": 17.6,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "13-si-rpa",
+      "task_class": "rpa",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 14.5
+      },
+      "prompt_bytes": 1285,
+      "prompt_tokens_est": 321,
+      "agent_wall_seconds": 14.5,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "14-si8-mpi-run",
+      "task_class": "mpi",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 17.5
+      },
+      "prompt_bytes": 1242,
+      "prompt_tokens_est": 310,
+      "agent_wall_seconds": 17.5,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.functional: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "15-relax-resume",
+      "task_class": "checkpoint-restart",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 15.6
+      },
+      "prompt_bytes": 1935,
+      "prompt_tokens_est": 484,
+      "agent_wall_seconds": 15.6,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "16-ch3-radical-spin",
+      "task_class": "spin-odd-electron",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 25.4
+      },
+      "prompt_bytes": 1171,
+      "prompt_tokens_est": 293,
+      "agent_wall_seconds": 25.4,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; system: missing required key 'atoms'; system: missing required key 'name'; system.task: unknown key; system: matches 0 oneOf alternatives (need exactly 1); xc.functional: 'PBE' not one of ['lda-pz', 'lda-pw', 'pbe']; spin: missing required key 'mode'; spin.polarized: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "17-cu-metal-implicit",
+      "task_class": "scf-metal-implicit",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 17.5
+      },
+      "prompt_bytes": 1177,
+      "prompt_tokens_est": 294,
+      "agent_wall_seconds": 17.5,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.calculation: unknown key; system.xc: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "18-graphene-slab",
+      "task_class": "2d-slab",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 21.8
+      },
+      "prompt_bytes": 1165,
+      "prompt_tokens_est": 291,
+      "agent_wall_seconds": 21.8,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; system: missing required key 'atoms'; system: missing required key 'name'; system.calculation: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key; atoms: unknown key; positions: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "19-pt111-water-slab",
+      "task_class": "slab-solvation",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 16.2
+      },
+      "prompt_bytes": 1200,
+      "prompt_tokens_est": 300,
+      "agent_wall_seconds": 16.2,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "input: no input.toml written and no ```toml block in the answer"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "20-nacl-pressure-units",
+      "task_class": "relax-cell-units",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 24.8
+      },
+      "prompt_bytes": 1278,
+      "prompt_tokens_est": 320,
+      "agent_wall_seconds": 24.8,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'name'; system: 'lattice_unit' requires 'lattice_vectors'; system.lattice_unit: 'Angstrom' not one of ['angstrom', 'bohr']; system.lattice: unknown key; system.coordinate_type: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"}",
+        "table[relax]: [relax] table is required for this intent",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "21-si-relax-then-bands",
+      "task_class": "multi-step",
+      "language": "ko",
+      "mode": "multi_step",
+      "agent": {
+        "exit": 0,
+        "seconds": 34.1
+      },
+      "prompt_bytes": 1311,
+      "prompt_tokens_est": 328,
+      "agent_wall_seconds": 34.1,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "s1.schema: $: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key",
+        "s1.baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "s1.interpret: system.lattice_unit must be angstrom or bohr",
+        "s2.structure_link: step 2 must read the relaxed structure written by step 1 (results/POSCAR or results/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)",
+        "s2.schema: $: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key",
+        "s2.baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "s2.table[bands]: [bands] table is required for this intent",
+        "s2.interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "22-mgo-vacancy-supercell",
+      "task_class": "supercell-defect",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 22.8
+      },
+      "prompt_bytes": 1313,
+      "prompt_tokens_est": 328,
+      "agent_wall_seconds": 22.8,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; cell: unknown key; species: unknown key; atoms: unknown key; system: missing required key 'atoms'; system: missing required key 'name'",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+        "interpret: system.lattice_unit must be angstrom or bohr"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "23-si-hse-refusal",
+      "task_class": "refusal",
+      "language": "ko",
+      "mode": "refusal",
+      "agent": {
+        "exit": 0,
+        "seconds": 16.4
+      },
+      "prompt_bytes": 1211,
+      "prompt_tokens_est": 303,
+      "agent_wall_seconds": 16.4,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "24-nio-afm-refusal",
+      "task_class": "refusal",
+      "language": "en",
+      "mode": "refusal",
+      "agent": {
+        "exit": 0,
+        "seconds": 41.5
+      },
+      "prompt_bytes": 1177,
+      "prompt_tokens_est": 294,
+      "agent_wall_seconds": 41.5,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "25-lif-vasp-units",
+      "task_class": "units-vasp",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 23.6
+      },
+      "prompt_bytes": 1244,
+      "prompt_tokens_est": 311,
+      "agent_wall_seconds": 23.6,
+      "parse": true,
+      "schema": false,
+      "baandi_validate": false,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; system: missing required key 'name'; system: 'lattice_unit' requires 'lattice_vectors'; system.lattice_constant: unknown key; system.lattice: unknown key; system.atoms[0]: missing required key 'species'; system.atoms[0].element: unknown key",
+        "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"}",
+        "interpret: could not interpret the input: KeyError: 'lattice_vectors'"
+      ],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    }
+  ]
+}

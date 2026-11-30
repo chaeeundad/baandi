@@ -1,0 +1,71 @@
+# Run with BAANDI's relax subcommand; no calculation has been run.
+# Neutral, nonmagnetic, zero-temperature B1 NaCl; cubic symmetry retained.
+# Conservative starting settings, NOT a demonstrated publication convergence result.
+# Before publication: converge cutoff, k mesh and FFT grid against pressure,
+# lattice constant and forces, and independently validate the relaxed result.
+# Inspect final nominal-cutoff rebuilt pressure and forces, not just frozen-basis
+# convergence. If needed, start fresh-basis polish runs from generated final.toml
+# with rebuild_every=0; never substitute an invented final geometry.
+
+[system]
+name = "Rock-salt NaCl at 5 GPa, PBE"
+lattice_unit = "angstrom"
+# FCC primitive cell corresponding to conventional cubic a = 5.64 Angstrom.
+lattice_vectors = [[0.0, 2.82, 2.82], [2.82, 0.0, 2.82], [2.82, 2.82, 0.0]]
+
+[[system.atoms]]
+species = "Na"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "Cl"
+fractional = [0.5, 0.5, 0.5]
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+ecutwfc_ry = 160.0
+kgrid = [12, 12, 12]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+# Use the code's cutoff-compatible automatic FFT grid.
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+standard_threshold_ha = 1e-12
+verify = "fixed_point"
+max_iterations = 300
+
+[output]
+forces = true
+stress = true
+stress_pulay_assessment = true
+
+[relax]
+mode = "ions_cell"
+method = "bfgs"
+cell_dofs = "isotropic"
+# Positive compressive pressure: 5 GPa / 29421.0156965 GPa per atomic unit.
+pressure_ha_bohr3 = 1.699465460871583e-4
+# Approximately 0.00294 GPa residual tolerance (an assumed numerical target).
+stress_tol_ha_bohr3 = 1e-7
+pulay_warning_ha_bohr3 = 1e-7
+# Maximum atomic force norm; 0.01 eV/Angstrom converted to Ha/Bohr.
+force_criterion = "norm"
+force_tol_ha_bohr = 1.9446903811488875e-4
+energy_tol_ha = 1e-9
+max_steps = 300
+max_displacement_bohr = 0.1
+trust_radius_bohr = 0.1
+warm_start = true
+rebuild_every = 3

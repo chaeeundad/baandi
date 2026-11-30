@@ -1,0 +1,29 @@
+# fcc Cu: total energy, PBE, Fermi-Dirac (metal), standard accuracy.
+[structure]
+name = "Cu fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.805, 1.805], [1.805, 0.0, 1.805], [1.805, 1.805, 0.0]]   # a = 3.61 A
+coordinates = "fractional"
+atoms = """
+Cu 0.0 0.0 0.0
+"""
+
+[pseudopotentials]
+Cu = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+cutoff = "46 Ha"       # PseudoDojo Cu 'normal' hint (from memory; verify with the hints file)
+kgrid = [16, 16, 16]   # |b| = 1.595 Bohr^-1 -> spacing 0.0997 <= 0.10 (metal, standard)
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10

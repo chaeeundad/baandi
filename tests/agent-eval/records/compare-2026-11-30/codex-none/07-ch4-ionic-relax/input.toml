@@ -1,0 +1,74 @@
+# Neutral singlet CH4; periodic supercell approximation to an isolated molecule.
+# Initial tetrahedral geometry: C-H = 1.10 angstrom.
+# Cell size and cutoff are starting choices, not convergence-tested.
+[task]
+type = "relax"
+
+[system]
+name = "CH4 PBE fixed-cell ionic relaxation"
+lattice_unit = "angstrom"
+lattice_vectors = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.500000000000, 0.500000000000, 0.500000000000]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.542339019741, 0.542339019741, 0.542339019741]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.542339019741, 0.457660980259, 0.457660980259]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.457660980259, 0.542339019741, 0.457660980259]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.457660980259, 0.457660980259, 0.542339019741]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 8
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.3
+standard_threshold_ha = 1e-11
+verify = "fixed_point"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 200
+force_tol_ha_bohr = 1.9447e-4 # Approximately 0.01 eV/angstrom.
+force_criterion = "norm"
+max_displacement_bohr = 0.2
+trust_radius_bohr = 0.2
+warm_start = true
+# All atoms free; force-only stopping rule, no energy tolerance.
+
+[output]
+directory = "results"
+forces = true
+stress = false

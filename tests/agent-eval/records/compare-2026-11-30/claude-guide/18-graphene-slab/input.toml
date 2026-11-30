@@ -1,0 +1,32 @@
+# Single graphene sheet, PBE total energy (semimetal: Fermi-Dirac, slab geometry).
+[structure]
+name = "graphene monolayer"
+lattice_unit = "angstrom"
+lattice = [[2.46, 0.0, 0.0], [-1.23, 2.130422, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "fractional"
+atoms = """
+C 0.333333333333 0.666666666667 0.5
+C 0.666666666667 0.333333333333 0.5
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+cutoff = "41 Ha"        # PseudoDojo C 'normal' hint
+kgrid = [18, 18, 1]     # multiple of 3 so Gamma-centred mesh contains K; spacing ~0.087 Bohr^-1; 1 along vacuum
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10
+slab_axis = 2
+minimum_vacuum_bohr = 18.9

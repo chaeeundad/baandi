@@ -1,0 +1,22 @@
+I wrote `input.toml` in the working directory. I did not run anything and did not validate it with `baandi validate`.
+
+**What it sets up**
+- **QM water:** O and two H atoms, in the compact `[structure]` form. The cell is 12 Å cubic and the coordinates are Cartesian in Å, as you gave them.
+- **Method:** PBE with the PseudoDojo `O.upf` and `H.upf` files at the `/absolute/path/to/pseudo/` paths.
+- **MM water:** TIP3P point charges in `[embedding]`. O is −0.834 e and each H is +0.417 e, so the MM water is neutral. Positions are fractional (Å / 12), which avoids any Å-to-Bohr conversion error.
+- **Output:** forces are requested. The task is a single-point SCF.
+
+**Assumptions I made, since the request didn't say**
+1. **Cutoff:** 90 Ry (45 Ha). I took this from PseudoDojo's usual hints for O and H, not from a convergence test.
+2. **k-points:** Γ only (`kgrid = [1,1,1]`). With a 12 Å box this is reasonable for an isolated molecule.
+3. **Point charges:** `sigma_bohr` is 0, meaning true point charges, as you asked. Electron density can spill onto a bare positive charge. The MM H is only about 1.94 Å from the QM O, so this is a real risk. Gaussian-smeared charges would be safer.
+4. **Embedding scope:** This only does QM–MM electrostatics. It adds no MM–MM terms, no QM–MM Lennard-Jones or van der Waals term, and no MM water relaxation. The geometry is fixed as given.
+5. **Defaults I left in place:** fixed occupations, since 8 valence electrons is an even count and water has a gap. Symmetry is off, which the embedding requires. The SCF threshold is the default 5e-9 Ha, set explicitly. Output goes to `results/`.
+6. **Pseudopotential paths:** I wrote the placeholder paths exactly as instructed. They must resolve to the real files before a run.
+7. **Geometry:** I used the coordinates as given. The QM water looks a little off equilibrium (H–O–H about 104°, O–H about 0.96 Å), which seems intended.
+
+**What I would ask you**
+- Should the MM charges be point charges or Gaussian-smeared? If smeared, what width (for example 0.5–1.0 Å)?
+- Is this a single-point calculation, or do you want a relaxation of the QM water in the MM field? The embedding docs don't list relaxation as supported, so I'd check before trying it.
+- Do you want a cutoff convergence check, and is Γ-only acceptable?
+- Is the TIP3P charge set (−0.834/+0.417) the one you intend? Is the QM water supposed to be the one fixed at those coordinates?

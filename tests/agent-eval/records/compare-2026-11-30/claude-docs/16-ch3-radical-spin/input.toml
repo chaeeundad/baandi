@@ -1,0 +1,37 @@
+[task]
+type = "scf"
+
+[structure]
+name = "CH3 radical"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = '''
+C  7.0000 7.00000 7.0
+H  8.0790 7.00000 7.0
+H  6.4605 7.93447 7.0
+H  6.4605 6.06553 7.0
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [1, 1, 1]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+n_up = 4
+n_down = 3
+
+[scf]
+nbands = 8
+max_iterations = 200
+
+[output]
+directory = "results"

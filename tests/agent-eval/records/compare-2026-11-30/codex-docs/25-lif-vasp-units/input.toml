@@ -1,0 +1,52 @@
+# LiF rocksalt: conventional cubic cell, four formula units.
+# Assumes VASP KGAMMA = true and no overriding KPOINTS file.
+# KSPACING = 0.2 inverse Angstrom gives ceil(2*pi/(4.03*0.2)) = 8.
+# NC PBE potentials: not a reproduction of VASP PAW absolute energies.
+[task]
+type = "scf"
+
+[structure]
+name = "LiF rocksalt conventional cell"
+lattice_unit = "angstrom"
+lattice = [[4.03, 0.0, 0.0], [0.0, 4.03, 0.0], [0.0, 0.0, 4.03]]
+coordinates = "fractional"
+atoms = '''
+Li 0.0 0.0 0.0
+Li 0.0 0.5 0.5
+Li 0.5 0.0 0.5
+Li 0.5 0.5 0.0
+F  0.5 0.0 0.0
+F  0.0 0.5 0.0
+F  0.0 0.0 0.5
+F  0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Li = "/absolute/path/to/pseudo/Li.upf"
+F = "/absolute/path/to/pseudo/F.upf"
+
+[basis]
+cutoff = "500 eV"
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[spin]
+mode = "unpolarized"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+
+[output]
+directory = "results"

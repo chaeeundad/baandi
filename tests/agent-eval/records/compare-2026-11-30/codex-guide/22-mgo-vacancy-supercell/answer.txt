@@ -1,0 +1,7 @@
+Created [input.toml](input.toml) for the 15-atom Mg₈O₇ supercell, with fixed-cell PBE ionic relaxation.
+
+Assumptions: insulating, unpolarized closed-shell vacancy; ideal starting positions; all atoms movable; standard accuracy with a 4×4×4 k mesh, 42 Ha cutoff, 0.02 eV/Å force tolerance, and 100 steps.
+
+I would ask whether a spin-polarized vacancy is intended—BAANDI cannot relax that state—and confirm Mg’s cutoff recommendation before running.
+
+No calculation was run. BAANDI was unavailable for validation.

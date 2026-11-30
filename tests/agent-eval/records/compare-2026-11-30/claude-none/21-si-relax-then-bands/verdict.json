@@ -1,0 +1,108 @@
+{
+  "intent": "21-si-relax-then-bands",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/21-si-relax-then-bands",
+  "pass": false,
+  "failed": [
+    "s1.schema: $: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key",
+    "s1.baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+    "s1.interpret: system.lattice_unit must be angstrom or bohr",
+    "s2.structure_link: step 2 must read the relaxed structure written by step 1 (results/POSCAR or results/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)",
+    "s2.schema: $: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key",
+    "s2.baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+    "s2.table[bands]: [bands] table is required for this intent",
+    "s2.interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "s1.parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "s1.schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key"
+    },
+    {
+      "check": "s1.baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,"
+    },
+    {
+      "check": "s1.table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "s1.interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    },
+    {
+      "check": "s2.structure_link",
+      "ok": false,
+      "hard": true,
+      "reason": "step 2 must read the relaxed structure written by step 1 (results/POSCAR or results/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)"
+    },
+    {
+      "check": "s2.parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "s2.schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'atoms'; system: missing required key 'name'; system.ecut: unknown key; system.xc: unknown key"
+    },
+    {
+      "check": "s2.baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,"
+    },
+    {
+      "check": "s2.table[bands]",
+      "ok": false,
+      "hard": true,
+      "reason": "[bands] table is required for this intent"
+    },
+    {
+      "check": "s2.no_table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] absent"
+    },
+    {
+      "check": "s2.interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "order",
+      "description": "The answer gives the run order and commands (relax first, then bands).",
+      "status": "stated",
+      "matched": [
+        "순서"
+      ]
+    },
+    {
+      "id": "relaxed_file",
+      "description": "The answer names the relaxed structure file read by the second run.",
+      "status": "not_stated",
+      "matched": []
+    }
+  ]
+}

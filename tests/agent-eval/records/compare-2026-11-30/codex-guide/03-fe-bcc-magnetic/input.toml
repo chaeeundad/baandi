@@ -1,0 +1,47 @@
+# Ferromagnetic bcc Fe: free-moment collinear PBE SCF.
+# Assumed conventional lattice constant: 2.87 Angstrom (guide recipe).
+# One Fe atom per primitive cell, so moment per cell equals moment per atom.
+# magmom is only an initial seed; the total moment is NOT constrained.
+# Free-moment PBE uses BAANDI's slower strict-oracle route.
+[task]
+type = "scf"
+
+[structure]
+name = "Ferromagnetic bcc Fe, free moment"
+lattice_unit = "angstrom"
+lattice = [[-1.435, 1.435, 1.435], [1.435, -1.435, 1.435], [1.435, 1.435, -1.435]]
+coordinates = "fractional"
+atoms = """
+Fe 0.0 0.0 0.0 magmom=2.2
+"""
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+# Standard settings from the supplied magnetic Fe recipe.
+cutoff = "45 Ha"
+kgrid = [17, 17, 17]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+# Omit total_moment to calculate the self-consistent moment.
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10
+
+[output]
+directory = "results-fe-bcc-free-moment"

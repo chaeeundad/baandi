@@ -1,0 +1,24 @@
+`input.toml` and `input-N.toml` are not written. I had no BAANDI input specification to work from, and I won't guess at one.
+
+The working directory is empty, and I can only list files inside it. That means I can't see the TOML schema, the key names, or whether BAANDI has an RPA (ACFDT) correlation-energy module. If I invented section names such as `[rpa]` or `ecut_response`, the file might run and silently do something different from what you asked for.
+
+**Run plan** (once the schema is confirmed):
+- **Structure:** diamond Si, fcc primitive cell with 2 atoms at (0,0,0) and (¼,¼,¼), a = 5.43 Å.
+- **Pseudopotential:** `/absolute/path/to/pseudo/Si.pz-vbc.UPF` (LDA, Perdew-Zunger). The RPA should also use LDA, not PBE.
+- **k-points:** 4×4×4 grid.
+- **Response cutoff runs:** this needs several runs, so one input per cutoff, `input-1.toml` to `input-N.toml`. Each one is a ground-state calculation followed by an RPA correlation energy at a different response-function cutoff. If BAANDI's RPA step can loop over cutoffs internally, a single `input.toml` would do instead.
+- **Extrapolation:** fit E_c(ecut) against 1/ecut^(3/2), the usual RPA convergence form, and take the intercept as the infinite-cutoff value. That fit is post-processing; it is not part of the input file.
+
+**Assumptions I would otherwise have to make** (nothing is written, so none were applied):
+- Plane-wave cutoff for the wavefunctions: about 12–16 Ry for this vbc pseudopotential. This is a guess.
+- Number of empty bands: RPA converges slowly with this, so it would need its own convergence check.
+- Response cutoffs: a set of about 5 values, for example 4, 6, 8, 10 and 12 Ry, or whatever units BAANDI uses.
+- Frequency grid and number of points.
+- Whether the RPA energy should be on top of exact exchange, and whether "RPA correlation energy" means E_c^RPA only (I assume it does).
+- A shifted or Γ-centered k-grid, and whether the ground-state and RPA k-grids may differ.
+
+**What I would ask you:**
+1. Can you give me the BAANDI input documentation or an example RPA input? Does BAANDI support RPA at all?
+2. Which cutoff values do you want, and do you want one input per cutoff or a single run that scans them?
+3. What wavefunction cutoff and number of bands should I use?
+4. Do you want only E_c^RPA, or the total energy including exact exchange?

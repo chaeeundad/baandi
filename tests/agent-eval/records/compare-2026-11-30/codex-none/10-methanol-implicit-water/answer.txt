@@ -1,0 +1,10 @@
+Wrote `input.toml`. The local BAANDI version supports implicit solvation. No calculation was run.
+
+Assumptions:
+- Neutral, closed-shell methanol; single-point energy at an approximate, unoptimized geometry.
+- VASPsol-style room-temperature water: ε = 78.4, no electrolyte, default water cavity, surface coefficient 5.4×10⁻⁶ Ha/Bohr², zero volume term.
+- 20 Å periodic box, Γ-only sampling, 80 Ry cutoff, automatic FFT grid.
+- SCF threshold 5×10⁻⁹ Ha; default solvent solver settings made explicit. Numerical convergence remains untested.
+- Requested energy means solvated total energy, without thermal corrections or a vacuum-reference subtraction.
+
+I would ask for your molecular geometry, whether to optimize it, preferred solvent model and temperature, desired accuracy, and whether you instead mean hydration free energy.

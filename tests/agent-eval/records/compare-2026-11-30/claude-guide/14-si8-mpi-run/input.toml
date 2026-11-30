@@ -1,0 +1,35 @@
+# Single-point PBE energy, bulk Si, 8-atom conventional cubic cell, a = 5.47 Angstrom.
+[structure]
+name = "Si8 conventional diamond cell"
+lattice_unit = "angstrom"
+lattice = [[5.47, 0.0, 0.0], [0.0, 5.47, 0.0], [0.0, 0.0, 5.47]]
+coordinates = "fractional"
+atoms = """
+Si 0.00 0.00 0.00
+Si 0.00 0.50 0.50
+Si 0.50 0.00 0.50
+Si 0.50 0.50 0.00
+Si 0.25 0.25 0.25
+Si 0.25 0.75 0.75
+Si 0.75 0.25 0.75
+Si 0.75 0.75 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "18 Ha"       # PseudoDojo Si 'normal' hint
+kgrid = [4, 4, 4]      # |b| = 0.608 Bohr^-1 -> spacing 0.152 <= 0.20 (insulator, standard)
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1            # one thread per MPI rank
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20

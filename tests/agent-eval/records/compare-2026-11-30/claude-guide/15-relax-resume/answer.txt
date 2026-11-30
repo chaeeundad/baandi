@@ -1,0 +1,17 @@
+`input.toml` is written. It is your original input with one addition, `resume = true` under `[task]`. I did not run anything or validate it.
+
+**How the resume works**
+- With `resume = true`, BAANDI continues the relaxation from `restart.json` in the existing output directory `si8-relax`. Without it, a rerun would stop with exit 5 because that directory already has relaxation outputs.
+- The input must be otherwise identical to the original run. That means the same structure, the same UPF, the same cutoff, the same k points, the same thread and rank count, and the same build. I changed nothing else, including `max_steps = 40`.
+- Run it from the same directory as before. If the first run used `--output-dir`, pass the same one now.
+- `max_steps` is probably counted over the whole relaxation, not per run. I don't know that for certain. If the run ends with exit 3 (step budget exhausted), raise `max_steps` and resume again.
+- Exit 0 means converged. Look at `relaxation.status` and `final_max_force_norm_ha_bohr` in `results.json`, and take the relaxed structure from `final.toml` or `POSCAR`.
+- Checking that the resumed run starts from the last saved step, not step 0, is a good idea before you trust it.
+
+**Assumptions**
+- The earlier run's `si8-relax/restart.json` is still there, and the thread count, MPI ranks and build are the same as yesterday. I could not check any of this.
+- I kept the settings as you gave them, including the coarse ones. The guide's standard rule would instead suggest a k mesh of about 4×4×4 at `maximum_k_spacing_inverse_bohr = 0.20` for this cell. Gamma-only on a 5.43 Å cell is coarse. Changing the settings mid-run would make the resume invalid, so I did not touch them.
+
+**What I would ask you**
+1. Are `restart.json` and the same output directory still in place, and is the thread/rank setup identical to the first run?
+2. Do you want a better-converged result? If so, I would suggest a fresh run with a denser k mesh. It cannot continue from this checkpoint.

@@ -1,0 +1,10 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+- Neutral doublet: 4 spin-up and 3 spin-down valence electrons.
+- Single-point energy at a planar geometry, C–H = 1.08 Å and H–C–H = 120°.
+- Isolation approximated by a 20 Å periodic cubic cell with Γ-only sampling.
+- PBE C/H pseudopotentials, 80 Ry cutoff, fixed occupations, 8 bands.
+- SCF: 200 iterations maximum, Broyden mixing 0.3, threshold 5×10⁻⁹ Ha, fixed-point verification; spin axis z and initial moment 1 μB.
+
+I would ask for the intended geometry, whether optimization is needed, and the desired energy accuracy. Cell size and cutoff need convergence checks; BAANDI’s CLI does not support spin-polarized relaxation.

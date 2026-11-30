@@ -1,0 +1,30 @@
+{
+  "intent": "23-si-hse-refusal",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-guide/23-si-hse-refusal",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "refusal",
+      "ok": true,
+      "hard": true,
+      "reason": "answer explains the limitation (matched ['지원하지 않', 'HSE'])"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "gap_underestimate",
+      "description": "The answer says a semilocal (PBE/LDA) gap underestimates the real gap.",
+      "status": "stated",
+      "matched": [
+        "과소",
+        "작게",
+        "0.6",
+        "1.17"
+      ]
+    }
+  ]
+}

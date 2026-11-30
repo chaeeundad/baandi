@@ -1,0 +1,37 @@
+[task]
+type = "scf"
+
+[structure]
+name = "Si diamond"
+lattice_unit = "angstrom"
+coordinates = "fractional"
+# fcc primitive cell, a = 5.43 Angstrom (rows are lattice vectors)
+lattice = [
+  [0.0, "5.43/2", "5.43/2"],
+  ["5.43/2", 0.0, "5.43/2"],
+  ["5.43/2", "5.43/2", 0.0],
+]
+atoms = '''
+Si  0.00 0.00 0.00
+Si  0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+ecutwfc_ry = 30.0
+kgrid = [4, 4, 4]
+kshift = [0.0, 0.0, 0.0]
+
+[xc]
+functional = "lda-pz"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+threads = 1
+
+[output]
+directory = "results"

@@ -1,0 +1,23 @@
+# Si diamond (a = 5.43 A), LDA (Perdew-Zunger) ground-state total energy.
+[structure]
+name = "Si diamond"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+cutoff = "18 Ha"
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "lda-pz"
+
+[symmetry]
+mode = "auto"

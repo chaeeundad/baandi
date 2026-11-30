@@ -1,0 +1,36 @@
+# Diamond lattice-constant optimisation, PBE, start a = 3.57 Angstrom.
+[task]
+type = "cell-relax"
+
+[structure]
+name = "C diamond, a0 = 3.57 A start"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.785, 1.785], [1.785, 0.0, 1.785], [1.785, 1.785, 0.0]]
+coordinates = "fractional"
+atoms = """
+C 0.00 0.00 0.00
+C 0.25 0.25 0.25
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+cutoff = "45 Ha"       # 'high' PseudoDojo C hint (stress / cell relaxation)
+kgrid = [11, 11, 11]   # |b| = 1.61 Bohr^-1, spacing 0.147 (insulator, precise)
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[relax]
+mode = "ions_cell"
+cell_dofs = "isotropic"   # cubic shape kept: only the lattice constant changes
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-6
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.15

@@ -1,0 +1,5 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions: single-point energy; neutral, closed-shell methanol; an idealized, unoptimized geometry; 14 Å cubic box; Γ-only sampling; 42 Ha cutoff; supplied PBE pseudopotentials; VASPsol water with dielectric constant 78.4, default cavity parameters, and no electrolyte.
+
+I would ask whether you have a preferred methanol geometry or want it relaxed in solvent before computing the energy.

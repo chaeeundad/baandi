@@ -1,0 +1,30 @@
+# Methyl radical CH3 (planar, D3h) in a periodic box: collinear spin, doublet, PBE.
+[structure]
+name = "CH3 radical in a box"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+C 6.0000 6.0000 6.0
+H 7.0790 6.0000 6.0
+H 5.4605 6.9345 6.0
+H 5.4605 5.0655 6.0
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"       # >= max(C, H) normal hints
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+total_moment = 1       # doublet: 9 electrons, one unpaired
+
+[output]
+forces = true

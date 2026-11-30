@@ -1,0 +1,38 @@
+# Run 3/3: non-SCF DOS on a dense uniform grid (reads run 1 density)
+[calculation]
+type = "nscf"
+prefix = "gaas"
+restart_from = "scf"
+
+[system]
+functional = "PBE"
+nbands = 16
+
+[cell]
+units = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+
+[[atoms]]
+element = "Ga"
+pseudo = "/absolute/path/to/pseudo/Ga.upf"
+position = [0.0, 0.0, 0.0]
+coords = "crystal"
+
+[[atoms]]
+element = "As"
+pseudo = "/absolute/path/to/pseudo/As.upf"
+position = [0.25, 0.25, 0.25]
+coords = "crystal"
+
+[basis]
+ecut = 90.0
+
+[kpoints]
+mesh = [16, 16, 16]
+shift = [0, 0, 0]
+
+[dos]
+enabled = true
+smearing = "gaussian"
+width = 0.01    # Ry
+npoints = 2001

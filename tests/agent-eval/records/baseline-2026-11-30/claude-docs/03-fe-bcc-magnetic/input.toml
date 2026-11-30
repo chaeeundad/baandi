@@ -1,0 +1,39 @@
+# Ferromagnetic bcc Fe, PBE, collinear spin with a free total moment
+
+[structure]
+name = "bcc Fe"
+lattice_unit = "angstrom"
+# bcc primitive cell, a = 2.83 Angstrom (rows = lattice vectors)
+lattice = [["-2.83/2", "2.83/2", "2.83/2"],
+           ["2.83/2", "-2.83/2", "2.83/2"],
+           ["2.83/2", "2.83/2", "-2.83/2"]]
+coordinates = "fractional"
+atoms = '''
+Fe 0 0 0
+'''
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[xc]
+functional = "pbe"
+
+[basis]
+cutoff = "90 Ry"            # 45 Ha, PseudoDojo "normal" hint for Fe (assumed)
+kgrid = [8, 8, 8]
+kshift = [0, 0, 0]
+
+[occupations]
+mode = "fermi_dirac"        # metal: fixed occupations would be rejected
+smearing_ha = 0.01
+
+[spin]
+mode = "collinear"          # no total_moment/n_up/n_down: moment is free
+initial_moment_seed = 2.5   # ferromagnetic start value, not a constraint
+
+[scf]
+max_iterations = 200
+threads = 1
+
+[output]
+directory = "results"

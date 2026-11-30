@@ -1,0 +1,43 @@
+# Pt(111) 4-layer p(1x1) slab in implicit water (VASPsol-type), PBE, single-point energy.
+[structure]
+name = "Pt(111) 4-layer slab in implicit water"
+lattice_unit = "angstrom"
+# a_fcc = 3.924 A -> surface a = a_fcc/sqrt(2) = 2.775 A; interlayer d = a_fcc/sqrt(3) = 2.265 A
+# c = 22.65 A -> vacuum = 22.65 - 3*2.265 = 15.85 A
+lattice = [[2.775, 0.0, 0.0], [-1.3875, 2.4033, 0.0], [0.0, 0.0, 22.65]]
+coordinates = "fractional"
+atoms = """
+Pt 0.000000 0.000000 0.00
+Pt 0.333333 0.666667 0.10
+Pt 0.666667 0.333333 0.20
+Pt 0.000000 0.000000 0.30
+"""
+
+[pseudopotentials]
+Pt = "/absolute/path/to/pseudo/Pt.upf"
+
+[basis]
+cutoff = "42 Ha"       # PseudoDojo Pt 'normal' hint (from memory; verify with inspect-upf / validate)
+kgrid = [14, 14, 1]    # metal spacing <= 0.10 Bohr^-1 in-plane; 1 along the vacuum axis
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4    # water, room temperature
+
+[output]
+forces = true
+
+[preflight]
+slab_axis = 2
+minimum_vacuum_bohr = 18.9
+maximum_k_spacing_inverse_bohr = 0.10

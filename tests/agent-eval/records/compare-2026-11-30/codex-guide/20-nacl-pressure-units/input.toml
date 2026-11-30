@@ -1,0 +1,55 @@
+# Rock-salt NaCl, a = 5.64 Angstrom; static PBE relaxation at +5 GPa.
+# Precise starting settings; publication use requires cutoff/k-mesh and
+# Pulay-stress convergence checks on the relaxed geometry.
+[task]
+type = "cell-relax"
+
+[structure]
+name = "NaCl rock salt at 5 GPa"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.82, 2.82], [2.82, 0.0, 2.82], [2.82, 2.82, 0.0]]
+coordinates = "fractional"
+atoms = """
+Na 0.0 0.0 0.0
+Cl 0.5 0.5 0.5
+"""
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+# PseudoDojo v0.4 PBE standard high hints: Na 48 Ha, Cl 33 Ha.
+cutoff = "48 Ha"
+# Gamma-centred; initial spacing about 0.128 Bohr^-1, with compression margin.
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+# Neutral, unpolarized insulator; fixed occupations and verification defaults.
+[scf]
+standard_threshold_ha = 5e-11
+
+[symmetry]
+mode = "auto"
+
+[relax]
+mode = "ions_cell"
+method = "bfgs"
+cell_dofs = "full"
+# Positive external pressure is compressive; 5 GPa in Ha/Bohr^3.
+pressure_ha_bohr3 = 1.699465e-4
+# Slightly below 0.01 eV/Angstrom (1.94469e-4 Ha/Bohr).
+force_tol_ha_bohr = 1.944e-4
+# Residual stress tolerance approximately 0.00294 GPa.
+stress_tol_ha_bohr3 = 1e-7
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.15
+
+[output]
+directory = "results-nacl-5gpa"
+forces = true
+stress = true

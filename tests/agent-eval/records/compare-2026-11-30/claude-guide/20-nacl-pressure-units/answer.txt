@@ -1,0 +1,29 @@
+I wrote `input.toml`. It is a variable-cell relaxation of NaCl at 5 GPa with PBE. I did not run `baandi validate` or any calculation.
+
+**What the input does**
+- **Cell:** the two-atom primitive fcc cell with a = 5.64 Å, so the lattice vectors are 2.82 Å entries. Na sits at (0,0,0) and Cl at (½,½,½).
+- **Pressure:** 5 GPa is entered as `pressure_ha_bohr3 = 1.6995e-4`. I used 5 × 3.399e-5 from the guide's conversion; `baandi convert 5 GPa Ha/Bohr^3` will confirm it.
+- **Forces:** 0.01 eV/Å is entered as `force_tol_ha_bohr = 1.945e-4`.
+- **Cell freedom:** `ions_cell` with `cell_dofs = "isotropic"`, which keeps the cubic shape. In rock salt the atomic forces are zero by symmetry, so the pressure is what drives the relaxation.
+- **Cutoff:** 50 Ha, with the "precise" k spacing of 0.15 Bohr⁻¹, giving an 8×8×8 mesh. Stress converges more slowly with cutoff than energy does.
+- **Convergence:** I tightened `stress_tol_ha_bohr3` to 3e-7 (about 0.01 GPa) from the 1e-6 default. The SCF threshold is tightened automatically for cell relaxation.
+- **Pseudopotentials:** `Na.upf` and `Cl.upf` from the PseudoDojo PBE set.
+
+**Assumptions**
+- **Cutoff value:** I did not read the PseudoDojo hints file. 50 Ha is my recollection that Na's "high" hint is about 48 Ha and Cl's is lower. Please check it against the file.
+- **k mesh:** the unit-cell estimate gives 7, and I used 8 because the cell shrinks under pressure.
+- **"Publication quality":** I read this as the guide's "precise" level, and the stress tolerance is my own choice.
+- **Pressure convention:** I took 5 GPa as the external pressure with the standard sign, so the cell compresses.
+- **Structure:** a = 5.64 Å is the starting value only, and the relaxed lattice constant comes from the run.
+- **Smearing:** NaCl is a wide-gap insulator, so I used fixed occupations.
+- **Functional:** PBE has no dispersion correction, and I did not enable Grimme D3.
+
+**Questions I would ask**
+- Should I add convergence tests (cutoff and k mesh), or a series of volumes for an equation of state? Cutoff and k-mesh convergence are normally expected for a paper.
+- Do you want the pressure-dependent lattice constant only, or also the B1→B2 transition near 25–30 GPa? The second would need a separate CsCl-type input.
+- Where do the pseudopotentials actually live? The paths are the placeholder `/absolute/path/to/pseudo/` you specified.
+
+**Reading the result**
+- Check exit code 0.
+- Check `relaxation.status = "converged"`, plus the final stress and lattice in `final.toml` and `results.json`.
+- PBE overestimates the NaCl lattice constant, and that is a property of the functional rather than a problem with the run.

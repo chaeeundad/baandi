@@ -1,0 +1,13 @@
+[input.toml](input.toml)을 작성했습니다. 계산은 실행하지 않았습니다.
+
+가정한 설정은 다음과 같습니다.
+
+- 중성·비자성 벌크 Cu, 원자 1개의 fcc 원시셀
+- 격자상수 **3.615 Å**, 구조 고정 SCF
+- 표준 정확도: **16×16×16** Γ 중심 k 격자, Fermi–Dirac 스미어링 **0.1 eV**
+- 컷오프 **46 Ha**: [PseudoDojo Cu 표준 권장값](https://github.com/PseudoDojo/ONCVPSP-PBE-SR/blob/master/standard.djson)
+- SCF 임계값 **5×10⁻⁹ Ha**, 나머지 수치·실행 자원 설정은 기본값
+
+사용자에게는 원하는 **격자상수, 정확도, 스미어링 폭, 사용 스레드 수**를 확인하겠습니다. 금속 에너지 비교에는 자유에너지 F를 사용합니다.
+
+현재 환경에 `baandi`가 없어 `validate`와 `explain` 검증은 수행하지 못했습니다.

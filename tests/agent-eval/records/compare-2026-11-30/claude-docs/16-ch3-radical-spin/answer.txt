@@ -1,0 +1,20 @@
+I wrote `input.toml`. I did not run it, and I haven't checked it with `baandi validate`.
+
+**What it does:** a single spin-polarized PBE SCF on one planar CH3 molecule in a 14 Å cubic box, Gamma point only. The doublet is set as a fixed sector, `n_up = 4` and `n_down = 3` (7 valence electrons: C has 4, each H has 1).
+
+I put the radical in `[spin]` as a fixed sector with fixed occupations. This is the supported, limited-validation route. The free-moment route (`[occupations] mode = "fermi_dirac"` with no `n_up`/`n_down`) is not an option, because free-moment PBE is unqualified in BAANDI and drops to the strict-oracle fallback. Even so, there is no validated magnetic ground state in BAANDI, so treat the energy as a calculation check rather than a reference value.
+
+**Assumptions:**
+- **Spin state:** I assumed the ground-state doublet (one unpaired electron, 1 μB).
+- **Geometry:** I assumed an ideal planar D3h shape with C–H = 1.079 Å and H–C–H = 120°. This is an approximate experimental-like geometry, not a PBE-relaxed one. The energy is at this fixed geometry, and relaxing it would need a separate `relax` run.
+- **Box size:** 14 Å, an arbitrary choice for an isolated neutral molecule. I did not converge it.
+- **Cutoff:** 80 Ry (40 Ha), chosen from my memory of the PseudoDojo hints for C and H. I did not look the hints up or converge the cutoff.
+- **Pseudopotentials:** `C.upf` and `H.upf` from the PseudoDojo set, which match PBE. I assumed the standard files carry NLCC, which BAANDI supports.
+- **Bands:** `nbands = 8` per spin channel.
+- **Other settings:** I used default SCF settings (verification on, 5e-9 Ha threshold), no symmetry, and no forces or stress output.
+
+**What I would ask you:**
+- Do you want the doublet, or a different spin state?
+- Should the geometry be relaxed with PBE first, or taken as given?
+- Do you need the energy converged with respect to cutoff and box size, for example for an atomization or formation energy? If so, I would write a series of inputs.
+- Is a total energy alone enough, or do you want a reference energy for the isolated C and H atoms as well?

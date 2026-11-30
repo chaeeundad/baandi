@@ -1,0 +1,49 @@
+# H2O molecule, PBE total energy, single-point, Gamma-only sampling
+# NOTE: key names are my best guess; BAANDI docs were not accessible.
+
+[calculation]
+type = "scf"
+
+[system]
+xc = "PBE"
+nbands_extra = 0
+
+[cell]
+units = "angstrom"
+# cubic box, 15 A: ~7 A vacuum on every side of the molecule
+lattice = [
+  [15.0, 0.0, 0.0],
+  [0.0, 15.0, 0.0],
+  [0.0, 0.0, 15.0],
+]
+
+[[species]]
+symbol = "O"
+pseudo = "/absolute/path/to/pseudo/O.upf"
+
+[[species]]
+symbol = "H"
+pseudo = "/absolute/path/to/pseudo/H.upf"
+
+[atoms]
+units = "angstrom"
+# experimental geometry: r(OH)=0.9572 A, angle HOH=104.52 deg
+positions = [
+  ["O",  7.5000, 7.5000, 7.5000],
+  ["H",  8.2568, 6.9140, 7.5000],
+  ["H",  6.7432, 6.9140, 7.5000],
+]
+
+[basis]
+ecut = 85.0          # Ry (PseudoDojo O "normal" hint ~42 Ha)
+
+[kpoints]
+mode = "gamma"       # single k-point, Gamma only
+grid = [1, 1, 1]
+
+[scf]
+conv_thr = 1.0e-8
+max_iter = 100
+
+[occupations]
+type = "fixed"       # closed-shell, insulating molecule

@@ -1,0 +1,18 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Run with an MPI-enabled BAANDI executable:
+```sh
+mpirun -np 4 baandi run input.toml --output-dir results/si8-pbe
+```
+MPI process count is set by the launcher; `scf.threads = 1` sets one thread per process.
+
+Assumptions:
+- Ideal diamond silicon, neutral, unpolarized, with fixed insulating occupations.
+- PseudoDojo PBE `/absolute/path/to/pseudo/Si.upf`.
+- Starting cutoff **80 Ry** and shifted **4×4×4** k mesh; these require convergence checks.
+- Automatic crystal symmetry and FFT grid.
+- Standard SCF settings: 200 iterations, four extra bands, Broyden mixing, `5e-9 Ha` threshold, fixed-point verification.
+- Energy-only output in `results/si8-pbe`; no forces, stress, or dispersion correction.
+- An MPI-enabled `baandi` and compatible `mpirun` are on `PATH`.
+
+I would ask: What energy accuracy or converged cutoff/k mesh is required, and does your machine use `mpirun` or a scheduler launcher such as `srun`?

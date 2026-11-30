@@ -1,0 +1,33 @@
+I wrote `input.toml` in the working directory. I did not run anything.
+
+**Run command**
+
+BAANDI must be built with MPI support, and the build needs a configured MPI toolchain:
+```sh
+cargo build --release -p dft-cli --features mpi
+```
+Then run it from the directory that holds `input.toml`:
+```sh
+mpirun -n 4 /path/to/target/release/baandi run input.toml --output-dir results
+```
+Exit code 0 means converged and verified. Exit code 3 means the SCF budget ran out. Results go to `results/results.json` and the density files.
+
+**What the input does**
+- It runs a single SCF at the PBE level on the 8-atom cubic diamond cell, with a = 5.47 Å. The 8 atoms sit at the 4 fcc positions plus the (¼,¼,¼) shift.
+- It uses the PseudoDojo PBE `Si.upf`, so no functional override is needed. I did not use `Si.pz-vbc.UPF` because it is an LDA file and would need `allow_functional_override`.
+- The pseudopotential path is `/absolute/path/to/pseudo/Si.upf`, written as you specified.
+- `[scf] threads = 1` gives one thread per rank.
+
+**Assumptions**
+- **Cutoff:** 40 Ry (20 Ha). You didn't give one. I assumed this is above the PseudoDojo hint for Si, which I didn't check against the file. I did not run a convergence scan.
+- **k-mesh:** 4×4×4 shifted by (½,½,½). You didn't give one. This is a reasonable mesh for an 8-atom cell, but it is not converged.
+- **Symmetry:** `symmetry.mode = "auto"`, which reduces the k-points. It is opt-in and off by default. It should not change the energy beyond rounding. Remove the `[symmetry]` table if you want the unreduced mesh.
+- **Electrons and SCF settings:** I used the defaults for everything else. That means fixed occupations, 5e-9 Ha SCF threshold with verification on, and the default band count. Silicon is an insulator with 32 valence electrons, so the even-electron requirement is met.
+- **Outputs:** I did not request forces or stress. Only the total energy, eigenvalues and density are produced.
+- **MPI:** I assume k-point pools are chosen automatically for 4 ranks. That is the default.
+
+**What I would ask you**
+1. Which cutoff and k-mesh do you want, or should I run a convergence scan?
+2. Do you want forces or stress as well?
+3. Is a = 5.47 Å fixed, or should it come from a cell relaxation? It differs slightly from the usual 5.43 Å.
+4. Where is the pseudopotential directory, and is the MPI-enabled binary already built?

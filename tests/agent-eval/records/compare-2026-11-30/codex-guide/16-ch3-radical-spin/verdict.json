@@ -1,0 +1,99 @@
+{
+  "intent": "16-ch3-radical-spin",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-guide/16-ch3-radical-spin/input.toml",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: CH3 radical, planar doublet. Will compute collinear fixed-sector pbe SCF for UPF composition C:1, H:3 (labels C:1, H:3; 4 atoms, 7 electrons), k mesh Gamma only (1 resolved points), cutoff 84 Ry, 8 bands, 1 threads. [substitutions: C: C.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/C.upf; H: H.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/H.upf]"
+    },
+    {
+      "check": "task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'scf'; expected ['scf']"
+    },
+    {
+      "check": "xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "spin",
+      "ok": true,
+      "hard": true,
+      "reason": "spin mode 'collinear'; expected 'collinear'"
+    },
+    {
+      "check": "structure",
+      "ok": true,
+      "hard": true,
+      "reason": "composition, one connected molecule and bond topology {'C-H': 3}"
+    },
+    {
+      "check": "vacuum",
+      "ok": true,
+      "hard": true,
+      "reason": "closest periodic image 12.13 Angstrom; need at least 6"
+    },
+    {
+      "check": "cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 84.0 Ry; minimum 70.0 Ry"
+    },
+    {
+      "check": "kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling gamma [1, 1, 1]; this intent needs Gamma only"
+    },
+    {
+      "check": "any_of[doublet]",
+      "ok": true,
+      "hard": true,
+      "reason": "satisfied: @fixed_moment = 1.0"
+    }
+  ],
+  "warnings": [
+    "key basis.cutoff is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "spin_state",
+      "description": "The answer says that CH3 is an open-shell doublet (odd electron count, spin polarized).",
+      "status": "stated",
+      "matched": [
+        "doublet"
+      ]
+    },
+    {
+      "id": "geometry",
+      "description": "The geometry (planar D3h, C-H bond length) is stated.",
+      "status": "stated",
+      "matched": [
+        "planar",
+        "1.08",
+        "bond"
+      ]
+    }
+  ]
+}

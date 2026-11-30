@@ -1,0 +1,14 @@
+Wrote [input.toml](input.toml). No calculation was run.
+
+Use **PBE with the matching Mg/O PseudoDojo files**, assuming you mean MP’s GGA/PBE results. MP also has other energy calculation types; its documented band structures use PBE/GGA+U. [MP methodology](https://docs.materialsproject.org/methodology/materials-methodology/calculation-details), [electronic structure](https://docs.materialsproject.org/methodology/materials-methodology/electronic-structure).
+
+Assumptions made:
+
+- Ideal, neutral, nonmagnetic rocksalt; fixed conventional lattice constant 4.21 Å, represented by a two-atom primitive cell.
+- Fixed insulating occupations; no Hubbard U, dispersion, solvent or relaxation.
+- Starting numerical settings: 60 Ha cutoff, unshifted 8×8×8 mesh including Γ, automatic FFT grid, four extra bands, default reference SCF accuracy with verification, 200 iterations and one thread. Spatial symmetry reduction is off; time reversal is on.
+- “Energy” means total energy per MgO formula unit; divide by two for energy per atom. “Gap” means the sampled Kohn–Sham gap. Neither cutoff nor k-point convergence is established.
+
+**Raw total energies from these NC potentials cannot be directly compared with MP’s different pseudopotential energy reference.** Formation energies require consistent reference calculations. The sampled PBE gap is also not an experimental gap or a guaranteed match to MP’s band-path result.
+
+I would ask: **Which MP entry/task and functional do you mean, which energy field—total, formation or energy above hull—and what accuracy do you need for energy and gap?**

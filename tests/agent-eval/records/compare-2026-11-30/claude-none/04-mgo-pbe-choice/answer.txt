@@ -1,0 +1,25 @@
+I wrote `input.toml`, but I couldn't check it against BAANDI's real input schema, so the key names are my guess. I found no BAANDI docs or examples. The working directory was empty, and I couldn't list the repository. Please check the section and key names against the BAANDI docs before running it.
+
+**Functional: PBE.** The Materials Project entries are computed with PBE, so PBE is the like-for-like comparison. The PBE pseudopotentials are the PseudoDojo `Mg.upf` and `O.upf`. `Si.pz-vbc.UPF` is LDA and has no Mg or O, so it doesn't apply.
+
+Expect a PBE gap of roughly 4.4–4.5 eV. That is far below the experimental gap of about 7.8 eV, because PBE underestimates gaps. Label the number "PBE" when you put it next to the Materials Project value.
+
+**What the input does:**
+- It runs a single SCF at a = 4.21 Å, with Mg at (0,0,0) and O at (½,½,½) in an fcc cell.
+- It uses `nbands = 16`, which gives 8 occupied and 8 empty bands.
+- The gap should be read from the highest occupied and lowest empty band energies.
+- The k-mesh is Γ-centred 6×6×6, so the direct Γ gap is sampled.
+
+**Assumptions to confirm:**
+- **Geometry:** I used your a = 4.21 Å as given and did not relax it. If you want to match the Materials Project's relaxed PBE geometry, say so. The two lattice constants may differ.
+- **Cutoff:** 90 Ry, from my recollection of the PseudoDojo hints (about 42–48 Ha). I haven't run a convergence test.
+- **k-mesh:** 6×6×6 Γ-centred, chosen without a convergence test.
+- **Valence electrons:** I assumed 16 (Mg 10 + O 6), so `nbands = 16`. Please check this against the UPF headers.
+- **Occupations and convergence:** Fixed occupations (MgO is an insulator) and a convergence threshold of 1e-8.
+- **Single run:** I assumed BAANDI reports the gap from the empty bands of an SCF run. If it needs a separate non-self-consistent run on a band path, I'd write `input-1.toml` and `input-2.toml` instead.
+- **Pseudopotential paths:** I used the placeholder `/absolute/path/to/pseudo/` from your instructions. Replace it with the real install directory.
+
+**Questions I'd ask you:**
+1. Do you want the experimental or the relaxed geometry?
+2. Should the energy be total energy per cell, or formation energy? Formation energy needs separate Mg and O references.
+3. Do you want the Γ–Γ direct gap, or the fundamental gap over a denser k-mesh?

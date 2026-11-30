@@ -1,0 +1,36 @@
+# Methanol (CH3OH) in implicit water, PBE, single-point energy
+[structure]
+name = "CH3OH in implicit water"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = '''
+C  5.0000 6.0000 7.0000
+O  6.4246 6.0000 7.0000
+H  6.7345 6.9087 7.0000
+H  4.6802 4.9538 7.0000
+H  4.6802 6.5231 7.9060
+H  4.6802 6.5231 6.0940
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "85 Ry"
+kgrid = [1, 1, 1]
+
+[xc]
+functional = "pbe"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+
+[output]
+directory = "results"

@@ -1,0 +1,38 @@
+{
+  "intent": "06-gaas-bands-dos",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-guide/06-gaas-bands-dos",
+  "pass": false,
+  "failed": [
+    "input: no input.toml written and no ```toml block in the answer"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "input",
+      "ok": false,
+      "hard": true,
+      "reason": "no input.toml written and no ```toml block in the answer"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "two_runs",
+      "description": "The answer explains that bands and DOS are two jobs (baandi bands, baandi dos or task.type).",
+      "status": "stated",
+      "matched": [
+        "two"
+      ]
+    },
+    {
+      "id": "gap_caveat",
+      "description": "PBE underestimates the GaAs gap (no SOC, no hybrid).",
+      "status": "stated",
+      "matched": [
+        "underestimat",
+        "gap"
+      ]
+    }
+  ]
+}

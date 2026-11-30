@@ -1,0 +1,76 @@
+# Fixed-geometry total energy, not surface excess energy.
+# Ideal neutral nonmagnetic Pt(111), 1x1, ABCAB five-layer slab.
+# Assumed fcc lattice constant 3.92 A, 20 A solvent gap, water on both sides.
+# 3D periodic; scalar relativistic, no SOC, dispersion or dipole correction.
+# Numerical parameters are starting choices, not convergence-tested.
+[task]
+type = "scf"
+
+[system]
+name = "Pt111 in implicit water"
+lattice_unit = "angstrom"
+lattice_vectors = [[2.771858582251, 0.0, 0.0], [1.385929291126, 2.400499947928, 0.0], [0.0, 0.0, 29.052852220893]]
+
+[[system.atoms]]
+species = "Pt"
+fractional = [0.000000000000, 0.000000000000, 0.344200284501]
+
+[[system.atoms]]
+species = "Pt"
+fractional = [0.333333333333, 0.333333333333, 0.422100142251]
+
+[[system.atoms]]
+species = "Pt"
+fractional = [0.666666666667, 0.666666666667, 0.500000000000]
+
+[[system.atoms]]
+species = "Pt"
+fractional = [0.000000000000, 0.000000000000, 0.577899857749]
+
+[[system.atoms]]
+species = "Pt"
+fractional = [0.333333333333, 0.333333333333, 0.655799715499]
+
+[pseudopotentials]
+Pt = "/absolute/path/to/pseudo/Pt.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [12, 12, 1]
+kshift = [0.0, 0.0, 0.0]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 100
+
+[scf]
+driver = "reference"
+max_iterations = 300
+standard_threshold_ha = 5e-9
+mixing = "broyden"
+mixing_beta = 0.2
+mixing_history = 8
+
+# Ambient water, no electrolyte; electrostatic solvation only.
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+nc_bohr3 = 0.00037046177868
+sigma = 0.6
+kappa_inv_bohr = 0.0
+tau_ha_bohr2 = 0.0
+beta_ha_bohr3 = 0.0
+solver = "direct_pcg"
+tolerance = 1e-12
+max_iterations = 400
+warm_start = true
+adaptive_tolerance = true
+
+[output]
+directory = "results"
+forces = false
+stress = false

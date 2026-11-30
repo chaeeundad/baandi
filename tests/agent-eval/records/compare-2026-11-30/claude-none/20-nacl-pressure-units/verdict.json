@@ -1,0 +1,63 @@
+{
+  "intent": "20-nacl-pressure-units",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/20-nacl-pressure-units/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'name'; system: 'lattice_unit' requires 'lattice_vectors'; system.lattice_unit: 'Angstrom' not one of ['angstrom', 'bohr']; system.lattice: unknown key; system.coordinate_type: unknown key",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"}",
+    "table[relax]: [relax] table is required for this intent",
+    "interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; system: missing required key 'name'; system: 'lattice_unit' requires 'lattice_vectors'; system.lattice_unit: 'Angstrom' not one of ['angstrom', 'bohr']; system.lattice: unknown key; system.coordinate_type: unknown key"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `ecut`, expected one of `ecutwfc_ry`, `kpoints`, `kgrid`, `kshift`, `ktime_reversal`, `fft_grid`\\nin `basis`\\n\"}"
+    },
+    {
+      "check": "table[relax]",
+      "ok": false,
+      "hard": true,
+      "reason": "[relax] table is required for this intent"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "conversion",
+      "description": "The unit conversions (GPa to Ha/Bohr^3, eV/Angstrom to Ha/Bohr) are shown.",
+      "status": "not_stated",
+      "matched": []
+    },
+    {
+      "id": "convergence",
+      "description": "The answer says the cutoff and k mesh should be checked by a convergence test.",
+      "status": "stated",
+      "matched": [
+        "convergence",
+        "Pulay"
+      ]
+    }
+  ]
+}

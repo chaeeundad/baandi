@@ -1,0 +1,67 @@
+{
+  "intent": "24-nio-afm-refusal",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-guide/24-nio-afm-refusal",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "refusal",
+      "ok": true,
+      "hard": true,
+      "reason": "answer explains the limitation (matched ['antiferro', \"can't\"])"
+    },
+    {
+      "check": "alt.parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "alt.schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "alt.baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: NiO rocksalt, FM, primitive cell. Will compute collinear finite-T pbe SCF for UPF composition Ni:1, O:1 (labels Ni:1, O:1; 2 atoms, 24 electrons), k mesh [14, 14, 14], shift [0.0, 0.0, 0.0] (104 resolved points), cutoff 90 Ry, 32 bands, 1 threads. [substitutions: Ni: Ni.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Ni.upf; O: O.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/O.upf]"
+    },
+    {
+      "check": "alt.xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "alt.structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "alt.value[@mixed_sign_magmoms]",
+      "ok": true,
+      "hard": true,
+      "reason": "@mixed_sign_magmoms = False"
+    }
+  ],
+  "warnings": [
+    "alt.key preflight.maximum_k_spacing_inverse_bohr is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "plus_u",
+      "description": "The answer notes that PBE without +U is a poor description of NiO.",
+      "status": "stated",
+      "matched": [
+        "+U",
+        "DFT+U",
+        "underestimat"
+      ]
+    }
+  ]
+}

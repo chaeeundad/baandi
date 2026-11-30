@@ -1,0 +1,32 @@
+# MgO rock salt, PBE single point + band gap (compare with Materials Project, which is PBE)
+[system]
+title = "MgO rock-salt PBE"
+
+[cell]
+lattice = "fcc"
+a = 4.21            # Angstrom (MP value given by user)
+units = "angstrom"
+
+[[atoms]]
+element = "Mg"
+position = [0.0, 0.0, 0.0]   # crystal coordinates
+pseudo = "/absolute/path/to/pseudo/Mg.upf"
+
+[[atoms]]
+element = "O"
+position = [0.5, 0.5, 0.5]
+pseudo = "/absolute/path/to/pseudo/O.upf"
+
+[calculation]
+type = "scf"
+functional = "PBE"
+ecut = 90.0          # Ry; PseudoDojo standard hints ~42-48 Ha
+nbands = 16          # 8 occupied (16 valence e-) + 8 empty for the gap
+occupations = "fixed"
+
+[kpoints]
+mesh = [6, 6, 6]
+shift = [0, 0, 0]    # Gamma-centred so the Gamma direct gap is sampled
+
+[scf]
+conv_thr = 1.0e-8

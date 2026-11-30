@@ -1,0 +1,41 @@
+# Neutral, nonmagnetic bulk fcc Cu; fixed-cell PBE SCF.
+# Assumed conventional cubic lattice constant: a = 3.615 angstrom.
+# One atom per primitive cell; energies are therefore per Cu atom.
+# Numerical starting values below require cutoff/k-mesh/smearing convergence.
+# At finite smearing distinguish internal energy E from free energy F = E - TS.
+
+[task]
+type = "scf"
+
+[system]
+name = "Cu fcc PBE"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 1.8075, 1.8075], [1.8075, 0.0, 1.8075], [1.8075, 1.8075, 0.0]]
+
+[[system.atoms]]
+species = "Cu"
+fractional = [0.0, 0.0, 0.0]
+
+[pseudopotentials]
+Cu = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [12, 12, 12]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 20
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 5e-9
+cutoff_ladder = "off"

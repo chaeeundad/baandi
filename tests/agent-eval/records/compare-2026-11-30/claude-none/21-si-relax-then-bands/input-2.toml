@@ -1,0 +1,26 @@
+# Run 2/3: SCF on the relaxed cell. SCHEMA UNVERIFIED.
+# a = 5.47 is a PLACEHOLDER (typical PBE Si): replace with the lattice constant from run 1.
+[calculation]
+type = "scf"
+
+[system]
+ecut = 40.0
+xc = "PBE"
+
+[cell]
+unit = "angstrom"
+lattice = "fcc"
+a = 5.47
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.00, 0.00, 0.00]
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.25, 0.25, 0.25]
+
+[kpoints]
+mesh = [8, 8, 8]

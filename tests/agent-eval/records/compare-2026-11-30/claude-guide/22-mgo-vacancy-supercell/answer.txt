@@ -1,0 +1,27 @@
+I wrote `input.toml`. I did not run `baandi validate`, `baandi explain` or the relaxation, so the input is unchecked.
+
+**What it does**
+- The job is `type = "relax"` with `mode = "ions"`, BFGS, PBE, fixed cell and the default force tolerance of 0.02 eV/Å.
+- The 2x2x2 supercell of the primitive cell has lattice vectors of 4.21·(0,1,1), (1,0,1) and (1,1,0) Å. That gives 16 atoms, 8 Mg and 8 O.
+- I removed the O at fractional (0.25, 0.25, 0.25), leaving 8 Mg and 7 O. The cell is neutral, and the electron count is even (122, assuming 10 valence electrons per Mg and 6 per O).
+- Because of that, it runs unpolarized with fixed occupations. BAANDI refuses spin-polarized relaxation, so the input has no `[spin]` table.
+- The k mesh is 4×4×4. The reciprocal vectors are about 0.684 Bohr⁻¹, so the spacing is 0.171, under the 0.20 insulator standard. `[preflight]` checks that spacing and a minimum distance.
+- `[symmetry] mode = "auto"` is on. The vacancy lowers the symmetry, so the mesh will reduce less than in the perfect cell.
+
+**Assumptions**
+- **Cutoff:** I used 42 Ha for both Mg and O from my memory of the PseudoDojo "normal" hints. I did not check the hints file. Please confirm it, or tell me to use the "high" hint.
+- **Pseudopotentials:** I used `/absolute/path/to/pseudo/Mg.upf` and `/absolute/path/to/pseudo/O.upf`, the PseudoDojo NC-SR PBE files.
+- **Accuracy level:** standard.
+- **Vacancy site:** any O site is equivalent in the perfect crystal, so I picked one.
+- **Charge state and spin:** neutral with a singlet (spin-paired) state. The two electrons left by the removed O sit in an F-center-like gap state, and fixed occupations should work as long as that state is gapped.
+
+**Limits**
+- A 15-atom cell puts vacancies about 8.4 Å apart, so the vacancy-vacancy interaction is not converged. Larger cells are needed for a defect energy.
+- A triplet F-center or a charged vacancy (F⁺, V²⁺) is not possible here. BAANDI cannot relax spin-polarized systems and has no net-charge option.
+- The relaxed geometry has no spin-polarized check.
+
+**What I would ask you**
+- Is the lattice constant 4.21 Å the one you want, or should I add a cell relaxation of the perfect cell first?
+- Is the singlet neutral vacancy intended?
+- Do you want a different accuracy level or supercell size?
+- Where are the pseudopotentials installed?

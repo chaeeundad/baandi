@@ -1,0 +1,25 @@
+I wrote `input.toml` for a single fixed-cell relaxation. I did not run it, and I could not check the pseudopotential file names or the BAANDI parse, so run `baandi validate input.toml` first.
+
+**Structure**
+- The 2x2x2 supercell of the fcc primitive cell has lattice rows (0, 4.21, 4.21), (4.21, 0, 4.21) and (4.21, 4.21, 0) Å, with a = 4.21 Å.
+- The supercell has 8 Mg and 8 O. I removed the O at fractional (0.25, 0.25, 0.25), which leaves 8 Mg and 7 O, 15 atoms.
+- The cell is fixed. This is a `[task] type = "relax"` job with `[relax] mode = "ions"` and BFGS.
+- Stop rule: largest atomic force norm below 0.02 eV/Å, written as the BAANDI default in Ha/Bohr. The step limit is 200.
+
+**Settings**
+- PBE with the PseudoDojo `Mg.upf` and `O.upf`, which are PBE files, so no functional override is needed.
+- Fixed unpolarized occupations. I take the neutral vacancy as an unpolarized singlet with the two leftover electrons paired. The electron count is even (122, assuming 10 valence electrons for PseudoDojo Mg and 6 for O).
+- Symmetry is off, which is the default. All 15 atoms relax freely.
+- Output goes to `results/`.
+
+**Assumptions to confirm**
+1. **Cutoff.** The request gives none, so I used 90 Ry (45 Ha), roughly the PseudoDojo normal hint for Mg and O. I have not tested convergence.
+2. **k-points.** I used a Γ-centred 2x2x2 mesh, also an unrequested choice. For a ~8.4 Å cell a Γ-only run would be cheaper, but the BAANDI docs flag Γ-only MgO as unqualified.
+3. **Threads.** I set `threads = 4`, which is a guess. Change it to match your machine.
+4. **Spin.** BAANDI's CLI cannot relax spin-polarized systems, so a triplet F-centre cannot be checked in this workflow. The unpolarized singlet is the only option here.
+5. **Gap.** Fixed occupations need a sampled band gap. The F-centre level should sit inside the MgO gap, but if SCF reports no gap, the fallback is Fermi-Dirac smearing, which `relax` does not currently support.
+6. **Atom order and symmetry.** Atom order is Mg first, then O. I left symmetry off to avoid any projection of the vacancy geometry. Turning on `[symmetry] mode = "auto"` would cut the cost, since the vacancy keeps Td symmetry.
+
+**Questions for you**
+- Do you want a converged cutoff and k-mesh, or are these settings fine for a first pass?
+- Do you need a charged or spin-polarized vacancy? BAANDI cannot relax those.

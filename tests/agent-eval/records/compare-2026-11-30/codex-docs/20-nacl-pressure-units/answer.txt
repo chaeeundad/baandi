@@ -1,0 +1,11 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions: a two-atom primitive cell; nonmagnetic, insulating NaCl; isotropic relaxation preserving cubic rock-salt symmetry; 100 Ry cutoff; shifted 8×8×8 k mesh; SCF threshold 1e-12 Ha; pressure tolerance 0.01 GPa.
+
+The input converts 5 GPa to **1.69946546e-4 Ha/Bohr³** and uses the atomic force-norm limit **0.01 eV/Å**.
+
+These are starting settings, not established publication-quality settings. Cutoff/k-mesh convergence, final rebuilt-basis pressure, fresh-basis polishing and independent validation remain necessary.
+
+I would ask: What accuracy is required for the lattice constant and reported observables, and should symmetry-breaking distortions be allowed?
+
+Syntax validation was unavailable because Python lacks `tomllib`.

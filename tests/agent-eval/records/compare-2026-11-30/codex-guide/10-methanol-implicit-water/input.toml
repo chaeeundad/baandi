@@ -1,0 +1,44 @@
+# Single-point energy of neutral, closed-shell methanol in implicit water.
+# Assumed idealized geometry (not optimized); Cartesian positions in Angstrom.
+# A 14 Angstrom box provides more than 10 Angstrom between molecular images.
+[task]
+type = "scf"
+
+[structure]
+name = "Methanol in implicit water"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = """
+C 6.500000 7.000000 7.000000
+O 7.930000 7.000000 7.000000
+H 6.136667 8.027662 7.000000
+H 6.136667 6.486169 7.889981
+H 6.136667 6.486169 6.110019
+H 8.230381 7.911793 7.000000
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+# Unpolarized and fixed occupations use the defaults (14 valence electrons).
+[scf]
+standard_threshold_ha = 5e-9
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.0
+# Default cavity parameters; no added electrolyte or fixed electrode potential.
+
+[output]
+directory = "results-methanol-water"

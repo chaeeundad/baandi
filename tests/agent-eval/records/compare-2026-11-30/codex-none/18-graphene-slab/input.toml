@@ -1,0 +1,48 @@
+# Single-point PBE energy of neutral, nonmagnetic, pristine graphene.
+# Fixed ideal geometry: a = 2.46 angstrom; C-C = a/sqrt(3).
+# Three-dimensional periodic supercell; 20 angstrom sheet separation
+# approximates an isolated monolayer. No geometry or cell relaxation.
+# Numerical settings are starting choices, not a convergence study.
+# Divide thermodynamics.internal_energy_ha by 2 for energy per atom.
+# Finite-smearing internal energy differs from free energy and the T=0 limit;
+# converge cutoff, k mesh, vacuum and smearing for the desired accuracy.
+
+[system]
+name = "Graphene monolayer PBE"
+lattice_unit = "angstrom"
+lattice_vectors = [[2.46, 0.0, 0.0], [-1.23, 2.130422493309719, 0.0], [0.0, 0.0, 20.0]]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.0, 0.0, 0.5]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.3333333333333333, 0.6666666666666667, 0.5]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [24, 24, 1]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.01
+band_cap = 16
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1e-9
+verify = "fixed_point"
+mixing = "pulay"
+mixing_beta = 0.3
+
+[output]
+directory = "results"

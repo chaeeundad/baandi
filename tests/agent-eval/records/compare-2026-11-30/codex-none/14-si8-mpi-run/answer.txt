@@ -1,0 +1,14 @@
+Wrote [input.toml](input.toml). No calculation was run.
+
+Run with an MPI-enabled BAANDI executable on your `PATH` (built with `--features mpi`):
+
+```sh
+OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+mpirun -np 4 baandi run input.toml --output-dir results
+```
+
+The input sets `scf.threads = 1`.
+
+Assumptions: ideal diamond structure; neutral, nonmagnetic silicon with fixed occupations; PseudoDojo PBE `Si.upf`; 50 Ry cutoff; shifted 4×4×4 k mesh; automatic symmetry; 200 SCF iterations maximum; `5e-9` Ha stopping threshold with fixed-point verification. Other numerical controls use BAANDI defaults.
+
+I would ask what energy accuracy you require and whether you have converged cutoff and k-point settings. The chosen values are starting settings, not demonstrated convergence.

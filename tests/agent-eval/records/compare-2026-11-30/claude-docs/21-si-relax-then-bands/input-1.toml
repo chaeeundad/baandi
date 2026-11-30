@@ -1,0 +1,37 @@
+# Run 1: Si diamond, PBE, isotropic variable-cell relaxation (start a = 5.43 Angstrom)
+[task]
+type = "cell-relax"
+
+[structure]
+name = "Si2 fcc primitive"
+lattice_unit = "angstrom"
+# fcc primitive vectors, a = 5.43 Angstrom (rows = vectors)
+lattice = [["0", "5.43/2", "5.43/2"], ["5.43/2", "0", "5.43/2"], ["5.43/2", "5.43/2", "0"]]
+coordinates = "fractional"
+atoms = '''
+Si 0    0    0
+Si 1/4  1/4  1/4
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "30 Ha"
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[scf]
+threads = 4
+
+[relax]
+mode = "cell"
+cell_dofs = "isotropic"   # keeps the cubic diamond symmetry, only a changes
+rebuild_every = 3         # rebuild the plane-wave basis to reduce Pulay stress
+stress_tol_ha_bohr3 = 1e-6
+
+[output]
+directory = "results-relax"

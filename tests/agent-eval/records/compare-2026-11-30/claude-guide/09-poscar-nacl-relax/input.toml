@@ -1,0 +1,29 @@
+# Fixed-cell relaxation of atomic positions, NaCl 8-atom cell read from POSCAR.
+[task]
+type = "relax"
+
+[structure]
+file = "POSCAR"
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+cutoff = "44 Ha"       # largest 'normal' hint (Na ~44 Ha, Cl ~29 Ha)
+kgrid = [3, 3, 3]      # |b| = 0.59 Bohr^-1 -> spacing 0.197 <= 0.20 (insulator, standard)
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"           # the start is deliberately distorted; avoid symmetrizing the displacement
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4   # 0.02 eV/Angstrom
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20

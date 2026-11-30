@@ -1,0 +1,58 @@
+# Mg8O7: neutral oxygen vacancy in a 2x2x2 primitive MgO supercell.
+# Parent primitive rows: (0,a/2,a/2), (a/2,0,a/2), (a/2,a/2,0).
+# Remove O at supercell fractional (0.25,0.25,0.25).
+# Assume a closed-shell, insulating, unpolarized vacancy state.
+# 42 Ha is the O normal hint; confirm the Mg provider hint before running.
+[task]
+type = "relax"
+
+[structure]
+name = "Mg8O7 neutral oxygen vacancy"
+lattice_unit = "angstrom"
+lattice = [[0.0, 4.21, 4.21], [4.21, 0.0, 4.21], [4.21, 4.21, 0.0]]
+coordinates = "fractional"
+atoms = """
+Mg 0.00 0.00 0.00
+Mg 0.00 0.00 0.50
+Mg 0.00 0.50 0.00
+Mg 0.00 0.50 0.50
+Mg 0.50 0.00 0.00
+Mg 0.50 0.00 0.50
+Mg 0.50 0.50 0.00
+Mg 0.50 0.50 0.50
+O  0.25 0.25 0.75
+O  0.25 0.75 0.25
+O  0.25 0.75 0.75
+O  0.75 0.25 0.25
+O  0.75 0.25 0.75
+O  0.75 0.75 0.25
+O  0.75 0.75 0.75
+"""
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "42 Ha"
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "pbe"
+
+# Fixed occupations and unpolarized spin are the defaults.
+[symmetry]
+mode = "off"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20
+
+[output]
+directory = "results-mgo-vacancy-relax"
+forces = true

@@ -1,0 +1,52 @@
+# MgO 2x2x2 primitive-cell supercell (15 atoms), one neutral O vacancy, fixed-cell PBE ion relaxation.
+[task]
+type = "relax"
+
+[structure]
+name = "MgO 2x2x2 supercell with one O vacancy (a = 4.21 A)"
+lattice_unit = "angstrom"
+# 2 x primitive fcc vectors (a/2)(0,1,1),(1,0,1),(1,1,0)
+lattice = [[0.0, 4.21, 4.21], [4.21, 0.0, 4.21], [4.21, 4.21, 0.0]]
+coordinates = "fractional"
+# 8 Mg at (i,j,k)/2; 8 O at (2i+1,2j+1,2k+1)/4, the O at (0.25,0.25,0.25) removed
+atoms = """
+Mg 0.00 0.00 0.00
+Mg 0.00 0.00 0.50
+Mg 0.00 0.50 0.00
+Mg 0.00 0.50 0.50
+Mg 0.50 0.00 0.00
+Mg 0.50 0.00 0.50
+Mg 0.50 0.50 0.00
+Mg 0.50 0.50 0.50
+O 0.25 0.25 0.75
+O 0.25 0.75 0.25
+O 0.25 0.75 0.75
+O 0.75 0.25 0.25
+O 0.75 0.25 0.75
+O 0.75 0.75 0.25
+O 0.75 0.75 0.75
+"""
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "42 Ha"       # PseudoDojo 'normal' hints (assumed 42 Ha for both Mg and O)
+kgrid = [4, 4, 4]      # |b_i| = 0.684 Bohr^-1 -> spacing 0.171 <= 0.20 (insulator, standard)
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4   # 0.02 eV/A (default)
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20
+minimum_distance_bohr = 3.0

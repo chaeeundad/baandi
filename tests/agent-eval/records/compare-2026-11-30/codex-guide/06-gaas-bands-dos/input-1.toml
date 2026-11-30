@@ -1,0 +1,42 @@
+# Run 1: verified SCF followed by a fixed-density band path.
+[task]
+type = "bands"
+
+[structure]
+name = "GaAs zinc-blende, a = 5.65 angstrom"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+coordinates = "fractional"
+atoms = """
+Ga 0.00 0.00 0.00
+As 0.25 0.25 0.25
+"""
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+# PseudoDojo v0.4 PBE standard normal hints: Ga 40 Ha, As 42 Ha.
+cutoff = "42 Ha"
+kgrid = [6, 6, 6]
+
+[xc]
+functional = "pbe"
+
+# Nonmagnetic, fixed occupations (defaults); no spin-orbit coupling.
+[symmetry]
+mode = "auto"
+
+[preflight]
+# Reciprocal-vector spacing is approximately 0.170 Bohr^-1.
+maximum_k_spacing_inverse_bohr = 0.20
+
+[bands]
+preset = "fcc"
+points_per_segment = 20
+# Standard Ga (13) + As (15) valence electrons: 14 occupied bands.
+nbands = 20
+
+[output]
+directory = "results-bands"

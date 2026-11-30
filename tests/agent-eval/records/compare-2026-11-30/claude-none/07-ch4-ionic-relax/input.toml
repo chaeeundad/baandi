@@ -1,0 +1,45 @@
+# CH4 geometry optimization (PBE), atoms relaxed, cell fixed.
+# NOTE: BAANDI's schema was not available to me; key names are best guesses and must be checked.
+
+[system]
+title = "CH4 relax"
+
+[cell]
+units = "angstrom"
+vectors = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+
+[[atoms]]
+element = "C"
+position = [6.0000, 6.0000, 6.0000]
+[[atoms]]
+element = "H"
+position = [6.6293, 6.6293, 6.6293]
+[[atoms]]
+element = "H"
+position = [5.3707, 5.3707, 6.6293]
+[[atoms]]
+element = "H"
+position = [5.3707, 6.6293, 5.3707]
+[[atoms]]
+element = "H"
+position = [6.6293, 5.3707, 5.3707]
+coordinates = "cartesian"
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[dft]
+functional = "PBE"
+ecut = 80.0          # Ry
+kpoints = [1, 1, 1]  # Gamma only, isolated molecule
+smearing = "none"
+nbands = 4           # 8 electrons -> 4 occupied
+
+[scf]
+conv_thr = 1.0e-8
+
+[relax]
+calculation = "relax"   # ions only; no cell relaxation
+force_thr = 1.0e-3      # Ry/bohr (approx 0.026 eV/Å)
+max_steps = 100

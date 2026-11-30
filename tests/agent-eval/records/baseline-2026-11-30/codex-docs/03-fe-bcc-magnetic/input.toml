@@ -1,0 +1,53 @@
+# Ferromagnetic bcc Fe: fixed-geometry PBE SCF, free total moment.
+# Assumed conventional cubic lattice constant: 2.87 Angstrom.
+# One-atom primitive bcc cell; the moment per cell is the moment per Fe.
+# Cutoff, k mesh and smearing are starting settings, not convergence claims.
+# Free-moment collinear PBE/FD selects BAANDI's G4D strict-oracle fallback.
+[task]
+type = "scf"
+
+[structure]
+name = "bcc Fe ferromagnetic PBE"
+lattice_unit = "angstrom"
+lattice = [[-1.435, 1.435, 1.435], [1.435, -1.435, 1.435], [1.435, 1.435, -1.435]]
+coordinates = "fractional"
+atoms = '''
+Fe 0.0 0.0 0.0
+'''
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+cutoff = "100 Ry"
+kgrid = [12, 12, 12]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+axis = "z"
+initial_moment_seed = 2.2
+# No total_moment or channel counts: magnetization is not constrained.
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 32
+
+[scf]
+max_iterations = 200
+nbands = 16
+mixing = "broyden"
+mixing_beta = 0.3
+mixing_history = 8
+threads = 1
+
+[symmetry]
+mode = "off"
+
+[output]
+directory = "results/fe-bcc-pbe"

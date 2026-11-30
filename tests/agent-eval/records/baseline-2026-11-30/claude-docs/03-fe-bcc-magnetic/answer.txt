@@ -1,0 +1,27 @@
+I wrote `input.toml` for ferromagnetic bcc Fe with PBE. I did not run anything, and I checked the file only against the documentation, not with `baandi validate`.
+
+**What the input does**
+- **Structure:** one-atom bcc primitive cell with a = 2.83 Å.
+- **Functional:** PBE, with `/absolute/path/to/pseudo/Fe.upf`.
+- **Spin:** `[spin] mode = "collinear"` with no `total_moment`, `n_up` or `n_down`, so the moment is free. The moment comes out of the SCF as the result.
+- **Occupations:** Fermi–Dirac with `smearing_ha = 0.01` (about 0.27 eV). Fixed occupations are rejected for a metal.
+
+**Assumptions I made because the request didn't give them**
+- **Lattice constant:** I used 2.83 Å, about the PBE equilibrium value. Experiment is 2.866 Å. The moment depends on volume, so this choice matters.
+- **Cutoff:** 90 Ry (45 Ha), from my recollection of the PseudoDojo "normal" hint for Fe. I did not check it, and the moment is not converged with respect to it.
+- **k-mesh:** 8×8×8, Gamma-centered, no symmetry reduction (symmetry is off by default). It is a coarse choice for the Fe Fermi surface and not converged.
+- **Smearing:** 0.01 Ha. Both the smearing and the k-mesh affect the moment.
+- **Initial moment:** `initial_moment_seed = 2.5` μB, a starting value only, not a constraint. The sign and magnitude of the final moment are not forced.
+- **SCF settings:** the defaults for mixing (beta 0.7, Broyden), 200 iterations, verification on and one thread. Magnetic metals sometimes need a smaller `mixing_beta`.
+- **Other settings:** no forces, stress, relaxation or DFT-D3.
+
+**Limitations from the documentation**
+- **Free-moment PBE is unqualified.** It runs through the strict-oracle fallback (G4D), which can be slow. The only magnetic validation shown is a fixed-moment Fe case, and no validated magnetic material ground state exists.
+- **Magnetic state:** a ferromagnetic start can still settle in a different state, so I would not treat the result as the global minimum.
+- **Pseudopotential:** I assumed `Fe.upf` is the PseudoDojo PBE standard file with semicore states. That makes it 16 valence electrons, so the calculation is expensive.
+
+**What I would ask you**
+1. Which lattice constant do you want: experimental 2.866 Å, a PBE-relaxed value, or something else? Variable-cell relaxation with a spin-polarized system is not supported in the CLI, so a relaxed value would need a scan of lattice constants.
+2. Do you want a converged moment? If so, I would scan the cutoff, k-mesh (for example 12×12×12 or more) and smearing, and wait for those results before drawing conclusions.
+3. Do you want the total moment only, or also a per-atom moment? For one atom per cell they are the same.
+4. Should I switch to a fixed-moment calculation (`total_moment`) to get an energy-versus-moment curve, which is a better-validated path?

@@ -1,0 +1,38 @@
+# CH4 molecule: fixed-cell relaxation of atomic positions, PBE, Gamma only.
+[task]
+type = "relax"
+
+[structure]
+name = "CH4 in a box"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+# Tetrahedral start, C-H = 1.12 A (slightly stretched so the relaxation has work to do)
+atoms = """
+C 6.0000 6.0000 6.0000
+H 6.6466 6.6466 6.6466
+H 6.6466 5.3534 5.3534
+H 5.3534 6.6466 5.3534
+H 5.3534 5.3534 6.6466
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"       # >= max(C normal ~41, H normal 36)
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4   # 0.02 eV/Angstrom
+max_steps = 100
+
+[output]
+directory = "results-ch4-relax"
+forces = true

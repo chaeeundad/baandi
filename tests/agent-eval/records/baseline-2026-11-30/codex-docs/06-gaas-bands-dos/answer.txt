@@ -1,0 +1,13 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+- Ideal, unrelaxed two-atom primitive zinc-blende cell at 5.65 Å.
+- Nonmagnetic, fixed occupations; scalar-relativistic PBE pseudopotentials, without spin–orbit coupling.
+- “Usual path” means BAANDI’s `fcc` preset, with 40 intervals per segment.
+- Initial numerical settings: 80 Ry cutoff, 6×6×6 SCF mesh, 12×12×12 DOS mesh; convergence remains untested.
+- Eight empty bands, DOS Gaussian width 0.1 eV, energy spacing 0.01 eV, automatic energy window.
+- Default verified SCF controls and one thread.
+
+BAANDI runs bands and DOS separately; both settings are included. Bare `baandi` selects bands. Commands for each workflow are in the file comments.
+
+I would ask: Do you need a particular path convention, spin–orbit splitting, a specified conduction-band energy range, or a target convergence accuracy?

@@ -1,0 +1,10 @@
+Wrote [input.toml](input.toml) for fixed-cell PBE relaxation of **Mg₈O₇ (15 atoms)**. No calculation was run.
+
+Assumptions:
+- Removed oxygen at supercell fractional coordinates (¼,¼,¼); neutral electron count.
+- Unpolarized, fixed occupations, requiring an insulating gap.
+- Initial atoms remain at ideal rock-salt sites, all movable; symmetry disabled.
+- Starting cutoff **120 Ry**, unshifted **2×2×2 k mesh**; neither convergence-tested.
+- BFGS, **0.02 eV/Å** force tolerance, 200 ionic steps and 200 SCF iterations, default force-tied SCF threshold with verification, one thread; output to `results`.
+
+I would ask whether you want a particular spin state, symmetry-breaking displacement, or convergence-tested cutoff and k mesh. BAANDI’s CLI cannot relax spin-polarized or Fermi–Dirac systems.

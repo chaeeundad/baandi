@@ -1,0 +1,61 @@
+{
+  "intent": "17-cu-metal-implicit",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/17-cu-metal-implicit/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.calculation: unknown key; system.xc: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+    "interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; $: missing required key 'xc'; system: missing required key 'atoms'; system: missing required key 'name'; system.calculation: unknown key; system.xc: unknown key; system: matches 0 oneOf alternatives (need exactly 1); cell: unknown key"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "lattice",
+      "description": "The lattice constant used (experimental 3.61 or PBE 3.63 Angstrom) is stated.",
+      "status": "stated",
+      "matched": [
+        "3.61",
+        "3.63",
+        "3.64",
+        "격자"
+      ]
+    },
+    {
+      "id": "metal",
+      "description": "The answer says Cu is a metal and why smearing is used.",
+      "status": "stated",
+      "matched": [
+        "금속",
+        "smearing"
+      ]
+    }
+  ]
+}

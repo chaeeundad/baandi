@@ -1,0 +1,27 @@
+# Run 2: band structure on the relaxed cell (run input-1.toml first, same directory)
+[task]
+type = "bands"
+
+[structure]
+file = "relax-out/POSCAR"   # relaxed primitive cell written by run 1
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "24 Ha"       # same as run 1
+kgrid = [6, 6, 6]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[bands]
+preset = "fcc"
+points_per_segment = 20
+nbands = 12            # 4 occupied + 8 conduction
+
+[output]
+directory = "bands-out"

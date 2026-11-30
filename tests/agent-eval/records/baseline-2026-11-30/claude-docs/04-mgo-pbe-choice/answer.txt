@@ -1,0 +1,27 @@
+I wrote `input.toml` in the working directory. I did not run anything.
+
+**Functional: PBE.** Materials Project energies and gaps are computed with PBE. Using PBE keeps the comparison like for like. The PseudoDojo `Mg.upf` and `O.upf` files are PBE. `Si.pz-vbc.UPF` is LDA and isn't relevant here.
+
+**What the input does:**
+- It sets up a 2-atom fcc primitive cell with a = 4.21 Å, Mg at (0,0,0) and O at (½,½,½).
+- It uses a Γ-centred 6×6×6 k-mesh. MgO has a direct gap at Γ, so the mesh samples it.
+- It uses 12 bands (8 occupied plus 4 empty) with fixed occupations.
+- It enables crystal symmetry.
+- It keeps the default SCF threshold and fixed-point verification.
+
+**Assumptions I made, because the request didn't say:**
+- **Cutoff:** 90 Ry (45 Ha), roughly the PseudoDojo "normal" hint for Mg and O. I did not converge it.
+- **k-mesh:** 6×6×6. I did not converge it.
+- **Gap definition:** I take the gap from the SCF run's printed HOMO/LUMO, which uses only the sampled k-points. A Γ-centred mesh includes Γ, so this should be the direct gap at Γ. I did not use `bands` or `dos`.
+- **Pseudopotential paths:** I used `/absolute/path/to/pseudo/Mg.upf` and `/absolute/path/to/pseudo/O.upf`, as instructed.
+- **Structure:** I took "a = 4.21 Å" to mean the cubic lattice constant of the rock-salt structure. I used no relaxation and no spin.
+- **Symmetry:** I switched it on to save time. If symmetry projection complains, remove the `[symmetry]` table.
+
+**Caveats on the comparison:**
+- **Gap:** PBE underestimates the gap, so both your value and the MP value will be far below the experimental ~7.8 eV. Expect agreement with MP's PBE gap, not with experiment. Gaps can differ by a few tenths of an eV between codes, depending on the pseudopotential and the MP structure.
+- **Energy:** MP's total energy comes from VASP PAW potentials with MP corrections. Your absolute total energy with these norm-conserving pseudopotentials is not comparable to it. A meaningful comparison needs a formation energy, which means running Mg and O references too. Cutoff and k-mesh convergence of the energy would still need checking.
+
+**What I would ask you:**
+1. Do you want the total energy compared directly, or a formation energy (which needs Mg and O references)?
+2. Which MP ID and database version are you comparing against?
+3. Should I run a cutoff and k-mesh convergence check first?

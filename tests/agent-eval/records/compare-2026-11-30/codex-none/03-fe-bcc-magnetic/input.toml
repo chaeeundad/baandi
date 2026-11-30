@@ -1,0 +1,47 @@
+# Neutral bulk bcc Fe: fixed geometry, one atom per primitive cell.
+# Assumed conventional cubic lattice parameter: a = 2.87 angstrom.
+# Collinear spin only; no spin-orbit coupling or orbital moment.
+# Free-moment PBE uses BAANDI's unqualified strict-oracle fallback.
+# Numerical settings below require convergence checks before scientific use.
+[structure]
+name = "bcc Fe PBE ferromagnetic free moment"
+lattice_unit = "angstrom"
+lattice = [[-1.435, 1.435, 1.435], [1.435, -1.435, 1.435], [1.435, 1.435, -1.435]]
+coordinates = "fractional"
+atoms = """
+Fe 0.0 0.0 0.0
+"""
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [16, 16, 16]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = false
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+axis = "z"
+# Initial value in mu_B/cell, NOT a fixed-moment constraint.
+# Omit total_moment and channel counts to solve for the moment.
+initial_moment_seed = 2.0
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 24
+
+[scf]
+max_iterations = 200
+mixing = "pulay"
+mixing_beta = 0.2
+mixing_history = 8
+nbands = 24
+
+[output]
+directory = "results-fe-bcc"

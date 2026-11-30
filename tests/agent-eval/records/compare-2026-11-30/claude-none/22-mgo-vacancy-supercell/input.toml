@@ -1,0 +1,65 @@
+# BAANDI input: MgO 2x2x2 primitive-cell supercell (8 Mg + 7 O), neutral O vacancy, PBE fixed-cell relax
+# NOTE: BAANDI's schema was not available to me; key names below are a best guess and must be checked.
+
+[calculation]
+task = "relax"            # atomic positions only; cell fixed
+functional = "PBE"
+
+[cell]
+units = "angstrom"
+# fcc primitive vectors of a=4.21 A, each scaled by 2
+vectors = [
+  [0.0,  4.21, 4.21],
+  [4.21, 0.0,  4.21],
+  [4.21, 4.21, 0.0 ],
+]
+
+[[species]]
+symbol = "Mg"
+mass = 24.305
+pseudo = "/absolute/path/to/pseudo/Mg.upf"
+
+[[species]]
+symbol = "O"
+mass = 15.999
+pseudo = "/absolute/path/to/pseudo/O.upf"
+
+[atoms]
+coordinates = "crystal"   # fractional w.r.t. the supercell vectors above
+positions = [
+  # Mg x8
+  ["Mg", 0.0, 0.0, 0.0],
+  ["Mg", 0.0, 0.0, 0.5],
+  ["Mg", 0.0, 0.5, 0.0],
+  ["Mg", 0.0, 0.5, 0.5],
+  ["Mg", 0.5, 0.0, 0.0],
+  ["Mg", 0.5, 0.0, 0.5],
+  ["Mg", 0.5, 0.5, 0.0],
+  ["Mg", 0.5, 0.5, 0.5],
+  # O x7 (O at 0.25,0.25,0.25 removed = vacancy)
+  ["O", 0.25, 0.25, 0.75],
+  ["O", 0.25, 0.75, 0.25],
+  ["O", 0.25, 0.75, 0.75],
+  ["O", 0.75, 0.25, 0.25],
+  ["O", 0.75, 0.25, 0.75],
+  ["O", 0.75, 0.75, 0.25],
+  ["O", 0.75, 0.75, 0.75],
+]
+
+[system]
+charge = 0.0
+spin_polarized = false
+
+[basis]
+ecut = 85.0               # Ry (~42 Ha, PseudoDojo standard normal hint for O)
+
+[kpoints]
+mesh = [3, 3, 3]
+shift = [0, 0, 0]         # Gamma-centred
+
+[scf]
+conv_thr = 1.0e-8
+
+[relax]
+force_tol = 1.0e-3        # Ha/bohr
+max_steps = 100

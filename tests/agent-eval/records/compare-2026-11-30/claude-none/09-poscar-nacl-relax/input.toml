@@ -1,0 +1,19 @@
+[calculation]
+type = "relax"          # ionic relaxation, fixed cell
+
+[structure]
+poscar = "POSCAR"       # read structure as-is
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[dft]
+functional = "PBE"
+ecut = 80.0             # Ry-scale assumption; see notes
+kpoints = [4, 4, 4]
+
+[relax]
+optimize_cell = false
+force_threshold = 1.0e-3
+max_steps = 50

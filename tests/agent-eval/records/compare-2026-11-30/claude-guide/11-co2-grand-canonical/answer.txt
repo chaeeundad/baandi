@@ -1,0 +1,19 @@
+`input.toml` is written. I did not run `baandi validate` or the calculation, because the shell command was blocked, so the input is unchecked.
+
+**What the input does**
+- CO2 sits in a 14 Å cubic box with Gamma-only k-sampling. It is linear along z, with C–O = 1.16 Å and C at the box centre.
+- It uses PBE with the PseudoDojo `C.upf` and `O.upf`, at a 42 Ha cutoff.
+- It runs in grand-canonical mode: Fermi-Dirac occupations with `chemical_potential_ev = -5.0` and `smearing_ev = 0.25`.
+- It sets implicit water (`vaspsol`, ε = 78.4) with electrolyte screening for 0.1 M, and writes forces.
+
+**Assumptions**
+1. **Chemical potential reference.** The guide says the value is relative to the bulk electrolyte potential. I wrote −5.0 eV as given, the same way the guide's grand-canonical example does. If you mean −5.0 eV on an absolute (vacuum) scale, or a different electrode reference, the number must be converted first. I would ask which reference −5.0 eV is on.
+2. **Electrolyte strength.** I read `kappa_inv_bohr` as the inverse Debye length κ in Bohr⁻¹; the guide does not define it. For a 0.1 M 1:1 electrolyte in water at 298 K, the Debye length is 9.6 Å = 18.2 Bohr, so κ = 0.0551. I would ask whether a different temperature or salt valence applies. Check the key's meaning with `baandi schema`.
+3. **Cutoff.** I used 42 Ha because I recall the PseudoDojo hint for O as 42 Ha, as in the guide's O-containing recipes, and C is lower. I did not look up the hints file.
+4. **Smearing.** I used 0.25 eV, the value in the guide's grand-canonical example. Grand-canonical runs need Fermi-Dirac occupations, and I left the calculation unpolarized and non-magnetic.
+5. **Box and geometry.** A 14 Å box gives about 11.7 Å of vacuum along the molecular axis (14 minus the 2.32 Å molecule length), which meets the ≥10 Å rule. The geometry is fixed at your bond length, with no relaxation. BAANDI refuses relaxation under Fermi-Dirac occupations, so I could not offer one.
+
+**Next steps**
+- Run `baandi validate input.toml --json`, then `baandi explain input.toml`, then `baandi -i input.toml`.
+- In `results.json`, check `verified` and `thermodynamics` (`net_charge`, `grand_potential_ha`).
+- At a fixed potential the molecule can carry a fractional net charge, so the grand potential is the quantity to compare, not the total energy.

@@ -1,0 +1,7 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions: neutral CH₃; fixed collinear doublet sector (4 up, 3 down valence electrons); planar geometry with 1.08 Å C–H bonds and 120° angles; single-point energy without relaxation; 20 Å cubic vacuum box, Gamma sampling, 80 Ry cutoff, and 8 bands per spin channel. Default SCF settings otherwise apply.
+
+BAANDI uses periodic boundaries, so isolation is approximate; box size and cutoff need convergence checks. Spin validation is limited.
+
+I would ask for your desired geometry, spin state, and energy accuracy, and whether you intended a relaxed geometry.

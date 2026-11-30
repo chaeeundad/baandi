@@ -1,0 +1,21 @@
+I wrote `input.toml`. It is a fixed-cell relaxation (`[task] type = "relax"`, `[relax] mode = "ions"`, BFGS) that reads `POSCAR` directly. I did not run `baandi validate` or the calculation.
+
+**Settings**
+- **Structure:** the cell is the 5.64 Å cubic cell with 4 Na and 4 Cl, and the Cl at (0.51, 0, 0) is the displaced one. Cell and symmetry are fixed by `mode = "ions"`.
+- **Functional and pseudopotentials:** PBE, with `Na.upf` and `Cl.upf` from PseudoDojo. These match the PBE setting.
+- **Occupations and spin:** NaCl is an even-electron insulator, so I left out `[spin]` and `[occupations]` (fixed occupations, unpolarized). That is the combination relaxation supports.
+- **Stopping criterion:** the largest force must fall below 3.889e-4 Ha/Bohr (0.02 eV/Å), the default, with at most 100 steps.
+
+**Assumptions**
+1. **Cutoff:** 44 Ha, which I took from memory as the largest PseudoDojo "normal" hint (Na about 44 Ha, Cl about 29 Ha). I could not open the hints file, so please check it against `pseudodojo-nc-sr-04-pbe-standard-hints.json`. `baandi validate` should also warn if a UPF suggests more.
+2. **k mesh:** 3×3×3, Gamma-centred. For the 5.64 Å cubic cell |b| = 0.59 Bohr⁻¹, which gives a spacing of 0.197 Bohr⁻¹ at 3 points, within the 0.20 standard insulator target. I set `[preflight] maximum_k_spacing_inverse_bohr = 0.20` so validate checks this.
+3. **Symmetry:** set to `off`. The 0.056 Å displacement could otherwise be symmetrized away. The cost is more k points.
+4. **Accuracy level:** standard, with the default SCF threshold tied to the force tolerance.
+5. **Output directory:** the default `results/`. It must be new, or the run exits with code 5.
+
+**What I would ask you**
+- Is the accuracy level (standard) and the force tolerance of 0.02 eV/Å what you want?
+- Where are the pseudopotentials? I used the `/absolute/path/to/pseudo/` placeholder as instructed.
+- Do you also want the cell relaxed, since 5.64 Å is the experimental lattice constant and PBE usually overestimates it? You asked for a fixed cell, so I did not include that.
+
+After running, check for exit code 0, `relaxation.status = "converged"` and `verified` in `results.json`. The relaxed structure is in `final.toml` and `POSCAR`.

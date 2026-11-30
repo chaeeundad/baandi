@@ -1,0 +1,58 @@
+# Diamond Si: a = 5.43 Angstrom (conventional cubic lattice constant).
+# Two-atom fcc primitive cell. Assumed numerical settings require convergence checks.
+[task]
+type = "rpa"
+
+[structure]
+name = "Diamond Si RPA"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Si 0.0 0.0 0.0
+Si 0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+cutoff = "30 Ry"
+kgrid = [4, 4, 4]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "lda-pz"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[response]
+ecut_chi_ha = 8.0
+bands = "auto"
+band_solver = "dense"
+k_mesh = [4, 4, 4]
+head = "kp"
+local_fields = true
+eigen_tolerance_ha = 1e-6
+
+[response.frequency]
+grid = "gauss-legendre"
+points = 32
+omega0_ha = "auto"
+
+[rpa]
+ecut_chi_ha_series = [4.0, 5.0, 6.0, 8.0]
+response_sphere = "q+G"
+q0_directions = 26
+q_symmetry = "crystal"
+
+[output]
+directory = "results/si-rpa"

@@ -1,0 +1,24 @@
+I wrote `input.toml`, but I could not check it against BAANDI, so treat it as a draft. I had no access to the BAANDI source or docs (the working directory was empty and I couldn't read the code repo). The section and key names (`[solvent]`, `[grand_canonical]`, `electrolyte_conc` and so on) are guesses. I also don't know whether BAANDI supports implicit solvent with electrolyte (a Debye-type or Poisson-Boltzmann model) or fixed-electron-chemical-potential grand-canonical DFT. If it supports either, the keys must be renamed. If it supports neither, this input does not do what you asked.
+
+What the file contains:
+- **Molecule:** CO2 is linear, with C at the box centre and the two O atoms ±1.16 Å along z.
+- **Cell:** a 15 Å cubic box, non-periodic, Γ-point only.
+- **Functional:** PBE, with `C.upf` and `O.upf` from PseudoDojo.
+- **Solvent:** implicit water with 0.1 M electrolyte.
+- **Electrons:** chemical potential fixed at −5.0 eV.
+
+Assumptions I made because the request doesn't say:
+- **Reference for −5.0 eV:** I assumed the vacuum scale. If you meant a potential against SHE (about 4.4 eV offset), the value must change.
+- **Cutoff:** 85 Ry, from the PseudoDojo hints for C and O of about 41–42 Ha. I also assumed BAANDI takes Ry.
+- **Cell size:** 15 Å, which may be too small for an implicit-solvent boundary or electrolyte screening.
+- **Dielectric constant:** 78.4.
+- **Temperature:** 298.15 K.
+- **Smearing:** none. A grand-canonical run usually needs finite smearing, because the electron count changes continuously.
+- **Geometry:** fixed, so this is a single-point calculation with no relaxation.
+- **Units:** I assumed Å for lengths and eV for energies.
+
+What I would ask you:
+1. Is the −5.0 eV relative to vacuum or to SHE?
+2. Do you want a single point, or a relaxation at fixed potential?
+3. Which electrolyte model and ion size does BAANDI use? Is there a documented section for it?
+4. Which cavity or dielectric parameters do you want, and what smearing and temperature?

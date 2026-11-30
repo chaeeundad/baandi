@@ -1,0 +1,49 @@
+# Fixed-geometry rocksalt MgO; one MgO formula unit per primitive cell.
+# PBE baseline for comparison with an MP GGA/PBE task, not an exact MP reproduction.
+# Cutoff and k mesh are starting choices; convergence has not been established.
+# The SCF gap is the Kohn-Sham gap over the sampled k points.
+[task]
+type = "scf"
+
+[structure]
+name = "rocksalt MgO, a = 4.21 Angstrom, PBE single point"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.105, 2.105], [2.105, 0.0, 2.105], [2.105, 2.105, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Mg 0.0 0.0 0.0
+O  0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "60 Ha"
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+allow_functional_override = false
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+extra_bands = 4
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[symmetry]
+mode = "off"
+
+[output]
+directory = "results/mgo-pbe"

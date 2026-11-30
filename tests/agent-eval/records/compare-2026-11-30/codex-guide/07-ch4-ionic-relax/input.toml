@@ -1,0 +1,40 @@
+# Neutral, closed-shell CH4; ideal tetrahedral initial geometry, C-H = 1.09 A.
+# Fixed 14 A cubic box; Gamma only. No atomic constraints.
+[task]
+type = "relax"
+
+[structure]
+name = "CH4 fixed-cell PBE relaxation"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = """
+C 7.00000000 7.00000000 7.00000000
+H 7.62931179 7.62931179 7.62931179
+H 7.62931179 6.37068821 6.37068821
+H 6.37068821 7.62931179 6.37068821
+H 6.37068821 6.37068821 7.62931179
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+# Assumed conservative cutoff; confirm C/H provider hints before running.
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+# Omitted spin/occupations tables select unpolarized fixed occupations.
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4
+max_steps = 100
+
+[output]
+directory = "results-ch4-relax"
+forces = true

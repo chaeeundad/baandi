@@ -1,0 +1,10 @@
+Wrote `input.toml` for BAANDI isotropic cell relaxation. No calculation was run.
+
+Assumptions:
+- Diamond means neutral cubic carbon, using a two-atom primitive cell; 3.57 Å is the conventional lattice constant.
+- Zero external pressure, unpolarized electrons, fixed occupations and fractional atomic positions.
+- PBE with `/absolute/path/to/pseudo/C.upf`.
+- Provisional 80 Ry cutoff and shifted 8×8×8 k-point mesh.
+- BFGS, 100-step limit, basis rebuild every 3 steps; tolerances: SCF 5×10⁻¹¹ Ha, energy 10⁻⁸ Ha, stress 10⁻⁷ Ha/Bohr³. Other settings retain BAANDI defaults.
+
+I would ask what lattice-constant accuracy and external pressure are intended, and whether converged cutoff/k-point settings exist. Final rebuilt pressure must be checked; additional polishing may be needed.

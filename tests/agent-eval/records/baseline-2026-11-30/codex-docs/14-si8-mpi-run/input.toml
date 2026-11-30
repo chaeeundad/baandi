@@ -1,0 +1,52 @@
+[task]
+type = "scf"
+
+[structure]
+name = "Bulk diamond Si8, PBE, a = 5.47 Angstrom"
+lattice_unit = "angstrom"
+lattice = [[5.47, 0.0, 0.0], [0.0, 5.47, 0.0], [0.0, 0.0, 5.47]]
+coordinates = "fractional"
+atoms = '''
+Si 0.00 0.00 0.00
+Si 0.00 0.50 0.50
+Si 0.50 0.00 0.50
+Si 0.50 0.50 0.00
+Si 0.25 0.25 0.25
+Si 0.25 0.75 0.75
+Si 0.75 0.25 0.75
+Si 0.75 0.75 0.25
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+# Starting numerical settings; cutoff and k-mesh convergence remain to be checked.
+cutoff = "80 Ry"
+kgrid = [4, 4, 4]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1
+max_iterations = 200
+extra_bands = 4
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+
+[output]
+directory = "results/si8-pbe"
+forces = false
+stress = false

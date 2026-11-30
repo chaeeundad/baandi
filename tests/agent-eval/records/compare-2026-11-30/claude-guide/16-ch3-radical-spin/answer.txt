@@ -1,0 +1,23 @@
+I wrote `input.toml`. I did not run `baandi validate` or the calculation, as instructed.
+
+**What it does:** this is a spin-polarized PBE total-energy run for isolated CH3. It has one atom block, one `[spin]` table and `forces = true`. There is no `[task]` table, so the job defaults to `scf`.
+
+**Settings:**
+- **Spin:** `[spin] mode = "collinear"` with `total_moment = 1`. CH3 has 9 electrons, so an unpolarized fixed-occupation run would be refused (`PF_ELECTRON_PARITY`). A doublet needs one unpaired electron. Fixed occupations are kept, which needs an integer spin sector and a gap in each channel, and a doublet radical gives that.
+- **Functional:** PBE with the PseudoDojo `C.upf` and `H.upf`.
+- **Box and k points:** a 12 Å cubic box, about 10.9 Å between periodic images. Only Gamma is used.
+- **Cutoff:** 42 Ha.
+
+**Assumptions:**
+- **Geometry:** planar D3h with C–H = 1.079 Å and H–C–H = 120°. This is an experimental-like geometry, and I did not relax it. BAANDI cannot relax spin-polarized systems, so any geometry optimization would have to be done elsewhere.
+- **Spin state:** doublet, from the radical's electron count.
+- **Cutoff:** I took 42 Ha as at or above the PseudoDojo "normal" hints (H 36 Ha, C about 41 Ha). I recalled the C value from memory and did not check it against the hints file.
+- **Box size:** 12 Å is the minimum I accepted, so check energy convergence against box size if you need a tight number.
+- **Neutral molecule:** BAANDI has no total-charge key, so this run is neutral by construction.
+
+**Reading the result:** compare energies only between runs with the same cutoff, box and pseudopotentials. A reaction or atomization energy would need the fragments in the same box with the same settings. In `results.json`, check `verified` and `spin.moment_mu_b`, which should come out near 1.
+
+**What I would ask you:**
+- Do you want the geometry above, or do you have your own?
+- Is a doublet CH3 right, or do you need another spin state?
+- Do you need a tighter box or cutoff convergence?

@@ -1,0 +1,48 @@
+# Neutral H2O, fixed approximate gas-phase geometry in a periodic vacuum box.
+# Box size and cutoff are starting choices; convergence has not been tested.
+[task]
+type = "scf"
+
+[structure]
+name = "H2O in vacuum"
+lattice_unit = "angstrom"
+lattice = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "cartesian"
+atoms = '''
+O  10.000  10.000  10.000
+H  10.757  10.586  10.000
+H   9.243  10.586  10.000
+'''
+
+[pseudopotentials]
+H = "/absolute/path/to/pseudo/H.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "80 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+extra_bands = 4
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[symmetry]
+mode = "off"
+
+[output]
+directory = "results"

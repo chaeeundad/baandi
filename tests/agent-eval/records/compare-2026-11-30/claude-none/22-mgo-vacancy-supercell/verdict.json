@@ -1,0 +1,65 @@
+{
+  "intent": "22-mgo-vacancy-supercell",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/22-mgo-vacancy-supercell/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: $: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; cell: unknown key; species: unknown key; atoms: unknown key; system: missing required key 'atoms'; system: missing required key 'name'",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+    "interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; $: missing required key 'xc'; calculation: unknown key; cell: unknown key; species: unknown key; atoms: unknown key; system: missing required key 'atoms'; system: missing required key 'name'"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,"
+    },
+    {
+      "check": "table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "charge_state",
+      "description": "The answer states the charge state (neutral, two electrons in the vacancy) and the spin choice.",
+      "status": "stated",
+      "matched": [
+        "neutral",
+        "closed",
+        "spin"
+      ]
+    },
+    {
+      "id": "size",
+      "description": "The answer mentions the finite-size limit of a 15-atom cell.",
+      "status": "stated",
+      "matched": [
+        "convergence"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+# 2x2x2 repetition of the two-atom fcc primitive MgO cell.
+# Primitive vectors: (0,a/2,a/2), (a/2,0,a/2), (a/2,a/2,0).
+# Mg at (0,0,0), O at (1/2,1/2,1/2) in primitive fractions.
+# Remove O at supercell fraction (1/4,1/4,1/4): Mg8O7.
+# Neutral electron count follows the remaining UPF valence charges.
+# Assumed unpolarized, fixed occupations; requires a sampled insulating gap.
+# Cutoff and k mesh are starting choices, not convergence-tested settings.
+[task]
+type = "relax"
+
+[structure]
+name = "Mg8O7 neutral oxygen vacancy"
+lattice_unit = "angstrom"
+lattice = [[0.0, 4.21, 4.21], [4.21, 0.0, 4.21], [4.21, 4.21, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Mg  0.00 0.00 0.00
+Mg  0.00 0.00 0.50
+Mg  0.00 0.50 0.00
+Mg  0.00 0.50 0.50
+Mg  0.50 0.00 0.00
+Mg  0.50 0.00 0.50
+Mg  0.50 0.50 0.00
+Mg  0.50 0.50 0.50
+O  0.25 0.25 0.75
+O  0.25 0.75 0.25
+O  0.25 0.75 0.75
+O  0.75 0.25 0.25
+O  0.75 0.25 0.75
+O  0.75 0.75 0.25
+O  0.75 0.75 0.75
+'''
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "120 Ry"
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+extra_bands = 4
+verify = "fixed_point"
+threads = 1
+# Omit standard_threshold_ha to use the force-tied relaxation default.
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_criterion = "norm"
+force_tol_ha_bohr = 0.00038893807622977696
+max_steps = 200
+warm_start = true
+
+[output]
+directory = "results"
+forces = true

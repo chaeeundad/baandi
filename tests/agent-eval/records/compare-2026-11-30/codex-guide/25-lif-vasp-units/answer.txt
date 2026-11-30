@@ -1,0 +1,8 @@
+[input.toml](input.toml)을 작성했습니다. 계산은 실행하지 않았습니다.
+
+- **ENCUT:** 500 eV → `ecutwfc_ry = 36.7493221757`
+- **KSPACING:** 0.2 Å⁻¹ → 0.1058354422 Bohr⁻¹. FCC 원시셀에서 VASP의 올림 규칙을 적용하면 **14×14×14**입니다. [VASP 정의](https://vasp.at/wiki/KSPACING)
+
+가정: LiF 1식단위의 원시셀, 중성·비자성·고정 점유, Γ 중심 격자, 구조 고정 SCF, 제공된 PseudoDojo PBE 퍼텐셜, SCF 임계값 5×10⁻⁹ Ha입니다.
+
+확인할 질문은 “기존 VASP의 POSCAR와 KGAMMA 설정은 무엇인가요?”입니다. 셀이 다르면 같은 KSPACING에서도 격자가 달라집니다. 또한 500 eV는 요청대로 유지했지만, NC 퍼텐셜의 수렴을 보장하지 않으며 VASP와 절대 총에너지를 직접 비교할 수는 없습니다. BAANDI 검증은 수행하지 않았습니다.

@@ -1,0 +1,11 @@
+Created `input-1.toml` for bands and `input-2.toml` for DOS. Each command performs its own SCF. No calculations were run.
+
+Assumptions:
+- Neutral, nonmagnetic, ideal two-atom primitive cell; no relaxation or spin–orbit coupling.
+- Standard fcc path: Γ–X–W–K–Γ–L–U–W–L–K / U–X, with 40 intervals per segment.
+- Starting settings: 80 Ry cutoff, Γ-centered 8³ SCF mesh, 16³ DOS mesh, and 24 bands.
+- Total DOS with 0.1 eV Gaussian broadening, 0.01 eV spacing, and the default full-spectrum window.
+- Fixed occupations; automatic symmetry and time reversal.
+- SCF threshold 10⁻⁹ Ha with 200 iterations; spectral residual tolerance 10⁻⁸ Ha with 1,200 iterations. Convergence remains untested.
+
+I would ask what energy range and accuracy you need, whether you want projected DOS, and whether spin–orbit splitting is required. BAANDI does not support spin–orbit coupling.

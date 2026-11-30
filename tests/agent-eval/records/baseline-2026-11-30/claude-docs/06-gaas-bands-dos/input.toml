@@ -1,0 +1,49 @@
+# Zinc-blende GaAs, PBE, band structure + DOS (fixed-density NSCF after a verified SCF)
+# Run bands:  baandi bands input.toml     (or bare `baandi` since [task] = bands)
+# Run DOS:    baandi dos input.toml
+
+[task]
+type = "bands"
+
+[structure]
+name = "GaAs zinc-blende"
+lattice_unit = "angstrom"
+# fcc primitive cell, a = 5.65 Angstrom (rows = vectors)
+lattice = [["0", "5.65/2", "5.65/2"], ["5.65/2", "0", "5.65/2"], ["5.65/2", "5.65/2", "0"]]
+coordinates = "fractional"
+atoms = '''
+Ga 0    0    0
+As 1/4  1/4  1/4
+'''
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+cutoff = "80 Ry"          # assumption; Ga has 3d semicore states, not converged
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1
+
+[bands]
+preset = "fcc"
+points_per_segment = 20
+nbands = 16               # 9 occupied + 7 empty
+
+[dos]
+dos_kgrid = [12, 12, 12]
+sigma_ev = 0.1
+spacing_ev = 0.01
+nbands = 16
+
+[output]
+directory = "results/gaas"

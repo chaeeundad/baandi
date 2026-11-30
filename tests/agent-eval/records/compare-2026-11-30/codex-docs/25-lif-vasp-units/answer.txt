@@ -1,0 +1,9 @@
+[input.toml](input.toml)을 작성했습니다. 계산은 실행하지 않았습니다.
+
+- `ENCUT`: `cutoff = "500 eV"`.
+- `KSPACING`: BAANDI에는 직접 대응하는 키가 없어, 관습적 입방셀에서 ⌈2π/(4.03×0.2)⌉ = **8×8×8** 격자로 환산했습니다. [VASP 규칙](https://vasp.at/wiki/KSPACING)
+- 가정: 8원자 관습셀(LiF 4개), `KGAMMA=true`, 별도 KPOINTS 없음, 중성·비자성·고정 점유, 구조 최적화 없는 SCF입니다. 공간대칭 축소는 끄고 시간반전은 사용하며, 나머지는 BAANDI 기본 설정을 사용합니다.
+
+확인할 질문은 **“기존 POSCAR가 원시셀인가요, 관습셀인가요? KGAMMA와 별도 KPOINTS 설정은 무엇인가요?”**입니다.
+
+컷오프와 격자는 대응시킬 수 있지만, NC UPF를 쓰므로 VASP PAW 총에너지 자체를 그대로 재현하지는 않습니다. TOML 구문 검사는 환경에 `tomllib`이 없어 완료하지 못했습니다.

@@ -1,0 +1,35 @@
+# CO2 in implicit water with 0.1 M 1:1 electrolyte, fixed electron chemical potential (grand canonical).
+[structure]
+name = "CO2 at fixed potential in LPB water"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = """
+C 7.00 7.00 7.00
+O 7.00 7.00 5.84
+O 7.00 7.00 8.16
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "42 Ha"                  # largest normal hint (O 42 Ha, C lower)
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.25
+chemical_potential_ev = -5.0      # fixed electron chemical potential (reference: see answer)
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.0551           # 0.1 M 1:1 electrolyte: Debye length 9.6 A = 18.2 Bohr, kappa = 1/18.2
+
+[output]
+forces = true

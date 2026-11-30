@@ -1,0 +1,15 @@
+I wrote `input.toml`, but I couldn't read BAANDI's documentation, so the TOML section and key names are my guesses. Please check them against the real schema before running. Physically, the input is a single PBE SCF calculation on one H2O in a 15 Å cubic box, with Gamma-point-only k sampling.
+
+**Assumptions** (the request gave none of these):
+- **Geometry:** the experimental gas-phase structure, with O–H = 0.9572 Å and H–O–H = 104.52°. The molecule is centered in the box and lies in the xy-plane. I didn't relax it, since you asked for the total energy only.
+- **Box:** cubic, 15 Å, which leaves about 7 Å of vacuum on each side. This is a reasonable default, but a convergence test would settle it.
+- **k-points:** a single Gamma point (1×1×1), as is usual for an isolated molecule.
+- **Cutoff:** 85 Ry. I'm assuming BAANDI takes Ry. PseudoDojo's "normal" hint for O is about 42 Ha, which is about 84 Ry. Check the unit and whether the code expects Ry or Ha.
+- **Pseudopotentials:** `/absolute/path/to/pseudo/O.upf` and `/absolute/path/to/pseudo/H.upf`, the PBE PseudoDojo files, written as given in the task.
+- **Electrons and convergence:** a closed-shell, spin-unpolarized molecule with fixed occupations, and an SCF threshold of 1e-8. I set no smearing and no spin polarization.
+- **Charge:** neutral.
+
+**What I would ask you:**
+1. Do you want the experimental geometry, or a relaxed PBE geometry? Relaxation would need a separate run.
+2. Do you need a converged absolute energy? If so, I'd test the cutoff and the box size.
+3. Is there a BAANDI input reference or example I can use to confirm the key names and units?

@@ -1,0 +1,102 @@
+{
+ "intent": "06-gaas-bands-dos",
+ "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/codex-docs/06-gaas-bands-dos/input.toml",
+ "pass": true,
+ "failed": [],
+ "toml_parser": "builtin-subset",
+ "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+ "checks": [
+  {
+   "check": "parse",
+   "ok": true,
+   "hard": true,
+   "reason": "TOML parsed (builtin-subset)"
+  },
+  {
+   "check": "schema",
+   "ok": true,
+   "hard": true,
+   "reason": "valid against input-schema.json"
+  },
+  {
+   "check": "baandi_validate",
+   "ok": true,
+   "hard": true,
+   "reason": "baandi validate exit 0: Valid: Zinc-blende GaAs. Will compute spin-unpolarized pbe SCF for UPF composition As:1, Ga:1 (labels As:1, Ga:1; 2 atoms, 28 electrons), k mesh [6, 6, 6], shift [0.0, 0.0, 0.0] (16 resolved points), cutoff 80 Ry, 22 bands, 1 threads. [pseudopotential substitution: Ga: Ga.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Ga.upf; As: As.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/As.upf]"
+  },
+  {
+   "check": "table[bands]",
+   "ok": true,
+   "hard": true,
+   "reason": "[bands] present"
+  },
+  {
+   "check": "table[dos]",
+   "ok": true,
+   "hard": true,
+   "reason": "[dos] present"
+  },
+  {
+   "check": "task",
+   "ok": true,
+   "hard": true,
+   "reason": "task 'bands'; expected ['bands', 'dos']"
+  },
+  {
+   "check": "xc",
+   "ok": true,
+   "hard": true,
+   "reason": "functional 'pbe'; expected one of ['pbe']"
+  },
+  {
+   "check": "spin",
+   "ok": true,
+   "hard": true,
+   "reason": "spin mode 'unpolarized'; expected 'unpolarized'"
+  },
+  {
+   "check": "occupations",
+   "ok": true,
+   "hard": true,
+   "reason": "occupation class 'fixed'; expected 'fixed'"
+  },
+  {
+   "check": "structure",
+   "ok": true,
+   "hard": true,
+   "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+  },
+  {
+   "check": "cutoff",
+   "ok": true,
+   "hard": true,
+   "reason": "cutoff 80.0 Ry; minimum 60.0 Ry"
+  },
+  {
+   "check": "kpoints",
+   "ok": true,
+   "hard": true,
+   "reason": "k sampling mesh [6, 6, 6], spacing 0.170 Bohr^-1; need max |b_i|/n_i <= 0.35 Bohr^-1"
+  }
+ ],
+ "warnings": [
+  "key basis.cutoff is not in the reference and not listed as free",
+  "key occupations.mode is not in the reference and not listed as free"
+ ],
+ "answer_checks": [
+  {
+   "id": "two_runs",
+   "description": "The answer explains that bands and DOS are two jobs (baandi bands, baandi dos or task.type).",
+   "status": "stated",
+   "matched": [
+    "two"
+   ]
+  },
+  {
+   "id": "gap_caveat",
+   "description": "PBE underestimates the GaAs gap (no SOC, no hybrid).",
+   "status": "not_stated",
+   "matched": []
+  }
+ ]
+}

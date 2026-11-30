@@ -1,0 +1,15 @@
+Wrote [input.toml](input.toml). No calculation was run.
+
+Use **PBE** for comparison with Materials Project’s conventional GGA electronic-structure data. PBE generally underestimates experimental gaps. [MP methodology](https://docs.materialsproject.org/methodology/materials-methodology/electronic-structure)
+
+Assumptions made:
+
+- You mean the MP **PBE** result, not r2SCAN.
+- Neutral, nonmagnetic, perfect bulk MgO with fixed atomic positions and lattice.
+- A two-atom primitive cell; energy is per MgO formula unit.
+- “Band gap” means the sampled Kohn–Sham gap, available from the same SCF run.
+- Numerical starting choices: 100 Ry cutoff, Γ-centered 8×8×8 mesh, eight empty bands, fixed occupations, 200 iterations, Broyden mixing β=0.3, verification threshold 10⁻⁹ Ha, seed 2026, output in `results`. Cutoff and mesh convergence remain untested.
+
+**Absolute BAANDI norm-conserving energies are not directly comparable to MP’s VASP/PAW energies.** This input does not reproduce MP corrected formation energies.
+
+I would ask: **Which MP entry/calculation, which energy quantity (total or formation energy), and what target accuracy do you want?**

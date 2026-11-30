@@ -1,0 +1,22 @@
+**Functional: PBE.** Materials Project calculations use PBE, so PBE is the like-for-like choice. The LDA file (`Si.pz-vbc.UPF`) is silicon only, so it isn't an option for MgO. I wrote `input.toml` and did not run or validate it.
+
+**What the input does.** It is one SCF run on rock-salt MgO in the 2-atom fcc primitive cell, with a = 4.21 Å. Mg sits at (0,0,0) and O at (½,½,½). The pseudopotentials are the PseudoDojo `Mg.upf` and `O.upf`. The cutoff is 42 Ha and the k mesh is 7×7×7 (Γ-centred). One run gives both numbers:
+- **Energy:** `total_energy.ha` (and `.ev`) in `results.json`.
+- **Gap:** the `HOMO/LUMO gap` line on stdout. It is also at `convergence.last_iteration.reference_scf.channel_gap_ha`.
+
+**Assumptions.**
+- **Cutoff:** 42 Ha is my recollection of the largest PseudoDojo "normal" hint for Mg and O. I didn't check it against the hints file. `baandi validate` warns if a UPF carries a larger suggestion, so raise it if it does.
+- **k mesh:** 7×7×7 gives a spacing of about 0.195 Bohr⁻¹, which meets the standard insulator rule (≤ 0.20). `[preflight]` checks this.
+- **Accuracy level:** standard, with default SCF thresholds.
+- **Spin and occupations:** unpolarized with fixed occupations. MgO has 16 valence electrons (8 occupied bands) and is a wide-gap insulator.
+- **Gap method:** the gap is taken on the SCF k mesh. MgO's PBE gap is direct at Γ, and the mesh includes Γ, so this should capture it. If you want a band-structure gap, I can add a `bands` run with `preset = "fcc"`.
+- **Geometry:** I used 4.21 Å as given. That is close to the experimental lattice constant. If the MP entry was relaxed with PBE, its lattice constant is larger, roughly 4.25 Å. Energies at 4.21 Å will then differ from the MP energy as well as from its gap.
+
+**Comparability caveats.**
+- BAANDI uses norm-conserving PseudoDojo potentials, whereas MP uses VASP PAW. The total energy is therefore not comparable in absolute terms with MP's energy. Compare only energy differences, or compare the gap.
+- The PBE gap should land near MP's ~4.5 eV, but it is well below the experimental ~7.8 eV. Say so when you quote it.
+
+**What I'd ask you.**
+- Should I use 4.21 Å, or the MP lattice constant?
+- Do you want the gap from the SCF mesh, or a full band structure?
+- Which accuracy level do you want: fast, standard or precise?

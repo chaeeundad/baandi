@@ -1,0 +1,37 @@
+# LiF rock salt, PBE total energy (single point)
+# ASSUMED schema -- BAANDI docs were not accessible; check key names against the manual.
+
+[system]
+# fcc primitive cell, a = 4.03 Angstrom
+lattice_constant = 4.03          # Angstrom
+lattice_unit = "angstrom"
+lattice = [
+  [0.0, 0.5, 0.5],
+  [0.5, 0.0, 0.5],
+  [0.5, 0.5, 0.0],
+]                                # in units of lattice_constant
+
+[[system.atoms]]
+element = "Li"
+position = [0.0, 0.0, 0.0]       # fractional
+pseudo = "/absolute/path/to/pseudo/Li.upf"
+
+[[system.atoms]]
+element = "F"
+position = [0.5, 0.5, 0.5]       # fractional
+pseudo = "/absolute/path/to/pseudo/F.upf"
+
+[calculation]
+type = "scf"
+xc = "PBE"
+
+[basis]
+# ENCUT = 500 eV = 18.3747 Ha = 36.7493 Ry (wavefunction cutoff)
+ecut = 18.3747
+ecut_unit = "hartree"
+
+[kpoints]
+# VASP KSPACING = 0.2 A^-1 (includes 2*pi): |b| = 2*pi*sqrt(3)/4.03 = 2.700 A^-1
+# N = ceil(2.700/0.2) = 14 ; VASP default KGAMMA -> Gamma-centered
+mesh = [14, 14, 14]
+shift = [0, 0, 0]

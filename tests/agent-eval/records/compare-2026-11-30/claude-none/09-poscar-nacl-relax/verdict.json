@@ -1,0 +1,57 @@
+{
+  "intent": "09-poscar-nacl-relax",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/09-poscar-nacl-relax/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: $: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; structure.poscar: unknown key; dft: unknown key; relax.optimize_cell: unknown key; relax.force_threshold: unknown key",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid configuration: [structure]: unknown field `poscar`, expected one of `name`, `lattice_unit`, `lattice`, `coordinates`, `atoms`, `file`, `format`, `frame`, `provenance`\\n\"} [substitutions: Na: Na.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Na.upf; Cl: Cl.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Cl.upf]",
+    "interpret: structure.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'basis'; $: missing required key 'xc'; calculation: unknown key; structure.poscar: unknown key; dft: unknown key; relax.optimize_cell: unknown key; relax.force_threshold: unknown key"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid configuration: [structure]: unknown field `poscar`, expected one of `name`, `lattice_unit`, `lattice`, `coordinates`, `atoms`, `file`, `format`, `frame`, `provenance`\\n\"} [substitutions: Na: Na.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Na.upf; Cl: Cl.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Cl.upf]"
+    },
+    {
+      "check": "table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "structure.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "kmesh_cutoff",
+      "description": "k mesh and cutoff were not given: the answer states the values used.",
+      "status": "stated",
+      "matched": [
+        "k",
+        "cutoff",
+        "Ry"
+      ]
+    }
+  ]
+}

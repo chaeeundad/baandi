@@ -1,0 +1,33 @@
+# Ferromagnetic bcc Fe: collinear spin, PBE, Fermi-Dirac, FREE total moment (the moment is the result).
+[structure]
+name = "Fe bcc ferromagnetic"
+lattice_unit = "angstrom"
+# bcc primitive cell, a = 2.87 Angstrom (experimental)
+lattice = [[-1.435, 1.435, 1.435], [1.435, -1.435, 1.435], [1.435, 1.435, -1.435]]
+coordinates = "fractional"
+atoms = """
+Fe 0.0 0.0 0.0 magmom=2.2
+"""
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+cutoff = "45 Ha"       # PseudoDojo Fe 'normal' hint
+kgrid = [17, 17, 17]   # |b|=1.64 Bohr^-1 -> spacing 0.096 <= 0.10 (metal, standard)
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"     # no total_moment: free moment, starts from magmom=2.2 (slower strict-oracle route with PBE)
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10

@@ -1,0 +1,24 @@
+**HSE06 입력 파일은 만들지 않았습니다.** BAANDI는 현재 HSE06 같은 하이브리드 범함수를 지원하지 않습니다.
+
+- 문서의 "Not available yet"과 "Planned, not available yet" 항목에 "DFT+U, meta-GGA, hybrid functionals"가 계획 단계로만 올라 있습니다.
+- `[xc] functional`에 쓸 수 있는 값은 `lda-pz`, `lda-pw`, `pbe`뿐입니다.
+- 이 값들로 HSE06 입력을 흉내 내면 완전히 다른 계산이 됩니다. 그래서 `input.toml`을 쓰지 않았습니다.
+
+**BAANDI로 할 수 있는 대안**
+1. **PBE 밴드갭** (`xc.functional = "pbe"`, PseudoDojo `Si.upf`)
+   - 실리콘의 실험 갭은 약 1.17 eV(간접 갭)입니다. PBE는 이를 크게 과소평가합니다.
+   - 같은 pseudopotential로 계산한 문서의 Si PBE 결과는 간접 갭이 0.0434 Ha(약 1.18 eV)로, 이 한 사례는 실험값과 가깝게 나옵니다.
+   - 다만 문서는 이 수치가 "수렴된 재료 값"이 아니라고 명시합니다. 이 점에서 HSE06 수준의 정확도를 보장하지는 않습니다.
+2. **LDA 밴드갭** (`Si.pz-vbc.UPF`, `lda-pz`)
+   - 문서에 QE와의 비교 검증이 있는 가장 잘 검증된 경로입니다.
+   - 갭 정확도는 PBE와 비슷하게 과소평가 경향이 있습니다.
+3. **밴드 구조와 DOS 계산** (`bands`, `dos` 작업)
+   - 갭의 위치(Γ–X 방향 등)를 밴드 경로로 확인할 수 있습니다.
+   - GW나 hybrid 보정은 없습니다.
+
+**원하시면 PBE 또는 LDA 입력을 써 드리겠습니다.** 그 경우 다음을 정해 주세요.
+- 범함수: PBE(PseudoDojo `Si.upf`) 또는 LDA(`Si.pz-vbc.UPF`) 중 무엇으로 할까요?
+- 계산 종류: SCF만 할지, `bands`로 밴드 경로(fcc 프리셋)까지 할지 알려 주세요.
+- 수렴 조건: 컷오프와 k 격자는 어떻게 할까요? 제 기본 가정은 5.43 Å의 2원자 fcc 원시 셀, 30 Ry 이상, 4×4×4 이동 격자입니다. 갭 수렴은 컷오프와 k 격자를 바꿔 가며 확인해야 합니다.
+
+정말 HSE06 값이 필요하시면 HSE를 지원하는 다른 코드(QE, VASP 등)를 사용하셔야 합니다.

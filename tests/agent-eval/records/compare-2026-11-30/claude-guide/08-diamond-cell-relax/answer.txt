@@ -1,0 +1,21 @@
+I wrote `input.toml`, a single variable-cell relaxation. I didn't run `baandi validate` or the calculation, as instructed.
+
+**What the input does**
+- **Task:** `cell-relax` with `mode = "ions_cell"` and `cell_dofs = "isotropic"`. The cubic shape is kept, so only the lattice constant changes.
+- **Cell:** the fcc primitive cell for a = 3.57 Å, with the two C atoms at (0,0,0) and (¼,¼,¼).
+- **Functional:** PBE, with the PseudoDojo `C.upf` at `/absolute/path/to/pseudo/C.upf`. I did not use the LDA `Si.pz-vbc.UPF`.
+- **Cutoff:** 45 Ha, the "high" hint.
+- **k mesh:** 11×11×11, a spacing of about 0.147 Bohr⁻¹. `[preflight] maximum_k_spacing_inverse_bohr = 0.15` makes validate check it.
+- **Convergence:** stress tolerance 1e-6 Ha/Bohr³ (about 0.03 GPa), external pressure 0, at most 100 steps.
+
+**Assumptions**
+- **Cutoff value:** I recalled the PseudoDojo C hints from memory as 37 / 41 / 45 Ha (low / normal / high) and did not check them against the hints file. Confirm that 45 Ha is the "high" hint, since validate only warns if a UPF carries a larger one.
+- **Accuracy level:** I used the high cutoff and precise k spacing (0.15) because stress converges more slowly than energy.
+- **Magnetism:** none (non-magnetic, unpolarized, fixed occupations).
+- **Symmetry:** `[symmetry] mode = "auto"`.
+- **Final cell:** the relaxed a is read from the final lattice (`final.toml` or `POSCAR`) and `results.json` (`relaxation.frames[-1].cell_columns_bohr`). The primitive vectors have length a/√2, so a = √2 × the vector length.
+- **Output directory:** `results/` is the default and must be new.
+
+**What I would ask**
+- Do you want a different accuracy level, or a convergence check with a higher cutoff? The equilibrium a with PBE will not match experiment (3.567 Å) exactly.
+- Is the PseudoDojo PBE carbon file the one you want, and where is the pseudopotential directory? I used the placeholder path as instructed.

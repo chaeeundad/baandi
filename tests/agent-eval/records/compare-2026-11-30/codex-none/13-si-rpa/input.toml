@@ -1,0 +1,53 @@
+# Si diamond: one RPA workflow runs SCF, many-band NSCF, the cutoff series,
+# and the fit Ec(Ecut) = Ec(infinity) + A * Ecut^(-3/2).
+# Numerical choices below are starting settings, not a convergence claim.
+[task]
+type = "rpa"
+
+[system]
+name = "Si diamond LDA RPA cutoff extrapolation"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+ecutwfc_ry = 30.0
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 150
+standard_threshold_ha = 5.0e-9
+verify = "fixed_point"
+
+[response]
+ecut_chi_ha = 12.0
+bands = "auto"
+band_solver = "dense"
+k_mesh = [4, 4, 4]
+eigen_tolerance_ha = 1.0e-6
+
+[response.frequency]
+points = 32
+omega0_ha = "auto"
+
+[rpa]
+ecut_chi_ha_series = [6.0, 8.0, 10.0, 12.0]
+response_sphere = "q+G"
+q0_directions = 26
+q_symmetry = "crystal"
+
+[output]
+directory = "si-rpa"

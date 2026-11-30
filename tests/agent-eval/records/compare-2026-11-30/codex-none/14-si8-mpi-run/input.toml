@@ -1,0 +1,63 @@
+# Single-point SCF: ideal, neutral, nonmagnetic diamond silicon.
+# Numerical assumptions: 50 Ry cutoff and shifted 4x4x4 k mesh;
+# converge both against the desired energy accuracy before production use.
+[system]
+name = "Si8 PBE conventional cubic cell"
+lattice_unit = "angstrom"
+lattice_vectors = [[5.47, 0.0, 0.0], [0.0, 5.47, 0.0], [0.0, 0.0, 5.47]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.5, 0.5]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.5, 0.0, 0.5]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.5, 0.5, 0.0]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.25, 0.25, 0.25]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.25, 0.75, 0.75]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.75, 0.25, 0.75]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.75, 0.75, 0.25]
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 50.0
+kgrid = [4, 4, 4]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1
+max_iterations = 200
+standard_threshold_ha = 5e-9
+verify = "fixed_point"

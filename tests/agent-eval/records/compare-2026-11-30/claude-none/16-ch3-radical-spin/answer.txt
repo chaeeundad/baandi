@@ -1,0 +1,22 @@
+I wrote `input.toml`, but I couldn't check it against BAANDI's schema, so the key names are guesses. I had no BAANDI docs or example inputs, and the sandbox blocked access to the source directory. Please compare the section and key names with a real BAANDI example before running it. If the code doesn't support something here (for example a spin-polarized run with a fixed magnetization), tell me. I haven't confirmed that it does.
+
+**What the input sets up**
+- **Spin:** CH3 has an odd number of electrons, so it is a doublet. I made the run spin-polarized with a total magnetization of 1 µB. A spin-unpolarized run would give the wrong energy for a radical.
+- **Functional:** PBE, with the PseudoDojo `C.upf` and `H.upf` files.
+- **Isolated molecule:** a 15 Å cubic box with Gamma-point only, which leaves about 13 Å of vacuum between periodic images.
+- **Geometry:** planar D3h, with C at the box centre and the three H atoms 1.079 Å away at 120° intervals.
+- **Occupations:** fixed, with no smearing.
+
+**Assumptions I made**
+- **Geometry:** the C–H bond length is the experimental value of about 1.079 Å, and I did not relax the structure. The energy is therefore a single point at that geometry, not at the PBE minimum. CH3 is planar or nearly so.
+- **Units:** the cutoff is 45 Ha (about 90 Ry), which I chose to be above the PseudoDojo "normal" hints. I don't know whether BAANDI expects Ha or Ry, or whether it accepts `units = "angstrom"` for the cell and positions.
+- **Cell size:** 15 Å is a guess, and I haven't converged the energy with respect to box size or cutoff.
+- **Convergence:** `conv_thr` is 1e-8 and `max_iter` is 100, both unconverged defaults of my own.
+- **Pseudopotential paths:** I wrote `/absolute/path/to/pseudo/C.upf` and `H.upf` exactly as the task described. Replace them with the real install path if it differs.
+- **Spin:** one unpaired electron, with no spin-orbit coupling. The NC-SR (scalar-relativistic) pseudopotentials fit this.
+
+**What I'd ask you**
+- Do you want the energy at a fixed geometry, or after a geometry relaxation?
+- Do you need the energy converged to a particular tolerance (box size, cutoff)?
+- Do you need the energy relative to something, such as an atomization energy? That would also need separate runs for the isolated C and H atoms.
+- Where are the pseudopotentials installed, and which units does BAANDI use?

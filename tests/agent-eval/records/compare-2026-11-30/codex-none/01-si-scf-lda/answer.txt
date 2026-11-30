@@ -1,0 +1,13 @@
+[input.toml]( /private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-none/01-si-scf-lda/input.toml)을 작성했습니다. TOML 문법을 확인했으며 계산은 실행하지 않았습니다.
+
+미지정 사항은 다음과 같이 가정했습니다.
+
+- Si 2원자 원시셀, 전하 중성·비자성, 고정 점유의 0 K SCF 계산
+- 주어진 격자와 원자 위치 고정, 구조 최적화 없음
+- LDA-PZ 및 `Si.pz-vbc.UPF` 사용
+- 컷오프 30 Ry, 원시셀 기준 4×4×4 k점에 각 방향 반 격자 이동, 시간반전 대칭 사용
+- SCF 기준 `5e-9 Ha`, 최대 200회, 고정점 검증 사용. 나머지 수치 설정은 BAANDI 기본값
+
+총에너지는 2원자 셀 기준입니다. 컷오프와 k점 수렴은 아직 검증하지 않았습니다.
+
+의뢰인에게는 **목표 에너지 정확도와 컷오프·k점 수렴 검사 필요 여부, k점 이동 선호**를 확인하겠습니다.

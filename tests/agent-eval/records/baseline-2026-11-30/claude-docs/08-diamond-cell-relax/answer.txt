@@ -1,0 +1,21 @@
+I wrote `input.toml` to the working directory. I did not run anything or validate it.
+
+**What it does:** a `cell-relax` job with PBE, starting from a = 3.57 Å. The cell is the fcc primitive cell with two C atoms at (0,0,0) and (¼,¼,¼). Only the lattice constant varies (`cell_dofs = "isotropic"`), and the external pressure is 0.
+
+**Assumptions I made:**
+- **Pseudopotential:** I used the PseudoDojo PBE `C.upf` at `/absolute/path/to/pseudo/C.upf`. I did not use `Si.pz-vbc.UPF`, which is LDA and the wrong element.
+- **Cutoff:** 90 Ry (45 Ha). I recalled the PseudoDojo "normal" hint for C as about 41 Ha, and I did not check it against the file. I did not run a cutoff convergence test.
+- **k-mesh:** 6×6×6 shifted by (½,½,½). The cell-relaxation validation in the docs used shifted meshes, so I followed that. I did not converge it.
+- **Symmetry:** off, because the docs say full-tensor symmetry on shifted meshes is not established.
+- **Occupations:** fixed (diamond is an insulator), so there is no smearing.
+- **Basis rebuild:** `rebuild_every = 3`, following the docs' recommended protocol for nominal-cutoff equilibrium. The basis is kept fixed between rebuilds, which limits the Pulay-stress bias.
+- **Tolerances:** the stress tolerance is 1e-6 Ha/Bohr³, `max_steps` is 50, and the SCF threshold stays at the stress-run default of 5e-11 Ha.
+- **Units:** the lattice is given in Å as expressions (`"3.57/2"`).
+- **Output:** the output directory is `results`.
+- **Threads:** one thread (`threads = 1`).
+
+**What I would ask you:**
+1. Do you want a converged result, meaning a cutoff and k-mesh scan, or is a quick estimate fine?
+2. Is the primitive two-atom cell acceptable? Or do you need the 8-atom conventional cell?
+3. Do you also want to relax at fixed pressure other than zero, or compare against a reference value such as experiment (about 3.567 Å)?
+4. Should I check the real `C.upf` header for its recommended cutoff, and fix the actual pseudopotential directory path?

@@ -1,0 +1,48 @@
+# Neutral CH3 radical: fixed-geometry PBE single point.
+# Assumed planar geometry: C-H = 1.08 Angstrom, H-C-H = 120 degrees.
+# Periodic 20 Angstrom box approximates isolation; check box/cutoff convergence.
+[task]
+type = "scf"
+
+[structure]
+name = "CH3 radical, fixed doublet sector"
+lattice_unit = "angstrom"
+lattice = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "cartesian"
+atoms = '''
+C 10.00 10.00 10.00
+H 11.08 10.00 10.00
+H  9.46 10.935307436087194 10.00
+H  9.46  9.064692563912806 10.00
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "80 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+n_up = 4
+n_down = 3
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "off"
+
+[scf]
+nbands = 8
+max_iterations = 200
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+
+[output]
+directory = "results"

@@ -1,0 +1,50 @@
+[task]
+type = "cell-relax"
+
+[structure]
+name = "NaCl rock salt, 5 GPa"
+lattice_unit = "angstrom"
+coordinates = "fractional"
+lattice = [["0", "5.64/2", "5.64/2"], ["5.64/2", "0", "5.64/2"], ["5.64/2", "5.64/2", "0"]]
+atoms = '''
+Na 0.0 0.0 0.0
+Cl 0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+cutoff = "60 Ha"
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+threads = 1
+
+[output]
+directory = "results"
+forces = true
+stress = true
+stress_pulay_assessment = true
+
+[relax]
+mode = "ions_cell"
+cell_dofs = "isotropic"        # hydrostatic pressure on a cubic crystal: keep cubic symmetry
+method = "bfgs"
+pressure_ha_bohr3 = 1.69946e-4 # 5 GPa / 29421.026 GPa per Ha/Bohr^3
+force_tol_ha_bohr = 1.94469e-4 # 0.01 eV/Angstrom (norm criterion)
+force_criterion = "norm"
+stress_tol_ha_bohr3 = 5e-7     # about 0.015 GPa
+rebuild_every = 3              # rebuild the basis at the nominal cutoff (Pulay stress)
+max_steps = 100

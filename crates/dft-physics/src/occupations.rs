@@ -64,6 +64,22 @@ fn fraction_entropy(x: f64) -> (f64, f64) {
     let entropy = t.ln_1p() + if a.is_infinite() { 0.0 } else { a * q };
     (p, entropy)
 }
+/// Pairwise (cascade) sum: rounding error O(eps log n) instead of O(eps n),
+/// so exact k weights m / n^3 of a large symmetry-reduced mesh are not
+/// rejected by the 1e-14 normalization check (ACWF smoke, dev08 2026-11-30:
+/// a forward sum over 1059 weights of a 34^3 mesh was off by 1.7e-14). Same
+/// scheme as `dft_geometry::kpoints::weight_sum`.
+fn pairwise_sum(values: &[f64]) -> f64 {
+    match values.len() {
+        0 => 0.0,
+        1 => values[0],
+        n => {
+            let (left, right) = values.split_at(n / 2);
+            pairwise_sum(left) + pairwise_sum(right)
+        }
+    }
+}
+
 fn validate_layout(
     layout: Layout<'_>,
     energies: &[f64],
@@ -78,7 +94,7 @@ fn validate_layout(
         || len != Some(energies.len())
         || output_len != energies.len()
         || layout.weights.iter().any(|w| !w.is_finite() || *w <= 0.0)
-        || (layout.weights.iter().sum::<f64>() - 1.0).abs() > 1e-14
+        || (pairwise_sum(layout.weights) - 1.0).abs() > 1e-14
         || energies.iter().any(|v| !v.is_finite())
         || energies
             .chunks(layout.bands)
@@ -317,6 +333,38 @@ mod tests {
         } else {
             -p * p.ln() - (1.0 - p) * (1.0 - p).ln()
         }
+    }
+    #[test]
+    fn exact_mesh_weights_of_a_large_reduced_mesh_are_accepted() {
+        // ACWF smoke (dev08, 2026-11-30): exact weights m / 34^3 whose forward
+        // f64 sum is off by 2.1e-14 were rejected before the first SCF map.
+        let n3 = (34u32 * 34 * 34) as f64;
+        let mut counts = vec![48.0; 818];
+        counts.extend([8.0; 5]);
+        assert_eq!(counts.iter().sum::<f64>(), n3);
+        let weights: Vec<f64> = counts.iter().map(|c| c / n3).collect();
+        let naive = weights.iter().sum::<f64>() - 1.0;
+        assert!(
+            naive.abs() > 1e-14,
+            "fixture must defeat the naive sum: {naive:e}"
+        );
+        assert!((pairwise_sum(&weights) - 1.0).abs() <= 2.0 * f64::EPSILON);
+        let energies = vec![0.0; weights.len()];
+        let layout = Layout {
+            capacities: &[2.0],
+            weights: &weights,
+            bands: 1,
+        };
+        assert!(validate_layout(layout, &energies, energies.len()).is_ok());
+        // A genuinely unnormalized set is still rejected.
+        let mut bad = weights.clone();
+        bad[0] *= 1.0 + 1e-9;
+        let layout = Layout {
+            capacities: &[2.0],
+            weights: &bad,
+            bands: 1,
+        };
+        assert!(validate_layout(layout, &energies, energies.len()).is_err());
     }
     #[test]
     fn symmetric_and_degenerate_oracles() {

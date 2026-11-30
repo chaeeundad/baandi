@@ -88,7 +88,7 @@ pub struct Config {
     /// (Track C, ADR 0064); absent = zero embedding work and byte-identical
     /// pure-PW behavior.
     pub embedding: Option<Embedding>,
-    /// DFT+U (ADR 0065, `crate::hubbard_out`); absent = no Hubbard code runs.
+    /// DFT+U (ADR 0066, `crate::hubbard_out`); absent = no Hubbard code runs.
     pub hubbard: Option<crate::hubbard_out::HubbardInput>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
@@ -1911,7 +1911,7 @@ impl Config {
             .and_then(|s| s.starting_magnetization.as_ref())
             .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
     }
-    /// DFT+U and starting-magnetization input checks (ADR 0065, design 7).
+    /// DFT+U and starting-magnetization input checks (ADR 0066, design 7).
     fn validate_hubbard(&self) -> Result<(), ConfigError> {
         let invalid = |s: String| Err(ConfigError::Invalid(s));
         let labels: Vec<&str> = self.pseudopotentials.keys().map(String::as_str).collect();

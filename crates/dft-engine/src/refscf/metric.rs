@@ -186,7 +186,7 @@ impl Metric {
         }
         Ok(out)
     }
-    /// DFT+U joint mixing (ADR 0065, design 6.3): append the occupation-matrix
+    /// DFT+U joint mixing (ADR 0066, design 6.3): append the occupation-matrix
     /// block with per-parameter weights in Ry. The block is replicated on
     /// every rank; the caller passes the weights on rank 0 and zeros on every
     /// other rank so the gathered sums count it once. Hubbard runs only.

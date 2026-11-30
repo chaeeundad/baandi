@@ -1780,7 +1780,7 @@ fn execute_mode_inner(
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
                 .is_some());
-    // DFT+U (ADR 0065) and site-resolved starting magnetization: the
+    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
     // reference spin/FD driver only; every other route rejects.
     if config.hubbard.is_some() || config.starting_magnetization().is_some() {
         if !electronic_route || mode.observe || mode.agent {
@@ -3505,7 +3505,7 @@ fn reference_electronic_run(
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
     }
-    // DFT+U (ADR 0065, design 9.1): model record, state block, CSV.
+    // DFT+U (ADR 0066, design 9.1): model record, state block, CSV.
     if let Some(h) = &r.hubbard {
         result["hubbard_model"] = crate::hubbard_out::model_record(h, &species);
         result["hubbard"] = crate::hubbard_out::state_json(h).map_err(|e| error(5, e))?;

@@ -1,4 +1,4 @@
-# DFT+U (Dudarev) AFM-II NiO input sketch (DFTU-1, ADR 0065). No UPF files are
+# DFT+U (Dudarev) AFM-II NiO input sketch (DFTU-1, ADR 0066). No UPF files are
 # shipped: point the [pseudopotentials] entries at NC scalar-relativistic
 # datasets that carry PP_PSWFC atomic orbitals (Ni 3D and O 2S/2P channels).
 # Two Ni labels carry the two AFM sublattices.

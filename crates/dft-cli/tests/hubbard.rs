@@ -1,4 +1,4 @@
-//! DFTU-1 CLI gates (ADR 0065, design 7, 9.1, 11.1 item 16) on synthetic UPF
+//! DFTU-1 CLI gates (ADR 0066, design 7, 9.1, 11.1 item 16) on synthetic UPF
 //! files (Gaussian ions with normalized atomic orbitals; never reference
 //! evidence): an AFM `[hubbard]` run writes the model record, the state block
 //! and `hubbard_occupations.csv` (read back by the independent Python reader

@@ -1,7 +1,7 @@
 # MF10 design: DFT+U (Dudarev, slice 1) with forces and stress (slice 2)
 
-Status: **design, 2026-11-30; DFTU-1 implemented on `orch/dftu-impl` (2026-11-30, level-1 gates in `tests/reference/hubbard/README.md`, scope notes in the ADR 0065 implementation amendment)** (task DFTU-DESIGN; no Rust code in this task).
-Decision record: [ADR 0065](../decisions/0065-dft-plus-u.md) (Proposed).
+Status: **design, 2026-11-30; DFTU-1 implemented on `orch/dftu-impl` (2026-11-30, level-1 gates in `tests/reference/hubbard/README.md`, scope notes in the ADR 0066 implementation amendment)** (task DFTU-DESIGN; no Rust code in this task).
+Decision record: [ADR 0066](../decisions/0066-dft-plus-u.md) (Proposed).
 Tickets: [`DFTU-1`](../../tickets/DFTU-1.md) (projectors, occupations,
 energy, potential, SCF, outputs, tests; no derivatives) and
 [`DFTU-2`](../../tickets/DFTU-2.md) (forces, stress, Lean items, QE 7.6

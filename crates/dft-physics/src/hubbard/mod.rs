@@ -1,4 +1,4 @@
-//! MF10 DFT+U building blocks (ADR 0065, `docs/roadmap/dftu-design.md`):
+//! MF10 DFT+U building blocks (ADR 0066, `docs/roadmap/dftu-design.md`):
 //! atomic and Loewdin-orthonormalized atomic projectors, on-site occupation
 //! matrices, the simplified rotationally invariant (Dudarev) energy and
 //! potential, real-harmonic rotations and symmetrization, and the Hubbard

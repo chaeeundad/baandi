@@ -1137,7 +1137,7 @@ pub(super) async fn run_continuation<K: Collective>(
     if spin_fd || grand_canonical {
         mixer.condition_history();
     }
-    // DFT+U (ADR 0065): run-owned Hubbard state (`None` without [hubbard]).
+    // DFT+U (ADR 0066): run-owned Hubbard state (`None` without [hubbard]).
     let mut hubbard = super::hubbard::Hubbard::new(
         opts.hubbard.as_deref(),
         input.cell,

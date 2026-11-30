@@ -1,4 +1,4 @@
-//! DFT+U input and outputs (ADR 0065; `docs/roadmap/dftu-design.md` 7, 9.1).
+//! DFT+U input and outputs (ADR 0066; `docs/roadmap/dftu-design.md` 7, 9.1).
 //!
 //! `[hubbard]` and `[[hubbard.site]]` are parsed here, converted to Hartree
 //! through `dft_units` at this boundary, resolved against the UPF `PP_CHI`
@@ -318,7 +318,7 @@ pub fn csv(d: &HubbardDelivery) -> Result<String, String> {
         }
     };
     let mut out = String::from(
-        "# BAANDI DFT+U occupation matrices (ADR 0065). Section matrix: n_mm' per site and spin (real harmonics, m = -l..l). Section eigenvalue: ascending eigenvalues. Units: electrons (dimensionless).\n",
+        "# BAANDI DFT+U occupation matrices (ADR 0066). Section matrix: n_mm' per site and spin (real harmonics, m = -l..l). Section eigenvalue: ascending eigenvalues. Units: electrons (dimensionless).\n",
     );
     out.push_str("section,atom,species,channel,spin,m,m_prime,re,im\n");
     for (i, s) in d.sites.iter().enumerate() {

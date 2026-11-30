@@ -622,7 +622,7 @@ pub(super) fn evaluate<K: Collective>(
     previous_occupations: Option<&[Vec<Vec<f64>>]>,
     mut hubbard: Option<&mut super::hubbard::Hubbard>,
 ) -> Result<Map, ScfError> {
-    // DFT+U (ADR 0065): V(n_in) and the operator couplings of this map.
+    // DFT+U (ADR 0066): V(n_in) and the operator couplings of this map.
     if let Some(h) = hubbard.as_deref_mut().filter(|h| h.active) {
         h.prepare()?;
     }

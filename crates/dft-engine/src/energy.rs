@@ -16,7 +16,7 @@ pub struct EnergyAudit {
     /// Electrostatic QM/MM and/or DFT-CES(2) embedding energy ledger (ADR 0064).
     /// `None` preserves bit-identical pure-PW summation.
     pub embedding: Option<dft_physics::embedding::EmbeddingEnergyLedger>,
-    /// DFT+U (Dudarev) ledger of the map (ADR 0065): `E_U[n_out]` enters the
+    /// DFT+U (Dudarev) ledger of the map (ADR 0066): `E_U[n_out]` enters the
     /// total; band form and Harris-Foulkes carry their Hubbard parts and
     /// `|R_U|` is in the bound. `None` keeps every sum bit-identical.
     pub hubbard: Option<HubbardEnergyLedger>,

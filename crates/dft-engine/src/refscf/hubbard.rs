@@ -1,4 +1,4 @@
-//! DFT+U state shared by the reference maps (ADR 0065, design 6).
+//! DFT+U state shared by the reference maps (ADR 0066, design 6).
 //!
 //! One run-owned [`Hubbard`] holds the Hubbard columns of every k block (they
 //! depend on the geometry only), the input occupation matrices `n_in`, the
@@ -9,7 +9,7 @@
 //! term), and after the occupations ([`Hubbard::output`]: `n_out` from the
 //! orbitals of the map, symmetrized, and the energy terms).
 //!
-//! Model choices that the owner may still change (ADR 0065 open questions,
+//! Model choices that the owner may still change (ADR 0066 open questions,
 //! provisionally answered with the design's recommendations): both projector
 //! types are admitted ([`ProjectorKind`]); joint mixing is the default with
 //! `lagged` as an A/B mode ([`HubbardMixing`]); site-resolved starting
@@ -156,7 +156,7 @@ pub struct HubbardOutput {
     pub diagnostics: OutputDiagnostics,
 }
 
-/// The DFT+U record of a delivered state (ADR 0065, design 9.1).
+/// The DFT+U record of a delivered state (ADR 0066, design 9.1).
 #[derive(Clone, Debug)]
 pub struct HubbardDelivery {
     pub model: HubbardModel,

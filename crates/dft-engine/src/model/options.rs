@@ -152,7 +152,7 @@ pub struct ScfOptions {
     /// configuration (ADR 0064). Boxed to keep `ScfOptions` compact; `None`
     /// keeps pure-PW execution bit-identical with zero allocations or extra FFTs.
     pub embedding: Option<Box<dft_physics::embedding::EmbeddingConfig>>,
-    /// DFT+U model (ADR 0065, `[hubbard]`). `None`: no Hubbard code runs
+    /// DFT+U model (ADR 0066, `[hubbard]`). `None`: no Hubbard code runs
     /// (bit-identical); a model with every `U_eff = 0` attaches no operator.
     pub hubbard: Option<Box<crate::refscf::hubbard::HubbardModel>>,
     /// Site-resolved collinear starting magnetization per species label,

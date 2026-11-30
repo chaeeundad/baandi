@@ -1,4 +1,4 @@
-//! DFTU-1 SCF gates (design 11.1 items 1, 7, 9-15; ADR 0065) on synthetic
+//! DFTU-1 SCF gates (design 11.1 items 1, 7, 9-15; ADR 0066) on synthetic
 //! in-memory datasets (Gaussian ions with normalized s/p/d atomic orbitals;
 //! never a real element, never QE evidence). Caps fixed in the design.
 //!

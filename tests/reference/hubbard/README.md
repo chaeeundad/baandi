@@ -1,4 +1,4 @@
-# DFT+U level-1 evidence (DFTU-1, ADR 0065, design 11.1)
+# DFT+U level-1 evidence (DFTU-1, ADR 0066, design 11.1)
 
 Synthetic data and synthetic in-memory datasets only (Gaussian ions with
 normalized s/p/d atomic orbitals; never a real element, never QE evidence).

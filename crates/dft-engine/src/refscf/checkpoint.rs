@@ -404,7 +404,7 @@ impl<'a> Exchange<'a> {
     }
 }
 /// The checkpoint format of the energy audit is unchanged by DFT+U: a Hubbard
-/// run cannot be checkpointed (ADR 0065, DFTU-1), so a present Hubbard ledger
+/// run cannot be checkpointed (ADR 0066, DFTU-1), so a present Hubbard ledger
 /// is refused and a restored audit never carries one.
 impl Codec for crate::energy::EnergyAudit {
     fn put(&self, out: &mut Vec<u8>) -> Result<(), ScfError> {

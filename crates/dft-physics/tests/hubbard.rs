@@ -1,5 +1,5 @@
 //! DFTU-1 level-1 gates on the physics kernels (design 11.1 items 2-8; ADR
-//! 0065). Synthetic data and a synthetic in-memory UPF only (no real
+//! 0066). Synthetic data and a synthetic in-memory UPF only (no real
 //! element). Caps were fixed in the design before measurement.
 //!
 //! `cargo test -p dft-physics --test hubbard -- --nocapture`

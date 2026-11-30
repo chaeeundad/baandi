@@ -77,7 +77,7 @@ pub fn derivative_ledger() -> Vec<DerivativeEntry> {
     })
     .collect()
 }
-/// The DFT+U term (ADR 0065): active with a Hubbard model; forces and stress
+/// The DFT+U term (ADR 0066): active with a Hubbard model; forces and stress
 /// are not available in DFTU-1, so a force, stress or relaxation request on
 /// an active model fails closed through [`require_complete`].
 pub fn hubbard_entry(active: bool) -> DerivativeEntry {
@@ -90,7 +90,7 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
         owner: "physics::hubbard",
         force_available: false,
         stress_available: false,
-        reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0065 section 7)",
+        reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0066 section 7)",
     }
 }
 /// [`derivative_ledger`] with the Hubbard entry appended.

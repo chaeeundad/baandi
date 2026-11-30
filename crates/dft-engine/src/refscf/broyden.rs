@@ -196,7 +196,7 @@ impl Broyden {
         Ok(())
     }
 
-    /// DFT+U joint mixing (ADR 0065, design 6.3): append `count` occupation
+    /// DFT+U joint mixing (ADR 0066, design 6.3): append `count` occupation
     /// parameters to the mixed vector (history kept, no screening). Before
     /// the first update; Hubbard runs only.
     pub(crate) fn append_hubbard_block(&mut self, count: usize) -> Result<(), Error> {

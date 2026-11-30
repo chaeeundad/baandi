@@ -1867,12 +1867,12 @@ separate from the Pulay tensor-difference threshold; frozen-only convergence
 alone is not a nominal-cutoff equilibrium claim. The default `rebuild_every=0`
 remains unchanged.
 
-## DFT+U `[hubbard]` and site-resolved starting magnetization (DFTU-1, ADR 0065)
+## DFT+U `[hubbard]` and site-resolved starting magnetization (DFTU-1, ADR 0066)
 
 Slice 1 of MF10: the simplified rotationally invariant (Dudarev) functional
 `E_U = sum_I (U_eff,I/2) sum_s Tr[n^{Is}(1 - n^{Is})]`, `U_eff = U - J`, with
 the fully localized limit double counting built in
-([design](roadmap/dftu-design.md), [ADR 0065](decisions/0065-dft-plus-u.md)).
+([design](roadmap/dftu-design.md), [ADR 0066](decisions/0066-dft-plus-u.md)).
 
 ```toml
 [hubbard]

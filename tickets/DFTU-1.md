@@ -1,6 +1,6 @@
 TASK_ID: DFTU-1
-STATUS: design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0065 (Proposed).
-DESIGN: `docs/roadmap/dftu-design.md` sections 1-7, 9, 11.1, 12; ADR `docs/decisions/0065-dft-plus-u.md`.
+STATUS: design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0066 (Proposed).
+DESIGN: `docs/roadmap/dftu-design.md` sections 1-7, 9, 11.1, 12; ADR `docs/decisions/0066-dft-plus-u.md`.
 
 GOAL: First DFT+U slice: Dudarev `U_eff` functional with `ortho-atomic` (default) and `atomic` projectors built from UPF `PP_CHI`, occupation matrices recomputed from the orbitals of every SCF map, Hubbard energy and potential, the Hubbard operator in `H|psi>`, joint density/occupation mixing, energy and free-energy accounting, symmetrization, site-resolved starting magnetization, `[hubbard]` input, outputs and level-1 tests. Unpolarized and collinear, fixed and Fermi-Dirac occupations, k points and Gamma (complex path), symmetry. NO forces or stress (requests reject through the derivative ledger).
 
@@ -55,7 +55,7 @@ OWNED_FILES:
 - scripts/tests/test_hubbard_oracle.py (new)
 - examples/nio_afm_dftu.toml (new)
 - docs/cli.md (`[hubbard]` and `starting_magnetization` sections)
-- docs/decisions/0065-dft-plus-u.md (implementation amendment)
+- docs/decisions/0066-dft-plus-u.md (implementation amendment)
 - docs/roadmap/dftu-design.md (status line)
 - tests/reference/hubbard/README.md (new; level-1 numbers)
 - artifacts/task_titles.json

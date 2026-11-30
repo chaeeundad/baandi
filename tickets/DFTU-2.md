@@ -1,6 +1,6 @@
 TASK_ID: DFTU-2
 STATUS: design written 2026-11-30 (task DFTU-DESIGN); starts after DFTU-1 is merged.
-DESIGN: `docs/roadmap/dftu-design.md` sections 8, 10, 11.2, 11.3, 12; ADR `docs/decisions/0065-dft-plus-u.md`.
+DESIGN: `docs/roadmap/dftu-design.md` sections 8, 10, 11.2, 11.3, 12; ADR `docs/decisions/0066-dft-plus-u.md`.
 
 GOAL: Complete DFT+U slice 1 for derivatives and independent validation: Hellmann-Feynman Hubbard forces and stress for `atomic` and `ortho-atomic` projectors (including the Loewdin derivative term), released through the derivative ledger only when their gates pass; Lean 4 items H1-H6 with a theorem-to-Rust map; QE 7.6 DFT+U comparison on dev08 for NiO, MnO, FeO (or CoO), ZnO and SrVO3 under identical conditions.
 
@@ -32,7 +32,7 @@ OWNED_FILES:
 - scripts/make_readme_figures.py (Hubbard result type) and scripts/tests/test_readme_figures.py (if needed)
 - README.md validation block and docs/img/ (generated only); README.ko.md, README.ja.md, README.zh.md, README.es.md, README.pt.md (translated validation block copies only)
 - tests/reference/hubbard/README.md and tests/reference/hubbard/dev08-<date>/* (real runs only)
-- docs/decisions/0065-dft-plus-u.md (amendment and status)
+- docs/decisions/0066-dft-plus-u.md (amendment and status)
 - docs/roadmap/dftu-design.md (status line)
 - docs/validation/forces.md (Hubbard scope line)
 - artifacts/task_titles.json

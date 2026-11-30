@@ -1,4 +1,4 @@
-# ADR 0065: DFT+U (Dudarev) functional, projectors, SCF coupling and derivatives (MF10)
+# ADR 0066: DFT+U (Dudarev) functional, projectors, SCF coupling and derivatives (MF10)
 
 - Status: **Proposed** 2026-11-30 (task DFTU-DESIGN; no code yet). Accepted
   only after DFTU-1 level-1 gates, DFTU-2 derivative gates and the QE 7.6

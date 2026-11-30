@@ -334,3 +334,39 @@ np 1-4; old code 3809/19, 3812/16, 3814/14, 3806/22, 3818/10, total 3828;
 now 3800/28 everywhere, tensors within 1e-12). The gate `crpa_slice1b`
 floor record moves from 3811 -> 651 kept (exhaustive -> floor) to
 3800 -> 640.
+
+## Amendment 2026-11-30 (C1: bounded Madelung search)
+
+Status: implemented; Mac crate and dev08 full gates pass; review pending.
+
+The owner-directed C1 handoff permits a hard-cap fallback for
+I-MADELUNG-ANISO-HANG. Before either Ewald sum, count both full integer
+search boxes, including the origins: `prod_j (2 gb_j + 1) + prod_j
+(2 rb_j + 1)`. Reject more than 1,000,000 candidates with a numerical
+error naming `lambda_max/lambda_min` and both sets of bounds. Check bounds
+for finiteness and representability before converting to integers, and
+use checked multiplication for candidate counts. The cap is a resource
+budget, independent of material, not a dielectric or accuracy threshold.
+It also protects extreme explicit eta choices and cell aspect ratios.
+
+Accepted calls retain the existing eta, bounds, cutoffs, traversal order
+and arithmetic. Rejected calls return no truncated value and do not switch
+q=0 schemes. This is the minimum guard option, not an anisotropy-independent
+Ewald evaluator: the ratio 1e3/1e4 tests check prompt rejection, not agreement
+of an evaluated high-anisotropy potential with a brute-force reference.
+Existing cubic, fcc, bcc, hexagonal and skew-cell oracles remain required.
+No physical identity or variational formulation changes; no new Lean
+mathematical claim is made.
+
+Verification (2026-11-30, uncommitted C1 snapshot based on `a43d36eb`):
+`scripts/check.sh dft-response` exits 0 on the Mac and dev08 (49 passed,
+0 failed, 5 ignored). On dev08, `scripts/check.sh` exits 0 (152 binaries,
+1217 passed, 0 failed, 249 ignored); build, fmt, clippy, production-check
+and production-clippy also pass. Rust is 1.99.1. The diagonal/rotated
+1e3/1e4 ratio guard checks finish in at most 0.000116 s on dev08 (single
+observations, not performance adoption evidence). A Mac comparison against
+the original `a43d36eb` implementation covers five lattices, three dielectric
+tensors and default/four explicit eta choices: all 75 values are
+bit-identical, maximum difference 0 Ha. Logs and source provenance are in
+`/scr/mino/rustdft/codex-c1-a43d36eb-20261130/`; source archive SHA-256:
+`0e770e8365e806851f598450f805fad5ec20783c820bd5e488122fa645cf503e`.

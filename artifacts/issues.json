@@ -235,8 +235,8 @@
     "id": "I-MADELUNG-ANISO-HANG",
     "title": "madelung_potential_eta can run for minutes on a strongly anisotropic eps_M",
     "severity": "medium",
-    "status": "open",
+    "status": "mitigated",
     "phase": "R4B",
-    "detail": "Loop bounds grow with the eigenvalue ratio of eps_M; a 1e-4 Bohr atom displacement on the FD fixture made it effectively hang. Needs a guard (cap with a clear error, or an anisotropy-robust Ewald split). Found by CRPA-FD-GUARD 2026-11-30."
+    "detail": "Found by CRPA-FD-GUARD 2026-11-30: lattice-image bounds could effectively hang for strongly anisotropic eps_M. C1 implements the permitted hard-cap fallback: reject above 1,000,000 combined lattice candidates before summation, naming the anisotropy ratio and bounds. Diagonal/rotated ratios 1e3/1e4 reject within 0.000116 s on dev08; 75 moderate/isotropic Mac comparisons against a43d36eb are bit-identical (0 Ha difference). Mac and dev08 crate gates exit 0 (49 passed, 5 ignored); dev08 full gate exits 0 (1217 passed, 0 failed, 249 ignored). PR review pending. This prevents unbounded work but does not implement high-anisotropy evaluation; see ADR 0063 C1 amendment."
   }
 ]

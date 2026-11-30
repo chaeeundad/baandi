@@ -208,7 +208,7 @@
    "status": "planned",
    "area": "Method",
    "feature": "External environments and multiscale coupling",
-   "note": "Implicit solvation and fixed-potential DFT are in main (see above). Electrostatic embedding, QM/MM, MLIP coupling, explicit solvent and external fields beyond them are [design directions](docs/architecture/scientific-coupling.md)."
+   "note": "Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). Explicit solvent MD coupling and external fields beyond them remain [design directions](docs/architecture/scientific-coupling.md)."
   },
   {
    "status": "done",
@@ -253,16 +253,16 @@
    "note": "Planned; not available yet."
   },
   {
-   "status": "progress",
+   "status": "done",
    "area": "Multiscale",
-   "feature": "Electrostatic QM/MM, subtractive QM/MLIP and DFT-CES coupling (Track C)",
-   "note": "Approved entry on 2026-11-30 after Phase B2 ([decision D-019](docs/research/extensible-dft/decision-log.md)); development is on the research branch `research/track-c-qmmm-mlip-ces`, nothing of it is on main. The mixed plane-wave/atomic-orbital basis (Track A) follows Track C."
+   "feature": "Electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP (Track C)",
+   "note": "Optional `[embedding]` input (point and Gaussian-smeared MM charges with exact periodic QM-MM Ewald cross-sum, or DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D grids plus zero-mean `electrostatic_potential` `.cube` export), Python `SubtractiveQMMM` with PBC-aware affine link-atom projection and `DftCesDriver`, accepted in [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) and merged to main on 2026-11-30. Without `[embedding]` results are bit-identical to pure plane-wave runs (PseudoDojo PBE H2O |dE|=0, max|dF|=0). Checked on real PseudoDojo PBE H2O against central finite differences (QM force error 7.0e-7 Ha/Bohr, smeared/point MM force errors 7.2e-9 and 5.7e-9 Ha/Bohr, DFT-CES(2) QM force error 6.3e-7 Ha/Bohr, MPI 1 vs 4 ranks within 6.6e-13 Ha) and with 21 Lean 4 proofs (80 axiom-checked statements total across solvation, grand-canonical, cRPA and embedding). Rejected on solvation, grand-canonical, symmetry!=off, stress and strict-oracle paths; no comparison with another QM/MM or DFT-CES code yet."
   }
  ],
  "can_today": [
   "Total energy, eigenvalues and electron density of insulating periodic systems with LDA or PBE, on Gamma or a k mesh.",
   "Reproducible runs: the result files carry hashes, options and the energy audit.",
-  "Fixed-cell ionic relaxation of unpolarized fixed-occupation systems, including an opt-in preconditioned L-BFGS optimizer. Implicit-solvent and fixed-potential (grand-canonical) runs for the supported unpolarized PBE/LDA sectors.",
+  "Fixed-cell ionic relaxation of unpolarized fixed-occupation systems, including an opt-in preconditioned L-BFGS optimizer. Implicit-solvent, fixed-potential (grand-canonical), electrostatic QM/MM and DFT-CES(2) runs for the supported unpolarized PBE/LDA sectors.",
   "Experimental response workflows: many-band NSCF, dielectric constants and RPA correlation energies at the tested settings, and localized-orbital projection with Wannier90 file exchange."
  ],
  "not_yet": [

@@ -1055,6 +1055,22 @@ pub fn annotations() -> Vec<Key> {
 }
 
 /// Switch keys of `[performance]` and `[profile]` from the registry.
+/// Registry switches whose default depends on the MKL build feature:
+/// (environment name, pure-build default, MKL-build default). The test
+/// `build_dependent_switch_defaults_match_the_registry` checks the entry of
+/// the current build against `dft_numerics::switches`.
+pub const BUILD_DEPENDENT_SWITCH_DEFAULTS: &[(&str, &str, &str)] = &[
+    ("BAANDI_PURE_GEMM", "packed", "nano"),
+    ("BAANDI_PAIR_FFT", "grid", "pruned"),
+];
+
+fn build_dependent_default(name: &str) -> Option<(&'static str, &'static str)> {
+    BUILD_DEPENDENT_SWITCH_DEFAULTS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, p, m)| (*p, *m))
+}
+
 pub fn switch_keys() -> Vec<(String, Key)> {
     use dft_numerics::switches::{TABLE, Table, input_key, table_of};
     TABLE
@@ -1073,7 +1089,17 @@ pub fn switch_keys() -> Vec<(String, Key)> {
                     s.meaning, s.name, s.allowed
                 ),
             );
-            key.default = Some(Value::from(s.default));
+            match build_dependent_default(s.name) {
+                // Build-dependent defaults are written as a rule naming both
+                // builds, so the generated reference does not depend on the
+                // features of the build that generates it (dev08 gate of #67).
+                Some((pure, mkl)) => {
+                    key.default_rule = Some(format!(
+                        "`\"{pure}\"` in pure builds, `\"{mkl}\"` in MKL builds"
+                    ));
+                }
+                None => key.default = Some(Value::from(s.default)),
+            }
             key.origin = Origin::Switch;
             Some((table.to_owned(), key))
         })

@@ -2454,7 +2454,7 @@
             "number"
           ],
           "x-baandi": {
-            "default": "grid",
+            "default_rule": "`\"grid\"` in pure builds, `\"pruned\"` in MKL builds",
             "doc": "docs/performance/run-config.md",
             "meaning": "pair FFT plan of MKL builds (pruned: stick lanes) (environment BAANDI_PAIR_FFT; allowed: grid, pruned)",
             "origin": "switch",
@@ -2490,7 +2490,7 @@
             "number"
           ],
           "x-baandi": {
-            "default": "packed",
+            "default_rule": "`\"packed\"` in pure builds, `\"nano\"` in MKL builds",
             "doc": "docs/performance/run-config.md",
             "meaning": "pure-Rust real GEMM panels: nano tiles or one packed product per panel (P48B; default packed in pure builds, nano on MKL builds where dgemm replaces these sites) (environment BAANDI_PURE_GEMM; allowed: nano, packed)",
             "origin": "switch",

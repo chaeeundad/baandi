@@ -1198,6 +1198,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 ewald_breakdown: state.common.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

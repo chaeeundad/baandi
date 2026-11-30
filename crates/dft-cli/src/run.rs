@@ -280,6 +280,15 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
                 .map_err(|e| error(1, format!("solvation: {e}")))
         })
         .transpose()?;
+    let mixed_basis = config
+        .mixed_basis
+        .as_ref()
+        .map(|mb| {
+            mb.to_engine_config(config.basis.ecutwfc_ry)
+                .map(Box::new)
+                .map_err(|e| error(1, format!("mixed_basis: {e}")))
+        })
+        .transpose()?;
     let mut o = ScfOptions {
         compat_mode: if config.compat.reference() {
             dft_engine::CompatMode::Reference
@@ -292,6 +301,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         start_wavefunctions: dft_engine::StartWavefunctions::Atomic,
         gamma_real: if !config.collinear()
             && finite.is_none()
+            && config.mixed_basis.is_none()
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
@@ -319,6 +329,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
             history: profile.history,
         },
         solvation,
+        mixed_basis,
         ..ScfOptions::default()
     };
     if let Some(s) = s {
@@ -366,6 +377,12 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
         return Err(error(
             1,
             "embedding: electrostatic embedding is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [embedding]",
+        ));
+    }
+    if config.mixed_basis.is_some() {
+        return Err(error(
+            1,
+            "mixed_basis: PW+AO mixed-basis solver is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [mixed_basis]",
         ));
     }
     if config
@@ -1317,6 +1334,21 @@ fn embedding_summary_json(
     }
     summary
 }
+fn mixed_basis_summary_json(report: &dft_engine::MixedBasisReport) -> Value {
+    json!({
+        "schema": "mixed-basis-1",
+        "ecutwfc_ry": report.ecut_pw_ha * 2.0,
+        "ecutaug_ry": report.ecut_aug_ha * 2.0,
+        "enrichment": report.enrichment_label,
+        "n_pw_per_k": report.n_pw_per_k,
+        "n_aug_per_k": report.n_aug_per_k,
+        "n_ao_raw": report.n_ao_raw,
+        "n_ao_kept_per_k": report.n_ao_kept_per_k,
+        "dropped_modes_per_k": report.dropped_modes_per_k,
+        "min_kept_schur_eig": report.min_kept_schur_eig,
+        "max_dropped_schur_eig": report.max_dropped_schur_eig,
+    })
+}
 fn solvation_summary_json(
     cfg: &dft_engine::SolvationConfig,
     ledger: Option<&dft_engine::SolvationEnergyLedger>,
@@ -1863,6 +1895,18 @@ fn execute_mode_inner(
         return Err(error(
             1,
             "embedding: the legacy strict-oracle spin/Fermi-Dirac drivers do not support electrostatic embedding; use the production reference path",
+        ));
+    }
+    if config.mixed_basis.is_some()
+        && (config.collinear()
+            || config
+                .finite_temperature()
+                .map_err(|e| error(1, e))?
+                .is_some())
+    {
+        return Err(error(
+            1,
+            "mixed_basis: the legacy strict-oracle spin/Fermi-Dirac drivers do not support PW+AO mixed basis; use the production reference path",
         ));
     }
     if let Some(theta) = config.finite_temperature().map_err(|e| error(1, e))? {
@@ -2875,6 +2919,9 @@ fn execute_mode_inner(
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
     }
+    if let Some(mb) = &r.mixed_basis {
+        result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
+    }
     if config.output.as_ref().is_some_and(|o| o.forces) || config.wants_stress() {
         write_early_record(&out, &result, &console)?;
     }
@@ -3496,6 +3543,9 @@ fn reference_electronic_run(
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
     }
+    if let Some(mb) = &r.mixed_basis {
+        result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
+    }
     let forces_requested = config.output.as_ref().is_some_and(|o| o.forces);
     let stress_requested = config.output.as_ref().is_some_and(|o| o.stress);
     if forces_requested || stress_requested {
@@ -3753,11 +3803,14 @@ fn reference_verification_json(
         .iter_mut()
         .zip(&v.attempts)
     {
-        value["warm_start"] = json!(
-            records[attempt.iteration - 1]
-                .verification_warm
-                .expect("reference verification attempt")
-        );
+        if let Some(warm) = attempt
+            .iteration
+            .checked_sub(1)
+            .and_then(|idx| records.get(idx))
+            .and_then(|r| r.verification_warm)
+        {
+            value["warm_start"] = json!(warm);
+        }
         value["h_columns"] = json!(attempt.operator_applications);
     }
 
@@ -3882,6 +3935,9 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     }
     if let Some(embedding) = &f.embedding {
         per_term["embedding"] = json!(embedding);
+    }
+    if let Some(pulay) = &f.pulay {
+        per_term["pulay"] = json!(pulay);
     }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
@@ -6025,6 +6081,7 @@ mod tests {
             solvation: None,
             embedding: None,
             mm_forces: None,
+            pulay: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

@@ -262,6 +262,9 @@ pub struct Run {
     pub policy: Policy,
     /// Setup-time model record checked by post-SCF derivatives.
     pub(crate) force_identity: crate::force_identity::ForceIdentity,
+    /// Track A mixed-basis telemetry and native mixed-basis orbitals (ADR 0065).
+    /// `None` on all pure-PW runs.
+    pub mixed_basis: Option<Box<crate::mixed_basis::MixedBasisResult>>,
 }
 impl Run {
     /// GK18B: whether every k block is held as a full complex block (false
@@ -2076,6 +2079,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 total_s: clock.elapsed().as_secs_f64(),
                 force_identity: identity.with_policy(occupation_identity(&policy)),
                 policy: policy.clone(),
+                mixed_basis: None,
             });
         }
         completed = iteration;

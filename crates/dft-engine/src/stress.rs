@@ -143,6 +143,11 @@ fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
             "observables.stress: incomplete derivative coverage: embedding",
         ));
     }
+    if state.options.mixed_basis.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: incomplete derivative coverage: pulay (mixed_basis stress is unsupported in Phase 1)",
+        ));
+    }
     if let ElectronicState::Reference(r) = &state.electronic
         && r.policy.is_grand_canonical()
     {

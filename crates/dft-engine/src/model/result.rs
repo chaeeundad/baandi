@@ -176,6 +176,9 @@ pub struct ScfResult {
     pub ewald_breakdown: ewald::EwaldEnergy,
     pub setup_time: Duration,
     pub total_time: Duration,
+    /// Track A mixed-basis telemetry and native mixed-basis orbitals (ADR 0065).
+    /// `None` on all pure-PW runs.
+    pub mixed_basis: Option<Box<crate::mixed_basis::MixedBasisResult>>,
 }
 impl ScfResult {
     pub fn total_hartree(&self) -> f64 {

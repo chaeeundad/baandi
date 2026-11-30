@@ -1,9 +1,23 @@
-//! Electrostatic QM/MM embedding and DFT-CES / DFT-CES2 3D grid coupling (Track C, ADR 0064).
+//! Electrostatic QM/MM embedding and DFT-CES / DFT-CES2 3D grid coupling (Track C, ADRs 0064 & 0068).
 //!
 //! Pure, I/O-free physics in Hartree atomic units (`Bohr`, `Hartree`, `e`).
 //! All electrostatic-potential-to-electron-energy conversions go through
 //! [`dft_units::ElectrostaticPotentialHaPerE`] and [`dft_units::ElectronPotentialEnergyHa`]
 //! so the `-1e` electron charge sign is enforced at compile time.
+//!
+//! # Scientific Provenance & Clean-Room Status
+//! Independent clean-room Rust implementation of the grid-coupled mean-field QM/MM
+//! electrostatic and Pauli operators published in:
+//! - H.-K. Lim, H. Lee, H. Kim, *J. Chem. Theory Comput.* **2016**, 12(10), 5088–5099
+//!   (`doi:10.1021/acs.jctc.6b00469`, DFT-CES; audited repo `SeungJay/DFT-CES`
+//!   `main` @ `08f2242106c0eb4af90c40228c1c986b27353b3e`).
+//! - T. Jang, S.-J. Shin, H.-K. Lim, W. A. Goddard III, H. Kim, *JACS Au* **2025**,
+//!   5(4), 2047–2058 (`doi:10.1021/jacsau.5c00176`, DFT-CES2; audited repo
+//!   `dft-ces/dft-ces2` `main` @ `71b163934b0ba4218f7425fb406e86652504e76d`).
+//!
+//! No Quantum ESPRESSO source/patch code and no upstream DFT-CES/DFT-CES2 source code
+//! was copied or translated. Full provenance and sign/unit audit:
+//! `docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md`.
 
 use crate::{
     ewald::Ion,

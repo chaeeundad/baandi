@@ -96,6 +96,11 @@ pub struct Config {
     /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
     /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
     pub mixed_basis: Option<MixedBasis>,
+    /// Classical MD coupling settings (`[md.lammps]`, ADR 0068); used by `baandi ces`.
+    pub md: Option<MdConfig>,
+    /// Mean-field DFT-CES / DFT-CES2 outer-loop settings (`[ces]`, ADR 0068);
+    /// used by `baandi ces`.
+    pub ces: Option<CesConfig>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
     #[serde(default)]
@@ -1495,6 +1500,228 @@ impl MixedBasis {
     }
 }
 
+/// `[md]` (ADR 0068): classical MD engine configuration for `baandi ces`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MdConfig {
+    pub lammps: Option<LammpsMdConfig>,
+}
+
+/// `[md.lammps]` (ADR 0068): LAMMPS shared-library path, script, units, and sampling settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LammpsMdConfig {
+    /// Explicit path to `liblammps.{dylib,so}` (highest precedence; relative to input file dir).
+    pub library_path: Option<String>,
+    /// LAMMPS setup script run before the `fix external` MD loop (relative to input file dir).
+    pub input_script: Option<String>,
+    /// LAMMPS unit system (`"real"`, `"metal"`, or `"electron"`).
+    pub units: LammpsUnitsInput,
+    /// Required LAMMPS MPI mode (`"auto"`, `"serial"`, or `"mpi"`).
+    pub mpi_mode: LammpsMpiModeInput,
+    /// `fix external pf/callback` identifier declared in `input_script` (default `"ces_ext"`).
+    pub fix_id: String,
+    /// Equilibration steps with QM forces applied before accumulating MM grids.
+    pub equil_steps: u64,
+    /// Production MD steps over which MM charge and Pauli grids are averaged.
+    pub average_steps: u64,
+    /// Sampling cadence in timesteps during `average_steps` (`>= 1`).
+    pub sample_interval: u64,
+    /// Supercell replication factor dividing accumulated MM densities (`>= 1`).
+    pub supercell_factor: usize,
+    /// Map from 1-based LAMMPS atom type ID string (e.g. `"1"`) to chemical symbol (e.g. `"O"`).
+    pub species_types: BTreeMap<String, String>,
+}
+
+impl Default for LammpsMdConfig {
+    fn default() -> Self {
+        Self {
+            library_path: None,
+            input_script: None,
+            units: LammpsUnitsInput::Real,
+            mpi_mode: LammpsMpiModeInput::Auto,
+            fix_id: "ces_ext".into(),
+            equil_steps: 0,
+            average_steps: 100,
+            sample_interval: 1,
+            supercell_factor: 1,
+            species_types: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LammpsUnitsInput {
+    #[default]
+    Real,
+    Metal,
+    Electron,
+}
+
+impl LammpsUnitsInput {
+    pub fn to_lammps_units(self) -> dft_lammps::LammpsUnitSystem {
+        match self {
+            Self::Real => dft_lammps::LammpsUnitSystem::Real,
+            Self::Metal => dft_lammps::LammpsUnitSystem::Metal,
+            Self::Electron => dft_lammps::LammpsUnitSystem::Electron,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LammpsMpiModeInput {
+    #[default]
+    Auto,
+    Serial,
+    Mpi,
+}
+
+impl LammpsMpiModeInput {
+    pub fn to_requested_mpi(self) -> dft_lammps::RequestedMpiMode {
+        match self {
+            Self::Auto => dft_lammps::RequestedMpiMode::Auto,
+            Self::Serial => dft_lammps::RequestedMpiMode::Serial,
+            Self::Mpi => dft_lammps::RequestedMpiMode::Mpi,
+        }
+    }
+}
+
+impl MdConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(lmp) = &self.lammps {
+            if let Some(p) = &lmp.library_path
+                && p.trim().is_empty()
+            {
+                return Err("md.lammps.library_path must be nonempty".into());
+            }
+            if let Some(s) = &lmp.input_script
+                && s.trim().is_empty()
+            {
+                return Err("md.lammps.input_script must be nonempty".into());
+            }
+            if lmp.fix_id.trim().is_empty() {
+                return Err("md.lammps.fix_id must be nonempty".into());
+            }
+            if lmp.average_steps == 0 {
+                return Err("md.lammps.average_steps must be >= 1".into());
+            }
+            if lmp.sample_interval == 0 {
+                return Err("md.lammps.sample_interval must be >= 1".into());
+            }
+            if lmp.supercell_factor == 0 {
+                return Err("md.lammps.supercell_factor must be >= 1".into());
+            }
+            for (k, v) in &lmp.species_types {
+                if k.parse::<i32>().ok().is_none_or(|id| id <= 0) {
+                    return Err(format!(
+                        "md.lammps.species_types key '{k}' must be a positive integer LAMMPS atom type"
+                    ));
+                }
+                if v.trim().is_empty() {
+                    return Err(format!(
+                        "md.lammps.species_types['{k}'] symbol must be nonempty"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `[ces]` (ADR 0068): DFT-CES / DFT-CES2 outer self-consistent loop settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CesConfig {
+    pub mode: CesModeInput,
+    pub max_iterations: usize,
+    pub energy_tol_ha: f64,
+    pub density_tol: f64,
+    pub mixing_beta: f64,
+    pub charge_smearing_bohr: f64,
+    pub enable_induction: bool,
+    pub pauli_species: Vec<PauliSpeciesInput>,
+}
+
+impl Default for CesConfig {
+    fn default() -> Self {
+        Self {
+            mode: CesModeInput::DftCes2,
+            max_iterations: 6,
+            energy_tol_ha: 1.6e-4,
+            density_tol: 1.0e-4,
+            mixing_beta: 1.0,
+            charge_smearing_bohr: 0.0,
+            enable_induction: true,
+            pauli_species: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CesModeInput {
+    DftCes,
+    #[default]
+    DftCes2,
+}
+
+impl CesModeInput {
+    pub fn to_physics_mode(self) -> dft_physics::ces::CesMode {
+        match self {
+            Self::DftCes => dft_physics::ces::CesMode::DftCes,
+            Self::DftCes2 => dft_physics::ces::CesMode::DftCes2,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::DftCes => "dft-ces",
+            Self::DftCes2 => "dft-ces2",
+        }
+    }
+}
+
+/// Optional species override in `[ces].pauli_species`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PauliSpeciesInput {
+    pub symbol: String,
+    pub repulsion_a_au: f64,
+    pub polarizability_alpha_bohr3: f64,
+}
+
+impl CesConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.max_iterations == 0 {
+            return Err("ces.max_iterations must be >= 1".into());
+        }
+        if !self.energy_tol_ha.is_finite() || self.energy_tol_ha <= 0.0 {
+            return Err("ces.energy_tol_ha must be finite and > 0.0".into());
+        }
+        if !self.density_tol.is_finite() || self.density_tol <= 0.0 {
+            return Err("ces.density_tol must be finite and > 0.0".into());
+        }
+        if !self.mixing_beta.is_finite() || self.mixing_beta <= 0.0 || self.mixing_beta > 1.0 {
+            return Err("ces.mixing_beta must be finite and in (0, 1]".into());
+        }
+        if !self.charge_smearing_bohr.is_finite() || self.charge_smearing_bohr < 0.0 {
+            return Err("ces.charge_smearing_bohr must be finite and >= 0.0".into());
+        }
+        for (idx, sp) in self.pauli_species.iter().enumerate() {
+            let p = dft_physics::ces::PauliSpeciesParams {
+                symbol: sp.symbol.clone(),
+                repulsion_a_ha_bohr3: sp.repulsion_a_au,
+                polarizability_alpha_bohr3: sp.polarizability_alpha_bohr3,
+            };
+            p.validate()
+                .map_err(|e| format!("ces.pauli_species[{idx}]: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
 /// Output paths resolve against the process working directory.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2060,6 +2287,14 @@ impl Config {
         if let Some(m) = &self.mixed_basis {
             m.validate(self.basis.ecutwfc_ry)
                 .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
+        }
+        if let Some(md) = &self.md {
+            md.validate()
+                .map_err(|err| ConfigError::Invalid(format!("md: {err}")))?;
+        }
+        if let Some(ces) = &self.ces {
+            ces.validate()
+                .map_err(|err| ConfigError::Invalid(format!("ces: {err}")))?;
         }
         self.validate_hubbard()?;
         Ok(())

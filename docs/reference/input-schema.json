@@ -487,6 +487,193 @@
         "unit": "-"
       }
     },
+    "ces": {
+      "additionalProperties": false,
+      "description": "DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068).",
+      "properties": {
+        "charge_smearing_bohr": {
+          "description": "Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.0,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none).",
+            "origin": "serde",
+            "path": "ces.charge_smearing_bohr",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr"
+          }
+        },
+        "density_tol": {
+          "description": "Convergence threshold on L_inf change of mixed rho_MM grid.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.0001,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Convergence threshold on L_inf change of mixed rho_MM grid.",
+            "origin": "serde",
+            "path": "ces.density_tol",
+            "required": false,
+            "type": "number",
+            "unit": "e/Bohr^3"
+          }
+        },
+        "enable_induction": {
+          "description": "Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode.",
+            "origin": "serde",
+            "path": "ces.enable_induction",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "energy_tol_ha": {
+          "description": "Convergence threshold on double-counting-free internal QM energy change.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.00016,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Convergence threshold on double-counting-free internal QM energy change.",
+            "origin": "serde",
+            "path": "ces.energy_tol_ha",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "max_iterations": {
+          "description": "Maximum outer QM<->MD self-consistency iterations.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 6,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Maximum outer QM<->MD self-consistency iterations.",
+            "origin": "serde",
+            "path": "ces.max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "mixing_beta": {
+          "description": "Linear mixing factor in (0, 1] for MM grids between outer iterations.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1.0,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Linear mixing factor in (0, 1] for MM grids between outer iterations.",
+            "origin": "serde",
+            "path": "ces.mixing_beta",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "mode": {
+          "description": "Coupling formulation: dft-ces (electrostatic) or dft-ces2 (electrostatic + induction + Pauli).",
+          "enum": [
+            "dft-ces",
+            "dft-ces2"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "dft-ces",
+              "dft-ces2"
+            ],
+            "default": "dft-ces2",
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Coupling formulation: dft-ces (electrostatic) or dft-ces2 (electrostatic + induction + Pauli).",
+            "origin": "serde",
+            "path": "ces.mode",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "pauli_species": {
+          "description": "Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "polarizability_alpha_bohr3": {
+                "description": "Isotropic atomic polarizability alpha_b (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Isotropic atomic polarizability alpha_b (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].polarizability_alpha_bohr3",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Bohr^3"
+                }
+              },
+              "repulsion_a_au": {
+                "description": "Pauli repulsion amplitude a_b in atomic units (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Pauli repulsion amplitude a_b in atomic units (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].repulsion_a_au",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Ha*Bohr^3"
+                }
+              },
+              "symbol": {
+                "description": "Chemical element symbol (e.g. O, H).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Chemical element symbol (e.g. O, H).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].symbol",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "polarizability_alpha_bohr3",
+              "repulsion_a_au",
+              "symbol"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [],
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability.",
+            "origin": "serde",
+            "path": "ces.pauli_species",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+        "meaning": "DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068).",
+        "origin": "serde",
+        "path": "ces",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
     "compat": {
       "additionalProperties": false,
       "description": "Compatibility mode for reference comparisons (ADR 0038).",
@@ -1526,6 +1713,215 @@
         "meaning": "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.",
         "origin": "serde",
         "path": "hubbard",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "md": {
+      "additionalProperties": false,
+      "description": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+      "properties": {
+        "lammps": {
+          "additionalProperties": false,
+          "description": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
+          "properties": {
+            "average_steps": {
+              "description": "Production MD steps over which MM densities are averaged.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 100,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Production MD steps over which MM densities are averaged.",
+                "origin": "serde",
+                "path": "md.lammps.average_steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "equil_steps": {
+              "description": "Equilibration MD steps with QM forces applied before grid averaging.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Equilibration MD steps with QM forces applied before grid averaging.",
+                "origin": "serde",
+                "path": "md.lammps.equil_steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "fix_id": {
+              "description": "Identifier of the `fix external pf/callback` command in the LAMMPS script.",
+              "type": "string",
+              "x-baandi": {
+                "default": "ces_ext",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Identifier of the `fix external pf/callback` command in the LAMMPS script.",
+                "origin": "serde",
+                "path": "md.lammps.fix_id",
+                "required": false,
+                "type": "string",
+                "unit": "-"
+              }
+            },
+            "input_script": {
+              "description": "LAMMPS setup script executed before the fix external MD run (relative to input file directory).",
+              "type": "string",
+              "x-baandi": {
+                "default_rule": "absent: require pre-configured LAMMPS script in workflow",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS setup script executed before the fix external MD run (relative to input file directory).",
+                "origin": "serde",
+                "path": "md.lammps.input_script",
+                "required": false,
+                "type": "string",
+                "unit": "path"
+              }
+            },
+            "library_path": {
+              "description": "Path to liblammps shared library (highest priority; relative to input file directory).",
+              "type": "string",
+              "x-baandi": {
+                "default_rule": "absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Path to liblammps shared library (highest priority; relative to input file directory).",
+                "origin": "serde",
+                "path": "md.lammps.library_path",
+                "required": false,
+                "type": "string",
+                "unit": "path"
+              }
+            },
+            "mpi_mode": {
+              "description": "Required LAMMPS library MPI build mode (auto, serial, mpi).",
+              "enum": [
+                "auto",
+                "serial",
+                "mpi"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "auto",
+                  "serial",
+                  "mpi"
+                ],
+                "default": "auto",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Required LAMMPS library MPI build mode (auto, serial, mpi).",
+                "origin": "serde",
+                "path": "md.lammps.mpi_mode",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "sample_interval": {
+              "description": "Sampling interval in timesteps during average_steps.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 1,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Sampling interval in timesteps during average_steps.",
+                "origin": "serde",
+                "path": "md.lammps.sample_interval",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "species_types": {
+              "additionalProperties": {
+                "description": "Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type.",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type.",
+                  "origin": "serde",
+                  "path": "md.lammps.species_types.*",
+                  "required": false,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "description": "Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability).",
+              "properties": {},
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability).",
+                "origin": "serde",
+                "path": "md.lammps.species_types",
+                "required": false,
+                "type": "table (free keys)",
+                "unit": "-"
+              }
+            },
+            "supercell_factor": {
+              "description": "Supercell replication factor dividing accumulated MM densities.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 1,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Supercell replication factor dividing accumulated MM densities.",
+                "origin": "serde",
+                "path": "md.lammps.supercell_factor",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "count"
+              }
+            },
+            "units": {
+              "description": "LAMMPS unit system at the BAANDI callback boundary.",
+              "enum": [
+                "real",
+                "metal",
+                "electron"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "real",
+                  "metal",
+                  "electron"
+                ],
+                "default": "real",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS unit system at the BAANDI callback boundary.",
+                "origin": "serde",
+                "path": "md.lammps.units",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            }
+          },
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
+            "origin": "serde",
+            "path": "md.lammps",
+            "required": false,
+            "type": "table",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+        "meaning": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+        "origin": "serde",
+        "path": "md",
         "required": false,
         "type": "table",
         "unit": "-"

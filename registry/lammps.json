@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "description": "Pinned upstream conda-forge LAMMPS shared-library releases (liblammps) verified by SHA-256 for `baandi setup lammps`. Binaries are never committed to BAANDI and never downloaded during `baandi ces`.",
+  "license_notice": {
+    "spdx": "GPL-2.0-only",
+    "summary": "Upstream LAMMPS is distributed under GPL-2.0-only (not GPL-2.0-or-later). BAANDI is source-only GPL-3.0-or-later with no linking exception; users install liblammps locally outside the repository for their own execution.",
+    "project_url": "https://www.lammps.org/"
+  },
+  "pins": [
+    {
+      "id": "lammps-2025.07.22-osx-arm64-serial",
+      "version": "2025-07-22",
+      "version_code": 20250722,
+      "platform": "osx-arm64",
+      "mpi_mode": "serial",
+      "filename": "lammps-2025.07.22-cpu_py311_h0af7362_nompi_7.conda",
+      "url": "https://conda.anaconda.org/conda-forge/osx-arm64/lammps-2025.07.22-cpu_py311_h0af7362_nompi_7.conda",
+      "sha256": "11555c25d52d460b1a15986db93fd9c201b415036fd32205168b2274d2a5274d",
+      "size_bytes": 6898254,
+      "library_relpath": "lib/liblammps.dylib",
+      "license": "GPL-2.0-only"
+    },
+    {
+      "id": "lammps-2025.07.22-osx-arm64-mpi",
+      "version": "2025-07-22",
+      "version_code": 20250722,
+      "platform": "osx-arm64",
+      "mpi_mode": "mpi",
+      "filename": "lammps-2025.07.22-cpu_py312_h9facdfd_mpi_openmpi_7.conda",
+      "url": "https://conda.anaconda.org/conda-forge/osx-arm64/lammps-2025.07.22-cpu_py312_h9facdfd_mpi_openmpi_7.conda",
+      "sha256": "db6a4f25daede05fa6427a646110cb99db50a5caba08aab764b5a6c3f66644ef",
+      "size_bytes": 6908681,
+      "library_relpath": "lib/liblammps.dylib",
+      "license": "GPL-2.0-only"
+    },
+    {
+      "id": "lammps-2025.07.22-linux-64-serial",
+      "version": "2025-07-22",
+      "version_code": 20250722,
+      "platform": "linux-64",
+      "mpi_mode": "serial",
+      "filename": "lammps-2025.07.22-cpu_py311_h1141eb6_nompi_7.conda",
+      "url": "https://conda.anaconda.org/conda-forge/linux-64/lammps-2025.07.22-cpu_py311_h1141eb6_nompi_7.conda",
+      "sha256": "ce6549c1f8b8592e87f425f50c3ea24d17f3ce852a0c98e3161aaa627b9599",
+      "size_bytes": 21722705,
+      "library_relpath": "lib/liblammps.so",
+      "license": "GPL-2.0-only"
+    },
+    {
+      "id": "lammps-2025.07.22-linux-64-mpi",
+      "version": "2025-07-22",
+      "version_code": 20250722,
+      "platform": "linux-64",
+      "mpi_mode": "mpi",
+      "filename": "lammps-2025.07.22-cpu_py311_hd6fe1d7_mpi_openmpi_7.conda",
+      "url": "https://conda.anaconda.org/conda-forge/linux-64/lammps-2025.07.22-cpu_py311_hd6fe1d7_mpi_openmpi_7.conda",
+      "sha256": "aae15c3f08c2f180dd8ce6e3814370fef0cea8509c8fb6661aed82dd65d448b3",
+      "size_bytes": 21784284,
+      "library_relpath": "lib/liblammps.so",
+      "license": "GPL-2.0-only"
+    }
+  ]
+}

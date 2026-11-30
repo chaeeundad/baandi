@@ -87,7 +87,29 @@ A codebase audit on `main` (`d84b637d`) identified six structural boundaries tha
 - Every unsupported USPP/PAW combination fails closed with a named error or incomplete derivative ledger entry rather than silently producing wrong energies or partial forces.
 - PAW reuses the entire S1–S2 USPP overlap, dual-grid, augmentation, and generalized-Davidson stack without duplication.
 
-## Open Questions for Owner Review
+## Owner Decisions (2026-12-01)
+
+The four open questions were decided by the owner on 2026-12-01, with consistency
+across pseudopotential classes as the guiding rule (what applies to NC applies to
+USPP/PAW unless the physics differs).
+
+1. **Density cutoff:** one `[basis] ecutrho_ry` key with the same meaning and the
+   same default for NC, USPP and PAW (absent: `4 * ecutwfc_ry`, NC bit-identical).
+   For USPP/PAW, `baandi validate` reports a finding below `8 * ecutwfc_ry`; the
+   accuracy protocols (block I3) set the value per class. No class-specific
+   requirement or default. (Replaces the earlier option A "explicit key required
+   for USPP/PAW only".)
+2. **`q_with_l = "F"` (GBRV) support in S1:** option A, both forms in S1.
+3. **Gamma path:** final state as for NC (real-Gamma fast path and complex-k path).
+   Order: S2-S4 on the complex-k path (as DFT+U, ADR 0066); the generalized
+   real-Gamma path in S6.
+4. **PAW `rho_ij^I` mixing:** option A, joint Broyden with the density (as the DFT+U
+   occupation matrices), lagged as an A/B switch: state variables besides the
+   density are mixed jointly.
+
+<details><summary>Original open questions (as proposed)</summary>
+
+### Open Questions for Owner Review
 
 1. **Default `ecutrho_ry` when omitted on USPP/PAW inputs** (design §4.1):
    - *Option A (Recommended)*: Require explicit `[basis] ecutrho_ry` (with `ecutrho_ry >= 4.0 * ecutwfc_ry`, and a preflight warning if `< 8.0 * ecutwfc_ry`) for USPP/PAW inputs in S2–S4, keeping NC default `4.0 * ecutwfc_ry` unchanged. Prevents silent under-convergence from hidden defaults and makes QE comparisons unambiguous.
@@ -101,6 +123,8 @@ A codebase audit on `main` (`d84b637d`) identified six structural boundaries tha
 4. **PAW Broyden mixing of atomic occupancies $\rho_{ij}^I$ in S3** (design §7.5):
    - *Option A (Recommended)*: Joint Broyden mixing of `(rho(G), rho_{ij}^I)` by default (mirroring ADR 0066 DFT+U joint mixing, with positive energy-curvature metric weights and an A/B `lagged` switch).
    - *Option B*: Mix only total `rho(G)` and reconstruct `rho_{ij}^I` from the latest wavefunctions (`lagged`).
+
+</details>
 
 ## S1 status note (2026-12-01, USPP-S1, branch `orch/uspp-s1`)
 

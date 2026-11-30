@@ -507,6 +507,9 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     if let Some(f) = table.occupation_floor {
         copts.occupation_floor = f;
     }
+    // Fermi-Dirac width of the subspace occupations (degenerate limit of
+    // near-degenerate pairs; ADR 0063 amendment 2026-11-30).
+    copts.fermi_dirac_theta_hartree = ctx.smearing_ha;
     let res =
         crpa(start(), &scf.density, &copts, &handoff, Some(&eigenvalues)).map_err(|e| err(4, e))?;
 
@@ -574,6 +577,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                 "transitions_kept": q.weights.kept,
                 "transitions_removed": q.weights.removed,
                 "transitions_dropped": q.weights.dropped,
+                "transitions_degenerate_limit": q.weights.limit,
                 "dropped_max_factor": q.weights.dropped_max_factor,
                 "min_cholesky_pivot": q.contraction.min_pivot,
                 "x_hermiticity_defect": q.contraction.hermiticity,
@@ -605,7 +609,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             "bare_heads_ha": res.bare_heads.iter().map(|(l, h)| json!({"scheme": l, "head_ha": h, "head_ev": ev(*h)})).collect::<Vec<_>>(),
             "degenerate_groups_averaged": res.degenerate_groups,
             "excluded_top_bands_over_k": res.excluded_top_bands,
-            "transitions": {"kept": res.weights.kept, "removed": res.weights.removed, "dropped": res.weights.dropped, "dropped_max_factor": res.weights.dropped_max_factor},
+            "transitions": {"kept": res.weights.kept, "removed": res.weights.removed, "dropped": res.weights.dropped, "dropped_max_factor": res.weights.dropped_max_factor, "degenerate_limit": res.weights.limit},
             "loewner_v_minus_u_static": res.loewner_v_u,
             "loewner_frequency_order": res.loewner_frequency,
             "v_hermiticity_defect": res.v_symmetry.0,

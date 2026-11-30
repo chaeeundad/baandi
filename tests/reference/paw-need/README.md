@@ -154,3 +154,7 @@ its own state check. Input metadata remains `timing_eligible=false`.
   cross-family report are still pending.
 
 No optimization, physics implementation, new default or speed claim is made.
+
+## Executed NiO pilot and constraint correction
+
+See [2026-11-30 evidence](dev08-2026-11-30/nio-afm-pilot/README.md) and the [interactive diagnostic](../../../artifacts/visual-validation/C5-NiO.html). Free-M BAANDI on main 24dd1516 rejects per-site seeds via G4D. A separate owner-requested fixed-M=0 diagnostic converges, as does free-M QE with nowf; common periodic sphere integration shows opposite nonzero Ni moments. These constraints differ: no matched benchmark or bulk qualification. All 21 Python tests, including independent periodic-sphere checks, pass (exit 0).

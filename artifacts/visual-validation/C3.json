@@ -1,0 +1,48 @@
+[
+  {
+    "schema": "baandi-visual-validation-1",
+    "title": "C3 \u00b7 cRPA NSCF and eigenvector reuse",
+    "scope": "Recorded implementation verification; inspect original evidence before acceptance.",
+    "limits": "11 Si/reduced-SrVO3 outputs were byte-identical. Mac single-pair durations are not dev08 speed evidence. No speedup is asserted.",
+    "provenance": {
+      "author": "Codex (OpenAI Codex, implementer)",
+      "evidence": "https://github.com/chaeeundad/baandi/pull/69",
+      "template": "Main visual-validation-template.html; adapted from Gemini PR #96 review workflow; original template attribution retained",
+      "records": [
+        {
+          "id": "T-C3-DEV08",
+          "check": "C3 in-process cRPA NSCF reuse and gather-once regression",
+          "phase": "C3",
+          "result": "pass",
+          "detail": "dev08 scripts/check.sh full exit 0: 154 binaries, 1229 passed, 0 failed, 249 ignored, all six gates PASS, 411 s wall. Initial gate exit 1 from four AppleDouble metadata files in the transfer; removed and full gate rerun. Mac original/reuse: all 11 Si/SrVO3 output files byte-identical; static U differences 0 Ha. Single-pair dev-profile observations: Si 12.562 -> 11.798 s, SrVO3 255.233 -> 188.707 s, not dev08 performance acceptance. Fixed/FD synthetic, simulated 1/2 ranks bit-identical. Evidence: tests/reference/response/crpa/c3-reuse-2026-11-30.json. No real-MPI scaling claim.",
+          "date": "2026-11-30"
+        },
+        {
+          "id": "T-C3-INTEGRATION-DEV08",
+          "check": "C3 latest-main merge: full dev08 acceptance gate",
+          "phase": "C3",
+          "result": "pass",
+          "detail": "Merged-main integration (dd4b1b14, merge commit 8b1b503d): scripts/check.sh full exit 0; 155 binaries, 1231 passed, 0 failed, 249 ignored, 1096 s wall. All six gates PASS. Conflicts were confined to four dashboard JSON files, merged by stable IDs; no implementation changes. The fixed/FD simulated-rank regression passes and all six Si smoke files remain byte-identical to the original baseline. Evidence: tests/reference/response/crpa/c3-reuse-2026-11-30.json.",
+          "date": "2026-11-30"
+        }
+      ],
+      "passed_tests": 1231
+    },
+    "metrics": [
+      {
+        "name": "Final dev08 full gate exit code",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/69"
+      },
+      {
+        "name": "Numerical identity difference",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "Ha",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/69"
+      }
+    ]
+  }
+]

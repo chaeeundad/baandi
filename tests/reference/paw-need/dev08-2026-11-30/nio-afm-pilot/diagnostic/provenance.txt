@@ -1,0 +1,5 @@
+ef40562685d1687729552cfad451b355dbf99ca025b72ab7b5d7166b2fe74a22  /scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release-mpimkl/release/baandi
+07c7cd7935f42b15157500ab719a5c3948825d8ce8a4487d992d7501c659658f  /home/mino/fq/builds/orig-mpi-dfti/bin/pw.x
+b55620cb1f61a746865174f63559c9e3d4c1e006eff09b151551134f58b71190  /scr/mino/oracles/qe-7.6/bin/pp.x
+9c2beb82ee7147521d180d2662aae7aed0524bad7a42ed953b6dade92d3ba4a5  /scr/mino/rustdft/codex-c5-nio-24dd1516/baandi-fixed-m0.toml
+3f9a28a804eff4aa31d58da2d44dd8783f28d6d0e16ec21d6a43a004606153b6  /scr/mino/rustdft/codex-c5-nio-24dd1516/qe-free-nowf.in

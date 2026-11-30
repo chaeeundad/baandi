@@ -1,0 +1,80 @@
+[
+  {
+    "schema": "baandi-visual-validation-1",
+    "title": "DFTU \u00b7 PR #59 final integration",
+    "scope": "Final main integration a9747a16; 080690b2 full gate reused with owner-approved selective retesting.",
+    "limits": "No new full gate or NiO calculation was claimed for a9747a16. Shared occupations weight preflight changed and was retested. Earlier baseline full gate: 1275 passed, 249 ignored. No speed comparison.",
+    "provenance": {
+      "author": "Codex (OpenAI Codex, implementer)",
+      "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7279072316",
+      "template": "Main visual-validation-template.html; adapted from Gemini PR #96 review workflow; original template attribution retained",
+      "engine_sha": "a9747a164e8e4db752c1c72ab184b72f79916f24",
+      "backend": "dev08; all 9 phases exit 0, 768 seconds"
+    },
+    "metrics": [
+      {
+        "name": "Schema (11 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "Occupations (7 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "Physics Hubbard (10 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "Engine Hubbard (14 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "CLI Hubbard (4 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "fmt",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "Independent oracle (3 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "MPI/MKL schema (11 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      },
+      {
+        "name": "MPI/MKL Hubbard (28 tests)",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "exit",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+      }
+    ]
+  }
+]

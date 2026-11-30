@@ -1,0 +1,1 @@
+timeout --kill-after=30 1800 mpirun -np 4 --map-by pe-list=36,37,38,39:ordered --bind-to core --report-bindings /home/mino/fq/builds/orig-mpi-dfti/bin/pw.x -nk 1 -nd 1 -in ../qe-retry.in

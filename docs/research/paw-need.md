@@ -27,7 +27,7 @@ individual files retain their published version numbers.
 | GaN | available | available | available | exit 0 |
 | Cu | available | available | available | exit 0 |
 | Fe | available | available | available | exit 0 |
-| NiO AFM-II | available | available | available | waiting for per-site moments in PR #59 |
+| NiO AFM-II | available | available | available | validate exit 0; free-M SCF rejected (G4D); fixed-M diagnostic converged |
 | SrVO3 | available | available | available | exit 0 |
 | CeO2 | Ce absent | available | Ce absent | unavailable under the specified NC family |
 
@@ -48,7 +48,7 @@ interpreting the eventual family comparison.
    The generator emits a paired, PBE-only NiO AFM input with opposite Ni
    seeds using #59's interface. After that dependency merges, run the
    [magnetic-state pilot](../../tests/reference/paw-need/README.md#nio-pilot-before-a-bulk-campaign)
-   before a NiO bulk campaign; it has not been executed yet.
+   before a NiO bulk campaign. The first attempt and owner-corrected diagnostics are recorded below; same-constraint qualification remains blocked.
 3. Run five-point EOS at qualified cutoffs; flag V0 disagreements above 1%.
 4. Match actual NC FFT grids and band counts across engines, scan valid QE
    pool/diagonalization configurations, and verify delivered accuracy against
@@ -60,3 +60,7 @@ interpreting the eventual family comparison.
 
 The complete task remains open; preparation tests are not a completed
 performance campaign. Only the owner merges the eventual PR.
+
+## NiO pilot and fixed-total-moment diagnostic (2026-11-30)
+
+Latest-main `24dd1516`: free-M PBE FD selects strict-oracle and rejects per-site seeds before SCF, despite successful validate. QE free-M converges. Owner-corrected BAANDI fixed-M=0 diagnostic selects reference and converges; QE nowf and pp.x preserve/export spin density. Common periodic Ni-sphere integration at 1.5 Bohr gives approximately +/-1.317195 mu_B (BAANDI fixed-M) and +/-1.317198 mu_B (QE free-M). These are different constraints, not a matched benchmark; bulk NiO remains blocked. [Raw evidence and definitions](../../tests/reference/paw-need/dev08-2026-11-30/nio-afm-pilot/README.md) · [Interactive visual aid](../../artifacts/visual-validation/C5-NiO.html).

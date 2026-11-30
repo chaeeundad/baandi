@@ -1,0 +1,287 @@
+{
+  "author": "Codex",
+  "definition": "integral of rho_up-rho_down over periodic Ni-centered Cartesian spheres; shared voxel quadrature, no interpolation",
+  "constraints": "BAANDI fixed total M=0; QE free total M. Diagnostic only, NOT a matched benchmark.",
+  "primary_radius_bohr": 1.5,
+  "shape": [
+    60,
+    60,
+    60
+  ],
+  "cell_bohr": [
+    [
+      7.880157939689462,
+      3.940078969844731,
+      3.940078969844731
+    ],
+    [
+      3.940078969844731,
+      7.880157939689462,
+      3.940078969844731
+    ],
+    [
+      3.940078969844731,
+      3.940078969844731,
+      7.880157939689462
+    ]
+  ],
+  "origin_bohr": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "ni_centers_bohr": [
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      7.880157939689462,
+      7.880157939689462,
+      7.880157939689462
+    ]
+  ],
+  "cube_header_cell_max_difference_bohr": 2.0603105381766795e-06,
+  "processing": "QE cube coordinates rounded to 6 decimals; geometry checked then both fields sampled on the full-precision BAANDI cell. Raw density values unchanged.",
+  "cube_sha256": {
+    "baandi": "14d80801f643474606f290cd9de94062fe84b8565aba815b41bdeeeb7f727824",
+    "qe": "54608927a79a8b500acd6e92918e43e37a51c8d21b971d2e9324fc5f7c07fe71"
+  },
+  "total_mu_b": {
+    "baandi": -8.644240132852626e-14,
+    "qe": -2.031116346579231e-07
+  },
+  "absolute_mu_b": {
+    "baandi": 3.0573250933582217,
+    "qe": 3.0573346661435234
+  },
+  "spheres": [
+    {
+      "radius_bohr": 0.5,
+      "baandi_mu_b": [
+        0.06822770352136201,
+        -0.0682277068626319
+      ],
+      "qe_mu_b": [
+        0.068227880067404,
+        -0.06822786466246697
+      ],
+      "sample_counts": [
+        477,
+        477
+      ]
+    },
+    {
+      "radius_bohr": 0.6,
+      "baandi_mu_b": [
+        0.17160276559082507,
+        -0.17160277418864667
+      ],
+      "qe_mu_b": [
+        0.17160320844583246,
+        -0.17160317944830392
+      ],
+      "sample_counts": [
+        783,
+        783
+      ]
+    },
+    {
+      "radius_bohr": 0.7,
+      "baandi_mu_b": [
+        0.3292882019241272,
+        -0.32928821857685964
+      ],
+      "qe_mu_b": [
+        0.3292890818402196,
+        -0.32928905284269105
+      ],
+      "sample_counts": [
+        1257,
+        1257
+      ]
+    },
+    {
+      "radius_bohr": 0.8,
+      "baandi_mu_b": [
+        0.5221616678303668,
+        -0.5221616948472003
+      ],
+      "qe_mu_b": [
+        0.5221624094874855,
+        -0.5221623397121824
+      ],
+      "sample_counts": [
+        1887,
+        1887
+      ]
+    },
+    {
+      "radius_bohr": 0.9,
+      "baandi_mu_b": [
+        0.7396424582185128,
+        -0.739642497945506
+      ],
+      "qe_mu_b": [
+        0.7396443084950635,
+        -0.7396442387197605
+      ],
+      "sample_counts": [
+        2709,
+        2709
+      ]
+    },
+    {
+      "radius_bohr": 1.0,
+      "baandi_mu_b": [
+        0.908198853473057,
+        -0.9081989039232166
+      ],
+      "qe_mu_b": [
+        0.9082012543005658,
+        -0.908201237989456
+      ],
+      "sample_counts": [
+        3713,
+        3713
+      ]
+    },
+    {
+      "radius_bohr": 1.1,
+      "baandi_mu_b": [
+        1.0452494210216878,
+        -1.0452494812829058
+      ],
+      "qe_mu_b": [
+        1.0452523968791816,
+        -1.0452523523634443
+      ],
+      "sample_counts": [
+        4949,
+        4949
+      ]
+    },
+    {
+      "radius_bohr": 1.2,
+      "baandi_mu_b": [
+        1.1453306923499587,
+        -1.1453307608689047
+      ],
+      "qe_mu_b": [
+        1.1453339005216963,
+        -1.1453339443578037
+      ],
+      "sample_counts": [
+        6305,
+        6305
+      ]
+    },
+    {
+      "radius_bohr": 1.3,
+      "baandi_mu_b": [
+        1.2224420338518334,
+        -1.2224421098301477
+      ],
+      "qe_mu_b": [
+        1.2224453333966039,
+        -1.222445407340302
+      ],
+      "sample_counts": [
+        8099,
+        8099
+      ]
+    },
+    {
+      "radius_bohr": 1.4,
+      "baandi_mu_b": [
+        1.2782495591231144,
+        -1.2782496415505313
+      ],
+      "qe_mu_b": [
+        1.2782530368956129,
+        -1.2782531927573286
+      ],
+      "sample_counts": [
+        10159,
+        10159
+      ]
+    },
+    {
+      "radius_bohr": 1.5,
+      "baandi_mu_b": [
+        1.3171947350292512,
+        -1.3171948228463162
+      ],
+      "qe_mu_b": [
+        1.3171983579872,
+        -1.317198544432247
+      ],
+      "sample_counts": [
+        12427,
+        12427
+      ]
+    },
+    {
+      "radius_bohr": 1.6,
+      "baandi_mu_b": [
+        1.34754978962503,
+        -1.34754988252872
+      ],
+      "qe_mu_b": [
+        1.3475535026269592,
+        -1.347553746405557
+      ],
+      "sample_counts": [
+        15103,
+        15103
+      ]
+    },
+    {
+      "radius_bohr": 1.7,
+      "baandi_mu_b": [
+        1.3694534711812512,
+        -1.3694535686685982
+      ],
+      "qe_mu_b": [
+        1.3694572996996854,
+        -1.369457611305315
+      ],
+      "sample_counts": [
+        18223,
+        18223
+      ]
+    },
+    {
+      "radius_bohr": 1.8,
+      "baandi_mu_b": [
+        1.3844659450929908,
+        -1.3844660466658563
+      ],
+      "qe_mu_b": [
+        1.3844698698454425,
+        -1.3844702127684028
+      ],
+      "sample_counts": [
+        21625,
+        21625
+      ]
+    },
+    {
+      "radius_bohr": 1.9,
+      "baandi_mu_b": [
+        1.3927606261893504,
+        -1.392760731017375
+      ],
+      "qe_mu_b": [
+        1.3927646518083034,
+        -1.3927650275573722
+      ],
+      "sample_counts": [
+        25263,
+        25263
+      ]
+    }
+  ],
+  "limits": "Sharp-sphere voxel integrals depend on radius and grid. Radius sweep is definition sensitivity, not an accuracy or performance gate. No same-constraint qualification."
+}

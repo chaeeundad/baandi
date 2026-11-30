@@ -1,0 +1,45 @@
+[structure]
+name="nio"
+lattice_unit="angstrom"
+lattice=[[4.17, 2.085, 2.085], [2.085, 4.17, 2.085], [2.085, 2.085, 4.17]]
+coordinates="fractional"
+atoms="""
+Ni1 0 0 0
+Ni2 0.5 0.5 0.5
+O 0.25 0.25 0.25
+O 0.75 0.75 0.75
+"""
+
+[pseudopotentials]
+Ni1={path="/scr/mino/rustdft/pseudo/Ni.upf", element="Ni"}
+Ni2={path="/scr/mino/rustdft/pseudo/Ni.upf", element="Ni"}
+O="/scr/mino/rustdft/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry=80.0
+kgrid=[6, 6, 6]
+kshift=[0,0,0]
+
+[xc]
+functional="pbe"
+
+[occupations]
+mode="fermi_dirac"
+smearing_ha=0.00225
+
+[symmetry]
+mode="auto"
+
+[scf]
+nbands=33
+threads=1
+max_iterations=300
+standard_threshold_ha=2e-10
+start_density="atomic"
+start_wavefunctions="atomic"
+verify="fixed_point"
+
+[spin]
+mode="collinear"
+total_moment=0.0
+starting_magnetization={Ni1=0.1111111111111111, Ni2=-0.1111111111111111, O=0}

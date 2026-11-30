@@ -1,154 +1,21 @@
-<title>BAANDI Work Log 11-27 to 11-30</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
-<style>
-/* Layout: one reading column; dated sections; result tables with a status chip per row */
-:root{
-  --bg:#f6f7f9;--panel:#ffffff;--fg:#17202b;--muted:#5a6675;--line:#d9dee5;
-  --accent:#1f5fae;--ok:#1d7a46;--warn:#9a6400;--bad:#b3261e;--chip:#e9eef5;
-  --f-display:"Space Grotesk",system-ui,sans-serif;--f-body:"IBM Plex Sans",system-ui,sans-serif;--f-mono:"IBM Plex Mono",ui-monospace,monospace;
-}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;
-  --accent:#78aef0;--ok:#5cc58a;--warn:#e0a94a;--bad:#ef7b72;--chip:#223042;color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;
-  --accent:#78aef0;--ok:#5cc58a;--warn:#e0a94a;--bad:#ef7b72;--chip:#223042;color-scheme:dark}
-body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-body);
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem}
-main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:2rem}
-h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0}
-h1{font-size:2rem;line-height:1.15}
-h2{font-size:1.35rem;padding-bottom:.4rem;border-bottom:1px solid var(--line)}
-h3{font-size:1.05rem;margin-top:.4rem}
-p{margin:0;max-width:72ch}
-.lede{color:var(--muted)}
-section{display:flex;flex-direction:column;gap:.8rem}
-.eyebrow{font:500 .75rem var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+<title>BAANDI Verification Sheets</title>
+<meta name="claude:viewport-fit-sides" content="cover"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap"><style>:root{--bg:#f6f7f9;--panel:#fff;--fg:#17202b;--muted:#5a6675;--line:#d9dee5;--accent:#1f5fae;--chip:#e9eef5;--f-d:"Space Grotesk",system-ui,sans-serif;--f-b:"IBM Plex Sans",system-ui,sans-serif;--f-m:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;--accent:#78aef0;--chip:#223042;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;--accent:#78aef0;--chip:#223042;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-b);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem;margin:0}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:1.4rem}
+h1,h2{font-family:var(--f-d);text-wrap:balance;margin:0}h1{font-size:1.6rem;line-height:1.2}h2{font-size:1.15rem}
+p{margin:0;max-width:72ch}a{color:var(--accent)}
+.eyebrow{font:500 .75rem var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-block;font:500 .75rem var(--f-m);padding:.15rem .5rem;border-radius:999px;background:var(--chip)}
 .tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
-table{border-collapse:collapse;width:100%;min-width:640px;font-size:.9rem}
-th,td{text-align:left;padding:.5rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
-th{font:600 .78rem var(--f-body);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-tr:last-child td{border-bottom:0}
-td.num,.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:.85rem}
-.chip{display:inline-block;font:500 .72rem var(--f-mono);padding:.1rem .45rem;border-radius:999px;background:var(--chip);white-space:nowrap}
-.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
-ul{margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:.25rem}
-a{color:var(--accent)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1rem;display:flex;flex-direction:column;gap:.4rem;min-width:0}
-.card b{font-family:var(--f-display)}
-footer{color:var(--muted);font-size:.85rem}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}
+code,.m{font-family:var(--f-m);font-size:.83rem;overflow-wrap:anywhere}
+td input{width:1.1rem;height:1.1rem}
+ol{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.35rem}
 </style>
-<main>
-<header style="display:flex;flex-direction:column;gap:.5rem">
-  <span class="eyebrow">BAANDI · plane-wave DFT · work log</span>
-  <h1>BAANDI work log, 2026-11-27 to 2026-11-30</h1>
-  <p class="lede">What was built and tested over the weekend and today, by the main session, the dev08 runner, Codex and the Track A/B/C session (Gemini). Numbers come from the recorded evidence in the repository; dev08 is the x86 Linux test node, "gate" means its full check plus the MPI/MKL builds and the bitwise identity runs.</p>
-</header>
-
-<section>
-  <h2>Summary</h2>
-  <div class="grid">
-    <div class="card"><b>Response and cRPA</b><p>RPA R1-R3 validated against QE, Yambo and ABINIT; cRPA slice 1 (localized subspace, screened U/J) running, SrVO3 t2g compared with RESPACK.</p></div>
-    <div class="card"><b>Relaxation</b><p>Force-norm stop rule, force-tied SCF threshold, opt-in preconditioned L-BFGS: 0.23-0.67x the energy evaluations of BFGS on most test cells.</p></div>
-    <div class="card"><b>Multiscale (Track B/C)</b><p>Implicit solvation, grand-canonical DFT, QM/MM, DFT-CES(2), subtractive QM/MLIP and the PW+AO mixed-basis solver merged, with independent oracle tests.</p></div>
-    <div class="card"><b>DFT+U</b><p>Dudarev DFT+U slice 1 implemented and gated; NiO AFM runs give a d8 high-spin state with Ni moments of 1.688 mu_B.</p></div>
-    <div class="card"><b>AI-run BAANDI</b><p>Generated input schema (327 keys), a 39 kB agent guide and an evaluation of 25 intents scored for Claude and Codex.</p></div>
-    <div class="card"><b>Project</b><p>License changed to GPL-3.0-or-later with DCO; owner-only merges; separate worktrees and a GitHub coordination board for all agents.</p></div>
-  </div>
-</section>
-
-<section>
-  <h2>Response functions (RPA) and cRPA</h2>
-  <div class="tbl"><table>
-    <tr><th>Item</th><th>What was tested</th><th>Result</th><th>Status</th></tr>
-    <tr><td>R1 many empty bands</td><td>Dense NSCF bands vs QE</td><td>Agreement recorded on dev08 (summary.json, 2026-11-27)</td><td><span class="chip ok">merged</span></td></tr>
-    <tr><td>R2 chi0 and dielectric</td><td>eps_inf vs Yambo and ABINIT (Si, LiF, AlN)</td><td>LiF/AlN gap traced to the oracles' Gamma convention: Yambo drops the whole k+G=0 wave, ABINIT the l=1 gradient; BAANDI's term proven exact by finite differences</td><td><span class="chip ok">merged</span></td></tr>
-    <tr><td>R3 ACFDT correlation energy</td><td>E_c^RPA vs ABINIT</td><td>Wrong q image (wrapped instead of first zone) found and fixed; remaining q=0 term is a convention difference (1/N_q)</td><td><span class="chip ok">merged</span></td></tr>
-    <tr><td>R4 cRPA slice 1</td><td>Si smoke on 1-4 MPI ranks</td><td>Rank-dependent ~1e-3 offsets traced to a band window splitting a degenerate group: now rejected; classification rank-independent</td><td><span class="chip ok">merged</span></td></tr>
-    <tr><td>SrVO3 t2g, static</td><td>BAANDI vs RESPACK (dev08, same quick settings)</td><td class="mono">U/U'/J 3.540/2.382/0.558 eV vs 3.410/2.248/0.550; bare 15.891/14.601/0.609 vs 15.570/14.274/0.601</td><td><span class="chip warn">gap 2-6 %, under study</span></td></tr>
-    <tr><td>SrVO3 literature band</td><td>12 published t2g cRPA values</td><td>Static U 3.0-3.5 eV, J 0.43-0.53; BAANDI inside the band</td><td><span class="chip ok">recorded</span></td></tr>
-  </table></div>
-</section>
-
-<section>
-  <h2>Structure relaxation</h2>
-  <div class="tbl"><table>
-    <tr><th>Case (dev08, 2026-11-29)</th><th>Evaluations to 0.02 eV/A, precon L-BFGS / BFGS</th><th>Ratio</th></tr>
-    <tr><td>Si8 variants</td><td class="num">median</td><td class="num">0.34-0.53</td></tr>
-    <tr><td>Si8 AlP</td><td class="num">8 / 16</td><td class="num">0.40</td></tr>
-    <tr><td>H2O molecule in a box</td><td class="num">5 / 8</td><td class="num">0.67</td></tr>
-    <tr><td>MgO8 rattled</td><td class="num">8 / 8</td><td class="num">1.00</td></tr>
-    <tr><td>63-atom Si:Al/P vacancy cells</td><td class="num">8-9 / 33-39.5</td><td class="num">0.23-0.24</td></tr>
-  </table></div>
-  <p>Also merged: the force-norm stop rule (ADR 0056) and the SCF threshold tied to the force tolerance (ADR 0057). A small set of cases; not a general speed claim.</p>
-</section>
-
-<section>
-  <h2>Multiscale: Track B and C (Gemini session)</h2>
-  <ul>
-    <li>Implicit solvation (ADR 0061) and grand-canonical DFT (ADR 0062), accepted and merged.</li>
-    <li>Electrostatic QM/MM, DFT-CES(2) grid coupling and subtractive QM/MLIP (ADR 0064, PR #39); independent oracle tests by the main session (PR #46, #49).</li>
-    <li>Solvation finite-difference test made platform-robust (PR #48): dev08 errors 1.7e-12 to 1.1e-11 Ha against a 1e-10 Ha gate, with the total-equals-sum-of-terms check kept at every step.</li>
-    <li>PW+AO mixed-basis variational solver with Pulay forces (ADR 0065, PR #60), merged today.</li>
-  </ul>
-</section>
-
-<section>
-  <h2>DFT+U (Dudarev), slice 1</h2>
-  <div class="tbl"><table>
-    <tr><th>Check</th><th>Result</th><th>Status</th></tr>
-    <tr><td>Design and ADR 0066 (owner review: |U_eff| in the convergence metric, separate per-site and energy-budget checks)</td><td>PR #54</td><td><span class="chip ok">merged</span></td></tr>
-    <tr><td>Level-1 gates (matrix oracle, invariance, finite differences, Hermiticity, symmetry, threads/ranks)</td><td>hubbard_scf 13/13, physics 10/10, CLI 3/3</td><td><span class="chip ok">pass</span></td></tr>
-    <tr><td>NiO AFM-II, real MPI, np4 vs np1</td><td class="mono">E diff 1.7e-11 Ha; E_U 1.692 eV; Ni moments ±1.688 mu_B; t2g full, minority e_g empty (d8 high spin)</td><td><span class="chip ok">pass</span></td></tr>
-    <tr><td>dev08 gate of the reviewed head</td><td>full check 1254/0; MPI/MKL no new failures; NiO bit-identical</td><td><span class="chip ok">gate pass</span></td></tr>
-    <tr><td>Re-gate after the merge with main (PR #59 @ 6eb88235)</td><td>Mac full check 1256/0</td><td><span class="chip warn">dev08 queued</span></td></tr>
-    <tr><td>Forces, stress, QE comparison (DFTU-2)</td><td>Handed to Codex (C12, #78)</td><td><span class="chip">next</span></td></tr>
-  </table></div>
-</section>
-
-<section>
-  <h2>AI-run BAANDI: intent to input</h2>
-  <p>Goal: a person states only the intent; an AI reads BAANDI's guide, writes the input, validates it and runs it.</p>
-  <ul>
-    <li><b>Input schema</b> (PR #67): <span class="mono">baandi schema</span> generates all 327 key paths from the parser; completeness and stale tests; all 22 examples validate.</li>
-    <li><b>Agent guide</b> (PR #70): 39 kB guide, 11 recipe cards, 16 inputs that validate (9 also ran to completion), Claude Code skill and <span class="mono">llms.txt</span>.</li>
-    <li><b>Evaluation</b> (PR #68): 25 intents (13 Korean, 12 English) with expert inputs and a physics-equivalence checker; 126 checker tests.</li>
-  </ul>
-  <div class="tbl"><table>
-    <tr><th>Context given to the agent</th><th>Claude</th><th>Codex</th></tr>
-    <tr><td>Full docs, 265 kB, intents 1-15</td><td class="num">15/15</td><td class="num">14/15</td></tr>
-    <tr><td>Full docs, intents 16-25</td><td class="num">9/10</td><td class="num">8/10</td></tr>
-    <tr><td>Agent guide only, 40 kB, 25 intents</td><td class="num">23/25</td><td class="num">24/25</td></tr>
-    <tr><td>Nothing</td><td class="num">2/25</td><td class="num">22/25 <span class="chip bad">invalid: read local files</span></td></tr>
-  </table></div>
-  <p>Owner target: 25/25 with three runs per intent for both agents, guarded by engine checks first (Codex C7/C8).</p>
-</section>
-
-<section>
-  <h2>Other work</h2>
-  <ul>
-    <li>License: GPL-3.0-or-later (PR #36), DCO without agent sign-offs (PR #37), owner-only merges (PR #52).</li>
-    <li>ACWF equation-of-state harness (PR #50, #51): PBE protocol, 72 of 96 elements covered by the dataset; pilot pending.</li>
-    <li>Eigensolver acceleration study (PR #55); Codex: anisotropic Madelung bound (#56), near-gap warning and SCF stop reasons (#66), Gamma H·X reuse recorded as failing the identity gate (#71).</li>
-    <li>Compact structure input in every example (PR #47); README refreshed with full translations in five languages (PR #34).</li>
-    <li>Scope decision U12 (PR #63, open): USPP and PAW will be supported; design S0 handed to Gemini (#82), measurement to Codex (C5, PR #79).</li>
-  </ul>
-</section>
-
-<section>
-  <h2>Open pull requests</h2>
-  <div class="tbl"><table>
-    <tr><th>PR</th><th>Content</th><th>State</th></tr>
-    <tr><td>#59</td><td>DFT+U slice 1</td><td><span class="chip warn">dev08 re-gate queued</span></td></tr>
-    <tr><td>#67</td><td>Input schema</td><td><span class="chip warn">dev08 gate running</span></td></tr>
-    <tr><td>#65, #68, #70</td><td>Intent-to-input plan, evaluation, guide</td><td><span class="chip">review</span></td></tr>
-    <tr><td>#63</td><td>USPP/PAW scope decision and plan</td><td><span class="chip">review</span></td></tr>
-    <tr><td>#49</td><td>Track C oracle tests</td><td><span class="chip ok">gate pass</span></td></tr>
-    <tr><td>#58, #69, #79, #81</td><td>Codex handoff, cRPA reuse, PAW measurement, docs sync</td><td><span class="chip">review</span></td></tr>
-  </table></div>
-</section>
-
-<footer>Compiled 2026-11-30 by the main session from merged commits, PR comments and dev08 gate reports. Source file: <span class="mono">artifacts/dev-report-2026-11-30.html</span>.</footer>
-</main>
+<main><span class="eyebrow">BAANDI · work of 2026-11-27 to 2026-11-30</span><h1>BAANDI verification sheets</h1>
+<p>One page per issue or pull request, named after it. Each page lists the claims made, the recorded evidence and the command or file to check it. Numbers come from the repository records and the dev08 gate comments.</p>
+<div class="tbl"><table><tr><th>Issue / PR</th><th>Status</th><th>Checks</th></tr><tr><td><a href="dev-report-2026-11-30/dftu-1.html">#59 DFTU-1: DFT+U (Dudarev) slice 1 on the reference spin/FD driver</a></td><td><span class="chip">dev08 re-gate after main merge</span></td><td>6</td></tr><tr><td><a href="dev-report-2026-11-30/schema.html">#67 INTENT-I1: generated input schema (baandi schema), input key reference, completeness tests</a></td><td><span class="chip">dev08 GATE FAIL (MKL build only), fix pending</span></td><td>4</td></tr><tr><td><a href="dev-report-2026-11-30/eval.html">#68 INTENT-I6: intent-to-input evaluation (25 intents, checker, harness)</a></td><td><span class="chip">review</span></td><td>5</td></tr><tr><td><a href="dev-report-2026-11-30/guide.html">#70 INTENT-I2: agent guide, recipe cards, portable skill, llms.txt</a></td><td><span class="chip">review</span></td><td>4</td></tr><tr><td><a href="dev-report-2026-11-30/uspp-paw.html">#63 Scope decision U12: USPP and PAW support, staged plan</a></td><td><span class="chip">merged; S0 design assigned</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/solv-fd.html">#48 Solvation FD test: split-energy Richardson ladder, robust across platforms</a></td><td><span class="chip">merged</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/trackc.html">#49 Track C independent oracle tests (QM/MM Ewald, DFT-CES grid, link atoms, cube reader)</a></td><td><span class="chip">gate pass, waiting for merge</span></td><td>3</td></tr><tr><td><a href="dev-report-2026-11-30/crpa.html">#38 R4C: SrVO3 t2g cRPA, BAANDI vs RESPACK (and #32 cRPA slice 1, #35 literature)</a></td><td><span class="chip">merged; gap under study</span></td><td>5</td></tr><tr><td><a href="dev-report-2026-11-30/rpa.html">RPA R1-R3: many empty bands, dielectric matrix, ACFDT correlation energy</a></td><td><span class="chip">merged (pre-PR workflow)</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/prelax.html">PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058) and relax stop rules (ADR 0056, 0057)</a></td><td><span class="chip">merged</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/license.html">#36 GPL-3.0-or-later, #37 DCO for agent commits, #52 owner-only merges</a></td><td><span class="chip">merged</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/acwf.html">#50 ACWF EOS verification harness (and #51 archive fix)</a></td><td><span class="chip">merged; pilot pending</span></td><td>2</td></tr><tr><td><a href="dev-report-2026-11-30/codex.html">Codex tasks: #56 Madelung bound, #66 near-gap warning, #71 Gamma H·X reuse, #69 cRPA reuse</a></td><td><span class="chip">#56 #66 #71 merged; #69 review</span></td><td>4</td></tr></table></div></main>

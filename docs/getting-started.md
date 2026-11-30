@@ -62,8 +62,12 @@ repository; no UPF is distributed. File names and sources are in each example.
 Check licenses and [supported UPF features](upf-support.md); the historical
 Si validation file's provenance/license remain unresolved ([candidate notes](candidate-si-upf.md)).
 
-The old [si_lda.toml](../examples/si_lda.toml), expression and k-grid inputs are
-retained at their original paths. Replace their UPF placeholders manually.
+The tutorial inputs write the structure in the compact `[structure]` form, one
+atom per line ([Structure input](cli.md#structure-input)). The old
+[si_lda.toml](../examples/si_lda.toml), expression and k-grid inputs are
+retained at their original paths; `si_lda.toml` keeps the explicit `[system]`
+form with `[[system.atoms]]` as its reference. Replace their UPF placeholders
+manually.
 `validate` opens UPFs and checks full preflight; `grid` inspects geometry/grid.
 Relative UPF paths resolve against the TOML directory, output paths against the
 working directory. TOML does not expand `$PSEUDO_DIR`.

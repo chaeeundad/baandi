@@ -43,6 +43,8 @@ fn every_workflow_passes_preflight_with_synthetic_potentials() {
                 "Si" => 4.0,
                 "Al" => 3.0,
                 "Fe" => 16.0,
+                "O" => 6.0,
+                "H" => 1.0,
                 other => panic!("add synthetic valence coverage for {other}"),
             };
             let xml = common::gaussian_with(valence, 1.0, true, 101)

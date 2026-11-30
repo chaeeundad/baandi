@@ -8,7 +8,7 @@
 
 *BAANDI*는 **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces의 약자입니다.
 
-BAANDI는 실험적인 오픈소스 Kohn–Sham DFT 엔진입니다. 현재 솔버는 평면파를 사용합니다. 멀티스케일 계획에는 계획 단계인 평면파/원자궤도 결합 솔버, 이미 main에 들어간 자기일관 implicit solvation(암시적 용매 모형)과 고정 전위(grand-canonical) DFT, 연구 브랜치에서 개발 중인 정전기 QM/MM 및 MLIP(기계학습 원자간 퍼텐셜) 결합, 그리고 전문 도구와의 명시적 인터페이스가 들어 있습니다.
+BAANDI는 실험적인 오픈소스 Kohn–Sham DFT 엔진입니다. 현재 솔버는 평면파를 사용합니다. 멀티스케일 계획에는 main에 들어간 자기일관 implicit solvation(암시적 용매 모형), 고정 전위(grand-canonical) DFT, 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP, 계획 단계인 평면파/원자궤도 결합 솔버, 그리고 전문 도구와의 명시적 인터페이스가 들어 있습니다.
 
 사람, 스크립트, AI 에이전트가 타입이 정해진 인터페이스를 통해 계산을 실행하고, 지켜보고, 제어하고, 검증할 수 있습니다. 구현된 워크플로와 연구 단계의 구분은 [지금 되는 것](#what-baandi-can-do-today)을 보세요.
 
@@ -34,7 +34,7 @@ Rust로 작성한 모듈형 평면파 DFT 엔진으로, 물리 모형, 수치 �
 
 ### 3. 멀티스케일에 대비한 과학 인터페이스
 
-BAANDI의 [결합 설계](docs/architecture/scientific-coupling.md)는 구조, 밀도, 퍼텐셜, 에너지, 도함수를 다른 방법과 주고받는 방식을 정합니다. 연속체 용매 모형과 고정 전위(grand-canonical) DFT가 처음으로 구현된 트랙이고(ADR 0061과 0062, main에 있음), 정전기 QM/MM과 MLIP 결합은 연구 브랜치에서 개발 중이며, 평면파와 원자궤도를 함께 쓰는 결합 솔버는 별도의 연구 방향으로 남아 있습니다. QM/MM과 기계학습 원자간 퍼텐셜용 인터페이스는 아직 main에 없습니다. BAANDI는 전문적인 분자동역학, 기계학습, 연속체 엔진과 함께 동작하도록 설계되었습니다.
+BAANDI의 [결합 설계](docs/architecture/scientific-coupling.md)는 구조, 밀도, 퍼텐셜, 에너지, 도함수를 다른 방법과 주고받는 방식을 정합니다. 연속체 용매 모형(ADR 0061), 고정 전위 grand-canonical DFT(ADR 0062), 그리고 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP(ADR 0064)이 main에 있으며, 평면파와 원자궤도를 함께 쓰는 결합 솔버는 다음 연구 방향으로 남아 있습니다. BAANDI는 전문적인 분자동역학, 기계학습, 연속체 엔진과 함께 동작하도록 설계되었습니다.
 
 ### 4. 관찰하고 제어할 수 있는, 에이전트 친화적 런타임
 
@@ -48,7 +48,7 @@ BAANDI의 [결합 설계](docs/architecture/scientific-coupling.md)는 구조, �
 | D. 통합 | Python/ASE, MLIP 어댑터, 외부 수치 솔버 |
 | E. 에이전트 도구 | 타입이 정해진 도구, 사용 한도, 감사 로그를 갖춘 얇은 MCP 서버 |
 
-규칙: 단계별 실행과 일괄 실행은 같은 수치 궤적을 유지합니다. 제어는 명시적인 안전한 map 경계에서만 적용되고 감사 기록이 남습니다. 수렴 판정은 엔진만 내립니다. 독립 참조 검증은 기본으로 켜져 있으며 지원되는 출력에 대해서는 끌 수 있습니다. 타입이 정해진 상태, reference 런타임, checkpoint v2, Python/ASE, 호스트 내장형 MCP가 이미 있습니다. 예전의 self-healing(자가 회복) 데모는 legacy 방식의 반복 예산 회복을 보여 주며, reference 런타임은 예산 연장을 거부합니다. MLIP/외부 솔버 통합은 아직 설계 단계입니다.
+규칙: 단계별 실행과 일괄 실행은 같은 수치 궤적을 유지합니다. 제어는 명시적인 안전한 map 경계에서만 적용되고 감사 기록이 남습니다. 수렴 판정은 엔진만 내립니다. 독립 참조 검증은 기본으로 켜져 있으며 지원되는 출력에 대해서는 끌 수 있습니다. 타입이 정해진 상태, reference 런타임, checkpoint v2, Python/ASE, 뺄셈식 QM/MLIP 및 DFT-CES(2) 어댑터(`python/baandi/qmmm.py`), 호스트 내장형 MCP가 이미 있습니다. 예전의 self-healing(자가 회복) 데모는 legacy 방식의 반복 예산 회복을 보여 주며, reference 런타임은 예산 연장을 거부합니다. 더 넓은 외부 MD 및 솔버 통합은 아직 설계 단계입니다.
 
 ## 기술 방향
 
@@ -64,10 +64,11 @@ BAANDI의 [결합 설계](docs/architecture/scientific-coupling.md)는 구조, �
 - 힘, 응력, 고정 셀 이온 완화(BFGS, FIRE, 선택적으로 켜는 전처리 L-BFGS)와 가변 셀 완화
 - 공식 simple-dftd3 라이브러리를 통한 선택적 Grimme DFT-D3 분산 보정
 - 자기일관 implicit solvation(일반화 Poisson, 선형화 Poisson–Boltzmann)과 grand-canonical(고정 전극 전위) DFT
+- 주기적 정전기 QM/MM embedding, DFT-CES(2) 3D 격자 결합(영평균 `electrostatic_potential` `.cube` 내보내기 포함), PBC를 반영하는 아핀 link-atom 사영을 갖춘 뺄셈식 QM/MLIP
 - 응답 및 다체 구성 요소: 많은 밴드의 NSCF, 유전 행렬, ACFDT–RPA 상관 에너지, 국소 궤도 부분공간, Wannier90 파일 교환, 실험적 constrained RPA(cRPA)
-- Quantum ESPRESSO, Yambo, ABINIT와의 비교 검증(아래 결과 참고), 그리고 용매 모형과 grand-canonical 모형의 바탕이 되는 정확한 항등식에 대한 Lean 4 증명
+- Quantum ESPRESSO, Yambo, ABINIT와의 비교 검증(아래 결과 참고), 그리고 용매 모형, grand-canonical 모형, 멀티스케일 embedding 모형의 바탕이 되는 정확한 항등식에 대한 Lean 4 증명
 
-문서화된 한계와 함께 구현된 것: 선택적 Intel MKL, 밴드/DOS와 표준 체적 데이터 출력, 스핀/FD, 힘/응력, 완화, reference 런타임. 연구/설계 방향에는 정전기 QM/MM과 MLIP 결합(Track C, 연구 브랜치), 평면파/원자궤도 혼합 솔버(Track A), 전자 상태 탐색, GPU 백엔드가 있습니다.
+문서화된 한계와 함께 구현된 것: 선택적 Intel MKL, 밴드/DOS와 표준 체적 데이터 출력, 스핀/FD, 힘/응력, 완화, implicit solvation, grand-canonical DFT, QM/MM / DFT-CES(2) embedding, reference 런타임. 연구/설계 방향에는 평면파/원자궤도 혼합 솔버(Track A), 전자 상태 탐색, GPU 백엔드가 있습니다.
 
 현재 지원되는 워크플로와 한계는 docs/INDEX.md와 ADR 0047에 정리되어 있습니다. 날짜가 붙은 근거 자료는 그것을 만든 당시의 구현을 기준으로 남아 있습니다.
 
@@ -79,7 +80,7 @@ BAANDI는 여전히 실험 단계이며, 과학적 결론을 내리려면 독립
 
 - **RPA와 cRPA.** 많은 밴드의 NSCF(R1, [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)), 유전 행렬(R2, [ADR 0054](docs/decisions/0054-response-chi0-conventions.md)), ACFDT–RPA 상관 에너지(R3, [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md))는 dev08에서 Quantum ESPRESSO, Yambo, ABINIT를 실제로 돌린 비교를 거쳐 채택되었습니다(결과는 아래). R4 단계에서는 `baandi subspace`(원자궤도 사영, [ADR 0059](docs/decisions/0059-subspace-atomic-projection.md)), `baandi wannier-export`(Wannier90 파일과 게이지 가져오기, [ADR 0060](docs/decisions/0060-wannier90-file-interface.md)), `baandi crpa`(Madelung q = 0 head를 쓰는 constrained RPA 1차분, [ADR 0063](docs/decisions/0063-crpa-conventions.md))가 추가되었고, Fermi–Dirac 점유의 금속도 지원합니다. QE `projwfc.x`, Wannier90, RESPACK과의 R4 비교와 SrVO3 계산은 아직 진행 중이므로, 외부 코드와 비교한 cRPA 수치는 아직 없습니다.
 - **완화.** 이온 완화의 종료 조건은 원자 힘의 노름이고 FIRE는 ASE 단위를 씁니다([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)). 완화 안에서의 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 전처리 L-BFGS인 `method = "precon_lbfgs"`([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), Proposed)는 dev08 벤치마크 사례 대부분에서 BFGS보다 적은 계산 횟수로 끝났습니다(현황 표 참고). 대칭 시작 검사는 이제 잘린(clipped) 대칭 원자 시작점을 거부하지 않습니다.
-- **Implicit solvation과 grand-canonical DFT(Track B).** 확장형 DFT 프로그램([결정 기록](docs/research/extensible-dft/decision-log.md))은 자기일관 implicit solvation([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29)과 고정 전위 grand-canonical DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30)를 main에 병합했으며, 각각 `formal/` 아래에 Lean 4 증명이 있습니다([형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 정전기 QM/MM, 뺄셈식 QM/MLIP, DFT-CES 결합(Track C)은 2026-11-30에 연구 브랜치에서 시작되었고, 그중 어떤 것도 main에는 없습니다.
+- **Implicit solvation, grand-canonical DFT, QM/MM / DFT-CES(2) embedding(Tracks B and C).** 확장형 DFT 프로그램([결정 기록](docs/research/extensible-dft/decision-log.md))은 자기일관 implicit solvation([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29), 고정 전위 grand-canonical DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30), 그리고 주기적 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP([ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md), 2026-11-30)을 main에 병합했으며, 각각 `formal/` 아래에 Lean 4 증명이 있습니다(공리 검사를 거친 명제 총 80개, [형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 평면파/원자궤도 혼합 기저(Track A)가 그다음입니다.
 - **사용 편의성.** 진입점이 하나입니다. `baandi`는 `input.toml`의 `[task]`가 고른 작업을 실행하고, `progress.jsonl` 스트림을 쓰며, `baandi watch`는 실행 중이거나 끝난 작업을 보여 줍니다([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). 입력에는 간결한 `[structure]` 표를 쓰거나 POSCAR나 extended XYZ 파일을 바로 쓸 수 있습니다. DFT-D3 분산 보정([ADR 0048](docs/decisions/0048-dftd3-dispersion.md))은 선택적 빌드 기능입니다.
 - **속도와 일반성.** 가속된 reference 경로는 이제 k점 메시, 스핀, Fermi–Dirac 계산까지 다룹니다(MPI에서의 k점 풀, 전체 결정 군을 쓰는 점별 k 축소, 더 빠른 힘과 응력, 기본으로 켜진 검증 예측기). 측정된 효과는 [docs/performance/](docs/performance/)와 현황 표를 보세요. Materials Project 캠페인에서 29개 구조를 Quantum ESPRESSO 7.6과 비교했습니다(결과는 아래).
 
@@ -139,6 +140,10 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | [13-strict-oracle](examples/13-strict-oracle/) | 검증용 strict oracle |
 | [14-structure-file](examples/14-structure-file/) | 구조 파일이나 Materials Project id를 입력으로 변환(`baandi-convert`) |
 | [15-poscar-input](examples/15-poscar-input/) | 실행 파일이 직접 읽는 POSCAR, selective dynamics를 완화 제약으로 사용 |
+| [16-implicit-solvation](examples/16-implicit-solvation/) | 암시적 물 속 H2O(일반화 Poisson / VASPsol, ADR 0061) |
+| [17-grand-canonical-dft](examples/17-grand-canonical-dft/) | LPB 수용액 내 고정 화학 퍼텐셜에서의 O2 grand-canonical DFT(ADR 0062) |
+| [18-qmmm-embedding](examples/18-qmmm-embedding/) | 분포(smeared) 및 점 MM 전하를 쓰는 H2O 주기적 정전기 QM/MM(ADR 0064) |
+| [19-dft-ces-and-qmmlip](examples/19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D 격자 결합, 정전기 퍼텐셜 cube 내보내기 및 뺄셈식 QM/MLIP(ADR 0064) |
 
 각 [예제](examples/README.md)에는 명령, 출력 해석 방법,
 측정하지 않은 노트북 실행 시간 추정치가 들어 있습니다. 입력은 CI에서 합성 UPF로
@@ -152,11 +157,11 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI로 지금 할 수 있는 것
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 138de0c4에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 b3f15500에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 2026-11-30 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
 
-**지금 쓸 수 있는 것:** LDA나 PBE로, Gamma 또는 k 메시에서 절연성 주기계의 총에너지, 고유값, 전자 밀도. 재현 가능한 실행: 결과 파일에 해시, 옵션, 에너지 감사가 담깁니다. 비편극 고정 점유 계의 고정 셀 이온 완화(선택적으로 켜는 전처리 L-BFGS 최적화기 포함). 지원되는 비편극 PBE/LDA 영역에서의 implicit 용매 계산과 고정 전위(grand-canonical) 계산. 실험적 응답 워크플로: 많은 밴드의 NSCF, 시험한 설정에서의 유전 상수와 RPA 상관 에너지, Wannier90 파일 교환을 포함한 국소 궤도 사영.
+**지금 쓸 수 있는 것:** LDA나 PBE로, Gamma 또는 k 메시에서 절연성 주기계의 총에너지, 고유값, 전자 밀도. 재현 가능한 실행: 결과 파일에 해시, 옵션, 에너지 감사가 담깁니다. 비편극 고정 점유 계의 고정 셀 이온 완화(선택적으로 켜는 전처리 L-BFGS 최적화기 포함). 지원되는 비편극 PBE/LDA 영역에서의 implicit 용매, 고정 전위(grand-canonical), 정전기 QM/MM, DFT-CES(2) 계산. 실험적 응답 워크플로: 많은 밴드의 NSCF, 시험한 설정에서의 유전 상수와 RPA 상관 에너지, Wannier90 파일 교환을 포함한 국소 궤도 사영.
 
 **아직 안 되는 것:** 검증된 자성·금속 재료 정확도, 강상관 전이금속 산화물을 위한 DFT+U. cRPA U/J 값은 실험 단계이며 아직 다른 코드와 비교하지 않았습니다. 스핀, NLCC, Fermi-Dirac 옵션은 아래와 같이 검증이 제한적입니다. CLI에서의 스핀 편극 또는 유한 온도 완화, DFT+U 힘, 분자동역학, 포논, 하이브리드 범함수.
 
@@ -198,6 +203,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 물리 | 응력과 압력 | 검증된 standard 상태(기본. 응력 입력의 기본값은 5e-11 Ha, 잠정) 또는 strict 상태에서의 NC 고정 기저 변형 도함수. ASE 변형 검사와 별도의 Pulay 추정. 실제 Si/MgO 재료 응력은 판단 불가, QE와의 비교는 대기 중. [근거](tests/reference/stress/validation.json). |
 | 물리 | 고정 셀 이온 완화 | BFGS(기본), FIRE, 직교좌표 제약을 reference SCF와 실시간 warm seed로 수행합니다. 종료 조건은 원자 힘 노름이고([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 `method = "precon_lbfgs"`(결합 그래프 모형 Hessian을 쓰는 전처리 L-BFGS, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), 상태 Proposed): 2026-11-29의 dev08 실행에서 Si8 변형들, Si8AlP, 물 분자, 63원자 Si:Al/P 빈자리 셀에서 0.02 eV/A에 도달하는 데 기본 BFGS 대비 0.23-0.67x의 계산 횟수가 필요했고, 흔든 MgO8에서는 같은 횟수였습니다. 벽시계 시간은 MgO8을 빼면 계산 횟수를 따라갔습니다(실행당 코어 하나, 63원자 셀은 실행당 4 스레드). 이는 적은 사례 집합이며 일반적인 속도 향상 주장이 아닙니다. 최적화기 재개는 최적화기 상태를 복원하지만 reference 궤도 seed가 없어서, 새 원자 시작 대체 경로를 기록합니다. CLI 스핀/FD 완화는 여전히 불가합니다. Gamma만 쓴 MgO는 벌크 자격 검증이 아니며, QE와의 비교는 대기 중. [근거](tests/reference/relaxation/manifest.json); [전처리 L-BFGS 실행](tests/reference/relax-precon/dev08-2026-11-29/). |
 | 물리 | 셀 완화 | 가변 셀 완화는 Miller/FFT 지원 범위를 고정한 reference 드라이버를 쓰고, 마지막에 명목 cutoff로 다시 짓습니다. 예전의 합성/등방 Si/MgO 재구성+다듬기 근거는 원래 드라이버 기준으로 남아 있습니다. gen19는 reference/legacy 격자 차이 6.3e-8 Bohr와 압력 차이 2.3e-9 Ha/Bohr^3를 보고합니다. 이동 메시에서의 전체 텐서 대칭과 cutoff 수렴은 아직 확립되지 않았습니다. QE와의 비교는 대기 중. [예전 근거](tests/reference/relaxation/cell/validation.json); [gen19 전달 자료와 한계](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
+| 멀티스케일 | 정전기 QM/MM, DFT-CES(2) 3D 격자 결합 및 뺄셈식 QM/MLIP(Track C) | 선택적 `[embedding]` 입력(정확한 주기적 QM-MM Ewald 교차합을 쓰는 점 및 Gaussian 분포(smeared) MM 전하, 또는 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 격자와 영평균 `electrostatic_potential` `.cube` 내보내기), PBC를 반영하는 아핀 link-atom 사영을 갖춘 Python `SubtractiveQMMM`과 `DftCesDriver`. [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)에서 채택되어 2026-11-30에 main에 병합되었습니다. `[embedding]`이 없으면 순수 평면파 실행과 비트 단위로 결과가 같습니다(PseudoDojo PBE H2O |dE|=0, max|dF|=0). 실제 PseudoDojo PBE H2O에서 중심 유한 차분과 대조해 확인했고(QM 힘 오차 7.0e-7 Ha/Bohr, 분포/점 MM 힘 오차 7.2e-9 및 5.7e-9 Ha/Bohr, DFT-CES(2) QM 힘 오차 6.3e-7 Ha/Bohr, MPI 1 대 4 rank 차이 6.6e-13 Ha 이내), 21개의 Lean 4 증명이 있습니다(용매 모형, grand-canonical, cRPA, embedding 전체에서 공리 검사를 거친 명제 총 80개). 용매 모형, grand-canonical, symmetry!=off, 응력, strict-oracle 경로에서는 거부되며, 다른 QM/MM이나 DFT-CES 코드와의 비교는 아직 없습니다. |
 
 ### 지금 만들고 있는 것
 
@@ -206,7 +212,6 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 사용 편의성 | 구조 및 입력 가져오기, Materials Project 조회, 라이선스와 해시 검사를 하는 의사퍼텐셜 내려받기, 안내형 또는 자연어 방식 CLI | `baandi-convert`(워크스테이션 쪽, ASE로 확인)는 구조 파일이나 Materials Project id를 입력으로 바꿉니다([예제 14](examples/14-structure-file/)). 진입점 하나인 `baandi`가 `input.toml`의 `[task]`가 고른 작업을 실행합니다([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). 실행 파일은 간결한 `[structure]` 표와 POSCAR나 extended XYZ 파일을 직접 읽고, selective dynamics를 완화 제약으로 씁니다([예제 15](examples/15-poscar-input/)). 모든 작업은 `baandi watch`가 실시간으로 보여 주는 `progress.jsonl` 스트림을 씁니다. 의사퍼텐셜 내려받기와 안내형 또는 자연어 CLI는 아직 설계 중입니다. |
 | 기반 시설 | 일반 벤치마크 및 견고성 모음(실리콘 전용이 아님) | 여러 셀 모양, 밴드 수, 의사퍼텐셜에서 속도와 기본값을 판단하는 데 씁니다. |
 | 응답 | cRPA 차폐 상호작용 파라미터 | 실험적 `crpa` 워크플로, 1차분([ADR 0063](docs/decisions/0063-crpa-conventions.md)): constrained chi0(weighted, band 또는 none), 기본값인 Madelung q = 0 head, Kanamori 및 Hubbard 축약을 포함한 bare/screened U/V 텐서. 원자궤도 또는 Wannier90 부분공간에서, 절연체와 Fermi-Dirac 금속에 대해 동작합니다. 해석적 oracle과 내부 oracle로만 확인했습니다([cRPA 근거](tests/reference/response/crpa/README.md)). RESPACK 비교와 SrVO3 계산은 대기 중입니다. 아직 DFT+U용 검증된 U/J로 쓸 수 없습니다. [RPA/cRPA 로드맵](docs/roadmap/rpa-crpa-plan.md)을 보세요. |
-| 멀티스케일 | 정전기 QM/MM, 뺄셈식 QM/MLIP, DFT-CES 결합(Track C) | Phase B2 이후 2026-11-30에 착수 승인([결정 D-019](docs/research/extensible-dft/decision-log.md)). 개발은 연구 브랜치 `research/track-c-qmmm-mlip-ces`에서 진행되며, 그중 어떤 것도 main에 없습니다. 평면파/원자궤도 혼합 기저(Track A)는 Track C 다음입니다. |
 
 ### 계획 단계, 아직 없음
 
@@ -215,7 +220,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 물리 | DFT+U, meta-GGA, 하이브리드 범함수 | 로드맵과 검증 oracle은 docs/research/xc-and-manybody-roadmap.md에 있습니다. |
 | 방법 | 전자 상태 지형 탐색: 여러 자기일관 해, 상태 비교, 갈래 추적 | 설계는 docs/roadmap/esle.md에 있으며, 기본 기능이 완성된 뒤에 시작합니다. |
 | 기저 | 평면파와 원자궤도 혼합(PW+AO) 솔버 | 결합 변분 솔버는 [계획 단계](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28)입니다. 원자궤도 사영은 평면파 해 위에서 동작하며 SCF 기저를 바꾸지 않습니다. |
-| 방법 | 외부 환경과 멀티스케일 결합 | Implicit solvation과 고정 전위 DFT는 main에 있습니다(위 참고). 그 밖의 정전기 embedding, QM/MM, MLIP 결합, 명시적 용매, 외부 장은 [설계 방향](docs/architecture/scientific-coupling.md)입니다. |
+| 방법 | 외부 환경과 멀티스케일 결합 | Implicit solvation, 고정 전위 DFT, 주기적 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP는 main에 있습니다(위 참고). 그 밖의 명시적 용매 MD 결합과 외부 장은 [설계 방향](docs/architecture/scientific-coupling.md)으로 남아 있습니다. |
 | 속도 | GPU 백엔드 | GPU는 구현 없이 설계 주제로 남아 있습니다. |
 | 물리 | 분자동역학과 포논 | 계획 단계이며 아직 없습니다. |
 
@@ -585,7 +590,7 @@ BAANDI는 **Rust**로 작성되었습니다. 개발과 검증은 Apple Silicon�
 
 구현은 독립적으로 개발됩니다. 기존 코드는 검증을 위한 과학적 참조로 쓰며, 그 소스는 복사하지 않고, 의사퍼텐셜 파일은 저장소에 포함되지 않습니다.
 
-새로운 물리 정식화는 형식적으로도 확인합니다. Mathlib을 쓰는 Lean 4로 implicit solvation 모형과 grand-canonical 모형의 정확한 항등식(변분 도함수, 연산자 양정치성, 부호 및 극한 경우 규칙)을 증명하고, 각 증명의 가정이 Rust 코드의 어디에 해당하는지 대응표를 둡니다([형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 증명은 수치적 유한 차분 검사와 참조 코드 비교를 보완할 뿐, 결코 대신하지 않습니다.
+새로운 물리 정식화는 형식적으로도 확인합니다. Mathlib을 쓰는 Lean 4로 implicit solvation 모형, grand-canonical 모형, 멀티스케일 embedding 모형의 정확한 항등식(변분 도함수, 연산자 양정치성, 운동량 보존, 부호 및 극한 경우 규칙)을 증명하고, 각 증명의 가정이 Rust 코드의 어디에 해당하는지 대응표를 둡니다([형식 검증 지도](docs/research/extensible-dft/formal-verification-map.md)). 증명은 수치적 유한 차분 검사와 참조 코드 비교를 보완할 뿐, 결코 대신하지 않습니다.
 
 ## AI 지원 개발
 
@@ -606,8 +611,8 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 3. 관찰하고 제어할 수 있는 런타임: 단계별 SCF, 이벤트, 체크포인트/재시작, 안전한 정책 변경, SCF 진단, self-healing 시연(문서화된 한계와 함께 구현됨).
 4. 에이전트 및 생태계 인터페이스: MCP 서버, Python/ASE, 외부 수치 솔버 계약(MCP와 Python/ASE는 구현됨, 외부 솔버 계약은 설계 단계).
 5. 물리 기능을 넓히고 에너지, 힘, 응력을 검증하기(힘, 응력, 완화, DFT-D3, RPA 구현됨. cRPA 파라미터를 쓰는 DFT+U는 진행 중. 힘과 응력의 QE 비교는 대기 중).
-6. 체계적인 전자 상태 탐색과 외부 물리 환경과의 결합(implicit solvation과 grand-canonical DFT는 main에 있음. QM/MM과 MLIP 결합은 연구 브랜치에 있음. 상태 탐색은 시작 전).
-7. 고급 수치 방법과 가속 백엔드(평면파/원자궤도 혼합 솔버는 Track C 다음으로 계획. GPU는 설계 주제).
+6. 체계적인 전자 상태 탐색과 외부 물리 환경과의 결합(implicit solvation, grand-canonical DFT, 정전기 QM/MM, DFT-CES(2), 뺄셈식 QM/MLIP는 main에 있음. 상태 탐색은 시작 전).
+7. 고급 수치 방법과 가속 백엔드(평면파/원자궤도 혼합 솔버는 다음으로 계획. GPU는 설계 주제).
 
 순서는 탐색적이며 구현과 과학적 요구에 따라 바뀔 수 있습니다. 자세한 계획: [docs/roadmap/](docs/roadmap/).
 

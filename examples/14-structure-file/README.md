@@ -17,16 +17,19 @@ Step 1, on a workstation with ASE (`pip install ase`, or
 ```sh
 mkdir -p target/tmp/examples/14-structure-file
 python3 python/baandi-convert/baandi_convert.py examples/14-structure-file/Si.cif \
-  --skeleton -o target/tmp/examples/14-structure-file/converted.toml
+  --compact --skeleton -o target/tmp/examples/14-structure-file/converted.toml
 ```
 
 [`Si.cif`](Si.cif) is a hand-written P 1 cell of conventional diamond Si
-(a = 5.43 Å, eight sites, occupancy 1). The converter writes the lattice rows
-and fractional positions with 17 significant digits, a `[system.provenance]`
-table (source path, SHA-256, format, reader and version, conversion time) and,
-with `--skeleton`, placeholder `[pseudopotentials]`, `[basis]`, `[xc]` and
-`[scf]` sections. [`input.toml`](input.toml) is that result with the UPF name
-filled in (its header says how the committed copy was made). Partial
+(a = 5.43 Å, eight sites, occupancy 1). With `--compact` the converter writes
+a `[structure]` table with the lattice rows and one atom per line, numbers with
+17 significant digits, a `[structure.provenance]` table (source path, SHA-256,
+format, reader and version, conversion time) and, with `--skeleton`, placeholder `[pseudopotentials]`, `[basis]`, `[xc]` and
+`[scf]` sections. Without `--compact` it writes the same numbers as the
+explicit `[system]` block with `[system.provenance]` and one `[[system.atoms]]`
+table per site; both forms give the same structure bit for bit.
+[`input.toml`](input.toml) is the compact result with the UPF name filled in
+(its header says how the committed copy was made). Partial
 occupancies, overlapping sites, missing cells and non-periodic files are
 rejected with a message instead of being guessed.
 

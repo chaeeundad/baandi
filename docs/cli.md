@@ -14,7 +14,9 @@ See [ADR 0047](decisions/0047-reference-driver-single-path.md) for the accepted
 contract and [UPF support](upf-support.md) for parser/functional restrictions.
 PAW and ultrasoft inputs reject. No pseudopotentials are shipped in the repository.
 
-Use the schema in [si_lda.toml](../examples/si_lda.toml). Each input
+Use the schema in [si_lda.toml](../examples/si_lda.toml), the reference input
+of the explicit `[system]` form (the other examples use the compact
+`[structure]` form below). Each input
 `system.lattice_vectors` row is a vector; it is transposed to matrix columns
 internally. `lattice_unit` is `bohr` or `angstrom`. Atoms have a species label
 and fractional coordinates. Relative pseudopotential paths resolve against the
@@ -686,7 +688,10 @@ and unary minus binds tighter than power (`-2^2 = 4`). Nonfinite results fail.
 For quantity expressions, separate the final unit token with whitespace:
 `"0.5*30 Ry"`, `"5.43/2 Angstrom"`. Legacy `"30Ry"` still works.
 See [ADR 0014](decisions/0014-expression-inputs.md) for the evaluator contract and
-[si_lda_expr.toml](../examples/si_lda_expr.toml) for a complete template.
+[si_lda_expr.toml](../examples/si_lda_expr.toml) for a complete template (compact
+`[structure]` form: lattice strings such as `"5.43/2"` and unquoted `1/4` in the
+atom lines; `results.json` records them under `structure.lattice[i][j]` and
+`structure.atoms line N coordinate M`).
 
 ```sh
 dft-cli eval 'atan(0.5*pi)'

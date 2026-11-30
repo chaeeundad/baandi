@@ -1,0 +1,36 @@
+ &control
+    calculation = 'scf'
+    prefix = 'SrVO3'
+    pseudo_dir = './PP/'
+    outdir = './tmp/'
+ /
+ &system
+    ibrav = 0
+    nat = 5
+    ntyp = 3
+    ecutwfc = 60.0
+    occupations = 'smearing'
+    smearing = 'fermi-dirac'
+    degauss = 0.005
+    nbnd = 60
+ /
+ &electrons
+    conv_thr = 1.0d-10
+    diago_full_acc = .true.
+ /
+ATOMIC_SPECIES
+ Sr 87.62  Sr.upf
+ V  50.942 V.upf
+ O  15.999 O.upf
+CELL_PARAMETERS angstrom
+ 3.84 0.00 0.00
+ 0.00 3.84 0.00
+ 0.00 0.00 3.84
+ATOMIC_POSITIONS crystal
+ Sr 0.0 0.0 0.0
+ V  0.5 0.5 0.5
+ O  0.5 0.5 0.0
+ O  0.5 0.0 0.5
+ O  0.0 0.5 0.5
+K_POINTS automatic
+ 4 4 4 0 0 0

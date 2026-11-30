@@ -262,7 +262,7 @@ struct Pending {
 }
 enum Mutation {
     Noop,
-    Policy(BoundaryPolicy),
+    Policy(Box<BoundaryPolicy>),
     Mode(BoundaryMode),
     State(RuntimeState),
 }
@@ -787,10 +787,10 @@ impl Runtime {
                 reset = prepared.resets_history();
                 after.policy_revision =
                     self.revision.checked_add(1).ok_or(ControlError::Capacity)?;
-                Mutation::Policy(
+                Mutation::Policy(Box::new(
                     self.session
                         .prepare_boundary_policy(changes, self.config.tolerance_floors)?,
-                )
+                ))
             }
             ControlAction::SwitchMode(mode) => {
                 after.mode = *mode;
@@ -888,7 +888,7 @@ impl Runtime {
         match mutation {
             Mutation::Noop => {}
             Mutation::Policy(prepared) => {
-                self.session.commit_boundary_policy(prepared);
+                self.session.commit_boundary_policy(*prepared);
                 self.last_policy_iteration = Some(after.iteration);
             }
             Mutation::Mode(prepared) => {

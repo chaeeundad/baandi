@@ -358,6 +358,9 @@ async fn solve_continuation(
     comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
 ) -> Result<Delivered, ScfError> {
+    if input.options.mixed_basis.is_some() {
+        crate::mixed_basis::validate_request(&input, &request)?;
+    }
     if input.options.embedding.is_some() && request.symmetry.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
@@ -454,6 +457,9 @@ async fn run_request<K: dft_mpi::Collective>(
     owned_comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
 ) -> Result<Run, ScfError> {
+    if input.options.mixed_basis.is_some() {
+        return crate::mixed_basis::run_request(input, request, comm).await;
+    }
     let points = request
         .symmetry
         .as_ref()

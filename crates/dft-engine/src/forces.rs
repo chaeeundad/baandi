@@ -131,6 +131,7 @@ pub struct ForceResult {
     pub solvation: Option<Vec<[f64; 3]>>,
     pub embedding: Option<Vec<[f64; 3]>>,
     pub mm_forces: Option<Vec<[f64; 3]>>,
+    pub pulay: Option<Vec<[f64; 3]>>,
     pub net_force: [f64; 3],
     pub maximum_absolute_component: f64,
     pub elapsed: std::time::Duration,
@@ -312,6 +313,9 @@ pub(crate) struct Validated {
 }
 
 pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
+    if state.options.mixed_basis.is_some() {
+        return crate::mixed_basis::forces(state);
+    }
     let start = std::time::Instant::now();
     let validated = validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];
@@ -620,6 +624,37 @@ pub(crate) fn assemble(
     timings: Vec<(&'static str, f64)>,
     start: std::time::Instant,
 ) -> Result<ForceResult, ScfError> {
+    assemble_with_pulay(
+        validated,
+        ewald,
+        local,
+        nonlocal,
+        core,
+        solvation,
+        embedding,
+        mm_forces,
+        None,
+        band_passes,
+        timings,
+        start,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assemble_with_pulay(
+    validated: Validated,
+    ewald: Vec<[f64; 3]>,
+    local: Vec<[f64; 3]>,
+    nonlocal: Vec<[f64; 3]>,
+    core: Vec<[f64; 3]>,
+    solvation: Option<Vec<[f64; 3]>>,
+    embedding: Option<Vec<[f64; 3]>>,
+    mm_forces: Option<Vec<[f64; 3]>>,
+    pulay: Option<Vec<[f64; 3]>>,
+    band_passes: usize,
+    timings: Vec<(&'static str, f64)>,
+    start: std::time::Instant,
+) -> Result<ForceResult, ScfError> {
     let Validated {
         verification,
         ledger,
@@ -635,6 +670,11 @@ pub(crate) fn assemble(
     {
         return Err(ScfError::InvalidInput("forces.embedding: atom count"));
     }
+    if let Some(p) = &pulay
+        && p.len() != ewald.len()
+    {
+        return Err(ScfError::InvalidInput("forces.pulay: atom count"));
+    }
     if let Some(mm) = &mm_forces
         && mm.iter().flatten().any(|f| !f.is_finite())
     {
@@ -649,6 +689,9 @@ pub(crate) fn assemble(
                 }
                 if let Some(emb) = &embedding {
                     total += emb[i][a];
+                }
+                if let Some(p) = &pulay {
+                    total += p[i][a];
                 }
                 total
             })
@@ -675,6 +718,7 @@ pub(crate) fn assemble(
         solvation,
         embedding,
         mm_forces,
+        pulay,
         net_force,
         maximum_absolute_component,
         elapsed: start.elapsed(),
@@ -1414,6 +1458,19 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             force_available: true,
             stress_available: false,
             reason: "stationary grand potential at fixed mu_e, T",
+        });
+    }
+    if state.options.mixed_basis.is_some() {
+        ledger.push(DerivativeEntry {
+            term_id: "pulay",
+            owner: "physics::mixed_basis",
+            active: true,
+            energy_ha: None,
+            included_in: "audit_only",
+            dependencies: Vec::new(),
+            force_available: true,
+            stress_available: false,
+            reason: "analytic mixed-basis Pulay force for atom-centered AO complement",
         });
     }
     require_complete(&ledger).map_err(ScfError::Numerical)?;

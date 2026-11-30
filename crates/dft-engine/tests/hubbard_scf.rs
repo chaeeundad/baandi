@@ -171,6 +171,77 @@ fn model(u_ha: f64, projector: ProjectorKind, mixing: HubbardMixing) -> HubbardM
             .collect(),
     }
 }
+
+/// Exercise the public engine facade with a neutral, nonmagnetic FD policy.
+/// Each model alone converges; their composition rejects before either solver.
+#[test]
+fn neutral_fd_model_composition_engine_api() {
+    use dft_engine::refscf::api::{Request, solve};
+    let cell = Cell::from_user_rows_bohr([[7.6, 0., 0.], [0., 7.6, 0.], [0., 0., 7.6]]).unwrap();
+    let atoms = [Atom::new("O", [0.13, 0.21, 0.32])];
+    let pp = dataset("H", 2., 1.5, &[(0, 1., 0.1)], &[("1S", 0, 2., 0.5)]);
+    let potentials = [SpeciesPotential {
+        label: "O",
+        potential: &pp,
+    }];
+    for (h, m) in [(true, true), (true, false), (false, true)] {
+        let opts = ScfOptions {
+            cutoff_hartree: 5.,
+            functional: Functional::LdaPw,
+            bands: Some(8),
+            max_iterations: 120,
+            verification: Verification::FixedPoint,
+            gamma_real: GammaReal::Off,
+            standard: Some(StandardProfile { threshold_ha: 5e-9 }),
+            hubbard: h.then(|| {
+                Box::new(HubbardModel {
+                    shells: vec![HubbardShell {
+                        species: "O".into(),
+                        channel: 0,
+                        u_ha: 0.05,
+                        j_ha: 0.,
+                    }],
+                    ..HubbardModel::default()
+                })
+            }),
+            mixed_basis: m.then(|| Box::new(dft_engine::MixedBasisConfig::new(6.))),
+            ..ScfOptions::default()
+        };
+        let input = StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &potentials,
+            options: &opts,
+        };
+        let mut request = Request::new(Profile::default(), gamma());
+        request.policy = Some(Policy::FermiDirac {
+            theta_ha: 0.01,
+            band_cap: 8,
+        });
+        let result = solve(input, request);
+        if h && m {
+            let error = result.err().expect("combined models must not run");
+            assert!(
+                error
+                    .to_string()
+                    .contains("mixed_basis cannot be combined with hubbard"),
+                "{error}"
+            );
+        } else {
+            let run = result
+                .expect("single-model neutral FD run must succeed")
+                .run
+                .into_electronic()
+                .expect("FD delivery");
+            assert!(run.converged, "hubbard={h}, mixed_basis={m}");
+            assert_eq!(run.channel_electrons.len(), 1);
+            assert!((run.channel_electrons[0] - 2.).abs() < 1e-10);
+            assert_eq!(run.moment_mu_b, 0.);
+            assert_eq!(run.hubbard.is_some(), h);
+            assert_eq!(run.mixed_basis.is_some(), m);
+        }
+    }
+}
 fn options(hubbard: Option<HubbardModel>, magnetization: bool) -> ScfOptions {
     ScfOptions {
         cutoff_hartree: 5.,

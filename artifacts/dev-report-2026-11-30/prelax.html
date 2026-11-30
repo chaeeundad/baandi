@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:viewport-fit-sides" content="cover"><title>PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058) and relax stop rules (ADR 0056, 0057)</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap"><style>:root{--bg:#f6f7f9;--panel:#fff;--fg:#17202b;--muted:#5a6675;--line:#d9dee5;--accent:#1f5fae;--chip:#e9eef5;--f-d:"Space Grotesk",system-ui,sans-serif;--f-b:"IBM Plex Sans",system-ui,sans-serif;--f-m:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;--accent:#78aef0;--chip:#223042;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161d;--panel:#18202a;--fg:#e4e9ef;--muted:#9aa6b4;--line:#2c3744;--accent:#78aef0;--chip:#223042;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-b);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem;margin:0}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:1.4rem}
+h1,h2{font-family:var(--f-d);text-wrap:balance;margin:0}h1{font-size:1.6rem;line-height:1.2}h2{font-size:1.15rem}
+p{margin:0;max-width:72ch}a{color:var(--accent)}
+.eyebrow{font:500 .75rem var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-block;font:500 .75rem var(--f-m);padding:.15rem .5rem;border-radius:999px;background:var(--chip)}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}
+code,.m{font-family:var(--f-m);font-size:.83rem;overflow-wrap:anywhere}
+td input{width:1.1rem;height:1.1rem}
+ol{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.35rem}
+</style></head><body><main><a href="../">All items</a>
+<span class="eyebrow">BAANDI · verification sheet · 2026-11-30</span><h1>PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058) and relax stop rules (ADR 0056, 0057)</h1>
+<p><span class="chip">merged</span> &nbsp; ADR 0056 · ADR 0057 · ADR 0058</p><p>Opt-in method = 'precon_lbfgs'; stop rule on the force norm; SCF threshold tied to the force tolerance.</p>
+<h2>What to verify</h2><div class="tbl"><table><tr><th>OK</th><th>Claim</th><th>Recorded evidence</th><th>How to check</th></tr><tr><td><input type="checkbox" id="c0" aria-label="verified"></td><td>Fewer evaluations than BFGS to 0.02 eV/A</td><td>Si8 0.34-0.53x, Si8AlP 0.40x, H2O 0.67x, MgO8 1.00x, 63-atom cells 0.23-0.24x</td><td><code>tests/reference/relax-precon/dev08-2026-11-29/</code></td></tr><tr><td><input type="checkbox" id="c1" aria-label="verified"></td><td>Limits</td><td>small case set, not a general speed claim; spin/FD relax unavailable</td><td><code>README</code></td></tr></table></div>
+<p class="eyebrow">Tick boxes are for your own reading only and are not saved.</p></main></body></html>

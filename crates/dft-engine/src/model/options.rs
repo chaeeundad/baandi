@@ -158,6 +158,10 @@ pub struct ScfOptions {
     /// Site-resolved collinear starting magnetization per species label,
     /// `mu in [-1, 1]` (design 7.5). `None`: the global moment seed as before.
     pub starting_magnetization: Option<Box<Vec<(String, f64)>>>,
+    /// Optional Track A joint variational PW + AO mixed-basis solver configuration
+    /// (ADR 0065). Boxed to keep `ScfOptions` compact; `None` keeps pure-PW
+    /// execution bit-identical with zero allocations or extra FFTs.
+    pub mixed_basis: Option<Box<dft_physics::mixed_basis::MixedBasisConfig>>,
 }
 impl ScfOptions {
     pub(crate) fn basis(
@@ -249,6 +253,7 @@ impl ScfOptions {
             embedding: None,
             hubbard: None,
             starting_magnetization: None,
+            mixed_basis: None,
         }
     }
     /// Host default that mirrors the reference switch of the CLI:

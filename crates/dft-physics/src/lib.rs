@@ -79,6 +79,7 @@ fn orbitals(
 mod tests;
 
 pub mod embedding;
+pub mod mixed_basis;
 pub mod occupations;
 pub mod pbe_pw92;
 pub mod solvation;

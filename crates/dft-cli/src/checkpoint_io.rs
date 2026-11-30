@@ -215,6 +215,15 @@ pub fn encode(checkpoint: &Checkpoint) -> Result<Vec<u8>, Error> {
             "checkpoint v1 cannot preserve electrostatic embedding configuration",
         ));
     }
+    if checkpoint
+        .continuation
+        .as_ref()
+        .is_some_and(|c| c.options.mixed_basis.is_some())
+    {
+        return Err(invalid(
+            "checkpoint v1 cannot preserve mixed_basis configuration",
+        ));
+    }
     if checkpoint.continuation.as_ref().is_some_and(|c| {
         c.options.spectral_guard == dft_engine::SpectralGuard::Final
             || c.options.locking != dft_engine::Locking::Off
@@ -769,7 +778,7 @@ wire_struct!(ScfOptions, WScfOptions {
     seed: u64,
     divergence_factor: f64,
     divergence_patience: usize,
-} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, });
+} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, mixed_basis: None, });
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum WSolverChoice {
@@ -1937,6 +1946,11 @@ fn context(
             "checkpoint.embedding: v1 cannot preserve or resume electrostatic embedding configuration; use Classic run or v2 checkpoint",
         ));
     }
+    if config.mixed_basis.is_some() {
+        return Err(invalid(
+            "checkpoint.mixed_basis: checkpoint save/resume is not supported with [mixed_basis] in Phase 1 (ADR 0065)",
+        ));
+    }
     let cell = config.cell()?;
     let atoms: Vec<_> = config
         .system
@@ -2672,6 +2686,11 @@ impl ReferenceContext {
         config.validate()?;
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
+        if config.mixed_basis.is_some() {
+            return Err(invalid(
+                "checkpoint.mixed_basis: checkpoint save/resume is not supported with [mixed_basis] in Phase 1 (ADR 0065)",
+            ));
+        }
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {

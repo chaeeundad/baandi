@@ -90,6 +90,9 @@ pub struct Config {
     pub embedding: Option<Embedding>,
     /// DFT+U (ADR 0066, `crate::hubbard_out`); absent = no Hubbard code runs.
     pub hubbard: Option<crate::hubbard_out::HubbardInput>,
+    /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
+    /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
+    pub mixed_basis: Option<MixedBasis>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
     #[serde(default)]
@@ -1339,6 +1342,156 @@ impl Config {
     }
 }
 
+/// Analytic Gaussian shell specification for `[mixed_basis]` when
+/// `enrichment = "contracted_gaussian"` (ADR 0065).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GaussianShellConfig {
+    pub species: String,
+    pub l: usize,
+    pub alpha_bohr_inv2: f64,
+}
+
+/// Opt-in Track A PW + AO mixed-basis solver configuration (`[mixed_basis]`,
+/// ADR 0065). Absent = pure-PW execution with zero overhead.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MixedBasis {
+    pub ecutaug_ry: f64,
+    pub enrichment: Option<String>,
+    pub overlap_threshold: Option<f64>,
+    pub truncation_force_policy: Option<String>,
+    pub dense_solver_max_dim: Option<usize>,
+    pub species: Option<Vec<String>>,
+    pub gaussian_shells: Option<Vec<GaussianShellConfig>>,
+}
+
+impl MixedBasis {
+    pub fn validate(&self, ecutwfc_ry: f64) -> Result<(), String> {
+        self.to_engine_config(ecutwfc_ry).map(|_| ())
+    }
+
+    pub fn to_engine_config(
+        &self,
+        ecutwfc_ry: f64,
+    ) -> Result<dft_engine::MixedBasisConfig, String> {
+        if !ecutwfc_ry.is_finite() || ecutwfc_ry <= 0.0 {
+            return Err("basis.ecutwfc_ry must be finite and positive".into());
+        }
+        if !self.ecutaug_ry.is_finite() || self.ecutaug_ry <= ecutwfc_ry {
+            return Err(format!(
+                "ecutaug_ry ({}) must be finite and strictly greater than basis.ecutwfc_ry ({})",
+                self.ecutaug_ry, ecutwfc_ry
+            ));
+        }
+        let enrichment = match self.enrichment.as_deref().unwrap_or("pswfc") {
+            "pswfc" => {
+                if self.gaussian_shells.is_some() {
+                    return Err(
+                        "gaussian_shells is only allowed when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                dft_engine::AoEnrichmentMode::Pswfc
+            }
+            "pswfc_radial_deriv" => {
+                if self.gaussian_shells.is_some() {
+                    return Err(
+                        "gaussian_shells is only allowed when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                dft_engine::AoEnrichmentMode::PswfcRadialDeriv
+            }
+            "contracted_gaussian" => {
+                let Some(shells) = &self.gaussian_shells else {
+                    return Err(
+                        "gaussian_shells is required and must be non-empty when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                };
+                if shells.is_empty() {
+                    return Err(
+                        "gaussian_shells must be non-empty when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                let specs = shells
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, s)| {
+                        if s.species.trim().is_empty() {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].species must be non-empty"
+                            ));
+                        }
+                        if s.l > 3 {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].l ({}) exceeds maximum supported l=3",
+                                s.l
+                            ));
+                        }
+                        if !s.alpha_bohr_inv2.is_finite() || s.alpha_bohr_inv2 <= 0.0 {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].alpha_bohr_inv2 ({}) must be finite and positive",
+                                s.alpha_bohr_inv2
+                            ));
+                        }
+                        Ok(dft_engine::GaussianShellSpec {
+                            species: s.species.clone(),
+                            l: s.l,
+                            alpha_bohr_inv2: s.alpha_bohr_inv2,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                dft_engine::AoEnrichmentMode::ContractedGaussian(specs)
+            }
+            other => {
+                return Err(format!(
+                    "unknown enrichment {other:?}; expected \"pswfc\", \"pswfc_radial_deriv\", or \"contracted_gaussian\""
+                ));
+            }
+        };
+        let overlap_threshold = self.overlap_threshold.unwrap_or(1e-10);
+        if !overlap_threshold.is_finite() || overlap_threshold <= 0.0 || overlap_threshold >= 1.0 {
+            return Err(format!(
+                "overlap_threshold ({overlap_threshold}) must be finite and in (0, 1)"
+            ));
+        }
+        let truncation_force_policy = match self
+            .truncation_force_policy
+            .as_deref()
+            .unwrap_or("fail_closed")
+        {
+            "fail_closed" => dft_engine::TruncationForcePolicy::FailClosed,
+            "exact_daleckii_krein" => dft_engine::TruncationForcePolicy::ExactDaleckiiKrein,
+            other => {
+                return Err(format!(
+                    "unknown truncation_force_policy {other:?}; expected \"fail_closed\" or \"exact_daleckii_krein\""
+                ));
+            }
+        };
+        let dense_solver_max_dim = self.dense_solver_max_dim.unwrap_or(768);
+        if let Some(species) = &self.species {
+            for (idx, sp) in species.iter().enumerate() {
+                if sp.trim().is_empty() {
+                    return Err(format!("species[{idx}] must be non-empty"));
+                }
+            }
+        }
+        let cfg = dft_engine::MixedBasisConfig {
+            ecut_aug_ha: self.ecutaug_ry * 0.5,
+            enrichment,
+            overlap_threshold,
+            truncation_force_policy,
+            dense_solver_max_dim,
+            species_filter: self.species.clone(),
+        };
+        cfg.validate(ecutwfc_ry * 0.5).map_err(|e| e.to_string())?;
+        Ok(cfg)
+    }
+}
+
 /// Output paths resolve against the process working directory.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1901,6 +2054,10 @@ impl Config {
             e.validate()
                 .map_err(|err| ConfigError::Invalid(format!("embedding: {err}")))?;
         }
+        if let Some(m) = &self.mixed_basis {
+            m.validate(self.basis.ecutwfc_ry)
+                .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
+        }
         self.validate_hubbard()?;
         Ok(())
     }
@@ -1941,6 +2098,9 @@ impl Config {
         let Some(h) = &self.hubbard else {
             return Ok(());
         };
+        if self.mixed_basis.is_some() {
+            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
+        }
         h.validate(&labels).map_err(ConfigError::Invalid)?;
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {

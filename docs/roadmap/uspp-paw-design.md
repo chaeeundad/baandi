@@ -153,8 +153,7 @@ To support $l_{\max} \le 3$ projectors ($s, p, d, f$), augmentation charges requ
 - Smooth density cutoff: $E_{\mathrm{cut,smooth}} = 4\, E_{\mathrm{cut,wfc}}$ (exact minimal sphere containing all $\mathbf{G}_1 - \mathbf{G}_2$ pairs of wavefunction vectors).
 - Dense density cutoff: $E_{\mathrm{cut,\rho}}$ (`[basis] ecutrho_ry` / `ScfOptions::density_cutoff_hartree`).
   - Must satisfy $E_{\mathrm{cut,\rho}} \ge 4\, E_{\mathrm{cut,wfc}}$ (else preflight rejects with `InvalidInput("basis.ecutrho_ry must be >= 4 * basis.ecutwfc_ry")`).
-  - For NC runs without `ecutrho_ry`: $E_{\mathrm{cut,\rho}} = 4\, E_{\mathrm{cut,wfc}}$ (single grid, bit-identical).
-  - For USPP/PAW runs: recommended policy (ADR 0067 Open Question 1) requires explicit `ecutrho_ry` and emits a preflight warning if `ecutrho_ry < 8.0 * ecutwfc_ry` (typical USPP/PAW values are $8\text{–}12\times E_{\mathrm{cut,wfc}}$).
+  - Owner decision 2026-12-01 (ADR 0067 Q1, consistency across classes): one key `ecutrho_ry`, same meaning and same default for NC, USPP and PAW: absent means $E_{\mathrm{cut,\rho}} = 4\, E_{\mathrm{cut,wfc}}$ (NC runs bit-identical). For USPP/PAW, `baandi validate` emits a finding when `ecutrho_ry < 8.0 * ecutwfc_ry` (typical USPP/PAW values are $8\text{–}12\times E_{\mathrm{cut,wfc}}$), and the accuracy protocols (intent-to-input block I3) set the value per pseudopotential class. No class-specific requirement or hidden class-specific default.
 - Grid dimensions:
   - `grid` (dense): `FftGridSpec::new(&wfc_basis, &dense_basis, options.grid_override)` (2/3/5-smooth automatic or explicit `[basis] fft_grid`).
   - `smooth_grid` (smooth): when $E_{\mathrm{cut,\rho}} == 4\, E_{\mathrm{cut,wfc}}$ and `smooth_fft_grid` is absent, **alias `smooth_grid == grid`** (zero transfer overhead, exact NC identity). Otherwise `FftGridSpec::new(&wfc_basis, &smooth_basis, options.smooth_grid_override)` with `smooth_dims[a] <= dense_dims[a]`.

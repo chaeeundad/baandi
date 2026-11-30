@@ -1,15 +1,14 @@
-[system]
+# Expression inputs (docs/cli.md, "Expression inputs"): "5.43/2" in lattice_unit,
+# 1/4 in the atom lines and an energy expression with its unit.
+[structure]
 name = "Si diamond"
 lattice_unit = "angstrom"
-lattice_vectors = [[0.0, "5.43/2", "5.43/2"], ["5.43/2", 0.0, "5.43/2"], ["5.43/2", "5.43/2", 0.0]]
-
-[[system.atoms]]
-species = "Si"
-fractional = [0.0, 0.0, 0.0]
-
-[[system.atoms]]
-species = "Si"
-fractional = ["1/4", 0.25, "1/4"]
+lattice = [[0.0, "5.43/2", "5.43/2"], ["5.43/2", 0.0, "5.43/2"], ["5.43/2", "5.43/2", 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0.0   0.0   0.0
+Si  1/4   0.25  1/4
+"""
 
 [pseudopotentials]
 Si = "/absolute/path/to/Si.UPF"

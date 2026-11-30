@@ -1,12 +1,13 @@
 # Validate-only in debug tests; run numerical workflows with a release build.
-[system]
+# Compact structure form (docs/cli.md, "Structure input").
+[structure]
 name = "Al fcc metal"
 lattice_unit = "angstrom"
-lattice_vectors = [[0.0, 2.025, 2.025], [2.025, 0.0, 2.025], [2.025, 2.025, 0.0]]
-
-[[system.atoms]]
-species = "Al"
-fractional = [0.0, 0.0, 0.0]
+lattice = [[0.0, 2.025, 2.025], [2.025, 0.0, 2.025], [2.025, 2.025, 0.0]]
+coordinates = "fractional"
+atoms = """
+Al  0.0  0.0  0.0
+"""
 
 [pseudopotentials]
 Al = "/absolute/path/to/pseudo/Al.upf"

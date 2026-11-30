@@ -62,11 +62,12 @@ establish numerical convergence or physical accuracy.
 | [14-structure-file](14-structure-file/) | Structure file or Materials Project id to input (`baandi-convert`) |
 | [15-poscar-input](15-poscar-input/) | POSCAR read by the executable, selective dynamics as relax constraints |
 
-Examples 01, 06 and 07 write the structure in the compact `[structure]` form
-(one atom per line); the `[system]` form with `[[system.atoms]]` keeps working
-and gives bit-identical results. The executable reads VASP POSCAR/CONTCAR and
-extended XYZ files itself (`[structure] file = "POSCAR"`, example 15). For CIF
-(with symmetry expansion), XSF and other ASE-readable formats or a Materials
+Examples 01 to 14 write the structure in the compact `[structure]` form (one
+atom per line; [Structure input](../docs/cli.md#structure-input)). The explicit
+`[system]` form with `[[system.atoms]]` keeps working and gives bit-identical
+results; [si_lda.toml](si_lda.toml) is kept in that form as its reference. The
+executable reads VASP POSCAR/CONTCAR and extended XYZ files itself
+(`[structure] file = "POSCAR"`, example 15). For CIF (with symmetry expansion), XSF and other ASE-readable formats or a Materials
 Project id, run the workstation-side converter
 `python3 python/baandi-convert/baandi_convert.py FILE --compact --skeleton -o input.toml`
 (example 14, [Structure input](../docs/cli.md#structure-input)).
@@ -76,8 +77,11 @@ Project id, run the workstation-side converter
 The existing [si_lda.toml](si_lda.toml), [si_lda_expr.toml](si_lda_expr.toml) and
 [si_lda_kgrid.toml](si_lda_kgrid.toml) remain at their original paths. They still
 need their placeholder UPF paths replaced; `validate` now reads UPF contents.
-The expression example demonstrates `5.43/2`, `1/4` and energy units.
-Each lattice-vector row is a vector; positions are fractional and energies are
+`si_lda.toml` shows the explicit `[system]` form (`lattice_vectors` and one
+`[[system.atoms]]` table per atom); the other two use the compact `[structure]`
+form for the same structure. The expression example demonstrates `5.43/2`, `1/4`
+and energy units.
+Each lattice row is a vector; positions are fractional and energies are
 converted at the input boundary (30 Ry = 15 Ha).
 
 Read more: [getting started](../docs/getting-started.md), [CLI](../docs/cli.md),

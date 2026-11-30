@@ -553,8 +553,9 @@ fn unpolarized_equals_zero_moment_collinear() {
 /// the serial run; np = 2, 3: one map from the same start agrees within
 /// 1e-12 in n (the accumulation itself), and the converged energy within
 /// 1e-12 relative. The converged n of different rank counts differ at the
-/// level of the SCF residual (n is first order in it), recorded with a cap of
-/// 1e-9 at a 1e-17 Ry stop.
+/// level of the SCF residual (n is first order in it): rounding-level
+/// differences in one map change the trajectory, and n is only converged to
+/// its last-map step, so that step is the bound (data in the assertion).
 #[test]
 fn thread_and_rank_independence() {
     tighten(1e-17);
@@ -587,6 +588,11 @@ fn thread_and_rank_independence() {
         &points,
     );
     assert_eq!(bits(&serial), bits(&two), "threads");
+    let serial_stop = (
+        serial.history.len(),
+        serial.history.last().unwrap().dr2_ry,
+        *serial.hubbard.as_ref().unwrap().history.last().unwrap(),
+    );
     let first = run_afm(&SERIAL, &one_map, &points);
     let n0 = serial.hubbard.as_ref().unwrap().n_out.clone();
     let n1 = first.hubbard.as_ref().unwrap().n_out.clone();
@@ -595,14 +601,20 @@ fn thread_and_rank_independence() {
             tighten(1e-17);
             let r = run_afm(comm, &opts, &points);
             let m = run_afm(comm, &one_map, &points);
+            let stop = (
+                r.history.len(),
+                r.history.last().unwrap().dr2_ry,
+                *r.hubbard.as_ref().unwrap().history.last().unwrap(),
+            );
             (
                 bits(&r),
                 r.energy.total_hartree(),
                 r.hubbard.unwrap().n_out,
                 m.hubbard.unwrap().n_out,
+                stop,
             )
         });
-        for (b, e, n, m) in &runs {
+        for (b, e, n, m, stop) in &runs {
             if p == 1 {
                 assert_eq!(b, &bits(&serial), "np = 1");
             }
@@ -610,12 +622,18 @@ fn thread_and_rank_independence() {
             let dn = n.max_abs_difference(&n0).unwrap();
             let dm = m.max_abs_difference(&n1).unwrap();
             println!(
-                "np = {p}: converged |dE|/|E| {de:.3e}, max|dn| {dn:.3e}; first map max|dn| {dm:.3e}"
+                "np = {p}: converged |dE|/|E| {de:.3e}, max|dn| {dn:.3e}; first map max|dn| {dm:.3e}; stop: maps {} dr2 {:.3e} Ry last-map |dn| {:.3e} (serial: maps {} dr2 {:.3e} Ry last-map |dn| {:.3e})",
+                stop.0, stop.1, stop.2, serial_stop.0, serial_stop.1, serial_stop.2
             );
-            assert!(de <= 1e-12 && dm <= 1e-12 && dn <= 1e-9, "np = {p}");
+            // Converged n: bounded by n's own remaining SCF change at the stop
+            // (the last-map occupation step of either run), not by a fixed
+            // number; measured 2026-11-30 (Mac): np 3 max|dn| 1.70e-10 against
+            // a last-map step 2.06e-9 at dr2 6e-18 Ry (owner review of #59).
+            let own = stop.2.max(serial_stop.2);
+            assert!(de <= 1e-12 && dm <= 1e-12 && dn <= own, "np = {p}");
         }
         // Replicated small algebra: every rank holds the same n bits.
-        for (_, _, n, m) in &runs[1..] {
+        for (_, _, n, m, _) in &runs[1..] {
             assert_eq!(n, &runs[0].2);
             assert_eq!(m, &runs[0].3);
         }
@@ -804,6 +822,50 @@ fn derivative_ledger_rejects_active_hubbard() {
     );
     let entry = ledger.iter().find(|e| e.term_id == "hubbard").unwrap();
     assert!(!entry.force_available && !entry.stress_available);
+}
+
+/// Owner review of #59: three site/spin blocks with |U_eff| = 0.22 Ha and
+/// ||Delta n||_F = 9e-5 each pass tau_n = 1e-4, but the aggregate
+/// 3 x 0.11 x 8.1e-9 = 2.673e-9 Ha exceeds the 2.5e-9 Ha budget; the binding
+/// label must name the budget, and both utilizations are reported.
+#[test]
+fn binding_names_the_aggregate_budget_when_every_block_passes() {
+    use dft_engine::refscf::hubbard::verification_checks;
+    use dft_physics::hubbard::Site;
+    let sites: Vec<Site> = (0..3)
+        .map(|atom| Site {
+            atom,
+            l: 2,
+            u_eff_ha: 0.22,
+        })
+        .collect();
+    // Two spins (multiplicity 1); the residual sits in the three spin-up blocks.
+    let before = Occupations::isotropic(2, &[5, 5, 5], &[3., 3., 3., 2., 2., 2.]).unwrap();
+    let mut after = before.clone();
+    for i in 0..3 {
+        after.block_mut(0, i)[0].re += 9e-5;
+    }
+    let c = verification_checks(&sites, &before, &after, 5e-9).unwrap();
+    println!(
+        "per-site {:?} (tau_n {:e}, utilization {:.4}), budget {:.4e} / {:.4e} (utilization {:.4}), binding {}",
+        c.per_site,
+        c.tau_n,
+        c.per_site_utilization,
+        c.energy_budget_ha,
+        c.budget_limit_ha,
+        c.budget_utilization,
+        c.binding
+    );
+    assert!(c.per_site_passed && !c.budget_passed && !c.passed());
+    assert!((c.energy_budget_ha / 2.673e-9 - 1.).abs() <= 1e-9);
+    assert!((c.per_site_utilization - 0.9).abs() <= 1e-9);
+    assert!((c.budget_utilization - 1.0692).abs() <= 1e-9);
+    assert_eq!(c.binding, "budget");
+    // The opposite case: one block above tau_n, budget far below its limit.
+    let mut one = before.clone();
+    one.block_mut(1, 0)[0].re += 1.2e-4; // budget 1.584e-9 Ha
+    let c = verification_checks(&sites, &before, &one, 5e-9).unwrap();
+    assert!(!c.per_site_passed && c.budget_passed && c.binding == "per_site");
 }
 
 /// Owner review 2026-11-30 (design 6.4): two sites with very different U;

@@ -208,7 +208,14 @@ pub struct VerificationChecks {
     /// `f_U eps_class` (Ha).
     pub budget_limit_ha: f64,
     pub budget_passed: bool,
-    /// Which check is tighter for the largest-|U| site: `per_site` or `budget`.
+    /// `max_{I,s} ||Delta n^{Is}||_F / tau_n` (pass when <= 1).
+    pub per_site_utilization: f64,
+    /// `energy_budget_ha / budget_limit_ha` (pass when <= 1).
+    pub budget_utilization: f64,
+    /// The check with the larger utilization on these data, `per_site` or
+    /// `budget` (ties: `per_site`). Computed from both utilizations, so an
+    /// aggregate budget exceeded by many blocks that each pass `tau_n` is
+    /// labelled `budget` (owner review of #59).
     pub binding: &'static str,
 }
 impl VerificationChecks {
@@ -235,13 +242,8 @@ pub fn verification_checks(
     }
     let per_site: Vec<f64> = d2.iter().map(|v| v.sqrt()).collect();
     let budget_limit_ha = HUBBARD_BUDGET_SHARE * eps_class_ha;
-    let u_max = sites.iter().map(|s| s.u_eff_ha.abs()).fold(0., f64::max);
-    // Single-site budget radius sqrt(2 f eps / |U|max) against tau_n.
-    let radius = if u_max > 0. {
-        (2. * budget_limit_ha / u_max).sqrt()
-    } else {
-        f64::INFINITY
-    };
+    let per_site_utilization = per_site.iter().fold(0., |a: f64, v| a.max(*v)) / tau_n;
+    let budget_utilization = energy_budget_ha / budget_limit_ha;
     Ok(VerificationChecks {
         per_site_passed: per_site.iter().all(|v| *v <= tau_n),
         per_site,
@@ -249,7 +251,9 @@ pub fn verification_checks(
         energy_budget_ha,
         budget_limit_ha,
         budget_passed: energy_budget_ha <= budget_limit_ha,
-        binding: if tau_n <= radius {
+        per_site_utilization,
+        budget_utilization,
+        binding: if per_site_utilization >= budget_utilization {
             "per_site"
         } else {
             "budget"

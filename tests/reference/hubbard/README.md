@@ -20,7 +20,7 @@ The QE 7.6 level-2 comparison is DFTU-2 (dev08).
 | 11 dE/dU_eff | <= 1e-6 | central FD 9.9e-6 (h 0.01), 2.5e-6 (h 0.005), ratio 4.01 (h^2); Richardson of the same energies 4.3e-9 | `energy_derivative_in_u_matches_finite_differences` |
 | 12 audit | R_U <= 1e-14 rel.; HF within bound | holds | `afm_scf_with_u_converges_*` |
 | 13 mixing | same state E <= 1e-9 Ha, n <= 1e-7 | joint 30 maps, lagged 381 maps (1e-16 Ry stop); dE 0, dn 6.0e-8 | `joint_and_lagged_mixing_agree` |
-| 14 determinism | threads bit-identical; np 1 = serial; np 2, 3 <= 1e-12 | threads 1/2 and np 1 bit-identical; np 2/3: E 8.4e-16 / 5.6e-16 rel., first-map n 8.2e-14 / 6.0e-14; converged n 6.6e-14 / 1.7e-10 (SCF-residual limited at a 1e-17 Ry stop, recorded cap 1e-9) | `thread_and_rank_independence` |
+| 14 determinism | threads bit-identical; np 1 = serial; np 2, 3 <= 1e-12 | threads 1/2 and np 1 bit-identical; np 2/3: E 8.4e-16 / 5.6e-16 rel., first-map n 8.2e-14 / 6.0e-14; converged n 6.6e-14 / 1.7e-10 against the last-map occupation step 2.06e-9 (SCF-residual limited at a 1e-17 Ry stop; bound = that step) | `thread_and_rank_independence` |
 | 15 start | absent = bit-identical; AFM total 0, moments opposite | holds; moments +2.077 / -2.084 mu_B, total 7e-15 | `afm_scf_with_u_converges_*` |
 | 16 rejections | key named | 13 CLI cases + ledger + drivers | `dft-cli --test hubbard`, engine `derivative_ledger_*`, `drivers_without_hubbard_term_reject` |
 | owner review 6.4 | per-site check fails although budget passes | per-site [1e-7, 1e-3] vs tau_n 1e-4 fails; budget 5e-11 <= 2.5e-9 passes | `per_site_tolerance_is_independent_of_the_energy_budget` |
@@ -28,6 +28,8 @@ The QE 7.6 level-2 comparison is DFTU-2 (dev08).
 Deviations recorded for review: item 11 meets the cap only after the
 Richardson combination of the pre-registered central differences (raw
 differences carry the h^2 term of this fixture); item 14 compares n across
-rank counts at the first map (accumulation) and at convergence with a 1e-9
-cap, because n is first order in the SCF residual; items 13 and 14 tighten
+rank counts at the first map (accumulation, 1e-12) and at convergence
+bounded by the last-map occupation step of the runs (replacing the earlier
+fixed 1e-9 cap, owner review of #59), because n is first order in the SCF
+residual: at dr2 6e-18 Ry that step is 2.06e-9 and np 3 differs by 1.70e-10; items 13 and 14 tighten
 the stop to 1e-16/1e-17 Ry for the n comparisons.

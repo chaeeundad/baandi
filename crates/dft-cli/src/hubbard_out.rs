@@ -296,7 +296,7 @@ pub fn state_json(d: &HubbardDelivery) -> Result<Value, String> {
         "verification": d.verification.as_ref().map(|v| json!({
             "per_site_frobenius": v.per_site, "tau_n": v.tau_n, "per_site_passed": v.per_site_passed,
             "energy_budget_ha": v.energy_budget_ha, "budget_limit_ha": v.budget_limit_ha,
-            "budget_passed": v.budget_passed, "binding": v.binding,
+            "budget_passed": v.budget_passed, "per_site_utilization": v.per_site_utilization, "budget_utilization": v.budget_utilization, "binding": v.binding,
             "definition": "||n_verify - n_delivered||_F per site and spin <= tau_n (1e-5 strict, 1e-4 standard); sum (|U_eff|/2)||dn||_F^2 <= eps_class/2 (design 6.4)",
         })),
         "occupation_residual_per_map": d.history,

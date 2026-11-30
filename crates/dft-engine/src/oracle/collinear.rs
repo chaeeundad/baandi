@@ -79,6 +79,11 @@ impl CollinearProblem {
         points: &[KPoint],
         sector: SpinSector,
     ) -> Result<Self, ScfError> {
+        if options.embedding.is_some() {
+            return Err(ScfError::InvalidInput(
+                "embedding is not supported by the legacy collinear driver; use the production reference path",
+            ));
+        }
         if options.crystal_density_group {
             return Err(ScfError::InvalidInput(
                 "symmetry.density_group=crystal does not support spin",
@@ -465,6 +470,7 @@ impl CollinearProblem {
                     valence_potential_integral_ha: self.output_xc.valence_potential_integral_ha,
                 }),
             solvation: None,
+            embedding: None,
             ewald,
             band_sum,
             double_counting: dc,

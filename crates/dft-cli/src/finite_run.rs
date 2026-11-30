@@ -28,6 +28,12 @@ pub(super) fn execute(
             "solvation: the legacy finite-temperature driver does not support implicit solvation; use the production reference path",
         ));
     }
+    if config.embedding.is_some() || opts.embedding.is_some() {
+        return Err(error(
+            1,
+            "embedding: the legacy finite-temperature driver does not support electrostatic embedding; use the production reference path",
+        ));
+    }
     if config
         .fixed_chemical_potential_ha()
         .map_err(|e| error(1, e))?

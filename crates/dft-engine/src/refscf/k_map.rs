@@ -86,12 +86,22 @@ pub(super) fn evaluate<K: Collective>(
     let mut timings = PhaseTimings::default();
     let clock = Instant::now();
     let input_fields = cached_fields(state, comm, cell, functional, input, cache)?;
-    let potential: Vec<_> = state
-        .ionic
-        .iter()
-        .zip(&input_fields.hxc)
-        .map(|(a, b)| a + b)
-        .collect();
+    let potential: Vec<_> = if let Some(emb) = state.embedding.as_deref() {
+        state
+            .ionic
+            .iter()
+            .zip(&input_fields.hxc)
+            .zip(&emb.v_ext_planes)
+            .map(|((a, b), ve)| a + b + ve)
+            .collect()
+    } else {
+        state
+            .ionic
+            .iter()
+            .zip(&input_fields.hxc)
+            .map(|(a, b)| a + b)
+            .collect()
+    };
     let dims = state.grid.dims();
     let points = dims.iter().product::<usize>();
     let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
@@ -403,12 +413,16 @@ pub(super) fn evaluate<K: Collective>(
             if let Some(s) = &input_fields.solvation {
                 harris_foulkes += s.ledger.total_ha - s.v_solv_integral;
             }
+            if let Some(emb) = state.embedding.as_deref() {
+                harris_foulkes += emb.prepared.ion_mm_ha;
+            }
             // NaN is an unavailable audit slot (JSON null), never a stop input;
             // `complete_audit` fills every slot before delivery.
             let energy = EnergyAudit {
                 xc_floor: None,
                 nlcc: None,
                 solvation: None,
+                embedding: None,
                 kinetic: f64::NAN,
                 local: f64::NAN,
                 nonlocal: f64::NAN,
@@ -451,15 +465,26 @@ pub(super) fn evaluate<K: Collective>(
         .map_or((f64::NAN, f64::NAN, None, None), |f| {
             (f.hartree, f.xc, f.nlcc, f.solvation)
         });
+    let embedding = if lean {
+        None
+    } else {
+        map::embedding_ledger(state.embedding.as_deref(), comm, dv, &density)?
+    };
     let ewald = state.ewald.energy.0;
     let mut band_form = band_sum - integrals[2] + hartree + xc + ewald;
     if let Some(s) = &out_solv {
         band_form += s.ledger.total_ha;
     }
+    if let Some(e) = &embedding {
+        band_form += e.ion_mm_ha;
+    }
     let mut harris_foulkes =
         band_sum - input_fields.hartree + input_fields.xc - input_fields.xc_integral + ewald;
     if let Some(s) = &input_fields.solvation {
         harris_foulkes += s.ledger.total_ha - s.v_solv_integral;
+    }
+    if let Some(emb) = state.embedding.as_deref() {
+        harris_foulkes += emb.prepared.ion_mm_ha;
     }
     let functional_difference_bound =
         if let (Some(in_s), Some(out_s)) = (&input_fields.solvation, &out_solv) {
@@ -485,6 +510,7 @@ pub(super) fn evaluate<K: Collective>(
         xc_floor: None,
         nlcc,
         solvation: out_solv.map(|s| s.ledger),
+        embedding,
         kinetic: integrals[0],
         local: integrals[1],
         nonlocal,
@@ -607,6 +633,7 @@ pub(super) fn complete_audit<K: Collective>(
                 + (fields.xc - step.input_fields.xc - (integrals[4] - integrals[5])).abs()
                 + residual
         };
+        let embedding = map::embedding_ledger(state.embedding.as_deref(), comm, dv, &step.density)?;
         let e = &mut step.energy;
         e.kinetic = integrals[0];
         e.local = integrals[1];
@@ -619,7 +646,11 @@ pub(super) fn complete_audit<K: Collective>(
         if let Some(s) = &fields.solvation {
             e.band_form += s.ledger.total_ha;
         }
+        if let Some(emb) = &embedding {
+            e.band_form += emb.ion_mm_ha;
+        }
         e.solvation = fields.solvation.map(|s| s.ledger);
+        e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
     } else if step.energy.hartree.is_nan() {
         let fields = cached_fields(state, comm, cell, functional, &step.density, cache)?;
@@ -667,6 +698,7 @@ pub(super) fn complete_audit<K: Collective>(
                 + (fields.xc - step.input_fields.xc - (differences[0] - differences[1])).abs()
                 + residual
         };
+        let embedding = map::embedding_ledger(state.embedding.as_deref(), comm, dv, &step.density)?;
         let e = &mut step.energy;
         e.hartree = fields.hartree;
         e.xc = fields.xc;
@@ -675,7 +707,11 @@ pub(super) fn complete_audit<K: Collective>(
         if let Some(s) = &fields.solvation {
             e.band_form += s.ledger.total_ha;
         }
+        if let Some(emb) = &embedding {
+            e.band_form += emb.ion_mm_ha;
+        }
         e.solvation = fields.solvation.map(|s| s.ledger);
+        e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
     }
     if !step.energy.total_hartree().is_finite() {

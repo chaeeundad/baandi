@@ -793,6 +793,16 @@ pub(super) async fn run_continuation<K: Collective>(
     let clock = Instant::now();
     let mut profile = profile.validate()?;
     let opts = input.options;
+    if opts.embedding.is_some() && prepared.is_some() {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
+    if opts.embedding.is_some() && (opts.solvation.is_some() || policy.is_grand_canonical()) {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
+        ));
+    }
     if opts.standard.is_none()
         || opts.max_iterations == 0
         || (opts.crystal_density_group && prepared.is_none())

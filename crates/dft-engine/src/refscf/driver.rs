@@ -975,6 +975,9 @@ async fn run_stage<K: Collective>(
                 if let Some(v) = vs {
                     variational += v;
                 }
+                if let Some(emb) = state.embedding.as_deref() {
+                    variational += emb.prepared.ion_mm_ha;
+                }
                 correction_s = clock.elapsed().as_secs_f64();
             }
         }
@@ -1018,6 +1021,9 @@ async fn run_stage<K: Collective>(
                 + descf;
             if let Some(v) = vs {
                 variational += v;
+            }
+            if let Some(emb) = state.embedding.as_deref() {
+                variational += emb.prepared.ion_mm_ha;
             }
             correction_s += clock.elapsed().as_secs_f64();
         } else {

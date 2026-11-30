@@ -14,24 +14,39 @@ class ConvergenceError(RuntimeError):
 
 class Baandi(Calculator):
     implemented_properties = ["energy", "forces", "stress"]
+    supports_mm_charges = True
     # Recompute instead of reusing a cache with incomplete model identity.
     use_cache = False
+    _OPTION_NAMES = (
+        "driver", "kgrid",
+        "reference_strict", "standard_threshold_ha", "verify",
+        "cutoff_hartree", "bands", "extra_bands", "max_iterations",
+        "density_tolerance", "energy_tolerance", "eigen_tolerance", "seed",
+        "mixing_beta", "mixing_history",
+        "functional", "mm_charges", "rho_mm_grid", "v_pauli_grid",
+        "ewald_eta", "grid_override",
+    )
+
+    @classmethod
+    def _copy_options(cls, source):
+        copied = Options()
+        for name in cls._OPTION_NAMES:
+            if hasattr(source, name):
+                setattr(copied, name, getattr(source, name))
+        return copied
 
     def __init__(self, *, pseudopotentials, options=None, **kwargs):
         if any(name in kwargs for name in ("hubbard", "hubbard_u")):
             raise NotImplementedError("BAANDI ASE Hubbard energies and forces are unavailable")
         super().__init__(**kwargs)
         self._pseudopotentials = dict(pseudopotentials)
-        source = options or Options()
-        self._options = Options()
-        for name in (
-            "reference_strict", "standard_threshold_ha", "verify",
-            "cutoff_hartree", "bands", "extra_bands", "max_iterations",
-            "density_tolerance", "energy_tolerance", "eigen_tolerance", "seed",
-            "mixing_beta", "mixing_history",
-        ):
-            setattr(self._options, name, getattr(source, name))
+        self._options = self._copy_options(options or Options())
+        self._ase_mm_sites = None
         self.session = None
+
+    def set_mm_charges(self, mm_sites):
+        """Attach or clear external MM charge sites (Angstrom positions/sigma, e charges)."""
+        self._ase_mm_sites = list(mm_sites) if mm_sites is not None else None
 
     def get_property(self, name, atoms=None, allow_calculation=True):
         if name not in self.implemented_properties:
@@ -57,10 +72,22 @@ class Baandi(Calculator):
             raise NotImplementedError("BAANDI does not support charged ASE atoms")
         from ._baandi import angstrom_to_bohr, hartree_to_ev
         rows = [[angstrom_to_bohr(float(x)) for x in row] for row in self.atoms.cell]
+        run_options = self._copy_options(self._options)
+        if self._ase_mm_sites is not None:
+            mm_tuples = []
+            for site in self._ase_mm_sites:
+                pos_ang = site.position
+                frac = self.atoms.cell.scaled_positions([pos_ang])[0].tolist()
+                mm_tuples.append((
+                    float(site.charge),
+                    [float(frac[0]), float(frac[1]), float(frac[2])],
+                    angstrom_to_bohr(float(site.sigma)),
+                ))
+            run_options.mm_charges = mm_tuples
         self.session = Session(
             rows, self.atoms.get_chemical_symbols(),
             self.atoms.get_scaled_positions(wrap=False).tolist(),
-            self._pseudopotentials, self._options,
+            self._pseudopotentials, run_options,
         )
         self.session.run()
         result = self.session.result()
@@ -73,9 +100,12 @@ class Baandi(Calculator):
         if "forces" in properties:
             import numpy as np
             # (Ha/Bohr) * (eV/Ha) * (Bohr/Angstrom).
-            self.results["forces"] = np.asarray(self.session.forces()) * (
-                hartree_to_ev(1.0) * angstrom_to_bohr(1.0)
-            )
+            force_scale = hartree_to_ev(1.0) * angstrom_to_bohr(1.0)
+            self.results["forces"] = np.asarray(self.session.forces()) * force_scale
+            if run_options.mm_charges:
+                mm_f = self.session.mm_forces()
+                if mm_f is not None:
+                    self.results["mm_forces"] = np.asarray(mm_f) * force_scale
 
         if "stress" in properties:
             import numpy as np

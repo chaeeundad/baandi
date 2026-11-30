@@ -77,6 +77,7 @@ fn orbitals(
 #[cfg(test)]
 mod tests;
 
+pub mod embedding;
 pub mod occupations;
 pub mod pbe_pw92;
 pub mod solvation;

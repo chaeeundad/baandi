@@ -52,6 +52,56 @@ fn solvation_check(config: &Config) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Electrostatic QM/MM and DFT-CES(2) embedding validation (Track C, ADR 0064).
+pub fn embedding_check(config: &Config) -> Result<(), ConfigError> {
+    let Some(emb) = &config.embedding else {
+        return Ok(());
+    };
+    emb.validate()
+        .map_err(|e| fail("embedding", e, "correct the [embedding] table"))?;
+    if config.solvation.is_some() {
+        return Err(fail(
+            "embedding",
+            "[embedding] cannot be combined with [solvation] (coupled LPB+MM dielectric embedding is not implemented; ADR 0064)",
+            "remove either [embedding] or [solvation]",
+        ));
+    }
+    if config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| fail("occupations.chemical_potential", e, "correct [occupations]"))?
+        .is_some()
+    {
+        return Err(fail(
+            "embedding",
+            "[embedding] cannot be combined with grand-canonical fixed chemical potential (ADR 0064)",
+            "remove either [embedding] or occupations.chemical_potential_ha/ev",
+        ));
+    }
+    if config.symmetry.mode != crate::config::SymmetryMode::Off {
+        return Err(fail(
+            "symmetry.mode",
+            "[embedding] requires symmetry.mode = \"off\" so asymmetric MM/grid fields are not symmetrized away (ADR 0064)",
+            "set symmetry.mode = \"off\" (or remove [symmetry])",
+        ));
+    }
+    if config.wants_stress() {
+        return Err(fail(
+            "output.stress",
+            "embedding stress is unavailable (incomplete derivative coverage: embedding; ADR 0064)",
+            "disable output.stress and variable-cell relaxation",
+        ));
+    }
+    if crate::driver_select::requested(config).driver == crate::driver_select::Driver::StrictOracle
+    {
+        return Err(fail(
+            "embedding",
+            "[embedding] is only supported on the production reference SCF path and cannot run with the strict_oracle driver (ADR 0064)",
+            "unset BAANDI_REFERENCE_STRICT or remove [embedding]",
+        ));
+    }
+    Ok(())
+}
+
 /// Grand-canonical DFT validation (Track B Phase B2, ADR 0062).
 pub(crate) fn grand_canonical_check(config: &Config) -> Result<(), ConfigError> {
     let fixed_mu = config
@@ -340,6 +390,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     let (mut findings, metrics) = structure::review(config)?;
     drop(span);
     solvation_check(config)?;
+    embedding_check(config)?;
     grand_canonical_check(config)?;
     config.validate()?;
     if config.system.atoms.is_empty() {
@@ -700,6 +751,22 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
                 "solvation.solver=fisicaro_pcg: max FFT grid spacing {max_dx:.3} Bohr exceeds 0.25 Bohr (ADR 0061); coarse-grid product-rule aliasing may exceed 1e-5 Ha; increase ecutwfc_ry or use solver = \"direct_pcg\""
             ));
         }
+    }
+    if config.embedding.is_some() {
+        let dims = config.resolved_fft_grid_dims(&prepared)?;
+        let base_dir = input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        config
+            .build_engine_embedding(&prepared.cell, dims, base_dir)
+            .map_err(|e| {
+                fail(
+                    "embedding",
+                    e,
+                    "correct the [embedding] table or cube files",
+                )
+            })?;
     }
     let points = config.resolved_points()?;
     if let Some(symmetry) = config.prepared_symmetry()? {

@@ -541,6 +541,11 @@ impl ScfProblem {
                 "pw92_prefactor=original requires unpolarized PBE",
             ));
         }
+        if options.embedding.is_some() {
+            return Err(ScfError::InvalidInput(
+                "embedding is not supported by the legacy strict-oracle driver; use the production reference path",
+            ));
+        }
         if options.preconditioner != dft_solvers::DavidsonPreconditioner::Default
             && (channel.is_some()
                 || !matches!(options.eigensolver, dft_solvers::SolverChoice::Davidson))
@@ -3238,6 +3243,7 @@ mod tests {
             xc: 0.0,
             nlcc: None,
             solvation: None,
+            embedding: None,
             ewald: 0.0,
             band_sum: 0.0,
             double_counting: 0.0,

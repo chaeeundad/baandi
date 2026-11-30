@@ -394,10 +394,8 @@ def _val(i, j, k):
 
 
 class CubeReaderOracle(unittest.TestCase):
-    # Discrepancy found by this oracle: at ae7519f1, read_cube_grid() calls `f.readline()`
-    # (NameError: `f` is undefined; the open file is `stream`), so every read fails.
-    # Remove the decorator once qmmm.py read_cube_grid uses `stream.readline()`.
-    @unittest.expectedFailure
+    # This oracle found the read_cube_grid NameError at ae7519f1 (`f.readline()`),
+    # fixed in eed057fd (`stream.readline()`).
     def test_handwritten_gaussian_cube(self):
         dims = (3, 4, 8)
         rows = [[9.0, 0.0, 0.0], [1.5, 7.5, 0.0], [0.75, -0.5, 10.0]]

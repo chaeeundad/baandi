@@ -59,6 +59,12 @@ class InputTests(unittest.TestCase):
         self.assertIn("degauss=0.0045", qe)
         self.assertFalse(meta["timing_eligible"])
 
+    def test_timing_does_not_charge_qe_only_derivatives(self):
+        case = self.cases[0]
+        qe, _, meta = m.render(case, self.potentials(case), 40, "nc", timing=True)
+        self.assertIn("tprnfor=.false., tstress=.false.", qe)
+        self.assertFalse(meta["derivatives_requested"])
+
 
 if __name__ == "__main__":
     unittest.main()

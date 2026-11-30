@@ -35,6 +35,8 @@ def main():
     p.add_argument("--pw", type=Path, required=True)
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--model", choices=("one_core", "mpi8"), required=True)
+    p.add_argument("--nk", type=int, default=1, help="QE k-point pools for the configuration scan")
+    p.add_argument("--nd", type=int, default=1, help="QE diagonalization ranks for the configuration scan")
     p.add_argument("--coordination-url", required=True)
     p.add_argument("--signal-dir", type=Path, default=Path("/scr/mino/rustdft/signals"))
     p.add_argument("launcher", nargs=argparse.REMAINDER)
@@ -43,6 +45,9 @@ def main():
         raise SystemExit("QE reference runs are restricted to dev08")
     if not 0 < args.timeout <= 7200:
         raise SystemExit("timeout must be 1..7200 seconds")
+    ranks = 1 if args.model == "one_core" else 8
+    if args.nk < 1 or ranks % args.nk or args.nd not in (1, 4) or args.nd > ranks // args.nk:
+        raise SystemExit("invalid pool/diagonalization layout for the declared model")
     if not args.coordination_url.startswith("https://github.com/chaeeundad/baandi/issues/31#issuecomment-"):
         raise SystemExit("record the coordination comment URL")
     launcher = args.launcher[1:] if args.launcher[:1] == ["--"] else args.launcher
@@ -58,11 +63,12 @@ def main():
     args.attempt.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(source, args.attempt / "qe.in")
     pw = args.pw.resolve()
-    command = [*launcher, str(pw), "-in", "qe.in"]
+    command = [*launcher, str(pw), "-nk", str(args.nk), "-nd", str(args.nd), "-in", "qe.in"]
     env = os.environ.copy()
     env.update(OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     record = {**meta, "host": socket.gethostname(), "command": command,
               "pw_sha256": sha(pw), "model": args.model,
+              "qe_pools": args.nk, "qe_diagonalization_ranks": args.nd,
               "coordination_url": args.coordination_url,
               "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "environment": {k: env[k] for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")},
@@ -93,7 +99,7 @@ def main():
     record["stdout_sha256"] = sha(args.attempt / "stdout.log")
     if code == 0:
         try:
-            record.update(parse(output, meta["natoms"]))
+            record.update(parse(output, meta["natoms"], require_derivatives=meta.get("derivatives_requested", True)))
         except ValueError as error:
             record["parse_error"] = str(error)
     timing = args.attempt / "time-rss.txt"

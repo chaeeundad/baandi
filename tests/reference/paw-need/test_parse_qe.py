@@ -35,6 +35,14 @@ class ParseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 q.parse(modified, 2)
 
+    def test_scf_only_output_is_not_a_force_reference(self):
+        scf = "\n".join(line for line in TEXT.splitlines() if "force =" not in line and "total stress" not in line)
+        with self.assertRaises(ValueError):
+            q.parse(scf, 2)
+        result = q.parse(scf, 2, require_derivatives=False)
+        self.assertIsNone(result["forces_ry_bohr"])
+        self.assertIsNone(result["pressure_kbar"])
+
 
 if __name__ == "__main__":
     unittest.main()

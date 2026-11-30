@@ -75,7 +75,7 @@ Provider entry points:
 The ticket requires `python3 -I -m pytest tests/reference/paw-need -q` and
 `scripts/check.sh`. The default Mac and dev08 Python environments do not have
 pytest; the Mac command exited 1 (`No module named pytest`). The same test
-modules support standard-library unittest: 15 tests passed on Mac and dev08
+modules support standard-library unittest: 17 tests passed on Mac and dev08
 with exit 0. This is not reported as a successful pytest invocation.
 
 Six NC inputs (Si, MgO, GaN, Cu, Fe, SrVO3) passed `baandi validate` on dev08
@@ -94,11 +94,15 @@ The full `scripts/check.sh full` gate is in progress; no result yet.
 - `make_inputs.py`: QE inputs for available families and BAANDI NC inputs;
   equilibrium and a 0.01 Angstrom Cartesian displacement of one atom. Cu/Fe
   use multi-atom conventional cells so this is not a rigid translation.
+  `--eos` emits five volume points; `--timing` emits separate SCF-only inputs
+  with QE forces/stress disabled, matching the BAANDI workload. Do not time
+  derivative-enabled cutoff inputs against a BAANDI SCF-only run.
 - `run_qe.py`: one explicitly bound, bounded job per new attempt directory.
   Requires an issue #31 coordination URL. Preserves errors and timeouts; it
   does not reserve cores or automatically qualify results for timing. MPI
   launcher binding still requires verification. GNU-time RSS is not total
   MPI memory.
+  `--nk` and `--nd` select the QE pool/diagonalization scan configuration.
 - `parse_qe.py`: final energy (finite-temperature free energy), forces,
   pressure, iteration count, grid and moments; rejects failed/incomplete runs.
   Magnetic branch consistency requires inspection before comparison. A

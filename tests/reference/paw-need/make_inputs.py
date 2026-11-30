@@ -22,7 +22,7 @@ def geometry(case, scale=1., displaced=False):
     return rows, atoms
 
 
-def render(case, potentials, cutoff, family, *, scale=1., displaced=False):
+def render(case, potentials, cutoff, family, *, scale=1., displaced=False, timing=False):
     rows, atoms = geometry(case, scale, displaced)
     elements = list(dict.fromkeys(atom[0] for atom in atoms))
     missing = set(elements) - set(potentials)
@@ -48,7 +48,7 @@ def render(case, potentials, cutoff, family, *, scale=1., displaced=False):
     threshold_ry = n * 1e-10
     lines = ["&CONTROL", " calculation='scf', restart_mode='from_scratch',",
              " prefix='c5', pseudo_dir='/', outdir='./scratch',",
-             " tprnfor=.true., tstress=.true., disk_io='none', verbosity='high',", "/",
+             f" tprnfor={'.false.' if timing else '.true.'}, tstress={'.false.' if timing else '.true.'}, disk_io='none', verbosity='high',", "/",
              "&SYSTEM", f" ibrav=0, nat={n}, ntyp={len(species)},",
              f" ecutwfc={cutoff:.16g}, ecutrho={dual * cutoff:.16g}, nbnd={bands},",
              " input_dft='PBE', occupations='smearing', smearing='fermi-dirac', degauss=0.0045,"]
@@ -87,6 +87,7 @@ def render(case, potentials, cutoff, family, *, scale=1., displaced=False):
             "nbands": bands, "state": case["spin"], "ecutwfc_ry": cutoff,
             "ecutrho_ry": dual * cutoff, "kgrid": case["kgrid"], "volume_scale": scale,
             "displaced": displaced, "volume_angstrom3": ac.cell_volume(rows),
+            "derivatives_requested": not timing,
             "geometry_sha256": hashlib.sha256(json.dumps([rows, atoms]).encode()).hexdigest(),
             "potentials": {el: potentials[el] for el in elements},
             "baandi_unavailable": "per-site AFM initialization requires merged PR #59" if family == "nc" and baandi is None else None,
@@ -102,6 +103,7 @@ def main():
     p.add_argument("--family", choices=("nc", "paw", "uspp"), required=True)
     p.add_argument("--cutoffs", default="20,30,40,60,80,120,160,200")
     p.add_argument("--eos", action="store_true", help="five volume points, only after cutoff qualification")
+    p.add_argument("--timing", action="store_true", help="SCF-only workload, no forces/stress; requires later qualification")
     args = p.parse_args()
     cases = json.loads((HERE / "cases.json").read_text())["cases"]
     case = next(c for c in cases if c["id"] == args.case)
@@ -112,9 +114,11 @@ def main():
         geometries = [(s, False) for s in (.94, .97, 1., 1.03, 1.06)] if args.eos else [(1., False), (1., True)]
         for scale, displaced in geometries:
             label = f"volume-{scale:g}" if args.eos else ("displaced" if displaced else "equilibrium")
+            if args.timing:
+                label = "timing-" + label
             target = args.out / args.case / args.family / f"cut-{cut:g}" / label
             target.mkdir(parents=True, exist_ok=True)
-            qe, baandi, meta = render(case, potentials, cut, args.family, scale=scale, displaced=displaced)
+            qe, baandi, meta = render(case, potentials, cut, args.family, scale=scale, displaced=displaced, timing=args.timing)
             (target / "qe.in").write_text(qe)
             meta["qe_input_sha256"] = hashlib.sha256(qe.encode()).hexdigest()
             if baandi:

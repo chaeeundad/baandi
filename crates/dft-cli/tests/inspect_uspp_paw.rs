@@ -131,6 +131,7 @@ fn inspect_reports_augmented_metadata_and_blocks_scf() {
         assert_eq!(u["nqf"], 0);
         assert_eq!(u["nqlc"], 3);
         assert_eq!(u["max_augmentation_l"], 2);
+        assert_eq!(u["gipaw_data_ignored"], false);
         assert!(u["max_q_integral_defect"].as_f64().unwrap() <= 1e-11);
         if paw {
             assert_eq!(u["shape"], "PSQ");

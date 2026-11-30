@@ -24,6 +24,9 @@ Conventions (stated, not inferred from any code):
 
 Usage:
   python3 -I scripts/oracles/parse_uspp_paw_upf.py FILE
+UPF v1 (NC/US, no <UPF> root) is read through an equivalent v2 document;
+GIPAW reconstruction data of USPP/PAW files is ignored and reported as
+`gipaw_data_ignored 1`; PP_INFO (with PP_INPUTFILE) is opaque free text.
 Exit status: 0 parsed, 2 named rejection (`status rejected <code> ...`),
 3 invalid file (`status invalid ...`). First output line is `sha256 <hex>`.
 """
@@ -102,12 +105,186 @@ def only(parent, tag, required=True):
     return found[0]
 
 
+def is_v1(text):
+    head = re.sub(r"^(<\?.*?\?>\s*|<!--.*?-->\s*)*", "", text.lstrip(), flags=re.S)
+    return head.startswith("<PP_INFO>") or head.startswith("<PP_HEADER>")
+
+
+def v1_sections(text):
+    """Top-level <PP_X> ... </PP_X> blocks of a UPF v1 file, in order."""
+    out = []
+    rest = re.sub(r"<\?.*?\?>|<!--.*?-->", "", text, flags=re.S)
+    pos = 0
+    while True:
+        m = re.compile(r"\s*<([A-Za-z_][A-Za-z0-9_.]*)[^>]*>").match(rest, pos)
+        if not m:
+            if rest[pos:].strip():
+                raise Invalid("UPF v1: text outside a section")
+            return out
+        name = m.group(1)
+        end = rest.find(f"</{name}>", m.end())
+        if end < 0:
+            raise Invalid(f"UPF v1: unterminated {name}")
+        out.append((name, rest[m.end():end]))
+        pos = end + len(name) + 3
+
+
+def v1_blocks(text, tag):
+    return re.findall(rf"<{tag}>(.*?)</{tag}>", text, flags=re.S)
+
+
+class Cursor:
+    """Header lines read by their first k tokens; arrays as token streams."""
+
+    def __init__(self, text):
+        self.lines = [l for l in text.splitlines() if l.strip()]
+        self.at = 0
+
+    def line(self):
+        if self.at >= len(self.lines):
+            raise Invalid("UPF v1: section ends early")
+        self.at += 1
+        return self.lines[self.at - 1]
+
+    def head(self, k):
+        t = self.line().split()
+        if len(t) < k:
+            raise Invalid("UPF v1: short line")
+        return t[:k]
+
+    def array(self, n):
+        out = []
+        while len(out) < n:
+            for t in self.line().split():
+                float(t.replace("d", "e").replace("D", "e"))
+                out.append(t)
+        if len(out) != n:
+            raise Invalid("UPF v1: array line runs past the count")
+        return out
+
+    def expect(self, tag):
+        if self.line().strip() != tag:
+            raise Invalid(f"UPF v1: expected {tag}")
+
+    def rest(self):
+        out = [t for l in self.lines[self.at:] for t in l.split()]
+        self.at = len(self.lines)
+        return out
+
+
+def v1_to_v2(text):
+    """Independent reading of the published UPF v1 layout into a v2 document."""
+    secs = {}
+    gipaw = False
+    for name, body in v1_sections(text):
+        if name in ("PP_INFO", "PP_HEADER", "PP_MESH", "PP_NLCC", "PP_LOCAL", "PP_NONLOCAL", "PP_PSWFC", "PP_RHOATOM"):
+            if name in secs:
+                raise Invalid(f"duplicate {name}")
+            secs[name] = body
+        elif name == "PP_ADDINFO":
+            raise Rejected("spin_orbit")
+        elif name.startswith("PP_GIPAW"):
+            gipaw = True
+        else:
+            raise Rejected("section", name)
+    h = Cursor(secs["PP_HEADER"])
+    h.head(1)
+    element = h.head(1)[0]
+    kind = h.head(1)[0].upper()
+    if kind not in ("NC", "US", "USPP"):
+        raise Rejected("section", f"UPF v1 type {kind}")
+    us = kind != "NC"
+    nlcc = boolean(h.head(1)[0])
+    functional = h.line()[:20].strip()
+    zval, etot = h.head(1)[0], h.head(1)[0]
+    ecutwfc, ecutrho = h.head(2)
+    lmax, mesh = int(h.head(1)[0]), int(h.head(1)[0])
+    nwfc, nbeta = (int(v) for v in h.head(2))
+    mesh_txt = secs["PP_MESH"]
+    r = Cursor(v1_blocks(mesh_txt, "PP_R")[0]).array(mesh)
+    rab = Cursor(v1_blocks(mesh_txt, "PP_RAB")[0]).array(mesh)
+    local = Cursor(secs["PP_LOCAL"]).array(mesh)
+    nl = secs.get("PP_NONLOCAL", "")
+    betas, ls = [], []
+    for k, b in enumerate(v1_blocks(nl, "PP_BETA")):
+        c = Cursor(b)
+        idx, l = (int(v) for v in c.head(2))
+        if idx != k + 1:
+            raise Invalid("UPF v1 PP_BETA order")
+        kk = int(c.head(1)[0])
+        vals = c.array(kk)
+        extra = c.rest()
+        attrs = ""
+        if len(extra) > 2:
+            raise Invalid("UPF v1 PP_BETA trailing data")
+        if extra:
+            attrs = f' cutoff_radius="{extra[0]}"'
+        if len(extra) == 2:
+            attrs += f' ultrasoft_cutoff_radius="{extra[1]}"'
+        ls.append(l)
+        betas.append(f'<PP_BETA.{k + 1} index="{k + 1}" angular_momentum="{l}" cutoff_radius_index="{kk}"{attrs}>{" ".join(vals)}</PP_BETA.{k + 1}>')
+    if len(betas) != nbeta:
+        raise Invalid("UPF v1 beta count")
+    dij = ["0"] * (nbeta * nbeta)
+    for b in v1_blocks(nl, "PP_DIJ"):
+        c = Cursor(b)
+        for _ in range(int(c.head(1)[0])):
+            i, j, d = c.head(3)
+            i, j = int(i) - 1, int(j) - 1
+            dij[i * nbeta + j] = dij[j * nbeta + i] = d
+    aug = ""
+    if us:
+        nqlc = 2 * lmax + 1
+        c = Cursor(v1_blocks(nl, "PP_QIJ")[0].replace("<PP_RINNER>", "\n<PP_RINNER>\n")
+                   .replace("</PP_RINNER>", "\n</PP_RINNER>\n").replace("<PP_QFCOEF>", "\n<PP_QFCOEF>\n")
+                   .replace("</PP_QFCOEF>", "\n</PP_QFCOEF>\n"))
+        nqf = int(c.head(1)[0])
+        rin = ["0"] * nqlc
+        if nqf > 0:
+            c.expect("<PP_RINNER>")
+            for _ in range(nqlc):
+                i, v = c.head(2)
+                rin[int(i) - 1] = v
+            c.expect("</PP_RINNER>")
+        q = ["0"] * (nbeta * nbeta)
+        qf = ["0"] * (nqf * nqlc * nbeta * nbeta)
+        qij = []
+        for i in range(nbeta):
+            for j in range(i, nbeta):
+                a, b, _ = c.head(3)
+                if (int(a), int(b)) != (i + 1, j + 1):
+                    raise Invalid("UPF v1 PP_QIJ order")
+                q[i * nbeta + j] = q[j * nbeta + i] = c.head(1)[0]
+                qij.append(f"<PP_QIJ.{i + 1}.{j + 1}>{' '.join(c.array(mesh))}</PP_QIJ.{i + 1}.{j + 1}>")
+                if nqf > 0:
+                    c.expect("<PP_QFCOEF>")
+                    co = c.array(nqf * nqlc)
+                    c.expect("</PP_QFCOEF>")
+                    for L in range(nqlc):
+                        for k in range(nqf):
+                            qf[k + nqf * (L + nqlc * (i + nbeta * j))] = co[k + nqf * L]
+                            qf[k + nqf * (L + nqlc * (j + nbeta * i))] = co[k + nqf * L]
+        extra = f"<PP_QFCOEF>{' '.join(qf)}</PP_QFCOEF><PP_RINNER>{' '.join(rin)}</PP_RINNER>" if nqf > 0 else ""
+        aug = f'<PP_AUGMENTATION q_with_l="F" nqf="{nqf}" nqlc="{nqlc}"><PP_Q>{" ".join(q)}</PP_Q>{extra}{"".join(qij)}</PP_AUGMENTATION>'
+    chis = []
+    if "PP_PSWFC" in secs:
+        c = Cursor(secs["PP_PSWFC"])
+        for k in range(nwfc):
+            label, l, occ = c.head(3)
+            chis.append(f'<PP_CHI.{k + 1} label="{label}" l="{l}" occupation="{occ}">{" ".join(c.array(mesh))}</PP_CHI.{k + 1}>')
+    core = f"<PP_NLCC>{' '.join(Cursor(secs['PP_NLCC']).array(mesh))}</PP_NLCC>" if "PP_NLCC" in secs else ""
+    rho = f"<PP_RHOATOM>{' '.join(Cursor(secs['PP_RHOATOM']).array(mesh))}</PP_RHOATOM>" if "PP_RHOATOM" in secs else ""
+    header = (f'<PP_HEADER element="{element}" pseudo_type="{"US" if us else "NC"}" relativistic="scalar" '
+              f'is_ultrasoft="{"T" if us else "F"}" is_paw="F" has_so="F" has_gipaw="{"T" if gipaw else "F"}" '
+              f'is_coulomb="F" core_correction="{"T" if nlcc else "F"}" functional="{functional}" z_valence="{zval}" '
+              f'mesh_size="{mesh}" number_of_wfc="{nwfc}" number_of_proj="{nbeta}" l_max="{lmax}"/>')
+    return (f'<UPF version="2.0.1">{header}<PP_MESH><PP_R>{" ".join(r)}</PP_R><PP_RAB>{" ".join(rab)}</PP_RAB></PP_MESH>'
+            f'{core}<PP_LOCAL>{" ".join(local)}</PP_LOCAL><PP_NONLOCAL>{"".join(betas)}'
+            f'<PP_DIJ>{" ".join(dij)}</PP_DIJ>{aug}</PP_NONLOCAL><PP_PSWFC>{"".join(chis)}</PP_PSWFC>{rho}</UPF>')
+
+
 def sanitize(text):
-    """UPF v1 detection, PP_INFO removal (free text), bare '&' escaping."""
-    head = text.lstrip()
-    head = re.sub(r"^(<\?.*?\?>\s*|<!--.*?-->\s*)*", "", head, flags=re.S)
-    if head.startswith("<PP_INFO>") or head.startswith("<PP_HEADER>"):
-        raise Rejected("upf_version", "UPF v1")
+    """PP_INFO removal (opaque free text, may hold unescaped & and <), bare '&' escaping."""
     text = re.sub(r"<PP_INFO\b.*?</PP_INFO>", "<PP_INFO/>", text, flags=re.S)
     return re.sub(r"&(?!(amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)", "&amp;", text)
 
@@ -121,10 +298,6 @@ def classify(root):
         raise Rejected("spin_orbit")
     if (h.get("relativistic") or "scalar").strip().lower() == "full":
         raise Rejected("fully_relativistic")
-    if boolean(h.get("has_gipaw")) or only(root, "PP_GIPAW", False) is not None:
-        raise Rejected("gipaw")
-    if boolean(h.get("paw_as_gipaw")):
-        raise Rejected("paw_as_gipaw")
     if boolean(h.get("is_coulomb")):
         raise Rejected("bare_coulomb")
     ptype = (h.get("pseudo_type") or "").strip().upper()
@@ -143,6 +316,10 @@ def classify(root):
         return "USPP"
     if paw or us or has_aug or has_paw:
         raise Invalid("inconsistent class flags/sections")
+    if boolean(h.get("has_gipaw")) or any(c.tag.startswith("PP_GIPAW") for c in root):
+        raise Rejected("gipaw")
+    if boolean(h.get("paw_as_gipaw")):
+        raise Rejected("paw_as_gipaw")
     return "NC"
 
 
@@ -169,13 +346,19 @@ def index_tag(tag, prefix, parts):
 
 
 def read(text):
+    if is_v1(text):
+        return read(v1_to_v2(text))
     root = ET.fromstring(sanitize(text))
     if root.tag != "UPF":
         raise Invalid("root is not UPF")
     cls = classify(root)
     if cls == "NC":
         raise Rejected("nc_out_of_scope", "this oracle reads USPP/PAW only")
+    gipaw = False
     for c in root:
+        if c.tag.startswith("PP_GIPAW"):
+            gipaw = True  # GIPAW reconstruction data: ignored, recorded
+            continue
         if c.tag not in ("PP_INFO", "PP_HEADER", "PP_MESH", "PP_NLCC", "PP_LOCAL", "PP_NONLOCAL",
                          "PP_PSWFC", "PP_FULL_WFC", "PP_RHOATOM", "PP_PAW"):
             raise Rejected("section", c.tag)
@@ -203,7 +386,10 @@ def read(text):
         if l > 3:
             raise Rejected("projector_l", str(l))
         ls.append(l)
-        out[f"beta.{i - 1}"] = numbers(b)
+        bv = numbers(b)
+        if not bv or len(bv) > n:
+            raise Invalid("PP_BETA length")
+        out[f"beta.{i - 1}"] = bv + [0.0] * (n - len(bv))  # zero beyond the stored samples
     dij = [0.5 * v for v in numbers(only(nl, "PP_DIJ"))]
     if len(dij) != np_ * np_:
         raise Invalid("PP_DIJ size")
@@ -272,6 +458,8 @@ def read(text):
     if defect > Q_TOL:
         raise Invalid(f"monopole defect {defect}")
     out["max_q_integral_defect"] = defect
+    hdr = only(root, "PP_HEADER")
+    out["gipaw_data_ignored"] = 1.0 if (gipaw or boolean(hdr.get("has_gipaw")) or boolean(hdr.get("paw_as_gipaw"))) else 0.0
     core = only(root, "PP_NLCC", False)
     if core is not None:
         out["ps_core"] = numbers(core)

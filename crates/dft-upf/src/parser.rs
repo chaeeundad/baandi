@@ -454,6 +454,10 @@ pub struct HeaderFacts {
     pub blockers: Vec<String>,
 }
 pub fn header_facts(text: &str) -> Result<HeaderFacts, UpfError> {
+    if crate::upf2::looks_like_upf_v1(text) {
+        return header_facts(&crate::upf2::upf_v1_to_v2(text)?);
+    }
+    let text = &*crate::upf2::opaque_info(text);
     let metadata = scan_tags(text, true)?;
     let headers: Vec<_> = metadata.iter().filter(|t| t.name == "PP_HEADER").collect();
     if headers.len() != 1 {
@@ -530,6 +534,14 @@ pub fn from_file(path: impl AsRef<Path>) -> Result<Pseudopotential, UpfError> {
     parse_upf(&std::fs::read_to_string(path)?)
 }
 pub fn parse_upf(text: &str) -> Result<Pseudopotential, UpfError> {
+    // UPF v1 (no <UPF> root, 2026-12-01): read through the equivalent v2
+    // document; an ultrasoft v1 file is then rejected like a v2 one.
+    if crate::upf2::looks_like_upf_v1(text) {
+        return parse_upf(&crate::upf2::upf_v1_to_v2(text)?);
+    }
+    // Free text in PP_INFO (unescaped `&input`, `<`) is made well-formed;
+    // identity for well-formed files.
+    let text = &*crate::upf2::opaque_info(text);
     let metadata = tags(text)?;
     let find = |name: &str| -> Result<&Tag, UpfError> {
         let mut matching = metadata.iter().filter(|t| t.name == name);

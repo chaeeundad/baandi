@@ -406,6 +406,10 @@ fn baandi_values(p: &dft_upf::Pseudopotential) -> BTreeMap<String, Vec<f64>> {
         "max_q_integral_defect".into(),
         vec![a.max_q_integral_defect],
     );
+    m.insert(
+        "gipaw_data_ignored".into(),
+        vec![if a.gipaw_data_ignored { 1.0 } else { 0.0 }],
+    );
     if let Some(c) = p.core_density() {
         m.insert("ps_core".into(), c.to_vec());
     }
@@ -637,10 +641,26 @@ fn named_rejections() {
     let us = fixture(Kind::UsppT);
     let paw = fixture(Kind::Paw);
     use UnsupportedFeature as U;
-    // UPF v1: no <UPF> root.
+    // UPF v1 (no <UPF> root) is read since 2026-12-01; a truncated v1 header
+    // is invalid, and a v1 type other than NC/US is a named rejection.
+    assert!(matches!(
+        parse_upf_any_class("<PP_INFO>\nold\n</PP_INFO>\n<PP_HEADER>\n 0 Version\n</PP_HEADER>"),
+        Err(UpfError::Invalid { .. })
+    ));
+    assert!(matches!(
+        unsupported(
+            &v1_pair(true)
+                .0
+                .replace("   US     Ultrasoft", "   PAW    PAW dataset")
+        ),
+        U::Section(_)
+    ));
     assert_eq!(
-        unsupported("<PP_INFO>\nold\n</PP_INFO>\n<PP_HEADER>\n 0 Version\n</PP_HEADER>"),
-        U::UpfVersion("1".into())
+        unsupported(&v1_pair(true).0.replace(
+            "</PP_RHOATOM>",
+            "</PP_RHOATOM>\n<PP_ADDINFO>\n</PP_ADDINFO>"
+        )),
+        U::SpinOrbit
     );
     assert_eq!(
         unsupported(&us.replace("<UPF version=\"2.0.1\">", "<UPF version=\"3.0\">")),
@@ -655,21 +675,25 @@ fn named_rejections() {
             unsupported(&text.replace("relativistic=\"scalar\"", "relativistic=\"full\"")),
             U::FullyRelativistic
         );
-        assert_eq!(
-            unsupported(&text.replace("has_gipaw=\"F\"", "has_gipaw=\"T\"")),
-            U::Gipaw
-        );
-        assert_eq!(
-            unsupported(&text.replace("paw_as_gipaw=\"F\"", "paw_as_gipaw=\"T\"")),
-            U::PawAsGipaw
+        // GIPAW data is ignored for USPP/PAW (2026-12-01), recorded in the data.
+        for flagged in [
+            text.replace("has_gipaw=\"F\"", "has_gipaw=\"T\""),
+            text.replace("paw_as_gipaw=\"F\"", "paw_as_gipaw=\"T\""),
+            text.replace("<PP_RHOATOM>", "<PP_GIPAW/><PP_RHOATOM>"),
+        ] {
+            let p = parse_upf_any_class(&flagged).unwrap();
+            assert!(p.augmentation().unwrap().gipaw_data_ignored);
+        }
+        assert!(
+            !parse_upf_any_class(text)
+                .unwrap()
+                .augmentation()
+                .unwrap()
+                .gipaw_data_ignored
         );
         assert_eq!(
             unsupported(&text.replace("is_coulomb=\"F\"", "is_coulomb=\"T\"")),
             U::BareCoulomb
-        );
-        assert_eq!(
-            unsupported(&text.replace("<PP_RHOATOM>", "<PP_GIPAW/><PP_RHOATOM>")),
-            U::Gipaw
         );
         assert_eq!(
             unsupported(&text.replace("<PP_RHOATOM>", "<PP_SPIN_ORB/><PP_RHOATOM>")),
@@ -713,6 +737,12 @@ fn named_rejections() {
     assert_eq!(
         unsupported(&paw.replace("<PP_OCCUPATIONS", "<PP_KDIFF/><PP_OCCUPATIONS")),
         U::Section("PP_KDIFF".into())
+    );
+    // NC files keep the GIPAW rejection.
+    let nc = common::fixture();
+    assert_eq!(
+        unsupported(&nc.replace("has_gipaw=\"F\"", "has_gipaw=\"T\"")),
+        U::Gipaw
     );
     // Codes are stable.
     assert_eq!(U::SpinOrbit.code(), "spin_orbit");
@@ -812,6 +842,417 @@ fn header_flag_and_section_consistency() {
         1,
     );
     assert!(invalid(&forbidden).contains("selection"));
+}
+
+fn lines4(v: &[String]) -> String {
+    v.chunks(4)
+        .map(|c| c.join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn fmt(v: &[f64]) -> Vec<String> {
+    v.iter().map(|x| format!("{x:.17e}")).collect()
+}
+
+/// A synthetic UPF v1 file and the equivalent UPF v2 document written by hand
+/// with the same numeric tokens. NC: projectors l = 0, 1 with NLCC; USPP:
+/// l = 0, 0, 1, 2, nqf = 8, nqlc = 5 (q_with_l = F). SYNTHETIC "Xx" data.
+fn v1_pair(ultrasoft: bool) -> (String, String) {
+    let n = 1201;
+    let h = 0.005;
+    let r: Vec<f64> = (0..n).map(|i| i as f64 * h).collect();
+    let ls: Vec<usize> = if ultrasoft {
+        vec![0, 0, 1, 2]
+    } else {
+        vec![0, 1]
+    };
+    let np = ls.len();
+    let lmax = *ls.iter().max().unwrap();
+    let nqlc = 2 * lmax + 1;
+    let nqf = 8;
+    let kk = 801;
+    let rs = fmt(&r);
+    let rab = fmt(&vec![h; n]);
+    let local = fmt(&r
+        .iter()
+        .map(|&x| -6.0 / (x * x + 1.0).sqrt())
+        .collect::<Vec<_>>());
+    let nlcc = fmt(&r.iter().map(|&x| 0.3 * (-x * x).exp()).collect::<Vec<_>>());
+    let rho = fmt(&r
+        .iter()
+        .map(|&x| 3.0 * x * x * (-x).exp())
+        .collect::<Vec<_>>());
+    let betas: Vec<Vec<String>> = ls
+        .iter()
+        .enumerate()
+        .map(|(i, &l)| {
+            fmt(&r[..kk]
+                .iter()
+                .map(|&x| x.powi(l as i32 + 1) * (-x * x / (i + 1) as f64).exp() * (4.0 - x))
+                .collect::<Vec<_>>())
+        })
+        .collect();
+    let mut dij = vec![0.0; np * np];
+    for i in 0..np {
+        dij[i * np + i] = 1.0 + i as f64;
+        for j in 0..np {
+            if i != j && ls[i] == ls[j] {
+                dij[i * np + j] = 0.25;
+            }
+        }
+    }
+    let chis: Vec<(String, usize, String, Vec<String>)> =
+        [(0usize, "1S", "2.00"), (1, "2P", "1.00")]
+            .iter()
+            .map(|&(l, label, occ)| {
+                (
+                    label.to_string(),
+                    l,
+                    occ.to_string(),
+                    fmt(&r
+                        .iter()
+                        .map(|&x| x.powi(l as i32 + 1) * (-x).exp())
+                        .collect::<Vec<_>>()),
+                )
+            })
+            .collect();
+    let functional = "SLA  PW   PBX  PBC";
+    let mut v1 = format!(
+        "<PP_INFO>\n  SYNTHETIC v1 test dataset, not a real pseudopotential. &input r<rc\n</PP_INFO>\n<PP_HEADER>\n   0                   Version Number\n  Xx                   Element\n   {}\n    {}                  Nonlinear Core Correction\n {functional:<20}   PBE  Exchange-Correlation functional\n    3.00000000000      Z valence\n  -10.0000000000      Total energy\n    25.0000000    200.0000000 Suggested cutoff for wfc and rho\n    {lmax}                  Max angular momentum component\n  {n}                  Number of points in mesh\n    2    {np}             Number of Wavefunctions, Number of Projectors\n Wavefunctions         nl  l   occ\n                       1S  0  2.00\n                       2P  1  1.00\n</PP_HEADER>\n",
+        if ultrasoft {
+            "US     Ultrasoft pseudopotential"
+        } else {
+            "NC     Norm - Conserving pseudopotential"
+        },
+        if ultrasoft { "F" } else { "T" },
+    );
+    v1.push_str(&format!(
+        "<PP_MESH>\n  <PP_R>\n{}\n  </PP_R>\n  <PP_RAB>\n{}\n  </PP_RAB>\n</PP_MESH>\n",
+        lines4(&rs),
+        lines4(&rab)
+    ));
+    if !ultrasoft {
+        v1.push_str(&format!("<PP_NLCC>\n{}\n</PP_NLCC>\n", lines4(&nlcc)));
+    }
+    v1.push_str(&format!(
+        "<PP_LOCAL>\n{}\n</PP_LOCAL>\n<PP_NONLOCAL>\n",
+        lines4(&local)
+    ));
+    let mut v2_betas = String::new();
+    for (i, b) in betas.iter().enumerate() {
+        let trailer = if i == 0 {
+            "\n    1.50000000000    1.70000000000"
+        } else {
+            ""
+        };
+        v1.push_str(&format!(
+            "  <PP_BETA>\n    {}    {}             Beta    L\n   {kk}\n{}{trailer}\n  </PP_BETA>\n",
+            i + 1,
+            ls[i],
+            lines4(b)
+        ));
+        let radii = if i == 0 {
+            " cutoff_radius=\"1.50000000000\" ultrasoft_cutoff_radius=\"1.70000000000\""
+        } else {
+            ""
+        };
+        v2_betas.push_str(&format!(
+            "<PP_BETA.{k} index=\"{k}\" angular_momentum=\"{}\" cutoff_radius_index=\"{kk}\"{radii}>{}</PP_BETA.{k}>\n",
+            ls[i],
+            b.join(" "),
+            k = i + 1
+        ));
+    }
+    let nonzero: Vec<(usize, usize)> = (0..np)
+        .flat_map(|i| (i..np).map(move |j| (i, j)))
+        .filter(|&(i, j)| dij[i * np + j] != 0.0)
+        .collect();
+    v1.push_str(&format!(
+        "  <PP_DIJ>\n    {}    Number of nonzero Dij\n",
+        nonzero.len()
+    ));
+    for &(i, j) in &nonzero {
+        v1.push_str(&format!(
+            "    {}    {}  {:.17e}\n",
+            i + 1,
+            j + 1,
+            dij[i * np + j]
+        ));
+    }
+    v1.push_str("  </PP_DIJ>\n");
+    let mut v2_aug = String::new();
+    if ultrasoft {
+        let rc = RC;
+        let outer = |i: usize, j: usize, x: f64| amplitude(i, j, 0) * shape(0, x);
+        let qint = |i: usize, j: usize| {
+            if ls[i] == ls[j] {
+                amplitude(i, j, 0) * shape0_integral()
+            } else {
+                0.0
+            }
+        };
+        let coef = |i: usize, j: usize, l: usize, k: usize| -> f64 {
+            let b = amplitude(i, j, 0);
+            if l == 0 {
+                if k <= 4 {
+                    b * binom(4, k)
+                        * if k.is_multiple_of(2) { 1.0 } else { -1.0 }
+                        * rc.powi(2 * (4 - k) as i32)
+                } else {
+                    0.0
+                }
+            } else {
+                b * 0.01 * (k + 1) as f64 * if k.is_multiple_of(2) { 1.0 } else { -1.0 }
+            }
+        };
+        let rinner: Vec<f64> = (0..nqlc).map(|l| if l == 0 { 1.0 } else { 0.9 }).collect();
+        v1.push_str(&format!(
+            "  <PP_QIJ>\n    {nqf}     nqf. If not zero, Qij's inside rinner are computed using qfcoef's\n    <PP_RINNER>\n"
+        ));
+        for (l, ri) in rinner.iter().enumerate() {
+            v1.push_str(&format!("      {}   {ri:.17e}\n", l + 1));
+        }
+        v1.push_str("    </PP_RINNER>\n");
+        let mut q = vec![0.0; np * np];
+        let mut qf = vec![0.0; nqf * nqlc * np * np];
+        let mut v2_qij = String::new();
+        for i in 0..np {
+            for j in i..np {
+                q[i * np + j] = qint(i, j);
+                q[j * np + i] = qint(i, j);
+                let vals = fmt(&r.iter().map(|&x| outer(i, j, x)).collect::<Vec<_>>());
+                let cs: Vec<f64> = (0..nqlc)
+                    .flat_map(|l| (0..nqf).map(move |k| (l, k)))
+                    .map(|(l, k)| coef(i, j, l, k))
+                    .collect();
+                for l in 0..nqlc {
+                    for k in 0..nqf {
+                        qf[k + nqf * (l + nqlc * (i + np * j))] = coef(i, j, l, k);
+                        qf[k + nqf * (l + nqlc * (j + np * i))] = coef(i, j, l, k);
+                    }
+                }
+                v1.push_str(&format!(
+                    "    {}    {}    {}       i  j  (l(j))\n  {:.17e}  Q_int\n{}\n    <PP_QFCOEF>\n{}\n    </PP_QFCOEF>\n",
+                    i + 1,
+                    j + 1,
+                    ls[j],
+                    qint(i, j),
+                    lines4(&vals),
+                    lines4(&fmt(&cs))
+                ));
+                v2_qij.push_str(&format!(
+                    "<PP_QIJ.{a}.{b}>{}</PP_QIJ.{a}.{b}>\n",
+                    vals.join(" "),
+                    a = i + 1,
+                    b = j + 1
+                ));
+            }
+        }
+        v1.push_str("  </PP_QIJ>\n");
+        v2_aug = format!(
+            "<PP_AUGMENTATION q_with_l=\"F\" nqf=\"{nqf}\" nqlc=\"{nqlc}\"><PP_Q>{}</PP_Q><PP_QFCOEF>{}</PP_QFCOEF><PP_RINNER>{}</PP_RINNER>\n{v2_qij}</PP_AUGMENTATION>\n",
+            fmt(&q).join(" "),
+            fmt(&qf).join(" "),
+            fmt(&rinner).join(" ")
+        );
+    }
+    v1.push_str("</PP_NONLOCAL>\n<PP_PSWFC>\n");
+    let mut v2_chi = String::new();
+    for (k, (label, l, occ, vals)) in chis.iter().enumerate() {
+        v1.push_str(&format!(
+            "   {label}    {l}  {occ}          Wavefunction\n{}\n",
+            lines4(vals)
+        ));
+        v2_chi.push_str(&format!(
+            "<PP_CHI.{n} label=\"{label}\" l=\"{l}\" occupation=\"{occ}\">{}</PP_CHI.{n}>",
+            vals.join(" "),
+            n = k + 1
+        ));
+    }
+    v1.push_str(&format!(
+        "</PP_PSWFC>\n<PP_RHOATOM>\n{}\n</PP_RHOATOM>\n",
+        lines4(&rho)
+    ));
+    let v2 = format!(
+        r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC v2 twin</PP_INFO>
+<PP_HEADER generated="g" author="a" date="d" comment="c" element="Xx" pseudo_type="{pt}" relativistic="scalar" is_ultrasoft="{us}" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="{cc}" functional="{functional}" z_valence="3.00000000000" total_psenergy="-10.0000000000" wfc_cutoff="25.0000000" rho_cutoff="200.0000000" l_max="{lmax}" l_max_rho="{lr}" l_local="-1" mesh_size="{n}" number_of_wfc="2" number_of_proj="{np}"/>
+<PP_MESH mesh="{n}"><PP_R>{r}</PP_R><PP_RAB>{rab}</PP_RAB></PP_MESH>
+{nlcc}<PP_LOCAL>{local}</PP_LOCAL><PP_NONLOCAL>{v2_betas}<PP_DIJ>{dij}</PP_DIJ>{v2_aug}</PP_NONLOCAL>
+<PP_PSWFC>{v2_chi}</PP_PSWFC><PP_RHOATOM>{rho}</PP_RHOATOM></UPF>"#,
+        pt = if ultrasoft { "US" } else { "NC" },
+        us = if ultrasoft { "T" } else { "F" },
+        cc = if ultrasoft { "F" } else { "T" },
+        lr = 2 * lmax,
+        r = rs.join(" "),
+        rab = rab.join(" "),
+        nlcc = if ultrasoft {
+            String::new()
+        } else {
+            format!("<PP_NLCC>{}</PP_NLCC>", nlcc.join(" "))
+        },
+        local = local.join(" "),
+        dij = fmt(&dij).join(" "),
+        rho = rho.join(" "),
+    );
+    (v1, v2)
+}
+
+fn assert_same_numbers(a: &dft_upf::Pseudopotential, b: &dft_upf::Pseudopotential) {
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(a.class(), b.class());
+    assert_eq!(a.element(), b.element());
+    assert_eq!(a.functional(), b.functional());
+    assert_eq!(a.z_valence().to_bits(), b.z_valence().to_bits());
+    assert_eq!(bits(a.mesh().r()), bits(b.mesh().r()));
+    assert_eq!(bits(a.mesh().rab()), bits(b.mesh().rab()));
+    assert_eq!(bits(a.local_hartree()), bits(b.local_hartree()));
+    assert_eq!(bits(a.dij_hartree()), bits(b.dij_hartree()));
+    assert_eq!(a.core_density().map(bits), b.core_density().map(bits));
+    assert_eq!(a.projectors().len(), b.projectors().len());
+    for (x, y) in a.projectors().iter().zip(b.projectors()) {
+        assert_eq!(x.l(), y.l());
+        assert_eq!(x.declared_cutoff_index(), y.declared_cutoff_index());
+        assert_eq!(bits(x.radial_times_r()), bits(y.radial_times_r()));
+    }
+    let (wa, wb) = (
+        a.atomic_wavefunctions().unwrap(),
+        b.atomic_wavefunctions().unwrap(),
+    );
+    assert_eq!(wa.len(), wb.len());
+    for (x, y) in wa.iter().zip(wb) {
+        assert_eq!((x.l, x.occupation, &x.label), (y.l, y.occupation, &y.label));
+        assert_eq!(bits(&x.radial_times_r), bits(&y.radial_times_r));
+    }
+    assert_eq!(bits(&a.raw().rhoatom.values), bits(&b.raw().rhoatom.values));
+    assert_eq!(a.raw().header.wfc_cutoff, b.raw().header.wfc_cutoff);
+    assert_eq!(a.raw().nonlocal, b.raw().nonlocal);
+}
+
+#[test]
+fn upf_v1_nc_reads_as_the_equivalent_v2_file() {
+    let (v1, v2) = v1_pair(false);
+    let a = parse_upf(&v1).unwrap();
+    let b = parse_upf(&v2).unwrap();
+    assert_same_numbers(&a, &b);
+    assert_eq!(a.class(), PseudopotentialClass::NormConserving);
+    assert!(a.core_density().is_some());
+    assert_eq!(a.functional(), "SLA  PW   PBX  PBC");
+    // The any-class reader and the header classification agree.
+    assert_same_numbers(&parse_upf_any_class(&v1).unwrap(), &b);
+    assert_eq!(
+        pseudopotential_class(&v1).unwrap(),
+        PseudopotentialClass::NormConserving
+    );
+    let facts = dft_upf::header_facts(&v1).unwrap();
+    assert!(facts.blockers.is_empty(), "{:?}", facts.blockers);
+}
+
+#[test]
+fn upf_v1_uspp_reads_as_the_equivalent_v2_file_and_matches_the_oracle() {
+    let (v1, v2) = v1_pair(true);
+    let a = parse_upf_any_class(&v1).unwrap();
+    let b = parse_upf_any_class(&v2).unwrap();
+    assert_same_numbers(&a, &b);
+    assert_eq!(a.class(), PseudopotentialClass::Ultrasoft);
+    let (va, vb) = (baandi_values(&a), baandi_values(&b));
+    assert_eq!(compare(&va, &vb).unwrap(), 0.0);
+    let aug = a.augmentation().unwrap();
+    assert!(!aug.q_with_l && aug.nqf == 8 && aug.nqlc == 5);
+    assert!(
+        aug.max_q_integral_defect <= 1e-11,
+        "{:e}",
+        aug.max_q_integral_defect
+    );
+    // L = 0 replacement reproduces the outer function: no jump there; L > 0
+    // channels use arbitrary coefficients, so the join diagnostic is nonzero.
+    assert!(aug.max_inner_join_defect > 0.0);
+    let p = a.projectors();
+    assert_eq!(a.raw().nonlocal.betas.len(), 4);
+    assert_eq!(p[0].declared_cutoff_index(), 801);
+    assert_eq!(
+        pseudopotential_class(&v1).unwrap(),
+        PseudopotentialClass::Ultrasoft
+    );
+    // The NC entry point rejects the v1 ultrasoft file.
+    assert!(matches!(parse_upf(&v1), Err(UpfError::Unsupported(_))));
+    // Independent Python v1 reader.
+    let dir = scratch("v1");
+    let path = dir.join("v1_us.upf");
+    std::fs::write(&path, &v1).unwrap();
+    let o = run_oracle(&path);
+    assert!(o.status.starts_with("status ok"), "{}", o.status);
+    let worst = compare(&va, &o.values).unwrap();
+    println!("UPF v1 USPP vs Python oracle: max relative difference {worst:e}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn gipaw_flagged_paw_is_read_with_gipaw_ignored() {
+    // Standard ld1 PAW header: has_gipaw and paw_as_gipaw true, scalar.
+    let plain = fixture(Kind::Paw);
+    let flagged = plain
+        .replace("has_gipaw=\"F\" paw_as_gipaw=\"F\"", "has_gipaw=\"true\" paw_as_gipaw=\"true\"")
+        .replace(
+            "<PP_RHOATOM>",
+            "<PP_GIPAW gipaw_data_format=\"2\"><PP_GIPAW_CORE_ORBITALS number_of_core_orbitals=\"1\"><PP_GIPAW_CORE_ORBITAL.1 index=\"1\" label=\"1S\" n=\"1\" l=\"0\">1 2 3</PP_GIPAW_CORE_ORBITAL.1></PP_GIPAW_CORE_ORBITALS></PP_GIPAW>\n<PP_RHOATOM>",
+        );
+    assert_ne!(plain, flagged);
+    let a = parse_upf_any_class(&flagged).unwrap();
+    let b = parse_upf_any_class(&plain).unwrap();
+    assert_eq!(a.class(), PseudopotentialClass::Paw);
+    assert!(a.augmentation().unwrap().gipaw_data_ignored);
+    let (mut va, vb) = (baandi_values(&a), baandi_values(&b));
+    assert_eq!(va.remove("gipaw_data_ignored"), Some(vec![1.0]));
+    let mut vb2 = vb.clone();
+    vb2.remove("gipaw_data_ignored");
+    assert_eq!(compare(&va, &vb2).unwrap(), 0.0);
+    // Spin-orbit stays rejected.
+    assert_eq!(
+        unsupported(&flagged.replace("has_so=\"F\"", "has_so=\"T\"")),
+        UnsupportedFeature::SpinOrbit
+    );
+    let dir = scratch("gipaw");
+    let path = dir.join("paw_gipaw.upf");
+    std::fs::write(&path, &flagged).unwrap();
+    let o = run_oracle(&path);
+    assert!(o.status.starts_with("status ok"), "{}", o.status);
+    compare(&baandi_values(&a), &o.values).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn unescaped_pp_inputfile_is_opaque_text() {
+    let info = "<PP_INFO>\nGenerated by a synthetic test\n<PP_INPUTFILE>\n&input\n   title='Xx', r<rc, a&&b, <tag-like text\n/\n</PP_INPUTFILE>\n</PP_INFO>";
+    let nc = common::fixture();
+    let start = nc.find("<PP_INFO>").unwrap();
+    let end = nc.find("</PP_INFO>").unwrap() + "</PP_INFO>".len();
+    let messy = format!("{}{info}{}", &nc[..start], &nc[end..]);
+    let a = parse_upf(&messy).unwrap();
+    let b = parse_upf(&nc).unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(a.local_hartree()), bits(b.local_hartree()));
+    assert_eq!(bits(a.dij_hartree()), bits(b.dij_hartree()));
+    assert_eq!(a.raw().nonlocal, b.raw().nonlocal);
+    let input = a.raw().info.as_ref().unwrap().input_file.clone().unwrap();
+    assert!(
+        input.contains("&input") && input.contains("r<rc"),
+        "{input}"
+    );
+    assert!(dft_upf::header_facts(&messy).is_ok());
+    assert!(parse_upf_any_class(&messy).is_ok());
+    // Same for an ultrasoft file and the Python oracle.
+    let us = fixture(Kind::UsppT);
+    let s = us.find("<PP_INFO>").unwrap();
+    let e = us.find("</PP_INFO>").unwrap() + "</PP_INFO>".len();
+    let messy_us = format!("{}{info}{}", &us[..s], &us[e..]);
+    let p = parse_upf_any_class(&messy_us).unwrap();
+    let dir = scratch("inputfile");
+    let path = dir.join("us_info.upf");
+    std::fs::write(&path, &messy_us).unwrap();
+    let o = run_oracle(&path);
+    assert!(o.status.starts_with("status ok"), "{}", o.status);
+    compare(&baandi_values(&p), &o.values).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// dev08 real-dataset reader sweep (design 11.1 item 4). Never commit the

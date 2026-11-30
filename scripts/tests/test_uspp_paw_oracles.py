@@ -9,7 +9,8 @@ check_bessel_gaunt.py:
 parse_uspp_paw_upf.py:
 - a tiny synthetic q_with_l = "F" file (nqf = 2): Ry -> Ha, inner polynomial
   replacement, monopole integral, Simpson rule on a polynomial;
-- named rejections (UPF v1, has_so, units) and an invalid class combination.
+- GIPAW flags ignored and recorded; named rejections (version, has_so, units),
+  a truncated UPF v1 header and an invalid class combination.
 Synthetic data only.
 """
 import importlib.util
@@ -138,6 +139,11 @@ class Reader(unittest.TestCase):
         # Simpson on 41 points (n odd) integrates the degree-6 polynomial to O(h^4).
         self.assertLess(out["max_q_integral_defect"], 1e-5)
 
+    def test_gipaw_flags_are_ignored_and_recorded(self):
+        out = UPF.read(tiny_upf().replace('has_gipaw="F"', 'has_gipaw="T" paw_as_gipaw="T"'))
+        self.assertEqual(out["gipaw_data_ignored"], 1.0)
+        self.assertEqual(UPF.read(tiny_upf())["gipaw_data_ignored"], 0.0)
+
     def test_simpson_is_exact_for_cubics(self):
         for n in (5, 6, 9, 10):
             h = 0.25
@@ -146,8 +152,11 @@ class Reader(unittest.TestCase):
             self.assertLess(abs(UPF.simpson(vals, [h] * n) - exact), 1e-13)
 
     def test_rejections(self):
-        with self.assertRaises(UPF.Rejected) as e:
+        # UPF v1 is read (2026-12-01); a truncated v1 header is invalid.
+        with self.assertRaises(UPF.Invalid):
             UPF.read("<PP_INFO>\nold\n</PP_INFO>\n<PP_HEADER>\n</PP_HEADER>")
+        with self.assertRaises(UPF.Rejected) as e:
+            UPF.read(tiny_upf().replace('<UPF version="2.0.1">', '<UPF version="3.0">'))
         self.assertEqual(e.exception.code, "upf_version")
         with self.assertRaises(UPF.Rejected) as e:
             UPF.read(tiny_upf().replace('has_so="F"', 'has_so="T"'))

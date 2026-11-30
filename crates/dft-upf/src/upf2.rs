@@ -136,6 +136,9 @@ pub struct AugmentationData {
     pub max_inner_join_defect: f64,
     /// `PP_FULL_WFC` of an ultrasoft file with `has_wfc` (PAW keeps it in `PawData`).
     pub full_wavefunctions: Option<FullWavefunctions>,
+    /// The file carried GIPAW reconstruction data (`has_gipaw`, `paw_as_gipaw`
+    /// or `PP_GIPAW*` sections); it was not read (BAANDI has no GIPAW).
+    pub gipaw_data_ignored: bool,
 }
 impl AugmentationData {
     /// `Q_ij^L` for either order of (i, j).
@@ -408,7 +411,7 @@ fn unsupported(f: UnsupportedFeature) -> UpfError {
 
 /// UPF v1 files have no `<UPF ...>` root; they start with `<PP_INFO>` or
 /// `<PP_HEADER>` after an optional XML declaration or comments.
-fn looks_like_upf_v1(text: &str) -> bool {
+pub(crate) fn looks_like_upf_v1(text: &str) -> bool {
     let mut t = text.trim_start();
     loop {
         if let Some(r) = t.strip_prefix("<?") {
@@ -461,12 +464,16 @@ impl Header<'_> {
     }
 }
 
+fn has_gipaw_sections(root: &Node) -> bool {
+    root.children.iter().any(|c| c.name.starts_with("PP_GIPAW"))
+}
+
 /// Header-level classification plus every named header rejection. Used by
 /// `parse_upf_any_class` and by callers (CLI preflight) that need the class of
 /// a file without validating its arrays.
 pub fn pseudopotential_class(text: &str) -> Result<PseudopotentialClass, UpfError> {
     if looks_like_upf_v1(text) {
-        return Err(unsupported(UnsupportedFeature::UpfVersion("1".into())));
+        return pseudopotential_class(&upf_v1_to_v2(text)?);
     }
     let root = tree(text)?;
     classify(&root)
@@ -490,12 +497,11 @@ fn classify(root: &Node) -> Result<PseudopotentialClass, UpfError> {
     if relativistic.eq_ignore_ascii_case("full") {
         return Err(unsupported(UnsupportedFeature::FullyRelativistic));
     }
-    if h.flag("has_gipaw")? || root.child("PP_GIPAW")?.is_some() {
-        return Err(unsupported(UnsupportedFeature::Gipaw));
-    }
-    if h.flag("paw_as_gipaw")? {
-        return Err(unsupported(UnsupportedFeature::PawAsGipaw));
-    }
+    // GIPAW reconstruction data is ignored for USPP/PAW (recorded as
+    // `gipaw_data_ignored`, change of 2026-12-01 for standard ld1 PAW output);
+    // NC files keep the NC reader's rejection.
+    let has_gipaw = h.flag("has_gipaw")? || has_gipaw_sections(root);
+    let paw_as_gipaw = h.flag("paw_as_gipaw")?;
     if h.flag("is_coulomb")? {
         return Err(unsupported(UnsupportedFeature::BareCoulomb));
     }
@@ -549,6 +555,12 @@ fn classify(root: &Node) -> Result<PseudopotentialClass, UpfError> {
                     "augmentation flags or sections in a non-USPP/PAW pseudo_type",
                 );
             }
+            if has_gipaw {
+                return Err(unsupported(UnsupportedFeature::Gipaw));
+            }
+            if paw_as_gipaw {
+                return Err(unsupported(UnsupportedFeature::PawAsGipaw));
+            }
             Ok(PseudopotentialClass::NormConserving)
         }
     }
@@ -563,7 +575,8 @@ fn classify(root: &Node) -> Result<PseudopotentialClass, UpfError> {
 /// augmented dataset can never reach an NC calculation through them.
 pub fn parse_upf_any_class(text: &str) -> Result<Pseudopotential, UpfError> {
     if looks_like_upf_v1(text) {
-        return Err(unsupported(UnsupportedFeature::UpfVersion("1".into())));
+        // UPF v1 (NC or USPP): read into the equivalent v2 document.
+        return parse_upf_any_class(&upf_v1_to_v2(text)?);
     }
     let root = tree(text)?;
     match classify(&root)? {
@@ -663,6 +676,8 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
         match c.name.as_str() {
             "PP_INFO" | "PP_HEADER" | "PP_MESH" | "PP_NLCC" | "PP_LOCAL" | "PP_NONLOCAL"
             | "PP_PSWFC" | "PP_FULL_WFC" | "PP_RHOATOM" | "PP_PAW" => (),
+            // GIPAW reconstruction data: not used by BAANDI, recorded as ignored.
+            name if name.starts_with("PP_GIPAW") => (),
             other => return Err(unsupported(UnsupportedFeature::Section(other.into()))),
         }
     }
@@ -921,6 +936,8 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     // Augmentation.
     let aug_node = nl.require("PP_AUGMENTATION")?;
     let mut augmentation = augmentation(aug_node, &mesh, &ls, class)?;
+    augmentation.gipaw_data_ignored =
+        h.flag("has_gipaw")? || h.flag("paw_as_gipaw")? || has_gipaw_sections(root);
 
     // Full wavefunctions (PAW: required; USPP: read when present).
     let full = match root.child("PP_FULL_WFC")? {
@@ -1258,6 +1275,7 @@ fn augmentation(
         max_q_integral_defect: defect,
         max_inner_join_defect: join,
         full_wavefunctions: None,
+        gipaw_data_ignored: false,
     })
 }
 
@@ -1555,4 +1573,570 @@ impl Pseudopotential {
             q,
         )
     }
+}
+
+// ---------------------------------------------------------------- PP_INFO
+
+fn is_entity(rest: &str) -> bool {
+    let Some(end) = rest.find(';') else {
+        return false;
+    };
+    let e = &rest[1..end];
+    matches!(e, "amp" | "lt" | "gt" | "quot" | "apos")
+        || e.strip_prefix("#x")
+            .is_some_and(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit()))
+        || e.strip_prefix('#')
+            .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Make the free text of `PP_INFO` well-formed XML text (2026-12-01): real
+/// generators write their input (`&input` namelists, `r < rc`) unescaped.
+/// Inside `PP_INPUTFILE` every `<` and every `&` that does not start an entity
+/// is escaped; elsewhere in `PP_INFO` a `&` that does not start an entity and
+/// a `<` that cannot start markup (not followed by a letter, `_`, `/`, `!` or
+/// `?`) are escaped. Well-formed input is returned unchanged (borrowed), so
+/// every file the NC reader accepted before reads identically.
+pub(crate) fn opaque_info(text: &str) -> std::borrow::Cow<'_, str> {
+    let Some(start) = text.find("<PP_INFO") else {
+        return text.into();
+    };
+    let Some(open_end) = text[start..].find('>').map(|i| start + i + 1) else {
+        return text.into();
+    };
+    if text[start..open_end].ends_with("/>") {
+        return text.into();
+    }
+    let Some(close) = text[open_end..].find("</PP_INFO>").map(|i| open_end + i) else {
+        return text.into();
+    };
+    let body = &text[open_end..close];
+    let mut out = String::with_capacity(body.len() + 16);
+    let mut input_file = false;
+    let mut i = 0;
+    while i < body.len() {
+        let rest = &body[i..];
+        let c = rest.chars().next().unwrap();
+        if input_file {
+            if rest.starts_with("</PP_INPUTFILE>") {
+                input_file = false;
+                out.push_str("</PP_INPUTFILE>");
+                i += "</PP_INPUTFILE>".len();
+                continue;
+            }
+            match c {
+                '<' => out.push_str("&lt;"),
+                '&' if !is_entity(rest) => out.push_str("&amp;"),
+                _ => out.push(c),
+            }
+        } else {
+            if rest.starts_with("<PP_INPUTFILE>") {
+                input_file = true;
+                out.push_str("<PP_INPUTFILE>");
+                i += "<PP_INPUTFILE>".len();
+                continue;
+            }
+            match c {
+                '&' if !is_entity(rest) => out.push_str("&amp;"),
+                '<' if !rest[1..].chars().next().is_some_and(|n| {
+                    n.is_ascii_alphabetic() || matches!(n, '_' | '/' | '!' | '?')
+                }) =>
+                {
+                    out.push_str("&lt;")
+                }
+                _ => out.push(c),
+            }
+        }
+        i += c.len_utf8();
+    }
+    if out == body {
+        return text.into();
+    }
+    let mut s = String::with_capacity(text.len() + out.len() - body.len());
+    s.push_str(&text[..open_end]);
+    s.push_str(&out);
+    s.push_str(&text[close..]);
+    s.into()
+}
+
+// ---------------------------------------------------------------- UPF v1
+
+/// Line cursor over the content of one UPF v1 section. Header-like lines are
+/// read by their first `k` tokens (the rest is the generator's comment);
+/// arrays are read as a stream of numeric tokens across lines.
+struct V1Lines<'a> {
+    lines: Vec<&'a str>,
+    at: usize,
+    section: &'static str,
+}
+impl<'a> V1Lines<'a> {
+    fn new(text: &'a str, section: &'static str) -> Self {
+        Self {
+            lines: text.lines().collect(),
+            at: 0,
+            section,
+        }
+    }
+    fn bad(&self, what: &str) -> UpfError {
+        invalid(&format!("UPF v1 {}", self.section), what)
+    }
+    fn next_line(&mut self) -> Result<&'a str, UpfError> {
+        while self.at < self.lines.len() {
+            let l = self.lines[self.at];
+            self.at += 1;
+            if !l.trim().is_empty() {
+                return Ok(l);
+            }
+        }
+        Err(self.bad("unexpected end of section"))
+    }
+    fn head(&mut self, k: usize) -> Result<Vec<&'a str>, UpfError> {
+        let line = self.next_line()?;
+        let t: Vec<_> = line.split_whitespace().take(k).collect();
+        if t.len() < k {
+            return Err(self.bad(&format!("expected {k} values on line {line:?}")));
+        }
+        Ok(t)
+    }
+    fn numbers(&mut self, n: usize) -> Result<Vec<String>, UpfError> {
+        let mut out = Vec::with_capacity(n);
+        while out.len() < n {
+            let line = self.next_line()?;
+            for t in line.split_whitespace() {
+                if out.len() == n {
+                    return Err(self.bad("array line runs past the expected count"));
+                }
+                number(t).map_err(|_| self.bad(&format!("invalid number {t:?}")))?;
+                out.push(t.to_string());
+            }
+        }
+        Ok(out)
+    }
+    fn tag(&mut self, tag: &str) -> Result<(), UpfError> {
+        let line = self.next_line()?;
+        if line.trim() != tag {
+            return Err(self.bad(&format!("expected {tag}, found {line:?}")));
+        }
+        Ok(())
+    }
+    fn rest_tokens(&mut self) -> Vec<&'a str> {
+        let mut out = Vec::new();
+        while self.at < self.lines.len() {
+            out.extend(self.lines[self.at].split_whitespace());
+            self.at += 1;
+        }
+        out
+    }
+}
+
+fn number(t: &str) -> Result<f64, std::num::ParseFloatError> {
+    if t.contains(['d', 'D']) {
+        t.replace(['d', 'D'], "e").parse()
+    } else {
+        t.parse()
+    }
+}
+fn usize_token(t: &str, what: &str) -> Result<usize, UpfError> {
+    t.parse()
+        .map_err(|_| invalid(&format!("UPF v1 {what}"), "not a nonnegative integer"))
+}
+
+/// Top-level `<PP_X>...</PP_X>` sections of a v1 file, in order.
+fn v1_sections(text: &str) -> Result<Vec<(String, &str)>, UpfError> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    loop {
+        let t = rest.trim_start();
+        if t.is_empty() {
+            break;
+        }
+        if let Some(r) = t.strip_prefix("<?") {
+            let i = r
+                .find("?>")
+                .ok_or_else(|| UpfError::Parse("unterminated XML declaration".into()))?;
+            rest = &r[i + 2..];
+            continue;
+        }
+        if let Some(r) = t.strip_prefix("<!--") {
+            let i = r
+                .find("-->")
+                .ok_or_else(|| UpfError::Parse("unterminated comment".into()))?;
+            rest = &r[i + 3..];
+            continue;
+        }
+        let r = t
+            .strip_prefix('<')
+            .ok_or_else(|| UpfError::Parse("UPF v1: text outside a section".into()))?;
+        let end = r
+            .find('>')
+            .ok_or_else(|| UpfError::Parse("UPF v1: unterminated tag".into()))?;
+        let name = r[..end].split_whitespace().next().unwrap_or("").to_string();
+        if name.is_empty() || name.starts_with('/') {
+            return Err(UpfError::Parse("UPF v1: unexpected closing tag".into()));
+        }
+        let body = &r[end + 1..];
+        let close = format!("</{name}>");
+        let i = body
+            .find(&close)
+            .ok_or_else(|| UpfError::Parse(format!("UPF v1: unterminated {name}")))?;
+        out.push((name, &body[..i]));
+        rest = &body[i + close.len()..];
+    }
+    Ok(out)
+}
+
+/// Content of `<tag>...</tag>` blocks inside a v1 section, in order, and the
+/// text outside them.
+fn v1_blocks<'a>(text: &'a str, tag: &str) -> Vec<&'a str> {
+    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(&open) {
+        let after = &rest[i + open.len()..];
+        match after.find(&close) {
+            Some(j) => {
+                out.push(&after[..j]);
+                rest = &after[j + close.len()..];
+            }
+            None => break,
+        }
+    }
+    out
+}
+
+/// Translate a UPF v1 file (NC or ultrasoft) into the equivalent UPF v2
+/// document; numeric tokens are copied verbatim, so the v2 readers return the
+/// same numbers. Layout read (published UPF v1 description): PP_HEADER as
+/// free-format lines (version, element, type, NLCC flag, functional in the
+/// first 20 columns, Z_val, total energy, suggested cutoffs, lmax, mesh,
+/// nwfc nbeta, then one `label l occ` line per wavefunction), PP_MESH
+/// (PP_R, PP_RAB), PP_NLCC, PP_LOCAL, PP_NONLOCAL (PP_BETA blocks `i l` /
+/// `kkbeta` / values; PP_DIJ `nd` then `i j D` lines; for ultrasoft PP_QIJ:
+/// `nqf`, PP_RINNER `i r` lines, then per pair i <= j `i j l` / Q_int /
+/// Q_ij(r) on the mesh / PP_QFCOEF nqf*nqlc values), PP_PSWFC (`label l occ`
+/// then values per wavefunction), PP_RHOATOM. Spin-orbit `PP_ADDINFO` is
+/// rejected; GIPAW reconstruction data is ignored for ultrasoft files (and
+/// rejected for NC files by the NC reader).
+pub(crate) fn upf_v1_to_v2(text: &str) -> Result<String, UpfError> {
+    let sections = v1_sections(text)?;
+    let mut map: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut gipaw = false;
+    for (name, body) in &sections {
+        match name.as_str() {
+            "PP_INFO" | "PP_HEADER" | "PP_MESH" | "PP_NLCC" | "PP_LOCAL" | "PP_NONLOCAL"
+            | "PP_PSWFC" | "PP_RHOATOM" => {
+                if map.insert(name.as_str(), body).is_some() {
+                    return Err(invalid(name, "duplicate section"));
+                }
+            }
+            "PP_ADDINFO" => return Err(unsupported(UnsupportedFeature::SpinOrbit)),
+            n if n.starts_with("PP_GIPAW") => gipaw = true,
+            other => return Err(unsupported(UnsupportedFeature::Section(other.into()))),
+        }
+    }
+    let section = |n: &str| {
+        map.get(n)
+            .copied()
+            .ok_or_else(|| UpfError::Missing(format!("UPF v1 {n}")))
+    };
+    // Header.
+    let mut h = V1Lines::new(section("PP_HEADER")?, "PP_HEADER");
+    h.head(1)?; // format version number
+    let element = h.head(1)?[0].to_string();
+    let kind = h.head(1)?[0].to_ascii_uppercase();
+    let ultrasoft = match kind.as_str() {
+        "NC" => false,
+        "US" | "USPP" => true,
+        other => {
+            return Err(unsupported(UnsupportedFeature::Section(format!(
+                "UPF v1 pseudopotential type {other}"
+            ))));
+        }
+    };
+    let nlcc =
+        flag(h.head(1)?[0]).ok_or_else(|| invalid("UPF v1 PP_HEADER", "invalid NLCC flag"))?;
+    let functional_line = h.next_line()?;
+    let functional: String = functional_line
+        .chars()
+        .take(20)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    let z_valence = h.head(1)?[0].to_string();
+    let etot = h.head(1)?[0].to_string();
+    let cut = h.head(2)?;
+    let (ecutwfc, ecutrho) = (cut[0].to_string(), cut[1].to_string());
+    let lmax = usize_token(h.head(1)?[0], "lmax")?;
+    let mesh = usize_token(h.head(1)?[0], "mesh")?;
+    let counts = h.head(2)?;
+    let (nwfc, nbeta) = (
+        usize_token(counts[0], "nwfc")?,
+        usize_token(counts[1], "nbeta")?,
+    );
+    for (t, what) in [
+        (&z_valence, "z_valence"),
+        (&etot, "total energy"),
+        (&ecutwfc, "cutoff"),
+        (&ecutrho, "cutoff"),
+    ] {
+        number(t).map_err(|_| invalid(&format!("UPF v1 {what}"), "not a number"))?;
+    }
+    if mesh < 2 || mesh > text.len() || nbeta > text.len() || nwfc > text.len() {
+        return Err(invalid("UPF v1 mesh", "out of range"));
+    }
+    // Mesh and mesh-sized arrays.
+    let mesh_text = section("PP_MESH")?;
+    let r_block = v1_blocks(mesh_text, "PP_R");
+    let rab_block = v1_blocks(mesh_text, "PP_RAB");
+    if r_block.len() != 1 || rab_block.len() != 1 {
+        return Err(invalid(
+            "UPF v1 PP_MESH",
+            "expected one PP_R and one PP_RAB",
+        ));
+    }
+    let mesh_array = |body: &str, name: &'static str| -> Result<String, UpfError> {
+        let mut c = V1Lines::new(body, name);
+        let v = c.numbers(mesh)?;
+        if !c.rest_tokens().is_empty() {
+            return Err(invalid(&format!("UPF v1 {name}"), "longer than mesh"));
+        }
+        Ok(v.join(" "))
+    };
+    let r = mesh_array(r_block[0], "PP_R")?;
+    let rab = mesh_array(rab_block[0], "PP_RAB")?;
+    let local = mesh_array(section("PP_LOCAL")?, "PP_LOCAL")?;
+    let core = match map.get("PP_NLCC") {
+        Some(b) => Some(mesh_array(b, "PP_NLCC")?),
+        None => None,
+    };
+    if core.is_some() != nlcc {
+        return Err(invalid("UPF v1 PP_NLCC", "NLCC flag and section disagree"));
+    }
+    let rho = match map.get("PP_RHOATOM") {
+        Some(b) => Some(mesh_array(b, "PP_RHOATOM")?),
+        None => None,
+    };
+    // Nonlocal part.
+    let nl = map.get("PP_NONLOCAL").copied().unwrap_or("");
+    let betas = v1_blocks(nl, "PP_BETA");
+    if betas.len() != nbeta {
+        return Err(invalid("UPF v1 PP_BETA", "count differs from the header"));
+    }
+    let mut ls = Vec::with_capacity(nbeta);
+    let mut beta_xml = String::new();
+    for (k, b) in betas.iter().enumerate() {
+        let mut c = V1Lines::new(b, "PP_BETA");
+        let head = c.head(2)?;
+        let index = usize_token(head[0], "PP_BETA index")?;
+        let l = usize_token(head[1], "PP_BETA l")?;
+        if index != k + 1 {
+            return Err(invalid("UPF v1 PP_BETA", "expected consecutive indices"));
+        }
+        let kk = usize_token(c.head(1)?[0], "PP_BETA kkbeta")?;
+        if kk == 0 || kk > mesh {
+            return Err(invalid("UPF v1 PP_BETA", "kkbeta outside the mesh"));
+        }
+        let values = c.numbers(kk)?;
+        // Optional trailing cutoff radii (rcut, rcutus); anything else is an error.
+        let extra = c.rest_tokens();
+        let mut radii = String::new();
+        match extra.len() {
+            0 => (),
+            1 | 2 => {
+                for t in &extra {
+                    number(t).map_err(|_| invalid("UPF v1 PP_BETA", "unexpected trailing text"))?;
+                }
+                radii = format!(" cutoff_radius=\"{}\"", extra[0]);
+                if extra.len() == 2 {
+                    radii.push_str(&format!(" ultrasoft_cutoff_radius=\"{}\"", extra[1]));
+                }
+            }
+            _ => return Err(invalid("UPF v1 PP_BETA", "unexpected trailing values")),
+        }
+        ls.push(l);
+        beta_xml.push_str(&format!(
+            "<PP_BETA.{n} index=\"{n}\" angular_momentum=\"{l}\" cutoff_radius_index=\"{kk}\"{radii}>{}</PP_BETA.{n}>\n",
+            values.join(" "),
+            n = k + 1
+        ));
+    }
+    let mut dij = vec!["0".to_string(); nbeta * nbeta];
+    let dij_blocks = v1_blocks(nl, "PP_DIJ");
+    if nbeta > 0 && dij_blocks.len() != 1 {
+        return Err(invalid("UPF v1 PP_DIJ", "expected one block"));
+    }
+    if let Some(b) = dij_blocks.first() {
+        let mut c = V1Lines::new(b, "PP_DIJ");
+        let nd = usize_token(c.head(1)?[0], "PP_DIJ count")?;
+        if nd > nbeta * nbeta {
+            return Err(invalid("UPF v1 PP_DIJ", "too many entries"));
+        }
+        for _ in 0..nd {
+            let t = c.head(3)?;
+            let (i, j) = (
+                usize_token(t[0], "PP_DIJ i")?,
+                usize_token(t[1], "PP_DIJ j")?,
+            );
+            if i == 0 || j == 0 || i > nbeta || j > nbeta {
+                return Err(invalid("UPF v1 PP_DIJ", "index out of range"));
+            }
+            number(t[2]).map_err(|_| invalid("UPF v1 PP_DIJ", "not a number"))?;
+            dij[(i - 1) * nbeta + (j - 1)] = t[2].to_string();
+            dij[(j - 1) * nbeta + (i - 1)] = t[2].to_string();
+        }
+    }
+    let qij_blocks = v1_blocks(nl, "PP_QIJ");
+    let augmentation = if ultrasoft {
+        if qij_blocks.len() != 1 {
+            return Err(invalid(
+                "UPF v1 PP_QIJ",
+                "ultrasoft file needs one PP_QIJ block",
+            ));
+        }
+        Some(v1_augmentation(qij_blocks[0], nbeta, lmax, mesh)?)
+    } else {
+        if !qij_blocks.is_empty() {
+            return Err(invalid("UPF v1 PP_QIJ", "present in an NC file"));
+        }
+        None
+    };
+    // Pseudo-wavefunctions.
+    let mut chi_xml = String::new();
+    if let Some(b) = map.get("PP_PSWFC") {
+        let mut c = V1Lines::new(b, "PP_PSWFC");
+        for k in 0..nwfc {
+            let t = c.head(3)?;
+            let l = usize_token(t[1], "PP_PSWFC l")?;
+            number(t[2]).map_err(|_| invalid("UPF v1 PP_PSWFC", "invalid occupation"))?;
+            let values = c.numbers(mesh)?;
+            chi_xml.push_str(&format!(
+                "<PP_CHI.{n} label=\"{}\" l=\"{l}\" occupation=\"{}\">{}</PP_CHI.{n}>\n",
+                t[0].replace(['&', '<', '>', '"'], "_"),
+                t[2],
+                values.join(" "),
+                n = k + 1
+            ));
+        }
+        if !c.rest_tokens().is_empty() {
+            return Err(invalid(
+                "UPF v1 PP_PSWFC",
+                "more data than nwfc wavefunctions",
+            ));
+        }
+    } else if nwfc > 0 {
+        return Err(UpfError::Missing("UPF v1 PP_PSWFC".into()));
+    }
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let mut doc = format!(
+        "<UPF version=\"2.0.1\">\n<PP_HEADER generated=\"UPF v1 file read by BAANDI\" author=\"\" date=\"\" comment=\"\" element=\"{}\" pseudo_type=\"{}\" relativistic=\"scalar\" is_ultrasoft=\"{}\" is_paw=\"F\" is_coulomb=\"F\" has_so=\"F\" has_wfc=\"F\" has_gipaw=\"{}\" core_correction=\"{}\" functional=\"{}\" z_valence=\"{z_valence}\" total_psenergy=\"{etot}\" wfc_cutoff=\"{ecutwfc}\" rho_cutoff=\"{ecutrho}\" l_max=\"{lmax}\" l_max_rho=\"{}\" l_local=\"-1\" mesh_size=\"{mesh}\" number_of_wfc=\"{nwfc}\" number_of_proj=\"{nbeta}\"/>\n",
+        esc(&element),
+        if ultrasoft { "US" } else { "NC" },
+        if ultrasoft { "T" } else { "F" },
+        if gipaw { "T" } else { "F" },
+        if nlcc { "T" } else { "F" },
+        esc(&functional),
+        2 * lmax,
+    );
+    doc.push_str(&format!(
+        "<PP_MESH mesh=\"{mesh}\"><PP_R>{r}</PP_R><PP_RAB>{rab}</PP_RAB></PP_MESH>\n"
+    ));
+    if let Some(c) = &core {
+        doc.push_str(&format!("<PP_NLCC>{c}</PP_NLCC>\n"));
+    }
+    doc.push_str(&format!(
+        "<PP_LOCAL>{local}</PP_LOCAL>\n<PP_NONLOCAL>\n{beta_xml}"
+    ));
+    if nbeta > 0 {
+        doc.push_str(&format!("<PP_DIJ>{}</PP_DIJ>\n", dij.join(" ")));
+    }
+    if let Some(a) = &augmentation {
+        doc.push_str(a);
+    }
+    doc.push_str("</PP_NONLOCAL>\n");
+    if map.contains_key("PP_PSWFC") {
+        doc.push_str(&format!("<PP_PSWFC>{chi_xml}</PP_PSWFC>\n"));
+    }
+    if let Some(rho) = &rho {
+        doc.push_str(&format!("<PP_RHOATOM>{rho}</PP_RHOATOM>\n"));
+    }
+    doc.push_str("</UPF>\n");
+    Ok(doc)
+}
+
+fn v1_augmentation(body: &str, nbeta: usize, lmax: usize, mesh: usize) -> Result<String, UpfError> {
+    let nqlc = 2 * lmax + 1;
+    let mut c = V1Lines::new(body, "PP_QIJ");
+    let nqf = usize_token(c.head(1)?[0], "PP_QIJ nqf")?;
+    let mut rinner = vec!["0".to_string(); nqlc];
+    if nqf > 0 {
+        c.tag("<PP_RINNER>")?;
+        for _ in 0..nqlc {
+            let t = c.head(2)?;
+            let i = usize_token(t[0], "PP_RINNER index")?;
+            if i == 0 || i > nqlc {
+                return Err(invalid("UPF v1 PP_RINNER", "index out of range"));
+            }
+            number(t[1]).map_err(|_| invalid("UPF v1 PP_RINNER", "not a number"))?;
+            rinner[i - 1] = t[1].to_string();
+        }
+        c.tag("</PP_RINNER>")?;
+    }
+    let mut q = vec!["0".to_string(); nbeta * nbeta];
+    let mut qfcoef = vec!["0".to_string(); nqf * nqlc * nbeta * nbeta];
+    let mut qij = String::new();
+    for i in 0..nbeta {
+        for j in i..nbeta {
+            let t = c.head(3)?;
+            let (a, b) = (
+                usize_token(t[0], "PP_QIJ i")?,
+                usize_token(t[1], "PP_QIJ j")?,
+            );
+            if (a, b) != (i + 1, j + 1) {
+                return Err(invalid("UPF v1 PP_QIJ", "pairs out of order"));
+            }
+            let qint = c.head(1)?[0].to_string();
+            number(&qint).map_err(|_| invalid("UPF v1 PP_QIJ", "invalid Q_int"))?;
+            q[i * nbeta + j] = qint.clone();
+            q[j * nbeta + i] = qint;
+            let values = c.numbers(mesh)?;
+            qij.push_str(&format!(
+                "<PP_QIJ.{a}.{b} first_index=\"{a}\" second_index=\"{b}\">{}</PP_QIJ.{a}.{b}>\n",
+                values.join(" ")
+            ));
+            if nqf > 0 {
+                c.tag("<PP_QFCOEF>")?;
+                let coef = c.numbers(nqf * nqlc)?;
+                c.tag("</PP_QFCOEF>")?;
+                // Per pair qfcoef(1..nqf, 1..nqlc): k fastest, then L.
+                for l in 0..nqlc {
+                    for k in 0..nqf {
+                        let v = &coef[k + nqf * l];
+                        qfcoef[k + nqf * (l + nqlc * (i + nbeta * j))] = v.clone();
+                        qfcoef[k + nqf * (l + nqlc * (j + nbeta * i))] = v.clone();
+                    }
+                }
+            }
+        }
+    }
+    if !c.rest_tokens().is_empty() {
+        return Err(invalid("UPF v1 PP_QIJ", "unexpected trailing data"));
+    }
+    let mut out = format!(
+        "<PP_AUGMENTATION q_with_l=\"F\" nqf=\"{nqf}\" nqlc=\"{nqlc}\">\n<PP_Q>{}</PP_Q>\n",
+        q.join(" ")
+    );
+    if nqf > 0 {
+        out.push_str(&format!(
+            "<PP_QFCOEF>{}</PP_QFCOEF>\n<PP_RINNER>{}</PP_RINNER>\n",
+            qfcoef.join(" "),
+            rinner.join(" ")
+        ));
+    }
+    out.push_str(&qij);
+    out.push_str("</PP_AUGMENTATION>\n");
+    Ok(out)
 }

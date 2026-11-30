@@ -403,13 +403,47 @@ header class flags consistent with the sections (NC: no augmentation; USPP:
 `PP_PAW`; PAW: `pseudo_type` PAW, `is_paw`, `PP_AUGMENTATION`, `PP_PAW`,
 `PP_FULL_WFC`), else `UpfError::Invalid`.
 
-Named rejections (`UpfError::UnsupportedFeature`, stable `code()`): UPF v1 or
-another version (`upf_version`), `has_so` / `PP_SPIN_ORB` (`spin_orbit`),
-`relativistic = "full"` / `PP_AEWFC_REL.*` (`fully_relativistic`), `has_gipaw`
-/ `PP_GIPAW` (`gipaw`), `paw_as_gipaw`, `is_coulomb` (`bare_coulomb`),
+Named rejections (`UpfError::UnsupportedFeature`, stable `code()`): a UPF
+version other than v1 / 2.0 / 2.0.0 / 2.0.1 (`upf_version`), `has_so` /
+`PP_SPIN_ORB` / v1 `PP_ADDINFO` (`spin_orbit`), `relativistic = "full"` /
+`PP_AEWFC_REL.*` (`fully_relativistic`), GIPAW flags or sections on an NC file
+(`gipaw`, `paw_as_gipaw`; USPP/PAW: see below), `is_coulomb` (`bare_coulomb`),
 projector `l > 3` (`projector_l`), unknown `shape` (`augmentation_shape`),
 explicit non-nominal `units` (`units`), and any section the reader does not
 interpret (`section`, fail closed rather than skipped).
+
+Changes after the first dev08 sweep (2026-12-01, coordinator request on
+PR #107; the design's section 2.5 said reject, this records the change):
+
+- GIPAW: the standard ld1 PAW output (PSlibrary 1.0.0) is scalar-relativistic
+  with `has_gipaw = "true"` and `paw_as_gipaw = "true"`. For USPP and PAW files
+  the GIPAW reconstruction data (`PP_GIPAW*` sections) is now skipped and the
+  file read; `AugmentationData::gipaw_data_ignored` (and `gipaw_data_ignored`
+  in `inspect-upf --json` and the oracle output) records it. Spin-orbit stays
+  rejected; NC files with GIPAW data keep the NC reader's rejection.
+- UPF v1 (no `<UPF>` root; e.g. GBRV v1.5): NC and ultrasoft v1 files are
+  translated into the equivalent UPF v2 document (numeric tokens copied
+  verbatim) and read by the v2 readers, so an NC v1 file gives the same
+  `Pseudopotential` numbers as the equivalent v2 file (synthetic pair test,
+  bit-identical) and an ultrasoft v1 file becomes `q_with_l = "F"` with
+  `PP_QFCOEF` / `PP_RINNER`. Layout read: `PP_HEADER` free-format lines
+  (version, element, type NC/US, NLCC flag, functional in the first 20
+  columns, Z_val, total energy, wfc/rho cutoffs, lmax, mesh, nwfc nbeta, then
+  `label l occ` lines), `PP_MESH` (`PP_R`, `PP_RAB`), `PP_NLCC`, `PP_LOCAL`,
+  `PP_NONLOCAL` (`PP_BETA` blocks: `i l`, `kkbeta`, values, optional trailing
+  `rcut rcutus`; `PP_DIJ`: count then `i j D` lines; `PP_QIJ`: `nqf`,
+  `PP_RINNER` with `i r` lines, then per pair i <= j `i j l` / Q_int /
+  Q_ij(r) / `PP_QFCOEF` with nqf*nqlc values, k fastest, nqlc = 2 lmax + 1),
+  `PP_PSWFC` (`label l occ` line then values), `PP_RHOATOM`. Other v1 types
+  (PAW) and unknown sections are named rejections. `parse_upf` also accepts NC
+  v1 files (all existing NC v2 results unchanged; an ultrasoft v1 file is
+  rejected by it like a v2 one). The Python oracle reads v1 independently.
+- `PP_INFO` / `PP_INPUTFILE` are opaque free text: generator input with an
+  unescaped `&input` or `<` (e.g. QE's Fe.pz-n-nc example) is now read. Inside
+  `PP_INPUTFILE` every `<` and every `&` that does not start an entity is
+  escaped before XML parsing; elsewhere in `PP_INFO` only characters that
+  cannot be markup are escaped. Well-formed files are passed through
+  unchanged, so every NC v2 file read before reads bit-identically.
 
 Radial primitives (`dft_upf::radial`, `dft_upf::gaunt`): the l <= 3 functions
 (`spherical_bessel`, `real_spherical_harmonic(s_upto)`, `projector_transform`)
@@ -448,7 +482,8 @@ Tests: `crates/dft-upf/tests/uspp_paw_parser.rs`,
 CLI: `inspect-upf --json` adds `uspp_paw` (class, projector count and l,
 `q_with_l`, `nqf`, `nqlc`, max augmentation L, shape, `max_q_integral_defect`,
 `max_inner_join_defect`, and for PAW `raug_bohr`, `iraug`, `lmax_aug`,
-`core_energy_ha`, `ae_core_charge_electrons`, tail/charge/multipole defects) or
+`core_energy_ha`, `ae_core_charge_electrons`, tail/charge/multipole defects,
+`gipaw_data_ignored`) or
 `uspp_paw_rejection` (`code`, reason); `supported_by_engine` stays false and
 the blocker names the stage. `validate`, `run` and `explain` fail with
 "<class> pseudopotential read by the USPP-S1 reader; SCF with <class> is not

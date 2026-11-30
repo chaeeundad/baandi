@@ -311,5 +311,24 @@
     "log": "logs/final-full.log",
     "initial_exit_code": 1,
     "initial_failure": "Four generated AppleDouble metadata files broke two source scanners; removed without changing Rust source."
+  },
+  "merged_main_verification": {
+    "merge_commit": "8b1b503d7b78471919334c5a2c579f6442386e92",
+    "main_commit": "dd4b1b14a69a2db9a464d71d4f6b0b43c0992cf1",
+    "source_archive_sha256": "eb46a3bdaa5ff32fe37a103fccea0456a275f6a68e3b26dd4ef906c3a220ffec",
+    "source_archive": "/scr/mino/rustdft/codex-c3-7225f1f3-20261130/merged-source.tar.gz",
+    "gate_working_source_path": "/scr/mino/rustdft/codex-c4-dd4b1b14-20261130/src",
+    "local_reuse_regression_exit_code": 0,
+    "local_si_smoke_exit_code": 0,
+    "local_si_files_byte_identical": 6,
+    "command": "scripts/check.sh full",
+    "exit_code": 0,
+    "binaries": 155,
+    "passed": 1231,
+    "failed": 0,
+    "ignored": 249,
+    "test_wall_seconds": 560,
+    "wall_seconds": 1096,
+    "log": "/scr/mino/rustdft/codex-c3-7225f1f3-20261130/logs/merged-full.log"
   }
 }

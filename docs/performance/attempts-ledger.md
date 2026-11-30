@@ -5305,3 +5305,9 @@ release binaries: `/scr/mino/rustdft/codex-c3-7225f1f3-20261130/`.
 Lesson: retaining certified data removes both a repeated EVD and redundant
 communication without changing the response arithmetic. It does not parallelize
 the remaining EVD or solve the finer-grained response synchronization problem.
+
+Integration update: Merged-main integration (dd4b1b14, merge commit 8b1b503d): scripts/check.sh full exit 0; 155 binaries, 1231 passed, 0 failed, 249 ignored, 1096 s wall. All six gates PASS. Conflicts were confined to four dashboard JSON files, merged by stable IDs; no implementation changes. The fixed/FD simulated-rank regression passes and all six Si smoke files remain byte-identical to the original baseline.
+Source archive and log: `/scr/mino/rustdft/codex-c3-7225f1f3-20261130/merged-source.tar.gz`
+and `logs/merged-full.log`. The gate reused the C4 scratch source path only
+after preserving C4 as its `checked-source.tar.gz`; the integration archive
+SHA-256 is recorded in the C3 evidence JSON.

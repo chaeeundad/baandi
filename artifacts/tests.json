@@ -398,5 +398,13 @@
     "result": "pass",
     "detail": "Codex ran scripts/check.sh full on dev08, Rust 1.99.1, offline: final exit 0; build/test/fmt/clippy/production-check/production-clippy PASS; 155 binaries, 1230 passed, 0 failed, 249 ignored (517 s wall). Initial full gate exit 1: 1228 passed and two new fixture failures, corrected using exactly representable residuals and a ten-map Gamma fixture; no production tolerance change. Synthetic CLI checks normal/no-progress/observed output and energy/density identity. Four separate Mac baseline/candidate cases (wide-gap Gamma, wide-gap skewed k, near-gap Gamma, fixed spin) have identical IEEE-754 energy fields and density bytes, 0 Ha difference; wide-gap cases emit no warnings. Logs/source archives and final-file SHA-256 manifest: /scr/mino/rustdft/codex-c2-7225f1f3-20261130/. Separate real MPI/MKL feature and ignored gates not run.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "T-C3-INTEGRATION-DEV08",
+    "check": "C3 latest-main merge: full dev08 acceptance gate",
+    "phase": "C3",
+    "result": "pass",
+    "detail": "Merged-main integration (dd4b1b14, merge commit 8b1b503d): scripts/check.sh full exit 0; 155 binaries, 1231 passed, 0 failed, 249 ignored, 1096 s wall. All six gates PASS. Conflicts were confined to four dashboard JSON files, merged by stable IDs; no implementation changes. The fixed/FD simulated-rank regression passes and all six Si smoke files remain byte-identical to the original baseline. Evidence: tests/reference/response/crpa/c3-reuse-2026-11-30.json.",
+    "date": "2026-11-30"
   }
 ]

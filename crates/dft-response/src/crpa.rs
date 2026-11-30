@@ -85,9 +85,27 @@ pub fn constraint(scheme: Scheme, left: BandFactor, right: BandFactor) -> f64 {
                 1.
             }
         }
-        Scheme::Weighted => (1. - left.weight * right.weight).clamp(0., 1.),
+        Scheme::Weighted => {
+            let c = 1. - left.weight * right.weight;
+            if c <= CONSTRAINT_ZERO { 0. } else { c.min(1.) }
+        }
     }
 }
+
+/// Weighted-scheme factors `1 - p_n p_m` at or below this value are exact
+/// zeros (the pair is removed). Two weights of an isolated target are 1 only
+/// up to roundoff (`p = 1 +- 1e-16`), so without the snap the product fell
+/// on either side of 1 with the MPI rank count and the same pair was
+/// `removed` on one run and `kept` with a weight of ~1e-16 on another
+/// (SrVO3 t2g, dev08 2026-11-30: kept/removed 55243/161 at np = 1,
+/// 55302/102 at np = 4). The same numerical zero as the Loewdin handoff
+/// gate and [`GUARD_FACTOR`] (1e-12): far above roundoff of `p` and far below
+/// any physical constraint; a removed column's weight would have been at most
+/// this value times `f_n - f_m`. The only change for fixed occupations: the
+/// Si sp3 smoke (window bands 1-11) has 311 columns with `0 < c <= 1e-13`
+/// (bands lying in the orbital span to roundoff) that were kept with weights
+/// of ~1e-14 and are now removed (static UU moves by 8e-16 relative).
+pub const CONSTRAINT_ZERO: f64 = 1e-12;
 
 /// Default energy tolerance (Ha) of a degenerate band group for the
 /// weighted scheme (a numerical zero, as the gap floor of ADR 0054 item 8).
@@ -195,9 +213,13 @@ pub struct WeightStats {
     pub dropped: u64,
     /// Largest `c (f_n - f_m)` among the dropped columns.
     pub dropped_max_factor: f64,
+    /// Kept columns in the degenerate limit (`|D|` below the degeneracy
+    /// tolerance, weight from `df/de`; [`DegenerateLimit`]).
+    pub limit: u64,
 }
 impl WeightStats {
     pub fn merge(&mut self, o: &Self) {
+        self.limit += o.limit;
         self.kept += o.kept;
         self.removed += o.removed;
         self.dropped += o.dropped;
@@ -206,19 +228,77 @@ impl WeightStats {
 }
 
 /// A transition that violates the constrained-gap guard (column indices
-/// into the left list and the right block).
+/// into the left list and the right block). `missing_width`: a
+/// near-degenerate pair with fractional occupations met no Fermi-Dirac
+/// width (the degenerate limit needs `theta`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GuardViolation {
     pub left: usize,
     pub right: usize,
     pub factor: f64,
     pub delta: f64,
+    pub missing_width: bool,
 }
+
+/// The degenerate (intraband) limit of the transition weights for one
+/// transition block (CRPA-FD-GUARD, ADR 0063 amendment 2026-11-30).
+///
+/// For a pair with `|D| = |e_n - e_m| < tolerance` the difference quotient
+/// `(f_n - f_m) / D` (noise-dominated when the split is roundoff or SCF
+/// noise) is replaced by its analytic limit, the Fermi-Dirac derivative at
+/// the pair's mean energy,
+/// `df/de = -f (1 - f) / theta` with `f = (f_n + f_m) / 2`,
+/// where `f` is the occupation fraction of the channel maximum (in [0, 1],
+/// no spin factor; the spin factor is in `s_k`) and
+/// `f(e) = 1 / (1 + exp((e - mu) / theta))`. The mean of the two delivered
+/// fractions equals `f` at the mean energy to O(D^2), so the limit and the
+/// explicit quotient agree to O((D / theta)^2) at the switch. Occupations
+/// are used as delivered (never averaged). Each unordered near-degenerate
+/// pair is counted once, in the orientation `e_n < e_m` (ties: the state
+/// with the smaller (k index, band index) on the left), independent of the
+/// noise in `f`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DegenerateLimit {
+    /// `|D|` below this value (Ha) takes the limit form
+    /// ([`DEGENERACY_TOLERANCE`] by default).
+    pub tolerance: f64,
+    /// Fermi-Dirac width (Ha); `None` for fixed occupations.
+    pub theta: Option<f64>,
+    /// Mesh index of the left (k) and right (k + q) states.
+    pub k_left: usize,
+    pub k_right: usize,
+    /// Band index of the first right column of the block.
+    pub right_start: usize,
+}
+
+/// Smallest `|D|` (Ha) used for the effective energy of a limit column: at
+/// w = 0 the column contributes exactly `2 s_k c df/de` for any nonzero
+/// value; at w > 0 the limit form `2 s_k c df/de D^2 / (D^2 + w^2)` of a
+/// pair with D = 0 is zero, reproduced to `(1e-12 / w)^2`.
+pub const LIMIT_MIN_DELTA: f64 = 1e-12;
 
 /// Column weights of one transition block (columns `n * count + t`, the
 /// layout of [`Transitions::block`]): `s_k c (f_n - f_m)` for `f_n > f_m`,
 /// zero otherwise (design 4.1). With `c = 1`, `f in {0, 1}` the weight is
 /// `s_k` bit for bit (R2/R3 reduction). `out` is reused scratch.
+///
+/// Near-degenerate pairs (`|D| < limit.tolerance`) take the degenerate
+/// limit of [`DegenerateLimit`]: weight `s_k c f (1 - f) / theta x |D'|`
+/// with the effective energy `D' = -max(|D|, LIMIT_MIN_DELTA)` written to
+/// `delta_out` (the accumulator forms `weight 2 D' / (D'^2 + w^2)`, i.e.
+/// `2 s_k c df/de D'^2 / (D'^2 + w^2)`); their column indices are appended
+/// to `limit_columns` (the caller zeroes their q -> 0 slopes: the intraband
+/// head of a metal is not part of slice 1). Every other column keeps its
+/// delta. Fixed occupations: every near-degenerate pair has `f_n = f_m`
+/// (`f (1 - f) = 0`), so nothing changes bit for bit.
+///
+/// Guard (design 4.3): a weighted column whose two states both carry target
+/// weight (`p_n p_m > CONSTRAINT_ZERO`) with `|D|` below `gap_floor` and a
+/// weight factor above [`GUARD_FACTOR`] rejects (an entangled target); so
+/// does an ordered pair whose occupied state lies above the emptier one by
+/// at least the tolerance, and a NaN. Pairs with one state outside the
+/// target (`1 - p_n p_m = 1`) or a zero constraint are never rejected for
+/// a small `D`.
 #[allow(clippy::too_many_arguments)]
 pub fn column_weights(
     scheme: Scheme,
@@ -227,38 +307,75 @@ pub fn column_weights(
     delta: &[f64],
     s_k: f64,
     gap_floor: f64,
+    limit: &DegenerateLimit,
     out: &mut Vec<f64>,
+    delta_out: &mut Vec<f64>,
+    limit_columns: &mut Vec<usize>,
     stats: &mut WeightStats,
 ) -> Result<(), GuardViolation> {
     let count = right.len();
     out.clear();
+    delta_out.clear();
+    limit_columns.clear();
+    let violation = |n, t, factor, delta, missing_width| GuardViolation {
+        left: n,
+        right: t,
+        factor,
+        delta,
+        missing_width,
+    };
     for (n, l) in left.iter().enumerate() {
         for (t, r) in right.iter().enumerate() {
-            let d = delta[n * count + t];
+            let column = n * count + t;
+            let d = delta[column];
             let mut w = 0.;
-            if l.occupation > r.occupation {
+            let mut d_out = d;
+            let both_target = l.weight * r.weight > CONSTRAINT_ZERO;
+            if d.is_nan() {
+                return Err(violation(n, t, f64::NAN, d, false));
+            }
+            if d.abs() < limit.tolerance {
+                // Degenerate limit: one orientation per unordered pair.
+                let m = limit.right_start + t;
+                let first = d < 0. || (d == 0. && (limit.k_left, n) < (limit.k_right, m));
+                let f = 0.5 * (l.occupation + r.occupation);
+                let v = f * (1. - f);
+                if first && v > 0. {
+                    let c = constraint(scheme, *l, *r);
+                    let Some(theta) = limit.theta else {
+                        return Err(violation(n, t, v, d, true));
+                    };
+                    if c == 0. {
+                        stats.removed += 1;
+                    } else if both_target && d.abs() < gap_floor && c * v > GUARD_FACTOR {
+                        return Err(violation(n, t, c * v, d, false));
+                    } else {
+                        let e = d.abs().max(LIMIT_MIN_DELTA);
+                        w = s_k * c * v / theta * e;
+                        d_out = -e;
+                        limit_columns.push(column);
+                        stats.kept += 1;
+                        stats.limit += 1;
+                    }
+                }
+            } else if l.occupation > r.occupation {
                 let x = constraint(scheme, *l, *r) * (l.occupation - r.occupation);
-                let gapped = d < 0. && -d >= gap_floor;
                 if x == 0. {
                     stats.removed += 1;
-                } else if gapped {
+                } else if d < 0. && (-d >= gap_floor || !both_target) {
                     w = s_k * x;
                     stats.kept += 1;
-                } else if x > GUARD_FACTOR || d >= gap_floor || d.is_nan() {
-                    // Weight above the guard below the floor, or an ordered
-                    // pair whose left state lies above the right one.
-                    return Err(GuardViolation {
-                        left: n,
-                        right: t,
-                        factor: x,
-                        delta: d,
-                    });
+                } else if x > GUARD_FACTOR || d >= gap_floor {
+                    // A target pair below the floor (entangled), or an
+                    // ordered pair whose left state lies above the right one.
+                    return Err(violation(n, t, x, d, false));
                 } else {
                     stats.dropped += 1;
                     stats.dropped_max_factor = stats.dropped_max_factor.max(x);
                 }
             }
             out.push(w);
+            delta_out.push(d_out);
         }
     }
     Ok(())

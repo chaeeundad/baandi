@@ -245,3 +245,92 @@ import whose degenerate eigenvectors differ (e.g. different rank counts) are
 refused by that check, not made consistent. `rpa` with an explicit `bands` that cuts a degenerate
 group at the top keeps that group's empty states in chi0 (high-energy
 states; small effect, recorded, unchanged here).
+
+## Amendment 2026-11-30 (task CRPA-FD-GUARD: degenerate limit of the transition weights, rank-independent classification)
+
+dev08 (SrVO3 t2g quick: 60 Ry, 60 bands, FD 0.0025 Ha, 4x4x4) found two
+defects on Fermi-Dirac inputs:
+
+1. The constrained-gap guard rejected "transition k 0 -> k+q 0 (q 0), bands
+   24 -> 25, c (f_n - f_m) = 1.36e-12, D = -1.29e-7 Ha": an empty
+   near-degenerate pair (split inside the 1e-6 Ha degeneracy tolerance)
+   outside the target whose FD tails differ. The same happens across k (a
+   reduced Mac run, 40 Ry, 3x3x3: "k 18 -> k+q 1 (q index 10), bands
+   24 -> 24, c (f_n - f_m) = 1.69e-10, D = -2.86e-7 Ha", band 24 at two
+   symmetry-equivalent k whose energies the SCF reproduces only to its own
+   noise). Decision (coordinator, 2026-11-30): occupations are used as
+   delivered (never averaged: near E_F a 1e-6 Ha chain would move f by up to
+   ~1e-6 / (4 theta), 1e-4 at theta = 0.0025 Ha). For a pair with
+   `|D| = |e_n - e_m| <` the degeneracy tolerance (1e-6 Ha) the difference
+   quotient is replaced by its analytic limit
+   `(f_n - f_m) / D -> df/de = -f (1 - f) / theta`, `f = (f_n + f_m) / 2`,
+   with f the occupation fraction of the channel maximum (in [0, 1], no
+   spin factor; the spin factor 2 is in `s_k = 2 / (N_k Omega)`) of
+   `f(e) = 1 / (1 + exp((e - mu) / theta))`; the mean of the two delivered
+   fractions is f at the mean energy to O(D^2). The column then contributes
+   `2 s_k c df/de D^2 / (D^2 + w^2)` (accumulator weight
+   `s_k c f (1 - f) / theta x |D'|` at the effective energy
+   `D' = -max(|D|, 1e-12 Ha)`: exactly `2 s_k c df/de` at w = 0, zero to
+   `(1e-12 / w)^2` at w > 0 for D = 0). Each unordered near-degenerate pair
+   counts once, in the orientation `e_n < e_m` (ties: smaller (k index, band
+   index) on the left), independent of the noise in f. Its q -> 0 slope is
+   set to zero (the intraband head of a metal is not part of slice 1).
+   `CrpaOptions::fermi_dirac_theta_hartree` carries theta (the CLI passes
+   the input's Fermi-Dirac width); a near-degenerate pair with fractional
+   occupations and no width rejects. Guard: a weighted column whose two
+   states both carry target weight (`p_n p_m > CONSTRAINT_ZERO`, `c > 0`)
+   with `|D|` below the gap floor and a factor above `GUARD_FACTOR` (limit
+   form: `c f (1 - f)`) rejects as an entangled target; pairs with a state
+   outside the target (`1 - p_n p_m = 1`) or a zero constraint are never
+   rejected for a small D; an occupied state above an emptier one by at
+   least the floor still rejects. Fixed occupations: every near-degenerate
+   pair has `f_n = f_m` in {0, 1}, `f (1 - f) = 0`, nothing changes (Si sp3
+   smoke bit-identical, 0 limit columns). `summary.transitions` gains
+   `degenerate_limit` (kept columns in the limit form; per q
+   `transitions_degenerate_limit`). The smooth switch: limit vs explicit FD
+   quotient at |D| = 0.99e-6 and 1.01e-6, theta 0.0025 Ha: 3.3e-9 to 1.4e-8
+   relative per column at w = 0, 0.01, 0.2 Ha (bound (D/theta)^2 = 1.6e-7).
+   Not smooth: the q -> 0 head of a same-k pair just above the tolerance
+   keeps its slope `p_nm / D` (as before this amendment), while a limit
+   column has none; that head term grows like `f' |p|^2 / D^2` (the Drude
+   singularity of a metal) and has no continuous limit, so the body is
+   smooth across the switch and the head of near-degenerate fractional
+   same-k pairs is not (open: slice 2 metallic head). A probe that displaced
+   one atom of the paired fixture by 1e-4 (splitting same-k pairs to
+   ~1e-5 Ha) made the optical tensor so anisotropic that the Madelung head
+   sum did not finish in minutes (loop bounds scale with the eigenvalue
+   ratio of eps_M); the old code keeps the same columns. The right
+   (empty-side) list uses the mirror of the occupation floor,
+   `1 - f > floor` (floor 0: `f < 1` as before), so a full band whose f
+   differs from 1 by roundoff is never a right band; its neglected weight
+   enters `floor_neglected_weight_bound`.
+2. Transition counts depended on the rank count (kept/removed 55243/161 at
+   np = 1, 55302/102 at np = 4, total 55404; per-q kept up to 8 apart; a few
+   constrained head entries differed). On an isolated target `p = 1` only up
+   to roundoff, so `1 - p_n p_m` fell on either side of 0 with the
+   roundoff-level density differences between rank counts. The weighted
+   factor is now an exact zero at or below `CONSTRAINT_ZERO` = 1e-12 (the
+   numerical zero of the Loewdin gate and of `GUARD_FACTOR`). Effect on fixed
+   occupations: the Si sp3 smoke (window bands 1-11) has 311 columns with
+   `0 < c <= 1e-13` (bands in the orbital span to roundoff; none in
+   (1e-13, 1e-12]) that were kept with weights ~1e-14 and are now removed
+   (kept/removed 55310/94 -> 54999/405); V is bit-identical, static UU moves
+   from 3.8294379867362043 to 3.8294379867362074 eV (8e-16 relative). With
+   `CONSTRAINT_ZERO` = 0 every bit of the smoke is unchanged.
+
+Gates: dft-response `crpa::degenerate_limit_is_smooth_and_guarded` (switch
+smoothness, one count per unordered pair, D = 0 gives exactly `2 df/de` at
+w = 0, guard on both-target pairs only, missing width rejects); engine
+`response_crpa`: `degenerate_group_occupations_pass_the_guard` (paired
+fixture, FD tails split by 1e-4 inside degenerate pairs and across
+symmetry-equivalent k; old code: "constrained-gap guard: transition k 0 ->
+k+q 0 (q index 0), bands 4 -> 5, c (f_n - f_m) = 8.321e-8, D = -5.940e-15
+Ha"; now accepted, V bit-identical to the unsplit run, U within 2.1e-8),
+`metal_fixture_guard_and_band_check` (a forced floor rejects an entangled
+sp3 FD target, accepts the isolated s target) and
+`transition_classification_is_rank_count_independent` (isolated s target
+crossing E_F, density x (1 + eps sin) with eps 1e-15 to 3e-14 and simulated
+np 1-4; old code 3809/19, 3812/16, 3814/14, 3806/22, 3818/10, total 3828;
+now 3800/28 everywhere, tensors within 1e-12). The gate `crpa_slice1b`
+floor record moves from 3811 -> 651 kept (exhaustive -> floor) to
+3800 -> 640.

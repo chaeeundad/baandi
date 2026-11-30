@@ -5223,3 +5223,84 @@ dev08, gen70 binary, 28 MP entries x arms A (default), B (VERIFY_RESPONSE_PREDIC
 - Wall vs A over 19 clean entries: B median 0.986; entries where A had a failed attempt (7): median 0.936 (0.842-1.145), verification seconds 18.8 vs 37.9; entries without (12): median 1.000 (0.914-1.091). C practically equal to B (0.984; 0.936 / 1.000).
 - Outliers: B slower in 12-mp-aaaabrws (1.145) and 08-mp-aaaaacvc (1.091), single runs (dev protocol), within the observed spread of unaffected entries (0.914-1.091) or just above it.
 Decision (adoption rule of 2026-11-10): B adopted as default (median improvement, no correctness regression); C not adopted (no gain over B, more moving parts). Rollback: BAANDI_VERIFY_RESPONSE_PREDICTOR=off.
+
+## EIG-STUDY (2026-11-30): eigensolver acceleration study, Mac measurements (no code changed)
+
+Study: [eigensolver-acceleration.md](../research/eigensolver-acceleration.md); raw per-case numbers, inputs (UPF paths
+scrubbed) and scripts: [lanes/EIG-STUDY](lanes/EIG-STUDY/). Base origin/main 78f55014, pure release dft-cli (sha256
+3cf9290a...), Mac T=1, load 4-22, one run per arm, `BAANDI_DAVIDSON_STAGES=on BAANDI_PHASE_PROFILE=on`. Counts are exact
+(M); timings are observations (O); no dev08 number was produced. Cases: Si8/Si64/Si128 Gamma (Si.pz-vbc, 30 Ry,
+fast_screen geometry seed 601 amp 1e-3), Si2 k444s (32 k), GeTe R3m 6x6x6 (32 k, PseudoDojo PBE 40 Ry), Au fcc 6x6x6 FD
+and Au4 4x4x4 FD (PseudoDojo PBE 40 Ry, 0.2 eV); all converged and verified.
+
+| ID | Measurement | Status | Numbers | Lesson |
+|---|---|---|---|---|
+| EIG-1 | Eigensolver breakdown per case | measurement | Si64 wall 22.0 s: Davidson inner 16.7 (H 9.03 = FFT 5.52 + nonlocal 3.07; dense GEMM 7.33 = border 3.39, restart 1.71, return 1.11, corrections 1.13; reduced EVD 0.34), outside inner clocks in solve/verification 1.9 (kept-H X dV update), density 1.68, setup 1.07. Si128 192.9 s: inner 148.3 (H 70.8 = FFT 37.8 + nonlocal 30.6; dense 75.0; EVD 2.2), outside 20.3, density 12.6, setup 8.2. GeTe 8.53 s: solve 3.99 (H 3.20, dense 0.68, EVD 0.08), kept update outside the solve clock 1.6-1.8, verification 0.97, density 1.08. Au4 FD 3.32 s: inner 1.59 (H 0.72, dense 0.73, EVD 0.13 = 8.3 % of Davidson) | Gamma: H and dense GEMM are each about a third to two fifths of wall on the Mac pure build; k: H dominates and the kept-H X update (both-way FFT per band, outside the solve clock, `k_map.rs:173`) is the largest eigensolver-adjacent item; FD: the complex reduced EVD on faer is visible |
+| EIG-2 | Work structure (counts) | measurement | H columns per band per map (maps >= 2) 1.33-1.77; first correction block 57-75 % of H columns; iterations beyond the second: Si64 43/70, Si128 38/73, GeTe 213/725; iterations whose active set is only the empty buffer: Si64 26 (38 %), Si128 16 (23 %), Si k444s 123 (25 %), GeTe 67 (13 %); Si64 maps 5/6 spend 14-17 iterations on bands 128-131 (a conduction cluster cut by the band count; map 6 ends at the 20-iteration cap with 3 unconverged). Per-call regression (O): Si64 3.0 ms per H column, 25 ms per iteration, 66 ms per restart; Si128 12.7 ms / 143 ms / 0.79 s | The tail of the Gamma Davidson is the empty buffer at a cluster cut, not the occupied bands; QE's empty floor (1e-5 Ry) equals ours, so QE pays it too |
+| EIG-3 | Gamma map-1 recomputation | measurement (C+M) | Map 1 = coarse call with the start H re-applied (n) + redo with the kept H X invalidated on the same potential (`driver.rs:695`, n): Si8 20 of 651, Si64 264 of 4237 (6.2 %), Si128 520 of 9517 (5.5 %) H columns avoidable; E 2.5-3.5 % of wall | GK10B fixed this on the k path only; the real Gamma driver has no start/redo kept H X (backlog EIG-K2) |
+| EIG-4 | First-iteration screen ceiling | measurement | First corrections of maps >= 2 whose realized Ritz change was below a tenth of the band's threshold: Si64 0.4 %, Si128 2.8 %, Si k444s 5.8 %, GeTe 5.4 %, Au 8.5 %, Au4 7.7 % of all H columns, almost all empty bands; occupied bands of insulators 0 of 1584 (Si64) | A residual-screened first iteration can only pay on empty/low-occupation bands of k and FD runs; on Gamma insulators the ratchet already keeps every occupied band within 10x of its threshold |
+| EIG-5 | `BAANDI_K_KEPT_SLABS=on` on GeTe (GK17 switch) | observation, dev08 A/B still pending | Kept-update time outside the solve clock 1.61-1.80 -> 0.92 s, engine 8.45-8.53 -> 7.74 s, energy identical to all printed digits (-192.29126300514946 Ha), H columns 7233 in all arms, retained slabs 454 MB at one rank (all 32 k) | First size evidence for GK17: about 8-10 % of a many-k insulator run on the Mac; memory is the cost |
+| EIG-6 | `BAANDI_REFSCF_RMM=on` on Si64 (P3r switch) | observation, consistent with P3r | Wall 22.0 -> 26.2 s, maps 13 -> 14, ordinary H 3460 -> 5524, verification attempts 2 -> 3 (777 -> 1636 H), dE 1.8e-11 Ha | RMM per map needs about 5n H columns against Davidson's 1.6-1.8n; it can only win when dense/H per map exceeds about 3.6 (Mac Si64 0.85, dev08 si128 about 0.5 from P3i) |
+| EIG-7 | Capacity flop model (2n / 2.5n / 3n / 4n) on the measured active sequences | model, negative | Dense GEMM flops Si64 384 / 383 / 430 / 436 GFLOP, Si128 3671 / 3655 / 3997 / 4016; restarts 16 -> 0 | Avoiding the post-iteration-1 restart by more capacity is paid back by larger borders, corrections and returns; does not reopen A08/A13/P31A |
+
+## C4-GAMMA-MAP1-HX (2026-11-30): direct redo port rejected by exact identity
+
+Issue #57 requires bit-identical energy and density on Si32, Si8 strict and
+Si64. Base `dd4b1b14`. The smallest direct GK10B port was measured: remove only
+the real driver's `kept.invalidate()` before the map-1 redo. No tolerance,
+start, solver or arithmetic kernel was changed. **Not adopted; production Rust
+source is restored to the base.** The atomic-start extension was not added
+after this required identity gate failed.
+
+Mac arm64 dev profile, Si.pz-vbc, 30 Ry, one thread, seed 601, fractional
+displacement amplitude 1e-3 from `scripts/fast_screen.py`. Ten CLI runs exited
+0 and converged. Counts are measured; timings are not acceptance evidence.
+SCF H columns below include ordinary maps and verification, but exclude atomic
+startup. All stored inputs, hashes, commands, the one-line experimental patch
+and the comparator are in
+[C4 evidence](../../tests/reference/gamma-map1-hx/c4-2026-11-30/).
+
+| Case | SCF H columns before -> redo reuse | Map-1 call columns before -> after | Energy change (Ha) | Density bits | SCF iterations |
+|---|---:|---|---:|---|---|
+| Si8 reference, no redo | 651 -> 651 | [64] -> [64] | 0 | identical | 14 -> 14 |
+| Si8 strict oracle control | not counted by reference counters | not applicable | 0 | identical | 10 -> 10 |
+| Si32 reference | 2202 -> 2135 | [204, 139] -> [204, 71] | -3.126388037344441e-13 | **different** | 14 -> 14 |
+| Si64 reference | 4237 -> 4105 | [396, 267] -> [396, 135] | +2.842170943040401e-13 | **different** | 13 -> 13 |
+| Si8 complex Gamma control | 631 -> 631 | [44] -> [44] | 0 | identical | 14 -> 14 |
+
+The Si32 ordinary count falls 1809 -> 1741 (68 columns), while verification
+changes 393 -> 394, hence 67 fewer total columns. Si64 saves 132 columns;
+verification stays 777. A general claim that only H counts change is false.
+Maximum density differences are 2.498001805406602e-16 (Si32) and
+2.7755575615628914e-16 (Si64) electrons/Bohr^3. Both arms pass their standard
+fixed-point certificate: Si32 1.625078266363465e-9 -> 1.625078265046564e-9 Ha;
+Si64 2.091314169715480e-9 -> 2.091314170403097e-9 Ha (threshold 5e-9 Ha).
+These small errors do not satisfy an exact-bit requirement.
+`compare.py target/c4-identity --output comparison.json` exits **1**, rejecting
+the two non-identical cases. The experiment's `cargo test -p dft-engine --test
+refscf --offline` exits **0** (94 passed, 0 failed, 33 ignored; 4.47 s). Passing
+the existing numerical tests does not override the ticket's stricter gate.
+
+Cause: `ref_davidson::workspace::finish` returns X = V C and HX = (H V) C.
+The old redo computes H(X) afresh; the port consumes the rotated HX. Exact-real
+linearity equates them, but floating-point GEMM and H application associate the
+operations differently. An unchanged potential does not make these products
+bit-identical. GK10B and EIG-K2 already classify this reuse as a rounding-class
+change. This is a data-reuse experiment, not a new physical formulation or a
+new exact-real theorem; no Lean verification is claimed. Complex Gamma is
+already routed through the k driver with start/redo reuse; its control is
+unchanged. No QE source was read.
+
+Decision: keep the exact-identity requirement and do not ship this port. A
+rounding-class continuation needs an explicit change to issue #57's acceptance
+contract; small energy differences alone do not authorize it. This experiment
+does not prove that every possible bit-preserving optimization is impossible.
+It establishes that the requested direct GK10B-style redo port is not one.
+
+Final restored-source branch: dev08 `scripts/check.sh full` **exit 0**, all
+six gates PASS, **155 binaries, 1230 passed, 0 failed, 249 ignored**, 1569 s wall
+(440 s tests). This validates the unchanged production path; it does not make
+the experimental bit-identity failure pass. Logs and the preserved checked
+source snapshot: `/scr/mino/rustdft/codex-c4-dd4b1b14-20261130/logs/full.log`
+and `checked-source.tar.gz`. That scratch source path was subsequently reused
+for the C3 integration gate; use the snapshot for C4 provenance.

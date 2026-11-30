@@ -117,3 +117,12 @@ ratatui's test backend) and `cargo test -p dft-cli --test all single_entry::`
 stream, without it (`--no-progress`) and through the alias; live lock refuses
 a second job (exit 5) and turns the bare entry into the monitor; input
 errors).
+
+### C2 additive diagnostic fields (2026-11-30)
+
+A fixed-occupation gap warning uses the existing `warning` event, with
+`code = "fixed_occupation_near_gap"`, iteration, spin/k/band indices (zero based),
+`gap_ha`, `threshold_ha`, and `recommendation` in addition to source/message.
+The scalar nonconverged `scf_end.error` contains the driver's actual stop reason,
+including an early mixing failure. The resolution rule and limits are documented
+in [CLI execution modes](../user/cli-modes.md#fixed-occupation-gap-warnings-and-early-termination).

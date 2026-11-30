@@ -229,7 +229,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 138de0c4 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 7225f1f3 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -566,6 +566,26 @@ AlN:含 LF 时 xx = yy / zz;不含 LF 时 xx = yy / zz。ABINIT 无法读取 Si.
 ![RPA q=0 convergence](docs/img/rpa-q0-convergence.svg)
 
 差 x N_q 趋于约 -0.33 Ha/晶胞,因此剩余的差异按 1/N_q 下降:这是一个纯粹的 q = 0 约定差异(6x6x6 和 8x8x8 的 ABINIT q = 0 项是由总值减去 BAANDI 的有限 q 部分推得的)。ABINIT 的频率网格(nfreqim 16/32/64)使其 E_c 的变化小于 0.001 meV/原子(Si,6 Ha)。仅 BAANDI:MPI rank 2/4/8 与 1 相比给出的 E_c 相差在 1.0e-13 Ha 以内(门槛 1e-09 Ha;Si.pz-vbc,4 Ha,4x4x4)。尚未检查:外推截断能的数值、分子和自旋情形(后续的 R3 项目)。约定:[ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)、[ADR 0054](docs/decisions/0054-response-chi0-conventions.md)、[ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md)。
+
+### 静电 QM/MM 与 DFT-CES(2) 嵌入(Track C,ADR 0064)
+
+驱动:参考驱动(生产 mpi+mkl release 构建)(已合并的 PR #39,提交 `eed057fd`,以及 PR #46 中独立的物理/cube/连接原子 oracle)。真实赝势基准:12 Bohr 立方晶胞中的 `H2O`,PBE(PseudoDojo NC-SR v0.4 PBE standard(O.upf, H.upf;外部文件,未提交至仓库)),80 Ry,72x72x72 FFT 网格,Gamma,`standard_threshold_ha = 1e-11`,MPI `np=1` 与 `np=4`,中心有限差分步长 `dh = 2e-03` Bohr。
+
+![QM/MM and DFT-CES(2) validation errors](docs/img/qmmm-validation.svg)
+
+| 套件 / 检查 | 实测结果 | 验收门槛 | 状态 |
+|---|---|---|---|
+| 套件 A:关闭路径纯 PBE `H2O` vs `main`(`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr;多余键 `False` | `< 1e-12` / `False` | 通过 |
+| 套件 B:QM/MM 类 TIP3P 水嵌入能量(`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | 有限且可加的能量台账 | 通过 |
+| 套件 B:QM/MM MPI `np=1` vs `np=4`(`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | 通过 |
+| 套件 B:QM/MM 中心有限差分力(QM `O_x` / 展宽 MM `O_x` / 点 MM `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | 通过 |
+| 套件 B:全局动量守恒 `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr(纯 PBE `main` egg-box 3.36e-05;0.1377 Ha/Bohr 耦合抵消 >99.97%) | 与 egg-box 基线一致 | 通过 |
+| 套件 C:DFT-CES(2) 3D 网格(`rho_mm.cube` + `v_pauli.cube`)Pauli / 总能量偏移 | `pauli_ha` = +0.004488 Ha(> 0)/ 总计 = -0.008383 Ha | `pauli_ha > 0` | 通过 |
+| 套件 C:DFT-CES(2) MPI `np=1` vs `np=4`(`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | 通过 |
+| 套件 C:DFT-CES(2) QM `O_x` 中心有限差分力与 `electrostatic_potential.cube` 均值 | 6.33e-07 Ha/Bohr;`|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | 通过 |
+| L1–L3 与独立 oracle(Lean 4 / 单元 / SCF / CLI / Python / PR #46) | 21 条 Lean 4 定理(共 80 条公理检查),8 个单元、6 个 SCF、4 个 CLI、8 个 Python(+1 个可选 ASE)、3 套 oracle(`SubtractiveQMMM |sum F|` = 2.22e-16) | 全部通过,0 个 `sorry` | 通过 |
+
+范围与限制:内部数值验证(中心有限差分、MPI rank 一致性、Lean 4 代数证明以及独立的物理/cube/连接原子 oracle)。尚未与外部 QM/MM 或 DFT-CES 代码或实验进行能量比较。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝。见[存储的证据](tests/reference/embedding/validation.json)和 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)。
 
 其他已验证的结果:PBE(xcx)与已发表的闭合形式一致到 2e-16 Ha,LDA 路径逐位不变;k 点引擎在 Gamma 点逐位重现之前的密度;通过 `uom` 进行的单位换算和算术输入表达式使真实 Si 密度逐位不变;快速门槛(`scripts/check.sh`)和 Python 回归测试通过。每次实现经过验证后,结果都会添加到这里。
 

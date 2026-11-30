@@ -230,7 +230,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 
 ## 검증 결과
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 138de0c4에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 7225f1f3에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 `tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
 
@@ -567,6 +567,26 @@ AlN: LF 포함 xx = yy / zz ; LF 제외 xx = yy / zz. ABINIT는 Si.pz-vbc.UPF를
 ![RPA q=0 convergence](docs/img/rpa-q0-convergence.svg)
 
 차이 x N_q는 약 -0.33 Ha/cell로 다가가므로, 남은 차이는 1/N_q로 줄어듭니다. 즉 순수한 q = 0 규약 차이입니다(6x6x6과 8x8x8의 ABINIT q = 0 항은 전체에서 BAANDI의 유한 q 부분을 빼서 추정). ABINIT의 진동수 격자(nfreqim 16/32/64)는 E_c를 0.001 meV/atom보다 적게 바꿉니다(Si, 6 Ha). BAANDI 단독: MPI rank 2/4/8 대 1의 E_c 차이는 1.0e-13 Ha 이내(관문 1e-09 Ha. Si.pz-vbc, 4 Ha, 4x4x4). 아직 확인하지 않은 것: cutoff 외삽 값, 분자, 스핀 사례(이후 R3 항목). 규약: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
+
+### 정전기 QM/MM 및 DFT-CES(2) embedding(Track C, ADR 0064)
+
+드라이버: reference(실제 계산용 mpi+mkl 릴리스 빌드)(병합된 PR #39, 커밋 `eed057fd`, 그리고 PR #46의 독립적인 물리/cube/link-atom oracle). 실제 의사퍼텐셜 벤치마크: 12 Bohr 정육면체 상자 안의 `H2O`, PBE(PseudoDojo NC-SR v0.4 PBE standard(O.upf, H.upf; 외부 파일, 커밋되지 않음)), 80 Ry, 72x72x72 FFT 격자, Gamma, `standard_threshold_ha = 1e-11`, MPI `np=1` 및 `np=4`, 중심 유한 차분 간격 `dh = 2e-03` Bohr.
+
+![QM/MM and DFT-CES(2) validation errors](docs/img/qmmm-validation.svg)
+
+| 모음 / 검사 | 측정 결과 | 통과 기준 | 상태 |
+|---|---|---|---|
+| 모음 A: 비활성 경로 순수 PBE `H2O` 대 `main`(`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr; 불필요 키 `False` | `< 1e-12` / `False` | 통과 |
+| 모음 B: QM/MM TIP3P형 물 embedding 에너지(`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | 유한, 가산적 항목 합산 | 통과 |
+| 모음 B: QM/MM MPI `np=1` 대 `np=4`(`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | 통과 |
+| 모음 B: QM/MM 중심 유한 차분 힘(QM `O_x` / 분포(smeared) MM `O_x` / 점 MM `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | 통과 |
+| 모음 B: 전체 운동량 보존 `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr(순수 PBE `main` egg-box 3.36e-05; 0.1377 Ha/Bohr 결합의 >99.97% 상쇄) | egg-box 기준선과 일치 | 통과 |
+| 모음 C: DFT-CES(2) 3D 격자(`rho_mm.cube` + `v_pauli.cube`) Pauli / 총 이동 | `pauli_ha` = +0.004488 Ha (> 0) / 총합 = -0.008383 Ha | `pauli_ha > 0` | 통과 |
+| 모음 C: DFT-CES(2) MPI `np=1` 대 `np=4`(`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | 통과 |
+| 모음 C: DFT-CES(2) QM `O_x` 중심 유한 차분 힘 및 `electrostatic_potential.cube` 평균 | 6.33e-07 Ha/Bohr; `|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | 통과 |
+| L1–L3 및 독립 oracle(Lean 4 / 단위 / SCF / CLI / Python / PR #46) | Lean 4 정리 21개(공리 총 80개), 단위 8개, SCF 6개, CLI 4개, Python 8개(+1 선택적 ASE), oracle 모음 3개(`SubtractiveQMMM |sum F|` = 2.22e-16) | 모두 통과, `sorry` 0개 | 통과 |
+
+범위와 한계: 내부 수치 검증(중심 유한 차분, MPI rank 일치, Lean 4 대수 증명, 독립적인 물리/cube/link-atom oracle). 외부 QM/MM 또는 DFT-CES 코드나 실험과의 에너지 비교는 아직 없습니다. 용매 모형, grand-canonical, symmetry!=off, 응력, strict-oracle 경로에서는 거부됩니다. [저장된 근거](tests/reference/embedding/validation.json)와 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)를 보세요.
 
 그 밖의 검증 결과: PBE(xcx)는 발표된 닫힌 형식과 2e-16 Ha까지 일치하고 LDA 경로는 비트 단위로 그대로입니다. Gamma에서의 k점 엔진은 이전 밀도를 비트 단위로 재현합니다. `uom`을 통한 단위 변환과 산술 입력 수식은 실제 Si 밀도를 비트 단위로 바꾸지 않습니다. 빠른 관문(`scripts/check.sh`)과 Python 회귀 테스트가 통과합니다. 결과는 검증된 구현이 끝날 때마다 여기에 추가됩니다.
 

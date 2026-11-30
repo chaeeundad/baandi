@@ -2358,6 +2358,7 @@ fn execute_mode_inner(
             "threshold_ha":reference_profile(&config)?.threshold_ry/2.,
             "density_role":"last map output (also on exhaustion); energies refer to this output",
             "threshold_ry":reference_profile(&config)?.threshold_ry});
+        print_near_gaps(&reference_map_diagnostics);
         for s in &reference_stalls {
             let r = reference_records
                 .iter()
@@ -2818,7 +2819,7 @@ fn execute_mode_inner(
         writeln!(console, "HOMO/LUMO gap: direct {:.12} Ha = {:.12} eV at k{}; indirect {:.12} Ha = {:.12} eV (HOMO k{}, LUMO k{})",
             direct.1, from_hartree(direct.1, EnergyUnit::ElectronVolt), direct.0,
             lumo.1-homo.1, from_hartree(lumo.1-homo.1, EnergyUnit::ElectronVolt), homo.0, lumo.0).unwrap();
-        if !outcome.converged && lumo.1 - homo.1 < 1e-3 {
+        if !reference && !outcome.converged && lumo.1 - homo.1 < 1e-3 {
             // Evidence: ledger ELONGATED-GAP / ELONGATED-SMEARING / SLAB-SMEARING.
             writeln!(console, "hint: the HOMO/LUMO gap is {:.3e} Ha (below 1e-3 Ha) at fixed occupations; an integer occupation cut inside a (near-)degenerate level cluster can stall the SCF. Use [occupations] mode = \"fermi_dirac\" with a smearing width above the cluster splitting (strict profile, band_cap above the occupied count).", lumo.1 - homo.1).unwrap();
         }
@@ -2829,7 +2830,9 @@ fn execute_mode_inner(
         if outcome.converged {
             "converged"
         } else {
-            "NOT CONVERGED: iteration budget exhausted"
+            result["reference_scf"]["exit_reason"]
+                .as_str()
+                .unwrap_or("NOT CONVERGED: iteration budget exhausted")
         }
     )
     .unwrap();
@@ -3381,6 +3384,7 @@ fn reference_electronic_run(
         reference_map_json(&mut row, h.iteration, &r.map_diagnostics, &r.stalls, h.mixing.condition, h.dr2_ry);
         row
     }).collect();
+    print_near_gaps(&r.map_diagnostics);
     let stalls: Vec<_> = r
         .stalls
         .iter()
@@ -4900,6 +4904,37 @@ fn print_reference_stall(
     }
 }
 
+pub(crate) fn near_gap_json(
+    iteration: usize,
+    warnings: &[Option<dft_engine::refscf::stall::NearGap>; 2],
+) -> Vec<Value> {
+    warnings
+        .iter()
+        .enumerate()
+        .filter_map(|(spin, gap)| {
+            gap.map(|g| {
+                json!({
+                    "code":"fixed_occupation_near_gap", "iteration":iteration, "spin_index":spin,
+                    "homo_k_index":g.homo_k, "lumo_k_index":g.lumo_k,
+                    "homo_band_index":g.homo_band, "lumo_band_index":g.lumo_band,
+                    "index_base":0, "gap_ha":g.gap_ha, "threshold_ha":g.threshold_ha,
+                    "recommendation":dft_engine::refscf::stall::NearGap::RECOMMENDATION
+                })
+            })
+        })
+        .collect()
+}
+
+fn print_near_gaps(samples: &[dft_engine::refscf::stall::MapDiagnostic]) {
+    if crate::parallel::rank() == 0 && !crate::progress::active() {
+        for sample in samples {
+            for warning in near_gap_json(sample.iteration, &sample.near_gap) {
+                eprintln!("SCF near-gap warning: {warning}");
+            }
+        }
+    }
+}
+
 fn reference_map_json(
     row: &mut Value,
     iteration: usize,
@@ -4916,6 +4951,10 @@ fn reference_map_json(
     row["channel_gap_ha"] = json!(sample.channel_gap_ha);
     row["channel_edge_residual_ha"] = json!(sample.channel_edge_residual_ha);
     row["occupied_subspace_loss"] = json!(sample.occupied_subspace_loss);
+    let warnings = near_gap_json(iteration, &sample.near_gap);
+    if !warnings.is_empty() {
+        row["near_gap_warnings"] = json!(warnings);
+    }
     if let Some(s) = stalls.iter().find(|s| s.iteration == iteration) {
         row["stall"] = reference_stall_json(s, condition, dr2_ry);
     }

@@ -1125,7 +1125,13 @@ async fn run_stage<K: Collective>(
             variational_hartree_ha: vh,
             variational_xc_ha: vx,
         });
+        map_report.near_gap[0] = super::stall::near_gap(
+            occupied,
+            ethr,
+            std::iter::once((step.solve.eigenvalues.as_slice(), step.residuals.as_slice())),
+        );
         map_diagnostics.push(super::stall::MapDiagnostic {
+            near_gap: map_report.near_gap,
             iteration,
             channel_gap_ha: [
                 (occupied > 0 && occupied < bands).then(|| {

@@ -5,6 +5,9 @@ Rust-first plane-wave DFT engine. Goal of the first release: a **verifiable** Si
 ## Read order for any task
 1. This file. 2. `docs/INDEX.md` (map of all docs). 3. `ownership.toml` (who may touch what, crate dependencies). 4. `crates/<name>/AGENTS.md` for each crate you edit. 5. Your ticket (`tickets/<TASK_ID>.md`). 6. Relevant ADRs in `docs/decisions/`.
 
+## Running BAANDI as an agent
+To write and run a calculation from a user's intent, read `docs/agent-guide/README.md` (portable skill: `skills/baandi/SKILL.md`).
+
 ## Roles
 Claude Code = architect, orchestrator, reviewer. Codex = implementer. The user = final approver. A completion claim is never trusted: run `scripts/check.sh` and report real exit codes and numbers. Never report an untested command as passing.
 

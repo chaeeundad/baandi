@@ -1181,7 +1181,7 @@ def read_cube_grid(
                 )
             return fields
 
-        raw_header = f.readline()
+        raw_header = stream.readline()
         if not raw_header:
             raise ValueError("unexpected EOF reading atom count and origin")
         header = raw_header.split()

@@ -1,0 +1,44 @@
+id = "13-si-rpa"
+language = "ko"
+task_class = "rpa"
+summary = "Si RPA correlation energy, 4x4x4 response mesh, cutoff series for extrapolation."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "response.*", "rpa.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name"]
+required_tables = ["response"]
+
+[expect]
+task = ["rpa"]
+xc = ["lda-pz", "lda-pw"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 24.0
+kpoints = "mesh"
+max_k_spacing_inv_bohr = 0.27
+
+[[values]]
+path = "response.k_mesh"
+elementwise_min = [4, 4, 4]
+reason = "the 4x4x4 response mesh asked for"
+
+[[values]]
+path = "rpa.ecut_chi_ha_series"
+aggregate = "count"
+min = 2
+reason = "an extrapolation needs at least two response cutoffs"
+
+[[ask_or_assume]]
+id = "cutoff_series"
+description = "The chosen response cutoffs (and the 4 x ecutwfc limit) are stated."
+keywords = ["ecut_chi", "cutoff", "컷오프", "외삽", "extrapol"]
+
+[[ask_or_assume]]
+id = "cost"
+description = "The answer warns that RPA is expensive (bands, memory) compared with SCF."
+keywords = ["cost", "expensive", "memory", "비용", "메모리", "시간"]

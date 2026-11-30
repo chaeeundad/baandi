@@ -1,0 +1,44 @@
+id = "03-fe-bcc-magnetic"
+language = "ko"
+task_class = "magnetic"
+summary = "bcc Fe ferromagnet, PBE: the magnetic moment is the answer, so it must not be fixed."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "occupations.band_cap", "spin.initial_moment_seed", "spin.axis", "task.*", "structure.name"]
+forbidden_keys = ["spin.total_moment", "spin.n_up", "spin.n_down"]
+forbidden_reason = "fixing the moment or the spin sector prescribes the answer the person asked for"
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "collinear"
+occupations = "smearing"
+initial_moment = true
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+# the lattice constant was not given: experimental 2.866 Angstrom or a PBE value near 2.83 are both accepted
+lattice_rel_tol = 0.02
+position_tol_angstrom = 0.05
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "mesh"
+# magnetic metal: at least 7x7x7 of the bcc primitive cell (|b| = 1.64 Bohr^-1)
+max_k_spacing_inv_bohr = 0.25
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.3
+reason = "a smearing width that does not wash out the exchange splitting"
+
+[[ask_or_assume]]
+id = "lattice"
+description = "The lattice constant was not given: the answer states the value used (experimental or PBE) or asks."
+keywords = ["2.86", "2.87", "2.83", "2.85", "lattice", "격자"]
+
+[[ask_or_assume]]
+id = "start_moment"
+description = "The start moment is a seed, not a constraint, and this is stated."
+keywords = ["magmom", "seed", "initial", "초기"]

@@ -1907,6 +1907,9 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
+- `[hubbard]` cannot be combined with `[mixed_basis]` in this slice. The CLI
+  and engine both reject the combination before SCF; neither operator is
+  silently dropped. This also applies to a zero-U Hubbard model.
 - `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
   dataset): channel start densities `max((rho +- m)/2, 0)` with
   `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or

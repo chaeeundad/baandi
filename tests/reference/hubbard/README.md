@@ -33,3 +33,36 @@ bounded by the last-map occupation step of the runs (replacing the earlier
 fixed 1e-9 cap, owner review of #59), because n is first order in the SCF
 residual: at dr2 6e-18 Ry that step is 2.06e-9 and np 3 differs by 1.70e-10; items 13 and 14 tighten
 the stop to 1e-16/1e-17 Ry for the n comparisons.
+
+## Main integration after PW+AO (#60)
+
+The #59 integration combines head `6eb88235` with main `9f871fb7`.
+Five conflicted configuration/result/checkpoint files preserve both model
+fields. The mixed-basis energy and electronic delivery explicitly carry no
+Hubbard contribution. CLI validation and the public engine API reject an
+input containing both models, including a zero-U model; no solver silently
+omits the other operator. The oracle runtime policy payload is boxed to keep
+its enum bounded after the shared options grow; numerical arithmetic is unchanged.
+
+`neutral_fd_model_composition_validate_and_run` and
+`neutral_fd_model_composition_engine_api` use a smooth synthetic Gaussian ion
+with two valence electrons, one normalized s atomic orbital, a nonzero
+U = 0.05 Ha, theta = 0.01 Ha, eight bands, Ecutpw = 5 Ha and Ecutaug = 6 Ha.
+There is one unpolarized spin channel and no imposed charge or chemical potential.
+The combined request must fail with a message naming both models at
+`baandi validate`, `baandi run`, and `refscf::api::solve`. With either model
+alone, validate and SCF must succeed; outputs must contain the selected model,
+one electron channel integrating to 2 electrons within 1e-10, and zero moment.
+These are capability regressions, not QE evidence or a performance comparison.
+
+Targeted command (Mac, exit 0; CLI 0.89 s, engine 0.65 s):
+
+```sh
+cargo test -p dft-cli -p dft-engine --test hubbard --test hubbard_scf neutral_fd_model_composition -- --nocapture
+```
+
+Initial draft fixtures were rejected by the existing XC density-screening and
+FD empty-state coverage guards. The final smooth synthetic fixture has sufficient
+empty bands; no production switch, safety threshold or numerical tolerance was
+relaxed. The earlier hard d-shell AFM accuracy fixtures remain unchanged.
+The full integration gate and its limits are recorded in `main-integration-2026-11-30.json`.

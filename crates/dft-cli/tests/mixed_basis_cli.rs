@@ -597,3 +597,72 @@ fn fail_closed_preflight_guards() {
 
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn fermi_dirac_mixed_basis_reports_consistent_nonzero_iterations() {
+    let root = temp_dir("fd_history");
+    write_synthetic_upf(&root, "he_pswfc.xml", true);
+
+    let toml_text = dimer_toml(
+        "he_pswfc.xml",
+        4.0,
+        [16, 16, 16],
+        r#"[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.25
+band_cap = 6
+
+[mixed_basis]
+ecutaug_ry = 9.0
+enrichment = "pswfc"
+
+[output]
+forces = true
+"#,
+    );
+    let input = root.join("fd_mb.toml");
+    let out = root.join("out_fd_mb");
+    fs::write(&input, toml_text).unwrap();
+
+    let res = run_baandi_cmd("run", &input, Some(&out), &[]);
+    assert!(
+        res.status.success(),
+        "Fermi-Dirac mixed_basis run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&res.stdout),
+        String::from_utf8_lossy(&res.stderr)
+    );
+
+    let json: Value =
+        serde_json::from_str(&fs::read_to_string(out.join("results.json")).unwrap()).unwrap();
+    assert_eq!(json["convergence"]["converged"], serde_json::json!(true));
+    let conv_iters = json["convergence"]["iterations"].as_u64().unwrap();
+    let ref_iters = json["reference_scf"]["iterations"].as_array().unwrap();
+    assert!(
+        conv_iters >= 1,
+        "expected nonzero convergence.iterations for FD mixed_basis run, got {conv_iters}"
+    );
+    assert_eq!(
+        conv_iters as usize,
+        ref_iters.len(),
+        "convergence.iterations ({conv_iters}) must match reference_scf.iterations.len() ({})",
+        ref_iters.len()
+    );
+    assert_eq!(ref_iters[0]["iteration"].as_u64().unwrap(), 1);
+    assert_eq!(
+        ref_iters.last().unwrap()["iteration"].as_u64().unwrap(),
+        conv_iters
+    );
+    assert!(
+        ref_iters.last().unwrap()["free_energy_ha"]
+            .as_f64()
+            .unwrap()
+            .is_finite()
+    );
+    assert_eq!(
+        json["mixed_basis"]["schema"],
+        serde_json::json!("mixed-basis-1")
+    );
+    assert!(json["forces"]["per_term"].get("pulay").is_some());
+
+    fs::remove_dir_all(&root).unwrap();
+}

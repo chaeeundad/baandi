@@ -15,8 +15,9 @@ use crate::{
     },
     refscf::{
         api::{Request, Run},
+        broyden::{ConditioningDiagnostics, Diagnostics as BroydenDiagnostics},
         driver, electronic, kept_hx, memory,
-        record::SetupTimings,
+        record::{SetupTimings, SolveRecord},
     },
     refstart::{DensityStartKind, OrbitalStartKind, StartInput, StartReport},
 };
@@ -834,6 +835,7 @@ pub(crate) async fn run_request<K: Collective>(
     let mut xc_scratch = Array3::zeros(dims);
     let mut warm: Vec<Option<ComplexMatrix>> = vec![None; points.len()];
     let mut history: Vec<IterationRecord> = Vec::new();
+    let mut electronic_history: Vec<electronic::Iteration> = Vec::new();
     let mut prev_energy: Option<f64> = None;
     let mut prev_density_l2 = 1.0_f64;
     let mut mixing_resets = 0usize;
@@ -976,6 +978,67 @@ pub(crate) async fn run_request<K: Collective>(
         }
 
         eval.timings.mixing = mix_time;
+        if policy.is_some() {
+            let entropy_ha = eval.fd_eval.map_or(0.0, |fd| fd.entropy_term_ha);
+            let el_count = eval.fd_eval.map_or(charge_out, |fd| fd.electron_count);
+            let total_ha = eval.audit.total_hartree();
+            let pulay_step = pulay_mixer.as_ref().and_then(|pm| pm.last_step());
+            let mixing_diag = BroydenDiagnostics {
+                iteration: iter,
+                occupancy: pulay_mixer.as_ref().map_or(0, |pm| pm.history_len()),
+                inserted_slot: None,
+                gamma_l2: pulay_step.map_or(0.0, |p| p.step_norm),
+                gamma_max: pulay_step.map_or(0.0, |p| p.residual_norm),
+                condition: pulay_step
+                    .map(|p| p.gram_condition)
+                    .filter(|c| c.is_finite()),
+            };
+            let calls: Vec<(usize, usize, SolveRecord)> = eval
+                .packs
+                .iter()
+                .enumerate()
+                .map(|(ik, pack)| {
+                    (
+                        0usize,
+                        ik,
+                        SolveRecord {
+                            ethr_ry: 2.0 * eig_tol,
+                            first_step: iter == 1,
+                            iterations: pack.iters,
+                            active_bands: vec![nbands; pack.iters.max(1)],
+                            h_columns: pack.iters * nbands,
+                            reduced_orders: Vec::new(),
+                            restarts: 0,
+                            unconverged: pack.residuals.iter().filter(|&&r| r > eig_tol).count(),
+                            ritz_changes_ha: Vec::new(),
+                            inner_clocks: None,
+                            ritz_values_ha: Vec::new(),
+                            band_thresholds_ha: vec![eig_tol; nbands],
+                            corrections: Vec::new(),
+                            repairs: 0,
+                            dropped_corrections: 0,
+                        },
+                    )
+                })
+                .collect();
+            electronic_history.push(electronic::Iteration {
+                iteration: iter,
+                dr2_ry: 2.0 * coulomb_err,
+                ethr_ry: 2.0 * eig_tol,
+                first_iteration_redo: false,
+                energy_ha: total_ha,
+                entropy_term_ha: entropy_ha,
+                free_energy_ha: total_ha - entropy_ha,
+                electron_count: el_count,
+                grand_potential_ha: None,
+                moment_mu_b: 0.0,
+                residual_guard_ha: eval.max_eig_res,
+                mixing: mixing_diag,
+                history_conditioning: ConditioningDiagnostics::default(),
+                mixing_fraction,
+                calls,
+            });
+        }
         history.push(IterationRecord {
             standard_error_ha: Some(coulomb_err),
             standard_redo: false,
@@ -1190,7 +1253,7 @@ pub(crate) async fn run_request<K: Collective>(
             channel_electrons: vec![fd_eval.electron_count],
             moment_mu_b: 0.0,
             absolute_moment_mu_b: 0.0,
-            history: Vec::new(),
+            history: electronic_history,
             verification,
             verification_calls: Vec::new(),
             kept_hx: Vec::new(),

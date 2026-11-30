@@ -9,8 +9,15 @@ use crate::{model::ScfError, model::runtime::RuntimeState};
 /// The numerical driver alone determines convergence.
 pub trait Completion {
     fn converged(&self) -> bool;
+    /// A delivered nonconverged run may stop before exhausting its budget.
+    fn exit_reason(&self) -> Option<&str> {
+        None
+    }
 }
 impl Completion for super::driver::Run {
+    fn exit_reason(&self) -> Option<&str> {
+        (!self.outcome.converged).then_some(self.exit_reason.as_str())
+    }
     fn converged(&self) -> bool {
         self.outcome.converged
     }
@@ -21,6 +28,12 @@ impl Completion for super::electronic::Run {
     }
 }
 impl Completion for super::api::Delivered {
+    fn exit_reason(&self) -> Option<&str> {
+        match &self.run {
+            super::api::Run::Scalar(run) => run.exit_reason(),
+            super::api::Run::Electronic(run) => run.exit_reason(),
+        }
+    }
     fn converged(&self) -> bool {
         match &self.run {
             super::api::Run::Scalar(run) => run.converged(),
@@ -279,6 +292,9 @@ mod tests {
 
     struct Delivered(bool);
     impl Completion for Delivered {
+        fn exit_reason(&self) -> Option<&str> {
+            (!self.0).then_some("synthetic early mixing failure")
+        }
         fn converged(&self) -> bool {
             self.0
         }
@@ -296,6 +312,7 @@ mod tests {
             reused: false,
             safe_point,
             stall: None,
+            near_gap: [None; 2],
         }
     }
     #[test]
@@ -340,6 +357,10 @@ mod tests {
                 } else {
                     RuntimeState::Exhausted
                 }
+            );
+            assert_eq!(
+                runtime.result().unwrap().exit_reason(),
+                (!converged).then_some("synthetic early mixing failure")
             );
             assert_eq!(runtime.finish().unwrap().converged(), converged);
         }

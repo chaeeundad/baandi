@@ -8,7 +8,13 @@ pub mod scf;
 pub use dft_physics::embedding::{
     CesGridInput, EmbeddingConfig, EmbeddingEnergyLedger, EmbeddingError, MmCharge,
 };
+pub use dft_physics::mixed_basis::{
+    AoEnrichmentMode, GaussianShellSpec, MixedBasisConfig, MixedBasisError, MixedBasisKReport,
+    MixedBasisReport, TruncationForcePolicy,
+};
+pub mod mixed_basis;
 pub use energy::SolvationEnergyLedger;
+pub use mixed_basis::MixedBasisResult;
 #[cfg(feature = "strict-oracle")]
 pub use model::SolvationConfig;
 #[cfg(not(feature = "strict-oracle"))]

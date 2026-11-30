@@ -152,6 +152,10 @@ pub struct ScfOptions {
     /// configuration (ADR 0064). Boxed to keep `ScfOptions` compact; `None`
     /// keeps pure-PW execution bit-identical with zero allocations or extra FFTs.
     pub embedding: Option<Box<dft_physics::embedding::EmbeddingConfig>>,
+    /// Optional Track A joint variational PW + AO mixed-basis solver configuration
+    /// (ADR 0065). Boxed to keep `ScfOptions` compact; `None` keeps pure-PW
+    /// execution bit-identical with zero allocations or extra FFTs.
+    pub mixed_basis: Option<Box<dft_physics::mixed_basis::MixedBasisConfig>>,
 }
 impl ScfOptions {
     pub(crate) fn basis(
@@ -241,6 +245,7 @@ impl ScfOptions {
             divergence_patience: 3,
             solvation: None,
             embedding: None,
+            mixed_basis: None,
         }
     }
     /// Host default that mirrors the reference switch of the CLI:

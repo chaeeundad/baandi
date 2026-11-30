@@ -578,14 +578,14 @@ impl Context {
             let points = self.config.resolved_points().map_err(|e| error(1, e))?;
             // Reuse the existing atomic-superposition builder, without running
             // a legacy SCF. The predictor remains an opt-in ionic start policy.
-            let n_at = if atomic {
+            let n_at = if atomic && self.opts.mixed_basis.is_none() {
                 self.problem_with(true)?
                     .atomic_superposition_density()
                     .map(|a| a.iter().copied().collect::<Vec<_>>())
             } else {
                 None
             };
-            let mut seed = if warm.is_some() {
+            let mut seed = if warm.is_some() && self.opts.mixed_basis.is_none() {
                 self.reference_seed
                     .borrow()
                     .clone()
@@ -927,7 +927,7 @@ impl Context {
             verification: verification_summary(&state, &self.opts),
             optimizer: None,
         };
-        if reference && settings.warm_start {
+        if reference && settings.warm_start && self.opts.mixed_basis.is_none() {
             *self.reference_seed.borrow_mut() = Some((
                 self.cell.clone(),
                 reference_derivatives
@@ -1062,6 +1062,7 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
     crate::config::preflight::embedding_check(&config).map_err(|e| error(1, e))?;
+    crate::config::preflight::mixed_basis_check(&config).map_err(|e| error(1, e))?;
     if config.compat.reference() {
         return Err(error(1, crate::config::REFERENCE_SCOPE));
     }

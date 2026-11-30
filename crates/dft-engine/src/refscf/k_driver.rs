@@ -1012,6 +1012,15 @@ pub(super) async fn run_continuation<K: Collective>(
                 ..Default::default()
             };
         }
+        sampled.near_gap[0] = super::stall::near_gap(
+            occupied,
+            ethr,
+            step.solve
+                .per_k
+                .iter()
+                .map(|b| (b.eigenvalues.as_slice(), b.residuals.as_slice())),
+        );
+        map_report.near_gap = sampled.near_gap;
         map_diagnostics.push(sampled);
         if super::stall::detected(records.iter().rev().map(|r| (r.dr2_ry, r.mixing.condition))) {
             let diagnostic = super::stall::Diagnostic {
@@ -1189,6 +1198,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 ewald_breakdown: state.common.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

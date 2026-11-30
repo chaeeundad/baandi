@@ -272,5 +272,11 @@
  "R4A-PROJECTORS": "RPA 4단계 A: 국소 오비탈(원자 투영·Wannier) 마무리 — 금속·스핀 지원, 퍼짐 크기, 게이지 일치 검사, cRPA로 넘길 형식",
  "R4B-CRPA": "RPA 4단계 B: cRPA 계산 — 국소 오비탈 안의 전이를 뺀 가림으로 U·U'·J 구하기",
  "R4C-ORACLE": "RPA 4단계 C: cRPA 검증 — 해석해 시험, 극한 시험, RESPACK 실제 계산과 비교",
-  "C1": "비등방 유전율의 Madelung 합산 작업량 제한"
+ "C1": "비등방 유전율의 Madelung 합산 작업량 제한",
+ "C2": "고정 점유 SCF의 작은 밴드갭 경고와 조기 종료 사유 표시",
+ "C3": "cRPA의 중복 NSCF 계산 제거와 고유벡터 수집 재사용",
+ "C4": "Gamma 첫 SCF 단계에서 H·X 재계산을 줄이고 비트 동일성 검증",
+ "DFTU-DESIGN": "DFT+U 설계: Dudarev 방식 에너지·퍼텐셜·점유행렬·SCF 연결·힘/응력·Lean 증명 항목·QE 비교 계획과 작업표 2개 작성",
+ "DFTU-1": "DFT+U 1단계: 원자 오비탈 투영(직교화 포함)·점유행렬·에너지·퍼텐셜을 SCF에 연결하고 결과 출력과 시험 (힘·응력 제외)",
+ "DFTU-2": "DFT+U 2단계: 힘·응력, Lean 증명, QE 7.6과 NiO·MnO·FeO·ZnO·SrVO3 비교 검증"
 }

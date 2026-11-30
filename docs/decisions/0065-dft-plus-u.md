@@ -116,13 +116,17 @@ by the input parser and records say `"hubbard":"none"`.
 - `state-contracts.md` proposed rejecting nonorthogonal projectors; this ADR
   admits `atomic` as an explicitly named model with reported eigenvalue
   excursions, because it is the established plane-wave convention and the
-  simplest derivative path. The owner decides (open question below).
+  simplest derivative path. The owner admitted `atomic` projectors (decision 1 below).
 - Kept-HX speedups do not apply to Hubbard runs in slice 1.
 
-## Open questions for the owner
+## Owner decisions (2026-11-30)
 
-1. Admit `atomic` projectors (recommended, explicit model with reported
-   excursions) or `ortho-atomic` only, as the state-contract proposal said.
-2. Default mixing `joint` (recommended) versus `lagged`.
-3. Keep site-resolved starting magnetization inside DFTU-1 (recommended) or
-   split it into a separate ticket.
+The three open questions were answered by the owner, all with the recommended
+option:
+
+1. `atomic` projectors are admitted alongside the default `ortho-atomic`
+   (explicit model; occupation eigenvalues outside [0, 1] are reported, never
+   clipped).
+2. Default mixing is `joint` (occupation matrices in the Broyden vector);
+   `lagged` stays as an A/B switch.
+3. Site-resolved starting magnetization is part of DFTU-1.

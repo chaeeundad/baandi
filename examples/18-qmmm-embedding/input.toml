@@ -1,0 +1,48 @@
+# Validate-only in debug tests; run numerical workflows with a release build.
+[system]
+name = "H2O periodic electrostatic QM/MM"
+lattice_unit = "bohr"
+lattice_vectors = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+
+[[system.atoms]]
+species = "O"
+fractional = [0.35, 0.50, 0.50]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.44, 0.62, 0.50]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.44, 0.38, 0.50]
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[scf]
+nbands = 6
+
+[symmetry]
+mode = "off"
+
+[embedding]
+mm_charges = [
+  { charge_e = -0.834, cartesian_bohr = [9.0, 6.0, 6.0], sigma_bohr = 0.5 },
+  { charge_e =  0.417, cartesian_bohr = [9.9, 7.1, 6.0], sigma_bohr = 0.0 },
+  { charge_e =  0.417, cartesian_bohr = [9.9, 4.9, 6.0], sigma_bohr = 0.0 },
+]
+
+[output]
+forces = true
+stress = false

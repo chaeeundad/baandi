@@ -8,7 +8,7 @@
 
 *BAANDI* 是 **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces 的缩写。
 
-BAANDI 是一个实验性的开源 Kohn–Sham DFT 引擎。当前的求解器使用平面波。多尺度计划包括:计划中的平面波/原子轨道联合求解器;已在 main 中的自洽隐式溶剂化(implicit solvation)与固定电势(巨正则,grand-canonical)DFT;在研究分支上开发中的静电 QM/MM 与 MLIP 耦合;以及与专用工具的显式接口。
+BAANDI 是一个实验性的开源 Kohn–Sham DFT 引擎。当前的求解器使用平面波。多尺度计划包括:已在 main 中的自洽隐式溶剂化(implicit solvation)、固定电势(巨正则,grand-canonical)DFT、静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP;计划中的平面波/原子轨道联合求解器;以及与专用工具的显式接口。
 
 人、脚本和 AI 智能体可以通过带类型的接口运行、观测、控制和验证计算。已实现的工作流与研究方向之间的区别见[目前可用的功能](#what-baandi-can-do-today)。
 
@@ -34,7 +34,7 @@ BAANDI 的设计正是着眼于这些挑战。其开发遵循四项原则。
 
 ### 3. 面向多尺度的科学接口
 
-BAANDI 的[耦合设计](docs/architecture/scientific-coupling.md)定义了如何与其他方法交换结构、密度、势、能量和导数。连续介质溶剂化与固定电势(巨正则)DFT 是最先实现的方向(ADR 0061 和 0062,位于 main);静电 QM/MM 与 MLIP 耦合正在研究分支上开发;平面波与原子轨道联合求解器仍是一个独立的研究方向。QM/MM 与机器学习原子间势的接口尚未进入 main。BAANDI 被设计为可与专用的分子动力学、机器学习和连续介质引擎协同工作。
+BAANDI 的[耦合设计](docs/architecture/scientific-coupling.md)定义了如何与其他方法交换结构、密度、势、能量和导数。连续介质溶剂化(ADR 0061)、固定电势巨正则 DFT(ADR 0062),以及静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(ADR 0064)均已在 main 中;平面波与原子轨道联合求解器仍是下一个研究方向。BAANDI 被设计为可与专用的分子动力学、机器学习和连续介质引擎协同工作。
 
 ### 4. 可观测、可控制、原生面向智能体的运行时
 
@@ -48,7 +48,7 @@ BAANDI 的[耦合设计](docs/architecture/scientific-coupling.md)定义了如�
 | D. 集成 | Python/ASE、MLIP 适配器、外部数值求解器 |
 | E. 智能体工具 | 一个轻量的 MCP 服务器,提供带类型的工具、配额和审计日志 |
 
-规则:分步执行与批量执行保持相同的数值轨迹。控制操作在显式的安全 map 边界处生效并被审计。收敛只由引擎判定;独立的参考验证默认开启,对受支持的输出可以关闭。带类型的状态、参考运行时、checkpoint v2、Python/ASE 和宿主嵌入的 MCP 已经存在。历史上的自愈演示展示的是旧版(legacy)预算恢复;参考运行时拒绝预算扩展。MLIP/外部求解器集成仍处于设计阶段。
+规则:分步执行与批量执行保持相同的数值轨迹。控制操作在显式的安全 map 边界处生效并被审计。收敛只由引擎判定;独立的参考验证默认开启,对受支持的输出可以关闭。带类型的状态、参考运行时、checkpoint v2、Python/ASE、减法式 QM/MLIP 与 DFT-CES(2) 适配器(`python/baandi/qmmm.py`)和宿主嵌入的 MCP 已经存在。历史上的自愈演示展示的是旧版(legacy)预算恢复;参考运行时拒绝预算扩展。更广泛的外部 MD 与求解器集成仍处于设计阶段。
 
 ## 技术方向
 
@@ -64,10 +64,11 @@ BAANDI 的[耦合设计](docs/architecture/scientific-coupling.md)定义了如�
 - 力、应力、固定晶胞离子弛豫(BFGS、FIRE、可选的预条件 L-BFGS)以及变胞弛豫
 - 通过官方 simple-dftd3 库实现的可选 Grimme DFT-D3 色散
 - 自洽隐式溶剂化(广义 Poisson、线性化 Poisson–Boltzmann)与巨正则(固定电极电势)DFT
+- 周期性静电 QM/MM 嵌入、DFT-CES(2) 3D 网格耦合(含零均值 `electrostatic_potential` `.cube` 导出)以及带 PBC 感知仿射连接原子投影(PBC-aware affine link-atom projection)的减法式 QM/MLIP
 - 响应与多体构件:多能带 NSCF、介电矩阵、ACFDT–RPA 关联能、局域轨道子空间、Wannier90 文件交换以及实验性的受限 RPA(cRPA)
-- 与 Quantum ESPRESSO、Yambo 和 ABINIT 的比对验证(见下方结果),以及为溶剂化和巨正则模型背后的精确恒等式提供的 Lean 4 证明
+- 与 Quantum ESPRESSO、Yambo 和 ABINIT 的比对验证(见下方结果),以及为溶剂化、巨正则和多尺度嵌入模型背后的精确恒等式提供的 Lean 4 证明
 
-已实现并附有文档化限制的功能:可选的 Intel MKL、能带/DOS 与标准体数据输出、自旋/FD、力/应力、弛豫以及参考运行时。研究/设计方向包括静电 QM/MM 与 MLIP 耦合(Track C,研究分支)、平面波/原子轨道混合求解器(Track A)、电子态探索以及 GPU 后端。
+已实现并附有文档化限制的功能:可选的 Intel MKL、能带/DOS 与标准体数据输出、自旋/FD、力/应力、弛豫、隐式溶剂化、巨正则 DFT、QM/MM / DFT-CES(2) 嵌入以及参考运行时。研究/设计方向包括平面波/原子轨道混合求解器(Track A)、电子态探索以及 GPU 后端。
 
 当前支持的工作流和限制索引于 docs/INDEX.md 和 ADR 0047;带日期的证据保留了产生该证据的实现。
 
@@ -79,7 +80,7 @@ BAANDI 仍处于实验阶段,用于科学结论时需要独立验证。除硅的
 
 - **RPA 与 cRPA。** 多能带 NSCF(R1,[ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md))、介电矩阵(R2,[ADR 0054](docs/decisions/0054-response-chi0-conventions.md))和 ACFDT–RPA 关联能(R3,[ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md))在 dev08 上与 Quantum ESPRESSO、Yambo 和 ABINIT 的真实运行比对后被接受(结果见下文)。阶段 R4 新增 `baandi subspace`(原子轨道投影,[ADR 0059](docs/decisions/0059-subspace-atomic-projection.md))、`baandi wannier-export`(Wannier90 文件与规范导入,[ADR 0060](docs/decisions/0060-wannier90-file-interface.md))和 `baandi crpa`(受限 RPA slice 1,带 Madelung q = 0 head,[ADR 0063](docs/decisions/0063-crpa-conventions.md));支持带 Fermi–Dirac 占据的金属。R4 与 QE `projwfc.x`、Wannier90 和 RESPACK 的比对以及 SrVO3 计算仍在进行中,因此目前还没有外部的 cRPA 数值。
 - **弛豫。** 离子停止规则为原子力范数,FIRE 使用 ASE 单位([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md));弛豫中的默认 SCF 阈值与力容差挂钩([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md));可选的预条件 L-BFGS,`method = "precon_lbfgs"`([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md),Proposed),在 dev08 的大多数基准算例上所需的评估次数少于 BFGS(见状态表)。对称性起始检查不再拒绝经过裁剪的对称原子起始构型。
-- **隐式溶剂化与巨正则 DFT(Track B)。** 可扩展 DFT 计划([决策日志](docs/research/extensible-dft/decision-log.md))已将自洽隐式溶剂化([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md),2026-11-29)和固定电势巨正则 DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md),2026-11-30)合并进 main,两者都在 `formal/` 下附有 Lean 4 证明([形式化验证映射](docs/research/extensible-dft/formal-verification-map.md))。静电 QM/MM、减法式 QM/MLIP 与 DFT-CES 耦合(Track C)已于 2026-11-30 在研究分支上启动;其中任何部分都尚未进入 main。
+- **隐式溶剂化、巨正则 DFT 与 QM/MM / DFT-CES(2) 嵌入(Tracks B 与 C)。** 可扩展 DFT 计划([决策日志](docs/research/extensible-dft/decision-log.md))已将自洽隐式溶剂化([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md),2026-11-29)、固定电势巨正则 DFT([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md),2026-11-30),以及周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP([ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md),2026-11-30)合并进 main,每一项都在 `formal/` 下附有 Lean 4 证明(共 80 条经过公理检查的命题;[形式化验证映射](docs/research/extensible-dft/formal-verification-map.md))。接下来是平面波/原子轨道混合基组(Track A)。
 - **易用性。** 单一入口:`baandi` 运行由 `input.toml` 中 `[task]` 选定的作业,写出 `progress.jsonl` 流,`baandi watch` 显示正在运行或已完成的作业([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md),Proposed)。输入可以使用紧凑的 `[structure]` 表,也可以直接使用 POSCAR 或扩展 XYZ 文件。DFT-D3 色散([ADR 0048](docs/decisions/0048-dftd3-dispersion.md))是一个可选的构建特性。
 - **速度与通用性。** 加速的参考路径现已覆盖 k 点网格、自旋和 Fermi–Dirac 计算(MPI 下的 k 点池、使用完整晶体群的逐点 k 约化、更快的力和应力计算、默认开启的验证预测器);测得的效果见 [docs/performance/](docs/performance/) 和状态表。一次 Materials Project 测试活动将 29 个结构与 Quantum ESPRESSO 7.6 进行了比较(结果见下文)。
 
@@ -138,6 +139,10 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | [13-strict-oracle](examples/13-strict-oracle/) | 用于验证的 strict oracle |
 | [14-structure-file](examples/14-structure-file/) | 从结构文件或 Materials Project id 生成输入(`baandi-convert`) |
 | [15-poscar-input](examples/15-poscar-input/) | 由可执行程序读取 POSCAR,选择性动力学(selective dynamics)作为弛豫约束 |
+| [16-implicit-solvation](examples/16-implicit-solvation/) | 隐式水中的 H2O(广义 Poisson / VASPsol,ADR 0061) |
+| [17-grand-canonical-dft](examples/17-grand-canonical-dft/) | LPB 水溶液中固定化学势下的 O2 巨正则 DFT(ADR 0062) |
+| [18-qmmm-embedding](examples/18-qmmm-embedding/) | 带展宽与点 MM 电荷的 H2O 周期性静电 QM/MM(ADR 0064) |
+| [19-dft-ces-and-qmmlip](examples/19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D 网格耦合、静电势 cube 导出与减法式 QM/MLIP(ADR 0064) |
 
 每个[示例](examples/README.md)都包含命令、输出解读以及
 未经测量的笔记本电脑运行时间估计。输入在 CI 中用合成 UPF 进行验证;
@@ -151,11 +156,11 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 138de0c4 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 b3f15500 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 截至 2026-11-30 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
-**目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂与固定电势(巨正则)计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
+**目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂、固定电势(巨正则)、静电 QM/MM 与 DFT-CES(2) 计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
 
 **尚不可用:** 经过验证的磁性与金属材料精度;用于关联过渡金属氧化物的 DFT+U;cRPA 的 U/J 值仍是实验性的,尚未与其他代码比较。自旋、NLCC 和 Fermi-Dirac 选项的验证有限(见下文)。CLI 中的自旋极化或有限温度弛豫、DFT+U 力、分子动力学、声子以及杂化泛函。
 
@@ -197,6 +202,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | 应力与压强 | 来自经过验证的 standard 态(默认;应力输入默认 5e-11 Ha,暂定)或 strict 态的 NC 冻结基组应变导数;ASE 应变检查和单独的 Pulay 估计;真实 Si/MgO 材料应力无定论;与 QE 的比较待进行。[证据](tests/reference/stress/validation.json)。 |
 | 物理 | 固定晶胞离子弛豫 | BFGS(默认)、FIRE 和笛卡尔约束,使用参考 SCF 和实时热启动种子;停止规则为原子力范数([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)),默认 SCF 阈值与力容差挂钩([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。可选的 `method = "precon_lbfgs"`(带键图模型 Hessian 的预条件 L-BFGS,[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md),状态 Proposed):在 2026-11-29 的 dev08 运行中,对 Si8 变体、Si8AlP、一个水分子和 63 原子的 Si:Al/P 空位晶胞,达到 0.02 eV/A 所需的评估次数为原生 BFGS 的 0.23-0.67x,对随机扰动的 MgO8 则次数相同;墙钟时间与评估次数一致,MgO8 除外(每次运行一个核心;63 原子晶胞每次运行 4 个线程)。这只是少量算例,不是普遍加速的结论。优化器续算会恢复优化器状态,但缺少参考轨道种子,并记录一次全新的原子起始回退。CLI 自旋/FD 弛豫仍不可用。仅 Gamma 点的 MgO 不构成体相认证;与 QE 的比较待进行。[证据](tests/reference/relaxation/manifest.json);[预条件 L-BFGS 运行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
 | 物理 | 晶胞弛豫 | 变胞弛豫使用参考驱动,冻结 Miller/FFT 支撑,并在最后以名义截断能重建。历史上的合成/各向同性 Si/MgO 重建加精修证据保留其原始驱动;gen19 报告参考/旧版晶格差 6.3e-8 Bohr,压强差 2.3e-9 Ha/Bohr^3。全张量平移网格对称性和截断能收敛仍未确立。与 QE 的比较待进行。[历史证据](tests/reference/relaxation/cell/validation.json);[gen19 转述与限制](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)。 |
+| 多尺度 | 静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(Track C) | 可选的 `[embedding]` 输入(带精确周期性 QM-MM Ewald 交叉求和的点电荷与高斯展宽 MM 电荷,或 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 网格及零均值 `electrostatic_potential` `.cube` 导出)、带 PBC 感知仿射连接原子投影的 Python `SubtractiveQMMM` 以及 `DftCesDriver`,在 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) 中被接受并于 2026-11-30 合并进 main。没有 `[embedding]` 时结果与纯平面波运行逐位相同(PseudoDojo PBE H2O |dE|=0, max|dF|=0)。在真实 PseudoDojo PBE H2O 上对照中心有限差分进行了检查(QM 力误差 7.0e-7 Ha/Bohr,展宽/点 MM 力误差 7.2e-9 与 5.7e-9 Ha/Bohr,DFT-CES(2) QM 力误差 6.3e-7 Ha/Bohr,MPI 1 与 4 个 rank 相差在 6.6e-13 Ha 以内),并有 21 个 Lean 4 证明(涵盖溶剂化、巨正则、cRPA 与嵌入共 80 条经过公理检查的命题)。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝;尚未与其他 QM/MM 或 DFT-CES 代码进行比较。 |
 
 ### 正在开发
 
@@ -205,7 +211,6 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 易用性 | 结构与输入导入器、Materials Project 查询、带许可证和哈希检查的赝势下载、引导式或自然语言风格的 CLI | `baandi-convert`(工作站端,经 ASE 验证)把结构文件或 Materials Project id 转换为输入([示例 14](examples/14-structure-file/));单一入口 `baandi` 运行由 `input.toml` 中 `[task]` 选定的作业([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md),Proposed)。可执行程序原生读取紧凑的 `[structure]` 表以及 POSCAR 或扩展 XYZ 文件,选择性动力学作为弛豫约束([示例 15](examples/15-poscar-input/));每个作业都写出 `progress.jsonl` 流,`baandi watch` 实时显示。赝势下载和引导式或自然语言 CLI 仍在设计中。 |
 | 基础设施 | 通用的基准与稳健性测试集(不限于硅) | 用于在多种晶胞形状、能带数和赝势上评判速度和默认值。 |
 | 响应 | cRPA 屏蔽相互作用参数 | 实验性的 `crpa` 工作流,slice 1([ADR 0063](docs/decisions/0063-crpa-conventions.md)):受限 chi0(weighted、band 或 none),默认使用 Madelung q = 0 head,裸的与屏蔽的 U/V 张量及其 Kanamori 和 Hubbard 约化,基于原子轨道或 Wannier90 子空间,适用于绝缘体和 Fermi-Dirac 金属。仅与解析和内部 oracle 进行了检查([cRPA 证据](tests/reference/response/crpa/README.md));与 RESPACK 的比较和 SrVO3 计算待进行。尚不能作为经过验证的 DFT+U 用 U/J 使用。见 [RPA/cRPA 路线图](docs/roadmap/rpa-crpa-plan.md)。 |
-| 多尺度 | 静电 QM/MM、减法式 QM/MLIP 与 DFT-CES 耦合(Track C) | 在 Phase B2 之后于 2026-11-30 批准进入([决策 D-019](docs/research/extensible-dft/decision-log.md));开发在研究分支 `research/track-c-qmmm-mlip-ces` 上进行,其中任何部分都不在 main 中。平面波/原子轨道混合基组(Track A)排在 Track C 之后。 |
 
 ### 计划中,尚不可用
 
@@ -214,7 +219,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | DFT+U、meta-GGA、杂化泛函 | 路线图和验证 oracle 见 docs/research/xc-and-manybody-roadmap.md。 |
 | 方法 | 电子态景观探索:多个自洽解、态比较、分支追踪 | 设计见 docs/roadmap/esle.md;在基线完成后开始。 |
 | 基组 | 平面波与原子轨道混合(PW+AO)求解器 | 联合变分求解器处于[计划中](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28)。原子轨道投影作用于平面波解;它不改变 SCF 基组。 |
-| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化和固定电势 DFT 已在 main 中(见上文)。在此之外的静电嵌入、QM/MM、MLIP 耦合、显式溶剂和外场属于[设计方向](docs/architecture/scientific-coupling.md)。 |
+| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化、固定电势 DFT、周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP 已在 main 中(见上文)。在此之外的显式溶剂 MD 耦合与外场仍属于[设计方向](docs/architecture/scientific-coupling.md)。 |
 | 速度 | GPU 后端 | GPU 仍是设计议题,没有实现。 |
 | 物理 | 分子动力学与声子 | 计划中;尚不可用。 |
 
@@ -584,7 +589,7 @@ BAANDI 用 **Rust** 编写。开发和验证在 Apple Silicon 上进行,与 Quan
 
 本实现是独立开发的。成熟的代码作为验证的科学参考;不复制它们的源代码,赝势文件也不属于本仓库。
 
-新的物理表述还会经过形式化检查:Lean 4 与 Mathlib 为隐式溶剂化和巨正则模型证明精确恒等式(变分导数、算符正定性、符号和极限情形规则),并提供从每个证明的假设到 Rust 代码的映射([形式化验证映射](docs/research/extensible-dft/formal-verification-map.md))。这些证明是对数值有限差分检查和参考代码检查的补充,绝不取代它们。
+新的物理表述还会经过形式化检查:Lean 4 与 Mathlib 为隐式溶剂化、巨正则和多尺度嵌入模型证明精确恒等式(变分导数、算符正定性、动量守恒、符号和极限情形规则),并提供从每个证明的假设到 Rust 代码的映射([形式化验证映射](docs/research/extensible-dft/formal-verification-map.md))。这些证明是对数值有限差分检查和参考代码检查的补充,绝不取代它们。
 
 ## AI 辅助开发
 
@@ -605,8 +610,8 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 3. 可观测、可控制的运行时:分步 SCF、事件、检查点/重启、安全的策略变更、SCF 诊断、自愈演示(已实现,限制有文档说明)。
 4. 智能体与生态系统接口:MCP 服务器、Python/ASE、外部数值求解器契约(MCP 和 Python/ASE 已实现;外部求解器契约仍处于设计阶段)。
 5. 扩展物理能力并验证能量、力和应力(力、应力、弛豫、DFT-D3 和 RPA 已实现;基于 cRPA 参数的 DFT+U 进行中;力和应力与 QE 的比较待进行)。
-6. 系统化的电子态探索以及与外部物理环境的耦合(隐式溶剂化和巨正则 DFT 已在 main 中;QM/MM 和 MLIP 耦合在研究分支上;态探索尚未开始)。
-7. 高级数值方法与加速后端(平面波/原子轨道混合求解器计划在 Track C 之后;GPU 是设计议题)。
+6. 系统化的电子态探索以及与外部物理环境的耦合(隐式溶剂化、巨正则 DFT、静电 QM/MM、DFT-CES(2) 与减法式 QM/MLIP 已在 main 中;态探索尚未开始)。
+7. 高级数值方法与加速后端(平面波/原子轨道混合求解器计划下一步开展;GPU 是设计议题)。
 
 此顺序是探索性的,可能随实现和科学需求而变化。详细计划:[docs/roadmap/](docs/roadmap/)。
 

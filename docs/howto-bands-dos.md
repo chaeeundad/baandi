@@ -18,16 +18,15 @@ with this example.
    prediction**. The cell vectors are primitive fcc vectors, expressed in Angstrom.
 
    ```toml
-   [system]
+   [structure]
    name = "Si diamond"
    lattice_unit = "angstrom"
-   lattice_vectors = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
-   [[system.atoms]]
-   species = "Si"
-   fractional = [0.0, 0.0, 0.0]
-   [[system.atoms]]
-   species = "Si"
-   fractional = [0.25, 0.25, 0.25]
+   lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+   coordinates = "fractional"
+   atoms = """
+   Si  0.0   0.0   0.0
+   Si  0.25  0.25  0.25
+   """
    [pseudopotentials]
    Si = "/absolute/path/to/Si.pz-vbc.UPF"
    [basis]
@@ -38,8 +37,6 @@ with this example.
    [scf]
    threads = 4
    nbands = 12
-   energy_tolerance_ha = 1e-10
-   density_residual_tolerance = 1e-9
    [bands]
    preset = "fcc"
    points_per_segment = 10

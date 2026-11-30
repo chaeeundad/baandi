@@ -53,12 +53,16 @@ def main(argv=None):
             marker = f"xsfs-{set_name}-verification-PBE-v1/"
             found = {}
             for n in names:
+                base = pathlib.PurePosixPath(n).name
+                # Skip macOS metadata (__MACOSX/ tree, AppleDouble "._" files).
+                if "__MACOSX/" in n or base.startswith("._"):
+                    continue
                 if marker in n and n.endswith(".xsf") and "/old-sets/" not in n:
                     found.setdefault(pathlib.PurePosixPath(n).name, n)
             return {k: zf.read(v) for k, v in found.items()}
 
         def get_ref(name):
-            hits = [n for n in names if pathlib.PurePosixPath(n).name == name]
+            hits = [n for n in names if pathlib.PurePosixPath(n).name == name and "__MACOSX/" not in n]
             return zf.read(sorted(hits, key=len)[0]) if hits else None
     else:
         def fetch(rel):
@@ -84,9 +88,13 @@ def main(argv=None):
             record["mismatches"].append(f"{set_name}: {len(missing)} XSF files missing, e.g. {missing[:3]}")
         target = args.out / "xsf" / set_name
         target.mkdir(parents=True, exist_ok=True)
+        unexpected = sorted(set(files) - set(expected))
+        if unexpected:
+            record["mismatches"].append(f"{set_name}: {len(unexpected)} unexpected XSF files, e.g. {unexpected[:3]}")
+            files = {k: v for k, v in files.items() if k in expected}
         for name, data in sorted(files.items()):
             h = sha256(data)
-            if name in expected and expected[name] != h:
+            if expected[name] != h:
                 record["mismatches"].append(f"xsf/{set_name}/{name} sha256 {h} != {expected[name]}")
             (target / name).write_bytes(data)
             record["files"][f"xsf/{set_name}/{name}"] = h

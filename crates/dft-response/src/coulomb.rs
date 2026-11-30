@@ -522,6 +522,9 @@ pub fn madelung_potential(generators: &[V3; 3], e: &M3) -> Result<f64, ResponseE
 }
 
 /// [`madelung_potential`] with an explicit Ewald splitting `eta` (Bohr^-1).
+/// Returns an error before summation if the two search boxes together exceed
+/// one million lattice candidates (including their origins). No cutoff is
+/// shortened to satisfy this resource limit.
 pub fn madelung_potential_eta(
     generators: &[V3; 3],
     e: &M3,
@@ -543,8 +546,9 @@ pub fn madelung_potential_eta(
     let g_max = (XG * 4. * eta * eta / lmin).sqrt();
     let r_max = XR / eta * lmax.sqrt();
     // |n_j| <= |vector| |dual_j|; duals of R are g / (2 pi).
-    let gb: [i64; 3] = std::array::from_fn(|j| (g_max * norm(dq[j])).ceil() as i64 + 1);
-    let rb: [i64; 3] = std::array::from_fn(|j| (r_max * norm(g[j]) / (2. * PI)).ceil() as i64 + 1);
+    let gb_float = std::array::from_fn(|j| (g_max * norm(dq[j])).ceil() + 1.);
+    let rb_float = std::array::from_fn(|j| (r_max * norm(g[j]) / (2. * PI)).ceil() + 1.);
+    let (gb, rb) = checked_ewald_bounds(gb_float, rb_float, lmax / lmin)?;
     let mut recip = 0.;
     for n0 in -gb[0]..=gb[0] {
         for n1 in -gb[1]..=gb[1] {
@@ -581,6 +585,45 @@ pub fn madelung_potential_eta(
     Ok(recip + real - 2. * eta / (PI.sqrt() * sq) - PI / (eta * eta * volume))
 }
 
+// Check before float-to-integer conversion: Rust's saturating cast followed
+// by `+ 1` could otherwise overflow for extreme finite inputs. Counting both
+// full boxes bounds rejected candidates as well as terms actually summed.
+fn checked_ewald_bounds(
+    reciprocal: [f64; 3],
+    real: [f64; 3],
+    anisotropy: f64,
+) -> Result<([i64; 3], [i64; 3]), ResponseError> {
+    const MAX_CANDIDATES: u64 = 1_000_000;
+    let error = || {
+        numerical(format!(
+            "coulomb: Madelung Ewald search exceeds {MAX_CANDIDATES} lattice candidates; \
+             dielectric anisotropy ratio lambda_max/lambda_min={anisotropy:e}; \
+             reciprocal bounds={reciprocal:?}, real bounds={real:?}. \
+             No truncated Madelung value was computed"
+        ))
+    };
+    let mut total = 0_u64;
+    let mut bounds = [[0_i64; 3]; 2];
+    for (out, raw) in bounds.iter_mut().zip([reciprocal, real]) {
+        let mut count = 1_u64;
+        for (bound, value) in out.iter_mut().zip(raw) {
+            if !(0. ..=MAX_CANDIDATES as f64).contains(&value) {
+                return Err(error());
+            }
+            *bound = value as i64;
+            count = count
+                .checked_mul(2 * (*bound as u64) + 1)
+                .filter(|n| *n <= MAX_CANDIDATES)
+                .ok_or_else(error)?;
+        }
+        total += count;
+        if total > MAX_CANDIDATES {
+            return Err(error());
+        }
+    }
+    Ok((bounds[0], bounds[1]))
+}
+
 /// The identity tensor (bare Coulomb).
 pub fn identity() -> M3 {
     IDENTITY
@@ -589,6 +632,20 @@ pub fn identity() -> M3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ewald_budget_counts_both_boxes_before_integer_conversion() {
+        assert_eq!(
+            checked_ewald_bounds([39.; 3], [39.; 3], 1.).unwrap(),
+            ([39; 3], [39; 3])
+        );
+        // Each box fits separately, but their sum does not.
+        assert!(checked_ewald_bounds([40.; 3], [40.; 3], 1.).is_err());
+        for bad in [f64::INFINITY, f64::NAN, i64::MAX as f64, 1e100] {
+            assert!(checked_ewald_bounds([bad; 3], [1.; 3], 1.).is_err());
+            assert!(checked_ewald_bounds([1.; 3], [bad; 3], 1.).is_err());
+        }
+    }
 
     #[test]
     fn simple_cubic_madelung_constant() {

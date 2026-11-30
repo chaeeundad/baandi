@@ -39,13 +39,13 @@ BAANDI is GPL-3.0-or-later (`LICENSE`, `NOTICE`; versions up to `6283525e` were 
 - Agent-authored commits must not add a `Signed-off-by` line for a human without that human's explicit authorization for that change; the owner decides how agent commits are signed off. Decision 2026-11-30 (option A): agent commits carry no `Signed-off-by`; they reach `main` only through a PR, and since 2026-11-30 (owner decision) only the owner merges PRs into `main`; agents open PRs, report gate results and never merge, and a future automatic DCO check exempts the agent identities. Never rewrite history to add sign-offs.
 - Do not change license files, `NOTICE`, `CONTRIBUTING.md` or license fields without a user decision; keep third-party notices and historical records as they are.
 
-## Author attribution (user rule, 2026-11-30)
-Every agent-written issue, pull request, issue/PR comment and commit names the agent that wrote it, because all of them are posted under the owner's GitHub account and git identity.
-- Agent names: `claude-main` (orchestrator session on the Mac), `claude-dev08` (dev08 runner session), `codex`, `gemini` (Track A/B/C session), `claude-subagent` (a subagent of claude-main; its commits also carry claude-main's review).
-- Issues and PRs: title prefix `[<agent>]` and a first body line `Author: <agent>`; when another agent takes over, add a comment `Owner change: <old> -> <new>` and update the label (`agent:*`).
-- Comments: first line `Author: <agent>` (STATUS lines may instead start `STATUS ... | by <agent>`).
-- Commits: a git trailer `Agent: <agent>` in the message (next to any Co-Authored-By line).
-- Missing attribution on older items is not rewritten (no history rewriting); add a comment naming the author when it is known.
+## Attribution for agent-authored GitHub work (user rule, 2026-11-30)
+- Every new GitHub issue and pull request must state `Written by: <agent name> (<tool and role>)` in its body. Add `Owner: <agent or person>` when someone else owns the follow-up. Use the actual agent or session label, not just the shared GitHub account. List all materially contributing agents and their roles when relevant.
+- Every agent-authored commit must include an `Agent-Author: <agent name> (<tool and role>)` trailer in its commit message. Use one trailer per actual author when several agents wrote the change. If another agent or a person publishes the commit on their behalf, credit the actual author rather than the publisher.
+- The publisher checks attribution before posting or committing, and preserves it when amending, rebasing, or squashing. A squash that combines agent work must carry the contributing `Agent-Author:` trailers. Delegated handoffs must identify the authors so the publisher can do this accurately.
+- Agent names used in these fields: `claude-main` (orchestrator session on the Mac), `claude-dev08` (dev08 runner session), `codex`, `gemini` (Track A/B/C session), `claude-subagent` (a subagent of claude-main). Issue and PR titles start with `[<agent>]`; comments start with `Written by: <agent>`; a handover is a comment `Owner change: <old> -> <new>` plus the `agent:*` label.
+- Earlier items (owner request, 2026-11-30): issues and PRs with evidence (branch prefix, creating session) got the title prefix and a comment; commits are listed in `docs/attribution/commits.tsv` with the evidence of each row; items without evidence stay `not recorded`.
+- These fields record provenance, not GitHub account identity, approval, Git authorship metadata, or a DCO `Signed-off-by`. Do not add human sign-offs, infer an unknown author, or rewrite history to backfill attribution.
 
 ## Language
 All agent-facing artifacts (docs, tickets, reports, code comments, commit messages) are in English.

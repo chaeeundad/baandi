@@ -2,14 +2,15 @@ Written by: claude-dev08 (Claude Code, dev08 runner)
 
 # USPP-S1 real-dataset UPF reader sweep on dev08 (2026-12-01)
 
-These are the PR #107 `real_dataset_sweep` results on the same 214 real UPF files, at two commits:
+These are the PR #107 `real_dataset_sweep` results on the same 214 real UPF files, at three commits:
 
 | run | commit | result | gate (PR #107 comment) |
 |---|---|---|---|
 | 1 | `9f90ba1c3815f0d790dca3919f6af492c24d1513` | 214 files, 0 disagreements | FAIL on coverage: no real PAW and no GBRV file accepted |
 | 2 | `f468df5e9a420eb3b26fba66a8e605106d8df4e8` | 214 files, 0 disagreements | FAIL: PSlibrary 1.0.0 PAW 11/11 ERROR (`cutoff_r` sentinel); GBRV 72/75 AGREE |
+| 3 | `ce9a9e67848db47227e1970c7a5370882633a6aa` | 214 files, 0 disagreements | **PASS**: PSlibrary 1.0.0 PAW 11/11 AGREE (`from_index=true`, tail 0, ae_core_charge = Z − z_valence); PSlibrary 0.2 PAW 2/2 AGREE; GBRV 72/75 AGREE (Mg/Sn monopole pending the owner's decision) |
 
-Both runs used:
+All runs used:
 
 `BAANDI_UPF_SWEEP_DIR=<dir> cargo test --release -p dft-upf --test uspp_paw_parser -- --ignored --nocapture real_dataset_sweep`
 
@@ -31,17 +32,34 @@ Not covered, because they were not available locally: the complete PSlibrary set
 
 ## Outcome counts
 
-| dataset | run 1 (9f90ba1c) | run 2 (f468df5e) |
-|---|---|---|
-| c5-psl-paw (11) | 11 REJECTED gipaw | 11 ERROR `PP_AUGMENTATION/cutoff_r: outside the mesh` |
-| c5-gbrv-uspp (10) | 10 REJECTED upf_version | 9 USPP AGREE, 1 ERROR (mg v1.4 monopole 2.12e-5) |
-| gbrv-v1.5-all (65) | 65 REJECTED upf_version | 63 USPP AGREE, 2 ERROR (mg v1.4 2.12e-5, sn v1.4 1.15e-5 monopole) |
-| pseudodojo-nc-sr-04 (72) | 72 NC | 72 NC |
-| qe-dist-examples (56) | 10 NC, 1 USPP, 17 REJECTED spin_orbit, 2 REJECTED gipaw, 25 REJECTED upf_version, 1 ERROR | 22 NC, 5 USPP, 19 REJECTED spin_orbit, 3 REJECTED section (v1 PP_PAW), 7 ERROR |
+| dataset | run 1 (9f90ba1c) | run 2 (f468df5e) | run 3 (ce9a9e67) |
+|---|---|---|---|
+| c5-psl-paw (11) | 11 REJECTED gipaw | 11 ERROR `PP_AUGMENTATION/cutoff_r: outside the mesh` | 11 PAW AGREE |
+| c5-gbrv-uspp (10) | 10 REJECTED upf_version | 9 USPP AGREE, 1 ERROR (mg v1.4 monopole 2.12e-5) | same as run 2 |
+| gbrv-v1.5-all (65) | 65 REJECTED upf_version | 63 USPP AGREE, 2 ERROR (mg v1.4 2.12e-5, sn v1.4 1.15e-5 monopole) | same as run 2 |
+| pseudodojo-nc-sr-04 (72) | 72 NC | 72 NC | 72 NC |
+| qe-dist-examples (56) | 10 NC, 1 USPP, 17 REJECTED spin_orbit, 2 REJECTED gipaw, 25 REJECTED upf_version, 1 ERROR | 22 NC, 5 USPP, 19 REJECTED spin_orbit, 3 REJECTED section (v1 PP_PAW), 7 ERROR | 23 NC, 5 USPP, 2 PAW AGREE, 19 REJECTED spin_orbit, 3 REJECTED section, 4 ERROR |
 
 In run 2, every accepted GBRV file has `q_with_l=false` with nqf 6, 8 or 10. The worst q_defect is
 6.14e-6. The join defect has min 6.6e-6, median 1.06e-4 and max 3.38e-3, and BAANDI and the oracle
 agree exactly on every accepted file.
+
+## Findings for run 3
+
+- **PSlibrary 1.0.0 PAW.** All 11 files AGREE with `from_index=true`, meaning r_aug is taken from
+  `cutoff_r_index`.
+  - q_support_index and ae_ps_support_index are both below iraug.
+  - The tail defect is 0.
+  - charge ≤ 6.3e-11, multipole ≤ 5.2e-7, q_defect ≤ 5.2e-7.
+  - ae_core_charge equals Z − z_valence for every element.
+- **PSlibrary 0.2 PAW.** As and Ga both AGREE, with tail defects of 1.1e-16 and 0.
+- **GBRV.** Unchanged from run 2. mg_pbe_v1.4 (2.12e-5) and sn_pbe_v1.4 (1.15e-5) are over the
+  monopole bound, pending the owner's decision.
+- **QE-example named errors.** The oracle agrees on each of these:
+  - `O_PBE_TM`: `PP_BETA` has 3 trailing values `1.46 1.46 2S` after the 767 kkbeta samples. These
+    are Rcut, Rcut-US and the label.
+  - `Cu_US_PBE_3pj_lowE`, `Cu_halfh_US_PBE_3pj` and `Ch_PBE_TM_2pj`: a closing `</PP_PAW>` after the
+    GIPAW reconstruction data, with no opening tag.
 
 ## Findings for run 2
 

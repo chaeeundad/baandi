@@ -43,6 +43,40 @@ fn sum<K: Collective>(comm: &K, values: &[f64]) -> Result<Vec<f64>, ScfError> {
     comm.tree_sum_f64(values, &mut out).map_err(numerical)?;
     Ok(out)
 }
+/// Compute the MPI-reduced Track C embedding energy ledger on owned real-space planes.
+pub(super) fn embedding_ledger<K: Collective>(
+    emb: Option<&crate::refstart::EmbeddingState>,
+    comm: &K,
+    dv: f64,
+    density: &[f64],
+) -> Result<Option<dft_physics::embedding::EmbeddingEnergyLedger>, ScfError> {
+    let Some(emb) = emb else {
+        return Ok(None);
+    };
+    let el_mm_local = dv
+        * density
+            .iter()
+            .zip(&emb.v_mm_es_planes)
+            .map(|(n, v)| n * v)
+            .sum::<f64>();
+    let pauli_local = emb.v_pauli_planes.as_ref().map_or(0.0, |vp| {
+        dv * density.iter().zip(vp).map(|(n, v)| n * v).sum::<f64>()
+    });
+    let totals = sum(comm, &[el_mm_local, pauli_local])?;
+    let el_mm_ha = totals[0];
+    let pauli_ha = totals[1];
+    let ion_mm_ha = emb.prepared.ion_mm_ha;
+    let total_ha = el_mm_ha + ion_mm_ha + pauli_ha;
+    if !total_ha.is_finite() {
+        return Err(ScfError::NonFinite);
+    }
+    Ok(Some(dft_physics::embedding::EmbeddingEnergyLedger {
+        el_mm_ha,
+        ion_mm_ha,
+        pauli_ha,
+        total_ha,
+    }))
+}
 /// Full-box Hartree and LDA / distributed PBE, in the same convention as refstart.
 /// All local errors are agreed before the next transform/collective.
 pub(super) fn fields<K: Collective>(
@@ -276,12 +310,22 @@ pub(super) fn evaluate<K: Collective>(
     let mut timings = PhaseTimings::default();
     let clock = Instant::now();
     let input_fields = cached_fields(state, comm, cell, functional, input, cache)?;
-    let potential: Vec<_> = state
-        .ionic
-        .iter()
-        .zip(&input_fields.hxc)
-        .map(|(i, v)| i + v)
-        .collect();
+    let potential: Vec<_> = if let Some(emb) = state.embedding.as_deref() {
+        state
+            .ionic
+            .iter()
+            .zip(&input_fields.hxc)
+            .zip(&emb.v_ext_planes)
+            .map(|((i, v), ve)| i + v + ve)
+            .collect()
+    } else {
+        state
+            .ionic
+            .iter()
+            .zip(&input_fields.hxc)
+            .map(|(i, v)| i + v)
+            .collect()
+    };
     let points = state.grid.dims().iter().product::<usize>();
     let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
     let diagonal: Vec<_> = state.diagonal_static.iter().map(|d| d + v0).collect();
@@ -525,10 +569,14 @@ fn audit<K: Collective>(
         if let Some(s) = &input_fields.solvation {
             harris_foulkes += s.ledger.total_ha - s.v_solv_integral;
         }
+        if let Some(emb) = state.embedding.as_deref() {
+            harris_foulkes += emb.prepared.ion_mm_ha;
+        }
         return Ok(EnergyAudit {
             xc_floor: None,
             nlcc: None,
             solvation: None,
+            embedding: None,
             kinetic: f64::NAN,
             local: f64::NAN,
             nonlocal: f64::NAN,
@@ -593,6 +641,7 @@ fn audit<K: Collective>(
         ],
     )?;
     let output_fields = cached_fields(state, comm, cell, functional, density, cache)?;
+    let embedding = embedding_ledger(state.embedding.as_deref(), comm, dv, density)?;
     let band_sum: f64 = solve
         .eigenvalues
         .iter()
@@ -604,10 +653,16 @@ fn audit<K: Collective>(
     if let Some(s) = &output_fields.solvation {
         band_form += s.ledger.total_ha;
     }
+    if let Some(e) = &embedding {
+        band_form += e.ion_mm_ha;
+    }
     let mut harris_foulkes =
         band_sum - input_fields.hartree + input_fields.xc - input_fields.xc_integral + ewald;
     if let Some(s) = &input_fields.solvation {
         harris_foulkes += s.ledger.total_ha - s.v_solv_integral;
+    }
+    if let Some(e) = &embedding {
+        harris_foulkes += e.ion_mm_ha;
     }
     let eig_bound: f64 = residuals.iter().zip(occupations).map(|(r, f)| r * f).sum();
     let functional_difference_bound = if let (Some(in_s), Some(out_s)) =
@@ -635,6 +690,7 @@ fn audit<K: Collective>(
         xc_floor: None,
         nlcc: output_fields.nlcc.clone(),
         solvation: output_fields.solvation.as_ref().map(|s| s.ledger.clone()),
+        embedding,
         kinetic: integrals[0],
         local: integrals[1],
         nonlocal,

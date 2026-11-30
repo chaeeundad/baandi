@@ -84,6 +84,10 @@ pub struct Config {
     /// Implicit continuum solvation (Track B Phase B1, ADR 0061); absent = zero
     /// solvation work and byte-identical pure-PW behavior.
     pub solvation: Option<Solvation>,
+    /// Electrostatic QM/MM embedding and/or DFT-CES(2) 3D grid coupling
+    /// (Track C, ADR 0064); absent = zero embedding work and byte-identical
+    /// pure-PW behavior.
+    pub embedding: Option<Embedding>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
     #[serde(default)]
@@ -1141,6 +1145,195 @@ impl Solvation {
     }
 }
 
+/// `[embedding]` (Track C, ADR 0064): electrostatic QM/MM point/Gaussian
+/// charges and/or DFT-CES(2) 3D grid coupling (`rho_mm_cube`, `v_pauli_cube`).
+/// Absent = zero embedding work and byte-identical pure-PW behavior.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Embedding {
+    #[serde(default)]
+    pub mm_charges: Vec<MmChargeInput>,
+    pub rho_mm_cube: Option<String>,
+    pub v_pauli_cube: Option<String>,
+    pub ewald_eta: Option<f64>,
+    pub ewald_tail_target: Option<f64>,
+}
+
+/// One classical MM charge site in `[embedding].mm_charges`.
+/// `fractional` and `cartesian_bohr` are mutually exclusive (exactly one must
+/// be provided). `sigma_bohr` defaults to `0.0` (point charge).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MmChargeInput {
+    pub charge_e: f64,
+    pub fractional: Option<[f64; 3]>,
+    pub cartesian_bohr: Option<[f64; 3]>,
+    pub sigma_bohr: Option<f64>,
+}
+
+impl Embedding {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.mm_charges.is_empty() && self.rho_mm_cube.is_none() && self.v_pauli_cube.is_none() {
+            return Err(
+                "empty [embedding] table: specify at least one of mm_charges, rho_mm_cube, or v_pauli_cube"
+                    .into(),
+            );
+        }
+        for (idx, site) in self.mm_charges.iter().enumerate() {
+            if !site.charge_e.is_finite() {
+                return Err(format!("mm_charges[{idx}].charge_e must be finite"));
+            }
+            match (site.fractional, site.cartesian_bohr) {
+                (Some(f), None) => {
+                    if f.iter().any(|x| !x.is_finite()) {
+                        return Err(format!("mm_charges[{idx}].fractional must be finite"));
+                    }
+                }
+                (None, Some(c)) => {
+                    if c.iter().any(|x| !x.is_finite()) {
+                        return Err(format!("mm_charges[{idx}].cartesian_bohr must be finite"));
+                    }
+                }
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "mm_charges[{idx}]: fractional and cartesian_bohr are mutually exclusive"
+                    ));
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "mm_charges[{idx}]: specify exactly one of fractional or cartesian_bohr"
+                    ));
+                }
+            }
+            let sigma = site.sigma_bohr.unwrap_or(0.0);
+            if !sigma.is_finite() || sigma < 0.0 {
+                return Err(format!(
+                    "mm_charges[{idx}].sigma_bohr must be finite and >= 0.0"
+                ));
+            }
+        }
+        if let Some(p) = &self.rho_mm_cube
+            && p.trim().is_empty()
+        {
+            return Err("rho_mm_cube path must be nonempty".into());
+        }
+        if let Some(p) = &self.v_pauli_cube
+            && p.trim().is_empty()
+        {
+            return Err("v_pauli_cube path must be nonempty".into());
+        }
+        if let Some(eta) = self.ewald_eta
+            && (!eta.is_finite() || eta <= 0.0)
+        {
+            return Err("ewald_eta must be finite and > 0.0".into());
+        }
+        if let Some(target) = self.ewald_tail_target
+            && (!target.is_finite() || target <= 0.0 || target >= 1.0)
+        {
+            return Err("ewald_tail_target must be finite and in (0, 1)".into());
+        }
+        Ok(())
+    }
+}
+
+impl Config {
+    /// Resolve the exact FFT grid dimensions used by `refstart` across all
+    /// configured k-points (identical to `prepared.grid.dims()` for Gamma-only
+    /// or explicit `basis.fft_grid`).
+    pub fn resolved_fft_grid_dims(
+        &self,
+        prepared: &PreparedInput,
+    ) -> Result<[usize; 3], ConfigError> {
+        let mut dims = prepared.grid.dims();
+        if self.basis.fft_grid.is_none() {
+            for k in self.resolved_points()? {
+                if k.fractional != [0.0; 3] {
+                    let b = PlaneWaveBasis::at_k(
+                        &prepared.cell,
+                        prepared.wavefunctions.cutoff(),
+                        k.fractional,
+                    )?;
+                    let d = FftGridSpec::new(&b, &prepared.density, None)?.dims();
+                    for axis in 0..3 {
+                        dims[axis] = dims[axis].max(d[axis]);
+                    }
+                }
+            }
+        }
+        Ok(dims)
+    }
+
+    /// Build and strictly validate the engine-level [`dft_engine::EmbeddingConfig`],
+    /// resolving any relative `.cube` paths against `base_dir`.
+    pub fn build_engine_embedding(
+        &self,
+        cell: &Cell,
+        dims: [usize; 3],
+        base_dir: &std::path::Path,
+    ) -> Result<Option<dft_engine::EmbeddingConfig>, String> {
+        let Some(emb) = &self.embedding else {
+            return Ok(None);
+        };
+        emb.validate()?;
+        let mut mm_charges = Vec::with_capacity(emb.mm_charges.len());
+        for (idx, site) in emb.mm_charges.iter().enumerate() {
+            let fractional_position = match (site.fractional, site.cartesian_bohr) {
+                (Some(f), None) => f,
+                (None, Some(c)) => cell.cartesian_bohr_to_fractional(c),
+                _ => {
+                    return Err(format!(
+                        "mm_charges[{idx}]: specify exactly one of fractional or cartesian_bohr"
+                    ));
+                }
+            };
+            mm_charges.push(dft_engine::MmCharge {
+                charge_e: site.charge_e,
+                fractional_position,
+                sigma_bohr: site.sigma_bohr.unwrap_or(0.0),
+            });
+        }
+        let rho_mm = emb
+            .rho_mm_cube
+            .as_deref()
+            .map(|p| crate::run::volumetric_out::read_cube(&base_dir.join(p), cell, dims))
+            .transpose()?;
+        let v_pauli = emb
+            .v_pauli_cube
+            .as_deref()
+            .map(|p| crate::run::volumetric_out::read_cube(&base_dir.join(p), cell, dims))
+            .transpose()?;
+        let ces_grid = match (rho_mm, v_pauli) {
+            (Some(rho_mm_e_per_bohr3), v_pauli_ha) => Some(dft_engine::CesGridInput {
+                dims,
+                rho_mm_e_per_bohr3,
+                v_pauli_ha,
+            }),
+            (None, Some(v_pauli_ha)) => {
+                let n = dims
+                    .iter()
+                    .try_fold(1usize, |acc, &d| acc.checked_mul(d))
+                    .ok_or_else(|| "embedding grid size overflow".to_owned())?;
+                Some(dft_engine::CesGridInput {
+                    dims,
+                    rho_mm_e_per_bohr3: vec![0.0; n],
+                    v_pauli_ha: Some(v_pauli_ha),
+                })
+            }
+            (None, None) => None,
+        };
+        let cfg = dft_engine::EmbeddingConfig {
+            mm_charges,
+            ces_grid,
+            ewald_eta: emb.ewald_eta,
+            ewald_tail_target: emb
+                .ewald_tail_target
+                .unwrap_or(dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET),
+        };
+        cfg.validate(dims).map_err(|e| e.to_string())?;
+        Ok(Some(cfg))
+    }
+}
+
 /// Output paths resolve against the process working directory.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1175,6 +1368,7 @@ impl Volumetric {
                 &self.quantities,
                 &[
                     "density",
+                    "electrostatic_potential",
                     "elf",
                     "hartree",
                     "local_potential",
@@ -1697,6 +1891,10 @@ impl Config {
         if let Some(s) = &self.solvation {
             s.to_engine_config()
                 .map_err(|e| ConfigError::Invalid(format!("solvation: {e}")))?;
+        }
+        if let Some(e) = &self.embedding {
+            e.validate()
+                .map_err(|err| ConfigError::Invalid(format!("embedding: {err}")))?;
         }
         Ok(())
     }

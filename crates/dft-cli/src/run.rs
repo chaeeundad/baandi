@@ -362,6 +362,12 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
             "solvation: implicit solvation is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [solvation]",
         ));
     }
+    if config.embedding.is_some() {
+        return Err(error(
+            1,
+            "embedding: electrostatic embedding is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [embedding]",
+        ));
+    }
     if config
         .fixed_chemical_potential_ha()
         .map_err(|e| error(1, e))?
@@ -1277,7 +1283,39 @@ fn energy_json(e: &EnergyAudit) -> Value {
             }),
         );
     }
+    if let Some(emb) = &e.embedding {
+        m.insert(
+            "embedding".into(),
+            json!({
+                "el_mm_ha": emb.el_mm_ha,
+                "ion_mm_ha": emb.ion_mm_ha,
+                "pauli_ha": emb.pauli_ha,
+                "total_ha": emb.total_ha,
+            }),
+        );
+    }
     Value::Object(m)
+}
+fn embedding_summary_json(
+    input: &crate::config::Embedding,
+    cfg: &dft_engine::EmbeddingConfig,
+    ledger: Option<&dft_engine::EmbeddingEnergyLedger>,
+) -> Value {
+    let mut summary = json!({
+        "schema": "embedding-1",
+        "mm_charge_count": cfg.mm_charges.len(),
+        "has_rho_mm_cube": input.rho_mm_cube.is_some(),
+        "has_v_pauli_cube": input.v_pauli_cube.is_some(),
+        "ewald_eta": cfg.ewald_eta,
+        "ewald_tail_target": cfg.ewald_tail_target,
+    });
+    if let Some(l) = ledger {
+        summary["el_mm_ha"] = json!(l.el_mm_ha);
+        summary["ion_mm_ha"] = json!(l.ion_mm_ha);
+        summary["pauli_ha"] = json!(l.pauli_ha);
+        summary["total_ha"] = json!(l.total_ha);
+    }
+    summary
 }
 fn solvation_summary_json(
     cfg: &dft_engine::SolvationConfig,
@@ -1656,7 +1694,20 @@ fn execute_mode_inner(
         .scf_path_selected(selection)
         .map_err(|e| error(1, e))?;
     let reference = selection.reference();
-    let opts = options_for(&config, selection)?;
+    let mut opts = options_for(&config, selection)?;
+    if config.embedding.is_some() {
+        let grid_dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        let base_dir = input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        opts.embedding = config
+            .build_engine_embedding(&prepared.cell, grid_dims, base_dir)
+            .map_err(|e| error(1, format!("embedding: {e}")))?
+            .map(Box::new);
+    }
     if !reference
         && (mode.observe || mode.agent)
         && (config.collinear()
@@ -1800,6 +1851,18 @@ fn execute_mode_inner(
         return Err(error(
             1,
             "solvation: the legacy strict-oracle spin/Fermi-Dirac drivers do not support implicit solvation; use the production reference path",
+        ));
+    }
+    if config.embedding.is_some()
+        && (config.collinear()
+            || config
+                .finite_temperature()
+                .map_err(|e| error(1, e))?
+                .is_some())
+    {
+        return Err(error(
+            1,
+            "embedding: the legacy strict-oracle spin/Fermi-Dirac drivers do not support electrostatic embedding; use the production reference path",
         ));
     }
     if let Some(theta) = config.finite_temperature().map_err(|e| error(1, e))? {
@@ -2805,6 +2868,10 @@ fn execute_mode_inner(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
+    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
+        result["embedding"] =
+            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    }
     if config.output.as_ref().is_some_and(|o| o.forces) || config.wants_stress() {
         write_early_record(&out, &result, &console)?;
     }
@@ -3421,6 +3488,10 @@ fn reference_electronic_run(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
+    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
+        result["embedding"] =
+            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    }
     let forces_requested = config.output.as_ref().is_some_and(|o| o.forces);
     let stress_requested = config.output.as_ref().is_some_and(|o| o.stress);
     if forces_requested || stress_requested {
@@ -3805,12 +3876,19 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     if let Some(solvation) = &f.solvation {
         per_term["solvation"] = json!(solvation);
     }
-    json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
+    if let Some(embedding) = &f.embedding {
+        per_term["embedding"] = json!(embedding);
+    }
+    let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
         "preconditions":{"convergence_profile":"strict","converged":true,"fixed_point_certificate_passed":true},
         "derivative_ledger":f.ledger.iter().map(|e|json!({"term_id":e.term_id,"owner":e.owner,"active":e.active,"energy_ha":e.energy_ha,"included_in":e.included_in,"dependencies":e.dependencies,"force_capability":if e.active {"available"} else {"not_applicable"},"stress_capability":"unavailable","reason":e.reason})).collect::<Vec<_>>(),"per_term":per_term,
         "net_force":f.net_force,"maximum_absolute_component":f.maximum_absolute_component,
-        "elapsed_seconds":f.elapsed.as_secs_f64(),"stage_seconds":f.timings.iter().map(|(n,t)|json!([n,t])).collect::<Vec<_>>(),"band_passes":f.band_passes,"unavailable_terms":[]})
+        "elapsed_seconds":f.elapsed.as_secs_f64(),"stage_seconds":f.timings.iter().map(|(n,t)|json!([n,t])).collect::<Vec<_>>(),"band_passes":f.band_passes,"unavailable_terms":[]});
+    if let Some(mm_forces) = &f.mm_forces {
+        out["mm_forces"] = json!(mm_forces);
+    }
+    out
 }
 fn force_table(f: &dft_engine::forces::ForceResult) -> String {
     let mut text = format!(
@@ -5303,6 +5381,7 @@ mod tests {
             xc_floor: None,
             nlcc: None,
             solvation: None,
+            embedding: None,
             kinetic: f64::NAN,
             local: f64::NAN,
             local_zero_mode: f64::NAN,
@@ -5846,6 +5925,7 @@ mod tests {
             xc_floor: None,
             nlcc: None,
             solvation: None,
+            embedding: None,
             kinetic: 1.0,
             local: -2.0,
             local_zero_mode: 0.0,
@@ -5904,6 +5984,8 @@ mod tests {
             nonlocal: vec![[0.0; 3]],
             core: vec![[0.0; 3]],
             solvation: None,
+            embedding: None,
+            mm_forces: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,
@@ -6046,6 +6128,7 @@ mod tests {
             xc_floor: None,
             nlcc: None,
             solvation: None,
+            embedding: None,
             kinetic: 1.0,
             local: -2.0,
             local_zero_mode: 0.0,

@@ -126,6 +126,12 @@ impl Context {
         let bytes = fs::read(input)?;
         let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| err(1, e))?, input)
             .map_err(|e| err(1, e))?;
+        if config.embedding.is_some() {
+            return Err(err(
+                1,
+                "embedding: bands/DOS/subspace/cRPA post-processing is not supported with [embedding] (ADR 0064)",
+            ));
+        }
         let smearing_ha = config.finite_temperature().map_err(|e| err(1, e))?;
         if smearing_ha.is_some() && !allow_finite {
             return Err(err(

@@ -13,6 +13,9 @@ pub struct EnergyAudit {
     /// Implicit continuum solvation energy ledger (ADR 0061). `None` preserves
     /// bit-identical pure-PW summation.
     pub solvation: Option<SolvationEnergyLedger>,
+    /// Electrostatic QM/MM and/or DFT-CES(2) embedding energy ledger (ADR 0064).
+    /// `None` preserves bit-identical pure-PW summation.
+    pub embedding: Option<dft_physics::embedding::EmbeddingEnergyLedger>,
     pub kinetic: f64,
     pub local: f64,
     pub local_zero_mode: f64,
@@ -85,12 +88,15 @@ pub(crate) fn core_ledger(
 }
 impl EnergyAudit {
     pub fn total_hartree(&self) -> f64 {
-        let base = self.kinetic + self.local + self.nonlocal + self.hartree + self.xc + self.ewald;
+        let mut total =
+            self.kinetic + self.local + self.nonlocal + self.hartree + self.xc + self.ewald;
         if let Some(s) = &self.solvation {
-            base + s.total_ha
-        } else {
-            base
+            total += s.total_ha;
         }
+        if let Some(e) = &self.embedding {
+            total += e.total_ha;
+        }
+        total
     }
     pub fn total_rydberg(&self) -> f64 {
         2.0 * self.total_hartree()
@@ -387,6 +393,7 @@ pub(crate) fn evaluate_with_core_xc(
         xc_floor: None,
         nlcc: core_ledger(core, n, x, volume),
         solvation: None,
+        embedding: None,
         kinetic,
         local,
         local_zero_mode: charge * a.ionic_g[[0, 0, 0]].re,
@@ -638,6 +645,7 @@ pub(crate) fn evaluate_shared_with_kinetic(
         xc_floor: None,
         nlcc: shared.nlcc.clone(),
         solvation: None,
+        embedding: None,
         kinetic,
         local: shared.local,
         local_zero_mode: shared.local_zero_mode,
@@ -680,6 +688,7 @@ pub(crate) fn weighted_audits(audits: &[(f64, EnergyAudit)]) -> EnergyAudit {
         xc_floor: None,
         nlcc: audits.first().and_then(|(_, a)| a.nlcc.clone()),
         solvation: None,
+        embedding: None,
         kinetic: sum!(kinetic),
         local: sum!(local),
         local_zero_mode: sum!(local_zero_mode),

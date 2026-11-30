@@ -358,6 +358,16 @@ async fn solve_continuation(
     comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
 ) -> Result<Delivered, ScfError> {
+    if input.options.embedding.is_some() && request.symmetry.is_some() {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
+    if input.options.embedding.is_some() && input.options.solvation.is_some() {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
+        ));
+    }
     if request.seed.is_some() && request.policy.is_some() {
         return Err(ScfError::InvalidInput(
             "reference API: ionic seeds with electronic policy are unsupported",

@@ -147,6 +147,11 @@ pub(super) async fn run_continuation<K: Collective>(
     let o = input.options;
     // Prepared symmetry must not supply an implicit grid for a frozen segment.
     refstart::validate_strain_grid(o)?;
+    if o.embedding.is_some() && prepared.is_some() {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
     if o.standard.is_none()
         || (o.crystal_density_group && prepared.is_none())
         || o.max_iterations == 0
@@ -829,6 +834,9 @@ pub(super) async fn run_continuation<K: Collective>(
                 if let Some(v) = vs {
                     variational += v;
                 }
+                if let Some(emb) = state.embedding.as_deref() {
+                    variational += emb.prepared.ion_mm_ha;
+                }
                 correction_s = clock.elapsed().as_secs_f64();
             }
         }
@@ -872,6 +880,9 @@ pub(super) async fn run_continuation<K: Collective>(
                 + descf;
             if let Some(v) = vs {
                 variational += v;
+            }
+            if let Some(emb) = state.embedding.as_deref() {
+                variational += emb.prepared.ion_mm_ha;
             }
             correction_s += clock.elapsed().as_secs_f64();
         } else {

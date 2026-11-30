@@ -407,6 +407,7 @@ record!(crate::energy::EnergyAudit {
     xc_floor,
     nlcc,
     solvation,
+    embedding,
     kinetic,
     local,
     local_zero_mode,
@@ -419,6 +420,12 @@ record!(crate::energy::EnergyAudit {
     band_form,
     harris_foulkes,
     functional_difference_bound
+});
+record!(dft_physics::embedding::EmbeddingEnergyLedger {
+    el_mm_ha,
+    ion_mm_ha,
+    pauli_ha,
+    total_ha
 });
 record!(crate::energy::SolvationEnergyLedger {
     electrostatic_ha,

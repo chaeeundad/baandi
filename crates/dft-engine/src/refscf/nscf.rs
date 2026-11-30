@@ -584,15 +584,28 @@ pub(crate) fn potentials<K: Collective>(
         super::electronic_map::Workspace::new(state, comm, cell, density.len() == 2, functional)?;
     let fields =
         super::electronic_map::fields(&mut workspace, state, comm, cell, functional, density)?;
+    let v_ext = state
+        .embedding
+        .as_deref()
+        .map(|e| e.v_ext_planes.as_slice());
     Ok(fields
         .hxc
         .iter()
         .map(|channel| {
-            channel
-                .iter()
-                .zip(&state.ionic)
-                .map(|(x, v)| x + v)
-                .collect()
+            if let Some(ve) = v_ext {
+                channel
+                    .iter()
+                    .zip(&state.ionic)
+                    .zip(ve)
+                    .map(|((x, v), e)| x + v + e)
+                    .collect()
+            } else {
+                channel
+                    .iter()
+                    .zip(&state.ionic)
+                    .map(|(x, v)| x + v)
+                    .collect()
+            }
         })
         .collect())
 }

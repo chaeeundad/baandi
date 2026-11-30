@@ -33,12 +33,34 @@ class AnalysisTests(unittest.TestCase):
                              "cutoff_unconverged")
 
     def test_invalid_results_fail_closed(self):
-        for key, value in (("exit_code", 1), ("converged", False), ("energy_ry", float("nan")),
+        for key, value in (("energy_ry", float("nan")),
                            ("forces_ry_bohr", []), ("natoms", 0), ("family", "paw")):
             point = pair(30)
             point["equilibrium"][key] = value
             with self.assertRaises(ValueError):
                 a.select_cutoff([point], pair(80), pair(100))
+
+    def test_failed_scf_points_break_only_their_cutoff_tail(self):
+        for geometry in ("equilibrium", "displaced"):
+            for key, value in (("exit_code", 124), ("converged", False)):
+                with self.subTest(geometry=geometry, key=key):
+                    low, middle, high = pair(20), pair(60), pair(80)
+                    low[geometry][key] = value
+                    low[geometry].pop("energy_ry")  # Failed runs may lack observables.
+                    result = a.select_cutoff([high, low, middle], pair(120), pair(160))
+                    self.assertEqual(result["ecutwfc_ry"], 60)
+                    self.assertEqual(result["candidate_pass"], [False, True, True])
+                    high[geometry][key] = value
+                    result = a.select_cutoff([low, middle, high], pair(120), pair(160))
+                    self.assertEqual(result["status"], "cutoff_unconverged")
+                    self.assertIsNone(result["ecutwfc_ry"])
+
+    def test_failed_reference_or_confirmation_cannot_qualify(self):
+        for index in (0, 1):
+            refs = [pair(120), pair(160)]
+            refs[index]["displaced"].update(exit_code=1, converged=False)
+            self.assertEqual(a.select_cutoff([pair(60), pair(80)], *refs)["status"],
+                             "reference_unconverged")
 
     def test_energy_is_per_atom_and_force_units(self):
         p, ref = pair(30, .5)["equilibrium"], pair(80)["equilibrium"]

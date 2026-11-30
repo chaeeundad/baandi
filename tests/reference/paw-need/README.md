@@ -13,6 +13,11 @@ pressure by at most 1 kbar, and every force component on a displaced copy by
 at most 1 meV/Angstrom. Higher tested cutoffs must also pass; a single crossing
 does not establish convergence. The reference itself requires a higher-cutoff
 confirmation. Missing, unconverged or timed-out runs cannot pass.
+An explicitly failed SCF point fails only that point and every lower
+candidate's required tail. For example, failed 20 Ry followed by passing
+60 and 80 Ry selects 60 Ry (with separately confirmed 120/160 Ry references);
+failed 80 Ry disqualifies 60 Ry as well. Malformed successful records still
+raise an error instead of being silently accepted.
 
 NC uses density cutoff 4 times wavefunction cutoff; PAW/USPP use 8 times,
 unless provider documentation requires more. Record the actual FFT grids.
@@ -50,7 +55,9 @@ missing family is disclosed and cannot support a claim about all families.
 - The downloaded GBRV 1.5 collection also lacks Ce. CeO2 currently has only
   the specified PAW arm, so its complete three-family flag is unavailable.
 - BAANDI NiO AFM-II requires the per-site starting moments of PR #59, currently
-  unmerged. A zero total moment alone does not initialize AFM order.
+  unmerged. The generator now emits the input using that branch's interface;
+  generation does not assert the installed executable supports it. A zero
+  total moment alone does not initialize AFM order.
 - The requested socket-0 cores 0-7 are occupied by another live calculation.
   Coordination was posted on issue #31 before any heavy run. Stale `.idle`
   signals are not evidence that the cores are free.
@@ -81,7 +88,41 @@ with exit 0. This is not reported as a successful pytest invocation.
 Six NC inputs (Si, MgO, GaN, Cu, Fe, SrVO3) passed `baandi validate` on dev08
 at 80 Ry, each with exit 0. This checks inputs, not SCF convergence or accuracy.
 NiO is held for #59; CeO2 NC cannot be generated from the specified family.
-The full `scripts/check.sh full` gate is in progress; no result yet.
+The pre-review dev08 `scripts/check.sh full` snapshot passed: **exit 0**,
+155 binaries, 1230 passed, 0 failed, 249 ignored; all six gates PASS, 2469 s.
+It predates the Python review fixes and is not their verification.
+
+The owner-reported cutoff failure and AFM generator regressions have separate
+synthetic tests: the updated standard-library suite passes **19 tests, exit 0**.
+Independent Python 3.12 TOML parsing/seed/species assertions passed (exit 0).
+After the fixes, Mac `scripts/check.sh fast` passed: **exit 0**, 93 binaries,
+684 passed, 0 failed, 178 ignored; all six gates PASS, 177 s. The first local
+run exited 1 because cache fixtures require scratch outside the checkout;
+the rerun used the designated external scratch path without source/tolerance
+changes. Requested pytest still exits 1 because it is unavailable.
+No real DFT run has been performed for these fixes.
+
+## NiO pilot before a bulk campaign
+
+After #59 merges, validate the generated NC input with a binary containing
+that merge. `Ni1` and `Ni2` use the same Ni UPF, explicitly mapped to element
+Ni, and opposite starting magnetizations `+2/Zval` and `-2/Zval`; oxygen is
+unpolarized. QE receives the same labels, files and fractional polarization.
+Keep PBE, Fermi-Dirac width 0.00225 Ha (0.0045 Ry), and no Hubbard block/U.
+These are starting seeds, not a fixed-total-moment constraint.
+
+Run one paired equilibrium NC pilot first, with common structure, cutoff,
+bands, mesh and actual FFT grid, retaining both convergence certificates,
+raw logs and spin densities. Confirm opposite nonzero Ni sublattice moments
+and the same AFM-II spatial pattern (allow a simultaneous global spin flip).
+Compare total and absolute magnetization and site moments evaluated with the
+same spatial integration definition; unlike atomic population projections
+must not be equated. Zero net moment alone also describes a nonmagnetic
+solution. If either arm loses AFM order or settles on a different branch,
+record it and hold the NiO campaign; do not add U or tune tolerances to rescue
+the comparison. Record the observation and provenance before changing the
+pending magnetic-state qualification. Every subsequent cutoff still needs
+its own state check. Input metadata remains `timing_eligible=false`.
 
 ## Tools and limitations
 

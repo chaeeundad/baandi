@@ -70,19 +70,28 @@ def render(case, potentials, cutoff, family, *, scale=1., displaced=False, timin
     lines += ["K_POINTS automatic", " ".join(map(str, case["kgrid"])) + " 0 0 0"]
     qe = "\n".join(lines) + "\n"
     baandi = None
-    if family == "nc" and case["spin"] != "afm":
-        atom_text = "\n".join(el + " " + " ".join(f"{x:.17g}" for x in f) for el, *f in atoms)
+    if family == "nc":
+        atom_text = "\n".join(label + " " + " ".join(f"{x:.17g}" for x in atom[1:])
+                              for label, atom in zip(labels, atoms))
         baandi = (f'[structure]\nname={json.dumps(case["id"])}\nlattice_unit="angstrom"\n'
                   f'lattice={json.dumps(rows)}\ncoordinates="fractional"\natoms="""\n{atom_text}\n"""\n'
                   '\n[pseudopotentials]\n')
-        baandi += "".join(f'{el}={json.dumps(potentials[el]["path"])}\n' for el in elements)
+        for label, el in species.items():
+            path = json.dumps(potentials[el]["path"])
+            baandi += (f'{label}={{path={path}, element={json.dumps(el)}}}\n'
+                       if label != el else f'{label}={path}\n')
         baandi += (f'\n[basis]\necutwfc_ry={cutoff}\nkgrid={json.dumps(case["kgrid"])}\nkshift=[0,0,0]\n'
                    '\n[xc]\nfunctional="pbe"\n\n[occupations]\nmode="fermi_dirac"\nsmearing_ha=0.00225\n'
                    '\n[symmetry]\nmode="auto"\n'
                    f'\n[scf]\nnbands={bands}\nthreads=1\nmax_iterations=300\nstandard_threshold_ha={threshold_ry/2}\n'
                    'start_density="atomic"\nstart_wavefunctions="atomic"\nverify="fixed_point"\n')
         if spin:
-            baandi += f'\n[spin]\nmode="collinear"\ninitial_moment_seed={case["initial_moment_per_atom"] * n}\n'
+            baandi += '\n[spin]\nmode="collinear"\n'
+            if case["spin"] == "afm":
+                baandi += 'starting_magnetization={' + ', '.join(
+                    f'{label}={moment:.16g}' for label, moment in moments.items()) + '}\n'
+            else:
+                baandi += f'initial_moment_seed={case["initial_moment_per_atom"] * n}\n'
     meta = {"case": case["id"], "family": family, "natoms": n, "electrons": ne,
             "nbands": bands, "state": case["spin"], "ecutwfc_ry": cutoff,
             "ecutrho_ry": dual * cutoff, "kgrid": case["kgrid"], "volume_scale": scale,
@@ -90,7 +99,9 @@ def render(case, potentials, cutoff, family, *, scale=1., displaced=False, timin
             "derivatives_requested": not timing,
             "geometry_sha256": hashlib.sha256(json.dumps([rows, atoms]).encode()).hexdigest(),
             "potentials": {el: potentials[el] for el in elements},
-            "baandi_unavailable": "per-site AFM initialization requires merged PR #59" if family == "nc" and baandi is None else None,
+            "baandi_unavailable": None if family == "nc" else "BAANDI currently supports NC only",
+            "baandi_requires": "PR #59 per-species starting_magnetization support" if family == "nc" and case["spin"] == "afm" else None,
+            "magnetic_state_qualification": "pending paired PBE, U-free AFM pilot" if case["spin"] == "afm" else None,
             "timing_eligible": False, "timing_pending": "match actual FFT grids and independently qualify accuracy before timing"}
     return qe, baandi, meta
 

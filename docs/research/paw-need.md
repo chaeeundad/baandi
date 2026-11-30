@@ -45,6 +45,10 @@ interpreting the eventual family comparison.
 2. Run the equilibrium/displaced cutoff ladders, confirm each high-cutoff
    reference, inspect magnetic branches, then qualify the smallest cutoff
    whose higher tested points also pass all three tolerances.
+   The generator emits a paired, PBE-only NiO AFM input with opposite Ni
+   seeds using #59's interface. After that dependency merges, run the
+   [magnetic-state pilot](../../tests/reference/paw-need/README.md#nio-pilot-before-a-bulk-campaign)
+   before a NiO bulk campaign; it has not been executed yet.
 3. Run five-point EOS at qualified cutoffs; flag V0 disagreements above 1%.
 4. Match actual NC FFT grids and band counts across engines, scan valid QE
    pool/diagonalization configurations, and verify delivered accuracy against

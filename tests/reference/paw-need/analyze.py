@@ -67,10 +67,22 @@ def select_cutoff(points, reference, confirmation):
             raise ValueError("invalid paired cutoff")
         return a
 
+    def qualifies(sample, ref):
+        # A recorded SCF failure is a failed point, not a malformed study.
+        # Keep malformed successful records and comparison mismatches fatal.
+        for row in (sample, ref):
+            if row.get("converged") is False or (
+                isinstance(row.get("exit_code"), int)
+                and not isinstance(row["exit_code"], bool)
+                and row["exit_code"] != 0
+            ):
+                return False
+        return passes(sample, ref)
+
     if cutoff(confirmation) <= cutoff(reference):
         raise ValueError("confirmation cutoff must exceed reference")
     for geometry in ("equilibrium", "displaced"):
-        if not passes(reference[geometry], confirmation[geometry]):
+        if not qualifies(reference[geometry], confirmation[geometry]):
             return {"status": "reference_unconverged", "ecutwfc_ry": None}
     ordered = sorted(points, key=cutoff)
     cuts = [cutoff(point) for point in ordered]
@@ -78,7 +90,7 @@ def select_cutoff(points, reference, confirmation):
         raise ValueError("need unique candidate cutoffs below reference")
     eligible = []
     for point in ordered:
-        eligible.append(all(passes(point[g], reference[g]) for g in ("equilibrium", "displaced")))
+        eligible.append(all(qualifies(point[g], reference[g]) for g in ("equilibrium", "displaced")))
     for index, cut in enumerate(cuts):
         if all(eligible[index:]):
             return {"status": "qualified", "ecutwfc_ry": cut, "candidate_pass": eligible}

@@ -19,7 +19,7 @@ code{overflow-wrap:anywhere;font-size:.9em}li{margin:8px 0}footer{margin-top:30p
 @media(max-width:700px){main{padding:24px 16px}.grid{grid-template-columns:1fr}article,.panel{padding:18px}}
 @media print{body{background:white}main{max-width:none;padding:0}article,.panel{break-inside:avoid}.grid{display:block}article{margin-bottom:15px}nav{display:none}.scroll{overflow:visible}table{min-width:0}td:last-child{min-width:0}}
 </style></head><body><main><header><div class="eyebrow">BAANDI / DEVELOPMENT &amp; VERIFICATION</div>
-<h1>주요 개발·테스트 보고</h1><p class="muted">2026-11-30 인계 작업 C1–C12 · 정적 스냅샷 · 갱신: 2026-11-30 17:20 KST</p></header>
+<h1>주요 개발·테스트 보고</h1><p class="muted">2026-11-30 인계 작업 C1–C12 · 정적 스냅샷 · 갱신: 2026-11-30 17:52 KST</p></header>
 <nav aria-label="보고서 탐색"><a href="#C1">C1</a><a href="#C2">C2</a><a href="#C3">C3</a><a href="#C4">C4</a><a href="#C5">C5</a><a href="#queue">후속 순서</a><a href="#records">검증 원장</a></nav>
 <section class="notice" aria-label="현재 진행"><h3>현재: C5 — 의사퍼텐셜 계열별 계산 비용 측정 준비</h3>
 <p>등록 상태: <code>running</code>. dev08 전체 게이트 실행 중이며 확인된 결과는 <b>build PASS</b>입니다.
@@ -43,7 +43,7 @@ code{overflow-wrap:anywhere;font-size:.9em}li{margin:8px 0}footer{margin-top:30p
     <a href="https://github.com/chaeeundad/baandi/pull/71">PR #71 ↗</a></article>
 <article id="C5"><div class="card-top"><span class="id">C5</span>
     <span class="badge pending">준비·검증 진행 / 초안 PR</span></div><h2>같은 정확도에서 NC·PAW·USPP 비용 비교</h2>
-    <p>8종 구조와 입력 생성기, UPF 출처·해시, cutoff·힘·압력·5점 EOS 분석 및 실행 기록 도구를 준비했습니다. 실제 SCF·성능 측정은 아직 시작하지 않았습니다.</p><p class="evidence">Mac·dev08 unittest 17개 통과, 종료 코드 0. NC 입력 6종 validate 각각 종료 코드 0. pytest는 미설치로 종료 코드 1. 전체 게이트는 build PASS, 최종 종료 코드 미확정.</p>
+    <p>8종 구조와 입력 생성기, UPF 출처·해시, cutoff·힘·압력·5점 EOS 분석 및 실행 기록 도구를 준비했습니다. 실제 SCF·성능 측정은 아직 시작하지 않았습니다.</p><p class="evidence">초기 Mac·dev08 unittest 17개 통과; 리뷰 수정 후 Mac 19개 통과, 종료 코드 0. NC 입력 6종 validate 각각 종료 코드 0. pytest는 미설치로 종료 코드 1. 수정 후 Mac fast 종료 코드 0: 684 통과 / 178 제외. 수정 전 dev08 full 종료 코드 0: 1,230 통과 / 249 제외.</p>
     <a href="https://github.com/chaeeundad/baandi/pull/79">PR #79 ↗</a></article></div>
 <section class="panel"><h2>결과를 읽을 때의 구분</h2><ul>
 <li><b>C3의 Mac 관측:</b> Si 12.562→11.798초, 축소 SrVO₃ 255.233→188.707초. 각 한 쌍의 개발 빌드 관측이며 dev08 성능 채택 근거가 아닙니다.</li>
@@ -79,7 +79,11 @@ code{overflow-wrap:anywhere;font-size:.9em}li{margin:8px 0}footer{margin-top:30p
 <tr><th scope="row">T-C4-DEV08</th><td>pass</td>
     <td>2026-11-30</td><td>scripts/check.sh full exit 0: 155 binaries, 1230 passed, 0 failed, 249 ignored; all six gates PASS, 1569 s wall. Rust source is unchanged from dd4b1b14. This is not acceptance of the rejected redo experiment. Log and checked-source.tar.gz preserved under /scr/mino/rustdft/codex-c4-dd4b1b14-20261130/.</td></tr>
 <tr><th scope="row">T-C5-PREPARATION</th><td>pass</td>
-    <td>2026-11-30</td><td>Preparation only: standard-library unittest passed 17 tests on Mac and dev08 (exit 0). Six NC inputs at 80 Ry passed baandi validate on dev08, each exit 0. No SCF convergence or timing claim. Requested pytest invocation exited 1 because pytest is absent. Full scripts/check.sh gate pending. Potential availability: NC 10, PAW 11, GBRV USPP 10 requested elements; Ce absent from NC/GBRV. All NC files byte-match the pinned archive.</td></tr></tbody></table></div></details>
+    <td>2026-11-30</td><td>Preparation only: standard-library unittest passed 17 tests on Mac and dev08 (exit 0). Six NC inputs at 80 Ry passed baandi validate on dev08, each exit 0. No SCF convergence or timing claim. Requested pytest invocation exited 1 because pytest is absent. Full scripts/check.sh gate pending. Potential availability: NC 10, PAW 11, GBRV USPP 10 requested elements; Ce absent from NC/GBRV. All NC files byte-match the pinned archive.</td></tr>
+<tr><th scope="row">T-C5-REVIEW-FIX</th><td>pass</td>
+    <td>2026-11-30</td><td>Python unittest: 19 passed, exit 0. Independent Python 3.12 TOML parse/seed/species-map assertions: exit 0. 20 Ry SCF failure permits a passing 60/80 Ry tail; an 80 Ry failure disqualifies 60 Ry. NiO uses opposite Ni1/Ni2 seeds, identical Ni UPF, PBE and no Hubbard U. PR #59 remains open; paired real AFM pilot not run. pytest unavailable (exit 1). Mac check.sh fast exit 0 after moving scratch outside checkout: 93 binaries, 684 passed, 0 failed, 178 ignored; all six gates PASS, 177 s. Initial sandbox run exit 1 (cache fixture requires an external scratch path); no source fix or tolerance change for rerun.</td></tr>
+<tr><th scope="row">T-C5-DEV08-PREPARATION</th><td>pass</td>
+    <td>2026-11-30</td><td>Pre-review snapshot only, not the later Python review fixes: scripts/check.sh full exit 0, 155 binaries, 1230 passed, 0 failed, 249 ignored; all six gates PASS, 2469 s wall. Log: /scr/mino/rustdft/codex-c5-e115dd76-20261130/check-full.log. No DFT benchmark result.</td></tr></tbody></table></div></details>
 </section><footer>근거: artifacts/tests.json · artifacts/sessions.json · 각 PR과 저장된 실험 기록.
 이 HTML은 외부 폰트·스크립트·통신 없이 로컬 파일로 열 수 있습니다. 외부 대시보드 서비스 업로드와는 별개입니다.</footer>
 </main></body></html>

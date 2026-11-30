@@ -38,15 +38,27 @@ class InputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Ce"):
             m.render(self.cases[-1], {"O": {}}, 80, "nc")
 
-    def test_afm_labels_and_refusal_until_dependency(self):
+    def test_afm_pair_uses_opposite_site_seeds_without_hubbard_u(self):
         case = next(c for c in self.cases if c["id"] == "nio")
         qe, baandi, meta = m.render(case, self.potentials(case), 80, "nc")
         self.assertIn("Ni1", qe)
         self.assertIn("Ni2", qe)
         self.assertIn("starting_magnetization(1)=0.25", qe)
         self.assertIn("starting_magnetization(2)=-0.25", qe)
-        self.assertIsNone(baandi)
-        self.assertIn("#59", meta["baandi_unavailable"])
+        self.assertIn('starting_magnetization={Ni1=0.25, Ni2=-0.25, O=0}', baandi)
+        self.assertNotIn("initial_moment_seed", baandi)
+        for label in ("Ni1", "Ni2"):
+            self.assertIn(label + '={path="/external/Ni.upf", element="Ni"}', baandi)
+        self.assertIn('Ni1 0 0 0', baandi)
+        self.assertIn('Ni2 0.5 0.5 0.5', baandi)
+        self.assertIn('functional="pbe"', baandi)
+        self.assertNotIn("hubbard", baandi)
+        self.assertNotIn("HUBBARD", qe)
+        self.assertNotIn("lda_plus_u", qe)
+        self.assertIsNone(meta["baandi_unavailable"])
+        self.assertIn("#59", meta["baandi_requires"])
+        self.assertIn("pending", meta["magnetic_state_qualification"])
+        self.assertFalse(meta["timing_eligible"])
 
     def test_density_cutoff_and_no_paw_baandi(self):
         case = self.cases[0]

@@ -25,7 +25,7 @@ tasks = [
      "동일성 비교 종료 코드 1. Si32 H 적용 2,202→2,135, Si64 4,237→4,105. ΔE는 −3.1264×10⁻¹³ / +2.8422×10⁻¹³ Ha. 원복 코드 전체 게이트는 종료 코드 0 · 1,230 통과 / 249 제외."),
     ("C5", "같은 정확도에서 NC·PAW·USPP 비용 비교", "준비·검증 진행 / 초안 PR", 79,
      "8종 구조와 입력 생성기, UPF 출처·해시, cutoff·힘·압력·5점 EOS 분석 및 실행 기록 도구를 준비했습니다. 실제 SCF·성능 측정은 아직 시작하지 않았습니다.",
-     "Mac·dev08 unittest 17개 통과, 종료 코드 0. NC 입력 6종 validate 각각 종료 코드 0. pytest는 미설치로 종료 코드 1. 전체 게이트는 build PASS, 최종 종료 코드 미확정."),
+     "초기 Mac·dev08 unittest 17개 통과; 리뷰 수정 후 Mac 19개 통과, 종료 코드 0. NC 입력 6종 validate 각각 종료 코드 0. pytest는 미설치로 종료 코드 1. 수정 후 Mac fast 종료 코드 0: 684 통과 / 178 제외. 수정 전 dev08 full 종료 코드 0: 1,230 통과 / 249 제외."),
 ]
 cards = []
 for task, title, status, pr, description, evidence in tasks:

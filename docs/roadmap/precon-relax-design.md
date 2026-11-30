@@ -76,6 +76,8 @@ is cheap, sparse and SPD replaces H0 by P^-1 and removes most of that spread.
 Read in the installed ASE 3.26 (`ase/optimize/precon/{lbfgs,precon}.py`,
 `ase/utils/linesearcharmijo.py`) to describe behaviour; no code enters this MIT
 tree. ASE is used only as an external benchmark through the Phase 1 harness.
+(Note 2026-11-30: the tree is GPL-3.0-or-later since then; the no-copy rule
+for ASE code is unchanged.)
 
 - Default preconditioner `Exp(A=3)`: r_nn estimated from the structure,
   r_cut = 2 r_nn, c_stab = 0.1, sparse assembly; mu is estimated at the first

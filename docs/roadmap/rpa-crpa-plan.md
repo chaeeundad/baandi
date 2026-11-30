@@ -682,7 +682,10 @@ Recommendation: A.
 D2 Wannier functions. Options: (A) atomic projection in BAANDI plus MLWF and
 disentanglement through Wannier90 files (external program); (B) own MLWF
 minimizer in Rust; (C) link the Wannier90 library. Recommendation: A (C is
-excluded by the MIT/GPL boundary; B only on measured need).
+excluded by the MIT/GPL boundary; B only on measured need). (Note 2026-11-30:
+BAANDI is now GPL-3.0-or-later, `docs/legal/license-transition-2026-12.md`;
+"MIT" in this plan is the license when it was written; decision D2 stands
+unchanged.)
 
 D3 Oracle software on dev08. Options: (A) build Yambo, ABINIT, Wannier90 and
 RESPACK in user space (no system change) through the master session, and check

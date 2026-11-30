@@ -51,9 +51,9 @@
     "id": "I7",
     "title": "Engine LICENSE not decided",
     "severity": "low",
-    "status": "needs decision",
+    "status": "resolved",
     "phase": "P0",
-    "detail": "Left to the user; no GPL code is copied."
+    "detail": "Left to the user; no GPL code is copied. Resolved: MIT selected 2026-11-03; relicensed to GPL-3.0-or-later by user decision 2026-11-30 (versions up to 998952ca stay available under MIT), see docs/legal/license-transition-2026-12.md."
   },
   {
     "id": "I8",

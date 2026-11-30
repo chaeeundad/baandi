@@ -3,6 +3,7 @@
 - Status: **Proposed** (ticket `RPA-R4B-WANNIER90`, 2026-11-28; internal numerical, engine and CLI gates verified locally/dev08; external Wannier90 3.x vs QE `pw2wannier90.x` oracle runs on dev08 pending).
 - Scope: `dft_response::wannier`, `dft_engine::response::wannier`, `baandi wannier-export` / `[task] type = "wannier-export"`, `[subspace] method = "wannier90"`.
 - Relates to: `docs/roadmap/rpa-crpa-plan.md` Sections 2.8, 2.11, 3.6 and Stage R4b (user decision D2 of 2026-11-26: Wannier90 only as an external program through files, respecting the MIT/GPL boundary); ADR 0017 (writers in CLI only); ADR 0059 (R4a atomic-orbital projection).
+- Note 2026-11-30: BAANDI is now GPL-3.0-or-later (`docs/legal/license-transition-2026-12.md`); "MIT" in this ADR is the project license when it was written. Decision D2 (Wannier90 only as an external program through files) is unchanged; whether linking would now be license-compatible was not re-decided.
 
 ## Context
 

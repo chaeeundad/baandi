@@ -17,6 +17,7 @@ Current evidence and status: [claim-to-evidence map](validation/evidence-map.md)
 | Current architecture, SCF data flow and public APIs | `architecture.md` |
 | Measured environment and offline toolchain (includes historical native probes) | `environment.md` |
 | Dependencies, licenses, pinned versions | `dependencies.md` |
+| Project license (GPL-3.0-or-later), earlier MIT notice, contribution terms (DCO) | `../LICENSE`, `../NOTICE`, `../LICENSES/`, `../CONTRIBUTING.md`; transition study [legal/license-transition-2026-12.md](legal/license-transition-2026-12.md) |
 | Decisions (immutable, append new ones) | `decisions/` (0001 backend isolation, 0002 FFT backend, 0003 general-purpose libraries, 0004 backend libraries); `backend-spike-results.md` holds the measurements behind 0004 |
 | Current state and history | `progress.md`, `../artifacts/*.json` |
 | Codex run registry (PID, role, session, status) | `../artifacts/sessions.json` |

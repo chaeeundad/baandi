@@ -612,11 +612,17 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 
 ## 参与贡献
 
-BAANDI 是一个处于早期阶段的研究软件项目。开发是公开的:issue 和 pull request 在 GitHub 上。请从 [AGENTS.md](AGENTS.md) 和 [docs/INDEX.md](docs/INDEX.md) 开始(阅读顺序、归属、工单格式、验证门槛)。贡献必须通过 `scripts/check.sh`,并保持验证证据的真实可信。
+BAANDI 是一个处于早期阶段的研究软件项目。开发是公开的:issue 和 pull request 在 GitHub 上。请从 [AGENTS.md](AGENTS.md) 和 [docs/INDEX.md](docs/INDEX.md) 开始(阅读顺序、归属、工单格式、验证门槛)。贡献必须通过 `scripts/check.sh`,并保持验证证据的真实可信。贡献条款(GPL、贡献者保留版权、DCO 签署):[CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 
-BAANDI 以 [MIT 许可证](LICENSE)发布。用于内部验证的硅赝势不属于本仓库,也不受此许可证约束。
+BAANDI 依据 GNU 通用公共许可证(GNU General Public License)第 3 版或任何更高版本(GPL-3.0-or-later)授权。
+
+BAANDI 是一个开源的计算材料科学项目,旨在支持协作式的科学研究和软件开发。学术和商业用途均可在 GPL 的条款下使用。
+
+此前以 MIT 许可证发布的版本仍可按其原始许可条款使用。第三方组件、赝势和外部库保留各自的许可证。
+
+许可证全文:[LICENSE](LICENSE)。版权声明:[NOTICE](NOTICE)。此前的 MIT 声明:[LICENSES/](LICENSES/)。
 
 ---
 

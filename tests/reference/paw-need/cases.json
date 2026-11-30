@@ -1,0 +1,14 @@
+{
+  "schema": "c5-cases-1",
+  "note": "Ideal prototype geometries at explicitly chosen nominal lattice parameters; these are benchmark definitions, not measured equilibrium structures. PBE without Hubbard U in every arm. K-mesh convergence is not asserted by the cutoff study.",
+  "cases": [
+    {"id":"si","prototype":"diamond primitive","a_angstrom":5.43,"lattice_in_a":[[0,0.5,0.5],[0.5,0,0.5],[0.5,0.5,0]],"atoms":[["Si",0,0,0],["Si",0.25,0.25,0.25]],"kgrid":[6,6,6],"spin":"unpolarized"},
+    {"id":"mgo","prototype":"rocksalt primitive","a_angstrom":4.21,"lattice_in_a":[[0,0.5,0.5],[0.5,0,0.5],[0.5,0.5,0]],"atoms":[["Mg",0,0,0],["O",0.5,0.5,0.5]],"kgrid":[6,6,6],"spin":"unpolarized"},
+    {"id":"gan","prototype":"wurtzite, c/a=1.626, u=0.377","a_angstrom":3.189,"lattice_in_a":[[1,0,0],[-0.5,0.8660254037844386,0],[0,0,1.626]],"atoms":[["Ga",0.3333333333333333,0.6666666666666666,0],["Ga",0.6666666666666666,0.3333333333333333,0.5],["N",0.3333333333333333,0.6666666666666666,0.377],["N",0.6666666666666666,0.3333333333333333,0.877]],"kgrid":[6,6,4],"spin":"unpolarized"},
+    {"id":"cu","prototype":"fcc conventional; multiple sites allow non-translational displacement","a_angstrom":3.615,"lattice_in_a":[[1,0,0],[0,1,0],[0,0,1]],"atoms":[["Cu",0,0,0],["Cu",0,0.5,0.5],["Cu",0.5,0,0.5],["Cu",0.5,0.5,0]],"kgrid":[8,8,8],"spin":"unpolarized"},
+    {"id":"fe","prototype":"bcc conventional ferromagnet","a_angstrom":2.866,"lattice_in_a":[[1,0,0],[0,1,0],[0,0,1]],"atoms":[["Fe",0,0,0],["Fe",0.5,0.5,0.5]],"kgrid":[8,8,8],"spin":"ferromagnetic","initial_moment_per_atom":2.2},
+    {"id":"nio","prototype":"AFM-II rocksalt, rhombohedral magnetic cell, cubic metric","a_angstrom":4.17,"lattice_in_a":[[1,0.5,0.5],[0.5,1,0.5],[0.5,0.5,1]],"atoms":[["Ni",0,0,0],["Ni",0.5,0.5,0.5],["O",0.25,0.25,0.25],["O",0.75,0.75,0.75]],"kgrid":[6,6,6],"spin":"afm","initial_site_moments":[2,-2,0,0],"baandi_dependency":"PR #59 merged"},
+    {"id":"srvo3","prototype":"cubic perovskite","a_angstrom":3.842,"lattice_in_a":[[1,0,0],[0,1,0],[0,0,1]],"atoms":[["Sr",0,0,0],["V",0.5,0.5,0.5],["O",0.5,0.5,0],["O",0.5,0,0.5],["O",0,0.5,0.5]],"kgrid":[8,8,8],"spin":"unpolarized"},
+    {"id":"ceo2","prototype":"fluorite primitive, nonmagnetic","a_angstrom":5.411,"lattice_in_a":[[0,0.5,0.5],[0.5,0,0.5],[0.5,0.5,0]],"atoms":[["Ce",0,0,0],["O",0.25,0.25,0.25],["O",0.75,0.75,0.75]],"kgrid":[6,6,6],"spin":"unpolarized","nc_unavailable":"Ce absent from PseudoDojo NC-SR 0.4 PBE standard"}
+  ]
+}

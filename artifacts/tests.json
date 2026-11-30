@@ -422,5 +422,13 @@
     "result": "pass",
     "detail": "scripts/check.sh full exit 0: 155 binaries, 1230 passed, 0 failed, 249 ignored; all six gates PASS, 1569 s wall. Rust source is unchanged from dd4b1b14. This is not acceptance of the rejected redo experiment. Log and checked-source.tar.gz preserved under /scr/mino/rustdft/codex-c4-dd4b1b14-20261130/.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "T-C5-PREPARATION",
+    "check": "C5 cutoff/EOS analysis and input-generation preparation",
+    "phase": "C5",
+    "result": "pass",
+    "detail": "Preparation only: standard-library unittest passed 15 tests on Mac and dev08 (exit 0). Six NC inputs at 80 Ry passed baandi validate on dev08, each exit 0. No SCF convergence or timing claim. Requested pytest invocation exited 1 because pytest is absent. Full scripts/check.sh gate pending. Potential availability: NC 10, PAW 11, GBRV USPP 10 requested elements; Ce absent from NC/GBRV. All NC files byte-match the pinned archive.",
+    "date": "2026-11-30"
   }
 ]

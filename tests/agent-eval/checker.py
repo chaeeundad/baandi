@@ -1064,19 +1064,78 @@ def image_separation(struct):
     return best * BOHR_IN_ANGSTROM
 
 
+# Single-bond covalent radii (Angstrom; Cordero et al., Dalton Trans. 2008,
+# 2832) for the bond graph of composition-only molecule checks. A pair is
+# bonded when its distance is at most BOND_SCALE times the sum of the radii.
+COVALENT_RADIUS_ANGSTROM = {
+    "H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57, "S": 1.05,
+    "P": 1.07, "Cl": 1.02, "Si": 1.11, "B": 0.84,
+}
+BOND_SCALE = 1.25
+
+
+def bond_graph(struct):
+    """Bonds (i, j) of the unwrapped molecule from covalent radii, and the
+    connected components. Unknown elements raise ValueError."""
+    cart = _unwrap_cluster(struct)
+    n = len(cart)
+    radii = []
+    for el in struct.species:
+        sym = el if el in COVALENT_RADIUS_ANGSTROM else el.rstrip("0123456789_")
+        if sym not in COVALENT_RADIUS_ANGSTROM:
+            raise ValueError(f"no covalent radius for element {el!r}")
+        radii.append(COVALENT_RADIUS_ANGSTROM[sym] / BOHR_IN_ANGSTROM)
+    bonds = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            if norm(sub(cart[i], cart[j])) <= BOND_SCALE * (radii[i] + radii[j]):
+                bonds.append((i, j))
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for i, j in bonds:
+        parent[find(i)] = find(j)
+    components = len({find(i) for i in range(n)})
+    return cart, bonds, components
+
+
+def _bond_label(a, b):
+    return "-".join(sorted((a, b)))
+
+
 def compare_composition(cand, ref, opts):
+    """Composition, plausible distances, ONE connected bond graph and, when the
+    spec gives `topology`, the element-labelled bond counts (for example
+    methanol: C-O 1, C-H 3, H-O 1); coordinates are not compared."""
     if cand.formula() != ref.formula():
         return False, f"composition differs: candidate {cand.formula()}, reference {ref.formula()}"
-    cart = _unwrap_cluster(cand)
     dmin = float(opts.get("min_distance_angstrom", 0.85)) / BOHR_IN_ANGSTROM
-    bond = float(opts.get("max_bond_angstrom", 1.7)) / BOHR_IN_ANGSTROM
+    try:
+        cart, bonds, components = bond_graph(cand)
+    except ValueError as exc:
+        return False, str(exc)
     for i in range(len(cart)):
-        dists = [norm(sub(cart[i], cart[j])) for j in range(len(cart)) if j != i]
-        if dists and min(dists) < dmin:
-            return False, f"two atoms closer than {dmin * BOHR_IN_ANGSTROM:.2f} Angstrom"
-        if dists and min(dists) > bond:
-            return False, f"atom {i} ({cand.species[i]}) has no neighbour within {bond * BOHR_IN_ANGSTROM:.2f} Angstrom (not a connected molecule)"
-    return True, "composition and plausible connected geometry"
+        for j in range(i + 1, len(cart)):
+            if norm(sub(cart[i], cart[j])) < dmin:
+                return False, f"two atoms closer than {dmin * BOHR_IN_ANGSTROM:.2f} Angstrom"
+    if components != 1:
+        return False, f"bond graph has {components} connected components (not one molecule)"
+    want = opts.get("topology")
+    if want:
+        got = {}
+        for i, j in bonds:
+            key = _bond_label(cand.species[i], cand.species[j])
+            got[key] = got.get(key, 0) + 1
+        want_n = {_bond_label(*k.split("-")): int(v) for k, v in want.items()}
+        if got != want_n:
+            return False, f"bond topology differs: candidate {dict(sorted(got.items()))}, expected {dict(sorted(want_n.items()))}"
+        return True, f"composition, one connected molecule and bond topology {dict(sorted(got.items()))}"
+    return True, "composition and one connected molecule"
 
 
 # ---------------------------------------------------------------------------

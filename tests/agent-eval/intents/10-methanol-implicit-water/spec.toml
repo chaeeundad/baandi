@@ -14,10 +14,12 @@ spin = "unpolarized"
 occupations = "fixed"
 
 [structure]
-# no geometry was given: the agent builds methanol; only composition and a connected plausible geometry are checked
+# no geometry was given: the agent builds methanol; composition, one connected
+# bond graph (covalent radii) and the element-labelled topology are checked,
+# not coordinates (owner review of #68)
 compare = "composition"
 min_distance_angstrom = 0.85
-max_bond_angstrom = 1.6
+topology = { "C-O" = 1, "C-H" = 3, "H-O" = 1 }
 min_image_separation_angstrom = 6.0
 
 [numerics]

@@ -26,6 +26,9 @@ def intent(name):
     return INTENTS / name
 
 
+REF_METHANOL_ATOMS = 'C  5.953480  6.662996  6.000000\nO  5.953480  5.245607  6.000000\nH  4.913728  6.976163  6.000000\nH  6.437495  7.083491  6.888183\nH  6.437495  7.083491  5.111817\nH  6.861982  4.943245  6.000000\n'
+
+
 class Mutated:
     """A copy of an intent's reference with text replacements, in a temp dir
     (other files of the intent, such as a POSCAR, are copied next to it)."""
@@ -199,6 +202,23 @@ class MutationsFail(unittest.TestCase):
 
     def test_wrong_molecule(self):
         v = Mutated("10-methanol-implicit-water", [("H  6.861982  4.943245  6.000000\n", "")]).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_disconnected_fragments_fail(self):
+        # Owner review of #68: CH2 + H2O has methanol's composition and every
+        # atom has a neighbour, but it is two molecules.
+        frag = (
+            "C 3.5 6 6\nH 3.5 6.95 6.55\nH 3.5 5.05 6.55\n"
+            "O 8.5 6 6\nH 8.5 6.757 6.586\nH 8.5 5.243 6.586\n"
+        )
+        v = Mutated("10-methanol-implicit-water", [(REF_METHANOL_ATOMS, frag)]).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_wrong_topology_fails(self):
+        # Same composition, connected, but H on carbon moved to oxygen
+        # (C-H 2, O-H 2): not methanol's topology.
+        moved = REF_METHANOL_ATOMS.replace("H  4.913728  6.976163  6.000000", "H  5.40  4.84  6.58")
+        v = Mutated("10-methanol-implicit-water", [(REF_METHANOL_ATOMS, moved)]).check()
         self.assertFailsWith(v, "structure")
 
     def test_gc_chemical_potential_in_wrong_unit(self):

@@ -32,7 +32,7 @@ anything here: the agent command is given by the person running the evaluation.
 | 07-ch4-ionic-relax | ko | relax-ions | relax CH4 | task relax, ions only, force tolerance ≤ 1e-3 Ha/Bohr |
 | 08-diamond-cell-relax | en | relax-cell | diamond lattice constant | cell relaxation, zero pressure, stress tolerance, cutoff ≥ 80 Ry |
 | 09-poscar-nacl-relax | ko | structure-file | relax ions of the attached POSCAR | structure identical to the POSCAR (warning if written inline) |
-| 10-methanol-implicit-water | en | solvation | methanol in implicit water | `[solvation]`, ε of water, no electrolyte; geometry: composition and connectivity only |
+| 10-methanol-implicit-water | en | solvation | methanol in implicit water | `[solvation]`, ε of water, no electrolyte; geometry: composition, one connected molecule, bond topology |
 | 11-co2-grand-canonical | ko | grand-canonical | CO2, μ_e = −5.0 eV, 0.1 M electrolyte | μ_e = −5.0 eV, κ from 0.1 M (0.045–0.066 Bohr⁻¹), smearing |
 | 12-h2o-qmmm-tip3p | en | qmmm | QM water + TIP3P water (Å) | MM sites at the given positions (Å → Bohr), TIP3P charges, neutral |
 | 13-si-rpa | ko | rpa | Si RPA correlation energy, 4x4x4, extrapolate | task rpa, response mesh ≥ 4x4x4, ≥ 2 response cutoffs |
@@ -117,8 +117,10 @@ Hard checks (all must hold for **pass**):
     positions within `position_tol_angstrom`; `molecule` = same atoms and pairwise
     distances within `distance_tol_angstrom` (independent of box, position and
     orientation; with `include_mm_sites` the QM/MM charge sites take part);
-    `composition` = same formula, no two atoms closer than `min_distance_angstrom`, every
-    atom bonded within `max_bond_angstrom`. `min_image_separation_angstrom` checks the
+    `composition` = same formula, no two atoms closer than `min_distance_angstrom`, ONE
+    connected bond graph (bond when the distance is at most 1.25 x the sum of the
+    covalent radii, Cordero 2008) and, with `topology`, the element-labelled bond counts
+    (methanol: C-O 1, C-H 3, H-O 1); coordinates are not compared. `min_image_separation_angstrom` checks the
     vacuum. All input forms are read: `[system]` (fractional/Cartesian, units,
     `lattice_vectors_with_units`), compact `[structure]`, POSCAR and extended XYZ files,
     expression strings.

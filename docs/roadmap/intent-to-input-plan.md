@@ -47,11 +47,11 @@ saying so in its answer.
 
 1. **I1 schema** and **I6 evaluation skeleton (15 intents)** first: without the schema
    the guide drifts, without the evaluation we cannot tell whether a guide change helps.
-   I1 implementer: Codex (ticket INTENT-I1). I6: main session with a Claude subagent.
+   Owner (2026-11-30): this session takes all blocks I1-I6 (Claude subagents in worktrees); Codex keeps its own queue. I1: ticket `tickets/INTENT-I1.md`.
 2. **I2 guide and skill** written against the schema; baseline score with the current
    docs, then with the guide (main session, subagent).
-3. **I4 findings** for the mistakes the evaluation actually shows (Codex).
-4. **I3 protocols** (Codex, design note first; generality evidence from ACWF).
+3. **I4 findings** for the mistakes the evaluation actually shows (main session).
+4. **I3 protocols** (main session, design note first; generality evidence from ACWF).
 5. **I5 MCP tools** (small, after I1-I4).
 6. Every new feature ticket (USPP/PAW, DFT+U, ...) from then on adds its keys to the
    schema, a recipe card and at least one evaluation intent: part of its definition of done.

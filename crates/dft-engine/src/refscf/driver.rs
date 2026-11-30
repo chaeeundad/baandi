@@ -1319,6 +1319,7 @@ async fn run_stage<K: Collective>(
                 ewald_breakdown: state.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

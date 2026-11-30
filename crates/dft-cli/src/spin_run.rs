@@ -100,6 +100,12 @@ pub(super) fn execute(
             "embedding: the legacy collinear spin driver does not support electrostatic embedding; use the production reference path",
         ));
     }
+    if config.mixed_basis.is_some() || opts.mixed_basis.is_some() {
+        return Err(error(
+            1,
+            "mixed_basis: the legacy collinear spin driver does not support PW+AO mixed basis; use the production reference path",
+        ));
+    }
     if config
         .fixed_chemical_potential_ha()
         .map_err(|e| error(1, e))?

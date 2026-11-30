@@ -84,6 +84,11 @@ impl CollinearProblem {
                 "embedding is not supported by the legacy collinear driver; use the production reference path",
             ));
         }
+        if options.mixed_basis.is_some() {
+            return Err(ScfError::InvalidInput(
+                "mixed_basis is not supported by the legacy collinear driver; spin-polarized mixed_basis is unsupported in Phase 1",
+            ));
+        }
         if options.crystal_density_group {
             return Err(ScfError::InvalidInput(
                 "symmetry.density_group=crystal does not support spin",

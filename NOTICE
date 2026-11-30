@@ -1,0 +1,43 @@
+BAANDI (Bridging Agents And Numerical Density-functional Interfaces)
+https://github.com/chaeeundad/baandi
+
+Copyright (c) 2026 rust-dft contributors
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program (the file LICENSE). If not, see <https://www.gnu.org/licenses/>.
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Copyright
+---------
+"rust-dft contributors" means the authors of the contributions recorded in
+the Git history of this repository. Each contributor keeps the copyright in
+their own contribution; contributions are licensed to everyone under
+GPL-3.0-or-later (see CONTRIBUTING.md). Contributors grant no exclusive
+right and no right to relicense their contributions under other terms to
+anyone, including the project operator (Virtual Lab), who is bound by the same
+GPL terms as every other user and contributor.
+
+Earlier versions
+----------------
+Versions up to and including commit 6283525ed65e4a9a2396f577c0db9d48cc19d998
+were released under the MIT License and remain available under it. The MIT
+notice is preserved in LICENSES/MIT.txt; it does not license later versions
+(see LICENSES/README.md).
+
+Third-party components
+----------------------
+Rust crates, Python packages, external libraries loaded or linked at build or
+run time (for example an MPI implementation, Intel oneMKL, simple-dftd3),
+pseudopotential files and other data are not part of this notice and keep
+their own licenses. See docs/dependencies.md and
+docs/legal/license-transition-2026-12.md.

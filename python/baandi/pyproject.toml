@@ -7,7 +7,7 @@ name = "baandi"
 version = "0.1.0"
 requires-python = ">=3.9"
 description = "BAANDI plane-wave DFT Python and optional ASE adapter"
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [project.optional-dependencies]
 ase = ["ase>=3.26,<4"]

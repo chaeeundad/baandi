@@ -14,7 +14,11 @@
    large and easy to get subtly wrong. BAANDI uses the official simple-dftd3
    implementation (Grimme group, LGPL-3.0-or-later), consistent with ADR 0003
    (prefer maintained general-purpose libraries for numerics).
-2. **Run-time loading, own adapter.** The library is opened with `dlopen`
+2. **Run-time loading, own adapter.** (Note 2026-11-30: BAANDI is now
+   GPL-3.0-or-later, see `docs/legal/license-transition-2026-12.md`; "MIT"
+   below is the project license when this ADR was written. The design is
+   unchanged; loading the LGPL-3.0-or-later library from GPL-3.0-or-later code
+   is compatible.) The library is opened with `dlopen`
    (`libloading`, ISC) by the new MIT crate `dft-dispersion`, which declares
    only the C functions it uses from the public header `dftd3.h` (version,
    error handle, structure, D3 model, damping load/new, get_dispersion,

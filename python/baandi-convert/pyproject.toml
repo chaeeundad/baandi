@@ -7,7 +7,7 @@ name = "baandi-convert"
 version = "1"
 requires-python = ">=3.9"
 description = "Workstation-side converter from structure files or Materials Project ids to BAANDI TOML input"
-license = { text = "MIT" }
+license = { text = "GPL-3.0-or-later" }
 # Nothing is required for Materials Project ids (plain HTTPS fallback, cached records).
 dependencies = []
 

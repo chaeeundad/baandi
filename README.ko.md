@@ -613,11 +613,17 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 
 ## 기여하기
 
-BAANDI는 초기 단계의 연구용 소프트웨어 프로젝트입니다. 개발은 공개되어 있으며, 이슈와 풀 리퀘스트는 GitHub에 있습니다. [AGENTS.md](AGENTS.md)와 [docs/INDEX.md](docs/INDEX.md)(읽는 순서, 소유 범위, 티켓 형식, 검증 관문)부터 보세요. 기여는 `scripts/check.sh`를 통과해야 하며 검증 근거를 정직하게 유지해야 합니다.
+BAANDI는 초기 단계의 연구용 소프트웨어 프로젝트입니다. 개발은 공개되어 있으며, 이슈와 풀 리퀘스트는 GitHub에 있습니다. [AGENTS.md](AGENTS.md)와 [docs/INDEX.md](docs/INDEX.md)(읽는 순서, 소유 범위, 티켓 형식, 검증 관문)부터 보세요. 기여는 `scripts/check.sh`를 통과해야 하며 검증 근거를 정직하게 유지해야 합니다. 기여 조건(GPL, 기여자의 저작권 유지, DCO 서명): [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 라이선스
 
-BAANDI는 [MIT License](LICENSE)로 배포됩니다. 내부 검증에 쓰는 실리콘 의사퍼텐셜은 저장소에 포함되지 않으며 이 라이선스의 적용을 받지 않습니다.
+BAANDI는 GNU 일반 공중 사용 허가서(GNU General Public License) 버전 3 또는 그 이후의 모든 버전(GPL-3.0-or-later)에 따라 라이선스됩니다.
+
+BAANDI는 협력적인 과학 연구와 소프트웨어 개발을 지원하기 위한 오픈소스 계산 재료과학 프로젝트입니다. 학술적 사용과 상업적 사용 모두 GPL의 조건에 따라 허용됩니다.
+
+이전에 MIT License로 배포된 버전은 원래의 라이선스 조건으로 계속 이용할 수 있습니다. 서드파티 구성요소, 의사퍼텐셜, 외부 라이브러리는 각각의 라이선스를 그대로 유지합니다.
+
+라이선스 전문: [LICENSE](LICENSE). 저작권 고지: [NOTICE](NOTICE). 이전 MIT 고지: [LICENSES/](LICENSES/).
 
 ---
 

@@ -607,11 +607,17 @@ The order is exploratory and may change with the implementation and scientific r
 
 ## Contributing
 
-BAANDI is an early-stage research software project. Development is public: issues and pull requests are on GitHub. Start with [AGENTS.md](AGENTS.md) and [docs/INDEX.md](docs/INDEX.md) (read order, ownership, ticket format, verification gates). Contributions must pass `scripts/check.sh` and keep the validation evidence honest.
+BAANDI is an early-stage research software project. Development is public: issues and pull requests are on GitHub. Start with [AGENTS.md](AGENTS.md) and [docs/INDEX.md](docs/INDEX.md) (read order, ownership, ticket format, verification gates). Contributions must pass `scripts/check.sh` and keep the validation evidence honest. Contribution terms (GPL, contributors keep their copyright, DCO sign-off): [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-BAANDI is released under the [MIT License](LICENSE). The silicon pseudopotential used for internal validation is not part of the repository and is not covered by this license.
+BAANDI is licensed under the GNU General Public License, version 3 or any later version (GPL-3.0-or-later).
+
+BAANDI is an open-source computational materials science project intended to support collaborative scientific research and software development. Academic and commercial use are permitted under the terms of the GPL.
+
+Earlier versions released under the MIT License remain available under their original license terms. Third-party components, pseudopotentials, and external libraries retain their respective licenses.
+
+Full license text: [LICENSE](LICENSE). Copyright notice: [NOTICE](NOTICE). Earlier MIT notice: [LICENSES/](LICENSES/).
 
 ---
 

@@ -115,5 +115,5 @@ maintained general-purpose libraries over hand-written numerics or FFI;
 project code supplies physics glue. Versions, consumers and licenses are in
 [dependencies](dependencies.md).
 
-The project is licensed under the MIT License (see [LICENSE](../LICENSE)), selected by the user on 2026-11-03. The Si pseudopotential used for validation is not part of the repository and is not covered by this license.
+The project is licensed under the GNU General Public License, version 3 or any later version (GPL-3.0-or-later; see [LICENSE](../LICENSE) and [NOTICE](../NOTICE)), decided by the user on 2026-11-30. Versions up to commit `998952ca` were released under the MIT License (selected on 2026-11-03) and remain available under it ([LICENSES/README.md](../LICENSES/README.md)); contribution terms are in [CONTRIBUTING.md](../CONTRIBUTING.md). The Si pseudopotential used for validation is not part of the repository and is not covered by this license.
 

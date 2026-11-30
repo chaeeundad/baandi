@@ -820,9 +820,282 @@ fn pick_variational_probe_indices(density: &[f64]) -> Vec<usize> {
     chosen
 }
 
+/// Central finite-difference derivative with an a-posteriori error estimate.
+#[derive(Clone, Copy, Debug)]
+struct FdEstimate {
+    /// Derivative estimate `df/dx`.
+    value: f64,
+    /// A-posteriori error estimate of `value`: the change of the same stencil
+    /// when its step is halved (truncation + evaluation noise).
+    err_est: f64,
+    /// Stencil order (2 or 8) and step of the selected estimate.
+    order: usize,
+    h: f64,
+    /// Number of function evaluations.
+    evals: usize,
+}
+
+/// Regression check kept from the total-energy FD test (owner review of PR #48):
+/// at every sampled perturbation the returned `total_ha` must equal the sum of
+/// the reported terms (`electrostatic_ha + background_correction_ha +
+/// cavitation_ha`) to roundoff, i.e. within a few ulps of the term magnitudes.
+fn assert_total_is_sum_of_terms(e: &SolvationEvaluation) {
+    let sum = e.electrostatic_ha + e.background_correction_ha + e.cavitation_ha;
+    let scale = e.electrostatic_ha.abs() + e.background_correction_ha.abs() + e.cavitation_ha.abs();
+    let tol = 4.0 * f64::EPSILON * scale.max(f64::MIN_POSITIVE);
+    assert!(
+        (e.total_ha - sum).abs() <= tol,
+        "total_ha {:.17e} != sum of terms {:.17e} (diff {:.3e}, tol {:.3e})",
+        e.total_ha,
+        sum,
+        (e.total_ha - sum).abs(),
+        tol
+    );
+}
+
+/// Step and stencil selection from the error model, without looking at the
+/// analytic potential under test.
+///
+/// Error model: a central stencil of order `p` and step `h` has truncation
+/// `~ c_p h^p f^(p+1)` and rounding noise `~ K_p sigma_f / h`, where `sigma_f`
+/// is the evaluation noise of `f` (measured on aarch64: ~1e-17 Ha for the
+/// warm-started electrostatic energy, limited by the attainable accuracy of
+/// the dielectric solve, ~1e-18 Ha for the cavitation energy). Both terms are
+/// read off a step ladder `h_k = h_max / 2^k` built on shared nodes
+/// `x0 +- {1, 2, 3, 4} h_k`: the 8th-order stencil at `h_k` and the 2-point
+/// stencil at `4 h_k` (largest reach, lowest noise, exact when `f` is
+/// quadratic over the step, e.g. where the cavity is flat). For each stencil
+/// the halving difference `delta_k = |D(h_k) - D(h_{k+1})|` measures
+/// `max(truncation(h_k), noise(h_{k+1}))` (truncation drops 2^p-fold per
+/// halving while noise doubles). The error of `D(h_k)` is estimated as
+/// `max(delta_k, delta_{k+1} / 2)` and the stencil/step with the smallest
+/// estimate is returned: it sits at the noise/truncation balance. The nodes
+/// are evaluated rung by rung, alternating sides, so consecutive warm-started
+/// solves are far apart and their noise is close to independent (an ordered
+/// sweep correlates neighbouring nodes and hides the noise from `delta_k`).
+fn central_derivative_ladder(
+    mut f: impl FnMut(f64) -> f64,
+    h_max: f64,
+    rungs: usize,
+) -> FdEstimate {
+    use std::collections::HashMap;
+    // Nodes are integer multiples of the finest unit so shared nodes are reused.
+    let unit = h_max / f64::from(1_u32 << rungs);
+    let mut cache: HashMap<i64, f64> = HashMap::new();
+    let mut at = |q: i64| *cache.entry(q).or_insert_with(|| f(q as f64 * unit));
+    let mut d2 = Vec::with_capacity(rungs + 1);
+    let mut d8 = Vec::with_capacity(rungs + 1);
+    for k in 0..=rungs {
+        let s = 1_i64 << (rungs - k);
+        let h = s as f64 * unit;
+        let g = |j: i64, at: &mut dyn FnMut(i64) -> f64| at(j * s) - at(-j * s);
+        let (g1, g2, g3, g4) = (g(1, &mut at), g(2, &mut at), g(3, &mut at), g(4, &mut at));
+        d2.push(g4 / (8.0 * h));
+        d8.push((672.0 * g1 - 168.0 * g2 + 32.0 * g3 - 3.0 * g4) / (840.0 * h));
+    }
+    let mut best = FdEstimate {
+        value: f64::NAN,
+        err_est: f64::INFINITY,
+        order: 0,
+        h: 0.0,
+        evals: 0,
+    };
+    for (order, seq, reach) in [(2, &d2, 4.0), (8, &d8, 1.0)] {
+        for k in 0..rungs - 1 {
+            // Two independent looks at the error of `seq[k]`: in the truncation
+            // regime the first dominates, in the noise regime the second
+            // (noise doubles per halving) guards against a chance cancellation.
+            let delta = (seq[k] - seq[k + 1])
+                .abs()
+                .max(0.5 * (seq[k + 1] - seq[k + 2]).abs());
+            if delta < best.err_est {
+                best = FdEstimate {
+                    value: seq[k],
+                    err_est: delta,
+                    order,
+                    h: reach * h_max / f64::from(1_u32 << k),
+                    evals: 0,
+                };
+            }
+        }
+    }
+    best.evals = cache.len();
+    best
+}
+
+/// Largest central-difference half-width around density `n` that stays inside
+/// one smooth piece of the cavity model: `ln n` is singular at `n = 0` for both
+/// models, and SCCS switching is only `C^2` at `rho_min` / `rho_max`. A 0.9
+/// safety factor keeps the outermost nodes off the singular points.
+fn cavity_smooth_half_width(n: f64, cavity: CavityModel) -> f64 {
+    let mut dist = n;
+    if let CavityModel::Sccs {
+        rho_min_bohr3,
+        rho_max_bohr3,
+        ..
+    } = cavity
+    {
+        dist = dist
+            .min((n - rho_min_bohr3).abs())
+            .min((n - rho_max_bohr3).abs());
+    }
+    assert!(dist > 0.0, "probe density {n:.3e} sits on a cavity kink");
+    0.9 * dist
+}
+
+/// Finite-difference check of the solvation potential at one grid point.
+#[derive(Clone, Copy, Debug)]
+struct VariationalFdCheck {
+    fd: f64,
+    analytic: f64,
+    err_est: f64,
+    /// Selected stencil order and relative step `h / n` (`None` for a sum of parts).
+    stencil: Option<(usize, f64)>,
+}
+
+/// Central finite differences of the variational solvation potential at
+/// `probes`, compared with the analytic potentials of `eval0`.
+///
+/// The energy is split into its two independent parts, each differentiated
+/// with its own step ladder (see `central_derivative_ladder`):
+/// * electrostatic `E_es + E_bg,corr` (noise ~1e-17 Ha from the dielectric
+///   solve, smooth on the scale of the cavity switching function, so it needs
+///   large steps), against `v_es + v_diel + v_scr`;
+/// * cavitation `E_cav` (noise ~1e-18 Ha, but `|grad S|` regularization makes
+///   it vary on ~1% of `n` near the cavity wall, so it needs small steps),
+///   against `v_cav`. `E_cav` depends only on `S(n)`, `tau`, `beta`, so it is
+///   differentiated with the dielectric and electrolyte switched off, which
+///   skips the Poisson solve; the decoupling is asserted bit-for-bit at the
+///   base density.
+///
+/// The perturbed electrostatic solves warm-start from the previous solve, so
+/// only the small correction is iterated and its rounding error stays small;
+/// this lowers the energy noise 3-6x against cold starts (measured on aarch64).
+/// Returns per-probe `(electrostatic, cavitation)` checks; the cavitation check
+/// is `None` when `tau = beta = 0`.
+#[allow(clippy::too_many_arguments)]
+fn variational_fd_checks<K: Collective>(
+    ws: &mut SolvationWorkspace,
+    comm: &K,
+    base_n: &[f64],
+    ions: &[IonicPseudoCharge],
+    params: &SolvationParams,
+    cfg: &SolverConfig,
+    eval0: &SolvationEvaluation,
+    probes: &[usize],
+    dv: f64,
+    with_electrostatics: bool,
+) -> Vec<(
+    Option<VariationalFdCheck>,
+    Option<VariationalFdCheck>,
+    usize,
+)> {
+    const ES_RUNGS: usize = 5;
+    // Candidate steps: h_max .. h_max / 8 for the electrostatic part (each rung
+    // costs four warm-started solves), down to h_max / 512 for the solve-free
+    // cavitation part.
+    const CAV_RUNGS: usize = 11;
+    let warm_cfg = SolverConfig {
+        warm_start: true,
+        ..*cfg
+    };
+    let has_cav = params.tau_ha_bohr2 != 0.0 || params.beta_ha_bohr3 != 0.0;
+    let cav_params = SolvationParams {
+        epsilon_bulk: 1.0,
+        kappa_inv_bohr: 0.0,
+        ..*params
+    };
+    if has_cav {
+        let cav0 = ws.evaluate(comm, base_n, ions, &cav_params, cfg).unwrap();
+        assert_eq!(
+            cav0.report.iterations, 0,
+            "cavitation-only path must not solve"
+        );
+        assert_eq!(cav0.cavitation_ha.to_bits(), eval0.cavitation_ha.to_bits());
+        assert!(
+            cav0.v_cav_planes
+                .iter()
+                .zip(&eval0.v_cav_planes)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "cavitation energy/potential must not depend on the electrostatics"
+        );
+    }
+
+    let mut perturbed = base_n.to_vec();
+    let mut out = Vec::with_capacity(probes.len());
+    for &idx in probes {
+        let n_i = base_n[idx];
+        // Largest step: outermost node (4 h) at the edge of the smooth piece.
+        let h_max = cavity_smooth_half_width(n_i, params.cavity) / 4.0;
+        assert!(n_i - 4.0 * h_max > params.density_floor_bohr3);
+        let mut evals = 0;
+
+        let es = if with_electrostatics {
+            let est = central_derivative_ladder(
+                |t| {
+                    perturbed[idx] = n_i + t;
+                    let e = ws
+                        .evaluate(comm, &perturbed, ions, params, &warm_cfg)
+                        .unwrap();
+                    assert!(e.report.converged);
+                    assert_total_is_sum_of_terms(&e);
+                    e.electrostatic_ha + e.background_correction_ha
+                },
+                h_max,
+                ES_RUNGS,
+            );
+            perturbed[idx] = n_i;
+            evals += est.evals;
+            Some(VariationalFdCheck {
+                fd: est.value / dv,
+                analytic: eval0.v_es_planes[idx]
+                    + eval0.v_diel_planes[idx]
+                    + eval0.v_scr_planes[idx],
+                err_est: est.err_est / dv,
+                stencil: Some((est.order, est.h / n_i)),
+            })
+        } else {
+            None
+        };
+
+        let cav = if has_cav {
+            let est = central_derivative_ladder(
+                |t| {
+                    perturbed[idx] = n_i + t;
+                    let e = ws
+                        .evaluate(comm, &perturbed, ions, &cav_params, cfg)
+                        .unwrap();
+                    assert_total_is_sum_of_terms(&e);
+                    e.cavitation_ha
+                },
+                h_max,
+                CAV_RUNGS,
+            );
+            perturbed[idx] = n_i;
+            evals += est.evals;
+            Some(VariationalFdCheck {
+                fd: est.value / dv,
+                analytic: eval0.v_cav_planes[idx],
+                err_est: est.err_est / dv,
+                stencil: Some((est.order, est.h / n_i)),
+            })
+        } else {
+            None
+        };
+        out.push((es, cav, evals));
+    }
+    out
+}
+
 /// Test 4: Variational potential `V_solv = dE_solv / dn` vs central finite differences
 /// on a skewed cell for VASPsol, SCCS (log-eps), SCCS (linear-eps), and pure
 /// cavitation isolation (L2).
+///
+/// Pre-declared tolerance per probe: `|V_fd - V_ana| < max(1e-10 Ha, 1e-9 |V_ana|)`,
+/// for the total potential and for each of its electrostatic and cavitation parts.
+/// Each finite difference takes its stencil and step from an error model (see
+/// `central_derivative_ladder`), and the printed `err_est` is its a-posteriori
+/// error budget (measured 2026-11-30 on aarch64: all errors <= 1.6e-11 Ha).
 #[test]
 fn variational_potential_matches_central_finite_differences_vaspsol_and_sccs() {
     let cell =
@@ -849,16 +1122,70 @@ fn variational_potential_matches_central_finite_differences_vaspsol_and_sccs() {
         2.0e-6,
     );
 
-    let cavities = [
-        ("vaspsol_water", CavityModel::vaspsol_water()),
-        ("sccs_log", CavityModel::sccs_water()),
+    let full_params = |cavity| SolvationParams {
+        epsilon_bulk: 78.4,
+        kappa_inv_bohr: 0.25,
+        tau_ha_bohr2: 5.0e-5,
+        beta_ha_bohr3: 2.0e-5,
+        cavity,
+        ..SolvationParams::vaspsol_water()
+    };
+    // Full functional for three cavity models, then term-by-term isolation:
+    // (1) pure cavitation (eps_b = 1, kappa = 0) -> v_cav alone;
+    // (2) dielectric + electrostatic at kappa = 0 (tau = beta = 0) -> v_es + v_diel
+    //     (also verifies the kappa = 0 background_correction_ha gauge);
+    // (3) screening + electrostatic at eps_b = 1, kappa > 0 -> v_es + v_scr.
+    let cases = [
+        (
+            "vaspsol_water",
+            full_params(CavityModel::vaspsol_water()),
+            true,
+        ),
+        ("sccs_log", full_params(CavityModel::sccs_water()), true),
         (
             "sccs_linear",
-            CavityModel::Sccs {
+            full_params(CavityModel::Sccs {
                 rho_min_bohr3: 1.0e-4,
                 rho_max_bohr3: 1.5e-3,
                 log_epsilon: false,
+            }),
+            true,
+        ),
+        (
+            "cavitation_only",
+            SolvationParams {
+                epsilon_bulk: 1.0,
+                kappa_inv_bohr: 0.0,
+                tau_ha_bohr2: 5.0e-5,
+                beta_ha_bohr3: 2.0e-5,
+                cavity: CavityModel::vaspsol_water(),
+                ..SolvationParams::vacuum()
             },
+            false,
+        ),
+        (
+            "diel_and_es_kappa0",
+            SolvationParams {
+                epsilon_bulk: 78.4,
+                kappa_inv_bohr: 0.0,
+                tau_ha_bohr2: 0.0,
+                beta_ha_bohr3: 0.0,
+                cavity: CavityModel::sccs_water(),
+                ..SolvationParams::vaspsol_water()
+            },
+            true,
+        ),
+        (
+            "scr_and_es_eps1",
+            SolvationParams {
+                epsilon_bulk: 1.0,
+                kappa_inv_bohr: 0.25,
+                tau_ha_bohr2: 0.0,
+                beta_ha_bohr3: 0.0,
+                cavity: CavityModel::sccs_water(),
+                ..SolvationParams::vacuum()
+            },
+            true,
         ),
     ];
 
@@ -875,250 +1202,95 @@ fn variational_potential_matches_central_finite_differences_vaspsol_and_sccs() {
         let base_n = slice_owned(&global_n, &ws.owned_real_grid_indices());
         let probes = pick_variational_probe_indices(&base_n);
 
-        for (label, cavity) in cavities {
-            let params = SolvationParams {
-                epsilon_bulk: 78.4,
-                kappa_inv_bohr: 0.25,
-                tau_ha_bohr2: 5.0e-5,
-                beta_ha_bohr3: 2.0e-5,
-                cavity,
-                ..SolvationParams::vaspsol_water()
-            };
-
+        for (label, params, with_es) in cases {
+            ws.reset_warm_start();
             let eval0 = ws.evaluate(comm, &base_n, &ions, &params, &cfg).unwrap();
             assert!(
                 eval0.report.converged,
                 "{label} base solve did not converge"
             );
-            assert!(
-                max_abs(&eval0.v_diel_planes) > 1.0e-5
-                    && max_abs(&eval0.v_scr_planes) > 1.0e-7
-                    && max_abs(&eval0.v_cav_planes) > 1.0e-6,
-                "{label}: expected non-trivial dielectric/screening/cavitation potentials"
-            );
-
-            let mut perturbed = base_n.clone();
-            for &idx in &probes {
-                let n_i = base_n[idx];
-                // 6th-order Richardson central difference:
-                //   (E(+3h) - 9*E(+2h) + 45*E(+h) - 45*E(-h) + 9*E(-2h) - E(-3h)) / (60 * h * dv)
-                // eliminates both O((h/n_i)^6) truncation and f64 cancellation below
-                // 1e-10 Ha while staying strictly inside SCCS piecewise-smooth intervals.
-                let (h, v_fd) = if n_i < 1.0e-5 {
-                    // Deep in bulk solvent `S(n) = 1` is flat, so E_solv(n_i) is
-                    // purely quadratic in n_i; a 2-point central difference with
-                    // larger step `0.8 * n_i` is exact with minimal f64 cancellation.
-                    let h = 0.80 * n_i;
-                    assert!(n_i - h > params.density_floor_bohr3);
-                    perturbed[idx] = n_i + h;
-                    let ep1 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i - h;
-                    let em1 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i;
-                    (h, (ep1.total_ha - em1.total_ha) / (2.0 * h * dv))
-                } else {
-                    let h = match cavity {
-                        CavityModel::VaspSol { .. } => (1.5e-3 * n_i).min(2.0e-6),
-                        CavityModel::Sccs {
-                            rho_min_bohr3,
-                            rho_max_bohr3,
-                            ..
-                        } => {
-                            if n_i > rho_min_bohr3 && n_i < rho_max_bohr3 {
-                                let margin = (n_i - rho_min_bohr3).min(rho_max_bohr3 - n_i);
-                                (2.5e-3 * n_i).min(3.0e-6).min(0.25 * margin)
-                            } else {
-                                let margin =
-                                    (n_i - rho_min_bohr3).abs().min((n_i - rho_max_bohr3).abs());
-                                (1.5e-3 * n_i).min(2.0e-6).min(0.25 * margin)
-                            }
-                        }
-                    };
-                    assert!(n_i - 3.0 * h > params.density_floor_bohr3);
-
-                    perturbed[idx] = n_i + 3.0 * h;
-                    let ep3 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i + 2.0 * h;
-                    let ep2 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i + h;
-                    let ep1 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i - h;
-                    let em1 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i - 2.0 * h;
-                    let em2 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i - 3.0 * h;
-                    let em3 = ws.evaluate(comm, &perturbed, &ions, &params, &cfg).unwrap();
-                    perturbed[idx] = n_i;
-
-                    let v_fd = (ep3.total_ha - 9.0 * ep2.total_ha + 45.0 * ep1.total_ha
-                        - 45.0 * em1.total_ha
-                        + 9.0 * em2.total_ha
-                        - em3.total_ha)
-                        / (60.0 * h * dv);
-                    (h, v_fd)
-                };
-                let v_ana = eval0.v_total_planes[idx];
-                let abs_err = (v_fd - v_ana).abs();
-                let tol = 1.0e-10_f64.max(1.0e-9 * v_ana.abs());
-                assert!(
-                    abs_err < tol,
-                    "{label} idx={idx} (n={n_i:.3e}, h={h:.3e}): v_ana={v_ana:.12e}, v_fd={v_fd:.12e}, abs_err={abs_err:.3e} (tol={tol:.3e})"
-                );
-            }
-        }
-
-        // Term-by-term variational FD isolation against pre-declared tolerances
-        // (rel < 1e-9, abs < 1e-10 Ha):
-        // (1) Pure cavitation (eps_b = 1, kappa = 0, tau > 0, beta > 0) -> v_cav alone.
-        // (2) Pure dielectric + electrostatic at kappa = 0 (tau = 0, beta = 0) -> v_es + v_diel
-        //     (also verifies kappa = 0 background_correction_ha gauge consistency!).
-        // (3) Pure screening + electrostatic at eps_b = 1, kappa > 0 (deps_dn = 0, tau = 0) -> v_es + v_scr.
-        // (4) Pure electrostatic v_es alone on a deep-interior / bulk point where deps_dn = dkappa2_dn = 0
-        //     (SCCS compact support guarantees v_diel = v_scr = v_cav = 0 identically on interior/bulk!).
-        let iso_cases = [
-            (
-                "cavitation_only",
-                SolvationParams {
-                    epsilon_bulk: 1.0,
-                    kappa_inv_bohr: 0.0,
-                    tau_ha_bohr2: 5.0e-5,
-                    beta_ha_bohr3: 2.0e-5,
-                    cavity: CavityModel::vaspsol_water(),
-                    ..SolvationParams::vacuum()
-                },
-            ),
-            (
-                "diel_and_es_kappa0",
-                SolvationParams {
-                    epsilon_bulk: 78.4,
-                    kappa_inv_bohr: 0.0,
-                    tau_ha_bohr2: 0.0,
-                    beta_ha_bohr3: 0.0,
-                    cavity: CavityModel::sccs_water(),
-                    ..SolvationParams::vaspsol_water()
-                },
-            ),
-            (
-                "scr_and_es_eps1",
-                SolvationParams {
-                    epsilon_bulk: 1.0,
-                    kappa_inv_bohr: 0.25,
-                    tau_ha_bohr2: 0.0,
-                    beta_ha_bohr3: 0.0,
-                    cavity: CavityModel::sccs_water(),
-                    ..SolvationParams::vacuum()
-                },
-            ),
-        ];
-
-        for (iso_label, iso_params) in iso_cases {
-            let eval_iso = ws
-                .evaluate(comm, &base_n, &ions, &iso_params, &cfg)
-                .unwrap();
-            assert!(eval_iso.report.converged);
-            match iso_label {
+            match label {
                 "cavitation_only" => {
-                    assert!(max_abs(&eval_iso.v_diel_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_scr_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_cav_planes) > 1.0e-6);
+                    assert!(max_abs(&eval0.v_diel_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_scr_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_cav_planes) > 1.0e-6);
                 }
                 "diel_and_es_kappa0" => {
-                    assert!(max_abs(&eval_iso.v_scr_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_cav_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_diel_planes) > 1.0e-5);
-                    assert!(max_abs(&eval_iso.v_es_planes) > 1.0e-3);
+                    assert!(max_abs(&eval0.v_scr_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_cav_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_diel_planes) > 1.0e-5);
+                    assert!(max_abs(&eval0.v_es_planes) > 1.0e-3);
                 }
                 "scr_and_es_eps1" => {
-                    assert!(max_abs(&eval_iso.v_diel_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_cav_planes) < 1.0e-14);
-                    assert!(max_abs(&eval_iso.v_scr_planes) > 1.0e-7);
-                    assert!(max_abs(&eval_iso.v_es_planes) > 1.0e-3);
+                    assert!(max_abs(&eval0.v_diel_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_cav_planes) < 1.0e-14);
+                    assert!(max_abs(&eval0.v_scr_planes) > 1.0e-7);
+                    assert!(max_abs(&eval0.v_es_planes) > 1.0e-3);
                 }
-                _ => unreachable!(),
+                _ => assert!(
+                    max_abs(&eval0.v_diel_planes) > 1.0e-5
+                        && max_abs(&eval0.v_scr_planes) > 1.0e-7
+                        && max_abs(&eval0.v_cav_planes) > 1.0e-6,
+                    "{label}: expected non-trivial dielectric/screening/cavitation potentials"
+                ),
             }
 
-            let mut perturbed = base_n.clone();
+            let checks = variational_fd_checks(
+                &mut ws, comm, &base_n, &ions, &params, &cfg, &eval0, &probes, dv, with_es,
+            );
             let mut max_err = 0.0_f64;
-            for &idx in &probes {
-                let n_i = base_n[idx];
-                let (v_fd, v_ana) = if n_i < 1.0e-5 {
-                    let h = 0.80 * n_i;
-                    assert!(n_i - h > iso_params.density_floor_bohr3);
-                    perturbed[idx] = n_i + h;
-                    let ep1 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i - h;
-                    let em1 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i;
-                    if iso_label == "cavitation_only" {
-                        (
-                            (ep1.cavitation_ha - em1.cavitation_ha) / (2.0 * h * dv),
-                            eval_iso.v_cav_planes[idx],
-                        )
-                    } else {
-                        (
-                            (ep1.total_ha - em1.total_ha) / (2.0 * h * dv),
-                            eval_iso.v_total_planes[idx],
-                        )
+            let mut max_err_est = 0.0_f64;
+            let mut total_evals = 0;
+            for (&idx, (es, cav, evals)) in probes.iter().zip(&checks) {
+                total_evals += evals;
+                let parts: Vec<(&str, VariationalFdCheck)> = [("es", *es), ("cav", *cav)]
+                    .into_iter()
+                    .filter_map(|(name, c)| c.map(|c| (name, c)))
+                    .collect();
+                let total = parts
+                    .iter()
+                    .map(|(_, c)| *c)
+                    .reduce(|a, b| VariationalFdCheck {
+                        fd: a.fd + b.fd,
+                        analytic: a.analytic + b.analytic,
+                        err_est: a.err_est + b.err_est,
+                        stencil: None,
+                    })
+                    .unwrap();
+                if with_es && cav.is_some() {
+                    // The two parts must add up to the full Kohn-Sham solvation potential.
+                    assert!(
+                        (total.analytic - eval0.v_total_planes[idx]).abs()
+                            <= 1.0e-15 * eval0.v_total_planes[idx].abs().max(1.0)
+                    );
+                }
+                for (name, c) in parts.iter().copied().chain([("total", total)]) {
+                    let abs_err = (c.fd - c.analytic).abs();
+                    let tol = 1.0e-10_f64.max(1.0e-9 * c.analytic.abs());
+                    let stencil = c.stencil.map_or_else(
+                        || "sum of parts".to_string(),
+                        |(order, h_rel)| format!("order={order} h/n={h_rel:.2e}"),
+                    );
+                    println!(
+                        "[VariationalFD {label}] idx={idx} n={:.3e} {name}: {stencil} v_ana={:.12e} abs_err={abs_err:.3e} err_est={:.3e} (tol={tol:.1e})",
+                        base_n[idx], c.analytic, c.err_est
+                    );
+                    assert!(
+                        abs_err < tol,
+                        "{label} idx={idx} (n={:.3e}) {name}: v_ana={:.12e}, v_fd={:.12e}, abs_err={abs_err:.3e} (tol={tol:.3e})",
+                        base_n[idx],
+                        c.analytic,
+                        c.fd
+                    );
+                    if name == "total" {
+                        max_err = max_err.max(abs_err);
+                        max_err_est = max_err_est.max(c.err_est);
                     }
-                } else {
-                    let h = if iso_label == "cavitation_only" {
-                        (5.0e-4 * n_i).min(5.0e-7)
-                    } else {
-                        match iso_params.cavity {
-                            CavityModel::VaspSol { .. } => (1.5e-3 * n_i).min(2.0e-6),
-                            CavityModel::Sccs { .. } => (1.0e-3 * n_i).min(2.0e-6),
-                        }
-                    };
-                    assert!(n_i - 2.0 * h > iso_params.density_floor_bohr3);
-
-                    perturbed[idx] = n_i + 2.0 * h;
-                    let ep2 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i + h;
-                    let ep1 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i - h;
-                    let em1 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i - 2.0 * h;
-                    let em2 = ws
-                        .evaluate(comm, &perturbed, &ions, &iso_params, &cfg)
-                        .unwrap();
-                    perturbed[idx] = n_i;
-
-                    if iso_label == "cavitation_only" {
-                        (
-                            (-ep2.cavitation_ha + 8.0 * ep1.cavitation_ha
-                                - 8.0 * em1.cavitation_ha
-                                + em2.cavitation_ha)
-                                / (12.0 * h * dv),
-                            eval_iso.v_cav_planes[idx],
-                        )
-                    } else {
-                        (
-                            (-ep2.total_ha + 8.0 * ep1.total_ha - 8.0 * em1.total_ha
-                                + em2.total_ha)
-                                / (12.0 * h * dv),
-                            eval_iso.v_total_planes[idx],
-                        )
-                    }
-                };
-                let abs_err = (v_fd - v_ana).abs();
-                max_err = max_err.max(abs_err);
-                let tol = 1.0e-10_f64.max(1.0e-9 * v_ana.abs());
-                assert!(
-                    abs_err < tol,
-                    "{iso_label} idx={idx}: v_ana={v_ana:.12e}, v_fd={v_fd:.12e}, abs_err={abs_err:.3e} (tol={tol:.3e})"
-                );
+                }
             }
-            println!("[VariationalFD {iso_label}] max_abs_err={max_err:.3e} Ha");
+            println!(
+                "[VariationalFD {label}] max_abs_err={max_err:.3e} Ha max_err_est={max_err_est:.3e} Ha evals={total_evals}"
+            );
         }
     });
 }

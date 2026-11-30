@@ -390,5 +390,13 @@
     "result": "pass",
     "detail": "dev08 scripts/check.sh full exit 0: 154 binaries, 1229 passed, 0 failed, 249 ignored, all six gates PASS, 411 s wall. Initial gate exit 1 from four AppleDouble metadata files in the transfer; removed and full gate rerun. Mac original/reuse: all 11 Si/SrVO3 output files byte-identical; static U differences 0 Ha. Single-pair dev-profile observations: Si 12.562 -> 11.798 s, SrVO3 255.233 -> 188.707 s, not dev08 performance acceptance. Fixed/FD synthetic, simulated 1/2 ranks bit-identical. Evidence: tests/reference/response/crpa/c3-reuse-2026-11-30.json. No real-MPI scaling claim.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "T-C2-DEV08",
+    "check": "C2 near-gap diagnostics and preserved early-stop reasons",
+    "phase": "C2",
+    "result": "pass",
+    "detail": "Codex ran scripts/check.sh full on dev08, Rust 1.99.1, offline: final exit 0; build/test/fmt/clippy/production-check/production-clippy PASS; 155 binaries, 1230 passed, 0 failed, 249 ignored (517 s wall). Initial full gate exit 1: 1228 passed and two new fixture failures, corrected using exactly representable residuals and a ten-map Gamma fixture; no production tolerance change. Synthetic CLI checks normal/no-progress/observed output and energy/density identity. Four separate Mac baseline/candidate cases (wide-gap Gamma, wide-gap skewed k, near-gap Gamma, fixed spin) have identical IEEE-754 energy fields and density bytes, 0 Ha difference; wide-gap cases emit no warnings. Logs/source archives and final-file SHA-256 manifest: /scr/mino/rustdft/codex-c2-7225f1f3-20261130/. Separate real MPI/MKL feature and ignored gates not run.",
+    "date": "2026-11-30"
   }
 ]

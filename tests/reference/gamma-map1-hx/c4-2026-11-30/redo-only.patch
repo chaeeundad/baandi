@@ -1,0 +1,13 @@
+diff --git a/crates/dft-engine/src/refscf/driver.rs b/crates/dft-engine/src/refscf/driver.rs
+index 8be59153..dcdff881 100644
+--- a/crates/dft-engine/src/refscf/driver.rs
++++ b/crates/dft-engine/src/refscf/driver.rs
+@@ -692,7 +692,7 @@ async fn run_stage<K: Collective>(
+                     };
+                 }
+                 redo = true;
+-                kept.invalidate();
++                // C4 experiment: retain the map-1 Ritz products for its redo.
+                 state.orbitals = step.solve.eigenvectors;
+                 continue;
+             }

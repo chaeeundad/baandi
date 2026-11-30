@@ -203,6 +203,12 @@ pub fn scf_map(report: &dft_engine::refscf::stepper::StepReport) {
             "estimator_ha":report.estimator_ha,"ethr_ry":report.ethr_ry,
             "h_columns":report.h_columns,"reused":report.reused,"seconds":seconds}),
     );
+    for mut warning in crate::run::near_gap_json(report.iteration, &report.near_gap) {
+        eprintln!("SCF near-gap warning: {warning}");
+        warning["source"] = json!("scf");
+        warning["message"] = warning["recommendation"].clone();
+        emit("warning", warning);
+    }
     if let Some(stall) = &report.stall {
         warning(
             "scf",
@@ -255,7 +261,11 @@ pub fn solve(
                 api::Run::Scalar(r) => Some(r.outcome.converged),
                 _ => None,
             };
-            scf_end(converged, None);
+            let reason = match &delivered.run {
+                api::Run::Scalar(r) if !r.outcome.converged => Some(r.exit_reason.as_str()),
+                _ => None,
+            };
+            scf_end(converged, reason);
         }
         Err(e) => scf_end(None, Some(&e.to_string())),
     }

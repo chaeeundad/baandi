@@ -419,3 +419,259 @@ max_iterations = 2"#,
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn compile_mock_lammps_tip4p(out_path: &Path, version_code: i32) {
+    let c_path = out_path.with_extension("c");
+    let src = format!(
+        r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int nlocal;
+    double x[3][3];
+    double f[3][3];
+    double *x_ptrs[3];
+    double *f_ptrs[3];
+    double q[3];
+    int types[3];
+    double ext_energy;
+    double base_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockTip4pLmp;
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    if (strcmp(keyword, "tagint") == 0) return 4;
+    return -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    MockTip4pLmp *m = (MockTip4pLmp *)calloc(1, sizeof(MockTip4pLmp));
+    m->nlocal = 3;
+    /* One rigid TIP4P/2005 water molecule in Angstrom inside the 6 Bohr (~3.175 A) cell */
+    m->x[0][0] = 0.90; m->x[0][1] = 0.90; m->x[0][2] = 0.60;
+    m->x[1][0] = 1.65695; m->x[1][1] = 0.90; m->x[1][2] = 1.18588;
+    m->x[2][0] = 0.14305; m->x[2][1] = 0.90; m->x[2][2] = 1.18588;
+    for (int i = 0; i < 3; i++) {{
+        m->x_ptrs[i] = m->x[i];
+        m->f_ptrs[i] = m->f[i];
+    }}
+    m->q[0] = -1.1128; m->q[1] = 0.5564; m->q[2] = 0.5564;
+    m->types[0] = 1; m->types[1] = 2; m->types[2] = 2;
+    m->base_pe = -9.5;
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{ free(handle); }}
+int lammps_version(void *handle) {{ (void)handle; return {version_code}; }}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int32_t ids[3] = {{1, 2, 3}};
+        for (int s = 1; s <= steps; s++) {{
+            if (m->cb) {{
+                m->cb(m->cb_ptr, (int64_t)s, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+            }}
+        }}
+    }}
+    return NULL;
+}}
+
+void lammps_commands_string(void *handle, const char *str) {{ (void)handle; (void)str; }}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    if (strcmp(name, "pe") == 0) return m->base_pe + m->ext_energy;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    m->ext_energy = eng;
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(out_path)
+        .arg(&c_path)
+        .status()
+        .expect("invoke system C compiler `cc`");
+    assert!(
+        status.success(),
+        "cc failed to compile mock tip4p liblammps"
+    );
+}
+
+#[test]
+fn baandi_ces_supports_tip4p_dipole_correction_bj_dispersion_and_qm_relax() {
+    let root = temp_dir("dft_ces2_surface_features");
+    let proj = root.join("job");
+    let out_dir = root.join("out_ces2_full");
+    fs::create_dir_all(&proj).unwrap();
+
+    write_synthetic_upf(&proj);
+    let ext = shared_lib_ext();
+    let lib_path = proj.join(format!("libmock_tip4p.{ext}"));
+    compile_mock_lammps_tip4p(&lib_path, 20260930);
+
+    let input_toml = proj.join("input.toml");
+    let toml_text = format!(
+        r#"[system]
+name = "ces2_tip4p_surface_smoke"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "He"
+fractional = [0.50, 0.50, 0.55]
+
+[pseudopotentials]
+He = "He.xml"
+
+[basis]
+ecutwfc_ry = 8.0
+fft_grid = [12, 12, 12]
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 40
+standard_threshold_ha = 1e-7
+
+[relax]
+max_steps = 1
+force_tol_ha_bohr = 1e-6
+
+[md.lammps]
+library_path = "libmock_tip4p.{ext}"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 1
+average_steps = 2
+sample_interval = 1
+
+[md.lammps.species_types]
+"1" = "O"
+"2" = "H"
+
+[md.lammps.tip4p]
+oxygen_type = 1
+hydrogen_type = 2
+bond_length_bohr = 1.8088458
+angle_deg = 104.52
+om_distance_bohr = 0.2921516
+
+[ces]
+mode = "dft-ces2"
+max_iterations = 2
+energy_tol_ha = 1e-12
+density_tol = 1e-12
+mixing_beta = 0.7
+enable_induction = true
+qm_relax = true
+
+[ces.dipole_correction]
+axis = 2
+position_frac = 0.90
+
+[[ces.bj_dispersion]]
+qm_species = "He"
+mm_type = 1
+c6_au = 12.0
+r0_bohr = 3.5
+cutoff_bohr = 15.0
+shift_cutoff = true
+"#
+    );
+    fs::write(&input_toml, toml_text).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_toml)
+        .arg("--output-dir")
+        .arg(&out_dir)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "baandi ces (TIP4P + dipc2 + bjdisp + qm_relax) failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let res: Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("results.json")).unwrap()).unwrap();
+    assert_eq!(res["mode"], "dft-ces2");
+    assert_eq!(res["lammps"]["version"], "2026-09-30");
+    assert_eq!(res["features"]["tip4p_m_site"], true);
+    assert_eq!(res["features"]["bj_dispersion_pairs"], 1);
+    assert_eq!(res["features"]["slab_dipole_correction"]["axis"], 2);
+    assert_eq!(res["features"]["qm_relax"], true);
+
+    let e = &res["final_energies"];
+    let e_qm_emb = e["e_qm_embedded_ha"].as_f64().unwrap();
+    let e_mm_pure = e["e_mm_pure_ha"].as_f64().unwrap();
+    let e_disp = e["e_disp_qm_mm_ha"].as_f64().unwrap();
+    let e_ces_tot = e["e_ces_total_ha"].as_f64().unwrap();
+    assert!(
+        e_disp < 0.0,
+        "BJ dispersion must be attractive, got {e_disp}"
+    );
+    assert!(
+        (e_ces_tot - (e_qm_emb + e_mm_pure + e_disp)).abs() < 1e-12,
+        "energy ledger mismatch with dispersion"
+    );
+
+    let f_disp = res["qm_dispersion_forces_ha_bohr"][0].as_array().unwrap();
+    let f_norm = (f_disp[0].as_f64().unwrap().powi(2)
+        + f_disp[1].as_f64().unwrap().powi(2)
+        + f_disp[2].as_f64().unwrap().powi(2))
+    .sqrt();
+    assert!(
+        f_norm > 1e-8,
+        "expected nonzero QM dispersion force, got {f_norm}"
+    );
+
+    let hist = res["history"].as_array().unwrap();
+    assert_eq!(hist.len(), 2);
+    assert!(hist[0]["raw_slab_dipole"].as_f64().unwrap().is_finite());
+    assert_eq!(hist[0]["qm_relaxed"], false);
+    assert_eq!(hist[1]["qm_relaxed"], true);
+
+    let _ = fs::remove_dir_all(&root);
+}

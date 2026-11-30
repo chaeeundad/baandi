@@ -614,6 +614,331 @@ impl CesEnergyLedger {
     }
 }
 
+/// Apply the DFT-CES2 slab dipole correction (`dipc2`) along lattice axis `axis in 0..3` at
+/// fractional dipole-sheet plane `position_frac in (0, 1)`.
+///
+/// Computes the discrete periodic dipole moment relative to plane `p = floor(position_frac * N)`
+/// and inserts opposing neutralizing surface charge sheets at planes `p` and `(p + 1) % N`,
+/// cancelling the net periodic dipole along `axis` to machine precision while strictly conserving
+/// total charge (`sum(delta_rho) == 0`).
+pub fn apply_slab_dipole_correction(
+    rho_mm: &mut [f64],
+    dims: [usize; 3],
+    axis: usize,
+    position_frac: f64,
+) -> Result<f64, EmbeddingError> {
+    validate_grid_slice(rho_mm, dims, "rho_mm_dipole_correction")?;
+    if axis > 2 {
+        return Err(EmbeddingError::InvalidParameter(
+            "dipole correction axis must be 0 (x), 1 (y), or 2 (z)",
+        ));
+    }
+    if !position_frac.is_finite() || position_frac <= 0.0 || position_frac >= 1.0 {
+        return Err(EmbeddingError::InvalidParameter(
+            "dipole correction position_frac must be finite and in (0, 1)",
+        ));
+    }
+    let [nx, ny, nz] = dims;
+    let n_axis = dims[axis];
+    if n_axis < 2 {
+        return Err(EmbeddingError::InvalidParameter(
+            "dipole correction requires at least 2 grid points along the slab axis",
+        ));
+    }
+    let pos = ((position_frac * (n_axis as f64)).floor() as usize).min(n_axis - 1);
+    let pos_next = (pos + 1) % n_axis;
+
+    // Compute raw discrete dipole moment D = sum rho * s_shifted where s_shifted = m (m < pos)
+    // or m - N (m >= pos). Note: inserting +c at plane `pos` (weight pos - N) and -c at plane
+    // `pos_next` (weight pos + 1 - N, or 0 if wrapped) changes D by:
+    //   delta_D = N_perp * c * ((pos - N) - (pos + 1 - N)) = -N_perp * c  (for pos < N - 1)
+    //   or if pos == N - 1: pos_next == 0 -> (N - 1 - N) - 0 = -1 -> delta_D = -N_perp * c!
+    // Hence c = +D / N_perp cancels D identically for every pos in 0..N!
+    let mut dipole = 0.0_f64;
+    for ix in 0..nx {
+        for iy in 0..ny {
+            for iz in 0..nz {
+                let m = match axis {
+                    0 => ix,
+                    1 => iy,
+                    _ => iz,
+                };
+                let shifted = if m < pos {
+                    m as f64
+                } else {
+                    (m as f64) - (n_axis as f64)
+                };
+                dipole += rho_mm[grid_idx(ix, iy, iz, ny, nz)] * shifted;
+            }
+        }
+    }
+
+    let n_perp = ((nx * ny * nz) / n_axis) as f64;
+    let sheet_density = dipole / n_perp;
+
+    match axis {
+        0 => {
+            for iy in 0..ny {
+                for iz in 0..nz {
+                    rho_mm[grid_idx(pos, iy, iz, ny, nz)] += sheet_density;
+                    rho_mm[grid_idx(pos_next, iy, iz, ny, nz)] -= sheet_density;
+                }
+            }
+        }
+        1 => {
+            for ix in 0..nx {
+                for iz in 0..nz {
+                    rho_mm[grid_idx(ix, pos, iz, ny, nz)] += sheet_density;
+                    rho_mm[grid_idx(ix, pos_next, iz, ny, nz)] -= sheet_density;
+                }
+            }
+        }
+        _ => {
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    rho_mm[grid_idx(ix, iy, pos, ny, nz)] += sheet_density;
+                    rho_mm[grid_idx(ix, iy, pos_next, ny, nz)] -= sheet_density;
+                }
+            }
+        }
+    }
+    Ok(dipole)
+}
+
+/// TIP4P rigid-water virtual charge site (M-site) parameters in Hartree atomic units.
+///
+/// The M-site lies along the H–O–H bisector at distance `om_distance_bohr` from O:
+/// `r_M = r_O + (alpha / 2) * ((r_H1 - r_O)_MIC + (r_H2 - r_O)_MIC)`
+/// with `alpha = om_distance_bohr / (bond_length_bohr * cos(angle_deg / 2))`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tip4pGeometry {
+    pub bond_length_bohr: f64,
+    pub angle_deg: f64,
+    pub om_distance_bohr: f64,
+}
+
+impl Tip4pGeometry {
+    pub fn validate(&self) -> Result<(), EmbeddingError> {
+        if !self.bond_length_bohr.is_finite() || self.bond_length_bohr <= 0.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "tip4p bond_length_bohr must be finite and > 0",
+            ));
+        }
+        if !self.angle_deg.is_finite() || self.angle_deg <= 0.0 || self.angle_deg >= 180.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "tip4p angle_deg must be finite and in (0, 180)",
+            ));
+        }
+        if !self.om_distance_bohr.is_finite() || self.om_distance_bohr < 0.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "tip4p om_distance_bohr must be finite and >= 0",
+            ));
+        }
+        let alpha = self.alpha();
+        if !alpha.is_finite() || alpha < 0.0 || alpha >= 1.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "tip4p derived alpha = d_OM / (r_OH * cos(theta/2)) must lie in [0, 1)",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Dimensionless M-site bisector weight `alpha = d_OM / (r_OH * cos(theta / 2))`.
+    #[inline]
+    pub fn alpha(&self) -> f64 {
+        let half_rad = 0.5 * self.angle_deg.to_radians();
+        self.om_distance_bohr / (self.bond_length_bohr * half_rad.cos())
+    }
+
+    /// Compute the periodic minimum-image TIP4P M-site Cartesian position (Bohr) from O, H1, H2.
+    pub fn compute_m_site_bohr(
+        &self,
+        cell: &Cell,
+        r_o: [f64; 3],
+        r_h1: [f64; 3],
+        r_h2: [f64; 3],
+    ) -> [f64; 3] {
+        let d1 = minimum_image_delta_bohr(cell, r_o, r_h1);
+        let d2 = minimum_image_delta_bohr(cell, r_o, r_h2);
+        let half_alpha = 0.5 * self.alpha();
+        [
+            r_o[0] + half_alpha * (d1[0] + d2[0]),
+            r_o[1] + half_alpha * (d1[1] + d2[1]),
+            r_o[2] + half_alpha * (d1[2] + d2[2]),
+        ]
+    }
+
+    /// Exact variational chain-rule force redistribution for a TIP4P water molecule:
+    /// - `f_m_site`: electrostatic + induction force evaluated at the virtual M-site `r_M`
+    /// - `f_o_pauli`: Pauli repulsion force evaluated at the physical oxygen nucleus `r_O`
+    ///
+    /// Returns `(f_o, f_h1, f_h2)` satisfying exact energy conservation and total momentum
+    /// `f_o + f_h1 + f_h2 == f_m_site + f_o_pauli`.
+    #[inline]
+    pub fn distribute_forces(
+        &self,
+        f_m_site: [f64; 3],
+        f_o_pauli: [f64; 3],
+    ) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        let alpha = self.alpha();
+        let w_o = 1.0 - alpha;
+        let w_h = 0.5 * alpha;
+        let f_o = std::array::from_fn(|a| f_o_pauli[a] + w_o * f_m_site[a]);
+        let f_h = std::array::from_fn(|a| w_h * f_m_site[a]);
+        (f_o, f_h, f_h)
+    }
+}
+
+/// Minimum-image displacement vector `r_to - r_from` in Bohr under arbitrary periodic `Cell`.
+#[inline]
+pub fn minimum_image_delta_bohr(cell: &Cell, r_from: [f64; 3], r_to: [f64; 3]) -> [f64; 3] {
+    let f_from = cell.cartesian_bohr_to_fractional(r_from);
+    let f_to = cell.cartesian_bohr_to_fractional(r_to);
+    let df = std::array::from_fn(|a| {
+        let d = f_to[a] - f_from[a];
+        d - d.round()
+    });
+    cell.fractional_to_cartesian_bohr(df)
+}
+
+/// Becke–Johnson damped `C6` dispersion parameters between one `(QM species, MM type)` pair
+/// in Hartree atomic units (reproducing DFT-CES2 `PairBjdisp` cleanly without LAMMPS patches).
+///
+/// Potential: `E(r) = -c6_ha_bohr6 / (r^6 + r0_bohr^6) - shift` for `r < cutoff_bohr`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BjDispersionPair {
+    /// Effective dispersion coefficient `C6` in `Ha * Bohr^6` (`>= 0`).
+    pub c6_ha_bohr6: f64,
+    /// Becke–Johnson damping radius `R0` in `Bohr` (`> 0`).
+    pub r0_bohr: f64,
+    /// Real-space cutoff radius in `Bohr` (`> 0`).
+    pub cutoff_bohr: f64,
+    /// Whether to shift the energy to zero at `cutoff_bohr`.
+    pub shift_cutoff: bool,
+}
+
+impl BjDispersionPair {
+    /// DFT-CES2 default BJ damping scale factor (`newb = 2.1` in `pair_bjdisp.cpp`).
+    pub const DFT_CES2_BJ_BETA: f64 = 2.1;
+
+    pub fn validate(&self) -> Result<(), EmbeddingError> {
+        if !self.c6_ha_bohr6.is_finite() || self.c6_ha_bohr6 < 0.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "bj_dispersion c6_ha_bohr6 must be finite and >= 0",
+            ));
+        }
+        if !self.r0_bohr.is_finite() || self.r0_bohr <= 0.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "bj_dispersion r0_bohr must be finite and > 0",
+            ));
+        }
+        if !self.cutoff_bohr.is_finite() || self.cutoff_bohr <= 0.0 {
+            return Err(EmbeddingError::InvalidParameter(
+                "bj_dispersion cutoff_bohr must be finite and > 0",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Compute `R0 = beta * ((2/pi)^(1/2) * alpha_ij / 3)^(1/3)` in Bohr from a pair
+    /// polarizability `alpha_ij` (Bohr^3), matching DFT-CES2 `PairBjdisp`.
+    pub fn r0_from_polarizability(alpha_ij_bohr3: f64, beta: f64) -> f64 {
+        beta * (((2.0 / PI).sqrt() * alpha_ij_bohr3) / 3.0).cbrt()
+    }
+}
+
+/// Return tuple `(energy_ha, qm_forces_ha_bohr, mm_forces_ha_bohr)` of [`evaluate_bj_dispersion_qm_mm`].
+pub type BjDispersionOutput = (f64, Vec<[f64; 3]>, Vec<[f64; 3]>);
+
+/// Evaluate periodic QM–MM Becke–Johnson damped `C6` dispersion energy (Ha) and analytic forces
+/// `(qm_forces_ha_bohr, mm_forces_ha_bohr)` over all periodic lattice images within `cutoff_bohr`.
+///
+/// Satisfies exact Newton's third law `sum(F_QM) + sum(F_MM) == 0` and exact energy-gradient
+/// consistency for arbitrary orthorhombic or triclinic cells.
+pub fn evaluate_bj_dispersion_qm_mm<F>(
+    cell: &Cell,
+    qm_positions_bohr: &[[f64; 3]],
+    mm_positions_bohr: &[[f64; 3]],
+    mut pair_lookup: F,
+) -> Result<BjDispersionOutput, EmbeddingError>
+where
+    F: FnMut(usize, usize) -> Option<BjDispersionPair>,
+{
+    let mut max_cut = 0.0_f64;
+    let mut active_pairs = Vec::new();
+    for qi in 0..qm_positions_bohr.len() {
+        for mi in 0..mm_positions_bohr.len() {
+            if let Some(p) = pair_lookup(qi, mi) {
+                p.validate()?;
+                if p.c6_ha_bohr6 > 0.0 {
+                    max_cut = max_cut.max(p.cutoff_bohr);
+                    active_pairs.push((qi, mi, p));
+                }
+            }
+        }
+    }
+    let mut f_qm = vec![[0.0_f64; 3]; qm_positions_bohr.len()];
+    let mut f_mm = vec![[0.0_f64; 3]; mm_positions_bohr.len()];
+    if active_pairs.is_empty() {
+        return Ok((0.0, f_qm, f_mm));
+    }
+
+    // Exact periodic image bounds from reciprocal lattice column norms: |s_a| <= |b_a| * r_cut / (2*pi) + 1.
+    let b = cell.reciprocal_columns_inverse_bohr();
+    let img_max: [i32; 3] = std::array::from_fn(|a| {
+        let b_norm = (b[0][a] * b[0][a] + b[1][a] * b[1][a] + b[2][a] * b[2][a]).sqrt();
+        ((b_norm * max_cut / TAU).ceil() as i32).max(0)
+    });
+
+    let mut shifts = Vec::new();
+    for nx in -img_max[0]..=img_max[0] {
+        for ny in -img_max[1]..=img_max[1] {
+            for nz in -img_max[2]..=img_max[2] {
+                shifts.push(cell.fractional_to_cartesian_bohr([nx as f64, ny as f64, nz as f64]));
+            }
+        }
+    }
+
+    let mut energy = 0.0_f64;
+    for (qi, mi, p) in active_pairs {
+        let d_mic = minimum_image_delta_bohr(cell, mm_positions_bohr[mi], qm_positions_bohr[qi]);
+        let cut2 = p.cutoff_bohr * p.cutoff_bohr;
+        let r0_6 = p.r0_bohr.powi(6);
+        let shift_e = if p.shift_cutoff {
+            -p.c6_ha_bohr6 / (p.cutoff_bohr.powi(6) + r0_6)
+        } else {
+            0.0
+        };
+        for l in &shifts {
+            let dx = d_mic[0] + l[0];
+            let dy = d_mic[1] + l[1];
+            let dz = d_mic[2] + l[2];
+            let r2 = dx * dx + dy * dy + dz * dz;
+            if r2 >= cut2 {
+                continue;
+            }
+            let r4 = r2 * r2;
+            let r6 = r4 * r2;
+            let denom = r6 + r0_6;
+            energy += (-p.c6_ha_bohr6 / denom) - shift_e;
+            // dE/dr_QM = +6 * C6 * r^4 / (r^6 + R0^6)^2 * (r_QM - r_MM)
+            // F_QM = -dE/dr_QM = -6 * C6 * r^4 / (r^6 + R0^6)^2 * (r_QM - r_MM)
+            let coeff = -6.0 * p.c6_ha_bohr6 * r4 / (denom * denom);
+            let fx = coeff * dx;
+            let fy = coeff * dy;
+            let fz = coeff * dz;
+            f_qm[qi][0] += fx;
+            f_qm[qi][1] += fy;
+            f_qm[qi][2] += fz;
+            f_mm[mi][0] -= fx;
+            f_mm[mi][1] -= fy;
+            f_mm[mi][2] -= fz;
+        }
+    }
+
+    Ok((energy, f_qm, f_mm))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -824,5 +1149,169 @@ mod tests {
         assert!((l0.e_mm_pure_ha - (-0.25)).abs() < 1e-14);
         assert!((l0.e_ces_total_ha - (-17.45)).abs() < 1e-14);
         assert!((l1.delta_qm_internal_ha(&l0) - 0.01).abs() < 1e-14);
+    }
+
+    #[test]
+    fn slab_dipole_correction_cancels_periodic_dipole_and_conserves_charge_all_axes() {
+        let dims = [8, 10, 12];
+        let n_total = dims[0] * dims[1] * dims[2];
+        let mut base = vec![0.0_f64; n_total];
+        for ix in 0..dims[0] {
+            for iy in 0..dims[1] {
+                for iz in 0..dims[2] {
+                    let idx = grid_idx(ix, iy, iz, dims[1], dims[2]);
+                    // Asymmetric dipole-bearing charge distribution
+                    base[idx] = ((ix as f64) - 2.3) * 0.02 + ((iy as f64) - 4.1) * 0.015
+                        - ((iz as f64) - 5.2) * 0.03;
+                }
+            }
+        }
+        let orig_sum: f64 = base.iter().sum();
+
+        for axis in 0..3 {
+            let mut rho = base.clone();
+            let raw_dip = apply_slab_dipole_correction(&mut rho, dims, axis, 0.80).unwrap();
+            assert!(
+                raw_dip.abs() > 1e-3,
+                "test fixture must carry nonzero dipole"
+            );
+            let new_sum: f64 = rho.iter().sum();
+            assert!(
+                (new_sum - orig_sum).abs() < 1e-12,
+                "axis {axis}: charge not conserved ({new_sum} vs {orig_sum})"
+            );
+            // Applying a second time MUST report identically zero remaining dipole!
+            let residual_dip = apply_slab_dipole_correction(&mut rho, dims, axis, 0.80).unwrap();
+            assert!(
+                residual_dip.abs() < 1e-12,
+                "axis {axis}: residual dipole not zero: {residual_dip}"
+            );
+        }
+    }
+
+    #[test]
+    fn tip4p_m_site_and_chain_rule_forces_match_central_finite_differences() {
+        let cell = cubic_cell(12.0);
+        // TIP4P/2005 parameters converted to Bohr (r_OH = 0.9572 A, theta = 104.52 deg, d_OM = 0.1546 A)
+        let b2a = 0.529_177_210_903;
+        let tip4p = Tip4pGeometry {
+            bond_length_bohr: 0.9572 / b2a,
+            angle_deg: 104.52,
+            om_distance_bohr: 0.1546 / b2a,
+        };
+        tip4p.validate().unwrap();
+
+        // Place O near box boundary so H1 wraps across periodic boundary!
+        let r_o = [11.8, 4.0, 5.0];
+        let r_h1 = [0.6, 5.1, 5.2]; // wrapped across x = 12 Bohr
+        let r_h2 = [11.4, 2.7, 5.3];
+
+        // Smooth periodic test potentials U_M(r) and U_Pauli(r)
+        let k = TAU / 12.0;
+        let eval_u_and_f = |r: [f64; 3], phase: f64| -> (f64, [f64; 3]) {
+            let u = (k * r[0] + phase).sin()
+                + 0.7 * (k * r[1] - 0.3).cos()
+                + 0.4 * (k * r[2] + 0.5).sin();
+            let f = [
+                -k * (k * r[0] + phase).cos(),
+                0.7 * k * (k * r[1] - 0.3).sin(),
+                -0.4 * k * (k * r[2] + 0.5).cos(),
+            ];
+            (u, f)
+        };
+
+        let r_m = tip4p.compute_m_site_bohr(&cell, r_o, r_h1, r_h2);
+        let (_, f_m) = eval_u_and_f(r_m, 0.2);
+        let (_, f_p) = eval_u_and_f(r_o, 1.1);
+        let (f_o, f_h1, f_h2) = tip4p.distribute_forces(f_m, f_p);
+
+        // Total force conservation
+        for a in 0..3 {
+            assert!(((f_o[a] + f_h1[a] + f_h2[a]) - (f_m[a] + f_p[a])).abs() < 1e-14);
+        }
+
+        // Verify all 9 Cartesian force components against central finite differences!
+        let total_energy = |ro: [f64; 3], rh1: [f64; 3], rh2: [f64; 3]| -> f64 {
+            let rm = tip4p.compute_m_site_bohr(&cell, ro, rh1, rh2);
+            eval_u_and_f(rm, 0.2).0 + eval_u_and_f(ro, 1.1).0
+        };
+        let h = 1.0e-5;
+        let analytic = [f_o, f_h1, f_h2];
+        for atom in 0..3 {
+            for axis in 0..3 {
+                let mut coords = [r_o, r_h1, r_h2];
+                coords[atom][axis] += h;
+                let ep = total_energy(coords[0], coords[1], coords[2]);
+                coords[atom][axis] -= 2.0 * h;
+                let em = total_energy(coords[0], coords[1], coords[2]);
+                let fd = -(ep - em) / (2.0 * h);
+                assert!(
+                    (analytic[atom][axis] - fd).abs() < 1e-10,
+                    "atom {atom} axis {axis}: analytic={} fd={fd}",
+                    analytic[atom][axis]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bj_dispersion_matches_central_fd_and_newtons_third_law_on_triclinic_cell() {
+        let cell = triclinic_cell();
+        let qm = vec![[1.2, 2.3, 3.1], [4.5, 1.9, 6.2]];
+        let mm = vec![[2.8, 3.7, 4.9], [7.1, 6.4, 2.0], [0.5, 8.2, 9.1]];
+        let pair = BjDispersionPair {
+            c6_ha_bohr6: 42.5,
+            r0_bohr: 4.2,
+            cutoff_bohr: 14.0,
+            shift_cutoff: true,
+        };
+
+        let (_, f_qm, f_mm) =
+            evaluate_bj_dispersion_qm_mm(&cell, &qm, &mm, |_, _| Some(pair)).unwrap();
+
+        // Exact Newton's third law
+        for axis in 0..3 {
+            let sum_qm: f64 = f_qm.iter().map(|f| f[axis]).sum();
+            let sum_mm: f64 = f_mm.iter().map(|f| f[axis]).sum();
+            assert!((sum_qm + sum_mm).abs() < 1e-14);
+        }
+
+        let h = 1.0e-5;
+        for qi in 0..qm.len() {
+            for axis in 0..3 {
+                let mut qp = qm.clone();
+                let mut qm_m = qm.clone();
+                qp[qi][axis] += h;
+                qm_m[qi][axis] -= h;
+                let (ep, _, _) =
+                    evaluate_bj_dispersion_qm_mm(&cell, &qp, &mm, |_, _| Some(pair)).unwrap();
+                let (em, _, _) =
+                    evaluate_bj_dispersion_qm_mm(&cell, &qm_m, &mm, |_, _| Some(pair)).unwrap();
+                let fd = -(ep - em) / (2.0 * h);
+                assert!(
+                    (f_qm[qi][axis] - fd).abs() < 1e-10,
+                    "QM[{qi}][{axis}]: analytic={} fd={fd}",
+                    f_qm[qi][axis]
+                );
+            }
+        }
+        for mi in 0..mm.len() {
+            for axis in 0..3 {
+                let mut mp = mm.clone();
+                let mut mm_m = mm.clone();
+                mp[mi][axis] += h;
+                mm_m[mi][axis] -= h;
+                let (ep, _, _) =
+                    evaluate_bj_dispersion_qm_mm(&cell, &qm, &mp, |_, _| Some(pair)).unwrap();
+                let (em, _, _) =
+                    evaluate_bj_dispersion_qm_mm(&cell, &qm, &mm_m, |_, _| Some(pair)).unwrap();
+                let fd = -(ep - em) / (2.0 * h);
+                assert!(
+                    (f_mm[mi][axis] - fd).abs() < 1e-10,
+                    "MM[{mi}][{axis}]: analytic={} fd={fd}",
+                    f_mm[mi][axis]
+                );
+            }
+        }
     }
 }

@@ -14,7 +14,7 @@ All DFT-CES and DFT-CES2 functionality in BAANDI is an **independent clean-room 
 | **DFT-CES Repo** | `https://github.com/SeungJay/DFT-CES` | `main` @ `08f2242106c0eb4af90c40228c1c986b27353b3e` (2026-07-03) | `README.md`, `DFT-CES_DFT/v6.3/License`, `DFT-CES_MD/v. 11Aug17/{License,grid.cpp,fix_gridforce.cpp}` (QE `.patch`/`.f90` **not read or copied** per `AGENTS.md`) | "GNU General Public License" without version or SPDX (`license: null` on GitHub API) | **No code copied or translated**; inspected to verify signs/units/CIC gridding, implemented independently in Rust |
 | **DFT-CES2 (2025) Paper** | T. Jang, S.-J. Shin, H.-K. Lim, W. A. Goddard III, H. Kim, *JACS Au* **2025**, 5(4), 2047–2058 (`doi:10.1021/jacsau.5c00176`) | Published article | Published equations, Pauli repulsion parameters, interaction partitioning | Published scientific literature | Equations & physical conventions reproduced independently |
 | **DFT-CES2 Repo** | `https://github.com/dft-ces/dft-ces2` | `main` @ `71b163934b0ba4218f7425fb406e86652504e76d` (2026-07-22) | `README.md`, `example/{qmmm_dftces2.sh,base.in.lammps}`, `lammps-2Aug2023.patch`, `tools/1-cube/cube_dip_parse.c`, `tools/3-poisson/dipc2.cpp` (QE `.patch` files **not read or copied** per `AGENTS.md`) | No `LICENSE` file (`license: null`; copyright notice only) | **No code copied or translated**; inspected to verify coupling order/Pauli/induction/bound-charge conventions, implemented independently in Rust |
-| **LAMMPS C Library API** | `https://docs.lammps.org/Library.html` (`lammps/lammps`, `library.h`) | Public C API documentation (2025.07.22 pin) | Public C API documentation only (no LAMMPS headers or code copied) | `GPL-2.0-only` | Runtime `dlopen` only (`dft-lammps`, no bundling, no linking exception; see ADR 0068 §1) |
+| **LAMMPS C Library API** | `https://docs.lammps.org/Library.html` (`lammps/lammps`, `library.h`) | Public C API documentation (`stable_30Sep2026_update1` source pin) | Public C API documentation only (no LAMMPS headers or code copied) | `GPL-2.0-only` | Runtime `dlopen` only (`dft-lammps`, no bundling, no linking exception; see ADR 0068 §1) |
 
 ### Compliance with BAANDI `AGENTS.md`
 1. **QE source rule**: No Quantum ESPRESSO source code or QE patch files (`Mod.patch`, `PP.patch`, `PW.patch`, `dft_ces.f90`, `mod.patch`, `pp.patch`, `pw.patch`, `new*.patch`) were read, cloned, transcribed, or copied.
@@ -90,9 +90,29 @@ Reproducing Lim et al. (*JCTC* 2016) and Jang et al. (*JACS Au* 2025):
 | Electron potential $V_{\mathrm{el}}$ | `Ha` ($-\phi + V_{\mathrm{Pauli}}$) | — | — | — |
 
 ### 2.4 Double-Counting-Free Energy Ledger
-To avoid double counting the QM–MM interaction energy that appears both inside the embedded QM total energy ($E_{\mathrm{ces}}^{\mathrm{QM}}$) and inside LAMMPS's `fix_modify energy yes` potential energy ($\langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle$):
+To avoid double counting the QM–MM interaction energy that appears both inside the embedded QM total energy ($E_{\mathrm{ces}}^{\mathrm{QM}}$) and inside LAMMPS's `fix_modify energy yes` potential energy ($\langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle$, which includes electrostatic, Pauli, induction, and QM–MM BJ dispersion terms):
 $$E_{\mathrm{MM}}^{\mathrm{pure}} = \langle E_{\mathrm{MM}}^{\mathrm{tot}}\rangle - \langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle,$$
-$$E_{\mathrm{tot}}^{\mathrm{CES}} = E_{\mathrm{QM}}^{\mathrm{internal}} + E_{\mathrm{ces}}^{\mathrm{QM}} + E_{\mathrm{MM}}^{\mathrm{pure}} = E_{\mathrm{QM}}^{\mathrm{emb}} + E_{\mathrm{MM}}^{\mathrm{pure}}.$$
+$$E_{\mathrm{tot}}^{\mathrm{CES}} = E_{\mathrm{QM}}^{\mathrm{internal}} + E_{\mathrm{ces}}^{\mathrm{QM}} + E_{\mathrm{MM}}^{\mathrm{pure}} + E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}} = E_{\mathrm{QM}}^{\mathrm{emb}} + E_{\mathrm{MM}}^{\mathrm{pure}} + E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}.$$
+
+### 2.5 Surface & Solvent Extensions (Full DFT-CES2 Feature Parity in Pure Rust)
+All four DFT-CES2 surface/solvent extensions from `dft-ces/dft-ces2` are implemented independently in pure Rust without requiring custom LAMMPS patches:
+
+1. **Periodic Slab Dipole Correction (`[ces.dipole_correction]`, `apply_slab_dipole_correction`)**:
+   - Reproduces the 1D charge-conserving dipole sheet cancellation (`dipc2.cpp` in `dft-ces/dft-ces2`, fixing the original $y$-axis inner-loop typo) along any crystal axis (`0`, `1`, or `2`) at fractional plane `position_frac` inside the vacuum gap.
+   - Cancels the net periodic dipole of $\rho_{\mathrm{MM}}$ to $< 10^{-12}$ while conserving total charge to $< 10^{-12}$.
+2. **TIP4P Virtual M-Site Variational Chain-Rule Forces (`[md.lammps.tip4p]`, `Tip4pGeometry`)**:
+   - Pairs rigid water oxygen (`id`) with its two bonded hydrogens (`id+1`, `id+2`, decoding 4-byte `SMALLBIG` or 8-byte `BIGBIG` LAMMPS `tagint` via `lammps_extract_setting("tagint")`).
+   - Evaluates electrostatic and 2nd-order induction potentials/gradients at the virtual M-site $\mathbf{r}_M = \mathbf{r}_O + \frac{\alpha}{2}\big((\mathbf{r}_{H_1}-\mathbf{r}_O) + (\mathbf{r}_{H_2}-\mathbf{r}_O)\big)$ (with PBC minimum-image unwrapping and $\alpha = d_{OM} / (d_{OH}\cos(\theta/2))$), evaluates Pauli repulsion at the physical oxygen nucleus $\mathbf{r}_O$, and redistributes forces variationally:
+     $$\mathbf{F}_O = \mathbf{F}_O^{\mathrm{Pauli}} + (1 - \alpha)\mathbf{F}_M, \qquad \mathbf{F}_{H_1} = \mathbf{F}_{H_2} = \frac{\alpha}{2}\mathbf{F}_M.$$
+   - Verified against central finite differences on all 9 Cartesian coordinates to $< 10^{-10}\,\mathrm{Ha/Bohr}$, and verified live inside upstream `liblammps` (`TotEng` constant to $\pm 0.04\,\mathrm{kcal/mol}$ across MD steps).
+3. **Becke–Johnson Damped $C_6$ Dispersion (`[[ces.bj_dispersion]]`, `evaluate_bj_dispersion_qm_mm`)**:
+   - Evaluates periodic QM–MM dispersion $E_{\mathrm{disp}} = -\sum_{i\in\mathrm{QM}, j\in\mathrm{MM}} C_{6,ij}/(r_{ij}^6 + R_{0,ij}^6)$ (with optional cutoff shift and DFT-CES2 default $\beta = 2.1$ scaling `BjDispersionPair::r0_from_polarizability`), returning exact analytic forces on both QM and MM atoms (verified against central FD $< 10^{-10}$ and Newton's 3rd law $< 10^{-14}$ on triclinic cells).
+4. **Outer-Loop QM Ionic Relaxation (`ces.qm_relax = true`)**:
+   - On iterations $k \ge 1$, invokes `baandi relax` under the fixed MM embedding potential before re-sampling MD, accepting partial relaxation steps when `[relax].max_steps` is reached and updating QM fractional coordinates for subsequent MD passes.
+
+### 2.6 LAMMPS Input Script Notes for Unmodified Upstream `liblammps`
+- **Ordering with `minimize`**: Place any pure-MM `minimize` command *before* `fix <id> all external pf/callback 1 1` in the LAMMPS script, because BAANDI binds the Rust callback immediately after loading the script and before issuing `run <equil_steps>` / `run <average_steps>`.
+- **Slab boundary conditions**: For 2D slab interfaces with confining $z$-walls, use `boundary p p f` and `kspace_modify slab 3.0` (matching the DFT-CES2 slab convention), and place the lower exclusion plane above the topmost QM adsorbate nucleus so MM point charges cannot collapse onto bare QM cores in pure-electrostatic DFT-CES.
 
 ---
 
@@ -105,4 +125,42 @@ $$E_{\mathrm{tot}}^{\mathrm{CES}} = E_{\mathrm{QM}}^{\mathrm{internal}} + E_{\ma
    4. BAANDI managed cache (`$XDG_CACHE_HOME/baandi/lammps/<pin>/lib/<lib>` or `~/.cache/baandi/lammps/...`).
 2. **Fail-closed semantics**: If an explicit path (tier 1, 2, or 3) fails to open or fails compatibility checks, BAANDI aborts immediately, naming the exact config source, raw/resolved paths, and failure reason — never silently falling through to a lower tier.
 3. **Output provenance**: Every run records `library_path`, `library_source`, `version`, `version_code`, and `mpi_mode` (`serial` / `mpi`) in `results.json`.
-4. **Execution vs setup**: `baandi ces input.toml` never downloads or compiles `liblammps`. On unconfigured/uncached setups it instructs the user to run `baandi setup lammps` (backed by `registry/lammps.json` and `scripts/fetch_lammps.py` with pinned versions and SHA-256 digests).
+4. **Execution vs setup**: `baandi ces input.toml` never downloads or compiles `liblammps`. On unconfigured/uncached setups it instructs the user to run `baandi setup lammps` (backed by `registry/lammps.json` and `scripts/fetch_lammps.py` with pinned upstream `stable_30Sep2026_update1` source SHA-256 `60e648992f6edf3c47e2093a1c0a0bcce42fb89b7ac4370f15ab56abc0b0eea6`, building a self-contained `liblammps` with `MOLECULE`, `KSPACE`, and `RIGID` and zero third-party shared-library dependencies).
+
+---
+
+## 4. Real `liblammps` + PseudoDojo PBE Surface-Reaction Verification
+
+To validate the complete Rust DFT-CES / DFT-CES2 stack end-to-end against a real upstream `liblammps` shared library (not only mock libraries), we benchmarked water dissociation on a 2-layer `MgO(001)` terrace slab:
+
+$$^*\mathrm{H}_2\mathrm{O}/\mathrm{MgO}(001) \longrightarrow (^*\mathrm{OH} + ^*\mathrm{H})/\mathrm{MgO}(001)$$
+
+### Setup & Provenance
+- **QM subsystem**: `MgO(001)` 2-layer `(1×1)` slab (`4 Mg + 4 O`) + adsorbed `*H2O` (reactant) or `*OH + *H` (product) in an `a = b = 4.212 Å`, `c = 15.000 Å` cell; PseudoDojo PBE norm-conserving UPFs (`Mg`, `O`, `H`), `ecutwfc = 60 Ry`, `40×40×144` FFT grid, Gamma-only (`14,049` PWs), 40 bands, `standard_threshold_ha = 1e-6`.
+- **MM subsystem**: Unmodified upstream LAMMPS **`stable_30Sep2026_update1`** (`liblammps.dylib`, `version = 2026-09-30`, `mpi_mode = serial`, loaded via Tier 4 BAANDI managed cache, `otool -L` verified zero third-party deps), `3×3×1` lateral supercell (`12.636 × 12.636 × 15.0 Å`, `supercell_factor = 9`) containing **27 explicit rigid TIP4P/2005 water molecules** (`lj/cut/tip4p/long`, `pppm/tip4p 1e-4`, `kspace_modify slab 3.0`, SHAKE, NVT 300 K, `1000` equil + `2000` avg steps, `sample_interval = 5`, `400` samples/iter).
+- **Coupling controls**: `[md.lammps.tip4p]` M-site variational forces, `[ces.dipole_correction]` (`axis = 2`, `position_frac = 0.92`, `z = 13.8 Å`), `charge_smearing_bohr = 0.5`, `mixing_beta = 0.7`, `energy_tol_ha = 2e-4`, `density_tol = 2e-2`; DFT-CES2 additionally enables 2nd-order induction, Pauli repulsion (`O`, `H`), and 6 `(Mg/O/H × MM O/H)` `[[ces.bj_dispersion]]` pairs.
+
+### Measured Results (4/4 Outer Loops Converged)
+
+| Method | State | Outer Iters | Converged | Final $\|\Delta E_{\mathrm{QM,int}}\|$ (Ha) | $E_{\mathrm{QM}}^{\mathrm{emb}}$ (Ha) | $E_{\mathrm{ces}}^{\mathrm{QM}}$ (Ha) | $E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}$ (Ha) | Wall Time |
+|---|---|---:|:---:|---:|---:|---:|---:|---:|
+| **Vacuum PBE** | `*H2O` | — | yes | — | `-321.623638` | `0.000000` | `0.000000` | `4.3 s` |
+| **Vacuum PBE** | `*OH + *H` | — | yes | — | `-321.580219` | `0.000000` | `0.000000` | `3.8 s` |
+| **DFT-CES** (`liblammps` `2026-09-30`) | `*H2O` | 6 | **yes** | `1.73e-4` | `-321.651522` | `-0.033533` | `0.000000` | `34.2 s` |
+| **DFT-CES** (`liblammps` `2026-09-30`) | `*OH + *H` | 4 | **yes** | `2.41e-6` | `-321.611480` | `-0.034313` | `0.000000` | `20.9 s` |
+| **DFT-CES2** (`liblammps` `2026-09-30`) | `*H2O` | 5 | **yes** | `7.71e-5` | `-321.616562` | `+0.006347` | `-0.050337` | `27.7 s` |
+| **DFT-CES2** (`liblammps` `2026-09-30`) | `*OH + *H` | 3 | **yes** | `1.85e-7` | `-321.591996` | `-0.012136` | `-0.035710` | `15.5 s` |
+
+### Reaction Energy Summary ($\Delta E_{\mathrm{rxn}} = E(^*\mathrm{OH}+^*\mathrm{H}) - E(^*\mathrm{H}_2\mathrm{O})$)
+
+| Environment | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (Ha) | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (eV) | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (kcal/mol) | Solvation Shift vs Vacuum (kcal/mol) | Interfacial Solvent Dipole Flip (`*H2O` → `*OH+*H`) |
+|---|---:|---:|---:|---:|---|
+| **Vacuum PBE** | `+0.043419` | `+1.181` | `+27.25` | `0.00` (ref) | — |
+| **DFT-CES** (Elec + TIP4P + `dipc2`) | `+0.040043` | `+1.090` | `+25.13` | **`-2.12`** | `+329.0` → `-111.5` |
+| **DFT-CES2** (+ Induction + Pauli + BJ disp) | `+0.024566` | `+0.668` | `+15.42` | **`-11.83`** | `+253.6` → `-412.2` |
+
+**Physical verification observations**:
+- Both DFT-CES and DFT-CES2 capture the polar-solvent stabilization of the dissociated `*OH + *H` surface ion pair relative to molecular `*H2O` on flat `MgO(001)`, accompanied by a clear sign flip in the raw interfacial water slab dipole (`+254..+329` for `*H2O` vs `-112..-412` for `*OH + *H`, cleanly cancelled in periodic DFT by `dipc2`).
+- In DFT-CES2, Pauli repulsion shifts $E_{\mathrm{ces}}^{\mathrm{QM}}$ upward relative to pure-electrostatic DFT-CES (`-0.0335 Ha` → `+0.0063 Ha` for `*H2O`), preventing unphysical QM density spill-out, while Becke–Johnson dispersion (`-0.0503 Ha` for `*H2O`, `-0.0357 Ha` for `*OH + *H`) restores short-range dispersion binding.
+- Because `e_mm_total_ha` is queried from LAMMPS's instantaneous final-step `pe` thermo value (carrying thermal bath fluctuations of the 27-water solvent at 300 K), reaction thermodynamics on the QM surface are compared via $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (with full MM free-energy differences obtained via FEP/TI in production studies, matching the published DFT-CES / DFT-CES2 methodology).
+- Interactive visual verification page: [`artifacts/dft-ces-surface-reaction-visualizer.html`](../../../artifacts/dft-ces-surface-reaction-visualizer.html).

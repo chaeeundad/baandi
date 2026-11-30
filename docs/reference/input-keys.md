@@ -52,8 +52,18 @@ DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 006
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
+| `ces.bj_dispersion` | array | - | `[]` |  |  | Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`). |
+| `ces.bj_dispersion[].c6_au` | number | Ha*Bohr^6 | required |  |  | Becke-Johnson C6 dispersion coefficient in atomic units (>= 0). |
+| `ces.bj_dispersion[].cutoff_bohr` | number | Bohr | `28.345891869386552` |  |  | Real-space cutoff radius (> 0). |
+| `ces.bj_dispersion[].mm_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of the MM partner. |
+| `ces.bj_dispersion[].qm_species` | string | - | required |  |  | QM atomic species symbol (e.g. Mg, O, C, Pt). |
+| `ces.bj_dispersion[].r0_bohr` | number | Bohr | required |  |  | Becke-Johnson damping radius R0 (> 0). |
+| `ces.bj_dispersion[].shift_cutoff` | boolean | - | `true` |  |  | Shift pair dispersion energy to zero at cutoff_bohr. |
 | `ces.charge_smearing_bohr` | number | Bohr | `0.0` |  |  | Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none). |
 | `ces.density_tol` | number | e/Bohr^3 | `0.0001` |  |  | Convergence threshold on L_inf change of mixed rho_MM grid. |
+| `ces.dipole_correction` | table | - |  |  |  | Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>. |
+| `ces.dipole_correction.axis` | integer >= 0 | index | required |  |  | Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z). |
+| `ces.dipole_correction.position_frac` | number | fractional | required |  |  | Fractional plane position in (0, 1) for the neutralizing dipole sheet. |
 | `ces.enable_induction` | boolean | - | `true` |  |  | Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode. |
 | `ces.energy_tol_ha` | number | Ha | `0.00016` |  |  | Convergence threshold on double-counting-free internal QM energy change. |
 | `ces.max_iterations` | integer >= 0 | count | `6` |  |  | Maximum outer QM<->MD self-consistency iterations. |
@@ -63,6 +73,7 @@ DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 006
 | `ces.pauli_species[].polarizability_alpha_bohr3` | number | Bohr^3 | required |  |  | Isotropic atomic polarizability alpha_b (>= 0). |
 | `ces.pauli_species[].repulsion_a_au` | number | Ha*Bohr^3 | required |  |  | Pauli repulsion amplitude a_b in atomic units (>= 0). |
 | `ces.pauli_species[].symbol` | string | - | required |  |  | Chemical element symbol (e.g. O, H). |
+| `ces.qm_relax` | boolean | - | `false` |  |  | Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1). |
 
 ## [compat]
 
@@ -176,6 +187,12 @@ Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisio
 | `md.lammps.species_types` | table (free keys) | - |  |  |  | Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability). |
 | `md.lammps.species_types.*` | string | - |  |  |  | Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type. |
 | `md.lammps.supercell_factor` | integer >= 0 | count | `1` |  |  | Supercell replication factor dividing accumulated MM densities. |
+| `md.lammps.tip4p` | table | - |  |  |  | Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split). |
+| `md.lammps.tip4p.angle_deg` | number | deg | `104.52` |  |  | TIP4P H-O-H bond angle in degrees. |
+| `md.lammps.tip4p.bond_length_bohr` | number | Bohr | `1.8088458464917874` |  |  | TIP4P O-H bond length. |
+| `md.lammps.tip4p.hydrogen_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2). |
+| `md.lammps.tip4p.om_distance_bohr` | number | Bohr | `0.29215165886714406` |  |  | TIP4P O-M virtual charge site distance. |
+| `md.lammps.tip4p.oxygen_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of TIP4P oxygen atoms. |
 | `md.lammps.units` | string (choice) | - | `"real"` | `real`, `metal`, `electron` |  | LAMMPS unit system at the BAANDI callback boundary. |
 
 ## [mixed_basis]

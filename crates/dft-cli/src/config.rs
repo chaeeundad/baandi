@@ -1531,6 +1531,37 @@ pub struct LammpsMdConfig {
     pub supercell_factor: usize,
     /// Map from 1-based LAMMPS atom type ID string (e.g. `"1"`) to chemical symbol (e.g. `"O"`).
     pub species_types: BTreeMap<String, String>,
+    /// Optional TIP4P virtual M-site geometry for rigid 4-site water models (TIP4P/2005, TIP4P-Ew).
+    pub tip4p: Option<Tip4pMdConfig>,
+}
+
+/// `[md.lammps.tip4p]` (ADR 0068): TIP4P virtual M-site parameters in Bohr / degrees.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tip4pMdConfig {
+    /// 1-based LAMMPS atom type ID of TIP4P oxygen atoms.
+    pub oxygen_type: i32,
+    /// 1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs `O+1`, `O+2`).
+    pub hydrogen_type: i32,
+    /// O–H bond length in Bohr (TIP4P/2005 default: `0.9572 A = 1.808846 Bohr`).
+    #[serde(default = "default_tip4p_bond_bohr")]
+    pub bond_length_bohr: f64,
+    /// H–O–H bond angle in degrees (default `104.52`).
+    #[serde(default = "default_tip4p_angle_deg")]
+    pub angle_deg: f64,
+    /// O–M virtual site distance in Bohr (TIP4P/2005: `0.1546 A = 0.292152 Bohr`; TIP4P-Ew: `0.125 A = 0.236216 Bohr`).
+    #[serde(default = "default_tip4p_om_bohr")]
+    pub om_distance_bohr: f64,
+}
+
+fn default_tip4p_bond_bohr() -> f64 {
+    0.9572 / 0.529_177_210_903
+}
+fn default_tip4p_angle_deg() -> f64 {
+    104.52
+}
+fn default_tip4p_om_bohr() -> f64 {
+    0.1546 / 0.529_177_210_903
 }
 
 impl Default for LammpsMdConfig {
@@ -1546,6 +1577,7 @@ impl Default for LammpsMdConfig {
             sample_interval: 1,
             supercell_factor: 1,
             species_types: BTreeMap::new(),
+            tip4p: None,
         }
     }
 }
@@ -1625,6 +1657,20 @@ impl MdConfig {
                     ));
                 }
             }
+            if let Some(t) = &lmp.tip4p {
+                if t.oxygen_type <= 0 || t.hydrogen_type <= 0 || t.oxygen_type == t.hydrogen_type {
+                    return Err(
+                        "md.lammps.tip4p oxygen_type and hydrogen_type must be distinct positive integers"
+                            .into(),
+                    );
+                }
+                let g = dft_physics::ces::Tip4pGeometry {
+                    bond_length_bohr: t.bond_length_bohr,
+                    angle_deg: t.angle_deg,
+                    om_distance_bohr: t.om_distance_bohr,
+                };
+                g.validate().map_err(|e| format!("md.lammps.tip4p: {e}"))?;
+            }
         }
         Ok(())
     }
@@ -1641,7 +1687,48 @@ pub struct CesConfig {
     pub mixing_beta: f64,
     pub charge_smearing_bohr: f64,
     pub enable_induction: bool,
+    /// Optional slab dipole correction (`dipc2`) along axis 0/1/2 at `position_frac in (0, 1)`.
+    pub dipole_correction: Option<CesDipoleCorrectionConfig>,
+    /// Optional QM–MM Becke–Johnson damped `C6` dispersion pair table (`bjdisp`).
+    pub bj_dispersion: Vec<BjDispersionPairInput>,
+    /// Optional QM ionic relaxation inside CES outer iterations (`iter >= 1`, requires `[relax]`).
+    pub qm_relax: bool,
     pub pauli_species: Vec<PauliSpeciesInput>,
+}
+
+/// `[ces.dipole_correction]` (ADR 0068): slab dipole correction sheet on `<rho_MM>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CesDipoleCorrectionConfig {
+    /// Zero-based lattice axis normal to the slab (`0 = x`, `1 = y`, `2 = z`).
+    pub axis: usize,
+    /// Fractional plane position in `(0, 1)` where the neutralizing dipole sheet is placed (e.g. `0.85`).
+    pub position_frac: f64,
+}
+
+/// One QM–MM Becke–Johnson damped `C6` dispersion pair in `[ces].bj_dispersion`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BjDispersionPairInput {
+    pub qm_species: String,
+    pub mm_type: i32,
+    /// Dispersion coefficient `C6` in atomic units (`Ha * Bohr^6`, `>= 0`).
+    pub c6_au: f64,
+    /// Becke–Johnson damping radius `R0` in Bohr (`> 0`).
+    pub r0_bohr: f64,
+    /// Real-space cutoff in Bohr (`> 0`; default `28.34589 Bohr` = `15 Angstrom`).
+    #[serde(default = "default_bj_cutoff_bohr")]
+    pub cutoff_bohr: f64,
+    /// Shift energy to zero at `cutoff_bohr` (default `true`).
+    #[serde(default = "default_true")]
+    pub shift_cutoff: bool,
+}
+
+fn default_bj_cutoff_bohr() -> f64 {
+    15.0 / 0.529_177_210_903
+}
+fn default_true() -> bool {
+    true
 }
 
 impl Default for CesConfig {
@@ -1654,6 +1741,9 @@ impl Default for CesConfig {
             mixing_beta: 1.0,
             charge_smearing_bohr: 0.0,
             enable_induction: true,
+            dipole_correction: None,
+            bj_dispersion: Vec::new(),
+            qm_relax: false,
             pauli_species: Vec::new(),
         }
     }
@@ -1717,6 +1807,36 @@ impl CesConfig {
             };
             p.validate()
                 .map_err(|e| format!("ces.pauli_species[{idx}]: {e}"))?;
+        }
+        if let Some(dc) = &self.dipole_correction {
+            if dc.axis > 2 {
+                return Err("ces.dipole_correction.axis must be 0 (x), 1 (y), or 2 (z)".into());
+            }
+            if !dc.position_frac.is_finite() || dc.position_frac <= 0.0 || dc.position_frac >= 1.0 {
+                return Err(
+                    "ces.dipole_correction.position_frac must be finite and in (0, 1)".into(),
+                );
+            }
+        }
+        for (idx, bj) in self.bj_dispersion.iter().enumerate() {
+            if bj.qm_species.trim().is_empty() {
+                return Err(format!(
+                    "ces.bj_dispersion[{idx}].qm_species must be nonempty"
+                ));
+            }
+            if bj.mm_type <= 0 {
+                return Err(format!(
+                    "ces.bj_dispersion[{idx}].mm_type must be a positive integer LAMMPS atom type"
+                ));
+            }
+            let pair = dft_physics::ces::BjDispersionPair {
+                c6_ha_bohr6: bj.c6_au,
+                r0_bohr: bj.r0_bohr,
+                cutoff_bohr: bj.cutoff_bohr,
+                shift_cutoff: bj.shift_cutoff,
+            };
+            pair.validate()
+                .map_err(|e| format!("ces.bj_dispersion[{idx}]: {e}"))?;
         }
         Ok(())
     }

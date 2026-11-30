@@ -293,6 +293,7 @@ pub(crate) fn open_candidate(
 /// Snapshot passed to the pure-Rust external force & grid-accumulation callback at each MD step.
 pub struct StepCallbackView<'a> {
     pub timestep: i64,
+    pub ids: &'a [i64],
     pub positions: &'a [[f64; 3]],
     pub charges: &'a [f64],
     pub types: &'a [i32],
@@ -439,7 +440,9 @@ impl LammpsSession {
             api: &'static RawApi,
             handle: Handle,
             fix_id_c: CString,
+            tagint_bytes: i32,
             callback: &'a mut F,
+            ids_buf: Vec<i64>,
             positions_buf: Vec<[f64; 3]>,
             forces_buf: Vec<[f64; 3]>,
             charges_buf: Vec<f64>,
@@ -451,7 +454,7 @@ impl LammpsSession {
             ptr: *mut c_void,
             timestep: i64,
             nlocal: c_int,
-            _ids: *mut c_void,
+            ids: *mut c_void,
             x: *mut *mut f64,
             fexternal: *mut *mut f64,
         ) where
@@ -467,6 +470,7 @@ impl LammpsSession {
             if n == 0 {
                 let energy = (state.callback)(StepCallbackView {
                     timestep,
+                    ids: &[],
                     positions: &[],
                     charges: &[],
                     types: &[],
@@ -485,6 +489,22 @@ impl LammpsSession {
             if x.is_null() || fexternal.is_null() {
                 state.error = Some("LAMMPS callback received NULL x or fexternal pointer".into());
                 return;
+            }
+
+            state.ids_buf.clear();
+            state.ids_buf.reserve(n);
+            if !ids.is_null() {
+                if state.tagint_bytes == 8 {
+                    // SAFETY: LAMMPS reported 8-byte `tagint` (`-DLAMMPS_BIGBIG`) and `ids` has `nlocal` elements.
+                    let slice = unsafe { std::slice::from_raw_parts(ids.cast::<i64>(), n) };
+                    state.ids_buf.extend_from_slice(slice);
+                } else {
+                    // SAFETY: Default LAMMPS `SMALLBIG` build uses 4-byte `tagint` (`int32_t`) of length `nlocal`.
+                    let slice = unsafe { std::slice::from_raw_parts(ids.cast::<i32>(), n) };
+                    state.ids_buf.extend(slice.iter().map(|&v| i64::from(v)));
+                }
+            } else {
+                state.ids_buf.extend(1..=(n as i64));
             }
 
             state.positions_buf.clear();
@@ -535,6 +555,7 @@ impl LammpsSession {
 
             let energy = (state.callback)(StepCallbackView {
                 timestep,
+                ids: &state.ids_buf,
                 positions: &state.positions_buf,
                 charges: &state.charges_buf,
                 types: &state.types_buf,
@@ -568,11 +589,14 @@ impl LammpsSession {
 
         let fix_id_c = CString::new(fix_id)
             .map_err(|_| LammpsError::Runtime("fix_id contains NUL byte".into()))?;
+        let tagint_bytes = self.extract_setting("tagint").unwrap_or(4);
         let mut state = TrampolineState {
             api: self.api,
             handle: self.handle,
             fix_id_c: fix_id_c.clone(),
+            tagint_bytes,
             callback: &mut callback,
+            ids_buf: Vec::new(),
             positions_buf: Vec::new(),
             forces_buf: Vec::new(),
             charges_buf: Vec::new(),

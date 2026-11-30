@@ -491,6 +491,112 @@
       "additionalProperties": false,
       "description": "DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068).",
       "properties": {
+        "bj_dispersion": {
+          "description": "Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "c6_au": {
+                "description": "Becke-Johnson C6 dispersion coefficient in atomic units (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Becke-Johnson C6 dispersion coefficient in atomic units (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].c6_au",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Ha*Bohr^6"
+                }
+              },
+              "cutoff_bohr": {
+                "description": "Real-space cutoff radius (> 0).",
+                "type": "number",
+                "x-baandi": {
+                  "default": 28.345891869386552,
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Real-space cutoff radius (> 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].cutoff_bohr",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Bohr"
+                }
+              },
+              "mm_type": {
+                "description": "1-based LAMMPS atom type ID of the MM partner.",
+                "type": "integer",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "1-based LAMMPS atom type ID of the MM partner.",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].mm_type",
+                  "required": true,
+                  "type": "integer",
+                  "unit": "index"
+                }
+              },
+              "qm_species": {
+                "description": "QM atomic species symbol (e.g. Mg, O, C, Pt).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "QM atomic species symbol (e.g. Mg, O, C, Pt).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].qm_species",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "r0_bohr": {
+                "description": "Becke-Johnson damping radius R0 (> 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Becke-Johnson damping radius R0 (> 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].r0_bohr",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Bohr"
+                }
+              },
+              "shift_cutoff": {
+                "description": "Shift pair dispersion energy to zero at cutoff_bohr.",
+                "type": "boolean",
+                "x-baandi": {
+                  "default": true,
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Shift pair dispersion energy to zero at cutoff_bohr.",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].shift_cutoff",
+                  "required": false,
+                  "type": "boolean",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "c6_au",
+              "mm_type",
+              "qm_species",
+              "r0_bohr"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [],
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`).",
+            "origin": "serde",
+            "path": "ces.bj_dispersion",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
         "charge_smearing_bohr": {
           "description": "Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none).",
           "type": "number",
@@ -517,6 +623,53 @@
             "required": false,
             "type": "number",
             "unit": "e/Bohr^3"
+          }
+        },
+        "dipole_correction": {
+          "additionalProperties": false,
+          "description": "Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>.",
+          "properties": {
+            "axis": {
+              "description": "Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z).",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z).",
+                "origin": "serde",
+                "path": "ces.dipole_correction.axis",
+                "required": true,
+                "type": "integer >= 0",
+                "unit": "index"
+              }
+            },
+            "position_frac": {
+              "description": "Fractional plane position in (0, 1) for the neutralizing dipole sheet.",
+              "type": "number",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Fractional plane position in (0, 1) for the neutralizing dipole sheet.",
+                "origin": "serde",
+                "path": "ces.dipole_correction.position_frac",
+                "required": true,
+                "type": "number",
+                "unit": "fractional"
+              }
+            }
+          },
+          "required": [
+            "axis",
+            "position_frac"
+          ],
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>.",
+            "origin": "serde",
+            "path": "ces.dipole_correction",
+            "required": false,
+            "type": "table",
+            "unit": "-"
           }
         },
         "enable_induction": {
@@ -659,6 +812,20 @@
             "path": "ces.pauli_species",
             "required": false,
             "type": "array",
+            "unit": "-"
+          }
+        },
+        "qm_relax": {
+          "description": "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": false,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).",
+            "origin": "serde",
+            "path": "ces.qm_relax",
+            "required": false,
+            "type": "boolean",
             "unit": "-"
           }
         }
@@ -1877,6 +2044,94 @@
                 "required": false,
                 "type": "integer >= 0",
                 "unit": "count"
+              }
+            },
+            "tip4p": {
+              "additionalProperties": false,
+              "description": "Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split).",
+              "properties": {
+                "angle_deg": {
+                  "description": "TIP4P H-O-H bond angle in degrees.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 104.52,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P H-O-H bond angle in degrees.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.angle_deg",
+                    "required": false,
+                    "type": "number",
+                    "unit": "deg"
+                  }
+                },
+                "bond_length_bohr": {
+                  "description": "TIP4P O-H bond length.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 1.8088458464917874,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P O-H bond length.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.bond_length_bohr",
+                    "required": false,
+                    "type": "number",
+                    "unit": "Bohr"
+                  }
+                },
+                "hydrogen_type": {
+                  "description": "1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2).",
+                  "type": "integer",
+                  "x-baandi": {
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2).",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.hydrogen_type",
+                    "required": true,
+                    "type": "integer",
+                    "unit": "index"
+                  }
+                },
+                "om_distance_bohr": {
+                  "description": "TIP4P O-M virtual charge site distance.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 0.29215165886714406,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P O-M virtual charge site distance.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.om_distance_bohr",
+                    "required": false,
+                    "type": "number",
+                    "unit": "Bohr"
+                  }
+                },
+                "oxygen_type": {
+                  "description": "1-based LAMMPS atom type ID of TIP4P oxygen atoms.",
+                  "type": "integer",
+                  "x-baandi": {
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "1-based LAMMPS atom type ID of TIP4P oxygen atoms.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.oxygen_type",
+                    "required": true,
+                    "type": "integer",
+                    "unit": "index"
+                  }
+                }
+              },
+              "required": [
+                "hydrogen_type",
+                "oxygen_type"
+              ],
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split).",
+                "origin": "serde",
+                "path": "md.lammps.tip4p",
+                "required": false,
+                "type": "table",
+                "unit": "-"
               }
             },
             "units": {

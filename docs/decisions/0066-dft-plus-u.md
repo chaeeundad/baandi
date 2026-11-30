@@ -58,14 +58,22 @@ by the input parser and records say `"hubbard":"none"`.
 5. **SCF.** The map becomes `(rho_in, n_in) -> (rho_out, n_out)`; `n_out` is
    recomputed from the orbitals of every map. Default mixing is **joint**:
    the occupation-matrix parameters join the Broyden vector with metric
-   weight `U_eff` (Ry), counted once across ranks. `lagged` (density-only
-   mixing, `n_in = n_out` of the previous map) stays as an A/B switch. The stop
-   rule reads the joint norm; the verification additionally requires
-   `||Delta n||_F <= sqrt(2 eps_class / U_eff,max)` (from the exact remainder).
+   weight `|U_eff|` (Ry; slice 1 rejects `U_eff < 0`, so the weight is never
+   signed and sites cannot cancel), counted once across ranks. `lagged`
+   (density-only mixing, `n_in = n_out` of the previous map) stays as an A/B
+   switch. The stop rule reads the joint norm. Verification adds two separate
+   checks, both reported with their utilization: (a) per site and spin,
+   `||Delta n^{Is}||_F <= tau_n` (1e-5 strict class, 1e-4 standard; no
+   averaging across sites or spins); (b) the aggregate Hubbard energy budget
+   `sum_I sum_s mult (|U_eff,I|/2) ||Delta n^{Is}||_F^2 <= eps_class / 2`.
    Kept-HX reuse is disabled while a Hubbard operator is active. Starting
    matrices are isotropic from the UPF shell occupation and the species
-   starting magnetization. Hubbard runs use `k_map` and `electronic_map`
-   (Gamma on the complex path); the real-Gamma driver rejects them.
+   starting magnetization. Drivers in slice 1: the reference spin/Fermi-Dirac
+   driver only (`electronic`, `electronic_map`: scalar FD, collinear fixed
+   and FD); unpolarized insulators run as collinear with zero total moment.
+   The fixed-occupation unpolarized k driver (`k_map`) and the real-Gamma
+   driver reject Hubbard inputs with a named message; native support there is
+   **deferred** to a later ticket (design 6.6).
 6. **Energy accounting.** `E = E_KS + E_U[n_out]`, `F = E - TS`; band form
    subtracts `Re Tr[V(n_in) n_out]` once and adds `E_U[n_out]`;
    Harris-Foulkes uses `E_U[n_in] + Re Tr[V(n_in)(n_out - n_in)]`; their

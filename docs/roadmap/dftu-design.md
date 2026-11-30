@@ -414,13 +414,19 @@ and are accepted only on the generality set of section 12.
 
 ### 6.6 Which drivers
 
-Hubbard runs go through `refscf::k_map` (fixed unpolarized, any k list, Gamma
-as a one-point list on the complex path) and `refscf::electronic_map` (scalar
-FD, collinear fixed and FD). One shared module `refscf::hubbard` owns the
-state (cached columns per k block, `n`, `V`, mixer block, energy terms,
-start) so both maps call the same code. The real-Gamma scalar driver
-(`refscf::map`) rejects an active Hubbard model; driver selection routes such
-inputs to the k driver. Runs without `[hubbard]` keep their dispatch and bits.
+Slice 1 (DFTU-1, as implemented in #59): Hubbard runs go through the
+reference spin/Fermi-Dirac driver only, `refscf::electronic` and
+`refscf::electronic_map` (scalar FD, collinear fixed and FD). An unpolarized
+insulator runs as collinear with `total_moment = 0`; gate item 9 checks that
+this equals the scalar FD result (<= 1e-10 Ha). One shared module
+`refscf::hubbard` owns the state (cached columns per k block, `n`, `V`, mixer
+block, energy terms, start). The fixed-occupation unpolarized k driver
+(`refscf::k_map`) and the real-Gamma scalar driver (`refscf::map`) **reject**
+an active Hubbard model with a named message (`hubbard_out::ROUTE`) that
+points to the collinear route. Native support in `k_map` is **deferred** to a
+later ticket (it needs the same `refscf::hubbard` calls; no design change);
+the real-Gamma driver stays excluded. Runs without `[hubbard]` keep their
+dispatch and bits.
 
 ## 7. Input schema `[hubbard]`
 

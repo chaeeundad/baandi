@@ -2,14 +2,19 @@ Written by: claude-dev08 (Claude Code, dev08 runner)
 
 # USPP-S1 real-dataset UPF reader sweep on dev08 (2026-12-01)
 
-This is the PR #107 sweep at commit `9f90ba1c3815f0d790dca3919f6af492c24d1513`. It was run with:
+These are the PR #107 `real_dataset_sweep` results on the same 214 real UPF files, at two commits:
+
+| run | commit | result | gate (PR #107 comment) |
+|---|---|---|---|
+| 1 | `9f90ba1c3815f0d790dca3919f6af492c24d1513` | 214 files, 0 disagreements | FAIL on coverage: no real PAW and no GBRV file accepted |
+| 2 | `f468df5e9a420eb3b26fba66a8e605106d8df4e8` | 214 files, 0 disagreements | FAIL: PSlibrary 1.0.0 PAW 11/11 ERROR (`cutoff_r` sentinel); GBRV 72/75 AGREE |
+
+Both runs used:
 
 `BAANDI_UPF_SWEEP_DIR=<dir> cargo test --release -p dft-upf --test uspp_paw_parser -- --ignored --nocapture real_dataset_sweep`
 
-using Python 3.11.17 and numpy 2.4.6. The result was `214 files, 0 disagreements`, test ok.
-The PR's gate verdict is **FAIL on coverage** (PR #107 comment): no real PAW file and no GBRV file was accepted.
-
-No UPF file is committed. Files are identified by sha256, dataset label and public file name only.
+with Python 3.11.17 and numpy 2.4.6. No UPF file is committed. Files are identified by sha256,
+dataset label and public file name only.
 
 ## Datasets
 
@@ -26,33 +31,34 @@ Not covered, because they were not available locally: the complete PSlibrary set
 
 ## Outcome counts
 
-| dataset | outcome | n |
+| dataset | run 1 (9f90ba1c) | run 2 (f468df5e) |
 |---|---|---|
-| c5-psl-paw | REJECTED gipaw | 11 |
-| c5-gbrv-uspp | REJECTED upf_version | 10 |
-| gbrv-v1.5-all | REJECTED upf_version | 65 |
-| pseudodojo-nc-sr-04 | NC | 72 |
-| qe-dist-examples | NC | 10 |
-| qe-dist-examples | USPP (accepted, AGREE) | 1 |
-| qe-dist-examples | REJECTED spin_orbit | 17 |
-| qe-dist-examples | REJECTED gipaw | 2 |
-| qe-dist-examples | REJECTED upf_version | 25 |
-| qe-dist-examples | ERROR malformed | 1 |
+| c5-psl-paw (11) | 11 REJECTED gipaw | 11 ERROR `PP_AUGMENTATION/cutoff_r: outside the mesh` |
+| c5-gbrv-uspp (10) | 10 REJECTED upf_version | 9 USPP AGREE, 1 ERROR (mg v1.4 monopole 2.12e-5) |
+| gbrv-v1.5-all (65) | 65 REJECTED upf_version | 63 USPP AGREE, 2 ERROR (mg v1.4 2.12e-5, sn v1.4 1.15e-5 monopole) |
+| pseudodojo-nc-sr-04 (72) | 72 NC | 72 NC |
+| qe-dist-examples (56) | 10 NC, 1 USPP, 17 REJECTED spin_orbit, 2 REJECTED gipaw, 25 REJECTED upf_version, 1 ERROR | 22 NC, 5 USPP, 19 REJECTED spin_orbit, 3 REJECTED section (v1 PP_PAW), 7 ERROR |
 
-## Findings
+In run 2, every accepted GBRV file has `q_with_l=false` with nqf 6, 8 or 10. The worst q_defect is
+6.14e-6. The join defect has min 6.6e-6, median 1.06e-4 and max 3.38e-3, and BAANDI and the oracle
+agree exactly on every accepted file.
 
-- **PSlibrary 1.0.0 PAW.** Every header carries `has_gipaw="true" paw_as_gipaw="true"`, so all 11 files
-  are rejected with `gipaw`. The real-data PAW checks (tail defect, `ae_core_charge` vs Z − z_valence)
-  were therefore not exercised.
-- **GBRV.** Every file is UPF v1 and is rejected with `upf_version`, so the `q_with_l=F` join-defect
-  check was not exercised.
-- **Accepted USPP.** The only one is `Au.pz-rrkjus_aewfc.UPF`: q_defect 1.67e-16, join 0, and BAANDI
-  and the oracle agree exactly.
-- **Rejection codes.** The spin-orbit and GIPAW codes match between BAANDI and the oracle in every case.
-- **Malformed NC file.** `Fe.pz-n-nc.UPF` (ld1 v5.0.99, UPF 2.0.1) is reported as malformed. Its
-  `PP_INPUTFILE` contains an unescaped `&input`, so the file is not strict XML.
+## Findings for run 2
+
+- **PSlibrary 1.0.0 PAW.** Every file has `cutoff_r="-1.0"` together with a valid `cutoff_r_index`
+  (shape `PSQ`), and every file fails with `cutoff_r: outside the mesh`. The oracle also reports a
+  tail defect of 0.63-1.38.
+- **PSlibrary 0.2 PAW** (QE examples). These fail with `PP_FULL_WFC` tail differences of about 1e-2
+  beyond r_aug.
+- **GBRV monopole.** `mg_pbe_v1.4` (2.12e-5) and `sn_pbe_v1.4` (1.15e-5) exceed the 1e-5 monopole
+  tolerance. The oracle agrees.
+- **Fixed since run 1.** `Fe.pz-n-nc` reads as NC.
+- **Remaining UPF v1 errors in QE examples.** The oracle also marks these invalid or out of scope:
+  `H_HSCV_PBE-1.0` (lmax), `Ch_PBE_TM_2pj` and the two `Cu_*US_PBE_3pj` files (unexpected closing
+  tag), and `O_PBE_TM` (PP_BETA trailing values).
 
 ## Files
 
-- `sweep-lines.txt` holds the printed line for each file, with the path replaced by `<label>/<file name>`.
-- `sweep.json` holds the same data, structured, plus the counts.
+- `sweep-lines-<commit>.txt` holds the printed line for each file, with the path replaced by
+  `<label>/<file name>`.
+- `sweep-<commit>.json` holds the same data, structured, plus the counts.

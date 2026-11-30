@@ -1,0 +1,205 @@
+{
+ "schema": "dev08 cRPA oracle record v1 (path-free)",
+ "date": "2026-11-30",
+ "machine": "dev08 (x86_64, 2 sockets)",
+ "case": "SrVO3 t2g, quick setting (workflow check, not a gate)",
+ "common_conditions": {
+  "structure": "cubic Pm-3m, a = 3.84 Angstrom; Sr (0,0,0), V (1/2,1/2,1/2), O face centres",
+  "xc": "PBE",
+  "pseudopotentials": "PseudoDojo nc-sr-04 PBE standard (not committed)",
+  "upf_sha256": {
+   "Sr": "1c3bc7a8bcda41b8d18dd308015102e6c96aedf3c90af7cfad2ef2d3087b70ef",
+   "V": "e1ee37c0003003ae9520ac934ed8d90a488b4b01e5a862c658ecfc1e47e402a2",
+   "O": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+  },
+  "ecutwfc_ry": 60,
+  "k_mesh": [
+   4,
+   4,
+   4
+  ],
+  "occupations": "Fermi-Dirac 0.0025 Ha",
+  "bands": 60,
+  "response_cutoff": "4 Ha = 8 Ry"
+ },
+ "respack": {
+  "version": "RESPACK 20240804 (official release tarball sha256 e8fd5a77c7fd0f963acf68948313ebe21d9f7023c618a1168273e3433fac4b3e; the download CGI appends one trailing newline byte, removed)",
+  "build": "CMake, GNU Fortran 13.3.0, Open MPI 5.0.8, Intel MKL 2026.1 (gf_lp64, gnu_thread)",
+  "binary_sha256": {
+   "calc_wannier": "5783c11beadc991eee0a71c2723a42925e6a893ce1e84cdbb81da3392c64e9d8",
+   "calc_chiqw": "9faff02f35031fba6137ebefae16f73aec3401965b454c1683a76352d75b8ab3",
+   "calc_w3d": "07b49ee9f9677b6c682aedaa877c8bebe3dd0b14191412744cb52fb1fef311c5",
+   "calc_j3d": "d69e128d1a407d3f16324b90d791f6fbb7a258b1b02a7f292a2cfcb34e9420a3",
+   "qe2respack.py": "c0340c19f4345d05d99485cf0c627ba2a9ed020ded188d6c120c253f32b25a98"
+  },
+  "ground_state": {
+   "code": "Quantum ESPRESSO 7.6 pw.x (8 MPI)",
+   "input": "respack-quick-qe-scf.in",
+   "input_sha256": "31cc9c3c64ab5769b25406457f32db0ee61876782a8f30868301af2ab1585685",
+   "fermi_energy_ev": 12.8034,
+   "scf_iterations": 12,
+   "pw_x_sha256": "8704b2eb75cc366bd9c7c54fda1d0b5626156c641ae47af277737eb4e17583e9"
+  },
+  "commands": [
+   "mpirun -np 8 pw.x -in respack-quick-qe-scf.in",
+   "python3 qe2respack.py <outdir>/SrVO3.save/  (Python 3.11 + numpy; README states 2.7)",
+   "mpirun -np 1 calc_wannier < input.in",
+   "mpirun -np 8 calc_chiqw < input.in",
+   "mpirun -np 1 calc_w3d < input.in  (OMP 8; multi-rank fails: stdin read on every rank)",
+   "mpirun -np 1 calc_j3d < input.in  (OMP 8)"
+  ],
+  "wannier": {
+   "input": "respack-quick-input.in",
+   "input_sha256": "90d580770acabe056d96fd87d9a3c6485ba3bc4bc4ebd8df93961291365e584d",
+   "outer_window_ev": [
+    11.0,
+    14.3
+   ],
+   "inner_window_ev": [
+    11.1,
+    13.95
+   ],
+   "t2g_bands_21_23_range_ev": [
+    11.705,
+    14.224
+   ],
+   "eg_band_24_min_ev": 13.99,
+   "initial_guess": "Gaussians d_xy, d_yz, d_zx at V, width 0.5",
+   "omega_total_bohr2": 17.921707,
+   "omega_I_bohr2": 17.906186,
+   "omega_OD_bohr2": 0.015521,
+   "centres": "all three on the V site"
+  },
+  "chiqw": {
+   "Ecut_for_eps_ry": 8.0,
+   "N_CALC_BAND": 60,
+   "flg_cRPA": 1,
+   "log_flags": "flg_cRPA_band=1, flg_cRPA_ewin=0",
+   "chi": "tetrahedron, Green_func_delt 0.1 eV (default)",
+   "first_frequency_ha": 0.0,
+   "irreducible_q": 10
+  },
+  "onsite_ev": {
+   "bare": {
+    "U": 15.56997,
+    "U_prime": 14.27424,
+    "J": 0.60141
+   },
+   "static": {
+    "U": 3.40979,
+    "U_prime": 2.24752,
+    "J": 0.55041,
+    "max_abs_im_W_diag": 0.02813
+   },
+   "hubbard_UU_static": 2.63494,
+   "hubbard_UU_bare": 14.70615
+  },
+  "followup_green_func_delt_0p01_ev": {
+   "input": "respack-quick-gfd001-input.in",
+   "input_sha256": "00c4d30be22738bd16fb33d7c882efca3c1780773f790591d4d5211f5930a431",
+   "note": "same SCF and Wannier output; chiqw Green_func_delt 0.01 eV",
+   "onsite_ev": {
+    "bare": {
+     "U": 15.56997,
+     "U_prime": 14.27424,
+     "J": 0.60141
+    },
+    "static": {
+     "U": 3.40957,
+     "U_prime": 2.24731,
+     "J": 0.5504,
+     "max_abs_im_W_diag": 0.00281
+    },
+    "hubbard_UU_static": 2.63473,
+    "hubbard_UU_bare": 14.70615
+   }
+  },
+  "walls_s": {
+   "pw_scf": 5.6,
+   "wannier": 8.6,
+   "chiqw_np8": 200.4,
+   "w3d": 24.7,
+   "j3d": 27.6
+  }
+ },
+ "baandi": {
+  "commit": "953c49f311414479d05522d59ac339a36571c92b",
+  "binary": "dft-cli release, features mpi,mkl",
+  "binary_sha256": "5327fcb39900d2deaa6c6e7b51fbb37e3f02164efe4645846b00786e7e444cfa",
+  "input": "baandi-srvo3-t2g-quick.toml",
+  "input_sha256": "c23a96b6b1c44fecbd9db88f9c770bb63166a3ef617371187f47282558185121",
+  "commands": [
+   "baandi subspace input.toml",
+   "baandi crpa input.toml"
+  ],
+  "settings": "subspace atomic-projection V t2g, band_range [21,23]; crpa scheme weighted, ecut_chi_ha 4.0, ecut_bare_ha density, bands 60, static, q0 madelung",
+  "spreads": {
+   "omega_total_bohr2": 17.921591,
+   "omega_I_bohr2": 17.906069,
+   "omega_tilde_bohr2": 0.015521,
+   "centres": "all three on the V site"
+  },
+  "np1_threads8": {
+   "bare": {
+    "U": 15.891187,
+    "U_prime": 14.601365,
+    "J": 0.609268,
+    "hubbard_UU": 15.031306
+   },
+   "static": {
+    "U": 3.53956,
+    "U_prime": 2.382038,
+    "J": 0.557534,
+    "hubbard_UU": 2.767879
+   },
+   "fermi_level_ha": 0.4705178272128256,
+   "transitions": {
+    "degenerate_limit": 85,
+    "dropped": 0,
+    "dropped_max_factor": 0.0,
+    "kept": 3680994,
+    "removed": 18336
+   },
+   "degenerate_groups_averaged": 428
+  },
+  "np8": {
+   "bare": {
+    "U": 15.891194,
+    "U_prime": 14.601372,
+    "J": 0.609269,
+    "hubbard_UU": 15.031313
+   },
+   "static": {
+    "U": 3.53957,
+    "U_prime": 2.382047,
+    "J": 0.557535,
+    "hubbard_UU": 2.767888
+   },
+   "fermi_level_ha": 0.4705180453138919,
+   "transitions": {
+    "degenerate_limit": 85,
+    "dropped": 0,
+    "dropped_max_factor": 0.0,
+    "kept": 3680994,
+    "removed": 18336
+   },
+   "degenerate_groups_averaged": 425
+  },
+  "walls_s": {
+   "np1_threads8": {
+    "subspace": 889,
+    "crpa": 2750
+   },
+   "np8": {
+    "subspace": 2385,
+    "crpa": 5297
+   }
+  }
+ },
+ "known_convention_differences": [
+  "RESPACK t2g window is slightly disentangled (t2g and e_g ranges overlap across k); BAANDI uses band_range 21-23",
+  "RESPACK chi0 uses the tetrahedron method; BAANDI Fermi-Dirac occupations",
+  "q = 0 treatment differs",
+  "bare-interaction cutoff: RESPACK manual names none; BAANDI default uses the density sphere"
+ ]
+}

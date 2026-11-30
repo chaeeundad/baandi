@@ -42,6 +42,8 @@ pub struct Accumulator {
     threads: usize,
     chi0: Chi0,
     workspaces: Vec<Workspace>,
+    /// Reused constant-weight scratch of [`Self::add`].
+    weights: Vec<f64>,
 }
 
 impl Accumulator {
@@ -87,13 +89,15 @@ impl Accumulator {
                 transitions: 0,
             },
             workspaces,
+            weights: Vec::new(),
         })
     }
 
     /// Add `pairs.cols()` transitions: `pairs[(G, j)] = rho_j(q+G)`,
     /// `delta[j] = e_occ - e_emp < 0` (Ha), `scale = 2 w_k / Omega`
     /// (spin-unpolarized; Bohr^-3), and in optical mode `slopes[j] = a_j`
-    /// with `rho_j(q) = q . a_j` (Bohr).
+    /// with `rho_j(q) = q . a_j` (Bohr). Delegates to [`Self::add_weighted`]
+    /// with the constant weight `scale` (bit-identical to the R2/R3 form).
     pub fn add(
         &mut self,
         pairs: &ComplexMatrix,
@@ -101,19 +105,52 @@ impl Accumulator {
         scale: f64,
         slopes: Option<&[[C; 3]]>,
     ) -> Result<(), ResponseError> {
-        let t = pairs.cols();
-        if pairs.rows() != self.n_g
-            || delta.len() != t
-            || self.optical != slopes.is_some()
-            || slopes.is_some_and(|s| s.len() != t)
-            || !scale.is_finite()
-            || scale <= 0.
-        {
+        if !scale.is_finite() || scale <= 0. {
             return Err(input("chi0: transition block shape"));
         }
         if delta.iter().any(|d| !d.is_finite() || *d >= 0.) {
             return Err(input(
                 "chi0: every transition needs e_occ < e_emp (insulator, D6)",
+            ));
+        }
+        let mut weights = std::mem::take(&mut self.weights);
+        weights.clear();
+        weights.resize(pairs.cols(), scale);
+        let result = self.add_weighted(pairs, delta, &weights, slopes);
+        self.weights = weights;
+        result
+    }
+
+    /// Add transitions with per-column non-negative weights (cRPA, design
+    /// `crpa-r4-design.md` 4.1): column j contributes
+    /// `weights[j] 2 D_j / (D_j^2 + w^2) rho_j rho_j^H` (`weights[j] = s_k
+    /// c_nm (f_n - f_m)`, Bohr^-3). Columns with weight exactly 0 are skipped
+    /// (no sign check); columns with weight > 0 need `delta < 0`. With
+    /// `weights[j] = scale` for every j this is the R2 accumulation bit for bit.
+    pub fn add_weighted(
+        &mut self,
+        pairs: &ComplexMatrix,
+        delta: &[f64],
+        weights: &[f64],
+        slopes: Option<&[[C; 3]]>,
+    ) -> Result<(), ResponseError> {
+        let t = pairs.cols();
+        if pairs.rows() != self.n_g
+            || delta.len() != t
+            || weights.len() != t
+            || self.optical != slopes.is_some()
+            || slopes.is_some_and(|s| s.len() != t)
+            || weights.iter().any(|w| !w.is_finite() || *w < 0.)
+        {
+            return Err(input("chi0: transition block shape"));
+        }
+        if delta
+            .iter()
+            .zip(weights)
+            .any(|(d, w)| *w > 0. && (!d.is_finite() || *d >= 0.))
+        {
+            return Err(input(
+                "chi0: every weighted transition needs e_left < e_right (D < 0)",
             ));
         }
         if t == 0 {
@@ -150,7 +187,7 @@ impl Accumulator {
                         .zip(wi.iter_mut())
                         .zip(h.iter_mut())
                     {
-                        accumulate(pairs, delta, scale, slopes, omega, body, wing, head, ws)?;
+                        accumulate(pairs, delta, weights, slopes, omega, body, wing, head, ws)?;
                     }
                     Ok(())
                 }));
@@ -166,7 +203,7 @@ impl Accumulator {
         for r in results {
             r?;
         }
-        self.chi0.transitions += t as u64;
+        self.chi0.transitions += weights.iter().filter(|w| **w > 0.).count() as u64;
         Ok(())
     }
 
@@ -205,7 +242,7 @@ impl Accumulator {
 fn accumulate(
     pairs: &ComplexMatrix,
     delta: &[f64],
-    scale: f64,
+    weights: &[f64],
     slopes: Option<&[[C; 3]]>,
     omega: f64,
     body: &mut ComplexMatrix,
@@ -215,10 +252,14 @@ fn accumulate(
 ) -> Result<(), ResponseError> {
     let t = pairs.cols();
     crate::set_columns(&mut ws.scaled, t)?;
-    let factor = |d: f64| scale * 2. * d / (d * d + omega * omega);
-    for (j, &d) in delta.iter().enumerate() {
-        let s = (-factor(d)).sqrt();
+    let factor = |scale: f64, d: f64| scale * 2. * d / (d * d + omega * omega);
+    for (j, (&d, &scale)) in delta.iter().zip(weights).enumerate() {
         let column = ws.scaled.column_mut(j);
+        if scale == 0. {
+            column.fill(C::default());
+            continue;
+        }
+        let s = (-factor(scale, d)).sqrt();
         for (q, p) in column.iter_mut().zip(pairs.column(j)) {
             *q = p * s;
         }
@@ -238,8 +279,11 @@ fn accumulate(
         *c -= p;
     }
     if let (Some(slopes), Some(head)) = (slopes, head.as_deref_mut()) {
-        for (j, (&d, a)) in delta.iter().zip(slopes).enumerate() {
-            let f = factor(d);
+        for (j, ((&d, &scale), a)) in delta.iter().zip(weights).zip(slopes).enumerate() {
+            if scale == 0. {
+                continue;
+            }
+            let f = factor(scale, d);
             for (x, row) in head.iter_mut().enumerate() {
                 for (y, h) in row.iter_mut().enumerate() {
                     *h += f * a[x] * a[y].conj();

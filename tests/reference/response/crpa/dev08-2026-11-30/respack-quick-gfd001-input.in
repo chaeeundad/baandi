@@ -1,0 +1,31 @@
+&param_wannier
+ N_wannier=3,
+ Lower_energy_window=11.0d0,
+ Upper_energy_window=14.3d0,
+ N_initial_guess=3,
+ set_inner_window=T,
+ Lower_inner_window=11.1d0,
+ Upper_inner_window=13.95d0,
+ flg_global_dos=0,
+ flg_fermisurface=0/
+ dxy 0.5d0 0.5d0 0.5d0 0.5d0
+ dyz 0.5d0 0.5d0 0.5d0 0.5d0
+ dzx 0.5d0 0.5d0 0.5d0 0.5d0
+&param_interpolation
+ N_sym_points=5/
+ 0.50d0 0.50d0 0.50d0
+ 0.00d0 0.00d0 0.00d0
+ 0.50d0 0.00d0 0.00d0
+ 0.50d0 0.50d0 0.00d0
+ 0.00d0 0.00d0 0.00d0
+&param_visualization
+ /
+&param_chiqw
+ Ecut_for_eps=8.0d0,
+ N_CALC_BAND=60,
+ MPI_num_proc_per_qcomm=8,
+ MPI_num_qcomm=1,
+ Green_func_delt=0.01d0,
+ flg_cRPA=1/
+&param_calc_int
+ calc_ifreq=1/

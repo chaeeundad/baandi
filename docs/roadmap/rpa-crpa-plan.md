@@ -7,6 +7,13 @@ projection with Loewdin, then R4b Wannier90 export/import), which leads to
 R5 cRPA. The text below is the original plan; the historical status line
 follows.
 
+Update 2026-11-29 (task R4-DESIGN): stage R4 is redefined as "localized
+subspace and cRPA" (scope decision U11 groups them): design
+[`crpa-r4-design.md`](crpa-r4-design.md), tickets R4A-PROJECTORS (close the
+R4a/R4b gaps, cRPA handoff), R4B-CRPA (the former R5, with R5b spin as its
+slice 2) and R4C-ORACLE (analytic, limit and RESPACK validation). Section R4
+below carries the new plan; section R5 points to it.
+
 Status 2026-11-26: proposal under scope decision U11 (AGENTS.md). No code before
 2026-12-01, and no stage starts before its ticket and the open decisions of
 section 7 that it depends on are answered. Implementers are Codex; Claude
@@ -152,7 +159,12 @@ directions (2.3).
   numerically for the remainder, or by the Spencer-Alavi spherical truncation
   for EXX. Both are implemented and must agree to 1 meV on the bare U of an
   isolated-band subspace (SrVO3 t2g) as the mesh grows. Choice recorded in
-  every output.
+  every output. (Amended 2026-11-29, `crpa-r4-design.md` 5.4: cRPA uses an
+  exact polyhedral mini-zone integral of the constrained head as default
+  and an equal-volume sphere as diagnostic; the 1 meV agreement is gated on
+  the analytic Gaussian-lattice fixture against the exact value, not
+  between schemes on materials, where the shape term is not a 1 meV
+  quantity at practical meshes.)
 
 ### 2.4 Frequency grids
 
@@ -260,7 +272,10 @@ scope. Every output gives both the bare V_ijkl (v) and the screened U_ijkl
 
   U_ijkl(R) = (1 / (N_q Omega)) sum_q sum_GG' rho_ij(q + G)^* W_r,GG'(q) rho_kl(q + G') e^{iq.R}
 
-rho_ij the Fourier transform of w_i^*(r) w_j(r) over the supercell; on-site
+rho_ij the Fourier transform of w_i^*(r) w_j(r) over the supercell
+(correction 2026-11-29: the conjugated factor carries the swapped pair,
+rho_ji^*, because conj(w_i^* w_j) = w_j^* w_i; normative form and the
+q.R sign in `crpa-r4-design.md` 5.2); on-site
 R = 0 first, nearest-neighbour V later. Derived quantities: Hubbard-Kanamori
 U = average U_iiii, U' = average_{i!=j} U_iijj, J = average_{i!=j} U_ijji; for full
 l shells Slater F0, F2, F4 by least squares with the residual reported
@@ -501,9 +516,65 @@ dev08 cost: Si 8x8x8, 29 irreducible q, N_G about 400, 16 w: about 6e13
 complex MAC, 15 to 30 min on 8 cores per cutoff; a four-cutoff series and
 two k meshes about 4 to 8 h per material; ABINIT comparable.
 
-### R4: projection and Wannier subspace
+### R4: localized subspace and cRPA (redefined 2026-11-29)
 
-Status 2026-11-28: **R4a and R4b implemented and internal gates verified** (`RPA-R4A-ATOMIC-PROJECTION` ADR 0059 proposed; `RPA-R4B-WANNIER90` ADR 0060 proposed): `dft_response::{subspace,wannier}`, `dft_engine::response::{subspace,wannier}`, `baandi subspace` (`atomic-projection` and `wannier90` gauge import) and `baandi wannier-export` (`.win/.eig/.amn/.mmn`, standalone B1 shells and `--nnkp`). External dev08 oracle runs (`projwfc.x`, `pw2wannier90.x`, Wannier90 3.x) documented in `tests/reference/response/r4/README.md` (pending). Next: **R5** (cRPA).
+Design: [`crpa-r4-design.md`](crpa-r4-design.md) (contracts, formulas,
+invariants, layout). Status 2026-11-29: design written; R4A-PROJECTORS
+slice 1 implemented, internal gates pass locally (handoff, Loewdin spreads,
+Fermi-Dirac windows, collinear spin, gauge-import check, real-space XSF
+functions; ADR 0059/0060 amendments), dev08 gate and oracle runs pending.
+Update 2026-11-29: R4B-CRPA slice 1 and R4C-ORACLE level 1 implemented
+(ADR 0063, Proposed): weighted chi0 (R2/R3 bit identity verified), weighted
+and band schemes with the constrained-gap guard, Wannier pair densities,
+Coulomb module, on-site V and U (static and imaginary axis), Kanamori and
+Hubbard averages, `baandi crpa`; internal gates pass on the Mac. Measured
+deviation from design 5.4: the mini-zone head converges as N_q^(-1/3); the
+default q = 0 head is the Madelung (Ewald) head (ADR 0063 item 9). dev08
+gate, Lean build, SrVO3 t2g series and RESPACK (level 2) pending.
+
+Already in the code: many-band NSCF (R1), pair densities with umklapp and
+the chi0 GEMM (R2), optical head/wings with nonlocal velocity, Cholesky of
+`1 - v^1/2 chi0 v^1/2`, full-mesh q units and first-zone images, spin
+channels and MPI level-1 work units with tree reduction (R3), Loewdin
+atomic projection with `p_mk`, WS `H(R)`, Wannier90 export/import and MV
+spreads (R4a/R4b). Missing: per-transition weights and fractional
+occupations in chi0, constraint schemes, Wannier pair densities
+`M^q_ij(G)`, a Coulomb module with the q = 0 mini-zone integral, the W_r
+contraction and tensor reductions, metallic and spin subspaces, the gauge-
+import consistency check, real-space functions, disentanglement, writers.
+
+Tickets:
+
+- **R4A-PROJECTORS** (`tickets/R4A-PROJECTORS.md`): `CorrelatedSubspace`
+  handoff for atomic projection and Wannier90 gauges; spreads for Loewdin
+  functions; Fermi-level windows and Fermi-Dirac occupations; collinear
+  spin; `.amn` consistency check at gauge import; real-space functions
+  (XSF); gauge-invariance tests; pending dev08 R4 oracle runs. Slice 2:
+  SCDM. Own MLWF minimizer: no (D2).
+- **R4B-CRPA** (`tickets/R4B-CRPA.md`, former R5): slice 1 weighted and band
+  schemes, constrained-gap guard (metals accepted only when every
+  remaining transition is gapped, e.g. SrVO3 t2g), bare and screened
+  on-site tensors at w = 0 and on the R2 grid, Kanamori and Hubbard
+  averages, full q mesh, `baandi crpa`, ADR 0063, Lean items. Slice 2:
+  disentangled scheme (Miyake et al. 2009), spin U^{ss'} (NiO), R != 0,
+  Slater fit, foreign layouts, `crpa_q_v1` checkpoint. Slice 3: q symmetry.
+- **R4C-ORACLE** (`tickets/R4C-ORACLE.md`): level 1 analytic Gaussian
+  lattice (on-site sqrt(2/pi)/s, neighbour erf form), GTO d-shell Slater
+  integrals from an independent script, single-pole screened model, exact
+  limits and Loewner order, q = 0 cubature; level 2 RESPACK on SrVO3 t2g
+  through Wannier90 + wan2respack (same gauge procedure on both sides) and
+  RESPACK-native Wannier; level 3 NiO, La2CuO4, SrVO3 full d.
+
+Gates (pre-registered in the tickets): internal limits at 1e-10 to 1e-14
+relative; analytic bare V within 1 meV at the largest mesh; vs RESPACK at
+matched Wannier functions (spreads 1 %): bare V 1 %, static U 3 %, J 5 %,
+hoppings 1 meV.
+Recommended first slice: R4A slice 1, then R4B slice 1 with R4C level 1;
+SrVO3 t2g on dev08 next; RESPACK last.
+dev08 cost: SrVO3 4x4x4 static full mesh about 1 to 2 h on 8 ranks;
+6x6x6 several hours (no q symmetry in slice 1).
+
+Status of the original R4a/R4b, 2026-11-28: **R4a and R4b implemented and internal gates verified** (`RPA-R4A-ATOMIC-PROJECTION` ADR 0059 proposed; `RPA-R4B-WANNIER90` ADR 0060 proposed): `dft_response::{subspace,wannier}`, `dft_engine::response::{subspace,wannier}`, `baandi subspace` (`atomic-projection` and `wannier90` gauge import) and `baandi wannier-export` (`.win/.eig/.amn/.mmn`, standalone B1 shells and `--nnkp`). External dev08 oracle runs (`projwfc.x`, `pw2wannier90.x`, Wannier90 3.x) documented in `tests/reference/response/r4/README.md` (pending). Next: **R5** (cRPA).
 
 R4a: atomic projection with Loewdin, band window, hoppings in real space.
 R4b: Wannier90 file export and import of gauge matrices.
@@ -519,6 +590,10 @@ window; projection populations within 1e-3.
 dev08 cost: minutes per case.
 
 ### R5: cRPA
+
+Superseded 2026-11-29: cRPA is now ticket R4B-CRPA (with R5b spin as its
+slice 2) and its validation R4C-ORACLE; see R4 above and
+`crpa-r4-design.md`. The original text stays for reference.
 
 Scope: constrained chi0 (projector default, band option), W_r, bare and
 screened U_ijkl on site (R = 0) and nearest neighbour, Kanamori and Slater
@@ -590,7 +665,9 @@ dev08 cost: as MF10.
 ## 6. Order and dependencies
 
 R1 -> R2 -> R3 (R3b optional) ; R1 -> R4a -> R4b ; R2 + R4 -> R5 -> R5b ;
-R5 + MF10 -> R6. R4a may run in parallel with R2/R3. Each stage: ticket with
+R5 + MF10 -> R6. R4a may run in parallel with R2/R3. (2026-11-29: with R4
+redefined, R4A-PROJECTORS -> R4B-CRPA slice 1 (+ R4C level 1) -> R4C
+level 2 -> R4B slice 2 -> R4C level 3; R4B + MF10 -> R6.) Each stage: ticket with
 OWNED_FILES, design ADR where a contract is new (response basis and head
 conventions in R2; checkpoint payloads in R1; cRPA conventions in R5), Codex
 implementation, `scripts/check.sh`, dev08 gates, README validation block
@@ -605,7 +682,10 @@ Recommendation: A.
 D2 Wannier functions. Options: (A) atomic projection in BAANDI plus MLWF and
 disentanglement through Wannier90 files (external program); (B) own MLWF
 minimizer in Rust; (C) link the Wannier90 library. Recommendation: A (C is
-excluded by the MIT/GPL boundary; B only on measured need).
+excluded by the MIT/GPL boundary; B only on measured need). (Note 2026-11-30:
+BAANDI is now GPL-3.0-or-later, `docs/legal/license-transition-2026-12.md`;
+"MIT" in this plan is the license when it was written; decision D2 stands
+unchanged.)
 
 D3 Oracle software on dev08. Options: (A) build Yambo, ABINIT, Wannier90 and
 RESPACK in user space (no system change) through the master session, and check

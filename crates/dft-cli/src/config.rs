@@ -74,6 +74,8 @@ pub struct Config {
     pub rpa: Option<Rpa>,
     /// R4a: atomic-orbital subspace projection (`baandi subspace`, ADR 0059).
     pub subspace: Option<Subspace>,
+    /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0063; uses `[subspace]`).
+    pub crpa: Option<Crpa>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
     /// D3-DISPERSION (ADR 0048): Grimme D3 correction evaluated once per
@@ -2508,6 +2510,52 @@ pub struct Subspace {
     pub wannier_dir: Option<PathBuf>,
     /// R4b (`method = "wannier90"`): semi-unitarity tolerance `max |U^H U - I|` (default 1e-8).
     pub gauge_tolerance: Option<f64>,
+    /// R4A-PROJECTORS (`atomic-projection`): write the real-space functions
+    /// as XSF (`subspace_wf_<i>.xsf`; default false).
+    pub write_functions: Option<bool>,
+    /// Cells on each side of the home cell in the function box (default 1).
+    pub function_margin: Option<usize>,
+    /// R4-SLICE1B (`atomic-projection`, spin-unpolarized): write the Loewdin
+    /// gauge in the Wannier90 `_u.mat` / `_u_dis.mat` layout
+    /// (`subspace_u.mat` = identity, `subspace_u_dis.mat` = U(k) over all
+    /// solved bands, zero outside the window; full f64 precision), so the
+    /// same gauge can be imported through `method = "wannier90"` (default false).
+    pub write_gauge: Option<bool>,
+}
+/// `[crpa]` (R4B-CRPA slice 1, `docs/roadmap/crpa-r4-design.md` section 7,
+/// ADR 0063): constrained RPA on-site tensors of the `[subspace]` functions.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Crpa {
+    /// "weighted" (default, c = 1 - p_n p_m) | "band" (window exclusion).
+    pub scheme: Option<String>,
+    /// Response sphere |q+G|^2/2 <= ecut_chi_ha (Ha); default `[response].ecut_chi_ha`.
+    pub ecut_chi_ha: Option<f64>,
+    /// Bare-tensor sphere: "density" (default: 4 E_cut, clipped to the
+    /// density grid), "same" (= ecut_chi_ha) or a value in Ha.
+    pub ecut_bare_ha: Option<toml::Value>,
+    /// NSCF bands (default `[subspace].bands`; must agree when both are set).
+    pub bands: Option<usize>,
+    /// "static" (default, w = 0) | "grid" (w = 0 plus the mapped Gauss-Legendre grid).
+    pub frequencies: Option<String>,
+    /// Grid nodes in "grid" mode (default 12).
+    pub frequency_points: Option<usize>,
+    /// Grid scale in Ha (default: the R2 rule from the computed spectrum).
+    pub omega0_ha: Option<f64>,
+    /// q = 0 head: "madelung" (default) | "mini-bz" | "sphere".
+    pub q0: Option<String>,
+    /// R shells beyond on-site (slice 1: 0 only).
+    pub neighbors: Option<usize>,
+    /// "auto" (slice 1: spin-unpolarized densities only).
+    pub spin: Option<String>,
+    /// Constrained-gap guard floor |D| (Ha), default 1e-6.
+    pub gap_floor_ha: Option<f64>,
+    /// Right bands per transition unit (default 32).
+    pub band_block: Option<usize>,
+    /// Occupation floor of the left band list (fraction of the channel
+    /// maximum occupation; default 1e-12, 0 = exhaustive f > 0; inactive for
+    /// fixed occupations; ADR 0063 amendment item 7).
+    pub occupation_floor: Option<f64>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

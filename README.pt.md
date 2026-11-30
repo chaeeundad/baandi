@@ -1,0 +1,630 @@
+<p align="center"><img src="docs/img/baandi-logo.webp" alt="BAANDI: Bridging Agents And Numerical Density-functional Interfaces" width="720"></p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a> · <a href="README.es.md">Español</a> · <b>Português</b></p>
+
+# BAANDI
+
+**DFT de ondas planas para pesquisa de materiais, avançando rumo à simulação multiescala em um único código.**
+
+*BAANDI* significa **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces.
+
+O BAANDI é um motor Kohn–Sham DFT experimental e de código aberto. O solver atual usa ondas planas. O programa multiescala inclui um solver conjunto de ondas planas e orbitais atômicos (planejado), solvatação implícita autoconsistente e DFT a potencial fixo (grande canônico), que já estão no main, o acoplamento eletrostático QM/MM e MLIP em desenvolvimento em um ramo de pesquisa, e interfaces explícitas com ferramentas especializadas.
+
+Pessoas, scripts e agentes de IA podem executar, observar, controlar e verificar cálculos por meio de interfaces tipadas. Veja [o que funciona hoje](#what-baandi-can-do-today) para a distinção entre fluxos de trabalho implementados e pesquisa.
+
+## Por que o BAANDI?
+
+Os fluxos de trabalho DFT convencionais executam um cálculo até o fim e devolvem uma estrutura eletrônica convergida para uma configuração atômica. Três coisas faltam nesse quadro.
+
+**A convergência não é toda a história.** Um SCF convergido não é necessariamente o estado eletrônico de menor energia. Condições iniciais diferentes podem levar a soluções autoconsistentes distintas, em particular em comportamentos magnéticos, eletrônicos ou de ordenamento de carga complexos.
+
+**Um cálculo é um processo, não uma chamada única.** Os SCF estagnam, oscilam ou divergem, e hoje o remédio habitual é encerrar o job e recomeçar à mão. O estado de um cálculo em andamento raramente pode ser observado e não pode ser alterado com segurança enquanto ele roda.
+
+**O DFT é cada vez mais um componente.** Cálculos de estrutura eletrônica alimentam dinâmica molecular, potenciais interatômicos de aprendizado de máquina, ambientes eletroquímicos, modelos de solvente e modelos em escala de contínuo, e agentes de IA começam a conduzi-los. Esses consumidores precisam de interfaces fisicamente consistentes e legíveis por máquina.
+
+O BAANDI foi projetado tendo em mente esses desafios. Seu desenvolvimento é guiado por quatro princípios.
+
+### 1. Uma base moderna de estrutura eletrônica
+
+Um motor DFT de ondas planas modular em Rust, com separação clara entre modelos físicos, algoritmos numéricos e backends computacionais. Correção, validação e reprodutibilidade têm precedência sobre a otimização prematura, e nenhuma tolerância é relaxada para fazer um teste passar.
+
+### 2. Exploração da paisagem de estados eletrônicos
+
+Ir além da suposição de que um único cálculo SCF convergido é suficiente. O BAANDI busca permitir a descoberta, a comparação e o acompanhamento de estados eletrônicos autoconsistentes distintos, inclusive soluções metaestáveis quando o modelo físico as admite. O objetivo não é garantir um mínimo global, mas tornar a paisagem de estados eletrônicos acessível e explorável de forma sistemática.
+
+### 3. Interfaces científicas prontas para multiescala
+
+O [projeto de acoplamento](docs/architecture/scientific-coupling.md) do BAANDI define como trocar estruturas, densidades, potenciais, energias e derivadas com outros métodos. A solvatação contínua e o DFT a potencial fixo (grande canônico) são as primeiras linhas implementadas (ADR 0061 e 0062, no main); o acoplamento eletrostático QM/MM e MLIP está em desenvolvimento em um ramo de pesquisa; um solver conjunto de ondas planas e orbitais atômicos continua sendo uma direção de pesquisa separada. As interfaces para QM/MM e para potenciais interatômicos de aprendizado de máquina ainda não estão no main. O BAANDI foi projetado para trabalhar com motores especializados de dinâmica molecular, aprendizado de máquina e contínuo.
+
+### 4. Um ambiente de execução observável, controlável e nativo para agentes
+
+O núcleo numérico não sabe nada sobre modelos de linguagem, redes ou protocolos de ferramentas. Em torno dele, o BAANDI está sendo construído em camadas:
+
+| Camada | Papel |
+|---|---|
+| A. Núcleo numérico | DFT de ondas planas, sem dependências de LLM, MCP ou HTTP |
+| B. Estado científico tipado | Unidades, metadados e versões de esquema em tudo o que sai do núcleo |
+| C. Controle de execução | Execução passo a passo, máquina de estados, pausa/retomada, checkpoint/reinício, fluxo de eventos, mudanças de política em pontos seguros |
+| D. Integração | Python/ASE, adaptadores MLIP, solvers numéricos externos |
+| E. Ferramentas para agentes | Um servidor MCP fino com ferramentas tipadas, cotas e um log de auditoria |
+
+Regras: a execução passo a passo e a execução em lote preservam a mesma trajetória numérica. Os controles se aplicam em fronteiras de mapa seguras e explícitas e são auditados. Só o motor decide a convergência; a verificação independente de referência vem ativada por padrão e pode ser desativada para as saídas suportadas. Estado tipado, runtime de referência, checkpoint v2, Python/ASE e MCP embutido no host existem. A demonstração histórica de autorrecuperação mostra a recuperação de orçamento do caminho legado; o runtime de referência rejeita a extensão de orçamento. As integrações MLIP/solvers externos continuam sendo projetos.
+
+## Direção técnica
+
+A implementação atual abrange:
+
+- Bases de ondas planas e operações no espaço recíproco
+- Condições de contorno periódicas e amostragem de pontos k de Monkhorst–Pack, inversão temporal e redução opcional (opt-in) por simetria espacial compatível
+- Pseudopotenciais de norma conservada (subconjunto de UPF v2)
+- Operadores hamiltonianos locais e não locais
+- Potenciais de Hartree e de troca-correlação (LDA, e PBE por meio de uma biblioteca)
+- Autossolvers de Davidson de referência, mistura de densidade Broyden/simples, verificação de ponto fixo ativada por padrão e uma auditoria de energia; um oráculo estrito, atrás de uma feature, para validação
+- Multithread determinístico (resultados idênticos para qualquer número de threads) e uma camada MPI opcional com pools de pontos k
+- Forças, tensões, relaxação iônica a célula fixa (BFGS, FIRE, L-BFGS precondicionado opt-in) e relaxação com célula variável
+- Dispersão Grimme DFT-D3 opcional por meio da biblioteca oficial simple-dftd3
+- Solvatação implícita autoconsistente (Poisson generalizado, Poisson–Boltzmann linearizado) e DFT grande canônico (potencial de eletrodo fixo)
+- Blocos de resposta e de muitos corpos: NSCF com muitas bandas, matrizes dielétricas, energia de correlação ACFDT–RPA, subespaços de orbitais localizados, troca de arquivos com Wannier90 e um RPA restrito (cRPA) experimental
+- Validação contra Quantum ESPRESSO, Yambo e ABINIT (veja os resultados abaixo), e provas em Lean 4 das identidades exatas por trás dos modelos de solvatação e grande canônico
+
+Implementado com limites documentados: Intel MKL opcional, bandas/DOS e saídas volumétricas padrão, spin/FD, forças/tensões, relaxação e runtime de referência. As direções de pesquisa/projeto incluem acoplamento eletrostático QM/MM e MLIP (Track C, ramo de pesquisa), um solver misto de ondas planas/orbitais atômicos (Track A), exploração de estados eletrônicos e backends de GPU.
+
+Os fluxos de trabalho suportados atualmente e seus limites estão indexados em docs/INDEX.md e no ADR 0047; a evidência datada mantém a implementação que a produziu.
+
+## Estado do desenvolvimento
+
+O BAANDI continua experimental e precisa de validação independente para conclusões científicas. Além do fluxo de trabalho para silício isolante, ele implementa, com validação limitada, spin colinear, ocupações de Fermi–Dirac, forças/tensões e relaxação com ocupação fixa não polarizada. O PBE com momento livre continua não qualificado e usa o fallback do oráculo estrito.
+
+Trabalho recente, de 2026-11-26 a 2026-11-30 (detalhes nas tabelas abaixo e nos ADRs vinculados):
+
+- **RPA e cRPA.** O NSCF com muitas bandas (R1, [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)), as matrizes dielétricas (R2, [ADR 0054](docs/decisions/0054-response-chi0-conventions.md)) e a energia de correlação ACFDT–RPA (R3, [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md)) foram aceitos após execuções reais de Quantum ESPRESSO, Yambo e ABINIT no dev08 (resultados abaixo). A etapa R4 acrescenta `baandi subspace` (projeção em orbitais atômicos, [ADR 0059](docs/decisions/0059-subspace-atomic-projection.md)), `baandi wannier-export` (arquivos Wannier90 e importação de gauge, [ADR 0060](docs/decisions/0060-wannier90-file-interface.md)) e `baandi crpa` (fatia 1 do RPA restrito com uma cabeça q = 0 de Madelung, [ADR 0063](docs/decisions/0063-crpa-conventions.md)); metais com ocupações de Fermi–Dirac são suportados. As comparações R4 com `projwfc.x` do QE, Wannier90 e RESPACK e as execuções de SrVO3 ainda estão em andamento, então ainda não existe nenhum número de cRPA externo.
+- **Relaxação.** O critério de parada iônico é a norma das forças atômicas e o FIRE usa unidades do ASE ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)); o limiar SCF padrão dentro de uma relaxação está vinculado à tolerância de força ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)); um L-BFGS precondicionado opt-in, `method = "precon_lbfgs"` ([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), Proposed), precisou de menos avaliações do que o BFGS na maioria dos casos de benchmark do dev08 (veja a tabela de estado). A verificação de simetria no início não rejeita mais pontos de partida atômicos simétricos truncados (clipped).
+- **Solvatação implícita e DFT grande canônico (Track B).** O programa de DFT extensível ([registro de decisões](docs/research/extensible-dft/decision-log.md)) incorporou ao main a solvatação implícita autoconsistente ([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29) e o DFT grande canônico a potencial fixo ([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30), cada um com provas em Lean 4 em `formal/` ([mapa de verificação formal](docs/research/extensible-dft/formal-verification-map.md)). O acoplamento eletrostático QM/MM, QM/MLIP subtrativo e DFT-CES (Track C) começou em um ramo de pesquisa em 2026-11-30; nada dele está no main.
+- **Usabilidade.** Um único ponto de entrada: `baandi` executa o job escolhido por `[task]` em `input.toml`, grava um fluxo `progress.jsonl` e `baandi watch` mostra um job em execução ou terminado ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). As entradas podem usar uma tabela compacta `[structure]` ou diretamente um arquivo POSCAR ou XYZ estendido. A dispersão DFT-D3 ([ADR 0048](docs/decisions/0048-dftd3-dispersion.md)) é uma feature de compilação opcional.
+- **Velocidade e generalidade.** O caminho de referência acelerado agora cobre malhas de pontos k, spin e execuções com Fermi–Dirac (pools de pontos k sob MPI, redução de k ponto a ponto com o grupo cristalino completo, forças e tensões mais rápidas, um preditor de verificação ativado por padrão); veja [docs/performance/](docs/performance/) e a tabela de estado para o efeito medido. Uma campanha com o Materials Project comparou 29 estruturas com o Quantum ESPRESSO 7.6 (resultados abaixo).
+
+Instruções de compilação, entradas de exemplo, como executar a CLI e como as comparações com o Quantum ESPRESSO são reproduzidas estão em [docs/getting-started.md](docs/getting-started.md); o mapa completo da documentação é [docs/INDEX.md](docs/INDEX.md).
+
+## Uso
+
+Compile com a toolchain Rust fixada (veja os [pré-requisitos](docs/getting-started.md)):
+
+```sh
+cargo build --release -p dft-cli   # builds target/release/baandi
+# Optional, with a configured MPI toolchain:
+# cargo build --release -p dft-cli --features mpi
+# Optional, with Intel MKL on supported Linux x86_64 hosts:
+# cargo build --release -p dft-cli --features mkl
+export PSEUDO_DIR=/absolute/path/outside/repository/pseudo
+# First obtain Si.pz-vbc.UPF as described in example 01.
+python3 examples/prepare.py 01-si-gamma-lda
+input=target/tmp/examples/01-si-gamma-lda/input.toml
+target/release/baandi validate "$input"
+target/release/baandi run "$input" --output-dir results/si
+```
+
+A execução mínima grava `results.json` (energia, autovalores, convergência e
+procedência), `density.bin` e `density.json`. Verifique o status de saída e a verificação;
+a saída 3 significa esgotamento do orçamento. Saídas existentes de execuções comuns são sobrescritas.
+O driver de produção é o Reference; o oráculo estrito é uma ferramenta de validação explícita.
+
+`baandi` é um único programa ([CLI](docs/cli.md#running-and-monitoring), ADR 0053). Em um diretório
+com `input.toml`, um `baandi` sem argumentos executa o job escolhido pela tabela `[task]` (`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`);
+os subcomandos acima continuam como aliases. Todo job grava `progress.jsonl`, e
+`baandi watch [DIR]` mostra seu estado ao vivo ou final (`--plain` para uma visão em texto).
+A estrutura pode ser dada como `[system]`, como uma tabela compacta `[structure]`, ou como um
+arquivo POSCAR ou XYZ estendido lido pelo executável (`[structure] file = "POSCAR"`, exemplo 15).
+
+Forneça arquivos NC UPF v2 correspondentes da [biblioteca do QE](https://www.quantum-espresso.org/pseudopotentials/)
+ou do [PseudoDojo](https://www.pseudo-dojo.org/); cada tutorial indica seu arquivo e seus limites.
+Nenhum pseudopotencial é distribuído. `PSEUDO_DIR` é usado pelo auxiliar de
+preparação, não pela CLI: os caminhos no TOML são explícitos e não expandem variáveis de ambiente.
+Veja [suporte a UPF](docs/upf-support.md), [MPI](docs/wiki/mpi.md) e [configuração do MKL](docs/howto-mkl.md).
+
+| Exemplo | Fluxo de trabalho |
+| --- | --- |
+| [01-si-gamma-lda](examples/01-si-gamma-lda/) | Energia e autovalores de Si em Gamma com LDA |
+| [02-si-kmesh](examples/02-si-kmesh/) | Malha de Monkhorst–Pack de Si com simetria |
+| [03-si-pbe](examples/03-si-pbe/) | Si com PBE e NLCC |
+| [04-bands-dos](examples/04-bands-dos/) | Caminho de bandas e densidade de estados |
+| [05-al-metal-fd](examples/05-al-metal-fd/) | Al metálico com ocupações de Fermi–Dirac |
+| [06-fe-spin](examples/06-fe-spin/) | Fe com spin colinear e momento fixo |
+| [07-forces-relax](examples/07-forces-relax/) | Forças, tensões e relaxação iônica de Si8 deslocado |
+| [08-cell-relax](examples/08-cell-relax/) | Relaxação de Si com célula variável |
+| [09-checkpoint-restart](examples/09-checkpoint-restart/) | Checkpoint em fronteira de mapa e reinício |
+| [10-observe](examples/10-observe/) | Observar o fluxo de eventos do SCF |
+| [11-python](examples/11-python/) | Lote em Python, forças e API passo a passo |
+| [12-mpi](examples/12-mpi/) | MPI com a mesma entrada de Si |
+| [13-strict-oracle](examples/13-strict-oracle/) | Oráculo estrito para validação |
+| [14-structure-file](examples/14-structure-file/) | De arquivo de estrutura ou id do Materials Project para entrada (`baandi-convert`) |
+| [15-poscar-input](examples/15-poscar-input/) | POSCAR lido pelo executável, dinâmica seletiva como restrições de relaxação |
+
+Cada [exemplo](examples/README.md) inclui comandos, interpretação da saída e
+uma estimativa não medida do tempo de execução em um laptop. As entradas são validadas com UPFs sintéticos
+na CI; a convergência e a precisão para materiais exigem verificações separadas.
+[Python](examples/11-python/) usa o binding `baandi-py`; [MCP](crates/baandi-mcp/README.md)
+é um adaptador de ferramentas embutido no host, sem executável independente que carregue entradas.
+Leia mais em [primeiros passos](docs/getting-started.md), [CLI](docs/cli.md) e [guias do usuário](docs/user/).
+
+<!-- translated-status:begin -->
+
+<a id="what-baandi-can-do-today"></a>
+## O que o BAANDI pode fazer hoje
+
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-11-30 a partir do commit base 138de0c4; se os números ou o texto divergirem, o README.md em inglês prevalece.
+
+Estado em 2026-11-30, escrito para quem executa cálculos. Fonte: `docs/feature-status.json` (esta seção é gerada por `scripts/make_readme_figures.py`).
+
+**Você pode usá-lo hoje para:** Energia total, autovalores e densidade eletrônica de sistemas periódicos isolantes com LDA ou PBE, em Gamma ou em uma malha k. Execuções reprodutíveis: os arquivos de resultado trazem hashes, opções e a auditoria de energia. Relaxação iônica a célula fixa de sistemas não polarizados com ocupação fixa, incluindo um otimizador L-BFGS precondicionado opt-in. Execuções com solvente implícito e a potencial fixo (grande canônico) nos setores PBE/LDA não polarizados suportados. Fluxos de trabalho de resposta experimentais: NSCF com muitas bandas, constantes dielétricas e energias de correlação RPA nas configurações testadas, e projeção em orbitais localizados, com troca de arquivos com o Wannier90.
+
+**Ainda não disponível:** Precisão validada para materiais magnéticos e metálicos; DFT+U para óxidos de metais de transição correlacionados; os valores U/J do cRPA são experimentais e ainda não foram comparados com outro código. As opções de spin, NLCC e Fermi-Dirac têm validação limitada, abaixo. Relaxação com spin polarizado ou a temperatura finita na CLI, forças DFT+U, dinâmica molecular, fônons e funcionais híbridos.
+
+**Velocidade:** As afirmações atuais de tempo usam as tabelas datadas do mesmo modelo e o protocolo de condições equiparadas em docs/performance/comparison-rules.md e docs/performance/qe-vs-baandi-current.md. O repasse de 2026-11-05 descreve implementações anteriores e não é o desempenho atual do driver de referência. Os caminhos Real-Gamma e MPI estão implementados. Último instantâneo no dev08 com MPI 8 ranks contra QE MPI 8 ranks, uma execução cada (2026-11-26, [registro de tentativas](docs/performance/attempts-ledger.md)): tempo de parede do BAANDI sobre o do QE 1.06x (si64) e 1.09x (si128) com a verificação desativada, 1.49x e 1.40x com a verificação ativada; a meta é 0.90x com a verificação desativada.
+
+### Funciona hoje
+
+| Área | Funcionalidade | Notas |
+|---|---|---|
+| Física | DFT de Kohn-Sham com ondas planas | DFT de Kohn–Sham periódico de ondas planas NC; setores não polarizados e colineares suportados, com limites de ocupação/XC documentados. |
+| Física | LDA (Perdew-Zunger) e PBE (GGA) | O PBE vem da biblioteca xcx; testado contra o QE com o mesmo pseudopotencial. |
+| Física | Isolantes com ocupações fixas | Ocupações fixas exigem um gap de banda amostrado. Use a opção separada de Fermi-Dirac para ocupações parciais. |
+| Pontos k | Gamma, grades de Monkhorst-Pack (deslocadas ou não), listas k explícitas | Inversão temporal e redução opt-in por simetria cristalina; somente operações que preservam o modelo, a malha e a grade FFT. [Evidência](tests/reference/symmetry/evidence.json). |
+| SCF | Mistura de densidade Broyden/simples e Davidson de referência | Mistura de densidade Broyden/simples e Davidson de referência; beta 0.7/histórico 8, limiar 5e-9 Ha e verificação ativada por padrão. O StrictOracle é uma rota de validação explícita e o fallback temporário G4D. O padrão verificado não tem certificação estrita. Desde 2026-11-29 a etapa de verificação usa por padrão um preditor de resposta (GV1; A/B no dev08: tentativas de verificação falhas 10 -> 2, razão mediana do tempo de parede 0.986). |
+| Entrada | Um arquivo TOML; unidades (Ha, Ry, eV, Angstrom, Bohr, ...) e expressões como 1/4 ou 5.43/2 Angstrom | Entradas erradas são rejeitadas com o caminho da chave do problema. |
+| Saída | results.json (energias, autovalores, histórico de convergência, procedência) e a densidade eletrônica (binário + metadados) | Toda execução registra os hashes da entrada e dos pseudopotenciais. |
+| Velocidade | Orçamento de threads e determinismo | Orçamento de threads via [scf] threads = N (padrão 1); o determinismo no mesmo build/backend é verificado separadamente da precisão por número de ranks MPI. O trabalho de referência com k/spin/FD é distribuído sob MPI. |
+| Validação | Concorda com o Quantum ESPRESSO 7.6 em silício (energias, autovalores, grades k, PBE) | Veja os resultados de validação abaixo. Até agora, uma célula e um pseudopotencial. |
+| Saída | Estruturas de bandas e densidade de estados (CSV, figura SVG, arquivos no estilo QE/VASP) | Subcomandos `bands` e `dos`: CSV, SVG, arquivos no estilo QE e VASP. Cálculo não autoconsistente com densidade fixa; verificado pelos testes do repositório. |
+| Saída | Densidade eletrônica, ELF e potenciais como arquivos cube, XSF, CHGCAR e VTK | Escritores cube, XSF, CHGCAR e VTK; abrem no VESTA, VMD, ParaView e visualizadores semelhantes. Verificados contra as especificações de formato nos testes. |
+| Robustez | Convergência de referência e recuperação histórica com bandas de reserva | A convergência de referência usa seu cronograma de variação de Ritz do Davidson, mistura de Broyden e verificação independente. A recuperação histórica com bandas de reserva é evidência do oráculo; não é uma receita de ajuste para produção. |
+| Usabilidade | Verificação prévia da entrada: elemento versus pseudopotencial, configurações do SCF, resumo em linguagem simples do que será calculado | `validate` verifica elemento versus pseudopotencial e as configurações do SCF e imprime um resumo em linguagem simples; nenhum SCF é executado. |
+| Velocidade | Backend opcional Intel MKL para FFT e produtos de matrizes, escolhido em tempo de compilação | O backend opcional Intel MKL para FFT/matrizes está implementado atrás de uma feature de compilação; o build padrão é Rust puro. Veja as tabelas datadas do mesmo modelo no dev08 para medições de ponta a ponta e seus limites. |
+| Velocidade | RMM de referência opt-in, escada de referência e precondicionamento simples/TF | O RMM de referência e a escada de referência continuam como algoritmos opt-in isolados; o precondicionamento de referência é simples ou TF. Os ramos de rollback de referência adotados e os experimentos rejeitados foram retirados sob D3; as escolhas mantidas estão listadas no manifesto atual de chaves. |
+| Runtime | Runtime de referência, checkpoint v2, Python/ASE e MCP embutido no host | Stepper/runtime de referência, CLI observada e supervisionada, checkpoint v2, execução passo a passo em Python e MCP embutido no host estão implementados com limites documentados. A evidência de recuperação de orçamento legada continua histórica; a recuperação por extensão de orçamento no caminho de referência não é suportada. O núcleo numérico não tem dependência de LLM/rede. |
+| Entrada | Registro offline de pseudopotenciais com verificações de licença e SHA-256 | Subcomandos `pseudo`; arquivos de pseudopotencial nunca são distribuídos no repositório. |
+| Física | Ocupações de Fermi-Dirac e potencial químico | Ocupações de Fermi–Dirac e potencial químico para os modelos não polarizados/colineares suportados, com validação limitada e verificações de bandas vazias. Os steppers eletrônicos de referência com cutoff fixo suportam checkpoint v2 exato; importações a quente e o reinício FD legado v1 continuam indisponíveis. O PBE com momento livre usa o fallback do oráculo G4D. Oráculos sintéticos analíticos e uma execução de fumaça com Al; sem comparação de metais com o QE. [Evidência](tests/reference/occupations/summary.json). |
+| Física | Spin colinear com números fixos de elétrons up/down | LDA-PW e PBE; oráculos sintéticos analíticos e de momento zero. Nenhum estado fundamental de material magnético validado; não colinear e spin-órbita continuam indisponíveis. [Evidência](crates/dft-engine/tests/collinear-evidence.json). |
+| Física | Dispersão Grimme DFT-D3 (amortecimento BJ e zero) | Build opcional (`--features dftd3`) que carrega a biblioteca oficial simple-dftd3 1.7.0 em tempo de execução; somada à energia, forças, tensões e relaxação após o SCF. Concorda com o programa s-dftd3 até 1e-16 Ha e com diferenças finitas até 1e-10 Ha/Bohr; comparação com vdw_corr='dft-d3' do QE pendente. [ADR](docs/decisions/0048-dftd3-dispersion.md). |
+| Física | Correção não linear de caroço e suporte a arquivos NC do PseudoDojo | Verificações independentes de cabeçalho e oráculos NLCC sintéticos; testes de fumaça de Si/MgO em bulk, comparação com o QE pendente. Os conjuntos de dados continuam não qualificados; ultrassuaves e PAW indisponíveis. [Evidência](tests/reference/datasets/p13c-status.json). |
+| Física | Forças atômicas | NC LDA/PBE, NLCC, spin fixo e Fermi-Dirac, a partir de um estado padrão verificado (padrão) ou de um estado estrito certificado; diferenças finitas de energia e verificações escalares independentes. Forças DFT+U não suportadas; comparação com o QE pendente. [Evidência](tests/reference/forces/manifest.json). |
+| Física | Simetria de grupo espacial (redução de pontos k, simetrização da densidade) | Redução de pontos k e simetrização da densidade opt-in; verificações completa/reduzida, de spin e de temperatura finita. Trocas de spin magnéticas não suportadas; comparação com o QE pendente. [Evidência](tests/reference/symmetry/evidence.json). |
+| Resposta | NSCF com muitas bandas, resposta dielétrica e energia de correlação ACFDT–RPA | Fluxos de trabalho experimentais `nscf`, `dielectric` e `rpa`. As [comparações R1–R3](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy) valem para as configurações e convenções testadas. |
+| Orbitais localizados | Projeção em orbitais atômicos e troca de arquivos com Wannier90 | `subspace` projeta estados de ondas planas em orbitais localizados e exporta hoppings no espaço real. `wannier-export` grava entradas para o programa externo Wannier90, cujo gauge pode ser lido por `subspace`. Metais com Fermi-Dirac e spin colinear são suportados; uma janela de bandas que divide um grupo degenerado é rejeitada. A [comparação externa](tests/reference/response/r4/README.md) está pendente. |
+| Eletrostática | Solvatação implícita contínua autoconsistente (Poisson generalizado, Poisson-Boltzmann linearizado) | Entrada opcional `[solvation]`, aceita no [ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md) e incorporada ao main em 2026-11-29. Energia, forças e tensões incluem os termos de solvatação; sem `[solvation]` os resultados são bit a bit idênticos aos do caminho puro de ondas planas. Rejeitada nos caminhos do oráculo estrito e nos caminhos legados de spin/T finita. Verificada em uma molécula de água PBE do PseudoDojo contra diferenças finitas (erro de força 2.8e-8 Ha/Bohr) e com 24 provas em Lean 4 das identidades exatas; ainda sem comparação com outro código de solvatação nem com experimentos. [Relatório](docs/research/extensible-dft/gate4-scf-report.md). |
+| Eletrostática | DFT grande canônico (potencial de eletrodo fixo) em solvente implícito | Potencial químico fixo opcional em `[occupations]` para células carregadas em um solvente de Poisson-Boltzmann linearizado (kappa > 0 obrigatório), [ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), incorporado ao main em 2026-11-30. Verificado com uma varredura de O2 com pseudopotencial real em água LPB (varredura monotônica em mu, erro da relação de Maxwell 1.4e-9 e) e 59 enunciados em Lean 4 com axiomas verificados. Não validado contra experimentos nem contra outro código; os caminhos de momento livre e do oráculo estrito são rejeitados. [Relatório](docs/research/extensible-dft/gate4-gcdft-report.md). |
+| Velocidade | Caminho de referência distribuído com MPI | O MPI está implementado atrás de uma feature de compilação; seu caminho de referência distribuído é validado sob gates documentados. Os pools de pontos k vêm ativados por padrão (`auto`, 2026-11-27; dev08 MPI 8 ranks: tempo de parede GeTe -11 %, B12 -6 %, IrI3 neutro; pico de memória -17 a -25 %). GPU continua sendo um tema de projeto sem implementação. |
+| SCF | Perfil de convergência padrão com verificação de ponto fixo | O driver de referência é o único caminho padrão de produção, com verificação independente (ADR 0047). O StrictOracle permanece para validação explícita e para a exceção G4D. Os números do P17A continuam como evidência histórica, não verificada, do perfil legado. |
+| Física | Tensões e pressão | Derivadas de deformação NC com base congelada a partir de um estado padrão verificado (padrão; as entradas de tensão usam por padrão 5e-11 Ha, provisório) ou de um estado estrito; verificação de deformação com o ASE e estimativa de Pulay separada; tensões reais de materiais Si/MgO inconclusivas; comparação com o QE pendente. [Evidência](tests/reference/stress/validation.json). |
+| Física | Relaxação iônica a célula fixa | BFGS (padrão), FIRE e restrições cartesianas com SCF de referência e sementes a quente ao vivo; o critério de parada é a norma das forças atômicas ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) e o limiar SCF padrão está vinculado à tolerância de força ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). `method = "precon_lbfgs"` opt-in (L-BFGS precondicionado com uma hessiana-modelo baseada no grafo de ligações, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), estado Proposed): nas execuções no dev08 de 2026-11-29 precisou de 0.23-0.67x as avaliações do BFGS nativo para chegar a 0.02 eV/A nas variantes de Si8, Si8AlP, uma molécula de água e células de 63 átomos de Si:Al/P com vacância, e da mesma contagem em MgO8 perturbado (rattled); o tempo de parede acompanhou a contagem de avaliações, exceto em MgO8 (um núcleo por execução; 4 threads por execução para as células de 63 átomos). É um conjunto pequeno de casos e não é uma afirmação geral de aceleração. A retomada do otimizador restaura o estado do otimizador, mas não tem a semente de orbitais de referência e registra um fallback para um novo início atômico. A relaxação com spin/FD na CLI continua indisponível. MgO apenas em Gamma não é qualificação de bulk; comparação com o QE pendente. [Evidência](tests/reference/relaxation/manifest.json); [execuções do L-BFGS precondicionado](tests/reference/relax-precon/dev08-2026-11-29/). |
+| Física | Relaxação de célula | A relaxação com célula variável usa o driver de referência com suporte Miller/FFT congelado e uma reconstrução final no cutoff nominal. A evidência histórica sintética/isotrópica de Si/MgO com reconstrução e polimento mantém seu driver original; o gen19 relata diferença de rede referência/legado de 6.3e-8 Bohr e diferença de pressão de 2.3e-9 Ha/Bohr^3. A simetria de tensor completo em malha deslocada e a convergência em cutoff continuam não estabelecidas. Comparação com o QE pendente. [Evidência histórica](tests/reference/relaxation/cell/validation.json); [repasse do gen19 e limites](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
+
+### Em construção agora
+
+| Área | Funcionalidade | Notas |
+|---|---|---|
+| Usabilidade | Importadores de estrutura e de entrada, consulta ao Materials Project, download de pseudopotenciais com verificações de licença e hash, uma CLI guiada ou em estilo de linguagem natural | `baandi-convert` (lado da estação de trabalho, verificado com ASE) transforma um arquivo de estrutura ou um id do Materials Project em uma entrada ([exemplo 14](examples/14-structure-file/)); um único ponto de entrada `baandi` executa o job escolhido por `[task]` em `input.toml` ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). O executável lê nativamente uma tabela compacta `[structure]` e arquivos POSCAR ou XYZ estendido, com dinâmica seletiva como restrições de relaxação ([exemplo 15](examples/15-poscar-input/)); todo job grava um fluxo `progress.jsonl` que `baandi watch` mostra ao vivo. O download de pseudopotenciais e uma CLI guiada ou em linguagem natural ainda estão em projeto. |
+| Infraestrutura | Suíte geral de benchmark e robustez (não apenas silício) | Usada para julgar velocidade e valores padrão em muitas formas de célula, números de bandas e pseudopotenciais. |
+| Resposta | Parâmetros de interação blindada do cRPA | Fluxo de trabalho experimental `crpa`, fatia 1 ([ADR 0063](docs/decisions/0063-crpa-conventions.md)): chi0 restrito (ponderado, por bandas ou nenhum), cabeça de Madelung em q = 0 por padrão, tensores U/V nus e blindados com reduções de Kanamori e de Hubbard, em subespaços de orbitais atômicos ou do Wannier90 tanto para isolantes como para metais com Fermi-Dirac. Verificado apenas contra oráculos analíticos e internos ([evidência do cRPA](tests/reference/response/crpa/README.md)); a comparação com o RESPACK e as execuções de SrVO3 estão pendentes. Ainda não utilizável como U/J validado para DFT+U. Veja o [roteiro de RPA/cRPA](docs/roadmap/rpa-crpa-plan.md). |
+| Multiescala | Acoplamento eletrostático QM/MM, QM/MLIP subtrativo e DFT-CES (Track C) | Entrada aprovada em 2026-11-30 após a Phase B2 ([decisão D-019](docs/research/extensible-dft/decision-log.md)); o desenvolvimento ocorre no ramo de pesquisa `research/track-c-qmmm-mlip-ces`, nada dele está no main. A base mista de ondas planas/orbitais atômicos (Track A) vem depois do Track C. |
+
+### Planejado, ainda não disponível
+
+| Área | Funcionalidade | Notas |
+|---|---|---|
+| Física | DFT+U, meta-GGA, funcionais híbridos | O roteiro e os oráculos de validação estão em docs/research/xc-and-manybody-roadmap.md. |
+| Método | Exploração da paisagem de estados eletrônicos: várias soluções autoconsistentes, comparação de estados, acompanhamento de ramos | Projeto em docs/roadmap/esle.md; começa depois que a base estiver completa. |
+| Conjuntos de base | Solver misto de ondas planas e orbitais atômicos (PW+AO) | O solver variacional conjunto está [planejado](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28). A projeção em orbitais atômicos funciona sobre soluções de ondas planas; ela não muda a base do SCF. |
+| Método | Ambientes externos e acoplamento multiescala | A solvatação implícita e o DFT a potencial fixo estão no main (veja acima). Embedding eletrostático, QM/MM, acoplamento MLIP, solvente explícito e campos externos além deles são [direções de projeto](docs/architecture/scientific-coupling.md). |
+| Velocidade | Backends de GPU | GPU continua sendo um tema de projeto sem implementação. |
+| Física | Dinâmica molecular e fônons | Planejado; ainda não disponível. |
+
+<!-- translated-status:end -->
+
+<!-- translated-validation:begin -->
+
+## Resultados de validação
+
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-11-30 a partir do commit base 138de0c4; se os números ou o texto divergirem, o README.md em inglês prevalece.
+
+Gerado por `scripts/make_readme_figures.py` a partir da evidência armazenada em `tests/reference` e do relatório colinear vinculado (não editar à mão). Referência: Quantum ESPRESSO 7.6 executado em um servidor remoto (veja o [registro de validação](docs/validation.md)). A tabela do QE armazenada e a varredura de cutoff foram produzidas pelo driver legado histórico, não pelo driver de referência atual. A comparação com o QE abaixo cobre uma célula (Si diamante) e um pseudopotencial de procedência não verificada; não é uma afirmação sobre a precisão geral para materiais.
+
+![Energia total versus cutoff](docs/img/cutoff-scan.svg)
+
+| Verificação (Si, 30 Ry, mesmo pseudopotencial nos dois códigos) | pontos k | iterações do QE | diferença de energia (Ha/átomo) | maior diferença de autovalor (Ha) | tolerância (energia / autovalor) | estado |
+|---|---|---|---|---|---|---|
+| LDA somente Gamma | 1 | 11 | 1.28e-06 | 1.27e-06 | 1e-4 / 1e-3 | aprovado |
+| LDA 2x2x2 | 8 | 9 | 1.28e-06 | 1.99e-06 | 1e-4 / 1e-3 | aprovado |
+| LDA 2x2x2, deslocada | 4 | 9 | 1.28e-06 | 1.77e-06 | 1e-4 / 1e-3 | aprovado |
+| LDA 4x4x4, deslocada | 32 | 8 | 1.28e-06 | 2.10e-06 | 1e-4 / 1e-3 | aprovado |
+| PBE Gamma (override) | 1 | 12 | 1.70e-06 | 1.27e-06 | 1e-4 / 1e-3 | aprovado |
+| PBE 2x2x2, deslocada (override) | 4 | 9 | 1.69e-06 | 1.82e-06 | 1e-4 / 1e-3 | aprovado |
+
+![Comparação de pontos k](docs/img/kpoint-comparison.svg)
+
+Varredura de cutoff: 7 cutoffs de 20 a 80 Ry; a diferença de energia em relação ao QE é a mesma em todos os cutoffs (2.54 a 2.57 micro-Ha por célula), um deslocamento constante explicado pela convenção da integral do potencial local em G=0 (registro de validação R4). As evidências 4x4x4 e PBE são resumos em texto repassados; as demais execuções LDA são saídas completas com hash verificado. As linhas PBE usam o override `input_dft = 'pbe'` do QE sobre o pseudopotencial LDA: um teste de consistência entre códigos da implementação PBE, não um resultado PBE fisicamente significativo para esse pseudopotencial.
+
+### Spin colinear: números fixos de elétrons up/down
+
+Verificações sintéticas LDA-PW e PBE: 23 cálculos com momento zero reproduzem o motor não polarizado com diferença máxima de energia de 6.66e-15 Ha e distância de densidade de 6.04e-14 Bohr^-3/2. O 1 caso restante dá a mesma rejeição por não ser isolante. Fórmulas analíticas independentes de troca/PW92 dão erro máximo de energia de 7.08e-15 Ha/elétron; os potenciais por diferenças finitas diferem no máximo em 1.39e-11 Ha. Isso testa populações de spin fixas, não o estado fundamental de um material magnético nem a concordância com o QE. [`crates/dft-engine/tests/collinear-evidence.json`](crates/dft-engine/tests/collinear-evidence.json).
+
+### Correção não linear de caroço e arquivos do PseudoDojo
+
+Leitores de cabeçalho em Rust e em Python independentes concordam para 5 arquivos (O, Ni, Al, Mg, Si). Identidade de cabeçalho não é qualificação do conjunto de dados. [`tests/reference/datasets/pseudodojo-headers.json`](tests/reference/datasets/pseudodojo-headers.json).
+
+Transformadas sintéticas de caroço gaussiano concordam com a fórmula analítica com erro relativo de 8.33e-16; potenciais XC localizados concordam com diferenças finitas até 7.25e-12 Ha. A verificação posterior da derivada com piso de densidade tem erro máximo de 2.23e-10 Ha Bohr^3. [`tests/reference/datasets/p13c-status.json`](tests/reference/datasets/p13c-status.json); [`tests/reference/materials/verification.json`](tests/reference/materials/verification.json).
+
+Limites: transladar a célula PBE sintética muda a energia em 3.08e-06 Ha na grade grossa (falha no limite de 1e-07 Ha), caindo para 5.17e-09 Ha com refinamento da grade. As execuções de átomos isolados armazenadas incluem falhas; todos os conjuntos de dados continuam não qualificados quanto a transferibilidade, estados fantasmas e convergência em cutoff. A persistência de checkpoint com NLCC não está disponível no escopo legado histórico v1; isso não é uma restrição geral ao caminho de referência v2. As derivadas validadas de força/tensão NC são relatadas abaixo.
+
+### Execuções de materiais reais em bulk: Si e MgO
+
+Cálculos PBE com arquivos externos do PseudoDojo, densidade inicial uniforme positiva. São verificações de cálculos bem-sucedidos, não uma referência independente de precisão; comparação com o QE pendente para Si e MgO. [`tests/reference/materials/results.json`](tests/reference/materials/results.json).
+
+| Caso | Cutoff (Ha) | Iterações SCF | Energia total (Ha/célula) | Erro no número de elétrons | Gap indireto (Ha) |
+|---|---:|---:|---:|---:|---:|
+| si-20 | 20 | 15 | -8.462317836906 | 5.86e-14 | 0.043357 |
+| si-30 | 30 | 15 | -8.462329006518 | 3.91e-14 | 0.043356 |
+| si-40 | 40 | 15 | -8.462336822427 | 1.07e-14 | 0.043357 |
+| mgo-40 | 40 | 18 | -76.050880851711 | 1.60e-13 | 0.234595 |
+| mgo-50 | 50 | 19 | -76.050969240430 | 2.84e-14 | 0.234593 |
+| mgo-60 | 60 | 19 | -76.050977170773 | 1.81e-13 | 0.234592 |
+
+Esses cutoffs amostrados não estabelecem uma energia ou um gap convergidos para o material. A inicialização por superposição atômica continua indisponível; veja o [registro de escopo e verificação](tests/reference/materials/verification.json).
+
+### Os estados eletrônicos mais baixos são realmente encontrados?
+
+A diagonalização densa independente de matriz completa no hamiltoniano fixo final verifica 6 casos de Si/MgO nos pontos k amostrados armazenados. Erro máximo dos estados ocupados: 3.60e-14 Ha; erro máximo dos estados de reserva: 2.84e-11 Ha. Isso verifica o autossolver, não a concordância com outro código DFT. [`tests/reference/spectral/summary.json`](tests/reference/spectral/summary.json).
+
+Uma célula sintética oblíqua (skew) expõe um falso sucesso após 6 iterações: erro dos estados ocupados de 1.514952 Ha e excesso da soma de bandas com H fixo de 27.958044 Ha. A auditoria final opcional o detecta; a execução corrigida esgota 100 iterações em vez de declarar convergência. O excesso da soma de bandas não é uma energia total SCF corrigida. A auditoria vem `off` por padrão; buscas com operadores grandes não são uma prova universal de completude. [`tests/reference/spectral/final/summary.json`](tests/reference/spectral/final/summary.json); [`tests/reference/spectral/final/verification.json`](tests/reference/spectral/final/verification.json).
+
+### Perfil de convergência padrão: trabalho versus estrito
+
+Limiar padrão: 5e-09 Ha. Desde 2026-11-16 o caminho padrão com uma verificação de ponto fixo após a convergência é o padrão (ADR 0043); as linhas abaixo são a medição histórica P17A, com o driver legado, do perfil padrão não verificado. **Os resultados padrão não são certificados.** A tabela compara o BAANDI com sua própria execução estrita, não com o QE. As diferenças de energia são por célula; indisponível significa que não há par bem-sucedido. As execuções que falharam mantêm suas contagens de trabalho. [`tests/reference/perf/p17a/final-report.json`](tests/reference/perf/p17a/final-report.json).
+
+| Caso | Estado estrito / padrão | Iterações SCF estrito / padrão | Passos de Davidson estrito / padrão | E padrão - E estrito (Ha) |
+|---|---|---:|---:|---:|
+| si8 | ok / ok | 15 / 14 | 345 / 69 | +1.00e-09 |
+| k444s | ok / ok | 10 / 9 | 1827 / 866 | +1.33e-10 |
+| si-20 | ok / ok | 15 / 11 | 2865 / 1042 | +2.59e-10 |
+| mgo-40 | ok / ok | 18 / 13 | 1306 / 609 | +1.50e-10 |
+| syn20-skew | ok / falhou | 6 / 100 | 15 / 212 | indisponível |
+| syn4-elongated | ok / ok | 9 / 9 | 31 / 28 | +9.03e-10 |
+| syn4-slab | falhou / falhou | 100 / 13 | 539 / 57 | indisponível |
+| syn16-gamma | ok / ok | 10 / 7 | 69 / 24 | +3.66e-10 |
+| syn16-k211 | falhou / falhou | 100 / 100 | 622 / 442 | indisponível |
+
+O sucesso estrito sozinho não prova completude espectral (veja o resultado da célula oblíqua acima). A calibração do limiar usa erros estimados do QE repassados, não medições de precisão igual reproduzidas de forma independente. Tempos no Mac são observações, não uma afirmação de aceleração no servidor. [`tests/reference/perf/p17a/default-freeze.json`](tests/reference/perf/p17a/default-freeze.json).
+
+### Ocupações de Fermi-Dirac a temperatura finita
+
+Referência: fórmulas analíticas independentes de ocupação/entropia, diferenças finitas da energia livre e o limite de baixa temperatura com ocupação fixa do mesmo motor; sem comparação com o QE. [`tests/reference/occupations/summary.json`](tests/reference/occupations/summary.json); [`tests/reference/occupations/verification.json`](tests/reference/occupations/verification.json).
+
+SCF sintético: E = -0.461893304214 Ha, F = -0.475756247825 Ha, S/kB = 1.386294361120, em 11 iterações. O erro da derivada da entropia cai de 5.67e-06 para 3.46e-07 (adimensional) à medida que o passo de temperatura-energia diminui de 0.004 para 0.001 Ha. O refinamento de bandas vazias muda F no máximo em 1.55e-14 Ha. Em kB T = 0.001 Ha, a energia difere da de ocupações fixas em 4.44e-16 Ha.
+
+Teste de fumaça com Al de arquivo externo: kB T = 0.01 Ha, cutoff 20 Ha, 20 bandas, malha 2x2x2, E = -2.308957374807 Ha em 8 iterações. Isso não é precisão validada para materiais metálicos. A convergência das bandas vazias deve ser verificada em cada cálculo; a persistência de checkpoint a temperatura finita não está disponível no escopo legado histórico v1; a evidência de continuação eletrônica do v2 de referência é relatada separadamente abaixo.
+
+### Simetria cristalina: menos pontos k para o mesmo cálculo
+
+A malha deslocada de Si passa de 32 representantes por inversão temporal para 10 com simetria cristalina. Tempo de parede mediano no Mac (3 amostras cada): de 3.328 para 1.106 s; é uma observação, não um benchmark de servidor nem uma comparação com o QE. [`tests/reference/symmetry/mac-k444s.json`](tests/reference/symmetry/mac-k444s.json).
+
+Malha completa versus malha reduzida no mesmo motor (não um código DFT independente): 7 casos de Si, MgO e sintéticos têm diferença máxima de energia de 5.68e-14 Ha e distância de densidade de 1.58e-12 Bohr^-3/2. Diferenças com spin fixo: 5.55e-17 Ha, 5.36e-17 Bohr^-3/2 e 4.44e-16 mu_B. Diferenças a temperatura finita: E 1.11e-15 Ha, F 1.11e-15 Ha, densidade 7.88e-16 Bohr^-3/2. [`tests/reference/symmetry/evidence.json`](tests/reference/symmetry/evidence.json).
+
+Somente as operações que preservam o modelo, a malha k e a grade FFT são mantidas; trocas de spin magnéticas e operações antiunitárias magnéticas estão desativadas. Veja o [escopo de simetria](docs/validation/symmetry.md); comparação com o QE pendente.
+
+### Forças atômicas: verificadas contra variações de energia
+
+Diferenças finitas centrais por deslocamento verificam termos individuais e combinações convergidas. Passos de deslocamento armazenados: 0.01, 0.005, 0.0025 Bohr. [`tests/reference/forces/manifest.json`](tests/reference/forces/manifest.json).
+
+| Verificação de força | Diferença máxima (Ha/Bohr) | Referência |
+|---|---:|---|
+| Ewald | 8.06e-08 | Diferenças finitas de energia |
+| Local congelado | 8.16e-09 | Diferenças finitas de energia |
+| Não local congelado | 5.36e-07 | Diferenças finitas de energia |
+| Local + não local convergido | 3.05e-08 | Diferenças finitas da energia total |
+| Combinação com NLCC | 5.77e-08 | Diferenças finitas da energia total |
+| Combinação PBE + NLCC | 5.73e-08 | Diferenças finitas da energia total |
+| Temperatura finita | 2.70e-08 | Diferenças finitas da energia livre |
+| Local + Ewald independente | 5.44e-08 | Segunda reimplementação escalar da energia, diferenças finitas |
+| Redução de spin com momento zero | 9.92e-16 | Motor não polarizado |
+
+Componente máxima resolvida da força líquida no MgO: 3.40e-09 Ha/Bohr (limite 1e-08). Resultados com arquivos reais do mesmo manifesto:
+
+| Material | Força vs diferença finita (Ha/Bohr) | Incerteza numérica somada (Ha/Bohr) |
+|---|---:|---:|
+| Si | 5.43e-09 | 5.55e-07 |
+| MgO | 2.81e-08 | 3.11e-05 |
+
+A incerteza cobre as verificações de SCF, cutoff e grade FFT; não é o erro da derivada. Ambas as somas ficam abaixo de um terço do limite de força real de 1e-04 Ha/Bohr. Esses resultados não estabelecem a transferibilidade dos pseudopotenciais. As execuções armazenadas usaram estados estritos certificados; desde o ADR 0043 as forças também vêm de um estado padrão com verificação de ponto fixo aprovada (o caminho padrão), sempre com derivadas NC completas; forças DFT+U não são suportadas. Forças com spin e a temperatura finita existem no motor/CLI; o adaptador ASE continua apenas Gamma/não polarizado. [Escopo das forças](docs/validation/forces.md); comparação com o QE pendente.
+
+Observações de custo no Mac (uma amostra por caso, sem aceitação de desempenho): [`tests/reference/forces/cost.json`](tests/reference/forces/cost.json).
+
+| Caso | SCF (s) | Passo de forças (s) | Forças / (SCF + forças) |
+|---|---:|---:|---:|
+| si8 | 2.554 | 1.008 | 28.30% |
+| k444s | 2.439 | 0.298 | 10.88% |
+
+### Relaxação iônica: mover átomos com a célula fixa
+
+BFGS/FIRE estão disponíveis com restrições cartesianas. Contra uma varredura escalar independente da energia, pontos de partida sintéticos comprimidos/esticados chegam ao mínimo periódico dentro de 6.04e-10 Bohr. É um modelo periódico, não uma molécula isolada nem uma prova de mínimo global. A energia SCF a quente versus nova difere no máximo em 5.55e-16 Ha. O BFGS do ASE versus o BFGS da CLI difere em 3.62e-07 Bohr e 7.77e-16 Ha; o ASE é um otimizador independente que usa as forças do BAANDI, não outro código DFT. [`tests/reference/relaxation/manifest.json`](tests/reference/relaxation/manifest.json).
+
+O Si apenas em Gamma volta à ligação ideal do diamante: coordenadas fracionárias finais do átomo (0.249999999984, 0.249999999987, 0.249999999983), após 5 passos, força livre máxima de 5.57e-11 Ha/Bohr. O reinício com o driver legado histórico após uma fronteira aceita produz arquivos de saída completos idênticos byte a byte no fixture de 4 passos. [`tests/reference/relaxation/logs/cli-all.log`](tests/reference/relaxation/logs/cli-all.log); [`tests/reference/relaxation/manifest.json`](tests/reference/relaxation/manifest.json).
+
+Ressalva sobre o MgO: o modelo apenas em Gamma relaxa para longe do sal-gema ideal. Uma varredura escalar de energia com SCF novo encontra curvatura negativa de -0.08178 Ha/Bohr^2 na posição ideal; isso não é qualificação estrutural de bulk. [`tests/reference/relaxation/mgo-curvature.json`](tests/reference/relaxation/mgo-curvature.json). A relaxação com spin polarizado ou a temperatura finita na CLI não é suportada; apenas ocupações fixas não polarizadas (execuções armazenadas estritas; as execuções padrão verificam cada passo no caminho padrão, ADR 0043). [Escopo da relaxação](docs/validation/relaxation.md); comparação com o QE pendente.
+
+![Histórico de forças da relaxação de Si](docs/img/relaxation-forces.svg)
+
+### Tensões: verificadas contra deformações da célula
+
+A tensão com sinal positivo para tração diferencia a energia (a energia livre a temperatura finita) com átomos fracionários fixos e um conjunto congelado de índices de ondas planas. Isso verifica uma derivada em base finita, não a convergência em cutoff. Passos de deformação: 0.002, 0.001, 0.0005. [`tests/reference/stress/validation.json`](tests/reference/stress/validation.json).
+
+Termos isolados contra diferenças finitas da energia de deformação (máximo no menor passo armazenado): [`tests/reference/stress/physics-terms.log`](tests/reference/stress/physics-terms.log).
+
+| Termo | Diferença (Ha/Bohr^3) |
+|---|---:|
+| Cinético | 4.37e-10 |
+| Ewald (incluindo o fundo) | 5.32e-11 |
+| Não local | 2.34e-08 |
+| Local | 2.45e-10 |
+| Hartree | 1.20e-11 |
+| Caroço NLCC | 5.78e-10 |
+| Métrica XC (LDA/PBE/spin) | 3.33e-10 |
+
+Em 10 casos sintéticos de tensão total (oblíqua/slab, local/não local, NLCC, PBE, spin e temperatura finita), o erro máximo final de deformação é 1.30e-09 Ha/Bohr^3; a norma antissimétrica bruta máxima é 8.57e-20 Ha/Bohr^3. O oráculo numérico de deformação independente do ASE 3.26.0 difere em 3.67e-10 eV/Angstrom^3, usando energias do BAANDI. [`tests/reference/stress/validation.json`](tests/reference/stress/validation.json).
+
+Os resultados com arquivos reais continuam **inconclusivos** como tensões convergidas de materiais; erros de deformação pequenos não eliminam a incerteza de cutoff/k/grade. Mesmo arquivo de evidência:
+
+| Caso | Erro de deformação (Ha/Bohr^3) | Incerteza numérica (Ha/Bohr^3) | Estado |
+|---|---:|---:|---|
+| Si-a10.2612 | 1.06e-09 | 1.14e-03 | inconclusivo |
+| Si-a10.6 | 7.45e-10 | 9.24e-04 | inconclusivo |
+| MgO-a7.96 | 5.93e-09 | 2.22e-03 | inconclusivo |
+
+A estimativa isotrópica separada de Pulay mede a sensibilidade ao cutoff; sua dispersão em dois passos não é um limite de erro, não estabelece convergência anisotrópica e não é somada silenciosamente ao tensor analítico. As execuções armazenadas usaram estados estritos certificados; desde o ADR 0043 a tensão também vem de um estado padrão com verificação de ponto fixo aprovada (o caminho padrão; as entradas de tensão usam por padrão 5e-11 Ha, provisório). [Escopo das tensões](docs/validation/stress.md); comparação com o QE pendente.
+
+Observações de custo no Mac, um par ligado/desligado por caso. O tempo analítico inclui a verificação de precondição baseada em forças; as varreduras de Pulay são extras. [`tests/reference/stress/cost.json`](tests/reference/stress/cost.json).
+
+| Caso | SCF (s) | Tensão analítica (s) | Passo / (SCF + passo) | Varreduras de Pulay (s) | SCFs extras |
+|---|---:|---:|---:|---:|---:|
+| si8 | 2.553 | 3.585 | 58.41% | 8.745 | 3 |
+| k444s | 2.460 | 1.982 | 44.61% | 8.533 | 3 |
+
+### Relaxação de célula
+
+Procedência do driver: os resultados sintéticos e isotrópicos de Si/MgO com reconstrução e polimento armazenados abaixo usam o driver legado histórico; não são novas medições do driver de referência.
+
+As verificações sintéticas comparam a constante de rede relaxada com uma varredura fina independente da energia versus a constante de rede e um ajuste de parábola (entalpia à pressão aplicada). Diferença relativa máxima: 9.24e-07. Retorno de tetragonal a cúbico: diferença relativa entre eixos de 1.46e-07. O gradiente combinado força/tensão é verificado contra uma diferença finita direcional da entalpia SCF (conjugação): erro relativo de 5.85e-10. Reinício: arquivos de saída do mesmo build idênticos byte a byte; continuação do otimizador de célula, não continuação eletrônica exata. [`tests/reference/relaxation/cell/validation.json`](tests/reference/relaxation/cell/validation.json).
+
+As execuções com materiais reais usam Si e MgO PBE do PseudoDojo. As execuções com base congelada a seguir mantêm os índices de ondas planas selecionados em cada início; a pressão final é avaliada novamente com uma base reconstruída no cutoff nominal. As constantes de rede são comprimentos cúbicos convencionais. [`tests/reference/relaxation/cell/real-followup/real-validation.json`](tests/reference/relaxation/cell/real-followup/real-validation.json).
+
+| Material | Cutoff (Ha) | Malha deslocada | Início (Bohr) | Rede relaxada (Bohr) | Pressão final reconstruída (Ha/Bohr^3) |
+|---|---:|---|---:|---:|---:|
+| Si | 30 | 4x4x4 | 10.054800 | 10.33446059930 | 3.715e-08 |
+| Si | 30 | 4x4x4 | 10.465200 | 10.33451495242 | -1.028e-08 |
+| Si | 40 | 4x4x4 | 10.054800 | 10.33435486116 | -1.130e-08 |
+| Si | 40 | 4x4x4 | 10.465200 | 10.33435263854 | -9.360e-09 |
+| MgO | 50 | 3x3x3 | 7.791000 | 8.03684243825 | 1.758e-07 |
+| MgO | 50 | 3x3x3 | 8.109000 | 8.03699649487 | -1.158e-07 |
+| MgO | 60 | 3x3x3 | 7.791000 | 8.03704564414 | -2.224e-07 |
+| MgO | 60 | 3x3x3 | 8.109000 | 8.03691490880 | 2.479e-08 |
+
+Dependência em cutoff desses mínimos com base congelada (cutoff maior menos menor):
+
+| Material | Rede inicial / nominal | Variação da rede (Bohr) |
+|---|---:|---:|
+| Si | 0.98 | -1.057e-04 |
+| Si | 1.02 | -1.623e-04 |
+| MgO | 0.98 | 2.032e-04 |
+| MgO | 1.02 | -8.159e-05 |
+
+Células iniciais diferentes selecionam conjuntos congelados de ondas planas e grades FFT diferentes. Sob deformação da célula elas fixam cutoffs efetivos diferentes e, portanto, minimizam energias de base finita diferentes. As comparações de início do MgO apenas com base congelada falharam nas tolerâncias de rede estimadas originais nos dois cutoffs; pequenos resíduos do otimizador, sozinhos, não resolvem isso. O acompanhamento reconstrói a base periodicamente e depois inicia ciclos de polimento com base nova a partir da geometria aceita. Ele mantém as tolerâncias originais e o padrão apenas com base congelada. N abaixo é o intervalo de reconstrução solicitado, em movimentos iônicos. [`tests/reference/relaxation/cell/rebuild-followup/validation.json`](tests/reference/relaxation/cell/rebuild-followup/validation.json).
+
+| Material | Cutoff (Ha) | Diferença entre inícios com base congelada (Bohr, absoluta) |
+|---|---:|---:|
+| Si | 30 | 5.435e-05 |
+| Si | 40 | 2.223e-06 |
+| MgO | 50 | 1.541e-04 |
+| MgO | 60 | 1.307e-04 |
+
+| Material | Cutoff (Ha) | N | Rede inicial / nominal | Ciclos de polimento | Rede relaxada (Bohr) | Pressão final reconstruída (Ha/Bohr^3) |
+|---|---:|---:|---:|---:|---:|---:|
+| MgO | 50 | 3 | 0.98 | 2 | 8.03693534348 | -3.300e-11 |
+| MgO | 50 | 3 | 1.02 | 2 | 8.03693533091 | -9.214e-12 |
+| MgO | 50 | 5 | 0.98 | 2 | 8.03693534985 | -4.507e-11 |
+| MgO | 50 | 5 | 1.02 | 2 | 8.03693535277 | -5.059e-11 |
+| Si | 30 | 3 | 0.98 | 2 | 10.33450308919 | 7.043e-11 |
+| Si | 30 | 3 | 1.02 | 2 | 10.33450315744 | 1.087e-11 |
+| Si | 30 | 5 | 0.98 | 2 | 10.33450310470 | 5.690e-11 |
+| Si | 30 | 5 | 1.02 | 2 | 10.33450306434 | 9.212e-11 |
+
+| Material | Cutoff (Ha) | N | Diferença entre inícios com reconstrução + polimento (Bohr, absoluta) |
+|---|---:|---:|---:|
+| MgO | 50 | 3 | 1.257e-08 |
+| MgO | 50 | 5 | 2.919e-09 |
+| Si | 30 | 3 | 6.825e-08 |
+| Si | 30 | 5 | 4.036e-08 |
+
+Maior módulo da pressão final reconstruída após o polimento: 9.212e-11 Ha/Bohr^3 (tolerância inalterada de 1e-07 Ha/Bohr^3). Isso verifica a relaxação isotrópica nas malhas deslocadas indicadas, não a relaxação de tensor completo com preservação total da simetria em malhas deslocadas. Não se afirma convergência em cutoff. Não há comparação com experimentos nem com outros códigos; comparação com o QE pendente. Veja [uso](docs/user/cell-relaxation.md) e [escopo de validação](docs/validation/cell-relaxation.md).
+
+### Equivalência de checkpoint/reinício legado v1 (fixtures sintéticos)
+
+Driver: caminho legado/oráculo histórico, checkpoint v1. Referência: o motor BAANDI sem interrupção no mesmo build. 162 comparações de reinício em memória e 18 comparações de reinício por arquivo binário preservam energia, densidade, orbitais, histórico científico de iterações e certificados bit a bit (tempos de parede excluídos). Os fixtures cobrem Gamma cúbico, quatro pontos k e uma célula oblíqua de duas espécies; Linear/Pulay/KerkerPulay; threads solicitadas [1, 4]. Inícios a quente com misturadores diferentes têm diferença máxima de energia de 8.22e-15 Ha (aceitação: 1e-10 Ha). A restauração de runtime/auditoria pausados e o reinício da CLI entre processos também passam. Esses são resultados do v1 legado e não evidência da restauração da auditoria v2 do runtime. São verificações de autoequivalência, não comparações com o QE nem uma promessa de reinício entre builds. Veja [formato, comandos e limites](docs/checkpoint-format.md) e a [evidência armazenada](tests/reference/checkpoint/results.json).
+
+### SCF legado com autorrecuperação: recuperação offline de orçamento
+
+Driver: runtime legado/oráculo histórico (P11). Fixture sintético Gamma com dois íons; a referência é uma execução BAANDI nova e certificada com orçamento de 1000 iterações no mesmo build (não o QE). As quatro execuções foram repetidas duas vezes; os resultados numéricos normalizados e todos os arrays finais de densidade/orbitais coincidem bit a bit na repetição. A recuperação por regras e por agente gravado também coincide bit a bit com a referência. Não é necessária rede nem LLM.
+
+| Braço | Convergiu | Iterações | Energia certificada (Ha) | Erro vs referência (Ha) | Aplicadas / rejeitadas |
+|---|---|---|---|---|---|
+| referência | True | 30 | -4.684561184277879 | 0.0e+00 | 0 / 0 |
+| linha de base | False | 1 | — | — | 0 / 0 |
+| regras | True | 30 | -4.684561184277879 | 0.0e+00 | 1 / 0 |
+| agente | True | 30 | -4.684561184277879 | 0.0e+00 | 1 / 1 |
+
+A aceitação é 1e-10 Ha; a solicitação inválida beta=1.1 é rejeitada sem mudar o estado. Isso prova o reparo do orçamento inicial e o controle determinístico, não a cura de instabilidades numéricas, aceleração, valores padrão gerais de recuperação nem um estado fundamental global. Não estabelece a recuperação de orçamento no caminho de referência; o runtime de referência rejeita a extensão de orçamento. [Reproduza e inspecione a procedência](docs/demos/self-healing-scf.md#executed-p11e-demo) com `scripts/demo_self_healing.sh`.
+
+### Checkpoint v2 de referência: evidência separada de continuação
+
+Estado do relatório R8B armazenado: **BLOCKED** (2026-11-25T07:24:14.618837+00:00); estado da fonte: implementação não commitada; extensão de propriedade do wrapper explain do v2 pendente. Referência: trajetória BAANDI independente e sem interrupção com o mesmo fixture, build, chaves e número de ranks. Nenhuma afirmação sobre o QE; nenhuma afirmação de identidade bit a bit entre números de ranks. [`tests/reference/checkpoint/reference-v2-results.json`](tests/reference/checkpoint/reference-v2-results.json).
+
+| Verificação de continuação | Comparações idênticas bit a bit / comparações armazenadas | Casos convergidos da matriz | Casos adicionais |
+|---|---:|---:|---:|
+| Memória | 32 / 32 | 27 | 5 |
+| Arquivo binário | 32 / 32 | 27 | 5 |
+
+Fixtures sintéticos Gamma, malha k deslocada e oblíquo de duas espécies; ranks [1, 3, 8], threads 1; simulador coletivo determinístico; nenhuma execução MPI física. Suplemento eletrônico: 4 casos FermiDirac, FixedSpin aprovados com 3 ranks simulados, orçamento de 2 mapas. Apenas esgotamento em dois mapas. O fixture FD de um elétron herdado, mais longo, rejeita densidade XC mista negativa antes de qualquer checkpoint; sem mudanças de tolerância/padrão. Identidade de reinício entre processos: True; verificação explain aprovada: False. O gate do workspace armazenado tem 1 falha: o explain entre processos do checkpoint_v2 invoca o decodificador legado em inspect.rs após a bem-sucedida decodificação v2 da evidência.
+
+O `restart` de referência grava um contêiner ResultExport e um companheiro de roteamento, não arquivos de resultado normais nem outra continuação exata. O v2 não restaura o estado de auditoria do runtime; checkpoint após mutação de política não é suportado. Importações v2 a quente, continuação com escada grossa/semente externa e captura exata terminal continuam indisponíveis. Essas verificações não estabelecem transporte MPI físico, identidade bit a bit entre ranks nem compatibilidade entre builds. Veja [formato e limites atuais](docs/checkpoint-format.md).
+
+### Runtime de referência: evidência de observação e controle
+
+Referência: driver de referência simples do mesmo build; fixtures sintéticos, sem referência do QE. Escopo de ranks: os testes do motor usam ranks simulados 1/3; os testes da CLI em subprocesso usam um rank. 16 / 16 registros de observação preservam a identidade, incluindo pausa/retomada e verificação desativada/ativada; as contagens incluem registros por rank. O relatório também registra 8 registros de repetição de política e 4 registros de cancelamento. [`tests/reference/runtime/generated/reference-results.json`](tests/reference/runtime/generated/reference-results.json).
+
+Comparações com a linha de base armazenada (driver de referência, não o QE):
+
+| Caso | Iterações | Diferença de energia (Ha) | Densidade |
+|---|---:|---:|---|
+| gamma | 7 | 0.00e+00 | idêntica |
+| k222s | 7 | 0.00e+00 | idêntica |
+| k222 | 7 | 0.00e+00 | idêntica |
+
+Linha de base: `docs/performance/baseline-reference.json`, 3 repetições, 1 thread. Os registros de política complexa mantêm rejeições numéricas coincidentes, além de resultados de identidade convergidos. Estado do endpoint de agente da CLI: indisponível (Operation not permitted (os error 1)); os testes com par de sockets são separados. A recuperação por extensão de orçamento no caminho de referência não é suportada; os registros de autorrecuperação armazenados rejeitam a política de orçamento legada e não fazem afirmação de recuperação. Nenhum tempo de MPI nativo nem cura de instabilidade numérica é estabelecido. Esta evidência de runtime não estabelece a restauração v2 da auditoria de runtime. Veja o [contrato de runtime](docs/design/reference-scf.md#runtime-control).
+
+### Estruturas do Materials Project contra o Quantum ESPRESSO 7.6
+
+Campanha: MPQE gen66 (estruturas do Materials Project vs Quantum ESPRESSO 7.6); commit do BAANDI `fb419f49`, 2026-11-27. Referência: Quantum ESPRESSO 7.6 executado no dev08, QE com MPI 8 ranks; pseudopotenciais PseudoDojo de norma conservada, PBE; uma estrutura por entrada do Materials Project (MPQE 01-30, 09 omitida). O BAANDI rodou com verificação, forças e tensões ativadas; execuções únicas. Procedência: repassado de dev08 /data/sig-dft/mpqe/RESULT-gen66.md; o dev08 não estava acessível a partir do Mac quando este arquivo foi escrito. Evidência [`tests/reference/mpqe/gen66-summary.json`](tests/reference/mpqe/gen66-summary.json).
+
+29 entradas, 40 linhas comparadas, 40 verificadas, 0 sinalizadas, 0 falhas.
+
+| Maior diferença absoluta entre todas as linhas | Valor | Entrada |
+|---|---:|---|
+| Energia livre por átomo (Ha) | 7.2e-06 | Au |
+| Componente de força (Ha/Bohr) | 5.5e-05 | Na4IrO4 |
+| Componente de tensão (Ha/Bohr^3) | 2.8e-07 | |
+| Energia de Fermi (eV) | 5.0e-05 | |
+| Gap de banda (eV) | 5.5e-05 | |
+
+![Razão do tempo de parede por entrada](docs/img/mpqe-wall-ratio.svg)
+
+Os tempos de parede são informativos e comparam apenas entradas com conjuntos k iguais (26 de 29; 13 Ti2MnIr, 23 NaCl, 26 LiAlGe excluídas porque o QE detecta um grupo de simetria menor com sua própria tolerância, então os conjuntos k diferem). Totais: BAANDI 2335.2 s contra QE 2004.8 s (x1.165). Divisão do BAANDI: verificação 179.1 s (o QE não tem), apenas SCF cerca de 1995.7 s contra electrons do QE 1875.4 s, forças 48.1 s mais tensões 98.5 s contra forças mais tensões do QE 74.6 s. As razões por entrada vão de 0.82 a 1.95; o BAANDI é mais rápido para Si, B, Na4IrO4. As entradas 02, 16, 17, 20, 21, 22, 27, 29 usaram tolerância de simetria 1e-7 para reproduzir o conjunto k do QE. Limites: execuções únicas, execuções completas do BAANDI incluindo a verificação contra a disposição padrão do QE, não a melhor configuração do QE; a meta de velocidade é julgada separadamente em execuções com verificação desativada contra a melhor disposição do QE. As estruturas e os pseudopotenciais são um conjunto de entradas do Materials Project, não uma garantia geral de precisão.
+
+<a id="rpa-building-blocks-many-bands-dielectric-constant-correlation-energy"></a>
+### Blocos de RPA: muitas bandas, constante dielétrica, energia de correlação
+
+Etapas R1 a R3 do [plano de RPA/cRPA](docs/roadmap/rpa-crpa-plan.md), cada uma contra uma execução real de um código independente no dev08 em condições idênticas (célula, arquivo de pseudopotencial, cutoff, grade FFT, malha k, bandas). As malhas e os cutoffs são configurações de comparação com oráculos, não valores convergidos para materiais. Protocolos: [R1](tests/reference/response/r1/README.md), [R2](tests/reference/response/r2/README.md), [R3](tests/reference/response/r3/README.md).
+
+**R1, autovalores NSCF com muitas bandas contra o Quantum ESPRESSO (PWSCF v.7.6)** (`pw.x` nscf, cg, `nbnd` = N_b + 8, as primeiras N_b comparadas; um deslocamento constante removido no VBM do primeiro k). Gate 2e-5 Ha. [`tests/reference/response/r1/dev08-2026-11-27/summary.json`](tests/reference/response/r1/dev08-2026-11-27/summary.json).
+
+| Caso | pontos k | Bandas | Diferença alinhada máxima (Ha) | Deslocamento (Ha) | Números de ondas planas | Estado |
+|---|---:|---:|---:|---:|---|---|
+| si2-444 | 64 | 400 | 2.32e-06 | -2.07e-06 | iguais em todo k | aprovado |
+| si2-888 | 512 | 400 | 2.32e-06 | -2.07e-06 | iguais em todo k | aprovado |
+| lif-222 | 8 | 40 | 8.05e-06 | +6.33e-06 | iguais em todo k | aprovado |
+| aln-222 | 8 | 80 | 7.84e-06 | +7.25e-06 | iguais em todo k | aprovado |
+| si2-skewed-222 | 8 | 60 | 2.34e-06 | +8.38e-08 | iguais em todo k | aprovado |
+
+**R2, constante dielétrica estática eps_inf (omega = 0, q -> 0, RPA) contra o Yambo 5.3.0 e o ABINIT 10.8.3**. O Yambo e o ABINIT descartam o termo de velocidade não local em k+G = 0 em Gamma (o Yambo, a onda plana k+G = 0 inteira de [V_NL, r]; o ABINIT, seu gradiente l = 1); o BAANDI o mantém, porque ele faz parte do dH/dk exato (prova por diferenças finitas em k = 0, R2-GAMMA-VEL), então a comparação equiparada usa a chave de velocidade de diagnóstico do BAANDI `no-g0-all` para o Yambo e `no-g0` para o ABINIT, e os valores padrão `full` são listados como o resultado do BAANDI. Gate 0.5 % relativo, com e sem campos locais (LF), em toda componente diagonal. [`tests/reference/response/r2/dev08-2026-11-28/summary.json`](tests/reference/response/r2/dev08-2026-11-28/summary.json); primeira execução com `full` contra o Yambo: [`tests/reference/response/r2/dev08-2026-11-27/summary.json`](tests/reference/response/r2/dev08-2026-11-27/summary.json).
+
+| Caso | N_G | Bandas | eps_inf padrão do BAANDI com LF / sem LF | `full` vs Yambo (rel. máx.) | `no-g0-all` vs Yambo (rel. máx.) | `no-g0` vs ABINIT (rel. máx.) | Gate equiparado |
+|---|---:|---:|---|---:|---:|---:|---|
+| si2-444 | 65 | 100 | 22.6813 / 24.8945 | 1.1e-05 | 8.0e-06 | não executado | aprovado |
+| c2-444 | 27 | 100 | 7.1525 / 7.4393 | 4.3e-05 | 6.9e-06 | não executado | aprovado |
+| lif-444 | 27 | 60 | 1.9988 / 2.0893 | 3.2e-03 | 1.9e-05 | 5.0e-05 | aprovado |
+| aln-444 | 67 | 120 | 4.5744 / 4.5431 ; 4.9347 / 4.9010 | 5.2e-03 | 1.3e-05 | 1.4e-05 | aprovado |
+| si2-888 | 65 | 100 | 13.4268 / 14.8668 | 1.8e-05 | não executado | não executado | aprovado (apenas `full`) |
+
+AlN: com LF xx = yy / zz ; sem LF xx = yy / zz. O ABINIT não consegue ler Si.pz-vbc.UPF e foi executado apenas em LiF e AlN (seu eps impresso ao longo de um q pequeno, 4 a 5 dígitos; o tensor do BAANDI projetado nessa direção). As diferenças de `full` (LiF 3.2e-03, AlN 5.2e-03) vêm do tratamento de Gamma dos oráculos nessas malhas grossas (peso de Gamma 1/64, 1/48), não de um erro do BAANDI; nada foi ajustado em direção aos oráculos. Apenas BAANDI: MPI com ranks 2/4/8 contra 1 difere no máximo em 6.2e-14 relativo, Chebyshev contra bandas densas em 7.0e-10.
+
+**R3, energia de correlação RPA (ACFDT) contra o ABINIT 10.8.3** (`gwrpacorr`, nfreqim 32; BAANDI `[rpa] response_sphere = "G"`, uma esfera |G| para todo q com v = 4 pi/|q+G|^2, cada q da malha em sua imagem na primeira zona, a convenção do ABINIT). O termo q = 0 é relatado separadamente: os dois códigos tratam a singularidade de Coulomb de forma diferente (BAANDI: cabeça e asas k.p com média sobre as direções; ABINIT: função auxiliar, `gw_icutcoul` 6; suas outras opções 3/7/16 mudam o termo q = 0 do Si no máximo em 0.5 %). Gate: soma em q finito dentro de 1 meV/átomo em cada cutoff equiparado. O Si usa aqui arquivos do PseudoDojo (o ABINIT não consegue ler Si.pz-vbc). [`tests/reference/response/r3/dev08-2026-11-28/summary.json`](tests/reference/response/r3/dev08-2026-11-28/summary.json).
+
+| Caso | E_cut^chi (Ha) | Bandas | E_c do BAANDI (Ha/célula) | E_c do ABINIT (Ha/célula) | Dif. da soma em q finito (meV/átomo) | Maior dif. em um único q (meV/átomo) | Dif. termo q = 0 com peso 1/N_q (meV/átomo) | Gate em q finito |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| si2-dojo-444 | 6 | 181 | -0.437579 | -0.429884 | -0.004 | 0.003 | -104.69 | aprovado |
+| si2-dojo-444 | 8 | 283 | -0.445863 | -0.438168 | -0.006 | 0.003 | -104.69 | aprovado |
+| si2-dojo-444 | 10 | 411 | -0.450043 | -0.442348 | -0.010 | 0.003 | -104.69 | aprovado |
+| si2-dojo-444 | 12 | 537 | -0.452143 | -0.444447 | -0.014 | 0.004 | -104.69 | aprovado |
+| lif-444 | 4 | 51 | -0.224771 | -0.224094 | -0.065 | 0.021 | -9.15 | aprovado |
+| lif-444 | 5 | 59 | -0.251487 | -0.250803 | -0.062 | 0.025 | -9.25 | aprovado |
+| lif-444 | 6 | 65 | -0.265058 | -0.264370 | -0.063 | 0.023 | -9.30 | aprovado |
+| lif-444 | 8 | 113 | -0.340970 | -0.340265 | -0.063 | 0.021 | -9.53 | aprovado |
+| c2-444 | 4 | 27 | -0.354100 | -0.349503 | +0.273 | 0.112 | -62.82 | aprovado |
+| c2-444 | 5 | 51 | -0.430747 | -0.426086 | -0.005 | 0.011 | -63.42 | aprovado |
+| c2-444 | 6 | 59 | -0.448918 | -0.444247 | +0.037 | 0.055 | -63.59 | aprovado |
+| c2-444 | 8 | 65 | -0.456849 | -0.452174 | +0.010 | 0.004 | -63.61 | aprovado |
+
+Portanto, o E_c total difere apenas pelo termo q = 0 isoladamente. É uma convenção que desaparece com a malha: Si (PseudoDojo, 6 Ha, SCF em 4x4x4 nos dois códigos) em malhas q mais finas:
+
+| Malha q | N_q | E_c do BAANDI (Ha/célula) | E_c do ABINIT (Ha/célula) | Diferença (meV/átomo) | Diferença x N_q (Ha/célula) |
+|---|---:|---:|---:|---:|---:|
+| 4x4x4 | 64 | -0.437579 | -0.429884 | -104.7 | -0.492 |
+| 6x6x6 | 216 | -0.436348 | -0.434740 | -21.9 | -0.347 |
+| 8x8x8 | 512 | -0.436708 | -0.436060 | -8.8 | -0.332 |
+
+![Convergência do termo q=0 do RPA](docs/img/rpa-q0-convergence.svg)
+
+A diferença x N_q tende a cerca de -0.33 Ha/célula, então a diferença restante cai como 1/N_q: uma convenção pura de q = 0 (os termos q = 0 do ABINIT em 6x6x6 e 8x8x8 são inferidos como o total menos a parte em q finito do BAANDI). A grade de frequências do ABINIT (nfreqim 16/32/64) muda seu E_c em menos de 0.001 meV/átomo (Si, 6 Ha). Apenas BAANDI: MPI com ranks 2/4/8 contra 1 dá E_c dentro de 1.0e-13 Ha (gate 1e-09 Ha; Si.pz-vbc, 4 Ha, 4x4x4). Ainda não verificado: valores com cutoff extrapolado, moléculas e casos com spin (itens posteriores do R3). Convenções: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
+
+Outros resultados verificados: o PBE (xcx) concorda com as formas fechadas publicadas até 2e-16 Ha e o caminho LDA permanece inalterado bit a bit; o motor de pontos k em Gamma reproduz bit a bit a densidade anterior; a conversão de unidades via `uom` e as expressões aritméticas na entrada deixam a densidade do Si real idêntica bit a bit; os gates rápidos (`scripts/check.sh`) e os testes de regressão em Python passam. Os resultados são acrescentados aqui após cada implementação verificada.
+
+<!-- translated-validation:end -->
+
+## Filosofia de arquitetura
+
+- **Física antes de desempenho.** A correção numérica e a consistência física são estabelecidas antes da otimização; toda otimização é medida e registrada.
+- **Convenções científicas explícitas.** Unidades, sinais, sistemas de coordenadas, condições de contorno e hipóteses numéricas são documentados.
+- **Modularidade sem abstração desnecessária.** Os componentes continuam testáveis e substituíveis de forma independente.
+- **Interoperabilidade sem dependência.** Software externo, incluindo agentes de IA, se conecta por interfaces bem definidas fora do núcleo DFT.
+- **Observável e controlável, mas nunca em silêncio.** Tudo o que altera um cálculo em execução é tipado, validado, aplicado em um ponto seguro e registrado.
+- **Reprodutibilidade por projeto.** Os cálculos preservam os metadados necessários para entendê-los e reproduzi-los.
+- **Nenhuma hipótese física silenciosa.** Estados eletrônicos distintos, aproximações e limites de convergência são tornados visíveis.
+- **De uso geral, não um código de silício.** Valores padrão e algoritmos são aceitos com base em evidências de sistemas variados, não de um único benchmark.
+- **Formatos abertos primeiro.** Os resultados são gravados em formatos padrão, amplamente legíveis, e nas convenções de códigos estabelecidos quando elas existem.
+
+## Implementação
+
+O BAANDI é escrito em **Rust**. O desenvolvimento e a validação rodam em Apple Silicon, e a validação contra o Quantum ESPRESSO roda em um servidor Linux. O build padrão é Rust puro; um backend opcional Intel MKL é selecionado em tempo de compilação e não é redistribuído. Backends de GPU são um tema de projeto, não código.
+
+A implementação é desenvolvida de forma independente. Códigos estabelecidos servem como referências científicas para validação; seu código-fonte não é copiado, e arquivos de pseudopotencial não fazem parte do repositório.
+
+Novas formulações físicas também são verificadas formalmente: Lean 4 com Mathlib prova identidades exatas (derivadas variacionais, positividade de operadores, regras de sinal e de casos-limite) para os modelos de solvatação implícita e grande canônico, com um mapa das hipóteses de cada prova para o código Rust ([mapa de verificação formal](docs/research/extensible-dft/formal-verification-map.md)). As provas complementam, e nunca substituem, as verificações numéricas por diferenças finitas e com códigos de referência.
+
+## Desenvolvimento assistido por IA
+
+O BAANDI é desenvolvido por meio de um fluxo de trabalho assistido por IA com papéis definidos: pessoas definem os objetivos científicos, os critérios de validação e a direção arquitetural e dão a aprovação final; um agente de IA atua como arquiteto e revisor; outros agentes de IA implementam tickets em ramos isolados. Toda afirmação de conclusão é verificada executando os gates (`scripts/check.sh`) e relatando códigos de saída e números reais. Tickets, decisões (ADRs), registros de validação e logs de execução dos agentes são mantidos no repositório.
+
+O código gerado por IA é submetido ao mesmo padrão de correção, reprodutibilidade e validação científica que o código escrito por pessoas. O uso de IA não constitui evidência de correção numérica ou física.
+
+O BAANDI também está sendo construído para ser conduzido por agentes, o que é uma questão separada: o runtime controlável descrito acima dá aos agentes uma forma segura e auditável de operar cálculos.
+
+## O nome
+
+**BAANDI** significa **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces. O nome também se inspira em *bandi* (반디), a palavra coreana para vaga-lume: uma pequena luz pode revelar algo que, de outra forma, ficaria oculto. O nome reflete a ambição de iluminar estados eletrônicos e comportamentos de cálculo que os fluxos de trabalho convencionais deixam passar, e de conectar pessoas, agentes e métodos numéricos.
+
+## Roteiro
+
+1. Estabelecer e validar a implementação fundamental de DFT de ondas planas (concluído para o caso isolante da classe do silício).
+2. Completar um fluxo de trabalho autoconsistente confiável e geral: SCF robusto, desempenho, formatos de saída padrão, verificações da entrada (em andamento: o caminho único de referência cobre Gamma, malhas k, spin e Fermi–Dirac; a velocidade contra o Quantum ESPRESSO ainda está acima da meta de 0.90x).
+3. Runtime observável e controlável: SCF passo a passo, eventos, checkpoint/reinício, mudanças seguras de política, diagnósticos de SCF, demonstração de autorrecuperação (implementado com limites documentados).
+4. Interfaces para agentes e para o ecossistema: servidor MCP, Python/ASE, contratos para solvers numéricos externos (MCP e Python/ASE implementados; os contratos de solvers externos são projetos).
+5. Ampliar as capacidades físicas e validar energias, forças e tensões (forças, tensões, relaxação, DFT-D3 e RPA implementados; DFT+U com parâmetros do cRPA em andamento; comparações com o QE para forças e tensões pendentes).
+6. Exploração sistemática de estados eletrônicos e acoplamento a ambientes físicos externos (solvatação implícita e DFT grande canônico no main; acoplamento QM/MM e MLIP em um ramo de pesquisa; exploração de estados não iniciada).
+7. Métodos numéricos avançados e backends acelerados (solver misto de ondas planas/orbitais atômicos planejado depois do Track C; GPU é um tema de projeto).
+
+A ordem é exploratória e pode mudar conforme a implementação e as necessidades científicas. Planos detalhados: [docs/roadmap/](docs/roadmap/).
+
+## Como contribuir
+
+O BAANDI é um projeto de software de pesquisa em estágio inicial. O desenvolvimento é público: issues e pull requests ficam no GitHub. Comece por [AGENTS.md](AGENTS.md) e [docs/INDEX.md](docs/INDEX.md) (ordem de leitura, propriedade, formato dos tickets, gates de verificação). As contribuições devem passar em `scripts/check.sh` e manter honesta a evidência de validação. Condições de contribuição (GPL, os contribuidores mantêm seus direitos autorais, assinatura DCO): [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licença
+
+O BAANDI é licenciado sob a Licença Pública Geral GNU, versão 3 ou qualquer versão posterior (GPL-3.0-or-later).
+
+O BAANDI é um projeto de código aberto de ciência computacional de materiais destinado a apoiar a pesquisa científica e o desenvolvimento de software colaborativos. O uso acadêmico e o uso comercial são permitidos nos termos da GPL.
+
+As versões anteriores distribuídas sob a Licença MIT continuam disponíveis sob seus termos de licença originais. Componentes de terceiros, pseudopotenciais e bibliotecas externas mantêm suas respectivas licenças.
+
+Texto completo da licença: [LICENSE](LICENSE). Aviso de direitos autorais: [NOTICE](NOTICE). Aviso MIT anterior: [LICENSES/](LICENSES/).
+
+---
+
+*BAANDI: conectando agentes e interfaces numéricas de funcional da densidade, para explorar a matéria além de um único estado eletrônico.*

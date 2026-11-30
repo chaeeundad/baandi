@@ -51,9 +51,9 @@
     "id": "I7",
     "title": "Engine LICENSE not decided",
     "severity": "low",
-    "status": "needs decision",
+    "status": "resolved",
     "phase": "P0",
-    "detail": "Left to the user; no GPL code is copied."
+    "detail": "Left to the user; no GPL code is copied. Resolved: MIT selected 2026-11-03; relicensed to GPL-3.0-or-later by user decision 2026-11-30 (versions up to 998952ca stay available under MIT), see docs/legal/license-transition-2026-12.md."
   },
   {
     "id": "I8",
@@ -214,5 +214,29 @@
     "status": "mitigated",
     "phase": "found in gen79/gen81 extended relax line (2026-11-28)",
     "detail": "dev08: ignored test api_identity cli_results_match_pre_facade_binary fails at api_identity.rs:263 'gamma: density bytes' against the gen73 dft-cli baseline; first doubles differ only in the low bytes (~1e-12 relative or below). Production identity runs (si32, si8 strict, si64) are bit-identical in gen81, and the GaAs symmetry probe converges. Candidates between gen73 and gen79: SYM-START-CHECK start path, summation order in a changed module. To do: bisect gen73..gen81 on this test, decide whether the baseline must be refreshed. 2026-11-28 Mac: no code change between 25bf99de and 47c42b26 moves plain gamma bits (identical density bytes on aarch64). Likely dev08 baseline/test build mismatch (target-cpu=native and/or mkl backend vs plain cargo test build). Test now checks /execution/backend first, masks commit ids/switch help, and documents the baseline policy (same flags/features, commit >= RELAX-STOP-RULE). Close after one dev08 run with a matched baseline."
+  },
+  {
+    "id": "I-SOLV-FD-MARGIN",
+    "title": "Track B solvation_gate2 variational FD test is at the noise floor (fails on aarch64)",
+    "severity": "low",
+    "status": "open",
+    "phase": "Track B (owner: the Track B session); found 2026-11-29",
+    "detail": "solvation_gate2::variational_potential_matches_central_finite_differences_vaspsol_and_sccs: Mac aarch64 vaspsol_water idx=497 abs_err 1.761e-10 > tol 1e-10 (fails); dev08 x86 at 69619fde passes with diel_and_es_kappa0 max 8.587e-11 (0.86 of tol), cavitation_only 2.155e-11, scr_and_es_eps1 2.627e-11. FD-rounding limited, not a platform defect. Fix belongs to Track B: choose the FD step for the noise (or Richardson / higher-order stencil) rather than loosening the tolerance."
+  },
+  {
+    "id": "I-CRPA-DRUDE-HEAD",
+    "title": "cRPA q->0 head of same-k fractional pairs is discontinuous at the degeneracy tolerance (metallic intraband head missing)",
+    "severity": "medium",
+    "status": "open",
+    "phase": "R4B slice 2",
+    "detail": "Same-k fractional pairs just above 1e-6 Ha keep the head slope p_nm/D (Drude-like f'|p|^2/D^2), limit columns below it have none. Needs a metallic intraband head (slice 2) or a documented rule. Found by CRPA-FD-GUARD 2026-11-30."
+  },
+  {
+    "id": "I-MADELUNG-ANISO-HANG",
+    "title": "madelung_potential_eta can run for minutes on a strongly anisotropic eps_M",
+    "severity": "medium",
+    "status": "open",
+    "phase": "R4B",
+    "detail": "Loop bounds grow with the eigenvalue ratio of eps_M; a 1e-4 Bohr atom displacement on the FD fixture made it effectively hang. Needs a guard (cap with a clear error, or an anisotropy-robust Ewald split). Found by CRPA-FD-GUARD 2026-11-30."
   }
 ]

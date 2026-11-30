@@ -6,7 +6,7 @@
 //! - entangled sp3 projection: sum rule `sum_m p_mk = N_orb`, orthonormality
 //! - MPI collective rank independence (`np = 1` bit-identical to serial,
 //!   `np = 2` within 1e-12 Ha)
-//! - input guards (missing species, spin-polarized density, narrow window)
+//! - input guards (three densities, narrow window)
 //!
 //! Fast gate: `cargo test -p dft-engine --test response_r4a -- --nocapture`
 #[allow(dead_code)]
@@ -97,33 +97,34 @@ fn isolated_s_projection_recovers_band_and_interpolates_exactly() {
     .unwrap();
     assert_eq!(res.orbitals.len(), 1);
     assert_eq!(res.orbitals[0].orbital_name, "s");
+    let ch = &res.channels[0];
     assert!(
-        res.max_orthonormality_defect < 1e-13,
+        ch.max_orthonormality_defect < 1e-13,
         "orth defect = {:.3e}",
-        res.max_orthonormality_defect
+        ch.max_orthonormality_defect
     );
     assert!(
-        res.hr_hermiticity_defect < 1e-14,
+        ch.hr_hermiticity_defect < 1e-14,
         "H(R) Hermiticity = {:.3e}",
-        res.hr_hermiticity_defect
+        ch.hr_hermiticity_defect
     );
     // Isolated 1-band manifold: interpolated eigenvalue at every mesh k matches
     // the exact KS band 0 eigenvalue to machine precision, and population = 2.0.
-    assert!((res.lowdin_populations[0] - 2.0).abs() < 1e-13);
+    assert!((ch.lowdin_populations[0] - 2.0).abs() < 1e-13);
     for (k, pt) in res.k_points.iter().enumerate() {
-        let interp = res
+        let interp = ch
             .real_space
             .interpolate_eigenvalues(pt.fractional)
             .unwrap();
         assert_eq!(interp.len(), 1);
         assert!(
-            (interp[0] - res.eigenvalues[k][0]).abs() < 1e-13,
+            (interp[0] - ch.eigenvalues[k][0]).abs() < 1e-13,
             "k={k}: interp={} ks={}",
             interp[0],
-            res.eigenvalues[k][0]
+            ch.eigenvalues[k][0]
         );
-        assert!((res.projections[k].band_weights[0] - 1.0).abs() < 1e-13);
-        assert_eq!(res.projections[k].band_weights[1], 0.0);
+        assert!((ch.projections[k].band_weights[0] - 1.0).abs() < 1e-13);
+        assert_eq!(ch.projections[k].band_weights[1], 0.0);
     }
 }
 
@@ -161,9 +162,23 @@ fn entangled_sp3_projection_sum_rules_and_rank_independence() {
     )
     .unwrap();
     assert_eq!(serial.orbitals.len(), 4);
-    assert!(serial.max_orthonormality_defect < 1e-12);
-    assert!(serial.hr_hermiticity_defect < 1e-13);
-    for (k, proj) in serial.projections.iter().enumerate() {
+    let ser = &serial.channels[0];
+    assert!(ser.max_orthonormality_defect < 1e-12);
+    assert!(ser.hr_hermiticity_defect < 1e-13);
+    // Spreads of the Loewdin functions (automatic B1 shells).
+    println!(
+        "sp3 Loewdin spreads: Omega_I {:.6}, Omega_tilde {:.6}, Omega {:.6} Bohr^2, B1 shells {}, residual {:.1e}",
+        ser.spreads.omega_i_bohr2,
+        ser.spreads.omega_tilde_bohr2,
+        ser.spreads.omega_total_bohr2,
+        serial.b1_shells,
+        serial.b1_completeness_residual
+    );
+    assert!(serial.b1_completeness_residual < 1e-10);
+    assert!(ser.spreads.omega_i_bohr2 > 0.0);
+    assert!(ser.spreads.omega_tilde_bohr2 > -1e-10);
+    assert_eq!(ser.spreads.orbital_spreads_bohr2.len(), 4);
+    for (k, proj) in ser.projections.iter().enumerate() {
         let sum_w: f64 = proj.band_weights.iter().sum();
         assert!(
             (sum_w - 4.0).abs() < 1e-12,
@@ -176,32 +191,35 @@ fn entangled_sp3_projection_sum_rules_and_rank_independence() {
         subspace_with(make_input(), std::slice::from_ref(&density), &opts, comm).unwrap()
     });
     assert_eq!(
-        one[0]
+        one[0].channels[0]
             .lowdin_populations
             .iter()
             .map(|x| x.to_bits())
             .collect::<Vec<_>>(),
-        serial
-            .lowdin_populations
+        ser.lowdin_populations
             .iter()
             .map(|x| x.to_bits())
             .collect::<Vec<_>>()
     );
+    assert_eq!(
+        one[0].channels[0].spreads.omega_total_bohr2.to_bits(),
+        ser.spreads.omega_total_bohr2.to_bits()
+    );
     let two = dft_mpi::simulate(2, |comm| {
         subspace_with(make_input(), std::slice::from_ref(&density), &opts, comm).unwrap()
     });
-    for (a, b) in two[0]
+    for (a, b) in two[0].channels[0]
         .lowdin_populations
         .iter()
-        .zip(&serial.lowdin_populations)
+        .zip(&ser.lowdin_populations)
     {
         assert!((a - b).abs() < 1e-12, "np=2 population diff: {a} vs {b}");
     }
-    let e_ser = serial
+    let e_ser = ser
         .real_space
         .interpolate_eigenvalues([0.25, 0.25, 0.25])
         .unwrap();
-    let e_two = two[0]
+    let e_two = two[0].channels[0]
         .real_space
         .interpolate_eigenvalues([0.25, 0.25, 0.25])
         .unwrap();
@@ -227,7 +245,7 @@ fn subspace_input_guards_reject() {
         options: &scf_opts,
     };
 
-    // Spin-polarized density rejected.
+    // Three densities rejected (one or two channels only).
     let opts = SubspaceOptions::new(
         [2, 2, 2],
         vec![ProjectionSelector {
@@ -241,7 +259,7 @@ fn subspace_input_guards_reject() {
     assert!(
         subspace_with(
             make_input(),
-            &[density.clone(), density.clone()],
+            &[density.clone(), density.clone(), density.clone()],
             &opts,
             &refscf::metric::Serial
         )

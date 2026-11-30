@@ -101,7 +101,14 @@ modules; comparison tools support Python 3.9+ and are invoked with `python3 -I`.
 No pip dependency is required. Shell verification uses Cargo; the macOS benchmark
 helper uses `/usr/bin/time -l` as documented in [CLI documentation](cli.md).
 
-The project's own license is MIT (see `LICENSE`; selected by the user on 2026-11-03).
+The project's own license is GPL-3.0-or-later (see `LICENSE` and `NOTICE`;
+decided by the user on 2026-11-30). From 2026-11-03 up to commit `998952ca` it
+was MIT (notice kept in `LICENSES/MIT.txt`). Dated entries below that call
+BAANDI, its crates or its adapters "MIT" describe the state when they were
+written; the GPL-3.0-or-later compatibility of every dependency and external
+library was re-checked in
+[legal/license-transition-2026-12.md](legal/license-transition-2026-12.md).
+New dependencies must be GPL-3.0-or-later compatible.
 
 P7A-KPOINTS (ADR 0011): no new dependencies or manifest changes. Bloch sampling
 and weighted SCF use the existing geometry, FFT, complex-array and Davidson APIs.

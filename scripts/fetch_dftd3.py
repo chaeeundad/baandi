@@ -2,8 +2,9 @@
 """Fetch the prebuilt simple-dftd3 1.7.0 shared library and its runtime deps.
 
 Ticket D3-DISPERSION, ADR 0048. BAANDI loads the official simple-dftd3 library
-(LGPL-3.0-or-later) at run time through its own MIT adapter
-(`crates/dft-dispersion`, Cargo feature `dftd3`). This script downloads the
+(LGPL-3.0-or-later) at run time through its own adapter
+(`crates/dft-dispersion`, Cargo feature `dftd3`; MIT when written, GPL-3.0-or-later
+since 2026-11-30 with the rest of BAANDI). This script downloads the
 conda-forge binary packages pinned below (exact file names and SHA-256), verifies
 every download, and extracts the shared libraries and the `s-dftd3` command-line
 program (the independent oracle of the acceptance tests) into a directory OUTSIDE

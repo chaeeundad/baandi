@@ -55,26 +55,43 @@ impl Transitions {
         right_miller: &[[i32; 3]],
         shift: [i32; 3],
     ) -> Result<Self, ResponseError> {
+        if occupied == 0 || occupied > left.coefficients.cols() {
+            return Err(input("transitions: left orbital shapes"));
+        }
+        let bands: Vec<usize> = (0..occupied).collect();
+        Self::with_left_bands(dims, left, &bands, right_miller, shift)
+    }
+
+    /// Explicit left band list (cRPA: every band with `f > 0`, design
+    /// `crpa-r4-design.md` 4.4), in the given order; the columns of a block
+    /// are `n * count + t` with n the position in `bands`.
+    pub fn with_left_bands(
+        dims: [usize; 3],
+        left: KOrbitals<'_>,
+        bands: &[usize],
+        right_miller: &[[i32; 3]],
+        shift: [i32; 3],
+    ) -> Result<Self, ResponseError> {
         let rows = left.miller.len();
         if left.coefficients.rows() != rows
-            || occupied == 0
-            || occupied > left.coefficients.cols()
+            || bands.is_empty()
+            || bands.iter().any(|&b| b >= left.coefficients.cols())
             || left.energies.len() != left.coefficients.cols()
         {
             return Err(input("transitions: left orbital shapes"));
         }
+        let mut occ = ComplexMatrix::zeros(rows, bands.len()).map_err(numerical)?;
+        for (n, &b) in bands.iter().enumerate() {
+            occ.column_mut(n)
+                .copy_from_slice(left.coefficients.column(b));
+        }
         let mut left_plan = Plan::new(dims, left.miller, [0; 3])?;
         let mut left_fields = Vec::new();
-        left_plan.to_real(left.coefficients, 0..occupied, &mut left_fields)?;
-        let mut occ = ComplexMatrix::zeros(rows, occupied).map_err(numerical)?;
-        for n in 0..occupied {
-            occ.column_mut(n)
-                .copy_from_slice(left.coefficients.column(n));
-        }
+        left_plan.to_real(&occ, 0..bands.len(), &mut left_fields)?;
         Ok(Self {
             grid: dims.iter().product(),
             left_fields,
-            left_energies: left.energies[..occupied].to_vec(),
+            left_energies: bands.iter().map(|&b| left.energies[b]).collect(),
             occupied: occ,
             right_plan: Plan::new(dims, right_miller, shift)?,
             right_fields: Vec::new(),
@@ -158,8 +175,16 @@ impl Transitions {
             for n in 0..occ {
                 for t in 0..count {
                     // rho_nm(q) = q . p_nm / (e_m - e_n), e_m - e_n = -delta.
+                    // A degenerate pair (cRPA metals: n = m or equal
+                    // energies) carries zero weight; its slope is set to 0.
                     let d = -self.delta[n * count + t];
-                    self.slopes.push(std::array::from_fn(|b| p[b][(n, t)] / d));
+                    self.slopes.push(std::array::from_fn(|b| {
+                        if d == 0. {
+                            C::default()
+                        } else {
+                            p[b][(n, t)] / d
+                        }
+                    }));
                 }
             }
             true

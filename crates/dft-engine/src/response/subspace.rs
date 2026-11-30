@@ -7,6 +7,15 @@
 //! built from UPF `PSWFC` radial wavefunctions with the same Fourier/phase
 //! conventions as `refstart`, projection and Loewdin orthonormalization via
 //! `dft_response::subspace::project_k`, and Fourier transform to `H(R)`.
+//!
+//! R4A-PROJECTORS slice 1 (`docs/roadmap/crpa-r4-design.md` sections 3, 7):
+//! one projection per collinear spin channel (same orbitals and window rule,
+//! independent gauges); Fermi-Dirac ground states re-solve the Fermi level on
+//! the NSCF mesh with the SCF smearing and use it as the window reference
+//! (insulators keep the VBM reference and their arithmetic); Marzari-
+//! Vanderbilt spreads and centers of the Loewdin functions with automatic B1
+//! shells; optional real-space functions on a box of the BvK supercell; the
+//! typed handoff [`SubspaceResult::correlated_subspace`].
 use super::{gather, invalid, numerical};
 use crate::{
     model::ScfError,
@@ -18,11 +27,17 @@ use dft_geometry::{Atom, Cell, kpoints::KPoint};
 use dft_mpi::Collective;
 use dft_numerics::linalg::ComplexMatrix;
 use dft_physics::data::{Array3, Complex64};
-pub use dft_response::subspace::{DEFAULT_SINGULAR_TOLERANCE, RealSpaceHamiltonian};
+use dft_physics::occupations::{Constraint, FermiDirac, Layout};
 use dft_response::subspace::{
-    KProjection, build_real_space_hamiltonian, project_k, projected_populations,
-    raw_overlap_all_bands,
+    ChannelGauge, CorrelatedSubspaceParts, KProjection, OrbitalLabel, build_real_space_hamiltonian,
+    embed_gauge, project_k, projected_populations, raw_overlap_all_bands,
 };
+pub use dft_response::subspace::{
+    CorrelatedSubspace, DEFAULT_SINGULAR_TOLERANCE, GaugeKind, RealSpaceHamiltonian, ReferenceKind,
+};
+use dft_response::wannier::{SpreadReport, evaluate_spreads, find_bvector_shells, mesh_neighbors};
+use dft_response::wfgrid::{BlochSet, wannier_on_box};
+pub use dft_response::wfgrid::{GridBox, WannierGrid};
 use dft_upf::{
     AtomicWavefunction, Pseudopotential,
     radial::{RadialEvenRule, projector_transform_with_rule, real_spherical_harmonic},
@@ -34,7 +49,8 @@ use std::f64::consts::PI;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BandWindow {
     /// Energy window `[min_ha, max_ha]` relative to the reference energy
-    /// (insulator VBM across the mesh, Ha).
+    /// (insulator VBM across the mesh and channels, or the Fermi level of a
+    /// Fermi-Dirac ground state; Ha).
     EnergyRelative { min_ha: f64, max_ha: f64 },
     /// Explicit 0-based inclusive band index range `first..=last`.
     BandRange { first: usize, last: usize },
@@ -98,6 +114,11 @@ pub struct SubspaceOptions {
     pub window: BandWindow,
     pub projections: Vec<ProjectionSelector>,
     pub singular_tolerance: f64,
+    /// Occupations of the ground state (insulator or Fermi-Dirac metal).
+    pub occupations: SubspaceOccupations,
+    /// Real-space functions on the home cell plus this many cells on each
+    /// side (`None`: not evaluated).
+    pub function_margin: Option<usize>,
 }
 
 impl SubspaceOptions {
@@ -110,26 +131,58 @@ impl SubspaceOptions {
             window: BandWindow::All,
             projections,
             singular_tolerance: DEFAULT_SINGULAR_TOLERANCE,
+            occupations: SubspaceOccupations::Fixed,
+            function_margin: None,
         }
     }
 }
 
-/// Complete R4a subspace projection result.
+/// Occupations of the ground state the subspace is built on. Only strictly
+/// monotone occupation functions are representable here (cRPA pairing of
+/// the design, section 4.1); a non-monotone scheme (Methfessel-Paxton, cold)
+/// has no variant and is rejected by the input layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SubspaceOccupations {
+    /// Insulator: integer filling per channel from the electron count; the
+    /// window reference is the valence-band maximum.
+    Fixed,
+    /// Fermi-Dirac with the SCF smearing `theta_ha`, re-solved for the
+    /// electron count on the NSCF mesh (`dft_physics::occupations`); the
+    /// window reference is the Fermi level.
+    FermiDirac { theta_ha: f64 },
+}
+
+/// Largest Fermi-Dirac occupation fraction accepted in the highest solved
+/// band (more means electrons in unsolved bands: raise `bands`).
+pub const FERMI_EDGE_TOLERANCE: f64 = 1e-8;
+/// Largest `N_k * grid points` for which the real-space functions are also
+/// checked on the full BvK supercell (norm and `M^0(G = 0)`).
+pub const FUNCTION_CHECK_MAX_POINTS: usize = 1 << 22;
+
+/// Checks of the real-space functions of one channel.
 #[derive(Clone, Debug)]
-pub struct SubspaceResult {
-    pub k_mesh: [usize; 3],
-    pub k_points: Vec<KPoint>,
-    pub bands: usize,
-    pub occupied: usize,
-    pub electrons: f64,
-    pub reference_energy_ha: f64,
-    pub valence_maximum_ha: f64,
-    pub conduction_minimum_ha: f64,
-    pub max_residual_ha: f64,
-    pub basis_sizes: (usize, usize),
-    pub orbitals: Vec<TrialOrbital>,
+pub struct FunctionChecks {
+    /// `max_i |integral_BvK |w_i|^2 - 1|` (`None`: supercell above
+    /// [`FUNCTION_CHECK_MAX_POINTS`]).
+    pub supercell_norm_defect: Option<f64>,
+    /// `max_ij |M^0_ij(G = 0) - delta_ij|` (`None` as above).
+    pub m0_defect: Option<f64>,
+    /// Norm of each function inside the box (home cell plus margin).
+    pub box_norms: Vec<f64>,
+    /// Distance between the box centroid and the spread-functional center
+    /// of each function (Bohr; finite-difference and box-truncation error).
+    pub center_distance_bohr: Vec<f64>,
+}
+
+/// One spin channel of a [`SubspaceResult`].
+#[derive(Clone, Debug)]
+pub struct ChannelResult {
+    /// Occupied bands of an insulator channel (`None` for Fermi-Dirac).
+    pub occupied: Option<usize>,
     /// NSCF eigenvalues per k (Ha).
     pub eigenvalues: Vec<Vec<f64>>,
+    /// Occupation fraction per k and band in `[0, 1]` (no spin factor).
+    pub occupations: Vec<Vec<f64>>,
     /// Per-k projection and Loewdin orthonormalization records.
     pub projections: Vec<KProjection>,
     /// Per-orbital raw population summed over all solved occupied bands.
@@ -138,6 +191,8 @@ pub struct SubspaceResult {
     pub raw_populations_window: Vec<f64>,
     /// Per-orbital Loewdin-orthonormalized population in the window.
     pub lowdin_populations: Vec<f64>,
+    /// Electrons in the window `spin_factor sum_k w_k sum_{m in W} f_mk`.
+    pub window_electrons: f64,
     /// Worst `orthonormality_defect` across all k-points.
     pub max_orthonormality_defect: f64,
     /// Minimum overlap eigenvalue across all k-points.
@@ -148,6 +203,96 @@ pub struct SubspaceResult {
     pub real_space: RealSpaceHamiltonian,
     /// Maximum `|H_ij(R) - H_ji^*(-R)|` (Ha).
     pub hr_hermiticity_defect: f64,
+    /// Marzari-Vanderbilt spreads (Bohr^2) and centers (Bohr) of the
+    /// Loewdin functions (automatic B1 shells).
+    pub spreads: SpreadReport,
+    /// Real-space functions on the box (when requested).
+    pub functions: Option<WannierGrid>,
+    pub function_checks: Option<FunctionChecks>,
+}
+
+/// Complete R4a subspace projection result.
+#[derive(Clone, Debug)]
+pub struct SubspaceResult {
+    pub k_mesh: [usize; 3],
+    pub k_points: Vec<KPoint>,
+    /// Bloch vector of the coefficients per k (mesh point wrapped to [-1/2, 1/2)).
+    pub k_basis_fractional: Vec<[f64; 3]>,
+    pub bands: usize,
+    pub electrons: f64,
+    /// 2 (one channel) or 1 (two collinear channels).
+    pub spin_factor: f64,
+    pub reference_kind: ReferenceKind,
+    /// VBM (insulator) or Fermi level (Fermi-Dirac), Ha.
+    pub reference_energy_ha: f64,
+    /// Fermi-Dirac smearing used (Ha).
+    pub smearing_ha: Option<f64>,
+    /// Occupation fraction of the highest solved band (Fermi-Dirac).
+    pub fermi_edge_fraction: Option<f64>,
+    /// Insulator band edges over the mesh and channels (Ha).
+    pub valence_maximum_ha: Option<f64>,
+    pub conduction_minimum_ha: Option<f64>,
+    pub max_residual_ha: f64,
+    pub basis_sizes: (usize, usize),
+    /// FFT grid of the operators (the supplied density grid).
+    pub grid_dims: [usize; 3],
+    pub orbitals: Vec<TrialOrbital>,
+    /// B1 shells used for the spreads and their completeness residual.
+    pub b1_shells: usize,
+    pub b1_completeness_residual: f64,
+    /// One (spin-unpolarized) or two (collinear up, down) channels.
+    pub channels: Vec<ChannelResult>,
+}
+
+impl SubspaceResult {
+    /// The typed cRPA handoff (Loewdin gauge) with a caller-supplied
+    /// fingerprint (the CLI's `projector_fingerprint`).
+    pub fn correlated_subspace(&self, fingerprint: String) -> Result<CorrelatedSubspace, ScfError> {
+        let parts = CorrelatedSubspaceParts {
+            mesh: self.k_mesh,
+            k_mesh_fractional: self.k_points.iter().map(|p| p.fractional).collect(),
+            k_basis_fractional: self.k_basis_fractional.clone(),
+            bands: self.bands,
+            gauge_kind: GaugeKind::Loewdin,
+            reference_kind: self.reference_kind,
+            reference_energy_ha: self.reference_energy_ha,
+            orbitals: self.orbitals.iter().map(orbital_label).collect(),
+            channels: self
+                .channels
+                .iter()
+                .map(|c| ChannelGauge {
+                    windows: c
+                        .projections
+                        .iter()
+                        .map(|p| p.window_bands.clone())
+                        .collect(),
+                    gauges: c.projections.iter().map(|p| p.gauge.clone()).collect(),
+                    weights: c
+                        .projections
+                        .iter()
+                        .map(|p| p.band_weights.clone())
+                        .collect(),
+                    occupations: c.occupations.clone(),
+                    centers_bohr: c.spreads.centers_bohr.clone(),
+                })
+                .collect(),
+            fingerprint,
+        };
+        CorrelatedSubspace::new(parts).map_err(numerical)
+    }
+}
+
+/// Orbital-table row of a resolved trial orbital (`(l, m)` only for a pure
+/// real harmonic).
+pub fn orbital_label(o: &TrialOrbital) -> OrbitalLabel {
+    let pure = (o.terms.len() == 1).then(|| o.terms[0]);
+    OrbitalLabel {
+        label: o.orbital_name.clone(),
+        atom: Some(o.atom_index),
+        l: pure.map(|t| t.l),
+        m: pure.map(|t| t.m),
+        site_bohr: Some(o.position_cartesian_bohr),
+    }
 }
 
 /// Full Gamma-centered uniform `n[0] x n[1] x n[2]` k-mesh with equal weights
@@ -578,6 +723,27 @@ pub fn select_window_bands(
     }
 }
 
+/// The error of a band window that splits a degenerate group (shared by
+/// `subspace` and `crpa`; bands 1-based in the message).
+pub(crate) fn window_cut_error(
+    what: &str,
+    k: usize,
+    fractional: [f64; 3],
+    energies: &[f64],
+    inside: usize,
+    outside: usize,
+) -> ScfError {
+    ScfError::Numerical(format!(
+        "{what}: the band window splits a degenerate group at k index {k} ({fractional:?}): band {} (in the window, {:.10} Ha) and band {} (outside, {:.10} Ha) differ by {:.2e} Ha < {:.0e} Ha; the gauge would depend on the eigensolver's arbitrary basis inside the group (results change with the MPI rank count); move the window edge so that every degenerate group lies wholly inside or outside it",
+        inside + 1,
+        energies[inside],
+        outside + 1,
+        energies[outside],
+        (energies[inside] - energies[outside]).abs(),
+        dft_response::crpa::DEGENERACY_TOLERANCE
+    ))
+}
+
 /// [`subspace_with`] on the registered communicator (or serially).
 pub fn subspace(
     input: StartInput<'_>,
@@ -592,16 +758,27 @@ pub fn subspace(
 }
 
 /// Run R4a atomic-orbital subspace projection on a fixed density (collective;
-/// arguments identical on every rank).
+/// arguments identical on every rank). One density: spin-unpolarized (spin
+/// factor 2); two densities: collinear up and down, one projection per
+/// channel with the same orbitals and window rule (spin factor 1).
 pub fn subspace_with<K: Collective>(
     input: StartInput<'_>,
     density: &[Array3<f64>],
     options: &SubspaceOptions,
     comm: &K,
 ) -> Result<SubspaceResult, ScfError> {
-    if density.len() != 1 {
+    let nch = density.len();
+    if !(1..=2).contains(&nch) {
         return Err(invalid(
-            "subspace: spin-polarized projection is deferred to R5b",
+            "subspace: one (unpolarized) or two (collinear) densities",
+        ));
+    }
+    let spin_factor = if nch == 1 { 2.0 } else { 1.0 };
+    if let SubspaceOccupations::FermiDirac { theta_ha } = options.occupations
+        && (!theta_ha.is_finite() || theta_ha <= 0.0)
+    {
+        return Err(invalid(
+            "subspace: Fermi-Dirac smearing must be positive and finite",
         ));
     }
     let points = gamma_mesh(options.k_mesh)?;
@@ -655,122 +832,384 @@ pub fn subspace_with<K: Collective>(
     let cell = input.cell;
     let potentials = input.potentials;
     let radial_rule = input.options.radial_even_rule;
+    let volume = cell.volume_bohr3();
     let band_options = BandOptions::new(bands, options.eigen_tolerance, options.solver);
     let nscf = nscf_bands_with(input, density, &points, band_options, comm, &mut NoStore)?;
-    let half = nscf.electrons / 2.0;
-    if (half - half.round()).abs() > 1e-8 || half.round() < 1.0 {
-        return Err(ScfError::OddElectronCount(nscf.electrons));
-    }
-    let occupied = half.round() as usize;
-    if bands < occupied {
-        return Err(ScfError::InsufficientBands { bands, occupied });
+    if nscf.channels.len() != nch {
+        return Err(numerical("subspace: NSCF channel count"));
     }
 
-    let spectra = &nscf.channels[0];
+    // Occupations, band edges and the window reference.
+    let mut occupied: Vec<Option<usize>> = vec![None; nch];
+    let mut occupations: Vec<Vec<Vec<f64>>> = Vec::with_capacity(nch);
     let mut vbm = f64::NEG_INFINITY;
     let mut cbm = f64::INFINITY;
-    let mut max_residual = 0.0_f64;
-    for b in spectra {
-        vbm = vbm.max(b.eigenvalues[occupied - 1]);
-        if bands > occupied {
-            cbm = cbm.min(b.eigenvalues[occupied]);
-        }
-        max_residual = b.residuals.iter().copied().fold(max_residual, f64::max);
-    }
-    let reference_energy_ha = vbm;
-
-    let volume = cell.volume_bohr3();
-    let mut projections = Vec::with_capacity(points.len());
-    let mut raw_all_pop = vec![0.0_f64; n_orb];
-    let mut hamiltonians_k = Vec::with_capacity(points.len());
-    let mut k_fracs = Vec::with_capacity(points.len());
-    let mut k_weights = Vec::with_capacity(points.len());
-    let mut occupations_owned: Vec<Vec<f64>> = Vec::with_capacity(points.len());
-    let mut eigenvalues_out = Vec::with_capacity(points.len());
-
-    for (k_idx, (spectrum, basis)) in spectra.iter().zip(&nscf.bases).enumerate() {
-        let n_pw = basis.vectors().len();
-        let full = gather(comm, spectrum, n_pw)?;
-        let trial = build_trial_matrix_at_k(basis, volume, potentials, &orbitals, radial_rule)?;
-        let window_bands =
-            select_window_bands(&spectrum.eigenvalues, options.window, reference_energy_ha)?;
-        let proj = project_k(
-            &full,
-            &spectrum.eigenvalues,
-            &trial,
-            &window_bands,
-            options.singular_tolerance,
-        )
-        .map_err(|e| {
-            ScfError::Numerical(format!(
-                "subspace at k-point {k_idx} ({:?}): {e}",
-                points[k_idx].fractional
-            ))
-        })?;
-
-        let raw_all = raw_overlap_all_bands(&full, &trial).map_err(numerical)?;
-        let wk = points[k_idx].weight;
-        for m in 0..occupied {
-            for i in 0..n_orb {
-                raw_all_pop[i] += 2.0 * wk * raw_all[(m, i)].norm_sqr();
+    let mut fermi_edge_fraction = None;
+    let (reference_kind, reference_energy_ha, smearing_ha) = match options.occupations {
+        SubspaceOccupations::Fixed => {
+            let counts: Vec<usize> = if nch == 1 {
+                let half = nscf.electrons / 2.0;
+                if (half - half.round()).abs() > 1e-8 || half.round() < 1.0 {
+                    return Err(ScfError::OddElectronCount(nscf.electrons));
+                }
+                vec![half.round() as usize]
+            } else {
+                // Electrons per channel from the density (fixed-moment
+                // insulators), as the R3 response drivers.
+                let mut out = Vec::with_capacity(nch);
+                for d in density {
+                    let n = d.sum() * volume / d.len() as f64;
+                    if (n - n.round()).abs() > 1e-6 || n.round() < 0.0 {
+                        return Err(ScfError::OddElectronCount(n));
+                    }
+                    out.push(n.round() as usize);
+                }
+                if out.iter().all(|&n| n == 0) {
+                    return Err(ScfError::OddElectronCount(0.0));
+                }
+                out
+            };
+            for (s, &occ) in counts.iter().enumerate() {
+                if bands < occ {
+                    return Err(ScfError::InsufficientBands {
+                        bands,
+                        occupied: occ,
+                    });
+                }
+                for b in &nscf.channels[s] {
+                    if occ > 0 {
+                        vbm = vbm.max(b.eigenvalues[occ - 1]);
+                    }
+                    if bands > occ {
+                        cbm = cbm.min(b.eigenvalues[occ]);
+                    }
+                }
+                occupied[s] = Some(occ);
+                occupations.push(
+                    (0..points.len())
+                        .map(|_| {
+                            let mut f = vec![0.0_f64; bands];
+                            for x in f.iter_mut().take(occ) {
+                                *x = 1.0;
+                            }
+                            f
+                        })
+                        .collect(),
+                );
             }
+            (ReferenceKind::ValenceMaximum, vbm, None)
         }
-
-        let mut occ = vec![0.0_f64; bands];
-        for f in occ.iter_mut().take(occupied) {
-            *f = 1.0;
+        SubspaceOccupations::FermiDirac { theta_ha } => {
+            let capacities: &[f64] = if nch == 1 { &[2.0] } else { &[1.0, 1.0] };
+            let weights: Vec<f64> = points.iter().map(|p| p.weight).collect();
+            let energies: Vec<f64> = nscf
+                .channels
+                .iter()
+                .flat_map(|ch| ch.iter().flat_map(|b| b.eigenvalues.iter().copied()))
+                .collect();
+            let mut out = vec![0.0_f64; energies.len()];
+            let evaluation = FermiDirac::new(theta_ha)
+                .evaluate(
+                    Layout {
+                        capacities,
+                        weights: &weights,
+                        bands,
+                    },
+                    &energies,
+                    nscf.electrons,
+                    Constraint::Total,
+                    &mut out,
+                )
+                .map_err(|e| ScfError::Numerical(format!("subspace: Fermi level: {e}")))?;
+            let mu = evaluation.roots[0]
+                .ok_or_else(|| numerical("subspace: no Fermi level"))?
+                .mu_ha;
+            if evaluation.edge_max_fraction > FERMI_EDGE_TOLERANCE {
+                return Err(ScfError::Numerical(format!(
+                    "subspace: the highest solved band holds an occupation fraction {:.3e} > {FERMI_EDGE_TOLERANCE:.0e}; raise subspace.bands",
+                    evaluation.edge_max_fraction
+                )));
+            }
+            fermi_edge_fraction = Some(evaluation.edge_max_fraction);
+            for (s, cap) in capacities.iter().enumerate() {
+                occupations.push(
+                    (0..points.len())
+                        .map(|k| {
+                            let at = (s * points.len() + k) * bands;
+                            out[at..at + bands].iter().map(|f| f / cap).collect()
+                        })
+                        .collect(),
+                );
+            }
+            (ReferenceKind::FermiLevel, mu, Some(theta_ha))
         }
-        occupations_owned.push(occ);
-        k_fracs.push(points[k_idx].fractional);
-        k_weights.push(wk);
-        hamiltonians_k.push(proj.hamiltonian_k.clone());
-        eigenvalues_out.push(spectrum.eigenvalues.clone());
-        projections.push(proj);
+    };
+    let mut max_residual = 0.0_f64;
+    for ch in &nscf.channels {
+        for b in ch {
+            max_residual = b.residuals.iter().copied().fold(max_residual, f64::max);
+        }
     }
 
-    let occ_slices: Vec<&[f64]> = occupations_owned.iter().map(Vec::as_slice).collect();
-    let (raw_populations_window, lowdin_populations) =
-        projected_populations(&k_weights, &occ_slices, &projections, 2.0).map_err(numerical)?;
-
-    let max_orthonormality_defect = projections
-        .iter()
-        .map(|p| p.orthonormality_defect)
-        .fold(0.0_f64, f64::max);
-    let min_overlap_eigenvalue = projections
-        .iter()
-        .map(|p| p.overlap_eigenvalues[0])
-        .fold(f64::INFINITY, f64::min);
-    let mean_spilling =
-        projections.iter().map(|p| p.spilling).sum::<f64>() / (projections.len() as f64);
-
+    // Automatic Marzari-Vanderbilt B1 shells for the spreads.
+    let recip_cols = cell.reciprocal_columns_inverse_bohr();
+    let recip = std::array::from_fn(|j| [recip_cols[0][j], recip_cols[1][j], recip_cols[2][j]]);
+    let bset = find_bvector_shells(recip, options.k_mesh).map_err(numerical)?;
+    let neighbors = mesh_neighbors(options.k_mesh, &bset);
     let cols = cell.lattice_columns_bohr();
     let lattice_vectors = std::array::from_fn(|j| [cols[0][j], cols[1][j], cols[2][j]]);
-    let real_space =
-        build_real_space_hamiltonian(lattice_vectors, options.k_mesh, &k_fracs, &hamiltonians_k)
-            .map_err(numerical)?;
-    let hr_hermiticity_defect = real_space.hermiticity_defect();
+    let millers: Vec<Vec<[i32; 3]>> = nscf
+        .bases
+        .iter()
+        .map(|b| b.vectors().iter().map(|g| g.miller).collect())
+        .collect();
+    let k_basis_fractional: Vec<[f64; 3]> = nscf.bases.iter().map(|b| b.k_fractional()).collect();
 
+    let mut channels = Vec::with_capacity(nch);
+    for (s, spectra) in nscf.channels.iter().enumerate() {
+        let occ_s = &occupations[s];
+        let mut projections = Vec::with_capacity(points.len());
+        let mut raw_all_pop = vec![0.0_f64; n_orb];
+        let mut hamiltonians_k = Vec::with_capacity(points.len());
+        let mut k_fracs = Vec::with_capacity(points.len());
+        let mut k_weights = Vec::with_capacity(points.len());
+        let mut eigenvalues_out = Vec::with_capacity(points.len());
+        let mut full_evecs = Vec::with_capacity(points.len());
+        let mut window_electrons = 0.0_f64;
+
+        for (k_idx, (spectrum, basis)) in spectra.iter().zip(&nscf.bases).enumerate() {
+            let n_pw = basis.vectors().len();
+            let full = gather(comm, spectrum, n_pw)?;
+            let trial = build_trial_matrix_at_k(basis, volume, potentials, &orbitals, radial_rule)?;
+            let window_bands =
+                select_window_bands(&spectrum.eigenvalues, options.window, reference_energy_ha)?;
+            // A window holding part of a degenerate group makes the gauge
+            // depend on the eigensolver's basis inside that group (O(1)
+            // under roundoff changes of H, e.g. between MPI rank counts).
+            // A window reaching the highest solved band cannot be checked
+            // here; `crpa` rejects it (its band above must be solved).
+            if let Some(dft_response::crpa::WindowCut::Split { inside, outside }) =
+                dft_response::crpa::degenerate_window_cut(
+                    &spectrum.eigenvalues,
+                    &window_bands,
+                    dft_response::crpa::DEGENERACY_TOLERANCE,
+                    |_| true,
+                )
+            {
+                return Err(window_cut_error(
+                    "subspace",
+                    k_idx,
+                    points[k_idx].fractional,
+                    &spectrum.eigenvalues,
+                    inside,
+                    outside,
+                ));
+            }
+            let proj = project_k(
+                &full,
+                &spectrum.eigenvalues,
+                &trial,
+                &window_bands,
+                options.singular_tolerance,
+            )
+            .map_err(|e| {
+                let channel = if nch == 2 {
+                    format!(", channel {s}")
+                } else {
+                    String::new()
+                };
+                ScfError::Numerical(format!(
+                    "subspace at k-point {k_idx} ({:?}){channel}: {e}",
+                    points[k_idx].fractional
+                ))
+            })?;
+
+            let raw_all = raw_overlap_all_bands(&full, &trial).map_err(numerical)?;
+            let wk = points[k_idx].weight;
+            for (m, &f) in occ_s[k_idx].iter().enumerate() {
+                if f == 0.0 {
+                    continue;
+                }
+                let w = spin_factor * wk * f;
+                for (i, pop) in raw_all_pop.iter_mut().enumerate() {
+                    *pop += w * raw_all[(m, i)].norm_sqr();
+                }
+            }
+            for &b in &proj.window_bands {
+                window_electrons += spin_factor * wk * occ_s[k_idx][b];
+            }
+            k_fracs.push(points[k_idx].fractional);
+            k_weights.push(wk);
+            hamiltonians_k.push(proj.hamiltonian_k.clone());
+            eigenvalues_out.push(spectrum.eigenvalues.clone());
+            projections.push(proj);
+            full_evecs.push(full);
+        }
+
+        let occ_slices: Vec<&[f64]> = occ_s.iter().map(Vec::as_slice).collect();
+        let (raw_populations_window, lowdin_populations) =
+            projected_populations(&k_weights, &occ_slices, &projections, spin_factor)
+                .map_err(numerical)?;
+
+        let max_orthonormality_defect = projections
+            .iter()
+            .map(|p| p.orthonormality_defect)
+            .fold(0.0_f64, f64::max);
+        let min_overlap_eigenvalue = projections
+            .iter()
+            .map(|p| p.overlap_eigenvalues[0])
+            .fold(f64::INFINITY, f64::min);
+        let mean_spilling =
+            projections.iter().map(|p| p.spilling).sum::<f64>() / (projections.len() as f64);
+
+        let real_space = build_real_space_hamiltonian(
+            lattice_vectors,
+            options.k_mesh,
+            &k_fracs,
+            &hamiltonians_k,
+        )
+        .map_err(numerical)?;
+        let hr_hermiticity_defect = real_space.hermiticity_defect();
+
+        // Spreads of the Loewdin functions (gauge on all bands).
+        let (mmn, _) = super::wannier::compute_mmn(&points, &nscf.bases, &full_evecs, &neighbors)?;
+        let embedded: Vec<ComplexMatrix> = projections
+            .iter()
+            .map(|p| embed_gauge(&p.window_bands, &p.gauge, bands))
+            .collect::<Result<_, _>>()
+            .map_err(numerical)?;
+        let spreads = evaluate_spreads(&bset, &neighbors, &mmn, &embedded).map_err(numerical)?;
+
+        let (functions, function_checks) = match options.function_margin {
+            None => (None, None),
+            Some(margin) => {
+                let (grid, checks) = real_space_functions(
+                    options.k_mesh,
+                    nscf.grid_dims,
+                    margin,
+                    volume,
+                    lattice_vectors,
+                    BlochSet {
+                        k_basis_fractional: &k_basis_fractional,
+                        miller: &millers,
+                        coefficients: &full_evecs,
+                    },
+                    &projections,
+                    &spreads,
+                )?;
+                (Some(grid), Some(checks))
+            }
+        };
+
+        channels.push(ChannelResult {
+            occupied: occupied[s],
+            eigenvalues: eigenvalues_out,
+            occupations: occ_s.clone(),
+            projections,
+            raw_populations_all: raw_all_pop,
+            raw_populations_window,
+            lowdin_populations,
+            window_electrons,
+            max_orthonormality_defect,
+            min_overlap_eigenvalue,
+            mean_spilling,
+            real_space,
+            hr_hermiticity_defect,
+            spreads,
+            functions,
+            function_checks,
+        });
+    }
+
+    let insulator = reference_kind == ReferenceKind::ValenceMaximum;
     Ok(SubspaceResult {
         k_mesh: options.k_mesh,
         k_points: points,
+        k_basis_fractional,
         bands,
-        occupied,
         electrons: nscf.electrons,
+        spin_factor,
+        reference_kind,
         reference_energy_ha,
-        valence_maximum_ha: vbm,
-        conduction_minimum_ha: cbm,
+        smearing_ha,
+        fermi_edge_fraction,
+        valence_maximum_ha: insulator.then_some(vbm),
+        conduction_minimum_ha: (insulator && cbm.is_finite()).then_some(cbm),
         max_residual_ha: max_residual,
         basis_sizes,
+        grid_dims: nscf.grid_dims,
         orbitals,
-        eigenvalues: eigenvalues_out,
-        projections,
-        raw_populations_all: raw_all_pop,
-        raw_populations_window,
-        lowdin_populations,
-        max_orthonormality_defect,
-        min_overlap_eigenvalue,
-        mean_spilling,
-        real_space,
-        hr_hermiticity_defect,
+        b1_shells: bset.shells,
+        b1_completeness_residual: bset.completeness_residual,
+        channels,
     })
+}
+
+/// Real-space functions of one channel on the home cell plus `margin` cells
+/// and their checks (supercell norm and `M^0(G = 0)` on small supercells).
+#[allow(clippy::too_many_arguments)]
+fn real_space_functions(
+    mesh: [usize; 3],
+    dims: [usize; 3],
+    margin: usize,
+    volume: f64,
+    lattice_vectors: [[f64; 3]; 3],
+    bloch: BlochSet<'_>,
+    projections: &[KProjection],
+    spreads: &SpreadReport,
+) -> Result<(WannierGrid, FunctionChecks), ScfError> {
+    let windows: Vec<Vec<usize>> = projections.iter().map(|p| p.window_bands.clone()).collect();
+    let gauges: Vec<ComplexMatrix> = projections.iter().map(|p| p.gauge.clone()).collect();
+    let grid = wannier_on_box(
+        mesh,
+        volume,
+        bloch,
+        &windows,
+        &gauges,
+        GridBox::home_with_margin(mesh, dims, margin),
+    )
+    .map_err(numerical)?;
+    let supercell_points = mesh.iter().product::<usize>() * dims.iter().product::<usize>();
+    let (supercell_norm_defect, m0_defect) = if supercell_points <= FUNCTION_CHECK_MAX_POINTS {
+        let full = wannier_on_box(
+            mesh,
+            volume,
+            bloch,
+            &windows,
+            &gauges,
+            GridBox::supercell(mesh, dims),
+        )
+        .map_err(numerical)?;
+        let norm = full
+            .norms()
+            .iter()
+            .map(|n| (n - 1.0).abs())
+            .fold(0.0_f64, f64::max);
+        let o = full.overlap().map_err(numerical)?;
+        let mut m0 = 0.0_f64;
+        for i in 0..o.rows() {
+            for j in 0..o.cols() {
+                let t = if i == j { 1.0 } else { 0.0 };
+                m0 = m0.max((o[(i, j)] - Complex64::new(t, 0.0)).norm());
+            }
+        }
+        (Some(norm), Some(m0))
+    } else {
+        (None, None)
+    };
+    let center_distance_bohr = grid
+        .centers_bohr(lattice_vectors)
+        .iter()
+        .zip(&spreads.centers_bohr)
+        .map(|(a, b)| {
+            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+        })
+        .collect();
+    let checks = FunctionChecks {
+        supercell_norm_defect,
+        m0_defect,
+        box_norms: grid.norms(),
+        center_distance_bohr,
+    };
+    Ok((grid, checks))
 }

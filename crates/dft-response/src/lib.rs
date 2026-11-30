@@ -23,6 +23,8 @@
 //! - symmetrized `eps~ = 1 - v^1/2 chi0 v^1/2`, `v(q+G) = 4 pi / |q+G|^2`.
 pub mod acfdt;
 pub mod chi0;
+pub mod coulomb;
+pub mod crpa;
 pub mod dielectric;
 pub mod frequency;
 pub mod pair;
@@ -30,6 +32,7 @@ pub mod subspace;
 pub mod transitions;
 pub mod velocity;
 pub mod wannier;
+pub mod wfgrid;
 
 pub use num_complex::Complex64;
 

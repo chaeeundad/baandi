@@ -31,6 +31,14 @@
       }
     },
     {
+      "not": {
+        "required": [
+          "hubbard",
+          "mixed_basis"
+        ]
+      }
+    },
+    {
       "oneOf": [
         {
           "required": [
@@ -1249,6 +1257,280 @@
         "unit": "-"
       }
     },
+    "hubbard": {
+      "additionalProperties": false,
+      "description": "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.",
+      "properties": {
+        "form": {
+          "description": "DFT+U functional.",
+          "enum": [
+            "dudarev"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "dudarev"
+            ],
+            "default": "dudarev",
+            "meaning": "DFT+U functional.",
+            "origin": "serde",
+            "path": "hubbard.form",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "mixing": {
+          "description": "Mix occupations jointly with density or use lagged mixing for A/B comparison.",
+          "enum": [
+            "joint",
+            "lagged"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "joint",
+              "lagged"
+            ],
+            "default": "joint",
+            "meaning": "Mix occupations jointly with density or use lagged mixing for A/B comparison.",
+            "origin": "serde",
+            "path": "hubbard.mixing",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "projector": {
+          "description": "Projector representation.",
+          "enum": [
+            "ortho-atomic",
+            "atomic"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "ortho-atomic",
+              "atomic"
+            ],
+            "default": "ortho-atomic",
+            "meaning": "Projector representation.",
+            "origin": "serde",
+            "path": "hubbard.projector",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "site": {
+          "description": "One or more Hubbard shell declarations per input.",
+          "items": {
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "j_ev",
+                    "j_ha"
+                  ]
+                }
+              },
+              {
+                "oneOf": [
+                  {
+                    "required": [
+                      "shell"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "l"
+                    ]
+                  }
+                ]
+              },
+              {
+                "oneOf": [
+                  {
+                    "required": [
+                      "u_ev"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "u_ha"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "dependentRequired": {
+              "channel": [
+                "l"
+              ]
+            },
+            "properties": {
+              "channel": {
+                "description": "UPF PP_CHI label to disambiguate l when needed.",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "absent: resolve the unique channel",
+                  "meaning": "UPF PP_CHI label to disambiguate l when needed.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].channel",
+                  "required": false,
+                  "requires": [
+                    "hubbard.site[].l"
+                  ],
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "j_ev": {
+                "description": "Hubbard J in U_eff = U - J; at most one J key.",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "0 if neither J key is given",
+                  "exclusive_with": [
+                    "hubbard.site[].j_ha"
+                  ],
+                  "meaning": "Hubbard J in U_eff = U - J; at most one J key.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].j_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "j_ha": {
+                "description": "Hubbard J in U_eff = U - J; at most one J key.",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "0 if neither J key is given",
+                  "exclusive_with": [
+                    "hubbard.site[].j_ev"
+                  ],
+                  "meaning": "Hubbard J in U_eff = U - J; at most one J key.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].j_ha",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Ha"
+                }
+              },
+              "l": {
+                "description": "Angular momentum channel from 0 to 3; give exactly one of shell or l.",
+                "maximum": 3,
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "default_rule": "required unless shell is given",
+                  "meaning": "Angular momentum channel from 0 to 3; give exactly one of shell or l.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].l",
+                  "required": false,
+                  "type": "integer >= 0",
+                  "unit": "dimensionless"
+                }
+              },
+              "shell": {
+                "description": "UPF PP_CHI label such as 3D; give exactly one of shell or l.",
+                "type": "string",
+                "x-baandi": {
+                  "default_rule": "required unless l is given",
+                  "meaning": "UPF PP_CHI label such as 3D; give exactly one of shell or l.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].shell",
+                  "required": false,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "species": {
+                "description": "Pseudopotential species label of the correlated sites.",
+                "type": "string",
+                "x-baandi": {
+                  "meaning": "Pseudopotential species label of the correlated sites.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].species",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "u_ev": {
+                "description": "Hubbard U; give exactly one of u_ev or u_ha.",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "required unless u_ha is given",
+                  "meaning": "Hubbard U; give exactly one of u_ev or u_ha.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].u_ev",
+                  "required": false,
+                  "type": "number",
+                  "unit": "eV"
+                }
+              },
+              "u_ha": {
+                "description": "Hubbard U; give exactly one of u_ev or u_ha.",
+                "type": "number",
+                "x-baandi": {
+                  "default_rule": "required unless u_ev is given",
+                  "meaning": "Hubbard U; give exactly one of u_ev or u_ha.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].u_ha",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Ha"
+                }
+              },
+              "u_source": {
+                "description": "Reserved cRPA handoff; rejected by DFTU-1.",
+                "x-baandi": {
+                  "default_rule": "absent: give u_ev or u_ha",
+                  "meaning": "Reserved cRPA handoff; rejected by DFTU-1.",
+                  "origin": "serde",
+                  "path": "hubbard.site[].u_source",
+                  "required": false,
+                  "type": "plain value",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "species"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "required with [hubbard]",
+            "meaning": "One or more Hubbard shell declarations per input.",
+            "origin": "serde",
+            "path": "hubbard.site",
+            "required": true,
+            "type": "array",
+            "unit": "-"
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object",
+      "x-baandi": {
+        "exclusive_with": [
+          "mixed_basis"
+        ],
+        "meaning": "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.",
+        "origin": "serde",
+        "path": "hubbard",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
     "mixed_basis": {
       "additionalProperties": false,
       "description": "Opt-in PW + AO mixed-basis solver; absent = pure plane waves.",
@@ -2241,6 +2523,24 @@
             "meaning": "GS1D-B (ADR 0049): with an explicit basis.fft_grid, crystal operations whose rotation does not map the grid onto itself. drop = keep only the grid-permuting subgroup (GS1C/GS1D); reciprocal = keep them (QE-like): the density is projected onto the whole group in G space as before and the local potential (ionic + Hartree + XC, each spin channel) is projected onto the group in G space after every evaluation, so the Hamiltonian stays invariant although the real-space XC quadrature is not; k reduction, forces, stress and relaxation then use the whole group. Operations whose fractional translation is not a multiple of the grid spacing are dropped in both modes (environment BAANDI_GRID_INCOMPATIBLE_OPS; allowed: drop, reciprocal)",
             "origin": "switch",
             "path": "performance.grid_incompatible_ops",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "hubbard_mix_weight": {
+          "description": "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only (environment BAANDI_HUBBARD_MIX_WEIGHT; allowed: positive factor 0..1e6)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "1",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only (environment BAANDI_HUBBARD_MIX_WEIGHT; allowed: positive factor 0..1e6)",
+            "origin": "switch",
+            "path": "performance.hubbard_mix_weight",
             "required": false,
             "type": "string, boolean or number",
             "unit": "-"
@@ -5036,6 +5336,9 @@
         ],
         "n_up": [
           "n_down"
+        ],
+        "starting_magnetization": [
+          "mode"
         ]
       },
       "description": "Collinear spin polarization with an explicit electron sector.",
@@ -5168,6 +5471,39 @@
             ],
             "type": "integer >= 0",
             "unit": "count"
+          }
+        },
+        "starting_magnetization": {
+          "additionalProperties": {
+            "description": "Site-resolved starting polarization fraction in [-1, 1].",
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number",
+            "x-baandi": {
+              "doc": "docs/user/collinear-spin.md",
+              "meaning": "Site-resolved starting polarization fraction in [-1, 1].",
+              "origin": "serde",
+              "path": "spin.starting_magnetization.*",
+              "required": false,
+              "type": "number",
+              "unit": "dimensionless"
+            }
+          },
+          "description": "Initial polarization fractions by pseudopotential species label, not moment constraints.",
+          "properties": {},
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/user/collinear-spin.md",
+            "meaning": "Initial polarization fractions by pseudopotential species label, not moment constraints.",
+            "notes": "requires spin.mode = \"collinear\"",
+            "origin": "serde",
+            "path": "spin.starting_magnetization",
+            "required": false,
+            "requires": [
+              "spin.mode"
+            ],
+            "type": "table (free keys)",
+            "unit": "-"
           }
         },
         "total_moment": {

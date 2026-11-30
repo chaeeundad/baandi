@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BAANDI Issue #88 — Symmetry k-Reduction Scaling &amp; 3D FCC IBZ Explorer</title>
+<style>
+  :root {
+    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
+    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(circle at 20% 0%,#122546 0%,var(--bg) 55%); color:var(--text); font-family:var(--sans); line-height:1.5; }
+  .wrap { max-width:1460px; margin:0 auto; padding:20px 22px 48px; }
+  .nav { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; font-size:12.5px; }
+  .nav a { color:var(--accent); text-decoration:none; padding:4px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); }
+  .nav a:hover { border-color:var(--accent); }
+  header { background:linear-gradient(135deg,rgba(19,32,62,0.96),rgba(17,24,44,0.92)); border:1px solid var(--border); border-radius:16px; padding:22px 26px; margin-bottom:18px; box-shadow:0 12px 34px rgba(0,0,0,0.35); }
+  .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
+  .badge.pass { background:rgba(52,211,153,0.14); color:var(--good); border-color:rgba(52,211,153,0.38); }
+  .badge.info { background:rgba(56,189,248,0.14); color:var(--accent); border-color:rgba(56,189,248,0.35); }
+  .badge.warn { background:rgba(251,191,36,0.14); color:var(--warn); border-color:rgba(251,191,36,0.35); }
+  .badge.purple { background:rgba(167,139,250,0.15); color:var(--accent2); border-color:rgba(167,139,250,0.35); }
+  h1 { margin:0 0 6px; font-size:clamp(22px,2.6vw,30px); letter-spacing:-0.02em; }
+  .subtitle { margin:0; color:var(--muted); font-size:14px; max-width:1100px; }
+  .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(225px,1fr)); gap:12px; margin-bottom:18px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+  .kpi .k-label { font-size:11.5px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
+  .kpi .k-val { font-family:var(--mono); font-size:19.5px; font-weight:700; margin:4px 0 3px; }
+  .kpi .k-val.good { color:var(--good); } .kpi .k-val.accent { color:var(--accent); } .kpi .k-val.warn { color:var(--warn); } .kpi .k-val.purple { color:var(--accent2); }
+  .kpi .k-sub { font-size:12px; color:var(--muted); }
+  .section-title { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:22px 0 10px; flex-wrap:wrap; }
+  .section-title h2 { margin:0; font-size:18px; } .section-title span { font-size:12.5px; color:var(--muted); }
+  .viz-grid { display:grid; grid-template-columns:1.08fr 0.92fr; gap:16px; align-items:start; }
+  .dash-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:1080px) { .viz-grid, .dash-grid { grid-template-columns:1fr; } }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:0 8px 24px rgba(0,0,0,0.24); }
+  .panel-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .panel-head h3 { margin:0; font-size:15.5px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .ctrl { display:inline-flex; align-items:center; gap:6px; background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:5px 9px; font-size:12px; color:var(--muted); }
+  .ctrl strong { color:var(--text); font-family:var(--mono); }
+  select, button { background:var(--card2); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:5px 9px; font-size:12px; cursor:pointer; font-family:inherit; }
+  button:hover, select:hover { border-color:var(--accent); }
+  button.active { background:rgba(56,189,248,0.20); border-color:var(--accent); color:#fff; }
+  input[type="range"] { accent-color:var(--accent); cursor:pointer; }
+  .canvas-box { position:relative; background:#070b16; border:1px solid #223052; border-radius:10px; overflow:hidden; }
+  canvas { display:block; width:100%; height:auto; }
+  #bz3d { cursor:grab; touch-action:none; } #bz3d:active { cursor:grabbing; }
+  .hud { position:absolute; left:10px; bottom:10px; background:rgba(11,16,32,0.86); border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:6px 10px; font-family:var(--mono); font-size:11.5px; color:#e0f2fe; pointer-events:none; max-width:92%; }
+  .hud-tr { position:absolute; right:10px; top:10px; background:rgba(11,16,32,0.84); border:1px solid rgba(52,211,153,0.38); border-radius:8px; padding:6px 10px; font-family:var(--mono); font-size:11.5px; color:#d1fae5; pointer-events:none; text-align:right; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { padding:7px 9px; border-bottom:1px solid rgba(38,52,88,0.75); text-align:left; }
+  th { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:0.04em; background:rgba(17,24,44,0.65); }
+  td.num, th.num { text-align:right; font-family:var(--mono); }
+  .pill-pass { display:inline-block; padding:1px 8px; border-radius:999px; background:rgba(52,211,153,0.16); color:var(--good); font-weight:700; font-size:11px; font-family:var(--mono); }
+  .note { margin-top:12px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.28); border-radius:10px; padding:10px 14px; font-size:12.5px; color:#bae6fd; }
+  .fix-list { display:grid; gap:9px; }
+  .fix-item { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-size:12.5px; }
+  .fix-item strong { color:var(--accent); font-family:var(--mono); font-size:12px; }
+  .fix-item p { margin:4px 0 0; color:var(--muted); }
+  .bar-track { width:100%; height:10px; background:#0b1224; border-radius:999px; overflow:hidden; border:1px solid #1e2d4f; }
+  .bar-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#38bdf8,#34d399); }
+  footer { margin-top:24px; padding-top:14px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <a href="index.html">← Artifacts Hub</a>
+    <a href="qmmm-verification-visualizer.html">Track C · QM/MM &amp; DFT-CES2</a>
+    <a href="mixed-basis-verification-visualizer.html">Track A · PW+AO Mixed-Basis</a>
+    <a href="solvation-gcdft-visualizer.html">Track B · Solvation &amp; GC-DFT</a>
+  </nav>
+
+  <header>
+    <div class="eyebrow">
+      <span class="badge pass">● PR #95 · BIT-IDENTICAL VERIFIED</span>
+      <span class="badge info">Issue #88 · O(N_k²) → O(N_k) Setup Scaling</span>
+      <span class="badge purple">dev08 np8 · Al-FCC 34³ &amp; 46³ Direct Benchmark</span>
+      <span class="badge warn">ΔE = 0.0 Ha · 8/8 SHA-256 Exact</span>
+    </div>
+    <h1>BAANDI Symmetry k-Point Reduction &amp; 3D FCC IBZ Explorer</h1>
+    <p class="subtitle">
+      Eliminating the quadratic setup and serialization bottleneck on dense metallic Brillouin-zone meshes (ACWF <code>Al-FCC 46³</code>, 97,336 full k-points → 2,456 irreducible points under 48-fold <code>O_h</code> symmetry). Explore the live 3D FCC truncated-octahedron Brillouin Zone, irreducible wedge orbits, and verified <code>dev08 np8</code> timing curves.
+    </p>
+  </header>
+
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="k-label">Setup → scf_start (46³ np8)</div>
+      <div class="k-val good">579.29 s → 1.54 s</div>
+      <div class="k-sub"><strong>377× speedup</strong> on 97,336 → 2,456 k-mesh (<code>34³</code>: 102.14 s → 0.62 s, 164×)</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">Total Wall Time (46³ np8)</div>
+      <div class="k-val accent">725.31 s → 23.09 s</div>
+      <div class="k-sub"><strong>31.4× end-to-end speedup</strong> (12m 05s down to 23s; SCF itself unchanged at 18.86 s)</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">Post-SCF JSON Export (46³)</div>
+      <div class="k-val warn">50.69 s → 0.51 s</div>
+      <div class="k-sub"><strong>98.5× speedup</strong> via single-pass <code>O(N_full)</code> <code>symmetry_json</code></div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">Bit-Identity &amp; Energy Guard</div>
+      <div class="k-val purple">ΔE = 0.000000 Ha</div>
+      <div class="k-sub"><code>F = -2.3171610558725213 Ha</code> · exact <code>orbit_map</code> &amp; explicit-<code>kpoints</code> TR guard</div>
+    </div>
+  </section>
+
+  <div class="section-title">
+    <h2>1. Interactive 3D FCC Brillouin Zone &amp; Scaling Law</h2>
+    <span>Drag to orbit the truncated-octahedron BZ · scrub k-grid density &amp; inspect 48-fold symmetry stars</span>
+  </div>
+
+  <section class="viz-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>3D FCC Brillouin Zone &amp; 1/48 Irreducible Wedge (IBZ)</h3>
+        <div class="toolbar" style="margin:0;">
+          <button id="btnPreset3d" class="active">3D BZ</button>
+          <button id="btnPresetIbz">IBZ Wedge</button>
+          <button id="btnPresetXY">Γ-X-W-K</button>
+          <button id="btnAutoSpin">Auto-Spin: Off</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="ctrl">
+          Grid N³
+          <input type="range" id="gridN" min="4" max="14" step="2" value="8" style="width:92px;">
+          <strong id="gridNVal">8³ = 512</strong>
+        </div>
+        <div class="ctrl">
+          Mode
+          <select id="bzMode">
+            <option value="ibz" selected>48-Fold O_h IBZ (auto)</option>
+            <option value="tr">Time-Reversal Only (k ~ -k)</option>
+            <option value="full">Full Monkhorst-Pack Mesh</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          Shift
+          <select id="bzShift">
+            <option value="0" selected>Γ-centered (0,0,0)</option>
+            <option value="1">Half-shifted (½,½,½)</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          Star #
+          <input type="range" id="orbitIdx" min="0" max="28" step="1" value="14" style="width:86px;">
+          <strong id="orbitIdxVal">15 / 29</strong>
+        </div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="bz3d" width="760" height="500"></canvas>
+        <div class="hud-tr" id="bzStats"></div>
+        <div class="hud" id="bzHud"></div>
+      </div>
+
+      <div class="note">
+        <strong>Geometry:</strong> The reciprocal lattice of FCC is BCC, so the 1st Brillouin Zone is a <strong>truncated octahedron</strong> (6 square + 8 hexagonal faces, <code>|k_α| ≤ 1</code> and <code>|k_x|+|k_y|+|k_z| ≤ 3/2</code> in units of <code>2π/a</code>). The emerald wedge marks the <code>1/48</code> IBZ bounded by <code>Γ, X, W, K, L, U</code>. Gold markers trace the full <code>O_h</code> symmetry star mapped onto the selected IBZ representative (green).
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>dev08 np8 Setup Scaling: Baseline O(N_k²) vs PR #95 O(N_k)</h3>
+        <div class="toolbar" style="margin:0;">
+          <button id="btnLogScale" class="active">Log–Log Scale</button>
+          <button id="btnLinScale">Linear Scale</button>
+        </div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="scalingChart" width="640" height="430"></canvas>
+        <div class="hud" id="scaleHud">Hover over any dev08 probe point to inspect exact timings &amp; speedup</div>
+      </div>
+
+      <table style="margin-top:12px;">
+        <thead>
+          <tr>
+            <th>ACWF Mesh</th>
+            <th class="num">N_full</th>
+            <th class="num">N_ibz</th>
+            <th class="num">Baseline (s)</th>
+            <th class="num">PR #95 (s)</th>
+            <th class="num">Speedup</th>
+          </tr>
+        </thead>
+        <tbody id="probeTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="section-title">
+    <h2>2. End-to-End dev08 Phase Waterfall &amp; Stage-by-Stage Speedups</h2>
+    <span>Exact wall-clock breakdowns from dev08 np8 (idle Socket 0 cores 4–11) and Mac Apple Silicon --release profiling</span>
+  </div>
+
+  <section class="dash-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>dev08 np8 End-to-End Phase Comparison</h3>
+        <div class="toolbar" style="margin:0;">
+          <button id="btnMesh46" class="active">Al-FCC 46³</button>
+          <button id="btnMesh34">Al-FCC 34³</button>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <canvas id="waterfallChart" width="660" height="330"></canvas>
+      </div>
+      <table style="margin-top:12px;">
+        <thead>
+          <tr>
+            <th>Timed Phase</th>
+            <th class="num">Baseline (s)</th>
+            <th class="num">PR #95 (s)</th>
+            <th class="num">Speedup</th>
+            <th>Observation</th>
+          </tr>
+        </thead>
+        <tbody id="phaseTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Mac --release Stage Profiling (Al-FCC 46³, 97,336 full k)</h3>
+        <span class="badge pass">Up to 6,576× per-stage speedup</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Pipeline Stage</th>
+            <th class="num">Baseline (s)</th>
+            <th class="num">PR #95 (s)</th>
+            <th class="num">Factor</th>
+            <th style="width:140px;">Log10 Gain</th>
+          </tr>
+        </thead>
+        <tbody id="stageTableBody"></tbody>
+      </table>
+      <div class="note">
+        <strong>CLI Verification:</strong> <code>baandi validate</code> on <code>Al-FCC 34³</code> dropped from <strong>28.93 s → 0.71 s</strong> (40.7×). Local Mac <code>baandi run</code> setup → <code>scf_start</code> completes in <strong>0.139 s</strong> (<code>34³</code>) and <strong>0.341 s</strong> (<code>46³</code>).
+      </div>
+    </div>
+  </section>
+
+  <div class="section-title">
+    <h2>3. Algorithmic Root-Cause Fixes &amp; Bit-Identity Verification</h2>
+    <span>Zero numerical drift across energies, Kohn-Sham Hamiltonians, k-point orbits, and serialized JSON</span>
+  </div>
+
+  <section class="dash-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Five Core Optimizations in PR #95</h3>
+        <span class="badge info">trackb/kreduce-setup</span>
+      </div>
+      <div class="fix-list">
+        <div class="fix-item">
+          <strong>1. Eliminate Redundant O(N²) resolve_kpoints() Calls</strong>
+          <p>Removed discarded full-mesh reductions inside <code>symmetry_full_mesh</code>, <code>Config::validate</code>, <code>Config::prepare</code>, <code>preflight::check</code>, and <code>run::options</code> — turning multi-minute repeated setup into milliseconds.</p>
+        </div>
+        <div class="fix-item">
+          <strong>2. Linear-Time reduce_time_reversal O(N²) → O(N)</strong>
+          <p>Replaced pairwise brute-force <code>k ~ -k</code> scanning with canonical quantized hash bucketing (524× faster on <code>46³</code>: <code>4.0890 s → 0.0078 s</code>).</p>
+        </div>
+        <div class="fix-item">
+          <strong>3. Single-Pass R⁻ᵀ MeshIndex Orbit Reduction</strong>
+          <p>Precomputed inverse-transpose point-group matrices <code>R⁻ᵀ</code> and used 1-bucket interior probing in <code>reduce_mesh_with</code> (35.5× faster on <code>46³</code>: <code>10.3670 s → 0.2919 s</code>).</p>
+        </div>
+        <div class="fix-item">
+          <strong>4. O(N_full) Post-SCF symmetry_json Serialization</strong>
+          <p>Eliminated nested orbit lookups during output generation, slashing <code>dev08</code> post-SCF serialization from <code>50.69 s → 0.51 s</code> (98.5×).</p>
+        </div>
+        <div class="fix-item">
+          <strong>5. Post-TR Weight-Drift Validation Guard (Review Follow-up)</strong>
+          <p>Restored post-time-reversal weight-sum tolerance checking exclusively on explicit <code>kpoints</code> lists while preserving the <code>O(1)</code> <code>kgrid</code> fast path; verified by regression test <code>validate_rejects_explicit_kpoints_post_tr_weight_drift</code> (93/93 <code>dft-cli</code> lib tests pass).</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>Bit-Identity &amp; SHA-256 Regression Proof</h3>
+        <span class="badge pass">ΔE = 0.0 Ha · 8/8 HASHES EXACT</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Mesh</th>
+            <th>Verified Output Artifact</th>
+            <th>SHA-256 Prefix</th>
+            <th class="num">Match</th>
+          </tr>
+        </thead>
+        <tbody id="shaTableBody"></tbody>
+      </table>
+      <div class="note">
+        <strong>dev08 Al-FCC 46³ SCF Bit-Identity:</strong><br>
+        • Free energy: <code>-2.3171610558725213 Ha</code> (Baseline vs PR #95 <strong>ΔE = 0.0 Ha</strong>)<br>
+        • 6 SCF map <code>h_columns</code>: <code>[70227, 27867, 24682, 26553, 31647, 31188]</code> (exact match at every map)<br>
+        • Output equivalence: <code>k_points</code> (2,456), <code>symmetry.points</code>, and <code>symmetry.orbit_map</code> (97,336 entries) bit-for-bit identical.
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>BAANDI Rust DFT · Issue #88 / PR #95 Interactive Verification Artifact</span>
+    <span>Zero external dependencies · Embedded real dev08 np8 &amp; Mac --release benchmarks</span>
+  </footer>
+</div>
+
+<script id="kreduce-data" type="application/json">{"probes": [{"label": "72 k (12\u00b3 FCC)", "n_ibz": 72, "n_full": 1728, "base_s": 0.9, "pr95_s": null}, {"label": "413 k (24\u00b3 FCC)", "n_ibz": 413, "n_full": 13824, "base_s": 16.5, "pr95_s": null}, {"label": "897 k (32\u00b3 FCC)", "n_ibz": 897, "n_full": 32768, "base_s": 77.0, "pr95_s": null}, {"label": "1,059 k (Al-FCC 34\u00b3)", "n_ibz": 1059, "n_full": 39304, "base_s": 102.14, "pr95_s": 0.62}, {"label": "1,240 k (36\u00b3 FCC)", "n_ibz": 1240, "n_full": 46656, "base_s": 150.0, "pr95_s": null}, {"label": "2,456 k (Al-FCC 46\u00b3)", "n_ibz": 2456, "n_full": 97336, "base_s": 579.29, "pr95_s": 1.54}], "sym_off_ref": {"label": "868 k (symmetry = off)", "n_ibz": 868, "base_s": 1.1}, "dev08_phases": {"46": {"title": "Al-FCC 46\u00b3 (97,336 full \u2192 2,456 IBZ k-points, dev08 np8)", "base_wall": 725.31, "pr95_wall": 23.09, "phases": [{"name": "setup \u2192 scf_start", "base": 579.29, "pr95": 1.54, "note": "k-reduction, preflight & option build"}, {"name": "setup \u2192 phase: scf", "base": 581.85, "pr95": 4.06, "note": "includes engine k/PW setup"}, {"name": "Engine setup_s", "base": 2.56, "pr95": 2.52, "note": "unchanged PW/FFT allocation"}, {"name": "SCF (6 maps)", "base": 18.83, "pr95": 18.86, "note": "exact same h_columns & iter path"}, {"name": "Post-SCF export", "base": 50.69, "pr95": 0.51, "note": "O(N_full) symmetry_json"}, {"name": "Total wall time", "base": 725.31, "pr95": 23.09, "note": "31.4\u00d7 end-to-end speedup"}]}, "34": {"title": "Al-FCC 34\u00b3 (39,304 full \u2192 1,059 IBZ k-points, dev08 np8)", "base_wall": null, "pr95_wall": 9.84, "phases": [{"name": "setup \u2192 scf_start", "base": 102.14, "pr95": 0.62, "note": "164\u00d7 faster setup"}, {"name": "setup \u2192 phase: scf", "base": 103.34, "pr95": 1.79, "note": "57.7\u00d7 faster to SCF entry"}, {"name": "Post-SCF export", "base": null, "pr95": 0.36, "note": "sub-second JSON export"}, {"name": "Total wall time", "base": null, "pr95": 9.84, "note": "full SCF run < 10 s"}]}}, "mac_stages_46": [{"stage": "Config::prepare", "base_s": 20.3871, "pr95_s": 0.0031, "speedup": 6576.5}, {"stage": "run::options", "base_s": 24.3596, "pr95_s": 0.0043, "speedup": 5665.0}, {"stage": "symmetry_full_mesh", "base_s": 4.1303, "pr95_s": 0.001, "speedup": 4130.3}, {"stage": "preflight::check", "base_s": 65.6746, "pr95_s": 0.0525, "speedup": 1250.9}, {"stage": "reduce_time_reversal", "base_s": 4.089, "pr95_s": 0.0078, "speedup": 524.2}, {"stage": "symmetry_json", "base_s": 12.3035, "pr95_s": 0.0414, "speedup": 297.2}, {"stage": "Config::parse_at", "base_s": 19.3376, "pr95_s": 0.2919, "speedup": 66.2}, {"stage": "reduce_mesh_with", "base_s": 10.367, "pr95_s": 0.2919, "speedup": 35.5}], "sha256": [{"grid": "Al-FCC 34\u00b3", "artifact": "reduce_time_reversal (TR output)", "hash": "cc312af7...", "status": "EXACT"}, {"grid": "Al-FCC 34\u00b3", "artifact": "symmetry orbit_map (39,304 entries)", "hash": "2564d89e...", "status": "EXACT"}, {"grid": "Al-FCC 34\u00b3", "artifact": "resolved IBZ k_points (1,059 k)", "hash": "f92fe72e...", "status": "EXACT"}, {"grid": "Al-FCC 34\u00b3", "artifact": "symmetry_json serialized payload", "hash": "2d723dc7...", "status": "EXACT"}, {"grid": "Al-FCC 46\u00b3", "artifact": "reduce_time_reversal (TR output)", "hash": "2e15245f...", "status": "EXACT"}, {"grid": "Al-FCC 46\u00b3", "artifact": "symmetry orbit_map (97,336 entries)", "hash": "4128b1fd...", "status": "EXACT"}, {"grid": "Al-FCC 46\u00b3", "artifact": "resolved IBZ k_points (2,456 k)", "hash": "de34fe45...", "status": "EXACT"}, {"grid": "Al-FCC 46\u00b3", "artifact": "symmetry_json serialized payload", "hash": "11e4c5a0...", "status": "EXACT"}], "scf_hcols_46": [70227, 27867, 24682, 26553, 31647, 31188]}</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById("kreduce-data").textContent);
+
+  // =========================================================================
+  // 1. EXACT FCC BRILLOUIN ZONE (TRUNCATED OCTAHEDRON) & 48-FOLD O_h IBZ
+  // =========================================================================
+  const bzCanvas = document.getElementById("bz3d");
+  const bzCtx = bzCanvas.getContext("2d");
+  const bzHud = document.getElementById("bzHud");
+  const bzStats = document.getElementById("bzStats");
+
+  // 24 vertices of truncated octahedron: all permutations of (±1, ±0.5, 0)
+  const BZ_VERTS = [];
+  const perms3 = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+  for (const p of perms3) {
+    for (const s1 of [-1, 1]) {
+      for (const s2 of [-1, 1]) {
+        const v = [0, 0, 0];
+        v[p[0]] = s1 * 1.0;
+        v[p[1]] = s2 * 0.5;
+        v[p[2]] = 0.0;
+        BZ_VERTS.push(v);
+      }
+    }
+  }
+  // 36 edges: pairs of vertices at Euclidean distance sqrt(0.5) ≈ 0.7071
+  const BZ_EDGES = [];
+  for (let i = 0; i < BZ_VERTS.length; i++) {
+    for (let j = i + 1; j < BZ_VERTS.length; j++) {
+      const dx = BZ_VERTS[i][0] - BZ_VERTS[j][0];
+      const dy = BZ_VERTS[i][1] - BZ_VERTS[j][1];
+      const dz = BZ_VERTS[i][2] - BZ_VERTS[j][2];
+      const d2 = dx*dx + dy*dy + dz*dz;
+      if (Math.abs(d2 - 0.5) < 1e-6) BZ_EDGES.push([i, j]);
+    }
+  }
+
+  // High-symmetry points of FCC IBZ (in units of 2*pi/a)
+  const HS_PTS = {
+    "Γ": [0, 0, 0],
+    "X": [1.0, 0, 0],
+    "W": [1.0, 0.5, 0],
+    "K": [0.75, 0.75, 0],
+    "L": [0.5, 0.5, 0.5],
+    "U": [1.0, 0.25, 0.25],
+  };
+  const IBZ_FACES = [
+    ["Γ", "X", "W", "K"],       // z = 0 plane
+    ["Γ", "X", "U", "L"],       // y = z plane
+    ["Γ", "K", "L"],            // x = y plane
+    ["X", "W", "U"],            // x = 1 square face slice
+    ["W", "K", "L", "U"],       // x + y + z = 1.5 hex face slice
+  ];
+  const IBZ_EDGES = [
+    ["Γ","X"],["X","W"],["W","K"],["K","Γ"],
+    ["Γ","L"],["L","U"],["U","X"],["U","W"],["L","K"]
+  ];
+
+  // 48 O_h symmetry matrices in FCC fractional basis: M = B^-1 R_cart B (exact integer unimodular)
+  const B_FCC = [[-1, 1, 1], [1, -1, 1], [1, 1, -1]];
+  const OH_FRAC = [];
+  for (const p of perms3) {
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const s = [sx, sy, sz];
+          const RB = [[0,0,0],[0,0,0],[0,0,0]];
+          for (let col = 0; col < 3; col++) {
+            for (let row = 0; row < 3; row++) {
+              RB[p[row]][col] = s[row] * B_FCC[row][col];
+            }
+          }
+          const M = [[0,0,0],[0,0,0],[0,0,0]];
+          for (let col = 0; col < 3; col++) {
+            M[0][col] = (RB[1][col] + RB[2][col]) / 2;
+            M[1][col] = (RB[0][col] + RB[2][col]) / 2;
+            M[2][col] = (RB[0][col] + RB[1][col]) / 2;
+          }
+          OH_FRAC.push(M);
+        }
+      }
+    }
+  }
+
+  // Shortest nonzero BCC reciprocal lattice vectors for Wigner-Seitz reduction
+  const BCC_G = [
+    [2,0,0],[-2,0,0],[0,2,0],[0,-2,0],[0,0,2],[0,0,-2],
+    [1,1,1],[1,1,-1],[1,-1,1],[1,-1,-1],[-1,1,1],[-1,1,-1],[-1,-1,1],[-1,-1,-1]
+  ];
+
+  function wrapToBZ(kx, ky, kz) {
+    let x = kx, y = ky, z = kz;
+    for (let iter = 0; iter < 8; iter++) {
+      let bestD2 = x*x + y*y + z*z;
+      let bx = x, by = y, bz = z;
+      let improved = false;
+      for (const g of BCC_G) {
+        const nx = x - g[0], ny = y - g[1], nz = z - g[2];
+        const d2 = nx*nx + ny*ny + nz*nz;
+        if (d2 + 1e-10 < bestD2) {
+          bestD2 = d2;
+          bx = nx; by = ny; bz = nz;
+          improved = true;
+        }
+      }
+      x = bx; y = by; z = bz;
+      if (!improved) break;
+    }
+    return [x, y, z];
+  }
+
+  // FCC reciprocal basis vectors: b1=(-1,1,1), b2=(1,-1,1), b3=(1,1,-1)
+  function fracToCartBZ(u1, u2, u3) {
+    const kx = -u1 + u2 + u3;
+    const ky =  u1 - u2 + u3;
+    const kz =  u1 + u2 - u3;
+    return wrapToBZ(kx, ky, kz);
+  }
+
+  function modPos(x, m) {
+    const r = x % m;
+    return r < 0 ? r + m : r;
+  }
+
+  // Exact crystallographic O_h orbit key modulo G using 2*N integer grid
+  function canonicalIBZKeyFrac(i2, j2, l2, N2) {
+    let b0 = N2, b1 = N2, b2 = N2;
+    for (let o = 0; o < 48; o++) {
+      const M = OH_FRAC[o];
+      const a0 = modPos(M[0][0]*i2 + M[0][1]*j2 + M[0][2]*l2, N2);
+      const a1 = modPos(M[1][0]*i2 + M[1][1]*j2 + M[1][2]*l2, N2);
+      const a2 = modPos(M[2][0]*i2 + M[2][1]*j2 + M[2][2]*l2, N2);
+      if (a0 < b0 || (a0 === b0 && (a1 < b1 || (a1 === b1 && a2 < b2)))) {
+        b0 = a0; b1 = a1; b2 = a2;
+      }
+    }
+    return `${b0},${b1},${b2}`;
+  }
+
+  function canonicalTRKeyFrac(i2, j2, l2, N2) {
+    const a0 = modPos(i2, N2), a1 = modPos(j2, N2), a2 = modPos(l2, N2);
+    const c0 = modPos(-i2, N2), c1 = modPos(-j2, N2), c2 = modPos(-l2, N2);
+    const useA = (a0 < c0) || (a0 === c0 && (a1 < c1 || (a1 === c1 && a2 <= c2)));
+    return useA ? `${a0},${a1},${a2}` : `${c0},${c1},${c2}`;
+  }
+
+  let meshState = { N: 8, shift: 0, mode: "ibz", fullPts: [], orbits: [], selectedOrbit: 14 };
+
+  function buildMesh() {
+    const N = meshState.N;
+    const N2 = 2 * N;
+    const sh = meshState.shift ? 1 : 0;
+    const fullPts = [];
+    const ibzMap = new Map();
+    const trSet = new Set();
+
+    for (let i = 0; i < N; i++) {
+      const i2 = 2 * i + sh;
+      const u1 = i2 / N2;
+      for (let j = 0; j < N; j++) {
+        const j2 = 2 * j + sh;
+        const u2 = j2 / N2;
+        for (let l = 0; l < N; l++) {
+          const l2 = 2 * l + sh;
+          const u3 = l2 / N2;
+          const k = fracToCartBZ(u1, u2, u3);
+          const ibzKey = canonicalIBZKeyFrac(i2, j2, l2, N2);
+          const trKey = canonicalTRKeyFrac(i2, j2, l2, N2);
+          trSet.add(trKey);
+          const pt = { k, u: [u1, u2, u3], ibzKey, trKey };
+          fullPts.push(pt);
+          if (!ibzMap.has(ibzKey)) {
+            const repWedge = [Math.abs(k[0]), Math.abs(k[1]), Math.abs(k[2])].sort((a, b) => b - a);
+            ibzMap.set(ibzKey, { key: ibzKey, rep: repWedge, members: [] });
+          }
+          ibzMap.get(ibzKey).members.push(pt);
+        }
+      }
+    }
+
+    const orbits = Array.from(ibzMap.values()).sort((a, b) => {
+      const da = a.rep[0]*a.rep[0] + a.rep[1]*a.rep[1] + a.rep[2]*a.rep[2];
+      const db = b.rep[0]*b.rep[0] + b.rep[1]*b.rep[1] + b.rep[2]*b.rep[2];
+      return da - db;
+    });
+
+    meshState.fullPts = fullPts;
+    meshState.orbits = orbits;
+    meshState.trCount = trSet.size;
+    const slider = document.getElementById("orbitIdx");
+    slider.max = String(Math.max(0, orbits.length - 1));
+    if (meshState.selectedOrbit >= orbits.length) {
+      meshState.selectedOrbit = Math.floor(orbits.length * 0.55);
+    }
+    slider.value = String(meshState.selectedOrbit);
+    updateMeshLabels();
+  }
+
+  function updateMeshLabels() {
+    const N = meshState.N;
+    const nFull = N * N * N;
+    const nIbz = meshState.orbits.length;
+    const nTr = meshState.trCount;
+    document.getElementById("gridNVal").textContent = `${N}³ = ${nFull}`;
+    document.getElementById("orbitIdxVal").textContent = `${meshState.selectedOrbit + 1} / ${nIbz}`;
+    const orb = meshState.orbits[meshState.selectedOrbit];
+    const ratio = (nFull / nIbz).toFixed(1);
+    const activeCount = meshState.mode === "ibz" ? nIbz : (meshState.mode === "tr" ? nTr : nFull);
+    bzStats.innerHTML =
+      `N_full = <b>${nFull.toLocaleString()}</b> · TR = <b>${nTr.toLocaleString()}</b> · IBZ = <b style="color:#34d399">${nIbz}</b><br>` +
+      `Reduction: <b>${ratio}×</b> (max 48×) · Displayed: <b>${activeCount.toLocaleString()}</b>`;
+    if (orb) {
+      const w = (orb.members.length / nFull).toFixed(5);
+      bzHud.innerHTML =
+        `Selected IBZ k#${meshState.selectedOrbit + 1}: k_cart = (${orb.rep[0].toFixed(3)}, ${orb.rep[1].toFixed(3)}, ${orb.rep[2].toFixed(3)}) · ` +
+        `Star multiplicity = <b style="color:#fbbf24">${orb.members.length}</b> · weight = <b>${w}</b>`;
+    }
+  }
+
+  // 3D Camera
+  const cam = { yaw: 0.68, pitch: 0.42, zoom: 1.0, autoSpin: false };
+
+  function project3D(p, W, H) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const x1 =  p[0] * cy + p[2] * sy;
+    const z1 = -p[0] * sy + p[2] * cy;
+    const y2 =  p[1] * cp - z1 * sp;
+    const z2 =  p[1] * sp + z1 * cp;
+    const dist = 4.2;
+    const persp = dist / (dist - z2);
+    const scale = Math.min(W, H) * 0.34 * cam.zoom * persp;
+    return { x: W * 0.5 + x1 * scale, y: H * 0.5 - y2 * scale, z: z2, s: persp };
+  }
+
+  function drawBZ() {
+    const W = bzCanvas.width, H = bzCanvas.height;
+    bzCtx.clearRect(0, 0, W, H);
+    const grad = bzCtx.createRadialGradient(W*0.5, H*0.46, 30, W*0.5, H*0.5, W*0.62);
+    grad.addColorStop(0, "#101a34");
+    grad.addColorStop(1, "#060913");
+    bzCtx.fillStyle = grad;
+    bzCtx.fillRect(0, 0, W, H);
+
+    // Coordinate axes
+    const orig = project3D([0, 0, 0], W, H);
+    const axes = [
+      { v: [1.32, 0, 0], lbl: "kx", col: "#f87171" },
+      { v: [0, 1.32, 0], lbl: "ky", col: "#34d399" },
+      { v: [0, 0, 1.32], lbl: "kz", col: "#60a5fa" },
+    ];
+    bzCtx.lineWidth = 1.2;
+    for (const ax of axes) {
+      const tip = project3D(ax.v, W, H);
+      bzCtx.strokeStyle = ax.col + "88";
+      bzCtx.beginPath();
+      bzCtx.moveTo(orig.x, orig.y);
+      bzCtx.lineTo(tip.x, tip.y);
+      bzCtx.stroke();
+      bzCtx.fillStyle = ax.col;
+      bzCtx.font = "600 12px ui-monospace, monospace";
+      bzCtx.fillText(ax.lbl, tip.x + 4, tip.y + 4);
+    }
+
+    // Truncated octahedron wireframe
+    const pv = BZ_VERTS.map(v => project3D(v, W, H));
+    for (const [i, j] of BZ_EDGES) {
+      const zAvg = 0.5 * (pv[i].z + pv[j].z);
+      const alpha = zAvg > 0 ? 0.50 : 0.18;
+      bzCtx.strokeStyle = `rgba(148, 163, 184, ${alpha})`;
+      bzCtx.lineWidth = zAvg > 0 ? 1.4 : 0.9;
+      bzCtx.beginPath();
+      bzCtx.moveTo(pv[i].x, pv[i].y);
+      bzCtx.lineTo(pv[j].x, pv[j].y);
+      bzCtx.stroke();
+    }
+
+    // Shaded 1/48 IBZ wedge faces
+    for (const face of IBZ_FACES) {
+      const pts = face.map(name => project3D(HS_PTS[name], W, H));
+      bzCtx.fillStyle = "rgba(52, 211, 153, 0.14)";
+      bzCtx.beginPath();
+      pts.forEach((p, idx) => idx === 0 ? bzCtx.moveTo(p.x, p.y) : bzCtx.lineTo(p.x, p.y));
+      bzCtx.closePath();
+      bzCtx.fill();
+    }
+    // IBZ edges
+    bzCtx.strokeStyle = "rgba(52, 211, 153, 0.85)";
+    bzCtx.lineWidth = 1.9;
+    for (const [a, b] of IBZ_EDGES) {
+      const pa = project3D(HS_PTS[a], W, H);
+      const pb = project3D(HS_PTS[b], W, H);
+      bzCtx.beginPath();
+      bzCtx.moveTo(pa.x, pa.y);
+      bzCtx.lineTo(pb.x, pb.y);
+      bzCtx.stroke();
+    }
+
+    // Build point cloud to depth-sort
+    const drawPts = [];
+    const selOrb = meshState.orbits[meshState.selectedOrbit];
+    const selKey = selOrb ? selOrb.key : "";
+
+    if (meshState.mode === "full") {
+      for (const pt of meshState.fullPts) {
+        const isStar = pt.ibzKey === selKey;
+        const p = project3D(pt.k, W, H);
+        drawPts.push({
+          x: p.x, y: p.y, z: p.z,
+          r: isStar ? 4.4 : 2.0,
+          col: isStar ? "#fbbf24" : "rgba(56,189,248,0.42)",
+          stroke: isStar ? "#fff" : null
+        });
+      }
+    } else if (meshState.mode === "tr") {
+      const seen = new Set();
+      for (const pt of meshState.fullPts) {
+        if (seen.has(pt.trKey)) continue;
+        seen.add(pt.trKey);
+        const isStar = pt.ibzKey === selKey;
+        const p = project3D(pt.k, W, H);
+        drawPts.push({
+          x: p.x, y: p.y, z: p.z,
+          r: isStar ? 4.6 : 2.3,
+          col: isStar ? "#fbbf24" : "rgba(167,139,250,0.58)",
+          stroke: isStar ? "#fff" : null
+        });
+      }
+    } else {
+      // Show selected star (full orbit) in gold + all IBZ reps in bright cyan/green
+      if (selOrb) {
+        for (const pt of selOrb.members) {
+          const p = project3D(pt.k, W, H);
+          drawPts.push({
+            x: p.x, y: p.y, z: p.z,
+            r: 4.1,
+            col: "rgba(251,191,36,0.92)",
+            stroke: "rgba(255,255,255,0.55)",
+            isRay: true
+          });
+        }
+      }
+      for (let idx = 0; idx < meshState.orbits.length; idx++) {
+        const orb = meshState.orbits[idx];
+        const isSel = idx === meshState.selectedOrbit;
+        const p = project3D(orb.rep, W, H);
+        drawPts.push({
+          x: p.x, y: p.y, z: p.z,
+          r: isSel ? 6.5 : 3.2,
+          col: isSel ? "#34d399" : "#38bdf8",
+          stroke: isSel ? "#ffffff" : "#0b1020"
+        });
+      }
+    }
+
+    // Draw faint gold rays from selected IBZ rep to its star members in IBZ mode
+    if (meshState.mode === "ibz" && selOrb) {
+      const pRep = project3D(selOrb.rep, W, H);
+      bzCtx.strokeStyle = "rgba(251, 191, 36, 0.18)";
+      bzCtx.lineWidth = 1.0;
+      for (const pt of selOrb.members) {
+        const pM = project3D(pt.k, W, H);
+        bzCtx.beginPath();
+        bzCtx.moveTo(pRep.x, pRep.y);
+        bzCtx.lineTo(pM.x, pM.y);
+        bzCtx.stroke();
+      }
+    }
+
+    drawPts.sort((a, b) => a.z - b.z);
+    for (const d of drawPts) {
+      bzCtx.fillStyle = d.col;
+      bzCtx.beginPath();
+      bzCtx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      bzCtx.fill();
+      if (d.stroke) {
+        bzCtx.strokeStyle = d.stroke;
+        bzCtx.lineWidth = 1.1;
+        bzCtx.stroke();
+      }
+    }
+
+    // High-symmetry labels on top
+    bzCtx.font = "700 13px ui-monospace, monospace";
+    for (const [name, coord] of Object.entries(HS_PTS)) {
+      const p = project3D(coord, W, H);
+      bzCtx.fillStyle = "#ecfdf5";
+      bzCtx.beginPath();
+      bzCtx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      bzCtx.fill();
+      bzCtx.fillStyle = "#6ee7b7";
+      bzCtx.fillText(name, p.x + 6, p.y - 5);
+    }
+  }
+
+  // Mouse & touch orbit
+  let dragging = false, lx = 0, ly = 0;
+  bzCanvas.addEventListener("pointerdown", e => {
+    dragging = true; lx = e.clientX; ly = e.clientY;
+    bzCanvas.setPointerCapture(e.pointerId);
+  });
+  bzCanvas.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    cam.yaw += (e.clientX - lx) * 0.008;
+    cam.pitch = Math.max(-1.45, Math.min(1.45, cam.pitch + (e.clientY - ly) * 0.008));
+    lx = e.clientX; ly = e.clientY;
+    drawBZ();
+  });
+  bzCanvas.addEventListener("pointerup", () => { dragging = false; });
+  bzCanvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    cam.zoom = Math.max(0.55, Math.min(2.2, cam.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+    drawBZ();
+  }, { passive: false });
+
+  document.getElementById("gridN").addEventListener("input", e => {
+    meshState.N = parseInt(e.target.value, 10);
+    buildMesh();
+    drawBZ();
+  });
+  document.getElementById("bzMode").addEventListener("change", e => {
+    meshState.mode = e.target.value;
+    updateMeshLabels();
+    drawBZ();
+  });
+  document.getElementById("bzShift").addEventListener("change", e => {
+    meshState.shift = parseInt(e.target.value, 10);
+    buildMesh();
+    drawBZ();
+  });
+  document.getElementById("orbitIdx").addEventListener("input", e => {
+    meshState.selectedOrbit = parseInt(e.target.value, 10);
+    updateMeshLabels();
+    drawBZ();
+  });
+
+  function setPresetBtn(activeId) {
+    ["btnPreset3d","btnPresetIbz","btnPresetXY"].forEach(id => {
+      document.getElementById(id).classList.toggle("active", id === activeId);
+    });
+  }
+  document.getElementById("btnPreset3d").addEventListener("click", () => {
+    cam.yaw = 0.68; cam.pitch = 0.42; cam.zoom = 1.0; setPresetBtn("btnPreset3d"); drawBZ();
+  });
+  document.getElementById("btnPresetIbz").addEventListener("click", () => {
+    cam.yaw = 0.52; cam.pitch = 0.36; cam.zoom = 1.48; setPresetBtn("btnPresetIbz"); drawBZ();
+  });
+  document.getElementById("btnPresetXY").addEventListener("click", () => {
+    cam.yaw = 0.0; cam.pitch = 0.02; cam.zoom = 1.1; setPresetBtn("btnPresetXY"); drawBZ();
+  });
+  document.getElementById("btnAutoSpin").addEventListener("click", e => {
+    cam.autoSpin = !cam.autoSpin;
+    e.target.textContent = `Auto-Spin: ${cam.autoSpin ? "On" : "Off"}`;
+    e.target.classList.toggle("active", cam.autoSpin);
+  });
+  function animLoop() {
+    if (cam.autoSpin && !dragging) {
+      cam.yaw += 0.007;
+      drawBZ();
+    }
+    requestAnimationFrame(animLoop);
+  }
+
+  // =========================================================================
+  // 2. DEV08 SCALING LAW CHART (LOG-LOG / LINEAR)
+  // =========================================================================
+  const scaleCanvas = document.getElementById("scalingChart");
+  const sCtx = scaleCanvas.getContext("2d");
+  const scaleHud = document.getElementById("scaleHud");
+  let logMode = true;
+  let scaleHitPts = [];
+
+  function drawScalingChart() {
+    const W = scaleCanvas.width, H = scaleCanvas.height;
+    const pad = { l: 68, r: 26, t: 30, b: 56 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    sCtx.clearRect(0, 0, W, H);
+    sCtx.fillStyle = "#080d1a";
+    sCtx.fillRect(0, 0, W, H);
+
+    const xMap = (k) => logMode
+      ? pad.l + ((Math.log10(k) - Math.log10(50)) / (Math.log10(3200) - Math.log10(50))) * pw
+      : pad.l + (k / 2650) * pw;
+    const yMap = (t) => logMode
+      ? pad.t + ph - ((Math.log10(t) - Math.log10(0.2)) / (Math.log10(1000) - Math.log10(0.2))) * ph
+      : pad.t + ph - (t / 640) * ph;
+
+    // Gridlines
+    sCtx.strokeStyle = "rgba(38,52,88,0.65)";
+    sCtx.lineWidth = 1;
+    sCtx.fillStyle = "#93a4c3";
+    sCtx.font = "11px ui-monospace, monospace";
+    const xTicks = logMode ? [50, 100, 200, 500, 1000, 2000, 3000] : [0, 500, 1000, 1500, 2000, 2500];
+    const yTicks = logMode ? [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000] : [0, 100, 200, 300, 400, 500, 600];
+
+    for (const xt of xTicks) {
+      const x = xMap(xt);
+      if (x < pad.l - 1 || x > W - pad.r + 1) continue;
+      sCtx.beginPath(); sCtx.moveTo(x, pad.t); sCtx.lineTo(x, pad.t + ph); sCtx.stroke();
+      sCtx.textAlign = "center";
+      sCtx.fillText(String(xt), x, pad.t + ph + 16);
+    }
+    for (const yt of yTicks) {
+      const y = yMap(yt);
+      if (y < pad.t - 1 || y > pad.t + ph + 1) continue;
+      sCtx.beginPath(); sCtx.moveTo(pad.l, y); sCtx.lineTo(pad.l + pw, y); sCtx.stroke();
+      sCtx.textAlign = "right";
+      sCtx.fillText(yt >= 1 ? String(yt) : yt.toFixed(1), pad.l - 8, y + 4);
+    }
+
+    // Axes labels
+    sCtx.fillStyle = "#cbd5e1";
+    sCtx.textAlign = "center";
+    sCtx.font = "600 12px -apple-system, sans-serif";
+    sCtx.fillText("Irreducible k-points N_ibz (Al-FCC ACWF meshes)", pad.l + pw * 0.5, H - 14);
+    sCtx.save();
+    sCtx.translate(18, pad.t + ph * 0.5);
+    sCtx.rotate(-Math.PI / 2);
+    sCtx.fillText("Setup → scf_start Time (seconds)", 0, 0);
+    sCtx.restore();
+
+    // O(Nk^2) reference guide line
+    sCtx.setLineDash([5, 5]);
+    sCtx.strokeStyle = "rgba(248, 113, 113, 0.45)";
+    sCtx.lineWidth = 1.4;
+    sCtx.beginPath();
+    for (let k = 70; k <= 2600; k += 40) {
+      const t = 9.6e-5 * k * k;
+      const x = xMap(k), y = yMap(t);
+      if (k === 70) sCtx.moveTo(x, y); else sCtx.lineTo(x, y);
+    }
+    sCtx.stroke();
+
+    // O(Nk) reference guide line
+    sCtx.strokeStyle = "rgba(52, 211, 153, 0.55)";
+    sCtx.beginPath();
+    for (let k = 70; k <= 2600; k += 40) {
+      const t = 6.2e-4 * k;
+      const x = xMap(k), y = yMap(t);
+      if (k === 70) sCtx.moveTo(x, y); else sCtx.lineTo(x, y);
+    }
+    sCtx.stroke();
+    sCtx.setLineDash([]);
+
+    // Baseline curve
+    sCtx.strokeStyle = "#f87171";
+    sCtx.lineWidth = 2.4;
+    sCtx.beginPath();
+    DATA.probes.forEach((p, idx) => {
+      const x = xMap(p.n_ibz), y = yMap(p.base_s);
+      if (idx === 0) sCtx.moveTo(x, y); else sCtx.lineTo(x, y);
+    });
+    sCtx.stroke();
+
+    // PR #95 curve
+    const prPts = DATA.probes.filter(p => p.pr95_s !== null);
+    sCtx.strokeStyle = "#34d399";
+    sCtx.lineWidth = 2.8;
+    sCtx.beginPath();
+    prPts.forEach((p, idx) => {
+      const x = xMap(p.n_ibz), y = yMap(p.pr95_s);
+      if (idx === 0) sCtx.moveTo(x, y); else sCtx.lineTo(x, y);
+    });
+    sCtx.stroke();
+
+    // Drop arrows at 1059 k and 2456 k
+    for (const p of prPts) {
+      const x = xMap(p.n_ibz);
+      const y1 = yMap(p.base_s), y2 = yMap(p.pr95_s);
+      sCtx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+      sCtx.lineWidth = 1.6;
+      sCtx.setLineDash([3, 3]);
+      sCtx.beginPath(); sCtx.moveTo(x, y1 + 8); sCtx.lineTo(x, y2 - 8); sCtx.stroke();
+      sCtx.setLineDash([]);
+      const sp = Math.round(p.base_s / p.pr95_s);
+      sCtx.fillStyle = "#38bdf8";
+      sCtx.font = "700 11.5px ui-monospace, monospace";
+      sCtx.textAlign = "right";
+      sCtx.fillText(`-${sp}×`, x - 8, 0.5 * (y1 + y2) + 4);
+    }
+
+    // Points + hit registry
+    scaleHitPts = [];
+    for (const p of DATA.probes) {
+      const x = xMap(p.n_ibz), yb = yMap(p.base_s);
+      sCtx.fillStyle = "#f87171";
+      sCtx.beginPath(); sCtx.arc(x, yb, 5.2, 0, Math.PI * 2); sCtx.fill();
+      sCtx.strokeStyle = "#fff"; sCtx.lineWidth = 1.2; sCtx.stroke();
+      scaleHitPts.push({ x, y: yb, info: `Baseline ${p.label}: ${p.base_s} s (${p.n_full.toLocaleString()} full k)` });
+      if (p.pr95_s !== null) {
+        const yp = yMap(p.pr95_s);
+        sCtx.fillStyle = "#34d399";
+        sCtx.beginPath(); sCtx.arc(x, yp, 5.8, 0, Math.PI * 2); sCtx.fill();
+        sCtx.strokeStyle = "#fff"; sCtx.lineWidth = 1.4; sCtx.stroke();
+        const sp = (p.base_s / p.pr95_s).toFixed(1);
+        scaleHitPts.push({ x, y: yp, info: `PR #95 ${p.label}: ${p.pr95_s} s (${sp}× faster than ${p.base_s} s)` });
+      }
+    }
+
+    // symmetry=off reference diamond
+    const rx = xMap(DATA.sym_off_ref.n_ibz), ry = yMap(DATA.sym_off_ref.base_s);
+    sCtx.fillStyle = "#fbbf24";
+    sCtx.beginPath();
+    sCtx.moveTo(rx, ry - 6); sCtx.lineTo(rx + 6, ry); sCtx.lineTo(rx, ry + 6); sCtx.lineTo(rx - 6, ry);
+    sCtx.closePath(); sCtx.fill();
+    scaleHitPts.push({ x: rx, y: ry, info: `Reference ${DATA.sym_off_ref.label}: ${DATA.sym_off_ref.base_s} s (no symmetry reduction)` });
+
+    // Legend
+    const lgX = pad.l + 14, lgY = pad.t + 16;
+    sCtx.fillStyle = "rgba(11,16,32,0.82)";
+    sCtx.fillRect(lgX - 6, lgY - 12, 232, 62);
+    sCtx.strokeStyle = "#263458";
+    sCtx.strokeRect(lgX - 6, lgY - 12, 232, 62);
+    sCtx.font = "11.5px ui-monospace, monospace";
+    sCtx.textAlign = "left";
+    sCtx.fillStyle = "#f87171"; sCtx.fillText("● Baseline (symmetry=auto) ~ O(Nk²)", lgX, lgY + 2);
+    sCtx.fillStyle = "#34d399"; sCtx.fillText("● PR #95 (symmetry=auto)   ~ O(Nk)", lgX, lgY + 20);
+    sCtx.fillStyle = "#fbbf24"; sCtx.fillText("◆ Reference (symmetry=off, 868 k)", lgX, lgY + 38);
+  }
+
+  scaleCanvas.addEventListener("mousemove", e => {
+    const rect = scaleCanvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (scaleCanvas.width / rect.width);
+    const my = (e.clientY - rect.top) * (scaleCanvas.height / rect.height);
+    let best = null, bestD = 24;
+    for (const pt of scaleHitPts) {
+      const d = Math.hypot(mx - pt.x, my - pt.y);
+      if (d < bestD) { bestD = d; best = pt; }
+    }
+    scaleHud.textContent = best ? best.info : "Hover over any dev08 probe point to inspect exact timings & speedup";
+  });
+
+  document.getElementById("btnLogScale").addEventListener("click", () => {
+    logMode = true;
+    document.getElementById("btnLogScale").classList.add("active");
+    document.getElementById("btnLinScale").classList.remove("active");
+    drawScalingChart();
+  });
+  document.getElementById("btnLinScale").addEventListener("click", () => {
+    logMode = false;
+    document.getElementById("btnLinScale").classList.add("active");
+    document.getElementById("btnLogScale").classList.remove("active");
+    drawScalingChart();
+  });
+
+  // Probe table
+  document.getElementById("probeTableBody").innerHTML = DATA.probes.map(p => {
+    const prTxt = p.pr95_s !== null ? `${p.pr95_s.toFixed(2)} s` : "—";
+    const spTxt = p.pr95_s !== null ? `<span class="pill-pass">${(p.base_s / p.pr95_s).toFixed(0)}×</span>` : "—";
+    return `<tr>
+      <td>${p.label}</td>
+      <td class="num">${p.n_full.toLocaleString()}</td>
+      <td class="num">${p.n_ibz.toLocaleString()}</td>
+      <td class="num" style="color:#f87171">${p.base_s.toFixed(2)} s</td>
+      <td class="num" style="color:#34d399">${prTxt}</td>
+      <td class="num">${spTxt}</td>
+    </tr>`;
+  }).join("");
+
+  // =========================================================================
+  // 3. DEV08 PHASE WATERFALL BAR CHART
+  // =========================================================================
+  const wfCanvas = document.getElementById("waterfallChart");
+  const wCtx = wfCanvas.getContext("2d");
+  let activeMesh = "46";
+
+  function drawWaterfall() {
+    const ds = DATA.dev08_phases[activeMesh];
+    const W = wfCanvas.width, H = wfCanvas.height;
+    const pad = { l: 158, r: 78, t: 34, b: 30 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    wCtx.clearRect(0, 0, W, H);
+    wCtx.fillStyle = "#080d1a";
+    wCtx.fillRect(0, 0, W, H);
+
+    wCtx.fillStyle = "#cbd5e1";
+    wCtx.font = "600 12.5px -apple-system, sans-serif";
+    wCtx.textAlign = "left";
+    wCtx.fillText(ds.title, pad.l, 20);
+
+    const maxVal = Math.max(...ds.phases.map(p => Math.max(p.base || 0, p.pr95 || 0)));
+    const rowH = ph / ds.phases.length;
+
+    ds.phases.forEach((p, idx) => {
+      const y0 = pad.t + idx * rowH + 6;
+      const barH = Math.min(14, (rowH - 12) * 0.45);
+      wCtx.fillStyle = "#e2e8f0";
+      wCtx.font = "12px ui-monospace, monospace";
+      wCtx.textAlign = "right";
+      wCtx.fillText(p.name, pad.l - 10, y0 + barH + 2);
+
+      // Baseline bar (red)
+      if (p.base !== null) {
+        const bw = Math.max(3, (p.base / maxVal) * pw);
+        wCtx.fillStyle = "rgba(248, 113, 113, 0.85)";
+        wCtx.fillRect(pad.l, y0, bw, barH);
+        wCtx.fillStyle = "#fca5a5";
+        wCtx.textAlign = "left";
+        wCtx.font = "11px ui-monospace, monospace";
+        wCtx.fillText(`${p.base.toFixed(2)} s`, pad.l + bw + 6, y0 + barH - 2);
+      }
+      // PR #95 bar (emerald)
+      if (p.pr95 !== null) {
+        const gw = Math.max(3, (p.pr95 / maxVal) * pw);
+        wCtx.fillStyle = "rgba(52, 211, 153, 0.92)";
+        wCtx.fillRect(pad.l, y0 + barH + 3, gw, barH);
+        wCtx.fillStyle = "#6ee7b7";
+        wCtx.textAlign = "left";
+        wCtx.font = "11px ui-monospace, monospace";
+        wCtx.fillText(`${p.pr95.toFixed(2)} s`, pad.l + gw + 6, y0 + barH * 2 + 1);
+      }
+    });
+
+    document.getElementById("phaseTableBody").innerHTML = ds.phases.map(p => {
+      const bTxt = p.base !== null ? `${p.base.toFixed(2)}` : "—";
+      const gTxt = p.pr95 !== null ? `${p.pr95.toFixed(2)}` : "—";
+      const sp = (p.base !== null && p.pr95 !== null) ? `${(p.base / p.pr95).toFixed(1)}×` : "—";
+      const spCell = (p.base !== null && p.pr95 !== null && p.base / p.pr95 > 2)
+        ? `<span class="pill-pass">${sp}</span>` : sp;
+      return `<tr>
+        <td><code>${p.name}</code></td>
+        <td class="num" style="color:#fca5a5">${bTxt}</td>
+        <td class="num" style="color:#6ee7b7">${gTxt}</td>
+        <td class="num">${spCell}</td>
+        <td style="color:#93a4c3">${p.note}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  document.getElementById("btnMesh46").addEventListener("click", () => {
+    activeMesh = "46";
+    document.getElementById("btnMesh46").classList.add("active");
+    document.getElementById("btnMesh34").classList.remove("active");
+    drawWaterfall();
+  });
+  document.getElementById("btnMesh34").addEventListener("click", () => {
+    activeMesh = "34";
+    document.getElementById("btnMesh34").classList.add("active");
+    document.getElementById("btnMesh46").classList.remove("active");
+    drawWaterfall();
+  });
+
+  // =========================================================================
+  // 4. MAC STAGE TABLE & SHA-256 TABLE
+  // =========================================================================
+  document.getElementById("stageTableBody").innerHTML = DATA.mac_stages_46.map(s => {
+    const pct = Math.min(100, (Math.log10(s.speedup) / 4.0) * 100).toFixed(1);
+    return `<tr>
+      <td><code>${s.stage}</code></td>
+      <td class="num" style="color:#fca5a5">${s.base_s.toFixed(4)}</td>
+      <td class="num" style="color:#6ee7b7">${s.pr95_s.toFixed(4)}</td>
+      <td class="num"><strong>${s.speedup >= 100 ? Math.round(s.speedup).toLocaleString() : s.speedup.toFixed(1)}×</strong></td>
+      <td><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></td>
+    </tr>`;
+  }).join("");
+
+  document.getElementById("shaTableBody").innerHTML = DATA.sha256.map(r => `<tr>
+    <td><strong>${r.grid}</strong></td>
+    <td>${r.artifact}</td>
+    <td><code>${r.hash}</code></td>
+    <td class="num"><span class="pill-pass">${r.status}</span></td>
+  </tr>`).join("");
+
+  // Init
+  buildMesh();
+  drawBZ();
+  drawScalingChart();
+  drawWaterfall();
+  animLoop();
+})();
+</script>
+</body>
+</html>

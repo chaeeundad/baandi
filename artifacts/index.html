@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BAANDI Verification Artifacts Hub</title>
+<style>
+  :root {
+    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
+    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --rose:#fb7185;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:radial-gradient(circle at 20% 0%,#14284b 0%,var(--bg) 56%); color:var(--text); font-family:var(--sans); line-height:1.5; min-height:100vh; }
+  .wrap { max-width:1360px; margin:0 auto; padding:28px 22px 56px; }
+  header {
+    background:linear-gradient(135deg,rgba(20,34,68,0.96),rgba(15,23,42,0.94));
+    border:1px solid var(--border); border-radius:18px; padding:28px 30px; margin-bottom:22px;
+    box-shadow:0 16px 40px rgba(0,0,0,0.38);
+  }
+  .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
+  .badge.pass { background:rgba(52,211,153,0.14); color:var(--good); border-color:rgba(52,211,153,0.38); }
+  .badge.info { background:rgba(56,189,248,0.14); color:var(--accent); border-color:rgba(56,189,248,0.35); }
+  .badge.purple { background:rgba(167,139,250,0.15); color:var(--accent2); border-color:rgba(167,139,250,0.35); }
+  .badge.warn { background:rgba(251,191,36,0.14); color:var(--warn); border-color:rgba(251,191,36,0.35); }
+  h1 { margin:0 0 8px; font-size:clamp(26px,3.2vw,36px); letter-spacing:-0.025em; }
+  .subtitle { margin:0; color:var(--muted); font-size:14.5px; max-width:980px; }
+  .filter-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:20px 0 14px; }
+  .filter-bar h2 { margin:0; font-size:18px; }
+  .pills { display:flex; gap:8px; flex-wrap:wrap; }
+  .pill-btn {
+    background:var(--card); color:var(--muted); border:1px solid var(--border);
+    border-radius:999px; padding:6px 14px; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;
+    transition:all 0.15s ease;
+  }
+  .pill-btn:hover { border-color:var(--accent); color:var(--text); }
+  .pill-btn.active { background:rgba(56,189,248,0.18); border-color:var(--accent); color:#fff; }
+  .grid-main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+  @media (max-width:920px) { .grid-main { grid-template-columns:1fr; } }
+  .card {
+    display:flex; flex-direction:column; justify-content:space-between;
+    background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px 22px;
+    text-decoration:none; color:inherit; box-shadow:0 10px 28px rgba(0,0,0,0.24);
+    transition:transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .card:hover { transform:translateY(-3px); border-color:var(--accent); box-shadow:0 16px 36px rgba(56,189,248,0.14); }
+  .card.hidden { display:none; }
+  .card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:10px; }
+  .card-icon {
+    width:52px; height:52px; flex:0 0 52px; border-radius:12px;
+    display:grid; place-items:center; background:var(--bg2); border:1px solid var(--border);
+  }
+  .card h3 { margin:8px 0 6px; font-size:17.5px; letter-spacing:-0.01em; }
+  .card p { margin:0 0 14px; color:var(--muted); font-size:13.5px; }
+  .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
+  .metric { background:var(--bg2); border:1px solid rgba(38,52,88,0.85); border-radius:9px; padding:8px 10px; }
+  .metric .m-k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
+  .metric .m-v { font-family:var(--mono); font-size:13.5px; font-weight:700; color:var(--text); margin-top:2px; }
+  .metric .m-v.good { color:var(--good); }
+  .metric .m-v.accent { color:var(--accent); }
+  .metric .m-v.warn { color:var(--warn); }
+  .metric .m-v.purple { color:var(--accent2); }
+  .card-foot { display:flex; align-items:center; justify-content:space-between; padding-top:10px; border-top:1px solid rgba(38,52,88,0.7); font-size:12.5px; }
+  .open-link { color:var(--accent); font-weight:600; font-family:var(--mono); }
+  .grid-sub { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; margin-top:14px; }
+  .mini-card {
+    display:flex; flex-direction:column; justify-content:space-between;
+    background:var(--bg2); border:1px solid var(--border); border-radius:13px; padding:16px 18px;
+    text-decoration:none; color:inherit; transition:border-color 0.15s ease, transform 0.15s ease;
+  }
+  .mini-card:hover { border-color:var(--accent); transform:translateY(-2px); }
+  .mini-card.hidden { display:none; }
+  .mini-card h4 { margin:6px 0 5px; font-size:15px; }
+  .mini-card p { margin:0 0 10px; color:var(--muted); font-size:12.5px; }
+  .section-hdr { margin:28px 0 8px; display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+  .section-hdr h2 { margin:0; font-size:18px; }
+  .section-hdr span { color:var(--muted); font-size:12.5px; }
+  footer { margin-top:34px; padding-top:16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); }
+  footer a { color:var(--accent); text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">
+      <span class="badge pass">● GITHUB PAGES LIVE ARTIFACTS</span>
+      <span class="badge info">ZERO EXTERNAL DEPENDENCIES</span>
+      <span class="badge purple">REAL PSEUDODOJO PBE 3D VOLUMES &amp; DEV08 BENCHMARKS</span>
+      <span class="badge warn">LEAN 4 FORMALLY AUDITED</span>
+    </div>
+    <h1>BAANDI Visual Verification &amp; Benchmark Hub</h1>
+    <p class="subtitle">
+      Self-contained interactive HTML5 visualizers and verification reports for the BAANDI Rust plane-wave DFT engine. Every visualizer embeds real DFT volumetric densities, forces, electrochemistry sweeps, or multi-core cluster timings — open directly in any browser with zero CDN dependencies.
+    </p>
+  </header>
+
+  <div class="filter-bar">
+    <h2>Interactive 3D &amp; Scaling Visualizers</h2>
+    <div class="pills">
+      <button class="pill-btn active" data-filter="all">All Artifacts (8)</button>
+      <button class="pill-btn" data-filter="viz">Interactive Visualizers (4)</button>
+      <button class="pill-btn" data-filter="report">Reports &amp; Templates (4)</button>
+    </div>
+  </div>
+
+  <section class="grid-main">
+    <a class="card" data-cat="viz" href="qmmm-verification-visualizer.html">
+      <div>
+        <div class="card-top">
+          <div>
+            <span class="badge pass">TRACK C · ADR 0064</span>
+            <span class="badge info">MERGED TO MAIN</span>
+            <h3>QM/MM &amp; DFT-CES(2) Multiscale Visualizer</h3>
+          </div>
+          <div class="card-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <circle cx="11" cy="17" r="5" fill="#f87171"/>
+              <circle cx="6.5" cy="12" r="2.6" fill="#e2e8f0"/>
+              <circle cx="15.5" cy="12" r="2.6" fill="#e2e8f0"/>
+              <path d="M16 17 C20 17, 20 15, 24 15" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="2 2"/>
+              <circle cx="25" cy="15" r="3.5" fill="#34d399"/>
+              <circle cx="25" cy="15" r="6" stroke="#34d399" stroke-opacity="0.4" stroke-width="1.2"/>
+            </svg>
+          </div>
+        </div>
+        <p>Interactive 3D molecular + real <code>36³</code> isosurface/slice inspector and 1D H-bond profile viewer for point-charge QM/MM, Gaussian-smeared DFT-CES(2) electrostatics, and QM/MLIP subtractive embedding.</p>
+        <div class="metrics">
+          <div class="metric"><div class="m-k">H₂O Binding (CES2)</div><div class="m-v good">-6.30 kcal/mol</div></div>
+          <div class="metric"><div class="m-k">Force FD Error</div><div class="m-v accent">&lt; 10⁻⁶ Ha/Bohr</div></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>3D Volumetric · Suite A/B/C · L1–L5</span>
+        <span class="open-link">Open Visualizer →</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="viz" href="mixed-basis-verification-visualizer.html">
+      <div>
+        <div class="card-top">
+          <div>
+            <span class="badge pass">TRACK A · ADR 0065</span>
+            <span class="badge info">MERGED TO MAIN</span>
+            <h3>PW+AO Mixed-Basis &amp; Exact Pulay Forces</h3>
+          </div>
+          <div class="card-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <path d="M3 16 Q8 6, 13 16 T23 16 T29 16" stroke="#38bdf8" stroke-width="2" fill="none"/>
+              <circle cx="16" cy="16" r="8" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <circle cx="16" cy="16" r="3.2" fill="#34d399"/>
+            </svg>
+          </div>
+        </div>
+        <p>Compare low-cutoff plane waves augmented with localized atomic orbitals (PSWFC / Deriv) against 80 Ry PW references on real <code>dev08</code> PseudoDojo PBE <code>H₂O</code> and <code>MgO</code> <code>36³</code> electron densities and analytical Pulay forces.</p>
+        <div class="metrics">
+          <div class="metric"><div class="m-k">MgO 40 Ry+Deriv ΔE</div><div class="m-v good">72% error cut</div></div>
+          <div class="metric"><div class="m-k">Pulay Force Audit</div><div class="m-v purple">Lean 4 (0 sorry)</div></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>3D Δρ Viewer · H₂O &amp; MgO · Pulay FD</span>
+        <span class="open-link">Open Visualizer →</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="viz" href="solvation-gcdft-visualizer.html">
+      <div>
+        <div class="card-top">
+          <div>
+            <span class="badge pass">TRACK B1/B2 · ADRs 0061–0062</span>
+            <span class="badge warn">MERGED TO MAIN</span>
+            <h3>Implicit Solvation &amp; GC-DFT Electrochemistry</h3>
+          </div>
+          <div class="card-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <ellipse cx="16" cy="16" rx="12" ry="9" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="1.6"/>
+              <ellipse cx="16" cy="16" rx="6.5" ry="4.8" fill="#fbbf24" fill-opacity="0.24" stroke="#fbbf24" stroke-width="1.4"/>
+              <circle cx="16" cy="16" r="2.2" fill="#34d399"/>
+            </svg>
+          </div>
+        </div>
+        <p>Live dielectric cavity explorer computing VASPsol and SCCS switching functions on real <code>H₂O</code> 3D density, coupled with <code>dev08</code> <code>O₂</code> ORR grand-canonical potential sweeps, capacitance <code>C_d = dQ/dΦ</code>, and GP/LPB convergence.</p>
+        <div class="metrics">
+          <div class="metric"><div class="m-k">H₂O Hydration (VASPsol)</div><div class="m-v accent">-7.162 kcal/mol</div></div>
+          <div class="metric"><div class="m-k">Grand Potential Ω(μ)</div><div class="m-v warn">Exact Legendre</div></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>Live ε(r) Cavity · O₂ ORR Sweep · 59 Axioms</span>
+        <span class="open-link">Open Visualizer →</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="viz" href="kreduce-scaling-visualizer.html">
+      <div>
+        <div class="card-top">
+          <div>
+            <span class="badge pass">ISSUE #88 · PR #95</span>
+            <span class="badge purple">BIT-IDENTICAL VERIFIED</span>
+            <h3>Symmetry k-Reduction Scaling &amp; 3D FCC IBZ</h3>
+          </div>
+          <div class="card-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" stroke="#94a3b8" stroke-width="1.5" fill="none"/>
+              <polygon points="16,16 27,16 24,10 16,7" fill="#34d399" fill-opacity="0.32" stroke="#34d399" stroke-width="1.5"/>
+              <circle cx="16" cy="16" r="2.2" fill="#fbbf24"/>
+              <circle cx="22" cy="13" r="2" fill="#34d399"/>
+            </svg>
+          </div>
+        </div>
+        <p>Interactive 3D FCC truncated-octahedron Brillouin Zone &amp; 48-fold <code>O_h</code> irreducible wedge simulator with live symmetry-star highlighting, paired with direct <code>dev08 np8</code> <code>O(N_k²) → O(N_k)</code> scaling and <code>46³</code> waterfall charts.</p>
+        <div class="metrics">
+          <div class="metric"><div class="m-k">Al-FCC 46³ Setup</div><div class="m-v good">579.3s → 1.54s (377×)</div></div>
+          <div class="metric"><div class="m-k">46³ Total Wall / ΔE</div><div class="m-v accent">23.09s · ΔE = 0.0</div></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>3D FCC BZ · dev08 np8 · 8/8 SHA-256 Exact</span>
+        <span class="open-link">Open Visualizer →</span>
+      </div>
+    </a>
+  </section>
+
+  <div class="section-hdr" id="reportsHdr">
+    <h2>Program Reports, Dashboards &amp; Templates</h2>
+    <span>Static reports and live JSON-backed views in <code>artifacts/</code></span>
+  </div>
+
+  <section class="grid-sub">
+    <a class="mini-card" data-cat="report" href="extensible-dft-report.html">
+      <div>
+        <span class="badge info">PROGRAM REPORT</span>
+        <h4>Extensible-DFT Program Summary</h4>
+        <p>End-to-end summary of Tracks B1, B2, C, and A (ADRs 0061, 0062, 0064, 0065), L1–L5 verification gates, and Lean 4 formal-audit coverage with inline SVG figures.</p>
+      </div>
+      <span class="open-link">extensible-dft-report.html →</span>
+    </a>
+
+    <a class="mini-card" data-cat="report" href="dev-report-2026-11-30.html">
+      <div>
+        <span class="badge purple">DAILY REPORT</span>
+        <h4>Development Report (2026-11-30)</h4>
+        <p>Session engineering report capturing PR velocity, milestone verification, and cluster benchmark milestones.</p>
+      </div>
+      <span class="open-link">dev-report-2026-11-30.html →</span>
+    </a>
+
+    <a class="mini-card" data-cat="report" href="dashboard.html">
+      <div>
+        <span class="badge pass">STATUS DASHBOARD</span>
+        <h4>BAANDI Milestone &amp; Test Dashboard</h4>
+        <p>Human-facing status view driven by <code>milestones.json</code>, <code>issues.json</code>, and <code>tests.json</code>.</p>
+      </div>
+      <span class="open-link">dashboard.html →</span>
+    </a>
+
+    <a class="mini-card" data-cat="report" href="visual-validation-template.html">
+      <div>
+        <span class="badge warn">TEMPLATE · PR #98</span>
+        <h4>Visual Validation Artifact Template</h4>
+        <p>Reusable zero-dependency verification report scaffold for future physics modules and benchmark campaigns.</p>
+      </div>
+      <span class="open-link">visual-validation-template.html →</span>
+    </a>
+  </section>
+
+  <footer>
+    <span>BAANDI Rust Plane-Wave DFT · Artifacts Hub (<code>artifacts/index.html</code>)</span>
+    <span><a href="https://github.com/chaeeundad/baandi">GitHub Repository</a> · Served via GitHub Pages</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const btns = document.querySelectorAll(".pill-btn");
+  const items = document.querySelectorAll("[data-cat]");
+  const repHdr = document.getElementById("reportsHdr");
+  btns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      btns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const f = btn.dataset.filter;
+      items.forEach(el => {
+        const show = (f === "all") || (el.dataset.cat === f);
+        el.classList.toggle("hidden", !show);
+      });
+      repHdr.style.display = (f === "viz") ? "none" : "flex";
+    });
+  });
+})();
+</script>
+</body>
+</html>

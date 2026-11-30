@@ -206,6 +206,15 @@ pub fn encode(checkpoint: &Checkpoint) -> Result<Vec<u8>, Error> {
             "checkpoint v1 cannot preserve implicit solvation configuration",
         ));
     }
+    if checkpoint
+        .continuation
+        .as_ref()
+        .is_some_and(|c| c.options.embedding.is_some())
+    {
+        return Err(invalid(
+            "checkpoint v1 cannot preserve electrostatic embedding configuration",
+        ));
+    }
     if checkpoint.continuation.as_ref().is_some_and(|c| {
         c.options.spectral_guard == dft_engine::SpectralGuard::Final
             || c.options.locking != dft_engine::Locking::Off
@@ -312,6 +321,7 @@ use dft_engine::{ScfOptions, StandardProfile};
 fn is_false(v: &bool) -> bool {
     !v
 }
+use dft_engine::EmbeddingEnergyLedger;
 use dft_engine::checkpoint::Checkpoint;
 use dft_engine::checkpoint::CheckpointKind;
 use dft_engine::checkpoint::ContinuationState;
@@ -759,7 +769,7 @@ wire_struct!(ScfOptions, WScfOptions {
     seed: u64,
     divergence_factor: f64,
     divergence_patience: usize,
-} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, });
+} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, });
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum WSolverChoice {
@@ -1047,11 +1057,22 @@ wire_struct!(
         fft_count: usize,
     }
 );
+wire_struct!(
+    EmbeddingEnergyLedger,
+    WEmbeddingEnergyLedger {
+        el_mm_ha: f64,
+        ion_mm_ha: f64,
+        pauli_ha: f64,
+        total_ha: f64,
+    }
+);
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WEnergyAudit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     solvation: <Option<SolvationEnergyLedger> as Wire>::Repr,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    embedding: <Option<EmbeddingEnergyLedger> as Wire>::Repr,
     kinetic: <f64 as Wire>::Repr,
     local: <f64 as Wire>::Repr,
     local_zero_mode: <f64 as Wire>::Repr,
@@ -1073,6 +1094,7 @@ impl Wire for EnergyAudit {
         }
         Ok(WEnergyAudit {
             solvation: self.solvation.encode(bytes)?,
+            embedding: self.embedding.encode(bytes)?,
             kinetic: self.kinetic.encode(bytes)?,
             local: self.local.encode(bytes)?,
             local_zero_mode: self.local_zero_mode.encode(bytes)?,
@@ -1092,6 +1114,7 @@ impl Wire for EnergyAudit {
             nlcc: None,
             xc_floor: None,
             solvation: Wire::decode(w.solvation, bytes, cursor)?,
+            embedding: Wire::decode(w.embedding, bytes, cursor)?,
             kinetic: f64::decode(w.kinetic, bytes, cursor)?,
             local: f64::decode(w.local, bytes, cursor)?,
             local_zero_mode: f64::decode(w.local_zero_mode, bytes, cursor)?,
@@ -1903,6 +1926,11 @@ fn context(
             "checkpoint.occupation_policy: v1 fixed-occupation checkpoint cannot be resumed under fermi_dirac; start a new run",
         ));
     }
+    if config.embedding.is_some() {
+        return Err(invalid(
+            "checkpoint.embedding: v1 cannot preserve or resume electrostatic embedding configuration; use Classic run or v2 checkpoint",
+        ));
+    }
     let cell = config.cell()?;
     let atoms: Vec<_> = config
         .system
@@ -2636,6 +2664,7 @@ impl ReferenceContext {
         let bytes = fs::read(input)?;
         let config = crate::config::Config::parse_at(std::str::from_utf8(&bytes)?, input)?;
         config.validate()?;
+        crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
@@ -2658,8 +2687,28 @@ impl ReferenceContext {
         if !selection.reference() {
             return Ok(None);
         }
-        let options = crate::run::options_for(&config, selection)?;
+        let mut options = crate::run::options_for(&config, selection)?;
         let cell = config.cell()?;
+        let mut input_identity_bytes = bytes.clone();
+        if let Some(emb) = &config.embedding {
+            let prepared = config.prepare()?;
+            let dims = config.resolved_fft_grid_dims(&prepared)?;
+            let base_dir = input
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            for rel in [emb.rho_mm_cube.as_deref(), emb.v_pauli_cube.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                let cube_bytes = fs::read(base_dir.join(rel))?;
+                input_identity_bytes.extend(crate::run::sha256(&cube_bytes).as_bytes());
+            }
+            options.embedding = config
+                .build_engine_embedding(&cell, dims, base_dir)
+                .map_err(|e| invalid(&format!("embedding: {e}")))?
+                .map(Box::new);
+        }
         let atoms = config
             .system
             .atoms
@@ -2672,7 +2721,7 @@ impl ReferenceContext {
             return Err(invalid("v2 execution platform unavailable"));
         }
         let identity = ReferenceIdentity {
-            input_sha256: crate::run::sha256(&bytes),
+            input_sha256: crate::run::sha256(&input_identity_bytes),
             upf_sha256,
             binary_sha256: crate::run::sha256(&executable),
             platform: format!(

@@ -24,6 +24,7 @@ fn identical(a: &EnergyAudit, b: &EnergyAudit) {
         xc_floor,
         nlcc,
         solvation,
+        embedding,
         kinetic,
         local,
         local_zero_mode,
@@ -90,6 +91,16 @@ fn identical(a: &EnergyAudit, b: &EnergyAudit) {
             assert_eq!(a.fft_count, b.fft_count);
         }
         _ => panic!("solvation presence"),
+    }
+    match (embedding, &b.embedding) {
+        (None, None) => (),
+        (Some(a), Some(b)) => {
+            bit!(a.el_mm_ha, b.el_mm_ha);
+            bit!(a.ion_mm_ha, b.ion_mm_ha);
+            bit!(a.pauli_ha, b.pauli_ha);
+            bit!(a.total_ha, b.total_ha);
+        }
+        _ => panic!("embedding presence"),
     }
 }
 

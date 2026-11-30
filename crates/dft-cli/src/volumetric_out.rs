@@ -91,6 +91,228 @@ pub fn write_cube(
     Ok(())
 }
 
+/// Strict Gaussian `.cube` reader for 3D periodic scalar grids on the exact QM
+/// FFT mesh (Track C / DFT-CES(2), ADR 0064).
+///
+/// Validates:
+/// - 2 comment lines,
+/// - header line 3 (`natoms origin_x origin_y origin_z`, optional 5th field `1`;
+///   rejects `natoms < 0` orbital cubes and `|origin[a]| > 1e-10`),
+/// - header lines 4–6 (`n_a vx_a vy_a vz_a`; rejects `n_a <= 0` Angstrom/invalid
+///   counts, requires `[n0, n1, n2] == expected_dims`, and checks
+///   `|n_a * v_a[c] - a_col[c][a]| <= 1e-10` against `expected_cell`),
+/// - `natoms` atom lines skipped,
+/// - exact `n0 * n1 * n2` finite scalar samples in C-order (z-fastest).
+pub fn read_cube(
+    path: &Path,
+    expected_cell: &Cell,
+    expected_dims: [usize; 3],
+) -> std::result::Result<Vec<f64>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("failed to read cube file {}: {e}", path.display()))?;
+    let mut lines = text.lines();
+    for idx in 1..=2 {
+        lines.next().ok_or_else(|| {
+            format!(
+                "cube file {} truncated before comment line {idx}",
+                path.display()
+            )
+        })?;
+    }
+
+    let atom_line = lines.next().ok_or_else(|| {
+        format!(
+            "cube file {} truncated before atom/origin header line",
+            path.display()
+        )
+    })?;
+    let atom_fields: Vec<&str> = atom_line.split_whitespace().collect();
+    if atom_fields.len() != 4 && atom_fields.len() != 5 {
+        return Err(format!(
+            "cube file {} line 3: expected 4 (or 5 with nval=1) fields, found {}",
+            path.display(),
+            atom_fields.len()
+        ));
+    }
+    if atom_fields.len() == 5 {
+        let nval: i64 = atom_fields[4].parse().map_err(|_| {
+            format!(
+                "cube file {} line 3: invalid nval {:?}",
+                path.display(),
+                atom_fields[4]
+            )
+        })?;
+        if nval != 1 {
+            return Err(format!(
+                "cube file {} line 3: multi-value voxels (nval={nval}) are unsupported",
+                path.display()
+            ));
+        }
+    }
+    let natoms_raw: i64 = atom_fields[0].parse().map_err(|_| {
+        format!(
+            "cube file {} line 3: invalid atom count {:?}",
+            path.display(),
+            atom_fields[0]
+        )
+    })?;
+    if natoms_raw < 0 {
+        return Err(format!(
+            "cube file {} line 3: orbital cubes (natoms={natoms_raw} < 0) are unsupported",
+            path.display()
+        ));
+    }
+    let natoms = usize::try_from(natoms_raw).map_err(|_| {
+        format!(
+            "cube file {} line 3: atom count {natoms_raw} out of range",
+            path.display()
+        )
+    })?;
+    for (axis, field) in atom_fields[1..4].iter().enumerate() {
+        let origin_coord: f64 = field.parse().map_err(|_| {
+            format!(
+                "cube file {} line 3: invalid origin coordinate {axis} ({field:?})",
+                path.display()
+            )
+        })?;
+        if !origin_coord.is_finite() || origin_coord.abs() > 1.0e-10 {
+            return Err(format!(
+                "cube file {} line 3: nonzero/nonfinite origin[{axis}] = {origin_coord:e} (must be |origin| <= 1e-10 Bohr)",
+                path.display()
+            ));
+        }
+    }
+
+    let mut dims = [0usize; 3];
+    let mut voxels = [[0.0_f64; 3]; 3];
+    for axis in 0..3 {
+        let line = lines.next().ok_or_else(|| {
+            format!(
+                "cube file {} truncated before voxel axis line {}",
+                path.display(),
+                axis + 4
+            )
+        })?;
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() != 4 {
+            return Err(format!(
+                "cube file {} line {}: expected 4 fields, found {}",
+                path.display(),
+                axis + 4,
+                fields.len()
+            ));
+        }
+        let n_raw: i64 = fields[0].parse().map_err(|_| {
+            format!(
+                "cube file {} line {}: invalid voxel count {:?}",
+                path.display(),
+                axis + 4,
+                fields[0]
+            )
+        })?;
+        if n_raw <= 0 {
+            return Err(format!(
+                "cube file {} line {}: non-positive/Angstrom voxel count n_{axis} = {n_raw} is unsupported (positive Bohr counts required)",
+                path.display(),
+                axis + 4
+            ));
+        }
+        dims[axis] = usize::try_from(n_raw).map_err(|_| {
+            format!(
+                "cube file {} line {}: voxel count {n_raw} out of range",
+                path.display(),
+                axis + 4
+            )
+        })?;
+        for c in 0..3 {
+            let v: f64 = fields[c + 1].parse().map_err(|_| {
+                format!(
+                    "cube file {} line {}: invalid voxel component {c} ({:?})",
+                    path.display(),
+                    axis + 4,
+                    fields[c + 1]
+                )
+            })?;
+            if !v.is_finite() {
+                return Err(format!(
+                    "cube file {} line {}: nonfinite voxel vector component {c}",
+                    path.display(),
+                    axis + 4
+                ));
+            }
+            voxels[axis][c] = v;
+        }
+    }
+
+    if dims != expected_dims {
+        return Err(format!(
+            "cube file {} grid dimensions {dims:?} do not match expected FFT grid {expected_dims:?}",
+            path.display()
+        ));
+    }
+
+    let a_col = expected_cell.lattice_columns_bohr();
+    for axis in 0..3 {
+        let n_f = dims[axis] as f64;
+        for c in 0..3 {
+            let actual = n_f * voxels[axis][c];
+            let expected = a_col[c][axis];
+            if (actual - expected).abs() > 1.0e-10 {
+                return Err(format!(
+                    "cube file {} cell vector {axis} component {c} mismatch: cube gives {actual:.12e} Bohr, expected {expected:.12e} Bohr (tol 1e-10)",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    for idx in 0..natoms {
+        lines.next().ok_or_else(|| {
+            format!(
+                "cube file {} truncated while skipping atom line {} of {natoms}",
+                path.display(),
+                idx + 1
+            )
+        })?;
+    }
+
+    let expected_len = expected_dims[0]
+        .checked_mul(expected_dims[1])
+        .and_then(|v| v.checked_mul(expected_dims[2]))
+        .ok_or_else(|| format!("cube file {} grid size overflow", path.display()))?;
+
+    let mut values = Vec::with_capacity(expected_len);
+    for line in lines {
+        for tok in line.split_whitespace() {
+            let v: f64 = tok.parse().map_err(|_| {
+                format!(
+                    "cube file {}: invalid scalar float token {tok:?} at index {}",
+                    path.display(),
+                    values.len()
+                )
+            })?;
+            if !v.is_finite() {
+                return Err(format!(
+                    "cube file {}: nonfinite scalar value {tok:?} at index {}",
+                    path.display(),
+                    values.len()
+                ));
+            }
+            values.push(v);
+        }
+    }
+
+    if values.len() != expected_len {
+        return Err(format!(
+            "cube file {}: scalar sample count {} does not match expected {expected_len}",
+            path.display(),
+            values.len()
+        ));
+    }
+
+    Ok(values)
+}
+
 /// XSF general grid: N+1 nodes along each axis, duplicated periodic endpoints.
 /// Geometry is Angstrom; field values retain atomic units (no density rescale).
 pub fn write_xsf(
@@ -148,13 +370,17 @@ fn selection(config: &Config) -> Option<&Volumetric> {
 }
 
 /// LAZY-RESULT: whether a requested volumetric quantity reads the delivered
-/// orbitals (anything but the density-only fields `density`, `hartree`,
-/// `local_potential`; an unknown name counts as reading them).
+/// orbitals (anything but the density-only fields `density`,
+/// `electrostatic_potential`, `hartree`, `local_potential`; an unknown name
+/// counts as reading them).
 pub fn reads_orbitals(config: &Config) -> bool {
     selection(config).is_some_and(|v| {
-        v.quantities
-            .iter()
-            .any(|q| !matches!(q.as_str(), "density" | "hartree" | "local_potential"))
+        v.quantities.iter().any(|q| {
+            !matches!(
+                q.as_str(),
+                "density" | "electrostatic_potential" | "hartree" | "local_potential"
+            )
+        })
     })
 }
 
@@ -215,6 +441,54 @@ pub fn write_outputs(
         let data = match q.as_str() {
             "density" => result.density.clone(),
             "hartree" => volumetric::hartree_potential(&result.density, cell)?,
+            "electrostatic_potential" => {
+                // Zero-mean QM electrostatic potential phi_QM(r) = -(V_H + V_ion^loc - mean(V_ion^loc))
+                // in Ha / +1e, strictly excluding V_xc (ADR 0017 & ADR 0064).
+                let positions: Vec<Vec<_>> = potentials
+                    .iter()
+                    .map(|p| {
+                        config
+                            .system
+                            .atoms
+                            .iter()
+                            .filter(|a| a.species == p.label)
+                            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional))
+                            .collect()
+                    })
+                    .collect();
+                let species: Vec<_> = potentials
+                    .iter()
+                    .zip(&positions)
+                    .map(|(p, r)| hamiltonian::Species {
+                        potential: p.potential,
+                        positions_bohr: r,
+                    })
+                    .collect();
+                let grid = FftGridSpec::new(&prepared.density, &prepared.density, Some(dims))?;
+                let reciprocal = grid.scatter(&hamiltonian::ionic_local_with_conventions(
+                    &prepared.density,
+                    cell.volume_bohr3(),
+                    &species,
+                    config.pseudo.local_mesh()?,
+                    config.pseudo.radial_even_rule()?,
+                )?)?;
+                let mut fft = FftPlan3d::new(dims)?;
+                let mut ionic = Array3::zeros(dims);
+                fft.to_real(&reciprocal, &mut ionic)?;
+                let v_ion = ionic.mapv(|z| z.re);
+                let v_ion_mean = v_ion.iter().sum::<f64>() / v_ion.len() as f64;
+                let v_h = volumetric::hartree_potential(&result.density, cell)?;
+                let mut phi = Array3::zeros(dims);
+                for ((dst, &vh), &vi) in phi.iter_mut().zip(&v_h).zip(&v_ion) {
+                    *dst = dft_units::ElectronPotentialEnergyHa(vh + vi - v_ion_mean)
+                        .to_electrostatic_potential()
+                        .0;
+                }
+                if phi.iter().any(|x| !x.is_finite()) {
+                    return Err("nonfinite electrostatic_potential".into());
+                }
+                phi
+            }
             "local_potential" => {
                 let positions: Vec<Vec<_>> = potentials
                     .iter()
@@ -374,7 +648,7 @@ pub fn write_vasp(
     validate(data, atoms)?;
     let (scale, units) = match quantity {
         "density" | "partial_charge" => (cell.volume_bohr3(), "density times cell volume"),
-        "hartree" | "local_potential" => (
+        "hartree" | "local_potential" | "electrostatic_potential" => (
             dft_units::from_hartree(1.0, dft_units::EnergyUnit::ElectronVolt),
             "eV",
         ),
@@ -446,6 +720,7 @@ pub fn write_vti(mut w: impl Write, cell: &Cell, data: &Array3<f64>, quantity: &
         "density" => "electrons_per_bohr3",
         "partial_charge" => "per_bohr3",
         "hartree" | "local_potential" => "hartree",
+        "electrostatic_potential" => "hartree_per_e",
         "elf" => "dimensionless",
         _ => return Err("unknown VTI scalar quantity".into()),
     };
@@ -494,4 +769,133 @@ pub fn write_vti(mut w: impl Write, cell: &Cell, data: &Array3<f64>, quantity: &
         "</DataArray>\n</PointData>\n<CellData/>\n</Piece>\n</ImageData>\n</VTKFile>"
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn skew_cell() -> Cell {
+        Cell::from_user_rows_bohr([[5.1, 0.3, -0.2], [0.7, 4.8, 0.4], [-0.1, 0.6, 5.5]]).unwrap()
+    }
+
+    fn temp_cube_path(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "baandi-cube-test-{}-{tag}.cube",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn read_cube_round_trip_on_skew_triclinic_cell() {
+        let cell = skew_cell();
+        let dims = [3, 4, 5];
+        let atoms = vec![
+            OutputAtom {
+                atomic_number: 14,
+                valence_charge: 4.0,
+                position_bohr: cell.fractional_to_cartesian_bohr([0.1, 0.2, 0.3]),
+            },
+            OutputAtom {
+                atomic_number: 8,
+                valence_charge: 6.0,
+                position_bohr: cell.fractional_to_cartesian_bohr([0.6, 0.4, 0.7]),
+            },
+        ];
+        let data = Array3::from_shape_fn(dims, |(i, j, k)| {
+            ((i as f64 + 0.25) * 1.7 - (j as f64) * 0.8 + (k as f64) * 0.31) * 0.123_456_789_012_3
+        });
+
+        let mut buf = Vec::new();
+        write_cube(&mut buf, &cell, &atoms, &data, "skew_roundtrip").unwrap();
+        let path = temp_cube_path("skew_roundtrip");
+        fs::write(&path, &buf).unwrap();
+
+        let parsed = read_cube(&path, &cell, dims).unwrap();
+        fs::remove_file(&path).unwrap();
+
+        assert_eq!(parsed.len(), data.len());
+        let max_err = parsed
+            .iter()
+            .zip(data.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_err < 1.0e-15,
+            "skew triclinic cube round-trip error {max_err:e} >= 1e-15"
+        );
+    }
+
+    #[test]
+    fn read_cube_rejects_invalid_headers_and_payloads() {
+        let cell = skew_cell();
+        let dims = [2, 3, 2];
+        let atoms = vec![OutputAtom {
+            atomic_number: 1,
+            valence_charge: 1.0,
+            position_bohr: [0.5, 0.5, 0.5],
+        }];
+        let data = Array3::from_shape_fn(dims, |(i, j, k)| (i * 6 + j * 2 + k) as f64 * 0.1);
+        let mut valid_buf = Vec::new();
+        write_cube(&mut valid_buf, &cell, &atoms, &data, "valid").unwrap();
+        let valid = String::from_utf8(valid_buf).unwrap();
+
+        let write_and_read =
+            |tag: &str, content: &str, check_cell: &Cell, check_dims: [usize; 3]| {
+                let path = temp_cube_path(tag);
+                fs::write(&path, content).unwrap();
+                let res = read_cube(&path, check_cell, check_dims);
+                let _ = fs::remove_file(&path);
+                res
+            };
+
+        // 1. Wrong dims.
+        let err = write_and_read("wrong_dims", &valid, &cell, [2, 3, 3]).unwrap_err();
+        assert!(err.contains("grid dimensions"), "unexpected err: {err}");
+
+        // 2. Wrong cell.
+        let other_cell =
+            Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+        let err = write_and_read("wrong_cell", &valid, &other_cell, dims).unwrap_err();
+        assert!(err.contains("cell vector"), "unexpected err: {err}");
+
+        // 3. Nonzero origin (> 1e-10).
+        let bad_origin = valid.replacen("1 0.0 0.0 0.0", "1 1.0e-8 0.0 0.0", 1);
+        let err = write_and_read("bad_origin", &bad_origin, &cell, dims).unwrap_err();
+        assert!(err.contains("origin"), "unexpected err: {err}");
+
+        // 4. Orbital cube (natoms < 0).
+        let orbital = valid.replacen("1 0.0 0.0 0.0", "-1 0.0 0.0 0.0", 1);
+        let err = write_and_read("orbital", &orbital, &cell, dims).unwrap_err();
+        assert!(err.contains("orbital"), "unexpected err: {err}");
+
+        // 5. Angstrom / negative voxel count.
+        let mut lines: Vec<String> = valid.lines().map(ToOwned::to_owned).collect();
+        lines[3] = format!("-{}", lines[3]);
+        let angstrom = lines.join("\n") + "\n";
+        let err = write_and_read("angstrom", &angstrom, &cell, dims).unwrap_err();
+        assert!(err.contains("Angstrom"), "unexpected err: {err}");
+
+        // 6. Non-finite sample value.
+        let nonfinite = valid.replacen("0.0000000000000000e0", "NaN", 1);
+        let err = write_and_read("nonfinite", &nonfinite, &cell, dims).unwrap_err();
+        assert!(err.contains("nonfinite"), "unexpected err: {err}");
+
+        // 7. Truncated payload.
+        let mut trunc_lines: Vec<String> = valid
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        trunc_lines.pop();
+        let truncated = trunc_lines.join("\n") + "\n";
+        let err = write_and_read("truncated", &truncated, &cell, dims).unwrap_err();
+        assert!(err.contains("sample count"), "unexpected err: {err}");
+
+        // 8. Extra trailing scalar sample.
+        let extra = format!("{valid} 1.0\n");
+        let err = write_and_read("extra", &extra, &cell, dims).unwrap_err();
+        assert!(err.contains("sample count"), "unexpected err: {err}");
+    }
 }

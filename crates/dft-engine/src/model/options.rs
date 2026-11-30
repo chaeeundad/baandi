@@ -148,6 +148,10 @@ pub struct ScfOptions {
     /// `ScfOptions` compact; `None` keeps pure-PW execution bit-identical with
     /// zero allocations or extra FFTs.
     pub solvation: Option<Box<SolvationConfig>>,
+    /// Optional Track C electrostatic QM/MM and/or DFT-CES(2) 3D grid embedding
+    /// configuration (ADR 0064). Boxed to keep `ScfOptions` compact; `None`
+    /// keeps pure-PW execution bit-identical with zero allocations or extra FFTs.
+    pub embedding: Option<Box<dft_physics::embedding::EmbeddingConfig>>,
 }
 impl ScfOptions {
     pub(crate) fn basis(
@@ -236,6 +240,7 @@ impl ScfOptions {
             divergence_factor: 20.0,
             divergence_patience: 3,
             solvation: None,
+            embedding: None,
         }
     }
     /// Host default that mirrors the reference switch of the CLI:

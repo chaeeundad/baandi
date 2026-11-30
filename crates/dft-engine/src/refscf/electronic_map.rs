@@ -656,13 +656,27 @@ pub(super) fn evaluate<K: Collective>(
     // Channel potentials and their mean (collectives on every rank) before
     // the rank-local solves; with pools also gathered to the full grid.
     let mut potentials = Vec::with_capacity(ns);
+    let v_ext = states[0]
+        .embedding
+        .as_deref()
+        .map(|e| e.v_ext_planes.as_slice());
     for (s, state) in states.iter().enumerate() {
-        let potential: Vec<_> = state
-            .ionic
-            .iter()
-            .zip(&fields.hxc[s])
-            .map(|(a, b)| a + b)
-            .collect();
+        let potential: Vec<_> = if let Some(ve) = v_ext {
+            state
+                .ionic
+                .iter()
+                .zip(&fields.hxc[s])
+                .zip(ve)
+                .map(|((a, b), c)| a + b + c)
+                .collect()
+        } else {
+            state
+                .ionic
+                .iter()
+                .zip(&fields.hxc[s])
+                .map(|(a, b)| a + b)
+                .collect()
+        };
         let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
         let full = if pooled {
             Some(super::k_pool::FullField::gather(
@@ -1173,14 +1187,21 @@ pub(super) fn evaluate<K: Collective>(
         } else {
             (0., 0., 0., 0)
         };
+    let embedding = super::map::embedding_ledger(states[0].embedding.as_deref(), comm, dv, &total)?;
     let ewald = states[0].ewald.energy.0;
     let mut band_form = band_sum - integral[2] + output.hartree + output.xc + ewald;
     if let Some(s) = &output.solvation {
         band_form += s.ledger.total_ha;
     }
+    if let Some(e) = &embedding {
+        band_form += e.ion_mm_ha;
+    }
     let mut harris_foulkes = band_sum - fields.hartree + fields.xc - fields.xc_integral + ewald;
     if let Some(s) = &fields.solvation {
         harris_foulkes += s.ledger.total_ha - s.v_solv_integral;
+    }
+    if let Some(e) = &embedding {
+        harris_foulkes += e.ion_mm_ha;
     }
     let functional_difference_bound = if let (Some(in_s), Some(out_s), Some(l_s)) =
         (&fields.solvation, &output.solvation, l_solv)
@@ -1198,6 +1219,7 @@ pub(super) fn evaluate<K: Collective>(
         xc_floor: None,
         nlcc: output.nlcc,
         solvation: output.solvation.map(|s| s.ledger),
+        embedding,
         kinetic: integral[0],
         local: integral[1],
         nonlocal,

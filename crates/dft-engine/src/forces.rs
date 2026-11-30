@@ -107,6 +107,8 @@ pub struct ForceResult {
     pub nonlocal: Vec<[f64; 3]>,
     pub core: Vec<[f64; 3]>,
     pub solvation: Option<Vec<[f64; 3]>>,
+    pub embedding: Option<Vec<[f64; 3]>>,
+    pub mm_forces: Option<Vec<[f64; 3]>>,
     pub net_force: [f64; 3],
     pub maximum_absolute_component: f64,
     pub elapsed: std::time::Duration,
@@ -344,6 +346,7 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let mut fft = FftPlan3d::new(dims)?;
     let mut reciprocal = Array3::zeros(dims);
     fft.to_reciprocal(&density.mapv(|x| Complex64::new(x, 0.0)), &mut reciprocal)?;
+    let density_g = dg.gather(&reciprocal)?;
     lap("setup", &mut timings);
     let shells = shell_values(&species, &density_basis, volume, false)?;
     lap("shells", &mut timings);
@@ -351,7 +354,7 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         &density_basis,
         volume,
         &species,
-        &dg.gather(&reciprocal)?,
+        &density_g,
         false,
         shells.as_ref(),
     )?;
@@ -501,11 +504,40 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     } else {
         None
     };
+    let (mut embedding, mm_forces) = if let Some(config) = state.options.embedding.as_deref() {
+        let prepared =
+            dft_physics::embedding::prepare(state.cell, dims, &density_basis, &ions, config)?;
+        let mm = if prepared.mm_charges.is_empty() {
+            None
+        } else {
+            let f_el = dft_physics::embedding::mm_electronic_forces(
+                state.cell,
+                dims,
+                &density_basis,
+                &density_g,
+                &prepared.mm_charges,
+            )?;
+            let total_mm: Vec<[f64; 3]> = prepared
+                .mm_ion_forces_ha_bohr
+                .iter()
+                .zip(&f_el)
+                .map(|(fi, fe)| std::array::from_fn(|a| fi[a] + fe[a]))
+                .collect();
+            Some(total_mm)
+        };
+        lap("embedding", &mut timings);
+        (Some(prepared.qm_ion_forces_ha_bohr), mm)
+    } else {
+        (None, None)
+    };
     let symmetrize_clock = std::time::Instant::now();
     for term in [&mut ewald, &mut local, &mut nonlocal, &mut core] {
         symmetrize(state.cell, term, state.symmetry)?;
     }
     if let Some(term) = &mut solvation {
+        symmetrize(state.cell, term, state.symmetry)?;
+    }
+    if let Some(term) = &mut embedding {
         symmetrize(state.cell, term, state.symmetry)?;
     }
     let mut result = assemble(
@@ -519,6 +551,8 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         nonlocal,
         core,
         solvation,
+        embedding,
+        mm_forces,
         band_passes,
         timings,
         start,
@@ -558,6 +592,8 @@ pub(crate) fn assemble(
     nonlocal: Vec<[f64; 3]>,
     core: Vec<[f64; 3]>,
     solvation: Option<Vec<[f64; 3]>>,
+    embedding: Option<Vec<[f64; 3]>>,
+    mm_forces: Option<Vec<[f64; 3]>>,
     band_passes: usize,
     timings: Vec<(&'static str, f64)>,
     start: std::time::Instant,
@@ -572,15 +608,27 @@ pub(crate) fn assemble(
     {
         return Err(ScfError::InvalidInput("forces.solvation: atom count"));
     }
+    if let Some(e) = &embedding
+        && e.len() != ewald.len()
+    {
+        return Err(ScfError::InvalidInput("forces.embedding: atom count"));
+    }
+    if let Some(mm) = &mm_forces
+        && mm.iter().flatten().any(|f| !f.is_finite())
+    {
+        return Err(ScfError::NonFinite);
+    }
     let values: Vec<[f64; 3]> = (0..ewald.len())
         .map(|i| {
             std::array::from_fn(|a| {
-                let base = ewald[i][a] + local[i][a] + nonlocal[i][a] + core[i][a];
+                let mut total = ewald[i][a] + local[i][a] + nonlocal[i][a] + core[i][a];
                 if let Some(solv) = &solvation {
-                    base + solv[i][a]
-                } else {
-                    base
+                    total += solv[i][a];
                 }
+                if let Some(emb) = &embedding {
+                    total += emb[i][a];
+                }
+                total
             })
         })
         .collect();
@@ -603,6 +651,8 @@ pub(crate) fn assemble(
         nonlocal,
         core,
         solvation,
+        embedding,
+        mm_forces,
         net_force,
         maximum_absolute_component,
         elapsed: start.elapsed(),
@@ -1232,12 +1282,18 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
                 .then_some(r.thermodynamics.entropy_term_ha),
         ),
     };
+    if state.options.embedding.is_some() && !state.symmetry.is_empty() {
+        return Err(ScfError::InvalidInput(
+            "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
     // Intentionally exhaustive: adding an energy/audit field must trigger a
     // force-coverage review instead of silently retaining a partial total.
     let crate::energy::EnergyAudit {
         xc_floor: _,
         nlcc,
         solvation,
+        embedding,
         kinetic,
         local,
         local_zero_mode: _,
@@ -1254,6 +1310,11 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     if state.options.solvation.is_some() != solvation.is_some() {
         return Err(ScfError::InvalidInput(
             "observables.forces: solvation energy audit does not match model configuration",
+        ));
+    }
+    if state.options.embedding.is_some() != embedding.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: embedding energy audit does not match model configuration",
         ));
     }
     let grand_canonical = match &state.electronic {
@@ -1304,6 +1365,19 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             force_available: true,
             stress_available: false,
             reason: "analytic Gaussian ionic solvation force",
+        });
+    }
+    if let Some(e) = embedding {
+        ledger.push(DerivativeEntry {
+            term_id: "embedding",
+            owner: "physics::embedding",
+            active: true,
+            energy_ha: Some(e.total_ha),
+            included_in: "E",
+            dependencies: Vec::new(),
+            force_available: true,
+            stress_available: false,
+            reason: "analytic QM/MM Ewald and DFT-CES spectral ionic force",
         });
     }
     if let Some((mu_ha, n_el)) = grand_canonical {

@@ -36,7 +36,7 @@ Adopted so far (ADR 0004): faer, ndrustfft/rustfft, ndarray, num-complex. Prefer
 ## License and sign-off (user decision, 2026-11-30)
 BAANDI is GPL-3.0-or-later (`LICENSE`, `NOTICE`; versions up to `6283525e` were MIT, notice kept in `LICENSES/`; background in `docs/legal/license-transition-2026-12.md`). No proprietary license, no dual licensing, no CLA; contributors keep their copyright and new contributions carry a DCO 1.1 sign-off (`CONTRIBUTING.md`).
 - New dependencies, vendored code, data and external libraries must be GPL-3.0-or-later compatible; record the license in `docs/dependencies.md`. Do not add a linking exception.
-- Agent-authored commits must not add a `Signed-off-by` line for a human without that human's explicit authorization for that change; the owner decides how agent commits are signed off. Never rewrite history to add sign-offs.
+- Agent-authored commits must not add a `Signed-off-by` line for a human without that human's explicit authorization for that change; the owner decides how agent commits are signed off. Decision 2026-11-30 (option A): agent commits carry no `Signed-off-by`; they reach `main` only through a PR the owner reviews and merges, and a future automatic DCO check exempts the agent identities. Never rewrite history to add sign-offs.
 - Do not change license files, `NOTICE`, `CONTRIBUTING.md` or license fields without a user decision; keep third-party notices and historical records as they are.
 
 ## Language

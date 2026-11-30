@@ -82,6 +82,11 @@ By making a contribution to this project, I certify that:
 - A sign-off is a personal statement. Nobody, human or AI agent, may add a
   `Signed-off-by` line for another person without that person's explicit
   authorization.
+- Commits written by the project's AI development agents carry no
+  `Signed-off-by` line (owner decision, 2026-11-30). They reach `main` only
+  through a pull request that the project owner reviews and merges; that merge
+  is the owner's acceptance of the change. When automatic DCO checking is
+  introduced, these agent identities are exempted and listed with the check.
 
 ## Third-party code and external research
 

@@ -655,6 +655,8 @@ pub const ONE_OF: &[(&str, &[&str])] = &[
     ("system", &["lattice_vectors", "lattice_vectors_with_units"]),
     ("system.atoms[]", &["fractional", "cartesian"]),
     ("basis", &["ecutwfc_ry", "cutoff"]),
+    ("hubbard.site[]", &["shell", "l"]),
+    ("hubbard.site[]", &["u_ev", "u_ha"]),
     ("embedding.mm_charges[]", &["fractional", "cartesian_bohr"]),
 ];
 
@@ -784,6 +786,9 @@ pub fn annotations() -> Vec<Key> {
         k("spin.axis_cartesian", "dimensionless", "Spin quantization axis as a Cartesian direction.").excl(&["spin.axis"]).d(json!([0.0, 0.0, 1.0])),
         k("spin.initial_moment_seed", "mu_B", "Initial moment of the start polarization (start value only, not a constraint).")
             .rule("absent: the engine's start polarization; [structure] magmom values set their sum"),
+        k("spin.starting_magnetization", "-", "Initial polarization fractions by pseudopotential species label, not moment constraints.")
+            .req(&["spin.mode"]).note("requires spin.mode = \"collinear\""),
+        k("spin.starting_magnetization.*", "dimensionless", "Site-resolved starting polarization fraction in [-1, 1]."),
         // [occupations]
         k("occupations", "-", "Occupations: fixed (insulators) or Fermi-Dirac smearing (metals)."),
         k("occupations.mode", "-", "Occupation scheme.").allowed(&["fixed", "fermi_dirac"]),
@@ -987,6 +992,32 @@ pub fn annotations() -> Vec<Key> {
         k("dispersion.rs8", "dimensionless", "Zero-damping rs8 (d3zero).").rule("the library's parameters for the functional"),
         k("dispersion.alpha6", "dimensionless", "Zero-damping exponent alpha6.").d(14.0),
         k("dispersion.library", "path", "simple-dftd3 shared library.").rule("BAANDI_DFTD3_LIB, else the platform default name"),
+        // [hubbard] (Dudarev DFT+U, ADR 0066)
+        k("hubbard", "-", "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.")
+            .excl(&["mixed_basis"]),
+        k("hubbard.form", "-", "DFT+U functional.").allowed(&["dudarev"]).d("dudarev"),
+        k("hubbard.projector", "-", "Projector representation.").allowed(&["ortho-atomic", "atomic"]).d("ortho-atomic"),
+        k("hubbard.mixing", "-", "Mix occupations jointly with density or use lagged mixing for A/B comparison.")
+            .allowed(&["joint", "lagged"]).d("joint"),
+        k("hubbard.site", "-", "One or more Hubbard shell declarations per input.")
+            .rule("required with [hubbard]"),
+        k("hubbard.site[].species", "-", "Pseudopotential species label of the correlated sites."),
+        k("hubbard.site[].shell", "-", "UPF PP_CHI label such as 3D; give exactly one of shell or l.")
+            .rule("required unless l is given"),
+        k("hubbard.site[].l", "dimensionless", "Angular momentum channel from 0 to 3; give exactly one of shell or l.")
+            .rule("required unless shell is given"),
+        k("hubbard.site[].channel", "-", "UPF PP_CHI label to disambiguate l when needed.")
+            .req(&["hubbard.site[].l"]).rule("absent: resolve the unique channel"),
+        k("hubbard.site[].u_ev", "eV", "Hubbard U; give exactly one of u_ev or u_ha.")
+            .rule("required unless u_ha is given"),
+        k("hubbard.site[].u_ha", "Ha", "Hubbard U; give exactly one of u_ev or u_ha.")
+            .rule("required unless u_ev is given"),
+        k("hubbard.site[].j_ev", "eV", "Hubbard J in U_eff = U - J; at most one J key.")
+            .excl(&["hubbard.site[].j_ha"]).rule("0 if neither J key is given"),
+        k("hubbard.site[].j_ha", "Ha", "Hubbard J in U_eff = U - J; at most one J key.")
+            .excl(&["hubbard.site[].j_ev"]).rule("0 if neither J key is given"),
+        k("hubbard.site[].u_source", "-", "Reserved cRPA handoff; rejected by DFTU-1.")
+            .rule("absent: give u_ev or u_ha"),
         // [mixed_basis] (Track A PW+AO, ADR 0065)
         k("mixed_basis", "-", "Opt-in PW + AO mixed-basis solver; absent = pure plane waves."),
         k("mixed_basis.ecutaug_ry", "Ry", "Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry."),
@@ -1250,6 +1281,10 @@ pub fn entries() -> Result<Vec<Entry>, String> {
     if let Some(e) = out.iter_mut().find(|e| e.key.path == "system.lattice_unit") {
         e.required = false;
     }
+    // Deserialization supplies an empty vector, but validation requires a shell.
+    if let Some(e) = out.iter_mut().find(|e| e.key.path == "hubbard.site") {
+        e.required = true;
+    }
     out.sort_by(|a, b| a.key.path.cmp(&b.key.path));
     Ok(out)
 }
@@ -1323,6 +1358,10 @@ fn leaf_schema(entry: &Entry, traced: &BTreeMap<String, Node>) -> Value {
         "crpa.ecut_bare_ha" => {
             json!({"anyOf": [{"enum": ["density", "same"]}, {"type": "number"}]})
         }
+        "spin.starting_magnetization.*" => {
+            json!({"type": "number", "minimum": -1, "maximum": 1})
+        }
+        "hubbard.site[].l" => json!({"type": "integer", "minimum": 0, "maximum": 3}),
         "system.provenance.*" | "structure.provenance.*" => json!({"$ref": "#/$defs/plain_value"}),
         "structure.lattice" => json!({"type": "array", "minItems": 3, "maxItems": 3,
             "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"anyOf": [{"type": "number"}, {"type": "string"}]}}}),
@@ -1468,7 +1507,7 @@ fn object_schema(
             dependent.insert(name.to_owned(), json!(same));
         }
     }
-    if let Some((_, names)) = ONE_OF.iter().find(|(p, _)| *p == parent) {
+    for (_, names) in ONE_OF.iter().filter(|(p, _)| *p == parent) {
         all_of.push(
             json!({"oneOf": names.iter().map(|n| json!({"required": [n]})).collect::<Vec<_>>()}),
         );
@@ -1519,6 +1558,9 @@ fn node_schema(entry: &Entry, entries: &[Entry], traced: &BTreeMap<String, Node>
         }
         _ => return leaf_schema(entry, traced),
     };
+    if path == "hubbard.site" {
+        schema["minItems"] = json!(1);
+    }
     schema["description"] = Value::from(entry.key.meaning.clone());
     schema["x-baandi"] = annotation_json(entry);
     schema

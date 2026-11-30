@@ -91,6 +91,8 @@ pub struct Config {
     /// (Track C, ADR 0064); absent = zero embedding work and byte-identical
     /// pure-PW behavior.
     pub embedding: Option<Embedding>,
+    /// DFT+U (ADR 0066, `crate::hubbard_out`); absent = no Hubbard code runs.
+    pub hubbard: Option<crate::hubbard_out::HubbardInput>,
     /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
     /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
     pub mixed_basis: Option<MixedBasis>,
@@ -619,6 +621,9 @@ pub struct SpinConfig {
     pub axis: Option<String>,
     pub axis_cartesian: Option<[f64; 3]>,
     pub initial_moment_seed: Option<f64>,
+    /// Site-resolved starting magnetization per species label, mu in [-1, 1]
+    /// (design 7.5; collinear reference driver only). Absent: unchanged.
+    pub starting_magnetization: Option<BTreeMap<String, f64>>,
 }
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -2055,6 +2060,80 @@ impl Config {
         if let Some(m) = &self.mixed_basis {
             m.validate(self.basis.ecutwfc_ry)
                 .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
+        }
+        self.validate_hubbard()?;
+        Ok(())
+    }
+    /// Species-label starting magnetization (design 7.5), `None` when absent.
+    pub fn starting_magnetization(&self) -> Option<Vec<(String, f64)>> {
+        self.spin
+            .as_ref()
+            .and_then(|s| s.starting_magnetization.as_ref())
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
+    }
+    /// DFT+U and starting-magnetization input checks (ADR 0066, design 7).
+    fn validate_hubbard(&self) -> Result<(), ConfigError> {
+        let invalid = |s: String| Err(ConfigError::Invalid(s));
+        let labels: Vec<&str> = self.pseudopotentials.keys().map(String::as_str).collect();
+        if let Some(m) = self
+            .spin
+            .as_ref()
+            .and_then(|s| s.starting_magnetization.as_ref())
+        {
+            if !self.collinear() {
+                return invalid(
+                    "spin.starting_magnetization requires [spin] mode = \"collinear\"".into(),
+                );
+            }
+            for (label, mu) in m {
+                if !labels.contains(&label.as_str()) {
+                    return invalid(format!(
+                        "spin.starting_magnetization: unknown species label '{label}'"
+                    ));
+                }
+                if !mu.is_finite() || mu.abs() > 1. {
+                    return invalid(format!(
+                        "spin.starting_magnetization.{label} = {mu}: must lie in [-1, 1]"
+                    ));
+                }
+            }
+        }
+        let Some(h) = &self.hubbard else {
+            return Ok(());
+        };
+        if self.mixed_basis.is_some() {
+            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
+        }
+        h.validate(&labels).map_err(ConfigError::Invalid)?;
+        let fd = self.finite_temperature()?.is_some();
+        if !(self.collinear() || fd) {
+            return invalid(crate::hubbard_out::ROUTE.into());
+        }
+        if self.compat.reference() {
+            return invalid(
+                "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
+            );
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                ));
+            }
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
+            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
+            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
         }
         Ok(())
     }

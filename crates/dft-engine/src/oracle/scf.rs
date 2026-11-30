@@ -3240,6 +3240,7 @@ mod tests {
         let o = ScfOptions::strict_reference();
         let energy = EnergyAudit {
             xc_floor: None,
+            hubbard: None,
             kinetic: 0.0,
             local: 0.0,
             local_zero_mode: 0.0,

@@ -68,6 +68,11 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
     };
     cfg.validate(input.options.cutoff_hartree).map_err(mb_err)?;
 
+    if input.options.hubbard.is_some() {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis cannot be combined with hubbard in Phase 1",
+        ));
+    }
     if input.options.solvation.is_some() {
         return Err(ScfError::InvalidInput(
             "mixed_basis cannot be combined with implicit solvation in Phase 1",
@@ -635,6 +640,7 @@ fn evaluate_ks_map<K: Collective>(
 
     let audit = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc: core_ledger(core_density, &n_out, &xc_out, volume),
         solvation: None,
         embedding: None,
@@ -1302,6 +1308,7 @@ pub(crate) async fn run_request<K: Collective>(
             total_s: total_start.elapsed().as_secs_f64(),
             policy: pol,
             force_identity,
+            hubbard: None,
             mixed_basis: Some(Box::new(mb_result)),
         };
         return Ok(Run::Electronic(Box::new(el_run)));

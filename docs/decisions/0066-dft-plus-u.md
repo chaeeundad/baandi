@@ -146,3 +146,28 @@ all error estimates use `|U_eff,I|`, so sites cannot cancel; the
 post-convergence verification separates a per-site occupation tolerance
 (U-independent) from a total Hubbard energy error budget (half the accuracy
 class). Details: design 5.1, 6.3, 6.4.
+
+## Implementation amendment (DFTU-1, 2026-11-30)
+
+Branch `orch/dftu-impl`. Implemented: `dft_physics::hubbard` (projectors,
+occupations, energy, rotation/symmetrization, operator with the Track A
+projector interface), `dft_engine::refscf::hubbard` (shared state, operator
+wrapper, joint/lagged mixing, energy ledger, design 6.4 checks), the spin/FD
+reference driver integration (`electronic`, `electronic_map`), site-resolved
+starting magnetization (`refstart`, `electronic`), derivative ledger entry
+(`forces::derivative_ledger_with_hubbard`), `[hubbard]` input and outputs
+(`dft-cli::hubbard_out`). Evidence: `tests/reference/hubbard/README.md`.
+
+The three open questions are implemented with the design's recommendations
+as provisional answers, each switchable without rework: `ProjectorKind`
+(both variants; removing `Atomic` touches the parser only), `HubbardMixing`
+(default `Joint`; `Lagged` an A/B input value), `ScfOptions::starting_magnetization`
+(a general option independent of `[hubbard]`). The owner review of
+2026-11-30 (U_eff < 0 rejects, `|U_eff|` in every convergence quantity, the
+separate per-site tolerance and energy budget) is implemented.
+
+Not in this slice (rejected with a named message): the fixed-occupation
+unpolarized k driver and the real-Gamma driver (unpolarized insulators run as
+collinear with zero moment), k-point pools (Hubbard runs keep the
+distributed layout), `u_source` cRPA import, structure-file `magmom`
+mapping, checkpoints, runtime control, non-SCF commands, forces and stress.

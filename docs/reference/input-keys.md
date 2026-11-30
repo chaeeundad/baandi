@@ -121,6 +121,26 @@ Electrostatic QM/MM charges and/or DFT-CES grid coupling (not with [solvation]).
 | `embedding.rho_mm_cube` | string | path | absent: no grid density |  |  | Cube file of the MM charge density (DFT-CES), on the run's FFT grid. |
 | `embedding.v_pauli_cube` | string | path | absent: no Pauli potential |  |  | Cube file of the Pauli repulsion potential (Ha), on the run's FFT grid. |
 
+## [hubbard]
+
+Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `hubbard.form` | string | - | `"dudarev"` | `dudarev` |  | DFT+U functional. |
+| `hubbard.mixing` | string | - | `"joint"` | `joint`, `lagged` |  | Mix occupations jointly with density or use lagged mixing for A/B comparison. |
+| `hubbard.projector` | string | - | `"ortho-atomic"` | `ortho-atomic`, `atomic` |  | Projector representation. |
+| `hubbard.site` | array | - | required |  |  | One or more Hubbard shell declarations per input. |
+| `hubbard.site[].channel` | string | - | absent: resolve the unique channel |  | requires `hubbard.site[].l` | UPF PP_CHI label to disambiguate l when needed. |
+| `hubbard.site[].j_ev` | number | eV | 0 if neither J key is given |  | not with `hubbard.site[].j_ha` | Hubbard J in U_eff = U - J; at most one J key. |
+| `hubbard.site[].j_ha` | number | Ha | 0 if neither J key is given |  | not with `hubbard.site[].j_ev` | Hubbard J in U_eff = U - J; at most one J key. |
+| `hubbard.site[].l` | integer >= 0 | dimensionless | required unless shell is given |  |  | Angular momentum channel from 0 to 3; give exactly one of shell or l. |
+| `hubbard.site[].shell` | string | - | required unless l is given |  |  | UPF PP_CHI label such as 3D; give exactly one of shell or l. |
+| `hubbard.site[].species` | string | - | required |  |  | Pseudopotential species label of the correlated sites. |
+| `hubbard.site[].u_ev` | number | eV | required unless u_ha is given |  |  | Hubbard U; give exactly one of u_ev or u_ha. |
+| `hubbard.site[].u_ha` | number | Ha | required unless u_ev is given |  |  | Hubbard U; give exactly one of u_ev or u_ha. |
+| `hubbard.site[].u_source` | plain value | - | absent: give u_ev or u_ha |  |  | Reserved cRPA handoff; rejected by DFTU-1. |
+
 ## [mixed_basis]
 
 Opt-in PW + AO mixed-basis solver; absent = pure plane waves.
@@ -206,6 +226,7 @@ Numerical and path switches by registry name (environment > input > default). Se
 | `performance.fft_kernel_by_length` | string, boolean or number | - | `"off"` |  |  | P3-PERMAP: calibrate rustfft/MKL per actual lane length, batch and direction once per run; pure builds retain rustfft (environment BAANDI_FFT_KERNEL_BY_LENGTH; allowed: on, off) |
 | `performance.fft_sparse_clear` | string, boolean or number | - | `"off"` |  |  | P3-FFT: clear only holes before coefficient/middle/slab scatter using cached contiguous ranges; same FFT order, default off pending dev08 (environment BAANDI_FFT_SPARSE_CLEAR; allowed: on, off) |
 | `performance.grid_incompatible_ops` | string, boolean or number | - | `"reciprocal"` |  |  | GS1D-B (ADR 0049): with an explicit basis.fft_grid, crystal operations whose rotation does not map the grid onto itself. drop = keep only the grid-permuting subgroup (GS1C/GS1D); reciprocal = keep them (QE-like): the density is projected onto the whole group in G space as before and the local potential (ionic + Hartree + XC, each spin channel) is projected onto the group in G space after every evaluation, so the Hamiltonian stays invariant although the real-space XC quadrature is not; k reduction, forces, stress and relaxation then use the whole group. Operations whose fractional translation is not a multiple of the grid spacing are dropped in both modes (environment BAANDI_GRID_INCOMPATIBLE_OPS; allowed: drop, reciprocal) |
+| `performance.hubbard_mix_weight` | string, boolean or number | - | `"1"` |  |  | DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x \|U_eff\| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only (environment BAANDI_HUBBARD_MIX_WEIGHT; allowed: positive factor 0..1e6) |
 | `performance.ionic_fast` | string, boolean or number | - | `"on"` |  |  | INIT-IONIC-FAST: the structure factor of the local ionic potential sum_I exp(-i G.tau_I) from per-ion, per-axis phase tables exp(-i m_k b_k.tau_I) (two complex products per ion and G) instead of one sin/cos pair per ion and G; falls back to the direct phase for any G whose Cartesian vector is not the Miller combination of the unit-Miller vectors; rounding class (phase rounding, about 1e-13 relative) (environment BAANDI_IONIC_FAST; allowed: on, off) |
 | `performance.k_first_empty_rule` | string, boolean or number | - | `"off"` |  |  | GK10B research: the first k map of the fixed-occupation reference k driver applies the empty-band Ritz threshold to empty bands (occupations are known before the first solve) instead of converging every band to the occupied threshold; changes the map-1 density when no redo follows (SCF trajectory; one synthetic fixture left the standard class), default off pending a dev08 A/B on redo cases (environment BAANDI_K_FIRST_EMPTY_RULE; allowed: on, off) |
 | `performance.k_kept_slab_mb` | string, boolean or number | - | `"1024"` |  |  | GK17: per-rank budget of K_KEPT_SLABS in MiB, split evenly over the rank's k points in k order (bands per k = min(bands, budget / (k count x plane bytes))); 0 keeps no slab (environment BAANDI_K_KEPT_SLAB_MB; allowed: integer MiB 0..1048576) |
@@ -422,6 +443,8 @@ Collinear spin polarization with an explicit electron sector. See [docs/user/col
 | `spin.mode` | string (choice) | - | required | `unpolarized`, `collinear` |  | unpolarized (no other spin keys allowed) or collinear. |
 | `spin.n_down` | integer >= 0 | count | absent: total_moment or, with Fermi-Dirac occupations, a free moment |  | not with `spin.total_moment`; requires `spin.n_up` | Spin-down electron count (fixed sector); with n_up. |
 | `spin.n_up` | integer >= 0 | count | absent: total_moment or, with Fermi-Dirac occupations, a free moment |  | not with `spin.total_moment`; requires `spin.n_down` | Spin-up electron count (fixed sector); with n_down. |
+| `spin.starting_magnetization` | table (free keys) | - |  |  | requires `spin.mode`; requires spin.mode = "collinear" | Initial polarization fractions by pseudopotential species label, not moment constraints. |
+| `spin.starting_magnetization.*` | number | dimensionless |  |  |  | Site-resolved starting polarization fraction in [-1, 1]. |
 | `spin.total_moment` | number | mu_B | absent: n_up/n_down or, with Fermi-Dirac occupations, a free moment |  | not with `spin.n_up`, `spin.n_down` | Fixed total moment n_up - n_down (integer channels with fixed occupations). |
 
 ## [structure]

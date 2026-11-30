@@ -1806,13 +1806,26 @@ fn execute_mode_inner(
                 .z_valence()
         })
         .sum();
-    if reference
+    let electronic_route = reference
         && (config.collinear()
             || config
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
-                .is_some())
-    {
+                .is_some());
+    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
+    // reference spin/FD driver only; every other route rejects.
+    if config.hubbard.is_some() || config.starting_magnetization().is_some() {
+        if !electronic_route || mode.observe || mode.agent {
+            return Err(error(1, crate::hubbard_out::ROUTE));
+        }
+        if let Some(h) = &config.hubbard {
+            opts.hubbard = Some(Box::new(
+                crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
+            ));
+        }
+        opts.starting_magnetization = config.starting_magnetization().map(Box::new);
+    }
+    if electronic_route {
         let _delivery = DeliveryScope::enter(&config, mode, reference);
         return reference_electronic_run(
             &config,
@@ -3542,6 +3555,24 @@ fn reference_electronic_run(
     if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    }
+    // DFT+U (ADR 0066, design 9.1): model record, state block, CSV.
+    if let Some(h) = &r.hubbard {
+        result["hubbard_model"] = crate::hubbard_out::model_record(h, &species);
+        result["hubbard"] = crate::hubbard_out::state_json(h).map_err(|e| error(5, e))?;
+        fs::write(
+            out.join("hubbard_occupations.csv"),
+            crate::hubbard_out::csv(h).map_err(|e| error(5, e))?,
+        )?;
+    } else {
+        result["hubbard_model"] = json!("none");
+    }
+    if let Some(m) = &opts.starting_magnetization {
+        result["spin"]["starting_magnetization"] = json!(
+            m.iter()
+                .map(|(k, v)| (k.clone(), json!(v)))
+                .collect::<serde_json::Map<_, _>>()
+        );
     }
     if let Some(mb) = &r.mixed_basis {
         result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
@@ -5473,6 +5504,7 @@ mod tests {
     #[test]
     fn reference_lean_audit_serializes_unavailable_terms_as_null() {
         let energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6017,6 +6049,7 @@ mod tests {
         );
 
         let mut energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6221,6 +6254,7 @@ mod tests {
 
         // 5. Additive JSON: zero GC keys on canonical FD runs, full GC keys when active.
         let energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,

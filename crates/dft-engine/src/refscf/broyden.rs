@@ -196,6 +196,24 @@ impl Broyden {
         Ok(())
     }
 
+    /// DFT+U joint mixing (ADR 0066, design 6.3): append `count` occupation
+    /// parameters to the mixed vector (history kept, no screening). Before
+    /// the first update; Hubbard runs only.
+    pub(crate) fn append_hubbard_block(&mut self, count: usize) -> Result<(), Error> {
+        if self.iteration != 0 {
+            return Err(invalid("Hubbard block appended after mixing started"));
+        }
+        let len = self.previous_x.len() + count;
+        self.previous_x.resize(len, C::default());
+        self.previous_f.resize(len, C::default());
+        for v in self.df.iter_mut().chain(self.dx.iter_mut()) {
+            v.resize(len, C::default());
+        }
+        self.smooth.resize(len, true);
+        self.screening.resize(len, 1.);
+        self.reduced.resize(len, C::default());
+        Ok(())
+    }
     /// Opt-in before the first update. Ordinary drivers retain rejection.
     pub fn condition_history(&mut self) {
         assert_eq!(self.iteration, 0, "configure history before mixing");

@@ -778,7 +778,7 @@ wire_struct!(ScfOptions, WScfOptions {
     seed: u64,
     divergence_factor: f64,
     divergence_patience: usize,
-} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, mixed_basis: None, });
+} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, mixed_basis: None, });
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum WSolverChoice {
@@ -1101,6 +1101,11 @@ impl Wire for EnergyAudit {
         if self.nlcc.is_some() || self.xc_floor.is_some() {
             return Err(invalid("checkpoint v1 does not carry NLCC ledger"));
         }
+        if self.hubbard.is_some() {
+            return Err(invalid(
+                "checkpoint of a DFT+U ([hubbard]) run is unsupported in DFTU-1",
+            ));
+        }
         Ok(WEnergyAudit {
             solvation: self.solvation.encode(bytes)?,
             embedding: self.embedding.encode(bytes)?,
@@ -1122,6 +1127,7 @@ impl Wire for EnergyAudit {
         Ok(Self {
             nlcc: None,
             xc_floor: None,
+            hubbard: None,
             solvation: Wire::decode(w.solvation, bytes, cursor)?,
             embedding: Wire::decode(w.embedding, bytes, cursor)?,
             kinetic: f64::decode(w.kinetic, bytes, cursor)?,

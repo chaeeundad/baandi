@@ -254,6 +254,11 @@ pub(super) async fn run_inner<K: Collective>(
     owned_comm: Option<crate::parallel::SharedComm>,
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
+    if input.options.hubbard.is_some() || input.options.starting_magnetization.is_some() {
+        return Err(ScfError::InvalidInput(
+            "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the real-Gamma scalar driver rejects them",
+        ));
+    }
     let start = Instant::now();
     use super::ladder::{FRACTION, MAX_COARSE_MAPS, THRESHOLD_RATIO};
     let ladder = dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_LADDER);

@@ -1,6 +1,6 @@
 # MF10 design: DFT+U (Dudarev, slice 1) with forces and stress (slice 2)
 
-Status: **design, 2026-11-30** (task DFTU-DESIGN; no Rust code in this task).
+Status: **design, 2026-11-30; DFTU-1 implemented on `orch/dftu-impl` (2026-11-30, level-1 gates in `tests/reference/hubbard/README.md`, scope notes in the ADR 0066 implementation amendment)** (task DFTU-DESIGN; no Rust code in this task).
 Decision record: [ADR 0066](../decisions/0066-dft-plus-u.md) (Proposed).
 Tickets: [`DFTU-1`](../../tickets/DFTU-1.md) (projectors, occupations,
 energy, potential, SCF, outputs, tests; no derivatives) and
@@ -186,7 +186,14 @@ reference drivers (coverage, empty-band requirement) are unchanged.
 - Across k blocks and k pools: contributions combined in global k order (the
   MPI-DERIV pattern of `forces.rs`), never in arrival order.
 - Result: bit-identical for threads-only versus `np = 1` and for every thread
-  count; rounding-level (gate 1e-12 relative) across rank counts.
+  count; rounding-level (gate 1e-12 relative) across rank counts for one map
+  from the same input. After convergence the occupation matrices of different
+  rank counts differ by the SCF residual, not by rounding (the trajectory
+  starts to differ at rounding level and n is converged only to its last-map
+  step): the gate is max|n(np) - n(1)| <= the last-map occupation step, and
+  the total energy within 1e-12 relative. Measured 2026-11-30 (synthetic AFM,
+  stop dr2 6e-18 Ry): one map 8.2e-14; converged np 3 1.70e-10 against a
+  last-map step 2.06e-9; energy 8.4e-16 relative.
 - `n`, `V` and every small dense operation (EVD of `O`, symmetrization) are
   replicated: every rank computes them from identical inputs with
   single-threaded kernels; a test-mode check hashes the bits across ranks.
@@ -386,7 +393,9 @@ and are accepted only on the generality set of section 12.
   For one site with `U_eff = 0.22 Ha` (6 eV) the budget alone would allow
   `||Delta n||_F` up to 2.1e-5 (strict) / 1.5e-4 (standard); the per-site
   tolerance is the binding check whenever it is tighter. Both numbers, the
-  binding check and the per-site values are reported.
+  per-site values, the utilization of each check (max per-site value / tau_n
+  and budget / limit) and the binding check (the larger utilization on the
+  actual data, not a single-block estimate; owner review of #59) are reported.
 
 ### 6.5 Start
 

@@ -1,0 +1,84 @@
+{
+  "task_id": "DFTU-MAIN-INTEGRATION",
+  "status": "DONE",
+  "changed_files": [
+    "crates/dft-cli/src/checkpoint_io.rs",
+    "crates/dft-cli/src/config.rs",
+    "crates/dft-cli/src/run.rs",
+    "crates/dft-cli/tests/hubbard.rs",
+    "crates/dft-engine/src/model/options.rs",
+    "crates/dft-engine/src/refscf/electronic.rs",
+    "crates/dft-engine/src/mixed_basis.rs",
+    "crates/dft-engine/src/oracle/runtime.rs",
+    "crates/dft-engine/tests/hubbard_scf.rs",
+    "docs/cli.md",
+    "tests/reference/hubbard/README.md",
+    "artifacts/dev-report-2026-11-30/dftu-1.html",
+    "artifacts/agents.json",
+    "artifacts/sessions.json",
+    "artifacts/task_titles.json",
+    "artifacts/tests.json",
+    "tests/reference/hubbard/main-integration-2026-11-30.json",
+    "tests/reference/hubbard/main-integration-check-full.log"
+  ],
+  "design_choices": [
+    "Merge main 9f871fb7 (including PR #60) into PR #59 head 6eb88235; preserve both sets of configuration, delivery and checkpoint-default fields.",
+    "Reject mixed_basis plus hubbard in CLI validation and engine mixed-basis preflight, including zero-U models. No composed numerical operator is implemented.",
+    "Box the existing oracle runtime policy payload after added options cross the large-enum lint threshold; no numerical arithmetic or tolerance change.",
+    "Neutral unpolarized FD regressions exercise baandi validate, baandi run and refscf::api::solve. Each feature alone must converge and report its model, one channel, two electrons and zero moment."
+  ],
+  "commands": [
+    {
+      "command": "cargo check --workspace --all-targets (after integration field fixes)",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I scripts/tests/test_hubbard_oracle.py",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I scripts/tests/test_no_hardcoded_units.py",
+      "exit_code": 0
+    },
+    {
+      "command": "scripts/check.sh full (initial shared-target attempt)",
+      "exit_code": 1
+    },
+    {
+      "command": "scripts/check.sh full (isolated target, before oracle runtime boxing)",
+      "exit_code": 1
+    },
+    {
+      "command": "scripts/check.sh full (after boxing, before the additional owner-requested FD regressions)",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test -p dft-cli -p dft-engine --test hubbard --test hubbard_scf neutral_fd_model_composition -- --nocapture (final fixture)",
+      "exit_code": 0
+    },
+    {
+      "command": "CARGO_NET_OFFLINE=true CHECK_SCCACHE=0 CARGO_TARGET_DIR=$PWD/target BAANDI_TEST_TMP=/Volumes/990-2TB/Develop/rust-dft-scratch/tmp bash scripts/check.sh full (final, owner-requested FD regressions included)",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "Final full gate: 160 binaries, 1275 passed, 0 failed, 249 ignored; 185 s wall, all six gates PASS. Mac observations, not performance acceptance.",
+    "Targeted FD regressions: CLI 1 passed in 0.89 s; engine 1 passed in 0.65 s. Combined requests reject by name; both single-model controls converge.",
+    "Independent matrix-oracle suite: 3 tests passed.",
+    "Synthetic FD fixture: 2 valence electrons, theta 0.01 Ha, nonzero Hubbard U 0.05 Ha, Ecutpw 5 Ha, Ecutaug 6 Ha, 8 bands. Electron-count assertion tolerance 1e-10 electrons; moment asserted zero."
+  ],
+  "reference_comparison": "No new QE, ABINIT, MPI or real-material calculation. Earlier dev08 gates of #59 do not cover this integrated source. Request a fresh dev08 gate before owner merge.",
+  "limitations": [
+    "Final gate was run on macOS with rustc 1.99.1 (58cf8f9c3 2026-10-13), using a dedicated build target and external scratch.",
+    "Initial shared-target build reported a missing switch that was present in source; a fresh dedicated target built successfully. The fresh pre-boxing gate passed 1273 tests but failed clippy on the enlarged oracle runtime enum; the final gate passes without suppressing the lint.",
+    "Draft FD fixtures failed existing XC-density or empty-band guards (test exit 101). The final capability fixture uses a smooth synthetic ion and sufficient empty bands; no production guard or tolerance was changed. Existing hard d-shell accuracy fixtures are unchanged.",
+    "PR #67 remained OPEN with no merge commit at the final status check; schema annotations for hubbard and spin.starting_magnetization are not applicable to this main snapshot and remain required when #67 integrates.",
+    "No new physical formulation or Lean proof is introduced by the integration."
+  ],
+  "open_questions": [],
+  "commit": "971c74019325c89c2d71c970281fcda35bc1570d"
+}

@@ -435,8 +435,10 @@ impl Basis {
         validate(&points).map_err(|e| invalid(e.to_string()))?;
         Ok(points)
     }
-    /// Validate k-point inputs without running time-reversal reduction (and
-    /// without materializing large Monkhorst-Pack grids).
+    /// Validate k-point inputs without materializing or reducing large
+    /// Monkhorst-Pack `kgrid` meshes. Explicit `kpoints` lists run full
+    /// `resolve_kpoints()` so post-reduction weight-sum checks stay enforced
+    /// during validation.
     pub fn validate_kpoints(&self) -> Result<(), ConfigError> {
         let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
         let gamma = self.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]);
@@ -459,7 +461,7 @@ impl Basis {
             }
             Ok(())
         } else {
-            self.unreduced_kpoints().map(|_| ())
+            self.resolve_kpoints().map(|_| ())
         }
     }
     /// First fractional coordinate of `resolve_kpoints()`, bit-identical
@@ -2476,6 +2478,30 @@ mod tests {
             );
             assert!(Config::parse(&text).is_err(), "accepted invalid {bad}");
         }
+    }
+
+    #[test]
+    fn validate_rejects_explicit_kpoints_post_tr_weight_drift() {
+        // 10,000 copies of [0, 0, 0, 0.0001] pass the unreduced pairwise weight
+        // sum check, but linear accumulation into one representative during
+        // time-reversal reduction drifts beyond 1e-14 and must be rejected by
+        // `Config::validate()`.
+        let mut cfg = Config::parse_unvalidated(EXAMPLE).unwrap();
+        cfg.basis.kgrid = None;
+        cfg.basis.kpoints = Some(vec![vec![0.0, 0.0, 0.0, 0.0001]; 10_000]);
+        cfg.basis.ktime_reversal = Some(true);
+        assert!(
+            cfg.basis.unreduced_kpoints().is_ok(),
+            "precondition: unreduced pairwise sum must pass"
+        );
+        assert!(
+            cfg.validate().is_err(),
+            "Config::validate() must reject explicit kpoints whose post-TR reduced weight sum drifts past 1e-14"
+        );
+
+        // Without time-reversal reduction, the unreduced explicit list remains valid.
+        cfg.basis.ktime_reversal = Some(false);
+        assert!(cfg.validate().is_ok());
     }
     #[test]
     fn rejects_invalid_inputs() {

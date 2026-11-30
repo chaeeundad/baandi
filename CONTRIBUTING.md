@@ -19,7 +19,7 @@ must pass `scripts/check.sh` and keep the validation evidence honest.
   (버추얼랩). The operator is bound by the same GPL terms as everyone else.
   BAANDI has no proprietary or commercial license and no dual licensing.
 - Commercial use is permitted under the terms of the GPL, as is academic use.
-- Versions up to commit `998952ca` were released under the MIT License and
+- Versions up to commit `6283525e` were released under the MIT License and
   remain available under it ([LICENSES/README.md](LICENSES/README.md)). That
   does not apply to new contributions.
 

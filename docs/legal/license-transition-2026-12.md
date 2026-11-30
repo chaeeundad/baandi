@@ -31,19 +31,19 @@ competitor's independent SaaS built on BAANDI cannot be prevented by the GPL
 
 ## 2. Baseline
 
-- Last commit under MIT: `998952cab800f35a2733af049378ec61d093c9c5`
+- Last commit under MIT: `6283525ed65e4a9a2396f577c0db9d48cc19d998`
   (origin/main on 2026-11-30, "Merge pull request #35 from
   chaeeundad/orch/crpa-literature"). The MIT `LICENSE` was added in
   `16fbb9a7` (2026-11-03) and never changed afterwards.
 - MIT notice: `Copyright (c) 2026 rust-dft contributors`. SHA-256 of the MIT
-  `LICENSE` at `998952ca` and of the preserved copy `LICENSES/MIT.txt`:
+  `LICENSE` at `6283525e` and of the preserved copy `LICENSES/MIT.txt`:
   `2fa6fa405c3cdc0241e328fb389fac7d8a2beec089a4d4ccebb9cac90bbd0fcd` (identical).
-- Versions up to and including `998952ca` remain available under MIT. The MIT
+- Versions up to and including `6283525e` remain available under MIT. The MIT
   License permits sublicensing and relicensing of the code under other terms
   provided its notice is kept; `LICENSES/MIT.txt` keeps it. It does not grant
   MIT for later versions.
 
-## 3. Copyright and contribution history (origin/main at `998952ca`)
+## 3. Copyright and contribution history (origin/main at `6283525e`)
 
 Commands: `git log --format='%an <%ae>' | sort | uniq -c`, the same for
 committers and for the `Co-Authored-By` / `Signed-off-by` trailers,

@@ -3,7 +3,7 @@
 `MIT.txt` in this directory is the MIT License text and copyright notice
 (`Copyright (c) 2026 rust-dft contributors`) exactly as they stood in the
 repository's `LICENSE` file from commit `16fbb9a7` (2026-11-03) up to and
-including commit `998952cab800f35a2733af049378ec61d093c9c5` (origin/main on
+including commit `6283525ed65e4a9a2396f577c0db9d48cc19d998` (origin/main on
 2026-11-30, the last commit released under the MIT License).
 
 - Versions of BAANDI up to and including that commit were released under the

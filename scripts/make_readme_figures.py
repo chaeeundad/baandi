@@ -909,6 +909,10 @@ def fig_embedding():
     return "\n".join(out)
 
 
+def _verdict(ok):
+    return "pass" if ok else "FAIL"
+
+
 def embedding_results():
     d = load(os.path.join(ROOT, EMBEDDING_REF))
     sys_d = d["system"]
@@ -917,6 +921,56 @@ def embedding_results():
         d["suite_b_electrostatic_qmmm"],
         d["suite_c_dft_ces2"],
         d["automated_and_formal"],
+    )
+    ok_a = (
+        math.isfinite(sa["delta_e_ha"])
+        and math.isfinite(sa["max_delta_f_ha_per_bohr"])
+        and sa["delta_e_ha"] < 1e-12
+        and sa["max_delta_f_ha_per_bohr"] < 1e-12
+        and sa["stray_embedding_keys"] is False
+    )
+    ok_b_energy = (
+        all(math.isfinite(sb[k]) for k in ("e_el_mm_ha", "e_ion_mm_ha", "e_pauli_ha", "e_embedding_total_ha"))
+        and abs(sb["e_embedding_total_ha"] - (sb["e_el_mm_ha"] + sb["e_ion_mm_ha"] + sb["e_pauli_ha"])) < 1e-12
+    )
+    ok_b_mpi = (
+        sb["mpi_delta_e_ha"] < sb["mpi_gate_ha"]
+        and sb["mpi_max_delta_f_qm_ha_per_bohr"] < sb["mpi_gate_ha"]
+        and sb["mpi_max_delta_f_mm_ha_per_bohr"] < sb["mpi_gate_ha"]
+    )
+    ok_b_fd = (
+        sb["fd_qm_o_x_err_ha_per_bohr"] < sb["fd_gate_ha_per_bohr"]
+        and sb["fd_mm_o_smeared_x_err_ha_per_bohr"] < sb["fd_gate_ha_per_bohr"]
+        and sb["fd_mm_h_point_x_err_ha_per_bohr"] < sb["fd_gate_ha_per_bohr"]
+    )
+    ok_b_newton = (
+        sb["newton3_net_force_ha_per_bohr"] < 1e-4
+        and sb["newton3_net_force_ha_per_bohr"] <= 1.2 * sa["pure_pbe_eggbox_net_force_ha_per_bohr"]
+        and sb["newton3_net_force_ha_per_bohr"] / sb["coupling_force_norm_ha_per_bohr"] < 3e-4
+    )
+    ok_c_pauli = (
+        math.isfinite(sc["e_pauli_ha"])
+        and math.isfinite(sc["e_embedding_total_ha"])
+        and sc["e_pauli_ha"] > 0.0
+    )
+    ok_c_mpi = (
+        sc["mpi_delta_e_ha"] < sb["mpi_gate_ha"]
+        and sc["mpi_max_delta_f_qm_ha_per_bohr"] < sb["mpi_gate_ha"]
+        and sc["mpi_max_delta_phi_cube_ha_per_e"] < 1e-10
+    )
+    ok_c_fd = (
+        sc["fd_qm_o_x_err_ha_per_bohr"] < sc["fd_gate_ha_per_bohr"]
+        and sc["phi_qm_cube_abs_mean_ha_per_e"] < sc["phi_mean_gate_ha_per_e"]
+    )
+    ok_l13 = (
+        af["lean4_embedding_theorems"] >= 21
+        and af["lean4_total_axioms_checked"] >= 80
+        and af["dft_physics_unit_passed"] >= 8
+        and af["dft_engine_scf_passed"] >= 6
+        and af["dft_cli_integration_passed"] >= 4
+        and af["python_qmmm_passed"] >= 8
+        and af["independent_oracle_suites_merged"] >= 3
+        and af["subtractive_qmmlip_net_force"] < 1e-12
     )
     lines = [
         "### Electrostatic QM/MM and DFT-CES(2) embedding (Track C, ADR 0064)",
@@ -930,15 +984,15 @@ def embedding_results():
         "",
         "| Suite / check | Measured result | Acceptance gate | Status |",
         "|---|---|---|---|",
-        f"| Suite A: off-path pure PBE `H2O` vs `main` (`|dE|` / `max|dF|`) | {sa['delta_e_ha']:.1e} Ha / {sa['max_delta_f_ha_per_bohr']:.1e} Ha/Bohr; stray keys `{sa['stray_embedding_keys']}` | `< 1e-12` / `False` | pass |",
-        f"| Suite B: QM/MM TIP3P-like water embedding energy (`el_mm` / `ion_mm` / `total`) | {sb['e_el_mm_ha']:+.6f} / {sb['e_ion_mm_ha']:+.6f} / {sb['e_embedding_total_ha']:+.6f} Ha | finite, additive ledger | pass |",
-        f"| Suite B: QM/MM MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | {sb['mpi_delta_e_ha']:.2e} Ha / {sb['mpi_max_delta_f_qm_ha_per_bohr']:.2e} / {sb['mpi_max_delta_f_mm_ha_per_bohr']:.2e} Ha/Bohr | `< 1e-11` | pass |",
-        f"| Suite B: QM/MM central FD forces (QM `O_x` / smeared MM `O_x` / point MM `H1_x`) | {sb['fd_qm_o_x_err_ha_per_bohr']:.2e} / {sb['fd_mm_o_smeared_x_err_ha_per_bohr']:.2e} / {sb['fd_mm_h_point_x_err_ha_per_bohr']:.2e} Ha/Bohr | `< 1e-6` Ha/Bohr | pass |",
-        f"| Suite B: global momentum conservation `|sum F_qm + sum F_mm|` | {sb['newton3_net_force_ha_per_bohr']:.2e} Ha/Bohr (pure PBE `main` egg-box {sa['pure_pbe_eggbox_net_force_ha_per_bohr']:.2e}; >99.97% cancellation of {sb['coupling_force_norm_ha_per_bohr']:.4f} Ha/Bohr coupling) | matches egg-box baseline | pass |",
-        f"| Suite C: DFT-CES(2) 3D grid (`rho_mm.cube` + `v_pauli.cube`) Pauli / total shift | `pauli_ha` = {sc['e_pauli_ha']:+.6f} Ha (> 0) / total = {sc['e_embedding_total_ha']:+.6f} Ha | `pauli_ha > 0` | pass |",
-        f"| Suite C: DFT-CES(2) MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | {sc['mpi_delta_e_ha']:.2e} Ha / {sc['mpi_max_delta_f_qm_ha_per_bohr']:.2e} Ha/Bohr / {sc['mpi_max_delta_phi_cube_ha_per_e']:.2e} | `< 1e-11` / `< 1e-10` | pass |",
-        f"| Suite C: DFT-CES(2) QM `O_x` central FD force & `electrostatic_potential.cube` mean | {sc['fd_qm_o_x_err_ha_per_bohr']:.2e} Ha/Bohr; `|mean(phi_QM)|` = {sc['phi_qm_cube_abs_mean_ha_per_e']:.2e} Ha/e | `< 1e-6` / `< 1e-11` | pass |",
-        f"| L1–L3 & independent oracles (Lean 4 / unit / SCF / CLI / Python / PR #{d['pr_oracles']}) | {af['lean4_embedding_theorems']} Lean 4 theorems ({af['lean4_total_axioms_checked']} axioms total), {af['dft_physics_unit_passed']} unit, {af['dft_engine_scf_passed']} SCF, {af['dft_cli_integration_passed']} CLI, {af['python_qmmm_passed']} Python (+{af['python_qmmm_ase_optional_skipped']} optional ASE), {af['independent_oracle_suites_merged']} oracle suites (`SubtractiveQMMM |sum F|` = {af['subtractive_qmmlip_net_force']:.2e}) | all pass, 0 `sorry` | pass |",
+        f"| Suite A: off-path pure PBE `H2O` vs `main` (`|dE|` / `max|dF|`) | {sa['delta_e_ha']:.1e} Ha / {sa['max_delta_f_ha_per_bohr']:.1e} Ha/Bohr; stray keys `{sa['stray_embedding_keys']}` | `< 1e-12` / `False` | {_verdict(ok_a)} |",
+        f"| Suite B: QM/MM TIP3P-like water embedding energy (`el_mm` / `ion_mm` / `total`) | {sb['e_el_mm_ha']:+.6f} / {sb['e_ion_mm_ha']:+.6f} / {sb['e_embedding_total_ha']:+.6f} Ha | finite, additive ledger | {_verdict(ok_b_energy)} |",
+        f"| Suite B: QM/MM MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | {sb['mpi_delta_e_ha']:.2e} Ha / {sb['mpi_max_delta_f_qm_ha_per_bohr']:.2e} / {sb['mpi_max_delta_f_mm_ha_per_bohr']:.2e} Ha/Bohr | `< 1e-11` | {_verdict(ok_b_mpi)} |",
+        f"| Suite B: QM/MM central FD forces (QM `O_x` / smeared MM `O_x` / point MM `H1_x`) | {sb['fd_qm_o_x_err_ha_per_bohr']:.2e} / {sb['fd_mm_o_smeared_x_err_ha_per_bohr']:.2e} / {sb['fd_mm_h_point_x_err_ha_per_bohr']:.2e} Ha/Bohr | `< 1e-6` Ha/Bohr | {_verdict(ok_b_fd)} |",
+        f"| Suite B: global momentum conservation `|sum F_qm + sum F_mm|` | {sb['newton3_net_force_ha_per_bohr']:.2e} Ha/Bohr (pure PBE `main` egg-box {sa['pure_pbe_eggbox_net_force_ha_per_bohr']:.2e}; >99.97% cancellation of {sb['coupling_force_norm_ha_per_bohr']:.4f} Ha/Bohr coupling) | matches egg-box baseline | {_verdict(ok_b_newton)} |",
+        f"| Suite C: DFT-CES(2) 3D grid (`rho_mm.cube` + `v_pauli.cube`) Pauli / total shift | `pauli_ha` = {sc['e_pauli_ha']:+.6f} Ha (> 0) / total = {sc['e_embedding_total_ha']:+.6f} Ha | `pauli_ha > 0` | {_verdict(ok_c_pauli)} |",
+        f"| Suite C: DFT-CES(2) MPI `np=1` vs `np=4` (`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | {sc['mpi_delta_e_ha']:.2e} Ha / {sc['mpi_max_delta_f_qm_ha_per_bohr']:.2e} Ha/Bohr / {sc['mpi_max_delta_phi_cube_ha_per_e']:.2e} | `< 1e-11` / `< 1e-10` | {_verdict(ok_c_mpi)} |",
+        f"| Suite C: DFT-CES(2) QM `O_x` central FD force & `electrostatic_potential.cube` mean | {sc['fd_qm_o_x_err_ha_per_bohr']:.2e} Ha/Bohr; `|mean(phi_QM)|` = {sc['phi_qm_cube_abs_mean_ha_per_e']:.2e} Ha/e | `< 1e-6` / `< 1e-11` | {_verdict(ok_c_fd)} |",
+        f"| L1–L3 & independent oracles (Lean 4 / unit / SCF / CLI / Python / PR #{d['pr_oracles']}) | {af['lean4_embedding_theorems']} Lean 4 theorems ({af['lean4_total_axioms_checked']} axioms total), {af['dft_physics_unit_passed']} unit, {af['dft_engine_scf_passed']} SCF, {af['dft_cli_integration_passed']} CLI, {af['python_qmmm_passed']} Python (+{af['python_qmmm_ase_optional_skipped']} optional ASE), {af['independent_oracle_suites_merged']} oracle suites (`SubtractiveQMMM |sum F|` = {af['subtractive_qmmlip_net_force']:.2e}) | all pass, 0 `sorry` | {_verdict(ok_l13)} |",
         "",
         f"Scope and limits: {d['limits']} See [stored evidence]({EMBEDDING_REF}) and [ADR 0064]({d['adr']}).",
         "",

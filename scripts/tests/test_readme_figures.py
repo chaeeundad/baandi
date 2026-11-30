@@ -287,20 +287,46 @@ class ReadmeIsCurrent(unittest.TestCase):
         fig = m.fig_embedding()
         original = m.load
 
-        def changed(path):
+        text = "\n".join(baseline)
+        self.assertNotIn("| FAIL |", text)
+        self.assertIn("ADR 0064", text)
+        self.assertIn("No energy comparison against an external QM/MM or DFT-CES code", text)
+        for target in re.findall(r"\]\(([^)]+)\)", text):
+            self.assertTrue(Path(ROOT, target).is_file(), target)
+
+        # Every over-threshold breach must flip its derived verdict to FAIL.
+        breaches = [
+            ("suite_a_delta_e", lambda d: d["suite_a_off_path"].update(delta_e_ha=1e-10)),
+            ("suite_a_stray_keys", lambda d: d["suite_a_off_path"].update(stray_embedding_keys=True)),
+            ("suite_b_ledger", lambda d: d["suite_b_electrostatic_qmmm"].update(e_embedding_total_ha=0.0)),
+            ("suite_b_mpi", lambda d: d["suite_b_electrostatic_qmmm"].update(mpi_delta_e_ha=5e-11)),
+            ("suite_b_fd", lambda d: d["suite_b_electrostatic_qmmm"].update(fd_qm_o_x_err_ha_per_bohr=5e-6)),
+            ("suite_b_newton", lambda d: d["suite_b_electrostatic_qmmm"].update(newton3_net_force_ha_per_bohr=5e-4)),
+            ("suite_c_pauli", lambda d: d["suite_c_dft_ces2"].update(e_pauli_ha=-1e-4)),
+            ("suite_c_mpi", lambda d: d["suite_c_dft_ces2"].update(mpi_max_delta_phi_cube_ha_per_e=5e-10)),
+            ("suite_c_fd", lambda d: d["suite_c_dft_ces2"].update(fd_qm_o_x_err_ha_per_bohr=5e-6)),
+            ("suite_c_phi_mean", lambda d: d["suite_c_dft_ces2"].update(phi_qm_cube_abs_mean_ha_per_e=5e-11)),
+            ("qmmlip_net_force", lambda d: d["automated_and_formal"].update(subtractive_qmmlip_net_force=1e-9)),
+        ]
+        for label, mutate in breaches:
+            def breached(path):
+                data = original(path)
+                if os.path.relpath(path, ROOT) == m.EMBEDDING_REF:
+                    mutate(data)
+                return data
+
+            with self.subTest(breach=label), patch.object(m, "load", side_effect=breached):
+                rendered = "\n".join(m.embedding_results())
+                self.assertIn("| FAIL |", rendered, f"over-limit {label} must render FAIL")
+
+        def changed_fig(path):
             data = original(path)
             if os.path.relpath(path, ROOT) == m.EMBEDDING_REF:
                 data["suite_b_electrostatic_qmmm"]["fd_qm_o_x_err_ha_per_bohr"] = 9.9e-7
             return data
 
-        with patch.object(m, "load", side_effect=changed):
-            self.assertNotEqual(baseline, m.embedding_results())
+        with patch.object(m, "load", side_effect=changed_fig):
             self.assertNotEqual(fig, m.fig_embedding())
-        text = "\n".join(baseline)
-        self.assertIn("ADR 0064", text)
-        self.assertIn("No energy comparison against an external QM/MM or DFT-CES code", text)
-        for target in re.findall(r"\]\(([^)]+)\)", text):
-            self.assertTrue(Path(ROOT, target).is_file(), target)
 
 
 if __name__ == "__main__":

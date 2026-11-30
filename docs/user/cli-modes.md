@@ -274,3 +274,32 @@ generated changes. No new numerical reference or performance claim is made.
 Conflict markers were removed from main.rs; the Git index remains unmerged until
 the reviewing orchestrator stages that resolution (this worktree's Git metadata
 is read-only to the implementer). Incoming staged P11C changes are preserved.
+
+## Fixed-occupation gap warnings and early termination
+
+The production reference SCF observes each fixed-occupation channel's indirect
+HOMO/LUMO gap across all k points. A `fixed_occupation_near_gap` warning is emitted
+when the gap is no larger than `max(r_H + r_L, 2 * ethr_Ha)`, using the two
+actual edge residual norms in Ha and the current eigensolver threshold
+(`ethr_Ha = ethr_ry / 2`). Negative gaps also warn. This is a resolution
+indicator, not a rigorous gap-error bound or a material-specific meV cutoff.
+Warnings identify zero-based k/band/spin indices, gap and threshold in Ha and
+suggest Fermi-Dirac occupations with enough empty bands and a smearing-convergence
+check. They appear in stderr, `progress.jsonl` warning events and
+`results.json` at `reference_scf.iterations[].near_gap_warnings`; the usual
+`convergence.history` alias carries the same records. No warning key is added
+when absent. FD occupations are excluded; no occupations, mixing, tolerance or
+stop decision is changed. With `--no-progress`, stderr warnings are printed with
+the final report. `Exhausted` is the runtime's terminal nonconverged state, not
+proof that the iteration budget was consumed. Scalar mixing errors can deliver
+a nonconverged result early: its actual `reference_scf.exit_reason` is now used
+in the final log, `scf_end.error`, and observed `runtime.json.exit_reason`, even
+if a subsequent derivative request fails. PRELAX-P1's original dev08 seed-9
+record (`/scr/mino/rustdft/prelax-p1/diag-s9/events300.jsonl`) ends at ordinary
+map 147 with `safe_point=false`, dr2 = 0.0006230793250087634 Ry and 148 completed
+maps including the first-map retry. In that driver's terminal path this flag
+identifies a mixing/update failure, not the 300-map limit; the old record did
+not retain the underlying error string. The following derivative request then
+failed because the delivery was unconverged. The precise historical lower-level
+error cannot be recovered from that log, and a singular Broyden history is not
+asserted as a measured fact.

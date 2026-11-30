@@ -7,7 +7,7 @@ GOAL: Deliver exact analytic forces and frozen-Miller stress for both USPP and P
 SCOPE:
 1. `dft-physics::uspp::derivatives` (new):
    - Generalized nonlocal + $\varepsilon$-weighted $S$-derivative force kernel: per-band $(D_{ij}^{\mathrm{eff},I,s} - \varepsilon_{n\mathbf{k}s} q_{ij}^I)$ contracted with $\langle \partial\beta_i^I / \partial\boldsymbol{\tau}_I | \psi_{n\mathbf{k}s} \rangle \langle \psi_{n\mathbf{k}s} | \beta_j^I \rangle$ (full symmetric `nc × nc` blocks, deterministic band/k/MPI-DERIV accumulation order).
-   - Reciprocal-space augmentation force kernel: $+\Omega \sum_{\mathbf{G}\in\mathcal{B}_d} \mathbf{G} \sum_{ij,s} \rho_{ij}^{I,s} \operatorname{Im}[V_{\mathrm{eff},d}^{s*}(\mathbf{G}) Q_{ij}^I(\mathbf{G})]$.
+   - Reciprocal-space augmentation force kernel: $-\Omega \sum_{\mathbf{G}\in\mathcal{B}_d} \mathbf{G} \sum_{ij,s} \rho_{ij}^{I,s} \operatorname{Im}[V_{\mathrm{eff},d}^{s*}(\mathbf{G}) Q_{ij}^I(\mathbf{G})]$.
    - Generalized nonlocal + $\varepsilon$-weighted $S$-derivative frozen-Miller stress kernel: reuses `projector_transform_slope` and `harmonic` gradient without cross-$l$ rejection, using per-band $(D_{ij}^{\mathrm{eff},I,s} - \varepsilon_{n\mathbf{k}s} q_{ij}^I)$.
    - Reciprocal-space augmentation frozen-Miller stress kernel: uses $d Q_{ij}^{I,L}/dG$ (from S1 `dft-upf::radial`) and $\nabla_{\mathbf{G}} Y_{LM}$ up to $L \le 6$ plus exact volume-scaling term.
 2. `dft-engine`:

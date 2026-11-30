@@ -491,7 +491,23 @@ pub fn inspection_report(path: &Path, manifest: Option<&Path>) -> Result<Value> 
             let supported = xc_supported(p.functional());
             json!({"element":p.element(),"valence_electrons":p.z_valence(),"xc":p.functional(),"relativistic":p.raw().header.relativistic,"pseudo_type":"NC","nlcc":p.core_density().is_some(),"spin_orbit":false,"paw":false,"ultrasoft":false,"projector_counts":counts,"projector_support":projector_support,"formats":["UPF2"],"supported_by_engine":supported,"support_reasons":if supported {vec![]} else {vec!["XC label unsupported"]}})
         }
-        Err(e) => json!({"supported_by_engine":false,"support_reasons":[e.to_string()]}),
+        Err(e) => match dft_upf::parse_upf_any_class(&text) {
+            // USPP-S1: augmented datasets are read and described, never run.
+            Ok(p) if p.class() != dft_upf::PseudopotentialClass::NormConserving => {
+                let reason = dft_cli::config::preflight::augmented_scf_blocker(p.class());
+                let mut r = json!({"supported_by_engine":false,"support_reasons":[reason]});
+                r["uspp_paw"] = augmented_summary(&p);
+                r
+            }
+            Ok(_) => json!({"supported_by_engine":false,"support_reasons":[e.to_string()]}),
+            Err(any) => {
+                let mut r = json!({"supported_by_engine":false,"support_reasons":[e.to_string()]});
+                if let dft_upf::UpfError::UnsupportedFeature(f) = &any {
+                    r["uspp_paw_rejection"] = json!({"code": f.code(), "reason": any.to_string()});
+                }
+                r
+            }
+        },
     };
     if let Ok(facts) = dft_upf::header_facts(&text) {
         let a = &facts.attributes;
@@ -555,6 +571,40 @@ pub fn inspection_report(path: &Path, manifest: Option<&Path>) -> Result<Value> 
         report["qualification_status"] = entry["qualification_status"].clone();
     }
     Ok(report)
+}
+
+/// Inspection metadata of a USPP/PAW dataset (units in the keys).
+pub fn augmented_summary(p: &dft_upf::Pseudopotential) -> Value {
+    let a = p
+        .augmentation()
+        .expect("augmented class carries augmentation data");
+    let mut v = json!({
+        "class": p.class().name(),
+        "number_of_proj": p.projectors().len(),
+        "projector_l": p.projectors().iter().map(|b| b.l()).collect::<Vec<_>>(),
+        "q_with_l": a.q_with_l,
+        "nqf": a.nqf,
+        "nqlc": a.nqlc,
+        "max_augmentation_l": a.max_l(),
+        "shape": a.shape.name(),
+        "max_q_integral_defect": a.max_q_integral_defect,
+        "max_inner_join_defect": a.max_inner_join_defect,
+        "q_integral_tolerance": dft_upf::Q_INTEGRAL_TOLERANCE,
+    });
+    if let Some(w) = p.paw() {
+        v["paw"] = json!({
+            "raug_bohr": w.raug_bohr,
+            "iraug": w.iraug,
+            "lmax_aug": w.lmax_aug,
+            "core_energy_ha": w.core_energy_ha,
+            "ae_core_charge_electrons": w.ae_core_charge,
+            "max_tail_defect_bohr_minus_half": w.max_tail_defect,
+            "max_charge_defect": w.max_charge_defect,
+            "max_multipole_defect": w.max_multipole_defect,
+            "data_format": w.data_format,
+        });
+    }
+    v
 }
 
 pub fn inspect_json(path: &Path, manifest: Option<&Path>) -> Result<()> {

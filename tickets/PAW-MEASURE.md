@@ -1,5 +1,5 @@
 TASK_ID: PAW-MEASURE (Codex task C5, branch `codex/paw-need`)
-STATUS: open 2026-11-30; measurement only, no engine code.
+STATUS: open 2026-11-30; measurement only, no engine code. Amended 2026-11-30: the owner decided (U12, PR #63) that BAANDI supports USPP and PAW; this measurement now sets the order (USPP vs PAW first), the priority systems and the speed targets, not the go/no-go.
 
 GOAL:
 Decide with numbers whether BAANDI needs PAW (or USPP first). AGENTS.md U1 keeps

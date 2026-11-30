@@ -835,6 +835,24 @@ struct FdEstimate {
     evals: usize,
 }
 
+/// Regression check kept from the total-energy FD test (owner review of PR #48):
+/// at every sampled perturbation the returned `total_ha` must equal the sum of
+/// the reported terms (`electrostatic_ha + background_correction_ha +
+/// cavitation_ha`) to roundoff, i.e. within a few ulps of the term magnitudes.
+fn assert_total_is_sum_of_terms(e: &SolvationEvaluation) {
+    let sum = e.electrostatic_ha + e.background_correction_ha + e.cavitation_ha;
+    let scale = e.electrostatic_ha.abs() + e.background_correction_ha.abs() + e.cavitation_ha.abs();
+    let tol = 4.0 * f64::EPSILON * scale.max(f64::MIN_POSITIVE);
+    assert!(
+        (e.total_ha - sum).abs() <= tol,
+        "total_ha {:.17e} != sum of terms {:.17e} (diff {:.3e}, tol {:.3e})",
+        e.total_ha,
+        sum,
+        (e.total_ha - sum).abs(),
+        tol
+    );
+}
+
 /// Step and stencil selection from the error model, without looking at the
 /// analytic potential under test.
 ///
@@ -1020,6 +1038,7 @@ fn variational_fd_checks<K: Collective>(
                         .evaluate(comm, &perturbed, ions, params, &warm_cfg)
                         .unwrap();
                     assert!(e.report.converged);
+                    assert_total_is_sum_of_terms(&e);
                     e.electrostatic_ha + e.background_correction_ha
                 },
                 h_max,
@@ -1046,6 +1065,7 @@ fn variational_fd_checks<K: Collective>(
                     let e = ws
                         .evaluate(comm, &perturbed, ions, &cav_params, cfg)
                         .unwrap();
+                    assert_total_is_sum_of_terms(&e);
                     e.cavitation_ha
                 },
                 h_max,

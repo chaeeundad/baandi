@@ -1,6 +1,9 @@
 //! Strict TOML input; conversion to atomic units happens only at this boundary.
 #[path = "preflight.rs"]
 pub mod preflight;
+/// INTENT-I1: generated input schema (`baandi schema`).
+#[path = "schema.rs"]
+pub mod schema;
 #[path = "structure_input.rs"]
 pub mod structure_input;
 use dft_basis::{BasisError, FftGridSpec, PlaneWaveBasis};

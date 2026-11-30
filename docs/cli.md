@@ -27,6 +27,18 @@ written in the compact `[structure]` form or read from a POSCAR or extended XYZ
 file, and pseudopotentials can be looked up in a directory; see
 [Structure input](#structure-input).
 
+## Input key reference
+
+`baandi schema` lists every input key with its type, unit, effective default,
+allowed values and cross-key rules; `--section NAME` restricts it to one table,
+`--json` prints a JSON Schema (draft 2020-12, one `x-baandi` annotation object
+per key) and `--markdown` the reference page. Both are generated from the
+parser and committed as [input-keys.md](reference/input-keys.md) and
+[input-schema.json](reference/input-schema.json);
+`crates/dft-cli/tests/schema.rs` checks that every key the parser accepts is in
+the schema and vice versa, that every example validates and that the committed
+files are current.
+
 ## Structure input
 
 (SI1, user decision 2026-11-27.) Three equivalent ways to give the structure;

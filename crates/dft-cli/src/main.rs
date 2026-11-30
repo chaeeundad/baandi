@@ -206,6 +206,18 @@ enum Command {
         #[arg(long)]
         output_dir: Option<PathBuf>,
     },
+    /// Describe every input key (type, unit, default, allowed values, rules):
+    /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
+    /// or `--markdown` (docs/reference/input-keys.md).
+    Schema {
+        #[arg(long, conflicts_with = "markdown")]
+        json: bool,
+        #[arg(long)]
+        markdown: bool,
+        /// Only this top-level table (e.g. scf); not with --markdown.
+        #[arg(long, conflicts_with = "markdown")]
+        section: Option<String>,
+    },
     /// Evaluate a unitless expression (15 significant digits).
     Eval {
         #[arg(allow_hyphen_values = true)]
@@ -409,6 +421,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Checkpoint { .. }
         | Command::Restart { .. }
         | Command::Eval { .. }
+        | Command::Schema { .. }
         | Command::Pseudo { .. }
         | Command::InspectUpf { .. }
         | Command::Bands { .. }
@@ -440,6 +453,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Checkpoint { .. }
         | Command::Restart { .. }
         | Command::Eval { .. }
+        | Command::Schema { .. }
         | Command::Pseudo { .. }
         | Command::InspectUpf { .. }
         | Command::Bands { .. }
@@ -730,6 +744,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::RefscfCheck { input, .. } => Some(input),
         Command::PreflightReview { .. }
         | Command::Eval { .. }
+        | Command::Schema { .. }
         | Command::Convert { .. }
         | Command::Status { .. }
         | Command::Explain { .. }
@@ -815,6 +830,30 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         return match result {
             Ok(()) => (0, None),
             Err(e) => fail(e.code, e.to_string()),
+        };
+    }
+    if let Command::Schema {
+        json,
+        markdown,
+        section,
+    } = &command
+    {
+        use dft_cli::config::schema;
+        let out = if *markdown {
+            schema::markdown()
+        } else if *json {
+            schema::json_schema(section.as_deref())
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                .map(|t| t + "\n")
+        } else {
+            schema::text(section.as_deref())
+        };
+        return match out {
+            Ok(text) => {
+                print!("{text}");
+                (0, None)
+            }
+            Err(e) => fail(2, e),
         };
     }
     let evaluation = match &command {

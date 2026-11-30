@@ -1,0 +1,336 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-dev08] #38 R4C: SrVO3 t2g cRPA vs RESPACK (dev08 quick records)",
+ "scope": "SrVO3 t2g on-site interactions (Kanamori U, U', J; static and bare) from BAANDI 953c49f3 and RESPACK 20240804 each on its own ground state (QE 7.6 pw.x for RESPACK, BAANDI SCF for BAANDI) at the quick setting (60 Ry, 4x4x4, 60 bands, response cutoff 4 Ha), PseudoDojo nc-sr-04 PBE. Workflow check, not a gate.",
+ "limits": "No pre-registered tolerance exists for this comparison: every row is N/A and shows the absolute difference; relative differences are in the table. Known convention differences are not matched (RESPACK disentangled t2g window vs BAANDI band_range 21-23, tetrahedron vs Fermi-Dirac chi0, q = 0 treatment, bare-interaction cutoff). The convergence deltas (k 4^3 -> 6^3, ecut_chi 4 -> 6 Ha) were relayed by claude-main from dev08 runs and are not yet in a committed record; the evidence link points to #38. Literature values are a sanity band (several read from figures), not an oracle.",
+ "provenance": {
+  "engine_sha": "953c49f311414479d05522d59ac339a36571c92b",
+  "author": "claude-main (cRPA), dev08 session (runs)",
+  "command": "baandi subspace input.toml; baandi crpa input.toml | RESPACK: mpirun -np 8 pw.x -in respack-quick-qe-scf.in; python3 qe2respack.py <outdir>/SrVO3.save/  (Python 3.11 + numpy; README states 2.7); mpirun -np 1 calc_wannier < input.in; mpirun -np 8 calc_chiqw < input.in; mpirun -np 1 calc_w3d < input.in  (OMP 8; multi-rank fails: stdin read on every rank); mpirun -np 1 calc_j3d < input.in  (OMP 8)",
+  "backend": "dev08 (x86_64, 2 sockets), dft-cli release, features mpi,mkl",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/literature-srvo3.md",
+   "https://github.com/chaeeundad/baandi/pull/38"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "static U: |BAANDI 3.540 - RESPACK 3.410| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.12976999999999972,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.03805806222670596
+  },
+  {
+   "name": "static U': |BAANDI 2.382 - RESPACK 2.248| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.13451799999999992,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.05985174770413607
+  },
+  {
+   "name": "static J: |BAANDI 0.558 - RESPACK 0.550| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.007124000000000019,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.012943078795806797
+  },
+  {
+   "name": "bare U: |BAANDI 15.891 - RESPACK 15.570| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.32121700000000075,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.02063054713657128
+  },
+  {
+   "name": "bare U': |BAANDI 14.601 - RESPACK 14.274| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.3271249999999988,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.022917157060550947
+  },
+  {
+   "name": "bare J: |BAANDI 0.609 - RESPACK 0.601| (no pre-registered tolerance)",
+   "unit": "eV",
+   "error": 0.007858000000000032,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json",
+   "relative": 0.013065961656773302
+  },
+  {
+   "name": "static: max |np 8 - np 1| over U, U', J, UU (no gate stated)",
+   "unit": "eV",
+   "error": 1.0000000000065512e-05,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json"
+  },
+  {
+   "name": "bare: max |np 8 - np 1| over U, U', J, UU (no gate stated)",
+   "unit": "eV",
+   "error": 7.000000000090267e-06,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/crpa/dev08-2026-11-30/summary.json"
+  },
+  {
+   "name": "convergence k mesh 4^3 -> 6^3: change of screened U = +0.0340 eV (no gate)",
+   "unit": "eV",
+   "error": 0.034,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence k mesh 4^3 -> 6^3: change of screened U' = +0.0360 eV (no gate)",
+   "unit": "eV",
+   "error": 0.036,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence k mesh 4^3 -> 6^3: change of screened J = +0.0001 eV (no gate)",
+   "unit": "eV",
+   "error": 0.0001,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence k mesh 4^3 -> 6^3: change of bare U = -0.0400 eV (no gate)",
+   "unit": "eV",
+   "error": 0.04,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence ecut_chi 4 -> 6 Ha: change of screened U = -0.0160 eV (no gate)",
+   "unit": "eV",
+   "error": 0.016,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence ecut_chi 4 -> 6 Ha: change of screened U' = +0.0260 eV (no gate)",
+   "unit": "eV",
+   "error": 0.026,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  },
+  {
+   "name": "convergence ecut_chi 4 -> 6 Ha: change of screened J = -0.0240 eV (no gate)",
+   "unit": "eV",
+   "error": 0.024,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/38"
+  }
+ ],
+ "views": [
+  {
+   "type": "table",
+   "title": "BAANDI vs RESPACK on-site values (eV)",
+   "columns": [
+    "quantity",
+    "BAANDI np 1",
+    "RESPACK",
+    "difference",
+    "relative"
+   ],
+   "rows": [
+    [
+     "static U",
+     "3.539560",
+     "3.40979",
+     "+0.1298",
+     "+3.81 %"
+    ],
+    [
+     "static U'",
+     "2.382038",
+     "2.24752",
+     "+0.1345",
+     "+5.99 %"
+    ],
+    [
+     "static J",
+     "0.557534",
+     "0.55041",
+     "+0.0071",
+     "+1.29 %"
+    ],
+    [
+     "bare U",
+     "15.891187",
+     "15.56997",
+     "+0.3212",
+     "+2.06 %"
+    ],
+    [
+     "bare U'",
+     "14.601365",
+     "14.27424",
+     "+0.3271",
+     "+2.29 %"
+    ],
+    [
+     "bare J",
+     "0.609268",
+     "0.60141",
+     "+0.0079",
+     "+1.31 %"
+    ]
+   ]
+  },
+  {
+   "type": "bars",
+   "title": "Static t2g U: this record against the published band",
+   "note": "Shaded: 3.0 to 3.5 eV, the static t2g U spread in literature-srvo3.md (sanity band, not a gate).",
+   "unit": "eV",
+   "scale": "linear",
+   "min": 2.5,
+   "max": 4.0,
+   "band": {
+    "lo": 3.0,
+    "hi": 3.5,
+    "label": "literature 3.0-3.5 eV"
+   },
+   "series": [
+    "this run",
+    "literature"
+   ],
+   "groups": {
+    "static U": [
+     {
+      "label": "BAANDI np 1 (this record)",
+      "value": 3.53956,
+      "series": "this run"
+     },
+     {
+      "label": "RESPACK 20240804 (this record)",
+      "value": 3.40979,
+      "series": "this run"
+     },
+     {
+      "label": "1 Aryasetiawan 2006 (fig.)",
+      "value": 3.5,
+      "series": "literature"
+     },
+     {
+      "label": "2 Miyake 2008",
+      "value": 3.0,
+      "series": "literature"
+     },
+     {
+      "label": "3 Juelich 2011 (fig.)",
+      "value": 3.5,
+      "series": "literature"
+     },
+     {
+      "label": "4 Vaugier 2012",
+      "value": 3.2,
+      "series": "literature"
+     },
+     {
+      "label": "5 Nomura 2012 TAPP",
+      "value": 3.39,
+      "series": "literature"
+     },
+     {
+      "label": "5 Nomura 2012 VASP",
+      "value": 3.36,
+      "series": "literature"
+     },
+     {
+      "label": "6 Hirayama 2013",
+      "value": 3.51,
+      "series": "literature"
+     },
+     {
+      "label": "7 Amadon 2014",
+      "value": 3.4,
+      "series": "literature"
+     },
+     {
+      "label": "8 Tomczak 2014",
+      "value": 3.5,
+      "series": "literature"
+     },
+     {
+      "label": "9 Tomczak 2017",
+      "value": 3.38,
+      "series": "literature"
+     },
+     {
+      "label": "10 RESPACK paper 2021",
+      "value": 3.5,
+      "series": "literature"
+     },
+     {
+      "label": "11 Backes 2023",
+      "value": 3.4,
+      "series": "literature"
+     },
+     {
+      "label": "12 LaBollita 2026",
+      "value": 3.32,
+      "series": "literature"
+     }
+    ]
+   }
+  },
+  {
+   "type": "bars",
+   "title": "Convergence deltas (eV, signed; magnitude drawn)",
+   "unit": "eV",
+   "scale": "linear",
+   "min": 0,
+   "max": 0.05,
+   "series": [
+    "k mesh 4^3 -> 6^3",
+    "ecut_chi 4 -> 6 Ha"
+   ],
+   "groups": {
+    "all": [
+     {
+      "label": "screened U (+0.0340)",
+      "value": 0.034,
+      "series": "k mesh 4^3 -> 6^3"
+     },
+     {
+      "label": "screened U' (+0.0360)",
+      "value": 0.036,
+      "series": "k mesh 4^3 -> 6^3"
+     },
+     {
+      "label": "screened J (+0.0001)",
+      "value": 0.0001,
+      "series": "k mesh 4^3 -> 6^3"
+     },
+     {
+      "label": "bare U (-0.0400)",
+      "value": 0.04,
+      "series": "k mesh 4^3 -> 6^3"
+     },
+     {
+      "label": "screened U (-0.0160)",
+      "value": 0.016,
+      "series": "ecut_chi 4 -> 6 Ha"
+     },
+     {
+      "label": "screened U' (+0.0260)",
+      "value": 0.026,
+      "series": "ecut_chi 4 -> 6 Ha"
+     },
+     {
+      "label": "screened J (-0.0240)",
+      "value": 0.024,
+      "series": "ecut_chi 4 -> 6 Ha"
+     }
+    ]
+   }
+  }
+ ]
+}

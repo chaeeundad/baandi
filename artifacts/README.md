@@ -9,3 +9,4 @@ Human-facing status views. Source of truth for the status dashboard.
 
 Rules: record only results that were actually run in this environment. A gate counts as done only after Claude re-runs it.
 Dashboard: https://claude.ai/artifact/CEv2B7eMBsafD6f4JcKPvQ (private to the owner unless shared)
+- `visual-validation/`: per-item interactive validation pages (index: `visual-validation/index.html`), each a copy of `visual-validation-template.html` with its `baandi-visual-validation-1` report embedded and the JSON next to it; generated from recorded evidence by `visual-validation/build_visualizers.py` (items: #59 DFT+U, #48 solvation FD, #87 k weights, #38 SrVO3 cRPA, PRELAX, RPA R2, RPA R3).

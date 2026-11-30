@@ -1,0 +1,339 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] RPA R3: RPA correlation energy (ACFDT) vs ABINIT (dev08)",
+ "scope": "E_c^RPA of Si2 (PseudoDojo), LiF and C (4x4x4) at four matched response cutoffs each, against ABINIT 10.8.3 (gwcalctyp 1, nfreqim 32, matched response sphere and q image). Gate: finite-q sum (all q != 0) within 1 meV/atom at each matched cutoff; BAANDI rank independence within 1e-9 Ha.",
+ "limits": "The q = 0 term is not gated (convention difference: BAANDI direction-averaged k.p head and wings vs ABINIT auxiliary function); its difference shrinks as 1/N_q (Si2 mesh table). The extrapolated-cutoff (2 meV/atom) and frequency-grid (0.05 meV/atom) gates of plan R3 are not in this record and are not shown. Signed finite-q differences are kept in the JSON (field 'signed').",
+ "provenance": {
+  "engine_sha": "gen75 be57c04c; rank series rpa-r3 03aab866",
+  "author": "claude-main; dev08 session (runs)",
+  "command": "baandi rpa in.toml --checkpoint-dir ... (8 threads); [rpa] response_sphere = \"G\" (one |G| sphere for every q, v uses |q+G|, first-zone q image) | mpirun -np 8 abinit case.abi (OMP 1)",
+  "backend": "dev08; ABINIT 10.8.3",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/README.md"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "si2-dojo-444 E_cut^chi 6.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.004,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.004
+  },
+  {
+   "name": "si2-dojo-444 E_cut^chi 8.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.006,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.006
+  },
+  {
+   "name": "si2-dojo-444 E_cut^chi 10.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.01,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.01
+  },
+  {
+   "name": "si2-dojo-444 E_cut^chi 12.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.014,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.014
+  },
+  {
+   "name": "lif-444 E_cut^chi 4.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.065,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.065
+  },
+  {
+   "name": "lif-444 E_cut^chi 5.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.062,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.062
+  },
+  {
+   "name": "lif-444 E_cut^chi 6.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.063,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.063
+  },
+  {
+   "name": "lif-444 E_cut^chi 8.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.063,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.063
+  },
+  {
+   "name": "c2-444 E_cut^chi 4.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.273,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": 0.273
+  },
+  {
+   "name": "c2-444 E_cut^chi 5.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.005,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": -0.005
+  },
+  {
+   "name": "c2-444 E_cut^chi 6.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.037,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": 0.037
+  },
+  {
+   "name": "c2-444 E_cut^chi 8.0 Ha: |finite-q sum diff| vs ABINIT (recorded pass: True)",
+   "unit": "meV/atom",
+   "error": 0.01,
+   "tolerance": 1.0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json",
+   "signed": 0.01
+  },
+  {
+   "name": "BAANDI only: max |dE_c| np 2/4/8 vs np 1",
+   "unit": "Ha",
+   "error": 1.02e-13,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "Si2 dojo 6 Ha, mesh 4x4x4: total diff incl. q = 0 (not gated, ~1/N_q)",
+   "unit": "meV/atom",
+   "error": 104.697,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "Si2 dojo 6 Ha, mesh 6x6x6: total diff incl. q = 0 (not gated, ~1/N_q)",
+   "unit": "meV/atom",
+   "error": 21.878,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json"
+  },
+  {
+   "name": "Si2 dojo 6 Ha, mesh 8x8x8: total diff incl. q = 0 (not gated, ~1/N_q)",
+   "unit": "meV/atom",
+   "error": 8.821,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/response/r3/dev08-2026-11-28/summary.json"
+  }
+ ],
+ "views": [
+  {
+   "type": "bars",
+   "title": "Per case and cutoff (log scale)",
+   "note": "Dashed line: the 1 meV/atom finite-q gate. The q = 0 group is shown for scale only.",
+   "unit": "meV/atom",
+   "scale": "log",
+   "threshold": {
+    "value": 1.0,
+    "label": "gate 1 meV/atom"
+   },
+   "series": [
+    "si2-dojo-444",
+    "lif-444",
+    "c2-444"
+   ],
+   "groups": {
+    "finite-q sum |diff|": [
+     {
+      "label": "si2-dojo-444 6.0 Ha",
+      "value": 0.004,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 8.0 Ha",
+      "value": 0.006,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 10.0 Ha",
+      "value": 0.01,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 12.0 Ha",
+      "value": 0.014,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "lif-444 4.0 Ha",
+      "value": 0.065,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 5.0 Ha",
+      "value": 0.062,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 6.0 Ha",
+      "value": 0.063,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 8.0 Ha",
+      "value": 0.063,
+      "series": "lif-444"
+     },
+     {
+      "label": "c2-444 4.0 Ha",
+      "value": 0.273,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 5.0 Ha",
+      "value": 0.005,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 6.0 Ha",
+      "value": 0.037,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 8.0 Ha",
+      "value": 0.01,
+      "series": "c2-444"
+     }
+    ],
+    "q = 0 term |diff| (not gated)": [
+     {
+      "label": "si2-dojo-444 6.0 Ha",
+      "value": 104.69,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 8.0 Ha",
+      "value": 104.69,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 10.0 Ha",
+      "value": 104.69,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "si2-dojo-444 12.0 Ha",
+      "value": 104.69,
+      "series": "si2-dojo-444"
+     },
+     {
+      "label": "lif-444 4.0 Ha",
+      "value": 9.15,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 5.0 Ha",
+      "value": 9.25,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 6.0 Ha",
+      "value": 9.3,
+      "series": "lif-444"
+     },
+     {
+      "label": "lif-444 8.0 Ha",
+      "value": 9.53,
+      "series": "lif-444"
+     },
+     {
+      "label": "c2-444 4.0 Ha",
+      "value": 62.82,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 5.0 Ha",
+      "value": 63.42,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 6.0 Ha",
+      "value": 63.59,
+      "series": "c2-444"
+     },
+     {
+      "label": "c2-444 8.0 Ha",
+      "value": 63.61,
+      "series": "c2-444"
+     }
+    ]
+   }
+  },
+  {
+   "type": "table",
+   "title": "Si2 dojo, 6 Ha: total including q = 0 vs mesh",
+   "note": "diff x N_q approaches a constant: the remaining difference is the q = 0 convention.",
+   "columns": [
+    "mesh",
+    "N_q",
+    "BAANDI (Ha)",
+    "ABINIT (Ha)",
+    "diff (meV/atom)",
+    "diff x N_q (Ha)"
+   ],
+   "rows": [
+    [
+     "4x4x4",
+     "64",
+     "-0.43757892",
+     "-0.42988387",
+     "-104.697",
+     "-0.4925"
+    ],
+    [
+     "6x6x6",
+     "216",
+     "-0.43634846",
+     "-0.43474042",
+     "-21.878",
+     "-0.3473"
+    ],
+    [
+     "8x8x8",
+     "512",
+     "-0.43670791",
+     "-0.43605961",
+     "-8.821",
+     "-0.3319"
+    ]
+   ]
+  }
+ ]
+}

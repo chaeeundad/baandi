@@ -1011,6 +1011,19 @@ impl MixedBasisSpace {
     }
 }
 
+/// Output and exact Hamiltonian-application telemetry from a mixed-basis eigensolve.
+#[derive(Clone, Debug)]
+pub struct MixedBasisEigenSolve {
+    pub eigenvalues: Vec<f64>,
+    pub eigenvectors: ComplexMatrix,
+    pub residuals: Vec<f64>,
+    pub iterations: usize,
+    /// Exact count of columns passed to `H_mixed` (`apply_block`) during this solve.
+    pub h_columns: usize,
+    /// Number of subspace restarts performed during block Davidson (`0` for dense solves).
+    pub restarts: usize,
+}
+
 /// Orthonormal mixed-basis Hamiltonian $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$,
 /// wrapping BAANDI's exact augmentation-sphere `Hamiltonian` with zero operator duplication.
 pub struct MixedBasisHamiltonian {
@@ -1090,8 +1103,16 @@ impl MixedBasisHamiltonian {
     /// Assemble the exact `n_mixed × n_mixed` Hermitian matrix $H_{\mathrm{mixed}}$
     /// column-by-column in batches using `apply_block`.
     pub fn assemble_dense_hamiltonian(&self) -> Result<ComplexMatrix, MixedBasisError> {
+        let (h_mat, _) = self.assemble_dense_hamiltonian_counted()?;
+        Ok(h_mat)
+    }
+
+    fn assemble_dense_hamiltonian_counted(
+        &self,
+    ) -> Result<(ComplexMatrix, usize), MixedBasisError> {
         let n = self.space.n_mixed();
         let mut h_mat = ComplexMatrix::zeros(n, n)?;
+        let mut h_columns = 0usize;
         const BATCH: usize = 32;
         for start in (0..n).step_by(BATCH) {
             let end = (start + BATCH).min(n);
@@ -1101,24 +1122,24 @@ impl MixedBasisHamiltonian {
                 basis_cols[(col_idx, j)] = Complex64::new(1.0, 0.0);
             }
             let h_cols = self.apply_block(&basis_cols)?;
+            h_columns += basis_cols.cols();
             for (j, col_idx) in (start..end).enumerate() {
                 h_mat.column_mut(col_idx).copy_from_slice(h_cols.column(j));
             }
         }
         symmetrize_hermitian(&mut h_mat)?;
-        Ok(h_mat)
+        Ok((h_mat, h_columns))
     }
 
-    /// Solve for the lowest `nbands` orthonormal eigenpairs of $H_{\mathrm{mixed}}$ ($S = I$).
-    ///
-    /// Returns `(eigenvalues, eigenvectors, residual_norms, iterations)`.
+    /// Solve for the lowest `nbands` orthonormal eigenpairs of $H_{\mathrm{mixed}}$ ($S = I$),
+    /// counting every column actually passed to `apply_block`.
     pub fn solve_eigenpairs(
         &self,
         nbands: usize,
         tol: f64,
         max_iter: usize,
         initial: Option<&ComplexMatrix>,
-    ) -> Result<(Vec<f64>, ComplexMatrix, Vec<f64>, usize), MixedBasisError> {
+    ) -> Result<MixedBasisEigenSolve, MixedBasisError> {
         let n = self.space.n_mixed();
         if nbands == 0 || nbands > n {
             return Err(MixedBasisError::Shape(format!(
@@ -1131,7 +1152,7 @@ impl MixedBasisHamiltonian {
             )));
         }
         if n <= self.dense_solver_max_dim {
-            let h_mat = self.assemble_dense_hamiltonian()?;
+            let (h_mat, mut h_columns) = self.assemble_dense_hamiltonian_counted()?;
             let (mut evals, evecs) = hermitian_eigh(&h_mat)?;
             evals.truncate(nbands);
             let mut u = ComplexMatrix::zeros(n, nbands)?;
@@ -1139,8 +1160,16 @@ impl MixedBasisHamiltonian {
                 u.column_mut(b).copy_from_slice(evecs.column(b));
             }
             let hu = self.apply_block(&u)?;
+            h_columns += u.cols();
             let residuals = compute_residual_norms(&u, &hu, &evals);
-            return Ok((evals, u, residuals, 1));
+            return Ok(MixedBasisEigenSolve {
+                eigenvalues: evals,
+                eigenvectors: u,
+                residuals,
+                iterations: 1,
+                h_columns,
+                restarts: 0,
+            });
         }
 
         self.solve_block_davidson(nbands, tol, max_iter, initial)
@@ -1152,7 +1181,7 @@ impl MixedBasisHamiltonian {
         tol: f64,
         max_iter: usize,
         initial: Option<&ComplexMatrix>,
-    ) -> Result<(Vec<f64>, ComplexMatrix, Vec<f64>, usize), MixedBasisError> {
+    ) -> Result<MixedBasisEigenSolve, MixedBasisError> {
         let n = self.space.n_mixed();
         let diag = self.diagonal_preconditioner();
 
@@ -1191,6 +1220,8 @@ impl MixedBasisHamiltonian {
 
         let mut v = columns_to_matrix(n, &v_cols)?;
         let mut w = self.apply_block(&v)?;
+        let mut h_columns = v.cols();
+        let mut restarts = 0usize;
 
         let max_sub = (4 * nbands).max(nbands + 16).min(n);
 
@@ -1211,7 +1242,14 @@ impl MixedBasisHamiltonian {
             let max_res = residuals.iter().copied().fold(0.0_f64, f64::max);
 
             if max_res <= tol {
-                return Ok((evals, u, residuals, iter));
+                return Ok(MixedBasisEigenSolve {
+                    eigenvalues: evals,
+                    eigenvectors: u,
+                    residuals,
+                    iterations: iter,
+                    h_columns,
+                    restarts,
+                });
             }
 
             if iter == max_iter {
@@ -1235,6 +1273,7 @@ impl MixedBasisHamiltonian {
                 }
                 v = gemm(&v, MatrixOp::Identity, &y_keep, MatrixOp::Identity)?;
                 w = gemm(&w, MatrixOp::Identity, &y_keep, MatrixOp::Identity)?;
+                restarts += 1;
             }
 
             // Build preconditioned correction vectors and orthonormalize against V (CGS2).
@@ -1276,7 +1315,14 @@ impl MixedBasisHamiltonian {
 
             if new_cols.is_empty() {
                 if max_res <= tol * 10.0 {
-                    return Ok((evals, u, residuals, iter));
+                    return Ok(MixedBasisEigenSolve {
+                        eigenvalues: evals,
+                        eigenvectors: u,
+                        residuals,
+                        iterations: iter,
+                        h_columns,
+                        restarts,
+                    });
                 }
                 return Err(MixedBasisError::DavidsonDidNotConverge {
                     iterations: iter,
@@ -1287,6 +1333,7 @@ impl MixedBasisHamiltonian {
 
             let t_mat = columns_to_matrix(n, &new_cols)?;
             let wt_mat = self.apply_block(&t_mat)?;
+            h_columns += t_mat.cols();
             v = hcat_matrices(&v, &t_mat)?;
             w = hcat_matrices(&w, &wt_mat)?;
         }
@@ -1855,19 +1902,45 @@ mod tests {
         let (evals_gen, _) = hermitian_eigh(&h_std).unwrap();
 
         let nbands = 6;
-        let (evals_dense, _, res_dense, _) = mb_ham_dense
+        let n_mixed = mb_ham_dense.space().n_mixed();
+        assert!(
+            n_mixed > nbands,
+            "forced-dense h_columns regression requires n_mixed ({n_mixed}) > nbands ({nbands})"
+        );
+        let dense = mb_ham_dense
             .solve_eigenpairs(nbands, 1e-12, 100, None)
             .unwrap();
-        assert!(res_dense.iter().all(|&r| r < 1e-12));
+        assert!(dense.residuals.iter().all(|&r| r < 1e-12));
+        assert_eq!(dense.iterations, 1);
+        assert_eq!(dense.restarts, 0);
+        assert_eq!(
+            dense.h_columns,
+            n_mixed + nbands,
+            "dense solve must count n_mixed ({n_mixed}) assembly columns + nbands ({nbands}) residual columns"
+        );
+        let evals_dense = dense.eigenvalues;
 
         // Now force block Davidson (dense_solver_max_dim = 0).
         let ham_aug2 = build_fixed_hamiltonian(&cell, &basis_aug, &atoms, &pp);
         let mb_ham_dav = MixedBasisHamiltonian::new(ham_aug2, space, 0).unwrap();
-        let (evals_dav, _, res_dav, iters) = mb_ham_dav
+        let dav = mb_ham_dav
             .solve_eigenpairs(nbands, 1e-12, 200, None)
             .unwrap();
-        assert!(iters >= 1);
-        assert!(res_dav.iter().all(|&r| r <= 1e-12));
+        assert!(dav.iterations >= 1);
+        assert!(dav.residuals.iter().all(|&r| r <= 1e-12));
+        let expected_init_cols = (2 * nbands).min(n_mixed).max(nbands);
+        assert!(
+            dav.h_columns >= expected_init_cols,
+            "Davidson h_columns ({}) must at least include initial basis ({expected_init_cols})",
+            dav.h_columns
+        );
+        if dav.iterations > 1 {
+            assert!(
+                dav.h_columns > expected_init_cols,
+                "multi-iteration Davidson must count correction H applications beyond initial basis"
+            );
+        }
+        let evals_dav = dav.eigenvalues;
 
         for b in 0..nbands {
             let err_dense = (evals_dense[b] - evals_gen[b]).abs();
@@ -1927,7 +2000,9 @@ mod tests {
             1000,
         )
         .unwrap();
-        let (evals_zero, u_zero, _, _) = h_zero.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let solve_zero = h_zero.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let evals_zero = solve_zero.eigenvalues;
+        let u_zero = solve_zero.eigenvectors;
         let f_zero = pulay_forces_at_k(
             &sp_zero,
             h_zero.ham_aug(),
@@ -1974,7 +2049,10 @@ mod tests {
             1000,
         )
         .unwrap();
-        let (evals_pswfc, _, _, _) = h_pswfc.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let evals_pswfc = h_pswfc
+            .solve_eigenpairs(nbands, 1e-12, 100, None)
+            .unwrap()
+            .eigenvalues;
 
         let cfg_deriv = MixedBasisConfig {
             ecut_aug_ha: 3.0,
@@ -1996,7 +2074,10 @@ mod tests {
             1000,
         )
         .unwrap();
-        let (evals_deriv, _, _, _) = h_deriv.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let evals_deriv = h_deriv
+            .solve_eigenpairs(nbands, 1e-12, 100, None)
+            .unwrap()
+            .eigenvalues;
 
         for b in 0..nbands {
             assert!(
@@ -2040,7 +2121,9 @@ mod tests {
             1000,
         )
         .unwrap();
-        let (evals_comp, u_comp, _, _) = h_comp.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let solve_comp = h_comp.solve_eigenpairs(nbands, 1e-12, 100, None).unwrap();
+        let evals_comp = solve_comp.eigenvalues;
+        let u_comp = solve_comp.eigenvectors;
         for b in 0..nbands {
             assert!(
                 (evals_comp[b] - evals_aug[b]).abs() < 1e-12,
@@ -2167,7 +2250,9 @@ mod tests {
                         .unwrap();
                 let h_fixed = build_fixed_hamiltonian(&cell, &basis_aug, &base_atoms, &pp);
                 let mb = MixedBasisHamiltonian::new(h_fixed, sp.clone(), 2000).unwrap();
-                let (evals, u, _, _) = mb.solve_eigenpairs(nbands, 1e-13, 100, None).unwrap();
+                let solve = mb.solve_eigenpairs(nbands, 1e-13, 100, None).unwrap();
+                let evals = solve.eigenvalues;
+                let u = solve.eigenvectors;
                 let e = weight_k * evals.iter().zip(&occ).map(|(ev, f)| ev * f).sum::<f64>();
                 (e, sp, evals, u)
             };

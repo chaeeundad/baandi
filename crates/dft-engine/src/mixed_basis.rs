@@ -313,6 +313,33 @@ struct KSolvePack {
     residuals: Vec<f64>,
     u_mixed: ComplexMatrix,
     iters: usize,
+    h_columns: usize,
+    restarts: usize,
+}
+
+fn build_solve_record(
+    eig_tol: f64,
+    first_step: bool,
+    nbands: usize,
+    pack: &KSolvePack,
+) -> SolveRecord {
+    SolveRecord {
+        ethr_ry: 2.0 * eig_tol,
+        first_step,
+        iterations: pack.iters,
+        active_bands: Vec::new(),
+        h_columns: pack.h_columns,
+        reduced_orders: Vec::new(),
+        restarts: pack.restarts,
+        unconverged: pack.residuals.iter().filter(|&&r| r > eig_tol).count(),
+        ritz_changes_ha: Vec::new(),
+        inner_clocks: None,
+        ritz_values_ha: Vec::new(),
+        band_thresholds_ha: vec![eig_tol; nbands],
+        corrections: Vec::new(),
+        repairs: 0,
+        dropped_corrections: 0,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -328,14 +355,16 @@ fn solve_all_k_points<K: Collective>(
     if comm.size() <= 1 || nk <= 1 {
         let mut out = Vec::with_capacity(nk);
         for (ik, mb) in mb_hams.iter().enumerate() {
-            let (evals, u_mixed, residuals, iters) = mb
+            let solved = mb
                 .solve_eigenpairs(nbands, eig_tol, max_iter, warm[ik].as_ref())
                 .map_err(mb_err)?;
             out.push(KSolvePack {
-                evals,
-                residuals,
-                u_mixed,
-                iters,
+                evals: solved.eigenvalues,
+                residuals: solved.residuals,
+                u_mixed: solved.eigenvectors,
+                iters: solved.iterations,
+                h_columns: solved.h_columns,
+                restarts: solved.restarts,
             });
         }
         return Ok(out);
@@ -351,7 +380,7 @@ fn solve_all_k_points<K: Collective>(
 
     let k_payload_len = |ik: usize| -> usize {
         let n_m = mb_hams[ik].space().n_mixed();
-        1 + nbands + nbands + 2 * n_m * nbands
+        3 + nbands + nbands + 2 * n_m * nbands
     };
     let rank_len = |r: usize| -> usize {
         let s = disps_k[r];
@@ -365,14 +394,16 @@ fn solve_all_k_points<K: Collective>(
 
     for ik in my_start..my_end {
         match mb_hams[ik].solve_eigenpairs(nbands, eig_tol, max_iter, warm[ik].as_ref()) {
-            Ok((evals, u_mixed, residuals, iters)) => {
-                local_buf[cursor] = iters as f64;
-                cursor += 1;
-                local_buf[cursor..cursor + nbands].copy_from_slice(&evals);
+            Ok(solved) => {
+                local_buf[cursor] = solved.iterations as f64;
+                local_buf[cursor + 1] = solved.h_columns as f64;
+                local_buf[cursor + 2] = solved.restarts as f64;
+                cursor += 3;
+                local_buf[cursor..cursor + nbands].copy_from_slice(&solved.eigenvalues);
                 cursor += nbands;
-                local_buf[cursor..cursor + nbands].copy_from_slice(&residuals);
+                local_buf[cursor..cursor + nbands].copy_from_slice(&solved.residuals);
                 cursor += nbands;
-                for z in u_mixed.as_slice() {
+                for z in solved.eigenvectors.as_slice() {
                     local_buf[cursor] = z.re;
                     local_buf[cursor + 1] = z.im;
                     cursor += 2;
@@ -407,7 +438,9 @@ fn solve_all_k_points<K: Collective>(
         for mb_ham in mb_hams.iter().take(e).skip(s) {
             let n_m = mb_ham.space().n_mixed();
             let iters = all_buf[pos] as usize;
-            pos += 1;
+            let h_columns = all_buf[pos + 1] as usize;
+            let restarts = all_buf[pos + 2] as usize;
+            pos += 3;
             let evals = all_buf[pos..pos + nbands].to_vec();
             pos += nbands;
             let residuals = all_buf[pos..pos + nbands].to_vec();
@@ -424,6 +457,8 @@ fn solve_all_k_points<K: Collective>(
                 residuals,
                 u_mixed,
                 iters,
+                h_columns,
+                restarts,
             });
         }
         offset += rcount;
@@ -905,6 +940,8 @@ pub(crate) async fn run_request<K: Collective>(
 
         let dav_iters_per_k: Vec<usize> = eval.packs.iter().map(|p| p.iters).collect();
         let dav_total: usize = dav_iters_per_k.iter().sum();
+        let h_cols_per_k: Vec<usize> = eval.packs.iter().map(|p| p.h_columns).collect();
+        let h_cols_total: usize = h_cols_per_k.iter().sum();
         let charge_out = eval.n_out.sum() * dv;
         let charge_in = n_in.sum() * dv;
         let min_density = eval.n_out.iter().copied().fold(f64::INFINITY, f64::min);
@@ -1001,23 +1038,7 @@ pub(crate) async fn run_request<K: Collective>(
                     (
                         0usize,
                         ik,
-                        SolveRecord {
-                            ethr_ry: 2.0 * eig_tol,
-                            first_step: iter == 1,
-                            iterations: pack.iters,
-                            active_bands: vec![nbands; pack.iters.max(1)],
-                            h_columns: pack.iters * nbands,
-                            reduced_orders: Vec::new(),
-                            restarts: 0,
-                            unconverged: pack.residuals.iter().filter(|&&r| r > eig_tol).count(),
-                            ritz_changes_ha: Vec::new(),
-                            inner_clocks: None,
-                            ritz_values_ha: Vec::new(),
-                            band_thresholds_ha: vec![eig_tol; nbands],
-                            corrections: Vec::new(),
-                            repairs: 0,
-                            dropped_corrections: 0,
-                        },
+                        build_solve_record(eig_tol, iter == 1, nbands, pack),
                     )
                 })
                 .collect();
@@ -1049,9 +1070,9 @@ pub(crate) async fn run_request<K: Collective>(
             max_eigen_residual: eval.max_eig_res,
             requested_eigen_tolerance: eig_tol,
             davidson_iterations: dav_total,
-            operator_applications: dav_total * nbands,
+            operator_applications: h_cols_total,
             davidson_iterations_per_k: dav_iters_per_k.clone(),
-            operator_applications_per_k: dav_iters_per_k.iter().map(|&d| d * nbands).collect(),
+            operator_applications_per_k: h_cols_per_k,
             charge_error: (charge_out - electrons).abs(),
             input_charge_error: (charge_in - electrons).abs(),
             min_density,
@@ -1084,6 +1105,7 @@ pub(crate) async fn run_request<K: Collective>(
 
     // Fixed-point verification / strict certificate evaluation on delivered output density.
     let mut verification: Option<VerificationReport> = None;
+    let mut verification_calls: Vec<(usize, usize, SolveRecord)> = Vec::new();
     if converged {
         let verify_tol = (0.05 * final_eig_tol).min(1e-12);
         let t_ver = Instant::now();
@@ -1137,6 +1159,23 @@ pub(crate) async fn run_request<K: Collective>(
         }
         let ver_dav_per_k: Vec<usize> = ver_eval.packs.iter().map(|p| p.iters).collect();
         let ver_dav: usize = ver_dav_per_k.iter().sum();
+        let ver_h_cols_per_k: Vec<usize> = ver_eval.packs.iter().map(|p| p.h_columns).collect();
+        let ver_h_cols: usize = ver_h_cols_per_k.iter().sum();
+
+        if policy.is_some() {
+            verification_calls = ver_eval
+                .packs
+                .iter()
+                .enumerate()
+                .map(|(ik, pack)| {
+                    (
+                        0usize,
+                        ik,
+                        build_solve_record(verify_tol, false, nbands, pack),
+                    )
+                })
+                .collect();
+        }
 
         // Adopt the polished high-precision eigenpairs and density from the verification map
         // so that residual norms ||(H - eps) psi|| <= 1e-11 for exact analytic Pulay forces.
@@ -1163,7 +1202,7 @@ pub(crate) async fn run_request<K: Collective>(
                     strict_criteria_met: ver_density_res <= options.density_tolerance
                         && delivered.max_eig_res <= options.eigen_tolerance,
                     davidson_iterations: ver_dav,
-                    operator_applications: ver_dav * nbands,
+                    operator_applications: ver_h_cols,
                     wall: ver_wall,
                     spin_density_residual: None,
                     occupation_change_electrons: None,
@@ -1185,9 +1224,9 @@ pub(crate) async fn run_request<K: Collective>(
                 density_residual: ver_density_res,
                 occupied_eigenvalue_change: max_eig_delta,
                 davidson_iterations: ver_dav,
-                operator_applications: ver_dav * nbands,
+                operator_applications: ver_h_cols,
                 davidson_iterations_per_k: ver_dav_per_k.clone(),
-                operator_applications_per_k: ver_dav_per_k.iter().map(|&d| d * nbands).collect(),
+                operator_applications_per_k: ver_h_cols_per_k,
                 timings: delivered.timings.clone(),
             });
         }
@@ -1255,7 +1294,7 @@ pub(crate) async fn run_request<K: Collective>(
             absolute_moment_mu_b: 0.0,
             history: electronic_history,
             verification,
-            verification_calls: Vec::new(),
+            verification_calls,
             kept_hx: Vec::new(),
             band_growth: None,
             coverage_misses: Vec::new(),
@@ -1286,7 +1325,7 @@ pub(crate) async fn run_request<K: Collective>(
                 residuals_certified: true,
                 iterations: delivered.packs[ik].iters,
                 history: Vec::new(),
-                operator_applications: delivered.packs[ik].iters * nbands,
+                operator_applications: delivered.packs[ik].h_columns,
             },
         })
         .collect();

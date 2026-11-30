@@ -603,6 +603,7 @@ fn fermi_dirac_mixed_basis_reports_consistent_nonzero_iterations() {
     let root = temp_dir("fd_history");
     write_synthetic_upf(&root, "he_pswfc.xml", true);
 
+    let nbands = 6usize;
     let toml_text = dimer_toml(
         "he_pswfc.xml",
         4.0,
@@ -615,6 +616,7 @@ band_cap = 6
 [mixed_basis]
 ecutaug_ry = 9.0
 enrichment = "pswfc"
+dense_solver_max_dim = 768
 
 [output]
 forces = true
@@ -663,6 +665,188 @@ forces = true
         serde_json::json!("mixed-basis-1")
     );
     assert!(json["forces"]["per_term"].get("pulay").is_some());
+
+    // Forced-dense regression with n_mixed > nbands: every solve applies H to
+    // n_mixed assembly columns plus nbands residual columns.
+    let n_pw = json["mixed_basis"]["n_pw_per_k"][0].as_u64().unwrap() as usize;
+    let n_ao = json["mixed_basis"]["n_ao_kept_per_k"][0].as_u64().unwrap() as usize;
+    let n_mixed = n_pw + n_ao;
+    assert!(
+        n_mixed > nbands,
+        "expected n_mixed ({n_mixed}) > nbands ({nbands}) for forced-dense h_columns check"
+    );
+    let expected_dense_h_cols = (n_mixed + nbands) as u64;
+    for row in ref_iters {
+        let calls = row["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            calls[0]["h_columns"].as_u64().unwrap(),
+            expected_dense_h_cols,
+            "forced-dense FD solve must report h_columns == n_mixed + nbands ({expected_dense_h_cols})"
+        );
+        assert_eq!(calls[0]["restarts"].as_u64().unwrap(), 0);
+    }
+    let ver_calls = json["reference_scf"]["verification_calls"]
+        .as_array()
+        .unwrap();
+    assert_eq!(ver_calls.len(), 1);
+    assert_eq!(
+        ver_calls[0]["h_columns"].as_u64().unwrap(),
+        expected_dense_h_cols,
+        "forced-dense FD verification solve must report h_columns == n_mixed + nbands"
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn forced_dense_and_davidson_h_columns_telemetry() {
+    let root = temp_dir("h_columns_telemetry");
+    write_synthetic_upf(&root, "he_pswfc.xml", true);
+
+    // 1. Fixed-occupation forced-dense run (n_mixed > nbands): check per-iteration,
+    //    verification, and aggregate H-column work counters.
+    let fixed_in = root.join("fixed_dense.toml");
+    let fixed_out = root.join("out_fixed_dense");
+    fs::write(
+        &fixed_in,
+        dimer_toml(
+            "he_pswfc.xml",
+            4.0,
+            [16, 16, 16],
+            "[mixed_basis]\necutaug_ry = 9.0\nenrichment = \"pswfc\"\ndense_solver_max_dim = 768\n",
+        ),
+    )
+    .unwrap();
+    let fixed_res = run_baandi_cmd("run", &fixed_in, Some(&fixed_out), &[]);
+    assert!(
+        fixed_res.status.success(),
+        "fixed forced-dense run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&fixed_res.stdout),
+        String::from_utf8_lossy(&fixed_res.stderr)
+    );
+    let fixed_json: Value =
+        serde_json::from_str(&fs::read_to_string(fixed_out.join("results.json")).unwrap()).unwrap();
+    let n_pw = fixed_json["mixed_basis"]["n_pw_per_k"][0].as_u64().unwrap() as usize;
+    let n_ao = fixed_json["mixed_basis"]["n_ao_kept_per_k"][0]
+        .as_u64()
+        .unwrap() as usize;
+    let n_mixed = n_pw + n_ao;
+    let nbands_fixed = fixed_json["eigenvalues"]["ha"].as_array().unwrap().len();
+    assert!(
+        n_mixed > nbands_fixed,
+        "expected n_mixed ({n_mixed}) > nbands ({nbands_fixed})"
+    );
+    let expected_fixed_cols = (n_mixed + nbands_fixed) as u64;
+    let history = fixed_json["convergence"]["history"].as_array().unwrap();
+    assert!(!history.is_empty());
+    for row in history {
+        assert_eq!(
+            row["operator_applications"].as_u64().unwrap(),
+            expected_fixed_cols,
+            "fixed forced-dense iteration must report operator_applications == n_mixed + nbands"
+        );
+        assert_eq!(
+            row["operator_applications_per_k"][0].as_u64().unwrap(),
+            expected_fixed_cols
+        );
+    }
+    assert_eq!(
+        fixed_json["verification"]["attempts"][0]["h_vectors"]
+            .as_u64()
+            .unwrap(),
+        expected_fixed_cols,
+        "verification attempt must report h_vectors == n_mixed + nbands"
+    );
+    assert_eq!(
+        fixed_json["convergence"]["work"]["h_vectors_recorded"]
+            .as_u64()
+            .unwrap(),
+        expected_fixed_cols * history.len() as u64,
+        "aggregate convergence.work.h_vectors_recorded must equal sum of per-iteration operator_applications"
+    );
+    assert_eq!(
+        fixed_json["work"]["h_vectors"].as_u64().unwrap(),
+        expected_fixed_cols * history.len() as u64,
+        "aggregate work.h_vectors must equal sum of per-iteration operator_applications"
+    );
+
+    // 2. Fermi-Dirac forced-Davidson run (dense_solver_max_dim = 0): verify exact
+    //    cold-start / multi-iteration h_columns counting and energy agreement with dense.
+    let nbands_fd = 6usize;
+    let fd_dense_in = root.join("fd_dense.toml");
+    let fd_dense_out = root.join("out_fd_dense");
+    fs::write(
+        &fd_dense_in,
+        dimer_toml(
+            "he_pswfc.xml",
+            4.0,
+            [16, 16, 16],
+            "[occupations]\nmode = \"fermi_dirac\"\nsmearing_ev = 0.25\nband_cap = 6\n\n[mixed_basis]\necutaug_ry = 9.0\nenrichment = \"pswfc\"\ndense_solver_max_dim = 768\n",
+        ),
+    )
+    .unwrap();
+    let fd_dav_in = root.join("fd_dav.toml");
+    let fd_dav_out = root.join("out_fd_dav");
+    fs::write(
+        &fd_dav_in,
+        dimer_toml(
+            "he_pswfc.xml",
+            4.0,
+            [16, 16, 16],
+            "[occupations]\nmode = \"fermi_dirac\"\nsmearing_ev = 0.25\nband_cap = 6\n\n[mixed_basis]\necutaug_ry = 9.0\nenrichment = \"pswfc\"\ndense_solver_max_dim = 0\n",
+        ),
+    )
+    .unwrap();
+    let r_dense = run_baandi_cmd("run", &fd_dense_in, Some(&fd_dense_out), &[]);
+    let r_dav = run_baandi_cmd("run", &fd_dav_in, Some(&fd_dav_out), &[]);
+    assert!(r_dense.status.success());
+    assert!(
+        r_dav.status.success(),
+        "FD forced-Davidson run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&r_dav.stdout),
+        String::from_utf8_lossy(&r_dav.stderr)
+    );
+    let j_dense: Value =
+        serde_json::from_str(&fs::read_to_string(fd_dense_out.join("results.json")).unwrap())
+            .unwrap();
+    let j_dav: Value =
+        serde_json::from_str(&fs::read_to_string(fd_dav_out.join("results.json")).unwrap())
+            .unwrap();
+    let f_dense = j_dense["thermodynamics"]["free_energy_ha"]
+        .as_f64()
+        .unwrap();
+    let f_dav = j_dav["thermodynamics"]["free_energy_ha"].as_f64().unwrap();
+    assert!(
+        (f_dense - f_dav).abs() < 1e-8,
+        "FD dense ({f_dense:.10}) vs Davidson ({f_dav:.10}) free energy mismatch"
+    );
+
+    let dav_iters = j_dav["reference_scf"]["iterations"].as_array().unwrap();
+    assert!(!dav_iters.is_empty());
+    let first_call = &dav_iters[0]["calls"][0];
+    let first_h_cols = first_call["h_columns"].as_u64().unwrap() as usize;
+    let first_dav_iters = first_call["davidson_iterations"].as_u64().unwrap() as usize;
+    let init_cols = (2 * nbands_fd).min(n_mixed).max(nbands_fd);
+    assert!(
+        first_h_cols >= init_cols,
+        "cold-start Davidson h_columns ({first_h_cols}) must include at least initial basis ({init_cols})"
+    );
+    if first_dav_iters > 1 {
+        assert!(
+            first_h_cols > init_cols,
+            "multi-iteration Davidson h_columns ({first_h_cols}) must exceed initial basis ({init_cols})"
+        );
+    }
+    for row in dav_iters {
+        let call = &row["calls"][0];
+        assert!(call["h_columns"].as_u64().unwrap() >= nbands_fd as u64);
+    }
+    let dav_ver_calls = j_dav["reference_scf"]["verification_calls"]
+        .as_array()
+        .unwrap();
+    assert_eq!(dav_ver_calls.len(), 1);
+    assert!(dav_ver_calls[0]["h_columns"].as_u64().unwrap() >= nbands_fd as u64);
 
     fs::remove_dir_all(&root).unwrap();
 }

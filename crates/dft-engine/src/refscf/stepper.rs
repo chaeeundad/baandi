@@ -45,6 +45,7 @@ pub struct StepReport {
     pub safe_point: bool,
     /// Always-on, observational warning at an ordinary map boundary.
     pub stall: Option<super::stall::Diagnostic>,
+    pub near_gap: [Option<super::stall::NearGap>; 2],
 }
 
 impl StepReport {
@@ -68,6 +69,7 @@ impl StepReport {
             reused: false,
             safe_point: false,
             stall: None,
+            near_gap: [None; 2],
         }
     }
 }

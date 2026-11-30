@@ -1,0 +1,22 @@
+[structure]
+name = "GeTe R3m (rhombohedral, 2 atoms)"
+lattice_unit = "angstrom"
+lattice = [[2.1105, 1.2185, 3.5580], [-2.1105, 1.2185, 3.5580], [0.0, -2.4370, 3.5580]]
+coordinates = "fractional"
+atoms = """
+Ge  0.0     0.0     0.0
+Te  0.4762  0.4762  0.4762
+"""
+[pseudopotentials]
+Ge = "<UPF path>"
+Te = "<UPF path>"
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [6, 6, 6]
+kshift = [0, 0, 0]
+[xc]
+functional = "pbe"
+[symmetry]
+mode = "auto"
+[scf]
+threads = 1

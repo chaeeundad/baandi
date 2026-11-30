@@ -1,0 +1,23 @@
+[structure]
+name = "Au fcc metal"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.04, 2.04], [2.04, 0.0, 2.04], [2.04, 2.04, 0.0]]
+coordinates = "fractional"
+atoms = """
+Au  0.0  0.0  0.0
+"""
+[pseudopotentials]
+Au = "<UPF path>"
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+[xc]
+functional = "pbe"
+[symmetry]
+mode = "auto"
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.2
+[scf]
+threads = 1

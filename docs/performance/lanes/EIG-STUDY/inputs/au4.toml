@@ -1,0 +1,26 @@
+[structure]
+name = "Au fcc conventional 4 atoms"
+lattice_unit = "angstrom"
+lattice = [[4.08, 0.0, 0.0], [0.0, 4.08, 0.0], [0.0, 0.0, 4.08]]
+coordinates = "fractional"
+atoms = """
+Au  0.0  0.0  0.0
+Au  0.0  0.5  0.5
+Au  0.5  0.0  0.5
+Au  0.5  0.5  0.0
+"""
+[pseudopotentials]
+Au = "<UPF path>"
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [4, 4, 4]
+kshift = [0.5, 0.5, 0.5]
+[xc]
+functional = "pbe"
+[symmetry]
+mode = "auto"
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.2
+[scf]
+threads = 1

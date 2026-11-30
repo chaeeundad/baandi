@@ -39,6 +39,12 @@ BAANDI is GPL-3.0-or-later (`LICENSE`, `NOTICE`; versions up to `6283525e` were 
 - Agent-authored commits must not add a `Signed-off-by` line for a human without that human's explicit authorization for that change; the owner decides how agent commits are signed off. Decision 2026-11-30 (option A): agent commits carry no `Signed-off-by`; they reach `main` only through a PR, and since 2026-11-30 (owner decision) only the owner merges PRs into `main`; agents open PRs, report gate results and never merge, and a future automatic DCO check exempts the agent identities. Never rewrite history to add sign-offs.
 - Do not change license files, `NOTICE`, `CONTRIBUTING.md` or license fields without a user decision; keep third-party notices and historical records as they are.
 
+## Attribution for agent-authored GitHub work (user rule, 2026-11-30)
+- Every new GitHub issue and pull request must state `Written by: <agent name> (<tool and role>)` in its body. Add `Owner: <agent or person>` when someone else owns the follow-up. Use the actual agent or session label, not just the shared GitHub account. List all materially contributing agents and their roles when relevant.
+- Every agent-authored commit must include an `Agent-Author: <agent name> (<tool and role>)` trailer in its commit message. Use one trailer per actual author when several agents wrote the change. If another agent or a person publishes the commit on their behalf, credit the actual author rather than the publisher.
+- The publisher checks attribution before posting or committing, and preserves it when amending, rebasing, or squashing. A squash that combines agent work must carry the contributing `Agent-Author:` trailers. Delegated handoffs must identify the authors so the publisher can do this accurately.
+- These fields record provenance, not GitHub account identity, approval, Git authorship metadata, or a DCO `Signed-off-by`. Do not add human sign-offs, infer an unknown author, or rewrite history to backfill attribution.
+
 ## Language
 All agent-facing artifacts (docs, tickets, reports, code comments, commit messages) are in English.
 

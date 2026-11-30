@@ -5242,3 +5242,66 @@ and Au4 4x4x4 FD (PseudoDojo PBE 40 Ry, 0.2 eV); all converged and verified.
 | EIG-5 | `BAANDI_K_KEPT_SLABS=on` on GeTe (GK17 switch) | observation, dev08 A/B still pending | Kept-update time outside the solve clock 1.61-1.80 -> 0.92 s, engine 8.45-8.53 -> 7.74 s, energy identical to all printed digits (-192.29126300514946 Ha), H columns 7233 in all arms, retained slabs 454 MB at one rank (all 32 k) | First size evidence for GK17: about 8-10 % of a many-k insulator run on the Mac; memory is the cost |
 | EIG-6 | `BAANDI_REFSCF_RMM=on` on Si64 (P3r switch) | observation, consistent with P3r | Wall 22.0 -> 26.2 s, maps 13 -> 14, ordinary H 3460 -> 5524, verification attempts 2 -> 3 (777 -> 1636 H), dE 1.8e-11 Ha | RMM per map needs about 5n H columns against Davidson's 1.6-1.8n; it can only win when dense/H per map exceeds about 3.6 (Mac Si64 0.85, dev08 si128 about 0.5 from P3i) |
 | EIG-7 | Capacity flop model (2n / 2.5n / 3n / 4n) on the measured active sequences | model, negative | Dense GEMM flops Si64 384 / 383 / 430 / 436 GFLOP, Si128 3671 / 3655 / 3997 / 4016; restarts 16 -> 0 | Avoiding the post-iteration-1 restart by more capacity is paid back by larger borders, corrections and returns; does not reopen A08/A13/P31A |
+
+## C3-CRPA-REUSE (2026-11-30): retain projection NSCF and gather once
+
+Issue #43, base `7225f1f3`. Atomic projection returns an opaque, in-process
+`SubspaceBands` alongside its existing result. The CLI passes the same ground
+state, Hamiltonian and communicator into cRPA, which consumes the certified
+bands and full eigenvectors already gathered for projection. Solver, tolerance,
+mesh, communicator rank/size, band count, basis and reference eigenvalue bits are
+checked. This is not a persistent cache: the API requires the same Hamiltonian
+and density; arbitrary foreign ground states are not validated by a cache key.
+Standalone and Wannier-import cRPA keep their NSCF solve, but gather each k once
+before q iteration. Tensor arithmetic, pair/block assignment and reduction order
+are unchanged. The default CLI uses reuse; the public `crpa`/`crpa_with` entry
+points remain the fresh-NSCF reference route.
+
+Structural work count (derived from loop bounds, not a profiler measurement):
+for a full mesh with N points, projection + response previously invoked the
+eigenvector gather `N + (2*N*N-N) = 2*N*N` times, now N. Each gather has two
+`allgatherv_f64` calls (row indices and coefficients). At N=27 this is 1458 -> 27
+gathers; at N=64, 8192 -> 64. The two dense NSCF sweeps become one on the atomic
+route. Dense NSCF is still replicated on ranks; the per-pair agreement and
+chi0 distribution are unchanged. No real-MPI scaling claim follows from these
+counts or from the simulated-communicator tests.
+
+Tradeoff: full gathered vectors stay resident through response, with payload
+`16 * bands * sum_k(N_pw(k))` bytes per channel/rank, in addition to the local
+NSCF vectors. Projection already materialized this array; previously response
+held at most a pair at once. The CLI drops the retained bands before output
+serialization. This is a payload formula, not an RSS measurement.
+
+Mac observations (one pair, dev profile: workspace opt-level 1, dependencies 2,
+one SCF thread, no concurrent task-owned Mac build/run):
+
+| Case | Original wall (s) | Reuse wall (s) | Output identity |
+|---|---:|---:|---|
+| Si sp3 smoke, 12 Ry, SCF 2^3, NSCF 3^3, 24 bands, frequency grid 6 | 12.562288167 | 11.797921750 | All 6 JSON/CSV files byte-identical |
+| SrVO3 t2g, 40 Ry, SCF/NSCF 3^3, 60 bands, FD 0.0025 Ha, static | 255.232517167 | 188.707349083 | All 5 JSON/CSV files byte-identical |
+
+All four commands exited 0. Static averaged U: Si 0.22942602695091827 Ha;
+SrVO3 0.13695061142361153 Ha; differences exactly 0 Ha. These are internal
+regression comparisons, not new independent physics validation. The time
+reductions (6.1 % and 26.1 %) are observations, not a dev08 acceptance claim.
+Inputs (PP paths scrubbed), UPF/binary/source/output SHA-256 values and exact
+walls: [C3 evidence](../../tests/reference/response/crpa/c3-reuse-2026-11-30.json).
+Raw commands/output are in `rust-dft-codex/target/c3-observations/`.
+The skew-cell synthetic regression covers fixed/FD occupations, two frequencies,
+and simulated 1/2 ranks, with exact V/U bits and identical q diagnostics; a
+mismatched tolerance is rejected. Local test exit 0 (1.31 s), CLI all-target
+clippy exit 0. Initial dev08 `scripts/check.sh full` exited 1 (1227 passed,
+2 failed, 249 ignored): the Mac patch tar included four AppleDouble `._*.rs`
+metadata files, so two source scanners rejected non-UTF-8 bytes. Those four
+generated files were removed after verifying their AppleDouble magic; Rust
+source hashes were unchanged. The clean-transfer full-gate rerun is recorded
+below.
+
+Clean dev08 `scripts/check.sh full`: **exit 0**, all six gates PASS, 154 test
+binaries, **1229 passed, 0 failed, 249 ignored**, 411 s wall (387 s tests).
+Rust 1.99.1; source hashes match the evidence file. Logs and baseline/candidate
+release binaries: `/scr/mino/rustdft/codex-c3-7225f1f3-20261130/`.
+
+Lesson: retaining certified data removes both a repeated EVD and redundant
+communication without changing the response arithmetic. It does not parallelize
+the remaining EVD or solve the finer-grained response synchronization problem.

@@ -386,6 +386,14 @@ QE keeps rotations that do not map a non-cubic explicit FFT grid onto itself (Cl
 
 dev08 SrVO3 quick (60 Ry, 60 bands, 4x4x4): np 8 3872 s vs 1 process x 8 threads 1677 s. Mac, reduced SrVO3 (40 Ry, n_pw 1614-1647, 60 bands, 3x3x3 subspace mesh): `scf.threads = 1` 190.6 s, `= 8` 191.9 s (the cRPA path is single-threaded after the SCF: sequential faer EVD, one static frequency per chi0 accumulator thread, sequential GEMM and pair FFTs); about 115 s of it is the two dense NSCF sweeps (`subspace` and again in `crpa`, `tridiag_fused_op` + back-transform GEMM), the rest the pair FFTs/chi0. Eight concurrent single-thread copies: 263-265 s each (1.39x, shared memory bandwidth at n ~ 1600; BLAS2 tridiagonalization is bandwidth-bound and grows worse at n ~ 3000, 144 MB per H). Likely np 8 cause: the dense NSCF is replicated on every rank (every rank assembles H_k and runs the full EVD for every k, twice), so ranks add only contention there; the response work per (q, k) is 1 pair unit + ~2 chi0 blocks dealt over 8 ranks with an `agree` collective and two eigenvector allgathers per (q, k) (8128 allgathers of ~2.9 MB at 64 k), so at most 3 ranks work between synchronizations and each block rank redoes the left-orbital FFTs. Ideas, untried: (1) reuse the subspace NSCF bands in crpa (BandStore) instead of re-solving (halves the dominant part in every mode); (2) deal the dense NSCF k points over ranks and broadcast/gather the vectors; (3) a threaded EVD (faer `Par::rayon`) for the threads lane; (4) gather each k's eigenvectors once outside the q loop and deal (q, k) units without a per-unit collective.
 
+C3 update (2026-11-30, issue #43, ledger C3-CRPA-REUSE): implemented (1) as an
+opaque in-process NSCF handoff (not BandStore) and the gather-once portion of
+(4). Mac Si/SrVO3 JSON and CSV outputs are byte-identical; single-pair dev-profile
+walls 12.562 -> 11.798 s and 255.233 -> 188.707 s, observations only. Still untried:
+dense k distribution (2), threaded EVD (3), and removing per-pair collectives /
+coarser response scheduling in (4). The full gathered vector array now remains
+resident during response; no real-MPI scaling or RSS improvement is claimed.
+
 ## After EIG-STUDY (2026-11-30; ledger EIG-1..EIG-7, study docs/research/eigensolver-acceleration.md)
 Ranked; bounds are Mac observations or estimates (E), dev08 decides. Not recommended now (reasons in the study,
 section 3.2): locking, larger capacity, RMM hand-off, ChFSI across maps, PPCG/LOBPCG, fp32 H without a faster fused

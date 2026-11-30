@@ -382,5 +382,13 @@
     "result": "pass",
     "detail": "Codex ran scripts/check.sh dft-response and scripts/check.sh on dev08 (192.168.0.228), both exit 0; all build/test/fmt/clippy/production gates pass. Crate: 49 passed, 0 failed, 5 ignored. Full: 152 binaries, 1217 passed, 0 failed, 249 ignored. Diagonal/rotated dielectric ratios 1e3/1e4 reject within 0.000116 s. Rust 1.99.1; offline dependencies; isolated /scr/mino/rustdft/codex-c1-a43d36eb-20261130. Archive SHA-256 0e770e8365e806851f598450f805fad5ec20783c820bd5e488122fa645cf503e. No high-anisotropy numerical result is claimed; this is the hard-cap fallback, awaiting PR review.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "T-C3-DEV08",
+    "check": "C3 in-process cRPA NSCF reuse and gather-once regression",
+    "phase": "C3",
+    "result": "pass",
+    "detail": "dev08 scripts/check.sh full exit 0: 154 binaries, 1229 passed, 0 failed, 249 ignored, all six gates PASS, 411 s wall. Initial gate exit 1 from four AppleDouble metadata files in the transfer; removed and full gate rerun. Mac original/reuse: all 11 Si/SrVO3 output files byte-identical; static U differences 0 Ha. Single-pair dev-profile observations: Si 12.562 -> 11.798 s, SrVO3 255.233 -> 188.707 s, not dev08 performance acceptance. Fixed/FD synthetic, simulated 1/2 ranks bit-identical. Evidence: tests/reference/response/crpa/c3-reuse-2026-11-30.json. No real-MPI scaling claim.",
+    "date": "2026-11-30"
   }
 ]

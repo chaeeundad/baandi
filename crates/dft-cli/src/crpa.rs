@@ -26,11 +26,11 @@ use dft_engine::{
     response::{
         crpa::{
             ConstraintScheme as Scheme, CrpaFrequencies, CrpaOptions, CrpaResult, Q0 as Q0Scheme,
-            TensorReductions as Reductions, crpa, element,
+            TensorReductions as Reductions, crpa, crpa_reusing_bands, element,
         },
         subspace::{
-            BandWindow, CorrelatedSubspace, ReferenceKind, SubspaceOccupations, SubspaceOptions,
-            SubspaceResult, subspace,
+            BandWindow, CorrelatedSubspace, ReferenceKind, SubspaceBands, SubspaceOccupations,
+            SubspaceOptions, SubspaceResult, subspace_with_bands,
         },
     },
 };
@@ -235,6 +235,7 @@ fn iw_csv(r: &CrpaResult) -> String {
 /// The subspace a crpa run consumes, from either method, with what the
 /// record needs from it.
 struct Built {
+    bands: Option<SubspaceBands>,
     handoff: CorrelatedSubspace,
     fingerprint: String,
     eigenvalues: Vec<Vec<f64>>,
@@ -410,6 +411,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             })
             .collect();
         let built = Built {
+            bands: None,
             import_check: Some(plan.check_json(&res)),
             handoff,
             fingerprint,
@@ -446,7 +448,8 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             .singular_tolerance
             .unwrap_or(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE);
         sopts.occupations = occupations;
-        let sres = subspace(start(), &scf.density, &sopts).map_err(|e| err(4, e))?;
+        let (sres, retained_bands) =
+            subspace_with_bands(start(), &scf.density, &sopts).map_err(|e| err(4, e))?;
         let fingerprint = projector_fingerprint(&ctx, &sres, window);
         let handoff = sres
             .correlated_subspace(fingerprint.clone())
@@ -469,6 +472,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             })
             .collect();
         let built = Built {
+            bands: Some(retained_bands),
             handoff,
             fingerprint,
             eigenvalues: sres.channels[0].eigenvalues.clone(),
@@ -482,6 +486,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         (scf, built, solver, eigen_tolerance)
     };
     let Built {
+        bands: retained_bands,
         handoff,
         fingerprint,
         eigenvalues,
@@ -510,8 +515,14 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     // Fermi-Dirac width of the subspace occupations (degenerate limit of
     // near-degenerate pairs; ADR 0063 amendment 2026-11-30).
     copts.fermi_dirac_theta_hartree = ctx.smearing_ha;
-    let res =
-        crpa(start(), &scf.density, &copts, &handoff, Some(&eigenvalues)).map_err(|e| err(4, e))?;
+    let res = match retained_bands.as_ref() {
+        Some(bands) => {
+            crpa_reusing_bands(start(), &scf.density, &copts, &handoff, &eigenvalues, bands)
+        }
+        None => crpa(start(), &scf.density, &copts, &handoff, Some(&eigenvalues)),
+    }
+    .map_err(|e| err(4, e))?;
+    drop(retained_bands);
 
     if dft_cli::parallel::rank() > 0 {
         return Ok(());

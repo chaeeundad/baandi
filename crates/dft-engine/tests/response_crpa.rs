@@ -100,6 +100,78 @@ fn selector(orbitals: &[&str]) -> Vec<ProjectionSelector> {
     }]
 }
 
+#[test]
+fn retained_projection_bands_are_bit_identical_for_fixed_and_fd_on_serial_and_mpi() {
+    use dft_engine::response::crpa::crpa_reusing_bands_with;
+    use dft_engine::response::subspace::subspace_with_bands_on;
+    let fx = Fixture {
+        sys: build_system(),
+    };
+    for finite in [false, true] {
+        for ranks in [1, 2] {
+            dft_mpi::simulate(ranks, |comm| {
+                let potentials = [SpeciesPotential {
+                    label: "Xx",
+                    potential: &fx.sys.p,
+                }];
+                let density = std::slice::from_ref(&fx.sys.density);
+                let mut so = SubspaceOptions::new([2, 2, 2], selector(&["s"]));
+                so.bands = Some(12);
+                so.window = BandWindow::BandRange { first: 0, last: 0 };
+                if finite {
+                    so.occupations = SubspaceOccupations::FermiDirac { theta_ha: 0.05 };
+                }
+                let (projection, bands) =
+                    subspace_with_bands_on(fx.input(&potentials), density, &so, comm).unwrap();
+                let sub = projection
+                    .correlated_subspace("retained-bands-test".into())
+                    .unwrap();
+                let eig = &projection.channels[0].eigenvalues;
+                let mut opts = CrpaOptions::new(2.0);
+                opts.band_block = 5;
+                opts.frequencies = CrpaFrequencies::Grid {
+                    points: 2,
+                    omega0_hartree: None,
+                };
+                let fresh = fx.crpa(&opts, &sub, eig, comm).unwrap();
+                let kept = crpa_reusing_bands_with(
+                    fx.input(&potentials),
+                    density,
+                    &opts,
+                    &sub,
+                    eig,
+                    &bands,
+                    comm,
+                )
+                .unwrap();
+                assert_eq!(bits(&fresh.v), bits(&kept.v));
+                assert_eq!(fresh.u.len(), kept.u.len());
+                for (a, b) in fresh.u.iter().zip(&kept.u) {
+                    assert_eq!(bits(a), bits(b));
+                }
+                assert_eq!(fresh.q_points, kept.q_points);
+                assert_eq!(fresh.bare_heads, kept.bare_heads);
+                assert_eq!(fresh.frequencies, kept.frequencies);
+                opts.eigen_tolerance *= 2.;
+                assert!(
+                    crpa_reusing_bands_with(
+                        fx.input(&potentials),
+                        density,
+                        &opts,
+                        &sub,
+                        eig,
+                        &bands,
+                        comm
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("incompatible")
+                );
+            });
+        }
+    }
+}
+
 struct Fixture {
     sys: System,
 }

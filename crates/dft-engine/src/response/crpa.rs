@@ -8,7 +8,8 @@
 //!
 //! Pipeline: the [`CorrelatedSubspace`] handoff (R4A, any method) defines the
 //! full Gamma-centred mesh, the windows, gauges `U(k)`, weights `p_mk` and
-//! occupations; the NSCF is re-run here with the subspace's band count on the
+//! occupations; callers can retain and reuse the projection NSCF in-process.
+//! Without that handoff the NSCF is re-run with the subspace's band count on the
 //! same mesh and its eigenvalues are checked bit for bit against the
 //! subspace's (the gauge applies to the same Bloch vectors; the dense solver
 //! is deterministic). For every q of the full mesh (weight 1/N_q, no q
@@ -23,7 +24,7 @@
 //! block) of chi0 are dealt round robin with one counter; per q both are
 //! reduced by `tree_sum_f64`; the contraction runs replicated on identical
 //! bits. One rank is bit-identical to the threads-only run.
-use super::{agree, gather, invalid, numerical};
+use super::{agree, gather, invalid, numerical, subspace::SubspaceBands};
 use crate::{
     model::ScfError,
     refscf::nscf::{BandOptions, BandSolver, NoStore, nscf_bands_with},
@@ -379,6 +380,81 @@ pub fn crpa_with<K: Collective>(
     reference_eigenvalues: Option<&[Vec<f64>]>,
     comm: &K,
 ) -> Result<CrpaResult, ScfError> {
+    crpa_impl(
+        input,
+        density,
+        options,
+        subspace,
+        reference_eigenvalues,
+        comm,
+        None,
+    )
+}
+
+/// Use the exact bands retained by atomic subspace projection. The Hamiltonian,
+/// density and communicator must be the same as in that projection. This is an
+/// in-process handoff, not a cache accepting persisted or foreign orbitals.
+pub fn crpa_reusing_bands(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    options: &CrpaOptions,
+    subspace: &CorrelatedSubspace,
+    reference_eigenvalues: &[Vec<f64>],
+    bands: &SubspaceBands,
+) -> Result<CrpaResult, ScfError> {
+    if let Some(comm) = crate::parallel::SharedComm::active() {
+        crpa_reusing_bands_with(
+            input,
+            density,
+            options,
+            subspace,
+            reference_eigenvalues,
+            bands,
+            &comm,
+        )
+    } else {
+        crpa_reusing_bands_with(
+            input,
+            density,
+            options,
+            subspace,
+            reference_eigenvalues,
+            bands,
+            &crate::refscf::metric::Serial,
+        )
+    }
+}
+
+/// Collective counterpart of [`crpa_reusing_bands`].
+pub fn crpa_reusing_bands_with<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    options: &CrpaOptions,
+    subspace: &CorrelatedSubspace,
+    reference_eigenvalues: &[Vec<f64>],
+    bands: &SubspaceBands,
+    comm: &K,
+) -> Result<CrpaResult, ScfError> {
+    crpa_impl(
+        input,
+        density,
+        options,
+        subspace,
+        Some(reference_eigenvalues),
+        comm,
+        Some(bands),
+    )
+}
+
+fn crpa_impl<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    options: &CrpaOptions,
+    subspace: &CorrelatedSubspace,
+    reference_eigenvalues: Option<&[Vec<f64>]>,
+    comm: &K,
+    reused: Option<&SubspaceBands>,
+) -> Result<CrpaResult, ScfError> {
     let cutoff = input.options.cutoff_hartree;
     let chi = options.ecut_chi_hartree;
     // Default bare sphere: the density sphere 4 E_cut, clipped to the
@@ -440,7 +516,32 @@ pub fn crpa_with<K: Collective>(
     let threads = input.options.threads.max(1);
     let (atoms, potentials) = (input.atoms, input.potentials);
     let band_options = BandOptions::new(bands, options.eigen_tolerance, options.solver);
-    let nscf = nscf_bands_with(input, density, &points, band_options, comm, &mut NoStore)?;
+    let fresh_nscf;
+    let nscf = if let Some(kept) = reused {
+        let n = &kept.nscf;
+        if kept.rank != comm.rank()
+            || kept.ranks != comm.size()
+            || n.solver != options.solver
+            || n.tolerance_hartree.to_bits() != options.eigen_tolerance.to_bits()
+            || n.channels.len() != 1
+            || n.channels[0].len() != nk
+            || n.bases.len() != nk
+            || n.points.len() != nk
+            || n.channels[0].iter().any(|b| b.eigenvalues.len() != bands)
+            || n.points
+                .iter()
+                .zip(&points)
+                .any(|(a, b)| a.fractional != b.fractional || a.weight != b.weight)
+        {
+            return Err(invalid(
+                "crpa: retained subspace bands have incompatible solver, tolerance, mesh, band count or communicator",
+            ));
+        }
+        n
+    } else {
+        fresh_nscf = nscf_bands_with(input, density, &points, band_options, comm, &mut NoStore)?;
+        &fresh_nscf
+    };
     let spectra = &nscf.channels[0];
     if let Some(reference) = reference_eigenvalues
         && (reference.len() != nk
@@ -735,6 +836,19 @@ pub fn crpa_with<K: Collective>(
     let mut delta_scratch = Vec::new();
     let mut limit_columns = Vec::new();
     let mut slope_scratch = Vec::new();
+    // All ranks enter these gathers in k order, once, before q work is dealt.
+    // Atomic projection already gathered exactly these vectors for its gauge.
+    let fresh_full;
+    let full = if let Some(kept) = reused {
+        &kept.full_eigenvectors[0]
+    } else {
+        fresh_full = spectra
+            .iter()
+            .zip(&kdata)
+            .map(|(s, k)| gather(comm, s, k.miller.len()))
+            .collect::<Result<Vec<_>, _>>()?;
+        &fresh_full
+    };
     for (qi, qp) in points.iter().enumerate() {
         let q_mesh = mesh_index(mesh, qp.fractional)?;
         let optical = q_mesh == [0; 3];
@@ -778,12 +892,8 @@ pub fn crpa_with<K: Collective>(
                     "crpa: the FFT grid cannot hold the pair products without aliasing (lower ecut_bare_ha)",
                 ));
             }
-            let full_left = gather(comm, &spectra[k], left.miller.len())?;
-            let full_right = if kq == k {
-                None
-            } else {
-                Some(gather(comm, &spectra[kq], right.miller.len())?)
-            };
+            let full_left = &full[k];
+            let full_right = &full[kq];
             let right_list: Vec<usize> = (m_right[kq]..right_end[kq]).collect();
             let blocks: Vec<std::ops::Range<usize>> = right_list
                 .chunks(options.band_block)
@@ -800,12 +910,12 @@ pub fn crpa_with<K: Collective>(
             let local = (|| -> Result<(), ScfError> {
                 let lo = KOrbitals {
                     miller: &left.miller,
-                    coefficients: &full_left,
+                    coefficients: full_left,
                     energies: &spectra[k].eigenvalues,
                 };
                 let ro = KOrbitals {
                     miller: &right.miller,
-                    coefficients: full_right.as_ref().unwrap_or(&full_left),
+                    coefficients: full_right,
                     energies: &spectra[kq].eigenvalues,
                 };
                 if pair_unit % comm.size() == comm.rank() {

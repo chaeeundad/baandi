@@ -1,0 +1,232 @@
+[
+  {
+    "case": "si8",
+    "baseline": {
+      "energy_ha": -31.32177656322533,
+      "energy_bits": "c03f525ff2e7ac0d",
+      "density_sha256": "0df23a99ffa8f558007e93b64df3c9e4034de3f881ed846c30ba7ac6d9ce937f",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 5.432034591864794e-10,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 482,
+      "verification_h_columns": 169,
+      "total_scf_h_columns": 651,
+      "first_map_h_columns": 64,
+      "first_map_call_h_columns": [
+        64
+      ],
+      "first_iteration_redos": 0,
+      "davidson_steps": 51
+    },
+    "redo": {
+      "energy_ha": -31.32177656322533,
+      "energy_bits": "c03f525ff2e7ac0d",
+      "density_sha256": "0df23a99ffa8f558007e93b64df3c9e4034de3f881ed846c30ba7ac6d9ce937f",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 5.432034591864794e-10,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 482,
+      "verification_h_columns": 169,
+      "total_scf_h_columns": 651,
+      "first_map_h_columns": 64,
+      "first_map_call_h_columns": [
+        64
+      ],
+      "first_iteration_redos": 0,
+      "davidson_steps": 51
+    },
+    "delta_energy_ha": 0.0,
+    "max_density_delta_electrons_per_bohr3": 0.0,
+    "exact_identity": true
+  },
+  {
+    "case": "si8-strict",
+    "baseline": {
+      "energy_ha": -31.321776563289426,
+      "energy_bits": "c03f525ff2e7f286",
+      "density_sha256": "4803a8544c158b70afbaf747d9cc71695232d13e69aeaa9063affb5784da5677",
+      "scf_iterations": 10,
+      "converged": true,
+      "verified": null,
+      "last_certificate_error_ha": null,
+      "driver": "strict_oracle",
+      "gamma_real_used": true,
+      "ordinary_h_columns": null,
+      "verification_h_columns": null,
+      "total_scf_h_columns": null,
+      "first_map_h_columns": null,
+      "first_map_call_h_columns": [],
+      "first_iteration_redos": null,
+      "davidson_steps": null
+    },
+    "redo": {
+      "energy_ha": -31.321776563289426,
+      "energy_bits": "c03f525ff2e7f286",
+      "density_sha256": "4803a8544c158b70afbaf747d9cc71695232d13e69aeaa9063affb5784da5677",
+      "scf_iterations": 10,
+      "converged": true,
+      "verified": null,
+      "last_certificate_error_ha": null,
+      "driver": "strict_oracle",
+      "gamma_real_used": true,
+      "ordinary_h_columns": null,
+      "verification_h_columns": null,
+      "total_scf_h_columns": null,
+      "first_map_h_columns": null,
+      "first_map_call_h_columns": [],
+      "first_iteration_redos": null,
+      "davidson_steps": null
+    },
+    "delta_energy_ha": 0.0,
+    "max_density_delta_electrons_per_bohr3": 0.0,
+    "exact_identity": true
+  },
+  {
+    "case": "si32",
+    "baseline": {
+      "energy_ha": -126.70343205003184,
+      "energy_bits": "c05fad0507dc7614",
+      "density_sha256": "c89f9b4d0abe9f0d6cf83c7fbdf16e20e9abc1b29042168f599c98805e90246e",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 1.625078266363465e-09,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 1809,
+      "verification_h_columns": 393,
+      "total_scf_h_columns": 2202,
+      "first_map_h_columns": 343,
+      "first_map_call_h_columns": [
+        204,
+        139
+      ],
+      "first_iteration_redos": 1,
+      "davidson_steps": 53
+    },
+    "redo": {
+      "energy_ha": -126.70343205003215,
+      "energy_bits": "c05fad0507dc762a",
+      "density_sha256": "03f7fd2045d7e05afe324c03d46447039cf8e6a666db90cb1184a2c1a8daa441",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 1.625078265046564e-09,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 1741,
+      "verification_h_columns": 394,
+      "total_scf_h_columns": 2135,
+      "first_map_h_columns": 275,
+      "first_map_call_h_columns": [
+        204,
+        71
+      ],
+      "first_iteration_redos": 1,
+      "davidson_steps": 53
+    },
+    "delta_energy_ha": -3.126388037344441e-13,
+    "max_density_delta_electrons_per_bohr3": 2.498001805406602e-16,
+    "exact_identity": false
+  },
+  {
+    "case": "si64",
+    "baseline": {
+      "energy_ha": -253.37816772116543,
+      "energy_bits": "c06fac19f33159de",
+      "density_sha256": "9cd7107615e5e0515a8b62e964a7e5639d0208156b468dafd775abe6eb5bd2cc",
+      "scf_iterations": 13,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 2.09131416971548e-09,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 3460,
+      "verification_h_columns": 777,
+      "total_scf_h_columns": 4237,
+      "first_map_h_columns": 663,
+      "first_map_call_h_columns": [
+        396,
+        267
+      ],
+      "first_iteration_redos": 1,
+      "davidson_steps": 70
+    },
+    "redo": {
+      "energy_ha": -253.37816772116514,
+      "energy_bits": "c06fac19f33159d4",
+      "density_sha256": "34cddb84df649c32ec05cbcd44c1d88d460e27c1788dfd1ad4ff8c82813e26b2",
+      "scf_iterations": 13,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 2.091314170403097e-09,
+      "driver": "reference",
+      "gamma_real_used": true,
+      "ordinary_h_columns": 3328,
+      "verification_h_columns": 777,
+      "total_scf_h_columns": 4105,
+      "first_map_h_columns": 531,
+      "first_map_call_h_columns": [
+        396,
+        135
+      ],
+      "first_iteration_redos": 1,
+      "davidson_steps": 70
+    },
+    "delta_energy_ha": 2.8421709430404007e-13,
+    "max_density_delta_electrons_per_bohr3": 2.7755575615628914e-16,
+    "exact_identity": false
+  },
+  {
+    "case": "si8-complex",
+    "baseline": {
+      "energy_ha": -31.321776563225406,
+      "energy_bits": "c03f525ff2e7ac22",
+      "density_sha256": "7c88029f27976bb5fdf4db40a104883d18e177b86eac0151a07ba961b1ec92de",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 5.432034579077683e-10,
+      "driver": "reference",
+      "gamma_real_used": false,
+      "ordinary_h_columns": 462,
+      "verification_h_columns": 169,
+      "total_scf_h_columns": 631,
+      "first_map_h_columns": 44,
+      "first_map_call_h_columns": [
+        44
+      ],
+      "first_iteration_redos": 0,
+      "davidson_steps": 51
+    },
+    "redo": {
+      "energy_ha": -31.321776563225406,
+      "energy_bits": "c03f525ff2e7ac22",
+      "density_sha256": "7c88029f27976bb5fdf4db40a104883d18e177b86eac0151a07ba961b1ec92de",
+      "scf_iterations": 14,
+      "converged": true,
+      "verified": true,
+      "last_certificate_error_ha": 5.432034579077683e-10,
+      "driver": "reference",
+      "gamma_real_used": false,
+      "ordinary_h_columns": 462,
+      "verification_h_columns": 169,
+      "total_scf_h_columns": 631,
+      "first_map_h_columns": 44,
+      "first_map_call_h_columns": [
+        44
+      ],
+      "first_iteration_redos": 0,
+      "davidson_steps": 51
+    },
+    "delta_energy_ha": 0.0,
+    "max_density_delta_electrons_per_bohr3": 0.0,
+    "exact_identity": true
+  }
+]

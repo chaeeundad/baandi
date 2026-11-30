@@ -229,6 +229,11 @@ Options:
   orthonormalized ("projected Wannier", no gauge optimization). Cheap,
   deterministic, and the same object as the DFT+U ortho-atomic projector, so U
   and its consumer share one convention.
+  (Correction 2026-11-30, DFTU-DESIGN: the band-window Loewdin functions
+  equal the DFT+U ortho-atomic projector, which orthonormalizes the full AO
+  set in the whole plane-wave space, only for a complete window; they share
+  the trial-orbital definition, not the construction. Handoff rule:
+  `dftu-design.md` sections 3.4 and 9.2.)
 - (b) Maximally localized Wannier functions: projection as the initial gauge,
   then spread minimization. Implemented externally through the Wannier90 file
   interface (BAANDI writes `.win`, `.amn`, `.mmn`, `.eig`; Wannier90 3.x runs as

@@ -838,6 +838,7 @@ impl ScfSession {
                     },
                     setup_time: self.problem.setup_time,
                     total_time: start.elapsed() + self.problem.setup_time,
+                    mixed_basis: None,
                 },
             });
             return Ok(if certified {

@@ -127,6 +127,7 @@ fn l1(c: &Config, _: Mode, _: Command, _: &[&Pseudopotential]) -> bool {
         )
         && c.solvation.is_none()
         && c.embedding.is_none()
+        && c.mixed_basis.is_none()
         && !matches!(c.fixed_chemical_potential_ha(), Ok(Some(_)))
 }
 

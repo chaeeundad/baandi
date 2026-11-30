@@ -8,7 +8,7 @@
 
 *BAANDI* significa **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces.
 
-BAANDI es un motor Kohn–Sham DFT experimental y de código abierto. El solver actual usa ondas planas. El programa multiescala incluye solvatación implícita autoconsistente, DFT a potencial fijo (gran canónico), QM/MM electrostático, acoplamiento en rejilla 3D DFT-CES(2) y QM/MLIP sustractivo en main, un solver conjunto de ondas planas y orbitales atómicos planificado, e interfaces explícitas con herramientas especializadas.
+BAANDI es un motor Kohn–Sham DFT experimental y de código abierto. El solver predeterminado usa ondas planas. El programa multiescala incluye solvatación implícita autoconsistente, DFT a potencial fijo (gran canónico), QM/MM electrostático, acoplamiento en rejilla 3D DFT-CES(2) y QM/MLIP sustractivo en main, un solver conjunto opcional de ondas planas y orbitales atómicos, e interfaces explícitas con herramientas especializadas.
 
 Personas, scripts y agentes de IA pueden ejecutar, observar, controlar y verificar cálculos mediante interfaces tipadas. Consulte [lo que funciona hoy](#what-baandi-can-do-today) para distinguir entre los flujos de trabajo implementados y la investigación.
 
@@ -34,7 +34,7 @@ Ir más allá de la suposición de que basta con un único cálculo SCF convergi
 
 ### 3. Interfaces científicas listas para multiescala
 
-El [diseño de acoplamiento](docs/architecture/scientific-coupling.md) de BAANDI define cómo intercambiar estructuras, densidades, potenciales, energías y derivadas con otros métodos. La solvatación continua (ADR 0061), el DFT gran canónico a potencial fijo (ADR 0062), y el QM/MM electrostático, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo (ADR 0064) están en main; un solver conjunto de ondas planas y orbitales atómicos sigue siendo la siguiente línea de investigación. BAANDI está diseñado para trabajar con motores especializados de dinámica molecular, aprendizaje automático y continuo.
+El [diseño de acoplamiento](docs/architecture/scientific-coupling.md) de BAANDI define cómo intercambiar estructuras, densidades, potenciales, energías y derivadas con otros métodos. La solvatación continua (ADR 0061), el DFT gran canónico a potencial fijo (ADR 0062), y el QM/MM electrostático, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo (ADR 0064) están en main; el solver conjunto opcional de ondas planas y orbitales atómicos también está en main. BAANDI está diseñado para trabajar con motores especializados de dinámica molecular, aprendizaje automático y continuo.
 
 ### 4. Un entorno de ejecución observable, controlable y nativo para agentes
 
@@ -68,7 +68,7 @@ La implementación actual cubre:
 - Bloques de respuesta y de muchos cuerpos: NSCF con muchas bandas, matrices dieléctricas, energía de correlación ACFDT–RPA, subespacios de orbitales localizados, intercambio de archivos con Wannier90 y un RPA restringido (cRPA) experimental
 - Validación frente a Quantum ESPRESSO, Yambo y ABINIT (véanse los resultados más abajo), y demostraciones en Lean 4 de las identidades exactas en que se basan los modelos de solvatación, gran canónico y de embedding multiescala
 
-Implementado con límites documentados: Intel MKL opcional, bandas/DOS y salidas volumétricas estándar, espín/FD, fuerzas/tensiones, relajación, solvatación implícita, DFT gran canónico, embedding QM/MM / DFT-CES(2) y entorno de ejecución de referencia. Las líneas de investigación y diseño incluyen un solver mixto de ondas planas y orbitales atómicos (Track A), la exploración de estados electrónicos y los backends GPU.
+Implementado con límites documentados: Intel MKL opcional, bandas/DOS y salidas volumétricas estándar, espín/FD, fuerzas/tensiones, relajación, solvatación implícita, DFT gran canónico, embedding QM/MM / DFT-CES(2) entorno de ejecución de referencia y solver mixto opcional de ondas planas y orbitales atómicos (Track A). La exploración de estados electrónicos y los backends GPU siguen en investigación o diseño.
 
 Los flujos de trabajo admitidos actualmente y sus límites están indexados en docs/INDEX.md y en el ADR 0047; la evidencia fechada conserva la implementación que la produjo.
 
@@ -80,7 +80,7 @@ Trabajo reciente, 2026-11-26 a 2026-11-30 (detalles en las tablas de abajo y en 
 
 - **RPA y cRPA.** El NSCF con muchas bandas (R1, [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md)), las matrices dieléctricas (R2, [ADR 0054](docs/decisions/0054-response-chi0-conventions.md)) y la energía de correlación ACFDT–RPA (R3, [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md)) están aceptados tras ejecuciones reales de Quantum ESPRESSO, Yambo y ABINIT en dev08 (resultados más abajo). La etapa R4 añade `baandi subspace` (proyección sobre orbitales atómicos, [ADR 0059](docs/decisions/0059-subspace-atomic-projection.md)), `baandi wannier-export` (archivos de Wannier90 e importación del gauge, [ADR 0060](docs/decisions/0060-wannier90-file-interface.md)) y `baandi crpa` (slice 1 del RPA restringido con una cabeza q = 0 de Madelung, [ADR 0063](docs/decisions/0063-crpa-conventions.md)); se admiten metales con ocupaciones de Fermi–Dirac. Las comparaciones de R4 con `projwfc.x` de QE, Wannier90 y RESPACK y las ejecuciones de SrVO3 siguen en curso, por lo que aún no existe ningún valor de cRPA externo.
 - **Relajación.** El criterio de parada iónico es la norma de la fuerza atómica y FIRE usa unidades de ASE ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)); el umbral SCF por defecto dentro de una relajación está ligado a la tolerancia de fuerza ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)); un L-BFGS precondicionado opcional, `method = "precon_lbfgs"` ([ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), Proposed), necesitó menos evaluaciones que BFGS en la mayoría de los casos de referencia de dev08 (véase la tabla de estado). La comprobación de simetría al inicio ya no rechaza los puntos de partida atómicos simétricos recortados.
-- **Solvatación implícita, DFT gran canónico y embedding QM/MM / DFT-CES(2) (Tracks B y C).** El programa de DFT extensible ([registro de decisiones](docs/research/extensible-dft/decision-log.md)) integró en main la solvatación implícita autoconsistente ([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29), el DFT gran canónico a potencial fijo ([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30), y el QM/MM electrostático periódico, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo ([ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md), 2026-11-30), cada uno con demostraciones en Lean 4 bajo `formal/` (80 enunciados con axiomas comprobados en total; [mapa de verificación formal](docs/research/extensible-dft/formal-verification-map.md)). A continuación sigue la base mixta de ondas planas y orbitales atómicos (Track A).
+- **Solvatación implícita, DFT gran canónico y embedding QM/MM / DFT-CES(2) (Tracks B y C).** El programa de DFT extensible ([registro de decisiones](docs/research/extensible-dft/decision-log.md)) integró en main la solvatación implícita autoconsistente ([ADR 0061](docs/decisions/0061-typed-electrostatics-and-solvation-seam.md), 2026-11-29), el DFT gran canónico a potencial fijo ([ADR 0062](docs/decisions/0062-grand-canonical-dft-seam.md), 2026-11-30), y el QM/MM electrostático periódico, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo ([ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md), 2026-11-30), cada uno con demostraciones en Lean 4 bajo `formal/` (80 enunciados con axiomas comprobados en total; [mapa de verificación formal](docs/research/extensible-dft/formal-verification-map.md)). El solver mixto opcional de ondas planas y orbitales atómicos (Track A) también está en main. Sus límites están en la hoja de ruta.
 - **Usabilidad.** Un único punto de entrada: `baandi` ejecuta el trabajo elegido por `[task]` en `input.toml`, escribe un flujo `progress.jsonl` y `baandi watch` muestra un trabajo en curso o terminado ([ADR 0053](docs/decisions/0053-single-entry-and-progress-stream.md), Proposed). Las entradas pueden usar una tabla compacta `[structure]` o directamente un archivo POSCAR o XYZ extendido. La dispersión DFT-D3 ([ADR 0048](docs/decisions/0048-dftd3-dispersion.md)) es una feature de compilación opcional.
 - **Velocidad y generalidad.** La ruta de referencia acelerada cubre ahora mallas de puntos k, espín y ejecuciones de Fermi–Dirac (pools de puntos k bajo MPI, reducción de k punto a punto con el grupo cristalino completo, fuerzas y tensiones más rápidas, un predictor de verificación activado por defecto); véase [docs/performance/](docs/performance/) y la tabla de estado para el efecto medido. Una campaña con Materials Project comparó 29 estructuras con Quantum ESPRESSO 7.6 (resultados más abajo).
 
@@ -157,7 +157,7 @@ Más información en [primeros pasos](docs/getting-started.md), [CLI](docs/cli.m
 <a id="what-baandi-can-do-today"></a>
 ## Lo que BAANDI puede hacer hoy
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base b3f15500; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base c8861bb1; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feature-status.json` (esta sección la genera `scripts/make_readme_figures.py`).
 
@@ -204,6 +204,7 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 | Física | Relajación iónica a celda fija | BFGS (por defecto), FIRE y restricciones cartesianas con SCF de referencia y semillas en caliente en vivo; el criterio de parada es la norma de la fuerza atómica ([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) y el umbral SCF por defecto está ligado a la tolerancia de fuerza ([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). `method = "precon_lbfgs"` opcional (L-BFGS precondicionado con un hessiano modelo basado en el grafo de enlaces, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), estado Proposed): en las ejecuciones de dev08 del 2026-11-29 necesitó 0.23-0.67x las evaluaciones del BFGS nativo para alcanzar 0.02 eV/A en variantes de Si8 y en Si8AlP, una molécula de agua y celdas de vacante Si:Al/P de 63 átomos, y el mismo número en MgO8 perturbado; el tiempo de reloj siguió al número de evaluaciones salvo en MgO8 (un núcleo por ejecución; 4 hilos por ejecución para las celdas de 63 átomos). Es un conjunto pequeño de casos y no una afirmación general de aceleración. La reanudación del optimizador restaura su estado pero carece de la semilla orbital de referencia y registra un respaldo con arranque atómico nuevo. La relajación con espín/FD en la CLI sigue sin estar disponible. MgO solo en Gamma no es una calificación en volumen; comparación con QE pendiente. [Evidencia](tests/reference/relaxation/manifest.json); [ejecuciones de L-BFGS precondicionado](tests/reference/relax-precon/dev08-2026-11-29/). |
 | Física | Relajación de celda | La relajación de celda variable usa el driver de referencia con soporte Miller/FFT congelado y una reconstrucción final al corte nominal. La evidencia histórica sintética/isótropa de Si/MgO con reconstrucción más pulido conserva su driver original; gen19 informa una diferencia de red referencia/heredado de 6.3e-8 Bohr y una diferencia de presión de 2.3e-9 Ha/Bohr^3. La simetría de tensor completo en mallas desplazadas y la convergencia con el corte siguen sin establecerse. Comparación con QE pendiente. [Evidencia histórica](tests/reference/relaxation/cell/validation.json); [relevo de gen19 y límites](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
 | Multiescala | QM/MM electrostático, acoplamiento en rejilla 3D DFT-CES(2) y QM/MLIP sustractivo (Track C) | Entrada opcional `[embedding]` (cargas MM puntuales y difuminadas gaussianas con suma cruzada de Ewald QM-MM periódica exacta, o rejillas 3D `rho_mm_cube` / `v_pauli_cube` de DFT-CES(2) más exportación `.cube` de `electrostatic_potential` de media cero), `SubtractiveQMMM` en Python con proyección afín de átomos enlace compatible con PBC y `DftCesDriver`, aceptado en el [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) e integrado en main el 2026-11-30. Sin `[embedding]` los resultados son idénticos bit a bit a las ejecuciones puras de ondas planas (H2O PBE con PseudoDojo |dE|=0, max|dF|=0). Comprobado en H2O PBE real con PseudoDojo frente a diferencias finitas centrales (error de fuerza QM 7.0e-7 Ha/Bohr, errores de fuerza MM difuminada/puntual 7.2e-9 y 5.7e-9 Ha/Bohr, error de fuerza QM en DFT-CES(2) 6.3e-7 Ha/Bohr, MPI 1 frente a 4 ranks dentro de 6.6e-13 Ha) y con 21 demostraciones en Lean 4 (80 enunciados con axiomas comprobados en total entre solvatación, gran canónico, cRPA y embedding). Se rechaza en las rutas de solvatación, gran canónico, symmetry!=off, tensión y oráculo estricto; aún sin comparación con otro código de QM/MM o DFT-CES. |
+| Bases | Solver mixto de ondas planas y orbitales atómicos (PW+AO) | SCF variacional conjunto PW+AO con `[mixed_basis]`: punto Γ y mallas k sin polarización de espín, ocupaciones fijas o de Fermi–Dirac, LDA/PBE y distribución de puntos k por MPI. Fuerzas analíticas de Pulay y relajación iónica a celda fija con ocupaciones fijas. A diferencia de la proyección AO posterior al SCF, cambia la base del SCF. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 
 ### En construcción
 
@@ -219,7 +220,6 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 |---|---|---|
 | Física | DFT+U, meta-GGA, funcionales híbridos | La hoja de ruta y los oráculos de validación están en docs/research/xc-and-manybody-roadmap.md. |
 | Método | Exploración del paisaje de estados electrónicos: varias soluciones autoconsistentes, comparación de estados, seguimiento de ramas | Diseño en docs/roadmap/esle.md; empieza cuando la base esté completa. |
-| Bases | Solver mixto de ondas planas y orbitales atómicos (PW+AO) | El solver variacional conjunto está [planificado](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28). La proyección sobre orbitales atómicos funciona con soluciones de ondas planas; no cambia la base del SCF. |
 | Método | Entornos externos y acoplamiento multiescala | La solvatación implícita, el DFT a potencial fijo, el QM/MM electrostático periódico, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo están en main (véase arriba). El acoplamiento MD con solvente explícito y los campos externos más allá de ellos siguen siendo [líneas de diseño](docs/architecture/scientific-coupling.md). |
 | Velocidad | Backends GPU | La GPU sigue siendo un tema de diseño sin implementación. |
 | Física | Dinámica molecular y fonones | Planificado; aún no disponible. |
@@ -230,7 +230,7 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 
 ## Resultados de validación
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base 138de0c4; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base 7225f1f3; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Generado por `scripts/make_readme_figures.py` a partir de la evidencia almacenada en `tests/reference` y del informe colineal enlazado (no editar a mano). Referencia: Quantum ESPRESSO 7.6 ejecutado en un servidor remoto (véase el [registro de validación](docs/validation.md)). La tabla de QE almacenada y el barrido de corte los produjo el driver heredado histórico, no el driver de referencia actual. La comparación con QE de abajo cubre una celda (Si diamante) y un pseudopotencial de procedencia no verificada; no es una afirmación sobre la precisión general para materiales.
 
@@ -568,6 +568,26 @@ Por tanto, la E_c total difiere solo en el término q = 0 y en nada más. Es un 
 
 Diferencia x N_q tiende a unos -0.33 Ha/celda, de modo que la diferencia restante cae como 1/N_q: un convenio puro de q = 0 (los términos q = 0 de ABINIT en 6x6x6 y 8x8x8 se infieren como el total menos la parte en q finito de BAANDI). La rejilla de frecuencias de ABINIT (nfreqim 16/32/64) cambia su E_c en menos de 0.001 meV/átomo (Si, 6 Ha). Solo BAANDI: los ranks MPI 2/4/8 frente a 1 dan E_c dentro de 1.0e-13 Ha (criterio 1e-09 Ha; Si.pz-vbc, 4 Ha, 4x4x4). Aún sin comprobar: valores con corte extrapolado, moléculas y casos con espín (puntos posteriores de R3). Convenios: [ADR 0052](docs/decisions/0052-nscf-band-checkpoint.md), [ADR 0054](docs/decisions/0054-response-chi0-conventions.md), [ADR 0055](docs/decisions/0055-rpa-acfdt-correlation.md).
 
+### Embedding electrostático QM/MM y DFT-CES(2) (Track C, ADR 0064)
+
+Driver: referencia (compilación release de producción mpi+mkl) (PR #39 integrada, commit `eed057fd`, más oráculos independientes de física/cube/átomos enlace en PR #46). Benchmark con pseudopotencial real: `H2O` en una caja cúbica de 12 Bohr, PBE (PseudoDojo NC-SR v0.4 PBE estándar (O.upf, H.upf; externos, no incluidos en el repositorio)), 80 Ry, rejilla FFT 72x72x72, Gamma, `standard_threshold_ha = 1e-11`, MPI `np=1` y `np=4`, paso de diferencias finitas centrales `dh = 2e-03` Bohr.
+
+![Errores de validación de QM/MM y DFT-CES(2)](docs/img/qmmm-validation.svg)
+
+| Suite / comprobación | Resultado medido | Criterio de aceptación | Estado |
+|---|---|---|---|
+| Suite A: PBE puro `H2O` sin embedding frente a `main` (`|dE|` / `max|dF|`) | 0.0e+00 Ha / 0.0e+00 Ha/Bohr; claves espurias `False` | `< 1e-12` / `False` | aprobado |
+| Suite B: energía de embedding QM/MM de agua tipo TIP3P (`el_mm` / `ion_mm` / `total`) | +0.135185 / -0.147509 / -0.012325 Ha | desglose finito y aditivo | aprobado |
+| Suite B: QM/MM MPI `np=1` frente a `np=4` (`|dE|` / `max|dF_qm|` / `max|dF_mm|`) | 6.18e-13 Ha / 1.30e-13 / 3.25e-15 Ha/Bohr | `< 1e-11` | aprobado |
+| Suite B: fuerzas por diferencias finitas centrales QM/MM (QM `O_x` / MM difuminada `O_x` / MM puntual `H1_x`) | 7.04e-07 / 7.22e-09 / 5.72e-09 Ha/Bohr | `< 1e-6` Ha/Bohr | aprobado |
+| Suite B: conservación global del momento `|sum F_qm + sum F_mm|` | 3.60e-05 Ha/Bohr (efecto egg-box de PBE puro en `main` 3.36e-05; cancelación >99.97% del acoplamiento de 0.1377 Ha/Bohr) | coincide con la línea base de egg-box | aprobado |
+| Suite C: rejilla 3D DFT-CES(2) (`rho_mm.cube` + `v_pauli.cube`) desplazamiento de Pauli / total | `pauli_ha` = +0.004488 Ha (> 0) / total = -0.008383 Ha | `pauli_ha > 0` | aprobado |
+| Suite C: DFT-CES(2) MPI `np=1` frente a `np=4` (`|dE|` / `max|dF_qm|` / `max|dPhi_cube|`) | 6.64e-13 Ha / 2.12e-13 Ha/Bohr / 3.18e-13 | `< 1e-11` / `< 1e-10` | aprobado |
+| Suite C: fuerza QM `O_x` por FD centrales en DFT-CES(2) y media de `electrostatic_potential.cube` | 6.33e-07 Ha/Bohr; `|mean(phi_QM)|` = 2.42e-15 Ha/e | `< 1e-6` / `< 1e-11` | aprobado |
+| L1–L3 y oráculos independientes (Lean 4 / unitarios / SCF / CLI / Python / PR #46) | 21 teoremas en Lean 4 (80 axiomas en total), 8 unitarios, 6 SCF, 4 CLI, 8 Python (+1 ASE opcional), 3 suites de oráculos (`SubtractiveQMMM |sum F|` = 2.22e-16) | todo aprobado, 0 `sorry` | aprobado |
+
+Alcance y límites: verificación numérica interna (diferencias finitas centrales, paridad entre ranks MPI, demostraciones algebraicas en Lean 4 y oráculos independientes de física/cube/átomos enlace). Aún no hay comparación de energías frente a un código externo de QM/MM o DFT-CES ni frente a experimentos. Se rechaza en las rutas de solvatación, gran canónico, symmetry!=off, tensión y oráculo estricto. Véanse la [evidencia almacenada](tests/reference/embedding/validation.json) y el [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md).
+
 Otros resultados verificados: PBE (xcx) coincide con las formas cerradas publicadas a 2e-16 Ha y la ruta LDA no cambia bit a bit; el motor de puntos k en Gamma reproduce la densidad anterior bit a bit; la conversión de unidades mediante `uom` y las expresiones aritméticas en la entrada dejan la densidad del Si real idéntica bit a bit; las compuertas rápidas (`scripts/check.sh`) y los tests de regresión de Python pasan. Los resultados se añaden aquí tras cada implementación verificada.
 
 <!-- translated-validation:end -->
@@ -606,13 +626,37 @@ BAANDI también se está construyendo para que lo manejen agentes, lo cual es un
 
 ## Hoja de ruta
 
-1. Establecer y validar la implementación DFT de ondas planas fundamental (hecho para el caso aislante de la clase del silicio).
-2. Completar un flujo autoconsistente fiable y general: SCF robusto, rendimiento, formatos de salida estándar, comprobaciones de entrada (en curso: la ruta de referencia única cubre Gamma, mallas k, espín y Fermi–Dirac; la velocidad frente a Quantum ESPRESSO sigue por encima del objetivo de 0.90x).
-3. Entorno de ejecución observable y controlable: SCF paso a paso, eventos, checkpoint/reinicio, cambios de política seguros, diagnósticos del SCF, demostración de autorreparación (implementado con límites documentados).
-4. Interfaces para agentes y el ecosistema: servidor MCP, Python/ASE, contratos para solvers numéricos externos (MCP y Python/ASE implementados; los contratos para solvers externos son diseños).
-5. Ampliar las capacidades físicas y validar energías, fuerzas y tensiones (fuerzas, tensiones, relajación, DFT-D3 y RPA implementados; DFT+U con parámetros de cRPA en curso; comparaciones con QE de fuerzas y tensiones pendientes).
-6. Exploración sistemática de estados electrónicos y acoplamiento con entornos físicos externos (solvatación implícita, DFT gran canónico, QM/MM electrostático, DFT-CES(2) y QM/MLIP sustractivo en main; la exploración de estados no ha empezado).
-7. Métodos numéricos avanzados y backends acelerados (solver mixto de ondas planas y orbitales atómicos planificado a continuación; la GPU es un tema de diseño).
+### DFT de ondas planas y propiedades estructurales
+
+- **Disponible:** SCF de ondas planas con pseudopotenciales de norma conservada, LDA/PBE, punto Γ y mallas k; espín colineal, ocupaciones de Fermi–Dirac, fuerzas, tensiones y relajaciones iónica y de celda en los casos documentados.
+- **En curso:** Falta validar en general la precisión para materiales magnéticos y metálicos. Fonones, MD, meta-GGA e híbridos no están disponibles.
+
+### Base mixta PW+AO
+
+- **Disponible:** SCF variacional conjunto PW+AO con `[mixed_basis]`: punto Γ y mallas k sin polarización de espín, ocupaciones fijas o de Fermi–Dirac, LDA/PBE y distribución de puntos k por MPI. [#60](https://github.com/chaeeundad/baandi/pull/60).
+- **Disponible:** Fuerzas analíticas de Pulay y relajación iónica a celda fija con ocupaciones fijas. A diferencia de la proyección AO posterior al SCF, cambia la base del SCF.
+- **Rendimiento por medir:** Hay datos de tamaño de base y precisión para H₂O y MgO. No se ha comprobado una reducción del tiempo a igual precisión.
+- **Todavía no disponible:** Polarización de espín, reducción por simetría, tensiones y relajación de celda, checkpoints, bandas/DOS y respuesta, o combinación con solvatación, GC-DFT o embedding. Ninguna de estas extensiones PW+AO figura en implementación. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md).
+
+### Respuesta y correlación electrónicas
+
+- **Disponible:** Bandas/DOS y proyección AO de estados de ondas planas; NSCF, respuesta dieléctrica, RPA y cRPA experimentales en los casos probados.
+- **En curso:** SCF DFT+U de Dudarev y validación independiente de materiales. Las fuerzas y tensiones quedan para un trabajo posterior. Todavía no hay U/J de cRPA validados. [#59](https://github.com/chaeeundad/baandi/pull/59) / [#78](https://github.com/chaeeundad/baandi/issues/78).
+
+### Solvatación y acoplamiento multiescala
+
+- **Disponible:** Solvatación implícita, GC-DFT a potencial fijo, QM/MM electrostático, acoplamiento DFT-CES y QM/MLIP sustractivo, cada uno dentro de sus límites documentados.
+- **Todavía no disponible:** Acoplamiento MD con solvente explícito y exploración sistemática de estados electrónicos. [ESLE](docs/roadmap/esle.md).
+
+### Entorno de ejecución y herramientas para agentes
+
+- **Disponible:** Entrada TOML y comprobaciones previas, SCF de referencia observable, checkpoint de referencia v2, Python/ASE y MCP integrado en el host.
+- **En curso:** Herramientas para traducir la intención de cálculo a entradas y su evaluación. Integrar solvers numéricos externos sigue en diseño. [Intent-to-input](https://github.com/chaeeundad/baandi/pull/65).
+
+### Rendimiento y verificación
+
+- **Disponible:** MPI en CPU y MKL opcional, comparaciones concretas con QE y comprobación en Lean de identidades matemáticas especificadas.
+- **En curso:** Benchmarks de CPU a igual precisión y ampliación de la validación de referencia. GPU en diseño. [Performance](docs/performance/README.md).
 
 El orden es exploratorio y puede cambiar según la implementación y los requisitos científicos. Planes detallados: [docs/roadmap/](docs/roadmap/).
 

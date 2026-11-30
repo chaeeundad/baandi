@@ -1249,6 +1249,184 @@
         "unit": "-"
       }
     },
+    "mixed_basis": {
+      "additionalProperties": false,
+      "description": "Opt-in PW + AO mixed-basis solver; absent = pure plane waves.",
+      "properties": {
+        "dense_solver_max_dim": {
+          "description": "Largest mixed-basis dimension solved densely.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 768,
+            "meaning": "Largest mixed-basis dimension solved densely.",
+            "origin": "serde",
+            "path": "mixed_basis.dense_solver_max_dim",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "ecutaug_ry": {
+          "description": "Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry.",
+          "type": "number",
+          "x-baandi": {
+            "meaning": "Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry.",
+            "origin": "serde",
+            "path": "mixed_basis.ecutaug_ry",
+            "required": true,
+            "type": "number",
+            "unit": "Ry"
+          }
+        },
+        "enrichment": {
+          "description": "AO enrichment functions.",
+          "enum": [
+            "pswfc",
+            "pswfc_radial_deriv",
+            "contracted_gaussian"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "pswfc",
+              "pswfc_radial_deriv",
+              "contracted_gaussian"
+            ],
+            "default": "pswfc",
+            "meaning": "AO enrichment functions.",
+            "origin": "serde",
+            "path": "mixed_basis.enrichment",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "gaussian_shells": {
+          "description": "Analytic Gaussian shells; only with enrichment = \"contracted_gaussian\".",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "alpha_bohr_inv2": {
+                "description": "Gaussian exponent.",
+                "type": "number",
+                "x-baandi": {
+                  "meaning": "Gaussian exponent.",
+                  "origin": "serde",
+                  "path": "mixed_basis.gaussian_shells[].alpha_bohr_inv2",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Bohr^-2"
+                }
+              },
+              "l": {
+                "description": "Angular momentum of the shell.",
+                "minimum": 0,
+                "type": "integer",
+                "x-baandi": {
+                  "meaning": "Angular momentum of the shell.",
+                  "origin": "serde",
+                  "path": "mixed_basis.gaussian_shells[].l",
+                  "required": true,
+                  "type": "integer >= 0",
+                  "unit": "-"
+                }
+              },
+              "species": {
+                "description": "Species label of the shell.",
+                "type": "string",
+                "x-baandi": {
+                  "meaning": "Species label of the shell.",
+                  "origin": "serde",
+                  "path": "mixed_basis.gaussian_shells[].species",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "alpha_bohr_inv2",
+              "l",
+              "species"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent",
+            "meaning": "Analytic Gaussian shells; only with enrichment = \"contracted_gaussian\".",
+            "origin": "serde",
+            "path": "mixed_basis.gaussian_shells",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "overlap_threshold": {
+          "description": "Overlap eigenvalue threshold for truncating near-dependent functions.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "meaning": "Overlap eigenvalue threshold for truncating near-dependent functions.",
+            "origin": "serde",
+            "path": "mixed_basis.overlap_threshold",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "species": {
+          "description": "Species labels that receive AO enrichment.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: every species",
+            "meaning": "Species labels that receive AO enrichment.",
+            "origin": "serde",
+            "path": "mixed_basis.species",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "truncation_force_policy": {
+          "description": "Forces when the overlap is truncated.",
+          "enum": [
+            "fail_closed",
+            "exact_daleckii_krein"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "fail_closed",
+              "exact_daleckii_krein"
+            ],
+            "default": "fail_closed",
+            "meaning": "Forces when the overlap is truncated.",
+            "origin": "serde",
+            "path": "mixed_basis.truncation_force_policy",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        }
+      },
+      "required": [
+        "ecutaug_ry"
+      ],
+      "type": "object",
+      "x-baandi": {
+        "meaning": "Opt-in PW + AO mixed-basis solver; absent = pure plane waves.",
+        "origin": "serde",
+        "path": "mixed_basis",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
     "nscf": {
       "additionalProperties": false,
       "description": "Many-band fixed-density solve (task nscf).",

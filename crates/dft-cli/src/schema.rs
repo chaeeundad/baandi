@@ -987,6 +987,18 @@ pub fn annotations() -> Vec<Key> {
         k("dispersion.rs8", "dimensionless", "Zero-damping rs8 (d3zero).").rule("the library's parameters for the functional"),
         k("dispersion.alpha6", "dimensionless", "Zero-damping exponent alpha6.").d(14.0),
         k("dispersion.library", "path", "simple-dftd3 shared library.").rule("BAANDI_DFTD3_LIB, else the platform default name"),
+        // [mixed_basis] (Track A PW+AO, ADR 0065)
+        k("mixed_basis", "-", "Opt-in PW + AO mixed-basis solver; absent = pure plane waves."),
+        k("mixed_basis.ecutaug_ry", "Ry", "Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry."),
+        k("mixed_basis.enrichment", "-", "AO enrichment functions.").allowed(&["pswfc", "pswfc_radial_deriv", "contracted_gaussian"]).d("pswfc"),
+        k("mixed_basis.overlap_threshold", "dimensionless", "Overlap eigenvalue threshold for truncating near-dependent functions.").d(1e-10),
+        k("mixed_basis.truncation_force_policy", "-", "Forces when the overlap is truncated.").allowed(&["fail_closed", "exact_daleckii_krein"]).d("fail_closed"),
+        k("mixed_basis.dense_solver_max_dim", "count", "Largest mixed-basis dimension solved densely.").d(768),
+        k("mixed_basis.species", "-", "Species labels that receive AO enrichment.").rule("absent: every species"),
+        k("mixed_basis.gaussian_shells", "-", "Analytic Gaussian shells; only with enrichment = \"contracted_gaussian\".").rule("absent"),
+        k("mixed_basis.gaussian_shells[].species", "-", "Species label of the shell."),
+        k("mixed_basis.gaussian_shells[].l", "-", "Angular momentum of the shell."),
+        k("mixed_basis.gaussian_shells[].alpha_bohr_inv2", "Bohr^-2", "Gaussian exponent."),
         // [solvation]
         k("solvation", "-", "Implicit continuum solvation (generalized Poisson / linearized Poisson-Boltzmann)."),
         k("solvation.model", "-", "Cavity model.").allowed(&["vaspsol", "sccs"]).d("vaspsol"),

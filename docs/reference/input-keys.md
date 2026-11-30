@@ -121,6 +121,23 @@ Electrostatic QM/MM charges and/or DFT-CES grid coupling (not with [solvation]).
 | `embedding.rho_mm_cube` | string | path | absent: no grid density |  |  | Cube file of the MM charge density (DFT-CES), on the run's FFT grid. |
 | `embedding.v_pauli_cube` | string | path | absent: no Pauli potential |  |  | Cube file of the Pauli repulsion potential (Ha), on the run's FFT grid. |
 
+## [mixed_basis]
+
+Opt-in PW + AO mixed-basis solver; absent = pure plane waves.
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `mixed_basis.dense_solver_max_dim` | integer >= 0 | count | `768` |  |  | Largest mixed-basis dimension solved densely. |
+| `mixed_basis.ecutaug_ry` | number | Ry | required |  |  | Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry. |
+| `mixed_basis.enrichment` | string | - | `"pswfc"` | `pswfc`, `pswfc_radial_deriv`, `contracted_gaussian` |  | AO enrichment functions. |
+| `mixed_basis.gaussian_shells` | array | - | absent |  |  | Analytic Gaussian shells; only with enrichment = "contracted_gaussian". |
+| `mixed_basis.gaussian_shells[].alpha_bohr_inv2` | number | Bohr^-2 | required |  |  | Gaussian exponent. |
+| `mixed_basis.gaussian_shells[].l` | integer >= 0 | - | required |  |  | Angular momentum of the shell. |
+| `mixed_basis.gaussian_shells[].species` | string | - | required |  |  | Species label of the shell. |
+| `mixed_basis.overlap_threshold` | number | dimensionless | `1e-10` |  |  | Overlap eigenvalue threshold for truncating near-dependent functions. |
+| `mixed_basis.species` | array | - | absent: every species |  |  | Species labels that receive AO enrichment. |
+| `mixed_basis.truncation_force_policy` | string | - | `"fail_closed"` | `fail_closed`, `exact_daleckii_krein` |  | Forces when the overlap is truncated. |
+
 ## [nscf]
 
 Many-band fixed-density solve (task nscf). See [docs/cli.md#many-band-fixed-density-solve-baandi-nscf-r1](../../docs/cli.md#many-band-fixed-density-solve-baandi-nscf-r1).

@@ -340,7 +340,7 @@ pub fn drive_reference(
     mode: &RunMode,
     out: &Path,
 ) -> Result<dft_engine::refscf::api::Delivered, RunError> {
-    use dft_engine::refscf::runtime::Runtime as ReferenceRuntime;
+    use dft_engine::refscf::runtime::{Completion, Runtime as ReferenceRuntime};
     use dft_mpi::Collective;
     let comm = dft_engine::parallel::SharedComm::active();
     let comm = comm.as_ref().map(|c| c as &dyn Collective);
@@ -481,14 +481,17 @@ pub fn drive_reference(
             RuntimeState::Cancelled => "cancelled",
             _ => "failed",
         };
-        crate::progress::scf_end(Some(kind == "converged"), None);
+        let reason = runtime.result().and_then(|r| r.exit_reason());
+        if root && let Some(reason) = reason {
+            eprintln!("SCF stopped: {reason}");
+        }
+        crate::progress::scf_end(Some(kind == "converged"), reason);
         crate::progress::phase("post-scf");
-        publish(reference_state_json(
-            calc_id,
-            sequence,
-            runtime.snapshot(),
-            kind,
-        ))?;
+        let mut terminal = reference_state_json(calc_id, sequence, runtime.snapshot(), kind);
+        if let Some(reason) = reason {
+            terminal["data"]["exit_reason"] = json!(reason);
+        }
+        publish(terminal)?;
         Ok(())
     })();
     let failed_event = if let Err(error) = &run {
@@ -505,6 +508,7 @@ pub fn drive_reference(
         "state":format!("{:?}",snapshot.state),"state_version":snapshot.state_version,
         "completed_maps":snapshot.completed_maps,"safe_point":snapshot.safe_point,
         "policy_revision":snapshot.policy_revision,"delivered":runtime.result().is_some(),
+        "exit_reason":runtime.result().and_then(|r| r.exit_reason()),
         "error":run.as_ref().err().map(|e|&e.cause),
         "last_step":snapshot.last_step.map(|r|reference_step_json(calc_id, sequence, snapshot.state_version, UNIX_EPOCH,r)),
         "policies":runtime.policy_records().iter().map(|r|json!({"revision":r.revision,"completed_maps":r.completed_maps,

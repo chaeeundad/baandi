@@ -37,8 +37,6 @@ with this example.
    [scf]
    threads = 4
    nbands = 12
-   energy_tolerance_ha = 1e-10
-   density_residual_tolerance = 1e-9
    [bands]
    preset = "fcc"
    points_per_segment = 10

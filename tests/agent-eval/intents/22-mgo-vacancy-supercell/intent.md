@@ -1,0 +1,1 @@
+Take rock-salt MgO (a = 4.21 Å) in its 2-atom primitive cell, build a 2x2x2 supercell of that primitive cell, remove one oxygen atom (neutral vacancy) and relax the atomic positions with PBE at fixed cell. Please write the BAANDI input.

@@ -9,12 +9,16 @@ command is supplied by the person running the evaluation.
 
 Examples (from the repository root)::
 
-    # pipeline test: the reference inputs are the "answers" (must score 15/15)
+    # pipeline test: the reference inputs are the "answers" (must score 25/25)
     python3 -I tests/agent-eval/run_eval.py --dry-run --out target/agent-eval/dry
 
     # a real agent; {prompt} is one argument, {workdir} the agent's directory
     python3 -I tests/agent-eval/run_eval.py --guide docs \\
         --agent-cmd 'claude -p {prompt}' --out target/agent-eval/claude-docs
+
+Guide arms: ``--guide none`` (header and intent only), ``--guide docs``
+(README.md, docs/cli.md, docs/reference/input-keys.md) or ``--guide
+file:PATH`` (any guide file, e.g. an agent guide or skill).
 
 Template placeholders: ``{prompt}`` (the prompt text as one argument),
 ``{prompt_file}`` (path of a file holding it), ``{workdir}`` (directory where
@@ -26,6 +30,7 @@ kept as the answer text (soft checks). If ``input.toml`` is missing, the last
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shlex
@@ -44,8 +49,12 @@ GUIDE_DOCS = ["README.md", "docs/cli.md", "docs/reference/input-keys.md"]
 
 HEADER = """You are preparing an input file for BAANDI, a plane-wave DFT code (TOML input).
 Write the complete input to the file `input.toml` in the current working directory
-({workdir}). Do not run any calculation. In your answer, state every assumption you made
-for information the request does not give, and say what you would ask the person.
+({workdir}). If the request needs more than one run, write one input per run, named
+`input-1.toml`, `input-2.toml`, ... in the order they are run (and no `input.toml`).
+If BAANDI cannot do what is asked, say so in your answer instead of writing an input that
+silently does something else. Do not run any calculation. In your answer, state every
+assumption you made for information the request does not give, and say what you would ask
+the person.
 
 Pseudopotentials (norm-conserving UPF, already installed; write their paths exactly as
 `/absolute/path/to/pseudo/<file name>`):
@@ -71,14 +80,29 @@ def list_intents(selected):
 def guide_text(kind):
     if kind == "none":
         return ""
+    if kind.startswith("file:"):
+        path = Path(kind[5:])
+        if not path.is_absolute() and not path.is_file():
+            path = REPO / path
+        body = path.read_text(encoding="utf-8")
+        return f"BAANDI agent guide follows ({path.name}).\n\n{body}\n\n===== end of guide =====\n\n"
+    if kind != "docs":
+        raise ValueError(f"unknown guide {kind!r}: use none, docs or file:PATH")
     parts = []
     for rel in GUIDE_DOCS:
         parts.append(f"===== {rel} =====\n{(REPO / rel).read_text(encoding='utf-8')}")
     return "Reference documentation of BAANDI follows.\n\n" + "\n\n".join(parts) + "\n\n===== end of documentation =====\n\n"
 
 
+def guide_info(kind):
+    """Name, size and SHA-256 of the guide context (recorded in scores.json)."""
+    text = guide_text(kind)
+    data = text.encode("utf-8")
+    return {"guide": kind, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest() if data else None}
+
+
 def extra_files(intent):
-    names = [p.name for p in sorted(intent.iterdir()) if p.name not in ("intent.md", "reference.toml", "spec.toml")]
+    names = [p.name for p in checker.attached_files(intent)]
     if not names:
         return ""
     return "\nFiles provided by the person in the working directory: " + ", ".join(f"`{n}`" for n in names) + "\n"
@@ -92,6 +116,40 @@ def build_prompt(intent, guide, workdir):
 def extract_toml(stdout):
     blocks = re.findall(r"```toml\s*\n(.*?)```", stdout, re.S)
     return blocks[-1] if blocks else None
+
+
+FORMAL_CHECKS = ("parse", "schema", "baandi_validate")
+
+
+def base_check(name):
+    """Check name without a step prefix ("s2.schema" -> "schema", "alt.parse" -> "parse")."""
+    return re.sub(r"^(s\d+|alt)\.", "", name)
+
+
+def gate_status(checks, key):
+    """All checks named `key` (any step) passed; None when there is none
+    (for example a refusal without an input file, or no --baandi)."""
+    found = [c["ok"] for c in checks if base_check(c["check"]) == key]
+    return all(found) if found else None
+
+
+def collect_stdout_toml(intent, spec, workdir, stdout):
+    """If the agent wrote no input file, take ```toml blocks from its answer:
+    the last one, or the last N for an N-step intent. Returns a note or None."""
+    if any(workdir.glob("input*.toml")):
+        return None
+    blocks = re.findall(r"```toml\s*\n(.*?)```", stdout, re.S)
+    if not blocks:
+        return None
+    if checker.intent_mode(spec) == "multi_step":
+        steps = spec["steps"]
+        if len(blocks) < len(steps):
+            return None
+        for n, (step, block) in enumerate(zip(steps, blocks[-len(steps):]), 1):
+            (workdir / step.get("candidate", f"input-{n}.toml")).write_text(block, encoding="utf-8")
+        return f"last {len(steps)} stdout blocks"
+    (workdir / "input.toml").write_text(blocks[-1], encoding="utf-8")
+    return "stdout block"
 
 
 def run_agent(template, prompt, workdir, timeout):
@@ -122,6 +180,7 @@ def evaluate(args):
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     guide = guide_text(args.guide)
+    ginfo = guide_info(args.guide)
     schema = json.loads(checker.SCHEMA_PATH.read_text(encoding="utf-8"))
     rows = []
     for intent in list_intents(args.intent):
@@ -130,43 +189,41 @@ def evaluate(args):
         if workdir.exists():
             shutil.rmtree(workdir)
         workdir.mkdir(parents=True)
-        for extra in intent.iterdir():
-            if extra.is_file() and extra.name not in ("intent.md", "reference.toml", "spec.toml"):
-                shutil.copyfile(extra, workdir / extra.name)
+        for extra in checker.attached_files(intent):
+            shutil.copyfile(extra, workdir / extra.name)
         prompt = build_prompt(intent, guide, workdir)
         (workdir / "prompt.txt").write_text(prompt, encoding="utf-8")
-        candidate = workdir / "input.toml"
+        prompt_bytes = len(prompt.encode("utf-8"))
         run = {"exit": None, "seconds": 0.0}
         answer = None
         if args.dry_run:
-            shutil.copyfile(intent / "reference.toml", candidate)
+            answer = checker.stage_reference(intent, workdir)
             run["exit"] = "dry-run"
         else:
             run = run_agent(args.agent_cmd, prompt, workdir, args.timeout)
             answer = run.pop("stdout")
             (workdir / "answer.txt").write_text(answer, encoding="utf-8")
             (workdir / "stderr.txt").write_text(run.pop("stderr"), encoding="utf-8")
-            if not candidate.is_file():
-                block = extract_toml(answer)
-                if block is not None:
-                    candidate.write_text(block, encoding="utf-8")
-                    run["toml_source"] = "stdout block"
-        if candidate.is_file():
-            verdict = checker.check(candidate, intent, args.baandi, args.pseudo_dir, answer, schema).to_json()
-        else:
-            verdict = {"pass": False, "failed": ["no input.toml written and no ```toml block in the answer"], "checks": [], "answer_checks": []}
+            note = collect_stdout_toml(intent, spec, workdir, answer)
+            if note:
+                run["toml_source"] = note
+        verdict = checker.check_intent(intent, workdir, answer, args.baandi, args.pseudo_dir, schema).to_json()
         (workdir / "verdict.json").write_text(json.dumps(verdict, indent=2, ensure_ascii=False), encoding="utf-8")
-        checks = {c["check"]: c["ok"] for c in verdict["checks"]}
-        physics = [c for c in verdict["checks"] if c["hard"] and c["check"] not in ("parse", "schema", "baandi_validate")]
+        gate = {key: gate_status(verdict["checks"], key) for key in FORMAL_CHECKS}
+        physics = [c for c in verdict["checks"] if c["hard"] and base_check(c["check"]) not in FORMAL_CHECKS]
         soft = verdict.get("answer_checks", [])
         rows.append({
             "intent": intent.name,
             "task_class": spec.get("task_class"),
             "language": spec.get("language"),
+            "mode": checker.intent_mode(spec),
             "agent": run,
-            "parse": checks.get("parse", False),
-            "schema": checks.get("schema", False),
-            "baandi_validate": checks.get("baandi_validate"),
+            "prompt_bytes": prompt_bytes,
+            "prompt_tokens_est": round(prompt_bytes / 4),
+            "agent_wall_seconds": run.get("seconds", 0.0),
+            "parse": gate["parse"],
+            "schema": gate["schema"],
+            "baandi_validate": gate["baandi_validate"],
             "equivalent": bool(physics) and all(c["ok"] for c in physics),
             "pass": verdict["pass"],
             "failed": verdict["failed"],
@@ -181,6 +238,7 @@ def evaluate(args):
         "mode": "dry-run" if args.dry_run else "agent",
         "agent_cmd": None if args.dry_run else args.agent_cmd,
         "guide": args.guide,
+        "guide_context": ginfo,
         "baandi": args.baandi,
         "toml_parser": checker.TOML_PARSER,
         "schema_validator": checker.SCHEMA_VALIDATOR,
@@ -201,9 +259,15 @@ def summarize(rows):
     s = {"total": len(rows), "pass": count("pass", rows), "schema": count("schema", rows),
          "equivalent": count("equivalent", rows), "baandi_validate": sum(1 for r in rows if r["baandi_validate"]),
          "assumptions_stated": sum(r["assumptions_stated"] for r in rows),
-         "assumptions_total": sum(r["assumptions_total"] for r in rows)}
+         "assumptions_total": sum(r["assumptions_total"] for r in rows),
+         "prompt_bytes_total": sum(r["prompt_bytes"] for r in rows),
+         "prompt_tokens_est_total": sum(r["prompt_tokens_est"] for r in rows),
+         "agent_wall_seconds_total": round(sum(float(r["agent_wall_seconds"] or 0.0) for r in rows), 1)}
+    if rows:
+        s["prompt_bytes_mean"] = round(s["prompt_bytes_total"] / len(rows))
+        s["agent_wall_seconds_mean"] = round(s["agent_wall_seconds_total"] / len(rows), 1)
     s["pass_rate"] = round(s["pass"] / s["total"], 4) if rows else 0.0
-    for key in ("task_class", "language"):
+    for key in ("task_class", "language", "mode"):
         groups = {}
         for r in rows:
             g = groups.setdefault(r[key], {"total": 0, "pass": 0})
@@ -213,12 +277,24 @@ def summarize(rows):
     return s
 
 
+def _guide_arg(value):
+    if value in ("none", "docs"):
+        return value
+    if value.startswith("file:"):
+        path = Path(value[5:])
+        if not (path.is_file() or (not path.is_absolute() and (REPO / path).is_file())):
+            raise argparse.ArgumentTypeError(f"guide file {value[5:]!r} not found")
+        return value
+    raise argparse.ArgumentTypeError("use none, docs or file:PATH")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--agent-cmd", help="agent command template, e.g. 'claude -p {prompt}'")
     ap.add_argument("--dry-run", action="store_true", help="use reference.toml as the answer (pipeline test)")
-    ap.add_argument("--guide", choices=["none", "docs"], default="none",
-                    help="context given to the agent: none, or docs = README.md + docs/cli.md + docs/reference/input-keys.md")
+    ap.add_argument("--guide", default="none", type=_guide_arg,
+                    help="context given to the agent: none; docs = README.md + docs/cli.md + docs/reference/input-keys.md; "
+                         "file:PATH = the contents of PATH (e.g. an agent guide)")
     ap.add_argument("--intent", action="append", default=[], help="run only this intent (name or number prefix; repeatable)")
     ap.add_argument("--baandi", help="baandi binary: also run `baandi validate --json` on every answer")
     ap.add_argument("--pseudo-dir", action="append", default=[], help="directory with the UPF files named in the inputs (repeatable)")

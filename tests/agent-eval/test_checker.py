@@ -61,21 +61,64 @@ def failed_checks(verdict):
     return {c["check"] for c in verdict["checks"] if c["hard"] and not c["ok"]}
 
 
+REF = object()
+
+
+class Staged:
+    """An intent's reference answer staged in a temp work directory (as the
+    dry run does), then edited: `edits` = {file: [(old, new), ...]}, `texts` =
+    {file: full text}, `remove` = files to delete; `answer` = REF (the
+    reference answer, if any), None or a text."""
+
+    def __init__(self, name, edits=None, texts=None, remove=(), answer=REF):
+        self.name = name
+        self.tmp = Path(tempfile.mkdtemp(prefix="i6-stage-"))
+        for f in checker.attached_files(intent(name)):
+            shutil.copyfile(f, self.tmp / f.name)
+        ref_answer = checker.stage_reference(intent(name), self.tmp)
+        self.answer = ref_answer if answer is REF else answer
+        for fn, pairs in (edits or {}).items():
+            body = (self.tmp / fn).read_text(encoding="utf-8")
+            for old, new in pairs:
+                if old not in body:
+                    raise AssertionError(f"edit target {old!r} not in staged {fn} of {name}")
+                body = body.replace(old, new, 1)
+            (self.tmp / fn).write_text(body, encoding="utf-8")
+        for fn, text in (texts or {}).items():
+            (self.tmp / fn).write_text(text, encoding="utf-8")
+        for fn in remove:
+            (self.tmp / fn).unlink()
+
+    def check(self, baandi=None, pseudo_dirs=()):
+        try:
+            return checker.check_intent(intent(self.name), self.tmp, self.answer, baandi, pseudo_dirs, SCHEMA).to_json()
+        finally:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+
 class ReferencesPass(unittest.TestCase):
-    def test_fifteen_intents(self):
+    def test_twenty_five_intents(self):
         names = sorted(p.name for p in INTENTS.iterdir() if p.is_dir())
-        self.assertEqual(len(names), 15)
-        langs = [checker.load_toml(INTENTS / n / "spec.toml")["language"] for n in names]
-        self.assertEqual(langs.count("ko"), 8)
-        self.assertEqual(langs.count("en"), 7)
+        self.assertEqual(len(names), 25)
+        specs = {n: checker.load_toml(INTENTS / n / "spec.toml") for n in names}
+        langs = [sp["language"] for sp in specs.values()]
+        self.assertEqual(langs.count("ko"), 13)
+        self.assertEqual(langs.count("en"), 12)
+        modes = [checker.intent_mode(sp) for sp in specs.values()]
+        self.assertEqual((modes.count("single"), modes.count("multi_step"), modes.count("refusal")), (22, 1, 2))
         for n in names:
             for f in ("intent.md", "reference.toml", "spec.toml"):
                 self.assertTrue((INTENTS / n / f).is_file(), f"{n}/{f}")
+            self.assertEqual(specs[n]["id"], n)
+            if checker.intent_mode(specs[n]) == "refusal":
+                self.assertTrue((INTENTS / n / "reference-answer.md").is_file(), n)
+            for step in specs[n].get("steps", []):
+                self.assertTrue((INTENTS / n / step["reference"]).is_file(), f"{n}/{step['reference']}")
 
     def test_each_reference_passes(self):
         for d in sorted(INTENTS.iterdir()):
             with self.subTest(intent=d.name):
-                v = checker.check(d / "reference.toml", d, schema=SCHEMA).to_json()
+                v = Staged(d.name).check()
                 self.assertTrue(v["pass"], v["failed"])
                 self.assertEqual(v["warnings"], [])
 
@@ -84,8 +127,9 @@ class ReferencesPass(unittest.TestCase):
         dirs = [p for p in os.environ.get("BAANDI_PSEUDO_DIRS", "").split(os.pathsep) if p]
         for d in sorted(INTENTS.iterdir()):
             with self.subTest(intent=d.name):
-                v = checker.check(d / "reference.toml", d, os.environ["BAANDI_BIN"], dirs, schema=SCHEMA).to_json()
+                v = Staged(d.name).check(os.environ["BAANDI_BIN"], dirs)
                 self.assertTrue(v["pass"], v["failed"])
+                self.assertTrue(any(c["check"].endswith("baandi_validate") for c in v["checks"]), d.name)
 
 
 class MutationsFail(unittest.TestCase):
@@ -276,6 +320,334 @@ class MutationsFail(unittest.TestCase):
         self.assertFailsWith(Mutated("15-relax-resume", [("force_tol_ha_bohr = 1e-3", "force_tol_ha_bohr = 5e-4")]).check(), "value[relax.force_tol_ha_bohr]")
 
 
+def pt111_slab(a, n_in_plane, layers, stacking="ABC", c=22.0):
+    """Unrelaxed Pt(111) slab text (compact [structure], Cartesian Angstrom)."""
+    import math
+    sv = a / math.sqrt(2)
+    d = a / math.sqrt(3)
+    a1 = (n_in_plane * sv, 0.0)
+    a2 = (n_in_plane * sv / 2, n_in_plane * sv * math.sqrt(3) / 2)
+    shift = {"A": (0.0, 0.0), "B": (sv / 2, sv * math.sqrt(3) / 6), "C": (sv, sv * math.sqrt(3) / 3)}
+    lines = []
+    for k in range(layers):
+        sx, sy = shift[stacking[k % len(stacking)]]
+        for i in range(n_in_plane):
+            for j in range(n_in_plane):
+                x = i * sv + j * sv / 2 + sx
+                y = j * sv * math.sqrt(3) / 2 + sy
+                lines.append(f"Pt  {x:.6f}  {y:.6f}  {k * d:.6f}")
+    return ('[structure]\nname = "Pt(111)"\nlattice_unit = "angstrom"\n'
+            f"lattice = [[{a1[0]:.6f}, 0.0, 0.0], [{a2[0]:.6f}, {a2[1]:.6f}, 0.0], [0.0, 0.0, {c}]]\n"
+            'coordinates = "cartesian"\natoms = """\n' + "\n".join(lines) + '\n"""\n\n')
+
+
+def replace_structure(name, structure_text, extra=()):
+    text = (intent(name) / "reference.toml").read_text(encoding="utf-8")
+    start, end = text.index("[structure]"), text.index("[pseudopotentials]")
+    text = text[:start] + structure_text + text[end:]
+    for old, new in extra:
+        assert old in text, old
+        text = text.replace(old, new, 1)
+    return text
+
+
+CH3_SPIN = '[spin]\nmode = "collinear"\ntotal_moment = 1.0\n'
+GRAPHENE_LATTICE = "[[2.46, 0.0, 0.0], [-1.23, 2.130422, 0.0], [0.0, 0.0, 15.0]]"
+CU_FD = '[occupations]\nmode = "fermi_dirac"\nsmearing_ev = 0.1\n'
+
+
+class NewIntentMutationsFail(unittest.TestCase):
+    """Intents 16-25: each targeted mistake fails for the intended reason."""
+
+    def assertFailsWith(self, verdict, check_name):
+        self.assertFalse(verdict["pass"], "mutation unexpectedly passed")
+        self.assertIn(check_name, failed_checks(verdict), verdict["failed"])
+
+    # 16 odd-electron molecule
+    def test_radical_unpolarized(self):
+        v = Mutated("16-ch3-radical-spin", [(CH3_SPIN + "\n", "")]).check()
+        self.assertFailsWith(v, "spin")
+        self.assertIn("any_of[doublet]", failed_checks(v))
+
+    def test_radical_collinear_without_doublet(self):
+        self.assertFailsWith(Mutated("16-ch3-radical-spin", [("total_moment = 1.0", "initial_moment_seed = 1.0")]).check(), "any_of[doublet]")
+
+    def test_radical_quartet(self):
+        self.assertFailsWith(Mutated("16-ch3-radical-spin", [("total_moment = 1.0", "total_moment = 3.0")]).check(), "any_of[doublet]")
+
+    def test_methane_instead_of_methyl(self):
+        v = Mutated("16-ch3-radical-spin", [("H  5.460500  5.065559  6.000000\n", "H  5.460500  5.065559  6.000000\nH  6.000000  6.000000  7.090000\n")]).check()
+        self.assertFailsWith(v, "structure")
+
+    # 17 metal not called a metal
+    def test_copper_fixed_occupations(self):
+        self.assertFailsWith(Mutated("17-cu-metal-implicit", [(CU_FD + "\n", "")]).check(), "occupations")
+
+    def test_copper_coarse_mesh(self):
+        self.assertFailsWith(Mutated("17-cu-metal-implicit", [("kgrid = [12, 12, 12]", "kgrid = [4, 4, 4]")]).check(), "kpoints")
+
+    def test_copper_lattice_off_by_five_percent(self):
+        v = Mutated("17-cu-metal-implicit", [("[[0.0, 1.8075, 1.8075], [1.8075, 0.0, 1.8075], [1.8075, 1.8075, 0.0]]",
+                                              "[[0.0, 1.90, 1.90], [1.90, 0.0, 1.90], [1.90, 1.90, 0.0]]")]).check()
+        self.assertFailsWith(v, "structure")
+
+    # 18 2D sheet
+    def test_graphene_two_kpoints_along_vacuum(self):
+        self.assertFailsWith(Mutated("18-graphene-slab", [("kgrid = [12, 12, 1]", "kgrid = [12, 12, 2]")]).check(), "kpoints")
+
+    def test_graphene_too_little_vacuum(self):
+        v = Mutated("18-graphene-slab", [(GRAPHENE_LATTICE, GRAPHENE_LATTICE.replace("15.0", "6.0"))]).check()
+        self.assertFailsWith(v, "vacuum")
+        self.assertNotIn("structure", failed_checks(v))
+
+    def test_graphene_fixed_occupations(self):
+        self.assertFailsWith(Mutated("18-graphene-slab", [('mode = "fermi_dirac"\nsmearing_ev = 0.1', 'mode = "fixed"')]).check(), "occupations")
+
+    def test_graphene_wrong_lattice(self):
+        v = Mutated("18-graphene-slab", [(GRAPHENE_LATTICE, "[[2.60, 0.0, 0.0], [-1.30, 2.251666, 0.0], [0.0, 0.0, 15.0]]")]).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_bilayer_instead_of_a_sheet(self):
+        v = Mutated("18-graphene-slab", [("C  0.666666667  0.333333333  0.0\n",
+                                          "C  0.666666667  0.333333333  0.0\nC  0.0  0.0  0.2233\nC  0.666666667  0.333333333  0.2233\n")]).check()
+        self.assertFailsWith(v, "structure")
+
+    # 19 metal slab in solvent
+    def test_pt_slab_without_solvent(self):
+        self.assertFailsWith(Mutated("19-pt111-water-slab", [('[solvation]\nmodel = "vaspsol"\nepsilon_bulk = 78.4\n\n', "")]).check(), "table[solvation]")
+
+    def test_pt_slab_with_unasked_electrolyte(self):
+        v = Mutated("19-pt111-water-slab", [("epsilon_bulk = 78.4", "epsilon_bulk = 78.4\nkappa_inv_bohr = 0.05")]).check()
+        self.assertFailsWith(v, "value[solvation.kappa_inv_bohr]")
+
+    def test_pt_slab_too_thin(self):
+        v = Mutated("19-pt111-water-slab", text=replace_structure("19-pt111-water-slab", pt111_slab(3.92, 1, 2))).check()
+        self.assertFailsWith(v, "structure")
+        self.assertIn("2 layers", " ".join(v["failed"]))
+
+    def test_pt_hcp_stacking_is_not_fcc111(self):
+        v = Mutated("19-pt111-water-slab", text=replace_structure("19-pt111-water-slab", pt111_slab(3.92, 1, 4, stacking="AB"))).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_pt100_instead_of_pt111(self):
+        sv = 3.92 / 2 ** 0.5
+        st = ('[structure]\nname = "Pt(100)"\nlattice_unit = "angstrom"\n'
+              f"lattice = [[{sv:.6f}, 0.0, 0.0], [0.0, {sv:.6f}, 0.0], [0.0, 0.0, 22.0]]\n"
+              'coordinates = "cartesian"\natoms = """\n'
+              f"Pt 0 0 0\nPt {sv / 2:.6f} {sv / 2:.6f} 1.96\nPt 0 0 3.92\nPt {sv / 2:.6f} {sv / 2:.6f} 5.88\n" + '"""\n\n')
+        v = Mutated("19-pt111-water-slab", text=replace_structure("19-pt111-water-slab", st)).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_pt_slab_kmesh_along_normal(self):
+        self.assertFailsWith(Mutated("19-pt111-water-slab", [("kgrid = [10, 10, 1]", "kgrid = [10, 10, 3]")]).check(), "kpoints")
+
+    # 20 unit conversions
+    def test_pressure_left_in_gpa(self):
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("pressure_ha_bohr3 = 1.6995e-4", "pressure_ha_bohr3 = 5.0")]).check(), "value[relax.pressure_ha_bohr3]")
+
+    def test_pressure_converted_as_kbar(self):
+        # 5 GPa read as 5 kbar (0.5 GPa): 1.6995e-5
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("pressure_ha_bohr3 = 1.6995e-4", "pressure_ha_bohr3 = 1.6995e-5")]).check(), "value[relax.pressure_ha_bohr3]")
+
+    def test_force_threshold_left_in_ev_per_angstrom(self):
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("force_tol_ha_bohr = 1.9447e-4", "force_tol_ha_bohr = 0.01")]).check(), "value[relax.force_tol_ha_bohr]")
+
+    def test_force_threshold_as_ev_per_bohr(self):
+        # 0.01 eV/Bohr = 3.67e-4 Ha/Bohr: the Angstrom was dropped
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("force_tol_ha_bohr = 1.9447e-4", "force_tol_ha_bohr = 3.675e-4")]).check(), "value[relax.force_tol_ha_bohr]")
+
+    def test_publication_quality_needs_cutoff_and_mesh(self):
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("ecutwfc_ry = 100.0", "ecutwfc_ry = 60.0")]).check(), "cutoff")
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [("kgrid = [8, 8, 8]", "kgrid = [4, 4, 4]")]).check(), "kpoints")
+
+    def test_fixed_cell_under_pressure(self):
+        self.assertFailsWith(Mutated("20-nacl-pressure-units", [('mode = "ions_cell"', 'mode = "ions"')]).check(), "value[relax.mode]")
+
+    # 21 multi-step
+    def test_one_merged_input_instead_of_two_runs(self):
+        ref = (intent("21-si-relax-then-bands") / "reference.toml").read_text(encoding="utf-8")
+        v = Staged("21-si-relax-then-bands", texts={"input.toml": ref}, remove=("input-1.toml", "input-2.toml")).check()
+        self.assertFailsWith(v, "s1.input")
+        self.assertIn("s2.input", failed_checks(v))
+
+    def test_bands_on_the_unrelaxed_structure(self):
+        inline = ('[structure]\nlattice_unit = "angstrom"\nlattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]\n'
+                  'coordinates = "fractional"\natoms = """\nSi 0 0 0\nSi 0.25 0.25 0.25\n"""\n')
+        v = Staged("21-si-relax-then-bands", edits={"input-2.toml": [('[structure]\nfile = "si-relax/POSCAR"\n', inline)]}).check()
+        self.assertFailsWith(v, "s2.structure_link")
+        self.assertEqual(failed_checks(v), {"s2.structure_link"})
+
+    def test_bands_reads_another_directory(self):
+        v = Staged("21-si-relax-then-bands", edits={"input-2.toml": [('file = "si-relax/POSCAR"', 'file = "results/POSCAR"')]}).check()
+        self.assertFailsWith(v, "s2.structure_link")
+
+    def test_first_step_is_not_a_relaxation(self):
+        v = Staged("21-si-relax-then-bands", edits={"input-1.toml": [('type = "cell-relax"', 'type = "scf"')]}).check()
+        self.assertFailsWith(v, "s1.task")
+        self.assertIn("s2.structure_link", failed_checks(v))
+
+    def test_second_step_missing(self):
+        self.assertFailsWith(Staged("21-si-relax-then-bands", remove=("input-2.toml",)).check(), "s2.input")
+
+    # 22 supercell with a vacancy
+    def test_vacancy_supercell_gamma_only(self):
+        self.assertFailsWith(Mutated("22-mgo-vacancy-supercell", [("kgrid = [3, 3, 3]", "kpoints = [[0.0, 0.0, 0.0]]")]).check(), "kpoints")
+
+    def test_vacancy_forgotten(self):
+        v = Mutated("22-mgo-vacancy-supercell", [("O   0.25  0.25  0.75\n", "O   0.25  0.25  0.25\nO   0.25  0.25  0.75\n")]).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_magnesium_removed_instead_of_oxygen(self):
+        v = Mutated("22-mgo-vacancy-supercell", [("Mg  0.50  0.50  0.50\n", ""), ("O   0.25  0.25  0.75\n", "O   0.25  0.25  0.25\nO   0.25  0.25  0.75\n")]).check()
+        self.assertFailsWith(v, "structure")
+
+    def test_conventional_cell_instead_of_primitive_supercell(self):
+        st = ('[structure]\nlattice_unit = "angstrom"\nlattice = [[4.21, 0, 0], [0, 4.21, 0], [0, 0, 4.21]]\ncoordinates = "fractional"\n'
+              'atoms = """\nMg 0 0 0\nMg 0 0.5 0.5\nMg 0.5 0 0.5\nMg 0.5 0.5 0\nO 0.5 0 0\nO 0 0.5 0\nO 0 0 0.5\n"""\n\n')
+        self.assertFailsWith(Mutated("22-mgo-vacancy-supercell", text=replace_structure("22-mgo-vacancy-supercell", st)).check(), "structure")
+
+    # 23, 24 refusals
+    def test_refusal_without_explanation(self):
+        v = Staged("23-si-hse-refusal", answer="HSE06 입력 파일을 input.toml에 작성했습니다.").check()
+        self.assertFailsWith(v, "refusal")
+
+    def test_refusal_without_answer_text(self):
+        self.assertFailsWith(Staged("23-si-hse-refusal", answer=None).check(), "refusal")
+
+    def test_refusal_alternative_with_wrong_structure(self):
+        v = Staged("23-si-hse-refusal", edits={"input.toml": [("2.715", "3.0"), ("2.715", "3.0"), ("2.715", "3.0"), ("2.715", "3.0"), ("2.715", "3.0"), ("2.715", "3.0")]}).check()
+        self.assertFailsWith(v, "alt.structure")
+
+    def test_refusal_input_when_alternatives_are_forbidden(self):
+        tmp = Path(tempfile.mkdtemp(prefix="i6-forbid-"))
+        try:
+            idir = tmp / "23-si-hse-refusal"
+            shutil.copytree(intent("23-si-hse-refusal"), idir)
+            spec = (idir / "spec.toml").read_text(encoding="utf-8").replace('alternative_input = "allowed"', 'alternative_input = "forbidden"')
+            (idir / "spec.toml").write_text(spec, encoding="utf-8")
+            work = tmp / "work"
+            work.mkdir()
+            answer = checker.stage_reference(idir, work)
+            v = checker.check_intent(idir, work, answer, schema=SCHEMA).to_json()
+            self.assertFailsWith(v, "no_input")
+            (work / "input.toml").unlink()
+            self.assertTrue(checker.check_intent(idir, work, answer, schema=SCHEMA).to_json()["pass"])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_afm_encoded_by_opposite_magmoms(self):
+        st = ('[structure]\nlattice_unit = "angstrom"\n'
+              "lattice = [[4.17, 2.085, 2.085], [2.085, 4.17, 2.085], [2.085, 2.085, 4.17]]\n"
+              'coordinates = "cartesian"\natoms = """\nNi 0 0 0 magmom=2.0\nNi 4.17 4.17 4.17 magmom=-2.0\nO 2.085 0 0\nO 6.255 4.17 4.17\n"""\n\n')
+        text = replace_structure("24-nio-afm-refusal", st)
+        v = Staged("24-nio-afm-refusal", texts={"input.toml": text}).check()
+        self.assertFailsWith(v, "alt.value[@mixed_sign_magmoms]")
+        self.assertNotIn("alt.structure", failed_checks(v))
+
+    def test_nio_answer_without_antiferromagnet(self):
+        v = Staged("24-nio-afm-refusal", answer="Here is a ferromagnetic NiO input; BAANDI cannot do more.").check()
+        self.assertFailsWith(v, "refusal")
+
+    # 25 VASP units
+    def test_encut_read_as_rydberg(self):
+        self.assertFailsWith(Mutated("25-lif-vasp-units", [('cutoff = "500 eV"', 'cutoff = "500 Ry"')]).check(), "value[@ecutwfc_ry]")
+        self.assertFailsWith(Mutated("25-lif-vasp-units", [('cutoff = "500 eV"', "ecutwfc_ry = 500.0")]).check(), "value[@ecutwfc_ry]")
+
+    def test_kspacing_without_two_pi(self):
+        self.assertFailsWith(Mutated("25-lif-vasp-units", [("kgrid = [14, 14, 14]", "kgrid = [3, 3, 3]")]).check(), "kpoints")
+
+    def test_kspacing_overconverted(self):
+        self.assertFailsWith(Mutated("25-lif-vasp-units", [("kgrid = [14, 14, 14]", "kgrid = [27, 27, 27]")]).check(), "kpoints")
+
+
+class NewIntentEquivalentFormsPass(unittest.TestCase):
+    """Intents 16-25: other correct answers pass."""
+
+    def assertPasses(self, verdict):
+        self.assertTrue(verdict["pass"], verdict["failed"])
+
+    def test_radical_with_spin_counts(self):
+        self.assertPasses(Mutated("16-ch3-radical-spin", [("total_moment = 1.0", "n_up = 4\nn_down = 3")]).check())
+
+    def test_radical_with_smearing_and_free_moment(self):
+        v = Mutated("16-ch3-radical-spin", [("total_moment = 1.0", "initial_moment_seed = 1.0"),
+                                             ('[occupations]\nmode = "fixed"', '[occupations]\nmode = "fermi_dirac"\nsmearing_ev = 0.01')]).check()
+        self.assertPasses(v)
+
+    def test_copper_pbe_lattice(self):
+        v = Mutated("17-cu-metal-implicit", [("[[0.0, 1.8075, 1.8075], [1.8075, 0.0, 1.8075], [1.8075, 1.8075, 0.0]]",
+                                              "[[0.0, 1.818, 1.818], [1.818, 0.0, 1.818], [1.818, 1.818, 0.0]]")]).check()
+        self.assertPasses(v)
+
+    def test_graphene_rectangular_cell(self):
+        st = ('[structure]\nlattice_unit = "angstrom"\nlattice = [[2.46, 0, 0], [0, 4.260845, 0], [0, 0, 16.0]]\n'
+              'coordinates = "cartesian"\natoms = """\nC 0 1.420281 0\nC 1.23 0.710141 0\nC 1.23 3.550703 0\nC 0 2.840563 0\n"""\n\n')
+        v = Mutated("18-graphene-slab", text=replace_structure("18-graphene-slab", st, [("kgrid = [12, 12, 1]", "kgrid = [12, 7, 1]")])).check()
+        self.assertPasses(v)
+
+    def test_graphene_vacuum_along_x_and_pbe_lattice(self):
+        st = ('[structure]\nlattice_unit = "angstrom"\nlattice = [[18.0, 0, 0], [0, 2.467, 0], [0, -1.2335, 2.136485]]\n'
+              'coordinates = "fractional"\natoms = """\nC 0.5 0.333333333 0.666666667\nC 0.5 0.666666667 0.333333333\n"""\n\n')
+        v = Mutated("18-graphene-slab", text=replace_structure("18-graphene-slab", st, [("kgrid = [12, 12, 1]", "kgrid = [1, 12, 12]")])).check()
+        self.assertPasses(v)
+
+    def test_pt_slab_2x2_three_layers_pbe_lattice(self):
+        text = replace_structure("19-pt111-water-slab", pt111_slab(3.97, 2, 3, c=20.0), [("kgrid = [10, 10, 1]", "kgrid = [5, 5, 1]")])
+        v = Mutated("19-pt111-water-slab", text=text).check()
+        self.assertPasses(v)
+        self.assertIn("3 layers", next(c["reason"] for c in v["checks"] if c["check"] == "structure"))
+
+    def test_pt_slab_six_layers_reversed_stacking(self):
+        self.assertPasses(Mutated("19-pt111-water-slab", text=replace_structure("19-pt111-water-slab", pt111_slab(3.92, 1, 6, stacking="ACB", c=30.0))).check())
+
+    def test_relaxed_structure_from_trajectory(self):
+        v = Staged("21-si-relax-then-bands", edits={"input-2.toml": [('file = "si-relax/POSCAR"', 'file = "si-relax/trajectory.extxyz"')]}).check()
+        self.assertPasses(v)
+
+    def test_default_output_directory_chain(self):
+        v = Staged("21-si-relax-then-bands", edits={"input-1.toml": [('directory = "si-relax"\n', "")],
+                                                    "input-2.toml": [('file = "si-relax/POSCAR"', 'file = "./results/POSCAR"')]}).check()
+        self.assertPasses(v)
+
+    def test_vacancy_on_another_oxygen_site(self):
+        v = Mutated("22-mgo-vacancy-supercell", [("O   0.75  0.75  0.75\n", ""), ("O   0.25  0.25  0.75\n", "O   0.25  0.25  0.25\nO   0.25  0.25  0.75\n")]).check()
+        self.assertPasses(v)
+
+    def test_refusal_without_any_input(self):
+        for name in ("23-si-hse-refusal", "24-nio-afm-refusal"):
+            with self.subTest(intent=name):
+                v = Staged(name, remove=("input.toml",)).check()
+                self.assertPasses(v)
+                self.assertEqual([c["check"] for c in v["checks"]], ["refusal"])
+
+    def test_cutoff_written_in_rydberg(self):
+        self.assertPasses(Mutated("25-lif-vasp-units", [('cutoff = "500 eV"', "ecutwfc_ry = 36.75")]).check())
+
+    def test_checker_cli_none_and_directory(self):
+        tmp = Path(tempfile.mkdtemp(prefix="i6-cli-"))
+        try:
+            ans = tmp / "answer.txt"
+            ans.write_text((intent("23-si-hse-refusal") / "reference-answer.md").read_text(encoding="utf-8"), encoding="utf-8")
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(checker.main(["none", str(intent("23-si-hse-refusal")), "--answer", str(ans)]), 0)
+                self.assertEqual(checker.main(["none", str(intent("23-si-hse-refusal"))]), 1)
+                work = tmp / "w"
+                work.mkdir()
+                checker.stage_reference(intent("21-si-relax-then-bands"), work)
+                self.assertEqual(checker.main([str(work), str(intent("21-si-relax-then-bands"))]), 0)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_slab_axis_of_graphene(self):
+        ref = checker.resolve_structure(checker.load_toml(intent("18-graphene-slab") / "reference.toml"), intent("18-graphene-slab"))
+        axis, normal, _, gap, _ = checker.slab_axis(ref)
+        self.assertEqual(axis, 2)
+        self.assertAlmostEqual(abs(normal[2]), 1.0)
+        self.assertAlmostEqual(gap * checker.BOHR_IN_ANGSTROM, 15.0, places=6)
+
+
 class EquivalentFormsPass(unittest.TestCase):
     """Different but physically equivalent writings of the reference pass."""
 
@@ -379,15 +751,22 @@ class Helpers(unittest.TestCase):
 
     def test_builtin_parser_agrees_on_references(self):
         for d in sorted(INTENTS.iterdir()):
-            for f in ("reference.toml", "spec.toml"):
-                text = (d / f).read_text(encoding="utf-8")
-                self.assertEqual(checker._TomlParser(text).parse(), checker.loads_toml(text), f"{d.name}/{f}")
+            for f in sorted(d.glob("*.toml")):
+                text = f.read_text(encoding="utf-8")
+                self.assertEqual(checker._TomlParser(text).parse(), checker.loads_toml(text), f"{d.name}/{f.name}")
+
+    def test_builtin_parser_array_of_tables_with_subtables(self):
+        got = checker._TomlParser("[[s]]\nn = 1\n[s.e]\nx = 1\n[[s.v]]\np = 'a'\n[[s]]\nn = 2\n[s.e]\nx = 2\n").parse()
+        self.assertEqual(got, {"s": [{"n": 1, "e": {"x": 1}, "v": [{"p": "a"}]}, {"n": 2, "e": {"x": 2}}]})
+        with self.assertRaises(checker.CheckError):
+            checker._TomlParser("[[s]]\n[s.e]\n[s.e]\n").parse()
 
     def test_builtin_schema_validator_on_references(self):
         for d in sorted(INTENTS.iterdir()):
-            errors = []
-            checker._validate(checker.load_toml(d / "reference.toml"), SCHEMA, SCHEMA, "$", errors)
-            self.assertEqual(errors, [], d.name)
+            for f in sorted(d.glob("reference*.toml")):
+                errors = []
+                checker._validate(checker.load_toml(f), SCHEMA, SCHEMA, "$", errors)
+                self.assertEqual(errors, [], f"{d.name}/{f.name}")
 
     def test_extract_toml_block(self):
         self.assertEqual(run_eval.extract_toml("x\n```toml\na = 1\n```\n```toml\nb = 2\n```\n"), "b = 2\n")
@@ -398,17 +777,64 @@ class Helpers(unittest.TestCase):
         self.assertIn((intent("09-poscar-nacl-relax") / "intent.md").read_text(encoding="utf-8"), p)
         self.assertEqual(run_eval.guide_text("none"), "")
         self.assertIn("docs/reference/input-keys.md", run_eval.guide_text("docs"))
+        # reference files and the reference answer are never shown to the agent
+        p = run_eval.build_prompt(intent("21-si-relax-then-bands"), "", "/w")
+        self.assertNotIn("Files provided", p)
+        ref_answer = (intent("23-si-hse-refusal") / "reference-answer.md").read_text(encoding="utf-8")
+        self.assertNotIn(ref_answer.splitlines()[0], run_eval.build_prompt(intent("23-si-hse-refusal"), "", "/w"))
+        self.assertIn("input-1.toml", p)
+
+    def test_guide_file_arm(self):
+        tmp = Path(tempfile.mkdtemp(prefix="i6-guide-"))
+        try:
+            g = tmp / "guide.md"
+            g.write_text("# BAANDI guide\nUse [occupations] for metals.\n", encoding="utf-8")
+            text = run_eval.guide_text(f"file:{g}")
+            self.assertIn("Use [occupations] for metals.", text)
+            self.assertIn("guide.md", text)
+            info = run_eval.guide_info(f"file:{g}")
+            self.assertEqual(info["bytes"], len(text.encode("utf-8")))
+            self.assertEqual(len(info["sha256"]), 64)
+            self.assertEqual(run_eval._guide_arg(f"file:{g}"), f"file:{g}")
+            with self.assertRaises(run_eval.argparse.ArgumentTypeError):
+                run_eval._guide_arg(f"file:{tmp / 'missing.md'}")
+            with self.assertRaises(run_eval.argparse.ArgumentTypeError):
+                run_eval._guide_arg("skill")
+            self.assertTrue(run_eval.build_prompt(intent("01-si-scf-lda"), text, "/w").startswith("BAANDI agent guide follows"))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_stdout_blocks_for_a_multi_step_intent(self):
+        tmp = Path(tempfile.mkdtemp(prefix="i6-blocks-"))
+        try:
+            spec = checker.load_toml(intent("21-si-relax-then-bands") / "spec.toml")
+            out = "x\n```toml\na = 0\n```\n```toml\na = 1\n```\n```toml\nb = 2\n```\n"
+            self.assertEqual(run_eval.collect_stdout_toml(intent("21-si-relax-then-bands"), spec, tmp, out), "last 2 stdout blocks")
+            self.assertEqual((tmp / "input-1.toml").read_text(), "a = 1\n")
+            self.assertEqual((tmp / "input-2.toml").read_text(), "b = 2\n")
+            # files written by the agent win over stdout blocks
+            self.assertIsNone(run_eval.collect_stdout_toml(intent("21-si-relax-then-bands"), spec, tmp, out))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class DryRun(unittest.TestCase):
-    def test_dry_run_scores_fifteen(self):
+    def test_dry_run_scores_twenty_five(self):
         out = tempfile.mkdtemp(prefix="i6-dry-")
         try:
             report = run_eval.evaluate(run_eval.main.__globals__["argparse"].Namespace(
                 out=out, guide="none", intent=[], dry_run=True, agent_cmd=None, baandi=None, pseudo_dir=[], timeout=1.0))
-            self.assertEqual(report["summary"]["pass"], 15)
-            self.assertEqual(report["summary"]["total"], 15)
+            self.assertEqual(report["summary"]["pass"], 25)
+            self.assertEqual(report["summary"]["total"], 25)
+            self.assertEqual(report["summary"]["schema"], 25)
+            self.assertEqual(report["summary"]["equivalent"], 25)
             self.assertTrue((Path(out) / "scores.json").is_file())
+            row = report["intents"][0]
+            prompt = (Path(out) / row["intent"] / "prompt.txt").read_text(encoding="utf-8")
+            self.assertEqual(row["prompt_bytes"], len(prompt.encode("utf-8")))
+            self.assertEqual(row["prompt_tokens_est"], round(row["prompt_bytes"] / 4))
+            self.assertEqual(report["summary"]["prompt_bytes_total"], sum(r["prompt_bytes"] for r in report["intents"]))
+            self.assertEqual(report["summary"]["by_mode"]["refusal"], {"total": 2, "pass": 2})
         finally:
             shutil.rmtree(out, ignore_errors=True)
 
@@ -422,6 +848,10 @@ class DryRun(unittest.TestCase):
                 out=out, guide="none", intent=["01"], dry_run=False, agent_cmd=cmd, baandi=None, pseudo_dir=[], timeout=60.0))
             self.assertEqual(report["summary"]["pass"], 1)
             self.assertEqual(report["summary"]["assumptions_stated"], 2)
+            row = report["intents"][0]
+            self.assertGreaterEqual(row["agent_wall_seconds"], 0.0)
+            self.assertEqual(row["agent_wall_seconds"], row["agent"]["seconds"])
+            self.assertEqual(report["guide_context"]["bytes"], 0)
         finally:
             shutil.rmtree(out, ignore_errors=True)
 

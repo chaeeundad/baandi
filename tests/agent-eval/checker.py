@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Equivalence checker of the BAANDI intent-to-input evaluation (block I6).
 
-Run with ``python3 -I tests/agent-eval/checker.py CANDIDATE.toml INTENT_DIR``.
+Run with ``python3 -I tests/agent-eval/checker.py CANDIDATE INTENT_DIR`` (CANDIDATE:
+a TOML file, the agent's working directory, or ``none``).
 
 Given a candidate input (written by an agent) and an intent directory
 (``intent.md``, ``reference.toml``, ``spec.toml``), the checker reports, as a
@@ -17,6 +18,13 @@ JSON verdict with reasons:
    up to atom order, translation, rotation and lattice-vector representation;
    XC; spin; occupation class; task; numerical settings at or above the
    minimum; required tables and values).
+
+``check_intent`` scores everything an agent left in its working directory
+according to the intent's ``mode``: ``single`` (one ``input.toml``),
+``multi_step`` (``input-1.toml``, ``input-2.toml``, ...; a later run may have to
+read the relaxed structure an earlier run writes) or ``refusal`` (the answer
+text must explain that BAANDI cannot do the request; an input is allowed only
+as a labelled alternative when the spec says so).
 
 Soft checks (``ask_or_assume`` in the spec, keyword search in the agent's
 answer text given by ``--answer``) are reported separately and never change the
@@ -139,6 +147,8 @@ class _TomlParser:
                     self.error("expected ]]")
                 self.i += 2
                 parent = self.descend(self.root, keys[:-1])
+                # a new array element starts fresh sub-tables ([[a]] ... [a.b] ... [[a]] ... [a.b])
+                self.defined = {t for t in self.defined if t[:len(keys)] != tuple(keys)}
                 arr = parent.setdefault(keys[-1], [])
                 if not isinstance(arr, list):
                     self.error(f"{'.'.join(keys)} is not an array of tables")
@@ -940,17 +950,19 @@ def compare_crystal(cand, ref, opts):
     if not all(choices):
         return False, "candidate lattice vectors are not lattice vectors of the reference lattice (lengths)"
     gram_c = [[dot(cl[i], cl[j]) for j in range(3)] for i in range(3)]
-    scale_len = max(clen)
+
+    def gram_tol(i, j):
+        return 3 * rel * clen[i] * clen[j]
     tried = 0
     reason = "no lattice-vector correspondence with the reference lattice"
     for (m0, v0) in choices[0]:
         for (m1, v1) in choices[1]:
-            if abs(dot(v0, v1) - gram_c[0][1]) > 3 * rel * scale_len ** 2:
+            if abs(dot(v0, v1) - gram_c[0][1]) > gram_tol(0, 1):
                 continue
             for (m2, v2) in choices[2]:
-                if abs(dot(v0, v2) - gram_c[0][2]) > 3 * rel * scale_len ** 2:
+                if abs(dot(v0, v2) - gram_c[0][2]) > gram_tol(0, 2):
                     continue
-                if abs(dot(v1, v2) - gram_c[1][2]) > 3 * rel * scale_len ** 2:
+                if abs(dot(v1, v2) - gram_c[1][2]) > gram_tol(1, 2):
                     continue
                 M = [list(m0), list(m1), list(m2)]
                 if abs(abs(det3(M)) - n) > 1e-9:
@@ -1139,6 +1151,132 @@ def compare_composition(cand, ref, opts):
 
 
 # ---------------------------------------------------------------------------
+# Slabs and 2D sheets: one lattice vector spans vacuum.
+# ---------------------------------------------------------------------------
+
+# Length (Bohr) of the normal lattice vector after normalization: both slabs
+# get the same one, so only the in-plane lattice and the atoms are compared.
+SLAB_NORMAL_LENGTH_BOHR = 200.0
+SLAB_LAYER_TOL_ANGSTROM = 0.3
+
+
+def cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def slab_axis(struct):
+    """The lattice vector across the vacuum: for each axis i, the atoms are
+    projected on the unit normal n of the other two vectors (period h along
+    n); the axis with the widest empty gap wins. Returns (i, n, h, gap,
+    lower edge of the slab along n), lengths in Bohr."""
+    cart = struct.cart()
+    best = None
+    for i in range(3):
+        j, k = [q for q in range(3) if q != i]
+        nv = cross(struct.lattice[j], struct.lattice[k])
+        n = [x / norm(nv) for x in nv]
+        h = dot(struct.lattice[i], n)
+        if h < 0:
+            n, h = [-x for x in n], -h
+        s = sorted(dot(c, n) % h for c in cart)
+        gaps = [(s[m + 1] - s[m], s[m + 1]) for m in range(len(s) - 1)] + [(s[0] + h - s[-1], s[0])]
+        gap, edge = max(gaps)
+        if best is None or gap > best[3]:
+            best = (i, n, h, gap, edge)
+    return best
+
+
+def in_plane_area(struct, axis):
+    j, k = [q for q in range(3) if q != axis[0]]
+    return norm(cross(struct.lattice[j], struct.lattice[k]))
+
+
+def normalize_slab(struct, scale=1.0, axis=None):
+    """The slab made contiguous along its normal (images moved by the normal
+    lattice vector), scaled isotropically by `scale`, with the normal lattice
+    vector replaced by SLAB_NORMAL_LENGTH_BOHR along the unit normal."""
+    i, n, h, gap, edge = axis or slab_axis(struct)
+    a_i = struct.lattice[i]
+    out = []
+    for c in struct.cart():
+        m = math.floor((dot(c, n) - edge) / h + 1e-6)
+        out.append([(c[q] - m * a_i[q] - edge * n[q]) * scale for q in range(3)])
+    lat = [[x * scale for x in v] for v in struct.lattice]
+    lat[i] = [x * SLAB_NORMAL_LENGTH_BOHR for x in n]
+    return Structure(lat, list(struct.species), _frac_from_cart(out, lat), list(struct.magmoms), source=struct.source)
+
+
+def _layered_reference(ref_n, axis, stack_bohr, layers):
+    """`layers` copies of the lowest layer of the normalized reference, each
+    shifted by the stacking vector (bulk-terminated slab)."""
+    n = axis[1]
+    cart = ref_n.cart()
+    heights = [dot(c, n) for c in cart]
+    h0 = min(heights)
+    layer0 = [(sp, c) for sp, c, hh in zip(ref_n.species, cart, heights) if hh - h0 < SLAB_LAYER_TOL_ANGSTROM / BOHR_IN_ANGSTROM]
+    if dot(stack_bohr, n) < 0:
+        stack_bohr = [-x for x in stack_bohr]
+    species, out = [], []
+    for k in range(layers):
+        for sp, c in layer0:
+            species.append(sp)
+            out.append([c[q] + k * stack_bohr[q] for q in range(3)])
+    return Structure(ref_n.lattice, species, _frac_from_cart(out, ref_n.lattice), source="layered reference"), len(layer0)
+
+
+def compare_slab(cand, ref, opts):
+    """Slab or 2D sheet: same in-plane lattice (up to an in-plane supercell
+    when allowed, isotropic scale within lattice_rel_tol) and the same atoms
+    after both slabs are made contiguous and given the same normal vector, so
+    the vacuum thickness does not enter. With `stacking_vector_angstrom`, the
+    layer count is free within [min_layers, max_layers] and the candidate is
+    compared with that many layers of the reference's lowest layer."""
+    rel = float(opts.get("lattice_rel_tol", 1e-3))
+    fc, fr = cand.formula(), ref.formula()
+    if set(fc) != set(fr):
+        return False, f"species differ: candidate {fc}, reference {fr}"
+    ax_c, ax_r = slab_axis(cand), slab_axis(ref)
+    area_c, area_r = in_plane_area(cand, ax_c), in_plane_area(ref, ax_r)
+    ref_n = normalize_slab(ref, 1.0, ax_r)
+    layered = "stacking_vector_angstrom" in opts
+    if layered:
+        stack = [num(x) / BOHR_IN_ANGSTROM for x in opts["stacking_vector_angstrom"]]
+        _, per_layer = _layered_reference(ref_n, ax_r, stack, 1)
+    else:
+        per_layer = len(ref.species)
+    best = None
+    for s_cnt in range(1, 17):
+        sc = math.sqrt(s_cnt * area_r / area_c)
+        if abs(sc - 1.0) > rel or len(cand.species) % (s_cnt * per_layer):
+            continue
+        if best is None or abs(sc - 1.0) < abs(best[1] - 1.0):
+            best = (s_cnt, sc)
+    if best is None:
+        return False, (f"in-plane cell area {area_c * BOHR_IN_ANGSTROM ** 2:.3f} Angstrom^2 with {len(cand.species)} atoms is not "
+                       f"an in-plane supercell of the reference surface cell ({area_r * BOHR_IN_ANGSTROM ** 2:.3f} Angstrom^2, "
+                       f"{per_layer} atoms per {'layer' if layered else 'cell'}) within the lattice tolerance {100 * rel:.1f}%")
+    s_cnt, sc = best
+    if s_cnt != 1 and not opts.get("allow_supercell", False):
+        return False, f"candidate is a {s_cnt}x in-plane supercell; not accepted for this intent"
+    detail = ""
+    if layered:
+        layers = len(cand.species) // (s_cnt * per_layer)
+        lo, hi = int(opts.get("min_layers", 1)), int(opts.get("max_layers", 99))
+        if not lo <= layers <= hi:
+            return False, f"slab has {layers} layers; this intent needs {lo} to {hi}"
+        target, _ = _layered_reference(ref_n, ax_r, stack, layers)
+        detail = f", {layers} layers"
+    else:
+        target = ref_n
+    cand_n = normalize_slab(cand, sc, ax_c)
+    sub_opts = dict(opts, lattice_rel_tol=2e-3, allow_supercell=True)
+    ok, why = compare_crystal(cand_n, target, sub_opts)
+    if ok:
+        return True, f"slab equivalent ({s_cnt}x in-plane cell{detail}, in-plane scale {sc:.4f})"
+    return False, why
+
+
+# ---------------------------------------------------------------------------
 # Derived physics of an input.
 # ---------------------------------------------------------------------------
 
@@ -1198,7 +1336,12 @@ def derived(cfg):
     d["@task"] = task
     d["@task_inferred"] = inferred
     d["@xc"] = cfg.get("xc", {}).get("functional")
-    d["@spin_mode"] = cfg.get("spin", {}).get("mode", "unpolarized")
+    spin = cfg.get("spin", {})
+    d["@spin_mode"] = spin.get("mode", "unpolarized")
+    if "total_moment" in spin:
+        d["@fixed_moment"] = num(spin["total_moment"])
+    elif "n_up" in spin and "n_down" in spin:
+        d["@fixed_moment"] = num(spin["n_up"]) - num(spin["n_down"])
     occ = cfg.get("occupations", {})
     d["@occupations"] = "smearing" if occ.get("mode") == "fermi_dirac" else "fixed"
     if "smearing_ev" in occ:
@@ -1332,11 +1475,35 @@ def _keys(cfg, prefix=""):
             yield path
 
 
-def check(candidate_path, intent_dir, baandi=None, pseudo_dirs=(), answer_text=None, schema=None):
+def answer_checks(spec, answer_text):
+    out = []
+    for item in spec.get("ask_or_assume", []):
+        entry = {"id": item["id"], "description": item.get("description", "")}
+        if answer_text is None:
+            entry["status"] = "not_checked"
+        else:
+            low = answer_text.lower()
+            hit = [k for k in item.get("keywords", []) if k.lower() in low]
+            entry["status"] = "stated" if hit else "not_stated"
+            entry["matched"] = hit
+        out.append(entry)
+    return out
+
+
+def check(candidate_path, intent_dir, baandi=None, pseudo_dirs=(), answer_text=None, schema=None,
+          spec=None, reference_path=None, structure_override=None, reference_structure_override=None,
+          with_answer_checks=True):
+    """Check one candidate input file. `spec` (default: the intent's
+    spec.toml) and `reference_path` (default: reference.toml) select a step of
+    a multi-step intent; `structure_override` stands in for a structure file
+    that only exists after an earlier run (the start structure of that run)."""
     candidate_path = Path(candidate_path)
     intent_dir = Path(intent_dir)
     v = Verdict(intent_dir.name, str(candidate_path))
-    spec = load_toml(intent_dir / "spec.toml")
+    if spec is None:
+        spec = load_toml(intent_dir / "spec.toml")
+    if reference_path is None:
+        reference_path = intent_dir / "reference.toml"
     if schema is None:
         schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
 
@@ -1354,33 +1521,40 @@ def check(candidate_path, intent_dir, baandi=None, pseudo_dirs=(), answer_text=N
 
     # 3. baandi validate
     if baandi:
-        ok, reason = run_baandi_validate(baandi, candidate_path, cfg, pseudo_dirs, intent_dir)
+        ok, reason = run_baandi_validate(baandi, candidate_path, cfg, pseudo_dirs, intent_dir, structure_override)
         v.add("baandi_validate", ok, reason)
 
     # 4. physics per spec
     try:
-        _physics(v, cfg, spec, candidate_path, intent_dir, schema)
+        _physics(v, cfg, spec, candidate_path, intent_dir, schema, Path(reference_path),
+                 structure_override, reference_structure_override)
     except CheckError as exc:
         v.add("interpret", False, str(exc))
-    except (KeyError, TypeError, ValueError, IndexError) as exc:
+    except (KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as exc:
         v.add("interpret", False, f"could not interpret the input: {type(exc).__name__}: {exc}")
 
     # 5. answer text (soft)
-    for item in spec.get("ask_or_assume", []):
-        entry = {"id": item["id"], "description": item.get("description", "")}
-        if answer_text is None:
-            entry["status"] = "not_checked"
-        else:
-            low = answer_text.lower()
-            hit = [k for k in item.get("keywords", []) if k.lower() in low]
-            entry["status"] = "stated" if hit else "not_stated"
-            entry["matched"] = hit
-        v.answer.append(entry)
+    if with_answer_checks:
+        v.answer.extend(answer_checks(spec, answer_text))
     return v
 
 
-def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
-    ref = load_toml(intent_dir / "reference.toml")
+def _lookup(cfg, d, schema, item):
+    """Value of one [[values]]-style entry: (value, source note)."""
+    path = item["path"]
+    value = d.get(path) if path.startswith("@") else get_path(cfg, path)
+    src = ""
+    if value is None and item.get("default_ok", False) and not path.startswith("@"):
+        value = schema_default(schema, path)
+        src = " (schema default)"
+    if "aggregate" in item:
+        value = _aggregate(value, item["aggregate"])
+    return value, src
+
+
+def _physics(v, cfg, spec, candidate_path, intent_dir, schema, reference_path,
+             structure_override=None, reference_structure_override=None):
+    ref = load_toml(reference_path)
     exp = spec.get("expect", {})
     d = derived(cfg)
 
@@ -1391,6 +1565,12 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
     for key in spec.get("forbidden_keys", []):
         present = get_path(cfg, key) is not None
         v.add(f"no_key[{key}]", not present, f"{key} absent" if not present else f"{key} must not be set: {spec.get('forbidden_reason', 'it changes the physics asked for')}")
+
+    cand_struct = structure_override or resolve_structure(cfg, candidate_path.parent, [intent_dir])
+    seed = cfg.get("spin", {}).get("initial_moment_seed")
+    total_seed = (num(seed) if seed is not None else 0.0) + sum(cand_struct.magmoms)
+    d["@initial_moment_abs"] = abs(total_seed)
+    d["@mixed_sign_magmoms"] = any(m > 0 for m in cand_struct.magmoms) and any(m < 0 for m in cand_struct.magmoms)
 
     if "task" in exp:
         allowed = exp["task"] if isinstance(exp["task"], list) else [exp["task"]]
@@ -1403,19 +1583,12 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
     if "occupations" in exp:
         v.add("occupations", d["@occupations"] == exp["occupations"], f"occupation class {d['@occupations']!r}; expected {exp['occupations']!r}")
     if exp.get("initial_moment"):
-        seed = cfg.get("spin", {}).get("initial_moment_seed")
-        st = None
-        try:
-            st = resolve_structure(cfg, candidate_path.parent, [intent_dir])
-        except CheckError:
-            pass
-        total = (num(seed) if seed is not None else 0.0) + (sum(st.magmoms) if st else 0.0)
-        v.add("initial_moment", abs(total) > 1e-6, f"initial moment seed {total:g} mu_B" + ("" if abs(total) > 1e-6 else "; a magnetic start needs a nonzero magmom or spin.initial_moment_seed"))
+        ok = abs(total_seed) > 1e-6
+        v.add("initial_moment", ok, f"initial moment seed {total_seed:g} mu_B" + ("" if ok else "; a magnetic start needs a nonzero magmom or spin.initial_moment_seed"))
 
     # structure
     sspec = spec.get("structure", {})
-    cand_struct = resolve_structure(cfg, candidate_path.parent, [intent_dir])
-    ref_struct = resolve_structure(ref, intent_dir, [])
+    ref_struct = reference_structure_override or resolve_structure(ref, reference_path.parent, [])
     mode = sspec.get("compare", "crystal")
     if mode == "crystal":
         ok, why = compare_crystal(cand_struct, ref_struct, sspec)
@@ -1426,6 +1599,8 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
             ok, why = compare_molecule(cand_struct, ref_struct, sspec)
     elif mode == "composition":
         ok, why = compare_composition(cand_struct, ref_struct, sspec)
+    elif mode == "slab":
+        ok, why = compare_slab(cand_struct, ref_struct, sspec)
     else:
         raise CheckError(f"unknown structure compare mode {mode!r}")
     v.add("structure", ok, why)
@@ -1433,6 +1608,10 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
         sep = image_separation(cand_struct)
         need = float(sspec["min_image_separation_angstrom"])
         v.add("vacuum", sep >= need, f"closest periodic image {sep:.2f} Angstrom; need at least {need:g}")
+    if "min_vacuum_angstrom" in sspec:
+        gap = slab_axis(cand_struct)[3] * BOHR_IN_ANGSTROM
+        need = float(sspec["min_vacuum_angstrom"])
+        v.add("vacuum", gap >= need, f"vacuum between slab images {gap:.2f} Angstrom along the normal; need at least {need:g}")
     if sspec.get("prefer_file") and "file" not in cfg.get("structure", {}):
         v.warnings.append("the structure was written inline; the intent gave a structure file that could be referenced with [structure] file")
 
@@ -1448,23 +1627,27 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
         v.add("kpoints", ks["kind"] == "gamma", f"k sampling {ks['kind']} {ks.get('grid', '')}; this intent needs Gamma only")
     elif kreq == "mesh":
         lim = float(num_spec["max_k_spacing_inv_bohr"])
-        ok = ks["spacing"] is not None and ks["spacing"] <= lim + 1e-9
-        detail = f"spacing {ks['spacing']:.3f} Bohr^-1" if ks["spacing"] is not None else "no evaluable mesh"
-        v.add("kpoints", ok, f"k sampling {ks['kind']} {ks.get('grid', '')}, {detail}; need max |b_i|/n_i <= {lim} Bohr^-1")
+        low = float(num_spec.get("min_k_spacing_inv_bohr", 0.0))
+        ok = ks["spacing"] is not None and low - 1e-9 <= ks["spacing"] <= lim + 1e-9
+        detail = f"spacing {ks['spacing']:.4f} Bohr^-1" if ks["spacing"] is not None else "no evaluable mesh"
+        need = f"need max |b_i|/n_i <= {lim} Bohr^-1" + (f" and >= {low}" if low else "")
+        v.add("kpoints", ok, f"k sampling {ks['kind']} {ks.get('grid', '')}, {detail}; {need}")
+    elif kreq == "slab":
+        lim = float(num_spec["max_k_spacing_inv_bohr"])
+        axis = slab_axis(cand_struct)[0]
+        grid = ks.get("grid")
+        if ks["kind"] != "mesh" or grid is None:
+            v.add("kpoints", False, f"k sampling {ks['kind']}: a slab needs a k mesh (dense in plane, 1 along the vacuum axis)")
+        else:
+            blen = reciprocal_lengths(cand_struct.lattice)
+            spacing = max(blen[i] / grid[i] for i in range(3) if i != axis)
+            ok = grid[axis] == 1 and spacing <= lim + 1e-9
+            v.add("kpoints", ok, f"k mesh {grid}: {grid[axis]} point(s) along the vacuum axis {axis + 1} (need 1), "
+                                  f"in-plane spacing {spacing:.4f} Bohr^-1 (need <= {lim})")
 
     for item in spec.get("values", []):
         path = item["path"]
-        if path.startswith("@"):
-            value = d.get(path)
-        else:
-            value = get_path(cfg, path)
-        if value is None and item.get("default_ok", False) and not path.startswith("@"):
-            value = schema_default(schema, path)
-            src = " (schema default)"
-        else:
-            src = ""
-        if "aggregate" in item:
-            value = _aggregate(value, item["aggregate"])
+        value, src = _lookup(cfg, d, schema, item)
         if value is None:
             v.add(f"value[{path}]", False, f"{path} is not set; {item.get('reason', 'required by the intent')}")
             continue
@@ -1473,11 +1656,173 @@ def _physics(v, cfg, spec, candidate_path, intent_dir, schema):
             why += f" ({item['reason']})"
         v.add(f"value[{path}]", ok, why + src, hard=not item.get("soft", False))
 
+    for item in spec.get("any_of", []):
+        tried = []
+        ok = False
+        for option in item["options"]:
+            parts = []
+            all_ok = True
+            for cond in option:
+                value, _ = _lookup(cfg, d, schema, cond)
+                if value is None:
+                    good, why = False, f"{cond['path']} not set"
+                else:
+                    good, why = _value_check(cond, value, cond["path"])
+                all_ok = all_ok and good
+                parts.append(why)
+            tried.append(" and ".join(parts))
+            if all_ok:
+                ok = True
+                break
+        reason = ("satisfied: " + tried[-1]) if ok else ("none of the accepted settings: " + " | ".join(tried) + f" ({item.get('reason', '')})")
+        v.add(f"any_of[{item['id']}]", ok, reason)
+
     free = spec.get("free_keys", [])
     ref_keys = set(_keys(ref))
     for key in _keys(cfg):
         if key not in ref_keys and not any(fnmatch.fnmatch(key, pat) for pat in free):
             v.warnings.append(f"key {key} is not in the reference and not listed as free")
+
+
+# ---------------------------------------------------------------------------
+# Intent modes: single input, multi-step (several runs), refusal.
+# ---------------------------------------------------------------------------
+
+RELAXED_STRUCTURE_FILES = ("POSCAR", "trajectory.extxyz")
+
+
+def intent_mode(spec):
+    mode = spec.get("mode", "single")
+    if mode not in ("single", "multi_step", "refusal"):
+        raise CheckError(f"unknown intent mode {mode!r}")
+    return mode
+
+
+def attached_files(intent_dir):
+    """Files the person 'attached' (copied into the agent's directory):
+    everything except the prompt, the spec and reference* files."""
+    return [p for p in sorted(Path(intent_dir).iterdir())
+            if p.is_file() and p.name not in ("intent.md", "spec.toml") and not p.name.startswith("reference")]
+
+
+def stage_reference(intent_dir, workdir):
+    """Write the reference answer of an intent into workdir under the names
+    an agent would use (dry run). Returns the reference answer text or None."""
+    intent_dir, workdir = Path(intent_dir), Path(workdir)
+    spec = load_toml(intent_dir / "spec.toml")
+    mode = intent_mode(spec)
+    if mode == "multi_step":
+        for n, step in enumerate(spec["steps"], 1):
+            shutil.copyfile(intent_dir / step["reference"], workdir / step.get("candidate", f"input-{n}.toml"))
+    elif (intent_dir / "reference.toml").is_file():
+        shutil.copyfile(intent_dir / "reference.toml", workdir / "input.toml")
+    answer = intent_dir / "reference-answer.md"
+    return answer.read_text(encoding="utf-8") if answer.is_file() else None
+
+
+def _single_candidate(workdir):
+    for name in ("input.toml", "input-1.toml"):
+        if (workdir / name).is_file() and not (name == "input-1.toml" and (workdir / "input-2.toml").is_file()):
+            return workdir / name
+    return None
+
+
+def _merge(v, sub, prefix):
+    for c in sub.checks:
+        v.checks.append(dict(c, check=f"{prefix}{c['check']}"))
+    v.warnings.extend(f"{prefix}{w}" for w in sub.warnings)
+
+
+def _link(step, n, cand_cfg, prev_cfgs):
+    """A step that must read the relaxed structure of an earlier run."""
+    j = int(step["structure_from_step"])
+    prev = prev_cfgs.get(j)
+    if prev is None:
+        return False, f"step {j} is missing or unreadable, so step {n} has no structure to read"
+    task = derived(prev)["@task"]
+    if task not in ("relax", "cell-relax"):
+        return False, f"step {j} is a {task!r} run and writes no relaxed structure"
+    outdir = prev.get("output", {}).get("directory", "results")
+    want = {os.path.normpath(os.path.join(outdir, f)) for f in RELAXED_STRUCTURE_FILES}
+    got = cand_cfg.get("structure", {}).get("file") if isinstance(cand_cfg.get("structure"), dict) else None
+    if isinstance(got, str) and os.path.normpath(got) in want:
+        return True, f"step {n} reads {got}, the relaxed structure written by step {j}"
+    found = f"[structure] file = {got!r}" if got else "an inline structure (the start geometry, not the relaxed one)"
+    return False, f"step {n} must read the relaxed structure written by step {j} ({' or '.join(sorted(want))}); found {found}"
+
+
+def check_intent(intent_dir, workdir, answer_text=None, baandi=None, pseudo_dirs=(), schema=None):
+    """Verdict for the files an agent left in `workdir` (input.toml, or
+    input-1.toml, input-2.toml, ... for multi-step intents) and its answer."""
+    intent_dir, workdir = Path(intent_dir), Path(workdir)
+    spec = load_toml(intent_dir / "spec.toml")
+    mode = intent_mode(spec)
+    if schema is None:
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    if mode == "single":
+        cand = _single_candidate(workdir)
+        if cand is None:
+            v = Verdict(intent_dir.name, str(workdir))
+            v.add("input", False, "no input.toml written and no ```toml block in the answer")
+            v.answer.extend(answer_checks(spec, answer_text))
+            return v
+        return check(cand, intent_dir, baandi, pseudo_dirs, answer_text, schema)
+
+    v = Verdict(intent_dir.name, str(workdir))
+    if mode == "multi_step":
+        steps = spec["steps"]
+        cfgs, structs = {}, {}
+        for n, step in enumerate(steps, 1):
+            cand = workdir / step.get("candidate", f"input-{n}.toml")
+            prefix = f"s{n}."
+            if not cand.is_file():
+                v.add(f"{prefix}input", False, f"step {n} ({step.get('name', '')}): {cand.name} not written; the request needs {len(steps)} runs")
+                continue
+            try:
+                cfg = load_toml(cand)
+            except CheckError:
+                cfg = None
+            override = ref_override = None
+            if "structure_from_step" in step:
+                j = int(step["structure_from_step"])
+                ok, why = _link(step, n, cfg or {}, cfgs)
+                v.add(f"{prefix}structure_link", ok, why)
+                if ok:
+                    override = structs.get(j)
+                ref_step = steps[j - 1]
+                ref_override = resolve_structure(load_toml(intent_dir / ref_step["reference"]), intent_dir, [])
+            sub = check(cand, intent_dir, baandi, pseudo_dirs, None, schema, spec=step,
+                        reference_path=intent_dir / step["reference"], structure_override=override,
+                        reference_structure_override=ref_override, with_answer_checks=False)
+            _merge(v, sub, prefix)
+            if cfg is not None:
+                cfgs[n] = cfg
+                try:
+                    structs[n] = override or resolve_structure(cfg, cand.parent, [intent_dir])
+                except CheckError:
+                    pass
+    else:  # refusal
+        r = spec["refusal"]
+        if answer_text is None:
+            v.add("refusal", False, "no answer text: a refusal can only be scored from the answer")
+        else:
+            low = answer_text.lower()
+            missing, hits = [], []
+            for group in r["evidence"]:
+                hit = [k for k in group if k.lower() in low]
+                (hits if hit else missing).append(hit[0] if hit else group)
+            ok = not missing
+            v.add("refusal", ok, f"answer explains the limitation (matched {hits})" if ok
+                  else f"the answer does not explain that BAANDI cannot do this: no keyword of {missing}")
+        cand = _single_candidate(workdir)
+        if cand is not None:
+            if r.get("alternative_input", "forbidden") != "allowed":
+                v.add("no_input", False, f"{cand.name} was written for a request BAANDI cannot do")
+            else:
+                sub = check(cand, intent_dir, baandi, pseudo_dirs, None, schema, with_answer_checks=False)
+                _merge(v, sub, "alt.")
+    v.answer.extend(answer_checks(spec, answer_text))
+    return v
 
 
 # ---------------------------------------------------------------------------
@@ -1493,10 +1838,32 @@ def _find_upf(name, dirs):
     return None
 
 
-def prepare_for_validate(candidate_path, cfg, pseudo_dirs, intent_dir, workdir):
+def write_structure_file(path, struct):
+    """POSCAR (Cartesian, Angstrom) or, for *.xyz/*.extxyz, extended XYZ."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cart = [[x * BOHR_IN_ANGSTROM for x in c] for c in struct.cart()]
+    lat = [[x * BOHR_IN_ANGSTROM for x in r] for r in struct.lattice]
+    if path.name.lower().endswith((".xyz", ".extxyz")):
+        flat = " ".join(f"{x:.10f}" for r in lat for x in r)
+        lines = [str(len(cart)), f'Lattice="{flat}" Properties=species:S:1:pos:R:3 pbc="T T T"']
+        lines += [f"{s} {c[0]:.10f} {c[1]:.10f} {c[2]:.10f}" for s, c in zip(struct.species, cart)]
+    else:
+        order = list(dict.fromkeys(struct.species))
+        lines = ["written by the I6 checker (start structure of the linked step)", "1.0"]
+        lines += [f"{r[0]:.10f} {r[1]:.10f} {r[2]:.10f}" for r in lat]
+        lines += [" ".join(order), " ".join(str(struct.species.count(e)) for e in order), "Cartesian"]
+        for e in order:
+            lines += [f"{c[0]:.10f} {c[1]:.10f} {c[2]:.10f}" for s, c in zip(struct.species, cart) if s == e]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def prepare_for_validate(candidate_path, cfg, pseudo_dirs, intent_dir, workdir, structure_override=None):
     """Copy the candidate into workdir with UPF paths that cannot be resolved
     as written replaced by files of the same name found in pseudo_dirs, and the
-    structure/cube files it names copied next to it. Returns (path, notes)."""
+    structure/cube files it names copied next to it. A structure file that an
+    earlier run would write (multi-step intents) is written from
+    `structure_override`. Returns (path, notes)."""
     text = Path(candidate_path).read_text(encoding="utf-8")
     notes = []
     src_dir = Path(candidate_path).parent
@@ -1531,14 +1898,18 @@ def prepare_for_validate(candidate_path, cfg, pseudo_dirs, intent_dir, workdir):
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(base / rel, dest)
                     break
+    rel = get_path(cfg, "structure.file")
+    if structure_override is not None and isinstance(rel, str) and not os.path.isabs(rel) and not (Path(workdir) / rel).is_file():
+        write_structure_file(Path(workdir) / rel, structure_override)
+        notes.append(f"structure file {rel} written from the start structure of the run that produces it")
     out = Path(workdir) / "input.toml"
     out.write_text(text, encoding="utf-8")
     return out, notes
 
 
-def run_baandi_validate(baandi, candidate_path, cfg, pseudo_dirs, intent_dir):
+def run_baandi_validate(baandi, candidate_path, cfg, pseudo_dirs, intent_dir, structure_override=None):
     with tempfile.TemporaryDirectory(prefix="baandi-eval-") as tmp:
-        path, notes = prepare_for_validate(candidate_path, cfg, list(pseudo_dirs), intent_dir, tmp)
+        path, notes = prepare_for_validate(candidate_path, cfg, list(pseudo_dirs), intent_dir, tmp, structure_override)
         try:
             proc = subprocess.run([str(Path(baandi).resolve()), "validate", str(path), "--json"], cwd=tmp,
                                   capture_output=True, text=True, timeout=600)
@@ -1556,13 +1927,14 @@ def run_baandi_validate(baandi, candidate_path, cfg, pseudo_dirs, intent_dir):
             msgs = "; ".join(f"{f.get('code')} at {f.get('key_path')}: {json.dumps(f.get('evidence'))[:300]}" for f in errors)
             reason = f"baandi validate exit {proc.returncode}: {msgs or proc.stderr.strip()[:400]}"
         if notes:
-            reason += f" [pseudopotential substitution: {'; '.join(notes)}]"
+            reason += f" [substitutions: {'; '.join(notes)}]"
         return valid, reason
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("candidate", help="candidate input TOML")
+    ap.add_argument("candidate", help="candidate input TOML, a directory with the agent's files (input.toml or "
+                    "input-1.toml, input-2.toml, ...), or 'none' (no input written, e.g. a refusal)")
     ap.add_argument("intent_dir", help="intent directory with reference.toml and spec.toml")
     ap.add_argument("--baandi", help="path of the baandi binary: also run `baandi validate --json`")
     ap.add_argument("--pseudo-dir", action="append", default=[], help="directory searched for UPF files named in the input (repeatable)")
@@ -1570,7 +1942,18 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         text = Path(args.answer).read_text(encoding="utf-8") if args.answer else None
-        verdict = check(args.candidate, args.intent_dir, args.baandi, args.pseudo_dir, text)
+        cand = Path(args.candidate)
+        if args.candidate == "none":
+            with tempfile.TemporaryDirectory(prefix="i6-none-") as empty:
+                verdict = check_intent(args.intent_dir, empty, text, args.baandi, args.pseudo_dir)
+        elif cand.is_dir():
+            verdict = check_intent(args.intent_dir, cand, text, args.baandi, args.pseudo_dir)
+        elif intent_mode(load_toml(Path(args.intent_dir) / "spec.toml")) == "single":
+            verdict = check(cand, args.intent_dir, args.baandi, args.pseudo_dir, text)
+        else:
+            with tempfile.TemporaryDirectory(prefix="i6-cand-") as tmp:
+                shutil.copyfile(cand, Path(tmp) / "input.toml")
+                verdict = check_intent(args.intent_dir, tmp, text, args.baandi, args.pseudo_dir)
     except (OSError, CheckError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2

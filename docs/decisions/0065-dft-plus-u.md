@@ -130,3 +130,11 @@ option:
 2. Default mixing is `joint` (occupation matrices in the Broyden vector);
    `lagged` stays as an A/B switch.
 3. Site-resolved starting magnetization is part of DFTU-1.
+
+## Owner review amendment (2026-11-30)
+
+Negative `U_eff` is rejected in slice 1; the convergence metric weight and
+all error estimates use `|U_eff,I|`, so sites cannot cancel; the
+post-convergence verification separates a per-site occupation tolerance
+(U-independent) from a total Hubbard energy error budget (half the accuracy
+class). Details: design 5.1, 6.3, 6.4.

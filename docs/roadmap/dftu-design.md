@@ -242,9 +242,13 @@ E_U = sum_I (U_eff,I / 2) sum_s Tr[ n^{Is} (1 - n^{Is}) ],   U_eff,I = U_I - J_I
 ```
 
 No separate double-counting term is subtracted: the FLL double counting is
-already part of this expression (Dudarev 1998; Himmetoglu et al. 2014). A
-negative `U_eff` is accepted only with an explicit
-`allow_negative_u_eff = true` (then `E_U >= 0` no longer holds; recorded).
+already part of this expression (Dudarev 1998; Himmetoglu et al. 2014).
+Slice 1 accepts only `U_eff >= 0` per site; `U_eff < 0` rejects at input
+(owner review 2026-11-30: with mixed signs the convergence measures below
+could let positive- and negative-U sites cancel). The physical formulas keep
+the sign of `U_eff`; every convergence or tolerance quantity in 6.3-6.4 uses
+`|U_eff,I|` per site, so a later slice that admits `U_eff < 0` (with its own
+ADR amendment and tests) needs no change to the convergence logic.
 
 ### 5.2 Potential and the convention that ties it to the energy
 
@@ -343,8 +347,10 @@ Default `mixing = "joint"`: the Broyden vector is
 `x = (rho(G) owned components, vec n)`, where `vec n` holds the independent
 real parameters of every Hermitian `n^{Is}` (upper triangle, real and
 imaginary parts; imaginary parts omitted when TR symmetrization makes `n`
-real). The Hubbard block enters the metric with weight `U_eff,I` in Ry per
-squared Frobenius entry (the curvature magnitude of `E_U`, 5.2), so both
+real). The Hubbard block enters the metric with weight `|U_eff,I|` in Ry
+per squared Frobenius entry (the curvature magnitude of `E_U`, 5.2; the
+absolute value keeps every site's contribution non-negative, so sites can
+never cancel in the norm), so both
 blocks are energy-like quadratic forms in the same unit; the block is held
 replicated and only rank 0 adds its partial to the gathered metric sums
 (deterministic, counted once). `beta`, history depth and conditioning are
@@ -362,12 +368,25 @@ and are accepted only on the generality set of section 12.
 
 - The standard stop rule reads the joint metric norm, so a run cannot stop
   while the occupation residual is large.
-- From H1, the Hubbard energy error of an unconverged occupation residual is
-  `(U_eff/2) ||Delta n||_F^2`. The verification after convergence therefore
-  also requires `||Delta n||_F <= sqrt(2 eps_class / U_eff,max)` per site and
-  spin, with `eps_class` the accuracy class (strict 1e-10 Ha, standard
-  5e-9 Ha); for `U_eff = 0.22 Ha` (6 eV) this is 3.0e-5 (strict) and 2.1e-4
-  (standard). Reported in `results.json`.
+- From H1, the Hubbard energy error of an unconverged occupation residual at
+  site I and spin s is `(|U_eff,I|/2) ||Delta n^{Is}||_F^2`. Two separate
+  checks, both evaluated after convergence and both reported in
+  `results.json`:
+  1. **Per-site tolerance** (each site and spin on its own, no averaging or
+     summing across sites): `||Delta n^{Is}||_F <= tau_n`, with
+     `tau_n = 1e-5` (strict) and `1e-4` (standard) — a property of the
+     occupation matrix alone, independent of U, so a small-U site cannot
+     hide a large occupation residual.
+  2. **Total Hubbard energy error budget**:
+     `delta_E_U = sum_I sum_s (|U_eff,I|/2) ||Delta n^{Is}||_F^2 <= f_U eps_class`,
+     with `eps_class` the accuracy class (strict 1e-10 Ha, standard 5e-9 Ha)
+     and `f_U = 1/2` the share of the class budget reserved for the Hubbard
+     term (the rest stays with the density part of the existing estimator).
+     All terms are non-negative, so no cancellation is possible.
+  For one site with `U_eff = 0.22 Ha` (6 eV) the budget alone would allow
+  `||Delta n||_F` up to 2.1e-5 (strict) / 1.5e-4 (standard); the per-site
+  tolerance is the binding check whenever it is tighter. Both numbers, the
+  binding check and the per-site values are reported.
 
 ### 6.5 Start
 
@@ -401,7 +420,6 @@ inputs to the k driver. Runs without `[hubbard]` keep their dispatch and bits.
 form = "dudarev"              # only accepted value in slice 1 ("liechtenstein" reserved, rejected)
 projector = "ortho-atomic"    # ortho-atomic (default) | atomic
 mixing = "joint"              # joint (default) | lagged (A/B only)
-allow_negative_u_eff = false
 
 [[hubbard.site]]
 species = "Ni1"               # species label; every atom of the label gets this shell
@@ -425,8 +443,8 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # new, per species
 
 Rules: units converted at the CLI boundary through `dft_units`
 (Hartree internally); a site referring to an unknown species, a missing or
-ambiguous channel, duplicate (species, channel) pairs, `l > 3`, or `U_eff < 0`
-without the flag rejects with the key named. `[hubbard]` combined with an
+ambiguous channel, duplicate (species, channel) pairs, `l > 3`, or
+`U_eff < 0` (slice 1, see 5.1) rejects with the key named. `[hubbard]` combined with an
 unsupported command or model (section 2) rejects. Per-atom `magmom` values of
 structure files map to `starting_magnetization` only when all atoms of a
 label agree, otherwise the input rejects with "split the species label".

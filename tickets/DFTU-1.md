@@ -13,7 +13,7 @@ SCOPE:
 6. Energy: `EnergyAudit.hubbard: Option<HubbardEnergyLedger>`, band form, Harris-Foulkes, `|R_U|` in `functional_difference_bound`, `total_hartree`; verification energy (ADR 0044) and fixed-point verification (ADR 0043) include `E_U`; free energy `F = E - TS` unchanged otherwise.
 7. Derivative ledger: active `hubbard` entry with `force_available = stress_available = false`; force, stress and relax requests reject with the ledger message.
 8. Site-resolved starting magnetization: `[spin] starting_magnetization = { label = mu }` (`mu in [-1, 1]`), atomic start density per channel; structure-file `magmom` mapped when consistent per label; absent = bit-identical to today.
-9. CLI: `[hubbard]` (`form`, `projector`, `mixing`, `allow_negative_u_eff`, `[[hubbard.site]]` with `species`, `shell` | `l` + `channel`, `u_ev` | `u_ha` | `u_source`, `j_ev` | `j_ha`), validation and rejections (design 2 and 7); `u_source` from `crpa.json` with the fingerprint rule of design 9.2; model record and state block in `results.json`; `hubbard_occupations.csv`; progress stream fields; `docs/cli.md` section; example input without UPF.
+9. CLI: `[hubbard]` (`form`, `projector`, `mixing`, `[[hubbard.site]]` with `species`, `shell` | `l` + `channel`, `u_ev` | `u_ha` | `u_source`, `j_ev` | `j_ha`), validation and rejections (design 2 and 7); `u_source` from `crpa.json` with the fingerprint rule of design 9.2; model record and state block in `results.json`; `hubbard_occupations.csv`; progress stream fields; `docs/cli.md` section; example input without UPF.
 10. Rejections: NSCF/bands/DOS/subspace/dielectric/RPA/cRPA commands with `[hubbard]`, checkpoint restore of a Hubbard run, `form = "liechtenstein"`, noncollinear, unsupported datasets.
 11. Independent oracle script `scripts/oracles/hubbard_matrix.py` (numpy, no BAANDI import) and its self-test.
 
@@ -84,3 +84,5 @@ RULES:
 - Do not read QE or any other DFT+U source; methods from the cited papers only.
 - Stay inside OWNED_FILES; leave changes uncommitted (sandbox) and report per `docs/schemas/report.schema.json` with real exit codes and numbers.
 - No UPF files committed; real-material runs only on dev08 through the master session.
+
+Owner review (2026-11-30, PR #54): `U_eff < 0` rejects in slice 1; every convergence/tolerance quantity uses `|U_eff,I|`; the post-convergence checks are separate per-site occupation tolerances (`tau_n`, U-independent) and a total Hubbard energy error budget (`sum (|U|/2)||dn||^2 <= eps_class/2`), both reported (design 6.3-6.4). Tests: a two-site case with very different U where one site's residual is large must fail the per-site check even when the budget passes.

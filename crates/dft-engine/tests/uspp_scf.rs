@@ -262,14 +262,16 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
         threshold_ry: 1e-12,
         ..Profile::default()
     };
-    // The skewed cell: the synthetic fcc set at Q = 0 does not converge with
-    // fixed occupations at 1.5 Ha on either path (charge sloshing of the
-    // NC data itself; the same NC run fails identically), so it carries no
-    // Q = 0 information.
-    for (name, cell, atoms) in cells().into_iter().skip(1).take(1) {
-        for (kname, points) in [("gamma", gamma()), ("k", klist())] {
+    // k lists on the skewed and slab cells: the synthetic NC set itself
+    // (hence also Q = 0) does not converge with fixed occupations in the fcc
+    // cell and at Gamma at these tiny cutoffs (charge sloshing / XC
+    // screening budget on the NC path alone), so those carry no Q = 0
+    // information.
+    for (name, cell, atoms) in cells().into_iter().skip(1) {
+        for (kname, points) in [("k", klist())] {
             let o = ScfOptions {
                 density_cutoff_hartree: None,
+                cutoff_hartree: if name == "slab" { 2.0 } else { 1.5 },
                 ..options(6)
             };
             let run = |p: &Pseudopotential| {

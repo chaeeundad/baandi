@@ -8,8 +8,7 @@ mod spin_run;
 pub mod volumetric_out;
 use dft_engine::{
     IterationRecord, Mixing, PhaseTimings, ScfError, ScfOptions, ScfProblem, SpeciesPotential,
-    energy::EnergyAudit,
-    input::Atom,
+    energy::EnergyAudit, input::Atom,
 };
 use dft_units::{EnergyUnit, from_hartree};
 use serde_json::{Value, json};

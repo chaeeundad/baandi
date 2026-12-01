@@ -106,8 +106,18 @@ fn text_with(z: f64, rc: f64, aug: Option<f64>, functional: &str) -> String {
             array(&q)
         )
     });
-    let (kind, us) = if aug.is_some() { ("US", "T") } else { ("NC", "F") };
-    let chi = |l: i32, a: f64| array(&r.iter().map(|r| r.powi(l + 1) * (-a * r * r).exp()).collect::<Vec<_>>());
+    let (kind, us) = if aug.is_some() {
+        ("US", "T")
+    } else {
+        ("NC", "F")
+    };
+    let chi = |l: i32, a: f64| {
+        array(
+            &r.iter()
+                .map(|r| r.powi(l + 1) * (-a * r * r).exp())
+                .collect::<Vec<_>>(),
+        )
+    };
     let alpha = 1. / (rc * rc);
     let rho: Vec<f64> = r
         .iter()
@@ -241,8 +251,14 @@ fn check(run: &Run, electrons: f64, label: &str) -> f64 {
         u.smooth_grid,
         u.kept_hx
     );
-    assert!(charge <= 1e-12 * electrons.max(1.), "{label}: charge {charge:e}");
-    assert!(u.augmentation_charge.abs() > 1e-3, "{label}: augmentation inactive");
+    assert!(
+        charge <= 1e-12 * electrons.max(1.),
+        "{label}: charge {charge:e}"
+    );
+    assert!(
+        u.augmentation_charge.abs() > 1e-3,
+        "{label}: augmentation inactive"
+    );
     assert!(u.min_overlap_eigenvalue > 1e-8, "{label}");
     assert!(u.max_s_orthonormality_defect <= 1e-12, "{label}");
     assert_eq!(u.kept_hx, "disabled: uspp_paw");
@@ -393,7 +409,16 @@ fn dual_grid_matches_single_dense_grid() {
             smooth_grid_override: Some(dense),
             ..options(6)
         };
-        let one = run_k(&cell, &atoms, &potentials, &single, &klist(), tight, &serial()).unwrap();
+        let one = run_k(
+            &cell,
+            &atoms,
+            &potentials,
+            &single,
+            &klist(),
+            tight,
+            &serial(),
+        )
+        .unwrap();
         assert_eq!(one.outcome.result.uspp_report().unwrap().smooth_grid, dense);
         let de = (dual.outcome.result.total_hartree() - one.outcome.result.total_hartree()).abs();
         println!(
@@ -414,15 +439,31 @@ fn ranks_pools_and_threads_agree() {
     }];
     let (name, cell, atoms) = cells().remove(1);
     let o = options(6);
-    let base = run_k(&cell, &atoms, &potentials, &o, &klist(), Profile::default(), &serial())
-        .unwrap();
+    let base = run_k(
+        &cell,
+        &atoms,
+        &potentials,
+        &o,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .unwrap();
     let e0 = check(&base, 8., &format!("{name} serial"));
     let threaded = ScfOptions {
         threads: 2,
         ..o.clone()
     };
-    let t = run_k(&cell, &atoms, &potentials, &threaded, &klist(), Profile::default(), &serial())
-        .unwrap();
+    let t = run_k(
+        &cell,
+        &atoms,
+        &potentials,
+        &threaded,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .unwrap();
     assert_eq!(
         t.outcome.result.total_hartree().to_bits(),
         e0.to_bits(),
@@ -437,8 +478,16 @@ fn ranks_pools_and_threads_agree() {
             dft_numerics::switches::RunConfig::from_pairs(&[("refscf_k_pools", pools)]).unwrap();
         let out = dft_mpi::simulate(ranks, |comm| {
             let _scope = config.enter();
-            let r = run_k(&cell, &atoms, &potentials, &o, &klist(), Profile::default(), comm)
-                .unwrap();
+            let r = run_k(
+                &cell,
+                &atoms,
+                &potentials,
+                &o,
+                &klist(),
+                Profile::default(),
+                comm,
+            )
+            .unwrap();
             (
                 r.outcome.converged,
                 r.outcome.result.total_hartree(),
@@ -451,7 +500,10 @@ fn ranks_pools_and_threads_agree() {
             "S2c ranks {ranks} pools {pools}: E = {:.14} Ha, rel diff vs serial {rel:.2e}, charge {:.15}, defect {:.2e}",
             out[0].1, out[0].2, out[0].3.max_s_orthonormality_defect
         );
-        assert!(out.iter().all(|r| r.0 && r.1.to_bits() == out[0].1.to_bits()));
+        assert!(
+            out.iter()
+                .all(|r| r.0 && r.1.to_bits() == out[0].1.to_bits())
+        );
         assert!(rel <= 1e-12, "ranks {ranks} pools {pools}: {rel:e}");
         assert!((out[0].2 - 8.).abs() <= 1e-12 * 8.);
     }
@@ -604,7 +656,14 @@ fn unsupported_combinations_fail_closed() {
     // Forces and stress: derivative ledger rows unavailable.
     let ledger = dft_engine::forces::derivative_ledger_with_uspp(true);
     let m = dft_engine::forces::require_complete(&ledger).unwrap_err();
-    assert!(m.contains("uspp_overlap") && m.contains("uspp_augmentation"), "{m}");
-    assert!(dft_engine::forces::require_complete(&dft_engine::forces::derivative_ledger_with_uspp(false)).is_ok());
+    assert!(
+        m.contains("uspp_overlap") && m.contains("uspp_augmentation"),
+        "{m}"
+    );
+    assert!(
+        dft_engine::forces::require_complete(&dft_engine::forces::derivative_ledger_with_uspp(
+            false
+        ))
+        .is_ok()
+    );
 }
-

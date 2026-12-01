@@ -222,7 +222,10 @@ fn synthetic_upf(ultrasoft: bool) -> String {
                     let v: Vec<f64> = r
                         .iter()
                         .map(|&r| {
-                            amp(i, j) * (1. + 0.2 * l as f64) * r.powi(l as i32 + 2) * (-r * r / (w * w)).exp()
+                            amp(i, j)
+                                * (1. + 0.2 * l as f64)
+                                * r.powi(l as i32 + 2)
+                                * (-r * r / (w * w)).exp()
                         })
                         .collect();
                     body.push_str(&format!(
@@ -240,7 +243,13 @@ fn synthetic_upf(ultrasoft: bool) -> String {
         );
     }
     let (kind, us) = if ultrasoft { ("US", "T") } else { ("NC", "F") };
-    let chi = |l: i32, a: f64| array(&r.iter().map(|r| r.powi(l + 1) * (-a * r * r).exp()).collect::<Vec<_>>());
+    let chi = |l: i32, a: f64| {
+        array(
+            &r.iter()
+                .map(|r| r.powi(l + 1) * (-a * r * r).exp())
+                .collect::<Vec<_>>(),
+        )
+    };
     let alpha = 1. / (rc * rc);
     let rho: Vec<f64> = r
         .iter()
@@ -324,8 +333,14 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        println!("S2c CLI rejection [{extra:?}]: {}", all.lines().find(|l| l.contains(needle)).unwrap_or(""));
-        assert!(!out.status.success() || all.contains("\"valid\": false"), "{extra}: {all}");
+        println!(
+            "S2c CLI rejection [{extra:?}]: {}",
+            all.lines().find(|l| l.contains(needle)).unwrap_or("")
+        );
+        assert!(
+            !out.status.success() || all.contains("\"valid\": false"),
+            "{extra}: {all}"
+        );
         assert!(all.contains(needle), "{extra}: {all}");
     }
     std::fs::remove_dir_all(d).unwrap();

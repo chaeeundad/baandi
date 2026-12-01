@@ -154,17 +154,12 @@ pub(crate) fn atom_blocks(
     let mut q = Vec::new();
     for s in species {
         let table = match s.potential.class() {
-            PseudopotentialClass::Ultrasoft => Some(
-                UsppSpeciesTables::from_pseudopotential(s.potential).map_err(uspp_error)?,
-            ),
+            PseudopotentialClass::Ultrasoft => {
+                Some(UsppSpeciesTables::from_pseudopotential(s.potential).map_err(uspp_error)?)
+            }
             _ => None,
         };
-        let nc: usize = s
-            .potential
-            .projectors()
-            .iter()
-            .map(|p| 2 * p.l() + 1)
-            .sum();
+        let nc: usize = s.potential.projectors().iter().map(|p| 2 * p.l() + 1).sum();
         for _ in s.positions_bohr {
             q.push(
                 table
@@ -292,7 +287,10 @@ impl UsppState {
             AugmentationTables::new(species, &gvectors, cell.volume_bohr3()).map_err(uspp_error)?;
         let channels = tables.channels();
         if channels.len() != blocks.d0.len()
-            || channels.iter().zip(&blocks.d0).any(|(n, d)| n * n != d.len())
+            || channels
+                .iter()
+                .zip(&blocks.d0)
+                .any(|(n, d)| n * n != d.len())
         {
             return Err(ScfError::InvalidInput("USPP: augmentation atom layout"));
         }
@@ -417,9 +415,8 @@ pub(super) fn solve<K: Collective>(
     let s_diag = op.s_diag().to_vec();
     let g = ref_davidson_generalized::solve(kc, op, start, h_diag, &s_diag, options)
         .map_err(numerical)?;
-    let sx = g
-        .sx
-        .ok_or_else(|| ScfError::Numerical("USPP: generalized solve returned no S X".into()))?;
+    let sx =
+        g.sx.ok_or_else(|| ScfError::Numerical("USPP: generalized solve returned no S X".into()))?;
     uspp.map_defect = uspp.map_defect.max(g.s_orthonormality_defect);
     if !(g.s_orthonormality_defect <= S_DEFECT_FAIL) {
         return Err(ScfError::Numerical(format!(

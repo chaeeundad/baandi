@@ -3053,8 +3053,8 @@ fn finish_kpoints<K: Collective>(
             Some(b) => b,
             None => {
                 let basis = o.basis(cell, [0.; 3], 1.)?;
-                let nl = NonlocalOperator::new(&basis, cell.volume_bohr3(), &species)
-                    .map_err(err)?;
+                let nl =
+                    NonlocalOperator::new(&basis, cell.volume_bohr3(), &species).map_err(err)?;
                 crate::refscf::uspp::atom_blocks(&species, &nl)?
             }
         };

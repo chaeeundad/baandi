@@ -40,10 +40,7 @@
 use super::{UsppError, channel_layout};
 use crate::hamiltonian::Species;
 use dft_numerics::linalg::ComplexMatrix;
-use dft_upf::{
-    gaunt::real_gaunt,
-    radial::real_spherical_harmonics_extended_upto,
-};
+use dft_upf::{gaunt::real_gaunt, radial::real_spherical_harmonics_extended_upto};
 use num_complex::Complex64 as C;
 use std::collections::HashMap;
 
@@ -117,9 +114,7 @@ impl AugmentationTables {
                     let np = ls.len();
                     let lmax = aug.max_l();
                     if lmax > dft_upf::MAX_AUGMENTATION_L {
-                        return Err(UsppError::Pseudopotential(
-                            "augmentation L above 6".into(),
-                        ));
+                        return Err(UsppError::Pseudopotential("augmentation L above 6".into()));
                     }
                     let nlm = (lmax + 1) * (lmax + 1);
                     // Radial transforms per distinct |G| (exact bits of |G|^2),
@@ -128,7 +123,9 @@ impl AugmentationTables {
                     for i in 0..np {
                         for j in i..np {
                             for l in ls[i].abs_diff(ls[j])..=ls[i] + ls[j] {
-                                if (ls[i] + ls[j] + l) % 2 == 0 && aug.channel(i, j, l).is_some() {
+                                if (ls[i] + ls[j] + l).is_multiple_of(2)
+                                    && aug.channel(i, j, l).is_some()
+                                {
                                     keys.push((i, j, l));
                                 }
                             }
@@ -145,8 +142,7 @@ impl AugmentationTables {
                         let slot = *shells.entry(key).or_insert_with(|| {
                             for &(i, j, l) in &keys {
                                 radial.push(
-                                    pp.augmentation_transform(i, j, l, q)
-                                        .unwrap_or(f64::NAN),
+                                    pp.augmentation_transform(i, j, l, q).unwrap_or(f64::NAN),
                                 );
                             }
                             next
@@ -173,12 +169,11 @@ impl AugmentationTables {
                     let mut values = Vec::new();
                     for a in 0..nc {
                         let (i, l1, m1) = layout[a];
-                        for b in a..nc {
-                            let (j, l2, m2) = layout[b];
+                        for (b, &(j, l2, m2)) in layout.iter().enumerate().skip(a) {
                             // (L, M, k-index, Gaunt) terms of this pair.
                             let mut terms = Vec::new();
                             for l in l1.abs_diff(l2)..=(l1 + l2) {
-                                if (l1 + l2 + l) % 2 == 1 {
+                                if !(l1 + l2 + l).is_multiple_of(2) {
                                     continue;
                                 }
                                 let Some(&k) = key_index.get(&(i.min(j), i.max(j), l)) else {
@@ -188,7 +183,12 @@ impl AugmentationTables {
                                     let gaunt = real_gaunt(l1, m1, l2, m2, l, m)
                                         .map_err(|e| UsppError::Pseudopotential(e.to_string()))?;
                                     if gaunt != 0. {
-                                        terms.push((l, (l * l + l).wrapping_add_signed(m), k, gaunt));
+                                        terms.push((
+                                            l,
+                                            (l * l + l).wrapping_add_signed(m),
+                                            k,
+                                            gaunt,
+                                        ));
                                     }
                                 }
                             }
@@ -210,10 +210,7 @@ impl AugmentationTables {
                             values.push(column);
                         }
                     }
-                    Some(SpeciesTable {
-                        pairs,
-                        values,
-                    })
+                    Some(SpeciesTable { pairs, values })
                 }
             };
             for &tau in sp.positions_bohr {

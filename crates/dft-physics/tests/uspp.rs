@@ -721,11 +721,7 @@ mod augmentation {
     }
     const POSITIONS: [[f64; 3]; 2] = [[0.4, 0.3, -0.2], [2.1, 1.7, 2.6]];
 
-    fn tables(
-        p: &dft_upf::Pseudopotential,
-        cell: &Cell,
-        g: &[[f64; 3]],
-    ) -> AugmentationTables {
+    fn tables(p: &dft_upf::Pseudopotential, cell: &Cell, g: &[[f64; 3]]) -> AugmentationTables {
         AugmentationTables::new(
             &[Species {
                 potential: p,
@@ -751,7 +747,11 @@ mod augmentation {
                 let mut rho = vec![vec![0.; nc * nc]; 2];
                 rho[0][a * nc + b] = 1.;
                 rho[0][b * nc + a] = 1.;
-                let want = if a == b { q.q_channels[a * nc + a] } else { 2. * q.q_channels[a * nc + b] };
+                let want = if a == b {
+                    q.q_channels[a * nc + a]
+                } else {
+                    2. * q.q_channels[a * nc + b]
+                };
                 let got = t.monopole(0, &rho).unwrap();
                 worst = worst.max((got - want).abs());
             }
@@ -793,7 +793,14 @@ mod augmentation {
                 let mut direct = vec![C::default(); nc * nc];
                 for ir in 0..=nr {
                     let r = ir as f64 * h;
-                    let wr = h / 3. * if ir == 0 || ir == nr { 1. } else if ir % 2 == 1 { 4. } else { 2. };
+                    let wr = h / 3.
+                        * if ir == 0 || ir == nr {
+                            1.
+                        } else if ir % 2 == 1 {
+                            4.
+                        } else {
+                            2.
+                        };
                     let radial = (-r * r / (w * w)).exp(); // Q(r)/r^2 / amp
                     for &(z, wz) in &gl {
                         let s = (1. - z * z).sqrt();
@@ -801,7 +808,8 @@ mod augmentation {
                             let phi = 2. * PI * k as f64 / nphi as f64;
                             let u = [s * phi.cos(), s * phi.sin(), z];
                             let dot = r * (gv[0] * u[0] + gv[1] * u[1] + gv[2] * u[2]);
-                            let e = C::from_polar(1., -dot) * (wr * wz * 2. * PI / nphi as f64 * r * r * radial);
+                            let e = C::from_polar(1., -dot)
+                                * (wr * wz * 2. * PI / nphi as f64 * r * r * radial);
                             let y: Vec<f64> = layout
                                 .iter()
                                 .map(|&(_, l, m)| {
@@ -819,7 +827,8 @@ mod augmentation {
                 let phase = C::from_polar(1., -(gv[0] * tau[0] + gv[1] * tau[1] + gv[2] * tau[2]));
                 for a in 0..nc {
                     for b in a..nc {
-                        let want = direct[a * nc + b] * phase * (amp(layout[a].0, layout[b].0) / omega);
+                        let want =
+                            direct[a * nc + b] * phase * (amp(layout[a].0, layout[b].0) / omega);
                         // Unit becsum on (a, b) of this atom: n_aug(G) = w Q_ab(G).
                         let mut rho = vec![vec![0.; nc * nc]; 2];
                         rho[atom][a * nc + b] = if a == b { 1. } else { 0.5 };
@@ -832,7 +841,9 @@ mod augmentation {
                 }
             }
         }
-        println!("S2c Q_ab(G) vs direct real-space quadrature: max abs diff {worst:.3e} (max |Q| {scale:.3e})");
+        println!(
+            "S2c Q_ab(G) vs direct real-space quadrature: max abs diff {worst:.3e} (max |Q| {scale:.3e})"
+        );
         // Quadrature-limited (file log mesh vs uniform Simpson); a phase, sign,
         // harmonic or structure-factor error would be O(1).
         assert!(worst <= 1e-7 * scale, "{worst} vs {scale}");
@@ -939,7 +950,10 @@ mod augmentation {
                 (direct - dual).abs()
             );
             assert!(asym <= 1e-15, "{name}: {asym}");
-            assert!((direct - dual).abs() <= 1e-13 * direct.abs().max(1.), "{name}");
+            assert!(
+                (direct - dual).abs() <= 1e-13 * direct.abs().max(1.),
+                "{name}"
+            );
             assert!(symmetric_blocks, "{name}");
         }
     }
@@ -951,7 +965,10 @@ mod augmentation {
         let mut b = Matrix::zeros(p, 3).unwrap();
         for j in 0..3 {
             for i in 0..p {
-                b[(i, j)] = C::new(((i * 5 + j * 3) as f64).sin(), ((i * 2 + j * 7) as f64).cos());
+                b[(i, j)] = C::new(
+                    ((i * 5 + j * 3) as f64).sin(),
+                    ((i * 2 + j * 7) as f64).cos(),
+                );
             }
         }
         let w = [2.0, 0.7, 0.];
@@ -1010,19 +1027,34 @@ mod augmentation {
         let nl = NonlocalOperator::new(&basis, cell.volume_bohr3(), &species).unwrap();
         let n = basis.vectors().len();
         let np = nl.projector_count();
-        let proj = Matrix::new(n, np, nl.projector_rows(&(0..n).collect::<Vec<_>>()).unwrap()).unwrap();
+        let proj = Matrix::new(
+            n,
+            np,
+            nl.projector_rows(&(0..n).collect::<Vec<_>>()).unwrap(),
+        )
+        .unwrap();
         let channels: Vec<usize> = nl.atoms().iter().map(|a| a.channel_count()).collect();
-        let d0: Vec<Vec<f64>> = nl.atoms().iter().map(|a| a.coupling_hartree().to_vec()).collect();
+        let d0: Vec<Vec<f64>> = nl
+            .atoms()
+            .iter()
+            .map(|a| a.coupling_hartree().to_vec())
+            .collect();
         let omega = cell.volume_bohr3();
         let v = hermitian_potential(&s);
-        let kappa: Vec<f64> = s.vectors().iter().map(|g| 0.05 / (1. + g.norm_squared)).collect();
+        let kappa: Vec<f64> = s
+            .vectors()
+            .iter()
+            .map(|g| 0.05 / (1. + g.norm_squared))
+            .collect();
         let f = [2.0, 1.3];
         let bands = f.len();
         let mut c = Matrix::zeros(n, bands).unwrap();
         for j in 0..bands {
             for i in 0..n {
-                c[(i, j)] = C::new(((i * 3 + j * 5 + 1) as f64).sin(), ((i * 7 + j + 2) as f64).cos())
-                    / (1. + basis.momenta()[i].norm_squared);
+                c[(i, j)] = C::new(
+                    ((i * 3 + j * 5 + 1) as f64).sin(),
+                    ((i * 7 + j + 2) as f64).cos(),
+                ) / (1. + basis.momenta()[i].norm_squared);
             }
         }
         // Soft density on the sphere by G-space convolution.
@@ -1070,13 +1102,28 @@ mod augmentation {
                 .zip(&d0)
                 .map(|(r, d)| r.iter().zip(d).map(|(a, b)| a * b).sum::<f64>())
                 .sum();
-            let e_v: f64 = omega * v.iter().zip(&dens).map(|(v, n)| v.re * n.re + v.im * n.im).sum::<f64>();
-            let e_k: f64 = 0.5 * omega * kappa.iter().zip(&dens).map(|(k, n)| k * n.norm_sqr()).sum::<f64>();
+            let e_v: f64 = omega
+                * v.iter()
+                    .zip(&dens)
+                    .map(|(v, n)| v.re * n.re + v.im * n.im)
+                    .sum::<f64>();
+            let e_k: f64 = 0.5
+                * omega
+                * kappa
+                    .iter()
+                    .zip(&dens)
+                    .map(|(k, n)| k * n.norm_sqr())
+                    .sum::<f64>();
             e_nl + e_v + e_k
         };
         // H_eff c.
         let (dens, _) = total(&c);
-        let veff: Vec<C> = v.iter().zip(&dens).zip(&kappa).map(|((v, n), k)| v + k * n).collect();
+        let veff: Vec<C> = v
+            .iter()
+            .zip(&dens)
+            .zip(&kappa)
+            .map(|((v, n), k)| v + k * n)
+            .collect();
         let deff: Vec<Vec<f64>> = t
             .potential_integrals(&veff)
             .unwrap()
@@ -1116,7 +1163,12 @@ mod augmentation {
             }
         }
         let analytic: f64 = (0..bands)
-            .map(|j| 2. * f[j] * (0..n).map(|i| (e[(i, j)].conj() * hc[(i, j)]).re).sum::<f64>())
+            .map(|j| {
+                2. * f[j]
+                    * (0..n)
+                        .map(|i| (e[(i, j)].conj() * hc[(i, j)]).re)
+                        .sum::<f64>()
+            })
             .sum();
         let shifted = |h: f64| {
             let mut x = c.clone();
@@ -1135,6 +1187,9 @@ mod augmentation {
             e1 / e2
         );
         assert!(e2 <= 1e-9, "{name}: {e2}");
-        assert!(e1 / e2 > 3.0 || e1 <= 1e-12, "{name}: no h^2 trend {e1} {e2}");
+        assert!(
+            e1 / e2 > 3.0 || e1 <= 1e-12,
+            "{name}: no h^2 trend {e1} {e2}"
+        );
     }
 }

@@ -1,8 +1,14 @@
+<p align="center"><img src="docs/img/development-status.svg" alt="開発中であり、まだ安定版ではありません。"></p>
+
 <p align="center"><img src="docs/img/baandi-logo.webp" alt="BAANDI: Bridging Agents And Numerical Density-functional Interfaces" width="720"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <b>日本語</b> · <a href="README.zh.md">中文</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a></p>
 
 # BAANDI
+
+![分野別のロードマップ進捗](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-ja.svg)
+
+バーは現行ロードマップでマージ済みの項目数を示し、投入時間やリリース準備状況を示すものではありません。 [マイルストーン一覧と根拠](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
 
 **材料研究のための平面波DFT。単一のコードベースでマルチスケールシミュレーションを目指します。**
 

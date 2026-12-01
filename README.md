@@ -1,8 +1,14 @@
+<p align="center"><img src="docs/img/development-status.svg" alt="In active development. Not a stable release."></p>
+
 <p align="center"><img src="docs/img/baandi-logo.webp" alt="BAANDI: Bridging Agents And Numerical Density-functional Interfaces" width="720"></p>
 
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a></p>
 
 # BAANDI
+
+![Roadmap progress by category](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-en.svg)
+
+The bars count merged milestones in the current roadmap, not time spent or release readiness. [Milestone list and evidence](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
 
 **Plane-wave DFT for materials research, building toward multiscale simulation in one codebase.**
 

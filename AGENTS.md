@@ -124,3 +124,14 @@ All agents (Claude Code, Codex, Antigravity, and subagents) must use **Lean 4** 
 - Formal Lean proofs verify exact algebraic, variational, and operator identities; they complement—never replace—Level 2–5 numerical finite-difference, manufactured-solution, MPI, reference-code, and performance gates in Rust.
 - **Rust-to-Lean extraction (`Aeneas`)**: May be explored only as an optional, small-kernel research study (e.g., `dft-units` scalar conversions or pointwise cavity switching kernels). It is explicitly **not** a mandatory prerequisite for engine development and must never introduce abstractions or constraints that degrade production hot-path performance.
 - **Toolchain status (verified 2026-11-28)**: `elan`, `lean` (`v4.36.0`), and `lake` (`v5.0.0`) are installed on `dev08` (`~/.elan/bin`; `elan` automatically resolves any pinned `formal/*/lean-toolchain` matched to Mathlib precompiled caches). Formal proofs are built and audited on `dev08` via `bash scripts/check_lean.sh` (after one-time `lake exe cache get` on a fresh checkout).
+
+## Category roadmap progress
+For every feature milestone a PR starts or completes, update only its stable JSON record in
+`docs/roadmap/progress/` (see [the scope and counting rules](docs/roadmap/progress-guide.md)).
+Keep the feature change, its milestone status, and a link to the verifying PR, issue or stored
+evidence in the same PR. A new implementation's record may be marked `done` in its PR, but
+the public progress bar counts only the default branch. Never edit the generated SVGs by hand
+or publish to the `roadmap-progress` branch. If separate PRs change the same milestone record,
+resolve the conflict against the latest merged evidence; do not duplicate the ID. Retire
+withdrawn scope explicitly instead of deleting a record. The default-branch workflow
+regenerates all six README graphs and the linked snapshot after merges.

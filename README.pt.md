@@ -1,8 +1,14 @@
+<p align="center"><img src="docs/img/development-status.svg" alt="Em desenvolvimento ativo. Ainda não é uma versão estável."></p>
+
 <p align="center"><img src="docs/img/baandi-logo.webp" alt="BAANDI: Bridging Agents And Numerical Density-functional Interfaces" width="720"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh.md">中文</a> · <a href="README.es.md">Español</a> · <b>Português</b></p>
 
 # BAANDI
+
+![Progresso por categoria](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-pt.svg)
+
+As barras contam os marcos mesclados do plano atual; não indicam tempo investido nem prontidão para lançamento. [Lista de marcos e evidências](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
 
 **DFT de ondas planas para pesquisa de materiais, avançando rumo à simulação multiescala em um único código.**
 

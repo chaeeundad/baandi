@@ -1,0 +1,7 @@
+{
+  "id": "cli-agent-guide",
+  "category": "cli",
+  "label": "Agent guide and intent-to-input evaluations",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/70"
+}

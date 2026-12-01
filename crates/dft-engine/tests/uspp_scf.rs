@@ -371,6 +371,11 @@ fn equal_potential_eigenpairs(
     };
     use dft_solvers::{ref_davidson, ref_davidson_complex, ref_davidson_generalized};
     let comm = serial();
+    // The fixed-density start requires four empty bands.
+    let o = &ScfOptions {
+        bands: Some(8),
+        ..o.clone()
+    };
     let (state, potentials) = dft_engine::refstart::start_kpoints_from_density(
         StartInput {
             cell,
@@ -414,7 +419,7 @@ fn equal_potential_eigenpairs(
             .unwrap()
         };
         let (nl_nc, nl_us) = (nl(nc_pp), nl(us_pp));
-        let bands = 6;
+        let bands = state.orbitals.0[k].cols();
         let cap = (2 * bands).min(basis.vectors().len());
         let pool = dft_numerics::pool::WorkerPool::new(1).unwrap();
         let mut a =

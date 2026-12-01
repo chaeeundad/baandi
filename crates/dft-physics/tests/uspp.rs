@@ -833,7 +833,9 @@ mod augmentation {
             }
         }
         println!("S2c Q_ab(G) vs direct real-space quadrature: max abs diff {worst:.3e} (max |Q| {scale:.3e})");
-        assert!(worst <= 1e-9 * scale.max(1e-3), "{worst} vs {scale}");
+        // Quadrature-limited (file log mesh vs uniform Simpson); a phase, sign,
+        // harmonic or structure-factor error would be O(1).
+        assert!(worst <= 1e-7 * scale, "{worst} vs {scale}");
     }
 
     fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {

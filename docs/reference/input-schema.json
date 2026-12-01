@@ -2157,6 +2157,28 @@
                 "type": "string (choice)",
                 "unit": "-"
               }
+            },
+            "working_dir": {
+              "description": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+              "enum": [
+                "cwd",
+                "script_dir"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "cwd",
+                  "script_dir"
+                ],
+                "default": "cwd",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+                "origin": "serde",
+                "path": "md.lammps.working_dir",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
             }
           },
           "type": "object",

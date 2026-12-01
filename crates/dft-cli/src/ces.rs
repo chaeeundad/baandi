@@ -18,7 +18,7 @@
 //! loaded at runtime by [`dft_lammps::LoadedLammps`].
 
 use crate::{
-    config::{CesConfig, CesModeInput, Config, LammpsMdConfig},
+    config::{CesConfig, CesModeInput, Config, LammpsMdConfig, LammpsWorkingDirInput},
     run::{
         CesInMemoryRunOptions,
         volumetric_out::{self, OutputAtom},
@@ -516,13 +516,16 @@ fn run_lammps_md_step(
     let mut md_s = md_pre_clock.elapsed().as_secs_f64();
 
     // Open a fresh LAMMPS session on every outer iteration so all script variables, PRNG state,
-    // fixes, and thermostats start completely isolated. Switch CWD to the script's parent
-    // directory for the duration of the session so relative directives (e.g. `read_data`) resolve
-    // next to `input_script` regardless of where `baandi ces` was invoked.
+    // fixes, and thermostats start completely isolated. By default (`working_dir = "cwd"`), LAMMPS
+    // executes in the caller's working directory (preserving existing `#106` relative-path
+    // semantics). When `working_dir = "script_dir"` is explicitly selected, switch CWD to the
+    // script's parent directory for the duration of the LAMMPS session and restore it on drop.
     let setup_clock = Instant::now();
-    let _cwd_guard = match cached_script {
-        Some((script_dir, _)) => Some(CurrentDirGuard::enter(script_dir)?),
-        None => None,
+    let _cwd_guard = match (lmp_cfg.working_dir, cached_script) {
+        (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
+            Some(CurrentDirGuard::enter(script_dir)?)
+        }
+        _ => None,
     };
     let mut session = lammps.open_session(&["-log", "none", "-screen", "none"])?;
     if let Some((_, script)) = cached_script {
@@ -1565,6 +1568,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             "version_code": lammps_info.version_code,
             "mpi_mode": lammps_info.mpi_mode,
             "units": lmp_cfg.units.to_lammps_units(),
+            "working_dir": lmp_cfg.working_dir.as_str(),
             "session_opens": session_opens,
         },
         "timings": {

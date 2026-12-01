@@ -1650,16 +1650,18 @@ r0_bohr = 3.5
 }
 
 #[test]
-fn baandi_ces_isolates_stateful_lammps_variables_and_resolves_relative_script_cwd() {
-    let root = temp_dir("stateful_vars_and_script_cwd");
+fn baandi_ces_isolates_stateful_lammps_variables_and_honors_working_dir_policy() {
+    let root = temp_dir("stateful_vars_and_working_dir");
     let case_dir = root.join("nested_case");
     let caller_dir = root.join("caller_cwd");
     fs::create_dir_all(&case_dir).unwrap();
     fs::create_dir_all(&caller_dir).unwrap();
 
     write_synthetic_upf(&case_dir);
-    // Relative data file referenced by `read_data water.data` inside `nested_case/stateful_vars.in`.
-    fs::write(case_dir.join("water.data"), "# synthetic LAMMPS data\n").unwrap();
+    // Place two DIFFERENT files with the SAME filename `water.data` in both directories so we
+    // prove which file LAMMPS actually opens under default (`cwd`) vs explicit (`script_dir`).
+    fs::write(caller_dir.join("water.data"), "CALLER_DATA\n").unwrap();
+    fs::write(case_dir.join("water.data"), "SCRIPT_DATA\n").unwrap();
 
     let ext = shared_lib_ext();
     let lib_path = case_dir.join(format!("libmock_stateful_vars.{ext}"));
@@ -1668,8 +1670,9 @@ fn baandi_ces_isolates_stateful_lammps_variables_and_resolves_relative_script_cw
     let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
 
     // Mock faithfully modeling TWO real LAMMPS behaviors:
-    // 1. `read_data water.data` opens `water.data` relative to the process's current working directory
-    //    (sets `lammps_has_error` if missing — catching the cross-CWD bug when invoked from repo root).
+    // 1. `read_data water.data` opens `water.data` relative to the process's current working
+    //    directory, reads its marker line (`CALLER_DATA` vs `SCRIPT_DATA`), and shifts energy/x
+    //    accordingly so the caller can observe which file LAMMPS actually loaded.
     // 2. Script-level `variable seed index 1001 2002 3003` + `next seed` resets cleanly only when
     //    a fresh LAMMPS session is opened on every iteration.
     let src = format!(
@@ -1696,6 +1699,7 @@ typedef struct {{
     double q[2];
     int types[2];
     double ext_energy;
+    double base_pe;
     double tallied_pe;
     FixExtCb cb;
     void *cb_ptr;
@@ -1729,6 +1733,8 @@ void lammps_close(void *handle) {{ free(handle); }}
 
 void lammps_commands_string(void *handle, const char *str) {{
     MockVarLmp *m = (MockVarLmp *)handle;
+    char marker[64] = "NONE";
+    double data_offset = 0.0;
     if (strstr(str, "read_data water.data") != NULL) {{
         FILE *data_fp = fopen("water.data", "r");
         if (!data_fp) {{
@@ -1736,7 +1742,18 @@ void lammps_commands_string(void *handle, const char *str) {{
             snprintf(m->err_msg, sizeof(m->err_msg), "Cannot open file water.data from current working directory");
             return;
         }}
+        if (fgets(marker, (int)sizeof(marker), data_fp) != NULL) {{
+            size_t len = strlen(marker);
+            while (len > 0 && (marker[len - 1] == '\n' || marker[len - 1] == '\r')) {{
+                marker[--len] = '\0';
+            }}
+        }}
         fclose(data_fp);
+        if (strcmp(marker, "SCRIPT_DATA") == 0) {{
+            data_offset = -2.5;
+        }} else if (strcmp(marker, "CALLER_DATA") == 0) {{
+            data_offset = -1.0;
+        }}
     }}
     if (strstr(str, "variable seed index") != NULL && !m->seed_initialized) {{
         m->seed_initialized = 1;
@@ -1750,10 +1767,11 @@ void lammps_commands_string(void *handle, const char *str) {{
     double shift = 0.01 * (double)(m->active_seed - 1001);
     m->x[0][0] = 0.50 + shift; m->x[0][1] = 0.60; m->x[0][2] = 0.70;
     m->x[1][0] = 1.10 + shift; m->x[1][1] = 0.80; m->x[1][2] = 0.90;
-    m->tallied_pe = -6.0 - shift;
+    m->base_pe = -6.0 + data_offset - shift;
+    m->tallied_pe = m->base_pe;
     FILE *fp = fopen("{trace_escaped}", "a");
     if (fp) {{
-        fprintf(fp, "seed=%d\n", m->active_seed);
+        fprintf(fp, "data=%s seed=%d\n", marker, m->active_seed);
         fclose(fp);
     }}
 }}
@@ -1766,7 +1784,7 @@ const char *lammps_command(void *handle, const char *cmd) {{
         int32_t ids[2] = {{1, 2}};
         if (!pre_no && m->cb) {{
             m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
-            m->tallied_pe = -6.0 + m->ext_energy;
+            m->tallied_pe = m->base_pe + m->ext_energy;
         }}
         for (int s = 1; s <= steps; s++) {{
             m->step += 1;
@@ -1774,7 +1792,7 @@ const char *lammps_command(void *handle, const char *cmd) {{
             if (m->cb) {{
                 m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
             }}
-            m->tallied_pe = -6.0 - 0.1 * (double)m->step + m->ext_energy;
+            m->tallied_pe = m->base_pe - 0.1 * (double)m->step + m->ext_energy;
         }}
     }}
     return NULL;
@@ -1828,7 +1846,8 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
     )
     .unwrap();
 
-    let input_default = case_dir.join("input.toml");
+    // Input A: default (`working_dir` omitted -> `"cwd"`, preserves existing `#106` behavior).
+    let input_default = case_dir.join("input_default.toml");
     fs::write(
         &input_default,
         ces_input_toml(
@@ -1852,50 +1871,139 @@ density_tol = 1e-12"#,
     )
     .unwrap();
 
-    // Invoke `baandi ces ../nested_case/input.toml --output-dir rel_results` from `caller_dir`
-    // (mirroring running Example 19 from the repository root!).
+    // Input B: explicit opt-in `working_dir = "script_dir"` (as used by Example 19).
+    let input_script_dir = case_dir.join("input_script_dir.toml");
+    fs::write(
+        &input_script_dir,
+        fs::read_to_string(&input_default).unwrap().replace(
+            "input_script = \"stateful_vars.in\"\n",
+            "input_script = \"stateful_vars.in\"\nworking_dir = \"script_dir\"\n",
+        ),
+    )
+    .unwrap();
+
+    // 1. Default (`working_dir` omitted -> `"cwd"`): MUST read `caller_dir/water.data` (`CALLER_DATA`)
+    //    and anchor `--output-dir` to `caller_dir`.
     let st_default = Command::new(env!("CARGO_BIN_EXE_baandi"))
         .current_dir(&caller_dir)
         .args([
             "ces",
-            "../nested_case/input.toml",
+            "../nested_case/input_default.toml",
             "--output-dir",
-            "rel_results",
+            "rel_results_cwd",
         ])
         .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
         .output()
         .unwrap();
     assert!(
         st_default.status.success(),
-        "cross-CWD relative read_data + fresh session failed:\n{}",
+        "default working_dir=cwd failed:\n{}",
         String::from_utf8_lossy(&st_default.stderr)
     );
-
-    // Output directory must remain anchored to `caller_dir/rel_results`, not `case_dir`.
-    let out_json = caller_dir.join("rel_results/results.json");
-    assert!(
-        out_json.is_file(),
-        "expected output anchored to caller CWD at {}",
-        out_json.display()
-    );
-    assert!(
-        !case_dir.join("rel_results").exists(),
-        "output must not leak into script directory"
-    );
-
-    let res_default: Value = serde_json::from_str(&fs::read_to_string(&out_json).unwrap()).unwrap();
-    assert_eq!(res_default["exchange"]["mode"], "in_memory");
-    assert_eq!(res_default["exchange"]["cube_reads"], 0);
-    assert_eq!(res_default["lammps"]["session_opens"], 3);
-    let trace_lines: Vec<String> = fs::read_to_string(&trace_path)
+    let out_cwd_json = caller_dir.join("rel_results_cwd/results.json");
+    assert!(out_cwd_json.is_file());
+    assert!(!case_dir.join("rel_results_cwd").exists());
+    let res_cwd: Value = serde_json::from_str(&fs::read_to_string(&out_cwd_json).unwrap()).unwrap();
+    assert_eq!(res_cwd["exchange"]["mode"], "in_memory");
+    assert_eq!(res_cwd["exchange"]["cube_reads"], 0);
+    assert_eq!(res_cwd["lammps"]["working_dir"], "cwd");
+    assert_eq!(res_cwd["lammps"]["session_opens"], 3);
+    let trace_cwd: Vec<String> = fs::read_to_string(&trace_path)
         .unwrap()
         .lines()
         .map(str::to_owned)
         .collect();
     assert_eq!(
-        trace_lines,
-        vec!["seed=1001", "seed=1001", "seed=1001"],
-        "fresh session per iteration must start every iteration with an isolated LAMMPS variable table"
+        trace_cwd,
+        vec![
+            "data=CALLER_DATA seed=1001",
+            "data=CALLER_DATA seed=1001",
+            "data=CALLER_DATA seed=1001",
+        ],
+        "default working_dir=cwd must read caller_dir/water.data and isolate LAMMPS variables"
+    );
+
+    // Clear trace before testing explicit `working_dir = "script_dir"`.
+    fs::write(&trace_path, "").unwrap();
+
+    // 2. Explicit `working_dir = "script_dir"`: MUST read `case_dir/water.data` (`SCRIPT_DATA`)
+    //    while STILL anchoring `--output-dir` to `caller_dir`.
+    let st_script_dir = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input_script_dir.toml",
+            "--output-dir",
+            "rel_results_script_dir",
+        ])
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_script_dir.status.success(),
+        "explicit working_dir=script_dir failed:\n{}",
+        String::from_utf8_lossy(&st_script_dir.stderr)
+    );
+    let out_sdir_json = caller_dir.join("rel_results_script_dir/results.json");
+    assert!(
+        out_sdir_json.is_file(),
+        "expected output anchored to caller CWD at {}",
+        out_sdir_json.display()
+    );
+    assert!(
+        !case_dir.join("rel_results_script_dir").exists(),
+        "output must remain anchored to caller CWD and not leak into script directory"
+    );
+    let res_sdir: Value =
+        serde_json::from_str(&fs::read_to_string(&out_sdir_json).unwrap()).unwrap();
+    assert_eq!(res_sdir["exchange"]["mode"], "in_memory");
+    assert_eq!(res_sdir["exchange"]["cube_reads"], 0);
+    assert_eq!(res_sdir["lammps"]["working_dir"], "script_dir");
+    assert_eq!(res_sdir["lammps"]["session_opens"], 3);
+    let trace_sdir: Vec<String> = fs::read_to_string(&trace_path)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        trace_sdir,
+        vec![
+            "data=SCRIPT_DATA seed=1001",
+            "data=SCRIPT_DATA seed=1001",
+            "data=SCRIPT_DATA seed=1001",
+        ],
+        "working_dir=script_dir must read case_dir/water.data and isolate LAMMPS variables"
+    );
+    // Confirm the two distinct water.data files yielded distinct pure MM energies.
+    let e_mm_cwd = res_cwd["final_energies"]["e_mm_pure_ha"].as_f64().unwrap();
+    let e_mm_sdir = res_sdir["final_energies"]["e_mm_pure_ha"].as_f64().unwrap();
+    assert!(
+        (e_mm_cwd - e_mm_sdir).abs() > 1e-4,
+        "expected distinct energies for CALLER_DATA ({e_mm_cwd}) vs SCRIPT_DATA ({e_mm_sdir})"
+    );
+
+    // 3. Fail-closed validation: `working_dir = "script_dir"` without `input_script` must be rejected.
+    let input_bad = case_dir.join("input_bad_working_dir.toml");
+    fs::write(
+        &input_bad,
+        fs::read_to_string(&input_script_dir)
+            .unwrap()
+            .replace("input_script = \"stateful_vars.in\"\n", ""),
+    )
+    .unwrap();
+    let st_bad = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["validate"])
+        .arg(&input_bad)
+        .output()
+        .unwrap();
+    assert!(
+        !st_bad.status.success(),
+        "working_dir=script_dir without input_script must fail validation"
+    );
+    let bad_stderr = String::from_utf8_lossy(&st_bad.stderr);
+    assert!(
+        bad_stderr.contains("input_script"),
+        "expected actionable error naming input_script, got:\n{bad_stderr}"
     );
 
     let _ = fs::remove_dir_all(&root);

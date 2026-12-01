@@ -1582,6 +1582,8 @@ pub struct LammpsMdConfig {
     pub units: LammpsUnitsInput,
     /// Required LAMMPS MPI mode (`"auto"`, `"serial"`, or `"mpi"`).
     pub mpi_mode: LammpsMpiModeInput,
+    /// Working directory used when LAMMPS executes `input_script` (`"cwd"` default, or `"script_dir"`).
+    pub working_dir: LammpsWorkingDirInput,
     /// `fix external pf/callback` identifier declared in `input_script` (default `"ces_ext"`).
     pub fix_id: String,
     /// Equilibration steps with QM forces applied before accumulating MM grids.
@@ -1634,6 +1636,7 @@ impl Default for LammpsMdConfig {
             input_script: None,
             units: LammpsUnitsInput::Real,
             mpi_mode: LammpsMpiModeInput::Auto,
+            working_dir: LammpsWorkingDirInput::Cwd,
             fix_id: "ces_ext".into(),
             equil_steps: 0,
             average_steps: 100,
@@ -1683,6 +1686,29 @@ impl LammpsMpiModeInput {
     }
 }
 
+/// `[md.lammps].working_dir`: working directory used when LAMMPS executes `input_script`
+/// and resolves relative script directives (e.g. `read_data`).
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LammpsWorkingDirInput {
+    /// Default (preserves existing behavior): run LAMMPS in the caller's working directory
+    /// where `baandi ces` was invoked.
+    #[default]
+    Cwd,
+    /// Explicitly switch LAMMPS's working directory to `input_script`'s parent directory
+    /// while keeping `--output-dir` anchored to the caller's working directory.
+    ScriptDir,
+}
+
+impl LammpsWorkingDirInput {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cwd => "cwd",
+            Self::ScriptDir => "script_dir",
+        }
+    }
+}
+
 impl MdConfig {
     pub fn validate(&self) -> Result<(), String> {
         if let Some(lmp) = &self.lammps {
@@ -1695,6 +1721,12 @@ impl MdConfig {
                 && s.trim().is_empty()
             {
                 return Err("md.lammps.input_script must be nonempty".into());
+            }
+            if lmp.working_dir == LammpsWorkingDirInput::ScriptDir && lmp.input_script.is_none() {
+                return Err(
+                    "md.lammps.working_dir = \"script_dir\" requires [md.lammps].input_script"
+                        .into(),
+                );
             }
             if lmp.fix_id.trim().is_empty() {
                 return Err("md.lammps.fix_id must be nonempty".into());

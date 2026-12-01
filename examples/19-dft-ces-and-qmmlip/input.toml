@@ -47,6 +47,7 @@ formats = ["cube"]
 
 [md.lammps]
 input_script = "water_tip4p.in"
+working_dir = "script_dir"
 units = "real"
 mpi_mode = "serial"
 fix_id = "ces_ext"

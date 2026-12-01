@@ -202,3 +202,23 @@ DIAGNOSIS (2026-12-01, claude-subagent; dev08 #136 gate fail, Si PSL 1.0.0 PAW v
   gradient omitted, sphere end, n^ in/out, cores, radial and angular resolution) reproduces QE's value. BAANDI
   is not changed; the remaining offset is attributed to QE's one-centre XC evaluation (its AE term, which
   holds the core cusp, -19.3 Ha below r = 0.2 Bohr) and is reported as a gate finding for the owner.
+- Fe PAW spin stall (dev08 fd5abac0, "spin mixing has no feasible common step"): PSL 1.0.0 Fe PAW on H200
+  (sha256 a8c4ca19... = #132). Cause: the spin mixer's feasibility fraction was measured on the bare channel
+  densities, which on augmented runs (smooth + compensation) are not pointwise positive; the minority proposal
+  is -0.08..-0.19 at 1-9 points, the input minimum shrinks x0.1 per map (1.05e-2 -> 1.3e-11) and the fraction
+  collapses (0.56 -> 2.7e-10). The spin XC argument (channel + half partial core) stays >= 1.44e-2 there.
+  Fix (5e4b98f1): on USPP/PAW runs feasibility is measured on channel + half partial core (NC unchanged).
+  Fe Gamma (dev08 input): converged in 32 maps, moment 3.9999988 mu_B (QE 4.00), F = -164.9291412 Ha vs QE
+  -164.9303588 (+1.22e-3, the GGA one-centre offset). Fe k 3x3x3 (explicit list): converged in 13 maps,
+  F = -164.6332297 Ha, moment 2.872 mu_B (no QE record at 3^3).
+- Owner review of the two test changes (3049dcff, H200):
+  PZ81: |v_xc - Richardson FD of n eps_xc| <= 9.7e-12 Ha over r_s 0.2..8 away from r_s = 1; eps_c jumps by
+  -3.21e-5 Ha and v_c by -2.78e-5 Ha across r_s = 1 (formula switch). The synthetic gate density has 1213 (AE)
+  / 3007 (PS) of 116400 points with r_s in [0.9, 1.1] and LDA-PZ passes the unchanged gate there (abs 2.1e-12,
+  rel 1.4e-10); the converged Si-like synthetic density has 124060 (AE) / 92894 (PS) of 135296 points in that
+  window and LDA-PZ gives 8.3e-7 (PW92/PBE <= 3.4e-13 on the same state).
+  Sharp set (original amplitude 0.3, AE core alpha 6), now a test: at ecutrho 12 Ha both fail closed in the
+  PLANE-WAVE XC audit (limit set: start, minimum -6.24e-2 at grid point 570, screened 1.80 e; PAW set, FD:
+  map, minimum -4.09e-3 at grid point 906, screened 4.36e-3 e; budget 1e-4 x 8 e); at 48 Ha the limit set
+  still fails (-5.32e-3, 1.09e-2 e) and the PAW set converges; at 120 Ha both converge: resolution of the
+  sharp core / compensation charges, not a defect.

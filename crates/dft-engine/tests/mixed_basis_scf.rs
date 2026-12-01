@@ -836,7 +836,7 @@ fn l3_7_fail_closed_guards() {
     req_stress.derivatives.stress = true;
     run_expect_err(&opts_base, req_stress, "request.derivatives.stress");
 
-    let (run_ok, _) = run_scalar_with_forces(
+    let (mut run_ok, force_ok) = run_scalar_with_forces(
         &fix.cell,
         &fix.atoms,
         &species,
@@ -857,6 +857,86 @@ fn l3_7_fail_closed_guards() {
         dft_engine::stress(&state).is_err(),
         "direct dft_engine::stress must reject mixed_basis"
     );
+
+    let _scope = test_run_config().enter();
+    // Native orbital channel identity is checked independently of the public
+    // spin-policy guard: scalar forces must never silently take an up channel.
+    let original = run_ok
+        .outcome
+        .result
+        .mixed_basis
+        .as_ref()
+        .unwrap()
+        .orbitals_mixed
+        .clone();
+    let scalar = original.unpolarized().unwrap().to_vec();
+    let invalid_deliveries = [
+        (
+            dft_engine::mixed_basis::MixedBasisOrbitals::from_collinear(
+                scalar.clone(),
+                scalar.clone(),
+            )
+            .unwrap(),
+            "collinear native orbitals",
+        ),
+        (
+            dft_engine::mixed_basis::MixedBasisOrbitals::from_unpolarized(vec![
+                scalar[0].clone(),
+                scalar[0].clone(),
+            ])
+            .unwrap(),
+            "k-point count",
+        ),
+    ];
+    for (native, expected) in invalid_deliveries {
+        run_ok
+            .outcome
+            .result
+            .mixed_basis
+            .as_mut()
+            .unwrap()
+            .orbitals_mixed = native;
+        let state = dft_engine::ForceState {
+            cell: &fix.cell,
+            atoms: &fix.atoms,
+            potentials: &species,
+            options: &opts_base,
+            electronic: dft_engine::ElectronicState::Fixed(&run_ok.outcome.result),
+            density_floor: None,
+            symmetry: &[],
+        };
+        let error = dft_engine::forces(&state).unwrap_err().to_string();
+        assert!(error.contains(expected), "unexpected rejection: {error}");
+    }
+    run_ok
+        .outcome
+        .result
+        .mixed_basis
+        .as_mut()
+        .unwrap()
+        .orbitals_mixed = original;
+    let restored = dft_engine::forces(&dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_base,
+        electronic: dft_engine::ElectronicState::Fixed(&run_ok.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    })
+    .unwrap();
+    for (a, b) in restored
+        .values
+        .iter()
+        .flatten()
+        .zip(force_ok.values.iter().flatten())
+    {
+        assert_eq!(
+            a.to_bits(),
+            b.to_bits(),
+            "scalar force changed after native storage round-trip"
+        );
+    }
 
     // 6. Spin & Grand-Canonical policies
     let mut req_spin = Request::new(scf_profile(thresh), gamma_kpoints());

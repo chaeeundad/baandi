@@ -43,7 +43,7 @@ with unchanged scalar results. Do not refactor pure-PW hot paths for this work.
 | Channel identity | Explicit up/down ordering, capacity one per spin orbital; identical k ordering | Typed channel storage; manufactured unequal-sector fixture |
 | Spatial basis | Same retained space for both channels; no hidden spin-dependent truncation | Frozen-H Hermiticity/isometry test; shared-space identity |
 | Electron/moment constraints | Both sector numbers respected; FD uses the existing fixed-moment constraint | Occupation residuals and integration checks in both channels |
-| Convergence | Certificate checks both channels and the chosen variational quantity | Failed-one-channel negative test; no total-density-only certificate |
+| Convergence | Certificate checks both channels and the chosen variational quantity | Failed-one-channel and cancelling up/down density-error tests; no total-density-only certificate |
 | Energy | One ionic/Hartree contribution; spin XC and weighted band sums; FD free energy | Existing audit plus frozen-density independent assembly |
 | Derivatives | Sum channel-specific Hellmann–Feynman/Pulay terms with actual occupations | Displaced-geometry central differences at fixed constraints |
 | Result identity | Native mixed orbitals retain channel/k dimensions through force evaluation | Shape and policy identity checks; reject stale scalar payload |
@@ -87,3 +87,34 @@ alone does not demonstrate an AFM state.
 Free-M, Hubbard, solvation/embedding, charged/GC occupations, stress, symmetry,
 restart and post-SCF remain rejected. No new dev08 reservation is taken for this
 initial audit. Reserve cores/time in #31 before formal or numerical remote work.
+
+## S1a implementation: channel-safe native orbital delivery
+
+`MixedBasisResult::orbitals_mixed` now uses `MixedBasisOrbitals` instead of a
+bare k-point vector. Its private storage distinguishes unpolarized from up/down
+channels. Constructors reject empty, inconsistent or nonfinite blocks; spin
+channels require matching k/band/retained-space dimensions. Different retained
+space sizes at different k points remain valid. Shapes do not prove that two
+channels used the same spatial embedding.
+
+The current scalar SCF constructs the unpolarized variant without changing any
+coefficient. Scalar forces require an explicit unpolarized view and reject a
+collinear payload or a mismatched native k-point count. Regression tests inject
+these invalid deliveries into a converged scalar state, then restore its native
+orbitals and check force bits. External Rust callers that directly consumed the
+old vector must use `unpolarized()` or `channel(MixedBasisChannel::...)`.
+
+This initial implementation is a storage/dispatch precondition, not spin SCF
+activation. It introduces no physical formulation and therefore no new Lean
+claim. The fixed-spin driver, occupations, energy/certificate, derivative sum
+and their formal/numerical qualification remain the next S1 increments.
+
+### Next driver increment: two non-interchangeable constraints
+
+For fixed-sector integer occupations, `SpinSector` fixes both channel counts.
+For fixed-total-moment FD, `Constraint::FixedMoment` is authoritative and the
+resulting channel populations may be fractional; the initial integer sector is
+not a replacement for that constraint. Include a fractional-moment fixture.
+A total-density Hartree residual is blind to equal-and-opposite channel errors:
+certificate fixtures must perturb the two channels oppositely and verify that
+such a state is rejected even when its total density is unchanged.

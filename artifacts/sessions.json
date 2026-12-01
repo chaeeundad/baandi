@@ -5422,7 +5422,7 @@
     "task_id": "PWAO-S1",
     "mode": "owner-directed",
     "role": "implementer",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": null,
     "session_id": null,
@@ -5431,8 +5431,8 @@
     "ticket": "tickets/PWAO-S1.md",
     "report": ".delegate/PWAO-S1/report.json",
     "started_at": "2026-12-01T01:04:26.635864+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Author: Codex. Initial design audit started; no feature enabled, no numerical gate claimed."
+    "ended_at": "2026-12-01T02:46:19.920783+00:00",
+    "exit_code": 0,
+    "note": "Author: Codex. This run delivered the initial design and S1a storage increment only; full #103/S1 spin SCF remains open. Local full gate exit 0, 1293 passed/249 ignored. No active background build/test remains. Future heavy work: dev08 only."
   }
 ]

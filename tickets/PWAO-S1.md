@@ -28,3 +28,6 @@ ROADMAP_RECORD: Current main AGENTS.md references docs/roadmap/progress-guide.md
 GIT: codex/pwao-fixed-spin from origin/main; owner merges only.
 
 INITIAL_AUDIT_CHECK: CHECK_SCCACHE=0 CARGO_NET_OFFLINE=true bash scripts/check.sh fast exited 0; no crate affected, fmt checked, build/test/clippy skipped. No numerical test or Lean build was run for this draft.
+
+S1A_DELIVERY: Explicit native channel storage and scalar force rejection checks implemented. Unit 4, release suite 7, engine gate 421, full gate 1293 tests passed; all exits 0. This is not spin SCF activation. See tests/reference/pw-ao-fixed-spin/report.json.
+EXECUTION_POLICY: User directive 2026-12-01: all future heavy builds/tests/Lean checks run on dev08; local work is editing and lightweight static inspection. Repository README.md is maintained by the management session, not feature PRs.

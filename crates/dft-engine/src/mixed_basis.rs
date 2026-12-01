@@ -50,8 +50,100 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug)]
 pub struct MixedBasisResult {
     pub report: MixedBasisReport,
-    /// Converged orthonormal eigenvectors in the mixed basis (`n_mixed × nbands`) per k-point.
-    pub orbitals_mixed: Vec<ComplexMatrix>,
+    /// Native orbitals with explicit scalar or up/down channel identity.
+    /// Shape validation does not certify orthonormality or a shared spatial basis.
+    pub orbitals_mixed: MixedBasisOrbitals,
+}
+
+/// Channel identity of native PW+AO orbitals. Spin channels have capacity one;
+/// `Total` is the unpolarized channel (capacity two). No implicit conversion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MixedBasisChannel {
+    Total,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Debug)]
+enum OrbitalChannels {
+    Unpolarized(Vec<ComplexMatrix>),
+    Collinear([Vec<ComplexMatrix>; 2]),
+}
+
+/// Native orbitals indexed by channel, then k point, with private validated storage.
+///
+/// Collinear blocks must have matching retained-space and band dimensions at each
+/// k point. This is a storage contract, not evidence that the two channels used
+/// the same embedding, or that a spin SCF/force implementation is qualified.
+#[derive(Clone, Debug)]
+pub struct MixedBasisOrbitals {
+    channels: OrbitalChannels,
+}
+
+impl MixedBasisOrbitals {
+    fn validate_blocks(blocks: &[ComplexMatrix]) -> Result<(), ScfError> {
+        if blocks.is_empty()
+            || blocks.iter().any(|b| b.cols() == 0 || b.rows() < b.cols())
+            || blocks.iter().any(|b| b.cols() != blocks[0].cols())
+        {
+            return Err(ScfError::InvalidInput(
+                "mixed_basis orbitals require nonempty k blocks with a common positive band count within each retained space",
+            ));
+        }
+        if blocks
+            .iter()
+            .flat_map(|b| b.as_slice())
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        {
+            return Err(ScfError::NonFinite);
+        }
+        Ok(())
+    }
+
+    pub fn from_unpolarized(blocks: Vec<ComplexMatrix>) -> Result<Self, ScfError> {
+        Self::validate_blocks(&blocks)?;
+        Ok(Self {
+            channels: OrbitalChannels::Unpolarized(blocks),
+        })
+    }
+
+    pub fn from_collinear(
+        up: Vec<ComplexMatrix>,
+        down: Vec<ComplexMatrix>,
+    ) -> Result<Self, ScfError> {
+        Self::validate_blocks(&up)?;
+        Self::validate_blocks(&down)?;
+        if up.len() != down.len()
+            || up
+                .iter()
+                .zip(&down)
+                .any(|(u, d)| u.rows() != d.rows() || u.cols() != d.cols())
+        {
+            return Err(ScfError::InvalidInput(
+                "mixed_basis orbitals require matching up/down k, retained-space and band dimensions",
+            ));
+        }
+        Ok(Self {
+            channels: OrbitalChannels::Collinear([up, down]),
+        })
+    }
+
+    pub fn channel(&self, channel: MixedBasisChannel) -> Option<&[ComplexMatrix]> {
+        match (&self.channels, channel) {
+            (OrbitalChannels::Unpolarized(blocks), MixedBasisChannel::Total) => Some(blocks),
+            (OrbitalChannels::Collinear([up, _]), MixedBasisChannel::Up) => Some(up),
+            (OrbitalChannels::Collinear([_, down]), MixedBasisChannel::Down) => Some(down),
+            _ => None,
+        }
+    }
+
+    /// Fail closed when a scalar derivative path receives collinear storage.
+    pub fn unpolarized(&self) -> Result<&[ComplexMatrix], ScfError> {
+        self.channel(MixedBasisChannel::Total)
+            .ok_or(ScfError::InvalidInput(
+                "mixed_basis scalar forces cannot consume collinear native orbitals",
+            ))
+    }
 }
 
 fn mb_err(e: MixedBasisError) -> ScfError {
@@ -1242,7 +1334,7 @@ pub(crate) async fn run_request<K: Collective>(
         delivered.packs.iter().map(|p| p.u_mixed.clone()).collect();
     let mb_result = MixedBasisResult {
         report: mb_report,
-        orbitals_mixed,
+        orbitals_mixed: MixedBasisOrbitals::from_unpolarized(orbitals_mixed)?,
     };
 
     let identity = ModelDescription::new(cell, atoms, potentials, options, dims, points.clone());
@@ -1470,7 +1562,8 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
                 .collect(),
             r.mixed_basis
                 .as_deref()
-                .map(|m| m.orbitals_mixed.as_slice()),
+                .map(|m| m.orbitals_mixed.unpolarized())
+                .transpose()?,
         ),
         ElectronicState::Reference(r) => {
             if r.density.len() != 1 || r.blocks.len() != 1 {
@@ -1490,7 +1583,8 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
                     .collect(),
                 r.mixed_basis
                     .as_deref()
-                    .map(|m| m.orbitals_mixed.as_slice()),
+                    .map(|m| m.orbitals_mixed.unpolarized())
+                    .transpose()?,
             )
         }
         ElectronicState::Collinear(_) | ElectronicState::FiniteTemperature(_) => {
@@ -1499,6 +1593,12 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             ));
         }
     };
+
+    if stored_mixed.is_some_and(|blocks| blocks.len() != k_evals.len()) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis forces: native orbital k-point count does not match delivered state",
+        ));
+    }
 
     let cell = state.cell;
     let volume = cell.volume_bohr3();
@@ -1652,4 +1752,75 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         timings,
         start,
     )
+}
+
+#[cfg(test)]
+mod channel_storage_tests {
+    use super::*;
+
+    fn block(rows: usize, cols: usize, marker: f64) -> ComplexMatrix {
+        ComplexMatrix::new(rows, cols, vec![Complex64::new(marker, -0.0); rows * cols]).unwrap()
+    }
+
+    #[test]
+    fn scalar_storage_preserves_bits_and_never_exposes_spin_channels() {
+        let source = vec![block(3, 2, 0.25), block(5, 2, -0.75)];
+        let stored = MixedBasisOrbitals::from_unpolarized(source.clone()).unwrap();
+        for (a, b) in stored.unpolarized().unwrap().iter().zip(&source) {
+            for (x, y) in a.as_slice().iter().zip(b.as_slice()) {
+                assert_eq!(
+                    (x.re.to_bits(), x.im.to_bits()),
+                    (y.re.to_bits(), y.im.to_bits())
+                );
+            }
+        }
+        assert!(stored.channel(MixedBasisChannel::Up).is_none());
+        assert!(stored.channel(MixedBasisChannel::Down).is_none());
+    }
+
+    #[test]
+    fn spin_channels_and_k_order_remain_distinct() {
+        let stored = MixedBasisOrbitals::from_collinear(
+            vec![block(3, 2, 1.0), block(5, 2, 2.0)],
+            vec![block(3, 2, 3.0), block(5, 2, 4.0)],
+        )
+        .unwrap();
+        let up = stored.channel(MixedBasisChannel::Up).unwrap();
+        let down = stored.channel(MixedBasisChannel::Down).unwrap();
+        assert_eq!((up[0][(0, 0)].re, up[1][(0, 0)].re), (1.0, 2.0));
+        assert_eq!((down[0][(0, 0)].re, down[1][(0, 0)].re), (3.0, 4.0));
+        assert!(stored.channel(MixedBasisChannel::Total).is_none());
+        assert!(stored.unpolarized().is_err());
+    }
+
+    #[test]
+    fn mismatched_spin_spaces_bands_and_k_counts_are_rejected() {
+        for down in [
+            vec![block(4, 2, 0.0)],
+            vec![block(3, 1, 0.0)],
+            vec![block(3, 2, 0.0), block(3, 2, 0.0)],
+        ] {
+            assert!(MixedBasisOrbitals::from_collinear(vec![block(3, 2, 0.0)], down).is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_or_nonfinite_native_blocks_are_rejected() {
+        for blocks in [
+            vec![],
+            vec![block(0, 0, 0.0)],
+            vec![block(1, 2, 0.0)],
+            vec![block(3, 2, 0.0), block(3, 1, 0.0)],
+            vec![block(3, 2, f64::NAN)],
+            vec![block(3, 2, f64::INFINITY)],
+        ] {
+            assert!(MixedBasisOrbitals::from_unpolarized(blocks).is_err());
+        }
+        let mut imaginary_nan = block(3, 2, 0.0);
+        imaginary_nan[(0, 0)].im = f64::NAN;
+        assert!(
+            MixedBasisOrbitals::from_collinear(vec![block(3, 2, 0.0)], vec![imaginary_nan])
+                .is_err()
+        );
+    }
 }

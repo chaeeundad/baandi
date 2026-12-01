@@ -1,4 +1,4 @@
-//! Clean-room Rust physics operators for DFT-CES and DFT-CES2 mean-field QM/MM coupling
+//! Physics operators for DFT-CES and DFT-CES2 mean-field QM/MM coupling
 //! (ADRs 0064 & 0068).
 //!
 //! Pure, I/O-free grid operators in Hartree atomic units (`Bohr`, `Hartree`, `e`):
@@ -14,9 +14,8 @@
 //!   and spectral bound charge `rho_bound = -div(P)`.
 //! - Double-counting-free mean-field energy ledger (`CesEnergyLedger`) and linear grid mixing.
 //!
-//! # Scientific Provenance & Clean-Room Status
-//! Independent clean-room Rust implementation verified against the published equations and
-//! documented coupling conventions of:
+//! # Method references
+//! Published equations and coupling conventions:
 //! - H.-K. Lim, H. Lee, H. Kim, *J. Chem. Theory Comput.* **2016**, 12(10), 5088–5099
 //!   (`doi:10.1021/acs.jctc.6b00469`, DFT-CES; audited repo `SeungJay/DFT-CES`
 //!   `main` @ `08f2242106c0eb4af90c40228c1c986b27353b3e`, non-QE files
@@ -27,8 +26,7 @@
 //!   `README.md`, `example/{qmmm_dftces2.sh,base.in.lammps}`, `lammps-2Aug2023.patch`,
 //!   `tools/1-cube/cube_dip_parse.c`, `tools/3-poisson/dipc2.cpp`).
 //!
-//! No Quantum ESPRESSO source/patch code and no upstream DFT-CES/DFT-CES2 code was copied
-//! or translated. Full provenance and sign/unit audit:
+//! Full provenance and sign/unit audit:
 //! `docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md`.
 
 use crate::{

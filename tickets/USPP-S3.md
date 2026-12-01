@@ -133,3 +133,42 @@ PROGRESS (2026-12-01, branch `orch/paw-s3-scf`, claude-subagent; built and teste
   oracle for PBE / spin beyond the one-centre slice, real-dataset runs (dev08), Lean L4 build (written,
   unbuilt; dev08 runs `scripts/check_lean.sh`).
 - dev08 request list: see `tests/reference/paw/README.md`.
+
+DIAGNOSIS (2026-12-01, claude-subagent; dev08 #136 gate fail, Si PSL 1.0.0 PAW vs QE 7.6: BAANDI - QE = +1.28e-3 Ha/cell). Gates unchanged.
+- Dataset: `Si.pbe-n-kjpaw_psl.1.0.0.UPF` downloaded on H200 only (`$D/pslib`, never committed), sha256
+  `8f630aad...1d39e` = the QE record. Mesh 1141 points; BAANDI sphere 837 points (r = 2.2500 = iraug;
+  q_support 819, ae_ps_support 817); AE and PS cores coincide beyond point 793 (r = 1.298); AE core charge
+  10.00000000 e (PP_AE_NLCC is n_c, no 4 pi r^2), PS core 2.6047 e.
+- BAANDI Si Gamma (QE grids 45^3/32^3, 45/360 Ry, PBE, 1e-12 Ry): E = -46.0991973328 Ha, QE -46.1004775881,
+  diff +1.280e-3 Ha (22 maps joint, 20 lagged; QE 12). One-centre at the converged rho_ij (cell sums, Ha):
+  H AE 3.48113432, H PS 3.46889261, xc AE -41.08322287, xc PS -5.48074354; Delta H = 0.0122417103, Delta xc =
+  -35.6024793336. QE's printed "-> PAW ..." lines are Hartree (their sum, -35.59147 Ha, equals the one-centre
+  total -71.18294902 Ry): Delta H(QE) = 0.01222356, Delta xc(QE) = -35.60369798, so BAANDI - QE = +1.8e-5 (H),
+  +1.219e-3 (xc). QE's absolute AE and PS terms are each larger in magnitude (H +0.0789, xc AE -0.0362, xc PS
+  -0.0350): consistent with QE integrating to a slightly larger radius (common shift), which cancels in Delta.
+- Hypotheses tested on the converged BAANDI rho_ij (`real_si_paw_one_center_decomposition`, ignored test,
+  `BAANDI_PAW_SI_UPF`); change of Delta xc:
+  (a) sphere end: any end between 837 points and r = 12 Bohr (sweep of 10 single points past 2.25 and r =
+      2.5, 3, 4, 5, 6, 8, 10, 12): 0 to 1e-10 Ha (AE and PS shift identically; Delta H moves <= 6e-6). The full
+      100 Bohr mesh is unusable (unbound partial waves overflow). REJECTED.
+  (b) compensation charge out of the PS XC density: +6.1e-2 Ha. REJECTED (wrong magnitude; QE's Delta H
+      agrees to 1.8e-5, so QE includes n^).
+  (c) core conventions: no PS core in the PS term: -3.75 Ha; AE core charge exact (10 e) with the n_c
+      convention. REJECTED.
+  (d) radial quadrature / 7-point derivative: dx doubled (every second point) +4.4e-8 Ha. REJECTED.
+  (e) angular: Lebedev 110 / 194 vs 302: +2.7e-8 / +4.3e-9; Gauss products 3x6 .. 48x96: -5.1e-5 .. -7e-10.
+      REJECTED.
+  (f) negative-density screening: the spherical PS one-centre density (valence + n^ + n~_c) is >= 0.044
+      everywhere in the sphere. REJECTED.
+- Conclusion so far: the BAANDI one-centre evaluation is converged in radius, radial and angular
+  discretization to <= 5e-8 Ha and Delta xc does not depend on the sphere end; no variant moves Delta xc by
+  ~1.2e-3. Because the two codes' states differ (each code's own minimum), the per-term split is not a
+  same-state comparison; the decisive next measurement is the one-centre energy of both codes at ONE rho_ij:
+  dev08 to check whether QE 7.6 stores the PAW becsum in `<prefix>.save` (charge-density file) for
+  `paw-si-gamma`; if so, BAANDI evaluates Delta H and Delta xc at QE's rho_ij (the ignored test takes it
+  directly). Not fixed: no evidence-identified cause yet.
+- Iteration count: lagged 20 maps vs joint 22 (QE 12), so the occupancy metric weight is not the main cause;
+  the gap is in the density mixing itself (BAANDI beta 0.7 Broyden vs QE beta 0.5); not changed.
+- Driver routing (dev08 Fe): free-moment collinear FD PBE runs with a USPP/PAW dataset or a dual density
+  grid no longer take the G4D strict-oracle fallback (`driver_select::l1`); CLI test
+  `free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver` (driver "reference", converged).

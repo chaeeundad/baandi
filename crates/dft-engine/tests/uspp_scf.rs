@@ -337,9 +337,147 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
                 b.records.len()
             );
             assert!(de <= 1e-12, "{name} {kname}: dE {de:e}");
-            assert!(deig <= 1e-10, "{name} {kname}: d eps {deig:e}");
+            // Owner decision A (2026-12-01): no end-of-SCF eigenvalue gate.
+            // The two SCFs take different paths (kept H X on for NC, off for
+            // USPP) and stop independently at dr2 ~ 3e-13 Ry; eigenvalues are
+            // first order in the residual density error (|dn| ~ sqrt(1e-12)),
+            // the energy second order. Measured: 1.47e-8 Ha (skewed k list).
+            // The eigenpair identity is checked at equal potential below.
+            equal_potential_eigenpairs(name, &cell, &atoms, &o, &points, &n, &u, br);
         }
     }
+}
+
+/// Equal-potential check (owner decision A): from the converged NC density,
+/// the NC complex operator and the USPP(Q = 0) generalized operator on the
+/// same potential, basis, grid and start; occupied eigenvalues and
+/// eigenvectors must agree (bitwise expected: S X = X exactly at Q = 0).
+#[allow(clippy::too_many_arguments)]
+fn equal_potential_eigenpairs(
+    name: &str,
+    cell: &Cell,
+    atoms: &[Atom],
+    o: &ScfOptions,
+    points: &[KPoint],
+    nc_pp: &Pseudopotential,
+    us_pp: &Pseudopotential,
+    nc: &dft_engine::ScfResult,
+) {
+    use dft_basis::FftGridSpec;
+    use dft_physics::{
+        distributed_complex::DistributedComplexHamiltonian,
+        hamiltonian::{NonlocalOperator, Species},
+        uspp::DistributedGeneralizedComplexHamiltonian,
+    };
+    use dft_solvers::{ref_davidson, ref_davidson_complex, ref_davidson_generalized};
+    let comm = serial();
+    let (state, potentials) = dft_engine::refstart::start_kpoints_from_density(
+        StartInput {
+            cell,
+            atoms,
+            potentials: &[SpeciesPotential {
+                label: "Xx",
+                potential: nc_pp,
+            }],
+            options: o,
+        },
+        std::slice::from_ref(&nc.density),
+        points,
+        &comm,
+    )
+    .unwrap();
+    let full = state.fields.gather(&comm, &potentials[0]).unwrap();
+    let full = full.as_slice().unwrap();
+    let dims = state.grid.dims();
+    let v0 = full.iter().sum::<f64>() / full.len() as f64;
+    let mut positions = Vec::new();
+    for a in atoms {
+        positions.push(
+            cell.fractional_to_cartesian_bohr(a.fractional_position.map(|r| r.rem_euclid(1.))),
+        );
+    }
+    let db =
+        dft_basis::PlaneWaveBasis::new(cell, dft_units::Hartree(4. * o.cutoff_hartree)).unwrap();
+    let mut worst: (f64, f64) = (0., 0.);
+    for (k, block) in state.blocks.iter().enumerate() {
+        let basis = &block.basis;
+        let grid = FftGridSpec::new(basis, &db, Some(dims)).unwrap();
+        let nl = |pp: &Pseudopotential| {
+            NonlocalOperator::new(
+                basis,
+                cell.volume_bohr3(),
+                &[Species {
+                    potential: pp,
+                    positions_bohr: &positions,
+                }],
+            )
+            .unwrap()
+        };
+        let (nl_nc, nl_us) = (nl(nc_pp), nl(us_pp));
+        let bands = 6;
+        let cap = (2 * bands).min(basis.vectors().len());
+        let pool = dft_numerics::pool::WorkerPool::new(1).unwrap();
+        let mut a =
+            DistributedComplexHamiltonian::new_owned(basis, &grid, &nl_nc, cap, 0, 1, pool.clone())
+                .unwrap();
+        let q: Vec<Vec<f64>> = nl_us
+            .atoms()
+            .iter()
+            .map(|x| vec![0.; x.channel_count() * x.channel_count()])
+            .collect();
+        let mut b = DistributedGeneralizedComplexHamiltonian::new_owned(
+            &comm, basis, &grid, &nl_us, None, q, cap, pool,
+        )
+        .unwrap();
+        let va: Vec<f64> = a.plane_offsets().iter().map(|&i| full[i]).collect();
+        let vb: Vec<f64> = b.plane_offsets().iter().map(|&i| full[i]).collect();
+        assert_eq!(va, vb);
+        a.set_owned_potential(&va, 1).unwrap();
+        b.set_owned_potential(&vb, 1).unwrap();
+        let ha: Vec<f64> = a.diagonal_static().iter().map(|d| d + v0).collect();
+        let hb: Vec<f64> = b.diagonal_static().iter().map(|d| d + v0).collect();
+        let start = &state.orbitals.0[k];
+        let mut options = ref_davidson::Options::new(bands, 1e-11, 4);
+        options.max_iterations = 60;
+        let sa = ref_davidson_complex::solve(&comm, &mut a, start, &ha, options).unwrap();
+        let sdiag = b.s_diag().to_vec();
+        let sb =
+            ref_davidson_generalized::solve(&comm, &mut b, start, &hb, &sdiag, options).unwrap();
+        let de = sa.eigenvalues[..4]
+            .iter()
+            .zip(&sb.eigenvalues[..4])
+            .map(|(x, y)| (x - y).abs())
+            .fold(0., f64::max);
+        // Occupied subspace: || X_a - X_b (X_b^H X_a) || over the 4 bands.
+        let (xa, xb) = (&sa.eigenvectors, &sb.eigenvectors);
+        let rows = xa.rows();
+        let mut dsub: f64 = 0.;
+        for j in 0..4 {
+            let coeffs: Vec<_> = (0..4)
+                .map(|i| {
+                    (0..rows)
+                        .map(|r| xb[(r, i)].conj() * xa[(r, j)])
+                        .sum::<dft_physics::data::Complex64>()
+                })
+                .collect();
+            for r in 0..rows {
+                let proj: dft_physics::data::Complex64 =
+                    (0..4).map(|i| xb[(r, i)] * coeffs[i]).sum();
+                dsub = dsub.max((xa[(r, j)] - proj).norm());
+            }
+        }
+        let bitwise = sa
+            .eigenvalues
+            .iter()
+            .zip(&sb.eigenvalues)
+            .all(|(x, y)| x.to_bits() == y.to_bits())
+            && xa == xb;
+        println!(
+            "S2c Q=0 equal potential {name} k{k}: max |d eps_occ| = {de:.2e}, occupied subspace defect {dsub:.2e}, bitwise {bitwise}"
+        );
+        worst = (worst.0.max(de), worst.1.max(dsub));
+    }
+    assert!(worst.0 <= 1e-12 && worst.1 <= 1e-12, "{name}: {worst:?}");
 }
 
 #[test]

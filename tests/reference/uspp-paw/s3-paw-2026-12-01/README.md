@@ -80,6 +80,19 @@ The difference is to the 8-rank run (joint mixing, Lebedev 302, auto k pools = 8
 
 The rank, pool and mixing gates pass. BAANDI's one-centre angular quadrature is converged on the real Si file, so its Lebedev order does not explain the 1.2e-3 Ha offset to QE.
 
+## QE PAW occupancies ρ_ij for Si Γ (`qe76-paw-si-gamma-rhoij.json`)
+
+`paw-si-gamma` was rerun with QE 7.6 using the same input as `../qe76-2026-12-01/inputs/paw-si-gamma.in`, keeping the output directory this time. The total energy is the same, −92.20095518 Ry. QE writes the PAW occupancies to `<outdir>/paw-si-gamma.save/paw.txt` (sha256 `2875be4b…`). `qe_paw_rhoij_json.py` converts that file to JSON. The layout below is inferred from the data, not from QE source.
+
+- **Size:** 342 numbers, two atoms × 171. With nspin = 1 that is the packed upper triangle (i ≤ j, row by row) of an 18 × 18 matrix per atom.
+- **Channel order:** projector by projector (3S, 3S, 3P, 3P, 3D, 3D), with m innermost.
+- **m order:** the real harmonics as documented for QE's projwfc.x (l = 1: pz, px, py; l = 2: dz2, dxz, dyz, dx2−y2, dxy). The data agree: at the Td sites the d diagonals with m = 1 and 4 (E) are about 1e−12, and those with m = 2, 3 and 5 (T2) are about 2.04.
+- **Off-diagonals:** the written off-diagonal entries are 2 ρ_ij.
+  - As written, the p–d entry (3.5202) is twice the Cauchy–Schwarz bound √(ρ_pp ρ_dd) = 1.7601.
+  - Halved, the largest ρ_ij² / (ρ_ii ρ_jj) is exactly 1.000000 on both atoms, and a Cholesky factorization has no negative pivot.
+  - `rho_ij` is therefore the halved, symmetric matrix. `packed_as_written` keeps the raw values.
+- **Per-atom one-centre energies:** QE 7.6 prints only the cell totals of the one-centre terms, even with `verbosity = 'high'`, and no documented input variable prints them per atom. The two Si atoms have nearly equal ρ_ij (largest diagonal difference about 1e−4), so each carries about half of the printed totals.
+
 ## README result supported
 
 This record supports the README Physics row "Nonlinear core correction and PseudoDojo NC file support" (its "ultrasoft and PAW unavailable" and "comparison with QE pending" parts). The README itself is not changed.

@@ -13,8 +13,8 @@ pub use parser::{
 pub use upf2::{
     AugmentationChannel, AugmentationData, AugmentationShape, FullWavefunctions,
     MAX_AUGMENTATION_L, MAX_PROJECTOR_L, PAW_CHARGE_TOLERANCE, PAW_TAIL_TOLERANCE, PawData,
-    PseudopotentialClass, Q_INTEGRAL_TOLERANCE, SYMMETRY_TOLERANCE, from_file_any_class,
-    parse_upf_any_class, pseudopotential_class,
+    PseudopotentialClass, Q_INTEGRAL_CORRUPT_LIMIT, Q_INTEGRAL_TOLERANCE, SYMMETRY_TOLERANCE,
+    from_file_any_class, parse_upf_any_class, pseudopotential_class,
 };
 
 /// Whether a UPF label explicitly specifies Slater exchange and PZ correlation

@@ -395,8 +395,10 @@ What is read and how (units: Ry -> Ha once for `PP_LOCAL`, `PP_DIJ`,
   `AugmentationData::full_wavefunctions`.
 
 Validation (named tolerances in `dft_upf`): `PP_DIJ` (Ha) and `PP_Q` symmetric
-within 1e-12, zero between different l; `|q_ij - int Q_ij^0 dr| <= 1e-5`
-(`max_q_integral_defect`); PAW `max |AE_i - PS_i|` beyond `cutoff_r`
+within 1e-12, zero between different l; monopole defect
+`max_q_integral_defect = max |q_ij - int Q_ij^0 dr|`: above 1e-5 it is a
+recorded warning (`monopole_defect_warning`), above 1e-3 or non-finite a
+corrupt-file rejection (`UpfError::CorruptAugmentation`), see below; PAW `max |AE_i - PS_i|` beyond `cutoff_r`
 `<= 1e-5` Bohr^-1/2 and `|int_0^{r(iraug)} (AE AE - PS PS) dr - q_ij| <= 1e-4`;
 header class flags consistent with the sections (NC: no augmentation; USPP:
 `pseudo_type` US/USPP, `is_ultrasoft`, not `is_paw`, `PP_AUGMENTATION`, no
@@ -466,8 +468,17 @@ order confirmed by join median 1.1e-4, max 3.4e-3):
   `kkbeta` samples of a v1 `PP_BETA` stays an error (now printing the count and
   the first values): they are not a documented v1 field, and the reader never
   drops data silently.
-- The 1e-5 monopole bound is unchanged (mg_pbe_v1.4 2.12e-5 and sn_pbe_v1.4
-  1.15e-5 exceed it; owner decision pending).
+- Monopole defect, owner decision 2026-12-01 (option A), after dev08 found
+  GBRV mg_pbe_v1.4 (2.12e-5) and sn_pbe_v1.4 (1.15e-5) above the former 1e-5
+  rejection: a defect above `Q_INTEGRAL_TOLERANCE` = 1e-5 is now a recorded
+  warning (`AugmentationData::monopole_defect_warning`, `inspect-upf --json`
+  `uspp_paw.monopole_defect_warning`, the sweep line and the oracle output);
+  only a defect above `Q_INTEGRAL_CORRUPT_LIMIT` = 1e-3, or a non-finite one,
+  is rejected (`UpfError::CorruptAugmentation`, a corrupt-file guard). From
+  S2 on the engine uses `q_ij = int Q_ij^0(r) dr` computed from the file's
+  Q(r) consistently, never the stored `PP_Q`, so the file's inconsistency does
+  not enter results. Tests: a synthetic defect of 2e-5 reads with the warning,
+  2e-3 is rejected by name (reader and oracle).
 
 Radial primitives (`dft_upf::radial`, `dft_upf::gaunt`): the l <= 3 functions
 (`spherical_bessel`, `real_spherical_harmonic(s_upto)`, `projector_transform`)

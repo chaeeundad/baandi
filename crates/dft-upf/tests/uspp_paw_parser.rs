@@ -410,6 +410,9 @@ fn baandi_values(p: &dft_upf::Pseudopotential) -> BTreeMap<String, Vec<f64>> {
         "gipaw_data_ignored".into(),
         vec![if a.gipaw_data_ignored { 1.0 } else { 0.0 }],
     );
+    if let Some(w) = a.monopole_defect_warning {
+        m.insert("monopole_defect_warning".into(), vec![w]);
+    }
     if let Some(c) = p.core_density() {
         m.insert("ps_core".into(), c.to_vec());
     }
@@ -816,8 +819,37 @@ fn header_flag_and_section_consistency() {
     cross[2] = 1e-3; // (0, 2) is s-p
     cross[2 * np] = 1e-3;
     assert!(invalid(&format!("{}{}{}", &us[..b], arr(&cross), &us[e..])).contains("angular"));
-    q[0] += 2e-5; // monopole defect above 1e-5
-    assert!(invalid(&format!("{}{}{}", &us[..b], arr(&q), &us[e..])).contains("monopole"));
+    // Monopole defect (owner decision 2026-12-01): 2e-5 reads with a recorded
+    // warning (also in the oracle); 2e-3 is the corrupt-file rejection.
+    let mut warn = q.clone();
+    warn[0] += 2e-5;
+    let warn_text = format!("{}{}{}", &us[..b], arr(&warn), &us[e..]);
+    let p = parse_upf_any_class(&warn_text).unwrap();
+    let w = p.augmentation().unwrap().monopole_defect_warning.unwrap();
+    assert!((w - 2e-5).abs() < 1e-9, "{w:e}");
+    assert!(
+        parse_upf_any_class(&us)
+            .unwrap()
+            .augmentation()
+            .unwrap()
+            .monopole_defect_warning
+            .is_none()
+    );
+    let dir = scratch("monopole");
+    let path = dir.join("warn.upf");
+    std::fs::write(&path, &warn_text).unwrap();
+    let o = run_oracle(&path);
+    assert!(o.status.starts_with("status ok"), "{}", o.status);
+    compare(&baandi_values(&p), &o.values).unwrap();
+    q[0] += 2e-3;
+    let corrupt = format!("{}{}{}", &us[..b], arr(&q), &us[e..]);
+    assert!(matches!(
+        parse_upf_any_class(&corrupt),
+        Err(UpfError::CorruptAugmentation { defect }) if defect > 1e-3
+    ));
+    std::fs::write(&path, &corrupt).unwrap();
+    assert!(run_oracle(&path).status.contains("corrupt"));
+    std::fs::remove_dir_all(dir).unwrap();
     // PAW tail: perturb an AE partial wave beyond r_aug.
     let tag = "<PP_AEWFC.1 index=\"1\" label=\"W1\" l=\"0\">";
     let s = paw.find(tag).unwrap() + tag.len();
@@ -1428,7 +1460,7 @@ fn real_dataset_sweep() {
                     "DISAGREE".into()
                 };
                 format!(
-                    "{} np={} q_with_l={} nqf={} nqlc={} shape={} q_defect={:.2e} join={:.2e}{paw} {verdict}",
+                    "{} np={} q_with_l={} nqf={} nqlc={} shape={} q_defect={:.2e} monopole_defect_warning={:?} gipaw_data_ignored={} join={:.2e}{paw} {verdict}",
                     p.class().name(),
                     p.projectors().len(),
                     a.q_with_l,
@@ -1436,6 +1468,8 @@ fn real_dataset_sweep() {
                     a.nqlc,
                     a.shape.name(),
                     a.max_q_integral_defect,
+                    a.monopole_defect_warning,
+                    a.gipaw_data_ignored,
                     a.max_inner_join_defect
                 )
             }

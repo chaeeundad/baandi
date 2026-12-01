@@ -591,6 +591,7 @@ pub fn augmented_summary(p: &dft_upf::Pseudopotential) -> Value {
         "max_inner_join_defect": a.max_inner_join_defect,
         "q_integral_tolerance": dft_upf::Q_INTEGRAL_TOLERANCE,
         "gipaw_data_ignored": a.gipaw_data_ignored,
+        "monopole_defect_warning": a.monopole_defect_warning,
     });
     if let Some(w) = p.paw() {
         v["paw"] = json!({

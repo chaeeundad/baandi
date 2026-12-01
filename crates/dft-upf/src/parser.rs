@@ -24,6 +24,12 @@ pub enum UpfError {
     /// Named rejection of the augmented (USPP/PAW) reader, USPP-S1 (ADR 0067).
     #[error("unsupported UPF feature: {0}")]
     UnsupportedFeature(UnsupportedFeature),
+    /// Corrupt-file guard (USPP-S1): PP_Q and int Q_ij^0 dr disagree by more
+    /// than `Q_INTEGRAL_CORRUPT_LIMIT` (1e-3), or the defect is not finite.
+    #[error(
+        "corrupt augmentation data: monopole defect |q_ij - int Q_ij^0 dr| = {defect:e} exceeds the corrupt-file limit 1e-3"
+    )]
+    CorruptAugmentation { defect: f64 },
 }
 
 /// Named reasons why `parse_upf_any_class` rejects a file (USPP-S1, ADR 0067).

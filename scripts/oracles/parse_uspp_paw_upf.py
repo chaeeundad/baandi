@@ -40,7 +40,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-Q_TOL = 1e-5
+Q_TOL = 1e-5      # above: recorded warning (owner decision 2026-12-01, option A)
+Q_CORRUPT = 1e-3  # above (or non-finite): corrupt-file rejection
 TAIL_TOL = 1e-5
 CHARGE_TOL = 1e-4
 SYM_TOL = 1e-12
@@ -468,9 +469,11 @@ def read(text):
                 out[f"qfuncl.{i}.{j}.{L}"] = vals
                 if L == 0 and ls[i] == ls[j]:
                     defect = max(defect, abs(q[i * np_ + j] - simpson(vals, rab)))
-    if defect > Q_TOL:
-        raise Invalid(f"monopole defect {defect}")
+    if not math.isfinite(defect) or defect > Q_CORRUPT:
+        raise Invalid(f"corrupt augmentation: monopole defect {defect}")
     out["max_q_integral_defect"] = defect
+    if defect > Q_TOL:
+        out["monopole_defect_warning"] = defect
     hdr = only(root, "PP_HEADER")
     out["gipaw_data_ignored"] = 1.0 if (gipaw or boolean(hdr.get("has_gipaw")) or boolean(hdr.get("paw_as_gipaw"))) else 0.0
     core = only(root, "PP_NLCC", False)

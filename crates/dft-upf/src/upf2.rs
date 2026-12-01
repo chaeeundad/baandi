@@ -23,8 +23,14 @@ use dft_units::{Hartree, Rydberg};
 use std::collections::BTreeMap;
 use upf::model as um;
 
-/// Monopole identity tolerance `|q_ij - int Q_ij^0 dr|` (design 2.5).
+/// Monopole identity `|q_ij - int Q_ij^0 dr|` above this is recorded as
+/// `monopole_defect_warning` (owner decision 2026-12-01, option A; it was a
+/// rejection before). From S2 on the engine uses `int Q_ij^0 dr` computed from
+/// the file's Q(r), never the stored `PP_Q`, so the defect does not enter results.
 pub const Q_INTEGRAL_TOLERANCE: f64 = 1e-5;
+/// Corrupt-file guard: a monopole defect above this is
+/// `UpfError::CorruptAugmentation` (grossly inconsistent PP_Q and Q(r)).
+pub const Q_INTEGRAL_CORRUPT_LIMIT: f64 = 1e-3;
 /// PAW partial-wave tail tolerance beyond r_aug, Bohr^-1/2 (design 2.5).
 pub const PAW_TAIL_TOLERANCE: f64 = 1e-5;
 /// PAW partial-wave charge identity tolerance (design 2.5).
@@ -139,6 +145,9 @@ pub struct AugmentationData {
     /// The file carried GIPAW reconstruction data (`has_gipaw`, `paw_as_gipaw`
     /// or `PP_GIPAW*` sections); it was not read (BAANDI has no GIPAW).
     pub gipaw_data_ignored: bool,
+    /// `Some(max_q_integral_defect)` when it exceeds `Q_INTEGRAL_TOLERANCE`
+    /// (1e-5): the file's PP_Q and Q(r) disagree; recorded, not rejected.
+    pub monopole_defect_warning: Option<f64>,
 }
 impl AugmentationData {
     /// `Q_ij^L` for either order of (i, j).
@@ -1272,14 +1281,10 @@ fn augmentation(
             .map_err(|e| invalid("PP_QIJ", &e.to_string()))?;
         defect = defect.max((q[c.i * np + c.j] - integral).abs());
     }
-    if defect > Q_INTEGRAL_TOLERANCE {
-        return Err(invalid(
-            "PP_Q",
-            &format!(
-                "monopole identity |q_ij - int Q_ij^0 dr| = {defect:e} > {Q_INTEGRAL_TOLERANCE:e}"
-            ),
-        ));
+    if !defect.is_finite() || defect > Q_INTEGRAL_CORRUPT_LIMIT {
+        return Err(UpfError::CorruptAugmentation { defect });
     }
+    let monopole_defect_warning = (defect > Q_INTEGRAL_TOLERANCE).then_some(defect);
     Ok(AugmentationData {
         q_with_l,
         nqf,
@@ -1295,6 +1300,7 @@ fn augmentation(
         max_inner_join_defect: join,
         full_wavefunctions: None,
         gipaw_data_ignored: false,
+        monopole_defect_warning,
     })
 }
 

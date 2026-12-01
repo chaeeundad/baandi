@@ -266,6 +266,7 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
         for (kname, points) in [("gamma", gamma()), ("k", klist())] {
             let o = ScfOptions {
                 density_cutoff_hartree: None,
+                max_iterations: 300,
                 ..options(6)
             };
             let run = |p: &Pseudopotential| {

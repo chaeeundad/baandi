@@ -313,7 +313,10 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
         // (with a dual grid the S2a dual-grid checks answer first).
-        let single = SKEWED.replace("ecutrho_ry=24.0\n", "");
+        let single = SKEWED.replace("ecutrho_ry=24.0\n", "").replace(
+            "kpoints=[[0.0,0.0,0.0,0.25],[0.25,-0.125,0.0,0.75]]",
+            "kpoints=[[0.0,0.0,0.0]]",
+        );
         std::fs::write(d.join("input.toml"), format!("{single}{extra}")).unwrap();
         let out = cli(&d, &["validate", "input.toml"]);
         let all = format!(

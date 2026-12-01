@@ -196,10 +196,10 @@ fn cells() -> Vec<(&'static str, Cell, Vec<Atom>)> {
         ),
         (
             "slab",
-            Cell::from_user_rows_bohr([[5.6, 0., 0.], [0., 5.6, 0.], [0., 0., 14.]]).unwrap(),
+            Cell::from_user_rows_bohr([[5.6, 0., 0.], [0., 5.6, 0.], [0., 0., 11.]]).unwrap(),
             vec![
-                Atom::new("Xx", [0.0, 0.0, 0.42]),
-                Atom::new("Xx", [0.5, 0.5, 0.58]),
+                Atom::new("Xx", [0.0, 0.0, 0.5 - 1.3 / 11.]),
+                Atom::new("Xx", [0.5, 0.5, 0.5 + 1.3 / 11.]),
             ],
         ),
     ]
@@ -321,21 +321,27 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
 
 #[test]
 fn uspp_scf_converges_conserves_charge_on_several_cells() {
-    let full = uspp(4., 1.0);
-    // The synthetic Q functions are not derived from an all-electron atom, so
-    // n_aug is not positive by construction; in the slab's thin layer the
-    // full-strength set makes the total density negative beyond the audited
-    // XC screening budget. The slab uses the same shapes at 0.4 strength.
-    let weak = uspp(4., 0.4);
+    let pp = uspp(4., 1.0);
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
     for (name, cell, atoms) in cells() {
-        let potentials = [SpeciesPotential {
-            label: "Xx",
-            potential: if name == "slab" { &weak } else { &full },
-        }];
         // The slab's vacuum needs a finer augmentation sphere (Fourier
         // ringing of the truncated Q would exceed the audited XC screening
         // budget at 8x on this synthetic set).
-        let o = options(6);
+        // The synthetic slab's vacuum needs 2 Ha (NC and USPP alike: at
+        // 1.5 Ha the fixed-occupation mixing of this two-atom layer leaves
+        // the audited XC screening budget, a property of the synthetic set).
+        let o = if name == "slab" {
+            ScfOptions {
+                cutoff_hartree: 2.0,
+                density_cutoff_hartree: Some(16.0),
+                ..options(6)
+            }
+        } else {
+            options(6)
+        };
         for (kname, points) in [("gamma", gamma()), ("k", klist())] {
             let run = run_k(
                 &cell,

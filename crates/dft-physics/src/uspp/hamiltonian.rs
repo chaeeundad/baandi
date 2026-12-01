@@ -145,6 +145,30 @@ impl DistributedGeneralizedComplexHamiltonian {
     pub fn capacity(&self) -> usize {
         self.overlap.capacity
     }
+    /// Grow the column capacity (no change when not larger). Local.
+    pub fn ensure_capacity(&mut self, capacity: usize) -> Result<(), UsppError> {
+        if capacity <= self.overlap.capacity {
+            return Ok(());
+        }
+        self.overlap.ensure_capacity(capacity)?;
+        let (rows, p) = (self.fft.local_len(), self.overlap.projector_count());
+        self.coupled = ComplexMatrix::zeros(p, capacity)?;
+        self.back = ComplexMatrix::zeros(rows, capacity)?;
+        Ok(())
+    }
+    /// Replicated projections `B = P^H x` (`p x cols`, channels in atom
+    /// order), the input of `becsum`. Collective.
+    pub fn projections<K: Collective>(
+        &mut self,
+        comm: &K,
+        x: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, SolverError> {
+        self.overlap.projections(comm, x)
+    }
+    /// Epoch of the owned potential (`None` before the first one).
+    pub fn owned_epoch(&self) -> Option<u64> {
+        self.epoch
+    }
     pub fn plane_points(&self) -> usize {
         self.fft.plane_points()
     }

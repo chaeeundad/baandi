@@ -52,6 +52,24 @@ pub fn augmented_scf_blocker(class: dft_upf::PseudopotentialClass) -> String {
         class.name()
     )
 }
+/// USPP-S2c: read a UPF for SCF. Norm-conserving files go through the NC
+/// reader exactly as before; an ultrasoft file is read by the augmented
+/// reader (S2 scope: [`Config::validate_uspp_scope`]); PAW and every other
+/// augmented class fail closed with the named blocker (stage S3).
+pub fn scf_upf(text: &str) -> Result<dft_upf::Pseudopotential, String> {
+    match dft_upf::parse_upf(text) {
+        Ok(p) => Ok(p),
+        Err(e) => match dft_upf::pseudopotential_class(text) {
+            Ok(dft_upf::PseudopotentialClass::Ultrasoft) => {
+                dft_upf::parse_upf_any_class(text).map_err(|e| e.to_string())
+            }
+            Ok(c) if c != dft_upf::PseudopotentialClass::NormConserving => {
+                Err(augmented_scf_blocker(c))
+            }
+            _ => Err(e.to_string()),
+        },
+    }
+}
 fn chemical(s: &str) -> bool {
     "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split_whitespace().any(|x| x == s)
 }
@@ -598,14 +616,25 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
             .map_err(|e| fail("input", e, "use a readable input directory"))?;
         let path = parent.join(path);
         let span = profile.map(|p| p.span(IC::InitUpfCalls, IC::InitUpfNanos));
-        let p = dft_upf::from_file(&path).map_err(|e| {
-            // USPP-S1 (ADR 0067): name augmented datasets explicitly. The NC
-            // reader rejects them; SCF stays fail-closed until S2 (USPP) / S3 (PAW).
-            let class = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|t| dft_upf::pseudopotential_class(&t).ok())
+        let p = dft_upf::from_file(&path).or_else(|e| {
+            // USPP-S2c (ADR 0067): an ultrasoft dataset is read by the
+            // augmented reader for the S2 scope; PAW stays fail-closed (S3).
+            let text = std::fs::read_to_string(&path).ok();
+            let class = text
+                .as_deref()
+                .and_then(|t| dft_upf::pseudopotential_class(t).ok())
                 .filter(|c| *c != dft_upf::PseudopotentialClass::NormConserving);
-            match class {
+            if class == Some(dft_upf::PseudopotentialClass::Ultrasoft) {
+                return dft_upf::parse_upf_any_class(text.as_deref().unwrap_or_default())
+                    .map_err(|any| {
+                        fail(
+                            &key,
+                            format!("{}: {any}", path.display()),
+                            "supply a readable supported UPF file",
+                        )
+                    });
+            }
+            Err(match class {
                 Some(class) => fail(
                     &key,
                     format!(
@@ -620,9 +649,12 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
                     format!("{}: {e}", path.display()),
                     "supply a readable supported NC UPF file",
                 ),
-            }
+            })
         })?;
         drop(span);
+        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+            config.validate_uspp_scope()?;
+        }
         let identity = config.species_identity.get(label);
         let element = identity.and_then(|i| i.element.as_deref()).unwrap_or(label);
         if !chemical(element) {

@@ -1987,6 +1987,9 @@ pub struct KStartState {
     pub orbitals: KOrbitals,
     /// GK9 k-point pools (`BAANDI_REFSCF_K_POOLS`); `None`: distributed layout.
     pub(crate) pool: Option<crate::refscf::k_pool::KPool>,
+    /// USPP-S2c: generalized operators, augmentation tables and `D^eff` of an
+    /// ultrasoft run (`None` for every norm-conserving run).
+    pub uspp: Option<Box<crate::refscf::uspp::UsppState>>,
 }
 impl KStartState {
     /// Whether this start uses GK9 k-point pools.
@@ -2181,6 +2184,9 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
             .operator
             .ensure_capacity((2 * bands).min(total))
             .map_err(err)?;
+        if let Some(u) = state.uspp.as_deref_mut() {
+            u.ensure_capacity(k, (2 * bands).min(total))?;
+        }
         if extend_hx {
             let rows = q.rows();
             let mut appended = Matrix::zeros(rows, bands - have).map_err(err)?;
@@ -2709,7 +2715,15 @@ fn finish_kpoints<K: Collective>(
     let mut orbitals: Vec<Vec<Matrix>> = (0..channels).map(|_| Vec::new()).collect();
     let mut initial_h_columns = 0;
     // The caller decided (the SCF starts keep it; the fixed-density start not).
-    let keep_start_hx = keep_hx;
+    // USPP-S2c: an ultrasoft run builds the generalized operators beside the
+    // NC ones and never keeps the start H X (kept H X is disabled).
+    let uspp_on = crate::refscf::uspp::active(input.potentials)?;
+    if uspp_on {
+        crate::refscf::uspp::validate(o, channels)?;
+    }
+    let keep_start_hx = keep_hx && !uspp_on;
+    let mut uspp_ops = Vec::new();
+    let mut uspp_blocks = None;
     let mut same_start_potential = vec![true; channels];
     let mut start_hx = Vec::new();
     let mut memo_scratch = KColumnScratch::default();
@@ -2855,6 +2869,22 @@ fn finish_kpoints<K: Collective>(
                 {
                     same_start_potential[c] = false;
                 }
+            }
+            if uspp_on {
+                let blocks = match uspp_blocks.take() {
+                    Some(b) => b,
+                    None => crate::refscf::uspp::atom_blocks(&species, &nl)?,
+                };
+                uspp_ops.push(crate::refscf::uspp::operator(
+                    kc,
+                    &basis,
+                    &grid,
+                    &nl,
+                    &blocks,
+                    ops[0].capacity(),
+                    workers.clone(),
+                )?);
+                uspp_blocks = Some(blocks);
             }
             drop(nl);
             let common = &mut commons[0];
@@ -3015,6 +3045,31 @@ fn finish_kpoints<K: Collective>(
         built?;
     }
     commons[0].setup.record("complex_k_atomic_starts", clock);
+    let mut uspp = None;
+    if uspp_on {
+        let clock = Instant::now();
+        // A pooled rank without k blocks still holds the species blocks.
+        let blocks = match uspp_blocks {
+            Some(b) => b,
+            None => {
+                let basis = o.basis(cell, [0.; 3], 1.)?;
+                let nl =
+                    NonlocalOperator::new(&basis, cell.volume_bohr3(), &species).map_err(err)?;
+                crate::refscf::uspp::atom_blocks(&species, &nl)?
+            }
+        };
+        uspp = Some(Box::new(crate::refscf::uspp::UsppState::new(
+            comm,
+            cell,
+            o,
+            &species,
+            &commons[0].fields,
+            std::mem::take(&mut uspp_ops),
+            blocks,
+            dims,
+        )?));
+        commons[0].setup.record("uspp_augmentation_tables", clock);
+    }
     // GF1: a further collinear channel shares the first channel's start H X
     // when its start potential had the same bits at every local k (then its
     // operator is the same H); channel 0 takes the original.
@@ -3040,6 +3095,7 @@ fn finish_kpoints<K: Collective>(
             blocks,
             orbitals: KOrbitals(orbitals),
             pool: pool.clone(),
+            uspp: if c == 0 { uspp.take() } else { None },
         });
     }
     Ok(out)
@@ -3060,6 +3116,11 @@ pub fn start_kpoints_from_density<K: Collective>(
     let cell = input.cell;
     dft_geometry::kpoints::validate(points).map_err(err)?;
     o.validate_density_cutoff()?;
+    if crate::refscf::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): the fixed-density (NSCF, bands, DOS) start is not supported with ultrasoft pseudopotentials (stage S5)",
+        ));
+    }
     if o.dual_grid_active() {
         return Err(ScfError::InvalidInput(
             "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported by the fixed-density (NSCF, bands, DOS) start in USPP-S2a",
@@ -3371,6 +3432,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         blocks: Vec::new(),
         orbitals: KOrbitals(Vec::new()),
         pool: None,
+        uspp: None,
     };
     let potentials = crate::refscf::nscf::potentials(&mut state, comm, cell, o.functional, &local)?;
     state.common.potential = potentials[0].clone();

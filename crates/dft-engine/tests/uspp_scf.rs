@@ -648,3 +648,44 @@ fn slab_diagnostic() {
         }
     }
 }
+
+#[test]
+#[ignore]
+fn q0_diagnostic() {
+    let (u, n) = (uspp(4., 0.), nc(4.));
+    for (name, cell, atoms) in cells().into_iter().take(2) {
+        for t in [1e-10, 1e-11, 1e-12] {
+            for (label, p) in [("uspp0", &u), ("nc", &n)] {
+                let o = ScfOptions {
+                    density_cutoff_hartree: None,
+                    ..options(6)
+                };
+                let r = run_k(
+                    &cell,
+                    &atoms,
+                    &[SpeciesPotential {
+                        label: "Xx",
+                        potential: p,
+                    }],
+                    &o,
+                    &klist(),
+                    Profile {
+                        threshold_ry: t,
+                        ..Profile::default()
+                    },
+                    &serial(),
+                )
+                .unwrap();
+                let dr: Vec<String> = r.records.iter().map(|x| format!("{:.1e}", x.dr2_ry)).collect();
+                println!(
+                    "Q0DIAG {name} {label} t {t:e}: conv {} E {:.14} maps {} dr2 {:?} {}",
+                    r.outcome.converged,
+                    r.outcome.result.total_hartree(),
+                    r.records.len(),
+                    &dr[dr.len().saturating_sub(6)..],
+                    r.exit_reason
+                );
+            }
+        }
+    }
+}

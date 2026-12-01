@@ -382,8 +382,23 @@ pub struct Basis {
     pub kshift: Option<[f64; 3]>,
     pub ktime_reversal: Option<bool>,
     pub fft_grid: Option<[usize; 3]>,
+    /// Density cutoff in Ry (ADR 0067 owner decision 1): one key with the
+    /// same meaning for NC, USPP and PAW. Absent: `4 * ecutwfc_ry` (single
+    /// grid, bit-identical). Larger: density, Hartree, XC and local
+    /// potentials on the dense grid (`fft_grid` is its explicit size), the
+    /// Hamiltonian on the smooth `4 * ecutwfc_ry` grid (USPP-S2a).
+    pub ecutrho_ry: Option<f64>,
+    /// Explicit smooth (wavefunction) FFT grid of a dual-grid run.
+    pub smooth_fft_grid: Option<[usize; 3]>,
 }
 impl Basis {
+    /// True when the run uses a dense density grid distinct from the smooth
+    /// wavefunction grid (`ecutrho_ry != 4 * ecutwfc_ry` or an explicit
+    /// `smooth_fft_grid`).
+    pub fn dual_density_grid(&self) -> bool {
+        self.smooth_fft_grid.is_some()
+            || self.ecutrho_ry.is_some_and(|r| r != 4.0 * self.ecutwfc_ry)
+    }
     pub fn legacy_gamma(&self) -> bool {
         self.kgrid.is_none()
             && self.ktime_reversal.is_none()
@@ -1771,8 +1786,13 @@ fn normalize(
 pub struct PreparedInput {
     pub cell: Cell,
     pub wavefunctions: PlaneWaveBasis,
+    /// Density sphere of the field layer (the dense `ecutrho_ry` sphere with
+    /// a dual density grid, otherwise `4 * ecutwfc_ry`).
     pub density: PlaneWaveBasis,
+    /// FFT grid of the field layer (the dense grid with a dual density grid).
     pub grid: FftGridSpec,
+    /// USPP-S2a: the smooth/dense descriptor when the dual grid is active.
+    pub dual: Option<dft_basis::DualGridSpec>,
 }
 impl Config {
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -2024,6 +2044,7 @@ impl Config {
         if !self.basis.ecutwfc_ry.is_finite() || self.basis.ecutwfc_ry <= 0. {
             return Err(invalid("basis.ecutwfc_ry must be finite and positive"));
         }
+        self.validate_density_grid()?;
         self.basis.resolve_kpoints()?;
         for atom in &self.system.atoms {
             if !atom.fractional.iter().all(|x| x.is_finite()) {
@@ -2062,6 +2083,68 @@ impl Config {
                 .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
         }
         self.validate_hubbard()?;
+        Ok(())
+    }
+    /// See [`Basis::dual_density_grid`].
+    pub fn dual_density_grid(&self) -> bool {
+        self.basis.dual_density_grid()
+    }
+    /// USPP-S2a: `[basis] ecutrho_ry >= 4 * ecutwfc_ry` (named error), and the
+    /// combinations the dual density grid does not support yet fail closed.
+    fn validate_density_grid(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        if let Some(r) = self.basis.ecutrho_ry
+            && (!r.is_finite() || r < 4.0 * self.basis.ecutwfc_ry)
+        {
+            return invalid(format!(
+                "basis.ecutrho_ry must be >= 4 * basis.ecutwfc_ry (got {r} Ry, minimum {} Ry)",
+                4.0 * self.basis.ecutwfc_ry
+            ));
+        }
+        if !self.dual_density_grid() {
+            return Ok(());
+        }
+        const WHAT: &str =
+            "dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or basis.smooth_fft_grid)";
+        if self.symmetry.mode == SymmetryMode::Auto {
+            return invalid(format!(
+                "symmetry.mode: {WHAT} is not supported with symmetry.mode = \"auto\" in USPP-S2a; set symmetry.mode = \"off\""
+            ));
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            return invalid(format!(
+                "output: forces and stress are not available with a {WHAT} in USPP-S2a"
+            ));
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+            (self.hubbard.is_some(), "hubbard"),
+            (self.solvation.is_some(), "solvation"),
+            (self.embedding.is_some(), "embedding"),
+            (self.mixed_basis.is_some(), "mixed_basis"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] is not supported with a {WHAT} in USPP-S2a"
+                ));
+            }
+        }
+        if self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?
+            .is_some()
+        {
+            return invalid(format!(
+                "occupations.chemical_potential: grand-canonical DFT is not supported with a {WHAT} in USPP-S2a"
+            ));
+        }
         Ok(())
     }
     /// Species-label starting magnetization (design 7.5), `None` when absent.
@@ -2145,6 +2228,21 @@ impl Config {
     /// Inputs with an explicit `[system]` table keep their results schema
     /// unchanged (no `structure` key): the table itself is the record.
     pub fn annotate_structure(&self, result: &mut serde_json::Value) {
+        // USPP-S2a: additive dual-grid record, only when the dual grid ran.
+        if self.dual_density_grid()
+            && let Ok(prepared) = self.prepare()
+            && let Some(d) = prepared.dual
+        {
+            result["dual_density_grid"] = serde_json::json!({
+                "ecutwfc_ry": self.basis.ecutwfc_ry,
+                "ecutrho_ry": self.basis.ecutrho_ry.unwrap_or(4.0 * self.basis.ecutwfc_ry),
+                "smooth_fft_grid": d.smooth_dims,
+                "dense_fft_grid": d.dense_dims,
+                "smooth_role": "wavefunction FFTs (H applied), sphere 4 * ecutwfc",
+                "dense_role": "density, Hartree, XC, local potentials, mixing, delivered density",
+                "transfer": "Fourier embedding / restriction on the smooth sphere (ADR 0033, USPP-S2a)",
+            });
+        }
         if let Some(lookup) = &self.pseudo_lookup {
             result["pseudopotential_lookup"] = serde_json::json!(lookup);
         }
@@ -2186,7 +2284,27 @@ impl Config {
         let cell = self.cell()?;
         let cutoff = Hartree::from(Rydberg(self.basis.ecutwfc_ry));
         let wavefunctions = PlaneWaveBasis::new(&cell, cutoff)?;
-        let density = wavefunctions.density_basis(&cell)?;
+        let (density, dual) = if self.dual_density_grid() {
+            let dense = Hartree::from(Rydberg(
+                self.basis.ecutrho_ry.unwrap_or(4.0 * self.basis.ecutwfc_ry),
+            ));
+            let spec = dft_basis::DualGridSpec::new(
+                &wavefunctions,
+                &cell,
+                dense,
+                self.basis.fft_grid,
+                self.basis.smooth_fft_grid,
+            )
+            .map_err(|e| {
+                ConfigError::Invalid(format!("basis.smooth_fft_grid / ecutrho_ry: {e}"))
+            })?;
+            let density = wavefunctions
+                .density_basis_with_cutoff(&cell, dense)
+                .map_err(|e| ConfigError::Invalid(format!("basis.ecutrho_ry: {e}")))?;
+            (density, Some(spec))
+        } else {
+            (wavefunctions.density_basis(&cell)?, None)
+        };
         let mut grid = FftGridSpec::new(&wavefunctions, &density, self.basis.fft_grid)?;
         if self.symmetry_map()?.is_some() {
             let ops = self.density_operations()?;
@@ -2206,6 +2324,7 @@ impl Config {
             wavefunctions,
             density,
             grid,
+            dual,
         })
     }
 }

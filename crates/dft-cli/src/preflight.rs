@@ -385,6 +385,57 @@ pub enum FindingData {
         upf_functional: String,
         species: String,
     },
+    /// USPP-S2a (ADR 0067 owner decision 1): an augmented (USPP/PAW) species
+    /// with a density cutoff below 8 * ecutwfc_ry (absent key: 4 * ecutwfc_ry).
+    #[serde(rename = "PF_ECUTRHO_BELOW_AUGMENTED")]
+    EcutrhoBelowAugmented {
+        species: String,
+        class: String,
+        ecutrho_ry: f64,
+        ecutwfc_ry: f64,
+        minimum_ry: f64,
+    },
+}
+
+/// Advisory density-cutoff findings for augmented datasets (USPP-S2a, ADR
+/// 0067 decision 1): one warning per USPP/PAW species when the density cutoff
+/// (`basis.ecutrho_ry`, default `4 * ecutwfc_ry`) is below `8 * ecutwfc_ry`.
+/// Reads only the UPF header class; no class-specific default is applied.
+pub fn augmented_cutoff_findings(config: &Config, input: &Path) -> Vec<Finding> {
+    let ecutwfc = config.basis.ecutwfc_ry;
+    let ecutrho = config.basis.ecutrho_ry.unwrap_or(4.0 * ecutwfc);
+    let minimum = 8.0 * ecutwfc;
+    if !ecutrho.is_finite() || ecutrho >= minimum {
+        return Vec::new();
+    }
+    let parent = input
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let Ok(parent) = parent.canonicalize() else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    for (label, path) in &config.pseudopotentials {
+        let class = std::fs::read_to_string(parent.join(path))
+            .ok()
+            .and_then(|t| dft_upf::pseudopotential_class(&t).ok());
+        if let Some(class) = class.filter(|c| *c != dft_upf::PseudopotentialClass::NormConserving) {
+            findings.push(Finding {
+                severity: Severity::Warning,
+                key_path: "basis.ecutrho_ry".into(),
+                data: FindingData::EcutrhoBelowAugmented {
+                    species: label.clone(),
+                    class: class.name().into(),
+                    ecutrho_ry: ecutrho,
+                    ecutwfc_ry: ecutwfc,
+                    minimum_ry: minimum,
+                },
+                fix_hint: "Set basis.ecutrho_ry to at least 8 * ecutwfc_ry (typically 8-12x for USPP/PAW) and test convergence of the augmentation charge.".into(),
+            });
+        }
+    }
+    findings
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -1144,14 +1195,29 @@ impl Finding {
 
 /// Success preserves the legacy report; failure explicitly stops dependent checks.
 pub fn inspect(input: &Path) -> serde_json::Value {
+    let mut advisory = Vec::new();
     let result = std::fs::read_to_string(input)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", input.display())))
         .and_then(|text| Config::parse_unvalidated_at(&text, input))
-        .and_then(|config| check(&config, input));
-    match result {
+        .and_then(|config| {
+            advisory = augmented_cutoff_findings(&config, input);
+            check(&config, input)
+        });
+    let mut value = match result {
         Ok(report) => serde_json::to_value(report).expect("finite preflight report"),
         Err(error) => failure(error),
+    };
+    // USPP-S2a: advisory findings are reported with and without a blocker.
+    if !advisory.is_empty()
+        && let Some(list) = value["findings"].as_array_mut()
+    {
+        list.extend(
+            advisory
+                .into_iter()
+                .map(|f| serde_json::to_value(f).expect("finite finding")),
+        );
     }
+    value
 }
 
 fn failure(error: ConfigError) -> serde_json::Value {

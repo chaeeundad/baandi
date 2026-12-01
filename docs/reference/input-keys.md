@@ -39,12 +39,14 @@ Exactly one of: `ecutwfc_ry`, `cutoff`.
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `basis.cutoff` | string | energy string | required unless ecutwfc_ry is given |  | not with `basis.ecutwfc_ry` | Wavefunction cutoff with a unit ("30 Ry", "408 eV"); replaces ecutwfc_ry. |
+| `basis.ecutrho_ry` | number | Ry | absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry |  | USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path | Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid. |
 | `basis.ecutwfc_ry` | number (expression strings allowed) | Ry | required unless basis.cutoff is given |  | not with `basis.cutoff` | Wavefunction kinetic-energy cutoff. |
-| `basis.fft_grid` | array[3] (expression strings allowed) | count | automatic from the cutoff (and symmetry when symmetry.mode = auto) |  |  | Explicit FFT grid dimensions. |
+| `basis.fft_grid` | array[3] (expression strings allowed) | count | automatic from the density cutoff (and symmetry when symmetry.mode = auto) |  |  | Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry). |
 | `basis.kgrid` | array[3] (expression strings allowed) | count | absent: explicit kpoints are used |  |  | Monkhorst-Pack grid dimensions. |
 | `basis.kpoints` | array (expression strings allowed) | fractional | absent: kgrid is used (one of kgrid and kpoints is required) |  | not together with kgrid, except the legacy Gamma placeholder [[0,0,0]], which kgrid then overrides | Explicit k points as [kx, ky, kz, weight] rows (reciprocal-lattice fractions; weights sum to 1); [[0,0,0]] is legacy Gamma. |
 | `basis.kshift` | array[3] (expression strings allowed) | grid steps | `[0.0,0.0,0.0]` |  | requires `basis.kgrid` | Grid shift per axis, each 0 or 0.5. |
 | `basis.ktime_reversal` | boolean | - | true with kgrid, false with an explicit kpoints list |  |  | Reduce k points by time reversal (k ~ -k). |
+| `basis.smooth_fft_grid` | array[3] | count | automatic from the 4 * ecutwfc_ry sphere |  |  | Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis. |
 
 ## [compat]
 

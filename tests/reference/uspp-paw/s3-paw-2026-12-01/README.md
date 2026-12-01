@@ -62,6 +62,17 @@ Every number in `summary.json` comes from these runs. No UPF file is committed.
 
 No `BAANDI_*` variable was set. Free-moment collinear Fermi-Dirac PBE runs are sent to the strict oracle (the G4D fallback, recorded in `fe_runs`), and the strict oracle rejects dual grids. The Fe moment gate (QE 2.12 μB per cell on k 8³) therefore cannot be evaluated at this commit.
 
+### Fe on head fd5abac0 (`fe-fd5abac0.json`)
+
+Head `fd5abac0` routes free-moment collinear FD PAW runs to the reference spin/FD driver. The same `paw-fe-gamma` and `paw-fe-k888` inputs now start the SCF, but neither converges. Both stop with `InvalidInput("spin mixing has no feasible common step")`:
+
+| case | maps | dr2 constant from map | last dr2 (Ry) | last E (Ha) | QE etot (Ha) | QE moment (μB) |
+|---|---|---|---|---|---|---|
+| Fe Γ | 323 | 26 (dr2 2.096 Ry; flat from map 5 to 7 digits) | 2.096 | −164.918390 | −164.930359 | 4.00 |
+| Fe k 8³ | 335 | 70 | 2.094e−2 | −164.629414 | −164.633834 | 2.12 |
+
+The energy and residual stop changing after these maps: the mixer takes no further step. No results.json is written, so the moment gate cannot be evaluated.
+
 ## Si k 4³ A/B runs (gate: ranks and pools ≤ 1e-12 relative, joint vs lagged ≤ 1e-9 Ha)
 
 The difference is to the 8-rank run (joint mixing, Lebedev 302, auto k pools = 8 pools).

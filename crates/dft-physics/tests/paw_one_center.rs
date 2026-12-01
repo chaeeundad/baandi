@@ -595,8 +595,10 @@ fn real_upf_lebedev_convergence() {
             }
             e.push(eval(&oc, &[rho]).total_ha);
         }
+        // Gate (owner decision 2026-12-01): the default 302-point grid against
+        // the 48x96 product rule; |194-302| is printed for information.
         let d = (e[1] - e[2]).abs();
-        worst = worst.max(d);
+        worst = worst.max((e[2] - e[3]).abs());
         println!(
             "{path}: E110={:.12} E194={:.12} E302={:.12} Eprod48x96={:.12} |194-302|={d:.3e} |302-prod|={:.3e}",
             e[0],
@@ -606,7 +608,7 @@ fn real_upf_lebedev_convergence() {
             (e[2] - e[3]).abs()
         );
     }
-    assert!(worst < 1e-9, "{worst:e}");
+    assert!(worst < 1e-9, "|302 - product| = {worst:e}");
 }
 
 /// dev08: `BAANDI_PAW_UPF=<file.UPF>[:<file.UPF>...] cargo test --release -p
@@ -630,7 +632,7 @@ fn real_upf_one_center_derivative() {
         let s = PawSphere::from_upf(&pp).unwrap();
         let pbe = !dft_upf::functional_is_lda_pz(pp.functional());
         let xc = if pbe { PawXc::Pbe } else { PawXc::LdaPz };
-        let oc = PawOneCenter::new(&s, xc, AngularGrid::lebedev(LebedevOrder::L194)).unwrap();
+        let oc = PawOneCenter::new(&s, xc, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let nb = oc.channel_count();
         let occ = &pp.paw().unwrap().occupations;
         let mut rho = vec![0.0; nb * nb];
@@ -644,6 +646,17 @@ fn real_upf_one_center_derivative() {
             let (f, a) = fd_check(&oc, std::slice::from_ref(&rho), &[d], 1e-3);
             file_worst = file_worst.max((f - a).abs());
         }
+        // Step ladder (owner decision A, 2026-12-01): diagnostic only, the gate
+        // below is unchanged. Roundoff grows as 1/h, Richardson truncation as h^4.
+        let ladder: Vec<String> = [4e-3, 2e-3, 1e-3, 5e-4, 2.5e-4]
+            .iter()
+            .map(|&h| {
+                let d = direction(nb, 0.3);
+                let (f, a) = fd_check(&oc, std::slice::from_ref(&rho), &[d], h);
+                format!("h={h:.1e}:{:.3e}", (f - a).abs())
+            })
+            .collect();
+        println!("{path}: step ladder |fd - analytic| (Ha) {} |E_1c|={:.3e}", ladder.join(" "), eval(&oc, std::slice::from_ref(&rho)).total_ha.abs());
         if file_worst > worst.0 {
             worst = (file_worst, path.to_string());
         }

@@ -24,11 +24,11 @@
 //! directions `v` is a few 1e-15 (gate 1e-14, unit tests, together with
 //! exactness on every monomial and on real harmonics).
 //!
-//! Order choice (design 7.3, ADR 0067 decision 8): 194 points by default
-//! (degree 23 covers every product `Y_{l1 m1} Y_{l2 m2} Y_{LM}` with
-//! `l1 + l2 + L <= 23`, i.e. all one-centre multipoles for `l <= 3` projectors
-//! with margin for the non-polynomial XC integrand); 110 and 302 exist for the
-//! pre-registered convergence check, selected by `BAANDI_PAW_LEBEDEV`. The
+//! Order choice (owner decision 2026-12-01 on the dev08 real-dataset check of
+//! #125): 302 points by default. 194 points (degree 23) differed from 302 by
+//! up to 8.7e-9 Ha on PSlibrary 1.0.0 Ga and 1.3e-9 Ha on Cu (gate 1e-9),
+//! while 302 agreed with a 48x96 Gauss product rule within 2.7e-10 Ha on all
+//! 11 files. 110 and 194 remain selectable by `BAANDI_PAW_LEBEDEV`. The
 //! choice is generic (no material tuning).
 //!
 //! Weights are normalized to `sum_q w_q = 1`, so `int f dOmega = 4 pi sum_q w_q f(u_q)`.
@@ -156,11 +156,11 @@ impl LebedevOrder {
             _ => Err(PawError::Argument("Lebedev order must be 110, 194 or 302")),
         }
     }
-    /// `BAANDI_PAW_LEBEDEV` (110, 194 or 302); 194 when unset. Read once at
+    /// `BAANDI_PAW_LEBEDEV` (110, 194 or 302); 302 when unset. Read once at
     /// setup, never in a numerical loop.
     pub fn from_env() -> Result<Self, PawError> {
         match std::env::var(Self::ENV) {
-            Err(_) => Ok(Self::L194),
+            Err(_) => Ok(Self::L302),
             Ok(v) => v
                 .trim()
                 .parse::<usize>()

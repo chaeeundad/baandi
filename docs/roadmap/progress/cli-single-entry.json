@@ -1,0 +1,7 @@
+{
+  "id": "cli-single-entry",
+  "category": "cli",
+  "label": "Typed TOML input, preflight and CLI execution",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/cli.md"
+}

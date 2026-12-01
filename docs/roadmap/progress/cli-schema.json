@@ -1,0 +1,7 @@
+{
+  "id": "cli-schema",
+  "category": "cli",
+  "label": "Generated input schema and key reference",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/67"
+}

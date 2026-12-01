@@ -39,6 +39,19 @@ fn fail(key: &str, problem: impl std::fmt::Display, fix: &str) -> ConfigError {
         "{key}: {problem}; cannot safely prepare the requested calculation; {fix}"
     ))
 }
+/// Named SCF blocker for an augmented dataset (USPP-S1, ADR 0067): the reader
+/// accepts USPP/PAW for inspection; SCF arrives in stage S2 (USPP) / S3 (PAW).
+pub fn augmented_scf_blocker(class: dft_upf::PseudopotentialClass) -> String {
+    let stage = match class {
+        dft_upf::PseudopotentialClass::Paw => "S3",
+        _ => "S2",
+    };
+    format!(
+        "{} pseudopotential read by the USPP-S1 reader; SCF with {} is not supported until stage {stage} (ADR 0067)",
+        class.name(),
+        class.name()
+    )
+}
 fn chemical(s: &str) -> bool {
     "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split_whitespace().any(|x| x == s)
 }
@@ -535,11 +548,28 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         let path = parent.join(path);
         let span = profile.map(|p| p.span(IC::InitUpfCalls, IC::InitUpfNanos));
         let p = dft_upf::from_file(&path).map_err(|e| {
-            fail(
-                &key,
-                format!("{}: {e}", path.display()),
-                "supply a readable supported NC UPF file",
-            )
+            // USPP-S1 (ADR 0067): name augmented datasets explicitly. The NC
+            // reader rejects them; SCF stays fail-closed until S2 (USPP) / S3 (PAW).
+            let class = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| dft_upf::pseudopotential_class(&t).ok())
+                .filter(|c| *c != dft_upf::PseudopotentialClass::NormConserving);
+            match class {
+                Some(class) => fail(
+                    &key,
+                    format!(
+                        "{}: {}",
+                        path.display(),
+                        augmented_scf_blocker(class)
+                    ),
+                    "use a norm-conserving UPF for SCF; `inspect-upf --json` reports the USPP/PAW metadata",
+                ),
+                None => fail(
+                    &key,
+                    format!("{}: {e}", path.display()),
+                    "supply a readable supported NC UPF file",
+                ),
+            }
         })?;
         drop(span);
         let identity = config.species_identity.get(label);

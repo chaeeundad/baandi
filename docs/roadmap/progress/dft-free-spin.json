@@ -1,0 +1,7 @@
+{
+  "id": "dft-free-spin",
+  "category": "dft",
+  "label": "Qualify the free-total-moment PBE production route",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tickets/G4D-FREE-MOMENT-PBE.md"
+}

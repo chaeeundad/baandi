@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-qualification",
+  "category": "mixed-basis",
+  "label": "Equal-accuracy PW versus PW+AO end-to-end wall-time baseline",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+}

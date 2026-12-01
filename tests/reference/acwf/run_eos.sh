@@ -50,7 +50,9 @@ one() {
   start=$(date +%s)
   # shellcheck disable=SC2086
   "$MPIRUN" -np "$NP" $MPI_ARGS "$BAANDI" run "$dir/input.toml" --output-dir "$out" \
-    > "$out/stdout.log" 2> "$out/stderr.log"
+    < /dev/null > "$out/stdout.log" 2> "$out/stderr.log"
+  # stdin from /dev/null: mpirun otherwise reads the job list of the calling
+  # loop (sequential path) or of xargs and only the first job runs.
   rc=$?
   echo $(( $(date +%s) - start )) > "$out/wall_s"
   echo "$rc" > "$out/rc"

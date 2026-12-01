@@ -2049,9 +2049,21 @@ pub(super) async fn run_continuation<K: Collective>(
                 }
                 // Same common feasibility fraction as the legacy spin driver;
                 // preserve both number constraints and never clip a channel.
+                // USPP-S3: on augmented (USPP/PAW) runs a channel density
+                // `~n_s + n^_s` is not pointwise positive (compensation
+                // charges); the quantity the spin XC acts on is the channel
+                // density plus half the partial core, so feasibility is
+                // measured on that argument there. NC runs are unchanged.
+                let half_core = if uspp_run {
+                    states[0].core_density.as_deref()
+                } else {
+                    None
+                };
                 let mut fraction = 1_f64;
                 for (old, new) in n.iter().zip(&proposal) {
-                    for (&a, &b) in old.iter().zip(new) {
+                    for (i, (&a, &b)) in old.iter().zip(new).enumerate() {
+                        let c = half_core.map_or(0., |c| 0.5 * c[i]);
+                        let (a, b) = (a + c, b + c);
                         if b < 0. {
                             fraction = fraction.min(0.9 * a / (a - b));
                         }
@@ -2063,6 +2075,8 @@ pub(super) async fn run_continuation<K: Collective>(
                         let neg_b = new.iter().filter(|&&b| b < 0.).count();
                         let min_a = old.iter().copied().fold(f64::MAX, f64::min);
                         let min_b = new.iter().copied().fold(f64::MAX, f64::min);
+                        let min_bc = new.iter().enumerate().map(|(i, b)| b + half_core.map_or(0., |c| 0.5 * c[i])).fold(f64::MAX, f64::min);
+                        eprintln!("DEBUG   min (b + core/2) {min_bc:.3e}");
                         eprintln!("DEBUG spin mix it {iteration} ch {c}: a<=0 {neg_a} min a {min_a:.3e}; b<0 {neg_b} min b {min_b:.3e}; fraction {fraction:.3e}");
                     }
                 }

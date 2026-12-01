@@ -284,7 +284,8 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
     // screening budget on the NC path alone), so those carry no Q = 0
     // information.
     for (name, cell, atoms) in cells().into_iter().skip(1) {
-        for (kname, points) in [("k", klist())] {
+        {
+            let (kname, points) = ("k", klist());
             let o = ScfOptions {
                 density_cutoff_hartree: None,
                 cutoff_hartree: if name == "slab" { 2.0 } else { 1.5 },

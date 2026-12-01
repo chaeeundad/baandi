@@ -2,7 +2,7 @@
 
 Human-facing status views. Source of truth for the status dashboard.
 
-- `index.html`: unified GitHub Pages landing hub linking all interactive verification visualizers, reports, dashboards, and templates.
+- `index.html`: GitHub Pages verification notebook. Each study includes the question or hypothesis, conditions, method, result, limits, and evidence. When adding a public report, link it here or from an already linked collection. Keep the original reports and evidence files at their stable URLs.
 - `milestones.json`, `issues.json`, `tests.json`: dashboard datasets. Update these after every verified change.
 - `dashboard.html`: page source of the dashboard (published as a Claude Artifact).
 - `extensible-dft-report.html`: standalone self-contained HTML report summarizing the Extensible-DFT program (Tracks B1, B2, C, A — ADRs `0061`, `0062`, `0064`, `0065`), L1–L5 verification results, and Lean 4 formal-audit coverage with inline SVG figures.

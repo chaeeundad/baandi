@@ -172,3 +172,16 @@ DIAGNOSIS (2026-12-01, claude-subagent; dev08 #136 gate fail, Si PSL 1.0.0 PAW v
 - Driver routing (dev08 Fe): free-moment collinear FD PBE runs with a USPP/PAW dataset or a dual density
   grid no longer take the G4D strict-oracle fallback (`driver_select::l1`); CLI test
   `free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver` (driver "reference", converged).
+- SAME-STATE COMPARISON (QE 7.6 rho_ij from dev08 PR #137, `paw.txt`, mapped to BAANDI real harmonics: m
+  order p (z, x, y) -> (m = 0, +1, -1), d (z2, xz, yz, x2-y2, xy) -> (0, +1, -1, +2, -2); signs chosen as the
+  closest match to BAANDI's converged rho over all 256 combinations: p_x and p_z... see test output
+  `[1, -1, 1, -1, 1, 1, 1, 1]` (p offsets 0..2, d offsets 0..4); ||rho_QE - rho_BAANDI||_F = 6.0e-2, max 1.3e-2):
+  BAANDI one-centre at rho_QE, both atoms (Ha): Delta H = 0.0122235589 vs QE 0.01222356 (diff -1.1e-9: the
+  Hartree part and the channel mapping agree); Delta xc = -35.6023986483 vs QE -35.60369798 (diff +1.299e-3).
+  So the +1.28e-3 Ha total offset is the one-centre XC evaluation at equal occupancies, not the SCF state.
+  QE's absolute AE and PS Hartree terms both exceed BAANDI's by 0.0761540 (equal to 1e-9: a common outer
+  region, QE integrates past r = 2.25); its XC terms exceed by -0.0353977 (AE) and -0.0340984 (PS): after the
+  common shift QE's AE XC carries the extra -1.3e-3. BAANDI's own evaluation is converged (radial dx doubling
+  4e-8, angular <= 3e-8, radius-independent). Not fixed: the evidence shows a difference, not which side is
+  wrong; next step is an independent PBE one-centre oracle (no BAANDI import, published formulas) on this
+  dataset at rho_QE to adjudicate.

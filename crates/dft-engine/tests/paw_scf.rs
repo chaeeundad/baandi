@@ -1437,6 +1437,12 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
             if ecutrho == 12.0 {
                 let m = result.err().map(|e| e.to_string()).unwrap_or_default();
                 assert!(m.contains("XC library") && m.contains("screened charge"), "{label}: {m}");
+            } else if ecutrho == 120.0 {
+                // Measured 2026-12-01: the limit set passes the audit at 120
+                // Ha (still rejected at 48), the PAW set from 48 Ha on: the
+                // rejection is resolution of the sharp core / compensation
+                // charges, not a defect.
+                assert!(result.is_ok_and(|(c, _)| c), "{label} at {ecutrho} Ha");
             }
         }
     }

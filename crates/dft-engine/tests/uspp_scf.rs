@@ -599,34 +599,40 @@ fn unsupported_combinations_fail_closed() {
 #[test]
 #[ignore]
 fn slab_diagnostic() {
-    let (_, cell, atoms) = cells().remove(2);
-    for (label, pp) in [("nc", nc(4.)), ("uspp0.4", uspp(4., 0.4)), ("uspp1", uspp(4., 1.0))] {
-        for (cut, rho) in [(1.5, None), (1.5, Some(12.0)), (3.0, Some(24.0)), (3.0, None)] {
-            let o = ScfOptions {
-                cutoff_hartree: cut,
-                density_cutoff_hartree: rho,
-                ..options(6)
-            };
-            let r = run_k(
-                &cell,
-                &atoms,
-                &[SpeciesPotential {
-                    label: "Xx",
-                    potential: &pp,
-                }],
-                &o,
-                &gamma(),
-                Profile::default(),
-                &serial(),
-            );
-            match r {
-                Ok(r) => println!(
-                    "DIAG {label} ecut {cut} rho {rho:?}: conv {} E {:.10} min density {:e}",
-                    r.outcome.converged,
-                    r.outcome.result.total_hartree(),
-                    r.outcome.result.density.iter().copied().fold(f64::MAX, f64::min)
-                ),
-                Err(e) => println!("DIAG {label} ecut {cut} rho {rho:?}: {e}"),
+    for c in [9.0, 10.0, 11.0] {
+        let cell = Cell::from_user_rows_bohr([[5.6, 0., 0.], [0., 5.6, 0.], [0., 0., c]]).unwrap();
+        let atoms = vec![
+            Atom::new("Xx", [0.0, 0.0, 0.5 - 1.3 / c]),
+            Atom::new("Xx", [0.5, 0.5, 0.5 + 1.3 / c]),
+        ];
+        for (label, pp) in [("nc", nc(4.)), ("uspp1", uspp(4., 1.0))] {
+            for (cut, rho) in [(1.5, Some(12.0)), (2.0, Some(16.0)), (2.0, None)] {
+                let o = ScfOptions {
+                    cutoff_hartree: cut,
+                    density_cutoff_hartree: rho,
+                    ..options(6)
+                };
+                let r = run_k(
+                    &cell,
+                    &atoms,
+                    &[SpeciesPotential {
+                        label: "Xx",
+                        potential: &pp,
+                    }],
+                    &o,
+                    &gamma(),
+                    Profile::default(),
+                    &serial(),
+                );
+                match r {
+                    Ok(r) => println!(
+                        "DIAG c {c} {label} ecut {cut} rho {rho:?}: conv {} E {:.10} min density {:e}",
+                        r.outcome.converged,
+                        r.outcome.result.total_hartree(),
+                        r.outcome.result.density.iter().copied().fold(f64::MAX, f64::min)
+                    ),
+                    Err(e) => println!("DIAG c {c} {label} ecut {cut} rho {rho:?}: {}", &e.to_string()[..90]),
+                }
             }
         }
     }

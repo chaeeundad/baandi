@@ -184,7 +184,13 @@ fn synthetic_upf(ultrasoft: bool) -> String {
     let rab: Vec<f64> = r.iter().map(|r| dx * (r + r0)).collect();
     let local: Vec<f64> = r
         .iter()
-        .map(|&r| -2. * z * dft_physics::data::erf(r / rc) / r)
+        .map(|&r| {
+            if r == 0. {
+                -4. * z / (rc * PI.sqrt())
+            } else {
+                -2. * z * dft_physics::data::erf(r / rc) / r
+            }
+        })
         .collect();
     let ls = [0usize, 0, 1];
     let mut betas = String::new();
@@ -305,7 +311,10 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
         ("[dos]\n", "dos"),
         ("[spin]\nmode='collinear'\nn_up=5\nn_down=3\n", "spin"),
     ] {
-        std::fs::write(d.join("input.toml"), format!("{SKEWED}{extra}")).unwrap();
+        // Single grid (ecutrho absent): the USPP scope check itself answers
+        // (with a dual grid the S2a dual-grid checks answer first).
+        let single = SKEWED.replace("ecutrho_ry=24.0\n", "");
+        std::fs::write(d.join("input.toml"), format!("{single}{extra}")).unwrap();
         let out = cli(&d, &["validate", "input.toml"]);
         let all = format!(
             "{}{}",

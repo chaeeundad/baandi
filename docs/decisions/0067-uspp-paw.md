@@ -125,3 +125,26 @@ USPP/PAW unless the physics differs).
    - *Option B*: Mix only total `rho(G)` and reconstruct `rho_{ij}^I` from the latest wavefunctions (`lagged`).
 
 </details>
+
+## S1 status note (2026-12-01, USPP-S1, branch `orch/uspp-s1`)
+
+Implemented on synthetic data, awaiting the dev08 real-dataset sweep and
+review: native USPP/PAW UPF v2 reader (`parse_upf_any_class`, both
+`q_with_l = "T"` and `"F"` per the owner's answer to open question 2),
+named `UpfError::UnsupportedFeature` rejections, L <= 7 Bessel / L <= 6
+harmonics (new `*_extended` functions; the l <= 3 functions and their l > 3
+rejections are unchanged for NC bit identity), real-harmonic Gaunt table,
+augmentation transforms, CLI inspection and fail-closed SCF preflight. Gates
+and measured numbers: `docs/upf-support.md`, section "USPP and PAW reader".
+
+## S1 note: monopole defect policy (2026-12-01, owner decision option A)
+
+The dev08 sweep found GBRV mg_pbe_v1.4 and sn_pbe_v1.4 with
+`|q_ij - int Q_ij^0 dr|` of 2.12e-5 and 1.15e-5, above the reader's 1e-5
+rejection. Decision: a defect above 1e-5 is a recorded warning
+(`monopole_defect_warning` in the reader data, `inspect-upf --json` and the
+dev08 sweep line); only a defect above 1e-3, or a non-finite one, is rejected
+as a corrupt file (`UpfError::CorruptAugmentation`). From S2 on the engine
+uses `q_ij = int Q_ij^0(r) dr` computed from the file's Q(r) consistently
+(overlap S, augmentation charge and D_ij), never the stored `PP_Q`, so the
+file's inconsistency does not enter results.

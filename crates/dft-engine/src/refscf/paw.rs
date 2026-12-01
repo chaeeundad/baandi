@@ -349,16 +349,17 @@ impl PawState {
         let ((eh, ex, e), _) = self.evaluate(rho_out)?;
         let mut band = 0.;
         let mut input_band = 0.;
-        for s in 0..self.spins {
-            for atom in 0..self.centers.len() {
-                for ((d, o), i) in self.d_in[s][atom]
-                    .iter()
-                    .zip(&rho_out[s][atom])
-                    .zip(&self.rho_in[s][atom])
-                {
-                    band += d * o;
-                    input_band += d * i;
-                }
+        // Spin then atom order (fixed summation order on every rank).
+        for ((d, o), i) in self
+            .d_in
+            .iter()
+            .flatten()
+            .zip(rho_out.iter().flatten())
+            .zip(self.rho_in.iter().flatten())
+        {
+            for ((d, o), i) in d.iter().zip(o).zip(i) {
+                band += d * o;
+                input_band += d * i;
             }
         }
         let ledger = PawEnergyLedger {

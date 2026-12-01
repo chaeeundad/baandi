@@ -687,11 +687,14 @@ mod augmentation {
                     q[j * 3 + i] = v;
                 }
                 for l in (ls[i].abs_diff(ls[j])..=ls[i] + ls[j]).step_by(2) {
-                    let p = if same_radial { 2 } else { l as i32 + 2 };
+                    let (p, factor) = if same_radial {
+                        (2, 1.)
+                    } else {
+                        (l as i32 + 2, 1. + 0.2 * l as f64)
+                    };
                     let v: Vec<f64> = r
                         .iter()
-                        .map(|&r| amp(i, j) * (1. + 0.2 * l as f64) * r.powi(p) * (-r * r / (w * w)).exp())
-                        .map(|v| if l == 0 { v / (1. + 0.2 * l as f64) } else { v })
+                        .map(|&r| amp(i, j) * factor * r.powi(p) * (-r * r / (w * w)).exp())
                         .collect();
                     body.push_str(&format!(
                         "<PP_QIJL.{a}.{b}.{l} first_index=\"{a}\" second_index=\"{b}\" angular_momentum=\"{l}\">{}</PP_QIJL.{a}.{b}.{l}>",

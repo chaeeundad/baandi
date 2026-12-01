@@ -150,14 +150,11 @@ fn inspect_reports_augmented_metadata_and_blocks_scf() {
         assert!(String::from_utf8_lossy(&out.stdout).contains(stage));
         // SCF entry points reject with the named reason. USPP-S2c lifts
         // `validate` and `run` for ultrasoft datasets in the S2 scope
-        // (`tests/uspp_cli.rs`); the non-SCF `explain` path keeps the blocker.
+        // (`tests/uspp_cli.rs`), USPP-S3 for PAW datasets
+        // (`tests/paw_cli.rs`); the non-SCF `explain` path keeps the blocker.
         let input = "[system]\nname='synthetic'\nlattice_unit='bohr'\nlattice_vectors=[[6.0,0.0,0.0],[0.0,6.0,0.0],[0.0,0.0,6.0]]\n[[system.atoms]]\nspecies='Si'\nfractional=[0.0,0.0,0.0]\n[pseudopotentials]\nSi='synthetic.upf'\n[basis]\necutwfc_ry=3.0\nkpoints=[[0.0,0.0,0.0]]\n[xc]\nfunctional='lda-pz'\n";
         std::fs::write(d.join("input.toml"), input).unwrap();
-        let commands: &[&str] = if paw {
-            &["validate", "run", "explain"]
-        } else {
-            &["explain"]
-        };
+        let commands: &[&str] = &["explain"];
         for &command in commands {
             let out = cli(&d, &[command, "input.toml"]);
             assert!(!out.status.success(), "{command} must fail closed");

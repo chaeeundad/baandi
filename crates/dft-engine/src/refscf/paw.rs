@@ -1,0 +1,475 @@
+//! PAW SCF layer on the ultrasoft machinery (USPP-S3; design
+//! `docs/roadmap/uspp-paw-design.md` 7.3-7.5, ADR 0067 decision 8 and owner
+//! decision 4).
+//!
+//! A PAW run is an ultrasoft run (`refscf::uspp`: overlap `S`, compensation
+//! charges `Q_ij^L` of the dataset on the dense sphere, generalized Davidson)
+//! plus the one-centre terms of every PAW atom, evaluated by
+//! `dft_physics::paw::PawOneCenter` from the occupancies `rho_ij^{I,s}`:
+//!
+//! - couplings: `D^eff = D^0 + int V_eff Q + D^PAW[rho_in]`, `D^PAW = d Delta
+//!   E / d rho` (installed by `uspp::update_couplings`);
+//! - energy: `Delta E[rho_out] = sum_I (E_1^I - E~_1^I)` enters the direct
+//!   functional; the band sum already holds `sum D^PAW[rho_in] rho_out`, so the
+//!   band form subtracts it and Harris-Foulkes takes the first-order expansion
+//!   at `rho_in` ([`crate::energy::PawEnergyLedger`], Lean L4);
+//! - mixing: `rho_in` is the joint Broyden tail of the density vector (owner
+//!   decision 4, the DFT+U pattern) or, with `PAW_MIX_MODE=lagged`, the
+//!   previous map's `rho_out`.
+//!
+//! The dataset `core_energy` is reported in the ledger and is not part of the
+//! total (an additive constant of all-electron energies; the convention is
+//! checked against QE 7.6 on dev08). Every quantity here is replicated: the
+//! occupancies are tree sums, the one-centre evaluation is serial and
+//! deterministic on every rank, and the mixing block is counted once (metric
+//! weights on rank 0 only).
+use crate::{Functional, energy::PawEnergyLedger, model::ScfError};
+use dft_physics::{
+    data::Complex64 as C,
+    hamiltonian::Species,
+    paw::{AngularGrid, LebedevOrder, PawOneCenter, PawSphere, PawXc},
+};
+use dft_upf::PseudopotentialClass;
+use std::sync::Arc;
+
+/// Occupancy mixing mode (`PAW_MIX_MODE`, design 7.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PawMixing {
+    /// `rho_ij` joins the density in one Broyden vector.
+    #[default]
+    Joint,
+    /// Density-only mixing; `rho_in` = previous `rho_out` (A/B only).
+    Lagged,
+}
+impl PawMixing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Joint => "joint",
+            Self::Lagged => "lagged",
+        }
+    }
+    fn from_switch() -> Self {
+        use dft_numerics::switches::{Id, choice};
+        if choice(Id::PAW_MIX_MODE) == "lagged" {
+            Self::Lagged
+        } else {
+            Self::Joint
+        }
+    }
+}
+
+/// Additive run record of a PAW SCF (results.json `paw`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PawReport {
+    pub mixing: &'static str,
+    pub lebedev_points: usize,
+    pub functional: &'static str,
+    /// Number of PAW atoms (the others carry no one-centre term).
+    pub paw_atoms: usize,
+    /// Length of the joint mixing block (zero when lagged).
+    pub mixed_parameters: usize,
+    /// Per-atom metric curvature (Ha), zero for non-PAW atoms.
+    pub curvature_ha: Vec<f64>,
+    /// Ledger of the delivered (last) map.
+    pub ledger: Option<PawEnergyLedger>,
+    /// `max ||rho_out - rho_in||_F` of every ordinary map.
+    pub history: Vec<f64>,
+    /// Post-convergence check: `max ||rho_out(verification) -
+    /// rho_out(stopped)||_F` of the last verification attempt.
+    pub verification_delta_rho: Option<f64>,
+}
+
+fn paw_error(e: impl std::fmt::Display) -> ScfError {
+    ScfError::Numerical(format!("PAW: {e}"))
+}
+
+/// One-centre state of a PAW run (`None` without a PAW species).
+pub struct PawState {
+    /// Per atom (projector-table order); `None` for non-PAW atoms.
+    centers: Vec<Option<Arc<PawOneCenter>>>,
+    core_energy_ha: f64,
+    channels: Vec<usize>,
+    spins: usize,
+    pub mixing: PawMixing,
+    /// `rho_in[s][atom]`, row-major `n x n` (total occupancy when unpolarized).
+    pub rho_in: Vec<Vec<Vec<f64>>>,
+    /// `rho_out` of the last map (the occupancy the ledger was taken at).
+    pub rho_out: Vec<Vec<Vec<f64>>>,
+    /// `D^PAW[rho_in]` per spin and atom.
+    d_in: Vec<Vec<Vec<f64>>>,
+    /// `Delta E[rho_in]`.
+    e_in: f64,
+    /// Packed parameter weights (Ry) on every rank (replicated norms).
+    weights_all: Vec<f64>,
+    /// The same on rank 0, zeros elsewhere (metric block, counted once).
+    pub(crate) weights: Vec<f64>,
+    pub report: PawReport,
+}
+
+impl PawState {
+    /// Collective-free: every rank builds the same state. `channels` is the
+    /// projector channel count of every atom (the ultrasoft layout).
+    pub(crate) fn new(
+        species: &[Species<'_>],
+        functional: Functional,
+        spins: usize,
+        channels: &[usize],
+        rank: usize,
+    ) -> Result<Option<Self>, ScfError> {
+        if !species
+            .iter()
+            .any(|s| s.potential.class() == PseudopotentialClass::Paw)
+        {
+            return Ok(None);
+        }
+        let xc = match (functional, spins) {
+            (Functional::LdaPz, 1) => PawXc::LdaPz,
+            (Functional::LdaPz, _) => {
+                return Err(ScfError::InvalidInput(
+                    "PAW (S3): collinear spin with LDA-PZ is not supported by the one-centre XC (use PBE or LDA-PW)",
+                ));
+            }
+            (Functional::LdaPw, _) => PawXc::LdaPw,
+            (Functional::Pbe, _) => PawXc::Pbe,
+        };
+        let order = LebedevOrder::from_env().map_err(paw_error)?;
+        let mut centers = Vec::new();
+        let mut core_energy_ha = 0.;
+        let mut start: Vec<Vec<f64>> = Vec::new();
+        for s in species {
+            let paw = s.potential.class() == PseudopotentialClass::Paw;
+            let (center, occupancy) = if paw {
+                let sphere = PawSphere::from_upf(s.potential).map_err(paw_error)?;
+                let center = Arc::new(
+                    PawOneCenter::new(&sphere, xc, AngularGrid::lebedev(order))
+                        .map_err(paw_error)?,
+                );
+                // Atomic start: the dataset occupations spread evenly over m.
+                let occupations = &s
+                    .potential
+                    .paw()
+                    .ok_or_else(|| paw_error("dataset without PP_PAW"))?
+                    .occupations;
+                let nb = center.channel_count();
+                let mut rho = vec![0.; nb * nb];
+                for (i, &(a, l, _)) in center.channels().iter().enumerate() {
+                    rho[i * nb + i] = occupations[a] / (2 * l + 1) as f64;
+                }
+                (Some(center), rho)
+            } else {
+                let nb: usize = s.potential.projectors().iter().map(|p| 2 * p.l() + 1).sum();
+                (None, vec![0.; nb * nb])
+            };
+            let core = if paw {
+                s.potential
+                    .paw()
+                    .and_then(|p| p.core_energy_ha)
+                    .unwrap_or(0.)
+            } else {
+                0.
+            };
+            for _ in s.positions_bohr {
+                centers.push(center.clone());
+                start.push(occupancy.clone());
+                core_energy_ha += core;
+            }
+        }
+        if centers.len() != channels.len()
+            || centers
+                .iter()
+                .zip(channels)
+                .any(|(c, &n)| c.as_ref().is_some_and(|c| c.channel_count() != n))
+        {
+            return Err(ScfError::InvalidInput(
+                "PAW: one-centre channels and projector atoms disagree",
+            ));
+        }
+        let split = if spins == 2 { 0.5 } else { 1. };
+        let rho_in: Vec<Vec<Vec<f64>>> = (0..spins)
+            .map(|_| {
+                start
+                    .iter()
+                    .map(|r| r.iter().map(|v| split * v).collect())
+                    .collect()
+            })
+            .collect();
+        // Metric curvature of each PAW atom: the largest diagonal element of
+        // the all-electron one-centre Hartree Hessian, K_(ii,ii) =
+        // 2 E_H^AE[rho = e_ii] (positive; the Hartree energy is a positive
+        // quadratic form of the valence occupancy).
+        let mut curvature_ha = vec![0.; centers.len()];
+        let mut cache: Vec<(*const PawOneCenter, f64)> = Vec::new();
+        for (atom, center) in centers.iter().enumerate() {
+            let Some(c) = center else { continue };
+            let key = Arc::as_ptr(c);
+            if let Some(&(_, k)) = cache.iter().find(|(p, _)| *p == key) {
+                curvature_ha[atom] = k;
+                continue;
+            }
+            let nb = c.channel_count();
+            let mut k = 0_f64;
+            for i in 0..nb {
+                let mut e = vec![0.; nb * nb];
+                e[i * nb + i] = 1.;
+                let r = c.evaluate(&[e]).map_err(paw_error)?;
+                k = k.max(2. * r.hartree_ae_ha);
+            }
+            if !(k.is_finite() && k > 0.) {
+                return Err(paw_error("non-positive one-centre Hartree curvature"));
+            }
+            cache.push((key, k));
+            curvature_ha[atom] = k;
+        }
+        let mut weights_all = Vec::new();
+        for _ in 0..spins {
+            for (atom, center) in centers.iter().enumerate() {
+                if center.is_none() {
+                    continue;
+                }
+                let n = channels[atom];
+                let w = 2. * curvature_ha[atom];
+                for i in 0..n {
+                    for j in i..n {
+                        weights_all.push(if i == j { w } else { 2. * w });
+                    }
+                }
+            }
+        }
+        let mixing = PawMixing::from_switch();
+        let weights = if rank == 0 {
+            weights_all.clone()
+        } else {
+            vec![0.; weights_all.len()]
+        };
+        let paw_atoms = centers.iter().filter(|c| c.is_some()).count();
+        let d_in = rho_in
+            .iter()
+            .map(|s| s.iter().map(|r| vec![0.; r.len()]).collect())
+            .collect();
+        Ok(Some(Self {
+            report: PawReport {
+                mixing: mixing.name(),
+                lebedev_points: order.points(),
+                functional: functional.name(),
+                paw_atoms,
+                mixed_parameters: if mixing == PawMixing::Joint {
+                    weights_all.len()
+                } else {
+                    0
+                },
+                curvature_ha,
+                ledger: None,
+                history: Vec::new(),
+                verification_delta_rho: None,
+            },
+            centers,
+            core_energy_ha,
+            channels: channels.to_vec(),
+            spins,
+            mixing,
+            rho_out: rho_in.clone(),
+            rho_in,
+            d_in,
+            e_in: 0.,
+            weights_all,
+            weights,
+        }))
+    }
+    pub fn spins(&self) -> usize {
+        self.spins
+    }
+    /// Joint mixing block length (zero when lagged).
+    pub fn mixed_parameters(&self) -> usize {
+        if self.mixing == PawMixing::Joint {
+            self.weights_all.len()
+        } else {
+            0
+        }
+    }
+    /// Evaluate the one-centre terms at `rho_in`: `D^PAW[rho_in]` and
+    /// `Delta E[rho_in]` for this map.
+    pub(crate) fn prepare(&mut self) -> Result<(), ScfError> {
+        let (e, d) = self.evaluate(&self.rho_in)?;
+        self.e_in = e.2;
+        self.d_in = d;
+        Ok(())
+    }
+    /// `D^PAW` of spin `s` and atom `atom` at `rho_in` (zero for non-PAW atoms).
+    pub(crate) fn d_paw(&self, s: usize, atom: usize) -> &[f64] {
+        &self.d_in[s][atom]
+    }
+    /// `((Delta E_H, Delta E_xc, Delta E), D[s][atom])` at `rho`.
+    #[allow(clippy::type_complexity)]
+    fn evaluate(
+        &self,
+        rho: &[Vec<Vec<f64>>],
+    ) -> Result<((f64, f64, f64), Vec<Vec<Vec<f64>>>), ScfError> {
+        if rho.len() != self.spins || rho.iter().any(|s| s.len() != self.centers.len()) {
+            return Err(ScfError::InvalidInput("PAW: occupancy layout"));
+        }
+        let mut d: Vec<Vec<Vec<f64>>> = (0..self.spins)
+            .map(|_| self.channels.iter().map(|n| vec![0.; n * n]).collect())
+            .collect();
+        let (mut eh, mut ex) = (0., 0.);
+        for (atom, center) in self.centers.iter().enumerate() {
+            let Some(c) = center else { continue };
+            let blocks: Vec<Vec<f64>> = (0..self.spins).map(|s| rho[s][atom].clone()).collect();
+            let r = c.evaluate(&blocks).map_err(paw_error)?;
+            eh += r.energy_hartree_ha;
+            ex += r.energy_xc_ha;
+            for (s, ds) in r.d_paw_per_spin.into_iter().enumerate() {
+                d[s][atom] = ds;
+            }
+        }
+        if !(eh.is_finite() && ex.is_finite()) {
+            return Err(ScfError::NonFinite);
+        }
+        Ok(((eh, ex, eh + ex), d))
+    }
+    /// The map's ledger at `rho_out` against the prepared `rho_in`.
+    pub(crate) fn output(
+        &mut self,
+        rho_out: &[Vec<Vec<f64>>],
+    ) -> Result<PawEnergyLedger, ScfError> {
+        let ((eh, ex, e), _) = self.evaluate(rho_out)?;
+        let mut band = 0.;
+        let mut input_band = 0.;
+        for s in 0..self.spins {
+            for atom in 0..self.centers.len() {
+                for ((d, o), i) in self.d_in[s][atom]
+                    .iter()
+                    .zip(&rho_out[s][atom])
+                    .zip(&self.rho_in[s][atom])
+                {
+                    band += d * o;
+                    input_band += d * i;
+                }
+            }
+        }
+        let ledger = PawEnergyLedger {
+            one_center_hartree_ha: eh,
+            one_center_xc_ha: ex,
+            one_center_total_ha: e,
+            core_energy_ha: self.core_energy_ha,
+            double_counting_ha: band,
+            input_energy_ha: self.e_in,
+            input_double_counting_ha: input_band,
+            bregman_remainder_ha: e - self.e_in - (band - input_band),
+            max_frobenius_delta_rho: max_frobenius(rho_out, &self.rho_in),
+        };
+        self.report.ledger = Some(ledger.clone());
+        self.rho_out = rho_out.to_vec();
+        Ok(ledger)
+    }
+    /// Append the packed independent entries (`i <= j`, spin then PAW atom)
+    /// of `rho` to a mixing vector (joint mode only).
+    pub(crate) fn append(&self, rho: &[Vec<Vec<f64>>], x: &mut Vec<C>) {
+        if self.mixed_parameters() == 0 {
+            return;
+        }
+        x.reserve(self.weights_all.len());
+        self.for_each_packed(|s, atom, i, j| {
+            let n = self.channels[atom];
+            x.push(C::new(rho[s][atom][i * n + j], 0.));
+        });
+    }
+    fn for_each_packed(&self, mut f: impl FnMut(usize, usize, usize, usize)) {
+        for s in 0..self.spins {
+            for (atom, center) in self.centers.iter().enumerate() {
+                if center.is_none() {
+                    continue;
+                }
+                let n = self.channels[atom];
+                for i in 0..n {
+                    for j in i..n {
+                        f(s, atom, i, j);
+                    }
+                }
+            }
+        }
+    }
+    /// Squared occupancy residual in the block metric (Ry), replicated.
+    pub(crate) fn residual_norm(&self, a: &[Vec<Vec<f64>>], b: &[Vec<Vec<f64>>]) -> f64 {
+        let mut total = 0.;
+        let mut p = 0;
+        self.for_each_packed(|s, atom, i, j| {
+            let n = self.channels[atom];
+            let d = a[s][atom][i * n + j] - b[s][atom][i * n + j];
+            total += self.weights_all[p] * d * d;
+            p += 1;
+        });
+        total
+    }
+    /// Next `rho_in`: the joint tail (symmetric unpack) or `rho_out` (lagged),
+    /// moved toward the current `rho_in` by the common feasibility fraction.
+    pub(crate) fn advance(
+        &mut self,
+        tail: Option<&[C]>,
+        rho_out: &[Vec<Vec<f64>>],
+        fraction: f64,
+    ) -> Result<(), ScfError> {
+        let mut next = match tail {
+            Some(t) if self.mixed_parameters() > 0 => {
+                if t.len() != self.weights_all.len() {
+                    return Err(ScfError::InvalidInput("PAW: mixing tail length"));
+                }
+                let mut next = self.rho_in.clone();
+                let mut p = 0;
+                let channels = self.channels.clone();
+                self.for_each_packed(|s, atom, i, j| {
+                    let n = channels[atom];
+                    next[s][atom][i * n + j] = t[p].re;
+                    next[s][atom][j * n + i] = t[p].re;
+                    p += 1;
+                });
+                next
+            }
+            _ => rho_out.to_vec(),
+        };
+        if fraction < 1. {
+            for (a, b) in next.iter_mut().flatten().zip(self.rho_in.iter().flatten()) {
+                for (a, b) in a.iter_mut().zip(b) {
+                    *a = b + fraction * (*a - b);
+                }
+            }
+        }
+        self.rho_in = next;
+        Ok(())
+    }
+}
+
+/// Largest `||a - b||_F` over (spin, atom) blocks.
+pub fn max_frobenius(a: &[Vec<Vec<f64>>], b: &[Vec<Vec<f64>>]) -> f64 {
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .map(|(x, y)| {
+            x.iter()
+                .zip(y)
+                .map(|(x, y)| (x - y).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        })
+        .fold(0., f64::max)
+}
+
+/// The PAW state of a k start (`None` on NC and ultrasoft-only runs).
+pub(crate) fn of(state: &crate::refstart::KStartState) -> Option<&PawState> {
+    state.uspp.as_deref().and_then(|u| u.paw.as_ref())
+}
+pub(crate) fn of_mut(state: &mut crate::refstart::KStartState) -> Option<&mut PawState> {
+    state.uspp.as_deref_mut().and_then(|u| u.paw.as_mut())
+}
+impl PawState {
+    /// Write the packed independent entries of `rho` into a fixed-length
+    /// tail (joint mode; `out.len() == mixed_parameters()`).
+    pub(crate) fn pack_into(&self, rho: &[Vec<Vec<f64>>], out: &mut [C]) -> Result<(), ScfError> {
+        if out.len() != self.mixed_parameters() {
+            return Err(ScfError::InvalidInput("PAW: mixing tail length"));
+        }
+        let mut packed = Vec::with_capacity(out.len());
+        self.append(rho, &mut packed);
+        out.copy_from_slice(&packed);
+        Ok(())
+    }
+}

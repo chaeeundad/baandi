@@ -107,7 +107,7 @@ pub struct RunError {
 }
 /// USPP-S2c: additive `uspp` record of an ultrasoft run (absent otherwise).
 fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value {
-    json!({
+    let mut out = json!({
         "stage": "USPP-S2",
         "ecutwfc_ry": config.basis.ecutwfc_ry,
         "ecutrho_ry": 2.0 * u.ecutrho_ha,
@@ -119,7 +119,30 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
         "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
-    })
+    });
+    // USPP-S3: additive PAW record (present only when a PAW species is).
+    if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
+        m.insert("stage".into(), json!("USPP-S3"));
+        m.insert(
+            "derivatives".into(),
+            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+        );
+        m.insert(
+            "paw".into(),
+            json!({
+                "mixing": p.mixing,
+                "lebedev_points": p.lebedev_points,
+                "one_center_functional": p.functional,
+                "paw_atoms": p.paw_atoms,
+                "mixed_parameters": p.mixed_parameters,
+                "metric_curvature_ha": p.curvature_ha,
+                "max_frobenius_delta_rho_history": p.history,
+                "verification_delta_rho": p.verification_delta_rho,
+                "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+            }),
+        );
+    }
+    out
 }
 
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
@@ -1344,6 +1367,24 @@ fn energy_json(e: &EnergyAudit) -> Value {
             }),
         );
     }
+    // USPP-S3: PAW one-centre ledger (additive; absent for NC and USPP).
+    if let Some(p) = &e.paw {
+        m.insert(
+            "paw".into(),
+            json!({
+                "one_center_hartree_ha": p.one_center_hartree_ha,
+                "one_center_xc_ha": p.one_center_xc_ha,
+                "one_center_total_ha": p.one_center_total_ha,
+                "core_energy_ha": p.core_energy_ha,
+                "total_with_core_energy_ha": e.total_hartree() + p.core_energy_ha,
+                "double_counting_ha": p.double_counting_ha,
+                "input_energy_ha": p.input_energy_ha,
+                "input_double_counting_ha": p.input_double_counting_ha,
+                "bregman_remainder_ha": p.bregman_remainder_ha,
+                "max_frobenius_delta_rho": p.max_frobenius_delta_rho,
+            }),
+        );
+    }
     Value::Object(m)
 }
 fn embedding_summary_json(
@@ -1710,13 +1751,13 @@ fn execute_mode_inner(
         let read_s = read_clock.map(|t| t.elapsed().as_secs_f64());
         let parse_clock = upf_records.as_ref().map(|_| Instant::now());
         let upf_text = std::str::from_utf8(&data).map_err(|e| error(2, e))?;
-        // USPP-S2c: ultrasoft datasets are read for the S2 scope (NC files
-        // take the NC reader unchanged; PAW fails closed, stage S3).
+        // USPP-S2c/S3: ultrasoft and PAW datasets are read by the augmented
+        // reader (NC files take the NC reader unchanged).
         let p = phase(reference, &mut setup_seconds, "upf_parse", || {
             crate::config::preflight::scf_upf(upf_text)
         })
         .map_err(|e| error(2, format!("{}: {e}", path.display())))?;
-        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+        if p.class() != dft_upf::PseudopotentialClass::NormConserving {
             config.validate_uspp_scope().map_err(|e| error(1, e))?;
         }
         let parse_s = parse_clock.map(|t| t.elapsed().as_secs_f64());
@@ -1769,12 +1810,12 @@ fn execute_mode_inner(
     // the complex k path of the reference drivers.
     let uspp = potentials
         .iter()
-        .any(|(_, p)| p.class() == dft_upf::PseudopotentialClass::Ultrasoft);
+        .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
     if uspp {
         if !reference {
             return Err(error(
                 1,
-                "USPP (S2): ultrasoft pseudopotentials run on the reference driver only",
+                "USPP/PAW: ultrasoft and PAW pseudopotentials run on the reference driver only",
             ));
         }
         opts.gamma_real = dft_engine::GammaReal::Off;
@@ -5563,6 +5604,7 @@ mod tests {
     fn reference_lean_audit_serializes_unavailable_terms_as_null() {
         let energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6108,6 +6150,7 @@ mod tests {
 
         let mut energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6313,6 +6356,7 @@ mod tests {
         // 5. Additive JSON: zero GC keys on canonical FD runs, full GC keys when active.
         let energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,

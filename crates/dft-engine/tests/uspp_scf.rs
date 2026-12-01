@@ -735,13 +735,6 @@ fn unsupported_combinations_fail_closed() {
     for (o, want) in [
         (
             ScfOptions {
-                starting_magnetization: Some(Box::new(vec![("Xx".into(), 0.5)])),
-                ..base.clone()
-            },
-            "magnetization",
-        ),
-        (
-            ScfOptions {
                 cutoff_hartree: 1.5,
                 bands: Some(6),
                 ..strict
@@ -769,34 +762,7 @@ fn unsupported_combinations_fail_closed() {
     let m = direct.err().map(|e| e.to_string()).unwrap_or_default();
     println!("S2c rejection: {m}");
     assert!(m.contains("USPP") || m.contains("dual density grid"), "{m}");
-    // Spin policy on the electronic driver.
-    let pw = dft_upf::parse_upf_any_class(&text_with(4., 1.6, Some(1.0), "SLA PW")).unwrap();
-    let spin = electronic::run_with(
-        StartInput {
-            cell: &cell,
-            atoms: &atoms,
-            potentials: &[SpeciesPotential {
-                label: "Xx",
-                potential: &pw,
-            }],
-            options: &ScfOptions {
-                functional: Functional::LdaPw,
-                ..base.clone()
-            },
-        },
-        Profile::default(),
-        &klist(),
-        electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
-            n_up: 5,
-            n_down: 3,
-            axis_cartesian: [0., 0., 1.],
-            initial_moment_seed: Some(0.3),
-        }),
-        &serial(),
-    );
-    let m = spin.err().map(|e| e.to_string()).unwrap_or_default();
-    println!("S2c rejection: {m}");
-    assert!(m.contains("spin"), "{m}");
+    // USPP-S3 lifts the spin rejection (collinear USPP/PAW: tests/paw_scf.rs).
     // Forces and stress: derivative ledger rows unavailable.
     let ledger = dft_engine::forces::derivative_ledger_with_uspp(true);
     let m = dft_engine::forces::require_complete(&ledger).unwrap_err();

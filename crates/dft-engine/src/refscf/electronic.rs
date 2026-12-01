@@ -2069,17 +2069,6 @@ pub(super) async fn run_continuation<K: Collective>(
                         }
                     }
                 }
-                if std::env::var_os("BAANDI_DEBUG_SPIN_MIX").is_some() {
-                    for (c, (old, new)) in n.iter().zip(&proposal).enumerate() {
-                        let neg_a = old.iter().filter(|&&a| a <= 0.).count();
-                        let neg_b = new.iter().filter(|&&b| b < 0.).count();
-                        let min_a = old.iter().copied().fold(f64::MAX, f64::min);
-                        let min_b = new.iter().copied().fold(f64::MAX, f64::min);
-                        let min_bc = new.iter().enumerate().map(|(i, b)| b + half_core.map_or(0., |c| 0.5 * c[i])).fold(f64::MAX, f64::min);
-                        eprintln!("DEBUG   min (b + core/2) {min_bc:.3e}");
-                        eprintln!("DEBUG spin mix it {iteration} ch {c}: a<=0 {neg_a} min a {min_a:.3e}; b<0 {neg_b} min b {min_b:.3e}; fraction {fraction:.3e}");
-                    }
-                }
                 let mut fractions = vec![0.; comm.size()];
                 comm.allgatherv_f64(&[fraction], &vec![1; comm.size()], &mut fractions)
                     .map_err(super::numerical)?;

@@ -18,14 +18,17 @@
 //! loaded at runtime by [`dft_lammps::LoadedLammps`].
 
 use crate::{
-    config::{CesConfig, CesModeInput, Config, LammpsMdConfig},
+    config::{CesConfig, CesModeInput, Config, LammpsMdConfig, LammpsSessionModeInput},
     run::{
         CesInMemoryRunOptions,
         volumetric_out::{self, OutputAtom},
     },
 };
 use dft_geometry::Cell;
-use dft_lammps::{LammpsSession, LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, ResolveRequest};
+use dft_lammps::{
+    LammpsSession, LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, ResolveRequest,
+    validate_script_safe_for_clear_reuse,
+};
 use dft_physics::{
     ces::{
         BjDispersionPair, CesEnergyLedger, CesGridUnit, CesMode, CesScalarGrid, MmGridExchange,
@@ -89,18 +92,20 @@ impl CesGridExchangeMode {
 
 /// Lifecycle policy for `LammpsSession` across outer DFT-CES iterations.
 ///
-/// Deterministic initial-state restoration (`ReuseResetInitialState`) is strictly separated from
-/// carrying over previous MD coordinates, velocities, and thermostat states; warm continuation is
-/// never mixed into the default behavior.
+/// Opening a fresh `LammpsSession` on every outer iteration (`FreshPerIteration`) is the safe
+/// default because upstream LAMMPS `clear` does not clear script-level `variable` definitions.
+/// Deterministic session reuse (`ReuseResetInitialState`) is an explicit opt-in that validates
+/// the script fail-closed against `variable`/`next`/`include`/`jump`/`python`/`shell` directives
+/// and never mixes warm MD continuation into the reset path.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CesLammpsSessionMode {
-    /// Default: open one `LammpsSession` per CES run; on iterations `>= 1`, unregister callbacks,
-    /// issue LAMMPS `clear`, and replay the cached initial script to restore the exact initial
-    /// state (coordinates, velocities, fixes, thermostats, non-zero `reset_timestep`).
+    /// Default (`#106` behavior): open and close a fresh `LammpsSession` on every iteration so all
+    /// LAMMPS script variables, RNG state, fixes, and thermostats start completely isolated.
     #[default]
-    ReuseResetInitialState,
-    /// Control group (`#106` path): open and close a fresh `LammpsSession` on every iteration.
     FreshPerIteration,
+    /// Explicit opt-in: open one `LammpsSession` per CES run; on iterations `>= 1`, unregister
+    /// callbacks, issue LAMMPS `clear`, and replay the validated stateless initial script.
+    ReuseResetInitialState,
 }
 
 impl CesLammpsSessionMode {
@@ -111,7 +116,10 @@ impl CesLammpsSessionMode {
         }
     }
 
-    fn resolve(override_mode: Option<Self>) -> Result<Self, Box<dyn std::error::Error>> {
+    fn resolve(
+        override_mode: Option<Self>,
+        config_mode: LammpsSessionModeInput,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         if let Some(m) = override_mode {
             return Ok(m);
         }
@@ -122,11 +130,14 @@ impl CesLammpsSessionMode {
                 }
                 "fresh" | "fresh_per_iteration" => Ok(Self::FreshPerIteration),
                 other => Err(format!(
-                    "invalid BAANDI_CES_SESSION='{other}' (expected 'reuse' or 'fresh')"
+                    "invalid BAANDI_CES_SESSION='{other}' (expected 'fresh' or 'reuse')"
                 )
                 .into()),
             },
-            Err(std::env::VarError::NotPresent) => Ok(Self::ReuseResetInitialState),
+            Err(std::env::VarError::NotPresent) => Ok(match config_mode {
+                LammpsSessionModeInput::Fresh => Self::FreshPerIteration,
+                LammpsSessionModeInput::ReuseReset => Self::ReuseResetInitialState,
+            }),
             Err(e) => Err(format!("failed to read BAANDI_CES_SESSION: {e}").into()),
         }
     }
@@ -235,24 +246,58 @@ fn write_iteration_qm_toml(
         *file_val = toml::Value::String(rebase_path_str(s, orig_base_dir));
     }
 
-    if let Some(fracs) = updated_qm_frac
-        && let Some(atoms) = root
+    if let Some(fracs) = updated_qm_frac {
+        if let Some(atoms) = root
             .get_mut("system")
             .and_then(toml::Value::as_table_mut)
             .and_then(|s| s.get_mut("atoms"))
             .and_then(toml::Value::as_array_mut)
-        && atoms.len() == fracs.len()
-    {
-        for (atom_val, frac) in atoms.iter_mut().zip(fracs.iter()) {
-            if let Some(tbl) = atom_val.as_table_mut() {
-                tbl.insert(
-                    "fractional".into(),
-                    toml::Value::Array(vec![
-                        toml::Value::Float(frac[0]),
-                        toml::Value::Float(frac[1]),
-                        toml::Value::Float(frac[2]),
-                    ]),
+            && atoms.len() == fracs.len()
+        {
+            for (atom_val, frac) in atoms.iter_mut().zip(fracs.iter()) {
+                if let Some(tbl) = atom_val.as_table_mut() {
+                    tbl.insert(
+                        "fractional".into(),
+                        toml::Value::Array(vec![
+                            toml::Value::Float(frac[0]),
+                            toml::Value::Float(frac[1]),
+                            toml::Value::Float(frac[2]),
+                        ]),
+                    );
+                }
+            }
+        } else if let Some(st) = root
+            .get_mut("structure")
+            .and_then(toml::Value::as_table_mut)
+            && let Some(atoms_str) = st.get("atoms").and_then(toml::Value::as_str)
+        {
+            let non_empty: Vec<&str> = atoms_str
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .collect();
+            if non_empty.len() == fracs.len() {
+                let mut rebuilt = String::new();
+                for (line, frac) in non_empty.iter().zip(fracs.iter()) {
+                    let mut parts = line.split_whitespace();
+                    if let Some(species) = parts.next() {
+                        let tail: Vec<&str> = parts.skip(3).collect();
+                        rebuilt.push_str(&format!(
+                            "{species} {:.16} {:.16} {:.16}",
+                            frac[0], frac[1], frac[2]
+                        ));
+                        for extra in tail {
+                            rebuilt.push(' ');
+                            rebuilt.push_str(extra);
+                        }
+                        rebuilt.push('\n');
+                    }
+                }
+                st.insert(
+                    "coordinates".into(),
+                    toml::Value::String("fractional".into()),
                 );
+                st.insert("atoms".into(), toml::Value::String(rebuilt));
             }
         }
     }
@@ -1009,7 +1054,6 @@ fn force_summary_json(summary: Option<&SampledForceSummary>) -> Value {
 pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::error::Error>> {
     let total_clock = Instant::now();
     let exchange_mode = CesGridExchangeMode::resolve(opts.exchange_mode_override)?;
-    let session_mode = CesLammpsSessionMode::resolve(opts.session_mode_override)?;
 
     let init_io_clock = Instant::now();
     let orig_text = fs::read_to_string(opts.input)?;
@@ -1026,11 +1070,37 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         .as_ref()
         .and_then(|m| m.lammps.clone())
         .unwrap_or_default();
+    let session_mode =
+        CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode)?;
     let ces_cfg = config.ces.clone().unwrap_or_default();
     let species_map = resolve_pauli_species(&lmp_cfg, &ces_cfg)?;
 
     if ces_cfg.qm_relax && config.relax.is_none() {
         return Err("ces.qm_relax = true requires a [relax] table in the input file".into());
+    }
+
+    // Read the LAMMPS input script once and validate fail-closed before running QM SCF when
+    // opt-in `reuse_reset` is requested (LAMMPS `clear` does not reset script variables).
+    let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
+        let script_io_clock = Instant::now();
+        let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
+        let text = fs::read_to_string(&script_path).map_err(|e| {
+            format!(
+                "cannot read LAMMPS input script '{}': {e}",
+                script_path.display()
+            )
+        })?;
+        total_file_io_s += script_io_clock.elapsed().as_secs_f64();
+        Some(text)
+    } else {
+        None
+    };
+
+    if session_mode == CesLammpsSessionMode::ReuseResetInitialState {
+        let script = cached_lammps_script.as_deref().ok_or(
+            "md.lammps.session_mode = \"reuse_reset\" requires [md.lammps].input_script to replay after LAMMPS `clear`",
+        )?;
+        validate_script_safe_for_clear_reuse(script)?;
     }
 
     // Resolve and open liblammps BEFORE running any QM SCF (strict fail-closed, zero download).
@@ -1046,22 +1116,6 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     })?;
     let mut total_session_setup_s = lmp_open_clock.elapsed().as_secs_f64();
     let lammps_info = lammps.info().clone();
-
-    // Read the LAMMPS input script once so session resets replay the exact in-memory string.
-    let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
-        let script_io_clock = Instant::now();
-        let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
-        let text = fs::read_to_string(&script_path).map_err(|e| {
-            format!(
-                "cannot read LAMMPS input script '{}': {e}",
-                script_path.display()
-            )
-        })?;
-        total_file_io_s += script_io_clock.elapsed().as_secs_f64();
-        Some(text)
-    } else {
-        None
-    };
 
     println!(
         "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, source={}, exchange={}, session={})",

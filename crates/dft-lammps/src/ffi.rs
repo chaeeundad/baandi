@@ -300,6 +300,52 @@ pub struct StepCallbackView<'a> {
     pub forces_out: &'a mut [[f64; 3]],
 }
 
+/// Commands whose state is NOT cleared by LAMMPS `clear` (per upstream LAMMPS `clear` docs) or
+/// that can hide such commands in external files/interpreters.
+const CLEAR_UNSAFE_COMMANDS: &[&str] = &["variable", "next", "include", "jump", "python", "shell"];
+
+/// Fail-closed check verifying that `script` does not contain LAMMPS commands whose state
+/// persists across `clear` (`variable`, `next`, `include`, `jump`, `python`, `shell`).
+///
+/// Upstream LAMMPS `clear` explicitly preserves script-level `variable` definitions; replaying a
+/// script containing stateful variables (e.g. `variable seed index ...` + `next seed`) on a reused
+/// session can silently alter RNG seeds or control flow on subsequent CES iterations.
+pub fn validate_script_safe_for_clear_reuse(script: &str) -> Result<(), LammpsError> {
+    if script.trim().is_empty() {
+        return Err(LammpsError::Runtime(
+            "cannot reuse LAMMPS session via `clear` with an empty input script".into(),
+        ));
+    }
+    let mut continued = false;
+    for (idx, raw_line) in script.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        let no_comment = match trimmed.find('#') {
+            Some(pos) => trimmed[..pos].trim(),
+            None => trimmed,
+        };
+        if no_comment.is_empty() {
+            continue;
+        }
+        let is_continuation = continued;
+        continued = no_comment.ends_with('&');
+        if is_continuation {
+            continue;
+        }
+        if let Some(cmd) = no_comment.split_whitespace().next() {
+            let cmd_lower = cmd.to_ascii_lowercase();
+            if CLEAR_UNSAFE_COMMANDS.contains(&cmd_lower.as_str()) {
+                return Err(LammpsError::Runtime(format!(
+                    "cannot safely reuse LAMMPS session via `clear`: line {} uses `{cmd}`, \
+                     whose state is not reset by LAMMPS `clear` (or may load persistent variables); \
+                     use default `session_mode = \"fresh\"` so every CES iteration gets an isolated LAMMPS instance",
+                    idx + 1
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Live LAMMPS instance backed by a runtime-loaded `liblammps` shared library.
 ///
 /// # Reuse & Failure Semantics
@@ -485,10 +531,7 @@ impl LammpsSession {
         initial_script: &str,
     ) -> Result<(), LammpsError> {
         self.ensure_healthy()?;
-        if initial_script.trim().is_empty() {
-            let err = LammpsError::Runtime(
-                "cannot reset LAMMPS session to initial state with an empty input script".into(),
-            );
+        if let Err(err) = validate_script_safe_for_clear_reuse(initial_script) {
             return self.taint_on_err(Err(err));
         }
         self.clear_external_callback(fix_id)?;

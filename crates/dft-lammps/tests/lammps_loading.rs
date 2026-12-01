@@ -656,3 +656,40 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn clear_reuse_validator_rejects_stateful_script_directives() {
+    use dft_lammps::validate_script_safe_for_clear_reuse;
+
+    let clean = r#"
+# Comment mentioning variable seed and next seed is harmless
+units real
+read_data water.data
+reset_timestep 100
+fix ces_ext all external pf/callback 1 1
+fix_modify ces_ext energy yes
+"#;
+    validate_script_safe_for_clear_reuse(clean).unwrap();
+
+    for (cmd, script) in [
+        (
+            "variable",
+            "units real\nvariable seed index 1001 2002\nvelocity all create 300.0 ${seed}\n",
+        ),
+        ("next", "units real\nnext seed\n"),
+        ("include", "units real\ninclude extra_vars.in\n"),
+        ("jump", "units real\njump SELF loop_label\n"),
+        (
+            "python",
+            "units real\npython myfn input 1 v_x format f here \"\"\"\n",
+        ),
+        ("shell", "units real\nshell echo stateful\n"),
+    ] {
+        let err = validate_script_safe_for_clear_reuse(script).unwrap_err();
+        let msg = err.to_string();
+        assert!(
+            msg.contains(cmd) && msg.contains("fresh"),
+            "expected fail-closed error naming `{cmd}` and `fresh`, got: {msg}"
+        );
+    }
+}

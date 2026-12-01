@@ -2004,6 +2004,28 @@
                 "unit": "steps"
               }
             },
+            "session_mode": {
+              "description": "LAMMPS session lifecycle across outer CES iterations (fresh opens a new instance every iteration; reuse_reset is opt-in clear + script replay and rejects scripts with persistent variable/next/include/jump/python/shell directives).",
+              "enum": [
+                "fresh",
+                "reuse_reset"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "fresh",
+                  "reuse_reset"
+                ],
+                "default": "fresh",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS session lifecycle across outer CES iterations (fresh opens a new instance every iteration; reuse_reset is opt-in clear + script replay and rejects scripts with persistent variable/next/include/jump/python/shell directives).",
+                "origin": "serde",
+                "path": "md.lammps.session_mode",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
             "species_types": {
               "additionalProperties": {
                 "description": "Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type.",

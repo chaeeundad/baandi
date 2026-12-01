@@ -1483,7 +1483,15 @@ r0_bohr = 3.5
     let input_reuse = root.join("input_reuse.toml");
     fs::write(&input_ctrl, make_input(&format!("libmock_ctrl.{ext}"))).unwrap();
     fs::write(&input_mem, make_input(&format!("libmock_mem.{ext}"))).unwrap();
-    fs::write(&input_reuse, make_input(&format!("libmock_reuse.{ext}"))).unwrap();
+    // Explicit opt-in `session_mode = "reuse_reset"` in `[md.lammps]`.
+    fs::write(
+        &input_reuse,
+        make_input(&format!("libmock_reuse.{ext}")).replace(
+            "mpi_mode = \"serial\"\n",
+            "mpi_mode = \"serial\"\nsession_mode = \"reuse_reset\"\n",
+        ),
+    )
+    .unwrap();
 
     // Control group (#106 path): CUBE file exchange + fresh LAMMPS session per iteration.
     let out_ctrl = root.join("out_ctrl");
@@ -1503,7 +1511,8 @@ r0_bohr = 3.5
         String::from_utf8_lossy(&st_ctrl.stderr)
     );
 
-    // Stage A: In-memory grid exchange + fresh LAMMPS session (isolating grid transport).
+    // Default `baandi ces input.toml` (zero env overrides):
+    // In-memory grid exchange + fresh LAMMPS session per iteration (safe default).
     let out_mem = root.join("out_mem");
     let st_mem = Command::new(env!("CARGO_BIN_EXE_baandi"))
         .args(["ces"])
@@ -1511,17 +1520,15 @@ r0_bohr = 3.5
         .arg("--output-dir")
         .arg(&out_mem)
         .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
-        .env("BAANDI_CES_EXCHANGE", "memory")
-        .env("BAANDI_CES_SESSION", "fresh")
         .output()
         .unwrap();
     assert!(
         st_mem.status.success(),
-        "stage A in-memory failed:\n{}",
+        "default in-memory+fresh failed:\n{}",
         String::from_utf8_lossy(&st_mem.stderr)
     );
 
-    // Stage B (new default `baandi ces input.toml`, zero env overrides):
+    // Opt-in `session_mode = "reuse_reset"` (zero env overrides):
     // In-memory grid exchange + reused LAMMPS session with deterministic initial-state reset.
     let out_reuse = root.join("out_reuse");
     let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
@@ -1534,7 +1541,7 @@ r0_bohr = 3.5
         .unwrap();
     assert!(
         st_reuse.status.success(),
-        "stage B reuse failed:\n{}",
+        "opt-in reuse_reset failed:\n{}",
         String::from_utf8_lossy(&st_reuse.stderr)
     );
 
@@ -1552,8 +1559,11 @@ r0_bohr = 3.5
     assert_eq!(res_ctrl["lammps"]["session_opens"], 3);
     assert_eq!(res_ctrl["lammps"]["session_resets"], 0);
 
+    // Default `baandi ces` keeps in-memory grid exchange AND fresh LAMMPS session per iteration.
     assert_eq!(res_mem["exchange"]["mode"], "in_memory");
     assert_eq!(res_mem["exchange"]["cube_reads"], 0);
+    assert_eq!(res_mem["lammps"]["session_mode"], "fresh_per_iteration");
+    assert_eq!(res_mem["lammps"]["session_reused"], false);
     assert_eq!(res_mem["lammps"]["session_opens"], 3);
     assert_eq!(res_mem["lammps"]["session_resets"], 0);
 
@@ -1708,6 +1718,253 @@ r0_bohr = 3.5
     assert!(
         String::from_utf8_lossy(&bad_env.stderr).contains("BAANDI_CES_EXCHANGE"),
         "expected BAANDI_CES_EXCHANGE error"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn baandi_ces_fresh_default_isolates_stateful_lammps_variables_and_reuse_fails_closed() {
+    let root = temp_dir("stateful_lammps_vars_regression");
+    write_synthetic_upf(&root);
+    let ext = shared_lib_ext();
+    let lib_path = root.join(format!("libmock_stateful_vars.{ext}"));
+    let trace_path = root.join("var_trace.log");
+    let c_path = lib_path.with_extension("c");
+    let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
+
+    // Mock faithfully modeling LAMMPS `clear`: script-level `variable seed index 1001 2002 3003`
+    // + `next seed` persists across `clear`, whereas a fresh `lammps_open_no_mpi` starts clean.
+    let src = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int seed_initialized;
+    int seed_idx;
+    int seeds[3];
+    int active_seed;
+    int64_t step;
+    double x[2][3];
+    double f[2][3];
+    double *x_ptrs[2];
+    double *f_ptrs[2];
+    double q[2];
+    int types[2];
+    double ext_energy;
+    double tallied_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockVarLmp;
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    return strcmp(keyword, "tagint") == 0 ? 4 : -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    MockVarLmp *m = (MockVarLmp *)calloc(1, sizeof(MockVarLmp));
+    m->seeds[0] = 1001; m->seeds[1] = 2002; m->seeds[2] = 3003;
+    m->x_ptrs[0] = m->x[0]; m->x_ptrs[1] = m->x[1];
+    m->f_ptrs[0] = m->f[0]; m->f_ptrs[1] = m->f[1];
+    m->q[0] = -0.4; m->q[1] = 0.4;
+    m->types[0] = 1; m->types[1] = 2;
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{ free(handle); }}
+
+void lammps_commands_string(void *handle, const char *str) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strstr(str, "variable seed index") != NULL && !m->seed_initialized) {{
+        m->seed_initialized = 1;
+        m->seed_idx = 0;
+    }}
+    m->active_seed = m->seeds[m->seed_idx % 3];
+    if (strstr(str, "next seed") != NULL) {{
+        m->seed_idx += 1;
+    }}
+    m->step = 0;
+    double shift = 0.01 * (double)(m->active_seed - 1001);
+    m->x[0][0] = 0.50 + shift; m->x[0][1] = 0.60; m->x[0][2] = 0.70;
+    m->x[1][0] = 1.10 + shift; m->x[1][1] = 0.80; m->x[1][2] = 0.90;
+    m->tallied_pe = -6.0 - shift;
+    FILE *fp = fopen("{trace_escaped}", "a");
+    if (fp) {{
+        fprintf(fp, "seed=%d\n", m->active_seed);
+        fclose(fp);
+    }}
+}}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strcmp(cmd, "clear") == 0) {{
+        /* Real LAMMPS `clear` resets timestep/atoms/fixes but DOES NOT clear variables! */
+        m->step = 0;
+        m->cb = NULL;
+        m->cb_ptr = NULL;
+        return NULL;
+    }}
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        int32_t ids[2] = {{1, 2}};
+        if (!pre_no && m->cb) {{
+            m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
+            m->tallied_pe = -6.0 + m->ext_energy;
+        }}
+        for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
+            m->x[0][0] += 0.02;
+            if (m->cb) {{
+                m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
+            }}
+            m->tallied_pe = -6.0 - 0.1 * (double)m->step + m->ext_energy;
+        }}
+    }}
+    return NULL;
+}}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return m->tallied_pe;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockVarLmp *m = (MockVarLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    ((MockVarLmp *)handle)->ext_energy = eng;
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib_path)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // Stateful script whose `variable seed index ...` + `next seed` would drift across `clear`.
+    fs::write(
+        root.join("stateful_vars.in"),
+        "units real\nvariable seed index 1001 2002 3003\nvelocity all create 300.0 ${seed}\nnext seed\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+
+    let input_default = root.join("input_default.toml");
+    fs::write(
+        &input_default,
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "libmock_stateful_vars.{ext}"
+input_script = "stateful_vars.in"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 4
+sample_interval = 2"#
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 3
+energy_tol_ha = 1e-12
+density_tol = 1e-12"#,
+        ),
+    )
+    .unwrap();
+
+    // 1. Default `baandi ces` (`in_memory` + `fresh`) isolates variables cleanly on every iteration.
+    let out_default = root.join("out_default");
+    let st_default = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_default)
+        .arg("--output-dir")
+        .arg(&out_default)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_default.status.success(),
+        "default fresh+in_memory failed:\n{}",
+        String::from_utf8_lossy(&st_default.stderr)
+    );
+    let res_default: Value =
+        serde_json::from_str(&fs::read_to_string(out_default.join("results.json")).unwrap())
+            .unwrap();
+    assert_eq!(res_default["exchange"]["mode"], "in_memory");
+    assert_eq!(res_default["exchange"]["cube_reads"], 0);
+    assert_eq!(res_default["lammps"]["session_mode"], "fresh_per_iteration");
+    assert_eq!(res_default["lammps"]["session_opens"], 3);
+    assert_eq!(res_default["lammps"]["session_resets"], 0);
+    let trace_lines: Vec<String> = fs::read_to_string(&trace_path)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        trace_lines,
+        vec!["seed=1001", "seed=1001", "seed=1001"],
+        "fresh default must start every iteration with an isolated LAMMPS variable table"
+    );
+
+    // 2. Explicit opt-in `session_mode = "reuse_reset"` MUST fail closed on stateful variable scripts.
+    let input_reuse = root.join("input_reuse_stateful.toml");
+    fs::write(
+        &input_reuse,
+        fs::read_to_string(&input_default).unwrap().replace(
+            "mpi_mode = \"serial\"\n",
+            "mpi_mode = \"serial\"\nsession_mode = \"reuse_reset\"\n",
+        ),
+    )
+    .unwrap();
+    let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_reuse)
+        .arg("--output-dir")
+        .arg(root.join("out_reuse_rejected"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_reuse.status.success(),
+        "opt-in reuse_reset must reject scripts with `variable` directives fail-closed"
+    );
+    let stderr = String::from_utf8_lossy(&st_reuse.stderr);
+    assert!(
+        stderr.contains("variable") && stderr.contains("fresh"),
+        "expected actionable fail-closed error mentioning `variable` and `fresh`, got:\n{stderr}"
     );
 
     let _ = fs::remove_dir_all(&root);

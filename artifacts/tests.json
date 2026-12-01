@@ -430,5 +430,13 @@
     "result": "pass",
     "detail": "Mac scripts/check.sh full exit 0: 160 binaries, 1275 passed, 0 failed, 249 ignored; all six gates PASS, 185 s. Source 971c74019325c89c2d71c970281fcda35bc1570d. Neutral nonmagnetic FD: baandi validate/run and engine API reject mixed_basis+hubbard; each model alone converges. Matrix oracle 3 tests exit 0. Fresh dev08 integration gate pending; no real-material claim. Evidence: tests/reference/hubbard/main-integration-2026-11-30.json.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "PWAO-S1-AUDIT",
+    "check": "S1 initial contract documentation gate",
+    "phase": "PWAO-S1",
+    "result": "pass",
+    "detail": "Author: Codex. scripts/check.sh fast exit 0, no crate affected; fmt only. No numerical or formal qualification claimed.",
+    "date": "2026-12-01"
   }
 ]

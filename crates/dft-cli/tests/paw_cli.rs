@@ -50,8 +50,6 @@ fn simpson(f: impl Fn(f64) -> f64) -> f64 {
 enum Kind {
     /// Genuine PAW: multipole-matched compensation charges, distinct cores.
     Paw,
-    /// PAW with `n1 = n~1` (Delta E = 0).
-    PawLimit,
     /// The limit file read as ultrasoft (no PP_PAW / PP_FULL_WFC).
     UsLimit,
 }
@@ -116,7 +114,7 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
                         let m = moment(i, j, l);
                         r.iter().map(|&x| m * shape(l, x) / norm).collect()
                     }
-                    Kind::PawLimit | Kind::UsLimit => r
+                    Kind::UsLimit => r
                         .iter()
                         .map(|&x| ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x))
                         .collect(),

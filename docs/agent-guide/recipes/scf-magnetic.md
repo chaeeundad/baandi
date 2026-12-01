@@ -13,9 +13,11 @@ metal with a fixed total moment).
 - The moment is an assumption: state its source. To find it, run two or three
   `total_moment` values and take the lowest `free_energy_ha`.
 
-Antiferromagnets (NiO, MnO, Cr): the engine cannot start or hold per-site
-moments, and there is no DFT+U. Say so; offer at most a ferromagnetic or
-nonmagnetic PBE calculation, labelled as such, never as the AFM ground state.
+Antiferromagnets (NiO, MnO, Cr): split the magnetic species into labels
+(`Ni1`, `Ni2`), set `[spin] starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5 }`
+and `total_moment = 0` (Fermi-Dirac or fixed collinear); for correlated oxides
+add `[hubbard]` with a stated U (README section 7; `examples/nio_afm_dftu.toml`).
+Ask for the magnetic order if it is not given.
 
 Read: `spin.moment_mu_b`, `spin.absolute_moment_mu_b`,
 `spin.channel_electrons`, `thermodynamics.free_energy_ha`; cubes

@@ -80,9 +80,10 @@ recipe). A label that is not an element symbol (`Ni1`) needs
 
 ## 5. Pseudopotentials
 
-Only norm-conserving UPF v2 (scalar-relativistic or non-relativistic), with or
-without nonlinear core correction. PAW, ultrasoft and spin-orbit (fully
-relativistic) files are rejected. The UPF functional must match `[xc] functional`
+SCF runs take norm-conserving UPF (v2 or v1, scalar-relativistic or
+non-relativistic, with or without nonlinear core correction). Ultrasoft and PAW
+files are read by `inspect-upf` but their SCF is not available yet (staged,
+issue #118); spin-orbit files are rejected. The UPF functional must match `[xc] functional`
 (`lda-pz`, `lda-pw` or `pbe`); never set `xc.allow_functional_override` to make a
 run pass. Default choice: PseudoDojo NC-SR v0.4 PBE standard (`<Element>.upf`).
 No UPF is shipped: ask for the directory, then write absolute paths or
@@ -145,10 +146,15 @@ switches: never set them for a user calculation.
   route (`execution.reference_driver_fallback_reason`); prefer a fixed
   `total_moment` from the user or the literature, stated as an assumption, and
   compare the free energy F of two or three moments when the moment matters.
-- `magmom=` flags only set the sum of the starting moment. Per-site moments,
-  antiferromagnetic or ferrimagnetic order cannot be prepared (section 10).
-  Inequivalent magnetic sites still get separate labels (`Ni1`, `Ni2` with
-  `element = "Ni"`).
+- Antiferro/ferrimagnetic order: separate labels (`Ni1`, `Ni2` with
+  `element = "Ni"`) and `[spin] starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5 }`
+  (start fractions in [-1, 1], not constraints), `total_moment = 0` for AFM.
+  `magmom=` flags only set the summed start moment.
+- DFT+U (Dudarev): `[hubbard]` with `[[hubbard.site]] species, shell = "3D",
+  u_ev` (U_eff >= 0); collinear or Fermi-Dirac runs only; no forces, stress,
+  relaxation, bands/DOS or checkpoints yet. Never invent U: take it from the
+  user, the literature or `baandi crpa` and state it. Example:
+  `examples/nio_afm_dftu.toml`.
 - Spin or Fermi-Dirac runs cannot be relaxed, and Fermi-Dirac runs have no
   bands/DOS job (section 10).
 
@@ -184,8 +190,8 @@ otherwise proceed and list the assumption:
   count, vacuum, frozen layers; adsorption site.
 - **Functional**: default PBE; LDA only on request (needs LDA potentials).
 - **Pseudopotential files**: their directory (none is shipped).
-- **Magnetism**: magnetic or not, ferromagnetic moment; antiferromagnetic order
-  is not available (section 10).
+- **Magnetism**: magnetic or not; ferro- or antiferromagnetic order and moment.
+- **DFT+U**: whether to apply it and the U value (never guessed).
 - **Accuracy level**: fast / standard (default) / precise (section 6).
 - **Metal settings**: smearing width.
 - **Environment**: solvent (default water, epsilon 78.4), electrolyte strength,
@@ -197,10 +203,9 @@ potential) without saying so.
 
 ## 10. Not available: refuse and explain
 
-- PAW, ultrasoft, spin-orbit / fully relativistic pseudopotentials; UPF v1.
-- Noncollinear magnetism, spin-orbit coupling; antiferromagnetic or other
-  per-site magnetic order (no per-site starting moments).
-- DFT+U in the SCF (`crpa` computes U/J, it does not apply them), hybrid
+- SCF with ultrasoft or PAW files (reader only); spin-orbit pseudopotentials.
+- Noncollinear magnetism, spin-orbit coupling; DFT+U forces, stress,
+  relaxation or bands/DOS; Liechtenstein U+J or +V; hybrid
   functionals, meta-GGA, nonlocal vdW-DF; dispersion only Grimme D3
   (`[dispersion]`, build feature `dftd3`).
 - Gaussian, Methfessel-Paxton or cold smearing (Fermi-Dirac only).

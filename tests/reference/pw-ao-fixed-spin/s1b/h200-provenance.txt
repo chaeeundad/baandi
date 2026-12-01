@@ -1,0 +1,8 @@
+2026-12-01T15:13:50+09:00
+main1
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+Cpus_allowed_list:	48-95
+9e35879ef7aa9781d7af5f3cc5d25edeac932913cab2f4b8a5bb8a14575a77fc  /home/work/test/baandi-codex-pwao-s1b-db110222/source.tar
+d6550e585501f8ec40554d40e01bb530f1e4d0ddfd5ab355d4511ede1b004406  crates/dft-engine/src/mixed_basis/spin.rs
+0240da418d4032909bb097d8374107a1299f57fe12a50c9695f9d7f7beaab4c4  crates/dft-cli/src/run.rs

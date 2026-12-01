@@ -1,0 +1,21 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-basis v0.1.0 (/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-basis)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-engine)
+   Compiling dft-cli v0.1.0 (/home/work/test/baandi-codex-pwao-s1b-db110222/src/crates/dft-cli)
+    Finished `test` profile [optimized + debuginfo] target(s) in 2m 48s
+     Running unittests src/lib.rs (/home/work/test/baandi-codex-pwao-s1b-db110222/target/debug/deps/dft_cli-54a20524b38fe210)
+
+running 6 tests
+test run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record ... ok
+test run::binary_hash_cache::tests::replaced_inode_size_and_mode_invalidate ... ok
+test run::binary_hash_cache::tests::safety_window_checks_both_clocks_and_future_timestamps ... ok
+test run::binary_hash_cache::tests::corrupt_oversized_and_writable_records_fall_back ... ok
+test run::binary_hash_cache::tests::symlink_and_directory_sidecars_are_not_changed ... ok
+test run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 86 filtered out; finished in 7.62s

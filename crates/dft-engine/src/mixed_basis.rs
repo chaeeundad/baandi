@@ -45,6 +45,10 @@ use dft_solvers::{
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
 
+// Experimental spin SCF qualification; production remains fail-closed until its gates pass.
+#[cfg(test)]
+mod spin;
+
 /// Mixed-basis telemetry and native mixed-basis eigenvectors attached to `ScfResult`
 /// and `electronic::Run` when `ScfOptions::mixed_basis` is active.
 #[derive(Clone, Debug)]

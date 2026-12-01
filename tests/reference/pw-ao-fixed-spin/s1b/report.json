@@ -1,0 +1,163 @@
+{
+  "author": "Codex (OpenAI Codex, implementer/reviewer)",
+  "status": "complete",
+  "base_commit": "db1102221f38dbb1f29f5162d8c61834667d3228",
+  "production_activation": false,
+  "commands": [
+    {
+      "command": "cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture",
+      "host": "dev08",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "log": "spin-pass.log",
+      "source_provenance": "spin-pass-provenance.txt"
+    },
+    {
+      "command": "lean BaandiMath/MixedBasisSpin.lean (isolated local output and existing Mathlib cache on dev08)",
+      "exit_code": 0,
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "log": "lean-spin.log",
+      "limits": "Direct elaboration only; complete check_lean.sh pending."
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CHECK_TEST_JOBS=2 bash scripts/check.sh dft-engine",
+      "host": "dev08",
+      "exit_code": 1,
+      "passed": 424,
+      "ignored": 132,
+      "log": "engine-attempt1.log",
+      "limits": "Clippy failed; lint-only fixes applied; retry running."
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CHECK_TEST_JOBS=2 bash scripts/check.sh dft-engine",
+      "host": "dev08",
+      "exit_code": 0,
+      "passed": 424,
+      "ignored": 132,
+      "log": "engine-pass.log"
+    },
+    {
+      "command": "bash scripts/check_lean.sh",
+      "host": "dev08",
+      "exit_code": 0,
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "log": "lean-full-pass.log",
+      "limits": "First full attempt timed out at 1200 s (124); prepared-cache retry passed."
+    },
+    {
+      "command": "cargo test -p dft-cli --lib run::binary_hash_cache::tests -- --nocapture",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 6,
+      "failed": 0,
+      "log": "h200-cache-tests.log"
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CHECK_TEST_JOBS=12 RUST_TEST_THREADS=4 bash scripts/check.sh dft-cli",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 296,
+      "ignored": 48,
+      "log": "h200-cli-pass.log"
+    },
+    {
+      "command": "CARGO_BUILD_JOBS=32 CHECK_TEST_JOBS=12 RUST_TEST_THREADS=4 CHECK_SCCACHE=0 bash scripts/check.sh full",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 1296,
+      "failed": 0,
+      "ignored": 251,
+      "log": "h200-full-pass.log",
+      "provenance": "h200-provenance.txt"
+    }
+  ],
+  "current_source_sha256": {
+    "crates/dft-engine/src/mixed_basis.rs": "0147a85119ab8db9739f6081b9d36bbec583eedff20b0cb7c64ac4b577d04ad4",
+    "crates/dft-engine/src/mixed_basis/spin.rs": "d6550e585501f8ec40554d40e01bb530f1e4d0ddfd5ab355d4511ede1b004406",
+    "crates/dft-cli/src/run.rs": "0240da418d4032909bb097d8374107a1299f57fe12a50c9695f9d7f7beaab4c4",
+    "formal/BaandiMath/BaandiMath.lean": "6f85eaa7c27ea89635259fd6bc5b4635a0b0051d98f23813ee4973e9c00af3c4",
+    "formal/BaandiMath/BaandiMath/MixedBasisSpin.lean": "cfdb950c83d2e62c2bc2829aff1ebfb4a22b502f50448943f0bc79d513dcf7cd"
+  },
+  "limitations": [
+    "Test-only driver; public spin requests still reject",
+    "Synthetic Gamma fixtures only; no independent material/QE, non-Gamma, MPI or spin-force qualification",
+    "CLI fixture clock alignment does not change production digest caching or qualify arbitrary NFS clock skew"
+  ],
+  "h200_initial_full": {
+    "exit_code": 1,
+    "passed": 1294,
+    "failed": 2,
+    "ignored": 251,
+    "log": "h200-full-attempt1.log",
+    "cause": "Two cache fixtures assumed host and NFS filesystem clocks coincided; test-only clock injection corrected at owner request."
+  },
+  "dev08_full_fallback": {
+    "exit_code": 143,
+    "status": "cancelled by owner direction to use H200; not a completed test result"
+  },
+  "lean_initial_full": {
+    "exit_code": 124,
+    "log": "lean-full-attempt1.log",
+    "reason": "1200-second timeout during dependency setup and build; retry subsequently passed"
+  },
+  "scope": "S1b test-only experimental SCF qualification",
+  "full_s1_complete": false,
+  "log_provenance": {
+    "normalization": "Trailing line whitespace removed; exactly one final newline. Original logs remain at the recorded remote work directories; no content or numerical values removed.",
+    "sha256": {
+      "lean-spin.log": {
+        "original_sha256": "69fa3b410cc055720de2c5153766246237e921805ba317ea4d0adfaae2d9b15f",
+        "repository_sha256": "69fa3b410cc055720de2c5153766246237e921805ba317ea4d0adfaae2d9b15f"
+      },
+      "lean-full-pass.log": {
+        "original_sha256": "e11de79d2d44279a27b57e66653017e93a0e900777eaf7ad5321b1cc97f6695b",
+        "repository_sha256": "e11de79d2d44279a27b57e66653017e93a0e900777eaf7ad5321b1cc97f6695b"
+      },
+      "engine-attempt1.log": {
+        "original_sha256": "8282ec2112841537a5e1a6e32af6c0e87860549b2206768163555fc1892c9b97",
+        "repository_sha256": "8282ec2112841537a5e1a6e32af6c0e87860549b2206768163555fc1892c9b97"
+      },
+      "spin-pass-before-lint.log": {
+        "original_sha256": "b7b055ca3335c161bb8e4035e5c7693a3b8caa8c9cffda7c21ef3f1b99a009f0",
+        "repository_sha256": "c07b04cd27132f707b3a9ea027f1b22475fdaf536262a07d5669c91b46bfbe4d"
+      },
+      "h200-cache-tests.log": {
+        "original_sha256": "4a173b53ec4a4572bff14a341fc93dc1185f65ca70fe3eb9551f69f6abf778ca",
+        "repository_sha256": "2840db67b0c01b0ed227d14694fe0cb42a7f18c1aa5396924faae7385b2f238b"
+      },
+      "spin-pass.log": {
+        "original_sha256": "37887b95ea0802df40afa200db14341f3f377661b2047d336cd1f7d176385b1b",
+        "repository_sha256": "51b35bd3148467ed7300979ae34345a1998a463a85b75f69f9f10622d61c1290"
+      },
+      "lean-full-attempt1.log": {
+        "original_sha256": "4d6ca776c1a98e6895af6c20f39e98e3c7bff6d23062be1dcb7a44f957665cf0",
+        "repository_sha256": "4d6ca776c1a98e6895af6c20f39e98e3c7bff6d23062be1dcb7a44f957665cf0"
+      },
+      "spin-attempt3.log": {
+        "original_sha256": "a81c1cffae2d0ce1d9c7ef9718bb614d9d82d08edca60d5e72506cc10bccae24",
+        "repository_sha256": "a84dff9496efc24e33c8477d30b1f6da7016e4be02eb82f80a2253d507c766ca"
+      },
+      "spin-attempt2.log": {
+        "original_sha256": "cc8eea88d9cacd2e902cf58f08830261efc31c4937a0b6304f59941c2d2432c1",
+        "repository_sha256": "c825697ce34eac11277b1aab69abd4ad727b18bc850807f4c24635733eff1e90"
+      },
+      "h200-full-pass.log": {
+        "original_sha256": "57354441ab35f1e225e8dca130e0608e9ef43b11a35ce772de8958933efe1975",
+        "repository_sha256": "57354441ab35f1e225e8dca130e0608e9ef43b11a35ce772de8958933efe1975"
+      },
+      "engine-pass.log": {
+        "original_sha256": "4679cc9e7ed22798cd3f9128cf2ac6924305cbe3172441f52dffa8815fb0760d",
+        "repository_sha256": "4679cc9e7ed22798cd3f9128cf2ac6924305cbe3172441f52dffa8815fb0760d"
+      },
+      "h200-full-attempt1.log": {
+        "original_sha256": "bd2dc249612ab6e955ef68f45b132ac3939b0f5d09c02993111feae5ffda0af4",
+        "repository_sha256": "bd2dc249612ab6e955ef68f45b132ac3939b0f5d09c02993111feae5ffda0af4"
+      },
+      "h200-cli-pass.log": {
+        "original_sha256": "a6f64563d9cc1fa187ed4a3557a9d525ca358df5f1a81896d3681db1088dbea3",
+        "repository_sha256": "a6f64563d9cc1fa187ed4a3557a9d525ca358df5f1a81896d3681db1088dbea3"
+      }
+    }
+  }
+}

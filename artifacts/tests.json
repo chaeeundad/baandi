@@ -446,5 +446,21 @@
     "result": "pass",
     "detail": "Author: Codex. Local unit 4, release 7, engine 421/full 1293 passed; all exits 0. Spin SCF remains unsupported. Evidence: tests/reference/pw-ao-fixed-spin/report.json",
     "date": "2026-12-01"
+  },
+  {
+    "id": "PWAO-S1B-DEV08",
+    "check": "Experimental constrained-spin PW+AO SCF and engine gate",
+    "phase": "PWAO-S1B",
+    "result": "pass",
+    "detail": "Author: Codex. dev08 final release spin qualification 5 passed, exit 0; scripts/check.sh dft-engine 424 passed, 132 ignored, all gates passed, exit 0. Public spin dispatch remains rejected. Full workspace and full Lean audit pending. Evidence: tests/reference/pw-ao-fixed-spin/s1b/report.json",
+    "date": "2026-12-01"
+  },
+  {
+    "id": "PWAO-S1B-FINAL",
+    "check": "S1b full remote qualification and H200 clock-domain fixtures",
+    "phase": "PWAO-S1B",
+    "result": "pass",
+    "detail": "Author: Codex. dev08 full Lean exit 0. H200 cache tests 6, CLI gate 296/full workspace 1296 passed; all exits 0, full gate 251 ignored. Public spin support remains rejected; see tests/reference/pw-ao-fixed-spin/s1b/report.json.",
+    "date": "2026-12-01"
   }
 ]

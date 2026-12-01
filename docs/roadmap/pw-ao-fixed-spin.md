@@ -1,10 +1,10 @@
-# PW+AO fixed-spin extension: initial contract
+# PW+AO fixed-spin: contract and experimental qualification
 
 Written by: codex (OpenAI Codex, implementer/reviewer)
 Author: Codex
 
 Issue #103, ticket PWAO-S1. Audited base: `a0788c9a`.
-Status: design draft; no feature activation or proof completion claimed.
+Status: test-only SCF qualification; production activation remains unsupported.
 The original spatial mixed-basis implementation is Gemini's PR #60.
 S0 tooling remains under review in PR #111 and is not a numerical prerequisite.
 
@@ -65,7 +65,7 @@ The theorem-to-Rust mapping must identify where retained-space orthonormality,
 Hermiticity, channel ordering, stationary occupations and differentiability are
 actually enforced. Exact-real identities do not certify floating-point Gram
 truncation, finite FFT grids, or finite SCF/eigensolver residuals. These require
-numerical gates. Do not claim this proposed proof module exists or is verified.
+numerical gates. This was the initial proof plan; completed checks are recorded in the S1b section below.
 
 First numerical fixtures: nonmagnetic scalar reduction; unequal fixed sectors;
 spin exchange; Gamma and complex k; skewed cell; full-rank and truncated AO
@@ -118,3 +118,81 @@ not a replacement for that constraint. Include a fractional-moment fixture.
 A total-density Hartree residual is blind to equal-and-opposite channel errors:
 certificate fixtures must perturb the two channels oppositely and verify that
 such a state is rejected even when its total density is unchanged.
+
+## S1b experimental SCF and formal assumption map
+
+The test-only `mixed_basis::spin` module implements an actual two-channel SCF
+iteration. Public CLI and engine spin dispatch remain rejected during
+qualification. It reuses the existing mixed eigensolver, unit-capacity FD solver,
+spin XC/NLCC adapter and orbital-density kernels. Hartree and ionic terms use the
+sum of spin densities exactly once. The driver checks energy/free-energy audits,
+both channel populations, eigen residuals, empty-band coverage for FD, and a
+second-map certificate with a non-cancelling channel density residual.
+
+| Lean obligation | Rust enforcement | Floating-point boundary |
+| --- | --- | --- |
+| `shared_embedding_channel_contract` | `Problem::new` constructs one retained `MixedBasisSpace` per k and clones it for up/down; `MixedBasisHamiltonian` projects the two channel operators | Gram truncation/isometry and Hermitian eigensolver residual tests; shape equality alone is insufficient |
+| `channel_residual_zero_iff` | `channel_residual` sums both channel squared errors with positive cell quadrature weight | Finite f64 values, FFT discretization and a nonzero tolerance; a small residual is not exact zero |
+| `cancelling_errors_remain_visible` | The cancelling-spin-error Rust fixture has unchanged total density but a nonzero channel residual | Constructed finite-grid example; does not certify arbitrary SCF fixed points |
+
+The statements are in [MixedBasisSpin.lean](../../formal/BaandiMath/BaandiMath/MixedBasisSpin.lean).
+Direct elaboration on dev08 with Lean 4.36.0 exited 0, and all printed
+axiom dependencies are restricted to propext, Classical.choice and Quot.sound.
+The full `scripts/check_lean.sh` gate passed on dev08 (exit 0). These are guarantees on
+operator projection and the certificate computation space, not a claim that any
+magnetic solution is the ground state. No new analytic force support is exposed.
+
+### S1b qualification defect found before activation
+
+The first dev08 SCF qualification failed with a channel-density residual near
+0.07323 while the occupied eigen residuals were below 6e-15. The experimental
+implementation concatenated both channel densities and passed the total-density
+mean to a scalar charge-projecting Pulay mixer. That projection imposed the wrong
+normalization on the doubled grid. The corrected implementation keeps one mixer
+per channel, passes each prescribed channel population divided by cell volume,
+and handles an exactly empty channel without invoking a positive-charge mixer.
+This correction does not relax any convergence or energy-audit threshold.
+The corrected release qualification passed all 5 tests on dev08 (exit 0); the failing log is retained in
+`tests/reference/pw-ao-fixed-spin/s1b/`.
+
+### Recorded development checks (2026-12-01)
+
+- Release SCF qualification: 5 passed, exit 0. The two exchanged integer sectors
+  both produced -0.10803742951266976 Ha in 14 iterations. The zero-AO fixture
+  passed its independent pure-PW reference comparison. The PBE fixed-moment FD
+  fixture converged in 77 iterations with channel populations 1.1999999999999713
+  and 0.8000000000000298 electrons; free energy -0.31656051033356786 Ha.
+- Initial `scripts/check.sh dft-engine`: 424 passed, 132 ignored; overall exit 1
+  from duplicate test-module loading, a complex type and a range-loop Clippy lint.
+  The fixes reuse the existing root test fixture, name the occupation type and
+  iterate channels directly. The dev08 engine gate retry exited 0: 424 passed and 132 ignored, including the
+  no-default-features production check and Clippy gate.
+- These are synthetic Gamma fixtures, not independent material/QE or MPI/force
+  qualification. No production spin support has been enabled.
+- Interactive report: `artifacts/visual-validation/pw-ao-fixed-spin-scf.html`.
+  Source and log provenance accompany the raw evidence under
+  `tests/reference/pw-ao-fixed-spin/s1b/`.
+
+### H200 validation portability (owner-directed)
+
+The H200 host has 224 logical CPUs, while this container permits CPUs 48-95.
+All H200 work files, toolchains, caches and logs stay below `~/test`.
+The initial full gate passed 1294 tests and failed two CLI hash-cache tests
+(exit 1; 251 ignored). A direct filesystem probe measured NFS mtime/ctime
+72.03728778 seconds behind the host clock. The two tests assumed that both
+clocks coincided when testing the two-second cache safety window.
+
+The fixtures now inject the filesystem timestamp into the existing `digest_at`
+clock seam, including concurrent publication and deliberate stale-digest
+metadata collisions. Assertions and the two-second window are unchanged.
+Production `digest()` and SCF code are unchanged; this is test clock alignment,
+not a claim that the optional production digest cache supports arbitrary NFS
+clock skew. The normal fresh executable hash path remains the default.
+The owner requested continued H200 validation; the dev08 full-gate fallback was
+cancelled (143), not reported as a passed or failed test suite. The dev08 full
+Lean gate already passed (exit 0, Lean 4.36.0).
+
+Final H200 verification: cache fixtures 6 passed, CLI gate 296 passed / 48 ignored,
+full workspace gate 1296 passed / 251 ignored; all exit codes 0. Full gate
+build, test, fmt, Clippy and production checks passed. These complete the S1b
+experimental increment only; public activation and full S1 remain open.

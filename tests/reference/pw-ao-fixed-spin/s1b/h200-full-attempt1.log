@@ -1,0 +1,50 @@
+LOAD 16.2 35.1 37.2 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+iteration 3 (ordinary): energy=-0.7208001487338711 Ha; estimator=0.0001459083338497872 Ha; dr2=0.0002918166676995744 Ry; ethr=0.0022192766544075443 Ry; H columns=34
+iteration 4 (ordinary): energy=-0.7207988450282761 Ha; estimator=0.00028820373409104837 Ha; dr2=0.0005764074681820967 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 4 (ordinary): energy=-0.7207988450282761 Ha; estimator=0.00028820373409104837 Ha; dr2=0.0005764074681820967 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 5 (ordinary): energy=-0.7208017192514993 Ha; estimator=3.879164498601144e-7 Ha; dr2=7.758328997202288e-7 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 5 (ordinary): energy=-0.7208017192514993 Ha; estimator=3.879164498601144e-7 Ha; dr2=7.758328997202288e-7 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 6 (ordinary): energy=-0.7208017308354386 Ha; estimator=2.8813930302013316e-8 Ha; dr2=5.762786060402663e-8 Ry; ethr=3.879164498601144e-8 Ry; H columns=35
+iteration 6 (ordinary): energy=-0.7208017308354386 Ha; estimator=2.8813930302013316e-8 Ha; dr2=5.762786060402663e-8 Ry; ethr=3.879164498601144e-8 Ry; H columns=35
+iteration 7 (ordinary): energy=-0.7208017295431997 Ha; estimator=8.347215019993701e-11 Ha; dr2=1.6694430039987402e-10 Ry; ethr=2.881393030201332e-9 Ry; H columns=35
+iteration 7 (ordinary): energy=-0.7208017295431997 Ha; estimator=8.347215019993701e-11 Ha; dr2=1.6694430039987402e-10 Ry; ethr=2.881393030201332e-9 Ry; H columns=35
+iteration 7: converged {"completed_maps":7,"driver":"reference","policy_revision":0,"safe_point":true,"state":"Converged"}
+iteration 7: converged {"completed_maps":7,"driver":"reference","policy_revision":0,"safe_point":true,"state":"Converged"}
+test run::tests::reference_k_mesh_records_and_unsupported_combinations ... ok
+test run::tests::energy_only_pooled_run_delivers_orbitals_lazily ... ok
+
+failures:
+
+---- run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime stdout ----
+
+thread 'run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime' (1471114) panicked at crates/dft-cli/src/run.rs:1063:13:
+assertion `left == right` failed
+  left: "hit"
+ right: "miss"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record stdout ----
+
+thread 'run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record' (1471124) panicked at crates/dft-cli/src/run.rs:1202:13:
+assertion `left == right` failed
+  left: "hit"
+ right: "miss"
+
+
+failures:
+    run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime
+    run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record
+
+test result: FAILED. 89 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 9.19s
+
+161 binaries, 1294 passed, 2 failed, 251 ignored, 262 s wall with 12 jobs; slowest: dft-engine test gc_dft_scf 242 s, dft-engine test solvation_scf 123 s, dft-numerics test all 33 s
+failed binaries: dft-cli lib dft_cli
+  failed binaries: dft-cli lib dft_cli
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 45 s
+WALL 769 s (full)

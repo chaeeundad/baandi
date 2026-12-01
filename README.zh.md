@@ -121,7 +121,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 c8861bb1 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 截至 2026-11-30 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
@@ -184,7 +184,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 |---|---|---|
 | 物理 | DFT+U、meta-GGA、杂化泛函 | 路线图和验证 oracle 见 docs/research/xc-and-manybody-roadmap.md。 |
 | 方法 | 电子态景观探索:多个自洽解、态比较、分支追踪 | 设计见 docs/roadmap/esle.md;在基线完成后开始。 |
-| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化、固定电势 DFT、周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP 已在 main 中(见上文)。在此之外的显式溶剂 MD 耦合与外场仍属于[设计方向](docs/architecture/scientific-coupling.md)。 |
+| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化、固定电势 DFT、周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP 已在 main 中(见上文)。原生 DFT-CES/CES2 驱动通过串行 LAMMPS 将显式溶剂经典 MD 与 DFT 耦合。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | 速度 | GPU 后端 | GPU 仍是设计议题,没有实现。 |
 | 物理 | 分子动力学与声子 | 计划中;尚不可用。 |
 
@@ -194,7 +194,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 7225f1f3 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -610,7 +610,8 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 ### 溶剂化与多尺度耦合
 
 - **可用:** 隐式溶剂化、恒电位 GC-DFT、静电 QM/MM、DFT-CES 耦合和减法式 QM/MLIP，各有文档所述适用范围。
-- **尚未支持:** 显式溶剂 MD 耦合和系统化的电子态景观探索。 [ESLE](docs/roadmap/esle.md).
+- **可用（实验性）:** `baandi ces input.toml` 使用串行 LAMMPS 运行 DFT-CES/CES2。已用实际的串行 LAMMPS 验证采样和能量核算；MgO 试验并非论文复现。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **尚未实现或验证:** ASE、多进程 LAMMPS、持久会话与全内存网格交换，以及 JACS Au 论文复现。 [#121](https://github.com/chaeeundad/baandi/issues/121). 目前也不支持系统化的电子态景观探索。 [ESLE](docs/roadmap/esle.md).
 
 ### 运行时与智能体工具
 

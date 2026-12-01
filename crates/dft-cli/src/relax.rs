@@ -463,6 +463,15 @@ struct Restart {
 }
 /// Frame, converged density and (C3) the atomic superposition at its positions.
 type Evaluated = (Frame, Vec<f64>, Option<Vec<f64>>);
+/// Fixed per-atom external ionic forces (e.g., DFT-CES2 time-averaged QM–MM BJ dispersion
+/// forces during `ces.qm_relax = true`), paired with their reference positions so the linear
+/// external potential `E_ext(R) = -sum_I F_I^ext · (R_I - R_I^ref)` is strictly variational
+/// (`F_I^ext = -dE_ext / dR_I`) for L-BFGS/FIRE line searches.
+struct ExternalIonicForces {
+    forces_ha_bohr: Vec<[f64; 3]>,
+    reference_positions_bohr: Vec<[f64; 3]>,
+}
+
 struct Context {
     config: Config,
     cell: Cell,
@@ -473,6 +482,7 @@ struct Context {
     scf_path: crate::config::ScfPath,
     selection: crate::driver_select::Selection,
     reference_seed: std::cell::RefCell<Option<(Cell, dft_engine::refscf::delivered::IonicSeed)>>,
+    external_ionic_forces: Option<ExternalIonicForces>,
 }
 impl Context {
     fn position(&mut self, fractional: &[[f64; 3]]) {
@@ -828,6 +838,23 @@ impl Context {
         if let Some(d) = &dispersion {
             crate::run::add_dispersion_forces(&mut forces, d);
         }
+        let mut ext_energy_ha = 0.0_f64;
+        if let Some(ext) = &self.external_ionic_forces {
+            for ((dst_f, &f_ext), (pos_chunk, &r_ref)) in
+                forces.values.iter_mut().zip(ext.forces_ha_bohr.iter()).zip(
+                    positions
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .zip(ext.reference_positions_bohr.iter()),
+                )
+            {
+                for a in 0..3 {
+                    dst_f[a] += f_ext[a];
+                    ext_energy_ha -= f_ext[a] * (pos_chunk[a] - r_ref[a]);
+                }
+            }
+        }
         let mut projected: Vec<_> = forces.values.iter().flatten().copied().collect();
         settings.project(&mut projected);
         let mut pulay_assessment = None;
@@ -903,7 +930,7 @@ impl Context {
                 .collect(),
             energy_ha: dispersion.as_ref().map_or(state.total_hartree(), |d| {
                 state.total_hartree() + d.energy_ha
-            }),
+            }) + ext_energy_ha,
             forces_ha_bohr: forces.values,
             max_force_ha_bohr: projected.iter().map(|v| v.abs()).fold(0., f64::max),
             max_force_norm_ha_bohr: max_atom_norm(&projected),
@@ -1058,6 +1085,17 @@ fn load(path: &Path, identity: &str, n: usize) -> Result<Restart, RunError> {
 /// Ionic iteration count excludes the initial evaluated structure. Exit 3 is
 /// max-step exhaustion, exit 4 is an SCF/derivative failure, exit 0 converged.
 pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
+    execute_with_external_forces(input, out, resume, None)
+}
+
+/// Same as [`execute`], optionally adding variational fixed external ionic forces (Ha/Bohr)
+/// such as DFT-CES2 time-averaged QM–MM BJ dispersion forces during `ces.qm_relax = true`.
+pub(crate) fn execute_with_external_forces(
+    input: &Path,
+    out: &Path,
+    resume: bool,
+    external_forces_ha_bohr: Option<&[[f64; 3]]>,
+) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
@@ -1179,6 +1217,41 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
         eprintln!("warning: {message}");
         crate::progress::warning("relax", &message);
     }
+    let external_ionic_forces = if let Some(ext_f) = external_forces_ha_bohr {
+        if ext_f.len() != config.system.atoms.len() {
+            return Err(error(
+                1,
+                format!(
+                    "external ionic forces length {} does not match atom count {}",
+                    ext_f.len(),
+                    config.system.atoms.len()
+                ),
+            ));
+        }
+        if ext_f
+            .iter()
+            .any(|v| !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite())
+        {
+            return Err(error(1, "external ionic forces must be finite"));
+        }
+        for v in ext_f {
+            for c in v {
+                identity_bytes.extend(c.to_le_bytes());
+            }
+        }
+        let reference_positions_bohr: Vec<[f64; 3]> = config
+            .system
+            .atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional))
+            .collect();
+        Some(ExternalIonicForces {
+            forces_ha_bohr: ext_f.to_vec(),
+            reference_positions_bohr,
+        })
+    } else {
+        None
+    };
     let identity = sha256(&identity_bytes);
     fs::create_dir_all(out)?;
     let names = [
@@ -1223,6 +1296,7 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
         scf_path,
         selection,
         reference_seed: std::cell::RefCell::new(None),
+        external_ionic_forces,
         provenance: json!({"input_sha256":sha256(&bytes),"executable_sha256":build_sha256,"pseudopotentials_sha256":pp_hashes,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH}),
     };
     if settings.mode != cell::Mode::Ions {

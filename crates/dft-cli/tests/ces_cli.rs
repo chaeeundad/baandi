@@ -687,7 +687,82 @@ shift_cutoff = true
     assert_eq!(hist.len(), 2);
     assert!(hist[0]["raw_slab_dipole"].as_f64().unwrap().is_finite());
     assert_eq!(hist[0]["qm_relaxed"], false);
+    assert_eq!(hist[0]["qm_dispersion_forces_applied_to_relax"], false);
     assert_eq!(hist[1]["qm_relaxed"], true);
+    assert_eq!(hist[1]["qm_dispersion_forces_applied_to_relax"], true);
+
+    // Verify that `iter_01/qm_relax` actually added the exact iter_00 BJ dispersion force
+    // to frame 0 of `baandi relax` (exact delta vs standalone `baandi relax` without BJ force).
+    let relax_ces: Value = serde_json::from_str(
+        &fs::read_to_string(out_dir.join("iter_01/qm_relax/results.json")).unwrap(),
+    )
+    .unwrap();
+    let f_with_disp = relax_ces["relaxation"]["frames"][0]["forces_ha_bohr"][0]
+        .as_array()
+        .unwrap();
+    let qm_in_iter1 = fs::read_to_string(out_dir.join("iter_01/qm_input.toml")).unwrap();
+    // Restore pre-relax fractional coordinate [0.50, 0.50, 0.55] on a temp copy to isolate frame 0.
+    let mut doc: toml::Value = toml::from_str(&qm_in_iter1).unwrap();
+    let atoms = doc["system"]["atoms"].as_array_mut().unwrap();
+    atoms[0]["fractional"] = toml::Value::Array(vec![
+        toml::Value::Float(0.50),
+        toml::Value::Float(0.50),
+        toml::Value::Float(0.55),
+    ]);
+    let pre_relax_toml = out_dir.join("iter_01/qm_pre_relax_check.toml");
+    fs::write(&pre_relax_toml, toml::to_string_pretty(&doc).unwrap()).unwrap();
+    let check_relax_dir = root.join("relax_no_disp_check");
+    let plain_out = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["relax"])
+        .arg(&pre_relax_toml)
+        .arg("--output-dir")
+        .arg(&check_relax_dir)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    let relax_plain: Value = serde_json::from_str(
+        &fs::read_to_string(check_relax_dir.join("results.json")).unwrap_or_else(|e| {
+            panic!(
+                "missing plain relax results.json ({e}); status={:?}\nstdout:\n{}\nstderr:\n{}",
+                plain_out.status,
+                String::from_utf8_lossy(&plain_out.stdout),
+                String::from_utf8_lossy(&plain_out.stderr),
+            )
+        }),
+    )
+    .unwrap();
+    let f_plain = relax_plain["relaxation"]["frames"][0]["forces_ha_bohr"][0]
+        .as_array()
+        .unwrap();
+
+    // Expected iter_00 BJ dispersion force on He at [0.50, 0.50, 0.55] from TIP4P O at (0.90, 0.90, 0.60) A.
+    let cell = dft_geometry::Cell::from_user_rows_bohr([
+        [6.0, 0.0, 0.0],
+        [0.0, 6.0, 0.0],
+        [0.0, 0.0, 6.0],
+    ])
+    .unwrap();
+    const ANG_TO_BOHR: f64 = 1.0 / 0.529177210903;
+    let qm_pos0 = [cell.fractional_to_cartesian_bohr([0.50, 0.50, 0.55])];
+    let mm_o = [[0.90 * ANG_TO_BOHR, 0.90 * ANG_TO_BOHR, 0.60 * ANG_TO_BOHR]];
+    let pair = dft_physics::ces::BjDispersionPair {
+        c6_ha_bohr6: 12.0,
+        r0_bohr: 3.5,
+        cutoff_bohr: 15.0,
+        shift_cutoff: true,
+    };
+    let (_e_exp, f_qm_exp, _f_mm_exp) =
+        dft_physics::ces::evaluate_bj_dispersion_qm_mm(&cell, &qm_pos0, &mm_o, |_, _| Some(pair))
+            .unwrap();
+    for a in 0..3 {
+        let delta = f_with_disp[a].as_f64().unwrap() - f_plain[a].as_f64().unwrap();
+        assert!(
+            (delta - f_qm_exp[0][a]).abs() < 1e-8,
+            "qm_relax frame 0 force component {a} did not include exact BJ dispersion force: \
+             delta={delta:.10}, expected={:.10}",
+            f_qm_exp[0][a]
+        );
+    }
 
     let _ = fs::remove_dir_all(&root);
 }

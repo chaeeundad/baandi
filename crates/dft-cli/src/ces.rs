@@ -462,8 +462,12 @@ fn run_lammps_md_step(
                         f_elec_ind[a] += half_alpha * grad_esq[a];
                     }
                     if do_sample {
+                        // Scale by 1/2 (effective linear-response polarization P_eff = 0.5 * alpha * E_QM,
+                        // matching DFT-CES2 `Polar2 = Polar / 2` in `fix_gridforce.cpp`) so the QM
+                        // embedding energy int(phi_QM * rho_bound) = -0.5 * alpha * |E_QM|^2 includes
+                        // the MM solvent self-polarization energy cost.
                         for (a, &ef) in e_field.iter().enumerate() {
-                            let p_a = params.polarizability_alpha_bohr3 * ef;
+                            let p_a = half_alpha * ef;
                             accumulate_cic_in_place(
                                 &mut acc.pol[a],
                                 dims,
@@ -644,17 +648,21 @@ fn run_lammps_md_step(
     }
 
     let inv_samples = 1.0 / (accum.samples as f64);
+    let inv_samples_super = inv_samples / (lmp_cfg.supercell_factor as f64);
     for v in &mut accum.rho_perm {
         *v *= inv_samples;
     }
+    // Normalize QM-unit-cell dispersion forces and MM energies by `supercell_factor`
+    // (matching `qmmm_dftces2.sh` averaging over periodic QM copies) so all energies
+    // and forces in the ledger are extensive per 1 QM unit cell.
     for f in &mut accum.f_disp_qm {
-        f[0] *= inv_samples;
-        f[1] *= inv_samples;
-        f[2] *= inv_samples;
+        f[0] *= inv_samples_super;
+        f[1] *= inv_samples_super;
+        f[2] *= inv_samples_super;
     }
-    let e_mm_grid_ha = accum.sum_e_grid_ha * inv_samples;
-    let e_disp_qm_mm_ha = accum.sum_e_disp_ha * inv_samples;
-    let e_mm_total_ha = sum_e_mm_total_ha * inv_samples;
+    let e_mm_grid_ha = accum.sum_e_grid_ha * inv_samples_super;
+    let e_disp_qm_mm_ha = accum.sum_e_disp_ha * inv_samples_super;
+    let e_mm_total_ha = sum_e_mm_total_ha * inv_samples_super;
 
     let mut rho_mm = accum.rho_perm;
     let mut v_pauli_ha = None;
@@ -871,14 +879,22 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
 
         // 1. Run QM SCF (or ionic relaxation when ces.qm_relax = true on iter >= 1).
         let mut qm_relaxed = false;
+        let mut qm_disp_applied = false;
         if ces_cfg.qm_relax && iter >= 1 {
             let relax_dir = iter_dir.join("qm_relax");
             fs::create_dir_all(&relax_dir)?;
+            let ext_disp_forces =
+                (!ces_cfg.bj_dispersion.is_empty()).then_some(last_f_disp_qm.as_slice());
+            qm_disp_applied = ext_disp_forces.is_some();
             // In outer-loop CES relaxation, hitting `[relax].max_steps` is normal partial
             // relaxation between MD re-sampling passes as long as valid relaxed coordinates
             // were written to `results.json`.
-            if let Err(err) = crate::relax::execute(&qm_toml, &relax_dir, false)
-                && read_relaxed_fractional(&relax_dir, current_qm_frac.len()).is_none()
+            if let Err(err) = crate::relax::execute_with_external_forces(
+                &qm_toml,
+                &relax_dir,
+                false,
+                ext_disp_forces,
+            ) && read_relaxed_fractional(&relax_dir, current_qm_frac.len()).is_none()
             {
                 return Err(Box::new(err));
             }
@@ -1001,6 +1017,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             "md_samples": md_out.samples_collected,
             "sampled_timesteps": md_out.sampled_timesteps,
             "qm_relaxed": qm_relaxed,
+            "qm_dispersion_forces_applied_to_relax": qm_disp_applied,
             "e_qm_embedded_ha": ledger.e_qm_embedded_ha,
             "e_ces_qm_ha": ledger.e_ces_qm_ha,
             "e_qm_internal_ha": ledger.e_qm_internal_ha,

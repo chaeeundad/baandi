@@ -656,7 +656,11 @@ fn real_upf_one_center_derivative() {
                 format!("h={h:.1e}:{:.3e}", (f - a).abs())
             })
             .collect();
-        println!("{path}: step ladder |fd - analytic| (Ha) {} |E_1c|={:.3e}", ladder.join(" "), eval(&oc, std::slice::from_ref(&rho)).total_ha.abs());
+        println!(
+            "{path}: step ladder |fd - analytic| (Ha) {} |E_1c|={:.3e}",
+            ladder.join(" "),
+            eval(&oc, std::slice::from_ref(&rho)).total_ha.abs()
+        );
         if file_worst > worst.0 {
             worst = (file_worst, path.to_string());
         }

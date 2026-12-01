@@ -123,3 +123,11 @@ Scope items 1 and 5 (dual grids, CLI keys) plus the NC wiring of item 4
 Not run on the Mac (owner instruction 2026-12-01: light compiling only):
 `scripts/check.sh full`, workspace tests, real Si, MPI builds; see the S2a
 report for the dev08 list.
+
+STATUS (slices):
+
+| Slice | Scope items | Branch / PR | State (2026-12-01) |
+| --- | --- | --- | --- |
+| S2a | 1 (dual grids, `GridTransfer`) | PR #120 | merged |
+| S2b | 2 (operator part: `OverlapOperator`, `DistributedGeneralizedComplexHamiltonian`, species q/D^0 tables), 3 (`ref_davidson_generalized`) | PR #123 | implemented; Mac targeted tests and dev08 gate passed at `f14f197e`; no SCF wiring |
+| S2c | 2 (augmentation, `becsum`, `D^eff`), 4-7 | - | not started |

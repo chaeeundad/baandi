@@ -168,3 +168,33 @@ runs. CLI: `[basis] ecutrho_ry`, `[basis] smooth_fft_grid`, the
 `PF_ECUTRHO_BELOW_AUGMENTED` validate finding for USPP/PAW below 8x, and named
 rejections of the combinations listed in `docs/cli.md` ("Density cutoff and
 dual grids"). Measured numbers: `tickets/USPP-S2.md` (S2a status).
+
+## S2b status note (2026-12-01, USPP-S2 slice S2b, branch `orch/uspp-s2b`)
+
+Implemented and tested on synthetic data, with the [dev08 gate for PR #123](https://github.com/chaeeundad/baandi/pull/123#issuecomment-7301973171)
+recorded separately (no SCF wiring; that is S2c):
+
+- `dft_physics::uspp` (new, isolated): `OverlapOperator` (`S = I + P Q P^H`
+  on owned rows, projector rows from the shared NC table, `s_diag`, runtime
+  certificate `lambda_min(S) = min(1, lambda_min(I + W^H Q W))` from the
+  replicated projector Gram matrix, fail-closed
+  `UsppError::NonPositiveOverlap` at `lambda_min(S) <= 1e-8`);
+  `DistributedGeneralizedComplexHamiltonian` (`apply_h_and_s_block` with one
+  shared `P^H X` GEMM and reduction, `apply_s_block`, mutable full-symmetric
+  per-atom `D_ij` with refreshed diagonal; S2b uses the bare `D^0`);
+  `UsppSpeciesTables` (`q_ij = int Q_ij^{L=0}(r) dr` from the file's Q(r) per
+  the S1 note, never `PP_Q`; channel expansion identical to
+  `NonlocalOperator::new`).
+- `dft_solvers::ref_davidson_generalized` (new sibling; `ref_davidson.rs` and
+  `ref_davidson_complex.rs` unchanged): trait
+  `DistributedGeneralizedComplexOperator`, S-metric Rayleigh-Ritz via the
+  Cholesky of `S_r = V^H (S V)`, residual `H x - theta S x`, preconditioner at
+  `h_diag - theta s_diag`, S-metric ideal-reset guard, repair with
+  `C = (S Q)^H X` and S-metric DGKS/MGS, returned `sx`, residual norms and
+  `max |X^H S X - I|`.
+- Convergence keeps the reference Ritz-change rule of the NC solvers (not a
+  residual threshold), which is what makes the `S = I` case bit-identical to
+  `ref_davidson_complex::solve`; residual norms are reported for
+  certification. A residual-based stop, if wanted, is an S2c decision.
+- Not in S2b: augmentation tables, `becsum`, `D^eff` update, SCF/CLI wiring,
+  Lean `L1`/`L2` files (optional in the slice; left to S2c).

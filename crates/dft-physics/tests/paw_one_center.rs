@@ -640,33 +640,62 @@ fn real_upf_one_center_derivative() {
             rho[i * nb + i] = occ[a] / (2 * l + 1) as f64;
         }
         let res = eval(&oc, std::slice::from_ref(&rho));
+        // Gate (owner decision A, 2026-12-01, after the dev08 step ladder on #125
+        // showed roundoff-dominated FD errors ~ eps |E_1c| / h): for each of three
+        // directions the FD error is taken at the best step of a fixed geometric
+        // ladder; the file error is the worst direction. The ladder is in
+        // occupation units (rho_ij is dimensionless), fixed before the data and
+        // identical for every element: no material-specific constant. A
+        // truncation check compares the Richardson values at the largest step
+        // and at twice that step; it must also stay below the gate.
+        const LADDER: [f64; 5] = [4e-3, 2e-3, 1e-3, 5e-4, 2.5e-4];
         let mut file_worst = 0.0_f64;
+        let mut trunc_worst = 0.0_f64;
         for seed in [0.3, 0.7, 1.1] {
-            let d = direction(nb, seed);
-            let (f, a) = fd_check(&oc, std::slice::from_ref(&rho), &[d], 1e-3);
-            file_worst = file_worst.max((f - a).abs());
+            let dvec = direction(nb, seed);
+            let mut errs = Vec::with_capacity(LADDER.len());
+            for &h in &LADDER {
+                let (f, a) = fd_check(
+                    &oc,
+                    std::slice::from_ref(&rho),
+                    std::slice::from_ref(&dvec),
+                    h,
+                );
+                errs.push((f - a).abs());
+            }
+            let best = errs.iter().cloned().fold(f64::INFINITY, f64::min);
+            file_worst = file_worst.max(best);
+            let (f2, _) = fd_check(
+                &oc,
+                std::slice::from_ref(&rho),
+                std::slice::from_ref(&dvec),
+                2.0 * LADDER[0],
+            );
+            let (f1, _) = fd_check(
+                &oc,
+                std::slice::from_ref(&rho),
+                std::slice::from_ref(&dvec),
+                LADDER[0],
+            );
+            trunc_worst = trunc_worst.max((f2 - f1).abs());
+            let shown: Vec<String> = LADDER
+                .iter()
+                .zip(&errs)
+                .map(|(h, e)| format!("h={h:.1e}:{e:.3e}"))
+                .collect();
+            println!(
+                "{path}: dir {seed}: ladder |fd - analytic| (Ha) {} best {best:.3e}",
+                shown.join(" ")
+            );
         }
-        // Step ladder (owner decision A, 2026-12-01): diagnostic only, the gate
-        // below is unchanged. Roundoff grows as 1/h, Richardson truncation as h^4.
-        let ladder: Vec<String> = [4e-3, 2e-3, 1e-3, 5e-4, 2.5e-4]
-            .iter()
-            .map(|&h| {
-                let d = direction(nb, 0.3);
-                let (f, a) = fd_check(&oc, std::slice::from_ref(&rho), &[d], h);
-                format!("h={h:.1e}:{:.3e}", (f - a).abs())
-            })
-            .collect();
         println!(
-            "{path}: step ladder |fd - analytic| (Ha) {} |E_1c|={:.3e}",
-            ladder.join(" "),
-            eval(&oc, std::slice::from_ref(&rho)).total_ha.abs()
+            "{path}: best-step error (worst direction) {file_worst:.3e} Ha, truncation estimate {trunc_worst:.3e} Ha, |E_1c|={:.3e} (gate {GATE_ABS_HA:e})",
+            res.total_ha.abs()
         );
+        let file_worst = file_worst.max(trunc_worst);
         if file_worst > worst.0 {
             worst = (file_worst, path.to_string());
         }
-        println!(
-            "{path}: max|fd - analytic| over 3 directions = {file_worst:.3e} Ha (gate {GATE_ABS_HA:e})"
-        );
         let dir = direction(nb, 0.3);
         let (fd, an) = fd_check(&oc, std::slice::from_ref(&rho), &[dir], 1e-3);
         println!(
@@ -682,7 +711,7 @@ fn real_upf_one_center_derivative() {
         );
     }
     println!(
-        "real_upf_one_center_derivative: worst max|fd - analytic| = {:.3e} Ha in {} (gate {GATE_ABS_HA:e})",
+        "real_upf_one_center_derivative: worst best-step|truncation error = {:.3e} Ha in {} (gate {GATE_ABS_HA:e})",
         worst.0, worst.1
     );
     assert!(

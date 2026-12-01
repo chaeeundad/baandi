@@ -305,6 +305,9 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
+            // USPP-S2a: a dual density grid runs on the complex k path
+            // (ADR 0067 decision 3: real Gamma later).
+            && !config.dual_density_grid()
         {
             dft_engine::GammaReal::On
         } else {
@@ -312,6 +315,8 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         },
         functional: config.xc.functional.engine(),
         cutoff_hartree: config.basis.ecutwfc_ry / 2.0,
+        density_cutoff_hartree: config.basis.ecutrho_ry.map(|r| r / 2.0),
+        smooth_grid_override: config.basis.smooth_fft_grid,
         grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
@@ -367,6 +372,12 @@ pub fn options_with_reference(
     }
 }
 fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOptions, RunError> {
+    if config.dual_density_grid() {
+        return Err(error(
+            1,
+            "basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT",
+        ));
+    }
     if config.solvation.is_some() {
         return Err(error(
             1,
@@ -507,6 +518,12 @@ fn options_json(o: &ScfOptions) -> Value {
         "residual_eigen_schedule":o.residual_eigen_schedule,"free_electron_initial_guess":o.free_electron_initial_guess,"initial_eigen_tolerance":o.initial_eigen_tolerance,"eigen_tolerance_decay":o.eigen_tolerance_decay,"max_iterations":o.max_iterations,
         "preconditioner":o.preconditioner.name(),"davidson_max_iterations":o.davidson_max_iterations,"davidson_subspace":o.davidson_subspace,"davidson_subspace_min_per_band":o.davidson_capacity_per_band,"davidson_capacity_per_band":o.davidson_capacity_per_band,"seed":o.seed,
         "divergence_factor":o.divergence_factor,"divergence_patience":o.divergence_patience});
+    // Only when the dual grid is active: an explicit ecutrho_ry = 4x run
+    // must produce the same results.json as the key absent (dev08 gate #120).
+    if o.dual_grid_active() {
+        result["density_cutoff_hartree"] = json!(o.density_cutoff());
+        result["smooth_grid_override"] = json!(o.smooth_grid_override);
+    }
     if let Some(metadata) = reference_metadata(o) {
         result["compat_mode"] = json!(o.compat_mode.name());
         result["compat"] = metadata;

@@ -148,3 +148,23 @@ as a corrupt file (`UpfError::CorruptAugmentation`). From S2 on the engine
 uses `q_ij = int Q_ij^0(r) dr` computed from the file's Q(r) consistently
 (overlap S, augmentation charge and D_ij), never the stored `PP_Q`, so the
 file's inconsistency does not enter results.
+
+## S2a amendment (2026-12-01, USPP-S2 slice S2a, branch `orch/uspp-s2a`)
+
+Dual smooth/dense grids for every class, following owner decision 1.
+`dft-basis`: `PlaneWaveBasis::density_basis_with_cutoff` (beside the unchanged
+`density_basis`), `DualGridSpec` (smooth `4 * ecutwfc` / dense `ecutrho`
+roles; aliased single grid at 4x), `GridTransfer` (embedding and restriction
+as pure Fourier copies on the smooth sphere; exact adjoint) and
+`SmoothDenseGMap` (deterministic pairing for one equal-block all-to-all).
+Engine: `ScfOptions::density_cutoff_hartree` / `smooth_grid_override`;
+`refscf::dual_grid::DualGrid` restricts the local potential once per map and
+prolongs the band density once per map on the reference k drivers (`k_driver`
+/ `k_map`, `electronic` / `electronic_map`, pools included); the `DensityPlan`
+is built at the dense cutoff with the smooth flags on the 4x sphere. Gamma runs
+with a dual grid take the complex k path (decision 3; the real-Gamma start
+rejects a dual grid by name). Without the key, or at exactly 4x, no new code
+runs. CLI: `[basis] ecutrho_ry`, `[basis] smooth_fft_grid`, the
+`PF_ECUTRHO_BELOW_AUGMENTED` validate finding for USPP/PAW below 8x, and named
+rejections of the combinations listed in `docs/cli.md` ("Density cutoff and
+dual grids"). Measured numbers: `tickets/USPP-S2.md` (S2a status).

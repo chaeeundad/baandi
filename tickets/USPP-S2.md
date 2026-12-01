@@ -66,6 +66,12 @@ OWNED_FILES:
 - docs/cli.md (`ecutrho_ry`, `smooth_fft_grid`)
 - docs/decisions/0067-uspp-paw.md (S2 amendment)
 - tickets/USPP-S2.md
+- crates/dft-engine/src/refscf/dual_grid.rs (new, S2a: dual-grid field transfer shared by NC and USPP)
+- crates/dft-engine/tests/dual_grid_scf.rs (new, S2a)
+- crates/dft-engine/src/model/options.rs (S2a: density cutoff options and named rejections)
+- crates/dft-cli/src/schema.rs, docs/reference/input-keys.md, docs/reference/input-schema.json (S2a: new keys, regenerated)
+- crates/dft-cli/src/checkpoint_io.rs (S2a: named checkpoint rejection and wire defaults only)
+- docs/architecture/agent-preflight.md (S2a: PF_ECUTRHO_BELOW_AUGMENTED row)
 
 CONTRACTS:
 - Pure-NC paths (`uspp_paw == None` and `ecutrho == 4 * ecutwfc`) execute untouched NC operators/solvers and produce bit-identical energies, forces, stresses, and JSON schemas.
@@ -92,3 +98,28 @@ ESTIMATE: 10 to 14 implementer days plus 1 to 2 days `dev08` QE 7.6 & full gate 
 RULES:
 - Do not read QE source; QE 7.6 runs only as a black-box oracle on `dev08`.
 - Never commit UPF files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).
+
+## S2a status (2026-12-01, branch `orch/uspp-s2a`, claude-subagent)
+
+Scope items 1 and 5 (dual grids, CLI keys) plus the NC wiring of item 4
+(`ScfOptions::density_cutoff_hartree` / `smooth_grid_override`, dense
+`DensityPlan`). USPP/PAW SCF stays rejected until S2c. Mac-local evidence
+(debug-optimized test profile; dev08 gates pending):
+
+| Gate | Result |
+| --- | --- |
+| GridTransfer round trip on B_s (dft-basis, 3 cells x 4/6/8x) | bit-exact |
+| Adjoint, real-space quadrature form, naive DFT | max 5.8e-17 relative (gate 1e-14) |
+| SmoothDenseGMap np 1/2/3 vs serial (blocked vs strided layouts) | bit-identical |
+| Engine DualGrid through the distributed FFT, np 2/3 vs serial | bit-identical (restrict, prolong, round trip) |
+| Engine DualGrid adjoint / charge / round trip (skewed cell) | 1.2e-15 / 6.2e-16 / 7.7e-16 |
+| NC k path: explicit ecutrho = 4x vs absent (skewed, elongated) | bit-identical energies, density, eigenpairs |
+| NC 8x dual vs 4x (synthetic NLCC fixture, ecutwfc 3 Ry) | dE = -4.19e-6 Ha (skewed), +4.81e-6 Ha (elongated); converged, verification passed |
+| Threads 1 vs 2 (8x dual) | bit-identical |
+| Simulated P = 2 vs P = 1 (8x dual) | 2.4e-15 Ha |
+| Electronic driver FD / fixed spin: 4x explicit vs absent | bit-identical; 8x dF = 1.6e-7 / 7.7e-8 Ha; pooled P = 2 within 2.2e-15 Ha |
+| `validate` PF_ECUTRHO_BELOW_AUGMENTED (USPP header fixture) | at absent and 6x, not at 8x/12x |
+
+Not run on the Mac (owner instruction 2026-12-01: light compiling only):
+`scripts/check.sh full`, workspace tests, real Si, MPI builds; see the S2a
+report for the dev08 list.

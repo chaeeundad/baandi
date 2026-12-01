@@ -262,6 +262,9 @@ pub struct StartState {
     /// (`sum_I mu_I rho_atom,I`, design 7.5); `None` unless
     /// `ScfOptions::starting_magnetization` is set and the start is atomic.
     pub magnetization: Option<Vec<f64>>,
+    /// USPP-S2a dual density grid: the smooth (operator) field layer and the
+    /// smooth/dense transfer. `None` (single grid) keeps every legacy path.
+    pub dual: Option<Box<crate::refscf::dual_grid::DualGrid>>,
 }
 
 /// Owned NLCC inputs for PBE. The core coefficients are prepared once from
@@ -347,7 +350,15 @@ impl<K: Collective> dft_physics::gga::distributed::Fields<K> for StartFields {
     }
 }
 impl StartFields {
-    fn new<K: Collective>(dims: [usize; 3], comm: &K) -> Result<Self, ScfError> {
+    /// Grid dimensions of this field layer.
+    pub fn dims(&self) -> [usize; 3] {
+        self.dims
+    }
+    /// Owned real-space plane points of this rank.
+    pub fn plane_len(&self) -> usize {
+        self.fft.plane_points()
+    }
+    pub(crate) fn new<K: Collective>(dims: [usize; 3], comm: &K) -> Result<Self, ScfError> {
         let indices: Vec<_> = (0..dims[0])
             .flat_map(|i| (0..dims[1]).flat_map(move |j| (0..dims[2]).map(move |k| [i, j, k])))
             .collect();
@@ -576,6 +587,12 @@ fn start_inner<K: Collective>(
         options: o,
     } = input;
     validate_strain_grid(o)?;
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() && !fields_only {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the complex k path only in USPP-S2a (gamma_real off)",
+        ));
+    }
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
@@ -652,7 +669,7 @@ fn start_inner<K: Collective>(
     setup.record("validate_species", clock);
     let clock = Instant::now();
     let basis = o.basis(cell, [0.; 3], 1.)?;
-    let db = o.basis(cell, [0.; 3], 4.)?;
+    let db = o.density_sphere(cell)?;
     let grid = FftGridSpec::new(&basis, &db, o.grid_override)?;
 
     let half = HalfSphere::new(&basis, &grid).map_err(err)?;
@@ -1143,6 +1160,7 @@ fn start_inner<K: Collective>(
         solvation,
         embedding,
         magnetization,
+        dual: None,
     })
 }
 
@@ -2213,7 +2231,8 @@ fn start_kpoints_inner<K: Collective>(
         emb.validate_parameters()?;
     }
     let bases_clock = Instant::now();
-    let db = o.basis(cell, [0.; 3], 4.)?;
+    o.validate_density_cutoff()?;
+    let db = o.density_sphere(cell)?;
     // GK18: without a strain reference the k bases are first known by their
     // summaries (count, Miller extents, largest |k+G|^2: what the band check,
     // the grid, the pool decision and the radial tables need); a pooled rank
@@ -2269,6 +2288,44 @@ fn start_kpoints_inner<K: Collective>(
             dims[a] = dims[a].max(d[a]);
         }
     }
+    // USPP-S2a dual grid: the operators use the smooth 4x sphere and grid
+    // (union over k as for the dense grid); the field layer keeps `dims`.
+    let smooth = if o.dual_grid_active() {
+        let sdb = o.basis(cell, [0.; 3], 4.)?;
+        let mut sdims = FftGridSpec::new(&gamma, &sdb, o.smooth_grid_override)?.dims();
+        for (k, b) in bases.iter().enumerate() {
+            let d = match (b, &summaries) {
+                (Some(b), _) => FftGridSpec::new(b, &sdb, o.smooth_grid_override)?.dims(),
+                (None, Some(s)) => {
+                    FftGridSpec::dims_for_summary(&s[k], &sdb, o.smooth_grid_override, || {
+                        o.basis(cell, points[k].fractional, 1.)
+                    })?
+                }
+                (None, None) => unreachable!("bases built without summaries"),
+            };
+            for a in 0..3 {
+                sdims[a] = sdims[a].max(d[a]);
+            }
+        }
+        dft_basis::DualGridSpec::from_dims(
+            dft_physics::data::Hartree(4. * o.cutoff_hartree),
+            dft_physics::data::Hartree(o.density_cutoff()),
+            sdims,
+            dims,
+            false,
+        )
+        .map_err(|e| {
+            ScfError::InvalidInput(match e {
+                dft_basis::DualGridError::SmoothExceedsDense { .. } => {
+                    "basis.smooth_fft_grid must not exceed the dense FFT grid on any axis"
+                }
+                _ => "dual density grid: invalid cutoffs",
+            })
+        })?;
+        Some((sdb, sdims))
+    } else {
+        None
+    };
     let q_max = match &summaries {
         Some(s) => s
             .iter()
@@ -2323,6 +2380,16 @@ fn start_kpoints_inner<K: Collective>(
             .phases
             .entry("complex_k_bases_grids")
             .or_default() += if commons.is_empty() { bases_s } else { 0. };
+        if let Some((sdb, sdims)) = &smooth {
+            let clock = Instant::now();
+            common.dual = Some(Box::new(crate::refscf::dual_grid::DualGrid::new(
+                comm,
+                sdb,
+                &common.fields,
+                *sdims,
+            )?));
+            common.setup.record("dual_grid_transfer_plan", clock);
+        }
         commons.push(common);
     }
     let pool = crate::refscf::k_pool::KPool::decide(points, counts, comm, pools)?;
@@ -2340,8 +2407,9 @@ fn start_kpoints_inner<K: Collective>(
             .entry("complex_k_bases_grids")
             .or_default() += clock.elapsed().as_secs_f64();
     }
+    let op_db = smooth.as_ref().map_or(&db, |(sdb, _)| sdb);
     finish_kpoints(
-        input, points, comm, bases, q_max, &db, commons,
+        input, points, comm, bases, q_max, op_db, commons,
         // GK10B (fixed occupations) / GF1 (spin/FD): keep the start H X.
         true, pool,
     )
@@ -2590,7 +2658,31 @@ fn finish_kpoints<K: Collective>(
     let channels = commons.len();
     // Channels are built from identical inputs (GK1B share); the first one
     // carries the stage timers and the start H column count.
-    let dims = commons[0].grid.dims();
+    // USPP-S2a: with a dual grid `db` is the smooth sphere, the operators
+    // use the smooth grid and the start potentials are restricted to it.
+    let restricted = if commons[0].dual.is_some() {
+        let mut out = Vec::with_capacity(commons.len());
+        for c in commons.iter_mut() {
+            let StartState {
+                dual,
+                fields,
+                potential,
+                ..
+            } = c;
+            out.push(
+                dual.as_mut()
+                    .expect("every channel has the dual grid")
+                    .restrict(comm, fields, potential)?,
+            );
+        }
+        Some(out)
+    } else {
+        None
+    };
+    let (dims, field_axis) = match commons[0].dual.as_deref() {
+        Some(d) => (d.smooth_dims(), d.smooth_axis()),
+        None => (commons[0].grid.dims(), commons[0].fields.first_axis()),
+    };
     let bands = commons[0].orbitals.cols();
     let mut positions = vec![Vec::new(); input.potentials.len()];
     for a in input.atoms {
@@ -2641,12 +2733,13 @@ fn finish_kpoints<K: Collective>(
         .then(|| {
             commons
                 .iter()
-                .map(|c| {
+                .enumerate()
+                .map(|(i, c)| {
                     crate::refscf::k_pool::FullField::gather(
                         comm,
                         dims,
-                        c.fields.first_axis(),
-                        &c.potential,
+                        field_axis,
+                        restricted.as_ref().map_or(&c.potential, |r| &r[i]),
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()
@@ -2738,10 +2831,14 @@ fn finish_kpoints<K: Collective>(
                         dims,
                         comm.rank(),
                         comm.size(),
-                        channel.fields.first_axis(),
+                        field_axis,
                         op.first_axis(),
                     );
-                    planes.a_to_b(comm, &channel.potential, &mut potential)?;
+                    planes.a_to_b(
+                        comm,
+                        restricted.as_ref().map_or(&channel.potential, |r| &r[c]),
+                        &mut potential,
+                    )?;
                 }
                 op.set_owned_potential(&potential, 1).map_err(err)?;
                 ops.push(op);
@@ -2962,6 +3059,12 @@ pub fn start_kpoints_from_density<K: Collective>(
     let o = input.options;
     let cell = input.cell;
     dft_geometry::kpoints::validate(points).map_err(err)?;
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported by the fixed-density (NSCF, bands, DOS) start in USPP-S2a",
+        ));
+    }
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
@@ -3207,6 +3310,7 @@ pub fn start_kpoints_from_density<K: Collective>(
             ),
         },
         setup: Default::default(),
+        dual: None,
         basis,
         grid,
         half,

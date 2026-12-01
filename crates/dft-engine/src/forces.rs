@@ -1106,6 +1106,13 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
+    // USPP-S2a: the force and stress kernels assume one density grid; a dual
+    // (smooth/dense) grid run fails closed until its derivatives exist.
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "forces and stress are not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

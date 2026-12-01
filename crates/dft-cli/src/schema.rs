@@ -759,7 +759,12 @@ pub fn annotations() -> Vec<Key> {
         k("basis.kgrid", "count", "Monkhorst-Pack grid dimensions.").expr().rule("absent: explicit kpoints are used"),
         k("basis.kshift", "grid steps", "Grid shift per axis, each 0 or 0.5.").expr().req(&["basis.kgrid"]).d(json!([0.0, 0.0, 0.0])),
         k("basis.ktime_reversal", "-", "Reduce k points by time reversal (k ~ -k).").rule("true with kgrid, false with an explicit kpoints list"),
-        k("basis.fft_grid", "count", "Explicit FFT grid dimensions.").expr().rule("automatic from the cutoff (and symmetry when symmetry.mode = auto)"),
+        k("basis.fft_grid", "count", "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).").expr().rule("automatic from the density cutoff (and symmetry when symmetry.mode = auto)"),
+        k("basis.ecutrho_ry", "Ry", "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.")
+            .rule("absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry")
+            .note("USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path"),
+        k("basis.smooth_fft_grid", "count", "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.")
+            .rule("automatic from the 4 * ecutwfc_ry sphere"),
         // [xc]
         k("xc", "-", "Exchange-correlation functional."),
         k("xc.functional", "-", "Exchange-correlation functional; must match the pseudopotentials unless allow_functional_override."),

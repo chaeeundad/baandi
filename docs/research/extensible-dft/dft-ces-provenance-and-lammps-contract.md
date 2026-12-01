@@ -89,9 +89,12 @@ Reproducing Lim et al. (*JCTC* 2016) and Jang et al. (*JACS Au* 2025):
 | Electrostatic potential $\phi$ | `Ha/e` ($+1e$ probe) | — (converted inside Rust callback) | — | — |
 | Electron potential $V_{\mathrm{el}}$ | `Ha` ($-\phi + V_{\mathrm{Pauli}}$) | — | — | — |
 
-### 2.4 Double-Counting-Free Energy Ledger
-To avoid double counting the QM–MM interaction energy that appears both inside the embedded QM total energy ($E_{\mathrm{ces}}^{\mathrm{QM}}$) and inside LAMMPS's `fix_modify energy yes` potential energy ($\langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle$, which includes electrostatic, Pauli, induction, and QM–MM BJ dispersion terms):
-$$E_{\mathrm{MM}}^{\mathrm{pure}} = \langle E_{\mathrm{MM}}^{\mathrm{tot}}\rangle - \langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle,$$
+### 2.4 Double-Counting-Free Energy Ledger & Frame-Matched Sampling Contract
+To avoid double counting the QM–MM interaction energy that appears both inside the embedded QM total energy ($E_{\mathrm{ces}}^{\mathrm{QM}}$) and inside LAMMPS's `fix_modify energy yes` potential energy ($E_{\mathrm{grid}}^{\mathrm{MM}}$):
+- **Timestep-based production cadence**: With `fix external pf/callback 1 1`, LAMMPS invokes `FixExternal::setup()` at the starting timestep $t_0$ before advancing the integrator. BAANDI applies physical forces on setup callbacks but samples **only** completed production timesteps $t_k = t_0 + k \cdot \Delta_{\mathrm{sample}}$ ($t_k > t_0$, each eligible timestep counted once). If `average_steps < sample_interval`, zero samples are collected and BAANDI fails cleanly.
+- **Fail-closed `fix_modify <fix_id> energy yes` verification**: Before equilibration/production, BAANDI runs a zero-step (`run 0 pre yes post no`) energy-sensitivity probe confirming that `lammps_get_thermo("pe")` tracks `lammps_fix_external_set_energy_global` with unit slope (`+100.0`). Incompatible scripts (`fix_modify <fix_id> energy no` or omitted `energy yes`) are rejected before any subtraction occurs.
+- **Exact same-frame averaging**: Each sampling interval executes as a continuous Verlet chunk (`pre no post no` after chunk 1) so LAMMPS tallies `pe(t_k)` after `fix_external_set_energy_global` and `final_integrate` complete on frame $t_k$. Total MM potential energy $\langle E_{\mathrm{MM}}^{\mathrm{tot}}\rangle$, external coupling energy $\langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle$, QM–MM BJ dispersion $\langle E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}\rangle$, and MM charge/species densities are therefore averaged over the **exact same frame set** $\{t_1, \dots, t_M\}$:
+$$E_{\mathrm{MM}}^{\mathrm{pure}} = \frac{1}{M}\sum_{k=1}^M \left(E_{\mathrm{MM}}^{\mathrm{tot}}(t_k) - E_{\mathrm{grid}}^{\mathrm{MM}}(t_k)\right) = \langle E_{\mathrm{MM}}^{\mathrm{tot}}\rangle - \langle E_{\mathrm{grid}}^{\mathrm{MM}}\rangle,$$
 $$E_{\mathrm{tot}}^{\mathrm{CES}} = E_{\mathrm{QM}}^{\mathrm{internal}} + E_{\mathrm{ces}}^{\mathrm{QM}} + E_{\mathrm{MM}}^{\mathrm{pure}} + E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}} = E_{\mathrm{QM}}^{\mathrm{emb}} + E_{\mathrm{MM}}^{\mathrm{pure}} + E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}.$$
 
 ### 2.5 Surface & Solvent Extensions (Full DFT-CES2 Feature Parity in Pure Rust)
@@ -140,27 +143,27 @@ $$^*\mathrm{H}_2\mathrm{O}/\mathrm{MgO}(001) \longrightarrow (^*\mathrm{OH} + ^*
 - **MM subsystem**: Unmodified upstream LAMMPS **`stable_30Sep2026_update1`** (`liblammps.dylib`, `version = 2026-09-30`, `mpi_mode = serial`, loaded via Tier 4 BAANDI managed cache, `otool -L` verified zero third-party deps), `3×3×1` lateral supercell (`12.636 × 12.636 × 15.0 Å`, `supercell_factor = 9`) containing **27 explicit rigid TIP4P/2005 water molecules** (`lj/cut/tip4p/long`, `pppm/tip4p 1e-4`, `kspace_modify slab 3.0`, SHAKE, NVT 300 K, `1000` equil + `2000` avg steps, `sample_interval = 5`, `400` samples/iter).
 - **Coupling controls**: `[md.lammps.tip4p]` M-site variational forces, `[ces.dipole_correction]` (`axis = 2`, `position_frac = 0.92`, `z = 13.8 Å`), `charge_smearing_bohr = 0.5`, `mixing_beta = 0.7`, `energy_tol_ha = 2e-4`, `density_tol = 2e-2`; DFT-CES2 additionally enables 2nd-order induction, Pauli repulsion (`O`, `H`), and 6 `(Mg/O/H × MM O/H)` `[[ces.bj_dispersion]]` pairs.
 
-### Measured Results (4/4 Outer Loops Converged)
+### Measured Results (4/4 Outer Loops Converged; Frame-Matched Timesteps `[1105..3100]`, 400 Samples/Iter)
 
-| Method | State | Outer Iters | Converged | Final $\|\Delta E_{\mathrm{QM,int}}\|$ (Ha) | $E_{\mathrm{QM}}^{\mathrm{emb}}$ (Ha) | $E_{\mathrm{ces}}^{\mathrm{QM}}$ (Ha) | $E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}$ (Ha) | Wall Time |
-|---|---|---:|:---:|---:|---:|---:|---:|---:|
-| **Vacuum PBE** | `*H2O` | — | yes | — | `-321.623638` | `0.000000` | `0.000000` | `4.3 s` |
-| **Vacuum PBE** | `*OH + *H` | — | yes | — | `-321.580219` | `0.000000` | `0.000000` | `3.8 s` |
-| **DFT-CES** (`liblammps` `2026-09-30`) | `*H2O` | 6 | **yes** | `1.73e-4` | `-321.651522` | `-0.033533` | `0.000000` | `34.2 s` |
-| **DFT-CES** (`liblammps` `2026-09-30`) | `*OH + *H` | 4 | **yes** | `2.41e-6` | `-321.611480` | `-0.034313` | `0.000000` | `20.9 s` |
-| **DFT-CES2** (`liblammps` `2026-09-30`) | `*H2O` | 5 | **yes** | `7.71e-5` | `-321.616562` | `+0.006347` | `-0.050337` | `27.7 s` |
-| **DFT-CES2** (`liblammps` `2026-09-30`) | `*OH + *H` | 3 | **yes** | `1.85e-7` | `-321.591996` | `-0.012136` | `-0.035710` | `15.5 s` |
+| Method | State | Outer Iters | Converged | Final $\|\Delta E_{\mathrm{QM,int}}\|$ (Ha) | $E_{\mathrm{QM}}^{\mathrm{emb}}$ (Ha) | $E_{\mathrm{ces}}^{\mathrm{QM}}$ (Ha) | $E_{\mathrm{MM}}^{\mathrm{pure}}$ (Ha) | $E_{\mathrm{disp}}^{\mathrm{QM\text{-}MM}}$ (Ha) | $E_{\mathrm{tot}}^{\mathrm{CES}}$ (Ha) | Wall Time |
+|---|---|---:|:---:|---:|---:|---:|---:|---:|---:|---:|
+| **Vacuum PBE** | `*H2O` | — | yes | — | `-321.623638` | `0.000000` | — | `0.000000` | `-321.623638` | `9.5 s` |
+| **Vacuum PBE** | `*OH + *H` | — | yes | — | `-321.580219` | `0.000000` | — | `0.000000` | `-321.580219` | `8.9 s` |
+| **DFT-CES** (`liblammps` `2026-09-30`) | `*H2O` | 6 | **yes** | `1.70e-4` | `-321.650819` | `-0.032833` | `-0.360006` | `0.000000` | `-322.010825` | `63.1 s` |
+| **DFT-CES** (`liblammps` `2026-09-30`) | `*OH + *H` | 5 | **yes** | `1.66e-4` | `-321.612546` | `-0.035588` | `-0.372507` | `0.000000` | `-321.985053` | `36.6 s` |
+| **DFT-CES2** (`liblammps` `2026-09-30`) | `*H2O` | 4 | **yes** | `3.78e-5` | `-321.616080` | `+0.006905` | `-0.392169` | `-0.049394` | `-322.057642` | `23.6 s` |
+| **DFT-CES2** (`liblammps` `2026-09-30`) | `*OH + *H` | 3 | **yes** | `3.05e-5` | `-321.591250` | `-0.011378` | `-0.394462` | `-0.036199` | `-322.021911` | `18.3 s` |
 
 ### Reaction Energy Summary ($\Delta E_{\mathrm{rxn}} = E(^*\mathrm{OH}+^*\mathrm{H}) - E(^*\mathrm{H}_2\mathrm{O})$)
 
-| Environment | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (Ha) | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (eV) | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (kcal/mol) | Solvation Shift vs Vacuum (kcal/mol) | Interfacial Solvent Dipole Flip (`*H2O` → `*OH+*H`) |
-|---|---:|---:|---:|---:|---|
-| **Vacuum PBE** | `+0.043419` | `+1.181` | `+27.25` | `0.00` (ref) | — |
-| **DFT-CES** (Elec + TIP4P + `dipc2`) | `+0.040043` | `+1.090` | `+25.13` | **`-2.12`** | `+329.0` → `-111.5` |
-| **DFT-CES2** (+ Induction + Pauli + BJ disp) | `+0.024566` | `+0.668` | `+15.42` | **`-11.83`** | `+253.6` → `-412.2` |
+| Environment | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (kcal/mol) | $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (eV) | QM-emb Shift vs Vacuum | $\Delta E_{\mathrm{rxn}}^{\mathrm{total}}$ (kcal/mol) | Total Shift vs Vacuum | Interfacial Solvent Dipole Flip (`*H2O` → `*OH+*H`) |
+|---|---:|---:|---:|---:|---:|---|
+| **Vacuum PBE** | `+27.25` | `+1.181` | `0.00` (ref) | `+27.25` | `0.00` (ref) | — |
+| **DFT-CES** (Elec + TIP4P + `dipc2`) | `+24.02` | `+1.041` | **`-3.23 kcal/mol`** | `+16.17` | **`-11.07 kcal/mol`** | `+282.6` → `-108.3` |
+| **DFT-CES2** (+ Induction + Pauli + BJ disp) | `+15.58` | `+0.676` | **`-11.66 kcal/mol`** | `+22.42` | **`-4.82 kcal/mol`** | `+301.8` → `-405.2` |
 
 **Physical verification observations**:
-- Both DFT-CES and DFT-CES2 capture the polar-solvent stabilization of the dissociated `*OH + *H` surface ion pair relative to molecular `*H2O` on flat `MgO(001)`, accompanied by a clear sign flip in the raw interfacial water slab dipole (`+254..+329` for `*H2O` vs `-112..-412` for `*OH + *H`, cleanly cancelled in periodic DFT by `dipc2`).
-- In DFT-CES2, Pauli repulsion shifts $E_{\mathrm{ces}}^{\mathrm{QM}}$ upward relative to pure-electrostatic DFT-CES (`-0.0335 Ha` → `+0.0063 Ha` for `*H2O`), preventing unphysical QM density spill-out, while Becke–Johnson dispersion (`-0.0503 Ha` for `*H2O`, `-0.0357 Ha` for `*OH + *H`) restores short-range dispersion binding.
-- Because `e_mm_total_ha` is queried from LAMMPS's instantaneous final-step `pe` thermo value (carrying thermal bath fluctuations of the 27-water solvent at 300 K), reaction thermodynamics on the QM surface are compared via $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ (with full MM free-energy differences obtained via FEP/TI in production studies, matching the published DFT-CES / DFT-CES2 methodology).
+- Both DFT-CES and DFT-CES2 capture polar-solvent stabilization of the dissociated `*OH + *H` surface ion pair relative to molecular `*H2O` on flat `MgO(001)` in **both** $\Delta E_{\mathrm{rxn}}^{\mathrm{QM\text{-}emb}}$ and frame-matched $\Delta E_{\mathrm{rxn}}^{\mathrm{total}}$, accompanied by a clear sign flip in the raw interfacial water slab dipole (`+283..+302` for `*H2O` vs `-108..-405` for `*OH + *H`, cleanly cancelled in periodic DFT by `dipc2`).
+- In DFT-CES2, Pauli repulsion shifts $E_{\mathrm{ces}}^{\mathrm{QM}}$ upward relative to pure-electrostatic DFT-CES (`-0.0328 Ha` → `+0.0069 Ha` for `*H2O`), preventing unphysical QM density spill-out, while Becke–Johnson dispersion (`-0.0494 Ha` for `*H2O`, `-0.0362 Ha` for `*OH + *H`) restores short-range dispersion binding.
+- Frame-matched averaging of $E_{\mathrm{MM}}^{\mathrm{pure}} = \langle\mathrm{PE}(t) - E_{\mathrm{grid}}(t)\rangle$ across the exact 400 sampled timesteps `[1105..3100]` eliminates single-snapshot thermal variance (verified independently against LAMMPS's `epair + emol` thermo log to `< 10^{-9}` kcal/mol in a dedicated 2-frame `[102, 104]` confirmation on unmodified serial `liblammps 2026-09-30`).
 - Interactive visual verification page: [`artifacts/dft-ces-surface-reaction-visualizer.html`](../../../artifacts/dft-ces-surface-reaction-visualizer.html).

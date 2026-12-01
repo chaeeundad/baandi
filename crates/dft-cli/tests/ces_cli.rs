@@ -52,6 +52,7 @@ typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
 
 typedef struct {{
     int nlocal;
+    int64_t step;
     double x[2][3];
     double f[2][3];
     double *x_ptrs[2];
@@ -70,6 +71,7 @@ void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
     (void)argc; (void)argv; (void)comm;
     MockLmp *m = (MockLmp *)calloc(1, sizeof(MockLmp));
     m->nlocal = 2;
+    m->step = 0;
     /* Two neutral-pair solvent sites in Angstrom inside the 6 Bohr (~3.175 A) cell */
     m->x[0][0] = 0.50; m->x[0][1] = 0.50; m->x[0][2] = 0.50;
     m->x[1][0] = 0.95; m->x[1][1] = 0.55; m->x[1][2] = 0.50;
@@ -88,10 +90,15 @@ const char *lammps_command(void *handle, const char *cmd) {{
     MockLmp *m = (MockLmp *)handle;
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
         int32_t ids[2] = {{1, 2}};
+        if (!pre_no && m->cb) {{
+            m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+        }}
         for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
             if (m->cb) {{
-                m->cb(m->cb_ptr, (int64_t)s, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+                m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
             }}
         }}
     }}
@@ -102,6 +109,7 @@ void lammps_commands_string(void *handle, const char *str) {{ (void)handle; (voi
 
 double lammps_get_thermo(void *handle, const char *name) {{
     MockLmp *m = (MockLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
     if (strcmp(name, "pe") == 0) return m->base_pe + m->ext_energy;
     return 0.0;
 }}
@@ -432,6 +440,7 @@ typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
 
 typedef struct {{
     int nlocal;
+    int64_t step;
     double x[3][3];
     double f[3][3];
     double *x_ptrs[3];
@@ -455,6 +464,7 @@ void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
     (void)argc; (void)argv; (void)comm;
     MockTip4pLmp *m = (MockTip4pLmp *)calloc(1, sizeof(MockTip4pLmp));
     m->nlocal = 3;
+    m->step = 0;
     /* One rigid TIP4P/2005 water molecule in Angstrom inside the 6 Bohr (~3.175 A) cell */
     m->x[0][0] = 0.90; m->x[0][1] = 0.90; m->x[0][2] = 0.60;
     m->x[1][0] = 1.65695; m->x[1][1] = 0.90; m->x[1][2] = 1.18588;
@@ -476,10 +486,15 @@ const char *lammps_command(void *handle, const char *cmd) {{
     MockTip4pLmp *m = (MockTip4pLmp *)handle;
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
         int32_t ids[3] = {{1, 2, 3}};
+        if (!pre_no && m->cb) {{
+            m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+        }}
         for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
             if (m->cb) {{
-                m->cb(m->cb_ptr, (int64_t)s, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+                m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
             }}
         }}
     }}
@@ -490,6 +505,7 @@ void lammps_commands_string(void *handle, const char *str) {{ (void)handle; (voi
 
 double lammps_get_thermo(void *handle, const char *name) {{
     MockTip4pLmp *m = (MockTip4pLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
     if (strcmp(name, "pe") == 0) return m->base_pe + m->ext_energy;
     return 0.0;
 }}
@@ -672,6 +688,429 @@ shift_cutoff = true
     assert!(hist[0]["raw_slab_dipole"].as_f64().unwrap().is_finite());
     assert_eq!(hist[0]["qm_relaxed"], false);
     assert_eq!(hist[1]["qm_relaxed"], true);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn compile_mock_lammps_realistic_cadence(
+    out_path: &Path,
+    start_step: i64,
+    energy_yes: i32,
+    trace_path: &Path,
+) {
+    let c_path = out_path.with_extension("c");
+    let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
+    let src = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int nlocal;
+    int64_t step;
+    int energy_yes;
+    double x[2][3];
+    double f[2][3];
+    double *x_ptrs[2];
+    double *f_ptrs[2];
+    double q[2];
+    int types[2];
+    double ext_energy;
+    double tallied_pe;
+    int has_tallied_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockCadenceLmp;
+
+static double mm_only_pe(int64_t step) {{
+    double d = (double)(step - {start_step});
+    return -10.0 - 3.0 * d - 0.5 * d * d;
+}}
+
+static void update_coords(MockCadenceLmp *m) {{
+    double d = (double)(m->step - {start_step});
+    /* Move both atoms cleanly at every timestep inside the 6 Bohr (~3.175 A) cell */
+    m->x[0][0] = 0.45 + 0.14 * d; m->x[0][1] = 0.60 + 0.05 * d; m->x[0][2] = 0.70;
+    m->x[1][0] = 1.15 + 0.14 * d; m->x[1][1] = 0.80 + 0.05 * d; m->x[1][2] = 0.90;
+}}
+
+static void invoke_and_tally(MockCadenceLmp *m, const char *phase) {{
+    int32_t ids[2] = {{1, 2}};
+    update_coords(m);
+    m->has_tallied_pe = 0;
+    m->f[0][0] = m->f[0][1] = m->f[0][2] = 0.0;
+    m->f[1][0] = m->f[1][1] = m->f[1][2] = 0.0;
+    if (m->cb) {{
+        m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+    }}
+    m->tallied_pe = mm_only_pe(m->step) + (m->energy_yes ? m->ext_energy : 0.0);
+    m->has_tallied_pe = 1;
+    FILE *fp = fopen("{trace_escaped}", "a");
+    if (fp) {{
+        fprintf(fp, "%s %lld %.12f %.12f %.12f %.12f\n",
+            phase, (long long)m->step, m->x[0][0], m->f[0][0], m->ext_energy, m->tallied_pe);
+        fclose(fp);
+    }}
+}}
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    if (strcmp(keyword, "tagint") == 0) return 4;
+    return -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    MockCadenceLmp *m = (MockCadenceLmp *)calloc(1, sizeof(MockCadenceLmp));
+    m->nlocal = 2;
+    m->step = {start_step};
+    m->energy_yes = {energy_yes};
+    m->x_ptrs[0] = m->x[0]; m->x_ptrs[1] = m->x[1];
+    m->f_ptrs[0] = m->f[0]; m->f_ptrs[1] = m->f[1];
+    m->q[0] = -0.45; m->q[1] = 0.45;
+    m->types[0] = 1; m->types[1] = 2;
+    update_coords(m);
+    m->tallied_pe = mm_only_pe(m->step);
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{ free(handle); }}
+int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockCadenceLmp *m = (MockCadenceLmp *)handle;
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        if (!pre_no) {{
+            /* Real LAMMPS FixExternal::setup() invokes callback at current step before advancing */
+            invoke_and_tally(m, "setup");
+        }}
+        for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
+            invoke_and_tally(m, "step");
+        }}
+    }}
+    return NULL;
+}}
+
+void lammps_commands_string(void *handle, const char *str) {{ (void)handle; (void)str; }}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockCadenceLmp *m = (MockCadenceLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return m->tallied_pe;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockCadenceLmp *m = (MockCadenceLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockCadenceLmp *m = (MockCadenceLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    MockCadenceLmp *m = (MockCadenceLmp *)handle;
+    m->ext_energy = eng;
+    /* Note: in real LAMMPS, pe is only tallied AFTER post_force returns (not inside callback) */
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(out_path)
+        .arg(&c_path)
+        .status()
+        .expect("invoke system C compiler `cc`");
+    assert!(
+        status.success(),
+        "cc failed to compile cadence mock liblammps"
+    );
+}
+
+#[test]
+fn baandi_ces_samples_by_md_timestep_and_averages_frame_matched_pe() {
+    let root = temp_dir("timestep_cadence_pe");
+    let proj = root.join("job");
+    fs::create_dir_all(&proj).unwrap();
+    write_synthetic_upf(&proj);
+
+    let ext = shared_lib_ext();
+    let trace_ok = root.join("trace_ok.txt");
+    let lib_ok = proj.join(format!("libmock_cadence_ok.{ext}"));
+    compile_mock_lammps_realistic_cadence(&lib_ok, 100, 1, &trace_ok);
+
+    // Case 1: start_step = 100, average_steps = 4, sample_interval = 2 -> exact samples [102, 104]
+    let input_ok = proj.join("input_ok.toml");
+    fs::write(
+        &input_ok,
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "libmock_cadence_ok.{ext}"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 4
+sample_interval = 2"#
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 1
+energy_tol_ha = 1e-4
+density_tol = 1e-3"#,
+        ),
+    )
+    .unwrap();
+
+    let out_ok = root.join("out_ok");
+    let run_ok = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_ok)
+        .arg("--output-dir")
+        .arg(&out_ok)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        run_ok.status.success(),
+        "baandi ces cadence case failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&run_ok.stdout),
+        String::from_utf8_lossy(&run_ok.stderr)
+    );
+
+    let res: Value =
+        serde_json::from_str(&fs::read_to_string(out_ok.join("results.json")).unwrap()).unwrap();
+    let hist0 = &res["history"][0];
+    assert_eq!(hist0["md_samples"], 2);
+    let sampled_steps: Vec<i64> = hist0["sampled_timesteps"]
+        .as_array()
+        .expect("history[0].sampled_timesteps must be recorded")
+        .iter()
+        .map(|v| v.as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        sampled_steps,
+        vec![102, 104],
+        "must sample completed production timesteps [102, 104], not setup-shifted [101, 103]"
+    );
+
+    // Parse mock trace to obtain the exact coupling energies at steps 102 and 104 and verify setup force.
+    let trace_text = fs::read_to_string(&trace_ok).unwrap();
+    let mut setup_seen_at_100 = false;
+    let mut ext_by_step = std::collections::BTreeMap::<i64, f64>::new();
+    let mut pe_by_step = std::collections::BTreeMap::<i64, f64>::new();
+    for line in trace_text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() == 6 {
+            let phase = parts[0];
+            let step: i64 = parts[1].parse().unwrap();
+            let fx: f64 = parts[3].parse().unwrap();
+            let ext_e: f64 = parts[4].parse().unwrap();
+            let pe: f64 = parts[5].parse().unwrap();
+            if phase == "setup" && step == 100 && fx.abs() > 0.0 {
+                setup_seen_at_100 = true;
+            }
+            if phase == "step" {
+                ext_by_step.insert(step, ext_e);
+                pe_by_step.insert(step, pe);
+            }
+        }
+    }
+    assert!(
+        setup_seen_at_100,
+        "setup callback at step 100 must still apply physical forces"
+    );
+
+    const KCAL_TO_HA: f64 = 1.0 / 627.5094740631;
+    // Independently known MM-only PE: mm_only_pe(102) = -18.0, mm_only_pe(104) = -30.0 -> mean = -24.0 kcal/mol
+    let expected_mm_pure_ha = -24.0 * KCAL_TO_HA;
+    let expected_grid_ha = 0.5 * (ext_by_step[&102] + ext_by_step[&104]) * KCAL_TO_HA;
+    let expected_total_ha = 0.5 * (pe_by_step[&102] + pe_by_step[&104]) * KCAL_TO_HA;
+
+    let fe = &res["final_energies"];
+    let got_pure = fe["e_mm_pure_ha"].as_f64().unwrap();
+    let got_grid = fe["e_mm_grid_ha"].as_f64().unwrap();
+    let got_tot = fe["e_mm_total_ha"].as_f64().unwrap();
+    assert!(
+        (got_pure - expected_mm_pure_ha).abs() < 1e-11,
+        "e_mm_pure_ha mismatch: got {got_pure}, expected {expected_mm_pure_ha}"
+    );
+    assert!(
+        (got_grid - expected_grid_ha).abs() < 1e-11,
+        "e_mm_grid_ha mismatch: got {got_grid}, expected {expected_grid_ha}"
+    );
+    assert!(
+        (got_tot - expected_total_ha).abs() < 1e-11,
+        "e_mm_total_ha mismatch: got {got_tot}, expected {expected_total_ha}"
+    );
+
+    // Verify deposited rho_mm.cube matches exact CIC average of frames 102 and 104 (not 101 and 103).
+    let cube_text = fs::read_to_string(out_ok.join("iter_00/mm/rho_mm.cube")).unwrap();
+    let mut lines = cube_text.lines();
+    let _c1 = lines.next().unwrap();
+    let _c2 = lines.next().unwrap();
+    let nat: usize = lines
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<isize>()
+        .unwrap()
+        .unsigned_abs();
+    for _ in 0..(3 + nat) {
+        lines.next().unwrap();
+    }
+    let got_rho: Vec<f64> = lines
+        .flat_map(|l| l.split_whitespace())
+        .map(|s| s.parse::<f64>().unwrap())
+        .collect();
+    let cell = dft_geometry::Cell::from_user_rows_bohr([
+        [6.0, 0.0, 0.0],
+        [0.0, 6.0, 0.0],
+        [0.0, 0.0, 6.0],
+    ])
+    .unwrap();
+    const ANG_TO_BOHR: f64 = 1.0 / 0.529177210903;
+    let mut expected_rho = vec![0.0_f64; 12 * 12 * 12];
+    for &step in &[102_i64, 104_i64] {
+        let d = (step - 100) as f64;
+        let pos_frac = [
+            cell.cartesian_bohr_to_fractional([
+                (0.45 + 0.14 * d) * ANG_TO_BOHR,
+                (0.60 + 0.05 * d) * ANG_TO_BOHR,
+                0.70 * ANG_TO_BOHR,
+            ]),
+            cell.cartesian_bohr_to_fractional([
+                (1.15 + 0.14 * d) * ANG_TO_BOHR,
+                (0.80 + 0.05 * d) * ANG_TO_BOHR,
+                0.90 * ANG_TO_BOHR,
+            ]),
+        ];
+        let frame_rho = dft_physics::ces::deposit_charges_cic(
+            &pos_frac,
+            &[-0.45, 0.45],
+            [12, 12, 12],
+            &cell,
+            1,
+        )
+        .unwrap();
+        for (dst, src) in expected_rho.iter_mut().zip(frame_rho.iter()) {
+            *dst += 0.5 * src;
+        }
+    }
+    let max_rho_diff = got_rho
+        .iter()
+        .zip(expected_rho.iter())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        max_rho_diff < 1e-6,
+        "rho_mm.cube must match exact [102, 104] CIC mean (max diff = {max_rho_diff:.3e})"
+    );
+
+    // Case 2: 1 step with sample_interval = 2 must collect 0 samples and fail cleanly.
+    let input_zero = proj.join("input_zero.toml");
+    fs::write(
+        &input_zero,
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "libmock_cadence_ok.{ext}"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 1
+sample_interval = 2"#
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 1"#,
+        ),
+    )
+    .unwrap();
+    let run_zero = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_zero)
+        .arg("--output-dir")
+        .arg(root.join("out_zero"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !run_zero.status.success(),
+        "average_steps=1 with sample_interval=2 must fail with 0 samples"
+    );
+    let zero_stderr = String::from_utf8_lossy(&run_zero.stderr);
+    assert!(
+        zero_stderr.contains("0 samples"),
+        "expected 0 samples error, got:\n{zero_stderr}"
+    );
+
+    // Case 3: incompatible `fix_modify <id> energy no` must be rejected cleanly.
+    let trace_no = root.join("trace_no.txt");
+    let lib_no = proj.join(format!("libmock_cadence_no_energy.{ext}"));
+    compile_mock_lammps_realistic_cadence(&lib_no, 100, 0, &trace_no);
+    let input_no = proj.join("input_no_energy.toml");
+    fs::write(
+        &input_no,
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "libmock_cadence_no_energy.{ext}"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 4
+sample_interval = 2"#
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 1"#,
+        ),
+    )
+    .unwrap();
+    let run_no = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_no)
+        .arg("--output-dir")
+        .arg(root.join("out_no_energy"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !run_no.status.success(),
+        "fix_modify energy no must be rejected"
+    );
+    let no_stderr = String::from_utf8_lossy(&run_no.stderr);
+    assert!(
+        no_stderr.contains("energy yes"),
+        "expected actionable fix_modify energy yes error, got:\n{no_stderr}"
+    );
 
     let _ = fs::remove_dir_all(&root);
 }

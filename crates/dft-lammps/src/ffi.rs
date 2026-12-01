@@ -424,13 +424,34 @@ impl LammpsSession {
 
     /// Register `fix external pf/callback` handler, execute `run <steps>`, and clear the callback.
     ///
-    /// `callback` receives `(timestep, positions, charges, types, forces_out)` in LAMMPS native
-    /// units and returns the scalar external energy (in LAMMPS energy units) to report via
+    /// `callback` receives `(timestep, ids, positions, charges, types, forces_out)` in LAMMPS
+    /// native units and returns the scalar external energy (in LAMMPS energy units) to report via
     /// `lammps_fix_external_set_energy_global`.
     pub fn run_with_external_callback<F>(
         &mut self,
         fix_id: &str,
         steps: u64,
+        callback: F,
+    ) -> Result<(), LammpsError>
+    where
+        F: FnMut(StepCallbackView<'_>) -> f64,
+    {
+        self.run_with_external_callback_options(fix_id, steps, true, true, callback)
+    }
+
+    /// Register `fix external pf/callback` handler, execute `run <steps> pre <pre> post <post>`,
+    /// and clear the callback before returning.
+    ///
+    /// Setting `pre = false, post = false` across consecutive sampling chunks advances a single
+    /// continuous Verlet trajectory without re-invoking `FixExternal::setup()`, while allowing
+    /// the caller to read frame-tallied `pe` (including `fix_modify <fix_id> energy yes`)
+    /// immediately after each eligible production timestep finishes.
+    pub fn run_with_external_callback_options<F>(
+        &mut self,
+        fix_id: &str,
+        steps: u64,
+        pre: bool,
+        post: bool,
         mut callback: F,
     ) -> Result<(), LammpsError>
     where
@@ -614,7 +635,14 @@ impl LammpsSession {
                 (&mut state as *mut TrampolineState<'_, F>).cast::<c_void>(),
             );
         }
-        let run_res = self.command(&format!("run {steps}"));
+        let pre_str = if pre { "yes" } else { "no" };
+        let post_str = if post { "yes" } else { "no" };
+        let run_cmd = if pre && post {
+            format!("run {steps}")
+        } else {
+            format!("run {steps} pre {pre_str} post {post_str}")
+        };
+        let run_res = self.command(&run_cmd);
         // SAFETY: Always clear the callback before `state` drops off the stack.
         unsafe {
             (self.api.set_fix_external_callback)(
@@ -627,6 +655,46 @@ impl LammpsSession {
         run_res?;
         if let Some(err) = state.error {
             return Err(LammpsError::Runtime(err));
+        }
+        Ok(())
+    }
+
+    /// Verify at zero MD step advance (`run 0 pre yes post no`) that `lammps_get_thermo("pe")`
+    /// includes the external energy reported via `lammps_fix_external_set_energy_global(fix_id, E)`.
+    ///
+    /// Rejects incompatible LAMMPS scripts (for example `fix_modify <fix_id> energy no` or missing
+    /// `fix_modify <fix_id> energy yes`) before any double-counting-free PE subtraction occurs.
+    pub fn verify_fix_external_energy_included<F>(
+        &mut self,
+        fix_id: &str,
+        mut eval_callback: F,
+    ) -> Result<(), LammpsError>
+    where
+        F: FnMut(StepCallbackView<'_>) -> f64,
+    {
+        const PROBE_DELTA: f64 = 100.0;
+        // Pass 1: settle any initial setup constraints (e.g., SHAKE after minimize) at bias 0.
+        self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
+            eval_callback(view)
+        })?;
+        // Pass 2: offset scalar external energy by +PROBE_DELTA with identical forces.
+        self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
+            eval_callback(view) + PROBE_DELTA
+        })?;
+        let pe_hi = self.get_thermo("pe")?;
+        // Pass 3: restore bias 0 and verify thermo `pe` tracks the exact external energy delta.
+        self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
+            eval_callback(view)
+        })?;
+        let pe_lo = self.get_thermo("pe")?;
+        let observed = pe_hi - pe_lo;
+        if !observed.is_finite() || (observed - PROBE_DELTA).abs() > 1.0e-2 {
+            return Err(LammpsError::Runtime(format!(
+                "LAMMPS fix '{fix_id}' energy is not tallied in thermo 'pe' \
+                 (expected delta +{PROBE_DELTA:.1}, observed {observed:.6}); \
+                 ensure your LAMMPS input script sets `fix_modify {fix_id} energy yes` \
+                 and does not exclude fix energies from 'pe'"
+            )));
         }
         Ok(())
     }

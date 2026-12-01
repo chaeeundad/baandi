@@ -258,6 +258,7 @@ struct MdSampleOutput {
     f_disp_qm_ha_bohr: Vec<[f64; 3]>,
     raw_slab_dipole: Option<f64>,
     samples_collected: usize,
+    sampled_timesteps: Vec<i64>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -537,21 +538,104 @@ fn run_lammps_md_step(
         total_u_ha
     };
 
+    // Phase 0: Fail-closed verification that `fix_modify <fix_id> energy yes` is active so
+    // `pe(t) - E_grid(t)` subtracts the exact external energy tallied into `pe(t)`.
+    session.verify_fix_external_energy_included(&lmp_cfg.fix_id, |mut view| {
+        evaluate_step(&mut view, false, &mut accum) * ha_to_e
+    })?;
+
     // Phase 1: Equilibration (forces applied, grids NOT accumulated).
     if lmp_cfg.equil_steps > 0 {
-        session.run_with_external_callback(&lmp_cfg.fix_id, lmp_cfg.equil_steps, |mut view| {
-            evaluate_step(&mut view, false, &mut accum) * ha_to_e
-        })?;
+        session.run_with_external_callback_options(
+            &lmp_cfg.fix_id,
+            lmp_cfg.equil_steps,
+            true,
+            false,
+            |mut view| evaluate_step(&mut view, false, &mut accum) * ha_to_e,
+        )?;
     }
 
-    // Phase 2: Production averaging.
-    let mut step_counter = 0_u64;
+    // Phase 2: Production averaging strictly keyed by completed MD timestep relative to
+    // `prod_start_step`. Setup callbacks (`timestep == prod_start_step`) still apply physical
+    // forces but are never counted as production samples. Each eligible sample frame runs to
+    // completion so LAMMPS tallies `pe(t)` (including `fix_external_set_energy_global`) before
+    // Rust reads `pe(t)` for that exact frame.
+    let prod_start_step = session.get_thermo("step")?.round() as i64;
     let sample_every = lmp_cfg.sample_interval;
-    session.run_with_external_callback(&lmp_cfg.fix_id, lmp_cfg.average_steps, |mut view| {
-        step_counter += 1;
-        let do_sample = step_counter.is_multiple_of(sample_every);
-        evaluate_step(&mut view, do_sample, &mut accum) * ha_to_e
-    })?;
+    let num_chunks = lmp_cfg.average_steps / sample_every;
+    let remainder = lmp_cfg.average_steps % sample_every;
+
+    let mut last_sampled_step: Option<i64> = None;
+    let mut sampled_timesteps: Vec<i64> = Vec::with_capacity(num_chunks as usize);
+    let mut sum_e_mm_total_ha = 0.0_f64;
+
+    for chunk_idx in 0..num_chunks {
+        let target_step = prod_start_step + ((chunk_idx + 1) * sample_every) as i64;
+        let use_pre = chunk_idx == 0;
+        let mut frame_sampled_u_ha: Option<(i64, f64)> = None;
+
+        session.run_with_external_callback_options(
+            &lmp_cfg.fix_id,
+            sample_every,
+            use_pre,
+            false,
+            |mut view| {
+                let is_eligible = view.timestep > prod_start_step
+                    && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
+                    && last_sampled_step != Some(view.timestep);
+                let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
+                if is_eligible {
+                    last_sampled_step = Some(view.timestep);
+                    sampled_timesteps.push(view.timestep);
+                    frame_sampled_u_ha = Some((view.timestep, u_ha));
+                }
+                u_ha * ha_to_e
+            },
+        )?;
+
+        let current_step = session.get_thermo("step")?.round() as i64;
+        if current_step != target_step {
+            return Err(format!(
+                "LAMMPS production chunk ended at timestep {current_step}, expected {target_step}"
+            )
+            .into());
+        }
+        let (sampled_step, _frame_u_ha) = frame_sampled_u_ha.ok_or_else(|| {
+            format!(
+                "LAMMPS did not invoke fix '{}' callback at eligible production timestep {target_step}",
+                lmp_cfg.fix_id
+            )
+        })?;
+        if sampled_step != current_step {
+            return Err(format!(
+                "LAMMPS callback sampled timestep {sampled_step} does not match tallied thermo timestep {current_step}"
+            )
+            .into());
+        }
+        // `pe` is read strictly after the chunk finishes (after `fix_external_set_energy_global`
+        // and LAMMPS thermo energy tallying for `current_step`).
+        sum_e_mm_total_ha += session.get_thermo("pe")? * e_to_ha;
+    }
+
+    if remainder > 0 {
+        session.run_with_external_callback_options(
+            &lmp_cfg.fix_id,
+            remainder,
+            num_chunks == 0,
+            false,
+            |mut view| {
+                let is_eligible = view.timestep > prod_start_step
+                    && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
+                    && last_sampled_step != Some(view.timestep);
+                let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
+                if is_eligible {
+                    last_sampled_step = Some(view.timestep);
+                    sampled_timesteps.push(view.timestep);
+                }
+                u_ha * ha_to_e
+            },
+        )?;
+    }
 
     if accum.samples == 0 {
         return Err(
@@ -570,7 +654,7 @@ fn run_lammps_md_step(
     }
     let e_mm_grid_ha = accum.sum_e_grid_ha * inv_samples;
     let e_disp_qm_mm_ha = accum.sum_e_disp_ha * inv_samples;
-    let e_mm_total_ha = session.get_thermo("pe")? * e_to_ha;
+    let e_mm_total_ha = sum_e_mm_total_ha * inv_samples;
 
     let mut rho_mm = accum.rho_perm;
     let mut v_pauli_ha = None;
@@ -625,6 +709,7 @@ fn run_lammps_md_step(
         f_disp_qm_ha_bohr: accum.f_disp_qm,
         raw_slab_dipole,
         samples_collected: accum.samples,
+        sampled_timesteps,
     })
 }
 
@@ -914,6 +999,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         history.push(json!({
             "iteration": iter,
             "md_samples": md_out.samples_collected,
+            "sampled_timesteps": md_out.sampled_timesteps,
             "qm_relaxed": qm_relaxed,
             "e_qm_embedded_ha": ledger.e_qm_embedded_ha,
             "e_ces_qm_ha": ledger.e_ces_qm_ha,

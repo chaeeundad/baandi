@@ -732,16 +732,14 @@ fn unsupported_combinations_fail_closed() {
         density_cutoff_hartree: None,
         ..ScfOptions::strict_reference()
     };
-    for (o, want) in [
-        (
-            ScfOptions {
-                cutoff_hartree: 1.5,
-                bands: Some(6),
-                ..strict
-            },
-            "standard",
-        ),
-    ] {
+    for (o, want) in [(
+        ScfOptions {
+            cutoff_hartree: 1.5,
+            bands: Some(6),
+            ..strict
+        },
+        "standard",
+    )] {
         let m = message(o);
         println!("S2c rejection: {m}");
         assert!(m.contains(want), "{m}");

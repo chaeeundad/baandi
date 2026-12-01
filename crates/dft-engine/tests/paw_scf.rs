@@ -121,7 +121,9 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     }
     // Multipoles m_ij^L = int r^L (AE AE - PS PS) dr and the shape norms.
     let moment = |i: usize, j: usize, l: usize| {
-        simpson(|x| x.powi(l as i32) * (ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x)))
+        simpson(|x| {
+            x.powi(l as i32) * (ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x))
+        })
     };
     let mut q = vec![0.; np * np];
     let mut body = String::new();
@@ -471,8 +473,16 @@ fn paw_scf_converges_and_conserves_charge_on_several_cells() {
             options(6)
         };
         for (kname, points) in [("gamma", gamma()), ("k", klist())] {
-            let run = run_k(&cell, &atoms, &pp, &o, &points, Profile::default(), &serial())
-                .unwrap();
+            let run = run_k(
+                &cell,
+                &atoms,
+                &pp,
+                &o,
+                &points,
+                Profile::default(),
+                &serial(),
+            )
+            .unwrap();
             check(&run, 8., &format!("{name} {kname}"));
             let l = run.outcome.result.energy.paw.as_ref().unwrap();
             assert!(l.one_center_total_ha.abs() > 1e-4, "PAW term inactive");
@@ -491,7 +501,14 @@ fn paw_joint_and_lagged_mixing_reach_the_same_state() {
         let _scope = config.enter();
         let run = run_k(&cell, &atoms, &pp, &o, &klist(), tight(), &serial()).unwrap();
         let e = check(&run, 8., &format!("{name} {mode}"));
-        let p = run.outcome.result.uspp_report().unwrap().paw.clone().unwrap();
+        let p = run
+            .outcome
+            .result
+            .uspp_report()
+            .unwrap()
+            .paw
+            .clone()
+            .unwrap();
         assert_eq!(p.mixing, mode);
         out.push((e, p.rho_out, run.records.len()));
     }
@@ -526,10 +543,26 @@ fn paw_one_center_derivative_at_the_converged_occupancy() {
         functional: Functional::LdaPw,
         ..options(6)
     };
-    let run = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
-        .unwrap();
+    let run = run_k(
+        &cell,
+        &atoms,
+        &pp,
+        &o,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .unwrap();
     assert!(run.outcome.converged);
-    let rho = run.outcome.result.uspp_report().unwrap().paw.clone().unwrap().rho_out;
+    let rho = run
+        .outcome
+        .result
+        .uspp_report()
+        .unwrap()
+        .paw
+        .clone()
+        .unwrap()
+        .rho_out;
     let sphere = PawSphere::from_upf(&pp).unwrap();
     for (xc, spins) in [
         (PawXc::LdaPz, 1),
@@ -544,7 +577,13 @@ fn paw_one_center_derivative_at_the_converged_occupancy() {
             .map(|s| {
                 rho[0][0]
                     .iter()
-                    .map(|v| v * if spins == 1 { 1. } else { 0.5 + 0.1 * (1. - 2. * s as f64) })
+                    .map(|v| {
+                        v * if spins == 1 {
+                            1.
+                        } else {
+                            0.5 + 0.1 * (1. - 2. * s as f64)
+                        }
+                    })
                     .collect()
             })
             .collect();
@@ -615,8 +654,10 @@ fn paw_scf_obeys_hellmann_feynman_in_the_bare_coupling() {
     };
     let (_, rho) = energy(None);
     // Projector (0, 1) -> channels (0, 1); projector 2 (p) -> channels 2..5.
-    for (i, j, channels) in [(0usize, 1usize, vec![(0usize, 1usize)]), (2, 2, vec![(2, 2), (3, 3), (4, 4)])]
-    {
+    for (i, j, channels) in [
+        (0usize, 1usize, vec![(0usize, 1usize)]),
+        (2, 2, vec![(2, 2), (3, 3), (4, 4)]),
+    ] {
         let hellmann: f64 = rho[0]
             .iter()
             .map(|a| {
@@ -634,9 +675,7 @@ fn paw_scf_obeys_hellmann_feynman_in_the_bare_coupling() {
             })
             .sum();
         // PP_DIJ is in Ry: a shift of h Ry is h / 2 Ha.
-        let fd = |h: f64| {
-            (energy(Some((i, j, h))).0 - energy(Some((i, j, -h))).0) / h
-        };
+        let fd = |h: f64| (energy(Some((i, j, h))).0 - energy(Some((i, j, -h))).0) / h;
         let (h1, h2) = (4e-3, 2e-3);
         let richardson = (4. * fd(h2) - fd(h1)) / 3.;
         let err = (richardson - hellmann).abs();
@@ -699,7 +738,16 @@ fn paw_fermi_dirac_and_collinear_spin() {
             initial_moment_seed: seed,
         })
     };
-    let equal = run_e(&cell, &atoms, &pw, &opw, &klist(), tight(), sector(4, 4, None)).unwrap();
+    let equal = run_e(
+        &cell,
+        &atoms,
+        &pw,
+        &opw,
+        &klist(),
+        tight(),
+        sector(4, 4, None),
+    )
+    .unwrap();
     assert!(equal.converged);
     let de = (equal.energy.total_hartree() - e0).abs();
     println!(
@@ -721,8 +769,16 @@ fn paw_fermi_dirac_and_collinear_spin() {
             bands: Some(14),
             ..options(6)
         };
-        let r = run_e(&cell, &atoms, &pp, &os, &klist(), Profile::default(), polarized())
-            .unwrap();
+        let r = run_e(
+            &cell,
+            &atoms,
+            &pp,
+            &os,
+            &klist(),
+            Profile::default(),
+            polarized(),
+        )
+        .unwrap();
         assert!(r.converged, "{label}");
         let dv = cell.volume_bohr3() / r.density[0].len() as f64;
         let (up, down) = (r.density[0].sum() * dv, r.density[1].sum() * dv);
@@ -745,8 +801,16 @@ fn paw_fermi_dirac_and_collinear_spin() {
         bands: Some(14),
         ..opw.clone()
     };
-    let r = run_e(&cell, &atoms, &us, &ous, &klist(), Profile::default(), polarized())
-        .unwrap();
+    let r = run_e(
+        &cell,
+        &atoms,
+        &us,
+        &ous,
+        &klist(),
+        Profile::default(),
+        polarized(),
+    )
+    .unwrap();
     assert!(r.converged && r.energy.paw.is_none());
     let dv = cell.volume_bohr3() / r.density[0].len() as f64;
     let (up, down) = (r.density[0].sum() * dv, r.density[1].sum() * dv);
@@ -763,14 +827,31 @@ fn paw_ranks_pools_and_threads_agree() {
     let pp = dataset(Kind::Paw, "SLA PZ");
     let (name, cell, atoms) = cells().remove(1);
     let o = options(6);
-    let base = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial()).unwrap();
+    let base = run_k(
+        &cell,
+        &atoms,
+        &pp,
+        &o,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .unwrap();
     let e0 = check(&base, 8., &format!("{name} serial"));
     let threaded = ScfOptions {
         threads: 2,
         ..o.clone()
     };
-    let t = run_k(&cell, &atoms, &pp, &threaded, &klist(), Profile::default(), &serial())
-        .unwrap();
+    let t = run_k(
+        &cell,
+        &atoms,
+        &pp,
+        &threaded,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .unwrap();
     assert_eq!(
         t.outcome.result.total_hartree().to_bits(),
         e0.to_bits(),
@@ -812,10 +893,18 @@ fn paw_ranks_pools_and_threads_agree() {
         ..options(6)
     };
     let policy = polarized();
-    let s0 = run_e(&cell, &atoms, &pw, &os, &klist(), Profile::default(), policy.clone())
-        .unwrap()
-        .energy
-        .total_hartree();
+    let s0 = run_e(
+        &cell,
+        &atoms,
+        &pw,
+        &os,
+        &klist(),
+        Profile::default(),
+        policy.clone(),
+    )
+    .unwrap()
+    .energy
+    .total_hartree();
     let out = dft_mpi::simulate(2, |comm| {
         electronic::run_with(
             StartInput {
@@ -837,7 +926,10 @@ fn paw_ranks_pools_and_threads_agree() {
         .total_hartree()
     });
     let rel = (out[0] - s0).abs() / s0.abs();
-    println!("S3 spin ranks 2: E = {:.14} / {s0:.14} Ha, rel {rel:.2e}", out[0]);
+    println!(
+        "S3 spin ranks 2: E = {:.14} / {s0:.14} Ha, rel {rel:.2e}",
+        out[0]
+    );
     assert!(out.iter().all(|e| e.to_bits() == out[0].to_bits()));
     assert!(rel <= 1e-12, "{rel:e}");
 }
@@ -869,10 +961,18 @@ fn paw_unsupported_combinations_fail_closed() {
         crystal_density_group: true,
         ..options(6)
     };
-    let m = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
-        .err()
-        .map(|e| e.to_string())
-        .unwrap_or_default();
+    let m = run_k(
+        &cell,
+        &atoms,
+        &pp,
+        &o,
+        &klist(),
+        Profile::default(),
+        &serial(),
+    )
+    .err()
+    .map(|e| e.to_string())
+    .unwrap_or_default();
     println!("S3 rejection: {m}");
     assert!(m.contains("symmetry"), "{m}");
     // Forces and stress: the PAW one-centre derivative row is unavailable.

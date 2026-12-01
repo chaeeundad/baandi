@@ -235,3 +235,32 @@ First working ultrasoft SCF, synthetic evidence only (dev08 real-file and QE
   equivalent oracle is `smooth_fft_grid` = the dense grid (tested,
   `|dE| <= 8e-14 Ha`).
 - Lean `formal/BaandiMath/BaandiMath/UsppPaw.lean` (L1-L3) written, not built.
+
+## S3 amendment (2026-12-01, USPP-S3 PAW SCF slice, branch `orch/paw-s3-scf`)
+
+First working PAW SCF, synthetic evidence only (H200 build and tests; dev08
+real-dataset and QE 7.6 gates pending, request list in
+`tests/reference/paw/README.md`):
+
+- `dft_engine::refscf::paw::PawState` inside `UsppState`: one
+  `dft_physics::paw::PawOneCenter` per PAW species (Lebedev 302 default,
+  `BAANDI_PAW_LEBEDEV`), `D^eff,s = D^0 + int V_eff^s Q + D^PAW,s[rho_in]`,
+  ledger at `rho_out` after augmentation. `EnergyAudit.paw` (`None` for NC
+  and USPP, sums bit-identical) adds `Delta E[rho_out]` to the total; band
+  form and Harris-Foulkes carry the PAW parts of design 7.3 item 4 (Lean L4).
+- Dataset `core_energy`: reported (`energies.paw.core_energy_ha`,
+  `total_with_core_energy_ha`), NOT part of `energies.total`; to be confirmed
+  against QE 7.6 (design 12 step 6).
+- Owner decision 4 implemented: joint Broyden block of the independent
+  `rho_ij^{I,s}` entries on both reference k drivers, metric weight
+  2 x `max_i K^AE_(ii,ii)` (Ry; the all-electron one-centre Hartree
+  self-curvature of the atom, positive by construction) per squared
+  Frobenius entry, counted once on rank 0; `PAW_MIX_MODE=lagged` A/B switch.
+- Collinear spin for USPP and PAW (electronic driver): per-channel couplings,
+  becsum and `n_aug`; the generalized k operators are shared by the channels.
+- Still fail closed: crystal symmetry (no Wigner-D `rho_ij` symmetrization
+  yet), forces/stress (`paw_one_center` ledger row), DFT+U, solvation,
+  embedding, checkpoints, NSCF, strict oracle, RMM, grand canonical.
+- `PseudoIdentity` still hashes the class and `Q_ij^L(r)` only (not the PAW
+  partial waves / cores); it guards derivatives, which are unavailable for
+  PAW.

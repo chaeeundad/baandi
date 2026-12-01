@@ -66,7 +66,10 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     let rab: Vec<f64> = r.iter().map(|r| r * dx).collect();
     let iraug = r.iter().position(|&x| x >= RA).unwrap() + 1;
     let rc = 1.6;
-    let local: Vec<f64> = r.iter().map(|&r| -2. * z * dft_physics::data::erf(r / rc) / r).collect();
+    let local: Vec<f64> = r
+        .iter()
+        .map(|&r| -2. * z * dft_physics::data::erf(r / rc) / r)
+        .collect();
     let np = LS.len();
     let mut betas = String::new();
     for (i, &l) in LS.iter().enumerate() {
@@ -93,7 +96,9 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     }
     // Multipoles m_ij^L = int r^L (AE AE - PS PS) dr and the shape norms.
     let moment = |i: usize, j: usize, l: usize| {
-        simpson(|x| x.powi(l as i32) * (ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x)))
+        simpson(|x| {
+            x.powi(l as i32) * (ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x))
+        })
     };
     let mut q = vec![0.; np * np];
     let mut body = String::new();
@@ -231,7 +236,12 @@ fn paw_scf_runs_end_to_end_and_reports_the_paw_record() {
             println!("S3 CLI uspp.paw record: {:#}", u["paw"]);
             println!("S3 CLI energies.paw: {ledger:#}");
             assert_eq!(u["stage"], "USPP-S3");
-            assert!(u["derivatives"].as_str().unwrap().contains("paw_one_center"));
+            assert!(
+                u["derivatives"]
+                    .as_str()
+                    .unwrap()
+                    .contains("paw_one_center")
+            );
             assert_eq!(u["paw"]["mixing"], "joint");
             assert_eq!(u["paw"]["lebedev_points"], 302);
             assert_eq!(u["paw"]["paw_atoms"], 2);

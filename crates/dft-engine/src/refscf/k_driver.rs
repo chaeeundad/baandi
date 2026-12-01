@@ -697,9 +697,7 @@ pub(super) async fn run_continuation<K: Collective>(
             observe(Mem::Verification, bytes(&checked));
             plan.forward(comm, &check.density, &mut checked[..nd])?;
             let mut paw_error = 0.;
-            if let (Some((saved, stopped)), Some(p)) =
-                (paw_saved, super::paw::of_mut(&mut state))
-            {
+            if let (Some((saved, stopped)), Some(p)) = (paw_saved, super::paw::of_mut(&mut state)) {
                 p.rho_in = saved;
                 if paw_parameters > 0 {
                     p.pack_into(&p.rho_out, &mut checked[nd..])?;

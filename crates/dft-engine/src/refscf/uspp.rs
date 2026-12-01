@@ -311,13 +311,8 @@ impl UsppState {
         comm.tree_sum_f64(&mine, &mut all).map_err(numerical)?;
         let min_overlap_eigenvalue = all.into_iter().fold(1_f64, f64::min);
         let becsum: Vec<Vec<f64>> = channels.iter().map(|n| vec![0.; n * n]).collect();
-        let paw = super::paw::PawState::new(
-            species,
-            options.functional,
-            spins,
-            &channels,
-            comm.rank(),
-        )?;
+        let paw =
+            super::paw::PawState::new(species, options.functional, spins, &channels, comm.rank())?;
         Ok(Self {
             ops,
             tables,

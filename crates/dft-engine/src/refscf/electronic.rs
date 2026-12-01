@@ -1182,7 +1182,8 @@ pub(super) async fn run_continuation<K: Collective>(
     }
     // USPP-S3 (design 7.5, owner decision 4): the joint PAW occupancy block.
     let paw_parameters = super::paw::of(&states[0]).map_or(0, |p| p.mixed_parameters());
-    if super::paw::of(&states[0]).is_some() && (hubbard.is_some() || trace.is_some() || pulay.is_some())
+    if super::paw::of(&states[0]).is_some()
+        && (hubbard.is_some() || trace.is_some() || pulay.is_some())
     {
         return Err(ScfError::InvalidInput(
             "PAW (S3): DFT+U, external traces and REFSCF_SPIN_PULAY are unsupported with PAW datasets",

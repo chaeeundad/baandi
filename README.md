@@ -10,73 +10,21 @@
 
 The bars count merged milestones in the current roadmap, not time spent or release readiness. [Milestone list and evidence](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
-**Plane-wave DFT for materials research, building toward multiscale simulation in one codebase.**
-
-*BAANDI* stands for **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces.
-
-BAANDI is an experimental, open-source Kohn–Sham DFT engine. The default solver uses plane waves. The multiscale program includes self-consistent implicit solvation, fixed-potential (grand-canonical) DFT, electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP on main, an opt-in joint plane-wave/atomic-orbital solver, and explicit interfaces to specialized tools.
-
-People, scripts and AI agents can run, observe, control and verify calculations through typed interfaces. See [what works today](#what-baandi-can-do-today) for the distinction between implemented workflows and research.
+**A Rust DFT engine, and an experiment in how scientific software can be built and verified in the age of AI.**
 
 ## Why BAANDI?
 
-Conventional DFT workflows run a calculation to the end and hand back a converged electronic structure for one atomic configuration. Three things are missing from that picture.
+Existing scientific codes are not the problem. The question is whether researchers can spend less time stitching tools together and more time testing scientific ideas. Studying an electrode–electrolyte interface, for example, can require electronic structure for the surface, molecular dynamics for the solvent, and a model for the electrode potential. Connecting them means agreeing on units, physical definitions and what can actually be verified.
 
-**Convergence is not the whole story.** A converged SCF run is not necessarily the lowest-energy electronic state. Different initial conditions can lead to distinct self-consistent solutions, particularly for complex magnetic, electronic or charge-ordering behavior.
+## What we want to make possible
 
-**A calculation is a process, not a single call.** SCF runs stagnate, oscillate or diverge, and today the usual remedy is to kill the job and start over by hand. The state of a running calculation is rarely observable, and it cannot be changed safely while it runs.
+BAANDI starts with plane-wave Kohn–Sham DFT. We want to compare electronic states rather than assume that one converged SCF solution is the ground state, and to connect methods across scales without reimplementing every engine. [The coupling design](docs/architecture/scientific-coupling.md) makes the interfaces explicit. The numerical core runs ordinary physics and numerical algorithms; AI agents can help develop it or operate a calculation through documented tools, but they do not perform the physics.
 
-**DFT is increasingly a component.** Electronic structure calculations feed molecular dynamics, machine-learned interatomic potentials, electrochemical environments, solvent models and continuum-scale models, and AI agents are starting to drive them. Those consumers need physically consistent, machine-readable interfaces.
+## Who writes the code, and what makes it trustworthy?
 
-BAANDI is designed with these challenges in mind. Its development is guided by four principles.
+AI coding agents write the implementation. Humans decide what problem to solve, what evidence is sufficient, and whether a change should go in. Rust helps us make interfaces and units explicit; compiling is not evidence that the physics is right. We use regression tests, comparisons against independent codes, physical consistency checks and reproducible performance measurements. [Lean proofs](docs/research/extensible-dft/formal-verification-map.md) check specified mathematical claims under explicit assumptions; they do not prove that the entire Rust implementation or a physical model is correct.
 
-### 1. A modern electronic structure foundation
-
-A modular plane-wave DFT engine in Rust, with clear separation between physical models, numerical algorithms and computational backends. Correctness, validation and reproducibility take precedence over premature optimization, and no tolerance is relaxed to make a test pass.
-
-### 2. Electronic-state landscape exploration
-
-Move beyond the assumption that one converged SCF calculation is sufficient. BAANDI aims to support the discovery, comparison and tracking of distinct self-consistent electronic states, including metastable solutions where the physical model permits them. The objective is not to guarantee a global minimum, but to make the electronic-state landscape accessible and systematically explorable.
-
-### 3. Multiscale-ready scientific interfaces
-
-BAANDI's [coupling design](docs/architecture/scientific-coupling.md) defines how to exchange structures, densities, potentials, energies and derivatives with other methods. Continuum solvation (ADR 0061), fixed-potential grand-canonical DFT (ADR 0062), and electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP (ADR 0064) are on main; an opt-in joint plane-wave and atomic-orbital solver is also on main. BAANDI is designed to work with specialized molecular dynamics, machine learning and continuum engines.
-
-### 4. An observable, controllable, agent-native runtime
-
-The numerical core knows nothing about language models, networks or tool protocols. Around it, BAANDI is being built as layers:
-
-| Layer | Role |
-|---|---|
-| A. Numerical core | Plane-wave DFT, no LLM, MCP or HTTP dependencies |
-| B. Typed scientific state | Units, metadata and schema versions on everything that leaves the core |
-| C. Runtime control | Stepwise execution, state machine, pause/resume, checkpoint/restart, event stream, policy changes at safe points |
-| D. Integration | Python/ASE, MLIP adapters, external numerical solvers |
-| E. Agent tools | A thin MCP server with typed tools, quotas and an audit log |
-
-Rules: stepwise and batch execution preserve the same numerical trajectory. Controls apply at explicit safe map boundaries and are audited. The engine alone decides convergence; independent reference verification is on by default and can be disabled for supported outputs. Typed state, reference runtime, checkpoint v2, Python/ASE, subtractive QM/MLIP and DFT-CES(2) adapters (`python/baandi/qmmm.py`) and host-embedded MCP exist. The historical self-healing demo demonstrates legacy budget recovery; the reference runtime rejects budget extension. Broader external MD and solver integrations remain designs.
-
-## Technical Direction
-
-The current implementation covers:
-
-- Plane-wave basis sets and reciprocal-space operations
-- Periodic boundary conditions and Monkhorst–Pack k-point sampling, time reversal and opt-in compatible spatial symmetry reduction
-- Norm-conserving pseudopotentials (UPF v2 subset)
-- Local and nonlocal Hamiltonian operators
-- Hartree and exchange-correlation potentials (LDA, and PBE through a library)
-- Reference Davidson eigensolvers, Broyden/plain density mixing, default-on fixed-point verification and an energy audit; a feature-gated strict oracle for validation
-- Deterministic multithreading (results identical for every thread count) and an optional MPI layer with k-point pools
-- Forces, stress, fixed-cell ionic relaxation (BFGS, FIRE, opt-in preconditioned L-BFGS) and variable-cell relaxation
-- Optional Grimme DFT-D3 dispersion through the official simple-dftd3 library
-- Self-consistent implicit solvation (generalized Poisson, linearized Poisson–Boltzmann) and grand-canonical (fixed electrode potential) DFT
-- Periodic electrostatic QM/MM embedding, DFT-CES(2) 3D grid coupling (with zero-mean `electrostatic_potential` `.cube` export) and subtractive QM/MLIP with PBC-aware affine link-atom projection
-- Response and many-body building blocks: many-band NSCF, dielectric matrices, ACFDT–RPA correlation energy, localized-orbital subspaces, Wannier90 file exchange and an experimental constrained RPA (cRPA)
-- Validation against Quantum ESPRESSO, Yambo and ABINIT (see the results below), and Lean 4 proofs of the exact identities behind the solvation, grand-canonical and multiscale embedding models
-
-Implemented with documented limits: optional Intel MKL, bands/DOS and standard volumetric outputs, spin/FD, forces/stress, relaxation, implicit solvation, grand-canonical DFT, QM/MM / DFT-CES(2) embedding reference runtime and the opt-in mixed plane-wave/atomic-orbital solver (Track A). Electronic-state exploration and GPU backends remain research/design directions.
-
-Current supported workflows and limits are indexed in docs/INDEX.md and ADR 0047; dated evidence retains the implementation that produced it.
+Code isn't the only thing worth sharing. A well-defined physical model, a reference calculation someone else can reproduce, or a counterexample that forces us to revise a claim can be just as valuable. [Read the full project introduction (Korean)](docs/baandi-introduction.ko.md).
 
 ## Development Status
 

@@ -3,7 +3,7 @@
 //! (standard-profile) solves only; residual (strict) solves and the
 //! certificate keep the classic path. Derived from the study notes
 //! `docs/research/qe-study/qe-solvers-and-subspace.md` (sections 1, 2.6, 4) and
-//! `davidson-and-scf-thresholds.md` section 1; no QE source was read.
+//! `davidson-and-scf-thresholds.md` (section 1).
 //!
 //! Per iteration, with basis V (n x m, unit-norm columns, not orthonormal), its
 //! H images HV, the reduced matrix H_r = V^T H V and the overlap S = V^T V:

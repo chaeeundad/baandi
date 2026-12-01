@@ -1,9 +1,8 @@
 //! Thin runtime FFI adapter for the upstream LAMMPS C library API (`library.h`), opened via
 //! `libloading` at run time (ADR 0068).
 //!
-//! No LAMMPS headers or source files are copied; only the documented C API entry points used by
-//! BAANDI (`https://docs.lammps.org/Library.html`) are declared below. Upstream LAMMPS is
-//! `GPL-2.0-only` and is never linked at compile time or redistributed by BAANDI.
+//! The declarations below use the documented upstream C API: <https://docs.lammps.org/Library.html>.
+//! Upstream LAMMPS is `GPL-2.0-only`; BAANDI does not link it at compile time or redistribute it.
 //!
 //! # Safety invariants
 //! - Every loaded `libloading::Library` is intentionally leaked (`'static`) and cached by

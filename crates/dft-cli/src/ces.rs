@@ -1,7 +1,7 @@
-//! Independent clean-room Rust DFT-CES and DFT-CES2 outer-loop driver (`baandi ces`,
+//! DFT-CES and DFT-CES2 outer-loop driver (`baandi ces`,
 //! ADRs 0064 & 0068).
 //!
-//! # Scientific Provenance & Clean-Room Status
+//! # Method references
 //! Reproduces the published mean-field QM↔MD grid coupling order, Cloud-In-Cell (CIC) charge
 //! gridding, DFT-CES2 induced-dipole polarization (`alpha_b`, `rho_bound = -div P`), Pauli
 //! repulsion (`a_b`, `sigma_b = ((2/pi)^(1/2) * alpha_b / 3)^(1/3)`), TIP4P virtual M-site
@@ -13,8 +13,7 @@
 //! - T. Jang, S.-J. Shin, H.-K. Lim, W. A. Goddard III, H. Kim, *JACS Au* **2025**, 5(4),
 //!   2047–2058 (`doi:10.1021/jacsau.5c00176`; repo `dft-ces/dft-ces2` `main` @ `71b163934b0ba4218f7425fb406e86652504e76d`).
 //!
-//! No Quantum ESPRESSO source/patch code and no upstream DFT-CES/DFT-CES2 source code was copied
-//! or translated. Driven via standard unmodified upstream `liblammps` (`fix external pf/callback`)
+//! The MD backend uses `fix external pf/callback` from upstream `liblammps`,
 //! loaded at runtime by [`dft_lammps::LoadedLammps`].
 
 use crate::{

@@ -197,3 +197,41 @@ wiring; that is S2c):
   certification. A residual-based stop, if wanted, is an S2c decision.
 - Not in S2b: augmentation tables, `becsum`, `D^eff` update, SCF/CLI wiring,
   Lean `L1`/`L2` files (optional in the slice; left to S2c).
+
+## S2c amendment (2026-12-01, USPP-S2 slice S2c, branch `orch/uspp-s2c`)
+
+First working ultrasoft SCF, synthetic evidence only (dev08 real-file and QE
+7.6 gates pending):
+
+- `dft_physics::uspp::augmentation`: `AugmentationTables` (`Q_ab^I(G) =
+  e^{-iG.tau}/Omega sum_LM (-i)^L G(lm,l'm';LM) Y_LM(G^) Q_ij^L(|G|)` on the
+  rank's dense-sphere G list, one structure-factor-free table per species and
+  channel pair plus one phase per atom; exact radial transform per distinct
+  |G|), `n_aug(G)`, the Parseval-dual integrals `int V Q_ab` of `D^eff`, and
+  `accumulate_becsum` (fixed band order, exactly symmetric).
+  `OverlapOperator::projections` and `ensure_capacity` on the S2b operators.
+- `dft_engine::refscf::uspp` (opt-in, `KStartState::uspp`): built in
+  `refstart::finish_kpoints` beside the NC operators (same projector table,
+  same owned rows); per map `D^eff = D^0 + Omega sum_G Re(conj V_eff(G)
+  Q(G))` from the dense input potential (ascending-rank tree sum), the
+  generalized Davidson on the restricted smooth potential, `becsum` per k
+  summed in global k order (pools: allgathered records), `n_aug` added to the
+  prolonged soft density on the dense grid. Energy ledger unchanged: total
+  density in `local`/`hartree`/`xc`/double counting, bare `sum D^0 rho` as
+  `nonlocal`, generalized eigenvalues in the band sum (Lean L3).
+- Hooks: `k_map` and `electronic_map` (fixed and Fermi-Dirac, unpolarized),
+  kept H X disabled (`disabled: uspp_paw`), Gamma kept on the complex k path
+  by `k_driver` and the CLI (`gamma_real` off; the real-Gamma driver rejects
+  USPP by name), named rejections of symmetry, spin, seeds, checkpoints,
+  grand canonical, RMM, strict, DFT+U, solvation, embedding, mixed basis,
+  NSCF; derivative ledger rows `uspp_overlap` and `uspp_augmentation`
+  (`force_available = stress_available = false`); `PseudoIdentity` hashes the
+  class and every `Q_ij^L(r)`, `ModelDescription` the density cutoff and smooth
+  grid override.
+- CLI: ultrasoft UPFs are read by the augmented reader for SCF (NC files keep
+  the NC reader), `Config::validate_uspp_scope`, additive `results.json`
+  `uspp` record (`docs/cli.md`, "Ultrasoft SCF").
+- Not added: the `BAANDI_USPP_SINGLE_GRID` switch of the S2a scope; the
+  equivalent oracle is `smooth_fft_grid` = the dense grid (tested,
+  `|dE| <= 8e-14 Ha`).
+- Lean `formal/BaandiMath/BaandiMath/UsppPaw.lean` (L1-L3) written, not built.

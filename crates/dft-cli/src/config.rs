@@ -2617,7 +2617,7 @@ impl Config {
                 "occupations.chemical_potential: grand-canonical DFT is not supported with {WHAT}"
             ));
         }
-        if dft_numerics::switches::on(dft_numerics::switches::Id::REFERENCE_STRICT) {
+        if crate::driver_select::requested(self).strict() {
             return invalid(format!(
                 "BAANDI_REFERENCE_STRICT: the strict oracle does not support {WHAT}; unset BAANDI_REFERENCE_STRICT"
             ));

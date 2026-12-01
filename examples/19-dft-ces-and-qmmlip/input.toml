@@ -1,20 +1,20 @@
 # Validate-only in debug tests; run numerical workflows with a release build.
-[system]
-name = "H2O DFT-CES electrostatic potential export"
+# Native Rust DFT-CES2 workflow (`baandi setup lammps` + `baandi ces input.toml`, ADR 0068).
+[structure]
+name = "H2O in explicit TIP4P/2005 water (DFT-CES2)"
 lattice_unit = "bohr"
-lattice_vectors = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
-
-[[system.atoms]]
-species = "O"
-fractional = [0.35, 0.50, 0.50]
-
-[[system.atoms]]
-species = "H"
-fractional = [0.44, 0.62, 0.50]
-
-[[system.atoms]]
-species = "H"
-fractional = [0.44, 0.38, 0.50]
+# Each row is one lattice vector (12 Bohr = 6.35012653 Angstrom cubic cell).
+lattice = [
+  [12.0, 0.0, 0.0],
+  [0.0, 12.0, 0.0],
+  [0.0, 0.0, 12.0],
+]
+coordinates = "fractional"
+atoms = '''
+O 0.35 0.50 0.50
+H 0.44 0.62 0.50
+H 0.44 0.38 0.50
+'''
 
 [pseudopotentials]
 O = "/absolute/path/to/pseudo/O.upf"
@@ -44,3 +44,47 @@ stress = false
 [output.volumetric]
 quantities = ["density", "electrostatic_potential"]
 formats = ["cube"]
+
+[md.lammps]
+input_script = "water_tip4p.in"
+units = "real"
+mpi_mode = "serial"
+session_mode = "fresh"
+fix_id = "ces_ext"
+equil_steps = 200
+average_steps = 500
+sample_interval = 5
+supercell_factor = 1
+species_types = { "1" = "O", "2" = "H" }
+
+[md.lammps.tip4p]
+oxygen_type = 1
+hydrogen_type = 2
+bond_length_bohr = 1.80884587
+angle_deg = 104.52
+om_distance_bohr = 0.29215167
+
+[ces]
+mode = "dft-ces2"
+max_iterations = 6
+energy_tol_ha = 2.0e-4
+density_tol = 1.0e-2
+mixing_beta = 0.7
+charge_smearing_bohr = 0.5
+enable_induction = true
+
+[[ces.bj_dispersion]]
+qm_species = "O"
+mm_type = 1
+c6_au = 15.6
+r0_bohr = 4.5
+cutoff_bohr = 20.0
+shift_cutoff = true
+
+[[ces.bj_dispersion]]
+qm_species = "H"
+mm_type = 1
+c6_au = 6.8
+r0_bohr = 3.9
+cutoff_bohr = 20.0
+shift_cutoff = true

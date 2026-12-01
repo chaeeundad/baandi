@@ -10,21 +10,32 @@
 
 As barras contam os marcos mesclados do plano atual; não indicam tempo investido nem prontidão para lançamento. [Lista de marcos e evidências](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
-**Um motor de DFT em Rust e um experimento sobre como construir e verificar software científico na era da IA.**
+**BAANDI (Bridging Agents And Numerical Density-functional Interfaces) é um motor de estrutura eletrônica de código aberto escrito em Rust.** Parte da DFT de Kohn–Sham com ondas planas. Queremos conectar métodos de cálculo em várias escalas e entender como verificar software científico cuja implementação é escrita por agentes de IA.
 
 ## Por que BAANDI?
 
-Não é pela falta de bons programas científicos. A pergunta é se podemos gastar menos tempo integrando ferramentas e mais tempo testando ideias. Uma interface eletrodo–eletrólito, por exemplo, pode exigir a estrutura eletrônica da superfície, a dinâmica molecular do solvente e um modelo para o potencial do eletrodo. Conectar essas partes exige alinhar unidades e definições físicas e verificar o cálculo acoplado.
+Ferramentas como Quantum ESPRESSO, VASP, ABINIT, CP2K, SIESTA e LAMMPS reúnem décadas de pesquisa. Nossa pergunta é outra: se a IA reduz o custo de implementação, podemos testar ideias científicas antes caras demais para programar? Em uma interface entre eletrodo e eletrólito, DFT descreve a transferência de carga; a dinâmica molecular amostra o movimento do solvente; e um potencial interatômico aprendido (MLIP) pode viabilizar sistemas maiores. Acoplar esses métodos exige compatibilizar formatos, unidades e grandezas físicas. Reutilizamos motores já validados quando faz sentido, com interfaces explícitas.
 
-## O que queremos tornar possível?
+## Quatro direções de pesquisa
 
-O BAANDI parte da DFT de Kohn–Sham com ondas planas. Queremos comparar estados eletrônicos em vez de assumir que uma única solução SCF convergida seja o estado fundamental e conectar métodos de escalas diferentes sem reimplementar todos os motores. [O projeto de acoplamento](docs/architecture/scientific-coupling.md) explicita as interfaces. O núcleo usa a física e algoritmos numéricos convencionais. Agentes de IA ajudam a desenvolver e operar o motor, mas não substituem o cálculo físico.
+1. **Estrutura eletrônica.** Algoritmos numéricos explícitos calculam o Hamiltoniano, os autovalores e a densidade, e executam o SCF. Uma base mista acrescenta orbitais atômicos localizados às ondas planas da célula inteira, sem dividir o espaço em duas regiões. RPA e cRPA tratam correlação eletrônica e blindagem.
+2. **Exploração de estados eletrônicos.** A convergência do SCF não garante o estado de menor energia. Queremos comparar soluções a partir de diferentes densidades, momentos magnéticos e ocupações iniciais, e acompanhá-las quando a estrutura ou as condições mudarem.
+3. **Simulação multiescala.** Solvatação implícita, DFT grande-canônica com potencial químico eletrônico fixo, QM/MM e DFT-CES e acoplamento a MLIPs têm papéis distintos. O [projeto de acoplamento](docs/architecture/scientific-coupling.md) descreve quais dados devem ser trocados. Isso não indica suporte a todas as combinações.
+4. **Um motor para agentes.** Separamos o núcleo numérico, o estado científico, o controle de execução, as integrações e a interface para agentes. O motor decide quando o SCF converge. O agente recebe dados estruturados e suas intervenções precisam ser permitidas e registradas.
 
-## Quem escreve o código e por que confiar nele?
+Por exemplo, um agente poderia comparar superfícies e sítios para investigar a adsorção e a ativação do metano sobre TiO<sub>2</sub>, e propor cálculos adicionais com defeitos ou solvente. Essa é uma forma de trabalho que queremos viabilizar, não um fluxo autônomo já disponível.
 
-Agentes de programação de IA escrevem a implementação. As pessoas definem o problema e os critérios de verificação e decidem quais mudanças entram. Rust ajuda a explicitar interfaces e unidades, mas compilar não demonstra que a física está correta. Combinamos testes de regressão, comparações com códigos independentes, verificações físicas e medições reproduzíveis. [As provas em Lean](docs/research/extensible-dft/formal-verification-map.md) verificam relações matemáticas sob hipóteses explícitas, não toda a implementação em Rust nem a validade do modelo físico.
+## Por que Rust?
 
-Vale a pena compartilhar mais do que código. Um modelo físico bem definido, um cálculo de referência reproduzível ou um contraexemplo que exija rever uma afirmação também são contribuições importantes. [Introdução completa ao projeto (coreano)](docs/baandi-introduction.ko.md).
+Escolhemos Rust para trabalhar com agentes de programação. Os tipos ajudam a distinguir grandezas como energia, densidade e carga. As regras de memória do Rust seguro e os diagnósticos do compilador ajudam a detectar certos erros, mas compilar não demonstra que os resultados sejam fisicamente corretos.
+
+## Se a IA implementa, quais evidências precisamos?
+
+Agentes de IA escrevem a implementação desde o início. Pessoas definem as perguntas, hipóteses físicas e tolerâncias, interpretam os resultados e decidem quais mudanças aceitar. Chamamos isso de **AI-native Verification-Driven Development**, ou desenvolvimento orientado por verificação. Como implementação e testes podem compartilhar uma hipótese errada, distinguimos cinco evidências: testes de software, comparação com códigos independentes, [provas em Lean 4](docs/research/extensible-dft/formal-verification-map.md), consistência física (como força e derivada de energia) e medições de tempo com precisão e recursos equivalentes. Um teorema não certifica automaticamente o código Rust, o comportamento em ponto flutuante ou a validade física.
+
+## Como contribuir
+
+BAANDI quer ser mais uma opção para a pesquisa, não substituir ferramentas existentes. Propostas de modelos físicos, dados de referência, comparações independentes, contraexemplos, provas e exemplos reproduzíveis também são contribuições. Mudanças escritas por pessoas ou agentes seguem os mesmos critérios de verificação. [Leia a apresentação completa (em coreano)](docs/baandi-introduction.ko.md).
 
 ## Estado do desenvolvimento
 
@@ -111,7 +122,7 @@ Leia mais em [primeiros passos](docs/getting-started.md), [CLI](docs/cli.md) e [
 <a id="what-baandi-can-do-today"></a>
 ## O que o BAANDI pode fazer hoje
 
-> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-11-30 a partir do commit base c8861bb1; se os números ou o texto divergirem, o README.md em inglês prevalece.
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-01 a partir do commit base e2af6cfe; se os números ou o texto divergirem, o README.md em inglês prevalece.
 
 Estado em 2026-11-30, escrito para quem executa cálculos. Fonte: `docs/feature-status.json` (esta seção é gerada por `scripts/make_readme_figures.py`).
 
@@ -174,7 +185,7 @@ Estado em 2026-11-30, escrito para quem executa cálculos. Fonte: `docs/feature-
 |---|---|---|
 | Física | DFT+U, meta-GGA, funcionais híbridos | O roteiro e os oráculos de validação estão em docs/research/xc-and-manybody-roadmap.md. |
 | Método | Exploração da paisagem de estados eletrônicos: várias soluções autoconsistentes, comparação de estados, acompanhamento de ramos | Projeto em docs/roadmap/esle.md; começa depois que a base estiver completa. |
-| Método | Ambientes externos e acoplamento multiescala | A solvatação implícita, o DFT a potencial fixo, o QM/MM eletrostático periódico, o acoplamento em grade 3D DFT-CES(2) e o QM/MLIP subtrativo estão no main (veja acima). O acoplamento de MD com solvente explícito e campos externos além deles continuam sendo [direções de projeto](docs/architecture/scientific-coupling.md). |
+| Método | Ambientes externos e acoplamento multiescala | A solvatação implícita, o DFT a potencial fixo, o QM/MM eletrostático periódico, o acoplamento em grade 3D DFT-CES(2) e o QM/MLIP subtrativo estão no main (veja acima). O driver nativo DFT-CES/CES2 acopla DFT à MD clássica com solvente explícito via LAMMPS serial. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | Velocidade | Backends de GPU | GPU continua sendo um tema de projeto sem implementação. |
 | Física | Dinâmica molecular e fônons | Planejado; ainda não disponível. |
 
@@ -184,7 +195,7 @@ Estado em 2026-11-30, escrito para quem executa cálculos. Fonte: `docs/feature-
 
 ## Resultados de validação
 
-> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-11-30 a partir do commit base 7225f1f3; se os números ou o texto divergirem, o README.md em inglês prevalece.
+> Esta seção é uma cópia traduzida da seção em inglês gerada automaticamente em [README.md](README.md) (gerada por `scripts/make_readme_figures.py`), feita em 2026-12-01 a partir do commit base e2af6cfe; se os números ou o texto divergirem, o README.md em inglês prevalece.
 
 Gerado por `scripts/make_readme_figures.py` a partir da evidência armazenada em `tests/reference` e do relatório colinear vinculado (não editar à mão). Referência: Quantum ESPRESSO 7.6 executado em um servidor remoto (veja o [registro de validação](docs/validation.md)). A tabela do QE armazenada e a varredura de cutoff foram produzidas pelo driver legado histórico, não pelo driver de referência atual. A comparação com o QE abaixo cobre uma célula (Si diamante) e um pseudopotencial de procedência não verificada; não é uma afirmação sobre a precisão geral para materiais.
 
@@ -600,7 +611,8 @@ O BAANDI também está sendo construído para ser conduzido por agentes, o que �
 ### Solvatação e acoplamento multiescala
 
 - **Disponível:** Solvatação implícita, GC-DFT a potencial fixo, QM/MM eletrostático, acoplamento DFT-CES e QM/MLIP subtrativo, cada qual dentro dos limites documentados.
-- **Ainda não disponível:** Acoplamento MD com solvente explícito e exploração sistemática de estados eletrônicos. [ESLE](docs/roadmap/esle.md).
+- **Disponível (experimental):** `baandi ces input.toml` executa DFT-CES/CES2 com LAMMPS serial. A amostragem e o balanço de energia foram verificados com LAMMPS serial real; o piloto de MgO não reproduz o artigo. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **Pendente de implementação ou validação:** ASE, LAMMPS com múltiplos processos, sessões persistentes com toda a troca de grades em memória e reprodução do artigo de JACS Au. [#121](https://github.com/chaeeundad/baandi/issues/121). A exploração sistemática de estados eletrônicos também não está disponível. [ESLE](docs/roadmap/esle.md).
 
 ### Runtime e ferramentas para agentes
 

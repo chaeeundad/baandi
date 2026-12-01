@@ -21,6 +21,12 @@ can merge work for different milestones in any order. Two edits to the same
 milestone are intentionally resolved like any other Git conflict on the latest
 main, with neither separate copies nor a last-writer-wins aggregate.
 
+Feature PRs update the scoped record and link the supporting evidence. Leave
+the root README files and generated validation figures to the designated README
+maintainer, who batches updates after merges in a separate PR. The chart is
+still updated automatically from main; it does not wait for a README refresh.
+See [README ownership and verification](../../AGENTS.md#readme-ownership-and-verification-user-rule-2026-12-01).
+
 After updating the relevant record, verify locally:
 
 ```sh

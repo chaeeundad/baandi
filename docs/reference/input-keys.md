@@ -48,6 +48,35 @@ Exactly one of: `ecutwfc_ry`, `cutoff`.
 | `basis.ktime_reversal` | boolean | - | true with kgrid, false with an explicit kpoints list |  |  | Reduce k points by time reversal (k ~ -k). |
 | `basis.smooth_fft_grid` | array[3] | count | automatic from the 4 * ecutwfc_ry sphere |  |  | Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis. |
 
+## [ces]
+
+DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `ces.bj_dispersion` | array | - | `[]` |  |  | Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`). |
+| `ces.bj_dispersion[].c6_au` | number | Ha*Bohr^6 | required |  |  | Becke-Johnson C6 dispersion coefficient in atomic units (>= 0). |
+| `ces.bj_dispersion[].cutoff_bohr` | number | Bohr | `28.345891869386552` |  |  | Real-space cutoff radius (> 0). |
+| `ces.bj_dispersion[].mm_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of the MM partner. |
+| `ces.bj_dispersion[].qm_species` | string | - | required |  |  | QM atomic species symbol (e.g. Mg, O, C, Pt). |
+| `ces.bj_dispersion[].r0_bohr` | number | Bohr | required |  |  | Becke-Johnson damping radius R0 (> 0). |
+| `ces.bj_dispersion[].shift_cutoff` | boolean | - | `true` |  |  | Shift pair dispersion energy to zero at cutoff_bohr. |
+| `ces.charge_smearing_bohr` | number | Bohr | `0.0` |  |  | Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none). |
+| `ces.density_tol` | number | e/Bohr^3 | `0.0001` |  |  | Convergence threshold on L_inf change of mixed rho_MM grid. |
+| `ces.dipole_correction` | table | - |  |  |  | Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>. |
+| `ces.dipole_correction.axis` | integer >= 0 | index | required |  |  | Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z). |
+| `ces.dipole_correction.position_frac` | number | fractional | required |  |  | Fractional plane position in (0, 1) for the neutralizing dipole sheet. |
+| `ces.enable_induction` | boolean | - | `true` |  |  | Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode. |
+| `ces.energy_tol_ha` | number | Ha | `0.00016` |  |  | Convergence threshold on double-counting-free internal QM energy change. |
+| `ces.max_iterations` | integer >= 0 | count | `6` |  |  | Maximum outer QM<->MD self-consistency iterations. |
+| `ces.mixing_beta` | number | dimensionless | `1.0` |  |  | Linear mixing factor in (0, 1] for MM grids between outer iterations. |
+| `ces.mode` | string (choice) | - | `"dft-ces2"` | `dft-ces`, `dft-ces2` |  | Coupling formulation: dft-ces (electrostatic) or dft-ces2 (electrostatic + induction + Pauli). |
+| `ces.pauli_species` | array | - | `[]` |  |  | Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability. |
+| `ces.pauli_species[].polarizability_alpha_bohr3` | number | Bohr^3 | required |  |  | Isotropic atomic polarizability alpha_b (>= 0). |
+| `ces.pauli_species[].repulsion_a_au` | number | Ha*Bohr^3 | required |  |  | Pauli repulsion amplitude a_b in atomic units (>= 0). |
+| `ces.pauli_species[].symbol` | string | - | required |  |  | Chemical element symbol (e.g. O, H). |
+| `ces.qm_relax` | boolean | - | `false` |  |  | Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1). |
+
 ## [compat]
 
 Compatibility mode for reference comparisons (ADR 0038). See [docs/decisions/0038-reference-compat-mode.md](../../docs/decisions/0038-reference-compat-mode.md).
@@ -142,6 +171,31 @@ Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
 | `hubbard.site[].u_ev` | number | eV | required unless u_ha is given |  |  | Hubbard U; give exactly one of u_ev or u_ha. |
 | `hubbard.site[].u_ha` | number | Ha | required unless u_ev is given |  |  | Hubbard U; give exactly one of u_ev or u_ha. |
 | `hubbard.site[].u_source` | plain value | - | absent: give u_ev or u_ha |  |  | Reserved cRPA handoff; rejected by DFTU-1. |
+
+## [md]
+
+Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `md.lammps` | table | - |  |  |  | Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068). |
+| `md.lammps.average_steps` | integer >= 0 | steps | `100` |  |  | Production MD steps over which MM densities are averaged. |
+| `md.lammps.equil_steps` | integer >= 0 | steps | `0` |  |  | Equilibration MD steps with QM forces applied before grid averaging. |
+| `md.lammps.fix_id` | string | - | `"ces_ext"` |  |  | Identifier of the `fix external pf/callback` command in the LAMMPS script. |
+| `md.lammps.input_script` | string | path | absent: require pre-configured LAMMPS script in workflow |  |  | LAMMPS setup script executed before the fix external MD run (relative to input file directory). |
+| `md.lammps.library_path` | string | path | absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache |  |  | Path to liblammps shared library (highest priority; relative to input file directory). |
+| `md.lammps.mpi_mode` | string (choice) | - | `"auto"` | `auto`, `serial`, `mpi` |  | Required LAMMPS library MPI build mode (auto, serial, mpi). |
+| `md.lammps.sample_interval` | integer >= 0 | steps | `1` |  |  | Sampling interval in timesteps during average_steps. |
+| `md.lammps.species_types` | table (free keys) | - |  |  |  | Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability). |
+| `md.lammps.species_types.*` | string | - |  |  |  | Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type. |
+| `md.lammps.supercell_factor` | integer >= 0 | count | `1` |  |  | Supercell replication factor dividing accumulated MM densities. |
+| `md.lammps.tip4p` | table | - |  |  |  | Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split). |
+| `md.lammps.tip4p.angle_deg` | number | deg | `104.52` |  |  | TIP4P H-O-H bond angle in degrees. |
+| `md.lammps.tip4p.bond_length_bohr` | number | Bohr | `1.8088458464917874` |  |  | TIP4P O-H bond length. |
+| `md.lammps.tip4p.hydrogen_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2). |
+| `md.lammps.tip4p.om_distance_bohr` | number | Bohr | `0.29215165886714406` |  |  | TIP4P O-M virtual charge site distance. |
+| `md.lammps.tip4p.oxygen_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of TIP4P oxygen atoms. |
+| `md.lammps.units` | string (choice) | - | `"real"` | `real`, `metal`, `electron` |  | LAMMPS unit system at the BAANDI callback boundary. |
 
 ## [mixed_basis]
 

@@ -10,21 +10,38 @@
 
 The bars count merged milestones in the current roadmap, not time spent or release readiness. [Milestone list and evidence](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
-**A Rust DFT engine, and an experiment in how scientific software can be built and verified in the age of AI.**
+**BAANDI (Bridging Agents And Numerical Density-functional Interfaces) is an open-source electronic-structure engine written in Rust.** It starts with plane-wave Kohn–Sham DFT. Its longer-term goal is to connect computational methods across scales, while testing how scientific software can be built and verified when AI agents write the implementation.
 
 ## Why BAANDI?
 
-Existing scientific codes are not the problem. The question is whether researchers can spend less time stitching tools together and more time testing scientific ideas. Studying an electrode–electrolyte interface, for example, can require electronic structure for the surface, molecular dynamics for the solvent, and a model for the electrode potential. Connecting them means agreeing on units, physical definitions and what can actually be verified.
+Quantum ESPRESSO, VASP, ABINIT, CP2K, SIESTA, and LAMMPS already embody decades of work. BAANDI starts from a different question: **if AI lowers the cost of implementation, can we test scientific ideas that were previously too expensive to put into code?**
 
-## What we want to make possible
+Consider an electrode–electrolyte interface. DFT can describe charge transfer at the surface, molecular dynamics can sample solvent motion, and a machine-learned interatomic potential (MLIP) may make larger systems tractable. Controlling electrode potential or modeling the solvent response requires further physical choices. The researcher has to reconcile input and output formats, units, and the meaning of exchanged quantities before drawing a conclusion. BAANDI aims to make those connections explicit, reusing validated external engines where appropriate rather than rewriting everything.
 
-BAANDI starts with plane-wave Kohn–Sham DFT. We want to compare electronic states rather than assume that one converged SCF solution is the ground state, and to connect methods across scales without reimplementing every engine. [The coupling design](docs/architecture/scientific-coupling.md) makes the interfaces explicit. The numerical core runs ordinary physics and numerical algorithms; AI agents can help develop it or operate a calculation through documented tools, but they do not perform the physics.
+## Four directions for the project
 
-## Who writes the code, and what makes it trustworthy?
+1. **An electronic-structure engine.** Explicit numerical algorithms build the Hamiltonian, solve eigenproblems, update density, and run SCF. The mixed-basis work explores adding localized atomic orbitals to cell-wide plane waves, not dividing the cell into separate PW and AO regions. RPA and cRPA are research directions for electronic correlation and screening.
+2. **Exploration of electronic states.** SCF convergence identifies a self-consistent state, which need not be the lowest-energy state. Initial density, magnetic moments, or orbital occupations can lead to different solutions. We want to compare those solutions and track them as structures or conditions change, without claiming a global-minimum guarantee.
+3. **Multiscale simulation.** Implicit solvation, grand-canonical DFT, QM/MM and DFT-CES, and coupling to MLIPs address different pieces of a problem. The [coupling design](docs/architecture/scientific-coupling.md) describes what the methods should exchange. Listing the methods is not a claim that every combination is supported.
+4. **An engine that agents can use.** Agents should receive structured state with units and schema information instead of guessing from log text. We distinguish the numerical core, scientific state, runtime controls, integration with external engines, and the agent interface. The numerical engine decides whether SCF converged. Agent interventions should be limited to allowed control points and leave a record.
 
-AI coding agents write the implementation. Humans decide what problem to solve, what evidence is sufficient, and whether a change should go in. Rust helps us make interfaces and units explicit; compiling is not evidence that the physics is right. We use regression tests, comparisons against independent codes, physical consistency checks and reproducible performance measurements. [Lean proofs](docs/research/extensible-dft/formal-verification-map.md) check specified mathematical claims under explicit assumptions; they do not prove that the entire Rust implementation or a physical model is correct.
+For example, **which structure and electronic state favor methane adsorption and activation on TiO<sub>2</sub>?** An agent might compare surfaces and adsorption sites, try different initial states, and propose follow-up calculations involving defects or solvent. This is a research workflow we want to enable, not a fully autonomous feature shipped today. See development status below for what is actually implemented and validated.
 
-Code isn't the only thing worth sharing. A well-defined physical model, a reference calculation someone else can reproduce, or a counterexample that forces us to revise a claim can be just as valuable. [Read the full project introduction (Korean)](docs/baandi-introduction.ko.md).
+## Why Rust?
+
+We chose Rust for working with coding agents, not because a DFT engine in Rust was the original goal. Types help distinguish quantities such as energy, density, and charge. Compiler feedback and the memory rules of safe Rust help catch mistakes early, and module boundaries help separate physical models from numerical and external backends. None of this makes a calculation physically correct by itself.
+
+## AI writes the implementation. What evidence should we require?
+
+AI coding agents have written the implementation from the outset. Humans define the scientific question, choose the physical assumptions and tolerances, interpret the results, and decide which changes to accept. Agents investigate, implement, test, and report failures and limitations. We call this **AI-native Verification-Driven Development**. It is not a claim that every change follows strict test-first development. Code and tests can share the same mistaken assumptions, particularly when written by the same agent.
+
+We therefore look for five distinct kinds of evidence: software regression and integration tests; comparisons with independent reference codes such as Quantum ESPRESSO; [Lean 4 proofs](docs/research/extensible-dft/formal-verification-map.md) with explicit assumptions; physical checks such as force versus energy derivative, stress versus strain, and symmetry; and reproducible wall-time measurements at matched accuracy and resources. A theorem about a mathematical model does not certify the Rust path, floating-point behavior, or physical applicability. A reference-code match or a speedup supports only the tested conditions.
+
+Fast code generation introduces its own maintenance risks. A clear model, a reproducible benchmark, or a counterexample someone else can test may be worth more than another thousand lines of implementation.
+
+## Contribute evidence, not just code
+
+BAANDI builds on existing software; it is meant to offer researchers another option, not to replace the tools they already trust. A proposed physical model, a reference dataset, an independent comparison, a counterexample, a Lean proof, or a better example can all be useful contributions. Human- and agent-written changes must meet the same validation standards. [Read the full project essay (Korean)](docs/baandi-introduction.ko.md).
 
 ## Development Status
 
@@ -171,7 +188,7 @@ Status as of 2026-11-30, written for people who run calculations. Source: `docs/
 |---|---|---|
 | Physics | DFT+U, meta-GGA, hybrid functionals | Roadmap and validation oracles are in docs/research/xc-and-manybody-roadmap.md. |
 | Method | Electronic-state landscape exploration: several self-consistent solutions, state comparison, branch tracking | Design in docs/roadmap/esle.md; starts after the baseline is complete. |
-| Method | External environments and multiscale coupling | Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). Explicit solvent MD coupling and external fields beyond them remain [design directions](docs/architecture/scientific-coupling.md). |
+| Method | External environments and multiscale coupling | Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). The native DFT-CES/CES2 driver couples DFT to explicit-solvent classical MD through serial LAMMPS. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | Speed | GPU backends | GPU remains a design topic with no implementation. |
 | Physics | Molecular dynamics and phonons | Planned; not available yet. |
 
@@ -594,7 +611,8 @@ BAANDI is also being built to be driven by agents, which is a separate matter: t
 ### Solvation and multiscale coupling
 
 - **Available:** Implicit solvation, fixed-potential GC-DFT, electrostatic QM/MM, DFT-CES coupling and subtractive QM/MLIP, each within documented limits.
-- **Not yet supported:** Explicit-solvent MD coupling and systematic electronic-state landscape exploration. [ESLE](docs/roadmap/esle.md).
+- **Available (experimental):** `baandi ces input.toml` run DFT-CES/CES2 with serial LAMMPS. Sampling and energy bookkeeping were tested with real serial LAMMPS; the MgO pilot is not a reproduction of the paper. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **Not yet qualified:** ASE, multi-rank LAMMPS, persistent sessions with all grid exchange in memory, and JACS Au reproduction. [#121](https://github.com/chaeeundad/baandi/issues/121). Systematic electronic-state landscape exploration is also not supported. [ESLE](docs/roadmap/esle.md).
 
 ### Runtime and agent tools
 

@@ -99,13 +99,43 @@
   <div class="filter-bar">
     <h2>Interactive 3D &amp; Scaling Visualizers</h2>
     <div class="pills">
-      <button class="pill-btn active" data-filter="all">All Artifacts (8)</button>
-      <button class="pill-btn" data-filter="viz">Interactive Visualizers (4)</button>
+      <button class="pill-btn active" data-filter="all">All Artifacts (9)</button>
+      <button class="pill-btn" data-filter="viz">Interactive Visualizers (5)</button>
       <button class="pill-btn" data-filter="report">Reports &amp; Templates (4)</button>
     </div>
   </div>
 
   <section class="grid-main">
+    <a class="card" data-cat="viz" href="dft-ces-surface-reaction-visualizer.html">
+      <div>
+        <div class="card-top">
+          <div>
+            <span class="badge pass">ADR 0068 · REAL liblammps</span>
+            <span class="badge purple">PR #106 · 4/4 CONVERGED</span>
+            <h3>MgO(001) Surface Reaction: Rust DFT-CES &amp; DFT-CES2</h3>
+          </div>
+          <div class="card-icon" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+              <rect x="4" y="21" width="24" height="7" rx="2" fill="#34d399" fill-opacity="0.25" stroke="#34d399" stroke-width="1.5"/>
+              <circle cx="16" cy="15" r="3.4" fill="#fbbf24"/>
+              <circle cx="9" cy="8.5" r="2.6" fill="#38bdf8"/>
+              <circle cx="23" cy="8.5" r="2.6" fill="#38bdf8"/>
+              <line x1="4" y1="4" x2="28" y2="4" stroke="#a78bfa" stroke-width="1.4" stroke-dasharray="3 2"/>
+            </svg>
+          </div>
+        </div>
+        <p>Interactive 3D solid–liquid interface viewer of real PseudoDojo PBE <code>MgO(001)</code> water dissociation (<code>*H₂O → *OH + *H</code>) coupled to real upstream <code>liblammps 2026-09-30</code> with 27 TIP4P/2005 waters, virtual M-site forces, <code>dipc2</code> slab dipole sheet, Pauli repulsion, and BJ dispersion.</p>
+        <div class="metrics">
+          <div class="metric"><div class="m-k">CES2 Solvation Shift</div><div class="m-v good">−9.54 / −7.38 kcal/mol</div></div>
+          <div class="metric"><div class="m-k">Outer Convergence</div><div class="m-v purple">2.02×10⁻⁵ Ha (3 iters)</div></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>3D MgO+27 H₂O · Real z-Profiles · liblammps</span>
+        <span class="open-link">Open Visualizer →</span>
+      </div>
+    </a>
+
     <a class="card" data-cat="viz" href="qmmm-verification-visualizer.html">
       <div>
         <div class="card-top">

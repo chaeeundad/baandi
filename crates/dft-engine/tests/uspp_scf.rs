@@ -281,7 +281,12 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
                 .unwrap()
             };
             let (a, b) = (run(&u), run(&n));
-            assert!(a.outcome.converged && b.outcome.converged, "{name} {kname}");
+            assert!(
+                a.outcome.converged && b.outcome.converged,
+                "{name} {kname}: {} / {}",
+                a.exit_reason,
+                b.exit_reason
+            );
             let (ar, br) = (&a.outcome.result, &b.outcome.result);
             assert!(ar.uspp_report().is_some() && br.uspp_report().is_none());
             let de = (ar.total_hartree() - br.total_hartree()).abs();
@@ -319,12 +324,19 @@ fn uspp_scf_converges_conserves_charge_on_several_cells() {
         potential: &pp,
     }];
     for (name, cell, atoms) in cells() {
+        // The slab's vacuum needs a finer augmentation sphere (Fourier
+        // ringing of the truncated Q would exceed the audited XC screening
+        // budget at 8x on this synthetic set).
+        let o = ScfOptions {
+            density_cutoff_hartree: Some(if name == "slab" { 24.0 } else { 12.0 }),
+            ..options(6)
+        };
         for (kname, points) in [("gamma", gamma()), ("k", klist())] {
             let run = run_k(
                 &cell,
                 &atoms,
                 &potentials,
-                &options(6),
+                &o,
                 &points,
                 Profile::default(),
                 &serial(),
@@ -437,7 +449,7 @@ fn fermi_dirac_uspp_converges_and_conserves_charge() {
     }];
     for (name, cell, atoms) in cells().into_iter().take(2) {
         let o = ScfOptions {
-            bands: Some(8),
+            bands: Some(14),
             functional: Functional::LdaPz,
             standard: Some(StandardProfile::default()),
             verification: Verification::FixedPoint,
@@ -454,7 +466,7 @@ fn fermi_dirac_uspp_converges_and_conserves_charge() {
             &klist(),
             electronic::Policy::FermiDirac {
                 theta_ha: 0.01,
-                band_cap: 8,
+                band_cap: 14,
             },
             &serial(),
         )
@@ -521,7 +533,7 @@ fn unsupported_combinations_fail_closed() {
                 bands: Some(6),
                 ..strict
             },
-            "USPP",
+            "standard",
         ),
     ] {
         let m = message(o);

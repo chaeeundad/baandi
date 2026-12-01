@@ -1144,6 +1144,10 @@ fn real_si_paw_one_center_decomposition() {
         let d = eval(&sphere_to(&pp, n), label) - base;
         println!("SI   change {d:+.3e} Ha");
     }
+    // (a'') point-by-point sweep near the sphere end.
+    for n in n0..n0 + 10 {
+        eval(&sphere_to(&pp, n), &format!("a'': {n} pts r = {:.5}", mesh[n - 1]));
+    }
     // (a') radius sweep: absolute AE and PS terms against QE's lines.
     for rmax in [2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0] {
         let n = mesh.iter().position(|&x| x > rmax).unwrap_or(mesh.len());

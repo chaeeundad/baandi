@@ -283,3 +283,40 @@ fn paw_outside_the_s3_scope_fails_closed_by_name() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// dev08 #136: a free-moment collinear Fermi-Dirac PBE run with an augmented
+/// dataset and a dual density grid (ecutrho = 8 ecutwfc) must reach the
+/// reference spin/FD driver, not the G4D strict-oracle fallback (which
+/// supports neither USPP/PAW nor a dual grid).
+#[test]
+fn free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver() {
+    let d = dir("fe-route");
+    std::fs::write(
+        d.join("synthetic.upf"),
+        text(Kind::Paw, 4., "SLA PW PBX PBC", None),
+    )
+    .unwrap();
+    let input = SKEWED
+        .replace("functional='lda-pz'", "functional='pbe'")
+        .replace("nbands=6", "nbands=12")
+        + "[spin]\nmode='collinear'\n[occupations]\nmode='fermi_dirac'\nsmearing_ha=0.01\n";
+    std::fs::write(d.join("input.toml"), input).unwrap();
+    let out = cli(&d, &["run", "input.toml"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "{}\n{stderr}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let text = std::fs::read_to_string(d.join("results").join("results.json")).unwrap();
+    let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+    println!(
+        "S3 CLI free-moment FD PBE PAW: driver {} reason {}; converged {}; energies.paw.one_center_total_ha {}",
+        r["scf"]["driver"], r["scf"]["driver_reason"], r["convergence"]["converged"], r["energies"]["paw"]["one_center_total_ha"]
+    );
+    assert_eq!(r["scf"]["driver"], "reference", "{r:#}");
+    assert!(r["reference_driver_fallback_reason"].is_null());
+    assert_eq!(r["convergence"]["converged"], true);
+    assert!(r["energies"]["paw"].is_object());
+    std::fs::remove_dir_all(d).unwrap();
+}

@@ -1,0 +1,7 @@
+{
+  "id": "deployment-stable-release",
+  "category": "deployment",
+  "label": "Document and qualify the first stable release",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/README.md"
+}

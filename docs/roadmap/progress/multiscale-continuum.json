@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-continuum",
+  "category": "multiscale",
+  "label": "Self-consistent implicit solvation",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/decisions/0061-typed-electrostatics-and-solvation-seam.md"
+}

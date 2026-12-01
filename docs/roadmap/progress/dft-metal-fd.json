@@ -1,0 +1,7 @@
+{
+  "id": "dft-metal-fd",
+  "category": "dft",
+  "label": "Fermi–Dirac occupations for supported sectors",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

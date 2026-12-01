@@ -73,6 +73,24 @@ Head `fd5abac0` routes free-moment collinear FD PAW runs to the reference spin/F
 
 The energy and residual stop changing after these maps: the mixer takes no further step. No results.json is written, so the moment gate cannot be evaluated.
 
+## LDA Si PAW and an ABINIT attempt (`lda-si-and-abinit.json`)
+
+**Dataset.** The QE pseudopotential site has no PSlibrary 1.0.0 LDA (pz) PAW file for Si, only pbe and pbesol. The PSlibrary suggested list says the Si `n` dataset does not work with pz. The only pz Si PAW file on the site is PSlibrary 0.1 `Si.pz-n-kjpaw_psl.0.1.UPF` (sha256 `8a366663a1325295beeba7fbbfb258f1c807de85f066fb2ce6e8333a92427659`; UPF 2.0.1, 4 projectors s, s, p, p, NLCC). It is used here and labelled 0.1; it is not committed.
+
+**Conditions.** As `paw-si-gamma` and `paw-si-k444`: same cell and positions, 45 / 360 Ry, grids 45³ / 32³, 8 bands, full mesh, symmetry off. QE 7.6 uses `conv_thr` 1e-12 Ry; BAANDI `fd5abac0` uses `lda-pz` with threshold 1e-11 Ha.
+
+| case | iterations (QE / BAANDI) | ΔE (Ha/atom) | Δ with core (Ha/cell) | one-centre ΔXC / ΔH (Ha) | eig. occupied (Ha) | Δ HOMO (Ha) |
+|---|---|---|---|---|---|---|
+| LDA Si Γ | 11 / 14 | +1.36e−6 | +2.68e−6 | −1.2e−6 / +2.4e−7 | 1.1e−6 | −7.6e−8 |
+| LDA Si k 4³ | 10 / 10 | +1.23e−6 | +2.30e−6 | −9.1e−7 / +1.4e−7 | 1.0e−6 | +4.4e−8 |
+
+- With LDA, BAANDI agrees with QE within the 1e−5 Ha/atom gate. The one-centre XC energies agree within about 1e−6 Ha.
+- QE's one-centre lines are self-consistent in both LDA runs (2 × (XC + H) − one-centre total ≤ 1.4e−7 Ry).
+- So the 1.2e−3 Ha one-centre XC difference of the PBE Si runs appears only with the GGA functional.
+- The QE ρ_ij of both LDA runs are in `qe76-lda-paw-si-{gamma,k444}-rhoij.json`. They use the same layout as the PBE file, with 8 channels; the halved off-diagonals satisfy Cauchy–Schwarz (largest ratio 1.000 at Γ and 0.838 at k 4³).
+
+**ABINIT.** ABINIT 10.8.3 on dev08 cannot read the PSlibrary PAW UPF. Both inputs (`inputs/abinit-si-gamma-pawxcdev{1,0}.abi`) use the same cell, cutoffs (22.5 / 180 Ha), grids, 8 bands and Γ, and both stop at the pseudopotential read with "Only NC pseudos in UPF2 format are supported while type is: PAW". No other dataset was substituted, so there is no ABINIT number for this file.
+
 ## Si k 4³ A/B runs (gate: ranks and pools ≤ 1e-12 relative, joint vs lagged ≤ 1e-9 Ha)
 
 The difference is to the 8-rank run (joint mixing, Lebedev 302, auto k pools = 8 pools).

@@ -808,6 +808,12 @@ pub(super) async fn run_continuation<K: Collective>(
             "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
         ));
     }
+    opts.validate_density_cutoff()?;
+    if opts.dual_grid_active() && (prepared.is_some() || policy.is_grand_canonical()) {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry or grand-canonical DFT in USPP-S2a",
+        ));
+    }
     if opts.standard.is_none()
         || opts.max_iterations == 0
         || (opts.crystal_density_group && prepared.is_none())
@@ -1098,7 +1104,12 @@ pub(super) async fn run_continuation<K: Collective>(
         input.cell,
         opts.strain_reference.as_deref(),
         dims,
-        4. * opts.cutoff_hartree,
+        // USPP-S2a: dense sphere with a dual grid (4x otherwise, unchanged).
+        if opts.dual_grid_active() {
+            opts.density_cutoff()
+        } else {
+            4. * opts.cutoff_hartree
+        },
         4. * opts.cutoff_hartree,
         states[0].fields.shared_fft(),
     )?;
@@ -1200,6 +1211,11 @@ pub(super) async fn run_continuation<K: Collective>(
             .rotation_request
             .as_ref()
             .map(|(pairs, angle)| {
+                if states[0].dual.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "dual density grid: the orbital-rotation probe is unsupported in USPP-S2a",
+                    ));
+                }
                 super::rotation::Probe::new(pairs, *angle, &states, &plan, comm, volume)
             })
             .transpose()?;

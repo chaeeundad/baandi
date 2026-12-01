@@ -1,0 +1,86 @@
+{
+  "schema": "baandi-visual-validation-1",
+  "title": "PW+AO: baseline and extension readiness",
+  "scope": "S0 regression evidence: 17 tests passed on dev08. Original PW+AO implementation: Gemini, PR #60. S0 author: Codex.",
+  "limits": "Regression counts are not accuracy errors or speed measurements. No new spin, Hubbard or stress support is enabled. Future stages remain open in #103. No material timing campaign has been run for S0.",
+  "provenance": {
+    "engine_sha": "b11a6793384925f2b8ba4311488cb2262ff618b7",
+    "author": "Codex (OpenAI Codex, implementer/reviewer)",
+    "backend": "dev08, cores 36-39; release tests; engine/CLI built with MPI/MKL features",
+    "commands": {
+      "physics": "cargo test --release -p dft-physics --lib mixed_basis::tests -- --include-ignored --nocapture",
+      "engine-cli": "cargo test --release --workspace --features dft-cli/mpi\\,dft-cli/mkl --test mixed_basis_scf --test mixed_basis_cli -- --include-ignored --nocapture"
+    },
+    "passed_counts": [
+      4,
+      6,
+      7
+    ],
+    "evidence_sha256": {
+      "dev08-b11a6793/chain.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "dev08-b11a6793/logs/engine-cli.command": "c3cec35c4a2c6772868fdd0862bc7d4328ba49e5220609305c05890e278dd29b",
+      "dev08-b11a6793/logs/engine-cli.log": "b1e397d272fe3b21ac72cdb749cec8a06311a642f99b7d48a70e66e9e99a0905",
+      "dev08-b11a6793/logs/physics.command": "778891fa3b07ced6a2618afcb4404437892d040197680477e7531a0bccb92608",
+      "dev08-b11a6793/logs/physics.log": "4d203bec7de23ffd1a9fbe5c3bcda4575ef7ca5dc71ffd5e9afd614523e787fd",
+      "dev08-b11a6793/provenance.txt": "6f91b60f024a7d21e351f7ff92f5bffc94be5be922d88971acbf39301c4b18f6",
+      "dev08-b11a6793/results.tsv": "782a9837731209f9c8c0857303af312a50d630a434e5016b49425fb7fcbfa0f3"
+    }
+  },
+  "metrics": [
+    {
+      "name": "physics: test failures",
+      "unit": "tests",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "physics: process exit",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "engine-cli: test failures",
+      "unit": "tests",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "engine-cli: process exit",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "Regression chain exit",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "Equal-accuracy material timing",
+      "unit": "",
+      "status": "NOT RUN"
+    },
+    {
+      "name": "Fixed-sector spin",
+      "unit": "",
+      "status": "NOT RUN"
+    },
+    {
+      "name": "Free-total-moment PBE",
+      "unit": "",
+      "status": "NOT RUN"
+    },
+    {
+      "name": "PW+AO + Hubbard",
+      "unit": "",
+      "status": "NOT RUN"
+    },
+    {
+      "name": "Stress / variable cell",
+      "unit": "",
+      "status": "NOT RUN"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ The toolchain is Rust 1.99.1, edition 2024, workspace resolver 3.
 | exmex | 0.21.0 | MIT OR Apache-2.0 | dft-units (all features off) |
 | faer | 0.24.4 | MIT | dft-numerics |
 | libm | 0.2.16 | MIT | dft-physics, dft-upf |
-| libloading | 0.8.9 | ISC | dft-dispersion (optional, feature `dftd3` only; ADR 0048) |
+| libloading | 0.8.9 | ISC | dft-dispersion (optional, feature `dftd3`; ADR 0048), dft-lammps (runtime `dlopen` of user-supplied `liblammps`; ADR 0068) |
 | nalgebra | 0.35.0 | Apache-2.0 | dft-basis, dft-geometry, dft-physics |
 | ndarray | 0.17.2 | MIT OR Apache-2.0 | dft-basis, dft-numerics, dft-physics |
 | ndrustfft | 0.6.2 | MIT | dft-numerics (dev-dependency, test oracle) |

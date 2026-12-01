@@ -1,7 +1,11 @@
 //! Full complex Bloch plane waves and alias-free density FFT grids.
+pub mod grid_transfer;
 pub mod half;
 use dft_geometry::Cell;
 use dft_units::Hartree;
+pub use grid_transfer::{
+    DualGridError, DualGridSpec, ExchangeError, GridTransfer, SmoothDenseGMap, miller_of_flat,
+};
 pub use half::{HalfSphere, HalfSphereError, ORC_TOLERANCE};
 use ndarray::Array3;
 use num_complex::Complex64;
@@ -335,6 +339,10 @@ impl PlaneWaveBasis {
     /// Reciprocal lattice vectors G (not k+G), sorted by G norm then Miller index.
     pub fn vectors(&self) -> &[GVector] {
         &self.vectors
+    }
+    /// Reference cell of a frozen density sphere (P23A), if any.
+    pub(crate) fn density_reference_cell(&self) -> Option<&Cell> {
+        self.density_reference.as_deref()
     }
     /// Unshifted density sphere at four times Ecut, independent of k.
     pub fn density_basis(&self, cell: &Cell) -> Result<Self, BasisError> {

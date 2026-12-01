@@ -659,7 +659,9 @@ pub(super) fn evaluate<K: Collective>(
     let capacity = if ns == 1 { 2. } else { 1. };
     let layout = super::k_pool::KPool::comm_of(pool.as_ref());
     let kc = super::k_pool::KComm::new(comm, &layout);
-    let field_axis = states[0].fields.first_axis();
+    // USPP-S2a: the operators' field layout (smooth grid with a dual grid).
+    let (op_dims, op_axis) = states[0].operator_field_layout();
+    let op_points = op_dims.iter().product::<usize>();
     // Channel potentials and their mean (collectives on every rank) before
     // the rank-local solves; with pools also gathered to the full grid.
     let mut potentials = Vec::with_capacity(ns);
@@ -667,6 +669,7 @@ pub(super) fn evaluate<K: Collective>(
         .embedding
         .as_deref()
         .map(|e| e.v_ext_planes.as_slice());
+    let mut raw = Vec::with_capacity(ns);
     for (s, state) in states.iter().enumerate() {
         let potential: Vec<_> = if let Some(ve) = v_ext {
             state
@@ -685,9 +688,13 @@ pub(super) fn evaluate<K: Collective>(
                 .collect()
         };
         let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
+        raw.push((potential, v0));
+    }
+    for (state, (potential, v0)) in states.iter_mut().zip(raw) {
+        let potential = state.operator_potential(comm, potential)?;
         let full = if pooled {
             Some(super::k_pool::FullField::gather(
-                comm, dims, field_axis, &potential,
+                comm, op_dims, op_axis, &potential,
             )?)
         } else {
             None
@@ -711,10 +718,10 @@ pub(super) fn evaluate<K: Collective>(
                     )?);
                 } else {
                     let mut planes = crate::grid_dist::PlaneMap::new(
-                        dims,
+                        op_dims,
                         comm.rank(),
                         comm.size(),
-                        field_axis,
+                        op_axis,
                         state.blocks[k].operator.first_axis(),
                     );
                     planes.a_to_b(comm, potential, &mut op_potential)?;
@@ -912,7 +919,7 @@ pub(super) fn evaluate<K: Collective>(
         }
         None
     };
-    let mut density = vec![vec![0.; input[0].len()]; ns];
+    let mut density = vec![vec![0.; states[0].operator_plane_len()]; ns];
     let (mut kinetic, mut nonlocal, mut band_sum, mut guard, mut residual_bound) =
         (0., 0., 0., 0., 0.);
     // Per (channel, local k): the weighted kinetic term of every band and the
@@ -920,7 +927,7 @@ pub(super) fn evaluate<K: Collective>(
     // pools, into the one exchange of the map).
     let mut exchange = pool
         .as_ref()
-        .map(|p| super::k_pool::DensityExchange::new(p, dims, field_axis, ns));
+        .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, ns));
     let first = pool.as_ref().map_or(0, |p| p.local().start);
     let terms = (|| -> Result<Vec<(Vec<f64>, f64)>, ScfError> {
         let mut terms = Vec::with_capacity(ns * nk);
@@ -966,7 +973,7 @@ pub(super) fn evaluate<K: Collective>(
                 // by every channel's k; rank-independent band count).
                 let pp = op.plane_points();
                 let (slab, slab_bands) =
-                    kept[s].slab_sink(k, ns * nk, bands, 16 * points.div_ceil(kc.size()), pp);
+                    kept[s].slab_sink(k, ns * nk, bands, 16 * op_points.div_ceil(kc.size()), pp);
                 op.band_density_sum_keeping(
                     &kc,
                     &block.orbitals,
@@ -982,10 +989,10 @@ pub(super) fn evaluate<K: Collective>(
                     ex.add(pool, s, k, op.first_axis(), &plane_density)?;
                 } else {
                     let mut planes = crate::grid_dist::PlaneMap::new(
-                        dims,
+                        op_dims,
                         comm.rank(),
                         comm.size(),
-                        field_axis,
+                        op_axis,
                         op.first_axis(),
                     );
                     let mut local = Vec::new();
@@ -1013,6 +1020,13 @@ pub(super) fn evaluate<K: Collective>(
             terms
         }
     };
+    // USPP-S2a: each channel's smooth-grid band density enters its dense
+    // field layer (collective; nothing runs without a dual grid).
+    if states[0].dual.is_some() {
+        for (s, d) in density.iter_mut().enumerate() {
+            *d = states[s].field_density(comm, std::mem::take(d))?;
+        }
+    }
     // The one-rank loop's accumulation in global (channel, k) order.
     let global_k = weights.len();
     for (s, channel) in blocks.iter().enumerate() {

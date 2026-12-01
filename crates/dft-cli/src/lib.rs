@@ -55,10 +55,12 @@ pub fn grid_report(config: &Config, input: &PreparedInput) -> String {
     text
 }
 
+pub mod ces;
 pub mod hubbard_out;
 pub mod parallel;
 pub mod run;
 pub mod run_config;
+pub mod setup;
 
 pub mod inspect;
 /// UX1 (ADR 0053): single-entry task selection, progress stream and monitor.

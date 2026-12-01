@@ -6,18 +6,18 @@
 <title>BAANDI Track A — PW+AO Mixed-Basis &amp; Pulay Forces Visualizer</title>
 <style>
   :root {
-    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
-    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --bg:#f4f9f8; --bg2:#edf6f3; --card:#ffffff; --card2:#f4faf7; --border:#d1e2e0;
+    --text:#102c38; --muted:#415965; --accent:#075d54; --accent2:#624599; --good:#116248; --warn:#824208; --bad:#a5282c;
     --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:radial-gradient(circle at 20% 0%,#1a1e42 0%,var(--bg) 55%); color:var(--text); font-family:var(--sans); line-height:1.5; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.5; }
   .wrap { max-width:1460px; margin:0 auto; padding:20px 22px 48px; }
   .nav { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; font-size:12.5px; }
   .nav a { color:var(--accent); text-decoration:none; padding:4px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); }
   .nav a:hover { border-color:var(--accent); }
-  header { background:linear-gradient(135deg,rgba(21,30,53,0.96),rgba(23,20,52,0.92)); border:1px solid var(--border); border-radius:16px; padding:22px 26px; margin-bottom:18px; box-shadow:0 12px 34px rgba(0,0,0,0.35); }
+  header { background:linear-gradient(115deg,#e9f8f0,#e1f2f7); border:1px solid var(--border); border-radius:16px; padding:22px 26px; margin-bottom:18px; box-shadow:0 6px 18px #102c380a; }
   .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
   .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
   .badge.pass { background:rgba(52,211,153,0.14); color:var(--good); border-color:rgba(52,211,153,0.38); }
@@ -36,7 +36,7 @@
   .viz-grid { display:grid; grid-template-columns:1.05fr 0.95fr; gap:16px; align-items:start; }
   .dash-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
   @media (max-width:1080px) { .viz-grid, .dash-grid { grid-template-columns:1fr; } }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:0 8px 24px rgba(0,0,0,0.24); }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:0 6px 18px #102c380a; }
   .panel-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
   .panel-head h3 { margin:0; font-size:15.5px; }
   .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
@@ -59,13 +59,14 @@
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
   th, td { padding:8px 10px; border-bottom:1px solid rgba(38,52,88,0.75); text-align:left; }
-  th { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:0.04em; background:rgba(17,24,44,0.65); }
+  th { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:0.04em; background:#eff7f4; }
   td.num, th.num { text-align:right; font-family:var(--mono); }
   .pill-pass { display:inline-block; padding:1px 8px; border-radius:999px; background:rgba(52,211,153,0.16); color:var(--good); font-weight:700; font-size:11px; font-family:var(--mono); }
   footer { margin-top:24px; padding-top:14px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
 </style>
+<link rel="stylesheet" href="notebook-report.css">
 </head>
-<body>
+<body class="nb-feature">
 <div class="wrap">
   <nav class="nav">
     <a href="index.html">← Artifacts Hub</a>
@@ -81,10 +82,20 @@
       <span class="badge info">PseudoDojo NC-SR PBE · Real H₂O &amp; MgO 3D Volumes</span>
     </div>
     <h1>BAANDI PW+AO Mixed-Basis &amp; Exact Pulay Forces Visualizer</h1>
-    <p class="subtitle">
+    <details class="technical-overview"><summary>Technical overview</summary><p class="subtitle">
       Joint variational generalized eigenproblem <code>H C = S C ε</code> uniting low-cutoff plane waves with localized UPF <code>PSWFC</code> + radial-derivative atomic orbitals and exact Pulay forces. Built from real PseudoDojo PBE <code>H₂O</code> (35 Ry + 12 AO vs 80 Ry) and rocksalt <code>MgO</code> (40 Ry + 18 AO vs 40/80 Ry, 2×2×2 k-mesh) runs.
-    </p>
+    </p></details>
   </header>
+  <section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Numerical check</p>
+<h2 class="nb-question" id="study-question">Can localized orbitals recover accuracy lost at lower plane-wave cutoffs while preserving consistent forces?</h2>
+<p class="nb-result">For MgO, 40 Ry plus 18 AOs matched the 80 Ry PW force to 3.6 × 10⁻⁷ Ha/Bohr. The H₂O analytic force agreed with finite differences to 1.38 × 10⁻⁷ Ha/Bohr.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>PseudoDojo PBE H₂O and MgO; compare lower-cutoff plane waves, mixed PW+AO, and the internal 80 Ry PW reference.</dd></div>
+<div><dt>Method</dt><dd>Compare energies and forces and differentiate the total energy numerically to test the analytic force with its Pulay term.</dd></div>
+<div><dt>Limits</dt><dd>An internal basis comparison, not timing at matched accuracy or independent validation against another code.</dd></div></dl></details>
+<div class="nb-links"><a href="./">← Verification notebook</a><a href="#evidence-1">Density and force explorer</a><a href="#evidence-2">Energy and force checks</a><a href="https://github.com/chaeeundad/baandi/pull/60">Source evidence</a></div>
+</section>
 
   <section class="kpi-grid">
     <div class="kpi">
@@ -109,7 +120,7 @@
     </div>
   </section>
 
-  <div class="section-title">
+  <div class="section-title" id="evidence-1">
     <h2>1. Interactive 3D Density-Enrichment, Pulay Force &amp; 2D Slice Inspector</h2>
     <div style="display:flex;gap:8px;align-items:center;">
       <span>Active System:</span>
@@ -199,7 +210,7 @@
     </div>
   </section>
 
-  <div class="section-title">
+  <div class="section-title" id="evidence-2">
     <h2>2. Variational Energy Convergence &amp; Exact Pulay Force Decomposition</h2>
     <span>Real PseudoDojo PBE data (MgO 40/80 Ry 2×2×2 k-mesh · H₂O 35/80 Ry Gamma)</span>
   </div>
@@ -232,12 +243,12 @@
       <span class="badge purple">Lean 4: MixedBasis.lean SPD &amp; Pulay Theorems Verified</span>
     </div>
     <div style="overflow-x:auto;">
-      <table>
+      <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table>
         <thead>
           <tr><th>System &amp; Basis</th><th class="num">Basis / k</th><th class="num">Total Energy (Ha)</th><th class="num">ΔE vs 80 Ry PW (mHa)</th><th class="num">Analytic F_x (Ha/B)</th><th class="num">Pulay F_x (Ha/B)</th><th class="num">FD Error</th><th>Status</th></tr>
         </thead>
         <tbody id="summaryBody"></tbody>
-      </table>
+      </table></div>
     </div>
   </section>
 

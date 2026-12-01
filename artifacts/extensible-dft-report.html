@@ -6,12 +6,12 @@
 <title>BAANDI Extensible-DFT Development &amp; Verification Report</title>
 <style>
   :root {
-    --bg: #f8f9fb;
+    --bg: #f4f9f8;
     --panel: #ffffff;
     --card-alt: #f3f5f8;
-    --fg: #14181f;
+    --fg: #102c38;
     --muted: #586272;
-    --line: #e2e6ee;
+    --line: #d1e2e0;
     --line-strong: #c3cbd8;
     --grid: #e7ebf2;
     --ok: #137a47;
@@ -88,7 +88,7 @@
   .btn-active { color: var(--fg); background: var(--panel); border-color: var(--line-strong); }
 
   header.hero { padding: 24px 0 18px; }
-  header.hero h1 { margin: 0; font-size: clamp(1.55rem, 2.8vw, 2.15rem); letter-spacing: -0.02em; line-height: 1.2; }
+  header.hero h1 { margin: 0; font: 500 clamp(1.65rem, 3.3vw, 3rem)/1.1 Georgia,serif; letter-spacing: -0.02em; line-height: 1.2; }
   .subtitle { margin: 8px 0 14px; color: var(--muted); font-size: 0.98rem; max-width: 82ch; }
   .meta-row { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; }
   .chip {
@@ -157,13 +157,14 @@
     .card { break-inside: avoid; }
   }
 </style>
+<link rel="stylesheet" href="notebook-report.css">
 </head>
 <body>
 <div class="topbar">
   <div class="topbar-inner">
     <div class="brand">BAANDI <span>Extensible-DFT Report</span></div>
     <nav aria-label="Sections">
-      <a href="#overview">Overview</a>
+      <a href="./">← Verification notebook</a><a href="#overview">Overview</a>
       <a href="#track-b1">Track B1</a>
       <a href="#track-b2">Track B2</a>
       <a href="#track-c">Track C</a>
@@ -190,6 +191,16 @@
       <span class="chip"><strong>Workspace Gate:</strong> 156 binaries &middot; 1,245 passed &middot; 0 failed</span>
     </div>
   </header>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Program overview · scope varies by track</p>
+<h2 class="nb-question" id="study-question">Which parts of extensible DFT have evidence, and what does each check actually establish?</h2>
+<p class="nb-result">The report brings together implicit solvation, grand-canonical DFT, QM/MM embedding, and PW+AO mixed-basis checks. Treat each track as its own experiment.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>The cases and operating conditions differ by track. Refer to the individual panels for PBE, system, grid, cutoff, and runner details.</dd></div>
+<div><dt>Method</dt><dd>Compare the numerical tests and named reference runs with separate Lean statements about idealized mathematics. Use the track filter to inspect one component.</dd></div>
+<div><dt>Limits</dt><dd>An exact-real Lean proof does not certify floating-point behavior. A component result does not certify all combined features.</dd></div></dl></details>
+<div class="nb-links"><a href="#track-b1">Solvation</a><a href="#track-b2">Grand-canonical DFT</a><a href="#track-c">QM/MM</a><a href="#track-a">Mixed basis</a><a href="#formal">Lean evidence</a></div>
+</section>
 
   <section class="tiles" aria-label="Key Metrics">
     <div class="tile">
@@ -751,9 +762,6 @@
   const root = document.documentElement;
   const saved = localStorage.getItem('baandi-report-theme');
   if (saved) root.setAttribute('data-theme', saved);
-  else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    root.setAttribute('data-theme', 'dark');
-  }
   document.getElementById('theme-toggle').addEventListener('click', function() {
     const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);

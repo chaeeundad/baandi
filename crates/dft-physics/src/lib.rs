@@ -80,6 +80,7 @@ fn orbitals(
 #[cfg(test)]
 mod tests;
 
+pub mod ces;
 pub mod embedding;
 pub mod mixed_basis;
 pub mod occupations;

@@ -13,6 +13,7 @@ pub mod checkpoint;
 pub mod delivered;
 pub mod density;
 pub mod driver;
+pub mod dual_grid;
 pub mod electronic;
 mod electronic_map;
 pub mod hubbard;

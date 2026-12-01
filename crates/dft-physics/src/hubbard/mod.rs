@@ -5,7 +5,7 @@
 //! operator added to `H |psi>`.
 //!
 //! Units: Hartree atomic units. No I/O, serde or logging (ADR 0017). Methods
-//! from the published papers only (no DFT+U source code was read):
+//! references:
 //! S. L. Dudarev et al., Phys. Rev. B 57, 1505 (1998) (functional with
 //! `U_eff = U - J`, fully localized limit double counting built in);
 //! M. Cococcioni and S. de Gironcoli, Phys. Rev. B 71, 035105 (2005)

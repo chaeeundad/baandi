@@ -145,7 +145,8 @@ mpi` CLI:
 | `Q_ab(G)` vs direct real-space quadrature (no Gaunt/Bessel) | 9.7e-12 abs / 8.1e-4 max (1.2e-8 rel, quadrature-limited) |
 | `int V n_aug = sum rho (D^eff - D^0)`; `n_aug(-G) = conj n_aug(G)` | 1.0e-15; 6e-19 |
 | Orbital FD of the augmented model functional vs `H_eff` (cubic/skewed, Gamma/k) | <= 5.4e-10 rel, h^2 ratio 3.99-4.01 |
-| Q = 0 USPP vs NC SCF (skewed k list, 1e-12 Ry stop) | dE = 2.4e-13 Ha (gate 1e-12); occupied eigenvalues differ 1.5e-8 (first order in the stop's density residual; the test's own 1e-10 eigenvalue assertion fails, see report) |
+| Q = 0 USPP vs NC SCF (k list, 1e-12 Ry stop) | dE = 2.4e-13 Ha skewed, 1.4e-13 Ha slab (gate 1e-12). End-of-SCF occupied eigenvalues differ 1.47e-8 / 7.8e-8 Ha: different SCF paths (kept H X on for NC, off for USPP), eigenvalues first order in the residual density error; no gate (owner decision A, 2026-12-01) |
+| Q = 0 equal potential (converged NC density; NC operator vs USPP(Q=0) generalized operator, same potential and start) | occupied eigenvalues and eigenvectors bitwise identical; occupied-subspace projection defect <= 3.9e-15 (gate 1e-12) |
 | SCF fcc / skewed / slab, Gamma (complex k path) and k list, 8x dual grid | converged, verification passed; charge error <= 8.0e-15 e; `max|X^H S X - I|` <= 2.9e-15; `|E_bf - E|` <= 7.1e-15 Ha; `|E_HF - E|` <= 5.1e-10 Ha |
 | Dual grid vs single dense grid (`smooth_fft_grid` = dense) | 8.0e-14 / 1.8e-15 Ha |
 | Fermi-Dirac (electronic driver), fcc / skewed k list | converged, verified; charge error 9.9e-14 / 2.5e-13 e; S-defect <= 2.6e-15 |

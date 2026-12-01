@@ -19,14 +19,18 @@
 
 use crate::{
     config::{CesConfig, CesModeInput, Config, LammpsMdConfig},
-    run::volumetric_out::{self, OutputAtom},
+    run::{
+        CesInMemoryRunOptions,
+        volumetric_out::{self, OutputAtom},
+    },
 };
 use dft_geometry::Cell;
-use dft_lammps::{LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, ResolveRequest};
+use dft_lammps::{LammpsSession, LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, ResolveRequest};
 use dft_physics::{
     ces::{
-        BjDispersionPair, CesEnergyLedger, CesMode, PauliSpeciesParams, Tip4pGeometry,
-        accumulate_cic_in_place, apply_slab_dipole_correction, bound_charge_from_polarization,
+        BjDispersionPair, CesEnergyLedger, CesGridUnit, CesMode, CesScalarGrid, MmGridExchange,
+        PauliSpeciesParams, QmGridExchange, Tip4pGeometry, accumulate_cic_in_place,
+        apply_slab_dipole_correction, bound_charge_from_polarization,
         build_ces2_mm_pauli_potential, compute_electric_field_and_sq_grids,
         evaluate_bj_dispersion_qm_mm, gaussian_convolve_grid, mix_grid_linear,
         sample_grid_trilinear_and_gradient,
@@ -34,12 +38,109 @@ use dft_physics::{
     data::Array3,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
     io::BufWriter,
     path::{Path, PathBuf},
+    time::Instant,
 };
+
+/// Transport used to pass 3D scalar grids (`phi_QM`, `n_QM`, `<rho_MM>`, `V_Pauli`) across the
+/// QM↔MM boundary inside `baandi ces`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CesGridExchangeMode {
+    /// Default: pass typed, metadata-validated grids directly in memory (`QmGridExchange` /
+    /// `MmGridExchange`, zero CUBE reads during the loop); CUBE files remain written strictly as
+    /// verification and visualization outputs.
+    #[default]
+    InMemory,
+    /// Control group (`#106` path): stage and read back `.cube` files across every QM↔MM boundary.
+    CubeFile,
+}
+
+impl CesGridExchangeMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InMemory => "in_memory",
+            Self::CubeFile => "cube_file",
+        }
+    }
+
+    fn resolve(override_mode: Option<Self>) -> Result<Self, Box<dyn std::error::Error>> {
+        if let Some(m) = override_mode {
+            return Ok(m);
+        }
+        match std::env::var("BAANDI_CES_EXCHANGE") {
+            Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "memory" | "in_memory" | "in-memory" => Ok(Self::InMemory),
+                "cube" | "cube_file" | "cube-file" | "file" => Ok(Self::CubeFile),
+                other => Err(format!(
+                    "invalid BAANDI_CES_EXCHANGE='{other}' (expected 'memory' or 'cube')"
+                )
+                .into()),
+            },
+            Err(std::env::VarError::NotPresent) => Ok(Self::InMemory),
+            Err(e) => Err(format!("failed to read BAANDI_CES_EXCHANGE: {e}").into()),
+        }
+    }
+}
+
+/// Lifecycle policy for `LammpsSession` across outer DFT-CES iterations.
+///
+/// Deterministic initial-state restoration (`ReuseResetInitialState`) is strictly separated from
+/// carrying over previous MD coordinates, velocities, and thermostat states; warm continuation is
+/// never mixed into the default behavior.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CesLammpsSessionMode {
+    /// Default: open one `LammpsSession` per CES run; on iterations `>= 1`, unregister callbacks,
+    /// issue LAMMPS `clear`, and replay the cached initial script to restore the exact initial
+    /// state (coordinates, velocities, fixes, thermostats, non-zero `reset_timestep`).
+    #[default]
+    ReuseResetInitialState,
+    /// Control group (`#106` path): open and close a fresh `LammpsSession` on every iteration.
+    FreshPerIteration,
+}
+
+impl CesLammpsSessionMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReuseResetInitialState => "reuse_reset_initial_state",
+            Self::FreshPerIteration => "fresh_per_iteration",
+        }
+    }
+
+    fn resolve(override_mode: Option<Self>) -> Result<Self, Box<dyn std::error::Error>> {
+        if let Some(m) = override_mode {
+            return Ok(m);
+        }
+        match std::env::var("BAANDI_CES_SESSION") {
+            Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "reuse" | "reuse_reset" | "reuse_reset_initial_state" => {
+                    Ok(Self::ReuseResetInitialState)
+                }
+                "fresh" | "fresh_per_iteration" => Ok(Self::FreshPerIteration),
+                other => Err(format!(
+                    "invalid BAANDI_CES_SESSION='{other}' (expected 'reuse' or 'fresh')"
+                )
+                .into()),
+            },
+            Err(std::env::VarError::NotPresent) => Ok(Self::ReuseResetInitialState),
+            Err(e) => Err(format!("failed to read BAANDI_CES_SESSION: {e}").into()),
+        }
+    }
+}
+
+/// Separated walltime components (seconds) for a single CES iteration or full run.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CesWalltimeBreakdown {
+    pub session_setup_s: f64,
+    pub file_io_s: f64,
+    pub qm_s: f64,
+    pub md_s: f64,
+    pub total_walltime_s: f64,
+}
 
 /// Options controlling a `baandi ces` invocation.
 #[derive(Debug, Clone)]
@@ -51,6 +152,10 @@ pub struct CesRunOptions<'a> {
     pub user_config_override: Option<&'a Path>,
     /// Override BAANDI managed cache directory (used by tests; `None` uses default cache).
     pub cache_dir_override: Option<&'a Path>,
+    /// Optional explicit grid exchange mode override (falls back to `BAANDI_CES_EXCHANGE` / default `InMemory`).
+    pub exchange_mode_override: Option<CesGridExchangeMode>,
+    /// Optional explicit LAMMPS session lifecycle override (falls back to `BAANDI_CES_SESSION` / default `ReuseResetInitialState`).
+    pub session_mode_override: Option<CesLammpsSessionMode>,
 }
 
 /// Summary returned by [`execute`] after writing `results.json` and `ces_results.json`.
@@ -63,6 +168,12 @@ pub struct CesRunSummary {
     pub lammps: LoadedLammpsInfo,
     pub final_energies: CesEnergyLedger,
     pub e_disp_qm_mm_ha: f64,
+    pub exchange_mode: CesGridExchangeMode,
+    pub session_mode: CesLammpsSessionMode,
+    pub session_opens: usize,
+    pub session_resets: usize,
+    pub cube_reads: usize,
+    pub timings: CesWalltimeBreakdown,
 }
 
 fn base_dir_of(path: &Path) -> PathBuf {
@@ -249,9 +360,65 @@ fn resolve_pauli_species(
     Ok(by_type)
 }
 
+#[derive(Debug, Clone)]
+struct SampledForceSummary {
+    atom_count: usize,
+    max_norm_ha_bohr: f64,
+    sum_ha_bohr: [f64; 3],
+    sha256: String,
+}
+
+fn sha256_f64_slice(values: &[f64]) -> String {
+    let mut hasher = Sha256::new();
+    for &v in values {
+        hasher.update(v.to_le_bytes());
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn summarize_forces_by_atom_id(ids: &[i64], forces_ha_bohr: &[[f64; 3]]) -> SampledForceSummary {
+    let mut rows: Vec<(i64, [f64; 3])> = ids
+        .iter()
+        .copied()
+        .zip(forces_ha_bohr.iter().copied())
+        .collect();
+    rows.sort_unstable_by_key(|(id, _)| *id);
+    let mut hasher = Sha256::new();
+    let mut max_norm = 0.0_f64;
+    let mut sum = [0.0_f64; 3];
+    for (id, f) in &rows {
+        hasher.update(id.to_le_bytes());
+        for (a, &comp) in f.iter().enumerate() {
+            hasher.update(comp.to_le_bytes());
+            sum[a] += comp;
+        }
+        let norm = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+        if norm > max_norm {
+            max_norm = norm;
+        }
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    SampledForceSummary {
+        atom_count: rows.len(),
+        max_norm_ha_bohr: max_norm,
+        sum_ha_bohr: sum,
+        sha256: hex,
+    }
+}
+
 struct MdSampleOutput {
-    rho_mm_e_per_bohr3: Vec<f64>,
-    v_pauli_ha: Option<Vec<f64>>,
+    mm_grids: MmGridExchange,
     e_mm_total_ha: f64,
     e_mm_grid_ha: f64,
     e_disp_qm_mm_ha: f64,
@@ -259,22 +426,35 @@ struct MdSampleOutput {
     raw_slab_dipole: Option<f64>,
     samples_collected: usize,
     sampled_timesteps: Vec<i64>,
+    first_sample_forces: Option<SampledForceSummary>,
+    last_sample_forces: Option<SampledForceSummary>,
+    session_setup_s: f64,
+    md_s: f64,
+    session_opened: bool,
+    session_reset: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_lammps_md_step(
     lammps: &LoadedLammps,
+    persistent_session: &mut Option<LammpsSession>,
+    session_mode: CesLammpsSessionMode,
+    cached_script: Option<&str>,
     lmp_cfg: &LammpsMdConfig,
     ces_cfg: &CesConfig,
-    orig_base_dir: &Path,
     cell: &Cell,
     dims: [usize; 3],
     qm_species: &[String],
     qm_positions_bohr: &[[f64; 3]],
-    phi_qm_ha_per_e: &[f64],
-    n_qm_bohr3: &[f64],
+    qm_grids: &QmGridExchange,
     species_map: &BTreeMap<i32, PauliSpeciesParams>,
 ) -> Result<MdSampleOutput, Box<dyn std::error::Error>> {
+    // Fail closed if QM→MM grid metadata (unit, cell, origin, dims, axis order) does not match.
+    qm_grids.validate(cell, dims)?;
+    let phi_qm_ha_per_e = qm_grids.phi_qm.values.as_slice();
+    let n_qm_bohr3 = qm_grids.n_qm.values.as_slice();
+
+    let md_pre_clock = Instant::now();
     let mode = ces_cfg.mode.to_physics_mode();
     let units: LammpsUnitSystem = lmp_cfg.units.to_lammps_units();
     let inv_len_to_bohr = 1.0 / units.bohr_to_length();
@@ -325,12 +505,41 @@ fn run_lammps_md_step(
             e_sq_qm_grid = Some(esq);
         }
     }
+    let mut md_s = md_pre_clock.elapsed().as_secs_f64();
 
-    let mut session = lammps.open_session(&["-log", "none", "-screen", "none"])?;
-    if let Some(script_raw) = &lmp_cfg.input_script {
-        let script_path = PathBuf::from(rebase_path_str(script_raw, orig_base_dir));
-        session.run_input_file(&script_path)?;
-    }
+    // Acquire or deterministically reset the LAMMPS session.
+    // Reuse requires an `input_script` so `clear` + script replay restores the exact initial state
+    // (coordinates, velocities, fixes, thermostat state, non-zero `reset_timestep`) without ever
+    // mixing warm MD continuation into the default path.
+    let setup_clock = Instant::now();
+    let can_reuse =
+        session_mode == CesLammpsSessionMode::ReuseResetInitialState && cached_script.is_some();
+    let mut session_opened = false;
+    let mut session_reset = false;
+    let mut owned_fresh_session: Option<LammpsSession>;
+
+    let session: &mut LammpsSession = if can_reuse {
+        let script = cached_script.expect("checked Some");
+        if let Some(existing) = persistent_session.as_mut() {
+            existing.reset_to_initial_state(&lmp_cfg.fix_id, script)?;
+            session_reset = true;
+            existing
+        } else {
+            let mut fresh = lammps.open_session(&["-log", "none", "-screen", "none"])?;
+            session_opened = true;
+            fresh.commands_string(script)?;
+            persistent_session.insert(fresh)
+        }
+    } else {
+        let mut fresh = lammps.open_session(&["-log", "none", "-screen", "none"])?;
+        session_opened = true;
+        if let Some(script) = cached_script {
+            fresh.commands_string(script)?;
+        }
+        owned_fresh_session = Some(fresh);
+        owned_fresh_session.as_mut().expect("just inserted")
+    };
+    let mut session_setup_s = setup_clock.elapsed().as_secs_f64();
 
     struct AccumState {
         rho_perm: Vec<f64>,
@@ -340,6 +549,8 @@ fn run_lammps_md_step(
         sum_e_grid_ha: f64,
         sum_e_disp_ha: f64,
         samples: usize,
+        first_sample_forces: Option<SampledForceSummary>,
+        last_sample_forces: Option<SampledForceSummary>,
     }
     let mut accum = AccumState {
         rho_perm: vec![0.0_f64; n_total],
@@ -356,6 +567,8 @@ fn run_lammps_md_step(
         sum_e_grid_ha: 0.0,
         sum_e_disp_ha: 0.0,
         samples: 0,
+        first_sample_forces: None,
+        last_sample_forces: None,
     };
 
     let inv_voxel_super = 1.0 / (voxel_vol * (lmp_cfg.supercell_factor as f64));
@@ -538,17 +751,25 @@ fn run_lammps_md_step(
             acc.samples += 1;
             acc.sum_e_grid_ha += total_u_ha;
             acc.sum_e_disp_ha += step_disp_ha;
+            let force_summary = summarize_forces_by_atom_id(view.ids, &f_step_ha_bohr);
+            if acc.first_sample_forces.is_none() {
+                acc.first_sample_forces = Some(force_summary.clone());
+            }
+            acc.last_sample_forces = Some(force_summary);
         }
         total_u_ha
     };
 
     // Phase 0: Fail-closed verification that `fix_modify <fix_id> energy yes` is active so
     // `pe(t) - E_grid(t)` subtracts the exact external energy tallied into `pe(t)`.
+    let probe_clock = Instant::now();
     session.verify_fix_external_energy_included(&lmp_cfg.fix_id, |mut view| {
         evaluate_step(&mut view, false, &mut accum) * ha_to_e
     })?;
+    session_setup_s += probe_clock.elapsed().as_secs_f64();
 
     // Phase 1: Equilibration (forces applied, grids NOT accumulated).
+    let md_run_clock = Instant::now();
     if lmp_cfg.equil_steps > 0 {
         session.run_with_external_callback_options(
             &lmp_cfg.fix_id,
@@ -712,9 +933,20 @@ fn run_lammps_md_step(
         None
     };
 
+    let rho_grid =
+        CesScalarGrid::new_for_cell("rho_mm", CesGridUnit::ChargePerBohr3, cell, dims, rho_mm)?;
+    let pauli_grid = v_pauli_ha
+        .map(|vp| CesScalarGrid::new_for_cell("v_pauli", CesGridUnit::Hartree, cell, dims, vp))
+        .transpose()?;
+    let mm_grids = MmGridExchange {
+        rho_mm: rho_grid,
+        v_pauli: pauli_grid,
+    };
+    mm_grids.validate(cell, dims)?;
+    md_s += md_run_clock.elapsed().as_secs_f64();
+
     Ok(MdSampleOutput {
-        rho_mm_e_per_bohr3: rho_mm,
-        v_pauli_ha,
+        mm_grids,
         e_mm_total_ha,
         e_mm_grid_ha,
         e_disp_qm_mm_ha,
@@ -722,6 +954,12 @@ fn run_lammps_md_step(
         raw_slab_dipole,
         samples_collected: accum.samples,
         sampled_timesteps,
+        first_sample_forces: accum.first_sample_forces,
+        last_sample_forces: accum.last_sample_forces,
+        session_setup_s,
+        md_s,
+        session_opened,
+        session_reset,
     })
 }
 
@@ -755,9 +993,28 @@ fn read_relaxed_fractional(qm_dir: &Path, expected_atoms: usize) -> Option<Vec<[
     Some(out)
 }
 
+fn force_summary_json(summary: Option<&SampledForceSummary>) -> Value {
+    match summary {
+        Some(s) => json!({
+            "atom_count": s.atom_count,
+            "max_norm_ha_bohr": s.max_norm_ha_bohr,
+            "sum_ha_bohr": s.sum_ha_bohr,
+            "sha256": s.sha256,
+        }),
+        None => Value::Null,
+    }
+}
+
 /// Execute `baandi ces input.toml [--config FILE] [--output-dir DIR]` end-to-end.
 pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::error::Error>> {
+    let total_clock = Instant::now();
+    let exchange_mode = CesGridExchangeMode::resolve(opts.exchange_mode_override)?;
+    let session_mode = CesLammpsSessionMode::resolve(opts.session_mode_override)?;
+
+    let init_io_clock = Instant::now();
     let orig_text = fs::read_to_string(opts.input)?;
+    let mut total_file_io_s = init_io_clock.elapsed().as_secs_f64();
+
     let config = Config::parse_at(&orig_text, opts.input)?;
     let orig_base_dir = base_dir_of(opts.input);
     let prepared = config.prepare()?;
@@ -777,6 +1034,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     }
 
     // Resolve and open liblammps BEFORE running any QM SCF (strict fail-closed, zero download).
+    let lmp_open_clock = Instant::now();
     let lammps = LoadedLammps::resolve_and_open(&ResolveRequest {
         input_file: Some(opts.input),
         input_library_path: lmp_cfg.library_path.as_deref(),
@@ -786,15 +1044,34 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         platform: None,
         requested_mpi: lmp_cfg.mpi_mode.to_requested_mpi(),
     })?;
+    let mut total_session_setup_s = lmp_open_clock.elapsed().as_secs_f64();
     let lammps_info = lammps.info().clone();
 
+    // Read the LAMMPS input script once so session resets replay the exact in-memory string.
+    let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
+        let script_io_clock = Instant::now();
+        let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
+        let text = fs::read_to_string(&script_path).map_err(|e| {
+            format!(
+                "cannot read LAMMPS input script '{}': {e}",
+                script_path.display()
+            )
+        })?;
+        total_file_io_s += script_io_clock.elapsed().as_secs_f64();
+        Some(text)
+    } else {
+        None
+    };
+
     println!(
-        "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, source={})",
+        "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, source={}, exchange={}, session={})",
         ces_cfg.mode.name(),
         lammps_info.library_path.display(),
         lammps_info.version,
         lammps_info.mpi_mode,
-        lammps_info.library_source
+        lammps_info.library_source,
+        exchange_mode.as_str(),
+        session_mode.as_str(),
     );
 
     let out_dir = opts
@@ -819,8 +1096,9 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     let mut current_qm_frac: Vec<[f64; 3]> =
         config.system.atoms.iter().map(|a| a.fractional).collect();
 
-    let mut mixed_rho_mm: Option<Vec<f64>> = None;
-    let mut mixed_v_pauli: Option<Vec<f64>> = None;
+    let mut mixed_mm_grids: Option<MmGridExchange> = None;
+    let mut prev_mm_rho_cube: Option<PathBuf> = None;
+    let mut prev_mm_pauli_cube: Option<PathBuf> = None;
     let mut prev_ledger: Option<CesEnergyLedger> = None;
     let mut converged = false;
     let mut history = Vec::new();
@@ -828,7 +1106,16 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     let mut last_e_disp = 0.0_f64;
     let mut last_f_disp_qm = vec![[0.0_f64; 3]; qm_species.len()];
 
+    let mut persistent_session: Option<LammpsSession> = None;
+    let mut session_opens: usize = 0;
+    let mut session_resets: usize = 0;
+    let mut cube_reads: usize = 0;
+    let mut total_qm_s = 0.0_f64;
+    let mut total_md_s = 0.0_f64;
+
     for iter in 0..ces_cfg.max_iterations {
+        let iter_clock = Instant::now();
+        let mut iter_file_io_s = 0.0_f64;
         let iter_dir = out_dir.join(format!("iter_{iter:02}"));
         let qm_dir = iter_dir.join("qm");
         let mm_dir = iter_dir.join("mm");
@@ -852,19 +1139,45 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             })
             .collect();
 
-        let rho_in_path = if let Some(rho) = &mixed_rho_mm {
-            let p = iter_dir.join("rho_mm_in.cube");
-            write_flat_cube(&p, &prepared.cell, &output_atoms, dims, rho, "rho_mm_in")?;
-            Some(p)
-        } else {
-            None
-        };
-        let pauli_in_path = if let Some(vp) = &mixed_v_pauli {
-            let p = iter_dir.join("v_pauli_in.cube");
-            write_flat_cube(&p, &prepared.cell, &output_atoms, dims, vp, "v_pauli_in")?;
-            Some(p)
-        } else {
-            None
+        // In `CubeFile` mode (#106 control), stage `rho_mm_in.cube` / `v_pauli_in.cube` and read
+        // them back during QM SCF/relax. In `InMemory` mode (default), pass `mixed_mm_grids`
+        // directly in memory with zero CUBE reads, while `qm_input.toml` references the previous
+        // iteration's diagnostic `mm/{rho_mm,v_pauli}.cube` for standalone reproducibility.
+        let stage_io_clock = Instant::now();
+        let (rho_in_path, pauli_in_path) = match exchange_mode {
+            CesGridExchangeMode::CubeFile => {
+                let rho_p = if let Some(mm) = &mixed_mm_grids {
+                    let p = iter_dir.join("rho_mm_in.cube");
+                    write_flat_cube(
+                        &p,
+                        &prepared.cell,
+                        &output_atoms,
+                        dims,
+                        &mm.rho_mm.values,
+                        "rho_mm_in",
+                    )?;
+                    Some(p)
+                } else {
+                    None
+                };
+                let pauli_p =
+                    if let Some(vp) = mixed_mm_grids.as_ref().and_then(|m| m.v_pauli.as_ref()) {
+                        let p = iter_dir.join("v_pauli_in.cube");
+                        write_flat_cube(
+                            &p,
+                            &prepared.cell,
+                            &output_atoms,
+                            dims,
+                            &vp.values,
+                            "v_pauli_in",
+                        )?;
+                        Some(p)
+                    } else {
+                        None
+                    };
+                (rho_p, pauli_p)
+            }
+            CesGridExchangeMode::InMemory => (prev_mm_rho_cube.clone(), prev_mm_pauli_cube.clone()),
         };
 
         let qm_toml = iter_dir.join("qm_input.toml");
@@ -880,16 +1193,30 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                 None
             },
         )?;
+        iter_file_io_s += stage_io_clock.elapsed().as_secs_f64();
 
         // 1. Run QM SCF (or ionic relaxation when ces.qm_relax = true on iter >= 1).
+        let qm_clock = Instant::now();
         let mut qm_relaxed = false;
         let mut qm_disp_applied = false;
+        let in_mem_mm_ref = match exchange_mode {
+            CesGridExchangeMode::InMemory => mixed_mm_grids.as_ref(),
+            CesGridExchangeMode::CubeFile => None,
+        };
         if ces_cfg.qm_relax && iter >= 1 {
             let relax_dir = iter_dir.join("qm_relax");
             fs::create_dir_all(&relax_dir)?;
             let ext_disp_forces =
                 (!ces_cfg.bj_dispersion.is_empty()).then_some(last_f_disp_qm.as_slice());
             qm_disp_applied = ext_disp_forces.is_some();
+            if exchange_mode == CesGridExchangeMode::CubeFile {
+                if rho_in_path.is_some() {
+                    cube_reads += 1;
+                }
+                if pauli_in_path.is_some() {
+                    cube_reads += 1;
+                }
+            }
             // In outer-loop CES relaxation, hitting `[relax].max_steps` is normal partial
             // relaxation between MD re-sampling passes as long as valid relaxed coordinates
             // were written to `results.json`.
@@ -898,6 +1225,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                 &relax_dir,
                 false,
                 ext_disp_forces,
+                in_mem_mm_ref,
             ) && read_relaxed_fractional(&relax_dir, current_qm_frac.len()).is_none()
             {
                 return Err(Box::new(err));
@@ -905,6 +1233,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             if let Some(new_frac) = read_relaxed_fractional(&relax_dir, current_qm_frac.len()) {
                 current_qm_frac = new_frac;
                 qm_relaxed = true;
+                let rewrite_io_clock = Instant::now();
                 write_iteration_qm_toml(
                     &orig_text,
                     &orig_base_dir,
@@ -913,28 +1242,103 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                     pauli_in_path.as_deref(),
                     Some(&current_qm_frac),
                 )?;
+                iter_file_io_s += rewrite_io_clock.elapsed().as_secs_f64();
             }
         }
-        crate::run::execute(&qm_toml, Some(&qm_dir))?;
 
-        let qm_results_text = fs::read_to_string(qm_dir.join("results.json"))?;
-        let qm_results: Value = serde_json::from_str(&qm_results_text)?;
-        let e_qm_emb = qm_results["total_energy"]["ha"]
-            .as_f64()
-            .or_else(|| qm_results["energies"]["total"]["ha"].as_f64())
-            .ok_or("missing QM total energy in iteration results.json")?;
-        let e_ces_qm = qm_results["energies"]["embedding"]["total_ha"]
-            .as_f64()
-            .unwrap_or(0.0);
+        let (e_qm_emb, e_ces_qm, qm_grids, qm_file_io_s, qm_forces_ha_bohr) = match exchange_mode {
+            CesGridExchangeMode::InMemory => {
+                let (_report, maybe_out) = crate::run::execute_with_ces_memory(
+                    &qm_toml,
+                    Some(&qm_dir),
+                    &CesInMemoryRunOptions {
+                        embedding_override: in_mem_mm_ref,
+                        capture_qm_grids: true,
+                    },
+                )?;
+                let qm_out = maybe_out.ok_or(
+                    "in-memory QM SCF did not return QmScfExchangeOutput (unsupported QM driver route)",
+                )?;
+                qm_out.qm_grids.validate(&prepared.cell, dims)?;
+                (
+                    qm_out.e_qm_embedded_ha,
+                    qm_out.e_ces_qm_ha,
+                    qm_out.qm_grids,
+                    qm_out.qm_file_io_s,
+                    qm_out.qm_forces_ha_bohr,
+                )
+            }
+            CesGridExchangeMode::CubeFile => {
+                if rho_in_path.is_some() {
+                    // preflight + run each read rho_mm_cube in the #106 control path.
+                    cube_reads += 2;
+                }
+                if pauli_in_path.is_some() {
+                    cube_reads += 2;
+                }
+                let (_report, maybe_out) = crate::run::execute_with_ces_memory(
+                    &qm_toml,
+                    Some(&qm_dir),
+                    &CesInMemoryRunOptions {
+                        embedding_override: None,
+                        capture_qm_grids: true,
+                    },
+                )?;
+                let qm_write_io_s = maybe_out.as_ref().map_or(0.0, |o| o.qm_file_io_s);
+                let qm_forces = maybe_out.and_then(|o| o.qm_forces_ha_bohr);
 
-        let phi_qm = volumetric_out::read_cube(
-            &qm_dir.join("electrostatic_potential.cube"),
-            &prepared.cell,
-            dims,
-        )
-        .map_err(|e| format!("iteration {iter}: {e}"))?;
-        let n_qm = volumetric_out::read_cube(&qm_dir.join("density.cube"), &prepared.cell, dims)
-            .map_err(|e| format!("iteration {iter}: {e}"))?;
+                let readback_clock = Instant::now();
+                let qm_results_text = fs::read_to_string(qm_dir.join("results.json"))?;
+                let qm_results: Value = serde_json::from_str(&qm_results_text)?;
+                let e_qm_emb = qm_results["total_energy"]["ha"]
+                    .as_f64()
+                    .or_else(|| qm_results["energies"]["total"]["ha"].as_f64())
+                    .ok_or("missing QM total energy in iteration results.json")?;
+                let e_ces_qm = qm_results["energies"]["embedding"]["total_ha"]
+                    .as_f64()
+                    .unwrap_or(0.0);
+
+                let phi_qm_vals = volumetric_out::read_cube(
+                    &qm_dir.join("electrostatic_potential.cube"),
+                    &prepared.cell,
+                    dims,
+                )
+                .map_err(|e| format!("iteration {iter}: {e}"))?;
+                let n_qm_vals =
+                    volumetric_out::read_cube(&qm_dir.join("density.cube"), &prepared.cell, dims)
+                        .map_err(|e| format!("iteration {iter}: {e}"))?;
+                cube_reads += 2;
+                let readback_s = readback_clock.elapsed().as_secs_f64();
+
+                let qm_grids = QmGridExchange {
+                    phi_qm: CesScalarGrid::new_for_cell(
+                        "phi_qm",
+                        CesGridUnit::HartreePerE,
+                        &prepared.cell,
+                        dims,
+                        phi_qm_vals,
+                    )?,
+                    n_qm: CesScalarGrid::new_for_cell(
+                        "n_qm",
+                        CesGridUnit::ElectronsPerBohr3,
+                        &prepared.cell,
+                        dims,
+                        n_qm_vals,
+                    )?,
+                };
+                qm_grids.validate(&prepared.cell, dims)?;
+                (
+                    e_qm_emb,
+                    e_ces_qm,
+                    qm_grids,
+                    qm_write_io_s + readback_s,
+                    qm_forces,
+                )
+            }
+        };
+        let qm_wall_s = qm_clock.elapsed().as_secs_f64();
+        let iter_qm_s = (qm_wall_s - qm_file_io_s).max(0.0);
+        iter_file_io_s += qm_file_io_s;
 
         let qm_positions_for_md: Vec<[f64; 3]> = current_qm_frac
             .iter()
@@ -944,17 +1348,24 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         // 2. Run MD sampling in LAMMPS under QM grid + optional TIP4P + BJ dispersion forces.
         let md_out = run_lammps_md_step(
             &lammps,
+            &mut persistent_session,
+            session_mode,
+            cached_lammps_script.as_deref(),
             &lmp_cfg,
             &ces_cfg,
-            &orig_base_dir,
             &prepared.cell,
             dims,
             &qm_species,
             &qm_positions_for_md,
-            &phi_qm,
-            &n_qm,
+            &qm_grids,
             &species_map,
         )?;
+        if md_out.session_opened {
+            session_opens += 1;
+        }
+        if md_out.session_reset {
+            session_resets += 1;
+        }
 
         // Double-counting-free energy ledger:
         // `md_out.e_mm_grid_ha` includes elec + Pauli + induction + BJ dispersion.
@@ -968,53 +1379,100 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         );
         ledger.e_ces_total_ha += md_out.e_disp_qm_mm_ha;
 
-        let (next_rho, rho_linf, rho_rms) = if let Some(prev) = &mixed_rho_mm {
-            let (mixed, linf) =
-                mix_grid_linear(prev, &md_out.rho_mm_e_per_bohr3, ces_cfg.mixing_beta)?;
-            let sum_sq: f64 = prev
+        let new_rho = md_out.mm_grids.rho_mm.values.as_slice();
+        let (next_rho_vals, rho_linf, rho_rms) = if let Some(prev) = &mixed_mm_grids {
+            let prev_vals = prev.rho_mm.values.as_slice();
+            let (mixed, linf) = mix_grid_linear(prev_vals, new_rho, ces_cfg.mixing_beta)?;
+            let sum_sq: f64 = prev_vals
                 .iter()
-                .zip(md_out.rho_mm_e_per_bohr3.iter())
+                .zip(new_rho.iter())
                 .map(|(a, b)| (b - a).powi(2))
                 .sum();
-            let rms = (sum_sq / (prev.len().max(1) as f64)).sqrt();
+            let rms = (sum_sq / (prev_vals.len().max(1) as f64)).sqrt();
             (mixed, linf, rms)
         } else {
-            let max_abs = md_out
-                .rho_mm_e_per_bohr3
-                .iter()
-                .fold(0.0_f64, |m, v| m.max(v.abs()));
-            let sum_sq: f64 = md_out.rho_mm_e_per_bohr3.iter().map(|v| v * v).sum();
-            let rms = (sum_sq / (md_out.rho_mm_e_per_bohr3.len().max(1) as f64)).sqrt();
-            (md_out.rho_mm_e_per_bohr3.clone(), max_abs, rms)
+            let max_abs = new_rho.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+            let sum_sq: f64 = new_rho.iter().map(|v| v * v).sum();
+            let rms = (sum_sq / (new_rho.len().max(1) as f64)).sqrt();
+            (new_rho.to_vec(), max_abs, rms)
         };
-        let next_pauli = match (&mixed_v_pauli, &md_out.v_pauli_ha) {
-            (Some(prev), Some(curr)) => Some(mix_grid_linear(prev, curr, ces_cfg.mixing_beta)?.0),
-            (None, Some(curr)) => Some(curr.clone()),
+        let next_pauli_vals = match (
+            mixed_mm_grids.as_ref().and_then(|m| m.v_pauli.as_ref()),
+            md_out.mm_grids.v_pauli.as_ref(),
+        ) {
+            (Some(prev), Some(curr)) => {
+                Some(mix_grid_linear(&prev.values, &curr.values, ces_cfg.mixing_beta)?.0)
+            }
+            (None, Some(curr)) => Some(curr.values.clone()),
             _ => None,
         };
 
+        let next_mm_grids = MmGridExchange {
+            rho_mm: CesScalarGrid::new_for_cell(
+                "rho_mm",
+                CesGridUnit::ChargePerBohr3,
+                &prepared.cell,
+                dims,
+                next_rho_vals,
+            )?,
+            v_pauli: next_pauli_vals
+                .map(|vp| {
+                    CesScalarGrid::new_for_cell(
+                        "v_pauli",
+                        CesGridUnit::Hartree,
+                        &prepared.cell,
+                        dims,
+                        vp,
+                    )
+                })
+                .transpose()?,
+        };
+        next_mm_grids.validate(&prepared.cell, dims)?;
+
+        // Write CUBE files strictly as verification & visualization outputs.
+        let mm_cube_io_clock = Instant::now();
+        let rho_out_cube = mm_dir.join("rho_mm.cube");
         write_flat_cube(
-            &mm_dir.join("rho_mm.cube"),
+            &rho_out_cube,
             &prepared.cell,
             &output_atoms,
             dims,
-            &next_rho,
+            &next_mm_grids.rho_mm.values,
             "rho_mm_avg",
         )?;
-        if let Some(vp) = &next_pauli {
+        let pauli_out_cube = if let Some(vp) = &next_mm_grids.v_pauli {
+            let p = mm_dir.join("v_pauli.cube");
             write_flat_cube(
-                &mm_dir.join("v_pauli.cube"),
+                &p,
                 &prepared.cell,
                 &output_atoms,
                 dims,
-                vp,
+                &vp.values,
                 "v_pauli_avg",
             )?;
-        }
+            Some(p)
+        } else {
+            None
+        };
+        iter_file_io_s += mm_cube_io_clock.elapsed().as_secs_f64();
+
+        let iter_total_s = iter_clock.elapsed().as_secs_f64();
+        total_session_setup_s += md_out.session_setup_s;
+        total_file_io_s += iter_file_io_s;
+        total_qm_s += iter_qm_s;
+        total_md_s += md_out.md_s;
 
         let delta_e_int = prev_ledger.map(|p| ledger.delta_qm_internal_ha(&p));
         let iter_converged = delta_e_int
             .is_some_and(|de| de <= ces_cfg.energy_tol_ha && rho_rms <= ces_cfg.density_tol);
+
+        let phi_qm_sha256 = sha256_f64_slice(&qm_grids.phi_qm.values);
+        let n_qm_sha256 = sha256_f64_slice(&qm_grids.n_qm.values);
+        let rho_mm_sha256 = sha256_f64_slice(&next_mm_grids.rho_mm.values);
+        let v_pauli_sha256 = next_mm_grids
+            .v_pauli
+            .as_ref()
+            .map(|vp| sha256_f64_slice(&vp.values));
 
         history.push(json!({
             "iteration": iter,
@@ -1035,10 +1493,29 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             "rho_mm_linf_e_per_bohr3": rho_linf,
             "rho_mm_rms_e_per_bohr3": rho_rms,
             "converged": iter_converged,
+            "grid_digests": {
+                "phi_qm_sha256": phi_qm_sha256,
+                "n_qm_sha256": n_qm_sha256,
+                "rho_mm_sha256": rho_mm_sha256,
+                "v_pauli_sha256": v_pauli_sha256,
+            },
+            "mm_forces": {
+                "first_sample": force_summary_json(md_out.first_sample_forces.as_ref()),
+                "last_sample": force_summary_json(md_out.last_sample_forces.as_ref()),
+            },
+            "qm_forces_ha_bohr": qm_forces_ha_bohr,
+            "timings": {
+                "session_setup_s": md_out.session_setup_s,
+                "file_io_s": iter_file_io_s,
+                "qm_s": iter_qm_s,
+                "md_s": md_out.md_s,
+                "total_walltime_s": iter_total_s,
+            },
         }));
 
-        mixed_rho_mm = Some(next_rho);
-        mixed_v_pauli = next_pauli;
+        mixed_mm_grids = Some(next_mm_grids);
+        prev_mm_rho_cube = Some(rho_out_cube);
+        prev_mm_pauli_cube = pauli_out_cube;
         prev_ledger = Some(ledger);
         last_ledger = ledger;
         last_e_disp = md_out.e_disp_qm_mm_ha;
@@ -1050,7 +1527,19 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         }
     }
 
+    // Explicitly close any reused LAMMPS session once the outer CES loop concludes.
+    drop(persistent_session);
+
+    let final_io_clock = Instant::now();
+    let total_walltime_before_json = total_clock.elapsed().as_secs_f64();
     let iterations = history.len();
+    let timings = CesWalltimeBreakdown {
+        session_setup_s: total_session_setup_s,
+        file_io_s: total_file_io_s,
+        qm_s: total_qm_s,
+        md_s: total_md_s,
+        total_walltime_s: total_walltime_before_json,
+    };
     let payload = json!({
         "schema": "dft-ces-1",
         "mode": ces_cfg.mode.name(),
@@ -1058,6 +1547,19 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         "iterations": iterations,
         "grid_dims": dims,
         "grid_points": n_total,
+        "exchange": {
+            "mode": exchange_mode.as_str(),
+            "cube_reads": cube_reads,
+            "cube_outputs_written": true,
+            "axis_order": "C_z_fastest",
+            "origin_bohr": [0.0, 0.0, 0.0],
+            "units": {
+                "phi_qm": CesGridUnit::HartreePerE.as_str(),
+                "n_qm": CesGridUnit::ElectronsPerBohr3.as_str(),
+                "rho_mm": CesGridUnit::ChargePerBohr3.as_str(),
+                "v_pauli": CesGridUnit::Hartree.as_str(),
+            },
+        },
         "features": {
             "induction": ces_cfg.enable_induction && ces_cfg.mode == CesModeInput::DftCes2,
             "pauli_repulsion": ces_cfg.mode == CesModeInput::DftCes2 && !species_map.is_empty(),
@@ -1073,6 +1575,17 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             "version_code": lammps_info.version_code,
             "mpi_mode": lammps_info.mpi_mode,
             "units": lmp_cfg.units.to_lammps_units(),
+            "session_mode": session_mode.as_str(),
+            "session_reused": session_mode == CesLammpsSessionMode::ReuseResetInitialState && cached_lammps_script.is_some(),
+            "session_opens": session_opens,
+            "session_resets": session_resets,
+        },
+        "timings": {
+            "session_setup_s": timings.session_setup_s,
+            "file_io_s": timings.file_io_s,
+            "qm_s": timings.qm_s,
+            "md_s": timings.md_s,
+            "total_walltime_s": timings.total_walltime_s,
         },
         "final_energies": {
             "e_qm_embedded_ha": last_ledger.e_qm_embedded_ha,
@@ -1102,6 +1615,14 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     let serialized = serde_json::to_string_pretty(&payload)?;
     fs::write(out_dir.join("ces_results.json"), &serialized)?;
     fs::write(out_dir.join("results.json"), &serialized)?;
+    let final_io_s = final_io_clock.elapsed().as_secs_f64();
+    let final_timings = CesWalltimeBreakdown {
+        session_setup_s: total_session_setup_s,
+        file_io_s: total_file_io_s + final_io_s,
+        qm_s: total_qm_s,
+        md_s: total_md_s,
+        total_walltime_s: total_clock.elapsed().as_secs_f64(),
+    };
 
     Ok(CesRunSummary {
         output_dir: out_dir,
@@ -1111,5 +1632,11 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         lammps: lammps_info,
         final_energies: last_ledger,
         e_disp_qm_mm_ha: last_e_disp,
+        exchange_mode,
+        session_mode,
+        session_opens,
+        session_resets,
+        cube_reads,
+        timings: final_timings,
     })
 }

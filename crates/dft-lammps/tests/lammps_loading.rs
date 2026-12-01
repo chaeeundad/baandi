@@ -463,3 +463,196 @@ fn session_executes_fix_external_callback_and_reports_energy() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn session_reset_restores_initial_state_and_taint_fails_closed() {
+    let root = temp_dir("reset_and_taint");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_reset.{ext}"));
+    let c_path = lib.with_extension("c");
+    let src = r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+typedef struct {
+    int64_t step;
+    int clear_calls;
+    int script_calls;
+    int cb_cleared;
+    int has_err;
+    char err_msg[256];
+    double x[1][3];
+    double f[1][3];
+    double *x_ptrs[1];
+    double *f_ptrs[1];
+    double q[1];
+    int types[1];
+    double ext_energy;
+    FixExtCb cb;
+    void *cb_ptr;
+} MockResetLmp;
+
+int lammps_config_has_mpi_support(void) { return 0; }
+int lammps_version(void *handle) { (void)handle; return 20260930; }
+int lammps_has_error(void *handle) { return ((MockResetLmp *)handle)->has_err; }
+int lammps_get_last_error_message(void *handle, char *buf, int buf_size) {
+    MockResetLmp *m = (MockResetLmp *)handle;
+    snprintf(buf, (size_t)buf_size, "%s", m->err_msg);
+    return m->has_err;
+}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {
+    (void)argc; (void)argv; (void)comm;
+    MockResetLmp *m = (MockResetLmp *)calloc(1, sizeof(MockResetLmp));
+    m->x_ptrs[0] = m->x[0];
+    m->f_ptrs[0] = m->f[0];
+    m->q[0] = 0.5;
+    m->types[0] = 1;
+    return (void *)m;
+}
+void lammps_close(void *handle) { free(handle); }
+
+const char *lammps_command(void *handle, const char *cmd) {
+    MockResetLmp *m = (MockResetLmp *)handle;
+    if (strcmp(cmd, "clear") == 0) {
+        m->clear_calls += 1;
+        m->step = 0;
+        m->x[0][0] = 0.0;
+        m->ext_energy = 0.0;
+        m->cb = NULL;
+        m->cb_ptr = NULL;
+    } else if (strcmp(cmd, "fail_now") == 0) {
+        m->has_err = 1;
+        snprintf(m->err_msg, sizeof(m->err_msg), "injected LAMMPS error");
+    } else if (strncmp(cmd, "run ", 4) == 0) {
+        int steps = atoi(cmd + 4);
+        int32_t ids[1] = {1};
+        for (int s = 0; s < steps; s++) {
+            m->step += 1;
+            m->x[0][0] += 0.25;
+            if (m->cb) {
+                m->cb(m->cb_ptr, m->step, 1, (void *)ids, m->x_ptrs, m->f_ptrs);
+            }
+        }
+    }
+    return NULL;
+}
+
+void lammps_commands_string(void *handle, const char *str) {
+    MockResetLmp *m = (MockResetLmp *)handle;
+    m->script_calls += 1;
+    if (strstr(str, "reset_timestep 100") != NULL) {
+        m->step = 100;
+        m->x[0][0] = 1.5;
+    }
+}
+
+double lammps_get_thermo(void *handle, const char *name) {
+    MockResetLmp *m = (MockResetLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return -5.0 + m->ext_energy;
+    if (strcmp(name, "clear_calls") == 0) return (double)m->clear_calls;
+    if (strcmp(name, "script_calls") == 0) return (double)m->script_calls;
+    return 0.0;
+}
+
+void *lammps_extract_atom(void *handle, const char *name) {
+    MockResetLmp *m = (MockResetLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {
+    (void)id;
+    MockResetLmp *m = (MockResetLmp *)handle;
+    if (cb == NULL) m->cb_cleared += 1;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {
+    (void)id;
+    ((MockResetLmp *)handle)->ext_energy = eng;
+}
+"#;
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Serial,
+    })
+    .unwrap();
+
+    let script = "units real\nreset_timestep 100\nfix ces_ext all external pf/callback 1 1\n";
+    let mut session = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    session.commands_string(script).unwrap();
+    assert_eq!(session.get_thermo("step").unwrap(), 100.0);
+
+    let mut run1_x = Vec::new();
+    session
+        .run_with_external_callback("ces_ext", 3, |v| {
+            run1_x.push((v.timestep, v.positions[0][0]));
+            -1.0
+        })
+        .unwrap();
+    assert_eq!(session.get_thermo("step").unwrap(), 103.0);
+
+    // Reset on the same handle must restore exact initial timestep & coordinates (not continue from 103).
+    session.reset_to_initial_state("ces_ext", script).unwrap();
+    assert_eq!(session.reset_count(), 1);
+    assert_eq!(session.get_thermo("step").unwrap(), 100.0);
+    assert_eq!(session.get_thermo("clear_calls").unwrap(), 1.0);
+    assert_eq!(session.get_thermo("script_calls").unwrap(), 2.0);
+
+    let mut run2_x = Vec::new();
+    session
+        .run_with_external_callback("ces_ext", 3, |v| {
+            run2_x.push((v.timestep, v.positions[0][0]));
+            -1.0
+        })
+        .unwrap();
+    assert_eq!(
+        run1_x, run2_x,
+        "reset session must reproduce exact initial trajectory"
+    );
+
+    // Any LAMMPS error taints the session and blocks subsequent reuse fail-closed.
+    assert!(!session.is_tainted());
+    let err = session.command("fail_now").unwrap_err();
+    assert!(matches!(err, LammpsError::Runtime(_)));
+    assert!(session.is_tainted());
+    assert!(matches!(
+        session.reset_to_initial_state("ces_ext", script),
+        Err(LammpsError::SessionTainted { .. })
+    ));
+    assert!(matches!(
+        session.get_thermo("step"),
+        Err(LammpsError::SessionTainted { .. })
+    ));
+
+    let _ = fs::remove_dir_all(&root);
+}

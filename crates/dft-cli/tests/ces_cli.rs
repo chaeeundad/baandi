@@ -1210,3 +1210,505 @@ max_iterations = 1"#,
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn compile_mock_lammps_session_reuse(out_path: &Path, trace_path: &Path) {
+    let c_path = out_path.with_extension("c");
+    let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
+    let src = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int nlocal;
+    int64_t step;
+    int64_t start_step;
+    double temp_ramp;
+    double x[2][3];
+    double v[2][3];
+    double f[2][3];
+    double *x_ptrs[2];
+    double *f_ptrs[2];
+    double q[2];
+    int types[2];
+    double ext_energy;
+    double tallied_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockReuseLmp;
+
+static void trace_line(const char *msg) {{
+    FILE *fp = fopen("{trace_escaped}", "a");
+    if (fp) {{
+        fprintf(fp, "%s\n", msg);
+        fclose(fp);
+    }}
+}}
+
+static void init_from_script(MockReuseLmp *m, const char *str) {{
+    m->nlocal = 2;
+    m->start_step = (strstr(str, "reset_timestep 100") != NULL) ? 100 : 0;
+    m->step = m->start_step;
+    m->temp_ramp = 300.0;
+    m->x[0][0] = 0.50; m->x[0][1] = 0.60; m->x[0][2] = 0.70;
+    m->x[1][0] = 1.20; m->x[1][1] = 0.85; m->x[1][2] = 0.90;
+    m->v[0][0] = 0.08; m->v[0][1] = 0.02; m->v[0][2] = 0.01;
+    m->v[1][0] = -0.04; m->v[1][1] = 0.03; m->v[1][2] = -0.01;
+    m->f[0][0] = m->f[0][1] = m->f[0][2] = 0.0;
+    m->f[1][0] = m->f[1][1] = m->f[1][2] = 0.0;
+    m->q[0] = -0.42; m->q[1] = 0.42;
+    m->types[0] = 1; m->types[1] = 2;
+    m->ext_energy = 0.0;
+    m->tallied_pe = -8.5;
+}}
+
+static void invoke_cb(MockReuseLmp *m) {{
+    int32_t ids[2] = {{1, 2}};
+    m->f[0][0] = m->f[0][1] = m->f[0][2] = 0.0;
+    m->f[1][0] = m->f[1][1] = m->f[1][2] = 0.0;
+    if (m->cb) {{
+        m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+    }}
+    double mm_pe = -8.5 - 0.004 * (m->temp_ramp - 300.0) - 0.15 * (m->x[0][0] - 0.50);
+    m->tallied_pe = mm_pe + m->ext_energy;
+}}
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    if (strcmp(keyword, "tagint") == 0) return 4;
+    return -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    trace_line("open");
+    MockReuseLmp *m = (MockReuseLmp *)calloc(1, sizeof(MockReuseLmp));
+    m->x_ptrs[0] = m->x[0]; m->x_ptrs[1] = m->x[1];
+    m->f_ptrs[0] = m->f[0]; m->f_ptrs[1] = m->f[1];
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{
+    trace_line("close");
+    free(handle);
+}}
+
+int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(cmd, "clear") == 0) {{
+        trace_line("clear");
+        m->step = 0;
+        m->temp_ramp = 0.0;
+        m->ext_energy = 0.0;
+        m->cb = NULL;
+        m->cb_ptr = NULL;
+        return NULL;
+    }}
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        long long r_start = m->step;
+        long long r_stop = m->step + steps;
+        const char *st = strstr(cmd, "start ");
+        const char *sp = strstr(cmd, "stop ");
+        if (st && sp) {{
+            r_start = atoll(st + 6);
+            r_stop = atoll(sp + 5);
+        }}
+        if (!pre_no) {{
+            invoke_cb(m);
+        }}
+        for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
+            double frac = (r_stop > r_start)
+                ? (double)(m->step - r_start) / (double)(r_stop - r_start)
+                : 0.0;
+            m->temp_ramp = 300.0 + 200.0 * frac;
+            double scale = 1.0 + 1.0e-4 * (m->temp_ramp - 300.0);
+            for (int a = 0; a < 2; a++) {{
+                for (int c = 0; c < 3; c++) {{
+                    m->v[a][c] = m->v[a][c] * scale + 1.0e-4 * m->f[a][c];
+                    m->x[a][c] += m->v[a][c];
+                }}
+            }}
+            invoke_cb(m);
+        }}
+    }}
+    return NULL;
+}}
+
+void lammps_commands_string(void *handle, const char *str) {{
+    trace_line("script");
+    init_from_script((MockReuseLmp *)handle, str);
+}}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return m->tallied_pe;
+    if (strcmp(name, "temp") == 0) return m->temp_ramp;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    ((MockReuseLmp *)handle)->ext_energy = eng;
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(out_path)
+        .arg(&c_path)
+        .status()
+        .expect("invoke system C compiler `cc`");
+    assert!(
+        status.success(),
+        "cc failed to compile reuse mock liblammps"
+    );
+}
+
+#[test]
+fn baandi_ces_in_memory_and_session_reuse_match_control_bit_for_bit() {
+    let root = temp_dir("memory_and_session_reuse_parity");
+    write_synthetic_upf(&root);
+    let ext = shared_lib_ext();
+    let lib_ctrl = root.join(format!("libmock_ctrl.{ext}"));
+    let trace_ctrl = root.join("trace_ctrl.log");
+    compile_mock_lammps_session_reuse(&lib_ctrl, &trace_ctrl);
+
+    let lib_mem = root.join(format!("libmock_mem.{ext}"));
+    let trace_mem = root.join("trace_mem.log");
+    compile_mock_lammps_session_reuse(&lib_mem, &trace_mem);
+
+    let lib_reuse = root.join(format!("libmock_reuse.{ext}"));
+    let trace_reuse = root.join("trace_reuse.log");
+    compile_mock_lammps_session_reuse(&lib_reuse, &trace_reuse);
+
+    let lmp_script = root.join("solvent.in");
+    fs::write(
+        &lmp_script,
+        "units real\nreset_timestep 100\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+
+    let make_input = |lib_name: &str| {
+        format!(
+            r#"[system]
+name = "ces_memory_reuse_parity"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "He"
+fractional = [0.50, 0.50, 0.50]
+
+[pseudopotentials]
+He = "He.xml"
+
+[basis]
+ecutwfc_ry = 8.0
+fft_grid = [12, 12, 12]
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 40
+standard_threshold_ha = 1e-8
+
+[output]
+forces = true
+
+[md.lammps]
+library_path = "{lib_name}"
+input_script = "solvent.in"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 2
+average_steps = 6
+sample_interval = 2
+supercell_factor = 1
+species_types = {{ "1" = "O", "2" = "H" }}
+
+[ces]
+mode = "dft-ces2"
+max_iterations = 3
+energy_tol_ha = 1e-12
+density_tol = 1e-12
+mixing_beta = 0.7
+charge_smearing_bohr = 0.4
+enable_induction = true
+
+[[ces.bj_dispersion]]
+qm_species = "He"
+mm_type = 1
+c6_au = 8.0
+r0_bohr = 3.5
+"#
+        )
+    };
+
+    let input_ctrl = root.join("input_ctrl.toml");
+    let input_mem = root.join("input_mem.toml");
+    let input_reuse = root.join("input_reuse.toml");
+    fs::write(&input_ctrl, make_input(&format!("libmock_ctrl.{ext}"))).unwrap();
+    fs::write(&input_mem, make_input(&format!("libmock_mem.{ext}"))).unwrap();
+    fs::write(&input_reuse, make_input(&format!("libmock_reuse.{ext}"))).unwrap();
+
+    // Control group (#106 path): CUBE file exchange + fresh LAMMPS session per iteration.
+    let out_ctrl = root.join("out_ctrl");
+    let st_ctrl = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_ctrl)
+        .arg("--output-dir")
+        .arg(&out_ctrl)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .env("BAANDI_CES_EXCHANGE", "cube")
+        .env("BAANDI_CES_SESSION", "fresh")
+        .output()
+        .unwrap();
+    assert!(
+        st_ctrl.status.success(),
+        "control failed:\n{}",
+        String::from_utf8_lossy(&st_ctrl.stderr)
+    );
+
+    // Stage A: In-memory grid exchange + fresh LAMMPS session (isolating grid transport).
+    let out_mem = root.join("out_mem");
+    let st_mem = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_mem)
+        .arg("--output-dir")
+        .arg(&out_mem)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .env("BAANDI_CES_EXCHANGE", "memory")
+        .env("BAANDI_CES_SESSION", "fresh")
+        .output()
+        .unwrap();
+    assert!(
+        st_mem.status.success(),
+        "stage A in-memory failed:\n{}",
+        String::from_utf8_lossy(&st_mem.stderr)
+    );
+
+    // Stage B (new default `baandi ces input.toml`, zero env overrides):
+    // In-memory grid exchange + reused LAMMPS session with deterministic initial-state reset.
+    let out_reuse = root.join("out_reuse");
+    let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_reuse)
+        .arg("--output-dir")
+        .arg(&out_reuse)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_reuse.status.success(),
+        "stage B reuse failed:\n{}",
+        String::from_utf8_lossy(&st_reuse.stderr)
+    );
+
+    let res_ctrl: Value =
+        serde_json::from_str(&fs::read_to_string(out_ctrl.join("results.json")).unwrap()).unwrap();
+    let res_mem: Value =
+        serde_json::from_str(&fs::read_to_string(out_mem.join("results.json")).unwrap()).unwrap();
+    let res_reuse: Value =
+        serde_json::from_str(&fs::read_to_string(out_reuse.join("results.json")).unwrap()).unwrap();
+
+    // Verify transport & session lifecycle accounting.
+    assert_eq!(res_ctrl["exchange"]["mode"], "cube_file");
+    assert!(res_ctrl["exchange"]["cube_reads"].as_u64().unwrap() > 0);
+    assert_eq!(res_ctrl["lammps"]["session_mode"], "fresh_per_iteration");
+    assert_eq!(res_ctrl["lammps"]["session_opens"], 3);
+    assert_eq!(res_ctrl["lammps"]["session_resets"], 0);
+
+    assert_eq!(res_mem["exchange"]["mode"], "in_memory");
+    assert_eq!(res_mem["exchange"]["cube_reads"], 0);
+    assert_eq!(res_mem["lammps"]["session_opens"], 3);
+    assert_eq!(res_mem["lammps"]["session_resets"], 0);
+
+    assert_eq!(res_reuse["exchange"]["mode"], "in_memory");
+    assert_eq!(res_reuse["exchange"]["cube_reads"], 0);
+    assert_eq!(
+        res_reuse["lammps"]["session_mode"],
+        "reuse_reset_initial_state"
+    );
+    assert_eq!(res_reuse["lammps"]["session_reused"], true);
+    assert_eq!(res_reuse["lammps"]["session_opens"], 1);
+    assert_eq!(res_reuse["lammps"]["session_resets"], 2);
+
+    // Independently verify C-side open/clear/script call counts on the mock library trace.
+    // Note: `LoadedLammps::open_candidate` opens 1 probe session to read `lammps_version` + 1 live session.
+    let reuse_trace = fs::read_to_string(&trace_reuse).unwrap();
+    let reuse_opens = reuse_trace.lines().filter(|&l| l == "open").count();
+    let reuse_clears = reuse_trace.lines().filter(|&l| l == "clear").count();
+    let reuse_scripts = reuse_trace.lines().filter(|&l| l == "script").count();
+    assert_eq!(
+        reuse_opens, 2,
+        "expected 1 probe open + 1 reused session open:\n{reuse_trace}"
+    );
+    assert_eq!(
+        reuse_clears, 2,
+        "expected 2 clear resets for 3 iterations:\n{reuse_trace}"
+    );
+    assert_eq!(
+        reuse_scripts, 3,
+        "expected 3 script replays for 3 iterations:\n{reuse_trace}"
+    );
+
+    // CUBE files remain written strictly as verification & visualization outputs.
+    for dir in [&out_mem, &out_reuse] {
+        for iter in 0..3 {
+            assert!(
+                dir.join(format!("iter_{iter:02}/qm/density.cube"))
+                    .is_file()
+            );
+            assert!(
+                dir.join(format!("iter_{iter:02}/qm/electrostatic_potential.cube"))
+                    .is_file()
+            );
+            assert!(dir.join(format!("iter_{iter:02}/mm/rho_mm.cube")).is_file());
+            assert!(
+                dir.join(format!("iter_{iter:02}/mm/v_pauli.cube"))
+                    .is_file()
+            );
+        }
+    }
+
+    // Verify Stage A (memory vs cube) AND Stage B (memory+reuse vs cube+fresh) bit-exact parity
+    // across every iteration: non-zero sample IDs, grids, forces, energies, and convergence.
+    let h_ctrl = res_ctrl["history"].as_array().unwrap();
+    let h_mem = res_mem["history"].as_array().unwrap();
+    let h_reuse = res_reuse["history"].as_array().unwrap();
+    assert_eq!(h_ctrl.len(), 3);
+    assert_eq!(h_mem.len(), 3);
+    assert_eq!(h_reuse.len(), 3);
+
+    for (label, h_test, res_test) in [
+        ("StageA_mem", h_mem, &res_mem),
+        ("StageB_reuse", h_reuse, &res_reuse),
+    ] {
+        for iter in 0..3 {
+            assert_eq!(
+                h_test[iter]["sampled_timesteps"],
+                serde_json::json!([104, 106, 108]),
+                "{label} iter {iter}: non-zero reset_timestep 100 + equil 2 must sample [104, 106, 108]"
+            );
+            assert_eq!(
+                h_test[iter]["sampled_timesteps"], h_ctrl[iter]["sampled_timesteps"],
+                "{label} iter {iter}: sample IDs mismatch"
+            );
+            // Bit-exact SHA-256 digests on all 4 QM/MM grids and per-atom MD callback forces.
+            assert_eq!(
+                h_test[iter]["grid_digests"], h_ctrl[iter]["grid_digests"],
+                "{label} iter {iter}: grid SHA-256 digest mismatch"
+            );
+            assert_eq!(
+                h_test[iter]["mm_forces"]["first_sample"]["sha256"],
+                h_ctrl[iter]["mm_forces"]["first_sample"]["sha256"],
+                "{label} iter {iter}: first-sample per-atom MM forces mismatch"
+            );
+            assert_eq!(
+                h_test[iter]["mm_forces"]["last_sample"]["sha256"],
+                h_ctrl[iter]["mm_forces"]["last_sample"]["sha256"],
+                "{label} iter {iter}: last-sample per-atom MM forces mismatch"
+            );
+            for key in [
+                "e_qm_embedded_ha",
+                "e_ces_qm_ha",
+                "e_qm_internal_ha",
+                "e_mm_total_ha",
+                "e_mm_grid_ha",
+                "e_mm_pure_ha",
+                "e_disp_qm_mm_ha",
+                "e_ces_total_ha",
+            ] {
+                let a = h_test[iter][key].as_f64().unwrap();
+                let b = h_ctrl[iter][key].as_f64().unwrap();
+                assert_eq!(
+                    a.to_bits(),
+                    b.to_bits(),
+                    "{label} iter {iter} {key}: test={a:.16e} ctrl={b:.16e}"
+                );
+            }
+            // QM ionic forces bit-exact match.
+            assert_eq!(
+                h_test[iter]["qm_forces_ha_bohr"], h_ctrl[iter]["qm_forces_ha_bohr"],
+                "{label} iter {iter}: QM ionic forces mismatch"
+            );
+            // Separated walltime fields present and non-negative.
+            for tkey in [
+                "session_setup_s",
+                "file_io_s",
+                "qm_s",
+                "md_s",
+                "total_walltime_s",
+            ] {
+                let t = h_test[iter]["timings"][tkey].as_f64().unwrap();
+                assert!(
+                    t.is_finite() && t >= 0.0,
+                    "{label} iter {iter} timing {tkey}={t}"
+                );
+            }
+        }
+        assert_eq!(res_test["converged"], res_ctrl["converged"]);
+        assert_eq!(res_test["final_energies"], res_ctrl["final_energies"]);
+        for tkey in [
+            "session_setup_s",
+            "file_io_s",
+            "qm_s",
+            "md_s",
+            "total_walltime_s",
+        ] {
+            let t = res_test["timings"][tkey].as_f64().unwrap();
+            assert!(t.is_finite() && t >= 0.0, "{label} total timing {tkey}={t}");
+        }
+    }
+
+    // Fail-closed env-var validation.
+    let bad_env = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_reuse)
+        .arg("--output-dir")
+        .arg(root.join("out_bad_env"))
+        .env("BAANDI_CES_EXCHANGE", "invalid_transport")
+        .output()
+        .unwrap();
+    assert!(!bad_env.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad_env.stderr).contains("BAANDI_CES_EXCHANGE"),
+        "expected BAANDI_CES_EXCHANGE error"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

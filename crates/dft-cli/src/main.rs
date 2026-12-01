@@ -377,6 +377,8 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                 output_dir_override: output_dir.as_deref(),
                 user_config_override: None,
                 cache_dir_override: None,
+                exchange_mode_override: None,
+                session_mode_override: None,
             })?;
             println!(
                 "DFT-CES ({}) finished: converged={} iterations={} E_total={:.8} Ha output={}",

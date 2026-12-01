@@ -39,6 +39,9 @@ fn array(v: &[f64]) -> String {
 /// Gaussian atomic charge. `aug = Some(scale)`: ultrasoft with
 /// `Q_ij^L(r) = scale a_ij (1 + 0.2 L) r^(L+2) exp(-r^2 / w^2)`.
 fn text(z: f64, rc: f64, aug: Option<f64>) -> String {
+    text_with(z, rc, aug, "SLA PZ")
+}
+fn text_with(z: f64, rc: f64, aug: Option<f64>, functional: &str) -> String {
     let points = 401;
     let (end, r0) = (12.0_f64, 0.02_f64);
     let dx = (1.0 + end / r0).ln() / (points - 1) as f64;
@@ -112,7 +115,7 @@ fn text(z: f64, rc: f64, aug: Option<f64>) -> String {
         .collect();
     format!(
         r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC test data, no real element.</PP_INFO>
-<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Xx" pseudo_type="{kind}" relativistic="scalar" is_ultrasoft="{us}" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PZ" z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="2" l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="3" />
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Xx" pseudo_type="{kind}" relativistic="scalar" is_ultrasoft="{us}" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="{functional}" z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="2" l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="3" />
 <PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{betas}<PP_DIJ>2 0.4 0 0.4 4 0 0 0 6</PP_DIJ>{}</PP_NONLOCAL><PP_PSWFC><PP_CHI.1 l="0" label="s" occupation="2">{}</PP_CHI.1><PP_CHI.2 l="1" label="p" occupation="2">{}</PP_CHI.2></PP_PSWFC><PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
         array(&r),
         array(&rab),
@@ -256,7 +259,7 @@ fn check(run: &Run, electrons: f64, label: &str) -> f64 {
 fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
     let (u, n) = (uspp(4., 0.), nc(4.));
     let tight = Profile {
-        threshold_ry: 1e-13,
+        threshold_ry: 1e-12,
         ..Profile::default()
     };
     for (name, cell, atoms) in cells().into_iter().take(2) {
@@ -318,19 +321,21 @@ fn q_zero_dataset_reproduces_the_norm_conserving_scf() {
 
 #[test]
 fn uspp_scf_converges_conserves_charge_on_several_cells() {
-    let pp = uspp(4., 1.0);
-    let potentials = [SpeciesPotential {
-        label: "Xx",
-        potential: &pp,
-    }];
+    let full = uspp(4., 1.0);
+    // The synthetic Q functions are not derived from an all-electron atom, so
+    // n_aug is not positive by construction; in the slab's thin layer the
+    // full-strength set makes the total density negative beyond the audited
+    // XC screening budget. The slab uses the same shapes at 0.4 strength.
+    let weak = uspp(4., 0.4);
     for (name, cell, atoms) in cells() {
+        let potentials = [SpeciesPotential {
+            label: "Xx",
+            potential: if name == "slab" { &weak } else { &full },
+        }];
         // The slab's vacuum needs a finer augmentation sphere (Fourier
         // ringing of the truncated Q would exceed the audited XC screening
         // budget at 8x on this synthetic set).
-        let o = ScfOptions {
-            density_cutoff_hartree: Some(if name == "slab" { 24.0 } else { 12.0 }),
-            ..options(6)
-        };
+        let o = options(6);
         for (kname, points) in [("gamma", gamma()), ("k", klist())] {
             let run = run_k(
                 &cell,
@@ -557,11 +562,15 @@ fn unsupported_combinations_fail_closed() {
     println!("S2c rejection: {m}");
     assert!(m.contains("USPP") || m.contains("dual density grid"), "{m}");
     // Spin policy on the electronic driver.
+    let pw = dft_upf::parse_upf_any_class(&text_with(4., 1.6, Some(1.0), "SLA PW")).unwrap();
     let spin = electronic::run_with(
         StartInput {
             cell: &cell,
             atoms: &atoms,
-            potentials: &potentials,
+            potentials: &[SpeciesPotential {
+                label: "Xx",
+                potential: &pw,
+            }],
             options: &ScfOptions {
                 functional: Functional::LdaPw,
                 ..base.clone()

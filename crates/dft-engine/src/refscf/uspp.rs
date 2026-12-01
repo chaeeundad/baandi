@@ -464,6 +464,13 @@ pub(super) fn prepare(
     v0: f64,
 ) -> Result<Vec<f64>, ScfError> {
     let op = &mut uspp.ops[k];
+    // USPP-S3: the operators are shared by the collinear channels, whose NC
+    // operators count epochs independently; keep the shared count strictly
+    // increasing (unchanged on unpolarized runs, where it follows the NC one).
+    let epoch = match op.owned_epoch() {
+        Some(old) if old >= epoch => old + 1,
+        _ => epoch,
+    };
     op.set_owned_potential(potential, epoch)
         .map_err(numerical)?;
     Ok(op.diagonal_static().iter().map(|v| v + v0).collect())

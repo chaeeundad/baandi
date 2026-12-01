@@ -148,7 +148,7 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     // Cores: AE 2 electrons in a tight Gaussian; PS a smooth partial core.
     let ae_core: Vec<f64> = r
         .iter()
-        .map(|&x| 2. * (6. / PI).powf(1.5) * (-6. * x * x).exp())
+        .map(|&x| 2. * (1.5 / PI).powf(1.5) * (-1.5 * x * x).exp())
         .collect();
     let ps_core: Vec<f64> = match kind {
         Kind::Paw => r.iter().map(|&x| 0.05 * (-x * x / 0.8).exp()).collect(),

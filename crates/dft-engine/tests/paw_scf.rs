@@ -1149,6 +1149,53 @@ fn real_si_paw_one_center_decomposition() {
         let n = mesh.iter().position(|&x| x > rmax).unwrap_or(mesh.len());
         eval(&sphere_to(&pp, n), &format!("a': r <= {rmax} ({n} pts)"));
     }
+    // Spherical (L = 0) parts of the one-centre valence densities.
+    {
+        let sp = PawSphere::from_upf(&pp).unwrap();
+        let oc = PawOneCenter::new(&sp, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let ch = oc.channels().to_vec();
+        let nb = ch.len();
+        let (mut min_ps, mut r_ps, mut neg_ps) = (f64::MAX, 0., 0.);
+        let (mut min_val, mut r_val) = (f64::MAX, 0.);
+        for k in 0..sp.r.len() {
+            let r = sp.r[k];
+            let (mut ps, mut ae, mut psv) = (0., 0., 0.);
+            for i in 0..nb {
+                for j in 0..nb {
+                    let ((a, la, ma), (b, lb, mb)) = (ch[i], ch[j]);
+                    if la != lb || ma != mb {
+                        continue;
+                    }
+                    let w = rho[0][0][i * nb + j] / (4. * PI * r * r);
+                    let q = sp
+                        .aug
+                        .iter()
+                        .find(|c| c.l == 0 && c.i == a.min(b) && c.j == a.max(b))
+                        .map_or(0., |c| c.values[k]);
+                    ps += w * (sp.ps_wfc[a][k] * sp.ps_wfc[b][k] + q);
+                    psv += w * sp.ps_wfc[a][k] * sp.ps_wfc[b][k];
+                    ae += w * sp.ae_wfc[a][k] * sp.ae_wfc[b][k];
+                }
+            }
+            let _ = ae;
+            let tot = ps + sp.ps_core[k];
+            if tot < min_ps {
+                min_ps = tot;
+                r_ps = r;
+            }
+            if ps < min_val {
+                min_val = ps;
+                r_val = r;
+            }
+            if tot < 0. {
+                neg_ps += 4. * PI * r * r * tot * sp.rab[k];
+            }
+            let _ = psv;
+        }
+        println!(
+            "SI spherical PS one-centre density: min (valence + n^ + n~_c) {min_ps:.4e} at r = {r_ps:.4}; min (valence + n^) {min_val:.4e} at r = {r_val:.4}; negative charge {neg_ps:.3e} e"
+        );
+    }
     // (b) compensation charge left out of the PS density (Hartree changes too;
     // read the XC part only).
     let mut s = PawSphere::from_upf(&pp).unwrap();

@@ -10,21 +10,32 @@
 
 As barras contam os marcos mesclados do plano atual; não indicam tempo investido nem prontidão para lançamento. [Lista de marcos e evidências](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
-**Um motor de DFT em Rust e um experimento sobre como construir e verificar software científico na era da IA.**
+**BAANDI (Bridging Agents And Numerical Density-functional Interfaces) é um motor de estrutura eletrônica de código aberto escrito em Rust.** Parte da DFT de Kohn–Sham com ondas planas. Queremos conectar métodos de cálculo em várias escalas e entender como verificar software científico cuja implementação é escrita por agentes de IA.
 
 ## Por que BAANDI?
 
-Não é pela falta de bons programas científicos. A pergunta é se podemos gastar menos tempo integrando ferramentas e mais tempo testando ideias. Uma interface eletrodo–eletrólito, por exemplo, pode exigir a estrutura eletrônica da superfície, a dinâmica molecular do solvente e um modelo para o potencial do eletrodo. Conectar essas partes exige alinhar unidades e definições físicas e verificar o cálculo acoplado.
+Ferramentas como Quantum ESPRESSO, VASP, ABINIT, CP2K, SIESTA e LAMMPS reúnem décadas de pesquisa. Nossa pergunta é outra: se a IA reduz o custo de implementação, podemos testar ideias científicas antes caras demais para programar? Em uma interface entre eletrodo e eletrólito, DFT descreve a transferência de carga; a dinâmica molecular amostra o movimento do solvente; e um potencial interatômico aprendido (MLIP) pode viabilizar sistemas maiores. Acoplar esses métodos exige compatibilizar formatos, unidades e grandezas físicas. Reutilizamos motores já validados quando faz sentido, com interfaces explícitas.
 
-## O que queremos tornar possível?
+## Quatro direções de pesquisa
 
-O BAANDI parte da DFT de Kohn–Sham com ondas planas. Queremos comparar estados eletrônicos em vez de assumir que uma única solução SCF convergida seja o estado fundamental e conectar métodos de escalas diferentes sem reimplementar todos os motores. [O projeto de acoplamento](docs/architecture/scientific-coupling.md) explicita as interfaces. O núcleo usa a física e algoritmos numéricos convencionais. Agentes de IA ajudam a desenvolver e operar o motor, mas não substituem o cálculo físico.
+1. **Estrutura eletrônica.** Algoritmos numéricos explícitos calculam o Hamiltoniano, os autovalores e a densidade, e executam o SCF. Uma base mista acrescenta orbitais atômicos localizados às ondas planas da célula inteira, sem dividir o espaço em duas regiões. RPA e cRPA tratam correlação eletrônica e blindagem.
+2. **Exploração de estados eletrônicos.** A convergência do SCF não garante o estado de menor energia. Queremos comparar soluções a partir de diferentes densidades, momentos magnéticos e ocupações iniciais, e acompanhá-las quando a estrutura ou as condições mudarem.
+3. **Simulação multiescala.** Solvatação implícita, DFT grande-canônica com potencial químico eletrônico fixo, QM/MM e DFT-CES e acoplamento a MLIPs têm papéis distintos. O [projeto de acoplamento](docs/architecture/scientific-coupling.md) descreve quais dados devem ser trocados. Isso não indica suporte a todas as combinações.
+4. **Um motor para agentes.** Separamos o núcleo numérico, o estado científico, o controle de execução, as integrações e a interface para agentes. O motor decide quando o SCF converge. O agente recebe dados estruturados e suas intervenções precisam ser permitidas e registradas.
 
-## Quem escreve o código e por que confiar nele?
+Por exemplo, um agente poderia comparar superfícies e sítios para investigar a adsorção e a ativação do metano sobre TiO<sub>2</sub>, e propor cálculos adicionais com defeitos ou solvente. Essa é uma forma de trabalho que queremos viabilizar, não um fluxo autônomo já disponível.
 
-Agentes de programação de IA escrevem a implementação. As pessoas definem o problema e os critérios de verificação e decidem quais mudanças entram. Rust ajuda a explicitar interfaces e unidades, mas compilar não demonstra que a física está correta. Combinamos testes de regressão, comparações com códigos independentes, verificações físicas e medições reproduzíveis. [As provas em Lean](docs/research/extensible-dft/formal-verification-map.md) verificam relações matemáticas sob hipóteses explícitas, não toda a implementação em Rust nem a validade do modelo físico.
+## Por que Rust?
 
-Vale a pena compartilhar mais do que código. Um modelo físico bem definido, um cálculo de referência reproduzível ou um contraexemplo que exija rever uma afirmação também são contribuições importantes. [Introdução completa ao projeto (coreano)](docs/baandi-introduction.ko.md).
+Escolhemos Rust para trabalhar com agentes de programação. Os tipos ajudam a distinguir grandezas como energia, densidade e carga. As regras de memória do Rust seguro e os diagnósticos do compilador ajudam a detectar certos erros, mas compilar não demonstra que os resultados sejam fisicamente corretos.
+
+## Se a IA implementa, quais evidências precisamos?
+
+Agentes de IA escrevem a implementação desde o início. Pessoas definem as perguntas, hipóteses físicas e tolerâncias, interpretam os resultados e decidem quais mudanças aceitar. Chamamos isso de **AI-native Verification-Driven Development**, ou desenvolvimento orientado por verificação. Como implementação e testes podem compartilhar uma hipótese errada, distinguimos cinco evidências: testes de software, comparação com códigos independentes, [provas em Lean 4](docs/research/extensible-dft/formal-verification-map.md), consistência física (como força e derivada de energia) e medições de tempo com precisão e recursos equivalentes. Um teorema não certifica automaticamente o código Rust, o comportamento em ponto flutuante ou a validade física.
+
+## Como contribuir
+
+BAANDI quer ser mais uma opção para a pesquisa, não substituir ferramentas existentes. Propostas de modelos físicos, dados de referência, comparações independentes, contraexemplos, provas e exemplos reproduzíveis também são contribuições. Mudanças escritas por pessoas ou agentes seguem os mesmos critérios de verificação. [Leia a apresentação completa (em coreano)](docs/baandi-introduction.ko.md).
 
 ## Estado do desenvolvimento
 

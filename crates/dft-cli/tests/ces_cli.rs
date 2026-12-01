@@ -1210,3 +1210,801 @@ max_iterations = 1"#,
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn compile_mock_lammps_session_reuse(out_path: &Path, trace_path: &Path) {
+    let c_path = out_path.with_extension("c");
+    let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
+    let src = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int nlocal;
+    int64_t step;
+    int64_t start_step;
+    double temp_ramp;
+    double x[2][3];
+    double v[2][3];
+    double f[2][3];
+    double *x_ptrs[2];
+    double *f_ptrs[2];
+    double q[2];
+    int types[2];
+    double ext_energy;
+    double tallied_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockReuseLmp;
+
+static void trace_line(const char *msg) {{
+    FILE *fp = fopen("{trace_escaped}", "a");
+    if (fp) {{
+        fprintf(fp, "%s\n", msg);
+        fclose(fp);
+    }}
+}}
+
+static void init_from_script(MockReuseLmp *m, const char *str) {{
+    m->nlocal = 2;
+    m->start_step = (strstr(str, "reset_timestep 100") != NULL) ? 100 : 0;
+    m->step = m->start_step;
+    m->temp_ramp = 300.0;
+    m->x[0][0] = 0.50; m->x[0][1] = 0.60; m->x[0][2] = 0.70;
+    m->x[1][0] = 1.20; m->x[1][1] = 0.85; m->x[1][2] = 0.90;
+    m->v[0][0] = 0.08; m->v[0][1] = 0.02; m->v[0][2] = 0.01;
+    m->v[1][0] = -0.04; m->v[1][1] = 0.03; m->v[1][2] = -0.01;
+    m->f[0][0] = m->f[0][1] = m->f[0][2] = 0.0;
+    m->f[1][0] = m->f[1][1] = m->f[1][2] = 0.0;
+    m->q[0] = -0.42; m->q[1] = 0.42;
+    m->types[0] = 1; m->types[1] = 2;
+    m->ext_energy = 0.0;
+    m->tallied_pe = -8.5;
+}}
+
+static void invoke_cb(MockReuseLmp *m) {{
+    int32_t ids[2] = {{1, 2}};
+    m->f[0][0] = m->f[0][1] = m->f[0][2] = 0.0;
+    m->f[1][0] = m->f[1][1] = m->f[1][2] = 0.0;
+    if (m->cb) {{
+        m->cb(m->cb_ptr, m->step, m->nlocal, (void *)ids, m->x_ptrs, m->f_ptrs);
+    }}
+    double mm_pe = -8.5 - 0.004 * (m->temp_ramp - 300.0) - 0.15 * (m->x[0][0] - 0.50);
+    m->tallied_pe = mm_pe + m->ext_energy;
+}}
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    if (strcmp(keyword, "tagint") == 0) return 4;
+    return -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    trace_line("open");
+    MockReuseLmp *m = (MockReuseLmp *)calloc(1, sizeof(MockReuseLmp));
+    m->x_ptrs[0] = m->x[0]; m->x_ptrs[1] = m->x[1];
+    m->f_ptrs[0] = m->f[0]; m->f_ptrs[1] = m->f[1];
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{
+    trace_line("close");
+    free(handle);
+}}
+
+int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(cmd, "clear") == 0) {{
+        trace_line("clear");
+        m->step = 0;
+        m->temp_ramp = 0.0;
+        m->ext_energy = 0.0;
+        m->cb = NULL;
+        m->cb_ptr = NULL;
+        return NULL;
+    }}
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        long long r_start = m->step;
+        long long r_stop = m->step + steps;
+        const char *st = strstr(cmd, "start ");
+        const char *sp = strstr(cmd, "stop ");
+        if (st && sp) {{
+            r_start = atoll(st + 6);
+            r_stop = atoll(sp + 5);
+        }}
+        if (!pre_no) {{
+            invoke_cb(m);
+        }}
+        for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
+            double frac = (r_stop > r_start)
+                ? (double)(m->step - r_start) / (double)(r_stop - r_start)
+                : 0.0;
+            m->temp_ramp = 300.0 + 200.0 * frac;
+            double scale = 1.0 + 1.0e-4 * (m->temp_ramp - 300.0);
+            for (int a = 0; a < 2; a++) {{
+                for (int c = 0; c < 3; c++) {{
+                    m->v[a][c] = m->v[a][c] * scale + 1.0e-4 * m->f[a][c];
+                    m->x[a][c] += m->v[a][c];
+                }}
+            }}
+            invoke_cb(m);
+        }}
+    }}
+    return NULL;
+}}
+
+void lammps_commands_string(void *handle, const char *str) {{
+    trace_line("script");
+    init_from_script((MockReuseLmp *)handle, str);
+}}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return m->tallied_pe;
+    if (strcmp(name, "temp") == 0) return m->temp_ramp;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockReuseLmp *m = (MockReuseLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    ((MockReuseLmp *)handle)->ext_energy = eng;
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(out_path)
+        .arg(&c_path)
+        .status()
+        .expect("invoke system C compiler `cc`");
+    assert!(
+        status.success(),
+        "cc failed to compile reuse mock liblammps"
+    );
+}
+
+#[test]
+fn baandi_ces_in_memory_matches_cube_control_bit_for_bit() {
+    let root = temp_dir("memory_parity");
+    write_synthetic_upf(&root);
+    let ext = shared_lib_ext();
+    let lib_ctrl = root.join(format!("libmock_ctrl.{ext}"));
+    let trace_ctrl = root.join("trace_ctrl.log");
+    compile_mock_lammps_session_reuse(&lib_ctrl, &trace_ctrl);
+
+    let lib_mem = root.join(format!("libmock_mem.{ext}"));
+    let trace_mem = root.join("trace_mem.log");
+    compile_mock_lammps_session_reuse(&lib_mem, &trace_mem);
+
+    let lmp_script = root.join("solvent.in");
+    fs::write(
+        &lmp_script,
+        "units real\nreset_timestep 100\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+
+    let make_input = |lib_name: &str| {
+        format!(
+            r#"[system]
+name = "ces_memory_parity"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "He"
+fractional = [0.50, 0.50, 0.50]
+
+[pseudopotentials]
+He = "He.xml"
+
+[basis]
+ecutwfc_ry = 8.0
+fft_grid = [12, 12, 12]
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 40
+standard_threshold_ha = 1e-8
+
+[output]
+forces = true
+
+[md.lammps]
+library_path = "{lib_name}"
+input_script = "solvent.in"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 2
+average_steps = 6
+sample_interval = 2
+supercell_factor = 1
+species_types = {{ "1" = "O", "2" = "H" }}
+
+[ces]
+mode = "dft-ces2"
+max_iterations = 3
+energy_tol_ha = 1e-12
+density_tol = 1e-12
+mixing_beta = 0.7
+charge_smearing_bohr = 0.4
+enable_induction = true
+
+[[ces.bj_dispersion]]
+qm_species = "He"
+mm_type = 1
+c6_au = 8.0
+r0_bohr = 3.5
+"#
+        )
+    };
+
+    let input_ctrl = root.join("input_ctrl.toml");
+    let input_mem = root.join("input_mem.toml");
+    fs::write(&input_ctrl, make_input(&format!("libmock_ctrl.{ext}"))).unwrap();
+    fs::write(&input_mem, make_input(&format!("libmock_mem.{ext}"))).unwrap();
+
+    // Control group (#106 path): CUBE file exchange + fresh LAMMPS session per iteration.
+    let out_ctrl = root.join("out_ctrl");
+    let st_ctrl = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_ctrl)
+        .arg("--output-dir")
+        .arg(&out_ctrl)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .env("BAANDI_CES_EXCHANGE", "cube")
+        .output()
+        .unwrap();
+    assert!(
+        st_ctrl.status.success(),
+        "control failed:\n{}",
+        String::from_utf8_lossy(&st_ctrl.stderr)
+    );
+
+    // Default `baandi ces input.toml` (zero env overrides):
+    // In-memory grid exchange + fresh LAMMPS session per iteration.
+    let out_mem = root.join("out_mem");
+    let st_mem = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_mem)
+        .arg("--output-dir")
+        .arg(&out_mem)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_mem.status.success(),
+        "default in-memory failed:\n{}",
+        String::from_utf8_lossy(&st_mem.stderr)
+    );
+
+    let res_ctrl: Value =
+        serde_json::from_str(&fs::read_to_string(out_ctrl.join("results.json")).unwrap()).unwrap();
+    let res_mem: Value =
+        serde_json::from_str(&fs::read_to_string(out_mem.join("results.json")).unwrap()).unwrap();
+
+    // Verify transport & session lifecycle accounting.
+    assert_eq!(res_ctrl["exchange"]["mode"], "cube_file");
+    assert!(res_ctrl["exchange"]["cube_reads"].as_u64().unwrap() > 0);
+    assert_eq!(res_ctrl["lammps"]["session_opens"], 3);
+
+    // Default `baandi ces` uses in-memory grid exchange AND opens a fresh LAMMPS session per iteration.
+    assert_eq!(res_mem["exchange"]["mode"], "in_memory");
+    assert_eq!(res_mem["exchange"]["cube_reads"], 0);
+    assert_eq!(res_mem["lammps"]["session_opens"], 3);
+
+    // CUBE files remain written strictly as verification & visualization outputs.
+    for iter in 0..3 {
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/qm/density.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/qm/electrostatic_potential.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/mm/rho_mm.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/mm/v_pauli.cube"))
+                .is_file()
+        );
+    }
+
+    // Verify bit-exact parity across every iteration: non-zero sample IDs, grids, forces, energies, and convergence.
+    let h_ctrl = res_ctrl["history"].as_array().unwrap();
+    let h_mem = res_mem["history"].as_array().unwrap();
+    assert_eq!(h_ctrl.len(), 3);
+    assert_eq!(h_mem.len(), 3);
+
+    for iter in 0..3 {
+        assert_eq!(
+            h_mem[iter]["sampled_timesteps"],
+            serde_json::json!([104, 106, 108]),
+            "iter {iter}: non-zero reset_timestep 100 + equil 2 must sample [104, 106, 108]"
+        );
+        assert_eq!(
+            h_mem[iter]["sampled_timesteps"], h_ctrl[iter]["sampled_timesteps"],
+            "iter {iter}: sample IDs mismatch"
+        );
+        // Bit-exact SHA-256 digests on all 4 QM/MM grids and per-atom MD callback forces.
+        assert_eq!(
+            h_mem[iter]["grid_digests"], h_ctrl[iter]["grid_digests"],
+            "iter {iter}: grid SHA-256 digest mismatch"
+        );
+        assert_eq!(
+            h_mem[iter]["mm_forces"]["first_sample"]["sha256"],
+            h_ctrl[iter]["mm_forces"]["first_sample"]["sha256"],
+            "iter {iter}: first-sample per-atom MM forces mismatch"
+        );
+        assert_eq!(
+            h_mem[iter]["mm_forces"]["last_sample"]["sha256"],
+            h_ctrl[iter]["mm_forces"]["last_sample"]["sha256"],
+            "iter {iter}: last-sample per-atom MM forces mismatch"
+        );
+        for key in [
+            "e_qm_embedded_ha",
+            "e_ces_qm_ha",
+            "e_qm_internal_ha",
+            "e_mm_total_ha",
+            "e_mm_grid_ha",
+            "e_mm_pure_ha",
+            "e_disp_qm_mm_ha",
+            "e_ces_total_ha",
+        ] {
+            let a = h_mem[iter][key].as_f64().unwrap();
+            let b = h_ctrl[iter][key].as_f64().unwrap();
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "iter {iter} {key}: test={a:.16e} ctrl={b:.16e}"
+            );
+        }
+        // QM ionic forces bit-exact match.
+        assert_eq!(
+            h_mem[iter]["qm_forces_ha_bohr"], h_ctrl[iter]["qm_forces_ha_bohr"],
+            "iter {iter}: QM ionic forces mismatch"
+        );
+        // Separated walltime fields present and non-negative.
+        for tkey in [
+            "session_setup_s",
+            "file_io_s",
+            "qm_s",
+            "md_s",
+            "total_walltime_s",
+        ] {
+            let t = h_mem[iter]["timings"][tkey].as_f64().unwrap();
+            assert!(t.is_finite() && t >= 0.0, "iter {iter} timing {tkey}={t}");
+        }
+    }
+    assert_eq!(res_mem["converged"], res_ctrl["converged"]);
+    assert_eq!(res_mem["final_energies"], res_ctrl["final_energies"]);
+    for tkey in [
+        "session_setup_s",
+        "file_io_s",
+        "qm_s",
+        "md_s",
+        "total_walltime_s",
+    ] {
+        let t = res_mem["timings"][tkey].as_f64().unwrap();
+        assert!(t.is_finite() && t >= 0.0, "total timing {tkey}={t}");
+    }
+
+    // Fail-closed env-var validation.
+    let bad_env = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&input_mem)
+        .arg("--output-dir")
+        .arg(root.join("out_bad_env"))
+        .env("BAANDI_CES_EXCHANGE", "invalid_transport")
+        .output()
+        .unwrap();
+    assert!(!bad_env.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad_env.stderr).contains("BAANDI_CES_EXCHANGE"),
+        "expected BAANDI_CES_EXCHANGE error"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn baandi_ces_isolates_stateful_lammps_variables_and_honors_working_dir_policy() {
+    let root = temp_dir("stateful_vars_and_working_dir");
+    let case_dir = root.join("nested_case");
+    let caller_dir = root.join("caller_cwd");
+    fs::create_dir_all(&case_dir).unwrap();
+    fs::create_dir_all(&caller_dir).unwrap();
+
+    write_synthetic_upf(&case_dir);
+    // Place two DIFFERENT files with the SAME filename `water.data` in both directories so we
+    // prove which file LAMMPS actually opens under default (`cwd`) vs explicit (`script_dir`).
+    fs::write(caller_dir.join("water.data"), "CALLER_DATA\n").unwrap();
+    fs::write(case_dir.join("water.data"), "SCRIPT_DATA\n").unwrap();
+
+    let ext = shared_lib_ext();
+    let lib_path = case_dir.join(format!("libmock_stateful_vars.{ext}"));
+    let trace_path = root.join("var_trace.log");
+    let c_path = lib_path.with_extension("c");
+    let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
+
+    // Mock faithfully modeling TWO real LAMMPS behaviors:
+    // 1. `read_data water.data` opens `water.data` relative to the process's current working
+    //    directory, reads its marker line (`CALLER_DATA` vs `SCRIPT_DATA`), and shifts energy/x
+    //    accordingly so the caller can observe which file LAMMPS actually loaded.
+    // 2. Script-level `variable seed index 1001 2002 3003` + `next seed` resets cleanly only when
+    //    a fresh LAMMPS session is opened on every iteration.
+    let src = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+typedef struct {{
+    int seed_initialized;
+    int seed_idx;
+    int seeds[3];
+    int active_seed;
+    int64_t step;
+    int has_err;
+    char err_msg[256];
+    double x[2][3];
+    double f[2][3];
+    double *x_ptrs[2];
+    double *f_ptrs[2];
+    double q[2];
+    int types[2];
+    double ext_energy;
+    double base_pe;
+    double tallied_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+}} MockVarLmp;
+
+int lammps_config_has_mpi_support(void) {{ return 0; }}
+int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+int lammps_has_error(void *handle) {{ return ((MockVarLmp *)handle)->has_err; }}
+int lammps_get_last_error_message(void *handle, char *buf, int buf_size) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    snprintf(buf, (size_t)buf_size, "%s", m->err_msg);
+    return m->has_err;
+}}
+int lammps_extract_setting(void *handle, const char *keyword) {{
+    (void)handle;
+    return strcmp(keyword, "tagint") == 0 ? 4 : -1;
+}}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {{
+    (void)argc; (void)argv; (void)comm;
+    MockVarLmp *m = (MockVarLmp *)calloc(1, sizeof(MockVarLmp));
+    m->seeds[0] = 1001; m->seeds[1] = 2002; m->seeds[2] = 3003;
+    m->x_ptrs[0] = m->x[0]; m->x_ptrs[1] = m->x[1];
+    m->f_ptrs[0] = m->f[0]; m->f_ptrs[1] = m->f[1];
+    m->q[0] = -0.4; m->q[1] = 0.4;
+    m->types[0] = 1; m->types[1] = 2;
+    return (void *)m;
+}}
+
+void lammps_close(void *handle) {{ free(handle); }}
+
+void lammps_commands_string(void *handle, const char *str) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    char marker[64] = "NONE";
+    double data_offset = 0.0;
+    if (strstr(str, "read_data water.data") != NULL) {{
+        FILE *data_fp = fopen("water.data", "r");
+        if (!data_fp) {{
+            m->has_err = 1;
+            snprintf(m->err_msg, sizeof(m->err_msg), "Cannot open file water.data from current working directory");
+            return;
+        }}
+        if (fgets(marker, (int)sizeof(marker), data_fp) != NULL) {{
+            size_t len = strlen(marker);
+            while (len > 0 && (marker[len - 1] == '\n' || marker[len - 1] == '\r')) {{
+                marker[--len] = '\0';
+            }}
+        }}
+        fclose(data_fp);
+        if (strcmp(marker, "SCRIPT_DATA") == 0) {{
+            data_offset = -2.5;
+        }} else if (strcmp(marker, "CALLER_DATA") == 0) {{
+            data_offset = -1.0;
+        }}
+    }}
+    if (strstr(str, "variable seed index") != NULL && !m->seed_initialized) {{
+        m->seed_initialized = 1;
+        m->seed_idx = 0;
+    }}
+    m->active_seed = m->seeds[m->seed_idx % 3];
+    if (strstr(str, "next seed") != NULL) {{
+        m->seed_idx += 1;
+    }}
+    m->step = 0;
+    double shift = 0.01 * (double)(m->active_seed - 1001);
+    m->x[0][0] = 0.50 + shift; m->x[0][1] = 0.60; m->x[0][2] = 0.70;
+    m->x[1][0] = 1.10 + shift; m->x[1][1] = 0.80; m->x[1][2] = 0.90;
+    m->base_pe = -6.0 + data_offset - shift;
+    m->tallied_pe = m->base_pe;
+    FILE *fp = fopen("{trace_escaped}", "a");
+    if (fp) {{
+        fprintf(fp, "data=%s seed=%d\n", marker, m->active_seed);
+        fclose(fp);
+    }}
+}}
+
+const char *lammps_command(void *handle, const char *cmd) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strncmp(cmd, "run ", 4) == 0) {{
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        int32_t ids[2] = {{1, 2}};
+        if (!pre_no && m->cb) {{
+            m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
+            m->tallied_pe = m->base_pe + m->ext_energy;
+        }}
+        for (int s = 1; s <= steps; s++) {{
+            m->step += 1;
+            m->x[0][0] += 0.02;
+            if (m->cb) {{
+                m->cb(m->cb_ptr, m->step, 2, (void *)ids, m->x_ptrs, m->f_ptrs);
+            }}
+            m->tallied_pe = m->base_pe - 0.1 * (double)m->step + m->ext_energy;
+        }}
+    }}
+    return NULL;
+}}
+
+double lammps_get_thermo(void *handle, const char *name) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "pe") == 0) return m->tallied_pe;
+    return 0.0;
+}}
+
+void *lammps_extract_atom(void *handle, const char *name) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {{
+    (void)id;
+    MockVarLmp *m = (MockVarLmp *)handle;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {{
+    (void)id;
+    ((MockVarLmp *)handle)->ext_energy = eng;
+}}
+"#
+    );
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib_path)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // Script using BOTH relative `read_data water.data` AND stateful `variable seed` + `next seed`.
+    fs::write(
+        case_dir.join("stateful_vars.in"),
+        "units real\nread_data water.data\nvariable seed index 1001 2002 3003\nvelocity all create 300.0 ${seed}\nnext seed\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+
+    // Input A: default (`working_dir` omitted -> `"cwd"`, preserves existing `#106` behavior).
+    let input_default = case_dir.join("input_default.toml");
+    fs::write(
+        &input_default,
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "libmock_stateful_vars.{ext}"
+input_script = "stateful_vars.in"
+units = "real"
+mpi_mode = "serial"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 4
+sample_interval = 2"#
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 3
+energy_tol_ha = 1e-12
+density_tol = 1e-12"#,
+        ),
+    )
+    .unwrap();
+
+    // Input B: explicit opt-in `working_dir = "script_dir"` (as used by Example 19).
+    let input_script_dir = case_dir.join("input_script_dir.toml");
+    fs::write(
+        &input_script_dir,
+        fs::read_to_string(&input_default).unwrap().replace(
+            "input_script = \"stateful_vars.in\"\n",
+            "input_script = \"stateful_vars.in\"\nworking_dir = \"script_dir\"\n",
+        ),
+    )
+    .unwrap();
+
+    // 1. Default (`working_dir` omitted -> `"cwd"`): MUST read `caller_dir/water.data` (`CALLER_DATA`)
+    //    and anchor `--output-dir` to `caller_dir`.
+    let st_default = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input_default.toml",
+            "--output-dir",
+            "rel_results_cwd",
+        ])
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_default.status.success(),
+        "default working_dir=cwd failed:\n{}",
+        String::from_utf8_lossy(&st_default.stderr)
+    );
+    let out_cwd_json = caller_dir.join("rel_results_cwd/results.json");
+    assert!(out_cwd_json.is_file());
+    assert!(!case_dir.join("rel_results_cwd").exists());
+    let res_cwd: Value = serde_json::from_str(&fs::read_to_string(&out_cwd_json).unwrap()).unwrap();
+    assert_eq!(res_cwd["exchange"]["mode"], "in_memory");
+    assert_eq!(res_cwd["exchange"]["cube_reads"], 0);
+    assert_eq!(res_cwd["lammps"]["working_dir"], "cwd");
+    assert_eq!(res_cwd["lammps"]["session_opens"], 3);
+    let trace_cwd: Vec<String> = fs::read_to_string(&trace_path)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        trace_cwd,
+        vec![
+            "data=CALLER_DATA seed=1001",
+            "data=CALLER_DATA seed=1001",
+            "data=CALLER_DATA seed=1001",
+        ],
+        "default working_dir=cwd must read caller_dir/water.data and isolate LAMMPS variables"
+    );
+
+    // Clear trace before testing explicit `working_dir = "script_dir"`.
+    fs::write(&trace_path, "").unwrap();
+
+    // 2. Explicit `working_dir = "script_dir"`: MUST read `case_dir/water.data` (`SCRIPT_DATA`)
+    //    while STILL anchoring `--output-dir` to `caller_dir`.
+    let st_script_dir = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input_script_dir.toml",
+            "--output-dir",
+            "rel_results_script_dir",
+        ])
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_script_dir.status.success(),
+        "explicit working_dir=script_dir failed:\n{}",
+        String::from_utf8_lossy(&st_script_dir.stderr)
+    );
+    let out_sdir_json = caller_dir.join("rel_results_script_dir/results.json");
+    assert!(
+        out_sdir_json.is_file(),
+        "expected output anchored to caller CWD at {}",
+        out_sdir_json.display()
+    );
+    assert!(
+        !case_dir.join("rel_results_script_dir").exists(),
+        "output must remain anchored to caller CWD and not leak into script directory"
+    );
+    let res_sdir: Value =
+        serde_json::from_str(&fs::read_to_string(&out_sdir_json).unwrap()).unwrap();
+    assert_eq!(res_sdir["exchange"]["mode"], "in_memory");
+    assert_eq!(res_sdir["exchange"]["cube_reads"], 0);
+    assert_eq!(res_sdir["lammps"]["working_dir"], "script_dir");
+    assert_eq!(res_sdir["lammps"]["session_opens"], 3);
+    let trace_sdir: Vec<String> = fs::read_to_string(&trace_path)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        trace_sdir,
+        vec![
+            "data=SCRIPT_DATA seed=1001",
+            "data=SCRIPT_DATA seed=1001",
+            "data=SCRIPT_DATA seed=1001",
+        ],
+        "working_dir=script_dir must read case_dir/water.data and isolate LAMMPS variables"
+    );
+    // Confirm the two distinct water.data files yielded distinct pure MM energies.
+    let e_mm_cwd = res_cwd["final_energies"]["e_mm_pure_ha"].as_f64().unwrap();
+    let e_mm_sdir = res_sdir["final_energies"]["e_mm_pure_ha"].as_f64().unwrap();
+    assert!(
+        (e_mm_cwd - e_mm_sdir).abs() > 1e-4,
+        "expected distinct energies for CALLER_DATA ({e_mm_cwd}) vs SCRIPT_DATA ({e_mm_sdir})"
+    );
+
+    // 3. Fail-closed validation: `working_dir = "script_dir"` without `input_script` must be rejected.
+    let input_bad = case_dir.join("input_bad_working_dir.toml");
+    fs::write(
+        &input_bad,
+        fs::read_to_string(&input_script_dir)
+            .unwrap()
+            .replace("input_script = \"stateful_vars.in\"\n", ""),
+    )
+    .unwrap();
+    let st_bad = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["validate"])
+        .arg(&input_bad)
+        .output()
+        .unwrap();
+    assert!(
+        !st_bad.status.success(),
+        "working_dir=script_dir without input_script must fail validation"
+    );
+    let bad_stderr = String::from_utf8_lossy(&st_bad.stderr);
+    assert!(
+        bad_stderr.contains("input_script"),
+        "expected actionable error naming input_script, got:\n{bad_stderr}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

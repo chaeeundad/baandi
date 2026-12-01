@@ -53,6 +53,32 @@ pub enum EmbeddingError {
         expected: usize,
         actual: usize,
     },
+    #[error("CES grid field {field} unit mismatch: expected {expected}, got {actual}")]
+    GridUnitMismatch {
+        field: &'static str,
+        expected: &'static str,
+        actual: &'static str,
+    },
+    #[error("CES grid field {field} axis order mismatch: expected {expected}, got {actual}")]
+    GridAxisOrderMismatch {
+        field: &'static str,
+        expected: &'static str,
+        actual: &'static str,
+    },
+    #[error(
+        "CES grid field {field} origin mismatch: expected {expected:?} Bohr, got {actual:?} Bohr (max diff {max_diff_bohr:.3e} Bohr)"
+    )]
+    GridOriginMismatch {
+        field: &'static str,
+        expected: [f64; 3],
+        actual: [f64; 3],
+        max_diff_bohr: f64,
+    },
+    #[error("CES grid field {field} cell mismatch (max diff {max_diff_bohr:.3e} Bohr)")]
+    GridCellMismatch {
+        field: &'static str,
+        max_diff_bohr: f64,
+    },
     #[error("nonfinite value in {0}")]
     NonFinite(&'static str),
     #[error("incompatible embedding configuration: {0}")]

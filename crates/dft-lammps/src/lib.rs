@@ -159,6 +159,10 @@ pub enum LammpsError {
     Registry(String),
     #[error("LAMMPS runtime error: {0}")]
     Runtime(String),
+    #[error(
+        "LAMMPS session is tainted after a prior error and cannot be reused (must be closed): {reason}"
+    )]
+    SessionTainted { reason: String },
 }
 
 /// Handle to a validated, loaded `liblammps` shared library ready to spawn [`LammpsSession`]s.

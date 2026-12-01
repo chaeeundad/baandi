@@ -1316,8 +1316,27 @@ fn real_si_paw_one_center_decomposition() {
             t[2] += e.xc_ae_ha;
             t[3] += e.xc_ps_ha;
         }
+        // For the independent oracle: rho_QE in BAANDI order (2 x 18 x 18).
+        if let Ok(out) = std::env::var("BAANDI_PAW_SI_QE_RHO_OUT") {
+            let text: Vec<String> = q
+                .iter()
+                .flat_map(|m| m.chunks(nb).map(|row| {
+                    row.iter().map(|v| format!("{v:.17e}")).collect::<Vec<_>>().join(" ")
+                }))
+                .collect();
+            std::fs::write(out, text.join("\n") + "\n").unwrap();
+        }
+        // LDA-PW92 control at rho_QE (same sphere).
+        let lda = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::LdaPw, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let (mut ae, mut ps) = (0., 0.);
+        for a in 0..2 {
+            let e = lda.evaluate(&[q[a].clone()]).unwrap();
+            ae += e.xc_ae_ha;
+            ps += e.xc_ps_ha;
+        }
+        println!("SI LDA-PW92 at rho_QE: xc AE {ae:.10} xc PS {ps:.10} Delta {:.10} Ha", ae - ps);
         println!(
-            "SI one-centre at rho_QE: H AE {:.8} H PS {:.8} xc AE {:.8} xc PS {:.8}; Delta H {:.10} (QE 0.01222356, diff {:+.3e}); Delta xc {:.10} (QE -35.60369798, diff {:+.3e}) Ha",
+            "SI one-centre at rho_QE: H AE {:.8} H PS {:.8} xc AE {:.10} xc PS {:.10}; Delta H {:.10} (QE 0.01222356, diff {:+.3e}); Delta xc {:.10} (QE -35.60369798, diff {:+.3e}) Ha",
             t[0], t[1], t[2], t[3], t[0] - t[1], t[0] - t[1] - 0.01222356, t[2] - t[3], t[2] - t[3] + 35.60369798
         );
     }

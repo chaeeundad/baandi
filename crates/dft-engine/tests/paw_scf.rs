@@ -47,11 +47,20 @@ fn array(v: &[f64]) -> String {
 fn ps_wave(i: usize, r: f64) -> f64 {
     r.powi(LS[i] as i32 + 1) * (-r * r / 2.).exp() * (1. + 0.1 * i as f64)
 }
+thread_local! {
+    /// The ORIGINAL first synthetic set (owner review of the softening):
+    /// AE - PS amplitude 0.3 + 0.05 i and a tight AE core (alpha = 6).
+    static SHARP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+fn sharp() -> bool {
+    SHARP.with(|s| s.get())
+}
 fn ae_wave(i: usize, r: f64) -> f64 {
     let d = if r >= RA {
         0.
     } else {
-        (0.04 + 0.01 * i as f64) * r.powi(LS[i] as i32 + 1) * (RA * RA - r * r).powi(3)
+        let (a0, a1) = if sharp() { (0.3, 0.05) } else { (0.04, 0.01) };
+        (a0 + a1 * i as f64) * r.powi(LS[i] as i32 + 1) * (RA * RA - r * r).powi(3)
     };
     ps_wave(i, r) + d
 }
@@ -178,7 +187,10 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     // Cores: AE 2 electrons in a Gaussian; PS a smooth partial core.
     let ae_core: Vec<f64> = r
         .iter()
-        .map(|&x| 2. * (0.6 / PI).powf(1.5) * (-0.6 * x * x).exp())
+        .map(|&x| {
+            let a: f64 = if sharp() { 6. } else { 0.6 };
+            2. * (a / PI).powf(1.5) * (-a * x * x).exp()
+        })
         .collect();
     let ps_core: Vec<f64> = match kind {
         Kind::Paw => r.iter().map(|&x| 0.05 * (-x * x / 0.8).exp()).collect(),
@@ -588,6 +600,13 @@ fn paw_one_center_derivative_at_the_converged_occupancy() {
             })
             .collect();
         let d = oc.evaluate(&base).unwrap().d_paw_per_spin;
+        if xc == PawXc::LdaPz {
+            let st = oc.density_statistics(&base, 0.9, 1.1).unwrap();
+            println!(
+                "S3 LDA-PZ converged one-centre density: AE n [{:.4e}, {:.4e}], {} of {} points with r_s in [0.9, 1.1]; PS n [{:.4e}, {:.4e}], {} of {}",
+                st[0].0, st[0].1, st[0].2, st[0].3, st[1].0, st[1].1, st[1].2, st[1].3
+            );
+        }
         // Symmetric direction per spin.
         let dir: Vec<Vec<f64>> = (0..spins)
             .map(|s| {
@@ -1375,4 +1394,50 @@ fn real_si_paw_one_center_decomposition() {
     };
     let d = eval(&coarse, "d: dx doubled") - base;
     println!("SI   change {d:+.3e} Ha (h^p estimate of the radial error)");
+}
+
+/// Owner review of the softened synthetic set: the ORIGINAL sharp set (AE -
+/// PS amplitude 0.3, AE core alpha = 6) fails closed by name in the audited
+/// plane-wave XC screening at 12 Ha (negative total density from Fourier
+/// truncation of the sharp PS core / compensation charges on the dense grid);
+/// the same sets at a higher density cutoff show whether the cause is
+/// resolution (not a BAANDI defect).
+#[test]
+fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
+    SHARP.with(|s| s.set(true));
+    let (_, cell, atoms) = cells().remove(1);
+    for (label, kind, policy) in [
+        ("limit (PS core = sharp AE core), fixed", Kind::PawLimit, None),
+        (
+            "PAW (AE - PS 0.3), Fermi-Dirac",
+            Kind::Paw,
+            Some(electronic::Policy::FermiDirac {
+                theta_ha: 0.01,
+                band_cap: 10,
+            }),
+        ),
+    ] {
+        let pp = dataset(kind, "SLA PZ");
+        for ecutrho in [12.0, 48.0, 120.0] {
+            let o = ScfOptions {
+                density_cutoff_hartree: Some(ecutrho),
+                bands: Some(if policy.is_some() { 10 } else { 6 }),
+                ..options(6)
+            };
+            let result = match &policy {
+                None => run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
+                    .map(|r| (r.outcome.converged, r.outcome.result.total_hartree())),
+                Some(p) => run_e(&cell, &atoms, &pp, &o, &klist(), Profile::default(), p.clone())
+                    .map(|r| (r.converged, r.energy.total_hartree())),
+            };
+            match &result {
+                Ok((c, e)) => println!("S3 sharp set {label}, ecutrho {ecutrho} Ha: converged {c}, E = {e:.10} Ha"),
+                Err(m) => println!("S3 sharp set {label}, ecutrho {ecutrho} Ha: REJECTED {m}"),
+            }
+            if ecutrho == 12.0 {
+                let m = result.err().map(|e| e.to_string()).unwrap_or_default();
+                assert!(m.contains("XC library") && m.contains("screened charge"), "{label}: {m}");
+            }
+        }
+    }
 }

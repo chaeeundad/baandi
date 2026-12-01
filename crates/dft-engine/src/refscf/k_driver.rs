@@ -157,6 +157,12 @@ pub(super) async fn run_continuation<K: Collective>(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
         ));
     }
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() && prepared.is_some() {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"",
+        ));
+    }
     if o.standard.is_none()
         || (o.crystal_density_group && prepared.is_none())
         || o.max_iterations == 0
@@ -215,7 +221,13 @@ pub(super) async fn run_continuation<K: Collective>(
         cell,
         o.strain_reference.as_deref(),
         dims,
-        4. * o.cutoff_hartree,
+        // USPP-S2a: dense sphere (4x without the dual grid, bit-identical);
+        // the smooth flags (history, metric) stay on the 4x sphere.
+        if o.dual_grid_active() {
+            o.density_cutoff()
+        } else {
+            4. * o.cutoff_hartree
+        },
         4. * o.cutoff_hartree,
         state.fields.shared_fft(),
     )?;

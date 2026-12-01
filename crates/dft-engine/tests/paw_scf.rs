@@ -1221,6 +1221,106 @@ fn real_si_paw_one_center_decomposition() {
             println!("SI angular {name}: Delta xc {dxc:.10} Ha, change vs 302 {:+.3e}", dxc - base);
         }
     }
+    // QE 7.6's converged rho_ij (dev08 PR #137, paw.txt; whitespace text
+    // of 2 x 18 x 18 values in QE's channel order) mapped onto BAANDI's real
+    // harmonics: m order from the record (p: z, x, y; d: z2, xz, yz, x2-y2,
+    // xy), signs chosen by the closest match to BAANDI's converged rho.
+    if let Ok(path) = std::env::var("BAANDI_PAW_SI_QE_RHOIJ") {
+        let vals: Vec<f64> = std::fs::read_to_string(path)
+            .unwrap()
+            .split_whitespace()
+            .map(|t| t.parse().unwrap())
+            .collect();
+        let nb = 18;
+        assert_eq!(vals.len(), 2 * nb * nb);
+        // BAANDI channel order: projector, m = -l..l. QE local m order -> BAANDI offset.
+        let ls = [0usize, 0, 1, 1, 2, 2];
+        let mut target = Vec::new(); // BAANDI index of each QE index
+        let mut lm_of = Vec::new(); // (l, BAANDI m offset) of each BAANDI index
+        let mut start = 0;
+        for &l in &ls {
+            let offs: &[usize] = match l {
+                0 => &[0],
+                1 => &[1, 2, 0],
+                _ => &[2, 3, 1, 4, 0],
+            };
+            for &o in offs {
+                target.push(start + o);
+            }
+            for o in 0..2 * l + 1 {
+                lm_of.push((l, o));
+            }
+            start += 2 * l + 1;
+        }
+        let map = |signs: &[f64; 8]| -> Vec<Vec<f64>> {
+            let sign = |b: usize| {
+                let (l, o) = lm_of[b];
+                match l {
+                    0 => 1.,
+                    1 => signs[o],
+                    _ => signs[3 + o],
+                }
+            };
+            (0..2)
+                .map(|a| {
+                    let mut m = vec![0.; nb * nb];
+                    for i in 0..nb {
+                        for j in 0..nb {
+                            let (bi, bj) = (target[i], target[j]);
+                            m[bi * nb + bj] = vals[a * nb * nb + i * nb + j] * sign(bi) * sign(bj);
+                        }
+                    }
+                    m
+                })
+                .collect()
+        };
+        let mut best = (f64::MAX, [1.; 8]);
+        for bits in 0..256u32 {
+            let mut signs = [1.; 8];
+            for (k, s) in signs.iter_mut().enumerate() {
+                if bits >> k & 1 == 1 {
+                    *s = -1.;
+                }
+            }
+            let q = map(&signs);
+            let dist = (0..2)
+                .map(|a| {
+                    q[a].iter()
+                        .zip(&rho[0][a])
+                        .map(|(x, y)| (x - y).powi(2))
+                        .sum::<f64>()
+                })
+                .sum::<f64>()
+                .sqrt();
+            if dist < best.0 {
+                best = (dist, signs);
+            }
+        }
+        let q = map(&best.1);
+        let maxdiff = q
+            .iter()
+            .flatten()
+            .zip(rho[0].iter().flatten())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0., f64::max);
+        println!(
+            "SI QE rho_ij mapped: signs {:?}; ||rho_QE - rho_BAANDI||_F = {:.3e}, max |d rho| = {maxdiff:.3e}",
+            best.1, best.0
+        );
+        let oc = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let mut t = [0.; 4];
+        for a in 0..2 {
+            let e = oc.evaluate(&[q[a].clone()]).unwrap();
+            t[0] += e.hartree_ae_ha;
+            t[1] += e.hartree_ps_ha;
+            t[2] += e.xc_ae_ha;
+            t[3] += e.xc_ps_ha;
+        }
+        println!(
+            "SI one-centre at rho_QE: H AE {:.8} H PS {:.8} xc AE {:.8} xc PS {:.8}; Delta H {:.10} (QE 0.01222356, diff {:+.3e}); Delta xc {:.10} (QE -35.60369798, diff {:+.3e}) Ha",
+            t[0], t[1], t[2], t[3], t[0] - t[1], t[0] - t[1] - 0.01222356, t[2] - t[3], t[2] - t[3] + 35.60369798
+        );
+    }
     // (b) compensation charge left out of the PS density (Hartree changes too;
     // read the XC part only).
     let mut s = PawSphere::from_upf(&pp).unwrap();

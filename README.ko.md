@@ -140,7 +140,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI로 지금 할 수 있는 것
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 c8861bb1에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-01에 기준 커밋 e2af6cfe에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 2026-11-30 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
 
@@ -203,7 +203,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 |---|---|---|
 | 물리 | DFT+U, meta-GGA, 하이브리드 범함수 | 로드맵과 검증 oracle은 docs/research/xc-and-manybody-roadmap.md에 있습니다. |
 | 방법 | 전자 상태 지형 탐색: 여러 자기일관 해, 상태 비교, 갈래 추적 | 설계는 docs/roadmap/esle.md에 있으며, 기본 기능이 완성된 뒤에 시작합니다. |
-| 방법 | 외부 환경과 멀티스케일 결합 | Implicit solvation, 고정 전위 DFT, 주기적 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP는 main에 있습니다(위 참고). 그 밖의 명시적 용매 MD 결합과 외부 장은 [설계 방향](docs/architecture/scientific-coupling.md)으로 남아 있습니다. |
+| 방법 | 외부 환경과 멀티스케일 결합 | Implicit solvation, 고정 전위 DFT, 주기적 정전기 QM/MM, DFT-CES(2) 3D 격자 결합, 뺄셈식 QM/MLIP는 main에 있습니다(위 참고). 네이티브 DFT-CES/CES2 드라이버는 serial LAMMPS로 명시적 용매의 고전 MD를 DFT와 결합합니다. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | 속도 | GPU 백엔드 | GPU는 구현 없이 설계 주제로 남아 있습니다. |
 | 물리 | 분자동역학과 포논 | 계획 단계이며 아직 없습니다. |
 
@@ -213,7 +213,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 
 ## 검증 결과
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-11-30에 기준 커밋 7225f1f3에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-01에 기준 커밋 e2af6cfe에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 `tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
 
@@ -629,7 +629,8 @@ BAANDI는 에이전트가 구동할 수 있도록 만들어지고 있기도 한�
 ### 솔벤트와 멀티스케일 결합
 
 - **사용 가능:** 암시적 솔벤트, 고정 전위 GC-DFT, 정전기 QM/MM, DFT-CES 결합, 뺄셈식 QM/MLIP. 각각 문서에 명시된 지원 범위가 있습니다.
-- **미지원:** 명시적 솔벤트 MD 결합과 체계적인 전자 상태 탐색. [ESLE](docs/roadmap/esle.md).
+- **사용 가능(실험적):** `baandi ces input.toml` serial LAMMPS로 DFT-CES/CES2를 실행할 수 있습니다. 실제 serial LAMMPS로 샘플링과 에너지 집계를 검증했습니다. MgO 파일럿은 원 논문 재현이 아닙니다. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **미검증·미구현 범위:** ASE, 멀티랭크 LAMMPS, 세션 유지와 전 구간 메모리 격자 교환, JACS Au 재현. [#121](https://github.com/chaeeundad/baandi/issues/121). 체계적인 전자 상태 탐색도 아직 미지원입니다. [ESLE](docs/roadmap/esle.md).
 
 ### 런타임과 에이전트 도구
 

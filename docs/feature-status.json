@@ -202,7 +202,7 @@
    "status": "planned",
    "area": "Method",
    "feature": "External environments and multiscale coupling",
-   "note": "Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). Explicit solvent MD coupling and external fields beyond them remain [design directions](docs/architecture/scientific-coupling.md)."
+   "note": "Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). The native DFT-CES/CES2 driver couples DFT to explicit-solvent classical MD through serial LAMMPS. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md)."
   },
   {
    "status": "done",

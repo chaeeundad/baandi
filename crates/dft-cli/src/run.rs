@@ -518,7 +518,9 @@ fn options_json(o: &ScfOptions) -> Value {
         "residual_eigen_schedule":o.residual_eigen_schedule,"free_electron_initial_guess":o.free_electron_initial_guess,"initial_eigen_tolerance":o.initial_eigen_tolerance,"eigen_tolerance_decay":o.eigen_tolerance_decay,"max_iterations":o.max_iterations,
         "preconditioner":o.preconditioner.name(),"davidson_max_iterations":o.davidson_max_iterations,"davidson_subspace":o.davidson_subspace,"davidson_subspace_min_per_band":o.davidson_capacity_per_band,"davidson_capacity_per_band":o.davidson_capacity_per_band,"seed":o.seed,
         "divergence_factor":o.divergence_factor,"divergence_patience":o.divergence_patience});
-    if o.density_cutoff_hartree.is_some() || o.smooth_grid_override.is_some() {
+    // Only when the dual grid is active: an explicit ecutrho_ry = 4x run
+    // must produce the same results.json as the key absent (dev08 gate #120).
+    if o.dual_grid_active() {
         result["density_cutoff_hartree"] = json!(o.density_cutoff());
         result["smooth_grid_override"] = json!(o.smooth_grid_override);
     }

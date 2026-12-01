@@ -148,7 +148,7 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     // Cores: AE 2 electrons in a tight Gaussian; PS a smooth partial core.
     let ae_core: Vec<f64> = r
         .iter()
-        .map(|&x| 2. * (1.5 / PI).powf(1.5) * (-1.5 * x * x).exp())
+        .map(|&x| 2. * (0.6 / PI).powf(1.5) * (-0.6 * x * x).exp())
         .collect();
     let ps_core: Vec<f64> = match kind {
         Kind::Paw => r.iter().map(|&x| 0.05 * (-x * x / 0.8).exp()).collect(),
@@ -254,7 +254,7 @@ fn paw_outside_the_s3_scope_fails_closed_by_name() {
     std::fs::write(d.join("synthetic.upf"), text(Kind::Paw, 4., "SLA PZ", None)).unwrap();
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
-        ("[output]\nforces=true\n", "uspp_overlap"),
+        ("[output]\nforces=true\n", "forces"),
     ] {
         std::fs::write(d.join("input.toml"), format!("{SKEWED}{extra}")).unwrap();
         let out = cli(&d, &["validate", "input.toml"]);

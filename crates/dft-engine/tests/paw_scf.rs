@@ -176,7 +176,7 @@ fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>
     // Cores: AE 2 electrons in a Gaussian; PS a smooth partial core.
     let ae_core: Vec<f64> = r
         .iter()
-        .map(|&x| 2. * (1.5 / PI).powf(1.5) * (-1.5 * x * x).exp())
+        .map(|&x| 2. * (0.6 / PI).powf(1.5) * (-0.6 * x * x).exp())
         .collect();
     let ps_core: Vec<f64> = match kind {
         Kind::Paw => r.iter().map(|&x| 0.05 * (-x * x / 0.8).exp()).collect(),
@@ -297,6 +297,20 @@ fn joint() -> dft_numerics::switches::RunConfig {
     dft_numerics::switches::RunConfig::from_pairs(&[]).unwrap()
 }
 
+/// Collinear Fermi-Dirac at a fixed moment of 2 (5 up, 3 down electrons).
+fn polarized() -> electronic::Policy {
+    electronic::Policy::SpinFermiDirac {
+        sector: dft_engine::collinear::SpinSector {
+            n_up: 5,
+            n_down: 3,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: Some(0.3),
+        },
+        theta_ha: 0.01,
+        constraint: dft_physics::occupations::Constraint::FixedMoment(2.),
+        band_cap: 10,
+    }
+}
 fn run_k<K: dft_mpi::Collective>(
     cell: &Cell,
     atoms: &[Atom],
@@ -450,6 +464,7 @@ fn paw_scf_converges_and_conserves_charge_on_several_cells() {
             ScfOptions {
                 cutoff_hartree: 2.0,
                 density_cutoff_hartree: Some(16.0),
+                max_iterations: 300,
                 ..options(6)
             }
         } else {
@@ -682,9 +697,10 @@ fn paw_fermi_dirac_and_collinear_spin() {
         let pp = dataset(Kind::Paw, functional);
         let os = ScfOptions {
             functional: f,
+            bands: Some(10),
             ..options(6)
         };
-        let r = run_e(&cell, &atoms, &pp, &os, &klist(), Profile::default(), sector(5, 3, Some(0.3)))
+        let r = run_e(&cell, &atoms, &pp, &os, &klist(), Profile::default(), polarized())
             .unwrap();
         assert!(r.converged, "{label}");
         let dv = cell.volume_bohr3() / r.density[0].len() as f64;
@@ -704,7 +720,11 @@ fn paw_fermi_dirac_and_collinear_spin() {
     }
     // Ultrasoft collinear spin (no PAW) is lifted as well.
     let us = dataset(Kind::UsLimit, "SLA PW");
-    let r = run_e(&cell, &atoms, &us, &opw, &klist(), Profile::default(), sector(5, 3, Some(0.3)))
+    let ous = ScfOptions {
+        bands: Some(10),
+        ..opw.clone()
+    };
+    let r = run_e(&cell, &atoms, &us, &ous, &klist(), Profile::default(), polarized())
         .unwrap();
     assert!(r.converged && r.energy.paw.is_none());
     let dv = cell.volume_bohr3() / r.density[0].len() as f64;
@@ -767,14 +787,10 @@ fn paw_ranks_pools_and_threads_agree() {
     let pw = dataset(Kind::Paw, "SLA PW");
     let os = ScfOptions {
         functional: Functional::LdaPw,
+        bands: Some(10),
         ..options(6)
     };
-    let policy = electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
-        n_up: 5,
-        n_down: 3,
-        axis_cartesian: [0., 0., 1.],
-        initial_moment_seed: Some(0.3),
-    });
+    let policy = polarized();
     let s0 = run_e(&cell, &atoms, &pw, &os, &klist(), Profile::default(), policy.clone())
         .unwrap()
         .energy

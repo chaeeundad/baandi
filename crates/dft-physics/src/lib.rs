@@ -16,6 +16,8 @@ pub use real_gamma::{RealGammaError, RealHamiltonian, RealNonlocal};
 pub mod spin;
 pub mod stress;
 pub mod symmetry;
+/// USPP-S2b overlap operator and generalized Hamiltonian (ADR 0067).
+pub mod uspp;
 pub mod volumetric;
 pub mod xc;
 

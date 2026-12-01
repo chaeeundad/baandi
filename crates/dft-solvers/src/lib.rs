@@ -15,6 +15,8 @@ pub mod mixing;
 pub mod real_davidson;
 pub mod ref_davidson;
 pub mod ref_davidson_complex;
+/// USPP-S2b generalized `H x = eps S x` reference Davidson (ADR 0067).
+pub mod ref_davidson_generalized;
 pub mod ref_rmm;
 pub use real_davidson::{RealDavidson, RealEigenSolution};
 #[doc(hidden)]

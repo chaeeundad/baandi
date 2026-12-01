@@ -92,3 +92,11 @@ ESTIMATE: 10 to 14 implementer days plus 1 to 2 days `dev08` QE 7.6 & full gate 
 RULES:
 - Do not read QE source; QE 7.6 runs only as a black-box oracle on `dev08`.
 - Never commit UPF files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).
+
+STATUS (slices):
+
+| Slice | Scope items | Branch / PR | State (2026-12-01) |
+| --- | --- | --- | --- |
+| S2a | 1 (dual grids, `GridTransfer`) | PR #120 | open |
+| S2b | 2 (operator part: `OverlapOperator`, `DistributedGeneralizedComplexHamiltonian`, species q/D^0 tables), 3 (`ref_davidson_generalized`) | `orch/uspp-s2b` | implemented, synthetic gates pass on Mac (targeted tests); dev08 gate pending |
+| S2c | 2 (augmentation, `becsum`, `D^eff`), 4-7 | - | not started |

@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-constant-potential",
+  "category": "multiscale",
+  "label": "Fixed-potential DFT in supported implicit solvent",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/decisions/0062-grand-canonical-dft-seam.md"
+}

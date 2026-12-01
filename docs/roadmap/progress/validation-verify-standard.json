@@ -1,0 +1,7 @@
+{
+  "id": "validation-verify-standard",
+  "category": "validation",
+  "label": "Standard SCF stopping and independent fixed-point verification",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

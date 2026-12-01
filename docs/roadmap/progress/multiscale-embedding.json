@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-embedding",
+  "category": "multiscale",
+  "label": "Electrostatic QM/MM embedding",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/39"
+}

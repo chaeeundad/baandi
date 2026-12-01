@@ -1,0 +1,7 @@
+{
+  "id": "response-crpa",
+  "category": "response",
+  "label": "cRPA screened interactions with benchmark evidence on the supported path",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/rpa-crpa-plan.md"
+}

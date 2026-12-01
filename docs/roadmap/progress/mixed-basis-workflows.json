@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-workflows",
+  "category": "mixed-basis",
+  "label": "PW+AO symmetry, checkpoint and post-SCF support",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+}

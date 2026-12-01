@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-ces-memory",
+  "category": "multiscale",
+  "label": "Persistent LAMMPS session and in-memory QM/MM grid exchange",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/106"
+}

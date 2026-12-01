@@ -1,0 +1,7 @@
+{
+  "id": "dft-paw-scf",
+  "category": "dft",
+  "label": "Native PAW one-centre terms and SCF",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S3.md"
+}

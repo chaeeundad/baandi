@@ -557,7 +557,7 @@ fn unsupported_combinations_fail_closed() {
         },
         Profile::default(),
         &klist(),
-        electronic::Policy::FixedSpin(dft_engine::SpinSector {
+        electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
             n_up: 5,
             n_down: 3,
             axis_cartesian: [0., 0., 1.],

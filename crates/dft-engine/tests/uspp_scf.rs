@@ -595,3 +595,39 @@ fn unsupported_combinations_fail_closed() {
     assert!(m.contains("uspp_overlap") && m.contains("uspp_augmentation"), "{m}");
     assert!(dft_engine::forces::require_complete(&dft_engine::forces::derivative_ledger_with_uspp(false)).is_ok());
 }
+
+#[test]
+#[ignore]
+fn slab_diagnostic() {
+    let (_, cell, atoms) = cells().remove(2);
+    for (label, pp) in [("nc", nc(4.)), ("uspp0.4", uspp(4., 0.4)), ("uspp1", uspp(4., 1.0))] {
+        for (cut, rho) in [(1.5, None), (1.5, Some(12.0)), (3.0, Some(24.0)), (3.0, None)] {
+            let o = ScfOptions {
+                cutoff_hartree: cut,
+                density_cutoff_hartree: rho,
+                ..options(6)
+            };
+            let r = run_k(
+                &cell,
+                &atoms,
+                &[SpeciesPotential {
+                    label: "Xx",
+                    potential: &pp,
+                }],
+                &o,
+                &gamma(),
+                Profile::default(),
+                &serial(),
+            );
+            match r {
+                Ok(r) => println!(
+                    "DIAG {label} ecut {cut} rho {rho:?}: conv {} E {:.10} min density {:e}",
+                    r.outcome.converged,
+                    r.outcome.result.total_hartree(),
+                    r.outcome.result.density.iter().copied().fold(f64::MAX, f64::min)
+                ),
+                Err(e) => println!("DIAG {label} ecut {cut} rho {rho:?}: {e}"),
+            }
+        }
+    }
+}

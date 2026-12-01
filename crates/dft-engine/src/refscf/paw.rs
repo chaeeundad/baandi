@@ -321,7 +321,18 @@ impl PawState {
             let r = c.evaluate(&blocks).map_err(paw_error)?;
             eh += r.energy_hartree_ha;
             ex += r.energy_xc_ha;
-            for (s, ds) in r.d_paw_per_spin.into_iter().enumerate() {
+            // The derivative is symmetric in exact arithmetic; the operator
+            // blocks must be exactly symmetric (the generalized operator
+            // checks it), so the rounding-level asymmetry is averaged out.
+            let n = self.channels[atom];
+            for (s, mut ds) in r.d_paw_per_spin.into_iter().enumerate() {
+                for i in 0..n {
+                    for j in 0..i {
+                        let z = 0.5 * (ds[i * n + j] + ds[j * n + i]);
+                        ds[i * n + j] = z;
+                        ds[j * n + i] = z;
+                    }
+                }
                 d[s][atom] = ds;
             }
         }

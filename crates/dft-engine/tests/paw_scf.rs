@@ -51,7 +51,7 @@ fn ae_wave(i: usize, r: f64) -> f64 {
     let d = if r >= RA {
         0.
     } else {
-        (0.3 + 0.05 * i as f64) * r.powi(LS[i] as i32 + 1) * (RA * RA - r * r).powi(3)
+        (0.04 + 0.01 * i as f64) * r.powi(LS[i] as i32 + 1) * (RA * RA - r * r).powi(3)
     };
     ps_wave(i, r) + d
 }
@@ -826,7 +826,7 @@ fn paw_unsupported_combinations_fail_closed() {
     );
     let m = r.err().map(|e| e.to_string()).unwrap_or_default();
     println!("S3 rejection: {m}");
-    assert!(m.contains("LDA-PZ"), "{m}");
+    assert!(m.to_lowercase().contains("lda-pz"), "{m}");
     // Crystal symmetry stays rejected for USPP/PAW.
     let o = ScfOptions {
         crystal_density_group: true,

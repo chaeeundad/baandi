@@ -105,9 +105,14 @@ pub(super) fn evaluate<K: Collective>(
     let dims = state.grid.dims();
     let points = dims.iter().product::<usize>();
     let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
+    // USPP-S2a: the operators' field layout (smooth grid with a dual grid;
+    // otherwise the field layer itself and `potential` is moved unchanged).
+    let (op_dims, op_axis) = state.operator_field_layout();
+    let op_points = op_dims.iter().product::<usize>();
+    let potential = state.operator_potential(comm, potential)?;
     timings.potential = clock.elapsed();
     let bands = occupations.len();
-    let mut density = vec![0.; input.len()];
+    let mut density = vec![0.; state.operator_plane_len()];
     let mut kinetic = 0.;
     let mut nonlocal = 0.;
     let mut band_sum = 0.;
@@ -126,10 +131,9 @@ pub(super) fn evaluate<K: Collective>(
     let pooled = state.pool.is_some();
     let layout = super::k_pool::KPool::comm_of(state.pool.as_ref());
     let kc = super::k_pool::KComm::new(comm, &layout);
-    let field_axis = state.fields.first_axis();
     let mut full_potential = if pooled {
         Some(super::k_pool::FullField::gather(
-            comm, dims, field_axis, &potential,
+            comm, op_dims, op_axis, &potential,
         )?)
     } else {
         None
@@ -137,7 +141,7 @@ pub(super) fn evaluate<K: Collective>(
     let mut exchange = state
         .pool
         .as_ref()
-        .map(|p| super::k_pool::DensityExchange::new(p, dims, field_axis, 1));
+        .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, 1));
     let solved = (|| -> Result<_, ScfError> {
         let mut vectors = Vec::new();
         let mut products = Vec::new();
@@ -153,10 +157,10 @@ pub(super) fn evaluate<K: Collective>(
                 )?);
             } else {
                 let mut planes = crate::grid_dist::PlaneMap::new(
-                    dims,
+                    op_dims,
                     comm.rank(),
                     comm.size(),
-                    field_axis,
+                    op_axis,
                     state.blocks[k].operator.first_axis(),
                 );
                 planes.a_to_b(comm, &potential, &mut op_potential)?;
@@ -261,7 +265,7 @@ pub(super) fn evaluate<K: Collective>(
             // byte count is rank-independent (grid points / k-solve ranks).
             let pp = op.plane_points();
             let (slab, slab_bands) =
-                kept.slab_sink(k, nk_local, bands, 16 * points.div_ceil(kc.size()), pp);
+                kept.slab_sink(k, nk_local, bands, 16 * op_points.div_ceil(kc.size()), pp);
             op.band_density_sum_keeping(
                 &kc,
                 &solve.eigenvectors,
@@ -276,10 +280,10 @@ pub(super) fn evaluate<K: Collective>(
                 ex.add(pool, 0, k, op.first_axis(), &op_density)?;
             } else {
                 let mut planes = crate::grid_dist::PlaneMap::new(
-                    dims,
+                    op_dims,
                     comm.rank(),
                     comm.size(),
-                    field_axis,
+                    op_axis,
                     op.first_axis(),
                 );
                 let mut local_density = Vec::new();
@@ -329,6 +333,15 @@ pub(super) fn evaluate<K: Collective>(
             timings.density += clock.elapsed();
             (vectors, products, terms)
         }
+    };
+    // USPP-S2a: the smooth-grid band density enters the dense field layer.
+    let mut density = if state.dual.is_some() {
+        let clock = Instant::now();
+        let d = state.field_density(comm, density)?;
+        timings.density += clock.elapsed();
+        d
+    } else {
+        density
     };
     // Warm start: any k whose solve began from a kept HX (identical without
     // pools; with pools the flags of every rank's k).

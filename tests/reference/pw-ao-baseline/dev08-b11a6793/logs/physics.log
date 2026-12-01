@@ -1,0 +1,32 @@
+warning: crates/dft-cli/Cargo.toml: file `/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling regex-syntax v0.8.12
+   Compiling dft-geometry v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-geometry)
+   Compiling regex-automata v0.4.19
+   Compiling regex v1.13.2
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling regex-cache v0.2.1
+   Compiling validify_derive v2.0.0
+   Compiling card-validate v2.4.0
+   Compiling env_filter v2.0.0
+   Compiling exmex v0.21.0
+   Compiling env_logger v0.11.11
+   Compiling dft-units v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-units)
+   Compiling validify v2.0.0
+   Compiling upf v0.1.1
+   Compiling dft-upf v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-upf)
+   Compiling dft-basis v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-basis)
+   Compiling dft-physics v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-physics)
+    Finished `release` profile [optimized] target(s) in 22.89s
+     Running unittests src/lib.rs (/scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release/release/deps/dft_physics-7207455fd4e9f7d8)
+
+running 4 tests
+test mixed_basis::tests::frozen_hamiltonian_variational_monotonicity_and_zero_ao_and_complete_complement ... ok
+test mixed_basis::tests::gaussian_analytic_transform_matches_simpson_quadrature ... ok
+test mixed_basis::tests::isometry_hermiticity_and_generalized_equivalence_dense_and_davidson ... ok
+test mixed_basis::tests::truncated_daleckii_krein_pulay_force_matches_fixed_h_central_fd_and_fail_closed_rejects ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.31s
+

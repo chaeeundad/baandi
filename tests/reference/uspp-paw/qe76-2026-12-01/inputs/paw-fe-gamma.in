@@ -1,0 +1,42 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'paw-fe-gamma'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 1
+  ntyp = 1
+  ecutwfc = 75
+  ecutrho = 600
+  nbnd = 14
+  nosym = .true.
+  noinv = .true.
+  nr1 = 40, nr2 = 40, nr3 = 40
+  nr1s = 25, nr2s = 25, nr3s = 25
+  occupations = 'smearing'
+  smearing = 'fd'
+  degauss = 0.01
+  nspin = 2
+  starting_magnetization(1) = 0.4
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 600
+  mixing_beta = 0.3
+  mixing_mode = 'local-TF'
+  mixing_ndim = 12
+/
+ATOMIC_SPECIES
+  Fe 1.0 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS bohr
+  -2.673962466345 2.673962466345 2.673962466345
+  2.673962466345 -2.673962466345 2.673962466345
+  2.673962466345 2.673962466345 -2.673962466345
+ATOMIC_POSITIONS crystal
+  Fe 0.000000000000 0.000000000000 0.000000000000
+K_POINTS automatic
+  1 1 1 0 0 0

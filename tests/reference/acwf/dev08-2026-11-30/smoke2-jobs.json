@@ -1,0 +1,427 @@
+{
+ "schema": "dev08-acwf-smoke-jobs-1",
+ "np": 8,
+ "jobs_parallel": 1,
+ "jobs": [
+  {
+   "job": "unaries/Al-FCC/v0_s0.94/input.toml",
+   "rc": 0,
+   "wall_s": 725,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.3171610558725213,
+   "peak_rss_kb_per_rank": [
+    917476,
+    923044,
+    918952,
+    918708,
+    919724,
+    919448,
+    924936,
+    927352
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v1_s0.96/input.toml",
+   "rc": 0,
+   "wall_s": 775,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.317482189528818,
+   "peak_rss_kb_per_rank": [
+    926588,
+    927148,
+    925016,
+    925916,
+    928060,
+    925240,
+    925892,
+    931344
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v2_s0.98/input.toml",
+   "rc": 0,
+   "wall_s": 742,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.3176567368235705,
+   "peak_rss_kb_per_rank": [
+    940500,
+    938384,
+    935336,
+    936936,
+    937024,
+    939648,
+    940264,
+    944336
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v3_s1.00/input.toml",
+   "rc": 0,
+   "wall_s": 706,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.317700160500778,
+   "peak_rss_kb_per_rank": [
+    954068,
+    949352,
+    948840,
+    947124,
+    947216,
+    948452,
+    948524,
+    947340
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v4_s1.02/input.toml",
+   "rc": 0,
+   "wall_s": 708,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.317626423236316,
+   "peak_rss_kb_per_rank": [
+    971624,
+    961040,
+    961960,
+    961428,
+    961096,
+    965072,
+    961476,
+    958432
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v5_s1.04/input.toml",
+   "rc": 0,
+   "wall_s": 708,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.317448182401912,
+   "peak_rss_kb_per_rank": [
+    983568,
+    973128,
+    973060,
+    973332,
+    970424,
+    973304,
+    970396,
+    968560
+   ]
+  },
+  {
+   "job": "unaries/Al-FCC/v6_s1.06/input.toml",
+   "rc": 0,
+   "wall_s": 729,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2456,
+   "free_energy_ha": -2.317176843750584,
+   "peak_rss_kb_per_rank": [
+    995232,
+    985636,
+    985224,
+    986132,
+    983780,
+    984200,
+    981436,
+    978068
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v0_s0.94/input.toml",
+   "rc": 0,
+   "wall_s": 151,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.461006241747333,
+   "peak_rss_kb_per_rank": [
+    1036964,
+    1041100,
+    1041624,
+    1034484,
+    1035824,
+    1035756,
+    1033144,
+    1036484
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v1_s0.96/input.toml",
+   "rc": 0,
+   "wall_s": 157,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.461942544330881,
+   "peak_rss_kb_per_rank": [
+    1051728,
+    1056944,
+    1052808,
+    1050200,
+    1049084,
+    1050392,
+    1050872,
+    1048388
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v2_s0.98/input.toml",
+   "rc": 0,
+   "wall_s": 157,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.46247026498078,
+   "peak_rss_kb_per_rank": [
+    1166680,
+    1173656,
+    1176924,
+    1169724,
+    1169228,
+    1170780,
+    1171180,
+    1173628
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v3_s1.00/input.toml",
+   "rc": 0,
+   "wall_s": 140,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.462630218616445,
+   "peak_rss_kb_per_rank": [
+    1189912,
+    1199880,
+    1200108,
+    1189308,
+    1186428,
+    1190508,
+    1189768,
+    1192688
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v4_s1.02/input.toml",
+   "rc": 0,
+   "wall_s": 144,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.46245932517009,
+   "peak_rss_kb_per_rank": [
+    1212340,
+    1212512,
+    1212764,
+    1204440,
+    1203228,
+    1200044,
+    1202880,
+    1205936
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v5_s1.04/input.toml",
+   "rc": 0,
+   "wall_s": 142,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.461991007478769,
+   "peak_rss_kb_per_rank": [
+    1232496,
+    1225428,
+    1227872,
+    1215696,
+    1214844,
+    1215852,
+    1216392,
+    1217040
+   ]
+  },
+  {
+   "job": "unaries/Si-Diamond/v6_s1.06/input.toml",
+   "rc": 0,
+   "wall_s": 145,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 1059,
+   "free_energy_ha": -8.461255567180984,
+   "peak_rss_kb_per_rank": [
+    1243028,
+    1240032,
+    1243040,
+    1232724,
+    1235484,
+    1232444,
+    1228060,
+    1229584
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v0_s0.94/input.toml",
+   "rc": 0,
+   "wall_s": 619,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05004566330342,
+   "peak_rss_kb_per_rank": [
+    3269704,
+    3276660,
+    3267660,
+    3273896,
+    3269712,
+    3265824,
+    3262128,
+    3248072
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v1_s0.96/input.toml",
+   "rc": 0,
+   "wall_s": 613,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05078295839503,
+   "peak_rss_kb_per_rank": [
+    3304648,
+    3306976,
+    3306144,
+    3303592,
+    3307856,
+    3307044,
+    3304096,
+    3320124
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v2_s0.98/input.toml",
+   "rc": 0,
+   "wall_s": 625,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05119805126296,
+   "peak_rss_kb_per_rank": [
+    3348472,
+    3358448,
+    3345432,
+    3347764,
+    3358316,
+    3351756,
+    3348404,
+    3352844
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v3_s1.00/input.toml",
+   "rc": 0,
+   "wall_s": 629,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05132236995458,
+   "peak_rss_kb_per_rank": [
+    3405120,
+    3415908,
+    3401124,
+    3412648,
+    3429336,
+    3426756,
+    3421980,
+    3425672
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v4_s1.02/input.toml",
+   "rc": 0,
+   "wall_s": 625,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05118413455534,
+   "peak_rss_kb_per_rank": [
+    3449844,
+    3448008,
+    3447944,
+    3451308,
+    3451552,
+    3467744,
+    3463764,
+    3488988
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v5_s1.04/input.toml",
+   "rc": 0,
+   "wall_s": 635,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05080874631113,
+   "peak_rss_kb_per_rank": [
+    3495804,
+    3500060,
+    3494908,
+    3509648,
+    3514128,
+    3518716,
+    3512940,
+    3525804
+   ]
+  },
+  {
+   "job": "oxides/Mg-XO/v6_s1.06/input.toml",
+   "rc": 0,
+   "wall_s": 650,
+   "converged": true,
+   "verified": true,
+   "verification_attempts": 1,
+   "irreducible_k": 2168,
+   "free_energy_ha": -76.05021582832889,
+   "peak_rss_kb_per_rank": [
+    3852584,
+    3854384,
+    3854372,
+    3863460,
+    3856936,
+    3867468,
+    3867756,
+    3869216
+   ]
+  }
+ ]
+}

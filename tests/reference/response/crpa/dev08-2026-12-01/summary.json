@@ -1,0 +1,229 @@
+{
+ "schema": "dev08 cRPA follow-up record v1 (path-free)",
+ "date": "2026-11-30..2026-12-01",
+ "machine": "dev08 (x86_64, 2 sockets)",
+ "case": "SrVO3 t2g cRPA follow-ups to dev08-2026-11-30 (quick setting vs RESPACK)",
+ "baandi": {
+  "commit": "953c49f311414479d05522d59ac339a36571c92b",
+  "build": "cargo build --release -p dft-cli --features mpi,mkl",
+  "binary_sha256": "5327fcb39900d2deaa6c6e7b51fbb37e3f02164efe4645846b00786e7e444cfa",
+  "command": "baandi crpa input.toml --output-dir out (one rank, RAYON threads as listed, taskset)"
+ },
+ "upf_sha256": {
+  "Sr": "1c3bc7a8bcda41b8d18dd308015102e6c96aedf3c90af7cfad2ef2d3087b70ef",
+  "V": "e1ee37c0003003ae9520ac934ed8d90a488b4b01e5a862c658ecfc1e47e402a2",
+  "O": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+ },
+ "respack_reference_ev": {
+  "source": "dev08-2026-11-30/summary.json (RESPACK 20240804, quick setting)",
+  "bare": {
+   "U": 15.57,
+   "U_prime": 14.274,
+   "J": 0.601
+  },
+  "static": {
+   "U": 3.41,
+   "U_prime": 2.248,
+   "J": 0.55
+  }
+ },
+ "identities": {
+  "static_band_vs_static_weighted": "crpa_U.csv and crpa_V.csv bit-identical",
+  "quick_band_vs_quick_weighted": "crpa_U.csv and crpa_V.csv bit-identical",
+  "grid_w0_vs_static": "crpa_U.csv and crpa_V.csv bit-identical (w = 0 node)"
+ },
+ "runs": [
+  {
+   "run": "quick-crpa-np1t8",
+   "description": "quick baseline (60 Ry, 60 bands, k 4^3, ecut_chi 4 Ha, weighted)",
+   "input_sha256": "c23a96b6b1c44fecbd9db88f9c770bb63166a3ef617371187f47282558185121",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 2749,
+   "max_rss_kb": 3309004,
+   "crpa_U_csv_sha256": "c4ff6a634a5ab54eeb1513e3729ed47fc7694db0fd24f47888b3ff81b43ff7ae",
+   "crpa_V_csv_sha256": "31f826f31b92486d895d2fadcad325d2d4253180f9fea6b33a76e68701bba462",
+   "bare_ev": {
+    "U_ev": 15.89118677327262,
+    "U_prime_ev": 14.60136512833475,
+    "J_ev": 0.6092682919991806,
+    "UU_ev": 15.03130567664738,
+    "U_eff_ev": 13.99209683633557
+   },
+   "static_ev": {
+    "U_ev": 3.539560059122036,
+    "U_prime_ev": 2.382038402339529,
+    "J_ev": 0.5575343338445538,
+    "UU_ev": 2.767878954600365,
+    "U_eff_ev": 1.824504068494976
+   }
+  },
+  {
+   "run": "quick-chi6-crpa-np1t16",
+   "description": "quick + ecut_chi 6 Ha",
+   "input_sha256": "d57e9656bf29afb4310515a77f7b4272a6813c45ba8d1c425ff057f662e23e59",
+   "threads": "ranks 1 (no mpirun), taskset 0-7,40-47, RAYON threads 16",
+   "wall_s": 3124,
+   "max_rss_kb": 3330276,
+   "crpa_U_csv_sha256": "aae464db2f784b2b44cf990838098af5243e5b3e988dc5935d50684d5d896486",
+   "crpa_V_csv_sha256": "31f826f31b92486d895d2fadcad325d2d4253180f9fea6b33a76e68701bba462",
+   "bare_ev": {
+    "U_ev": 15.89118677327262,
+    "U_prime_ev": 14.60136512833475,
+    "J_ev": 0.6092682919991806,
+    "UU_ev": 15.03130567664738,
+    "U_eff_ev": 13.99209683633557
+   },
+   "static_ev": {
+    "U_ev": 3.523248256978478,
+    "U_prime_ev": 2.408092407723181,
+    "J_ev": 0.5335455789995053,
+    "UU_ev": 2.779811024141614,
+    "U_eff_ev": 1.874546828723676
+   }
+  },
+  {
+   "run": "quick-k6-crpa-np1t16",
+   "description": "quick + k 6^3",
+   "input_sha256": "4b163d6c9bcf8ada3cb128f700dd9a444b78008c5453af09bcbb0e0b2b4dfd7d",
+   "threads": "ranks 1 (no mpirun), taskset 0-7,40-47, RAYON threads 16",
+   "wall_s": 18823,
+   "max_rss_kb": 8742352,
+   "crpa_U_csv_sha256": "b9179f28496388bf31080dc523921175098268ea4be57170a441696ac61b400e",
+   "crpa_V_csv_sha256": "7f1724473db94206f4fe7e9946f30caa50548810e14a30ade6496f1eda9eadca",
+   "bare_ev": {
+    "U_ev": 15.85105113157039,
+    "U_prime_ev": 14.56316914850286,
+    "J_ev": 0.6085628664060052,
+    "UU_ev": 14.9924631428587,
+    "U_eff_ev": 13.95460628209685
+   },
+   "static_ev": {
+    "U_ev": 3.573519081518452,
+    "U_prime_ev": 2.417999554881211,
+    "J_ev": 0.5576116667695697,
+    "UU_ev": 2.803172730426958,
+    "U_eff_ev": 1.860387888111641
+   }
+  },
+  {
+   "run": "quick-crpa-baresame-np1t8",
+   "description": "quick + ecut_bare_ha = \"same\" (bare on the 4 Ha chi sphere)",
+   "input_sha256": "936c6de0df5ecd368c39958a7c21da70849a91062a204717ca2b739087378ead",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 3041,
+   "max_rss_kb": 3419108,
+   "crpa_U_csv_sha256": "99678bf9d3a752dcdac4c1f0d9f8a12efdfe5454f50009efef835adee5af05c0",
+   "crpa_V_csv_sha256": "4eadcb48faca3ab5549203a4e292138ed8f79c20ecd2f732cf03be3758e30202",
+   "bare_ev": {
+    "U_ev": 15.25694351380294,
+    "U_prime_ev": 14.69935424868078,
+    "J_ev": 0.2465414893894814,
+    "UU_ev": 14.88521733705483,
+    "U_eff_ev": 14.4528127592913
+   },
+   "static_ev": {
+    "U_ev": 2.905316799652359,
+    "U_prime_ev": 2.480027522685561,
+    "J_ev": 0.1948075312348547,
+    "UU_ev": 2.621790615007827,
+    "U_eff_ev": 2.285219991450706
+   }
+  },
+  {
+   "run": "quick-crpa-band-np1t8",
+   "description": "quick + scheme = \"band\"",
+   "input_sha256": "38032032c1dfd9cb7a1689e03525a9d4d52dc8352412f0a14e69c0dc98e4abdd",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 2662,
+   "max_rss_kb": 3439880,
+   "crpa_U_csv_sha256": "c4ff6a634a5ab54eeb1513e3729ed47fc7694db0fd24f47888b3ff81b43ff7ae",
+   "crpa_V_csv_sha256": "31f826f31b92486d895d2fadcad325d2d4253180f9fea6b33a76e68701bba462",
+   "bare_ev": {
+    "U_ev": 15.89118677327262,
+    "U_prime_ev": 14.60136512833475,
+    "J_ev": 0.6092682919991806,
+    "UU_ev": 15.03130567664738,
+    "U_eff_ev": 13.99209683633557
+   },
+   "static_ev": {
+    "U_ev": 3.539560059122036,
+    "U_prime_ev": 2.382038402339529,
+    "J_ev": 0.5575343338445538,
+    "UU_ev": 2.767878954600365,
+    "U_eff_ev": 1.824504068494976
+   }
+  },
+  {
+   "run": "static-crpa-np1t8",
+   "description": "converged: 90 Ry, 120 bands, static, weighted",
+   "input_sha256": "edf4c0e50e7e522f655027de642e483bd87ac9d7a14e4aec48b3157a59d3a83d",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 18547,
+   "max_rss_kb": 8279316,
+   "crpa_U_csv_sha256": "74e00e666935f8fba6e8f0b7361d96e00c6c9a1b8bd100ff0f6be24d06f001be",
+   "crpa_V_csv_sha256": "af81c00920ca7764f982dd5c97ca23407ddfe55eb3697c3a605ffa2cd18aa3ae",
+   "bare_ev": {
+    "U_ev": 15.94076225499889,
+    "U_prime_ev": 14.65093530037037,
+    "J_ev": 0.6091948834628493,
+    "UU_ev": 15.08087761857988,
+    "U_eff_ev": 14.04174041690752
+   },
+   "static_ev": {
+    "U_ev": 3.484099753719287,
+    "U_prime_ev": 2.348171019680608,
+    "J_ev": 0.5500690006429664,
+    "UU_ev": 2.726813931026835,
+    "U_eff_ev": 1.798102019037642
+   }
+  },
+  {
+   "run": "static-band-crpa-np1t8",
+   "description": "converged + scheme = \"band\"",
+   "input_sha256": "39d4bd129df27361a3d9533f8c8bd57b9744f7f6402be50ede3391fd2648c317",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 18106,
+   "max_rss_kb": 8505648,
+   "crpa_U_csv_sha256": "74e00e666935f8fba6e8f0b7361d96e00c6c9a1b8bd100ff0f6be24d06f001be",
+   "crpa_V_csv_sha256": "af81c00920ca7764f982dd5c97ca23407ddfe55eb3697c3a605ffa2cd18aa3ae",
+   "bare_ev": {
+    "U_ev": 15.94076225499889,
+    "U_prime_ev": 14.65093530037037,
+    "J_ev": 0.6091948834628493,
+    "UU_ev": 15.08087761857988,
+    "U_eff_ev": 14.04174041690752
+   },
+   "static_ev": {
+    "U_ev": 3.484099753719287,
+    "U_prime_ev": 2.348171019680608,
+    "J_ev": 0.5500690006429664,
+    "UU_ev": 2.726813931026835,
+    "U_eff_ev": 1.798102019037642
+   }
+  },
+  {
+   "run": "grid-crpa-np1t8",
+   "description": "converged, 12-point frequency grid",
+   "input_sha256": "b134eae479b6a733aaeb8551a443efe47406e3596b97c01bd5b63d0ddc94da3a",
+   "threads": "ranks 1 (no mpirun), taskset 20-27, RAYON threads 8",
+   "wall_s": 20307,
+   "max_rss_kb": 8292044,
+   "crpa_U_csv_sha256": "74e00e666935f8fba6e8f0b7361d96e00c6c9a1b8bd100ff0f6be24d06f001be",
+   "crpa_V_csv_sha256": "af81c00920ca7764f982dd5c97ca23407ddfe55eb3697c3a605ffa2cd18aa3ae",
+   "bare_ev": {
+    "U_ev": 15.94076225499889,
+    "U_prime_ev": 14.65093530037037,
+    "J_ev": 0.6091948834628493,
+    "UU_ev": 15.08087761857988,
+    "U_eff_ev": 14.04174041690752
+   },
+   "static_ev": {
+    "U_ev": 3.484099753719287,
+    "U_prime_ev": 2.348171019680608,
+    "J_ev": 0.5500690006429664,
+    "UU_ev": 2.726813931026835,
+    "U_eff_ev": 1.798102019037642
+   }
+  }
+ ]
+}

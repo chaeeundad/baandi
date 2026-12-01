@@ -38,9 +38,8 @@ listed in the map (`dft-physics/tests/uspp.rs`, `dft-engine/tests/uspp_scf.rs`).
   the remainder is exactly `½⟨Δ, K Δ⟩`; (e) `E₁ = Ẽ₁` gives `ΔE ≡ 0` and the
   USPP map.
 
-Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 written 2026-12-01
-(USPP-S3), all without a Lean toolchain; to be built and audited with
-`scripts/check_lean.sh` on dev08 before any claim.
+Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 2026-12-01 (USPP-S3); built and audited with
+`scripts/check_lean.sh` (Lean v4.36.0, Mathlib v4.36.0).
 -/
 
 namespace BaandiMath.UsppPaw
@@ -48,37 +47,36 @@ namespace BaandiMath.UsppPaw
 open Matrix BigOperators
 
 variable {n m k : Type*} [Fintype n] [Fintype m] [Fintype k]
-  [DecidableEq n] [DecidableEq m] [DecidableEq k]
 
 /-- Physics inner product `⟨u, v⟩ = ∑ conj(u i) v i`. -/
-def inner' {α : Type*} [Fintype α] (u v : α → ℂ) : ℂ :=
+def innerC {α : Type*} [Fintype α] (u v : α → ℂ) : ℂ :=
   ∑ i, star (u i) * v i
 
 /-- `‖u‖² = Re⟨u, u⟩`. -/
-noncomputable def normSq' {α : Type*} [Fintype α] (u : α → ℂ) : ℝ :=
+noncomputable def normSqC {α : Type*} [Fintype α] (u : α → ℂ) : ℝ :=
   ∑ i, Complex.normSq (u i)
 
-theorem inner'_self_re {α : Type*} [Fintype α] (u : α → ℂ) :
-    (inner' u u).re = normSq' u := by
-  unfold inner' normSq'
+theorem innerC_self_re {α : Type*} [Fintype α] (u : α → ℂ) :
+    (innerC u u).re = normSqC u := by
+  unfold innerC normSqC
   rw [Complex.re_sum]
   apply Finset.sum_congr rfl
   intro i _
   rw [Complex.star_def, mul_comm, Complex.mul_conj, Complex.ofReal_re]
 
-theorem normSq'_nonneg {α : Type*} [Fintype α] (u : α → ℂ) : 0 ≤ normSq' u :=
-  Finset.sum_nonneg (fun i _ => Complex.normSq_nonneg _)
+theorem normSqC_nonneg {α : Type*} [Fintype α] (u : α → ℂ) : 0 ≤ normSqC u :=
+  Finset.sum_nonneg (fun _ _ => Complex.normSq_nonneg _)
 
-theorem normSq'_pos {α : Type*} [Fintype α] {u : α → ℂ} (h : u ≠ 0) : 0 < normSq' u := by
+theorem normSqC_pos {α : Type*} [Fintype α] {u : α → ℂ} (h : u ≠ 0) : 0 < normSqC u := by
   rcases Function.ne_iff.mp h with ⟨i, hi⟩
   have hpos : 0 < Complex.normSq (u i) := Complex.normSq_pos.mpr hi
   exact lt_of_lt_of_le hpos
     (Finset.single_le_sum (fun j _ => Complex.normSq_nonneg (u j)) (Finset.mem_univ i))
 
 /-- Adjoint identity `⟨u, A v⟩ = ⟨Aᴴ u, v⟩`. -/
-theorem inner'_mulVec (A : Matrix n m ℂ) (u : n → ℂ) (v : m → ℂ) :
-    inner' u (A *ᵥ v) = inner' (Aᴴ *ᵥ u) v := by
-  unfold inner'
+theorem innerC_mulVec (A : Matrix n m ℂ) (u : n → ℂ) (v : m → ℂ) :
+    innerC u (A *ᵥ v) = innerC (Aᴴ *ᵥ u) v := by
+  unfold innerC
   simp only [mulVec, dotProduct, conjTranspose_apply, Finset.mul_sum, Finset.sum_mul,
     star_sum, star_mul, star_star]
   rw [Finset.sum_comm]
@@ -91,34 +89,35 @@ theorem inner'_mulVec (A : Matrix n m ℂ) (u : n → ℂ) (v : m → ℂ) :
 /-! ## L1: the overlap operator -/
 
 /-- `S = 1 + P Q Pᴴ`. -/
-def overlap (P : Matrix n m ℂ) (Q : Matrix m m ℂ) : Matrix n n ℂ :=
+def overlap [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) : Matrix n n ℂ :=
   1 + P * Q * Pᴴ
 
+omit [Fintype n] in
 /-- L1 (a): `S` is Hermitian for Hermitian `Q`. -/
-theorem overlap_hermitian (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (hQ : Qᴴ = Q) :
+theorem overlap_hermitian [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (hQ : Qᴴ = Q) :
     (overlap P Q)ᴴ = overlap P Q := by
   unfold overlap
   rw [conjTranspose_add, conjTranspose_one, conjTranspose_mul, conjTranspose_mul,
     conjTranspose_conjTranspose, hQ, Matrix.mul_assoc]
 
 /-- L1 (b): quadratic form `⟨v, S v⟩ = ⟨v, v⟩ + ⟨Pᴴ v, Q Pᴴ v⟩`. -/
-theorem overlap_form (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (v : n → ℂ) :
-    inner' v (overlap P Q *ᵥ v) = inner' v v + inner' (Pᴴ *ᵥ v) (Q *ᵥ (Pᴴ *ᵥ v)) := by
+theorem overlap_form [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (v : n → ℂ) :
+    innerC v (overlap P Q *ᵥ v) = innerC v v + innerC (Pᴴ *ᵥ v) (Q *ᵥ (Pᴴ *ᵥ v)) := by
   have hsplit : overlap P Q *ᵥ v = v + P *ᵥ (Q *ᵥ (Pᴴ *ᵥ v)) := by
     unfold overlap
     rw [add_mulVec, one_mulVec, Matrix.mul_assoc, ← mulVec_mulVec, ← mulVec_mulVec]
-  have hadd : inner' v (v + P *ᵥ (Q *ᵥ (Pᴴ *ᵥ v)))
-      = inner' v v + inner' v (P *ᵥ (Q *ᵥ (Pᴴ *ᵥ v))) := by
-    unfold inner'
+  have hadd : innerC v (v + P *ᵥ (Q *ᵥ (Pᴴ *ᵥ v)))
+      = innerC v v + innerC v (P *ᵥ (Q *ᵥ (Pᴴ *ᵥ v))) := by
+    unfold innerC
     rw [← Finset.sum_add_distrib]
     apply Finset.sum_congr rfl
     intro i _
     simp only [Pi.add_apply]
     ring
-  rw [hsplit, hadd, inner'_mulVec]
+  rw [hsplit, hadd, innerC_mulVec]
 
 /-- L1 (c): `ker Pᴴ` is fixed by `S` (the unit eigenvalue of the certificate). -/
-theorem overlap_fixes_kernel (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (v : n → ℂ)
+theorem overlap_fixes_kernel [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (v : n → ℂ)
     (hv : Pᴴ *ᵥ v = 0) : overlap P Q *ᵥ v = v := by
   unfold overlap
   rw [add_mulVec, one_mulVec, Matrix.mul_assoc, ← mulVec_mulVec, ← mulVec_mulVec, hv,
@@ -127,32 +126,33 @@ theorem overlap_fixes_kernel (P : Matrix n m ℂ) (Q : Matrix m m ℂ) (v : n �
 /-- L1 (d): norm-bound positivity. If `Re⟨w, Q w⟩ ≥ -c ‖w‖²` for every `w`,
 `‖Pᴴ v‖² ≤ g ‖v‖²`, `0 ≤ c` and `c g < 1`, then
 `Re⟨v, S v⟩ ≥ (1 - c g) ‖v‖²`, hence `> 0` for `v ≠ 0`. -/
-theorem overlap_lower_bound (P : Matrix n m ℂ) (Q : Matrix m m ℂ) {c g : ℝ}
-    (hc : 0 ≤ c) (hQ : ∀ w : m → ℂ, -c * normSq' w ≤ (inner' w (Q *ᵥ w)).re)
-    (v : n → ℂ) (hP : normSq' (Pᴴ *ᵥ v) ≤ g * normSq' v) :
-    (1 - c * g) * normSq' v ≤ (inner' v (overlap P Q *ᵥ v)).re := by
-  rw [overlap_form, Complex.add_re, inner'_self_re]
+theorem overlap_lower_bound [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) {c g : ℝ}
+    (hc : 0 ≤ c) (hQ : ∀ w : m → ℂ, -c * normSqC w ≤ (innerC w (Q *ᵥ w)).re)
+    (v : n → ℂ) (hP : normSqC (Pᴴ *ᵥ v) ≤ g * normSqC v) :
+    (1 - c * g) * normSqC v ≤ (innerC v (overlap P Q *ᵥ v)).re := by
+  rw [overlap_form, Complex.add_re, innerC_self_re]
   have h1 := hQ (Pᴴ *ᵥ v)
-  have h2 : -c * (g * normSq' v) ≤ -c * normSq' (Pᴴ *ᵥ v) := by
+  have h2 : -c * (g * normSqC v) ≤ -c * normSqC (Pᴴ *ᵥ v) := by
     have := mul_le_mul_of_nonneg_left hP hc
     linarith
   nlinarith
 
-theorem overlap_pos_def (P : Matrix n m ℂ) (Q : Matrix m m ℂ) {c g : ℝ}
+theorem overlap_pos_def [DecidableEq n] (P : Matrix n m ℂ) (Q : Matrix m m ℂ) {c g : ℝ}
     (hc : 0 ≤ c) (hcg : c * g < 1)
-    (hQ : ∀ w : m → ℂ, -c * normSq' w ≤ (inner' w (Q *ᵥ w)).re)
-    (hP : ∀ v : n → ℂ, normSq' (Pᴴ *ᵥ v) ≤ g * normSq' v)
-    (v : n → ℂ) (hv : v ≠ 0) : 0 < (inner' v (overlap P Q *ᵥ v)).re := by
+    (hQ : ∀ w : m → ℂ, -c * normSqC w ≤ (innerC w (Q *ᵥ w)).re)
+    (hP : ∀ v : n → ℂ, normSqC (Pᴴ *ᵥ v) ≤ g * normSqC v)
+    (v : n → ℂ) (hv : v ≠ 0) : 0 < (innerC v (overlap P Q *ᵥ v)).re := by
   have hb := overlap_lower_bound P Q hc hQ v (hP v)
-  have hn := normSq'_pos hv
-  have : 0 < (1 - c * g) * normSq' v := mul_pos (by linarith) hn
+  have hn := normSqC_pos hv
+  have : 0 < (1 - c * g) * normSqC v := mul_pos (by linarith) hn
   linarith
 
 /-! ## L2: generalized Rayleigh–Ritz and repair -/
 
+omit [Fintype m] in
 /-- L2 (a): with `S_r = L Lᴴ` and `T L = 1`, the Ritz coordinates
 `C = Tᴴ Y` satisfy `Cᴴ S_r C = Yᴴ Y` (S-orthonormal Ritz vectors). -/
-theorem ritz_s_orthonormal (L T : Matrix k k ℂ) (hTL : T * L = 1) (Y : Matrix k m ℂ) :
+theorem ritz_s_orthonormal [DecidableEq k] (L T : Matrix k k ℂ) (hTL : T * L = 1) (Y : Matrix k m ℂ) :
     (Tᴴ * Y)ᴴ * (L * Lᴴ) * (Tᴴ * Y) = Yᴴ * Y := by
   have hLT : Lᴴ * Tᴴ = 1 := by
     rw [← conjTranspose_mul, hTL, conjTranspose_one]
@@ -164,7 +164,7 @@ theorem ritz_s_orthonormal (L T : Matrix k k ℂ) (hTL : T * L = 1) (Y : Matrix 
 
 /-- L2 (b): an eigenpair `A y = θ y` of `A = T H_r Tᴴ` (with `L T = 1`) gives
 `H_r c = θ S_r c` for `c = Tᴴ y`, `S_r = L Lᴴ`, `T L = 1`. -/
-theorem ritz_generalized_eigen (L T H : Matrix k k ℂ) (hLT : L * T = 1) (hTL : T * L = 1)
+theorem ritz_generalized_eigen [DecidableEq k] (L T H : Matrix k k ℂ) (hLT : L * T = 1) (hTL : T * L = 1)
     (y : k → ℂ) (θ : ℂ) (hy : (T * H * Tᴴ) *ᵥ y = θ • y) :
     H *ᵥ (Tᴴ *ᵥ y) = θ • ((L * Lᴴ) *ᵥ (Tᴴ *ᵥ y)) := by
   have hLT' : Lᴴ * Tᴴ = 1 := by
@@ -179,9 +179,10 @@ theorem ritz_generalized_eigen (L T H : Matrix k k ℂ) (hLT : L * T = 1) (hTL :
     rw [← Matrix.mul_assoc, ← Matrix.mul_assoc, hLT, Matrix.one_mul]
   rw [hH, hy, hS, mulVec_smul]
 
+omit [Fintype m] in
 /-- L2 (c): repair coordinates. With `Qᴴ (S Q) = 1` (S-orthonormal basis) and
 `(S Q)ᴴ E = 0` (E S-orthogonal to it), `(S Q)ᴴ (Q C + E) = C`. -/
-theorem repair_coordinates (S : Matrix n n ℂ) (Qb : Matrix n k ℂ) (C : Matrix k m ℂ)
+theorem repair_coordinates [DecidableEq k] (S : Matrix n n ℂ) (Qb : Matrix n k ℂ) (C : Matrix k m ℂ)
     (E : Matrix n m ℂ) (hS : Sᴴ = S) (hQ : Qbᴴ * (S * Qb) = 1) (hE : (S * Qb)ᴴ * E = 0) :
     (S * Qb)ᴴ * (Qb * C + E) = C := by
   have hSQ : (S * Qb)ᴴ * Qb = 1 := by
@@ -218,7 +219,7 @@ the exact expansion `E(b + h d) = E(b) + h · 2 Re⟨d, D b⟩ + h² E(d)`; its
 linear term is the gradient `2 Re⟨e, P D Pᴴ x⟩` for `b = Pᴴ x`, `d = Pᴴ e`. -/
 theorem nlEnergy_expansion (D : Matrix m m ℝ) (hD : Dᵀ = D) (b d : m → ℂ) (h : ℝ) :
     nlEnergy D (b + (h : ℂ) • d)
-      = nlEnergy D b + h * (2 * (inner' d ((D.map (fun x : ℝ => (x : ℂ))) *ᵥ b)).re)
+      = nlEnergy D b + h * (2 * (innerC d ((D.map (fun x : ℝ => (x : ℂ))) *ᵥ b)).re)
         + h ^ 2 * nlEnergy D d := by
   have hsym : ∀ a c, D c a = D a c := fun a c => by
     have := congrFun (congrFun hD a) c
@@ -235,9 +236,9 @@ theorem nlEnergy_expansion (D : Matrix m m ℝ) (hD : Dᵀ = D) (b d : m → ℂ
     congr 1
     simp only [Complex.mul_re, Complex.star_def, Complex.conj_re, Complex.conj_im]
     ring
-  have hinner : (inner' d ((D.map (fun x : ℝ => (x : ℂ))) *ᵥ b)).re
+  have hinner : (innerC d ((D.map (fun x : ℝ => (x : ℂ))) *ᵥ b)).re
       = ∑ a, ∑ c, D a c * (star (d a) * b c).re := by
-    unfold inner'
+    unfold innerC
     rw [Complex.re_sum]
     apply Finset.sum_congr rfl
     intro a _
@@ -245,8 +246,8 @@ theorem nlEnergy_expansion (D : Matrix m m ℝ) (hD : Dᵀ = D) (b d : m → ℂ
     rw [Complex.re_sum]
     apply Finset.sum_congr rfl
     intro c _
-    simp only [Complex.mul_re, Complex.star_def, Complex.conj_re, Complex.conj_im,
-      Complex.ofReal_re, Complex.ofReal_im]
+    simp only [Complex.mul_re, Complex.mul_im, Complex.star_def, Complex.conj_re,
+      Complex.conj_im, Complex.ofReal_re, Complex.ofReal_im]
     ring
   rw [hinner]
   unfold nlEnergy
@@ -295,13 +296,31 @@ theorem harris_foulkes_bregman
 /-- L3 (d): `Q = 0` gives `n_aug = 0` and `D^eff = D^0` (the NC map). -/
 theorem zero_augmentation {G pair : Type*} [Fintype G] [Fintype pair] (ρ : pair → ℝ)
     (V : G → ℂ) (D0 : pair → ℂ) :
-    augDensity ρ (fun _ _ => (0 : ℂ)) = 0
+    augDensity ρ (fun (_ : pair) (_ : G) => (0 : ℂ)) = 0
       ∧ (fun p => D0 p + ∑ g, star (V g) * (0 : ℂ)) = D0 := by
   constructor
   · funext g
     simp [augDensity]
   · funext p
     simp
+
+#print axioms innerC_self_re
+#print axioms normSqC_nonneg
+#print axioms normSqC_pos
+#print axioms innerC_mulVec
+#print axioms overlap_hermitian
+#print axioms overlap_form
+#print axioms overlap_fixes_kernel
+#print axioms overlap_lower_bound
+#print axioms overlap_pos_def
+#print axioms ritz_s_orthonormal
+#print axioms ritz_generalized_eigen
+#print axioms repair_coordinates
+#print axioms aug_potential_integral
+#print axioms nlEnergy_expansion
+#print axioms band_form_double_counting
+#print axioms harris_foulkes_bregman
+#print axioms zero_augmentation
 
 /-! ## L4: PAW one-centre ledger (USPP-S3)
 
@@ -359,7 +378,7 @@ theorem paw_fixed_point {p : Type*} [Fintype p] (E : (p → ℝ) → ℝ) (D ρ 
 Hartree energy `E_H(ρ) = ½⟨ρ, K ρ⟩` with gradient `K ρ`, the Bregman
 remainder is exactly `½⟨Δ, K Δ⟩` with `Δ = ρ_out - ρ_in` (second order; for a
 positive semidefinite `K` it is nonnegative). -/
-theorem paw_hartree_remainder {p : Type*} [Fintype p] [DecidableEq p]
+theorem paw_hartree_remainder {p : Type*} [Fintype p]
     (K : Matrix p p ℝ) (hK : Kᵀ = K) (ρin ρout : p → ℝ) :
     let EH := fun ρ : p → ℝ => (1 / 2 : ℝ) * pair ρ (K.mulVec ρ)
     EH ρout - EH ρin - pair (K.mulVec ρin) (ρout - ρin)
@@ -412,5 +431,12 @@ theorem paw_uspp_limit {p : Type*} [Fintype p] (E1 E1t : (p → ℝ) → ℝ) (h
     simp
   · funext i
     simp
+
+#print axioms pair_sub
+#print axioms paw_band_form
+#print axioms paw_harris_foulkes
+#print axioms paw_fixed_point
+#print axioms paw_hartree_remainder
+#print axioms paw_uspp_limit
 
 end BaandiMath.UsppPaw

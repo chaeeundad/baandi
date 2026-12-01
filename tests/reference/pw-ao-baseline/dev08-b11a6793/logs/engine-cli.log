@@ -1,0 +1,92 @@
+warning: crates/dft-cli/Cargo.toml: file `/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling regex-automata v0.4.19
+   Compiling serde v1.0.229
+   Compiling num-rational v0.4.2
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.2
+   Compiling url v2.5.8
+   Compiling heapless v0.7.17
+   Compiling postcard v1.1.3
+   Compiling ndarray v0.17.2
+   Compiling nalgebra v0.34.2
+   Compiling nalgebra v0.35.0
+   Compiling regex v1.13.2
+   Compiling regex-cache v0.2.1
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling card-validate v2.4.0
+   Compiling exmex v0.21.0
+   Compiling env_filter v2.0.0
+   Compiling dft-units v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-units)
+   Compiling env_logger v0.11.11
+   Compiling validify v2.0.0
+   Compiling quick-xml v0.39.4
+   Compiling strum v0.28.0
+   Compiling dft-numerics v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-numerics)
+   Compiling dft-geometry v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-geometry)
+   Compiling num-dual v0.13.7
+   Compiling upf v0.1.1
+   Compiling dft-solvers v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-solvers)
+   Compiling dft-upf v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-upf)
+   Compiling xcx v0.3.1
+   Compiling dft-basis v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-basis)
+   Compiling ratatui-core v0.1.2
+   Compiling dft-physics v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-response)
+   Compiling ahash v0.8.15
+   Compiling ref-cast v1.0.27
+   Compiling ratatui-widgets v0.3.2
+   Compiling dft-engine v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-engine)
+   Compiling ratatui-crossterm v0.1.2
+   Compiling num-iter v0.1.46
+   Compiling ref-cast-impl v1.0.27
+   Compiling dft-cli v0.1.0 (/scr/mino/rustdft/codex-pr59-080690b2-20261130/src/crates/dft-cli)
+   Compiling num v0.4.3
+   Compiling ratatui v0.30.2
+   Compiling unicode-general-category v1.1.0
+   Compiling bit-vec v0.8.0
+   Compiling borrow-or-share v0.2.4
+   Compiling jsonschema-value v0.63.2
+   Compiling bit-set v0.8.0
+   Compiling fluent-uri v0.4.1
+   Compiling fraction v0.17.0
+   Compiling bytecount v0.6.9
+   Compiling micromap v0.3.0
+   Compiling vsimd v0.8.0
+   Compiling num-cmp v0.1.0
+   Compiling outref v0.5.2
+   Compiling uuid-simd v0.8.0
+   Compiling referencing v0.63.2
+   Compiling fancy-regex v0.20.2
+   Compiling email_address v0.2.10
+   Compiling jsonschema-regex v0.63.2
+   Compiling data-encoding v2.11.1
+   Compiling jsonschema v0.63.2
+    Finished `release` profile [optimized] target(s) in 2m 15s
+     Running tests/mixed_basis_cli.rs (/scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release-mpimkl/release/deps/mixed_basis_cli-0204a368a93985bb)
+
+running 6 tests
+test contracted_gaussian_mixed_basis_monotonicity_forces_and_json_schema ... ok
+test fail_closed_preflight_guards ... ok
+test fermi_dirac_mixed_basis_reports_consistent_nonzero_iterations ... ok
+test forced_dense_and_davidson_h_columns_telemetry ... ok
+test pswfc_and_radial_deriv_enrichment_via_cli ... ok
+test pure_pw_zero_mixed_basis_keys_and_zero_regression ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.93s
+
+     Running tests/mixed_basis_scf.rs (/scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release-mpimkl/release/deps/mixed_basis_scf-e891b2f5865d70ca)
+
+running 7 tests
+test l3_1_off_path_bit_identity ... ok
+test l3_2_zero_ao_exact_reduction ... ok
+test l3_3_strict_scf_variational_monotonicity ... ok
+test l3_4_electron_conservation_and_bregman_audit ... ok
+test l3_5_full_scf_analytic_forces_vs_central_fd_and_newton3 ... ok
+test l3_6_block_davidson_matches_dense_scf ... ok
+test l3_7_fail_closed_guards ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.20s
+

@@ -196,6 +196,7 @@ Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisio
 | `md.lammps.tip4p.om_distance_bohr` | number | Bohr | `0.29215165886714406` |  |  | TIP4P O-M virtual charge site distance. |
 | `md.lammps.tip4p.oxygen_type` | integer | index | required |  |  | 1-based LAMMPS atom type ID of TIP4P oxygen atoms. |
 | `md.lammps.units` | string (choice) | - | `"real"` | `real`, `metal`, `electron` |  | LAMMPS unit system at the BAANDI callback boundary. |
+| `md.lammps.working_dir` | string (choice) | - | `"cwd"` | `cwd`, `script_dir` |  | Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD). |
 
 ## [mixed_basis]
 

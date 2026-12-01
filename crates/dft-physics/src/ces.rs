@@ -1,4 +1,4 @@
-//! Clean-room Rust physics operators for DFT-CES and DFT-CES2 mean-field QM/MM coupling
+//! Physics operators for DFT-CES and DFT-CES2 mean-field QM/MM coupling
 //! (ADRs 0064 & 0068).
 //!
 //! Pure, I/O-free grid operators in Hartree atomic units (`Bohr`, `Hartree`, `e`):
@@ -14,9 +14,8 @@
 //!   and spectral bound charge `rho_bound = -div(P)`.
 //! - Double-counting-free mean-field energy ledger (`CesEnergyLedger`) and linear grid mixing.
 //!
-//! # Scientific Provenance & Clean-Room Status
-//! Independent clean-room Rust implementation verified against the published equations and
-//! documented coupling conventions of:
+//! # Method references
+//! Published equations and coupling conventions:
 //! - H.-K. Lim, H. Lee, H. Kim, *J. Chem. Theory Comput.* **2016**, 12(10), 5088–5099
 //!   (`doi:10.1021/acs.jctc.6b00469`, DFT-CES; audited repo `SeungJay/DFT-CES`
 //!   `main` @ `08f2242106c0eb4af90c40228c1c986b27353b3e`, non-QE files
@@ -27,12 +26,11 @@
 //!   `README.md`, `example/{qmmm_dftces2.sh,base.in.lammps}`, `lammps-2Aug2023.patch`,
 //!   `tools/1-cube/cube_dip_parse.c`, `tools/3-poisson/dipc2.cpp`).
 //!
-//! No Quantum ESPRESSO source/patch code and no upstream DFT-CES/DFT-CES2 code was copied
-//! or translated. Full provenance and sign/unit audit:
+//! Full provenance and sign/unit audit:
 //! `docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md`.
 
 use crate::{
-    embedding::EmbeddingError,
+    embedding::{CesGridInput, EmbeddingError},
     solvation::cavity::{is_even_nyquist, skew_adjoint_g_cart},
 };
 use dft_geometry::Cell;
@@ -51,6 +49,260 @@ pub enum CesMode {
     /// induced polarization (`alpha_b`, `rho_bound = -div P`) + QM/MM Pauli exchange-repulsion
     /// (`a_b`, `sigma_b = ((2/pi)^(1/2) * alpha_b / 3)^(1/3)`).
     DftCes2,
+}
+
+/// Physical unit tag carried by an in-memory QM↔MM 3D scalar grid.
+///
+/// Mismatched units fail closed in [`CesScalarGrid::validate_against`] and are never silently
+/// rescaled or converted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CesGridUnit {
+    /// Zero-mean QM electrostatic potential `phi_QM(r)` in `Ha / e` (+1e probe charge).
+    HartreePerE,
+    /// QM valence electron number density `n_QM(r)` in `Bohr^-3` (`>= 0`).
+    ElectronsPerBohr3,
+    /// Time-averaged MM electric charge density `<rho_MM(r)>` in `e / Bohr^3` (positive = positive charge).
+    ChargePerBohr3,
+    /// MM-derived Pauli / external electron potential energy `V_Pauli(r)` in `Ha`.
+    Hartree,
+}
+
+impl CesGridUnit {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HartreePerE => "Ha/e",
+            Self::ElectronsPerBohr3 => "electrons/Bohr^3",
+            Self::ChargePerBohr3 => "e/Bohr^3",
+            Self::Hartree => "Ha",
+        }
+    }
+}
+
+/// Memory layout / axis ordering tag carried by an in-memory QM↔MM 3D scalar grid.
+///
+/// BAANDI FFT and CES kernels require [`CesGridAxisOrder::ZFastest`]. Mismatched axis orderings
+/// fail closed in [`CesScalarGrid::validate_against`] and are never silently transposed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CesGridAxisOrder {
+    /// C-order / Gaussian CUBE order: `idx(ix, iy, iz) = (ix * ny + iy) * nz + iz` (z fastest).
+    ZFastest,
+    /// Fortran / XSF order: `idx(ix, iy, iz) = (iz * ny + iy) * nx + ix` (x fastest).
+    XFastest,
+}
+
+impl CesGridAxisOrder {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ZFastest => "C_z_fastest",
+            Self::XFastest => "Fortran_x_fastest",
+        }
+    }
+}
+
+/// Tolerance in Bohr used when validating in-memory grid cell vectors and origins
+/// (matching the strict `1e-10` Bohr check in `volumetric_out::read_cube`).
+pub const CES_GRID_GEOMETRY_TOL_BOHR: f64 = 1.0e-10;
+
+/// Explicit unit, cell, origin, dimensions, and axis-order metadata for a 3D periodic grid
+/// exchanged in memory between QM and MM drivers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CesGridMetadata {
+    pub unit: CesGridUnit,
+    /// 3×3 periodic lattice matrix in Bohr (columns are lattice vectors `a1, a2, a3`, matching
+    /// [`Cell::lattice_columns_bohr`]).
+    pub cell_columns_bohr: [[f64; 3]; 3],
+    /// Cartesian grid origin in Bohr (periodic FFT grids require `[0.0, 0.0, 0.0]`).
+    pub origin_bohr: [f64; 3],
+    /// Grid point counts `[nx, ny, nz]`.
+    pub dims: [usize; 3],
+    /// Flattened storage axis order.
+    pub axis_order: CesGridAxisOrder,
+}
+
+impl CesGridMetadata {
+    /// Construct standard BAANDI FFT-grid metadata (`origin = [0, 0, 0]`, `ZFastest`).
+    pub fn for_cell(unit: CesGridUnit, cell: &Cell, dims: [usize; 3]) -> Self {
+        Self {
+            unit,
+            cell_columns_bohr: cell.lattice_columns_bohr(),
+            origin_bohr: [0.0, 0.0, 0.0],
+            dims,
+            axis_order: CesGridAxisOrder::ZFastest,
+        }
+    }
+}
+
+/// Typed, self-describing 3D periodic scalar grid exchanged in memory across the QM↔MM seam.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CesScalarGrid {
+    pub meta: CesGridMetadata,
+    pub values: Vec<f64>,
+}
+
+impl CesScalarGrid {
+    /// Construct and validate a new `ZFastest`, zero-origin grid on `cell` and `dims`.
+    pub fn new_for_cell(
+        field_name: &'static str,
+        unit: CesGridUnit,
+        cell: &Cell,
+        dims: [usize; 3],
+        values: Vec<f64>,
+    ) -> Result<Self, EmbeddingError> {
+        let grid = Self {
+            meta: CesGridMetadata::for_cell(unit, cell, dims),
+            values,
+        };
+        grid.validate_against(
+            field_name,
+            unit,
+            cell,
+            [0.0, 0.0, 0.0],
+            dims,
+            CesGridAxisOrder::ZFastest,
+        )?;
+        Ok(grid)
+    }
+
+    /// Strict fail-closed validation of unit, axis order, origin, cell, dimensions, length, and
+    /// finiteness. Never silently converts units, shifts origins, rescales cells, or transposes axes.
+    pub fn validate_against(
+        &self,
+        field_name: &'static str,
+        expected_unit: CesGridUnit,
+        expected_cell: &Cell,
+        expected_origin_bohr: [f64; 3],
+        expected_dims: [usize; 3],
+        expected_axis_order: CesGridAxisOrder,
+    ) -> Result<(), EmbeddingError> {
+        if self.meta.unit != expected_unit {
+            return Err(EmbeddingError::GridUnitMismatch {
+                field: field_name,
+                expected: expected_unit.as_str(),
+                actual: self.meta.unit.as_str(),
+            });
+        }
+        if self.meta.axis_order != expected_axis_order {
+            return Err(EmbeddingError::GridAxisOrderMismatch {
+                field: field_name,
+                expected: expected_axis_order.as_str(),
+                actual: self.meta.axis_order.as_str(),
+            });
+        }
+        if self.meta.origin_bohr.iter().any(|v| !v.is_finite()) {
+            return Err(EmbeddingError::NonFinite("ces_grid.origin_bohr"));
+        }
+        let max_origin_diff = (0..3)
+            .map(|a| (self.meta.origin_bohr[a] - expected_origin_bohr[a]).abs())
+            .fold(0.0_f64, f64::max);
+        if max_origin_diff > CES_GRID_GEOMETRY_TOL_BOHR {
+            return Err(EmbeddingError::GridOriginMismatch {
+                field: field_name,
+                expected: expected_origin_bohr,
+                actual: self.meta.origin_bohr,
+                max_diff_bohr: max_origin_diff,
+            });
+        }
+        let expected_cols = expected_cell.lattice_columns_bohr();
+        let mut max_cell_diff = 0.0_f64;
+        for (actual_row, expected_row) in self.meta.cell_columns_bohr.iter().zip(&expected_cols) {
+            for (&actual, &expected) in actual_row.iter().zip(expected_row) {
+                if !actual.is_finite() {
+                    return Err(EmbeddingError::NonFinite("ces_grid.cell_columns_bohr"));
+                }
+                max_cell_diff = max_cell_diff.max((actual - expected).abs());
+            }
+        }
+        if max_cell_diff > CES_GRID_GEOMETRY_TOL_BOHR {
+            return Err(EmbeddingError::GridCellMismatch {
+                field: field_name,
+                max_diff_bohr: max_cell_diff,
+            });
+        }
+        if self.meta.dims != expected_dims {
+            return Err(EmbeddingError::GridDimensionMismatch {
+                expected: expected_dims,
+                actual: self.meta.dims,
+            });
+        }
+        validate_grid_slice(&self.values, expected_dims, field_name)?;
+        Ok(())
+    }
+}
+
+/// Typed QM→MM in-memory grid payload (`phi_QM` in `Ha/e` and `n_QM` in `electrons/Bohr^3`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct QmGridExchange {
+    pub phi_qm: CesScalarGrid,
+    pub n_qm: CesScalarGrid,
+}
+
+impl QmGridExchange {
+    pub fn validate(&self, cell: &Cell, dims: [usize; 3]) -> Result<(), EmbeddingError> {
+        self.phi_qm.validate_against(
+            "phi_qm",
+            CesGridUnit::HartreePerE,
+            cell,
+            [0.0, 0.0, 0.0],
+            dims,
+            CesGridAxisOrder::ZFastest,
+        )?;
+        self.n_qm.validate_against(
+            "n_qm",
+            CesGridUnit::ElectronsPerBohr3,
+            cell,
+            [0.0, 0.0, 0.0],
+            dims,
+            CesGridAxisOrder::ZFastest,
+        )?;
+        Ok(())
+    }
+}
+
+/// Typed MM→QM in-memory grid payload (`<rho_MM>` in `e/Bohr^3` and optional `V_Pauli` in `Ha`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MmGridExchange {
+    pub rho_mm: CesScalarGrid,
+    pub v_pauli: Option<CesScalarGrid>,
+}
+
+impl MmGridExchange {
+    pub fn validate(&self, cell: &Cell, dims: [usize; 3]) -> Result<(), EmbeddingError> {
+        self.rho_mm.validate_against(
+            "rho_mm",
+            CesGridUnit::ChargePerBohr3,
+            cell,
+            [0.0, 0.0, 0.0],
+            dims,
+            CesGridAxisOrder::ZFastest,
+        )?;
+        if let Some(vp) = &self.v_pauli {
+            vp.validate_against(
+                "v_pauli",
+                CesGridUnit::Hartree,
+                cell,
+                [0.0, 0.0, 0.0],
+                dims,
+                CesGridAxisOrder::ZFastest,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Validate against `(cell, dims)` and convert into the engine-level [`CesGridInput`].
+    pub fn to_ces_grid_input(
+        &self,
+        cell: &Cell,
+        dims: [usize; 3],
+    ) -> Result<CesGridInput, EmbeddingError> {
+        self.validate(cell, dims)?;
+        let out = CesGridInput {
+            dims,
+            rho_mm_e_per_bohr3: self.rho_mm.values.clone(),
+            v_pauli_ha: self.v_pauli.as_ref().map(|g| g.values.clone()),
+        };
+        out.validate(dims)?;
+        Ok(out)
+    }
 }
 
 /// Per-species DFT-CES2 Pauli repulsion and isotropic polarizability parameters
@@ -1313,5 +1565,154 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn ces_scalar_grid_rejects_every_metadata_mismatch_fail_closed() {
+        let cell = triclinic_cell();
+        let dims = [4, 5, 6];
+        let n = dims[0] * dims[1] * dims[2];
+        let vals: Vec<f64> = (0..n).map(|i| (i as f64) * 1.0e-3).collect();
+
+        let valid_phi = CesScalarGrid::new_for_cell(
+            "phi_qm",
+            CesGridUnit::HartreePerE,
+            &cell,
+            dims,
+            vals.clone(),
+        )
+        .unwrap();
+        let valid_n = CesScalarGrid::new_for_cell(
+            "n_qm",
+            CesGridUnit::ElectronsPerBohr3,
+            &cell,
+            dims,
+            vals.clone(),
+        )
+        .unwrap();
+        let qm_ok = QmGridExchange {
+            phi_qm: valid_phi.clone(),
+            n_qm: valid_n.clone(),
+        };
+        qm_ok.validate(&cell, dims).unwrap();
+
+        let valid_rho = CesScalarGrid::new_for_cell(
+            "rho_mm",
+            CesGridUnit::ChargePerBohr3,
+            &cell,
+            dims,
+            vals.clone(),
+        )
+        .unwrap();
+        let valid_pauli =
+            CesScalarGrid::new_for_cell("v_pauli", CesGridUnit::Hartree, &cell, dims, vals.clone())
+                .unwrap();
+        let mm_ok = MmGridExchange {
+            rho_mm: valid_rho.clone(),
+            v_pauli: Some(valid_pauli.clone()),
+        };
+        let ces_in = mm_ok.to_ces_grid_input(&cell, dims).unwrap();
+        assert_eq!(ces_in.dims, dims);
+        assert_eq!(ces_in.rho_mm_e_per_bohr3, vals);
+        assert_eq!(ces_in.v_pauli_ha.as_deref(), Some(vals.as_slice()));
+
+        // 1. Unit mismatch must fail closed (never silently rescale).
+        let mut wrong_unit = valid_phi.clone();
+        wrong_unit.meta.unit = CesGridUnit::Hartree;
+        assert!(matches!(
+            QmGridExchange {
+                phi_qm: wrong_unit,
+                n_qm: valid_n.clone(),
+            }
+            .validate(&cell, dims),
+            Err(EmbeddingError::GridUnitMismatch {
+                field: "phi_qm",
+                expected: "Ha/e",
+                actual: "Ha",
+            })
+        ));
+
+        // 2. Axis order mismatch must fail closed (never silently transpose).
+        let mut wrong_axis = valid_rho.clone();
+        wrong_axis.meta.axis_order = CesGridAxisOrder::XFastest;
+        assert!(matches!(
+            MmGridExchange {
+                rho_mm: wrong_axis,
+                v_pauli: None,
+            }
+            .to_ces_grid_input(&cell, dims),
+            Err(EmbeddingError::GridAxisOrderMismatch {
+                field: "rho_mm",
+                expected: "C_z_fastest",
+                actual: "Fortran_x_fastest",
+            })
+        ));
+
+        // 3. Nonzero / mismatched origin must fail closed (never silently shift).
+        let mut wrong_origin = valid_rho.clone();
+        wrong_origin.meta.origin_bohr = [1.0e-6, 0.0, 0.0];
+        assert!(matches!(
+            MmGridExchange {
+                rho_mm: wrong_origin,
+                v_pauli: None,
+            }
+            .validate(&cell, dims),
+            Err(EmbeddingError::GridOriginMismatch {
+                field: "rho_mm",
+                ..
+            })
+        ));
+
+        // 4. Cell mismatch must fail closed (never silently stretch/ignore).
+        let mut wrong_cell = valid_pauli.clone();
+        wrong_cell.meta.cell_columns_bohr[0][0] += 1.0e-6;
+        assert!(matches!(
+            MmGridExchange {
+                rho_mm: valid_rho.clone(),
+                v_pauli: Some(wrong_cell),
+            }
+            .validate(&cell, dims),
+            Err(EmbeddingError::GridCellMismatch {
+                field: "v_pauli",
+                ..
+            })
+        ));
+
+        // 5. Grid dims mismatch must fail closed.
+        assert!(matches!(
+            qm_ok.validate(&cell, [4, 5, 7]),
+            Err(EmbeddingError::GridDimensionMismatch {
+                expected: [4, 5, 7],
+                actual: [4, 5, 6],
+            })
+        ));
+
+        // 6. Buffer length mismatch must fail closed.
+        let mut wrong_len = valid_n.clone();
+        wrong_len.values.pop();
+        assert!(matches!(
+            QmGridExchange {
+                phi_qm: valid_phi.clone(),
+                n_qm: wrong_len,
+            }
+            .validate(&cell, dims),
+            Err(EmbeddingError::GridLengthMismatch {
+                field: "n_qm",
+                expected: 120,
+                actual: 119,
+            })
+        ));
+
+        // 7. Nonfinite value must fail closed.
+        let mut nonfinite = valid_rho.clone();
+        nonfinite.values[0] = f64::NAN;
+        assert!(matches!(
+            MmGridExchange {
+                rho_mm: nonfinite,
+                v_pauli: None,
+            }
+            .validate(&cell, dims),
+            Err(EmbeddingError::NonFinite("rho_mm"))
+        ));
     }
 }

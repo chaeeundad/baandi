@@ -1,0 +1,34 @@
+# RPA (ACFDT) correlation energy with cutoff extrapolation (insulators).
+[task]
+type = "rpa"
+
+[structure]
+name = "Si diamond"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "18 Ha"
+kgrid = [6, 6, 6]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[response]
+ecut_chi_ha = 4.0
+k_mesh = [4, 4, 4]
+bands = "auto"
+
+[rpa]
+ecut_chi_ha_series = [3.0, 3.5, 4.0]   # ascending; two or more give the extrapolation

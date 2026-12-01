@@ -108,7 +108,7 @@
 
 ### 1.10 USPP-S2 overlap, generalized Rayleigh-Ritz and augmentation (`BaandiMath.UsppPaw`, Lean L1-L3)
 
-Status: Lean file written in USPP-S2c (2026-12-01) without a toolchain; build and `#print axioms` audit with `scripts/check_lean.sh` on dev08 pending. No claim of verification before that run.
+Status: built and audited 2026-12-01 on the H200 test server with `bash scripts/check_lean.sh`: exit code 0 (`LEAN_CHECK_PASS`, 119 `#print axioms` entries checked, every UsppPaw theorem depends only on {propext, Classical.choice, Quot.sound}); toolchain leanprover/lean4:v4.36.0 with the pinned Mathlib. GitHub CI and dev08 re-run on the pushed head.
 
 | Theorem (`BaandiMath.UsppPaw`) | Formal Hypotheses | Rust Enforcement Site | Verification Notes |
 | --- | --- | --- | --- |

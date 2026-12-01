@@ -1196,6 +1196,27 @@ fn real_si_paw_one_center_decomposition() {
             "SI spherical PS one-centre density: min (valence + n^ + n~_c) {min_ps:.4e} at r = {r_ps:.4}; min (valence + n^) {min_val:.4e} at r = {r_val:.4}; negative charge {neg_ps:.3e} e"
         );
     }
+    // (e) angular quadrature sensitivity of Delta xc (cell, Ha).
+    {
+        let sp = PawSphere::from_upf(&pp).unwrap();
+        let mut grids: Vec<AngularGrid> = [LebedevOrder::L110, LebedevOrder::L194, LebedevOrder::L302]
+            .into_iter()
+            .map(AngularGrid::lebedev)
+            .collect();
+        for (t, f) in [(3, 6), (4, 8), (5, 10), (6, 12), (8, 16), (12, 24), (48, 96)] {
+            grids.push(AngularGrid::gauss_product(t, f).unwrap());
+        }
+        for g in grids {
+            let name = g.name().to_string();
+            let oc = PawOneCenter::new(&sp, PawXc::Pbe, g).unwrap();
+            let mut dxc = 0.;
+            for a in 0..2 {
+                let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+                dxc += e.xc_ae_ha - e.xc_ps_ha;
+            }
+            println!("SI angular {name}: Delta xc {dxc:.10} Ha, change vs 302 {:+.3e}", dxc - base);
+        }
+    }
     // (b) compensation charge left out of the PS density (Hartree changes too;
     // read the XC part only).
     let mut s = PawSphere::from_upf(&pp).unwrap();

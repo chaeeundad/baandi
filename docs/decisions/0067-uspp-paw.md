@@ -168,10 +168,11 @@ runs. CLI: `[basis] ecutrho_ry`, `[basis] smooth_fft_grid`, the
 `PF_ECUTRHO_BELOW_AUGMENTED` validate finding for USPP/PAW below 8x, and named
 rejections of the combinations listed in `docs/cli.md` ("Density cutoff and
 dual grids"). Measured numbers: `tickets/USPP-S2.md` (S2a status).
+
 ## S2b status note (2026-12-01, USPP-S2 slice S2b, branch `orch/uspp-s2b`)
 
-Implemented on synthetic data, awaiting the dev08 gate and review (no SCF
-wiring; that is S2c):
+Implemented and tested on synthetic data, with the [dev08 gate for PR #123](https://github.com/chaeeundad/baandi/pull/123#issuecomment-7301973171)
+recorded separately (no SCF wiring; that is S2c):
 
 - `dft_physics::uspp` (new, isolated): `OverlapOperator` (`S = I + P Q P^H`
   on owned rows, projector rows from the shared NC table, `s_diag`, runtime

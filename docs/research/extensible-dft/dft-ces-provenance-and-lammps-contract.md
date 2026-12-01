@@ -169,3 +169,63 @@ $$^*\mathrm{H}_2\mathrm{O}/\mathrm{MgO}(001) \longrightarrow (^*\mathrm{OH} + ^*
 - In DFT-CES2, the exact `0.5 * alpha` linear-response self-polarization scaling converges both `*H2O` and `*OH + *H` in just **3 outer iterations** (`15.5 s` / `17.9 s`); Pauli repulsion prevents unphysical QM density spill-out (`E_ces_qm`: `-0.0328 Ha` → `+0.0052 Ha` for `*H2O`), while per-unit-cell BJ dispersion (`-0.00543 Ha = -3.40 kcal/mol` for `*H2O`, `-0.00414 Ha = -2.60 kcal/mol` for `*OH + *H`) restores physical dispersion binding.
 - Frame-matched averaging of $E_{\mathrm{MM}}^{\mathrm{pure}} = \langle\mathrm{PE}(t) - E_{\mathrm{grid}}(t)\rangle / N_{\mathrm{super}}$ across the exact 400 sampled timesteps `[1105..3100]` yields consistent TIP4P/2005 solvent cohesive energy (`-0.040 .. -0.044 Ha` for 3 waters per `1×1` MgO cell) and was verified independently against LAMMPS's `epair + emol` thermo log to `< 10^{-9}` kcal/mol in a dedicated 2-frame `[102, 104]` confirmation on unmodified serial `liblammps 2026-09-30`.
 - Interactive visual verification page: [`artifacts/dft-ces-surface-reaction-visualizer.html`](../../../artifacts/dft-ces-surface-reaction-visualizer.html).
+
+---
+
+## 5. In-Memory QM↔MM Grid Exchange & LAMMPS Session Safety
+
+### 5.1 Typed In-Memory Grid Contract (`dft_physics::ces`)
+To eliminate CUBE file round-trips across the QM↔MM boundary while keeping `baandi ces input.toml` unchanged and preserving CUBE files strictly as verification/visualization outputs:
+- **Typed grid container**: `CesScalarGrid { meta: CesGridMetadata, values: Vec<f64> }`, bundled as `QmGridExchange { phi_qm, n_qm }` (QM→MM) and `MmGridExchange { rho_mm, v_pauli }` (MM→QM).
+- **Explicit metadata**: Every exchanged grid explicitly carries:
+  - `unit`: `CesGridUnit::{HartreePerE, ElectronsPerBohr3, ChargePerBohr3, Hartree}`
+  - `cell_columns_bohr`: 3×3 lattice matrix in Bohr (columns = lattice vectors)
+  - `origin_bohr`: Cartesian grid origin in Bohr (`[0.0, 0.0, 0.0]` for periodic FFT grids)
+  - `dims`: `[nx, ny, nz]`
+  - `axis_order`: `CesGridAxisOrder::{ZFastest, XFastest}` (`ZFastest` required by BAANDI FFT/CES kernels)
+- **Fail-closed validation (`CesScalarGrid::validate_against`)**: Any mismatch in unit, axis order, origin (`> 1e-10 Bohr`), cell (`> 1e-10 Bohr`), grid dimensions, buffer length, or non-finite values returns a structured `EmbeddingError` immediately. BAANDI never silently converts units, transposes axes, shifts origins, or ignores mismatches.
+- **Zero CUBE reads on the default path**: `dft_cli::run::execute_with_ces_memory` and `dft_cli::relax::execute_with_external_forces` accept `&MmGridExchange` directly in memory (skipping CUBE reads in both preflight and SCF/relax) and return `QmGridExchange` directly from the converged density and shared `volumetric_out::compute_electrostatic_potential` kernel (`cube_reads = 0`). Diagnostic/visualization CUBE files (`iter_XX/qm/{density,electrostatic_potential}.cube`, `iter_XX/mm/{rho_mm,v_pauli}.cube`) are still written, and `iter_XX/qm_input.toml` remains standalone reproducible.
+- **A/B rollback switch**: `BAANDI_CES_EXCHANGE=memory|cube` (default `memory`) allows exact control-group comparison against the PR #106 CUBE-file path on an unmodified `input.toml`; invalid values fail closed.
+
+### 5.2 Fresh LAMMPS Session Isolation, Script Working Directory & Taint Guards (`dft_lammps`)
+- **Fresh session per outer iteration**: Because upstream LAMMPS `clear` preserves script-level `variable` definitions (including variables mutated inside `if ... then "..."` blocks, `next`, `include`, or `jump`), `baandi ces` opens and closes a fresh `LammpsSession` on every outer iteration so every LAMMPS variable table, PRNG stream, fix, and thermostat starts cleanly isolated. Persistent LAMMPS session reuse is deferred to a dedicated follow-up PR once a complete variable/state-isolation design is specified.
+- **Script working directory policy (`[md.lammps].working_dir`)**: Defaults to `"cwd"` (preserving existing `#106` behavior: LAMMPS resolves relative directives such as `read_data` from the caller's invocation directory so existing inputs never silently switch files). When a workflow explicitly sets `working_dir = "script_dir"` (as in Example 19), `baandi ces` uses an RAII `CurrentDirGuard` to execute LAMMPS inside `input_script`'s parent directory and unconditionally restore CWD on drop, while keeping `--output-dir` anchored to the caller's invocation directory.
+- **Callback & taint safety**: An RAII `CallbackGuard` clears `lammps_set_fix_external_callback(handle, fix_id, NULL, NULL)` on every return/error/unwind. Any LAMMPS runtime, script, callback, or probe error sets `session.tainted = true`, causing any subsequent call on that `LammpsSession` to fail closed immediately with `LammpsError::SessionTainted` without touching the C++ handle.
+
+### 5.3 Real `liblammps` (`2026-09-30`) Parity & Walltime Verification (`dev08`, Socket 1)
+Executed on `dev08` (socket 1, `16` threads, unmodified upstream `liblammps.so` version `2026-09-30`, `mpi_mode = serial`, PseudoDojo PBE UPFs) comparing the PR #106 control (`BAANDI_CES_EXCHANGE=cube`) against the default in-memory exchange (`BAANDI_CES_EXCHANGE=memory`, fresh LAMMPS session per iteration on both):
+
+#### A. Short Real LAMMPS Regression (`reset_timestep 100`, Ramped `fix nvt temp 300 500 20`, `[output] forces = true`, 3 Outer Iters)
+- **Setup**: `MgO(001) + *H2O` QM slab (`60 Ry`, `40×40×144` grid, `standard_threshold_ha = 1e-8`, `forces = true`) coupled to 8 explicit TIP4P/2005 waters (`2×2×1` lateral cell, `equil = 4`, `avg = 12`, `sample_interval = 4` → non-zero sample IDs `[108, 112, 116]` under `300 → 500 K` NVT ramp with shared `start`/`stop`).
+- **Parity vs `#106` Control**:
+  - Sample IDs: **exact** `[108, 112, 116]` on all 3 iterations (`cube_reads`: `14 → 0`, `session_opens = 3`).
+  - All 4 exchanged grids (`phi_qm`, `n_qm`, `rho_mm`, `v_pauli`): **bit-exact** (identical SHA-256 digests; `0.000e+00` max abs diff vs CUBE).
+  - Per-atom MM callback forces (`first_sample` & `last_sample` sorted-ID SHA-256) and QM ionic forces: **bit-exact** (`0.000e+00 Ha/Bohr`).
+  - All 8 energies (`E_QM_emb`, `E_ces_QM`, `E_QM_int`, `E_MM_tot`, `E_MM_grid`, `E_MM_pure`, `E_disp`, `E_tot_CES`): **bit-exact** (`0.000e+00 Ha`, ULP = 0; BAANDI's CUBE writer uses 17 significant digits `%.16e`, so IEEE-754 `f64` round-trips bit-exact).
+
+| Run Mode | Opens / CUBE Reads | `session_setup` | `file_io` | `qm` | `md` | `total_walltime` | Max Diff vs `#106` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `#106` Control (`cube`) | `3 / 14` | `0.819 s` | `2.888 s` | `61.492 s` | `0.626 s` | `65.974 s` | ref |
+| Default (`in_memory`) | `3 / 0` | `0.605 s` | `2.674 s` | `60.746 s` | `0.630 s` | `64.804 s` | **`0.0` (bit-exact)** |
+
+#### B. Stateful LAMMPS Variable Regression (`variable seed index 20261201 20261202 20261203` + `next seed`)
+- Verified on real `liblammps.so` (`2026-09-30`, `dev08` socket 1, 2 outer iterations, `reset_timestep 100`, `300 → 400 K` NVT ramp):
+  - Default `in_memory` opens a fresh LAMMPS instance per iteration (`session_opens = 2`, `cube_reads = 0`), isolates `seed = 20261201` on every iteration, and matches the `#106` `cube` control **bit-for-bit (`0.0 Ha`, identical grid & MM force SHA-256)**.
+
+#### C. MgO(001) `*H2O` DFT-CES2 Pilot (Identical to §4, 27 TIP4P/2005 Waters, `1000` Equil + `2000` Avg, `400` Samples/Iter)
+- **Convergence & Parity vs `#106` Control**:
+  - Both converged in **3 outer iterations** (`converged = true`), exact sample IDs `[1105..3100]` (`400` samples/iter), `session_opens = 3`, `cube_reads: 14 → 0`.
+  - **Bit-exact (`0.000e+00`, ULP = 0)** across all 3 iterations on all 4 grid SHA-256 digests, first/last sample per-atom MM force SHA-256 digests, and all 8 final energies (`E_QM_emb = -321.618679397316 Ha`, `E_ces_QM = +0.004535256788 Ha`, `E_MM_pure = -0.044776643943 Ha`, `E_disp = -0.005636358509 Ha`, `E_tot_CES = -321.669092399767 Ha`).
+
+| Run Mode | Opens / CUBE Reads | `session_setup` | `file_io` | `qm` | `md` | `total_walltime` | Max Diff vs `#106` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `#106` Control (`cube`) | `3 / 14` | `0.440 s` | `2.041 s` | `41.255 s` | `11.330 s` | `55.194 s` | ref |
+| Default (`in_memory`) | `3 / 0` | `0.449 s` | `1.785 s` (`-12.6%`) | `41.037 s` | `11.269 s` | `54.668 s` (`-1.0%`) | **`0.0` (bit-exact)** |
+
+#### D. Example 19 Live Repository-Root Execution (`examples/19-dft-ces-and-qmmlip`)
+- Executed verbatim from the repository root (`python3 examples/prepare.py 19-dft-ces-and-qmmlip` → `target/release/baandi validate "$input"` → `target/release/baandi ces "$input" --output-dir results/19-dft-ces`) with real upstream `liblammps.so` (`2026-09-30`, `serial`, loaded from the BAANDI managed cache) and PseudoDojo PBE `O.upf`/`H.upf` (`80 Ry`, `72×72×72` FFT grid, 2 TIP4P/2005 waters, `200` equil + `500` avg, `100` samples/iter):
+  - Relative `read_data water_tip4p.data` inside `target/tmp/examples/19-dft-ces-and-qmmlip/water_tip4p.in` resolved cleanly via explicit `working_dir = "script_dir"` (`CurrentDirGuard`), while results wrote to `results/19-dft-ces/results.json` anchored to the repository root.
+  - Converged in **3 outer iterations** (`converged = true`, `dE = 1.84e-4 Ha`, `rho_mm_rms = 5.54e-3 e/Bohr^3`, `E_QM_emb = -17.726346 Ha`, `E_ces_QM = -0.011264 Ha`, `E_MM_pure = -0.012926 Ha`, `E_disp = -0.001529 Ha`, `E_tot_CES = -17.740801 Ha`).
+  - **Bit-exact (`0.000e+00`, ULP = 0)** vs `BAANDI_CES_EXCHANGE=cube` across all 3 iterations on sample IDs `[255..750]`, all 4 grid SHA-256 digests, MM/QM forces, and all 8 energies (`cube_reads: 14 → 0`, `file_io: 1.495 s → 1.075 s` [`-28.1%`], `total_walltime: 44.672 s → 44.292 s`).
+
+*Observation: Eliminating 14 CUBE reads and 4 intermediate staging CUBE writes reduced `file_io` by `12.6%` on MgO(001) and `28.1%` on Example 19 while retaining all diagnostic/visualization CUBE outputs; QM SCF (`75–93%`) and MD (`4–21%`) dominate total walltime.*

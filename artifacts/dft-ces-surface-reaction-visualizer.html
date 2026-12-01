@@ -6,20 +6,20 @@
 <title>BAANDI Real liblammps DFT-CES / DFT-CES2 Surface Reaction Visualizer</title>
 <style>
   :root {
-    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
-    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --rose:#fb7185;
+    --bg:#f4f9f8; --bg2:#edf6f3; --card:#ffffff; --card2:#f4faf7; --border:#d1e2e0;
+    --text:#102c38; --muted:#415965; --accent:#075d54; --accent2:#624599; --good:#116248; --warn:#824208; --rose:#a22849;
     --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:radial-gradient(circle at 18% 0%,#152b52 0%,var(--bg) 56%); color:var(--text); font-family:var(--sans); line-height:1.5; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.5; }
   .wrap { max-width:1420px; margin:0 auto; padding:24px 20px 56px; }
   .nav-back { display:inline-flex; align-items:center; gap:6px; color:var(--accent); text-decoration:none; font-size:13px; font-weight:600; margin-bottom:14px; }
   .nav-back:hover { text-decoration:underline; }
   header {
-    background:linear-gradient(135deg,rgba(20,34,68,0.96),rgba(15,23,42,0.94));
+    background:linear-gradient(115deg,#e9f8f0,#e1f2f7);
     border:1px solid var(--border); border-radius:18px; padding:24px 28px; margin-bottom:20px;
-    box-shadow:0 16px 40px rgba(0,0,0,0.38);
+    box-shadow:0 6px 18px #102c380a;
   }
   .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
   .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:600; border:1px solid transparent; }
@@ -39,7 +39,7 @@
   .grid-2 { display:grid; grid-template-columns:1.15fr 1fr; gap:18px; margin-bottom:18px; }
   .grid-eq { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:18px; }
   @media (max-width:1020px) { .grid-2, .grid-eq { grid-template-columns:1fr; } }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px 20px; box-shadow:0 10px 26px rgba(0,0,0,0.22); }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:18px 20px; box-shadow:0 6px 18px #102c380a; }
   .panel h2 { margin:0 0 4px; font-size:17px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
   .panel .desc { margin:0 0 12px; font-size:12.5px; color:var(--muted); }
   .controls { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
@@ -57,7 +57,7 @@
   table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
   th, td { padding:8px 10px; border-bottom:1px solid rgba(38,52,88,0.65); text-align:right; font-family:var(--mono); }
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align:left; font-family:var(--sans); }
-  th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.04em; background:rgba(17,24,44,0.65); }
+  th { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:0.04em; background:#eff7f4; }
   tr:hover td { background:rgba(56,189,248,0.05); }
   .prov-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:10px; }
   @media (max-width:860px) { .prov-grid { grid-template-columns:1fr; } }
@@ -66,10 +66,11 @@
   .prov-box code { font-family:var(--mono); font-size:11.5px; color:#cbd5e1; }
   footer { margin-top:26px; padding-top:14px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); }
 </style>
+<link rel="stylesheet" href="notebook-report.css">
 </head>
-<body>
+<body class="nb-feature">
 <div class="wrap">
-  <a class="nav-back" href="index.html">← Back to BAANDI Artifacts Hub</a>
+  <a class="nav-back" href="index.html">← Verification notebook</a>
   <header>
     <div class="eyebrow">
       <span class="badge pass">● REAL UPSTREAM liblammps 2026-09-30 (SERIAL)</span>
@@ -78,10 +79,20 @@
       <span class="badge warn">4/4 OUTER LOOPS CONVERGED</span>
     </div>
     <h1>MgO(001) Surface Water Dissociation: Vacuum vs DFT-CES vs DFT-CES2</h1>
-    <p class="subtitle">
+    <details class="technical-overview"><summary>Technical overview</summary><p class="subtitle">
       End-to-end validation of BAANDI's pure-Rust <code>baandi ces</code> driver coupled at runtime to unmodified upstream <code>liblammps</code> (<code>stable_30Sep2026_update1</code>, zero third-party dynamic deps) via <code>fix external pf/callback</code>. Evaluates <code>*H₂O/MgO(001) → (*OH + *H)/MgO(001)</code> in 27 explicit TIP4P/2005 waters with virtual M-site variational forces, <code>dipc2</code> slab dipole correction, 2nd-order induction, Pauli repulsion, and Becke–Johnson <code>C₆</code> dispersion.
-    </p>
+    </p></details>
   </header>
+  <section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Pilot · serial LAMMPS</p>
+<h2 class="nb-question" id="study-question">Does explicit solvent change the calculated energy cost of dissociating adsorbed water?</h2>
+<p class="nb-result">Vacuum: +27.25; DFT-CES: +23.14; DFT-CES2: +19.87 kcal/mol for total reaction energy per QM cell. All four coupled runs converged.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>MgO(001), fixed QM geometries, 27 TIP4P/2005 water molecules, real serial liblammps. Four coupled runs covered molecular and dissociated states with both methods.</dd></div>
+<div><dt>Method</dt><dd>Compare vacuum PBE to DFT-CES and DFT-CES2. Average the MM energy and coupling terms over the same MD frames and inspect outer-loop and planar-grid profiles.</dd></div>
+<div><dt>Limits</dt><dd>One fixed-geometry pilot. These are reaction energies, not free energies; the original JACS Au result was not reproduced here.</dd></div></dl></details>
+<div class="nb-links"><a href="./">← Verification notebook</a><a href="#evidence-1">Interface viewer</a><a href="#evidence-2">Reaction energies</a><a href="#evidence-3">Grid profiles</a><a href="#evidence-4">Convergence</a><a href="#evidence-5">Provenance</a><a href="https://github.com/chaeeundad/baandi/pull/106#issuecomment-7297258243">Source evidence</a></div>
+</section>
 
   <section class="kpis">
     <div class="kpi">
@@ -108,7 +119,7 @@
 
   <div class="grid-2">
     <div class="panel">
-      <h2>
+      <h2 id="evidence-1">
         <span>3D Solid–Liquid Interface Viewer (Real Equilibrated MD)</span>
         <span class="badge info" id="viewStateBadge">DFT-CES2 · *H₂O (Reactant)</span>
       </h2>
@@ -135,7 +146,7 @@
     </div>
 
     <div class="panel">
-      <h2>
+      <h2 id="evidence-2">
         <span>Reaction Energetics &amp; Solvation Breakdown</span>
         <span class="badge pass">ΔE = E(*OH+*H) − E(*H₂O)</span>
       </h2>
@@ -146,19 +157,19 @@
       </div>
       <canvas id="canvasRxn" width="580" height="270"></canvas>
       <div style="margin-top:12px;">
-        <table>
+        <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table>
           <thead>
             <tr><th>Method</th><th>State</th><th>Iters</th><th>E_qm_emb (Ha)</th><th>E_ces_qm (Ha)</th><th>E_disp (Ha)</th><th>Wall</th></tr>
           </thead>
           <tbody id="energyTableBody"></tbody>
-        </table>
+        </table></div>
       </div>
     </div>
   </div>
 
   <div class="grid-eq">
     <div class="panel">
-      <h2>
+      <h2 id="evidence-3">
         <span>1D Interfacial z-Profiles (Real 144-Point Cube Slices)</span>
         <span class="badge purple">Planar-Averaged along z ∈ [0, 15 Å]</span>
       </h2>
@@ -173,7 +184,7 @@
     </div>
 
     <div class="panel">
-      <h2>
+      <h2 id="evidence-4">
         <span>Outer Self-Consistent Loop Convergence (4/4 Converged)</span>
         <span class="badge pass">Log-scale |ΔE_QM,int| &amp; RMS(Δρ_MM)</span>
       </h2>
@@ -194,7 +205,7 @@
   </div>
 
   <div class="panel">
-    <h2>
+    <h2 id="evidence-5">
       <span>Runtime liblammps Provenance, 4-Tier Resolver &amp; Clean-Room Audit (ADR 0068)</span>
       <span class="badge pass">ZERO BUNDLED BINARIES · FAIL-CLOSED</span>
     </h2>

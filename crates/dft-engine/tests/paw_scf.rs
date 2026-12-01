@@ -1144,6 +1144,11 @@ fn real_si_paw_one_center_decomposition() {
         let d = eval(&sphere_to(&pp, n), label) - base;
         println!("SI   change {d:+.3e} Ha");
     }
+    // (a') radius sweep: absolute AE and PS terms against QE's lines.
+    for rmax in [2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0] {
+        let n = mesh.iter().position(|&x| x > rmax).unwrap_or(mesh.len());
+        eval(&sphere_to(&pp, n), &format!("a': r <= {rmax} ({n} pts)"));
+    }
     // (b) compensation charge left out of the PS density (Hartree changes too;
     // read the XC part only).
     let mut s = PawSphere::from_upf(&pp).unwrap();

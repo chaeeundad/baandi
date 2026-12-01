@@ -52,13 +52,32 @@ jobs:
           fi
       - name: Run Python QM/MM regressions
         run: python3 -I -m unittest discover -s python/baandi/tests -p test_qmmm_oracles.py -v
-      - name: Verify README translation and generated evidence
+      - name: Verify README translations and source evidence
         run: |
           python3 -I scripts/check_readme_translations.py
           python3 -I scripts/tests/test_readme_translations.py
-          python3 -I scripts/tests/test_readme_figures.py
+          python3 -I scripts/tests/test_readme_figures.py ReadmeEvidence
+      - name: Verify freshness when publishing a README snapshot
+        run: |
+          # Feature PRs may change evidence without editing the published snapshot.
+          snapshot_paths=(':(top,glob)README*.md'
+            docs/img/cutoff-scan.svg docs/img/kpoint-comparison.svg
+            docs/img/relaxation-forces.svg docs/img/mpqe-wall-ratio.svg
+            docs/img/rpa-q0-convergence.svg docs/img/qmmm-validation.svg
+            docs/img/performance.svg docs/img/thread-scaling.svg)
+          if [[ -n "$PR_BASE" ]]; then
+            git cat-file -e "$PR_BASE^{commit}"
+            if git diff --quiet "$PR_BASE" HEAD -- "${snapshot_paths[@]}"; then
+              echo "README snapshot not changed; source evidence was checked separately." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              rc=$?
+              if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi
+            fi
+          fi
+          python3 -I scripts/tests/test_readme_figures.py ReadmeIsCurrent
           python3 -I scripts/make_readme_figures.py
-          git diff --exit-code -- README.md docs/img
+          git diff --exit-code -- "${snapshot_paths[@]}"
 
   lean:
     name: Lean proof and axiom audit

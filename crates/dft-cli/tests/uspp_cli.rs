@@ -161,3 +161,160 @@ fn validate_reports_augmented_density_cutoff_finding() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+// ---------------------------------------------------------------------------
+// USPP-S2c: ultrasoft SCF through the CLI (S2 scope) on a synthetic dataset
+// written at run time (SYNTHETIC; never real data, never committed as a file).
+
+fn array(v: &[f64]) -> String {
+    v.iter()
+        .map(|v| format!("{v:.17e}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+/// Synthetic "Si"-labelled dataset (Gaussian ion z = 4, projectors l = 0, 0,
+/// 1, s/p orbitals, Gaussian atomic charge); ultrasoft with smooth Q^L(r)
+/// when `ultrasoft`, otherwise the same data as NC.
+fn synthetic_upf(ultrasoft: bool) -> String {
+    use std::f64::consts::PI;
+    let (z, rc, points) = (4.0_f64, 1.6_f64, 401usize);
+    let (end, r0) = (12.0_f64, 0.02_f64);
+    let dx = (1.0 + end / r0).ln() / (points - 1) as f64;
+    let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+    let rab: Vec<f64> = r.iter().map(|r| dx * (r + r0)).collect();
+    let local: Vec<f64> = r
+        .iter()
+        .map(|&r| -2. * z * dft_physics::data::erf(r / rc) / r)
+        .collect();
+    let ls = [0usize, 0, 1];
+    let mut betas = String::new();
+    for (i, &l) in ls.iter().enumerate() {
+        let v: Vec<f64> = r
+            .iter()
+            .map(|r| r.powi(l as i32 + 1) * (-r * r / (i + 1) as f64).exp())
+            .collect();
+        betas.push_str(&format!(
+            "<PP_BETA.{k} index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius=\"12\" cutoff_radius_index=\"{points}\">{}</PP_BETA.{k}>",
+            array(&v),
+            k = i + 1
+        ));
+    }
+    let mut aug = String::new();
+    if ultrasoft {
+        let w = 1.2_f64;
+        let amp = |i: usize, j: usize| 0.25 + 0.05 * i as f64 + 0.04 * j as f64;
+        let mut q = vec![0.; 9];
+        let mut body = String::new();
+        for i in 0..3 {
+            for j in i..3 {
+                if ls[i] == ls[j] {
+                    let v = amp(i, j) * PI.sqrt() * w.powi(3) / 4.;
+                    q[i * 3 + j] = v;
+                    q[j * 3 + i] = v;
+                }
+                for l in (ls[i].abs_diff(ls[j])..=ls[i] + ls[j]).step_by(2) {
+                    let v: Vec<f64> = r
+                        .iter()
+                        .map(|&r| {
+                            amp(i, j) * (1. + 0.2 * l as f64) * r.powi(l as i32 + 2) * (-r * r / (w * w)).exp()
+                        })
+                        .collect();
+                    body.push_str(&format!(
+                        "<PP_QIJL.{a}.{b}.{l} first_index=\"{a}\" second_index=\"{b}\" angular_momentum=\"{l}\">{}</PP_QIJL.{a}.{b}.{l}>",
+                        array(&v),
+                        a = i + 1,
+                        b = j + 1
+                    ));
+                }
+            }
+        }
+        aug = format!(
+            "<PP_AUGMENTATION q_with_l=\"T\" nqf=\"0\" nqlc=\"3\"><PP_Q>{}</PP_Q>{body}</PP_AUGMENTATION>",
+            array(&q)
+        );
+    }
+    let (kind, us) = if ultrasoft { ("US", "T") } else { ("NC", "F") };
+    let chi = |l: i32, a: f64| array(&r.iter().map(|r| r.powi(l + 1) * (-a * r * r).exp()).collect::<Vec<_>>());
+    let alpha = 1. / (rc * rc);
+    let rho: Vec<f64> = r
+        .iter()
+        .map(|r| z * 4. * PI * r * r * (alpha / PI).powf(1.5) * (-alpha * r * r).exp())
+        .collect();
+    format!(
+        r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC CLI TEST ONLY, not a real pseudopotential.</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Si" pseudo_type="{kind}" relativistic="scalar" is_ultrasoft="{us}" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PZ" z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="2" l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="3" />
+<PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{betas}<PP_DIJ>2 0.4 0 0.4 4 0 0 0 6</PP_DIJ>{aug}</PP_NONLOCAL><PP_PSWFC><PP_CHI.1 l="0" label="s" occupation="2">{}</PP_CHI.1><PP_CHI.2 l="1" label="p" occupation="2">{}</PP_CHI.2></PP_PSWFC><PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+        array(&r),
+        array(&rab),
+        array(&local),
+        chi(0, 0.6),
+        chi(1, 0.5),
+        array(&rho),
+    )
+}
+const SKEWED: &str = "[system]\nname='synthetic'\nlattice_unit='bohr'\nlattice_vectors=[[6.5,0.0,0.0],[0.4,6.8,0.0],[0.0,0.3,7.1]]\n[[system.atoms]]\nspecies='Si'\nfractional=[0.13,0.21,0.32]\n[[system.atoms]]\nspecies='Si'\nfractional=[0.61,0.55,0.71]\n[pseudopotentials]\nSi='synthetic.upf'\n[basis]\necutwfc_ry=3.0\necutrho_ry=24.0\nkpoints=[[0.0,0.0,0.0]]\n[xc]\nfunctional='lda-pz'\n[scf]\nnbands=6\n";
+
+fn cli(d: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(d)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn uspp_scf_runs_end_to_end_and_reports_the_uspp_record() {
+    for ultrasoft in [true, false] {
+        let d = dir(if ultrasoft { "run-us" } else { "run-nc" });
+        std::fs::write(d.join("synthetic.upf"), synthetic_upf(ultrasoft)).unwrap();
+        std::fs::write(d.join("input.toml"), SKEWED).unwrap();
+        let out = cli(&d, &["run", "input.toml"]);
+        assert!(
+            out.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = std::fs::read_to_string(d.join("results").join("results.json")).unwrap();
+        let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(r["convergence"]["converged"], true, "{r:#}");
+        let u = &r["uspp"];
+        if ultrasoft {
+            println!("S2c CLI uspp record: {u:#}");
+            assert_eq!(u["ecutrho_ry"], 24.0);
+            assert!(u["min_overlap_eigenvalue"].as_f64().unwrap() > 1e-8);
+            assert!(u["max_s_orthonormality_defect"].as_f64().unwrap() <= 1e-12);
+            assert!(u["augmentation_charge_e"].as_f64().unwrap() > 1e-3);
+            assert_eq!(u["kept_hx"], "disabled: uspp_paw");
+            assert_eq!(u["smooth_grid"], r["dual_density_grid"]["smooth_fft_grid"]);
+            assert_eq!(u["dense_grid"], r["dual_density_grid"]["dense_fft_grid"]);
+        } else {
+            assert!(u.is_null(), "NC results carry no uspp key");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn uspp_outside_the_s2_scope_fails_closed_by_name() {
+    let d = dir("scope");
+    std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    for (extra, needle) in [
+        ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
+        ("[output]\nforces=true\n", "uspp_overlap"),
+        ("[dos]\n", "dos"),
+        ("[spin]\nmode='collinear'\nn_up=5\nn_down=3\n", "spin"),
+    ] {
+        std::fs::write(d.join("input.toml"), format!("{SKEWED}{extra}")).unwrap();
+        let out = cli(&d, &["validate", "input.toml"]);
+        let all = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        println!("S2c CLI rejection [{extra:?}]: {}", all.lines().find(|l| l.contains(needle)).unwrap_or(""));
+        assert!(!out.status.success() || all.contains("\"valid\": false"), "{extra}: {all}");
+        assert!(all.contains(needle), "{extra}: {all}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

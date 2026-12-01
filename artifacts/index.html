@@ -1,324 +1,220 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BAANDI Verification Artifacts Hub</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Read the hypotheses, test conditions, results, and limits behind BAANDI's computational materials verification.">
+<title>BAANDI | Verification notebook</title>
 <style>
-  :root {
-    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
-    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --rose:#fb7185;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:radial-gradient(circle at 20% 0%,#14284b 0%,var(--bg) 56%); color:var(--text); font-family:var(--sans); line-height:1.5; min-height:100vh; }
-  .wrap { max-width:1360px; margin:0 auto; padding:28px 22px 56px; }
-  header {
-    background:linear-gradient(135deg,rgba(20,34,68,0.96),rgba(15,23,42,0.94));
-    border:1px solid var(--border); border-radius:18px; padding:28px 30px; margin-bottom:22px;
-    box-shadow:0 16px 40px rgba(0,0,0,0.38);
-  }
-  .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
-  .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
-  .badge.pass { background:rgba(52,211,153,0.14); color:var(--good); border-color:rgba(52,211,153,0.38); }
-  .badge.info { background:rgba(56,189,248,0.14); color:var(--accent); border-color:rgba(56,189,248,0.35); }
-  .badge.purple { background:rgba(167,139,250,0.15); color:var(--accent2); border-color:rgba(167,139,250,0.35); }
-  .badge.warn { background:rgba(251,191,36,0.14); color:var(--warn); border-color:rgba(251,191,36,0.35); }
-  h1 { margin:0 0 8px; font-size:clamp(26px,3.2vw,36px); letter-spacing:-0.025em; }
-  .subtitle { margin:0; color:var(--muted); font-size:14.5px; max-width:980px; }
-  .filter-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:20px 0 14px; }
-  .filter-bar h2 { margin:0; font-size:18px; }
-  .pills { display:flex; gap:8px; flex-wrap:wrap; }
-  .pill-btn {
-    background:var(--card); color:var(--muted); border:1px solid var(--border);
-    border-radius:999px; padding:6px 14px; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit;
-    transition:all 0.15s ease;
-  }
-  .pill-btn:hover { border-color:var(--accent); color:var(--text); }
-  .pill-btn.active { background:rgba(56,189,248,0.18); border-color:var(--accent); color:#fff; }
-  .grid-main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
-  @media (max-width:920px) { .grid-main { grid-template-columns:1fr; } }
-  .card {
-    display:flex; flex-direction:column; justify-content:space-between;
-    background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px 22px;
-    text-decoration:none; color:inherit; box-shadow:0 10px 28px rgba(0,0,0,0.24);
-    transition:transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-  }
-  .card:hover { transform:translateY(-3px); border-color:var(--accent); box-shadow:0 16px 36px rgba(56,189,248,0.14); }
-  .card.hidden { display:none; }
-  .card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; margin-bottom:10px; }
-  .card-icon {
-    width:52px; height:52px; flex:0 0 52px; border-radius:12px;
-    display:grid; place-items:center; background:var(--bg2); border:1px solid var(--border);
-  }
-  .card h3 { margin:8px 0 6px; font-size:17.5px; letter-spacing:-0.01em; }
-  .card p { margin:0 0 14px; color:var(--muted); font-size:13.5px; }
-  .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
-  .metric { background:var(--bg2); border:1px solid rgba(38,52,88,0.85); border-radius:9px; padding:8px 10px; }
-  .metric .m-k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
-  .metric .m-v { font-family:var(--mono); font-size:13.5px; font-weight:700; color:var(--text); margin-top:2px; }
-  .metric .m-v.good { color:var(--good); }
-  .metric .m-v.accent { color:var(--accent); }
-  .metric .m-v.warn { color:var(--warn); }
-  .metric .m-v.purple { color:var(--accent2); }
-  .card-foot { display:flex; align-items:center; justify-content:space-between; padding-top:10px; border-top:1px solid rgba(38,52,88,0.7); font-size:12.5px; }
-  .open-link { color:var(--accent); font-weight:600; font-family:var(--mono); }
-  .grid-sub { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; margin-top:14px; }
-  .mini-card {
-    display:flex; flex-direction:column; justify-content:space-between;
-    background:var(--bg2); border:1px solid var(--border); border-radius:13px; padding:16px 18px;
-    text-decoration:none; color:inherit; transition:border-color 0.15s ease, transform 0.15s ease;
-  }
-  .mini-card:hover { border-color:var(--accent); transform:translateY(-2px); }
-  .mini-card.hidden { display:none; }
-  .mini-card h4 { margin:6px 0 5px; font-size:15px; }
-  .mini-card p { margin:0 0 10px; color:var(--muted); font-size:12.5px; }
-  .section-hdr { margin:28px 0 8px; display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-  .section-hdr h2 { margin:0; font-size:18px; }
-  .section-hdr span { color:var(--muted); font-size:12.5px; }
-  footer { margin-top:34px; padding-top:16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); }
-  footer a { color:var(--accent); text-decoration:none; }
+:root{color-scheme:light;--ink:#102c38;--muted:#415965;--teal:#075d54;--line:#d1e2e0;--paper:#f4f9f8;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.65 system-ui,sans-serif}a{color:var(--teal);text-underline-offset:.19em;text-decoration-thickness:1px}a:hover{text-decoration-thickness:2px}:focus-visible{outline:3px solid #af4e16;outline-offset:4px}[hidden]{display:none!important}
+.wrap{width:min(1120px,calc(100% - 2.5rem));margin-inline:auto}.mast{background:#fff;border-bottom:1px solid var(--line)}.mast .wrap{display:flex;justify-content:space-between;gap:.65rem 1.4rem;align-items:center;padding-block:.85rem;flex-wrap:wrap}.wordmark{font-weight:850;letter-spacing:.12em;color:var(--ink);text-decoration:none}.mast nav{display:flex;gap:.65rem 1.3rem;flex-wrap:wrap}
+.hero{background:linear-gradient(115deg,#e9f8f0 12%,#f4fbfa 64%,#e1f2f7);border-bottom:1px solid var(--line);padding-block:clamp(2.4rem,6vw,5rem)}.hero-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(1.4rem,5vw,4rem);align-items:center}.eyebrow{color:var(--teal);font-size:.88rem;letter-spacing:.12em;font-weight:800;text-transform:uppercase;margin:0 0 .65rem}h1,h2,h3,p{margin-top:0}h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.05;letter-spacing:-.035em}h1{font-size:clamp(2.7rem,6.2vw,5.35rem);margin-bottom:1.2rem}h2{font-size:clamp(2.15rem,4vw,3.4rem);margin-bottom:.65rem}h3{line-height:1.22;font-size:1.32rem;margin-bottom:.7rem;overflow-wrap:anywhere}.lede{font-size:1.13rem;max-width:38rem;color:#314e59;margin-bottom:1.45rem}.action{display:inline-block;background:var(--teal);color:white;font-weight:700;padding:.58rem 1rem;border-radius:.55rem;text-decoration:none}.action:hover{background:#084941}
+.spot{margin:0;background:#fff;border:1px solid var(--line);border-radius:1rem;padding:clamp(1.1rem,3vw,1.75rem)}.spot p:last-child{margin-bottom:0}.spot-title{font-weight:780;font-size:1.16rem;margin-bottom:.9rem}.bars{display:grid;gap:.7rem;margin-bottom:1rem}.bar-label{display:flex;justify-content:space-between;gap:.5rem;font-size:.9rem;font-weight:700}.bar-track{height:.55rem;border-radius:1rem;background:#edf3f2;overflow:hidden}.bar-track span{display:block;width:var(--bar);height:100%;background:var(--fill);border-radius:1rem}.note,.caption{color:var(--muted);font-size:.9rem}.caption{margin:.55rem 0 0}.spot .note{margin-bottom:.65rem}
+main section{scroll-margin-top:1rem}.section{padding-block:clamp(2rem,5vw,3.8rem)}.section + .section{border-top:1px solid var(--line)}.intro{max-width:52rem;color:var(--muted)}.toolbar{display:flex;gap:.7rem 1rem;flex-wrap:wrap;align-items:end;margin:1.5rem 0 1.15rem;padding:1rem;background:white;border:1px solid var(--line);border-radius:.8rem}label{display:block;font-size:.9rem;font-weight:760;margin-bottom:.32rem}input,select{font:inherit;color:inherit;background:#fff;border:1px solid #89a6a5;border-radius:.42rem;width:100%;padding:.42rem .6rem;min-height:2.65rem}.search{flex:1 1 19rem}.topic{flex:0 1 17rem}.count{margin:0;color:var(--muted);font-size:.9rem;min-height:1.5em}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}.entry{background:var(--white);border:1px solid var(--line);border-radius:.85rem;padding:1.25rem;scroll-margin-top:1rem}.entry:target{outline:3px solid #1f8574;outline-offset:2px}.tags{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .6rem;margin-bottom:.68rem}.topic-label{color:var(--muted);font-size:.88rem;font-weight:750}.badge{background:#e9f6f1;color:#135448;padding:.1rem .52rem;border-radius:.44rem;font-size:.86rem;font-weight:700}.badge.caution{background:#fff1dd;color:#784011}.metric{font-size:clamp(1.35rem,2.6vw,1.95rem);letter-spacing:-.03em;font-weight:800;color:var(--teal);line-height:1.2;margin:.62rem 0 .2rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.question{margin:.85rem 0 0;font-weight:590}details{border-top:1px solid var(--line);margin-top:1rem;padding-top:.65rem}summary{cursor:pointer;font-weight:750;color:var(--teal);padding:.2rem 0}dl{margin:.7rem 0 .35rem}dt{font-weight:770}dd{margin:0 0 .72rem;color:#314e59}.links{display:flex;gap:.3rem 1.25rem;flex-wrap:wrap;margin-top:.8rem;font-weight:680}.archive{margin-top:1.2rem}.guide{background:#e8f4f1;border-left:4px solid #397f70;padding:1rem 1.2rem;margin-top:1rem;border-radius:.2rem .65rem .65rem .2rem}.guide p{margin:0}.empty{padding:1rem;border:1px solid var(--line);border-radius:.7rem}footer{border-top:1px solid var(--line);padding:1.6rem 0;color:var(--muted)}
+@media(max-width:720px){.hero-grid,.grid{grid-template-columns:1fr}.wrap{width:calc(100% - 1.4rem)}.topic{flex:1 1 14rem}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="eyebrow">
-      <span class="badge pass">● GITHUB PAGES LIVE ARTIFACTS</span>
-      <span class="badge info">ZERO EXTERNAL DEPENDENCIES</span>
-      <span class="badge purple">REAL PSEUDODOJO PBE 3D VOLUMES &amp; DEV08 BENCHMARKS</span>
-      <span class="badge warn">LEAN 4 FORMALLY AUDITED</span>
-    </div>
-    <h1>BAANDI Visual Verification &amp; Benchmark Hub</h1>
-    <p class="subtitle">
-      Self-contained interactive HTML5 visualizers and verification reports for the BAANDI Rust plane-wave DFT engine. Every visualizer embeds real DFT volumetric densities, forces, electrochemistry sweeps, or multi-core cluster timings — open directly in any browser with zero CDN dependencies.
-    </p>
-  </header>
-
-  <div class="filter-bar">
-    <h2>Interactive 3D &amp; Scaling Visualizers</h2>
-    <div class="pills">
-      <button class="pill-btn active" data-filter="all">All Artifacts (9)</button>
-      <button class="pill-btn" data-filter="viz">Interactive Visualizers (5)</button>
-      <button class="pill-btn" data-filter="report">Reports &amp; Templates (4)</button>
-    </div>
-  </div>
-
-  <section class="grid-main">
-    <a class="card" data-cat="viz" href="dft-ces-surface-reaction-visualizer.html">
-      <div>
-        <div class="card-top">
-          <div>
-            <span class="badge pass">ADR 0068 · REAL liblammps</span>
-            <span class="badge purple">PR #106 · 4/4 CONVERGED</span>
-            <h3>MgO(001) Surface Reaction: Rust DFT-CES &amp; DFT-CES2</h3>
-          </div>
-          <div class="card-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <rect x="4" y="21" width="24" height="7" rx="2" fill="#34d399" fill-opacity="0.25" stroke="#34d399" stroke-width="1.5"/>
-              <circle cx="16" cy="15" r="3.4" fill="#fbbf24"/>
-              <circle cx="9" cy="8.5" r="2.6" fill="#38bdf8"/>
-              <circle cx="23" cy="8.5" r="2.6" fill="#38bdf8"/>
-              <line x1="4" y1="4" x2="28" y2="4" stroke="#a78bfa" stroke-width="1.4" stroke-dasharray="3 2"/>
-            </svg>
-          </div>
-        </div>
-        <p>Interactive 3D solid–liquid interface viewer of real PseudoDojo PBE <code>MgO(001)</code> water dissociation (<code>*H₂O → *OH + *H</code>) coupled to real upstream <code>liblammps 2026-09-30</code> with 27 TIP4P/2005 waters, virtual M-site forces, <code>dipc2</code> slab dipole sheet, Pauli repulsion, and BJ dispersion.</p>
-        <div class="metrics">
-          <div class="metric"><div class="m-k">CES2 Solvation Shift</div><div class="m-v good">−9.54 / −7.38 kcal/mol</div></div>
-          <div class="metric"><div class="m-k">Outer Convergence</div><div class="m-v purple">2.02×10⁻⁵ Ha (3 iters)</div></div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>3D MgO+27 H₂O · Real z-Profiles · liblammps</span>
-        <span class="open-link">Open Visualizer →</span>
-      </div>
-    </a>
-
-    <a class="card" data-cat="viz" href="qmmm-verification-visualizer.html">
-      <div>
-        <div class="card-top">
-          <div>
-            <span class="badge pass">TRACK C · ADR 0064</span>
-            <span class="badge info">MERGED TO MAIN</span>
-            <h3>QM/MM &amp; DFT-CES(2) Multiscale Visualizer</h3>
-          </div>
-          <div class="card-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <circle cx="11" cy="17" r="5" fill="#f87171"/>
-              <circle cx="6.5" cy="12" r="2.6" fill="#e2e8f0"/>
-              <circle cx="15.5" cy="12" r="2.6" fill="#e2e8f0"/>
-              <path d="M16 17 C20 17, 20 15, 24 15" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="2 2"/>
-              <circle cx="25" cy="15" r="3.5" fill="#34d399"/>
-              <circle cx="25" cy="15" r="6" stroke="#34d399" stroke-opacity="0.4" stroke-width="1.2"/>
-            </svg>
-          </div>
-        </div>
-        <p>Interactive 3D molecular + real <code>36³</code> isosurface/slice inspector and 1D H-bond profile viewer for point-charge QM/MM, Gaussian-smeared DFT-CES(2) electrostatics, and QM/MLIP subtractive embedding.</p>
-        <div class="metrics">
-          <div class="metric"><div class="m-k">H₂O Binding (CES2)</div><div class="m-v good">-6.30 kcal/mol</div></div>
-          <div class="metric"><div class="m-k">Force FD Error</div><div class="m-v accent">&lt; 10⁻⁶ Ha/Bohr</div></div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>3D Volumetric · Suite A/B/C · L1–L5</span>
-        <span class="open-link">Open Visualizer →</span>
-      </div>
-    </a>
-
-    <a class="card" data-cat="viz" href="mixed-basis-verification-visualizer.html">
-      <div>
-        <div class="card-top">
-          <div>
-            <span class="badge pass">TRACK A · ADR 0065</span>
-            <span class="badge info">MERGED TO MAIN</span>
-            <h3>PW+AO Mixed-Basis &amp; Exact Pulay Forces</h3>
-          </div>
-          <div class="card-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <path d="M3 16 Q8 6, 13 16 T23 16 T29 16" stroke="#38bdf8" stroke-width="2" fill="none"/>
-              <circle cx="16" cy="16" r="8" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="3 2"/>
-              <circle cx="16" cy="16" r="3.2" fill="#34d399"/>
-            </svg>
-          </div>
-        </div>
-        <p>Compare low-cutoff plane waves augmented with localized atomic orbitals (PSWFC / Deriv) against 80 Ry PW references on real <code>dev08</code> PseudoDojo PBE <code>H₂O</code> and <code>MgO</code> <code>36³</code> electron densities and analytical Pulay forces.</p>
-        <div class="metrics">
-          <div class="metric"><div class="m-k">MgO 40 Ry+Deriv ΔE</div><div class="m-v good">72% error cut</div></div>
-          <div class="metric"><div class="m-k">Pulay Force Audit</div><div class="m-v purple">Lean 4 (0 sorry)</div></div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>3D Δρ Viewer · H₂O &amp; MgO · Pulay FD</span>
-        <span class="open-link">Open Visualizer →</span>
-      </div>
-    </a>
-
-    <a class="card" data-cat="viz" href="solvation-gcdft-visualizer.html">
-      <div>
-        <div class="card-top">
-          <div>
-            <span class="badge pass">TRACK B1/B2 · ADRs 0061–0062</span>
-            <span class="badge warn">MERGED TO MAIN</span>
-            <h3>Implicit Solvation &amp; GC-DFT Electrochemistry</h3>
-          </div>
-          <div class="card-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <ellipse cx="16" cy="16" rx="12" ry="9" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="1.6"/>
-              <ellipse cx="16" cy="16" rx="6.5" ry="4.8" fill="#fbbf24" fill-opacity="0.24" stroke="#fbbf24" stroke-width="1.4"/>
-              <circle cx="16" cy="16" r="2.2" fill="#34d399"/>
-            </svg>
-          </div>
-        </div>
-        <p>Live dielectric cavity explorer computing VASPsol and SCCS switching functions on real <code>H₂O</code> 3D density, coupled with <code>dev08</code> <code>O₂</code> ORR grand-canonical potential sweeps, capacitance <code>C_d = dQ/dΦ</code>, and GP/LPB convergence.</p>
-        <div class="metrics">
-          <div class="metric"><div class="m-k">H₂O Hydration (VASPsol)</div><div class="m-v accent">-7.162 kcal/mol</div></div>
-          <div class="metric"><div class="m-k">Grand Potential Ω(μ)</div><div class="m-v warn">Exact Legendre</div></div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>Live ε(r) Cavity · O₂ ORR Sweep · 59 Axioms</span>
-        <span class="open-link">Open Visualizer →</span>
-      </div>
-    </a>
-
-    <a class="card" data-cat="viz" href="kreduce-scaling-visualizer.html">
-      <div>
-        <div class="card-top">
-          <div>
-            <span class="badge pass">ISSUE #88 · PR #95</span>
-            <span class="badge purple">BIT-IDENTICAL VERIFIED</span>
-            <h3>Symmetry k-Reduction Scaling &amp; 3D FCC IBZ</h3>
-          </div>
-          <div class="card-icon" aria-hidden="true">
-            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-              <polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" stroke="#94a3b8" stroke-width="1.5" fill="none"/>
-              <polygon points="16,16 27,16 24,10 16,7" fill="#34d399" fill-opacity="0.32" stroke="#34d399" stroke-width="1.5"/>
-              <circle cx="16" cy="16" r="2.2" fill="#fbbf24"/>
-              <circle cx="22" cy="13" r="2" fill="#34d399"/>
-            </svg>
-          </div>
-        </div>
-        <p>Interactive 3D FCC truncated-octahedron Brillouin Zone &amp; 48-fold <code>O_h</code> irreducible wedge simulator with live symmetry-star highlighting, paired with direct <code>dev08 np8</code> <code>O(N_k²) → O(N_k)</code> scaling and <code>46³</code> waterfall charts.</p>
-        <div class="metrics">
-          <div class="metric"><div class="m-k">Al-FCC 46³ Setup</div><div class="m-v good">579.3s → 1.54s (377×)</div></div>
-          <div class="metric"><div class="m-k">46³ Total Wall / ΔE</div><div class="m-v accent">23.09s · ΔE = 0.0</div></div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>3D FCC BZ · dev08 np8 · 8/8 SHA-256 Exact</span>
-        <span class="open-link">Open Visualizer →</span>
-      </div>
-    </a>
-  </section>
-
-  <div class="section-hdr" id="reportsHdr">
-    <h2>Program Reports, Dashboards &amp; Templates</h2>
-    <span>Static reports and live JSON-backed views in <code>artifacts/</code></span>
-  </div>
-
-  <section class="grid-sub">
-    <a class="mini-card" data-cat="report" href="extensible-dft-report.html">
-      <div>
-        <span class="badge info">PROGRAM REPORT</span>
-        <h4>Extensible-DFT Program Summary</h4>
-        <p>End-to-end summary of Tracks B1, B2, C, and A (ADRs 0061, 0062, 0064, 0065), L1–L5 verification gates, and Lean 4 formal-audit coverage with inline SVG figures.</p>
-      </div>
-      <span class="open-link">extensible-dft-report.html →</span>
-    </a>
-
-    <a class="mini-card" data-cat="report" href="dev-report-2026-11-30.html">
-      <div>
-        <span class="badge purple">DAILY REPORT</span>
-        <h4>Development Report (2026-11-30)</h4>
-        <p>Session engineering report capturing PR velocity, milestone verification, and cluster benchmark milestones.</p>
-      </div>
-      <span class="open-link">dev-report-2026-11-30.html →</span>
-    </a>
-
-    <a class="mini-card" data-cat="report" href="dashboard.html">
-      <div>
-        <span class="badge pass">STATUS DASHBOARD</span>
-        <h4>BAANDI Milestone &amp; Test Dashboard</h4>
-        <p>Human-facing status view driven by <code>milestones.json</code>, <code>issues.json</code>, and <code>tests.json</code>.</p>
-      </div>
-      <span class="open-link">dashboard.html →</span>
-    </a>
-
-    <a class="mini-card" data-cat="report" href="visual-validation-template.html">
-      <div>
-        <span class="badge warn">TEMPLATE · PR #98</span>
-        <h4>Visual Validation Artifact Template</h4>
-        <p>Reusable zero-dependency verification report scaffold for future physics modules and benchmark campaigns.</p>
-      </div>
-      <span class="open-link">visual-validation-template.html →</span>
-    </a>
-  </section>
-
-  <footer>
-    <span>BAANDI Rust Plane-Wave DFT · Artifacts Hub (<code>artifacts/index.html</code>)</span>
-    <span><a href="https://github.com/chaeeundad/baandi">GitHub Repository</a> · Served via GitHub Pages</span>
-  </footer>
+<header class="mast"><div class="wrap">
+<a class="wordmark" href="https://github.com/chaeeundad/baandi">BAANDI</a>
+<nav aria-label="On this page"><a href="#studies">Verification studies</a><a href="#library">Reports &amp; tools</a><a href="visual-validation/">Visual validation collection</a></nav>
+</div></header>
+<div class="hero"><div class="wrap hero-grid">
+<div><p class="eyebrow">Computational materials science</p>
+<h1>Verification<br>notebook</h1>
+<p class="lede">Follow each result from the question we asked to the conditions we tested. Open the original reports to inspect figures, compare numerical errors and see what still needs validation.</p>
+<a class="action" href="#studies">Browse the evidence</a></div>
+<figure class="spot"><p class="eyebrow">Featured pilot · MgO(001)</p><p class="spot-title">Does solvent change the energy cost of splitting adsorbed water?</p>
+<div class="bars" role="group" aria-label="Total reaction energy in kilocalories per mole per QM cell">
+<div><div class="bar-label"><span>Vacuum PBE</span><span>+27.25 kcal/mol</span></div><div class="bar-track" aria-hidden="true"><span style="--bar:90.83%;--fill:#33788d"></span></div></div>
+<div><div class="bar-label"><span>DFT-CES</span><span>+23.14 kcal/mol</span></div><div class="bar-track" aria-hidden="true"><span style="--bar:77.13%;--fill:#207b77"></span></div></div>
+<div><div class="bar-label"><span>DFT-CES2</span><span>+19.87 kcal/mol</span></div><div class="bar-track" aria-hidden="true"><span style="--bar:66.23%;--fill:#0a5c50"></span></div></div>
 </div>
-
+<p class="note">Total reaction energy per QM cell, from zero on a shared 0–30 kcal/mol scale. Fixed geometries; not a free-energy measurement.</p><a href="#ces">Read the study conditions</a></figure>
+</div></div>
+<main class="wrap">
+<section class="section" id="studies" aria-labelledby="studies-title">
+<p class="eyebrow">Evidence catalogue</p><h2 id="studies-title">What was tested?</h2>
+<p class="intro">Compare the hypothesis, test conditions and method before drawing a conclusion. A regression check, a pilot and a matched comparison with another code answer different questions. Failed and ungated comparisons are marked where they matter.</p>
+<form class="toolbar" id="filters" hidden role="search" aria-label="Filter verification studies">
+<div class="search"><label for="query">Search studies</label><input id="query" type="search" placeholder="Try MgO, QE, Pulay or MPI" autocomplete="off"></div>
+<div class="topic"><label for="topic">Topic</label><select id="topic"><option value="">All topics</option><option>Solvent &amp; embedding</option><option>Numerics &amp; performance</option><option>Electronic response</option></select></div>
+<p class="count" id="count" role="status"></p></form>
+<p class="empty" id="empty" hidden>No studies match. Try a different search or choose all topics.</p>
+<div class="grid" id="entries">
+<article class="entry" id="ces" data-topic="Solvent &amp; embedding" aria-labelledby="ces-title">
+<div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge caution">Pilot · serial LAMMPS</span></div>
+<h3 id="ces-title">DFT-CES2 at a water–MgO interface</h3>
+<p class="metric">+19.87 kcal/mol</p><p class="caption">DFT-CES2 total reaction energy per QM cell</p>
+<p class="question">Does explicit solvent change the calculated energy cost of dissociating adsorbed water?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>MgO(001), fixed QM geometries, 27 TIP4P/2005 water molecules, real serial liblammps. Four coupled runs covered molecular and dissociated states with both methods.</dd><dt>Method</dt><dd>Compare vacuum PBE to DFT-CES and DFT-CES2. Average the MM energy and coupling terms over the same MD frames and inspect outer-loop and planar-grid profiles.</dd><dt>Result</dt><dd>Vacuum: +27.25; DFT-CES: +23.14; DFT-CES2: +19.87 kcal/mol for total reaction energy per QM cell. All four coupled runs converged.</dd><dt>What this does not show</dt><dd>One fixed-geometry pilot. These are reaction energies, not free energies; the original JACS Au result was not reproduced here.</dd></dl>
+</details>
+<div class="links"><a href="dft-ces-surface-reaction-visualizer.html" aria-label="Open interactive report: DFT-CES2 at a water–MgO interface">Interactive report</a><a href="https://github.com/chaeeundad/baandi/pull/106#issuecomment-7297258243" aria-label="View evidence: DFT-CES2 at a water–MgO interface">Evidence</a></div>
+</article>
+<article class="entry" id="kmesh" data-topic="Numerics &amp; performance" aria-labelledby="kmesh-title">
+<div class="tags"><span class="topic-label">Numerics &amp; performance</span><span class="badge">Measured · bitwise check</span></div>
+<h3 id="kmesh-title">Faster dense k-mesh setup</h3>
+<p class="metric">31.4×</p><p class="caption">End-to-end wall-time speedup in one Al case</p>
+<p class="question">Can replacing the symmetry-reduction setup remove most of the wall time without changing the calculation?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>FCC Al, 46³ k-grid, dev08, 8 MPI ranks. Compare the recorded before and after builds.</dd><dt>Method</dt><dd>Time setup and SCF separately, then compare k points, weights, and final free energy against the old path.</dd><dt>Result</dt><dd>725.31 s to 23.09 s end to end; SCF start 579.29 s to 1.54 s. k points, weights, and free energy were bit-identical. Engine SCF time was unchanged.</dd><dt>What this does not show</dt><dd>This is not a generic SCF speedup. The old 34³ run did not finish, so that case has no end-to-end ratio.</dd></dl>
+</details>
+<div class="links"><a href="kreduce-scaling-visualizer.html" aria-label="Open interactive report: Faster dense k-mesh setup">Interactive report</a><a href="https://github.com/chaeeundad/baandi/pull/95" aria-label="View evidence: Faster dense k-mesh setup">Evidence</a></div>
+</article>
+<article class="entry" id="mixed" data-topic="Numerics &amp; performance" aria-labelledby="mixed-title">
+<div class="tags"><span class="topic-label">Numerics &amp; performance</span><span class="badge">Numerical check</span></div>
+<h3 id="mixed-title">PW+AO mixed-basis forces</h3>
+<p class="metric">1.38 × 10⁻⁷ Ha/Bohr</p><p class="caption">H₂O analytic force vs finite difference</p>
+<p class="question">Can localized orbitals recover accuracy lost at lower plane-wave cutoffs while preserving consistent forces?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>PseudoDojo PBE H₂O and MgO; compare lower-cutoff plane waves, mixed PW+AO, and the internal 80 Ry PW reference.</dd><dt>Method</dt><dd>Compare energies and forces and differentiate the total energy numerically to test the analytic force with its Pulay term.</dd><dt>Result</dt><dd>For MgO, 40 Ry plus 18 AOs matched the 80 Ry PW force to 3.6 × 10⁻⁷ Ha/Bohr. The H₂O analytic force agreed with finite differences to 1.38 × 10⁻⁷ Ha/Bohr.</dd><dt>What this does not show</dt><dd>An internal basis comparison, not timing at matched accuracy or independent validation against another code.</dd></dl>
+</details>
+<div class="links"><a href="mixed-basis-verification-visualizer.html" aria-label="Open interactive report: PW+AO mixed-basis forces">Interactive report</a><a href="https://github.com/chaeeundad/baandi/pull/60" aria-label="View evidence: PW+AO mixed-basis forces">Evidence</a></div>
+</article>
+<article class="entry" id="embedding" data-topic="Solvent &amp; embedding" aria-labelledby="embedding-title">
+<div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge">Numerical check</span></div>
+<h3 id="embedding-title">Electrostatic QM/MM &amp; grid embedding</h3>
+<p class="metric">6.33 × 10⁻⁷ Ha/Bohr</p><p class="caption">DFT-CES(2) QM force error in the grid fixture</p>
+<p class="question">Do embedding forces agree with the derivative of the coupled energy, and does rank count preserve results?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>PseudoDojo PBE H₂O; point and smeared charges, and prescribed 3D MM density and Pauli potential grids.</dd><dt>Method</dt><dd>Compare analytic forces to central finite differences, check the potential gauge and Pauli term, and compare MPI 1 vs 4 ranks.</dd><dt>Result</dt><dd>The grid fixture&#x27;s QM force error was 6.33 × 10⁻⁷ Ha/Bohr; MPI energy difference was 6.64 × 10⁻¹³ Ha.</dd><dt>What this does not show</dt><dd>Prescribed MM grids, not sampled solvent trajectories. No external QM/MM benchmark in this report.</dd></dl>
+</details>
+<div class="links"><a href="qmmm-verification-visualizer.html" aria-label="Open interactive report: Electrostatic QM/MM &amp; grid embedding">Interactive report</a><a href="https://github.com/chaeeundad/baandi/blob/main/tests/reference/embedding/validation.json" aria-label="View evidence: Electrostatic QM/MM &amp; grid embedding">Evidence</a></div>
+</article>
+<article class="entry" id="gcdft" data-topic="Solvent &amp; embedding" aria-labelledby="gcdft-title">
+<div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge">Numerical check</span></div>
+<h3 id="gcdft-title">Implicit solvation and fixed-potential DFT</h3>
+<p class="metric">1.38 × 10⁻⁹ e</p><p class="caption">Maxwell-relation residual at fixed potential</p>
+<p class="question">Are implicit-solvent forces consistent with the energy, and is grand-potential response consistent with changing electron number?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>H₂O implicit solvation (VASPsol and SCCS cavity explorer) and O₂ fixed chemical potential in linearized Poisson–Boltzmann solvent.</dd><dt>Method</dt><dd>Run full-SCF force finite differences and compare the grand-potential derivative with minus the electron number across a chemical-potential sweep.</dd><dt>Result</dt><dd>Solvation force difference: 2.79 × 10⁻⁸ Ha/Bohr. Fixed-potential Maxwell-relation residual: 1.38 × 10⁻⁹ e.</dd><dt>What this does not show</dt><dd>The checks support internal variational consistency. They do not establish agreement with experiment or another solver.</dd></dl>
+</details>
+<div class="links"><a href="solvation-gcdft-visualizer.html" aria-label="Open interactive report: Implicit solvation and fixed-potential DFT">Interactive report</a><a href="https://github.com/chaeeundad/baandi/blob/main/docs/research/extensible-dft/gate4-gcdft-report.md" aria-label="View evidence: Implicit solvation and fixed-potential DFT">Evidence</a></div>
+</article>
+<article class="entry" id="dftu" data-topic="Electronic response" aria-labelledby="dftu-title">
+<div class="tags"><span class="topic-label">Electronic response</span><span class="badge">Regression</span></div>
+<h3 id="dftu-title">Dudarev DFT+U</h3>
+<p class="metric">U = 0</p><p class="caption">Bitwise agreement with the no-Hubbard path in the synthetic fixture</p>
+<p class="question">Does the correction recover the unmodified solver at zero U and behave consistently under tested spin and occupation conditions?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Synthetic Gaussian-ion fixtures and dev08 NiO AFM-II using PBE+U, U = 6 eV on Ni 3d, 1 vs 4 MPI ranks.</dd><dt>Method</dt><dd>Test the U = 0 limit, finite differences, and the converged density and site moments in the real NiO regression.</dd><dt>Result</dt><dd>The U = 0 fixture was bit-identical. The NiO np1/np4 run was recorded as a regression; its comparison rows have no pre-registered tolerance.</dd><dt>What this does not show</dt><dd>No QE comparison or DFT+U force validation in this report. One synthetic gate passes only after Richardson extrapolation.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/dftu-1-pr59.html" aria-label="Open interactive report: Dudarev DFT+U">Interactive report</a><a href="visual-validation/dftu-1-pr59.json" aria-label="View evidence: Dudarev DFT+U">Evidence</a></div>
+</article>
+<article class="entry" id="rpa2" data-topic="Electronic response" aria-labelledby="rpa2-title">
+<div class="tags"><span class="topic-label">Electronic response</span><span class="badge caution">Matched check + retained failure</span></div>
+<h3 id="rpa2-title">Dielectric response across codes</h3>
+<p class="metric">0.518%</p><p class="caption">AlN difference under the unmatched default convention</p>
+<p class="question">Does macroscopic dielectric response match independent implementations when conventions are aligned?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Si, C, LiF, AlN on documented meshes; Yambo 5.3.0 and ABINIT 10.8.3 on dev08.</dd><dt>Method</dt><dd>Compare diagonal static RPA dielectric components with and without local fields, matching each oracle&#x27;s treatment of the Gamma velocity term.</dd><dt>Result</dt><dd>Matched comparisons passed the 0.5% gate. The unmatched default BAANDI–Yambo AlN comparison was 0.518% and remains recorded as a fail.</dd><dt>What this does not show</dt><dd>This comparison depends on the stated Gamma convention. An ABINIT comparison was unavailable for one Si input.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/rpa-r2-dielectric.html" aria-label="Open interactive report: Dielectric response across codes">Interactive report</a><a href="visual-validation/rpa-r2-dielectric.json" aria-label="View evidence: Dielectric response across codes">Evidence</a></div>
+</article>
+<article class="entry" id="rpa3" data-topic="Electronic response" aria-labelledby="rpa3-title">
+<div class="tags"><span class="topic-label">Electronic response</span><span class="badge">Matched check · finite q</span></div>
+<h3 id="rpa3-title">RPA correlation energy</h3>
+<p class="metric">1 meV/atom</p><p class="caption">Finite-q acceptance threshold across matched cutoffs</p>
+<p class="question">Does the finite-q RPA correlation contribution agree with an independent implementation?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Si, LiF and C with four matched response cutoffs each, ABINIT 10.8.3, dev08.</dd><dt>Method</dt><dd>Match the response sphere and q image; compare the finite-q sum separately and check BAANDI rank independence.</dd><dt>Result</dt><dd>All 12 finite-q comparisons passed. The BAANDI rank check differed by at most 1.02 × 10⁻¹³ Ha.</dd><dt>What this does not show</dt><dd>The q = 0 conventions differ and that term was not gated. The report does not cover cutoff-extrapolation or frequency-grid gates.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/rpa-r3-energy.html" aria-label="Open interactive report: RPA correlation energy">Interactive report</a><a href="visual-validation/rpa-r3-energy.json" aria-label="View evidence: RPA correlation energy">Evidence</a></div>
+</article>
+<article class="entry" id="crpa" data-topic="Electronic response" aria-labelledby="crpa-title">
+<div class="tags"><span class="topic-label">Electronic response</span><span class="badge caution">Exploratory · no gate</span></div>
+<h3 id="crpa-title">SrVO₃ cRPA against RESPACK</h3>
+<p class="metric">3.540 vs 3.410 eV</p><p class="caption">Quick-run screened on-site U</p>
+<p class="question">What differences appear when two quick cRPA workflows target the same t₂g interactions?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>SrVO₃, PseudoDojo PBE, 60 Ry, 4³ k-grid, 60 bands, 4 Ha response cutoff; each code uses its own ground state.</dd><dt>Method</dt><dd>Compare static and bare Kanamori U, U′ and J against RESPACK and expose convention differences.</dd><dt>Result</dt><dd>Screened U was 3.540 eV in BAANDI and 3.410 eV in RESPACK. This is a recorded difference, not a pass.</dd><dt>What this does not show</dt><dd>No pre-registered tolerance. The target subspaces, occupation and q = 0 conventions are not matched.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/crpa-srvo3-pr38.html" aria-label="Open interactive report: SrVO₃ cRPA against RESPACK">Interactive report</a><a href="visual-validation/crpa-srvo3-pr38.json" aria-label="View evidence: SrVO₃ cRPA against RESPACK">Evidence</a></div>
+</article>
+<article class="entry" id="kweight" data-topic="Numerics &amp; performance" aria-labelledby="kweight-title">
+<div class="tags"><span class="topic-label">Numerics &amp; performance</span><span class="badge">Regression</span></div>
+<h3 id="kweight-title">Stable k-point weight normalization</h3>
+<p class="metric">2.2 × 10⁻¹⁶</p><p class="caption">Worst pairwise-sum error across tested meshes and orders</p>
+<p class="question">Can pairwise summation prevent valid reduced meshes from being rejected because of roundoff?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Gamma-centered cubic meshes from 34³ to 55³; full cubic symmetry and time reversal. Run independent checks and real Al/Si probes on dev08.</dd><dt>Method</dt><dd>Compare forward and pairwise summation over 24 orders; retain the normalization tolerance of 1 × 10⁻¹⁴.</dd><dt>Result</dt><dd>Worst observed pairwise error was 2.2 × 10⁻¹⁶. The previously rejected 34³ Al and Si probes passed.</dd><dt>What this does not show</dt><dd>This validates weight checking, not the all-electron accuracy of those runs.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/kweight-pr87.html" aria-label="Open interactive report: Stable k-point weight normalization">Interactive report</a><a href="visual-validation/kweight-pr87.json" aria-label="View evidence: Stable k-point weight normalization">Evidence</a></div>
+</article>
+<article class="entry" id="relax" data-topic="Numerics &amp; performance" aria-labelledby="relax-title">
+<div class="tags"><span class="topic-label">Numerics &amp; performance</span><span class="badge caution">Exploratory · no gate</span></div>
+<h3 id="relax-title">Preconditioned ionic relaxation</h3>
+<p class="metric">8 vs 8</p><p class="caption">MgO median force evaluations in one recorded case</p>
+<p class="question">Can preconditioning reduce the number of force evaluations for relaxation?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>dev08 molecular and solid cases; native warm-start L-BFGS and BFGS, plus a cold-start Python comparator.</dd><dt>Method</dt><dd>Count evaluations to reach the same force thresholds and flag starts that reach different endpoints.</dd><dt>Result</dt><dd>Performance depended on the case. One MgO case reached the final force threshold in eight evaluations with either native optimizer.</dd><dt>What this does not show</dt><dd>Counts are not wall time. Some cases have few starts, and one nearly degenerate case may settle in different minima.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/prelax-precon-lbfgs.html" aria-label="Open interactive report: Preconditioned ionic relaxation">Interactive report</a><a href="visual-validation/prelax-precon-lbfgs.json" aria-label="View evidence: Preconditioned ionic relaxation">Evidence</a></div>
+</article>
+<article class="entry" id="solvfd" data-topic="Solvent &amp; embedding" aria-labelledby="solvfd-title">
+<div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge">Regression</span></div>
+<h3 id="solvfd-title">Solvation split-energy derivative</h3>
+<p class="metric">1.09 × 10⁻¹¹ Ha</p><p class="caption">Largest displayed absolute derivative error, rounded</p>
+<p class="question">Does the variational solvation operator match numerical derivatives of the same split-energy calculation?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>Synthetic fields for VASPsol, SCCS log/linear, cavitation and limit cases on dev08.</dd><dt>Method</dt><dd>Use a central finite-difference ladder with Richardson estimation and assert that the total equals the sum of terms at every sampled perturbation.</dd><dt>Result</dt><dd>The reported gates passed. The largest displayed absolute error was about 1.09 × 10⁻¹¹ Ha.</dd><dt>What this does not show</dt><dd>Synthetic numerical consistency, not a comparison to another code or experimental solvation energies.</dd></dl>
+</details>
+<div class="links"><a href="visual-validation/solvation-fd-pr48.html" aria-label="Open interactive report: Solvation split-energy derivative">Interactive report</a><a href="visual-validation/solvation-fd-pr48.json" aria-label="View evidence: Solvation split-energy derivative">Evidence</a></div>
+</article>
+</div>
+<p class="archive"><a href="visual-validation/">Open the visual validation collection</a> for the original per-check reports and downloadable JSON evidence.</p>
+</section>
+<section class="section" id="library" aria-labelledby="library-title">
+<p class="eyebrow">Report library</p><h2 id="library-title">More ways to explore</h2>
+<div class="grid">
+<article class="entry"><h3>Extensible DFT program</h3><p>Read the cross-track verification summary for mixed basis, solvent, fixed-potential DFT and QM/MM, including what is covered by Lean proofs.</p><a href="extensible-dft-report.html">Open program report</a></article>
+<article class="entry"><h3>Development report archive</h3><p>The 30 November 2026 report links 13 detailed notes on implementation and verification, including ACWF, USPP/PAW, response and solvation.</p><a href="dev-report-2026-11-30.html">Open development report</a></article>
+<article class="entry"><h3>Project dashboard</h3><p>Browse milestones, issues, tests and agent work records. Dashboard status and scientific validation are reported separately.</p><a href="dashboard.html">Open dashboard</a></article>
+<article class="entry"><h3>Verification report template</h3><p>Load a compatible local JSON report in your browser. Use this for new checks without embedding calculation data into an index.</p><a href="visual-validation-template.html">Open empty template</a></article>
+</div>
+<div class="guide"><p><strong>Reading a result:</strong> A Lean proof covers its stated mathematical assumptions. A finite-difference test checks numerical behavior at sampled points. Neither alone establishes agreement with an independent code or with experiment.</p></div>
+</section>
+</main>
+<footer><div class="wrap">BAANDI evidence archive · <a href="https://github.com/chaeeundad/baandi">Source repository</a> · <a href="https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md">Milestone snapshot</a></div></footer>
 <script>
 (() => {
-  const btns = document.querySelectorAll(".pill-btn");
-  const items = document.querySelectorAll("[data-cat]");
-  const repHdr = document.getElementById("reportsHdr");
-  btns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      btns.forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      const f = btn.dataset.filter;
-      items.forEach(el => {
-        const show = (f === "all") || (el.dataset.cat === f);
-        el.classList.toggle("hidden", !show);
-      });
-      repHdr.style.display = (f === "viz") ? "none" : "flex";
-    });
-  });
+  const filters = document.getElementById('filters');
+  const query = document.getElementById('query');
+  const topic = document.getElementById('topic');
+  const cards = [...document.querySelectorAll('#entries .entry')];
+  const normalize = (value) => value.normalize('NFKC').toLowerCase();
+  const searchable = new Map(cards.map(card => [card, normalize(card.textContent)]));
+  function update() {
+    const terms = normalize(query.value.trim()).split(/\s+/).filter(Boolean);
+    let n = 0;
+    for (const card of cards) {
+      card.hidden = (topic.value !== '' && card.dataset.topic !== topic.value)
+        || !terms.every(term => searchable.get(card).includes(term));
+      if (!card.hidden) n++;
+    }
+    document.getElementById('count').textContent = n + ' of ' + cards.length + ' studies';
+    document.getElementById('empty').hidden = n > 0;
+  }
+  function revealLinkedStudy() {
+    const card = cards.find(item => '#' + item.id === location.hash);
+    if (!card) return;
+    if (card.hidden) {
+      query.value = '';
+      topic.value = '';
+      update();
+    }
+    card.querySelector('details').open = true;
+    requestAnimationFrame(() => card.scrollIntoView());
+  }
+  query.addEventListener('input', update);
+  topic.addEventListener('change', update);
+  filters.addEventListener('submit', event => { event.preventDefault(); update(); });
+  window.addEventListener('hashchange', revealLinkedStudy);
+  filters.hidden = false;
+  update();
+  revealLinkedStudy();
 })();
 </script>
 </body>

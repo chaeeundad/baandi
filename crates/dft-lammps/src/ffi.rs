@@ -441,15 +441,33 @@ impl LammpsSession {
 
     /// Register `fix external pf/callback` handler, execute `run <steps> pre <pre> post <post>`,
     /// and clear the callback before returning.
-    ///
-    /// Setting `pre = false, post = false` across consecutive sampling chunks advances a single
-    /// continuous Verlet trajectory without re-invoking `FixExternal::setup()`, while allowing
-    /// the caller to read frame-tallied `pe` (including `fix_modify <fix_id> energy yes`)
-    /// immediately after each eligible production timestep finishes.
     pub fn run_with_external_callback_options<F>(
         &mut self,
         fix_id: &str,
         steps: u64,
+        pre: bool,
+        post: bool,
+        callback: F,
+    ) -> Result<(), LammpsError>
+    where
+        F: FnMut(StepCallbackView<'_>) -> f64,
+    {
+        self.run_with_external_callback_window(fix_id, steps, None, pre, post, callback)
+    }
+
+    /// Register `fix external pf/callback` handler, execute
+    /// `run <steps> [start <S> stop <E>] pre <pre> post <post>`, and clear the callback before
+    /// returning.
+    ///
+    /// Passing a shared `start_stop = Some((prod_start, prod_end))` across consecutive sampling
+    /// chunks preserves LAMMPS's ramp-fraction `(ntimestep - start) / (stop - start)` for ramped
+    /// fixes (e.g., `fix nvt temp T0 T1`, `fix npt`, `fix deform`) so MD trajectories are
+    /// bit-for-bit invariant to `sample_interval`.
+    pub fn run_with_external_callback_window<F>(
+        &mut self,
+        fix_id: &str,
+        steps: u64,
+        start_stop: Option<(i64, i64)>,
         pre: bool,
         post: bool,
         mut callback: F,
@@ -637,10 +655,12 @@ impl LammpsSession {
         }
         let pre_str = if pre { "yes" } else { "no" };
         let post_str = if post { "yes" } else { "no" };
-        let run_cmd = if pre && post {
-            format!("run {steps}")
-        } else {
-            format!("run {steps} pre {pre_str} post {post_str}")
+        let run_cmd = match start_stop {
+            Some((start, stop)) => {
+                format!("run {steps} start {start} stop {stop} pre {pre_str} post {post_str}")
+            }
+            None if pre && post => format!("run {steps}"),
+            None => format!("run {steps} pre {pre_str} post {post_str}"),
         };
         let run_res = self.command(&run_cmd);
         // SAFETY: Always clear the callback before `state` drops off the stack.

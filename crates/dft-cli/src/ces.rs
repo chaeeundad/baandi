@@ -565,6 +565,8 @@ fn run_lammps_md_step(
     // completion so LAMMPS tallies `pe(t)` (including `fix_external_set_energy_global`) before
     // Rust reads `pe(t)` for that exact frame.
     let prod_start_step = session.get_thermo("step")?.round() as i64;
+    let prod_end_step = prod_start_step + (lmp_cfg.average_steps as i64);
+    let prod_window = Some((prod_start_step, prod_end_step));
     let sample_every = lmp_cfg.sample_interval;
     let num_chunks = lmp_cfg.average_steps / sample_every;
     let remainder = lmp_cfg.average_steps % sample_every;
@@ -578,9 +580,10 @@ fn run_lammps_md_step(
         let use_pre = chunk_idx == 0;
         let mut frame_sampled_u_ha: Option<(i64, f64)> = None;
 
-        session.run_with_external_callback_options(
+        session.run_with_external_callback_window(
             &lmp_cfg.fix_id,
             sample_every,
+            prod_window,
             use_pre,
             false,
             |mut view| {
@@ -622,9 +625,10 @@ fn run_lammps_md_step(
     }
 
     if remainder > 0 {
-        session.run_with_external_callback_options(
+        session.run_with_external_callback_window(
             &lmp_cfg.fix_id,
             remainder,
+            prod_window,
             num_chunks == 0,
             false,
             |mut view| {

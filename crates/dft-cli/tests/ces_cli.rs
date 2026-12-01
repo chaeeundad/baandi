@@ -862,6 +862,13 @@ const char *lammps_command(void *handle, const char *cmd) {{
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
         int pre_no = (strstr(cmd, "pre no") != NULL);
+        if (steps > 0) {{
+            FILE *fp = fopen("{trace_escaped}", "a");
+            if (fp) {{
+                fprintf(fp, "cmd %s\n", cmd);
+                fclose(fp);
+            }}
+        }}
         if (!pre_no) {{
             /* Real LAMMPS FixExternal::setup() invokes callback at current step before advancing */
             invoke_and_tally(m, "setup");
@@ -991,12 +998,18 @@ density_tol = 1e-3"#,
         "must sample completed production timesteps [102, 104], not setup-shifted [101, 103]"
     );
 
-    // Parse mock trace to obtain the exact coupling energies at steps 102 and 104 and verify setup force.
+    // Parse mock trace to obtain the exact coupling energies at steps 102 and 104, verify setup
+    // force, and assert every production chunk passes the shared `start 100 stop 104` window.
     let trace_text = fs::read_to_string(&trace_ok).unwrap();
     let mut setup_seen_at_100 = false;
+    let mut prod_run_cmds = Vec::<String>::new();
     let mut ext_by_step = std::collections::BTreeMap::<i64, f64>::new();
     let mut pe_by_step = std::collections::BTreeMap::<i64, f64>::new();
     for line in trace_text.lines() {
+        if let Some(cmd_rest) = line.strip_prefix("cmd ") {
+            prod_run_cmds.push(cmd_rest.to_owned());
+            continue;
+        }
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.len() == 6 {
             let phase = parts[0];
@@ -1016,6 +1029,14 @@ density_tol = 1e-3"#,
     assert!(
         setup_seen_at_100,
         "setup callback at step 100 must still apply physical forces"
+    );
+    assert_eq!(
+        prod_run_cmds,
+        vec![
+            "run 2 start 100 stop 104 pre yes post no".to_owned(),
+            "run 2 start 100 stop 104 pre no post no".to_owned(),
+        ],
+        "production chunks must share `start 100 stop 104` so ramped fixes stay interval-invariant"
     );
 
     const KCAL_TO_HA: f64 = 1.0 / 627.5094740631;

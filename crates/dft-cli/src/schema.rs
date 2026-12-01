@@ -655,6 +655,8 @@ pub const ONE_OF: &[(&str, &[&str])] = &[
     ("system", &["lattice_vectors", "lattice_vectors_with_units"]),
     ("system.atoms[]", &["fractional", "cartesian"]),
     ("basis", &["ecutwfc_ry", "cutoff"]),
+    ("hubbard.site[]", &["shell", "l"]),
+    ("hubbard.site[]", &["u_ev", "u_ha"]),
     ("embedding.mm_charges[]", &["fractional", "cartesian_bohr"]),
 ];
 
@@ -784,6 +786,9 @@ pub fn annotations() -> Vec<Key> {
         k("spin.axis_cartesian", "dimensionless", "Spin quantization axis as a Cartesian direction.").excl(&["spin.axis"]).d(json!([0.0, 0.0, 1.0])),
         k("spin.initial_moment_seed", "mu_B", "Initial moment of the start polarization (start value only, not a constraint).")
             .rule("absent: the engine's start polarization; [structure] magmom values set their sum"),
+        k("spin.starting_magnetization", "-", "Initial polarization fractions by pseudopotential species label, not moment constraints.")
+            .req(&["spin.mode"]).note("requires spin.mode = \"collinear\""),
+        k("spin.starting_magnetization.*", "dimensionless", "Site-resolved starting polarization fraction in [-1, 1]."),
         // [occupations]
         k("occupations", "-", "Occupations: fixed (insulators) or Fermi-Dirac smearing (metals)."),
         k("occupations.mode", "-", "Occupation scheme.").allowed(&["fixed", "fermi_dirac"]),
@@ -987,6 +992,44 @@ pub fn annotations() -> Vec<Key> {
         k("dispersion.rs8", "dimensionless", "Zero-damping rs8 (d3zero).").rule("the library's parameters for the functional"),
         k("dispersion.alpha6", "dimensionless", "Zero-damping exponent alpha6.").d(14.0),
         k("dispersion.library", "path", "simple-dftd3 shared library.").rule("BAANDI_DFTD3_LIB, else the platform default name"),
+        // [hubbard] (Dudarev DFT+U, ADR 0066)
+        k("hubbard", "-", "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.")
+            .excl(&["mixed_basis"]),
+        k("hubbard.form", "-", "DFT+U functional.").allowed(&["dudarev"]).d("dudarev"),
+        k("hubbard.projector", "-", "Projector representation.").allowed(&["ortho-atomic", "atomic"]).d("ortho-atomic"),
+        k("hubbard.mixing", "-", "Mix occupations jointly with density or use lagged mixing for A/B comparison.")
+            .allowed(&["joint", "lagged"]).d("joint"),
+        k("hubbard.site", "-", "One or more Hubbard shell declarations per input.")
+            .rule("required with [hubbard]"),
+        k("hubbard.site[].species", "-", "Pseudopotential species label of the correlated sites."),
+        k("hubbard.site[].shell", "-", "UPF PP_CHI label such as 3D; give exactly one of shell or l.")
+            .rule("required unless l is given"),
+        k("hubbard.site[].l", "dimensionless", "Angular momentum channel from 0 to 3; give exactly one of shell or l.")
+            .rule("required unless shell is given"),
+        k("hubbard.site[].channel", "-", "UPF PP_CHI label to disambiguate l when needed.")
+            .req(&["hubbard.site[].l"]).rule("absent: resolve the unique channel"),
+        k("hubbard.site[].u_ev", "eV", "Hubbard U; give exactly one of u_ev or u_ha.")
+            .rule("required unless u_ha is given"),
+        k("hubbard.site[].u_ha", "Ha", "Hubbard U; give exactly one of u_ev or u_ha.")
+            .rule("required unless u_ev is given"),
+        k("hubbard.site[].j_ev", "eV", "Hubbard J in U_eff = U - J; at most one J key.")
+            .excl(&["hubbard.site[].j_ha"]).rule("0 if neither J key is given"),
+        k("hubbard.site[].j_ha", "Ha", "Hubbard J in U_eff = U - J; at most one J key.")
+            .excl(&["hubbard.site[].j_ev"]).rule("0 if neither J key is given"),
+        k("hubbard.site[].u_source", "-", "Reserved cRPA handoff; rejected by DFTU-1.")
+            .rule("absent: give u_ev or u_ha"),
+        // [mixed_basis] (Track A PW+AO, ADR 0065)
+        k("mixed_basis", "-", "Opt-in PW + AO mixed-basis solver; absent = pure plane waves."),
+        k("mixed_basis.ecutaug_ry", "Ry", "Augmentation cutoff of the AO enrichment; must exceed basis.ecutwfc_ry."),
+        k("mixed_basis.enrichment", "-", "AO enrichment functions.").allowed(&["pswfc", "pswfc_radial_deriv", "contracted_gaussian"]).d("pswfc"),
+        k("mixed_basis.overlap_threshold", "dimensionless", "Overlap eigenvalue threshold for truncating near-dependent functions.").d(1e-10),
+        k("mixed_basis.truncation_force_policy", "-", "Forces when the overlap is truncated.").allowed(&["fail_closed", "exact_daleckii_krein"]).d("fail_closed"),
+        k("mixed_basis.dense_solver_max_dim", "count", "Largest mixed-basis dimension solved densely.").d(768),
+        k("mixed_basis.species", "-", "Species labels that receive AO enrichment.").rule("absent: every species"),
+        k("mixed_basis.gaussian_shells", "-", "Analytic Gaussian shells; only with enrichment = \"contracted_gaussian\".").rule("absent"),
+        k("mixed_basis.gaussian_shells[].species", "-", "Species label of the shell."),
+        k("mixed_basis.gaussian_shells[].l", "-", "Angular momentum of the shell."),
+        k("mixed_basis.gaussian_shells[].alpha_bohr_inv2", "Bohr^-2", "Gaussian exponent."),
         // [solvation]
         k("solvation", "-", "Implicit continuum solvation (generalized Poisson / linearized Poisson-Boltzmann)."),
         k("solvation.model", "-", "Cavity model.").allowed(&["vaspsol", "sccs"]).d("vaspsol"),
@@ -1055,6 +1098,22 @@ pub fn annotations() -> Vec<Key> {
 }
 
 /// Switch keys of `[performance]` and `[profile]` from the registry.
+/// Registry switches whose default depends on the MKL build feature:
+/// (environment name, pure-build default, MKL-build default). The test
+/// `build_dependent_switch_defaults_match_the_registry` checks the entry of
+/// the current build against `dft_numerics::switches`.
+pub const BUILD_DEPENDENT_SWITCH_DEFAULTS: &[(&str, &str, &str)] = &[
+    ("BAANDI_PURE_GEMM", "packed", "nano"),
+    ("BAANDI_PAIR_FFT", "grid", "pruned"),
+];
+
+fn build_dependent_default(name: &str) -> Option<(&'static str, &'static str)> {
+    BUILD_DEPENDENT_SWITCH_DEFAULTS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, p, m)| (*p, *m))
+}
+
 pub fn switch_keys() -> Vec<(String, Key)> {
     use dft_numerics::switches::{TABLE, Table, input_key, table_of};
     TABLE
@@ -1073,7 +1132,17 @@ pub fn switch_keys() -> Vec<(String, Key)> {
                     s.meaning, s.name, s.allowed
                 ),
             );
-            key.default = Some(Value::from(s.default));
+            match build_dependent_default(s.name) {
+                // Build-dependent defaults are written as a rule naming both
+                // builds, so the generated reference does not depend on the
+                // features of the build that generates it (dev08 gate of #67).
+                Some((pure, mkl)) => {
+                    key.default_rule = Some(format!(
+                        "`\"{pure}\"` in pure builds, `\"{mkl}\"` in MKL builds"
+                    ));
+                }
+                None => key.default = Some(Value::from(s.default)),
+            }
             key.origin = Origin::Switch;
             Some((table.to_owned(), key))
         })
@@ -1212,6 +1281,10 @@ pub fn entries() -> Result<Vec<Entry>, String> {
     if let Some(e) = out.iter_mut().find(|e| e.key.path == "system.lattice_unit") {
         e.required = false;
     }
+    // Deserialization supplies an empty vector, but validation requires a shell.
+    if let Some(e) = out.iter_mut().find(|e| e.key.path == "hubbard.site") {
+        e.required = true;
+    }
     out.sort_by(|a, b| a.key.path.cmp(&b.key.path));
     Ok(out)
 }
@@ -1285,6 +1358,10 @@ fn leaf_schema(entry: &Entry, traced: &BTreeMap<String, Node>) -> Value {
         "crpa.ecut_bare_ha" => {
             json!({"anyOf": [{"enum": ["density", "same"]}, {"type": "number"}]})
         }
+        "spin.starting_magnetization.*" => {
+            json!({"type": "number", "minimum": -1, "maximum": 1})
+        }
+        "hubbard.site[].l" => json!({"type": "integer", "minimum": 0, "maximum": 3}),
         "system.provenance.*" | "structure.provenance.*" => json!({"$ref": "#/$defs/plain_value"}),
         "structure.lattice" => json!({"type": "array", "minItems": 3, "maxItems": 3,
             "items": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"anyOf": [{"type": "number"}, {"type": "string"}]}}}),
@@ -1430,7 +1507,7 @@ fn object_schema(
             dependent.insert(name.to_owned(), json!(same));
         }
     }
-    if let Some((_, names)) = ONE_OF.iter().find(|(p, _)| *p == parent) {
+    for (_, names) in ONE_OF.iter().filter(|(p, _)| *p == parent) {
         all_of.push(
             json!({"oneOf": names.iter().map(|n| json!({"required": [n]})).collect::<Vec<_>>()}),
         );
@@ -1481,6 +1558,9 @@ fn node_schema(entry: &Entry, entries: &[Entry], traced: &BTreeMap<String, Node>
         }
         _ => return leaf_schema(entry, traced),
     };
+    if path == "hubbard.site" {
+        schema["minItems"] = json!(1);
+    }
     schema["description"] = Value::from(entry.key.meaning.clone());
     schema["x-baandi"] = annotation_json(entry);
     schema

@@ -254,6 +254,11 @@ pub(super) async fn run_inner<K: Collective>(
     owned_comm: Option<crate::parallel::SharedComm>,
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
+    if input.options.hubbard.is_some() || input.options.starting_magnetization.is_some() {
+        return Err(ScfError::InvalidInput(
+            "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the real-Gamma scalar driver rejects them",
+        ));
+    }
     let start = Instant::now();
     use super::ladder::{FRACTION, MAX_COARSE_MAPS, THRESHOLD_RATIO};
     let ladder = dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_LADDER);
@@ -1120,7 +1125,13 @@ async fn run_stage<K: Collective>(
             variational_hartree_ha: vh,
             variational_xc_ha: vx,
         });
+        map_report.near_gap[0] = super::stall::near_gap(
+            occupied,
+            ethr,
+            std::iter::once((step.solve.eigenvalues.as_slice(), step.residuals.as_slice())),
+        );
         map_diagnostics.push(super::stall::MapDiagnostic {
+            near_gap: map_report.near_gap,
             iteration,
             channel_gap_ha: [
                 (occupied > 0 && occupied < bands).then(|| {
@@ -1319,6 +1330,7 @@ async fn run_stage<K: Collective>(
                 ewald_breakdown: state.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

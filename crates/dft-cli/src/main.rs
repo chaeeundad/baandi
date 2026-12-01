@@ -907,7 +907,7 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
                 if report.converged {
                     (0, None)
                 } else {
-                    fail(3, "NOT CONVERGED: iteration budget exhausted".into())
+                    fail(3, "NOT CONVERGED: see the SCF stop reason above".into())
                 }
             }
             Err(e) => {

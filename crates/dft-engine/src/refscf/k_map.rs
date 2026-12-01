@@ -420,6 +420,7 @@ pub(super) fn evaluate<K: Collective>(
             // `complete_audit` fills every slot before delivery.
             let energy = EnergyAudit {
                 xc_floor: None,
+                hubbard: None,
                 nlcc: None,
                 solvation: None,
                 embedding: None,
@@ -508,6 +509,7 @@ pub(super) fn evaluate<K: Collective>(
         };
     let energy = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc,
         solvation: out_solv.map(|s| s.ledger),
         embedding,

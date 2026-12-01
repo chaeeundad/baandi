@@ -1,0 +1,7 @@
+{
+  "id": "cli-runtime",
+  "category": "cli",
+  "label": "Progress stream, watch and supported checkpoint/restart",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

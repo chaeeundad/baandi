@@ -1,0 +1,7 @@
+{
+  "id": "response-projection",
+  "category": "response",
+  "label": "Localized projections and Wannier90 interchange",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

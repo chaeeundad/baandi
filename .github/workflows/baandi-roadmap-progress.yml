@@ -1,0 +1,50 @@
+name: BAANDI roadmap progress
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Validate roadmap records and preview
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the merged record set
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -I scripts/tests/test_roadmap_progress.py
+          python3 -I scripts/render_roadmap_progress.py --base "$PR_BASE" --output "$RUNNER_TEMP/roadmap-preview" --revision "$(git rev-parse HEAD)"
+          cat "$RUNNER_TEMP/roadmap-preview/ROADMAP-SNAPSHOT.md" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish roadmap from main
+    if: github.repository == 'chaeeundad/baandi' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: baandi-roadmap-publisher
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+      - name: Render and publish the current main snapshot
+        run: |
+          python3 -I scripts/render_roadmap_progress.py --output "$RUNNER_TEMP/roadmap-progress" --revision "$(git rev-parse HEAD)"
+          bash scripts/publish_roadmap_progress.sh "$RUNNER_TEMP/roadmap-progress"
+          cat "$RUNNER_TEMP/roadmap-progress/ROADMAP-SNAPSHOT.md" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,7 @@
+{
+  "id": "cli-io",
+  "category": "cli",
+  "label": "Structure import and standard electronic-structure output formats",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

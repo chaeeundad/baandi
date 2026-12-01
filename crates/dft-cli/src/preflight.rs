@@ -39,6 +39,19 @@ fn fail(key: &str, problem: impl std::fmt::Display, fix: &str) -> ConfigError {
         "{key}: {problem}; cannot safely prepare the requested calculation; {fix}"
     ))
 }
+/// Named SCF blocker for an augmented dataset (USPP-S1, ADR 0067): the reader
+/// accepts USPP/PAW for inspection; SCF arrives in stage S2 (USPP) / S3 (PAW).
+pub fn augmented_scf_blocker(class: dft_upf::PseudopotentialClass) -> String {
+    let stage = match class {
+        dft_upf::PseudopotentialClass::Paw => "S3",
+        _ => "S2",
+    };
+    format!(
+        "{} pseudopotential read by the USPP-S1 reader; SCF with {} is not supported until stage {stage} (ADR 0067)",
+        class.name(),
+        class.name()
+    )
+}
 fn chemical(s: &str) -> bool {
     "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og".split_whitespace().any(|x| x == s)
 }
@@ -97,6 +110,70 @@ pub fn embedding_check(config: &Config) -> Result<(), ConfigError> {
             "embedding",
             "[embedding] is only supported on the production reference SCF path and cannot run with the strict_oracle driver (ADR 0064)",
             "unset BAANDI_REFERENCE_STRICT or remove [embedding]",
+        ));
+    }
+    Ok(())
+}
+
+/// Track A PW + AO mixed-basis solver validation (ADR 0065).
+pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
+    let Some(mb) = &config.mixed_basis else {
+        return Ok(());
+    };
+    mb.validate(config.basis.ecutwfc_ry)
+        .map_err(|e| fail("mixed_basis", e, "correct the [mixed_basis] table"))?;
+    if config.solvation.is_some() {
+        return Err(fail(
+            "mixed_basis",
+            "[mixed_basis] cannot be combined with [solvation] in Phase 1 (ADR 0065)",
+            "remove either [mixed_basis] or [solvation]",
+        ));
+    }
+    if config.embedding.is_some() {
+        return Err(fail(
+            "mixed_basis",
+            "[mixed_basis] cannot be combined with [embedding] in Phase 1 (ADR 0065)",
+            "remove either [mixed_basis] or [embedding]",
+        ));
+    }
+    if config
+        .fixed_chemical_potential_ha()
+        .map_err(|e| fail("occupations.chemical_potential", e, "correct [occupations]"))?
+        .is_some()
+    {
+        return Err(fail(
+            "mixed_basis",
+            "[mixed_basis] cannot be combined with grand-canonical fixed chemical potential in Phase 1 (ADR 0065)",
+            "remove either [mixed_basis] or occupations.chemical_potential_ha/ev",
+        ));
+    }
+    if config.symmetry.mode != crate::config::SymmetryMode::Off {
+        return Err(fail(
+            "symmetry.mode",
+            "[mixed_basis] requires symmetry.mode = \"off\" in Phase 1 (ADR 0065)",
+            "set symmetry.mode = \"off\" (or remove [symmetry])",
+        ));
+    }
+    if config.wants_stress() {
+        return Err(fail(
+            "output.stress",
+            "mixed_basis analytic stress is unavailable in Phase 1 (ADR 0065)",
+            "disable output.stress and variable-cell relaxation",
+        ));
+    }
+    if crate::driver_select::requested(config).driver == crate::driver_select::Driver::StrictOracle
+    {
+        return Err(fail(
+            "mixed_basis",
+            "[mixed_basis] is only supported on the production reference SCF path and cannot run with the strict_oracle driver (ADR 0065)",
+            "unset BAANDI_REFERENCE_STRICT or remove [mixed_basis]",
+        ));
+    }
+    if config.collinear() {
+        return Err(fail(
+            "spin.mode",
+            "[mixed_basis] does not support collinear spin-polarized calculations in Phase 1 (ADR 0065)",
+            "use spin.mode = \"unpolarized\" (or remove [spin])",
         ));
     }
     Ok(())
@@ -391,6 +468,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     drop(span);
     solvation_check(config)?;
     embedding_check(config)?;
+    mixed_basis_check(config)?;
     grand_canonical_check(config)?;
     config.validate()?;
     if config.system.atoms.is_empty() {
@@ -470,11 +548,28 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         let path = parent.join(path);
         let span = profile.map(|p| p.span(IC::InitUpfCalls, IC::InitUpfNanos));
         let p = dft_upf::from_file(&path).map_err(|e| {
-            fail(
-                &key,
-                format!("{}: {e}", path.display()),
-                "supply a readable supported NC UPF file",
-            )
+            // USPP-S1 (ADR 0067): name augmented datasets explicitly. The NC
+            // reader rejects them; SCF stays fail-closed until S2 (USPP) / S3 (PAW).
+            let class = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| dft_upf::pseudopotential_class(&t).ok())
+                .filter(|c| *c != dft_upf::PseudopotentialClass::NormConserving);
+            match class {
+                Some(class) => fail(
+                    &key,
+                    format!(
+                        "{}: {}",
+                        path.display(),
+                        augmented_scf_blocker(class)
+                    ),
+                    "use a norm-conserving UPF for SCF; `inspect-upf --json` reports the USPP/PAW metadata",
+                ),
+                None => fail(
+                    &key,
+                    format!("{}: {e}", path.display()),
+                    "supply a readable supported NC UPF file",
+                ),
+            }
         })?;
         drop(span);
         let identity = config.species_identity.get(label);
@@ -570,6 +665,31 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
                 atomic_counts.insert(label, w.iter().map(|c| 2 * c.l + 1).sum::<usize>());
             }
             _ => atomic_fallback = Some("missing or unsupported PP_PSWFC atomic orbitals"),
+        }
+        if let Some(mb) = &config.mixed_basis
+            && matches!(
+                mb.enrichment.as_deref(),
+                None | Some("pswfc" | "pswfc_radial_deriv")
+            )
+            && mb
+                .species
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|s| s == label))
+        {
+            let has_supported_wfc = p
+                .atomic_wavefunctions()
+                .is_some_and(|w| w.iter().any(|c| c.l <= 3));
+            if !has_supported_wfc {
+                return Err(fail(
+                    "mixed_basis.enrichment",
+                    format!(
+                        "species {label:?} UPF {} has no PP_PSWFC atomic wavefunction channel with l <= 3 required for mixed_basis enrichment {:?}",
+                        path.display(),
+                        mb.enrichment.as_deref().unwrap_or("pswfc"),
+                    ),
+                    "supply a UPF containing PP_PSWFC channels (l <= 3), exclude this species via mixed_basis.species, or use enrichment = \"contracted_gaussian\"",
+                ));
+            }
         }
         elements.insert(label, p.element().trim().to_owned());
         charges.insert(label, p.z_valence());

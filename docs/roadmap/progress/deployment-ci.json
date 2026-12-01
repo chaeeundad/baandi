@@ -1,0 +1,7 @@
+{
+  "id": "deployment-ci",
+  "category": "deployment",
+  "label": "Rust/Python regression and Lean CI",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/89"
+}

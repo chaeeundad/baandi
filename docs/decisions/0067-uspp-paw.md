@@ -1,0 +1,150 @@
+# ADR 0067: Ultrasoft (USPP) and Projector Augmented Wave (PAW) Pseudopotential Architecture (U12)
+
+- **Status**: **Proposed** 2026-11-30 (Issue #82, stage S0 design; no Rust code in this change). Accepted only after owner review of the open questions below and after stages S1–S4 pass their pre-registered internal, Lean 4, and `dev08` QE 7.6 / ABINIT real-run gates.
+- **Scope**: `dft-upf` (native augmented UPF v2 parser, $L \le 6$ radial transforms, Gaunt tables), `dft-basis` (parameterized `ecutrho` density basis and smooth/dense grid descriptors), `dft-solvers` (isolated generalized `H c = eps S c` Davidson seam), `dft-physics` (USPP overlap/augmentation operators, PAW one-centre radial/Lebedev solver, generalized forces & stress), `dft-engine` (dual-grid `StartState`, generalized `refscf` maps, `EnergyAudit.paw`, derivative ledger, `PseudoIdentity`), `dft-cli` (`[basis] ecutrho_ry`, `smooth_fft_grid`, preflight, additive outputs), and `formal/BaandiMath/BaandiMath/UsppPaw.lean` (Lean items `L1`–`L5`).
+- **Relates to**: normative design [`docs/roadmap/uspp-paw-design.md`](../roadmap/uspp-paw-design.md); staged plan [`docs/roadmap/uspp-paw-plan.md`](../roadmap/uspp-paw-plan.md); scope decision U12 (`AGENTS.md`, PR #63); `docs/physics-conventions.md`; `docs/upf-support.md`; ADR 0017 (coupling & CLI-only writers); ADR 0031–0033 (spin, occupations, grid roles & derivative ledger); ADR 0043/0044 (verification); ADR 0047 (single production reference driver); ADR 0050 (symmetry & TR); ADR 0061–0066 (solvation, GC-DFT, cRPA, QM/MM, PW+AO mixed-basis, DFT+U); and `PAW-MEASURE` (Issue #62, PR #79).
+
+## Context
+
+Owner decision U12 (`AGENTS.md`, 2026-11-30) establishes that BAANDI will support all three pseudopotential classes supported by Quantum ESPRESSO: norm-conserving (NC, present), ultrasoft (USPP, Vanderbilt 1990), and projector augmented wave (PAW, Blöchl 1994; Kresse & Joubert 1999). USPP is implemented first (stages S1–S2) to build and validate the shared generalized-eigenproblem and augmentation machinery; PAW adds the one-centre atomic-sphere layer on top (stage S3), followed by full forces and stress (stage S4), feature extensions (stage S5), and speed optimization (stage S6).
+
+A codebase audit on `main` (`d84b637d`) identified six structural boundaries that this ADR resolves without touching pure-NC hot paths:
+
+1. `dft-upf` wraps the vendored `upf = "0.1"` crate, which models only NC fields (`PP_BETA.1..3`) and lacks `PP_AUGMENTATION` and `PP_PAW` structures; `parser.rs` hard-rejects `is_ultrasoft`, `is_paw`, `pseudo_type != "NC"`, and `l > 3`.
+2. `dft-upf::radial` caps `spherical_bessel`, `real_spherical_harmonic`, and `projector_transform*` at `l <= 3`, whereas augmentation charges require $L \le 2 l_{\max}$ (up to $L = 6$ for $f$-projectors) and real-harmonic Gaunt coefficients.
+3. `PlaneWaveBasis::density_basis`, `refstart.rs`, `refscf/*`, `forces.rs`, and `stress.rs` hardcode `ecutrho = 4 * ecutwfc` and a single FFT grid, although `DensityPlan::with_fft` (`refscf/density.rs`), `Metric`, and `Broyden` already distinguish `smooth` vs `dense` G-vectors.
+4. `NonlocalOperator`, `DistributedRealHamiltonian`, and `DistributedComplexHamiltonian` assume immutable $(l,m)$-diagonal $D_{ij}$ and $S = I$, while `KeptHx` assumes fixed $D_{ij}$ between SCF steps.
+5. `ref_davidson` and `ref_davidson_complex` already solve a generalized reduced eigenproblem $H_r c = \theta S_r c$ via bordered Cholesky, but compute $S_r = V^\dagger V$, residuals $H x - \varepsilon x$, and Euclidean norm guards assuming $S = I$.
+6. `dft-physics` has no radial+angular (Lebedev) one-centre Hartree/XC layer, though `xcx`, `lda_pz`, and `pbe_pw92` already operate on flat slices decoupled from 3D `Array3` grids.
+
+## Decision
+
+1. **Typed Pseudopotential Variant & Zero NC Hot-Path Intrusion.**
+   Introduce `PseudopotentialClass::{NormConserving, Ultrasoft, Paw}` in `dft-upf` and store augmented data in `Option<Box<AugmentedData>>` (and PAW radial data in `Option<Box<PawData>>`), with `StartState::uspp_paw: Option<Box<UsppPawState>>` in `dft-engine`. When every species in a run is `NormConserving`, no generalized operator, overlap matrix, smooth/dense transfer, augmentation density, or PAW one-centre code is constructed or dispatched; the existing NC `DistributedRealHamiltonian`, `DistributedComplexHamiltonian`, `ref_davidson::solve`, `ref_davidson_complex::solve`, `KeptHx`, and `EnergyAudit::total_hartree` execute the exact same instructions and remain **bit-identical**.
+   - *Rejected*: adding `if is_uspp` branches inside `NonlocalOperator`, `Distributed*Hamiltonian::apply_block`, or `ref_davidson::solve`. Reason: risks code-gen, cache, and floating-point drift on the NC hot path and violates U12.
+
+2. **Native UPF v2 Augmentation & PAW Reader in `dft-upf` (Stage S1).**
+   Parse `PP_AUGMENTATION` (`PP_Q`, `PP_QIJL.*`, `PP_QIJ.*`, `PP_RINNER`, `PP_QFCOEF`, `q_with_l`, `nqf`, `nqlc`) and `PP_PAW` (`PP_AEWFC.*`, `PP_PSWFC_AE`/`PP_FULL_WFC`, `PP_AE_RHO_ATC`, `PP_PS_RHO_ATC`, `PP_OCCUPATIONS`, `PP_AUGMENT_INTEGRALS`, `core_energy`, shape-function attributes) with a native zero-dependency XML/numeric parser inside `dft-upf`, supporting arbitrary projector counts (`number_of_proj > 3`) and `l <= 3` projectors ($L \le 6$ augmentation). Convert all energies from Ry to Ha once at parse time (`PP_LOCAL`, `PP_DIJ`, `core_energy`, PAW one-centre energy constants); keep lengths in Bohr. Validate integral consistency ($q_{ij} = \int Q_{ij}^{L=0}(r)\,dr$ within tolerance) and PAW AE/PS partial-wave norms. Explicitly reject with named `UpfError::Unsupported` variants: UPF v1, `has_so = true` / `relativistic = "full"`, GIPAW (`has_gipaw = true`, `paw_as_gipaw = true`), unsupported augmentation shape functions, `l > 3` projectors, and non-nominal explicit unit attributes.
+   - *Rejected*: extending or patching the vendored `upf = "0.1"` crate or adding a new external XML/UPF crate. Reason: `upf = "0.1"` hardcodes 3-projector enums and NC-only schemas; adding a new crate requires manifest changes (`Cargo.toml` is frozen) and license/maintenance review under ADR 0003 when BAANDI already has a balanced-markup XML scanner in `dft-upf/src/parser.rs`.
+
+3. **Radial Math Extension up to $L \le 6$ and Real-Harmonic Gaunt Tables.**
+   Extend `dft-upf::radial` with `spherical_bessel_upto` / `spherical_bessel` for $L \le 6$ (using Taylor expansion for small $x$ and downward Miller recurrence when $x < L + 4$, avoiding upward-recurrence loss of precision), real spherical harmonics $Y_{LM}(\hat{\mathbf{q}})$ and gradients $\nabla_{\mathbf{q}} Y_{LM}$ up to $L \le 6$ (reusing the arbitrary-$l$ solid-harmonic polynomial basis of `stress.rs`), and exact real-harmonic Gaunt coefficients $G(l_1 m_1, l_2 m_2; L M) = \int Y_{l_1 m_1} Y_{l_2 m_2} Y_{LM}\,d\Omega$ computed by exact Lebedev/product quadrature of degree $\ge 4 l_{\max}$ and verified against Wigner $3j$ identities to $10^{-14}$.
+   - *Rejected*: reusing the existing `l <= 3` upward Bessel recurrence for $L = 4, 5, 6$. Reason: upward recurrence is numerically unstable for $x < L$ and fails at small $q r$.
+
+4. **Dual Smooth/Dense FFT Grid Policy (`ecutrho >= 4 * ecutwfc`).**
+   Parameterize the density sphere cutoff as `ecutrho_ha = options.density_cutoff_hartree.unwrap_or(4.0 * options.cutoff_hartree)` and expose `[basis] ecutrho_ry` and `[basis] smooth_fft_grid` in `dft-cli`. For NC runs with `ecutrho_ry` omitted, `ecutrho_ha == 4.0 * ecutwfc_ha` and a single FFT grid is used (bit-identical). For USPP/PAW runs where `ecutrho_ha > 4.0 * ecutwfc_ha`, construct two ADR 0033 `GridDescriptor`s:
+   - **Smooth grid** (`cutoff = 4 * ecutwfc_ha`): wavefunction FFTs in $H|\psi\rangle$ and soft valence density $\tilde{n}(\mathbf{r}) = \sum f |\tilde{\psi}(\mathbf{r})|^2 / \Omega$.
+   - **Dense grid** (`cutoff = ecutrho_ha`): augmentation charge $n_{\mathrm{aug}}(\mathbf{G})$, total density $n = \tilde{n} + n_{\mathrm{aug}}$, Hartree, XC, local ionic potential, and $V_{\mathrm{eff}}(\mathbf{r})$.
+   Transfer between smooth and dense grids via exact zero-padded Fourier embedding / truncation (`GridTransfer`, ADR 0033), preserving the $G = 0$ mode and adjointness $\langle P u, v \rangle_d = \langle u, P^\dagger v \rangle_w$. Reuse `DensityPlan::with_fft(ecutrho_ha, 4.0 * ecutwfc_ha, ...)`, which already limits Broyden history and Thomas–Fermi screening to smooth modes and applies simple linear mixing to high-$G$ dense modes. Provide a single-dense-grid test switch (`BAANDI_USPP_SINGLE_GRID=on`, forcing `smooth_grid == dense_grid`) to isolate dual-grid interpolation error in S2 gates.
+   - *Rejected*: permanently forcing all wavefunction FFTs onto the dense `ecutrho` grid (8–12× cutoff). Reason: inflates every $H|\psi\rangle$ FFT cost by $(8/4)^{3/2} \approx 2.8\times$ to $(12/4)^{3/2} \approx 5.2\times$ and memory correspondingly, undermining USPP/PAW's core advantage; single-dense-grid stays only as a diagnostic oracle switch.
+
+5. **Overlap Operator $S$ and Positive-Definiteness Runtime Guard (Lean `L1`).**
+   Define $S(\mathbf{k}) = I + \sum_I \sum_{ij} |\beta_i^I(\mathbf{k})\rangle q_{ij}^I \langle \beta_j^I(\mathbf{k})|$ with real symmetric per-atom $q_{ij}^I = \int Q_{ij}^{I,L=0}(r)\,dr$ (stored as an `nc × nc` symmetric block per atom in the packed projector basis). $S(\mathbf{k})$ is Hermitian positive definite on the finite PW basis iff the small projected Gram overlap matrix $M_S(\mathbf{k}) = I_M + G_B(\mathbf{k})^{1/2} Q G_B(\mathbf{k})^{1/2} \succ 0$ (equivalently $I_r + \Sigma^{1/2} U^\dagger Q U \Sigma^{1/2} \succ 0$ on the positive-eigenvalue subspace of $G_B(\mathbf{k}) = P(\mathbf{k})^\dagger P(\mathbf{k}) = U \Sigma U^\dagger$, with $\lambda_{\min}(S(\mathbf{k})) = \min(1, \lambda_{\min}(M_S(\mathbf{k})))$; Lean item `L1`). At setup for every $\mathbf{k}$-point (or whenever $\mathbf{k}$-basis is built), run an explicit SPD check on $S(\mathbf{k})$ via $M_S(\mathbf{k})$ (cost $O(N_{\mathrm{pw}} N_{\mathrm{proj}}^2)$ once per geometry) and fail closed with `ScfError::NonPositiveOverlap { k_index, min_eigenvalue }` if $\lambda_{\min}(S) \le \tau_S = 10^{-8}$.
+   - *Rejected*: skipping the SPD check and letting Cholesky fail mid-Davidson. Reason: a non-SPD overlap from an under-converged cutoff or defective UPF would otherwise surface as an opaque subspace-repair error rather than an actionable preflight/setup failure.
+
+6. **Generalized Eigenproblem $H c = \varepsilon S c$ in Dedicated Davidson Entry Points (Lean `L2`).**
+   Add `DistributedGeneralizedRealOperator` and `DistributedGeneralizedComplexOperator` in `dft-solvers` exposing `apply_h_and_s_block` (sharing the single projector GEMM $P^\dagger X$ between $V_{\mathrm{nl}} X$ and $S X$, with zero extra FFTs) and `apply_s_block`, paired with dedicated generalized entry points in `ref_davidson` and `ref_davidson_complex`. Keep existing NC traits and entry points completely untouched. Adapt the solver's existing generalized reduced-problem infrastructure (`lean::extend_factor` / `ComplexOverlapFactor`) to the $S$-metric: $S_r = V^\dagger (S V)$, residuals $r_b = H x_b - \varepsilon_b S x_b$, preconditioner denominator $h_{\mathrm{diag}} - \varepsilon_b s_{\mathrm{diag}}$, `reset_norm_guard` using $\langle x_b | S | x_b \rangle$, and `repair` whitening $S Q = (S V) T^\dagger$ with $C_{\mathrm{new}} = (S Q)^\dagger X$ and $S$-metric DGKS/MGS. Disable `REFSCF_RMM` and `KeptHx` on USPP/PAW in stages S2–S4 (fail closed for RMM; bypass `KeptHx` and report `disabled: uspp_paw`), deferring generalized RMM and $\Delta D_{\mathrm{eff}}$-aware `KeptHx` to S6.
+   - *Rejected*: dense Cholesky whitening of $S$ in the full $N_{\mathrm{pw}}$ space, or mutating the NC `ref_davidson::solve` loop with `Option<S>`. Reason: full $N_{\mathrm{pw}} \times N_{\mathrm{pw}}$ whitening is $O(N_{\mathrm{pw}}^3)$ (intractable), and `Option<S>` inside NC loops violates bit-identity.
+
+7. **USPP Augmented Density, `becsum`, Effective $D_{ij}^{\mathrm{eff}}$, and Energy Accounting (Stage S2, Lean `L3`).**
+   Accumulate the per-atom, per-spin augmentation occupancy matrix $\rho_{ij}^{I,s} = \sum_{\mathbf{k},n} w_{\mathbf{k}} f_{n\mathbf{k}s} \langle \psi_{n\mathbf{k}s} | \beta_i^I \rangle \langle \beta_j^I | \psi_{n\mathbf{k}s} \rangle$ in fixed band and global $\mathbf{k}$-index order (identical to ADR 0066 §4.2 determinism), summing across $\mathbf{k}$-pools via ascending-rank tree sum. Assemble $n_{\mathrm{aug}}(\mathbf{G})$ on the dense sphere using exact $Q_{ij}^{I,L}(|\mathbf{G}|) Y_{LM}(\hat{\mathbf{G}})$ and Gaunt coefficients, add to Fourier-embedded $\tilde{n}(\mathbf{G})$, and transform to real space on the dense grid. Update the full real symmetric `nc × nc` per-atom nonlocal coupling every SCF step as $D_{ij}^{\mathrm{eff},I,s} = D_{ij}^{(0),I} + \int_\Omega V_{\mathrm{eff}}^s(\mathbf{r}) Q_{ij}^I(\mathbf{r})\,d\mathbf{r}$ (+ PAW $D_{ij}^{\mathrm{PAW},I,s}$ in S3), evaluated in reciprocal space as $\Omega \sum_{\mathbf{G} \in \mathcal{B}_{\mathrm{dense}}} V_{\mathrm{eff}}^{s*}(\mathbf{G}) Q_{ij}^I(\mathbf{G})$. In `EnergyAudit`, `nonlocal` records bare $\sum_{I,i,j,s} D_{ij}^{(0),I} \rho_{ij}^{I,s}$ only; the $\int V_{\mathrm{eff}} Q$ contribution is included via total $n = \tilde{n} + n_{\mathrm{aug}}$ in `local + hartree + xc`, and cancels exactly in band-form and Harris–Foulkes double counting (Lean `L3`). Stage S2 delivers spin-unpolarized Gamma and $\mathbf{k}$-mesh USPP SCF (insulators and metals) through the reference drivers (`k_driver`, `electronic`, with real-Gamma complex-fallback or native generalized real-Gamma; see Open Question 3).
+   - *Rejected*: keeping $D_{ij}$ $(l,m)$-diagonal or computing $Q_{ij}(\mathbf{r})$ in real space in S2. Reason: nonspherical $V_{\mathrm{eff}}$ couples different $(l,m)$ projectors so full symmetric `nc × nc` $D_{ij}^{\mathrm{eff}}$ is physically required; real-space $Q_{ij}$ evaluation is a speed optimization deferred to S6 after reciprocal-space exactness is established.
+
+8. **PAW One-Centre Layer (Stage S3, Lean `L4`).**
+   Reuse 100% of S2's USPP machinery and add an isolated `dft_physics::paw` one-centre module evaluating $\Delta E_{\mathrm{PAW}}^I = E_1^I[\rho^I] - \tilde{E}_1^I[\rho^I]$ on each atom's native UPF radial mesh (`RadialMesh`) crossed with an embedded Lebedev spherical quadrature grid (default 194 points, exact degree 23, switchable up to 302 points for convergence checks; zero new crate dependencies). Compute:
+   - One-centre kinetic/local terms from UPF bare $D_{ij}^{(0)}$ and core-energy offset;
+   - Exact multipole one-centre Hartree $E_H^1 - \tilde{E}_H^1$ via radial Poisson integration for each angular channel $L \le 2 l_{\max}$ (including compensation charges $\hat{n}^I$ matching multipole moments $q_{ij}^{I,L}$);
+   - One-centre XC $E_{\mathrm{xc}}^1[n_1 + n_{c,1}] - \tilde{E}_{\mathrm{xc}}^1[\tilde{n}_1 + \tilde{n}_{c,1} + \hat{n}]$ for LDA (PZ/PW92) and PBE (radial + angular $\nabla_\Omega$ spherical gradients) calling BAANDI's existing `xcx` / `lda_pz` / `pbe_pw92` kernels on flat slices;
+   - Exact one-centre potential $D_{ij}^{\mathrm{PAW},I,s} = \partial \Delta E_{\mathrm{PAW}}^I / \partial \rho_{ij}^{I,s}$ added to $D_{ij}^{\mathrm{eff},I,s}$, and `EnergyAudit.paw: Option<PawEnergyLedger>` (`None` for NC and USPP).
+   Mix `(rho(G), rho_{ij}^I)` jointly in Broyden for PAW (with a consistent energy-curvature weight and a `lagged` A/B switch, mirroring ADR 0066 §6.3), and add per-atom `rho_{ij}^I` Wigner-$D^l(R)$ symmetrization when symmetry is enabled.
+   - *Rejected*: evaluating PAW one-centre XC only with spherical-average density (ignoring angular $L > 0$ terms) or adding an external Lebedev crate. Reason: nonspherical one-centre XC is mandatory for transition-metal $d$/$f$ and covalent accuracy against QE/ABINIT; a static Rust table for Lebedev grids (orders 110, 194, 302) is compact, exact, auditable, and needs zero external dependencies.
+
+9. **Generalized Forces and Stress (Stage S4, Lean `L5`).**
+   Add three additive derivative ledger rows (`uspp_overlap`, `uspp_augmentation`, `paw_one_center`) that start with `force_available = stress_available = false` in S1–S3 (so `forces::require_complete` and `stress::preconditions` fail closed automatically) and flip to `true` in S4 only after FD and QE/ABINIT gates pass. Implement:
+   - Generalized nonlocal force and stress replacing static $D_{ij}$ with $(D_{ij}^{\mathrm{eff},I,s} - \varepsilon_{n\mathbf{k}s} q_{ij}^I)$ per band $n$ (capturing the exact $\varepsilon$-weighted Pulay overlap derivative $-\sum_{n} w f \varepsilon \langle \psi | \partial S | \psi \rangle$, Lean `L5`);
+   - Reciprocal-space augmentation force $-\sum_{I,i,j,s} \rho_{ij}^{I,s} \int V_{\mathrm{eff}}^s \frac{\partial Q_{ij}^I}{\partial \boldsymbol{\tau}_I}\,d\mathbf{r}$ and frozen-Miller strain stress involving $Q_{ij}^{I,L}(G)$, $d Q_{ij}^{I,L}/dG$, $\nabla_{\mathbf{G}} Y_{LM}$, and $\Omega^{-1}$ scaling;
+   - PAW one-centre derivative audit: because the atomic radial+angular sphere co-moves rigidly with atom $I$ at fixed $\rho_{ij}^I$, explicit $\partial \Delta E_{\mathrm{PAW}}^I / \partial \boldsymbol{\tau}_I = 0$ and $\partial \Delta E_{\mathrm{PAW}}^I / \partial \eta_{\alpha\beta} = 0$; all PAW one-centre force and stress effects enter through $D_{ij}^{\mathrm{PAW},I,s}$ in the $\partial\beta$ term and through $\hat{Q}_{ij}^I$ in the augmentation term (verified by full-SCF central FD!).
+   Extend `PseudoIdentity` and `ModelDescription` (`force_identity.rs`) to hash all augmented/PAW fields and `ecutrho_ha` / `smooth_grid`.
+
+10. **Feature Interaction Staging (Stages S2–S5).**
+    Explicitly gate every existing BAANDI feature against USPP/PAW in preflight and engine entry, lifting rejections stage-by-stage (design §9):
+    - S2: unpolarized Gamma & $\mathbf{k}$-mesh USPP SCF (fixed & Fermi–Dirac), no symmetry (full mesh), serial + MPI G-distribution & $\mathbf{k}$-pools.
+    - S3: PAW SCF (unpolarized + collinear spin, LDA & PBE) + crystal symmetry with Wigner-$D^l(R)$ symmetrization of $\rho_{ij}^I$.
+    - S4: USPP & PAW analytic forces, frozen-Miller stress, fixed-cell and variable-cell relaxation.
+    - S5 (separate per-feature tickets): DFT+U projectors with $S$ ($p = \Phi_H^\dagger S \psi$, ADR 0066 §5.3), D3 dispersion (already geometry-only; verify passthrough), implicit solvation (ADR 0061), GC-DFT (ADR 0062), QM/MM & DFT-CES(2) (ADR 0064), PW+AO mixed-basis (ADR 0065), checkpoints v2+ (storing $\rho_{ij}^I$), and RPA/cRPA augmented pair densities (ADR 0063).
+    - Legacy `StrictOracle` (`BAANDI_REFERENCE_STRICT=on`) and legacy `finite_run`/`spin_run` reject USPP/PAW permanently; USPP/PAW run exclusively on `Driver::Reference` (ADR 0047).
+
+11. **Formal Verification (`formal/BaandiMath/BaandiMath/UsppPaw.lean`, Lean `L1`–`L5`).**
+    Formalize and audit items `L1`–`L5` under `scripts/check_lean.sh` (`leanprover/lean4:v4.36.0`, zero `sorry`, standard axioms only), with an explicit hypothesis-to-Rust assumption table in `docs/roadmap/uspp-paw-design.md` §10 and `docs/research/extensible-dft/formal-verification-map.md`.
+
+12. **Pre-Registered Validation Oracles & Generality Set.**
+    Combine Level-1 synthetic/analytic/independent-Python oracles (including USPP-with-$Q=0$ $\equiv$ NC bit/roundoff reduction, independent Python UPF reader, independent PAW radial solver, and central FD forces/stress) with Level-2 `dev08` real runs against **QE 7.6** (USPP: GBRV & PSlibrary; PAW: PSlibrary & PseudoDojo-PAW) and **ABINIT 10.8.3** (PAW) across the `PAW-MEASURE` priority systems (`Si`, `MgO`, `GaN`, `Cu`, `Fe`, `SrVO3`, `NiO`) plus `Al`, skewed cells, and a surface slab, recording exact commands, versions, inputs, and dataset SHA-256 hashes (never committing dataset files).
+
+## Consequences
+
+- Zero edits to frozen files (`Cargo.toml`, `ownership.toml`, `docs/physics-conventions.md`, `docs/schemas/`, `AGENTS.md`, `rust-toolchain.toml`) and zero new crate dependencies across S1–S4.
+- Pure-NC execution, outputs, and timings remain bit-identical at every stage.
+- Every unsupported USPP/PAW combination fails closed with a named error or incomplete derivative ledger entry rather than silently producing wrong energies or partial forces.
+- PAW reuses the entire S1–S2 USPP overlap, dual-grid, augmentation, and generalized-Davidson stack without duplication.
+
+## Owner Decisions (2026-12-01)
+
+The four open questions were decided by the owner on 2026-12-01, with consistency
+across pseudopotential classes as the guiding rule (what applies to NC applies to
+USPP/PAW unless the physics differs).
+
+1. **Density cutoff:** one `[basis] ecutrho_ry` key with the same meaning and the
+   same default for NC, USPP and PAW (absent: `4 * ecutwfc_ry`, NC bit-identical).
+   For USPP/PAW, `baandi validate` reports a finding below `8 * ecutwfc_ry`; the
+   accuracy protocols (block I3) set the value per class. No class-specific
+   requirement or default. (Replaces the earlier option A "explicit key required
+   for USPP/PAW only".)
+2. **`q_with_l = "F"` (GBRV) support in S1:** option A, both forms in S1.
+3. **Gamma path:** final state as for NC (real-Gamma fast path and complex-k path).
+   Order: S2-S4 on the complex-k path (as DFT+U, ADR 0066); the generalized
+   real-Gamma path in S6.
+4. **PAW `rho_ij^I` mixing:** option A, joint Broyden with the density (as the DFT+U
+   occupation matrices), lagged as an A/B switch: state variables besides the
+   density are mixed jointly.
+
+<details><summary>Original open questions (as proposed)</summary>
+
+### Open Questions for Owner Review
+
+1. **Default `ecutrho_ry` when omitted on USPP/PAW inputs** (design §4.1):
+   - *Option A (Recommended)*: Require explicit `[basis] ecutrho_ry` (with `ecutrho_ry >= 4.0 * ecutwfc_ry`, and a preflight warning if `< 8.0 * ecutwfc_ry`) for USPP/PAW inputs in S2–S4, keeping NC default `4.0 * ecutwfc_ry` unchanged. Prevents silent under-convergence from hidden defaults and makes QE comparisons unambiguous.
+   - *Option B*: Silently default `ecutrho_ry = 8.0 * ecutwfc_ry` for USPP/PAW when omitted.
+2. **Legacy UPF `q_with_l = "F"` (`PP_QIJ` with `PP_RINNER` / `PP_QFCOEF` polynomial expansion) support in S1** (design §2.3):
+   - *Option A (Recommended)*: Support BOTH `q_with_l = "T"` (`PP_QIJL.*`, standard in PSlibrary & PseudoDojo-PAW) AND `q_with_l = "F"` (`PP_QIJ.*` + `PP_RINNER` + `PP_QFCOEF`, used by GBRV USPP!) in S1, so GBRV, PSlibrary, and PseudoDojo-PAW all parse on day one without disqualifying GBRV.
+   - *Option B*: Support only `q_with_l = "T"` in S1 and reject `q_with_l = "F"` (deferring GBRV USPP to a later ticket).
+3. **Gamma-only real-wavefunction (`refscf::driver`) vs complex-k path (`refscf::k_driver`) for USPP/PAW in S2** (design §6.4):
+   - *Option A (Recommended)*: Route Gamma USPP/PAW through the generalized complex-k path (`k_driver` / `electronic`) in S2–S4 (just like ADR 0066 DFT+U), and add the dedicated generalized ORC real-Gamma fast path (`DistributedGeneralizedRealOperator`) in S6 speed optimization once S2–S4 physics gates pass.
+   - *Option B*: Implement both generalized real-Gamma and generalized complex-k in S2 (doubles S2 Davidson/operator surface area before physics validation).
+4. **PAW Broyden mixing of atomic occupancies $\rho_{ij}^I$ in S3** (design §7.5):
+   - *Option A (Recommended)*: Joint Broyden mixing of `(rho(G), rho_{ij}^I)` by default (mirroring ADR 0066 DFT+U joint mixing, with positive energy-curvature metric weights and an A/B `lagged` switch).
+   - *Option B*: Mix only total `rho(G)` and reconstruct `rho_{ij}^I` from the latest wavefunctions (`lagged`).
+
+</details>
+
+## S1 status note (2026-12-01, USPP-S1, branch `orch/uspp-s1`)
+
+Implemented on synthetic data, awaiting the dev08 real-dataset sweep and
+review: native USPP/PAW UPF v2 reader (`parse_upf_any_class`, both
+`q_with_l = "T"` and `"F"` per the owner's answer to open question 2),
+named `UpfError::UnsupportedFeature` rejections, L <= 7 Bessel / L <= 6
+harmonics (new `*_extended` functions; the l <= 3 functions and their l > 3
+rejections are unchanged for NC bit identity), real-harmonic Gaunt table,
+augmentation transforms, CLI inspection and fail-closed SCF preflight. Gates
+and measured numbers: `docs/upf-support.md`, section "USPP and PAW reader".
+
+## S1 note: monopole defect policy (2026-12-01, owner decision option A)
+
+The dev08 sweep found GBRV mg_pbe_v1.4 and sn_pbe_v1.4 with
+`|q_ij - int Q_ij^0 dr|` of 2.12e-5 and 1.15e-5, above the reader's 1e-5
+rejection. Decision: a defect above 1e-5 is a recorded warning
+(`monopole_defect_warning` in the reader data, `inspect-upf --json` and the
+dev08 sweep line); only a defect above 1e-3, or a non-finite one, is rejected
+as a corrupt file (`UpfError::CorruptAugmentation`). From S2 on the engine
+uses `q_ij = int Q_ij^0(r) dr` computed from the file's Q(r) consistently
+(overlap S, augmentation charge and D_ij), never the stored `PP_Q`, so the
+file's inconsistency does not enter results.

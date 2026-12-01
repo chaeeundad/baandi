@@ -152,6 +152,16 @@ pub struct ScfOptions {
     /// configuration (ADR 0064). Boxed to keep `ScfOptions` compact; `None`
     /// keeps pure-PW execution bit-identical with zero allocations or extra FFTs.
     pub embedding: Option<Box<dft_physics::embedding::EmbeddingConfig>>,
+    /// DFT+U model (ADR 0066, `[hubbard]`). `None`: no Hubbard code runs
+    /// (bit-identical); a model with every `U_eff = 0` attaches no operator.
+    pub hubbard: Option<Box<crate::refscf::hubbard::HubbardModel>>,
+    /// Site-resolved collinear starting magnetization per species label,
+    /// `mu in [-1, 1]` (design 7.5). `None`: the global moment seed as before.
+    pub starting_magnetization: Option<Box<Vec<(String, f64)>>>,
+    /// Optional Track A joint variational PW + AO mixed-basis solver configuration
+    /// (ADR 0065). Boxed to keep `ScfOptions` compact; `None` keeps pure-PW
+    /// execution bit-identical with zero allocations or extra FFTs.
+    pub mixed_basis: Option<Box<dft_physics::mixed_basis::MixedBasisConfig>>,
 }
 impl ScfOptions {
     pub(crate) fn basis(
@@ -241,6 +251,9 @@ impl ScfOptions {
             divergence_patience: 3,
             solvation: None,
             embedding: None,
+            hubbard: None,
+            starting_magnetization: None,
+            mixed_basis: None,
         }
     }
     /// Host default that mirrors the reference switch of the CLI:

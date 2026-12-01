@@ -883,3 +883,237 @@ fn gen64_grid_incompatible_rotations() {
         }
     }
 }
+
+/// Independent all-pairs reference oracle for `reduce_mesh_with` (no spatial
+/// bucket optimization or precomputed inverse caching), verifying bit-identical
+/// k-point coordinates, weights, operations, and orbit maps on cubic and
+/// non-preserving hexagonal/skewed meshes as well as bucket-boundary meshes.
+fn naive_reduce_mesh_with(
+    full: &[dft_geometry::kpoints::KPoint],
+    operations: &[SymmetryOperation],
+    time_reversal: bool,
+    reduction: KReduction,
+) -> KOrbitMap {
+    let equiv = |a: [f64; 3], b: [f64; 3]| {
+        (0..3).all(|i| {
+            let d = a[i] - b[i];
+            (d - d.round()).abs() <= 1e-12
+        })
+    };
+    let find = |k: [f64; 3]| full.iter().position(|p| equiv(k, p.fractional));
+    let preserved_by = |o: &SymmetryOperation| {
+        full.iter()
+            .all(|p| find(o.reciprocal_action(p.fractional)).is_some())
+    };
+    let partner = |o: &SymmetryOperation| {
+        let mut o = o.clone();
+        o.antiunitary = true;
+        o
+    };
+    let preserving = operations.iter().filter(|o| preserved_by(o)).count();
+    let tr_preserves = !time_reversal || operations.iter().all(|o| preserved_by(&partner(o)));
+    let (group, applied) = match reduction {
+        KReduction::MeshSubgroup => {
+            let mut sub: Vec<_> = operations
+                .iter()
+                .filter(|o| preserved_by(o))
+                .cloned()
+                .collect();
+            if time_reversal {
+                let p: Vec<_> = sub.iter().map(partner).collect();
+                sub.extend(p);
+            }
+            (sub, KReduction::MeshSubgroup)
+        }
+        KReduction::Pointwise => {
+            let mut g = operations.to_vec();
+            if time_reversal {
+                g.extend(operations.iter().map(partner));
+            }
+            let applied = if preserving == operations.len() && tr_preserves {
+                KReduction::MeshSubgroup
+            } else {
+                KReduction::Pointwise
+            };
+            (g, applied)
+        }
+        KReduction::Unreduced => (operations.to_vec(), KReduction::Unreduced),
+    };
+    let (points, entries) = if reduction == KReduction::Unreduced {
+        let id = group
+            .iter()
+            .position(|o| o.rotation == [[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+            .unwrap();
+        let entries = (0..full.len())
+            .map(|j| dft_geometry::symmetry::KOrbitEntry {
+                full_id: j,
+                representative_id: j,
+                operation_id: id,
+                reciprocal_shift: [0; 3],
+                multiplicity: 1,
+            })
+            .collect();
+        (full.to_vec(), entries)
+    } else {
+        let mut points = Vec::new();
+        let mut entries = vec![None; full.len()];
+        for i in 0..full.len() {
+            if entries[i].is_some() {
+                continue;
+            }
+            let rep = points.len();
+            let mut members = Vec::new();
+            for (op_id, op) in group.iter().enumerate() {
+                if let Some(j) = find(op.reciprocal_action(full[i].fractional))
+                    && !members.iter().any(|&(m, _)| m == j)
+                {
+                    members.push((j, op_id));
+                }
+            }
+            members.sort_unstable();
+            let count = members.len();
+            for &(j, op_id) in &members {
+                let t = group[op_id].reciprocal_action(full[i].fractional);
+                entries[j] = Some(dft_geometry::symmetry::KOrbitEntry {
+                    full_id: j,
+                    representative_id: rep,
+                    operation_id: op_id,
+                    reciprocal_shift: std::array::from_fn(|a| {
+                        (full[j].fractional[a] - t[a]).round() as i32
+                    }),
+                    multiplicity: count,
+                });
+            }
+            points.push(dft_geometry::kpoints::KPoint {
+                fractional: full[i].fractional,
+                weight: count as f64 / full.len() as f64,
+            });
+        }
+        (points, entries.into_iter().map(Option::unwrap).collect())
+    };
+    KOrbitMap {
+        points,
+        operations: group,
+        entries,
+        phase_convention: "exp(-i(k+G).tau), physical reciprocal vectors; fractional dot includes 2*pi",
+        reduction: applied,
+        mesh_preserving_operations: preserving,
+    }
+}
+
+#[test]
+fn reduce_mesh_with_bit_identical_to_naive_oracle() {
+    // 1) Cubic FCC (48 ops) with unshifted, shifted, and anisotropic meshes
+    let fcc =
+        Cell::from_user_rows_bohr([[0., 3.74, 3.74], [3.74, 0., 3.74], [3.74, 3.74, 0.]]).unwrap();
+    let fcc_atoms = [Atom::new("Al", [0., 0., 0.])];
+    let fcc_ops = detect(&fcc, &fcc_atoms, 1e-4).unwrap();
+    assert_eq!(fcc_ops.len(), 48);
+
+    // 2) Hexagonal lattice where an anisotropic mesh breaks crystal preservation
+    let hex = Cell::from_user_rows_bohr([
+        [4.0, 0.0, 0.0],
+        [-2.0, 2.0 * 3.0_f64.sqrt(), 0.0],
+        [0.0, 0.0, 6.0],
+    ])
+    .unwrap();
+    let hex_atoms = [Atom::new("Mg", [0., 0., 0.])];
+    let hex_ops = detect(&hex, &hex_atoms, 1e-4).unwrap();
+    assert_eq!(hex_ops.len(), 24);
+
+    let cases: Vec<(
+        &str,
+        &[SymmetryOperation],
+        Vec<dft_geometry::kpoints::KPoint>,
+    )> = vec![
+        (
+            "fcc_4x4x4_unshifted",
+            &fcc_ops,
+            monkhorst_pack([4, 4, 4], [0., 0., 0.]).unwrap(),
+        ),
+        (
+            "fcc_4x4x4_shifted",
+            &fcc_ops,
+            monkhorst_pack([4, 4, 4], [0.5, 0.5, 0.5]).unwrap(),
+        ),
+        (
+            "fcc_4x3x2_aniso",
+            &fcc_ops,
+            monkhorst_pack([4, 3, 2], [0., 0.5, 0.]).unwrap(),
+        ),
+        (
+            "hex_4x3x2_nonpreserving",
+            &hex_ops,
+            monkhorst_pack([4, 3, 2], [0., 0., 0.]).unwrap(),
+        ),
+        (
+            "hex_3x3x2_shifted",
+            &hex_ops,
+            monkhorst_pack([3, 3, 2], [0.5, 0.5, 0.]).unwrap(),
+        ),
+    ];
+
+    for (label, ops, full) in cases {
+        for tr in [false, true] {
+            for reduction in [
+                KReduction::MeshSubgroup,
+                KReduction::Pointwise,
+                KReduction::Unreduced,
+            ] {
+                let actual = reduce_mesh_with(&full, ops, tr, reduction).unwrap();
+                let expected = naive_reduce_mesh_with(&full, ops, tr, reduction);
+                assert_eq!(
+                    actual.reduction, expected.reduction,
+                    "{label} tr={tr} {reduction:?}"
+                );
+                assert_eq!(
+                    actual.mesh_preserving_operations, expected.mesh_preserving_operations,
+                    "{label} tr={tr} {reduction:?}"
+                );
+                assert_eq!(
+                    actual.operations, expected.operations,
+                    "{label} tr={tr} {reduction:?}"
+                );
+                assert_eq!(
+                    actual.entries.len(),
+                    expected.entries.len(),
+                    "{label} tr={tr} {reduction:?}"
+                );
+                for (i, (a, e)) in actual.entries.iter().zip(&expected.entries).enumerate() {
+                    assert_eq!(
+                        (
+                            a.full_id,
+                            a.representative_id,
+                            a.operation_id,
+                            a.reciprocal_shift,
+                            a.multiplicity
+                        ),
+                        (
+                            e.full_id,
+                            e.representative_id,
+                            e.operation_id,
+                            e.reciprocal_shift,
+                            e.multiplicity
+                        ),
+                        "{label} tr={tr} {reduction:?} entry {i}"
+                    );
+                }
+                assert_eq!(actual.points.len(), expected.points.len(), "{label}");
+                for (i, (a, e)) in actual.points.iter().zip(&expected.points).enumerate() {
+                    for axis in 0..3 {
+                        assert_eq!(
+                            a.fractional[axis].to_bits(),
+                            e.fractional[axis].to_bits(),
+                            "{label} pt {i} axis {axis}"
+                        );
+                    }
+                    assert_eq!(
+                        a.weight.to_bits(),
+                        e.weight.to_bits(),
+                        "{label} pt {i} weight"
+                    );
+                }
+            }
+        }
+    }
+}

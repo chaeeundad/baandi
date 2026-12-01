@@ -12,7 +12,7 @@ def load():
     return m
 
 
-class ReadmeIsCurrent(unittest.TestCase):
+class ReadmeEvidence(unittest.TestCase):
     def test_reference_evidence_changes_invalidate_generated_results(self):
         m = load()
         baseline = m.reference_runtime_results()
@@ -158,17 +158,6 @@ class ReadmeIsCurrent(unittest.TestCase):
         self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Cell relaxation'), 'done')
         self.assertEqual(next(r['status'] for r in status if r['feature'] == 'Molecular dynamics and phonons'), 'planned')
 
-    def test_readme_validation_block_matches_the_evidence(self):
-        m = load()
-        rows, kruns = m.cutoff_data(), m.kpoint_data()
-        g = next(r for r in rows if r["ecut"] == 30.0)
-        gamma = {"e": abs(g["ours"] - g["qe"]) / 2, "eig": g["eig"], "iters": g["iters"]}
-        expected = m.block(rows, kruns, gamma, m.perf_data())
-        text = Path(ROOT, "README.md").read_text()
-        self.assertIn(m.BEGIN, text)
-        got = text[text.index(m.BEGIN): text.index(m.END) + len(m.END)]
-        self.assertEqual(got, expected, "README validation block is stale: run python3 -I scripts/make_readme_figures.py")
-
     def test_new_evidence_changes_make_the_readme_stale(self):
         m = load()
         original_load = m.load
@@ -216,12 +205,6 @@ class ReadmeIsCurrent(unittest.TestCase):
             self.assertIn("unavailable", row)
             self.assertNotIn("0.00e+00", row)
 
-    def test_status_block_is_current(self):
-        m = load()
-        text = Path(ROOT, "README.md").read_text()
-        got = text[text.index(m.STATUS_BEGIN): text.index(m.STATUS_END) + len(m.STATUS_END)]
-        self.assertEqual(got, m.status_block(), "README status block is stale: run python3 -I scripts/make_readme_figures.py")
-
     def test_rpa_evidence_changes_invalidate_generated_results(self):
         m = load()
         baseline = m.rpa_results()
@@ -267,7 +250,80 @@ class ReadmeIsCurrent(unittest.TestCase):
         for target in re.findall(r"\]\(([^)]+)\)", text):
             self.assertTrue(Path(ROOT, target).is_file(), target)
 
-    def test_figures_match_the_evidence_and_all_runs_pass(self):
+    def test_embedding_evidence_changes_invalidate_generated_results(self):
+        import re
+        m = load()
+        baseline = m.embedding_results()
+        fig = m.fig_embedding()
+        original = m.load
+
+        text = "\n".join(baseline)
+        self.assertNotIn("| FAIL |", text)
+        self.assertIn("ADR 0064", text)
+        self.assertIn("No energy comparison against an external QM/MM or DFT-CES code", text)
+        for target in re.findall(r"\]\(([^)]+)\)", text):
+            self.assertTrue(Path(ROOT, target).is_file(), target)
+
+        # Every over-threshold breach must flip its derived verdict to FAIL.
+        breaches = [
+            ("suite_a_delta_e", lambda d: d["suite_a_off_path"].update(delta_e_ha=1e-10)),
+            ("suite_a_stray_keys", lambda d: d["suite_a_off_path"].update(stray_embedding_keys=True)),
+            ("suite_b_ledger", lambda d: d["suite_b_electrostatic_qmmm"].update(e_embedding_total_ha=0.0)),
+            ("suite_b_mpi", lambda d: d["suite_b_electrostatic_qmmm"].update(mpi_delta_e_ha=5e-11)),
+            ("suite_b_fd", lambda d: d["suite_b_electrostatic_qmmm"].update(fd_qm_o_x_err_ha_per_bohr=5e-6)),
+            ("suite_b_newton", lambda d: d["suite_b_electrostatic_qmmm"].update(newton3_net_force_ha_per_bohr=5e-4)),
+            ("suite_c_pauli", lambda d: d["suite_c_dft_ces2"].update(e_pauli_ha=-1e-4)),
+            ("suite_c_mpi", lambda d: d["suite_c_dft_ces2"].update(mpi_max_delta_phi_cube_ha_per_e=5e-10)),
+            ("suite_c_fd", lambda d: d["suite_c_dft_ces2"].update(fd_qm_o_x_err_ha_per_bohr=5e-6)),
+            ("suite_c_phi_mean", lambda d: d["suite_c_dft_ces2"].update(phi_qm_cube_abs_mean_ha_per_e=5e-11)),
+            ("qmmlip_net_force", lambda d: d["automated_and_formal"].update(subtractive_qmmlip_net_force=1e-9)),
+        ]
+        for label, mutate in breaches:
+            def breached(path):
+                data = original(path)
+                if os.path.relpath(path, ROOT) == m.EMBEDDING_REF:
+                    mutate(data)
+                return data
+
+            with self.subTest(breach=label), patch.object(m, "load", side_effect=breached):
+                rendered = "\n".join(m.embedding_results())
+                self.assertIn("| FAIL |", rendered, f"over-limit {label} must render FAIL")
+
+        def changed_fig(path):
+            data = original(path)
+            if os.path.relpath(path, ROOT) == m.EMBEDDING_REF:
+                data["suite_b_electrostatic_qmmm"]["fd_qm_o_x_err_ha_per_bohr"] = 9.9e-7
+            return data
+
+        with patch.object(m, "load", side_effect=changed_fig):
+            self.assertNotEqual(fig, m.fig_embedding())
+
+    def test_all_kpoint_reference_runs_pass(self):
+        runs = load().kpoint_data()
+        self.assertTrue(all(k["ok"] for k in runs))
+
+
+class ReadmeIsCurrent(unittest.TestCase):
+    """The published snapshot must match the evidence on README PRs."""
+
+    def test_readme_validation_block_matches_the_evidence(self):
+        m = load()
+        rows, kruns = m.cutoff_data(), m.kpoint_data()
+        g = next(r for r in rows if r["ecut"] == 30.0)
+        gamma = {"e": abs(g["ours"] - g["qe"]) / 2, "eig": g["eig"], "iters": g["iters"]}
+        expected = m.block(rows, kruns, gamma, m.perf_data())
+        text = Path(ROOT, "README.md").read_text()
+        self.assertIn(m.BEGIN, text)
+        got = text[text.index(m.BEGIN): text.index(m.END) + len(m.END)]
+        self.assertEqual(got, expected, "README validation block is stale: run python3 -I scripts/make_readme_figures.py")
+
+    def test_status_block_is_current(self):
+        m = load()
+        text = Path(ROOT, "README.md").read_text()
+        got = text[text.index(m.STATUS_BEGIN): text.index(m.STATUS_END) + len(m.STATUS_END)]
+        self.assertEqual(got, m.status_block(), "README status block is stale: run python3 -I scripts/make_readme_figures.py")
+
+    def test_figures_match_the_evidence(self):
         m = load()
         rows, kruns = m.cutoff_data(), m.kpoint_data()
         g = next(r for r in rows if r["ecut"] == 30.0)
@@ -275,9 +331,9 @@ class ReadmeIsCurrent(unittest.TestCase):
         for name, svg in (("cutoff-scan.svg", m.fig_cutoff(rows)), ("kpoint-comparison.svg", m.fig_kpoints(gamma, kruns)),
                           ("relaxation-forces.svg", m.fig_relaxation()), ("mpqe-wall-ratio.svg", m.fig_mpqe()),
                           ("rpa-q0-convergence.svg", m.fig_rpa_q0()),
+                          ("qmmm-validation.svg", m.fig_embedding()),
                           ("performance.svg", m.fig_perf(m.perf_data())), ("thread-scaling.svg", m.fig_threads(m.threads_data()))):
             self.assertEqual(Path(ROOT, "docs", "img", name).read_text(), svg, name + " is stale")
-        self.assertTrue(all(k["ok"] for k in kruns))
 
 
 if __name__ == "__main__":

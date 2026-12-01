@@ -337,6 +337,8 @@ pub(super) struct Map {
     /// (fixed band count only; with automatic growth such a map is rejected
     /// and solved again at more bands). `None` when covered or not FD.
     pub coverage: Option<Shortfall>,
+    /// DFT+U output of this map (`None` without a Hubbard model).
+    pub hubbard: Option<super::hubbard::HubbardOutput>,
 }
 impl Map {
     pub fn entropy(&self) -> f64 {
@@ -618,7 +620,12 @@ pub(super) fn evaluate<K: Collective>(
     shortfall: Option<&mut Shortfall>,
     bands: usize,
     previous_occupations: Option<&[Vec<Vec<f64>>]>,
+    mut hubbard: Option<&mut super::hubbard::Hubbard>,
 ) -> Result<Map, ScfError> {
+    // DFT+U (ADR 0066): V(n_in) and the operator couplings of this map.
+    if let Some(h) = hubbard.as_deref_mut().filter(|h| h.active) {
+        h.prepare()?;
+    }
     let electrons = states[0].electrons;
     let target_n = policy.target_electrons(electrons);
     let electron_budget = (!policy.is_grand_canonical()).then_some(target_n);
@@ -748,6 +755,11 @@ pub(super) fn evaluate<K: Collective>(
                 options.first_step = first;
                 options.return_hx = true;
                 options.profile = diagnostics;
+                let mut op = match hubbard.as_deref_mut() {
+                    Some(h) => h.operator(k, s, op)?,
+                    None => super::hubbard::MapOperator::Plain(op),
+                };
+                let op = &mut op;
                 let mut solution = ref_davidson_complex::solve_with_initial_hx(
                     &kc,
                     op,
@@ -795,7 +807,7 @@ pub(super) fn evaluate<K: Collective>(
                 let hx = solution.hx.as_ref().expect("requested HX");
                 let local: Vec<_> = (0..bands)
                     .map(|j| {
-                        (0..op.local_rows().len())
+                        (0..dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op).len())
                             .map(|i| {
                                 (hx[(i, j)]
                                     - solution.eigenvalues[j] * solution.eigenvectors[(i, j)])
@@ -1022,6 +1034,25 @@ pub(super) fn evaluate<K: Collective>(
     if pooled && comm.rank() != 0 {
         kinetic = 0.;
     }
+    // DFT+U (design 4.1, 4.2): n_out from the retained orbitals of this map,
+    // channel then global k order, per-spin occupations without capacity.
+    let hubbard_out = if let Some(h) = hubbard.as_deref_mut() {
+        let mut n = h.zeros()?;
+        let per_spin = if ns == 1 { 0.5 } else { 1. };
+        for (s, channel) in blocks.iter().enumerate() {
+            for (k, block) in channel.iter().enumerate() {
+                let w: Vec<f64> = block
+                    .occupations
+                    .iter()
+                    .map(|f| f * weights[k] * per_spin)
+                    .collect();
+                h.accumulate(&kc, k, s, &block.orbitals, &w, &mut n)?;
+            }
+        }
+        Some(h.output(n)?)
+    } else {
+        None
+    };
     if let Some(s) = &mut workspace.symmetry {
         s.apply(&mut states[0].fields, comm, &mut density)?;
     }
@@ -1215,8 +1246,9 @@ pub(super) fn evaluate<K: Collective>(
             + (output.xc - fields.xc - (remainder[0] - remainder[1])).abs()
             + residual_bound
     };
-    let energy = EnergyAudit {
+    let mut energy = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
         nlcc: output.nlcc,
         solvation: output.solvation.map(|s| s.ledger),
         embedding,
@@ -1239,10 +1271,16 @@ pub(super) fn evaluate<K: Collective>(
         harris_foulkes,
         functional_difference_bound,
     };
+    if let (Some(out), Some(h)) = (&hubbard_out, hubbard.as_deref())
+        && h.active
+    {
+        super::hubbard::Hubbard::patch_energy(&out.ledger, &mut energy);
+    }
     if !energy.total_hartree().is_finite() {
         return Err(ScfError::NonFinite);
     }
     Ok(Map {
+        hubbard: hubbard_out,
         density,
         blocks,
         evaluation,

@@ -91,6 +91,11 @@ pub struct Config {
     /// (Track C, ADR 0064); absent = zero embedding work and byte-identical
     /// pure-PW behavior.
     pub embedding: Option<Embedding>,
+    /// DFT+U (ADR 0066, `crate::hubbard_out`); absent = no Hubbard code runs.
+    pub hubbard: Option<crate::hubbard_out::HubbardInput>,
+    /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
+    /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
+    pub mixed_basis: Option<MixedBasis>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
     #[serde(default)]
@@ -213,29 +218,35 @@ impl Config {
         Ok(Some(prepared))
     }
     pub fn symmetry_full_mesh(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        self.basis.resolve_kpoints()?; // Preserve all input consistency checks.
-        if let Some(grid) = self.basis.kgrid {
-            dft_geometry::kpoints::monkhorst_pack(grid, self.basis.kshift.unwrap_or([0.; 3]))
-                .map_err(|e| ConfigError::Invalid(e.to_string()))
-        } else if self.basis.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]) {
-            self.basis.resolve_kpoints()
+        let points = self.basis.unreduced_kpoints()?; // Preserve all input consistency checks.
+        if self.basis.kgrid.is_some()
+            || self.basis.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]])
+        {
+            Ok(points)
         } else {
             Err(ConfigError::Invalid("symmetry.mesh: auto requires kgrid or legacy Gamma; use a full Monkhorst-Pack mesh".into()))
         }
     }
     pub fn resolved_points(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        Ok(if let Some(map) = self.symmetry_map()? {
-            map.points
+        Ok(if let Some(prepared) = self.prepared_symmetry()? {
+            prepared.map().points.clone()
         } else {
             self.basis.resolve_kpoints()?
         })
     }
     pub fn symmetry_json(&self) -> Result<Option<serde_json::Value>, ConfigError> {
-        let density_ops = self.density_operations()?;
-        let crystal_count = self
-            .prepared_symmetry()?
-            .map_or(0, |p| p.density_operations(true).len());
-        Ok(self.symmetry_map()?.map(|m| serde_json::json!({
+        let Some(prepared) = self.prepared_symmetry()? else {
+            return Ok(None);
+        };
+        let density_ops =
+            prepared.density_operations(self.symmetry.density_group == DensityGroup::Crystal);
+        let crystal_count = prepared.density_operations(true).len();
+        let m = prepared.map();
+        let mut multiplicities = vec![0usize; m.points.len()];
+        for e in &m.entries {
+            multiplicities[e.representative_id] += 1;
+        }
+        Ok(Some(serde_json::json!({
             "grid_incompatible_ops": {
                 "policy": dft_numerics::switches::choice(dft_numerics::switches::Id::GRID_INCOMPATIBLE_OPS),
                 "explicit_fft_grid": self.basis.fft_grid,
@@ -273,7 +284,7 @@ impl Config {
                 "max_lattice_change_bohr": r.max_lattice_change_bohr,
             })),
             "phase_convention":m.phase_convention,"magnetic_policy":"identity spin only; spin swap and magnetic antiunitary operations disabled without model-invariance proof",
-            "points":m.points.iter().enumerate().map(|(i,p)|serde_json::json!({"fractional":p.fractional,"weight":p.weight,"multiplicity":m.entries.iter().filter(|e|e.representative_id==i).count()})).collect::<Vec<_>>(),
+            "points":m.points.iter().enumerate().map(|(i,p)|serde_json::json!({"fractional":p.fractional,"weight":p.weight,"multiplicity":multiplicities[i]})).collect::<Vec<_>>(),
             "operations":m.operations.iter().map(|o|serde_json::json!({"rotation":o.rotation,"translation":o.translation,"atom_permutation":o.atom_permutation,"spin_action":"identity","antiunitary":o.antiunitary,"model_invariance_proof":"nc_scalar_periodic_identity_spin_no_external_terms_v1"})).collect::<Vec<_>>(),
             "orbit_map":m.entries.iter().map(|e|serde_json::json!({"full_id":e.full_id,"representative_id":e.representative_id,"operation_id":e.operation_id,"reciprocal_shift":e.reciprocal_shift,"multiplicity":e.multiplicity})).collect::<Vec<_>>()
         })))
@@ -387,8 +398,10 @@ impl Basis {
     pub fn time_reversal(&self) -> bool {
         self.ktime_reversal.unwrap_or(self.kgrid.is_some())
     }
-    pub fn resolve_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        use dft_geometry::kpoints::{KPoint, monkhorst_pack, reduce_time_reversal, validate};
+    /// Validate k-point inputs and return the unreduced mesh/list without
+    /// applying time-reversal reduction.
+    pub fn unreduced_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
+        use dft_geometry::kpoints::{KPoint, monkhorst_pack, validate};
         let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
         let gamma = self.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]);
         let points = if let Some(grid) = self.kgrid {
@@ -422,8 +435,63 @@ impl Basis {
             return Err(invalid("explicit kpoints list must not be empty".into()));
         }
         validate(&points).map_err(|e| invalid(e.to_string()))?;
+        Ok(points)
+    }
+    /// Validate k-point inputs without materializing or reducing large
+    /// Monkhorst-Pack `kgrid` meshes. Explicit `kpoints` lists run full
+    /// `resolve_kpoints()` so post-reduction weight-sum checks stay enforced
+    /// during validation.
+    pub fn validate_kpoints(&self) -> Result<(), ConfigError> {
+        let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
+        let gamma = self.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]);
+        if let Some(grid) = self.kgrid {
+            if self.kpoints.is_some() && !gamma {
+                return Err(invalid(
+                    "cannot specify both kgrid and kpoints (except legacy Gamma placeholder)"
+                        .into(),
+                ));
+            }
+            let shift = self.kshift.unwrap_or([0.0; 3]);
+            if grid.contains(&0)
+                || shift.iter().any(|s| *s != 0.0 && *s != 0.5)
+                || grid
+                    .iter()
+                    .try_fold(1usize, |n, m| n.checked_mul(*m))
+                    .is_none()
+            {
+                return Err(invalid(dft_geometry::kpoints::KPointError.to_string()));
+            }
+            Ok(())
+        } else {
+            self.resolve_kpoints().map(|_| ())
+        }
+    }
+    /// First fractional coordinate of `resolve_kpoints()`, bit-identical
+    /// without building or reducing the full mesh for `kgrid` inputs.
+    pub fn first_resolved_kpoint(&self) -> Result<[f64; 3], ConfigError> {
+        let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
+        if let Some(grid) = self.kgrid {
+            self.validate_kpoints()?;
+            let shift = self.kshift.unwrap_or([0.0; 3]);
+            dft_geometry::kpoints::wrap_fractional(std::array::from_fn(|a| {
+                (0usize as f64 + shift[a]) / grid[a] as f64
+            }))
+            .map_err(|e| invalid(e.to_string()))
+        } else {
+            let points = self.unreduced_kpoints()?;
+            if self.time_reversal() {
+                dft_geometry::kpoints::wrap_fractional(points[0].fractional)
+                    .map_err(|e| invalid(e.to_string()))
+            } else {
+                Ok(points[0].fractional)
+            }
+        }
+    }
+    pub fn resolve_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
+        let points = self.unreduced_kpoints()?;
         if self.time_reversal() {
-            reduce_time_reversal(&points).map_err(|e| invalid(e.to_string()))
+            dft_geometry::kpoints::reduce_time_reversal(&points)
+                .map_err(|e| ConfigError::Invalid(format!("basis k points: {e}")))
         } else {
             Ok(points)
         }
@@ -616,6 +684,9 @@ pub struct SpinConfig {
     pub axis: Option<String>,
     pub axis_cartesian: Option<[f64; 3]>,
     pub initial_moment_seed: Option<f64>,
+    /// Site-resolved starting magnetization per species label, mu in [-1, 1]
+    /// (design 7.5; collinear reference driver only). Absent: unchanged.
+    pub starting_magnetization: Option<BTreeMap<String, f64>>,
 }
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -1337,6 +1408,156 @@ impl Config {
     }
 }
 
+/// Analytic Gaussian shell specification for `[mixed_basis]` when
+/// `enrichment = "contracted_gaussian"` (ADR 0065).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GaussianShellConfig {
+    pub species: String,
+    pub l: usize,
+    pub alpha_bohr_inv2: f64,
+}
+
+/// Opt-in Track A PW + AO mixed-basis solver configuration (`[mixed_basis]`,
+/// ADR 0065). Absent = pure-PW execution with zero overhead.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MixedBasis {
+    pub ecutaug_ry: f64,
+    pub enrichment: Option<String>,
+    pub overlap_threshold: Option<f64>,
+    pub truncation_force_policy: Option<String>,
+    pub dense_solver_max_dim: Option<usize>,
+    pub species: Option<Vec<String>>,
+    pub gaussian_shells: Option<Vec<GaussianShellConfig>>,
+}
+
+impl MixedBasis {
+    pub fn validate(&self, ecutwfc_ry: f64) -> Result<(), String> {
+        self.to_engine_config(ecutwfc_ry).map(|_| ())
+    }
+
+    pub fn to_engine_config(
+        &self,
+        ecutwfc_ry: f64,
+    ) -> Result<dft_engine::MixedBasisConfig, String> {
+        if !ecutwfc_ry.is_finite() || ecutwfc_ry <= 0.0 {
+            return Err("basis.ecutwfc_ry must be finite and positive".into());
+        }
+        if !self.ecutaug_ry.is_finite() || self.ecutaug_ry <= ecutwfc_ry {
+            return Err(format!(
+                "ecutaug_ry ({}) must be finite and strictly greater than basis.ecutwfc_ry ({})",
+                self.ecutaug_ry, ecutwfc_ry
+            ));
+        }
+        let enrichment = match self.enrichment.as_deref().unwrap_or("pswfc") {
+            "pswfc" => {
+                if self.gaussian_shells.is_some() {
+                    return Err(
+                        "gaussian_shells is only allowed when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                dft_engine::AoEnrichmentMode::Pswfc
+            }
+            "pswfc_radial_deriv" => {
+                if self.gaussian_shells.is_some() {
+                    return Err(
+                        "gaussian_shells is only allowed when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                dft_engine::AoEnrichmentMode::PswfcRadialDeriv
+            }
+            "contracted_gaussian" => {
+                let Some(shells) = &self.gaussian_shells else {
+                    return Err(
+                        "gaussian_shells is required and must be non-empty when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                };
+                if shells.is_empty() {
+                    return Err(
+                        "gaussian_shells must be non-empty when enrichment = \"contracted_gaussian\""
+                            .into(),
+                    );
+                }
+                let specs = shells
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, s)| {
+                        if s.species.trim().is_empty() {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].species must be non-empty"
+                            ));
+                        }
+                        if s.l > 3 {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].l ({}) exceeds maximum supported l=3",
+                                s.l
+                            ));
+                        }
+                        if !s.alpha_bohr_inv2.is_finite() || s.alpha_bohr_inv2 <= 0.0 {
+                            return Err(format!(
+                                "gaussian_shells[{idx}].alpha_bohr_inv2 ({}) must be finite and positive",
+                                s.alpha_bohr_inv2
+                            ));
+                        }
+                        Ok(dft_engine::GaussianShellSpec {
+                            species: s.species.clone(),
+                            l: s.l,
+                            alpha_bohr_inv2: s.alpha_bohr_inv2,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                dft_engine::AoEnrichmentMode::ContractedGaussian(specs)
+            }
+            other => {
+                return Err(format!(
+                    "unknown enrichment {other:?}; expected \"pswfc\", \"pswfc_radial_deriv\", or \"contracted_gaussian\""
+                ));
+            }
+        };
+        let overlap_threshold = self.overlap_threshold.unwrap_or(1e-10);
+        if !overlap_threshold.is_finite() || overlap_threshold <= 0.0 || overlap_threshold >= 1.0 {
+            return Err(format!(
+                "overlap_threshold ({overlap_threshold}) must be finite and in (0, 1)"
+            ));
+        }
+        let truncation_force_policy = match self
+            .truncation_force_policy
+            .as_deref()
+            .unwrap_or("fail_closed")
+        {
+            "fail_closed" => dft_engine::TruncationForcePolicy::FailClosed,
+            "exact_daleckii_krein" => dft_engine::TruncationForcePolicy::ExactDaleckiiKrein,
+            other => {
+                return Err(format!(
+                    "unknown truncation_force_policy {other:?}; expected \"fail_closed\" or \"exact_daleckii_krein\""
+                ));
+            }
+        };
+        let dense_solver_max_dim = self.dense_solver_max_dim.unwrap_or(768);
+        if let Some(species) = &self.species {
+            for (idx, sp) in species.iter().enumerate() {
+                if sp.trim().is_empty() {
+                    return Err(format!("species[{idx}] must be non-empty"));
+                }
+            }
+        }
+        let cfg = dft_engine::MixedBasisConfig {
+            ecut_aug_ha: self.ecutaug_ry * 0.5,
+            enrichment,
+            overlap_threshold,
+            truncation_force_policy,
+            dense_solver_max_dim,
+            species_filter: self.species.clone(),
+        };
+        cfg.validate(ecutwfc_ry * 0.5).map_err(|e| e.to_string())?;
+        Ok(cfg)
+    }
+}
+
 /// Output paths resolve against the process working directory.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1866,7 +2087,7 @@ impl Config {
         if !self.basis.ecutwfc_ry.is_finite() || self.basis.ecutwfc_ry <= 0. {
             return Err(invalid("basis.ecutwfc_ry must be finite and positive"));
         }
-        self.basis.resolve_kpoints()?;
+        self.basis.validate_kpoints()?;
         for atom in &self.system.atoms {
             if !atom.fractional.iter().all(|x| x.is_finite()) {
                 return Err(invalid("atomic fractional coordinates must be finite"));
@@ -1898,6 +2119,84 @@ impl Config {
         if let Some(e) = &self.embedding {
             e.validate()
                 .map_err(|err| ConfigError::Invalid(format!("embedding: {err}")))?;
+        }
+        if let Some(m) = &self.mixed_basis {
+            m.validate(self.basis.ecutwfc_ry)
+                .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
+        }
+        self.validate_hubbard()?;
+        Ok(())
+    }
+    /// Species-label starting magnetization (design 7.5), `None` when absent.
+    pub fn starting_magnetization(&self) -> Option<Vec<(String, f64)>> {
+        self.spin
+            .as_ref()
+            .and_then(|s| s.starting_magnetization.as_ref())
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
+    }
+    /// DFT+U and starting-magnetization input checks (ADR 0066, design 7).
+    fn validate_hubbard(&self) -> Result<(), ConfigError> {
+        let invalid = |s: String| Err(ConfigError::Invalid(s));
+        let labels: Vec<&str> = self.pseudopotentials.keys().map(String::as_str).collect();
+        if let Some(m) = self
+            .spin
+            .as_ref()
+            .and_then(|s| s.starting_magnetization.as_ref())
+        {
+            if !self.collinear() {
+                return invalid(
+                    "spin.starting_magnetization requires [spin] mode = \"collinear\"".into(),
+                );
+            }
+            for (label, mu) in m {
+                if !labels.contains(&label.as_str()) {
+                    return invalid(format!(
+                        "spin.starting_magnetization: unknown species label '{label}'"
+                    ));
+                }
+                if !mu.is_finite() || mu.abs() > 1. {
+                    return invalid(format!(
+                        "spin.starting_magnetization.{label} = {mu}: must lie in [-1, 1]"
+                    ));
+                }
+            }
+        }
+        let Some(h) = &self.hubbard else {
+            return Ok(());
+        };
+        if self.mixed_basis.is_some() {
+            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
+        }
+        h.validate(&labels).map_err(ConfigError::Invalid)?;
+        let fd = self.finite_temperature()?.is_some();
+        if !(self.collinear() || fd) {
+            return invalid(crate::hubbard_out::ROUTE.into());
+        }
+        if self.compat.reference() {
+            return invalid(
+                "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
+            );
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                ));
+            }
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
+            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
+            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
         }
         Ok(())
     }
@@ -1963,7 +2262,7 @@ impl Config {
                 grid = FftGridSpec::automatic_with_dims(&wavefunctions, &density, dims)?;
             }
         }
-        let first = self.basis.resolve_kpoints()?[0].fractional;
+        let first = self.basis.first_resolved_kpoint()?;
         let wavefunctions = PlaneWaveBasis::at_k(&cell, cutoff, first)?;
         Ok(PreparedInput {
             cell,
@@ -2198,6 +2497,90 @@ mod tests {
                 .grid
                 .overridden()
         );
+    }
+
+    #[test]
+    fn kpoint_fast_helpers_match_resolve_kpoints_bit_for_bit() {
+        // Verify `first_resolved_kpoint`, `symmetry_full_mesh`, `validate_kpoints`,
+        // and `symmetry_json` multiplicities match full resolution bit-for-bit.
+        let cases = [
+            "kpoints = [[0.0, 0.0, 0.0]]",
+            "kgrid = [4, 4, 4]\nkshift = [0.0, 0.0, 0.0]",
+            "kgrid = [4, 4, 4]\nkshift = [0.5, 0.5, 0.5]",
+            "kgrid = [3, 4, 5]\nkshift = [0.0, 0.5, 0.0]\nktime_reversal = false",
+            "kpoints = [[1.25, -0.5, 0.0, 0.5], [-0.25, 0.5, 0.0, 0.5]]\nktime_reversal = true",
+            "kpoints = [[1.25, -0.5, 0.0, 0.5], [-0.25, 0.5, 0.0, 0.5]]\nktime_reversal = false",
+        ];
+        for snippet in cases {
+            let text = EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", snippet);
+            let cfg = Config::parse(&text).unwrap();
+            cfg.basis.validate_kpoints().unwrap();
+            let first = cfg.basis.first_resolved_kpoint().unwrap();
+            let full = cfg.basis.resolve_kpoints().unwrap();
+            for (axis, (&a, &b)) in first.iter().zip(&full[0].fractional).enumerate() {
+                assert_eq!(a.to_bits(), b.to_bits(), "snippet={snippet} axis={axis}");
+            }
+        }
+
+        // Verify symmetry_json multiplicities match orbit_map counts exactly.
+        let sym_text = format!(
+            "{}\n[symmetry]\nmode = \"auto\"\n",
+            EXAMPLE.replace(
+                "kpoints = [[0.0, 0.0, 0.0]]",
+                "kgrid = [6, 6, 6]\nkshift = [0.0, 0.0, 0.0]"
+            )
+        );
+        let cfg = Config::parse(&sym_text).unwrap();
+        let sym_json = cfg.symmetry_json().unwrap().unwrap();
+        let map = cfg.symmetry_map().unwrap().unwrap();
+        let points = sym_json["points"].as_array().unwrap();
+        assert_eq!(points.len(), map.points.len());
+        for (i, pt) in points.iter().enumerate() {
+            let expected = map
+                .entries
+                .iter()
+                .filter(|e| e.representative_id == i)
+                .count();
+            assert_eq!(pt["multiplicity"].as_u64().unwrap() as usize, expected);
+        }
+
+        // Verify symmetry_full_mesh still rejects invalid basis k-point combinations.
+        for bad in [
+            "kgrid = [0, 2, 2]",
+            "kgrid = [2, 2, 2]\nkshift = [0.25, 0.0, 0.0]",
+            "kgrid = [2, 2, 2]\nkpoints = [[0.1, 0.0, 0.0, 1.0]]",
+            "kshift = [0.5, 0.5, 0.5]\nkpoints = [[0.0, 0.0, 0.0]]",
+        ] {
+            let text = format!(
+                "{}\n[symmetry]\nmode = \"auto\"\n",
+                EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", bad)
+            );
+            assert!(Config::parse(&text).is_err(), "accepted invalid {bad}");
+        }
+    }
+
+    #[test]
+    fn validate_rejects_explicit_kpoints_post_tr_weight_drift() {
+        // 10,000 copies of [0, 0, 0, 0.0001] pass the unreduced pairwise weight
+        // sum check, but linear accumulation into one representative during
+        // time-reversal reduction drifts beyond 1e-14 and must be rejected by
+        // `Config::validate()`.
+        let mut cfg = Config::parse_unvalidated(EXAMPLE).unwrap();
+        cfg.basis.kgrid = None;
+        cfg.basis.kpoints = Some(vec![vec![0.0, 0.0, 0.0, 0.0001]; 10_000]);
+        cfg.basis.ktime_reversal = Some(true);
+        assert!(
+            cfg.basis.unreduced_kpoints().is_ok(),
+            "precondition: unreduced pairwise sum must pass"
+        );
+        assert!(
+            cfg.validate().is_err(),
+            "Config::validate() must reject explicit kpoints whose post-TR reduced weight sum drifts past 1e-14"
+        );
+
+        // Without time-reversal reduction, the unreduced explicit list remains valid.
+        cfg.basis.ktime_reversal = Some(false);
+        assert!(cfg.validate().is_ok());
     }
     #[test]
     fn rejects_invalid_inputs() {

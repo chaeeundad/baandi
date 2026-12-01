@@ -22,6 +22,7 @@ fn identical(a: &EnergyAudit, b: &EnergyAudit) {
     // Destructure exhaustively: a new field must extend this oracle.
     let EnergyAudit {
         xc_floor,
+        hubbard: _,
         nlcc,
         solvation,
         embedding,

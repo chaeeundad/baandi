@@ -280,6 +280,15 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
                 .map_err(|e| error(1, format!("solvation: {e}")))
         })
         .transpose()?;
+    let mixed_basis = config
+        .mixed_basis
+        .as_ref()
+        .map(|mb| {
+            mb.to_engine_config(config.basis.ecutwfc_ry)
+                .map(Box::new)
+                .map_err(|e| error(1, format!("mixed_basis: {e}")))
+        })
+        .transpose()?;
     let mut o = ScfOptions {
         compat_mode: if config.compat.reference() {
             dft_engine::CompatMode::Reference
@@ -292,6 +301,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         start_wavefunctions: dft_engine::StartWavefunctions::Atomic,
         gamma_real: if !config.collinear()
             && finite.is_none()
+            && config.mixed_basis.is_none()
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
@@ -319,6 +329,7 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
             history: profile.history,
         },
         solvation,
+        mixed_basis,
         ..ScfOptions::default()
     };
     if let Some(s) = s {
@@ -366,6 +377,12 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
         return Err(error(
             1,
             "embedding: electrostatic embedding is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [embedding]",
+        ));
+    }
+    if config.mixed_basis.is_some() {
+        return Err(error(
+            1,
+            "mixed_basis: PW+AO mixed-basis solver is only supported on the production reference SCF path; unset BAANDI_REFERENCE_STRICT or remove [mixed_basis]",
         ));
     }
     if config
@@ -1317,6 +1334,21 @@ fn embedding_summary_json(
     }
     summary
 }
+fn mixed_basis_summary_json(report: &dft_engine::MixedBasisReport) -> Value {
+    json!({
+        "schema": "mixed-basis-1",
+        "ecutwfc_ry": report.ecut_pw_ha * 2.0,
+        "ecutaug_ry": report.ecut_aug_ha * 2.0,
+        "enrichment": report.enrichment_label,
+        "n_pw_per_k": report.n_pw_per_k,
+        "n_aug_per_k": report.n_aug_per_k,
+        "n_ao_raw": report.n_ao_raw,
+        "n_ao_kept_per_k": report.n_ao_kept_per_k,
+        "dropped_modes_per_k": report.dropped_modes_per_k,
+        "min_kept_schur_eig": report.min_kept_schur_eig,
+        "max_dropped_schur_eig": report.max_dropped_schur_eig,
+    })
+}
 fn solvation_summary_json(
     cfg: &dft_engine::SolvationConfig,
     ledger: Option<&dft_engine::SolvationEnergyLedger>,
@@ -1774,13 +1806,26 @@ fn execute_mode_inner(
                 .z_valence()
         })
         .sum();
-    if reference
+    let electronic_route = reference
         && (config.collinear()
             || config
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
-                .is_some())
-    {
+                .is_some());
+    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
+    // reference spin/FD driver only; every other route rejects.
+    if config.hubbard.is_some() || config.starting_magnetization().is_some() {
+        if !electronic_route || mode.observe || mode.agent {
+            return Err(error(1, crate::hubbard_out::ROUTE));
+        }
+        if let Some(h) = &config.hubbard {
+            opts.hubbard = Some(Box::new(
+                crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
+            ));
+        }
+        opts.starting_magnetization = config.starting_magnetization().map(Box::new);
+    }
+    if electronic_route {
         let _delivery = DeliveryScope::enter(&config, mode, reference);
         return reference_electronic_run(
             &config,
@@ -1863,6 +1908,18 @@ fn execute_mode_inner(
         return Err(error(
             1,
             "embedding: the legacy strict-oracle spin/Fermi-Dirac drivers do not support electrostatic embedding; use the production reference path",
+        ));
+    }
+    if config.mixed_basis.is_some()
+        && (config.collinear()
+            || config
+                .finite_temperature()
+                .map_err(|e| error(1, e))?
+                .is_some())
+    {
+        return Err(error(
+            1,
+            "mixed_basis: the legacy strict-oracle spin/Fermi-Dirac drivers do not support PW+AO mixed basis; use the production reference path",
         ));
     }
     if let Some(theta) = config.finite_temperature().map_err(|e| error(1, e))? {
@@ -2345,6 +2402,7 @@ fn execute_mode_inner(
             "threshold_ha":reference_profile(&config)?.threshold_ry/2.,
             "density_role":"last map output (also on exhaustion); energies refer to this output",
             "threshold_ry":reference_profile(&config)?.threshold_ry});
+        print_near_gaps(&reference_map_diagnostics);
         for s in &reference_stalls {
             let r = reference_records
                 .iter()
@@ -2805,7 +2863,7 @@ fn execute_mode_inner(
         writeln!(console, "HOMO/LUMO gap: direct {:.12} Ha = {:.12} eV at k{}; indirect {:.12} Ha = {:.12} eV (HOMO k{}, LUMO k{})",
             direct.1, from_hartree(direct.1, EnergyUnit::ElectronVolt), direct.0,
             lumo.1-homo.1, from_hartree(lumo.1-homo.1, EnergyUnit::ElectronVolt), homo.0, lumo.0).unwrap();
-        if !outcome.converged && lumo.1 - homo.1 < 1e-3 {
+        if !reference && !outcome.converged && lumo.1 - homo.1 < 1e-3 {
             // Evidence: ledger ELONGATED-GAP / ELONGATED-SMEARING / SLAB-SMEARING.
             writeln!(console, "hint: the HOMO/LUMO gap is {:.3e} Ha (below 1e-3 Ha) at fixed occupations; an integer occupation cut inside a (near-)degenerate level cluster can stall the SCF. Use [occupations] mode = \"fermi_dirac\" with a smearing width above the cluster splitting (strict profile, band_cap above the occupied count).", lumo.1 - homo.1).unwrap();
         }
@@ -2816,7 +2874,9 @@ fn execute_mode_inner(
         if outcome.converged {
             "converged"
         } else {
-            "NOT CONVERGED: iteration budget exhausted"
+            result["reference_scf"]["exit_reason"]
+                .as_str()
+                .unwrap_or("NOT CONVERGED: iteration budget exhausted")
         }
     )
     .unwrap();
@@ -2871,6 +2931,9 @@ fn execute_mode_inner(
     if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    }
+    if let Some(mb) = &r.mixed_basis {
+        result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
     }
     if config.output.as_ref().is_some_and(|o| o.forces) || config.wants_stress() {
         write_early_record(&out, &result, &console)?;
@@ -3368,6 +3431,7 @@ fn reference_electronic_run(
         reference_map_json(&mut row, h.iteration, &r.map_diagnostics, &r.stalls, h.mixing.condition, h.dr2_ry);
         row
     }).collect();
+    print_near_gaps(&r.map_diagnostics);
     let stalls: Vec<_> = r
         .stalls
         .iter()
@@ -3491,6 +3555,27 @@ fn reference_electronic_run(
     if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
         result["embedding"] =
             embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    }
+    // DFT+U (ADR 0066, design 9.1): model record, state block, CSV.
+    if let Some(h) = &r.hubbard {
+        result["hubbard_model"] = crate::hubbard_out::model_record(h, &species);
+        result["hubbard"] = crate::hubbard_out::state_json(h).map_err(|e| error(5, e))?;
+        fs::write(
+            out.join("hubbard_occupations.csv"),
+            crate::hubbard_out::csv(h).map_err(|e| error(5, e))?,
+        )?;
+    } else {
+        result["hubbard_model"] = json!("none");
+    }
+    if let Some(m) = &opts.starting_magnetization {
+        result["spin"]["starting_magnetization"] = json!(
+            m.iter()
+                .map(|(k, v)| (k.clone(), json!(v)))
+                .collect::<serde_json::Map<_, _>>()
+        );
+    }
+    if let Some(mb) = &r.mixed_basis {
+        result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
     }
     let forces_requested = config.output.as_ref().is_some_and(|o| o.forces);
     let stress_requested = config.output.as_ref().is_some_and(|o| o.stress);
@@ -3749,11 +3834,14 @@ fn reference_verification_json(
         .iter_mut()
         .zip(&v.attempts)
     {
-        value["warm_start"] = json!(
-            records[attempt.iteration - 1]
-                .verification_warm
-                .expect("reference verification attempt")
-        );
+        if let Some(warm) = attempt
+            .iteration
+            .checked_sub(1)
+            .and_then(|idx| records.get(idx))
+            .and_then(|r| r.verification_warm)
+        {
+            value["warm_start"] = json!(warm);
+        }
         value["h_columns"] = json!(attempt.operator_applications);
     }
 
@@ -3878,6 +3966,9 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     }
     if let Some(embedding) = &f.embedding {
         per_term["embedding"] = json!(embedding);
+    }
+    if let Some(pulay) = &f.pulay {
+        per_term["pulay"] = json!(pulay);
     }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
@@ -4869,6 +4960,37 @@ fn print_reference_stall(
     }
 }
 
+pub(crate) fn near_gap_json(
+    iteration: usize,
+    warnings: &[Option<dft_engine::refscf::stall::NearGap>; 2],
+) -> Vec<Value> {
+    warnings
+        .iter()
+        .enumerate()
+        .filter_map(|(spin, gap)| {
+            gap.map(|g| {
+                json!({
+                    "code":"fixed_occupation_near_gap", "iteration":iteration, "spin_index":spin,
+                    "homo_k_index":g.homo_k, "lumo_k_index":g.lumo_k,
+                    "homo_band_index":g.homo_band, "lumo_band_index":g.lumo_band,
+                    "index_base":0, "gap_ha":g.gap_ha, "threshold_ha":g.threshold_ha,
+                    "recommendation":dft_engine::refscf::stall::NearGap::RECOMMENDATION
+                })
+            })
+        })
+        .collect()
+}
+
+fn print_near_gaps(samples: &[dft_engine::refscf::stall::MapDiagnostic]) {
+    if crate::parallel::rank() == 0 && !crate::progress::active() {
+        for sample in samples {
+            for warning in near_gap_json(sample.iteration, &sample.near_gap) {
+                eprintln!("SCF near-gap warning: {warning}");
+            }
+        }
+    }
+}
+
 fn reference_map_json(
     row: &mut Value,
     iteration: usize,
@@ -4885,6 +5007,10 @@ fn reference_map_json(
     row["channel_gap_ha"] = json!(sample.channel_gap_ha);
     row["channel_edge_residual_ha"] = json!(sample.channel_edge_residual_ha);
     row["occupied_subspace_loss"] = json!(sample.occupied_subspace_loss);
+    let warnings = near_gap_json(iteration, &sample.near_gap);
+    if !warnings.is_empty() {
+        row["near_gap_warnings"] = json!(warnings);
+    }
     if let Some(s) = stalls.iter().find(|s| s.iteration == iteration) {
         row["stall"] = reference_stall_json(s, condition, dr2_ry);
     }
@@ -5378,6 +5504,7 @@ mod tests {
     #[test]
     fn reference_lean_audit_serializes_unavailable_terms_as_null() {
         let energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -5922,6 +6049,7 @@ mod tests {
         );
 
         let mut energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -5986,6 +6114,7 @@ mod tests {
             solvation: None,
             embedding: None,
             mm_forces: None,
+            pulay: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,
@@ -6125,6 +6254,7 @@ mod tests {
 
         // 5. Additive JSON: zero GC keys on canonical FD runs, full GC keys when active.
         let energy = dft_engine::energy::EnergyAudit {
+            hubbard: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,

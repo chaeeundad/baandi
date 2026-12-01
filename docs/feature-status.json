@@ -200,12 +200,6 @@
   },
   {
    "status": "planned",
-   "area": "Basis sets",
-   "feature": "Mixed plane-wave and atomic-orbital (PW+AO) solver",
-   "note": "The joint variational solver is [planned](docs/research/extensible-dft/decision-log.md#d-004--defer-track-a-mixed-basis--pwao--alb-behind-track-b--track-c-2026-11-28). Atomic-orbital projection works on plane-wave solutions; it does not change the SCF basis."
-  },
-  {
-   "status": "planned",
    "area": "Method",
    "feature": "External environments and multiscale coupling",
    "note": "Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). Explicit solvent MD coupling and external fields beyond them remain [design directions](docs/architecture/scientific-coupling.md)."
@@ -257,6 +251,12 @@
    "area": "Multiscale",
    "feature": "Electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP (Track C)",
    "note": "Optional `[embedding]` input (point and Gaussian-smeared MM charges with exact periodic QM-MM Ewald cross-sum, or DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D grids plus zero-mean `electrostatic_potential` `.cube` export), Python `SubtractiveQMMM` with PBC-aware affine link-atom projection and `DftCesDriver`, accepted in [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) and merged to main on 2026-11-30. Without `[embedding]` results are bit-identical to pure plane-wave runs (PseudoDojo PBE H2O |dE|=0, max|dF|=0). Checked on real PseudoDojo PBE H2O against central finite differences (QM force error 7.0e-7 Ha/Bohr, smeared/point MM force errors 7.2e-9 and 5.7e-9 Ha/Bohr, DFT-CES(2) QM force error 6.3e-7 Ha/Bohr, MPI 1 vs 4 ranks within 6.6e-13 Ha) and with 21 Lean 4 proofs (80 axiom-checked statements total across solvation, grand-canonical, cRPA and embedding). Rejected on solvation, grand-canonical, symmetry!=off, stress and strict-oracle paths; no comparison with another QM/MM or DFT-CES code yet."
+  },
+  {
+   "status": "done",
+   "area": "Basis sets",
+   "feature": "Mixed plane-wave and atomic-orbital (PW+AO) solver",
+   "note": "Joint variational PW+AO SCF via `[mixed_basis]`: unpolarized Gamma/k meshes, fixed or Fermi–Dirac occupations, LDA/PBE and MPI k-point distribution. Analytic Pulay forces and fixed-cell ionic relaxation with fixed occupations. This changes the SCF basis, unlike post-SCF AO projection. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md)."
   }
  ],
  "can_today": [

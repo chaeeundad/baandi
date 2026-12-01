@@ -133,6 +133,46 @@ impl EmbeddingIdentity {
     }
 }
 #[derive(Clone, PartialEq)]
+enum MixedBasisEnrichmentIdentity {
+    Pswfc,
+    PswfcRadialDeriv,
+    ContractedGaussian(Vec<(String, usize, u64)>),
+}
+#[derive(Clone, PartialEq)]
+struct MixedBasisIdentity {
+    ecut_aug_ha: u64,
+    enrichment: MixedBasisEnrichmentIdentity,
+    overlap_threshold: u64,
+    truncation_force_policy: dft_physics::mixed_basis::TruncationForcePolicy,
+    species_filter: Option<Vec<String>>,
+}
+impl MixedBasisIdentity {
+    fn from_config(cfg: &dft_physics::mixed_basis::MixedBasisConfig) -> Self {
+        Self {
+            ecut_aug_ha: cfg.ecut_aug_ha.to_bits(),
+            enrichment: match &cfg.enrichment {
+                dft_physics::mixed_basis::AoEnrichmentMode::Pswfc => {
+                    MixedBasisEnrichmentIdentity::Pswfc
+                }
+                dft_physics::mixed_basis::AoEnrichmentMode::PswfcRadialDeriv => {
+                    MixedBasisEnrichmentIdentity::PswfcRadialDeriv
+                }
+                dft_physics::mixed_basis::AoEnrichmentMode::ContractedGaussian(specs) => {
+                    MixedBasisEnrichmentIdentity::ContractedGaussian(
+                        specs
+                            .iter()
+                            .map(|s| (s.species.clone(), s.l, s.alpha_bohr_inv2.to_bits()))
+                            .collect(),
+                    )
+                }
+            },
+            overlap_threshold: cfg.overlap_threshold.to_bits(),
+            truncation_force_policy: cfg.truncation_force_policy,
+            species_filter: cfg.species_filter.clone(),
+        }
+    }
+}
+#[derive(Clone, PartialEq)]
 pub(crate) struct ModelDescription {
     cell: [[u64; 3]; 3],
     atoms: Vec<(String, [u64; 3])>,
@@ -145,6 +185,7 @@ pub(crate) struct ModelDescription {
     radial_even_rule: crate::RadialEvenRule,
     solvation: Option<SolvationIdentity>,
     embedding: Option<EmbeddingIdentity>,
+    mixed_basis: Option<MixedBasisIdentity>,
     pub(crate) grid: [usize; 3],
     pub(crate) floor: Option<f64>,
     pub(crate) symmetry: Vec<SymmetryOperation>,
@@ -210,6 +251,10 @@ impl ModelDescription {
                 .embedding
                 .as_deref()
                 .map(EmbeddingIdentity::from_config),
+            mixed_basis: options
+                .mixed_basis
+                .as_deref()
+                .map(MixedBasisIdentity::from_config),
             grid,
             floor: None,
             symmetry: Vec::new(),

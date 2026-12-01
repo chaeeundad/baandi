@@ -559,3 +559,19 @@ fn generated_reference_is_current() {
         );
     }
 }
+
+/// The dev08 gate of #67 found the generated reference changing with the MKL
+/// feature: build-dependent switch defaults are written as a rule naming both
+/// builds. Their pairs must match the registry of the current build.
+#[test]
+fn build_dependent_switch_defaults_match_the_registry() {
+    use dft_numerics::switches::TABLE;
+    for (name, pure, mkl) in schema::BUILD_DEPENDENT_SWITCH_DEFAULTS {
+        let s = TABLE
+            .iter()
+            .find(|s| s.name == *name)
+            .unwrap_or_else(|| panic!("{name} not in the switch registry"));
+        let want = if dft_numerics::MKL_BACKEND { mkl } else { pure };
+        assert_eq!(s.default, *want, "{name}: registry default of this build");
+    }
+}

@@ -1,0 +1,68 @@
+TASK_ID: USPP-S4
+STATUS: design written 2026-11-30 (Issue #82, stage S0); starts after USPP-S3 is merged.
+DESIGN: `docs/roadmap/uspp-paw-design.md` sections 8, 10, 11.4, 12; ADR `docs/decisions/0067-uspp-paw.md` decision 9.
+
+GOAL: Deliver exact analytic forces and frozen-Miller stress for both USPP and PAW (including the generalized nonlocal + $\varepsilon$-weighted $S$-derivative Pulay term, reciprocal-space augmentation charge derivative $\int V_{\mathrm{eff}} \partial Q_{ij}$, and PAW one-centre $D_{ij}^{\mathrm{PAW}}$ coupling), release the derivative ledger rows and fixed-/variable-cell relaxation for USPP and PAW, prove Lean 4 item `L5`, validate against central finite differences and `dev08` QE 7.6 / ABINIT real forces and stress, and update the generated README validation block and all 5 translations.
+
+SCOPE:
+1. `dft-physics::uspp::derivatives` (new):
+   - Generalized nonlocal + $\varepsilon$-weighted $S$-derivative force kernel: per-band $(D_{ij}^{\mathrm{eff},I,s} - \varepsilon_{n\mathbf{k}s} q_{ij}^I)$ contracted with $\langle \partial\beta_i^I / \partial\boldsymbol{\tau}_I | \psi_{n\mathbf{k}s} \rangle \langle \psi_{n\mathbf{k}s} | \beta_j^I \rangle$ (full symmetric `nc × nc` blocks, deterministic band/k/MPI-DERIV accumulation order).
+   - Reciprocal-space augmentation force kernel: $-\Omega \sum_{\mathbf{G}\in\mathcal{B}_d} \mathbf{G} \sum_{ij,s} \rho_{ij}^{I,s} \operatorname{Im}[V_{\mathrm{eff},d}^{s*}(\mathbf{G}) Q_{ij}^I(\mathbf{G})]$.
+   - Generalized nonlocal + $\varepsilon$-weighted $S$-derivative frozen-Miller stress kernel: reuses `projector_transform_slope` and `harmonic` gradient without cross-$l$ rejection, using per-band $(D_{ij}^{\mathrm{eff},I,s} - \varepsilon_{n\mathbf{k}s} q_{ij}^I)$.
+   - Reciprocal-space augmentation frozen-Miller stress kernel: uses $d Q_{ij}^{I,L}/dG$ (from S1 `dft-upf::radial`) and $\nabla_{\mathbf{G}} Y_{LM}$ up to $L \le 6$ plus exact volume-scaling term.
+2. `dft-engine`:
+   - Wire USPP & PAW force terms into `forces.rs` (dense-grid local/core with total $n = \tilde{n} + n_{\mathrm{aug}}$, `uspp_nl_and_overlap`, `uspp_augmentation`; `ForceResult` adds `augmentation: Option<Vec<[f64; 3]>>`, `None` for NC).
+   - Wire USPP & PAW frozen-Miller stress terms into `stress.rs` (and GD2 joint `forces_and_frozen_stress` pass).
+   - Flip `uspp_overlap`, `uspp_augmentation`, and `paw_one_center` ledger entries to `force_available = stress_available = true` ONLY after all FD gates pass; never emit partial forces or stress.
+   - Verify symmetry projection of forces and stress (`forces::symmetrize`, `stress::symmetrize`) and MPI-DERIV rank parity (`P = 1, 2, 4`).
+3. `dft-cli`:
+   - Lift force, stress, fixed-cell relaxation, and variable-cell relaxation rejections for USPP and PAW (keep unsupported S5 feature combinations fail-closed).
+   - Emit additive `augmentation` force/stress breakdown in `results.json` only when USPP/PAW is active.
+4. Lean 4 (`formal/BaandiMath/BaandiMath/UsppPaw.lean`): add and audit item `L5` ($\frac{d}{d\lambda}\langle\psi, H\psi\rangle = \langle\psi, H'\psi\rangle - \varepsilon\langle\psi, S'\psi\rangle$ and exact $(D^{\mathrm{eff}} - \varepsilon q)$ sign) under `scripts/check_lean.sh`, and complete the `L1`–`L5` map in `docs/research/extensible-dft/formal-verification-map.md`.
+5. `dev08` QE 7.6 & ABINIT real force/stress runs on displaced/strained `Si`, `MgO`, `GaN`, `Fe` (USPP & PAW) + stored evidence under `tests/reference/uspp_paw/dev08-<date>/` (no UPFs committed).
+6. Update README validation block via `scripts/make_readme_figures.py` (with threshold-derived verdicts and breach tests) and sync all 5 full translations (`ko`, `ja`, `zh`, `es`, `pt`), verified by `scripts/check_readme_translations.py` and `scripts/tests/test_readme_*.py`.
+
+OWNED_FILES:
+- crates/dft-physics/src/uspp/derivatives.rs (new)
+- crates/dft-physics/src/uspp/mod.rs (module declaration only)
+- crates/dft-physics/tests/uspp_paw_derivatives.rs (new)
+- crates/dft-engine/src/forces.rs
+- crates/dft-engine/src/stress.rs
+- crates/dft-engine/src/refscf/api.rs (derivative wiring only)
+- crates/dft-engine/tests/uspp_paw_derivatives.rs (new)
+- crates/dft-cli/src/preflight.rs
+- crates/dft-cli/src/run.rs
+- crates/dft-cli/src/relax.rs
+- crates/dft-cli/tests/uspp_paw_derivatives_cli.rs (new)
+- formal/BaandiMath/BaandiMath/UsppPaw.lean (add L5)
+- docs/research/extensible-dft/formal-verification-map.md (L5 row)
+- scripts/make_readme_figures.py and scripts/tests/test_readme_figures.py
+- README.md, README.ko.md, README.ja.md, README.zh.md, README.es.md, README.pt.md, docs/img/ (generated validation block & figure only)
+- tests/reference/uspp_paw/README.md and tests/reference/uspp_paw/dev08-<date>/* (new; real runs only, no datasets)
+- docs/decisions/0067-uspp-paw.md (S4 amendment & Accepted readiness)
+- docs/validation/forces.md and docs/validation/stress.md (USPP/PAW scope lines)
+- tickets/USPP-S4.md
+
+CONTRACTS:
+- Inactive USPP/PAW (`ForceResult.augmentation == None`): NC forces and stresses stay bit-identical (8-entry derivative ledger unchanged).
+- Ledger-first safety: never return partial forces or stress; every active term must pass its term-isolated and full-SCF FD gate before release.
+- Explicit sign and unit conversion (`Ry/Bohr -> Ha/Bohr`, `kbar -> Ha/Bohr^3`, tensile-positive Cauchy stress) verified before any QE/ABINIT comparison.
+
+GATES (pre-registered, design 11.4):
+- Term-isolated frozen-orbital FD for $\mathbf{F}^{\mathrm{nl+S}}$, $\mathbf{F}^{\mathrm{aug}}$, $\sigma^{\mathrm{nl+S}}$, $\sigma^{\mathrm{aug}}$: `<= 1e-8` relative with $h^2$ convergence.
+- Full-SCF central FD forces: synthetic `<= 1e-6 Ha/Bohr`; real USPP & PAW displaced cells (`Si`, `MgO`, `GaN`, `Fe`, `Cu`, skewed cell) `<= 1e-4 Ha/Bohr` (uncertainty $\le 1/3$ cap); net force `<= 1e-6 Ha/Bohr` on resolved grids.
+- Full-SCF frozen-Miller strain FD stress (diagonal + shear): synthetic `<= 1e-7 Ha/Bohr^3`; real USPP & PAW `<= 1e-5 Ha/Bohr^3`; antisymmetric part `<= 1e-10 Ha/Bohr^3`.
+- Symmetry full-mesh vs reduced-mesh forces (`<= 1e-8 Ha/Bohr`) & stress (`<= 1e-9 Ha/Bohr^3`); MPI `P = 1, 2, 4` parity `<= 1e-12` rel.
+- Lean 4: `scripts/check_lean.sh formal/BaandiMath` PASS (`L1`–`L5`, zero `sorry`, standard axioms only).
+- `dev08` QE 7.6 real forces (`<= 1e-4 Ha/Bohr`) and stress (`<= 1e-5 Ha/Bohr^3`) on displaced/strained `Si`, `MgO`, `GaN`, `Fe` (USPP & PAW).
+- `scripts/check_readme_translations.py` (5/5 ok), `test_readme_figures.py` + `test_readme_translations.py` PASS, `scripts/check.sh full` PASS, and `dev08` full gate PASS.
+
+RISKS:
+- Volume prefactor in $\sigma_{\alpha\beta}^{\mathrm{aug}}$ under frozen-Miller strain: pin immediately with term-isolated frozen-orbital strain FD (both isotropic and shear) before running full-SCF tests.
+- Egg-box noise on coarse dense grids for hard 2p/3d augmentation charges: ensure `ecutrho >= 8 * ecutwfc` (or `10–12 * ecutwfc` on `O`/`Cu`) in real-material force FD gates and report net force explicitly.
+
+ESTIMATE: 8 to 12 implementer days plus 1 to 2 days `dev08` QE/ABINIT derivative & full gate runs.
+
+RULES:
+- Do not read QE or ABINIT source code; run them only as black-box oracles on `dev08`.
+- Never commit UPF/PAW dataset files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).

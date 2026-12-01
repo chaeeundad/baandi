@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-ces-backends",
+  "category": "multiscale",
+  "label": "ASE CES backend and real multi-rank LAMMPS qualification",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/106"
+}

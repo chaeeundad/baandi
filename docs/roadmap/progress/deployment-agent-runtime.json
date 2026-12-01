@@ -1,0 +1,7 @@
+{
+  "id": "deployment-agent-runtime",
+  "category": "deployment",
+  "label": "Python/ASE adapter and user-hosted MCP",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/crates/baandi-mcp/README.md"
+}

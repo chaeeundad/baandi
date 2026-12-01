@@ -118,6 +118,11 @@ pub(super) async fn run_continuation<K: Collective>(
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
     kpoints::validate(points).map_err(numerical)?;
+    if input.options.hubbard.is_some() || input.options.starting_magnetization.is_some() {
+        return Err(ScfError::InvalidInput(
+            "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the fixed-occupation unpolarized k driver rejects them",
+        ));
+    }
     if seed.is_none()
         && prepared.is_none()
         && points.len() == 1
@@ -1012,6 +1017,15 @@ pub(super) async fn run_continuation<K: Collective>(
                 ..Default::default()
             };
         }
+        sampled.near_gap[0] = super::stall::near_gap(
+            occupied,
+            ethr,
+            step.solve
+                .per_k
+                .iter()
+                .map(|b| (b.eigenvalues.as_slice(), b.residuals.as_slice())),
+        );
+        map_report.near_gap = sampled.near_gap;
         map_diagnostics.push(sampled);
         if super::stall::detected(records.iter().rev().map(|r| (r.dr2_ry, r.mixing.condition))) {
             let diagnostic = super::stall::Diagnostic {
@@ -1189,6 +1203,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 ewald_breakdown: state.common.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

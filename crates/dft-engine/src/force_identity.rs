@@ -10,6 +10,8 @@ use std::sync::Arc;
 fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|x| x.to_bits()).collect()
 }
+/// `(i, j, L, Q_ij^L(r) bits)` of one augmentation channel.
+type AugmentationIdentity = (usize, usize, usize, Vec<u64>);
 #[derive(Clone, PartialEq)]
 struct PseudoIdentity {
     label: String,
@@ -22,7 +24,7 @@ struct PseudoIdentity {
     /// USPP-S2c: pseudopotential class and every augmentation function
     /// `(i, j, L, Q_ij^L(r))` (`None` for norm-conserving data).
     class: &'static str,
-    augmentation: Option<Vec<(usize, usize, usize, Vec<u64>)>>,
+    augmentation: Option<Vec<AugmentationIdentity>>,
 }
 fn species(potentials: &[SpeciesPotential<'_>]) -> Arc<[PseudoIdentity]> {
     let mut result: Vec<_> = potentials

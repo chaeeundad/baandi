@@ -959,7 +959,9 @@ pub(super) fn evaluate<K: Collective>(
         .as_ref()
         .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, ns));
     let first = pool.as_ref().map_or(0, |p| p.local().start);
-    let terms = (|| -> Result<Vec<(Vec<f64>, f64, Vec<f64>)>, ScfError> {
+    // Per (channel, k): band kinetic terms, nonlocal term, USPP becsum.
+    type Terms = (Vec<f64>, f64, Vec<f64>);
+    let terms = (|| -> Result<Vec<Terms>, ScfError> {
         let mut terms = Vec::with_capacity(ns * nk);
         for (s, channel) in blocks.iter().enumerate() {
             let state = &mut states[s];

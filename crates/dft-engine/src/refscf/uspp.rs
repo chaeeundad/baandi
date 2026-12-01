@@ -418,7 +418,7 @@ pub(super) fn solve<K: Collective>(
     let sx =
         g.sx.ok_or_else(|| ScfError::Numerical("USPP: generalized solve returned no S X".into()))?;
     uspp.map_defect = uspp.map_defect.max(g.s_orthonormality_defect);
-    if !(g.s_orthonormality_defect <= S_DEFECT_FAIL) {
+    if g.s_orthonormality_defect.is_nan() || g.s_orthonormality_defect > S_DEFECT_FAIL {
         return Err(ScfError::Numerical(format!(
             "USPP: S-orthonormality defect {:e} above {S_DEFECT_FAIL:e}",
             g.s_orthonormality_defect

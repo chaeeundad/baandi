@@ -9,7 +9,7 @@ pub mod volumetric_out;
 use dft_engine::{
     IterationRecord, Mixing, PhaseTimings, ScfError, ScfOptions, ScfProblem, SpeciesPotential,
     energy::EnergyAudit,
-    input::{Atom, parse_upf},
+    input::Atom,
 };
 use dft_units::{EnergyUnit, from_hartree};
 use serde_json::{Value, json};
@@ -106,6 +106,23 @@ pub struct RunError {
     pub code: u8,
     pub cause: String,
 }
+/// USPP-S2c: additive `uspp` record of an ultrasoft run (absent otherwise).
+fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value {
+    json!({
+        "stage": "USPP-S2",
+        "ecutwfc_ry": config.basis.ecutwfc_ry,
+        "ecutrho_ry": 2.0 * u.ecutrho_ha,
+        "smooth_grid": u.smooth_grid,
+        "dense_grid": u.dense_grid,
+        "min_overlap_eigenvalue": u.min_overlap_eigenvalue,
+        "max_s_orthonormality_defect": u.max_s_orthonormality_defect,
+        "augmentation_charge_e": u.augmentation_charge,
+        "kept_hx": u.kept_hx,
+        "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
+        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+    })
+}
+
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
     RunError {
         code,
@@ -1694,10 +1711,15 @@ fn execute_mode_inner(
         let read_s = read_clock.map(|t| t.elapsed().as_secs_f64());
         let parse_clock = upf_records.as_ref().map(|_| Instant::now());
         let upf_text = std::str::from_utf8(&data).map_err(|e| error(2, e))?;
+        // USPP-S2c: ultrasoft datasets are read for the S2 scope (NC files
+        // take the NC reader unchanged; PAW fails closed, stage S3).
         let p = phase(reference, &mut setup_seconds, "upf_parse", || {
-            parse_upf(upf_text)
+            crate::config::preflight::scf_upf(upf_text)
         })
         .map_err(|e| error(2, format!("{}: {e}", path.display())))?;
+        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         let parse_s = parse_clock.map(|t| t.elapsed().as_secs_f64());
         if !opts.functional.matches_upf(p.functional()) && !opts.allow_functional_override {
             if opts.functional == dft_engine::Functional::LdaPz {
@@ -1744,6 +1766,20 @@ fn execute_mode_inner(
         .map_err(|e| error(1, e))?;
     let reference = selection.reference();
     let mut opts = options_for(&config, selection)?;
+    // USPP-S2c (ADR 0067 decision 3): Gamma runs of an ultrasoft species take
+    // the complex k path of the reference drivers.
+    let uspp = potentials
+        .iter()
+        .any(|(_, p)| p.class() == dft_upf::PseudopotentialClass::Ultrasoft);
+    if uspp {
+        if !reference {
+            return Err(error(
+                1,
+                "USPP (S2): ultrasoft pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+    }
     if config.embedding.is_some() {
         let grid_dims = config
             .resolved_fft_grid_dims(&prepared)
@@ -2721,6 +2757,9 @@ fn execute_mode_inner(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(&config, u);
+    }
     if !config.basis.legacy_gamma() {
         result["time_reversal"] = crate::config::time_reversal_json(&config);
         result["kpoints"] = json!({
@@ -3676,6 +3715,9 @@ fn reference_electronic_run(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(config, u);
+    }
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }

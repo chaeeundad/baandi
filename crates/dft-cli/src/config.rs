@@ -2565,6 +2565,70 @@ impl Config {
         }
         Ok(())
     }
+    /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
+    /// Unpolarized, `symmetry.mode = "off"`, fixed or Fermi-Dirac
+    /// occupations, Gamma and k meshes (Gamma on the complex k path), serial
+    /// and MPI; every other feature fails closed by name.
+    pub fn validate_uspp_scope(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        const WHAT: &str = "ultrasoft (USPP) pseudopotentials in USPP-S2";
+        if self.symmetry.mode == SymmetryMode::Auto {
+            return invalid(format!(
+                "symmetry.mode: {WHAT} require symmetry.mode = \"off\" (rho_ij symmetrization is stage S3)"
+            ));
+        }
+        if self.collinear() || self.starting_magnetization().is_some() {
+            return invalid(format!(
+                "spin: collinear spin with {WHAT} is not supported until stage S3"
+            ));
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            return invalid(format!(
+                "output: forces and stress with {WHAT} are not available (derivative ledger rows uspp_overlap, uspp_augmentation; stage S4)"
+            ));
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+            (self.hubbard.is_some(), "hubbard"),
+            (self.solvation.is_some(), "solvation"),
+            (self.embedding.is_some(), "embedding"),
+            (self.mixed_basis.is_some(), "mixed_basis"),
+            (self.dispersion.is_some(), "dispersion"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] is not supported with {WHAT} (stage S4/S5)"
+                ));
+            }
+        }
+        if self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?
+            .is_some()
+        {
+            return invalid(format!(
+                "occupations.chemical_potential: grand-canonical DFT is not supported with {WHAT}"
+            ));
+        }
+        if dft_numerics::switches::on(dft_numerics::switches::Id::REFERENCE_STRICT) {
+            return invalid(format!(
+                "BAANDI_REFERENCE_STRICT: the strict oracle does not support {WHAT}; unset BAANDI_REFERENCE_STRICT"
+            ));
+        }
+        if dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_RMM) {
+            return invalid(format!(
+                "REFSCF_RMM: RMM-DIIS is not supported with {WHAT} (generalized RMM is stage S6)"
+            ));
+        }
+        Ok(())
+    }
     /// Species-label starting magnetization (design 7.5), `None` when absent.
     pub fn starting_magnetization(&self) -> Option<Vec<(String, f64)>> {
         self.spin

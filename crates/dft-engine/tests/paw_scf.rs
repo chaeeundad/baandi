@@ -985,3 +985,198 @@ fn paw_unsupported_combinations_fail_closed() {
     let m = dft_engine::forces::require_complete(&ledger).unwrap_err();
     assert!(m.contains("paw_one_center"), "{m}");
 }
+
+// ------------------------------------------------------------------------
+// Real-dataset diagnostic (USPP-S3 follow-up of dev08 #136): Si PSL 1.0.0
+// PAW against the QE 7.6 record. The UPF is read from BAANDI_PAW_SI_UPF
+// (never committed); prints the per-atom one-centre decomposition at the
+// converged BAANDI occupancy and the hypothesis variants.
+
+/// The dataset restricted to the first `n` mesh points (variant spheres).
+fn sphere_to(pp: &Pseudopotential, n: usize) -> PawSphere {
+    let base = PawSphere::from_upf(pp).unwrap();
+    let paw = pp.paw().unwrap();
+    let aug = pp.augmentation().unwrap();
+    let n = n.min(pp.mesh().r().len());
+    let cut = |v: &[f64]| v[..n].to_vec();
+    PawSphere {
+        r: cut(pp.mesh().r()),
+        rab: cut(pp.mesh().rab()),
+        l: base.l.clone(),
+        ae_wfc: paw.wavefunctions.ae.iter().map(|v| cut(v)).collect(),
+        ps_wfc: paw.wavefunctions.ps.iter().map(|v| cut(v)).collect(),
+        aug: base
+            .aug
+            .iter()
+            .map(|a| {
+                let full = &aug
+                    .qfuncl
+                    .iter()
+                    .find(|c| c.i == a.i && c.j == a.j && c.l == a.l)
+                    .unwrap()
+                    .values;
+                dft_physics::paw::SphereAugmentation {
+                    i: a.i,
+                    j: a.j,
+                    l: a.l,
+                    values: cut(full),
+                }
+            })
+            .collect(),
+        ae_core: cut(&paw.ae_core_density),
+        ps_core: paw
+            .ps_core_density
+            .as_ref()
+            .map_or_else(|| vec![0.; n], |v| cut(v)),
+    }
+}
+
+#[test]
+#[ignore = "needs BAANDI_PAW_SI_UPF (PSL 1.0.0 Si PAW, sha256 8f630aad...); diagnostic"]
+fn real_si_paw_one_center_decomposition() {
+    let path = std::env::var("BAANDI_PAW_SI_UPF").expect("BAANDI_PAW_SI_UPF");
+    let pp = dft_upf::parse_upf_any_class(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let h = 5.130606428350;
+    let cell = Cell::from_user_rows_bohr([[0., h, h], [h, 0., h], [h, h, 0.]]).unwrap();
+    let atoms = vec![Atom::new("Si", [0.; 3]), Atom::new("Si", [0.25; 3])];
+    let o = ScfOptions {
+        cutoff_hartree: 22.5,
+        density_cutoff_hartree: Some(180.),
+        grid_override: Some([45; 3]),
+        smooth_grid_override: Some([32; 3]),
+        bands: Some(8),
+        functional: Functional::Pbe,
+        max_iterations: 200,
+        gamma_real: GammaReal::Off,
+        ..Default::default()
+    };
+    let run = k_driver::run_with(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &[SpeciesPotential {
+                label: "Si",
+                potential: &pp,
+            }],
+            options: &o,
+        },
+        Profile {
+            threshold_ry: 1e-12,
+            ..Profile::default()
+        },
+        &gamma(),
+        &serial(),
+    )
+    .unwrap();
+    let r = &run.outcome.result;
+    let l = r.energy.paw.clone().unwrap();
+    println!(
+        "SI total {:.10} Ha (QE -46.10047758805888, diff {:.3e}); maps {}; one-centre H {:.10} xc {:.10}",
+        r.total_hartree(),
+        r.total_hartree() + 46.10047758805888,
+        run.records.len(),
+        l.one_center_hartree_ha,
+        l.one_center_xc_ha
+    );
+    println!(
+        "SI QE lines (Ry): H AE 3.55999615 PS -3.54777259 xc AE -41.11946523 PS 5.51576725 total one-centre -71.18294902"
+    );
+    let rho = r.uspp_report().unwrap().paw.clone().unwrap().rho_out;
+    let paw = pp.paw().unwrap();
+    let mesh = pp.mesh().r();
+    let n0 = PawSphere::from_upf(&pp).unwrap().r.len();
+    let four_pi = 4. * PI;
+    let charge = |c: &[f64], n: usize| -> f64 {
+        (0..n.saturating_sub(1))
+            .map(|k| {
+                0.5 * (four_pi * mesh[k] * mesh[k] * c[k] * pp.mesh().rab()[k]
+                    + four_pi * mesh[k + 1] * mesh[k + 1] * c[k + 1] * pp.mesh().rab()[k + 1])
+            })
+            .sum()
+    };
+    let last_core_diff = (0..mesh.len())
+        .rev()
+        .find(|&k| {
+            (paw.ae_core_density[k] - paw.ps_core_density.as_ref().unwrap()[k]).abs() > 1e-12
+        })
+        .unwrap_or(0);
+    println!(
+        "SI mesh {} pts, sphere {} pts (r = {:.4}), iraug {} q_support {} ae_ps_support {}; core AE-PS last differ at {} (r = {:.4}); AE core charge {:.8} (in sphere {:.8}), PS core charge {:.8}",
+        mesh.len(),
+        n0,
+        mesh[n0 - 1],
+        paw.iraug,
+        paw.q_support_index,
+        paw.ae_ps_support_index,
+        last_core_diff + 1,
+        mesh[last_core_diff],
+        charge(&paw.ae_core_density, mesh.len()),
+        charge(&paw.ae_core_density, n0),
+        charge(paw.ps_core_density.as_ref().unwrap(), mesh.len())
+    );
+    let eval = |s: &PawSphere, label: &str| {
+        let oc = PawOneCenter::new(s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let mut sum = (0., 0., 0., 0.);
+        for a in 0..2 {
+            let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+            sum.0 += e.hartree_ae_ha;
+            sum.1 += e.hartree_ps_ha;
+            sum.2 += e.xc_ae_ha;
+            sum.3 += e.xc_ps_ha;
+        }
+        println!(
+            "SI variant {label}: per atom (Ry) H AE {:.8} H PS {:.8} xc AE {:.8} xc PS {:.8}; cell Delta xc {:.10} Ha, Delta H {:.10} Ha",
+            sum.0,
+            sum.1,
+            sum.2,
+            sum.3,
+            sum.2 - sum.3,
+            sum.0 - sum.1
+        );
+        sum.2 - sum.3
+    };
+    let base = eval(&PawSphere::from_upf(&pp).unwrap(), "base");
+    // (a) sphere end: past the last core difference, and the full mesh.
+    for (label, n) in [
+        ("a: to core coincidence +20", (last_core_diff + 21).max(n0)),
+        ("a: full mesh", mesh.len()),
+    ] {
+        let d = eval(&sphere_to(&pp, n), label) - base;
+        println!("SI   change {d:+.3e} Ha");
+    }
+    // (b) compensation charge left out of the PS density (Hartree changes too;
+    // read the XC part only).
+    let mut s = PawSphere::from_upf(&pp).unwrap();
+    for q in &mut s.aug {
+        q.values.iter_mut().for_each(|v| *v = 0.);
+    }
+    let d = eval(&s, "b: no n^ in PS") - base;
+    println!("SI   change {d:+.3e} Ha");
+    // (c) core conventions.
+    let mut s = PawSphere::from_upf(&pp).unwrap();
+    s.ps_core.iter_mut().for_each(|v| *v = 0.);
+    let d = eval(&s, "c: no PS core") - base;
+    println!("SI   change {d:+.3e} Ha");
+    // (d) radial quadrature: every second mesh point (dx doubled).
+    let full = PawSphere::from_upf(&pp).unwrap();
+    let pick = |v: &[f64]| v.iter().step_by(2).copied().collect::<Vec<_>>();
+    let coarse = PawSphere {
+        r: pick(&full.r),
+        rab: full.rab.iter().step_by(2).map(|v| 2. * v).collect(),
+        l: full.l.clone(),
+        ae_wfc: full.ae_wfc.iter().map(|v| pick(v)).collect(),
+        ps_wfc: full.ps_wfc.iter().map(|v| pick(v)).collect(),
+        aug: full
+            .aug
+            .iter()
+            .map(|a| dft_physics::paw::SphereAugmentation {
+                values: pick(&a.values),
+                ..a.clone()
+            })
+            .collect(),
+        ae_core: pick(&full.ae_core),
+        ps_core: pick(&full.ps_core),
+    };
+    let d = eval(&coarse, "d: dx doubled") - base;
+    println!("SI   change {d:+.3e} Ha (h^p estimate of the radial error)");
+}

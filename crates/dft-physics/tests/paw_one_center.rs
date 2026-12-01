@@ -651,6 +651,7 @@ fn real_upf_one_center_derivative() {
         const LADDER: [f64; 5] = [4e-3, 2e-3, 1e-3, 5e-4, 2.5e-4];
         let mut file_worst = 0.0_f64;
         let mut trunc_worst = 0.0_f64;
+        let mut raw_worst = 0.0_f64;
         for seed in [0.3, 0.7, 1.1] {
             let dvec = direction(nb, seed);
             let mut errs = Vec::with_capacity(LADDER.len());
@@ -677,7 +678,13 @@ fn real_upf_one_center_derivative() {
                 std::slice::from_ref(&dvec),
                 LADDER[0],
             );
-            trunc_worst = trunc_worst.max((f2 - f1).abs());
+            // Owner decision A (2026-12-01): the Richardson value RE(h) has
+            // truncation error T(h) = C h^4, so RE(2h) - RE(h) = 15 T(h); the
+            // standard estimate is |RE(2h) - RE(h)| / 15 (method order 4). The raw
+            // difference also carries the roundoff of both evaluations and is
+            // printed for the record. Gate 1e-10 Ha unchanged.
+            raw_worst = raw_worst.max((f2 - f1).abs());
+            trunc_worst = trunc_worst.max((f2 - f1).abs() / 15.0);
             let shown: Vec<String> = LADDER
                 .iter()
                 .zip(&errs)
@@ -689,7 +696,7 @@ fn real_upf_one_center_derivative() {
             );
         }
         println!(
-            "{path}: best-step error (worst direction) {file_worst:.3e} Ha, truncation estimate {trunc_worst:.3e} Ha, |E_1c|={:.3e} (gate {GATE_ABS_HA:e})",
+            "{path}: best-step error (worst direction) {file_worst:.3e} Ha, truncation estimate {trunc_worst:.3e} Ha (raw |RE(2h)-RE(h)| {raw_worst:.3e}), |E_1c|={:.3e} (gate {GATE_ABS_HA:e})",
             res.total_ha.abs()
         );
         let file_worst = file_worst.max(trunc_worst);

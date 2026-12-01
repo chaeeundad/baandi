@@ -18,7 +18,7 @@ mod ffi;
 pub mod registry;
 pub mod resolve;
 
-pub use ffi::{LammpsSession, StepCallbackView, validate_script_safe_for_clear_reuse};
+pub use ffi::{LammpsSession, StepCallbackView};
 pub use resolve::{LibrarySource, ResolveRequest, ResolvedLibraryCandidate, resolve_library_path};
 
 use serde::{Deserialize, Serialize};

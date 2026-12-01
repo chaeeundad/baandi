@@ -300,59 +300,11 @@ pub struct StepCallbackView<'a> {
     pub forces_out: &'a mut [[f64; 3]],
 }
 
-/// Commands whose state is NOT cleared by LAMMPS `clear` (per upstream LAMMPS `clear` docs) or
-/// that can hide such commands in external files/interpreters.
-const CLEAR_UNSAFE_COMMANDS: &[&str] = &["variable", "next", "include", "jump", "python", "shell"];
-
-/// Fail-closed check verifying that `script` does not contain LAMMPS commands whose state
-/// persists across `clear` (`variable`, `next`, `include`, `jump`, `python`, `shell`).
-///
-/// Upstream LAMMPS `clear` explicitly preserves script-level `variable` definitions; replaying a
-/// script containing stateful variables (e.g. `variable seed index ...` + `next seed`) on a reused
-/// session can silently alter RNG seeds or control flow on subsequent CES iterations.
-pub fn validate_script_safe_for_clear_reuse(script: &str) -> Result<(), LammpsError> {
-    if script.trim().is_empty() {
-        return Err(LammpsError::Runtime(
-            "cannot reuse LAMMPS session via `clear` with an empty input script".into(),
-        ));
-    }
-    let mut continued = false;
-    for (idx, raw_line) in script.lines().enumerate() {
-        let trimmed = raw_line.trim();
-        let no_comment = match trimmed.find('#') {
-            Some(pos) => trimmed[..pos].trim(),
-            None => trimmed,
-        };
-        if no_comment.is_empty() {
-            continue;
-        }
-        let is_continuation = continued;
-        continued = no_comment.ends_with('&');
-        if is_continuation {
-            continue;
-        }
-        if let Some(cmd) = no_comment.split_whitespace().next() {
-            let cmd_lower = cmd.to_ascii_lowercase();
-            if CLEAR_UNSAFE_COMMANDS.contains(&cmd_lower.as_str()) {
-                return Err(LammpsError::Runtime(format!(
-                    "cannot safely reuse LAMMPS session via `clear`: line {} uses `{cmd}`, \
-                     whose state is not reset by LAMMPS `clear` (or may load persistent variables); \
-                     use default `session_mode = \"fresh\"` so every CES iteration gets an isolated LAMMPS instance",
-                    idx + 1
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Live LAMMPS instance backed by a runtime-loaded `liblammps` shared library.
 ///
-/// # Reuse & Failure Semantics
-/// - A single [`LammpsSession`] may be reused across CES iterations via
-///   [`LammpsSession::reset_to_initial_state`], which clears external callbacks, runs LAMMPS
-///   `clear` (destroying all atoms, fixes, thermostats, computes, and resetting `ntimestep = 0`),
-///   and replays the initial script deterministically without mixing warm MD state carryover.
+/// # Failure Semantics
+/// - External force callbacks are unregistered unconditionally via an RAII guard on return,
+///   error, or unwind.
 /// - Any LAMMPS runtime, script, callback, or probe error marks the session **tainted**; all
 ///   subsequent operations fail closed with [`LammpsError::SessionTainted`] until the session is
 ///   dropped (`lammps_close`).
@@ -361,7 +313,6 @@ pub struct LammpsSession {
     handle: Handle,
     info: LoadedLammpsInfo,
     tainted_reason: Option<String>,
-    resets: usize,
 }
 
 impl LammpsSession {
@@ -394,7 +345,6 @@ impl LammpsSession {
             handle,
             info,
             tainted_reason: None,
-            resets: 0,
         })
     }
 
@@ -405,11 +355,6 @@ impl LammpsSession {
     /// Returns `true` if a prior LAMMPS error tainted this session (reuse is rejected fail-closed).
     pub fn is_tainted(&self) -> bool {
         self.tainted_reason.is_some()
-    }
-
-    /// Number of completed [`Self::reset_to_initial_state`] cycles on this live handle.
-    pub fn reset_count(&self) -> usize {
-        self.resets
     }
 
     fn ensure_healthy(&self) -> Result<(), LammpsError> {
@@ -511,34 +456,6 @@ impl LammpsSession {
         }
         let res = self.check_last_error("clear_external_callback");
         self.taint_on_err(res)
-    }
-
-    /// Deterministically restore this live [`LammpsSession`] to the exact initial state produced
-    /// by `initial_script`, reusing the underlying `liblammps` handle without carrying over prior
-    /// MD coordinates, velocities, thermostat chains, fixes, or timesteps.
-    ///
-    /// # Reset Contract
-    /// 1. Fails closed with [`LammpsError::SessionTainted`] if any prior operation errored.
-    /// 2. Unregisters any external callback on `fix_id`.
-    /// 3. Executes LAMMPS `clear`, destroying all atoms, fixes (`fix external`, `fix nvt`/`npt`,
-    ///    `fix shake`, walls), computes, groups, and resetting `ntimestep = 0`.
-    /// 4. Replays `initial_script` via `commands_string`, restoring initial geometry, velocities,
-    ///    thermostat state, non-zero `reset_timestep` (if declared), and `fix external`.
-    /// 5. On any failure, taints the session so it cannot be reused and must be closed on drop.
-    pub fn reset_to_initial_state(
-        &mut self,
-        fix_id: &str,
-        initial_script: &str,
-    ) -> Result<(), LammpsError> {
-        self.ensure_healthy()?;
-        if let Err(err) = validate_script_safe_for_clear_reuse(initial_script) {
-            return self.taint_on_err(Err(err));
-        }
-        self.clear_external_callback(fix_id)?;
-        self.command("clear")?;
-        self.commands_string(initial_script)?;
-        self.resets += 1;
-        Ok(())
     }
 
     /// Query a scalar thermo keyword (e.g. `"pe"`, `"etotal"`, `"temp"`).

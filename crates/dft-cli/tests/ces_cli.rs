@@ -1396,8 +1396,8 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
 }
 
 #[test]
-fn baandi_ces_in_memory_and_session_reuse_match_control_bit_for_bit() {
-    let root = temp_dir("memory_and_session_reuse_parity");
+fn baandi_ces_in_memory_matches_cube_control_bit_for_bit() {
+    let root = temp_dir("memory_parity");
     write_synthetic_upf(&root);
     let ext = shared_lib_ext();
     let lib_ctrl = root.join(format!("libmock_ctrl.{ext}"));
@@ -1407,10 +1407,6 @@ fn baandi_ces_in_memory_and_session_reuse_match_control_bit_for_bit() {
     let lib_mem = root.join(format!("libmock_mem.{ext}"));
     let trace_mem = root.join("trace_mem.log");
     compile_mock_lammps_session_reuse(&lib_mem, &trace_mem);
-
-    let lib_reuse = root.join(format!("libmock_reuse.{ext}"));
-    let trace_reuse = root.join("trace_reuse.log");
-    compile_mock_lammps_session_reuse(&lib_reuse, &trace_reuse);
 
     let lmp_script = root.join("solvent.in");
     fs::write(
@@ -1422,7 +1418,7 @@ fn baandi_ces_in_memory_and_session_reuse_match_control_bit_for_bit() {
     let make_input = |lib_name: &str| {
         format!(
             r#"[system]
-name = "ces_memory_reuse_parity"
+name = "ces_memory_parity"
 lattice_unit = "bohr"
 lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
 
@@ -1480,18 +1476,8 @@ r0_bohr = 3.5
 
     let input_ctrl = root.join("input_ctrl.toml");
     let input_mem = root.join("input_mem.toml");
-    let input_reuse = root.join("input_reuse.toml");
     fs::write(&input_ctrl, make_input(&format!("libmock_ctrl.{ext}"))).unwrap();
     fs::write(&input_mem, make_input(&format!("libmock_mem.{ext}"))).unwrap();
-    // Explicit opt-in `session_mode = "reuse_reset"` in `[md.lammps]`.
-    fs::write(
-        &input_reuse,
-        make_input(&format!("libmock_reuse.{ext}")).replace(
-            "mpi_mode = \"serial\"\n",
-            "mpi_mode = \"serial\"\nsession_mode = \"reuse_reset\"\n",
-        ),
-    )
-    .unwrap();
 
     // Control group (#106 path): CUBE file exchange + fresh LAMMPS session per iteration.
     let out_ctrl = root.join("out_ctrl");
@@ -1502,7 +1488,6 @@ r0_bohr = 3.5
         .arg(&out_ctrl)
         .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
         .env("BAANDI_CES_EXCHANGE", "cube")
-        .env("BAANDI_CES_SESSION", "fresh")
         .output()
         .unwrap();
     assert!(
@@ -1512,7 +1497,7 @@ r0_bohr = 3.5
     );
 
     // Default `baandi ces input.toml` (zero env overrides):
-    // In-memory grid exchange + fresh LAMMPS session per iteration (safe default).
+    // In-memory grid exchange + fresh LAMMPS session per iteration.
     let out_mem = root.join("out_mem");
     let st_mem = Command::new(env!("CARGO_BIN_EXE_baandi"))
         .args(["ces"])
@@ -1524,175 +1509,104 @@ r0_bohr = 3.5
         .unwrap();
     assert!(
         st_mem.status.success(),
-        "default in-memory+fresh failed:\n{}",
+        "default in-memory failed:\n{}",
         String::from_utf8_lossy(&st_mem.stderr)
-    );
-
-    // Opt-in `session_mode = "reuse_reset"` (zero env overrides):
-    // In-memory grid exchange + reused LAMMPS session with deterministic initial-state reset.
-    let out_reuse = root.join("out_reuse");
-    let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
-        .args(["ces"])
-        .arg(&input_reuse)
-        .arg("--output-dir")
-        .arg(&out_reuse)
-        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
-        .output()
-        .unwrap();
-    assert!(
-        st_reuse.status.success(),
-        "opt-in reuse_reset failed:\n{}",
-        String::from_utf8_lossy(&st_reuse.stderr)
     );
 
     let res_ctrl: Value =
         serde_json::from_str(&fs::read_to_string(out_ctrl.join("results.json")).unwrap()).unwrap();
     let res_mem: Value =
         serde_json::from_str(&fs::read_to_string(out_mem.join("results.json")).unwrap()).unwrap();
-    let res_reuse: Value =
-        serde_json::from_str(&fs::read_to_string(out_reuse.join("results.json")).unwrap()).unwrap();
 
     // Verify transport & session lifecycle accounting.
     assert_eq!(res_ctrl["exchange"]["mode"], "cube_file");
     assert!(res_ctrl["exchange"]["cube_reads"].as_u64().unwrap() > 0);
-    assert_eq!(res_ctrl["lammps"]["session_mode"], "fresh_per_iteration");
     assert_eq!(res_ctrl["lammps"]["session_opens"], 3);
-    assert_eq!(res_ctrl["lammps"]["session_resets"], 0);
 
-    // Default `baandi ces` keeps in-memory grid exchange AND fresh LAMMPS session per iteration.
+    // Default `baandi ces` uses in-memory grid exchange AND opens a fresh LAMMPS session per iteration.
     assert_eq!(res_mem["exchange"]["mode"], "in_memory");
     assert_eq!(res_mem["exchange"]["cube_reads"], 0);
-    assert_eq!(res_mem["lammps"]["session_mode"], "fresh_per_iteration");
-    assert_eq!(res_mem["lammps"]["session_reused"], false);
     assert_eq!(res_mem["lammps"]["session_opens"], 3);
-    assert_eq!(res_mem["lammps"]["session_resets"], 0);
-
-    assert_eq!(res_reuse["exchange"]["mode"], "in_memory");
-    assert_eq!(res_reuse["exchange"]["cube_reads"], 0);
-    assert_eq!(
-        res_reuse["lammps"]["session_mode"],
-        "reuse_reset_initial_state"
-    );
-    assert_eq!(res_reuse["lammps"]["session_reused"], true);
-    assert_eq!(res_reuse["lammps"]["session_opens"], 1);
-    assert_eq!(res_reuse["lammps"]["session_resets"], 2);
-
-    // Independently verify C-side open/clear/script call counts on the mock library trace.
-    // Note: `LoadedLammps::open_candidate` opens 1 probe session to read `lammps_version` + 1 live session.
-    let reuse_trace = fs::read_to_string(&trace_reuse).unwrap();
-    let reuse_opens = reuse_trace.lines().filter(|&l| l == "open").count();
-    let reuse_clears = reuse_trace.lines().filter(|&l| l == "clear").count();
-    let reuse_scripts = reuse_trace.lines().filter(|&l| l == "script").count();
-    assert_eq!(
-        reuse_opens, 2,
-        "expected 1 probe open + 1 reused session open:\n{reuse_trace}"
-    );
-    assert_eq!(
-        reuse_clears, 2,
-        "expected 2 clear resets for 3 iterations:\n{reuse_trace}"
-    );
-    assert_eq!(
-        reuse_scripts, 3,
-        "expected 3 script replays for 3 iterations:\n{reuse_trace}"
-    );
 
     // CUBE files remain written strictly as verification & visualization outputs.
-    for dir in [&out_mem, &out_reuse] {
-        for iter in 0..3 {
-            assert!(
-                dir.join(format!("iter_{iter:02}/qm/density.cube"))
-                    .is_file()
-            );
-            assert!(
-                dir.join(format!("iter_{iter:02}/qm/electrostatic_potential.cube"))
-                    .is_file()
-            );
-            assert!(dir.join(format!("iter_{iter:02}/mm/rho_mm.cube")).is_file());
-            assert!(
-                dir.join(format!("iter_{iter:02}/mm/v_pauli.cube"))
-                    .is_file()
-            );
-        }
+    for iter in 0..3 {
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/qm/density.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/qm/electrostatic_potential.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/mm/rho_mm.cube"))
+                .is_file()
+        );
+        assert!(
+            out_mem
+                .join(format!("iter_{iter:02}/mm/v_pauli.cube"))
+                .is_file()
+        );
     }
 
-    // Verify Stage A (memory vs cube) AND Stage B (memory+reuse vs cube+fresh) bit-exact parity
-    // across every iteration: non-zero sample IDs, grids, forces, energies, and convergence.
+    // Verify bit-exact parity across every iteration: non-zero sample IDs, grids, forces, energies, and convergence.
     let h_ctrl = res_ctrl["history"].as_array().unwrap();
     let h_mem = res_mem["history"].as_array().unwrap();
-    let h_reuse = res_reuse["history"].as_array().unwrap();
     assert_eq!(h_ctrl.len(), 3);
     assert_eq!(h_mem.len(), 3);
-    assert_eq!(h_reuse.len(), 3);
 
-    for (label, h_test, res_test) in [
-        ("StageA_mem", h_mem, &res_mem),
-        ("StageB_reuse", h_reuse, &res_reuse),
-    ] {
-        for iter in 0..3 {
+    for iter in 0..3 {
+        assert_eq!(
+            h_mem[iter]["sampled_timesteps"],
+            serde_json::json!([104, 106, 108]),
+            "iter {iter}: non-zero reset_timestep 100 + equil 2 must sample [104, 106, 108]"
+        );
+        assert_eq!(
+            h_mem[iter]["sampled_timesteps"], h_ctrl[iter]["sampled_timesteps"],
+            "iter {iter}: sample IDs mismatch"
+        );
+        // Bit-exact SHA-256 digests on all 4 QM/MM grids and per-atom MD callback forces.
+        assert_eq!(
+            h_mem[iter]["grid_digests"], h_ctrl[iter]["grid_digests"],
+            "iter {iter}: grid SHA-256 digest mismatch"
+        );
+        assert_eq!(
+            h_mem[iter]["mm_forces"]["first_sample"]["sha256"],
+            h_ctrl[iter]["mm_forces"]["first_sample"]["sha256"],
+            "iter {iter}: first-sample per-atom MM forces mismatch"
+        );
+        assert_eq!(
+            h_mem[iter]["mm_forces"]["last_sample"]["sha256"],
+            h_ctrl[iter]["mm_forces"]["last_sample"]["sha256"],
+            "iter {iter}: last-sample per-atom MM forces mismatch"
+        );
+        for key in [
+            "e_qm_embedded_ha",
+            "e_ces_qm_ha",
+            "e_qm_internal_ha",
+            "e_mm_total_ha",
+            "e_mm_grid_ha",
+            "e_mm_pure_ha",
+            "e_disp_qm_mm_ha",
+            "e_ces_total_ha",
+        ] {
+            let a = h_mem[iter][key].as_f64().unwrap();
+            let b = h_ctrl[iter][key].as_f64().unwrap();
             assert_eq!(
-                h_test[iter]["sampled_timesteps"],
-                serde_json::json!([104, 106, 108]),
-                "{label} iter {iter}: non-zero reset_timestep 100 + equil 2 must sample [104, 106, 108]"
+                a.to_bits(),
+                b.to_bits(),
+                "iter {iter} {key}: test={a:.16e} ctrl={b:.16e}"
             );
-            assert_eq!(
-                h_test[iter]["sampled_timesteps"], h_ctrl[iter]["sampled_timesteps"],
-                "{label} iter {iter}: sample IDs mismatch"
-            );
-            // Bit-exact SHA-256 digests on all 4 QM/MM grids and per-atom MD callback forces.
-            assert_eq!(
-                h_test[iter]["grid_digests"], h_ctrl[iter]["grid_digests"],
-                "{label} iter {iter}: grid SHA-256 digest mismatch"
-            );
-            assert_eq!(
-                h_test[iter]["mm_forces"]["first_sample"]["sha256"],
-                h_ctrl[iter]["mm_forces"]["first_sample"]["sha256"],
-                "{label} iter {iter}: first-sample per-atom MM forces mismatch"
-            );
-            assert_eq!(
-                h_test[iter]["mm_forces"]["last_sample"]["sha256"],
-                h_ctrl[iter]["mm_forces"]["last_sample"]["sha256"],
-                "{label} iter {iter}: last-sample per-atom MM forces mismatch"
-            );
-            for key in [
-                "e_qm_embedded_ha",
-                "e_ces_qm_ha",
-                "e_qm_internal_ha",
-                "e_mm_total_ha",
-                "e_mm_grid_ha",
-                "e_mm_pure_ha",
-                "e_disp_qm_mm_ha",
-                "e_ces_total_ha",
-            ] {
-                let a = h_test[iter][key].as_f64().unwrap();
-                let b = h_ctrl[iter][key].as_f64().unwrap();
-                assert_eq!(
-                    a.to_bits(),
-                    b.to_bits(),
-                    "{label} iter {iter} {key}: test={a:.16e} ctrl={b:.16e}"
-                );
-            }
-            // QM ionic forces bit-exact match.
-            assert_eq!(
-                h_test[iter]["qm_forces_ha_bohr"], h_ctrl[iter]["qm_forces_ha_bohr"],
-                "{label} iter {iter}: QM ionic forces mismatch"
-            );
-            // Separated walltime fields present and non-negative.
-            for tkey in [
-                "session_setup_s",
-                "file_io_s",
-                "qm_s",
-                "md_s",
-                "total_walltime_s",
-            ] {
-                let t = h_test[iter]["timings"][tkey].as_f64().unwrap();
-                assert!(
-                    t.is_finite() && t >= 0.0,
-                    "{label} iter {iter} timing {tkey}={t}"
-                );
-            }
         }
-        assert_eq!(res_test["converged"], res_ctrl["converged"]);
-        assert_eq!(res_test["final_energies"], res_ctrl["final_energies"]);
+        // QM ionic forces bit-exact match.
+        assert_eq!(
+            h_mem[iter]["qm_forces_ha_bohr"], h_ctrl[iter]["qm_forces_ha_bohr"],
+            "iter {iter}: QM ionic forces mismatch"
+        );
+        // Separated walltime fields present and non-negative.
         for tkey in [
             "session_setup_s",
             "file_io_s",
@@ -1700,15 +1614,27 @@ r0_bohr = 3.5
             "md_s",
             "total_walltime_s",
         ] {
-            let t = res_test["timings"][tkey].as_f64().unwrap();
-            assert!(t.is_finite() && t >= 0.0, "{label} total timing {tkey}={t}");
+            let t = h_mem[iter]["timings"][tkey].as_f64().unwrap();
+            assert!(t.is_finite() && t >= 0.0, "iter {iter} timing {tkey}={t}");
         }
+    }
+    assert_eq!(res_mem["converged"], res_ctrl["converged"]);
+    assert_eq!(res_mem["final_energies"], res_ctrl["final_energies"]);
+    for tkey in [
+        "session_setup_s",
+        "file_io_s",
+        "qm_s",
+        "md_s",
+        "total_walltime_s",
+    ] {
+        let t = res_mem["timings"][tkey].as_f64().unwrap();
+        assert!(t.is_finite() && t >= 0.0, "total timing {tkey}={t}");
     }
 
     // Fail-closed env-var validation.
     let bad_env = Command::new(env!("CARGO_BIN_EXE_baandi"))
         .args(["ces"])
-        .arg(&input_reuse)
+        .arg(&input_mem)
         .arg("--output-dir")
         .arg(root.join("out_bad_env"))
         .env("BAANDI_CES_EXCHANGE", "invalid_transport")
@@ -1724,17 +1650,28 @@ r0_bohr = 3.5
 }
 
 #[test]
-fn baandi_ces_fresh_default_isolates_stateful_lammps_variables_and_reuse_fails_closed() {
-    let root = temp_dir("stateful_lammps_vars_regression");
-    write_synthetic_upf(&root);
+fn baandi_ces_isolates_stateful_lammps_variables_and_resolves_relative_script_cwd() {
+    let root = temp_dir("stateful_vars_and_script_cwd");
+    let case_dir = root.join("nested_case");
+    let caller_dir = root.join("caller_cwd");
+    fs::create_dir_all(&case_dir).unwrap();
+    fs::create_dir_all(&caller_dir).unwrap();
+
+    write_synthetic_upf(&case_dir);
+    // Relative data file referenced by `read_data water.data` inside `nested_case/stateful_vars.in`.
+    fs::write(case_dir.join("water.data"), "# synthetic LAMMPS data\n").unwrap();
+
     let ext = shared_lib_ext();
-    let lib_path = root.join(format!("libmock_stateful_vars.{ext}"));
+    let lib_path = case_dir.join(format!("libmock_stateful_vars.{ext}"));
     let trace_path = root.join("var_trace.log");
     let c_path = lib_path.with_extension("c");
     let trace_escaped = trace_path.to_string_lossy().replace('\\', "\\\\");
 
-    // Mock faithfully modeling LAMMPS `clear`: script-level `variable seed index 1001 2002 3003`
-    // + `next seed` persists across `clear`, whereas a fresh `lammps_open_no_mpi` starts clean.
+    // Mock faithfully modeling TWO real LAMMPS behaviors:
+    // 1. `read_data water.data` opens `water.data` relative to the process's current working directory
+    //    (sets `lammps_has_error` if missing — catching the cross-CWD bug when invoked from repo root).
+    // 2. Script-level `variable seed index 1001 2002 3003` + `next seed` resets cleanly only when
+    //    a fresh LAMMPS session is opened on every iteration.
     let src = format!(
         r#"
 #include <stdio.h>
@@ -1750,6 +1687,8 @@ typedef struct {{
     int seeds[3];
     int active_seed;
     int64_t step;
+    int has_err;
+    char err_msg[256];
     double x[2][3];
     double f[2][3];
     double *x_ptrs[2];
@@ -1764,6 +1703,12 @@ typedef struct {{
 
 int lammps_config_has_mpi_support(void) {{ return 0; }}
 int lammps_version(void *handle) {{ (void)handle; return 20260930; }}
+int lammps_has_error(void *handle) {{ return ((MockVarLmp *)handle)->has_err; }}
+int lammps_get_last_error_message(void *handle, char *buf, int buf_size) {{
+    MockVarLmp *m = (MockVarLmp *)handle;
+    snprintf(buf, (size_t)buf_size, "%s", m->err_msg);
+    return m->has_err;
+}}
 int lammps_extract_setting(void *handle, const char *keyword) {{
     (void)handle;
     return strcmp(keyword, "tagint") == 0 ? 4 : -1;
@@ -1784,6 +1729,15 @@ void lammps_close(void *handle) {{ free(handle); }}
 
 void lammps_commands_string(void *handle, const char *str) {{
     MockVarLmp *m = (MockVarLmp *)handle;
+    if (strstr(str, "read_data water.data") != NULL) {{
+        FILE *data_fp = fopen("water.data", "r");
+        if (!data_fp) {{
+            m->has_err = 1;
+            snprintf(m->err_msg, sizeof(m->err_msg), "Cannot open file water.data from current working directory");
+            return;
+        }}
+        fclose(data_fp);
+    }}
     if (strstr(str, "variable seed index") != NULL && !m->seed_initialized) {{
         m->seed_initialized = 1;
         m->seed_idx = 0;
@@ -1806,13 +1760,6 @@ void lammps_commands_string(void *handle, const char *str) {{
 
 const char *lammps_command(void *handle, const char *cmd) {{
     MockVarLmp *m = (MockVarLmp *)handle;
-    if (strcmp(cmd, "clear") == 0) {{
-        /* Real LAMMPS `clear` resets timestep/atoms/fixes but DOES NOT clear variables! */
-        m->step = 0;
-        m->cb = NULL;
-        m->cb_ptr = NULL;
-        return NULL;
-    }}
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
         int pre_no = (strstr(cmd, "pre no") != NULL);
@@ -1874,14 +1821,14 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
         .unwrap();
     assert!(status.success());
 
-    // Stateful script whose `variable seed index ...` + `next seed` would drift across `clear`.
+    // Script using BOTH relative `read_data water.data` AND stateful `variable seed` + `next seed`.
     fs::write(
-        root.join("stateful_vars.in"),
-        "units real\nvariable seed index 1001 2002 3003\nvelocity all create 300.0 ${seed}\nnext seed\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+        case_dir.join("stateful_vars.in"),
+        "units real\nread_data water.data\nvariable seed index 1001 2002 3003\nvelocity all create 300.0 ${seed}\nnext seed\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
     )
     .unwrap();
 
-    let input_default = root.join("input_default.toml");
+    let input_default = case_dir.join("input.toml");
     fs::write(
         &input_default,
         ces_input_toml(
@@ -1905,29 +1852,41 @@ density_tol = 1e-12"#,
     )
     .unwrap();
 
-    // 1. Default `baandi ces` (`in_memory` + `fresh`) isolates variables cleanly on every iteration.
-    let out_default = root.join("out_default");
+    // Invoke `baandi ces ../nested_case/input.toml --output-dir rel_results` from `caller_dir`
+    // (mirroring running Example 19 from the repository root!).
     let st_default = Command::new(env!("CARGO_BIN_EXE_baandi"))
-        .args(["ces"])
-        .arg(&input_default)
-        .arg("--output-dir")
-        .arg(&out_default)
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input.toml",
+            "--output-dir",
+            "rel_results",
+        ])
         .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
         .output()
         .unwrap();
     assert!(
         st_default.status.success(),
-        "default fresh+in_memory failed:\n{}",
+        "cross-CWD relative read_data + fresh session failed:\n{}",
         String::from_utf8_lossy(&st_default.stderr)
     );
-    let res_default: Value =
-        serde_json::from_str(&fs::read_to_string(out_default.join("results.json")).unwrap())
-            .unwrap();
+
+    // Output directory must remain anchored to `caller_dir/rel_results`, not `case_dir`.
+    let out_json = caller_dir.join("rel_results/results.json");
+    assert!(
+        out_json.is_file(),
+        "expected output anchored to caller CWD at {}",
+        out_json.display()
+    );
+    assert!(
+        !case_dir.join("rel_results").exists(),
+        "output must not leak into script directory"
+    );
+
+    let res_default: Value = serde_json::from_str(&fs::read_to_string(&out_json).unwrap()).unwrap();
     assert_eq!(res_default["exchange"]["mode"], "in_memory");
     assert_eq!(res_default["exchange"]["cube_reads"], 0);
-    assert_eq!(res_default["lammps"]["session_mode"], "fresh_per_iteration");
     assert_eq!(res_default["lammps"]["session_opens"], 3);
-    assert_eq!(res_default["lammps"]["session_resets"], 0);
     let trace_lines: Vec<String> = fs::read_to_string(&trace_path)
         .unwrap()
         .lines()
@@ -1936,35 +1895,7 @@ density_tol = 1e-12"#,
     assert_eq!(
         trace_lines,
         vec!["seed=1001", "seed=1001", "seed=1001"],
-        "fresh default must start every iteration with an isolated LAMMPS variable table"
-    );
-
-    // 2. Explicit opt-in `session_mode = "reuse_reset"` MUST fail closed on stateful variable scripts.
-    let input_reuse = root.join("input_reuse_stateful.toml");
-    fs::write(
-        &input_reuse,
-        fs::read_to_string(&input_default).unwrap().replace(
-            "mpi_mode = \"serial\"\n",
-            "mpi_mode = \"serial\"\nsession_mode = \"reuse_reset\"\n",
-        ),
-    )
-    .unwrap();
-    let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
-        .args(["ces"])
-        .arg(&input_reuse)
-        .arg("--output-dir")
-        .arg(root.join("out_reuse_rejected"))
-        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
-        .output()
-        .unwrap();
-    assert!(
-        !st_reuse.status.success(),
-        "opt-in reuse_reset must reject scripts with `variable` directives fail-closed"
-    );
-    let stderr = String::from_utf8_lossy(&st_reuse.stderr);
-    assert!(
-        stderr.contains("variable") && stderr.contains("fresh"),
-        "expected actionable fail-closed error mentioning `variable` and `fresh`, got:\n{stderr}"
+        "fresh session per iteration must start every iteration with an isolated LAMMPS variable table"
     );
 
     let _ = fs::remove_dir_all(&root);

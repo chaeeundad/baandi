@@ -49,7 +49,6 @@ formats = ["cube"]
 input_script = "water_tip4p.in"
 units = "real"
 mpi_mode = "serial"
-session_mode = "fresh"
 fix_id = "ces_ext"
 equil_steps = 200
 average_steps = 500

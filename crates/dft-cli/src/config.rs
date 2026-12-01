@@ -1582,8 +1582,6 @@ pub struct LammpsMdConfig {
     pub units: LammpsUnitsInput,
     /// Required LAMMPS MPI mode (`"auto"`, `"serial"`, or `"mpi"`).
     pub mpi_mode: LammpsMpiModeInput,
-    /// LAMMPS session lifecycle across outer CES iterations (`"fresh"` default, or opt-in `"reuse_reset"`).
-    pub session_mode: LammpsSessionModeInput,
     /// `fix external pf/callback` identifier declared in `input_script` (default `"ces_ext"`).
     pub fix_id: String,
     /// Equilibration steps with QM forces applied before accumulating MM grids.
@@ -1636,7 +1634,6 @@ impl Default for LammpsMdConfig {
             input_script: None,
             units: LammpsUnitsInput::Real,
             mpi_mode: LammpsMpiModeInput::Auto,
-            session_mode: LammpsSessionModeInput::Fresh,
             fix_id: "ces_ext".into(),
             equil_steps: 0,
             average_steps: 100,
@@ -1684,20 +1681,6 @@ impl LammpsMpiModeInput {
             Self::Mpi => dft_lammps::RequestedMpiMode::Mpi,
         }
     }
-}
-
-/// `[md.lammps].session_mode`: LAMMPS session lifecycle across outer CES iterations.
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LammpsSessionModeInput {
-    /// Default: open a fresh `LammpsSession` on every outer CES iteration (isolates all
-    /// LAMMPS script variables and state identically to PR #106).
-    #[default]
-    Fresh,
-    /// Explicit opt-in: reuse one `LammpsSession` via LAMMPS `clear` + cached script replay
-    /// (fails closed if the script contains `variable`, `next`, `include`, `jump`, `python`,
-    /// or `shell` directives whose state persists across `clear`).
-    ReuseReset,
 }
 
 impl MdConfig {

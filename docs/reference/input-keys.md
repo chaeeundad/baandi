@@ -184,7 +184,6 @@ Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisio
 | `md.lammps.library_path` | string | path | absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache |  |  | Path to liblammps shared library (highest priority; relative to input file directory). |
 | `md.lammps.mpi_mode` | string (choice) | - | `"auto"` | `auto`, `serial`, `mpi` |  | Required LAMMPS library MPI build mode (auto, serial, mpi). |
 | `md.lammps.sample_interval` | integer >= 0 | steps | `1` |  |  | Sampling interval in timesteps during average_steps. |
-| `md.lammps.session_mode` | string (choice) | - | `"fresh"` | `fresh`, `reuse_reset` |  | LAMMPS session lifecycle across outer CES iterations (fresh opens a new instance every iteration; reuse_reset is opt-in clear + script replay and rejects scripts with persistent variable/next/include/jump/python/shell directives). |
 | `md.lammps.species_types` | table (free keys) | - |  |  |  | Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability). |
 | `md.lammps.species_types.*` | string | - |  |  |  | Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type. |
 | `md.lammps.supercell_factor` | integer >= 0 | count | `1` |  |  | Supercell replication factor dividing accumulated MM densities. |

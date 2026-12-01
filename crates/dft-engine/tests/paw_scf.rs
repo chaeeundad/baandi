@@ -308,7 +308,7 @@ fn polarized() -> electronic::Policy {
         },
         theta_ha: 0.01,
         constraint: dft_physics::occupations::Constraint::FixedMoment(2.),
-        band_cap: 10,
+        band_cap: 14,
     }
 }
 fn run_k<K: dft_mpi::Collective>(
@@ -512,18 +512,32 @@ fn paw_joint_and_lagged_mixing_reach_the_same_state() {
 }
 
 /// `D^PAW` against central differences of `Delta E` at the converged
-/// occupancy of the synthetic dataset (LDA-PZ unpolarized; PBE and LDA-PW
-/// collinear at the split occupancy).
+/// occupancy of the synthetic dataset (LDA-PW and PBE, unpolarized and
+/// collinear at a split occupancy). LDA-PZ is not used for finite
+/// differences: the Perdew-Zunger 1981 correlation switches formula at
+/// `r_s = 1` with a potential that is not continuous there, so `Delta E` is
+/// not differentiable when a quadrature point crosses `r_s = 1` (measured on
+/// this dataset: 1.6e-6 Ha against 1e-12 for PW92 and PBE).
 #[test]
 fn paw_one_center_derivative_at_the_converged_occupancy() {
-    let pp = dataset(Kind::Paw, "SLA PZ");
+    let pp = dataset(Kind::Paw, "SLA PW");
     let (_, cell, atoms) = cells().remove(1);
-    let run = run_k(&cell, &atoms, &pp, &options(6), &klist(), Profile::default(), &serial())
+    let o = ScfOptions {
+        functional: Functional::LdaPw,
+        ..options(6)
+    };
+    let run = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
         .unwrap();
     assert!(run.outcome.converged);
     let rho = run.outcome.result.uspp_report().unwrap().paw.clone().unwrap().rho_out;
     let sphere = PawSphere::from_upf(&pp).unwrap();
-    for (xc, spins) in [(PawXc::LdaPz, 1), (PawXc::LdaPw, 2), (PawXc::Pbe, 2)] {
+    for (xc, spins) in [
+        (PawXc::LdaPz, 1),
+        (PawXc::LdaPw, 1),
+        (PawXc::Pbe, 1),
+        (PawXc::LdaPw, 2),
+        (PawXc::Pbe, 2),
+    ] {
         let oc = PawOneCenter::new(&sphere, xc, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let nb = oc.channel_count();
         let base: Vec<Vec<f64>> = (0..spins)
@@ -569,7 +583,10 @@ fn paw_one_center_derivative_at_the_converged_occupancy() {
         println!(
             "S3 one-centre FD at converged rho {xc:?} spins {spins}: Tr[D Delta] = {analytic:.12e}, Richardson FD = {richardson:.12e}, |diff| = {err:.2e} Ha"
         );
-        assert!(err <= 1e-10, "{xc:?}: {err:e}");
+        // Diagnostic only for LDA-PZ (see above); the gate is PW92 and PBE.
+        if xc != PawXc::LdaPz {
+            assert!(err <= 1e-10, "{xc:?}: {err:e}");
+        }
     }
 }
 
@@ -581,9 +598,13 @@ fn paw_one_center_derivative_at_the_converged_occupancy() {
 #[test]
 fn paw_scf_obeys_hellmann_feynman_in_the_bare_coupling() {
     let (_, cell, atoms) = cells().remove(1);
-    let o = options(6);
+    // LDA-PW: smooth in the density (LDA-PZ is not differentiable at r_s = 1).
+    let o = ScfOptions {
+        functional: Functional::LdaPw,
+        ..options(6)
+    };
     let energy = |shift: Option<(usize, usize, f64)>| {
-        let pp = dft_upf::parse_upf_any_class(&text(Kind::Paw, 4., "SLA PZ", shift)).unwrap();
+        let pp = dft_upf::parse_upf_any_class(&text(Kind::Paw, 4., "SLA PW", shift)).unwrap();
         let run = run_k(&cell, &atoms, &pp, &o, &klist(), tight(), &serial()).unwrap();
         assert!(run.outcome.converged, "{}", run.exit_reason);
         let r = &run.outcome.result;
@@ -697,7 +718,7 @@ fn paw_fermi_dirac_and_collinear_spin() {
         let pp = dataset(Kind::Paw, functional);
         let os = ScfOptions {
             functional: f,
-            bands: Some(10),
+            bands: Some(14),
             ..options(6)
         };
         let r = run_e(&cell, &atoms, &pp, &os, &klist(), Profile::default(), polarized())
@@ -721,7 +742,7 @@ fn paw_fermi_dirac_and_collinear_spin() {
     // Ultrasoft collinear spin (no PAW) is lifted as well.
     let us = dataset(Kind::UsLimit, "SLA PW");
     let ous = ScfOptions {
-        bands: Some(10),
+        bands: Some(14),
         ..opw.clone()
     };
     let r = run_e(&cell, &atoms, &us, &ous, &klist(), Profile::default(), polarized())
@@ -787,7 +808,7 @@ fn paw_ranks_pools_and_threads_agree() {
     let pw = dataset(Kind::Paw, "SLA PW");
     let os = ScfOptions {
         functional: Functional::LdaPw,
-        bands: Some(10),
+        bands: Some(14),
         ..options(6)
     };
     let policy = polarized();

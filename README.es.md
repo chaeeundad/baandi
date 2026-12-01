@@ -8,7 +8,7 @@
 
 ![Progreso por categoría](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-es.svg)
 
-Las barras cuentan los hitos fusionados de la hoja de ruta actual; no indican tiempo invertido ni preparación para el lanzamiento. [Lista de hitos y evidencias](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
+Las barras cuentan los hitos fusionados de la hoja de ruta actual; no indican tiempo invertido ni preparación para el lanzamiento. [Lista de hitos y evidencias](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
 **DFT de ondas planas para la investigación de materiales, orientado a la simulación multiescala en un solo código.**
 

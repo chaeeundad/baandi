@@ -8,7 +8,7 @@
 
 ![Roadmap progress by category](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-en.svg)
 
-The bars count merged milestones in the current roadmap, not time spent or release readiness. [Milestone list and evidence](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
+The bars count merged milestones in the current roadmap, not time spent or release readiness. [Milestone list and evidence](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
 **Plane-wave DFT for materials research, building toward multiscale simulation in one codebase.**
 

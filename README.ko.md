@@ -8,7 +8,7 @@
 
 ![카테고리별 로드맵 진행률](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-ko.svg)
 
-진행 바는 현재 로드맵의 머지 완료 항목 수를 나타내며, 투입 시간이나 출시 준비도는 뜻하지 않습니다. [마일스톤 목록과 근거](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
+진행 바는 현재 로드맵의 머지 완료 항목 수를 나타내며, 투입 시간이나 출시 준비도는 뜻하지 않습니다. [마일스톤 목록과 근거](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
 **재료 연구를 위한 평면파 DFT. 하나의 코드베이스 안에서 멀티스케일 시뮬레이션을 향해 나아갑니다.**
 

@@ -8,7 +8,7 @@
 
 ![各领域路线图进度](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-zh.svg)
 
-进度条反映当前路线图中已合并的里程碑数量，不代表投入时间或发布准备程度。 [里程碑列表与依据](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
+进度条反映当前路线图中已合并的里程碑数量，不代表投入时间或发布准备程度。 [里程碑列表与依据](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
 **面向材料研究的平面波 DFT,致力于在同一代码库中实现多尺度模拟。**
 

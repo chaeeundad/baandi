@@ -8,7 +8,7 @@
 
 ![分野別のロードマップ進捗](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-ja.svg)
 
-バーは現行ロードマップでマージ済みの項目数を示し、投入時間やリリース準備状況を示すものではありません。 [マイルストーン一覧と根拠](https://github.com/chaeeundad/baandi/tree/roadmap-progress).
+バーは現行ロードマップでマージ済みの項目数を示し、投入時間やリリース準備状況を示すものではありません。 [マイルストーン一覧と根拠](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
 **材料研究のための平面波DFT。単一のコードベースでマルチスケールシミュレーションを目指します。**
 

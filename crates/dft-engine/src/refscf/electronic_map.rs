@@ -690,6 +690,11 @@ pub(super) fn evaluate<K: Collective>(
         let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
         raw.push((potential, v0));
     }
+    // USPP-S2c: D^eff = D^0 + int V_eff Q from the dense input potential
+    // (unpolarized only: one channel).
+    if states[0].uspp.is_some() {
+        super::uspp::update_couplings(&mut states[0], comm, &raw[0].0)?;
+    }
     for (state, (potential, v0)) in states.iter_mut().zip(raw) {
         let potential = state.operator_potential(comm, potential)?;
         let full = if pooled {
@@ -734,7 +739,11 @@ pub(super) fn evaluate<K: Collective>(
                     .ok_or(ScfError::InvalidInput("spin potential epoch overflow"))?;
                 op.set_owned_potential(&op_potential, epoch)
                     .map_err(numerical)?;
-                let diagonal: Vec<_> = op.diagonal_static().iter().map(|d| d + v0).collect();
+                // USPP-S2c: the generalized operator's preconditioner diagonal.
+                let diagonal: Vec<_> = match state.uspp.as_deref_mut() {
+                    Some(u) => super::uspp::prepare(u, k, &op_potential, epoch, v0)?,
+                    None => op.diagonal_static().iter().map(|d| d + v0).collect(),
+                };
                 let hx = kept[s].prepare(k, &kc, op, &state.orbitals.0[k], &op_potential)?;
                 // FD: all retained bands are mandatory, even underflowed tails;
                 // the buffer columns beyond them (`solve_width`) are not.
@@ -767,15 +776,23 @@ pub(super) fn evaluate<K: Collective>(
                     None => super::hubbard::MapOperator::Plain(op),
                 };
                 let op = &mut op;
-                let mut solution = ref_davidson_complex::solve_with_initial_hx(
-                    &kc,
-                    op,
-                    &state.orbitals.0[k],
-                    &diagonal,
-                    options,
-                    hx.as_ref(),
-                )
-                .map_err(numerical)?;
+                let mut uspp_sx = None;
+                let mut solution = if let Some(u) = state.uspp.as_deref_mut() {
+                    let (solution, sx) =
+                        super::uspp::solve(&kc, u, k, &state.orbitals.0[k], &diagonal, options)?;
+                    uspp_sx = Some(sx);
+                    solution
+                } else {
+                    ref_davidson_complex::solve_with_initial_hx(
+                        &kc,
+                        op,
+                        &state.orbitals.0[k],
+                        &diagonal,
+                        options,
+                        hx.as_ref(),
+                    )
+                    .map_err(numerical)?
+                };
                 let mut calls = Vec::new();
                 for retry in 0..6 {
                     calls.push(super::k_driver::solve_record(
@@ -802,23 +819,36 @@ pub(super) fn evaluate<K: Collective>(
                         ));
                     }
                     options.first_step = false;
-                    solution = ref_davidson_complex::solve(
-                        &kc,
-                        op,
-                        &solution.eigenvectors,
-                        &diagonal,
-                        options,
-                    )
-                    .map_err(numerical)?;
+                    solution = if let Some(u) = state.uspp.as_deref_mut() {
+                        let (solution, sx) = super::uspp::solve(
+                            &kc,
+                            u,
+                            k,
+                            &solution.eigenvectors,
+                            &diagonal,
+                            options,
+                        )?;
+                        uspp_sx = Some(sx);
+                        solution
+                    } else {
+                        ref_davidson_complex::solve(
+                            &kc,
+                            op,
+                            &solution.eigenvectors,
+                            &diagonal,
+                            options,
+                        )
+                        .map_err(numerical)?
+                    };
                 }
                 let hx = solution.hx.as_ref().expect("requested HX");
+                // USPP-S2c: generalized residual H x - eps S x.
+                let metric = uspp_sx.as_ref().unwrap_or(&solution.eigenvectors);
                 let local: Vec<_> = (0..bands)
                     .map(|j| {
                         (0..dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op).len())
                             .map(|i| {
-                                (hx[(i, j)]
-                                    - solution.eigenvalues[j] * solution.eigenvectors[(i, j)])
-                                    .norm_sqr()
+                                (hx[(i, j)] - solution.eigenvalues[j] * metric[(i, j)]).norm_sqr()
                             })
                             .sum()
                     })
@@ -929,7 +959,7 @@ pub(super) fn evaluate<K: Collective>(
         .as_ref()
         .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, ns));
     let first = pool.as_ref().map_or(0, |p| p.local().start);
-    let terms = (|| -> Result<Vec<(Vec<f64>, f64)>, ScfError> {
+    let terms = (|| -> Result<Vec<(Vec<f64>, f64, Vec<f64>)>, ScfError> {
         let mut terms = Vec::with_capacity(ns * nk);
         for (s, channel) in blocks.iter().enumerate() {
             let state = &mut states[s];
@@ -962,9 +992,15 @@ pub(super) fn evaluate<K: Collective>(
                 let mut nl = vec![0.; bands];
                 op.nonlocal_band_energies(&kc, &block.orbitals, &mut nl)
                     .map_err(numerical)?;
+                // USPP-S2c: this (channel, k)'s becsum contribution.
+                let becsum = match state.uspp.as_deref_mut() {
+                    Some(u) => super::uspp::becsum(&kc, u, k, &block.orbitals, &f)?,
+                    None => Vec::new(),
+                };
                 terms.push((
                     band_kinetic,
                     nl.iter().zip(&f).map(|(a, b)| a * b).sum::<f64>(),
+                    becsum,
                 ));
                 let mut plane_density = vec![0.; op.plane_points()];
                 // GF1 port of GK17 `K_KEPT_SLABS` (default off): keep the
@@ -1027,11 +1063,21 @@ pub(super) fn evaluate<K: Collective>(
             *d = states[s].field_density(comm, std::mem::take(d))?;
         }
     }
+    // USPP-S2c: becsum in global k order, n_aug on the dense sphere.
+    if states[0].uspp.is_some() {
+        super::uspp::augment(
+            &mut states[0],
+            comm,
+            terms.iter().map(|t| t.2.as_slice()),
+            &mut density[0],
+        )?;
+        super::uspp::finish_map(&mut states[0], comm)?;
+    }
     // The one-rank loop's accumulation in global (channel, k) order.
     let global_k = weights.len();
     for (s, channel) in blocks.iter().enumerate() {
         for (k, block) in channel.iter().enumerate() {
-            let (band_kinetic, band_nonlocal) = &terms[s * global_k + k];
+            let (band_kinetic, band_nonlocal, _) = &terms[s * global_k + k];
             for (j, &occupation) in block.occupations.iter().enumerate() {
                 let weight = occupation * weights[k];
                 band_sum += weight * block.eigenvalues[j];

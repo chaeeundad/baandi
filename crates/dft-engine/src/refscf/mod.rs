@@ -37,6 +37,7 @@ pub mod runtime;
 pub mod stall;
 pub mod stepper;
 pub mod symmetry;
+pub mod uspp;
 
 use std::fmt;
 #[derive(Debug, Clone, PartialEq)]

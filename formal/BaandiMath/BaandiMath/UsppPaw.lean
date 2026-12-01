@@ -165,8 +165,9 @@ theorem ritz_generalized_eigen (L T H : Matrix k k ℂ) (hLT : L * T = 1) (hTL :
     rw [mulVec_mulVec, Matrix.mul_assoc, hLT', Matrix.mul_one]
   -- H c = L (T H Tᴴ) y because L T = 1.
   have hH : H *ᵥ (Tᴴ *ᵥ y) = L *ᵥ ((T * H * Tᴴ) *ᵥ y) := by
-    rw [mulVec_mulVec, mulVec_mulVec, ← Matrix.mul_assoc, ← Matrix.mul_assoc, hLT,
-      Matrix.one_mul, mulVec_mulVec]
+    rw [mulVec_mulVec, mulVec_mulVec]
+    congr 1
+    rw [← Matrix.mul_assoc, ← Matrix.mul_assoc, hLT, Matrix.one_mul]
   rw [hH, hy, hS, mulVec_smul]
 
 /-- L2 (c): repair coordinates. With `Qᴴ (S Q) = 1` (S-orthonormal basis) and
@@ -175,12 +176,8 @@ theorem repair_coordinates (S : Matrix n n ℂ) (Qb : Matrix n k ℂ) (C : Matri
     (E : Matrix n m ℂ) (hS : Sᴴ = S) (hQ : Qbᴴ * (S * Qb) = 1) (hE : (S * Qb)ᴴ * E = 0) :
     (S * Qb)ᴴ * (Qb * C + E) = C := by
   have hSQ : (S * Qb)ᴴ * Qb = 1 := by
-    rw [conjTranspose_mul, hS]
-    have h := congrArg conjTranspose hQ
-    rw [conjTranspose_mul, conjTranspose_mul, conjTranspose_conjTranspose, hS,
-      conjTranspose_one] at h
-    rw [Matrix.mul_assoc]
-    simpa [Matrix.mul_assoc] using h
+    rw [conjTranspose_mul, hS, Matrix.mul_assoc]
+    exact hQ
   rw [Matrix.mul_add, ← Matrix.mul_assoc, hSQ, Matrix.one_mul, hE, add_zero]
 
 /-! ## L3: augmentation, D^eff and double counting -/

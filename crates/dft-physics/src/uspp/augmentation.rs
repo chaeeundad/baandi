@@ -48,7 +48,6 @@ use num_complex::Complex64 as C;
 use std::collections::HashMap;
 
 struct SpeciesTable {
-    channels: usize,
     /// Channel pairs `(a, b)`, `a <= b`, whose table is not identically zero.
     pairs: Vec<(usize, usize)>,
     /// Per pair: `Omega^-1 sum_LM (-i)^L G Y_LM Q^L` on the local G list.
@@ -212,7 +211,6 @@ impl AugmentationTables {
                         }
                     }
                     Some(SpeciesTable {
-                        channels: nc,
                         pairs,
                         values,
                     })

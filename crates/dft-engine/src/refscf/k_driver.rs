@@ -126,6 +126,11 @@ pub(super) async fn run_continuation<K: Collective>(
         ));
     }
     let uspp_run = super::uspp::active(input.potentials)?;
+    if uspp_run && (prepared.is_some() || seed.is_some()) {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): crystal symmetry and seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
+        ));
+    }
     if seed.is_none()
         && prepared.is_none()
         && points.len() == 1
@@ -323,11 +328,6 @@ pub(super) async fn run_continuation<K: Collective>(
     // USPP-S2c: kept H X is disabled on ultrasoft runs (D^eff changes every
     // map; reported as `disabled: uspp_paw`).
     let mut kept = super::k_kept::KeptHx::new(state.uspp.is_none());
-    if uspp_run && (prepared.is_some() || seed.is_some()) {
-        return Err(ScfError::InvalidInput(
-            "USPP (S2): crystal symmetry and seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
-        ));
-    }
     let mut completed = 0usize;
     // R8b: closure creation borrows locals only. State visits occur exclusively
     // on an explicit checkpoint poll; ordinary maps allocate nothing here.

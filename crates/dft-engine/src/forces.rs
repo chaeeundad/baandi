@@ -1437,6 +1437,7 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     let crate::energy::EnergyAudit {
         xc_floor: _,
         hubbard: _,
+        paw,
         nlcc,
         solvation,
         embedding,
@@ -1453,6 +1454,13 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
         harris_foulkes: _,
         functional_difference_bound: _,
     } = energy;
+    // USPP-S3: the PAW one-centre term has no force/stress kernel yet (the
+    // derivative ledger row `paw_one_center`, stage S4).
+    if paw.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: the PAW one-centre energy has no force term (paw_one_center, stage S4)",
+        ));
+    }
     if state.options.solvation.is_some() != solvation.is_some() {
         return Err(ScfError::InvalidInput(
             "observables.forces: solvation energy audit does not match model configuration",

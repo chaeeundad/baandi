@@ -77,6 +77,9 @@ pub struct PawReport {
     /// Post-convergence check: `max ||rho_out(verification) -
     /// rho_out(stopped)||_F` of the last verification attempt.
     pub verification_delta_rho: Option<f64>,
+    /// `rho_out[s][atom]` of the delivered map (row-major; total occupancy
+    /// when unpolarized). Engine record only, not written to results.json.
+    pub rho_out: Vec<Vec<Vec<f64>>>,
 }
 
 fn paw_error(e: impl std::fmt::Display) -> ScfError {
@@ -261,6 +264,7 @@ impl PawState {
                 ledger: None,
                 history: Vec::new(),
                 verification_delta_rho: None,
+                rho_out: Vec::new(),
             },
             centers,
             core_energy_ha,

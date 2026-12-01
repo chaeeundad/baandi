@@ -1,0 +1,850 @@
+//! USPP-S3 gates of the PAW SCF on the reference k drivers (ticket USPP-S3,
+//! design `docs/roadmap/uspp-paw-design.md` 7.3-7.5, 11.3 Level 1):
+//!
+//! - USPP limit: a PAW dataset whose one-centre densities coincide (`Q_ij^L
+//!   = phi_i phi_j - phi~_i phi~_j` for every L, `n_c = n~_c`, so `n1 = n~1`
+//!   and `Delta E = 0`) reproduces the ultrasoft SCF of the same file read as
+//!   USPP;
+//! - convergence, charge conservation (`<= 1e-12 e`), S-orthonormality and
+//!   band form / Harris-Foulkes consistency on cubic, skewed and slab cells
+//!   (Gamma and a k list);
+//! - joint and lagged occupancy mixing reach the same state (`<= 1e-9 Ha`);
+//! - variational consistency: the one-centre `D^PAW` against central finite
+//!   differences of `Delta E` at the converged occupancy (`<= 1e-10 Ha`), and
+//!   the whole SCF against Hellmann-Feynman in the bare coupling (`dE / dD^0_ij
+//!   = rho_ij + rho_ji`, central differences of converged SCF energies);
+//! - Fermi-Dirac and collinear spin (equal spins reproduce the unpolarized
+//!   run; a polarized sector converges and conserves both channel charges);
+//! - simulated ranks 2/3 and k pools against serial (`<= 1e-12` relative),
+//!   threads bitwise;
+//! - NC and USPP runs carry no PAW ledger; unsupported combinations fail
+//!   closed by name.
+//!
+//! Synthetic datasets only, generated at runtime (SYNTHETIC "Xx", never a
+//! real pseudopotential and never QE evidence; dev08 runs the real PSlibrary
+//! PAW datasets against QE 7.6).
+use dft_engine::{
+    Functional, GammaReal, ScfOptions, SpeciesPotential,
+    refscf::{driver::Run, electronic, k_driver, profile::Profile},
+    refstart::StartInput,
+};
+use dft_geometry::{Atom, Cell, kpoints::KPoint};
+use dft_physics::data::erf;
+use dft_physics::paw::{AngularGrid, LebedevOrder, PawOneCenter, PawSphere, PawXc};
+use dft_upf::Pseudopotential;
+use std::f64::consts::PI;
+
+const LS: [usize; 3] = [0, 0, 1];
+/// Partial-wave matching radius and compensation-function radius (Bohr).
+const RA: f64 = 1.5;
+
+fn array(v: &[f64]) -> String {
+    v.iter()
+        .map(|v| format!("{v:.17e}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+fn ps_wave(i: usize, r: f64) -> f64 {
+    r.powi(LS[i] as i32 + 1) * (-r * r / 2.).exp() * (1. + 0.1 * i as f64)
+}
+fn ae_wave(i: usize, r: f64) -> f64 {
+    let d = if r >= RA {
+        0.
+    } else {
+        (0.3 + 0.05 * i as f64) * r.powi(LS[i] as i32 + 1) * (RA * RA - r * r).powi(3)
+    };
+    ps_wave(i, r) + d
+}
+/// Compensation shape `g_L(r) = r^(L+2) (RA^2 - r^2)^4` (C^3, compact).
+fn shape(l: usize, r: f64) -> f64 {
+    if r >= RA {
+        0.
+    } else {
+        r.powi(l as i32 + 2) * (RA * RA - r * r).powi(4)
+    }
+}
+/// Composite Simpson on [0, RA] of an analytic function (mesh independent).
+fn simpson(f: impl Fn(f64) -> f64) -> f64 {
+    let m = 20_000;
+    let h = RA / m as f64;
+    let mut s = f(0.) + f(RA);
+    for k in 1..m {
+        s += f(k as f64 * h) * if k % 2 == 1 { 4. } else { 2. };
+    }
+    s * h / 3.
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Genuine PAW: multipole-matched compensation charges, distinct cores.
+    Paw,
+    /// PAW with `n1 = n~1` (Delta E = 0).
+    PawLimit,
+    /// The limit file read as ultrasoft (no PP_PAW / PP_FULL_WFC).
+    UsLimit,
+}
+
+/// Synthetic dataset text. Gaussian ion of charge `z`, projectors l = 0, 0, 1
+/// with `D^0 = [[2, 0.4, 0], [0.4, 4, 0], [0, 0, 6]] Ry + shift`, PS partial
+/// waves `r^(l+1) exp(-r^2/2)`, AE = PS + a compact `(RA^2 - r^2)^3` term.
+fn text(kind: Kind, z: f64, functional: &str, shift: Option<(usize, usize, f64)>) -> String {
+    let (rmin, dx, rmax) = (2e-4_f64, 0.02_f64, 12.0_f64);
+    let points = ((rmax / rmin).ln() / dx) as usize + 1;
+    let r: Vec<f64> = (0..points).map(|i| rmin * (i as f64 * dx).exp()).collect();
+    let rab: Vec<f64> = r.iter().map(|r| r * dx).collect();
+    let iraug = r.iter().position(|&x| x >= RA).unwrap() + 1;
+    let rc = 1.6;
+    let local: Vec<f64> = r.iter().map(|&r| -2. * z * erf(r / rc) / r).collect();
+    let np = LS.len();
+    let mut betas = String::new();
+    for (i, &l) in LS.iter().enumerate() {
+        let v: Vec<f64> = r
+            .iter()
+            .map(|r| r.powi(l as i32 + 1) * (-r * r / (i + 1) as f64).exp())
+            .collect();
+        betas.push_str(&format!(
+            "<PP_BETA.{k} index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius=\"12\" cutoff_radius_index=\"{points}\" ultrasoft_cutoff_radius=\"{RA}\">{}</PP_BETA.{k}>",
+            array(&v),
+            k = i + 1
+        ));
+    }
+    let mut dij = vec![0.; np * np];
+    for (i, j, v) in [(0, 0, 2.), (0, 1, 0.4), (1, 1, 4.), (2, 2, 6.)] {
+        dij[i * np + j] = v;
+        dij[j * np + i] = v;
+    }
+    if let Some((i, j, h)) = shift {
+        dij[i * np + j] += h;
+        if i != j {
+            dij[j * np + i] += h;
+        }
+    }
+    // Multipoles m_ij^L = int r^L (AE AE - PS PS) dr and the shape norms.
+    let moment = |i: usize, j: usize, l: usize| {
+        simpson(|x| x.powi(l as i32) * (ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x)))
+    };
+    let mut q = vec![0.; np * np];
+    let mut body = String::new();
+    for i in 0..np {
+        for j in i..np {
+            if LS[i] == LS[j] {
+                let v = moment(i, j, 0);
+                q[i * np + j] = v;
+                q[j * np + i] = v;
+            }
+            for l in (LS[i].abs_diff(LS[j])..=LS[i] + LS[j]).step_by(2) {
+                let v: Vec<f64> = match kind {
+                    Kind::Paw => {
+                        let norm = simpson(|x| x.powi(l as i32) * shape(l, x));
+                        let m = moment(i, j, l);
+                        r.iter().map(|&x| m * shape(l, x) / norm).collect()
+                    }
+                    Kind::PawLimit | Kind::UsLimit => r
+                        .iter()
+                        .map(|&x| ae_wave(i, x) * ae_wave(j, x) - ps_wave(i, x) * ps_wave(j, x))
+                        .collect(),
+                };
+                body.push_str(&format!(
+                    "<PP_QIJL.{a}.{b}.{l} first_index=\"{a}\" second_index=\"{b}\" angular_momentum=\"{l}\">{}</PP_QIJL.{a}.{b}.{l}>",
+                    array(&v),
+                    a = i + 1,
+                    b = j + 1
+                ));
+            }
+        }
+    }
+    let paw = kind != Kind::UsLimit;
+    let aug_attrs = if paw {
+        format!(
+            "q_with_l=\"T\" nqf=\"0\" nqlc=\"3\" shape=\"PSQ\" cutoff_r=\"{RA}\" cutoff_r_index=\"{iraug}\" l_max_aug=\"2\""
+        )
+    } else {
+        "q_with_l=\"T\" nqf=\"0\" nqlc=\"3\"".to_string()
+    };
+    let chi = |l: i32, a: f64| {
+        array(
+            &r.iter()
+                .map(|r| r.powi(l + 1) * (-a * r * r).exp())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let alpha = 1. / (rc * rc);
+    let rho: Vec<f64> = r
+        .iter()
+        .map(|r| z * 4. * PI * r * r * (alpha / PI).powf(1.5) * (-alpha * r * r).exp())
+        .collect();
+    // Cores: AE 2 electrons in a tight Gaussian; PS a smooth partial core.
+    let ae_core: Vec<f64> = r
+        .iter()
+        .map(|&x| 2. * (6. / PI).powf(1.5) * (-6. * x * x).exp())
+        .collect();
+    let ps_core: Vec<f64> = match kind {
+        Kind::Paw => r.iter().map(|&x| 0.05 * (-x * x / 0.8).exp()).collect(),
+        _ => ae_core.clone(),
+    };
+    let (pseudo_type, is_paw) = if paw { ("PAW", "T") } else { ("US", "F") };
+    let mut paw_sections = String::new();
+    if paw {
+        let mut full = String::new();
+        for (i, &l) in LS.iter().enumerate() {
+            let ae: Vec<f64> = r.iter().map(|&x| ae_wave(i, x)).collect();
+            let ps: Vec<f64> = r.iter().map(|&x| ps_wave(i, x)).collect();
+            full.push_str(&format!(
+                "<PP_AEWFC.{k} index=\"{k}\" label=\"W{k}\" l=\"{l}\">{}</PP_AEWFC.{k}><PP_PSWFC.{k} index=\"{k}\" label=\"W{k}\" l=\"{l}\">{}</PP_PSWFC.{k}>",
+                array(&ae),
+                array(&ps),
+                k = i + 1
+            ));
+        }
+        paw_sections = format!(
+            "<PP_FULL_WFC number_of_wfc=\"{np}\">{full}</PP_FULL_WFC><PP_PAW paw_data_format=\"2\" core_energy=\"-3.5\"><PP_OCCUPATIONS size=\"{np}\">2 0 2</PP_OCCUPATIONS><PP_AE_NLCC>{}</PP_AE_NLCC></PP_PAW>",
+            array(&ae_core)
+        );
+    }
+    format!(
+        r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC test data, no real element.</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Xx" pseudo_type="{pseudo_type}" relativistic="scalar" is_ultrasoft="T" is_paw="{is_paw}" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="T" functional="{functional}" z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="2" l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="{np}" />
+<PP_MESH dx="{dx}" mesh="{points}" xmin="{xmin}" rmax="{rmax}" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_NLCC>{}</PP_NLCC><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{betas}<PP_DIJ>{}</PP_DIJ><PP_AUGMENTATION {aug_attrs}><PP_Q>{}</PP_Q>{body}</PP_AUGMENTATION></PP_NONLOCAL><PP_PSWFC><PP_CHI.1 l="0" label="s" occupation="2">{}</PP_CHI.1><PP_CHI.2 l="1" label="p" occupation="2">{}</PP_CHI.2></PP_PSWFC>{paw_sections}<PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+        array(&r),
+        array(&rab),
+        array(&ps_core),
+        array(&local),
+        array(&dij),
+        array(&q),
+        chi(0, 0.6),
+        chi(1, 0.5),
+        array(&rho),
+        xmin = rmin.ln(),
+    )
+}
+fn dataset(kind: Kind, functional: &str) -> Pseudopotential {
+    dft_upf::parse_upf_any_class(&text(kind, 4., functional, None)).unwrap()
+}
+
+fn gamma() -> Vec<KPoint> {
+    vec![KPoint {
+        fractional: [0.; 3],
+        weight: 1.,
+    }]
+}
+fn klist() -> Vec<KPoint> {
+    vec![
+        KPoint {
+            fractional: [0.; 3],
+            weight: 0.25,
+        },
+        KPoint {
+            fractional: [0.25, -0.125, 0.0],
+            weight: 0.75,
+        },
+    ]
+}
+/// Cubic (fcc two-atom), skewed and slab (vacuum along c) cells.
+fn cells() -> Vec<(&'static str, Cell, Vec<Atom>)> {
+    let a = 10.0;
+    vec![
+        (
+            "fcc",
+            Cell::from_user_rows_bohr([
+                [0.0, a / 2.0, a / 2.0],
+                [a / 2.0, 0.0, a / 2.0],
+                [a / 2.0, a / 2.0, 0.0],
+            ])
+            .unwrap(),
+            vec![Atom::new("Xx", [0.0; 3]), Atom::new("Xx", [0.25; 3])],
+        ),
+        (
+            "skewed",
+            Cell::from_user_rows_bohr([[6.5, 0., 0.], [0.4, 6.8, 0.], [0., 0.3, 7.1]]).unwrap(),
+            vec![
+                Atom::new("Xx", [0.13, 0.21, 0.32]),
+                Atom::new("Xx", [0.61, 0.55, 0.71]),
+            ],
+        ),
+        (
+            "slab",
+            Cell::from_user_rows_bohr([[5.6, 0., 0.], [0., 5.6, 0.], [0., 0., 11.]]).unwrap(),
+            vec![
+                Atom::new("Xx", [0.0, 0.0, 0.5 - 1.3 / 11.]),
+                Atom::new("Xx", [0.5, 0.5, 0.5 + 1.3 / 11.]),
+            ],
+        ),
+    ]
+}
+fn options(bands: usize) -> ScfOptions {
+    ScfOptions {
+        cutoff_hartree: 1.5,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(bands),
+        max_iterations: 120,
+        gamma_real: GammaReal::Off,
+        ..Default::default()
+    }
+}
+fn serial() -> dft_engine::refscf::metric::Serial {
+    dft_engine::refscf::metric::Serial
+}
+fn tight() -> Profile {
+    Profile {
+        threshold_ry: 1e-13,
+        ..Profile::default()
+    }
+}
+fn lagged() -> dft_numerics::switches::RunConfig {
+    dft_numerics::switches::RunConfig::from_pairs(&[("paw_mix_mode", "lagged")]).unwrap()
+}
+fn joint() -> dft_numerics::switches::RunConfig {
+    dft_numerics::switches::RunConfig::from_pairs(&[]).unwrap()
+}
+
+fn run_k<K: dft_mpi::Collective>(
+    cell: &Cell,
+    atoms: &[Atom],
+    pp: &Pseudopotential,
+    options: &ScfOptions,
+    points: &[KPoint],
+    profile: Profile,
+    comm: &K,
+) -> Result<Run, dft_engine::ScfError> {
+    k_driver::run_with(
+        StartInput {
+            cell,
+            atoms,
+            potentials: &[SpeciesPotential {
+                label: "Xx",
+                potential: pp,
+            }],
+            options,
+        },
+        profile,
+        points,
+        comm,
+    )
+}
+fn run_e(
+    cell: &Cell,
+    atoms: &[Atom],
+    pp: &Pseudopotential,
+    options: &ScfOptions,
+    points: &[KPoint],
+    profile: Profile,
+    policy: electronic::Policy,
+) -> Result<electronic::Run, dft_engine::ScfError> {
+    electronic::run_with(
+        StartInput {
+            cell,
+            atoms,
+            potentials: &[SpeciesPotential {
+                label: "Xx",
+                potential: pp,
+            }],
+            options,
+        },
+        profile,
+        points,
+        policy,
+        &serial(),
+    )
+}
+
+/// Converged-run checks of a PAW k-driver run; returns the energy.
+fn check(run: &Run, electrons: f64, label: &str) -> f64 {
+    let r = &run.outcome.result;
+    assert!(run.outcome.converged, "{label}: {}", run.exit_reason);
+    if let Some(v) = &r.verification {
+        assert!(v.passed(), "{label}: verification");
+    }
+    let u = r.uspp_report().expect("USPP report");
+    let p = u.paw.as_ref().expect("PAW report");
+    let e = &r.energy;
+    let l = e.paw.as_ref().expect("PAW ledger");
+    let charge = (r.charge - electrons).abs();
+    let band_form = (e.band_form - e.total_hartree()).abs();
+    let hf = (e.harris_foulkes - e.total_hartree()).abs();
+    println!(
+        "S3 {label}: E = {:.12} Ha; Delta E_PAW = {:.10} (H {:.10}, xc {:.10}); core {:.3}; |charge - N| = {charge:.2e}; aug {:.6}; max|X^H S X - I| = {:.2e}; |E_bf - E| = {band_form:.2e}; |E_HF - E| = {hf:.2e}; remainder {:.2e}; maps {}; mixing {} ({} parameters); verification d rho {:?}",
+        e.total_hartree(),
+        l.one_center_total_ha,
+        l.one_center_hartree_ha,
+        l.one_center_xc_ha,
+        l.core_energy_ha,
+        u.augmentation_charge,
+        u.max_s_orthonormality_defect,
+        l.bregman_remainder_ha,
+        run.records.len(),
+        p.mixing,
+        p.mixed_parameters,
+        p.verification_delta_rho,
+    );
+    assert!(
+        charge <= 1e-12 * electrons.max(1.),
+        "{label}: charge {charge:e}"
+    );
+    assert!(u.min_overlap_eigenvalue > 1e-8, "{label}");
+    assert!(u.max_s_orthonormality_defect <= 1e-12, "{label}");
+    assert_eq!(u.kept_hx, "disabled: uspp_paw");
+    assert!(band_form <= 1e-6, "{label}: band form {band_form:e}");
+    assert!(hf <= 1e-6, "{label}: Harris-Foulkes {hf:e}");
+    e.total_hartree()
+}
+
+#[test]
+fn paw_uspp_limit_reproduces_the_uspp_scf() {
+    let (paw, us) = (
+        dataset(Kind::PawLimit, "SLA PZ"),
+        dataset(Kind::UsLimit, "SLA PZ"),
+    );
+    // One-centre level: n1 = n~1 exactly in exact arithmetic.
+    let sphere = PawSphere::from_upf(&paw).unwrap();
+    let oc = PawOneCenter::new(
+        &sphere,
+        PawXc::LdaPz,
+        AngularGrid::lebedev(LebedevOrder::L302),
+    )
+    .unwrap();
+    let nb = oc.channel_count();
+    let mut rho = vec![0.; nb * nb];
+    for i in 0..nb {
+        for j in 0..nb {
+            rho[i * nb + j] = 0.3 / (1. + (i + j) as f64) + if i == j { 0.5 } else { 0. };
+        }
+    }
+    let one = oc.evaluate(&[rho]).unwrap();
+    let dmax = one.d_paw_per_spin[0]
+        .iter()
+        .fold(0_f64, |m, v| m.max(v.abs()));
+    println!(
+        "S3 USPP limit one-centre: Delta E = {:.2e} Ha, max |D^PAW| = {dmax:.2e} Ha",
+        one.total_ha
+    );
+    assert!(one.total_ha.abs() <= 1e-13 && dmax <= 1e-13);
+    let (name, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let base = run_k(&cell, &atoms, &us, &o, &klist(), tight(), &serial()).unwrap();
+    assert!(base.outcome.converged, "{}", base.exit_reason);
+    assert!(base.outcome.result.energy.paw.is_none());
+    assert!(base.outcome.result.uspp_report().unwrap().paw.is_none());
+    let e_us = base.outcome.result.total_hartree();
+    for (mode, config) in [("lagged", lagged()), ("joint", joint())] {
+        let _scope = config.enter();
+        let run = run_k(&cell, &atoms, &paw, &o, &klist(), tight(), &serial()).unwrap();
+        let e = check(&run, 8., &format!("USPP limit {name} {mode}"));
+        let de = (e - e_us).abs();
+        let l = run.outcome.result.energy.paw.clone().unwrap();
+        println!(
+            "S3 USPP limit {name} {mode}: E_PAW = {e:.15} Ha, E_USPP = {e_us:.15} Ha, |dE| = {de:.2e}, Delta E_PAW = {:.2e}; maps {} / {}",
+            l.one_center_total_ha,
+            run.records.len(),
+            base.records.len()
+        );
+        assert!(l.one_center_total_ha.abs() <= 1e-13);
+        assert!(de <= 1e-13, "{mode}: {de:e}");
+    }
+}
+
+#[test]
+fn paw_scf_converges_and_conserves_charge_on_several_cells() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    for (name, cell, atoms) in cells() {
+        let o = if name == "slab" {
+            ScfOptions {
+                cutoff_hartree: 2.0,
+                density_cutoff_hartree: Some(16.0),
+                ..options(6)
+            }
+        } else {
+            options(6)
+        };
+        for (kname, points) in [("gamma", gamma()), ("k", klist())] {
+            let run = run_k(&cell, &atoms, &pp, &o, &points, Profile::default(), &serial())
+                .unwrap();
+            check(&run, 8., &format!("{name} {kname}"));
+            let l = run.outcome.result.energy.paw.as_ref().unwrap();
+            assert!(l.one_center_total_ha.abs() > 1e-4, "PAW term inactive");
+            assert_eq!(l.core_energy_ha, -3.5);
+        }
+    }
+}
+
+#[test]
+fn paw_joint_and_lagged_mixing_reach_the_same_state() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (name, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let mut out = Vec::new();
+    for (mode, config) in [("joint", joint()), ("lagged", lagged())] {
+        let _scope = config.enter();
+        let run = run_k(&cell, &atoms, &pp, &o, &klist(), tight(), &serial()).unwrap();
+        let e = check(&run, 8., &format!("{name} {mode}"));
+        let p = run.outcome.result.uspp_report().unwrap().paw.clone().unwrap();
+        assert_eq!(p.mixing, mode);
+        out.push((e, p.rho_out, run.records.len()));
+    }
+    let de = (out[0].0 - out[1].0).abs();
+    let drho = out[0]
+        .1
+        .iter()
+        .flatten()
+        .flatten()
+        .zip(out[1].1.iter().flatten().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0., f64::max);
+    println!(
+        "S3 joint vs lagged {name}: E = {:.14} / {:.14} Ha, |dE| = {de:.2e}, max |d rho_ij| = {drho:.2e}; maps {} / {}",
+        out[0].0, out[1].0, out[0].2, out[1].2
+    );
+    assert!(de <= 1e-9, "{de:e}");
+}
+
+/// `D^PAW` against central differences of `Delta E` at the converged
+/// occupancy of the synthetic dataset (LDA-PZ unpolarized; PBE and LDA-PW
+/// collinear at the split occupancy).
+#[test]
+fn paw_one_center_derivative_at_the_converged_occupancy() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    let run = run_k(&cell, &atoms, &pp, &options(6), &klist(), Profile::default(), &serial())
+        .unwrap();
+    assert!(run.outcome.converged);
+    let rho = run.outcome.result.uspp_report().unwrap().paw.clone().unwrap().rho_out;
+    let sphere = PawSphere::from_upf(&pp).unwrap();
+    for (xc, spins) in [(PawXc::LdaPz, 1), (PawXc::LdaPw, 2), (PawXc::Pbe, 2)] {
+        let oc = PawOneCenter::new(&sphere, xc, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let nb = oc.channel_count();
+        let base: Vec<Vec<f64>> = (0..spins)
+            .map(|s| {
+                rho[0][0]
+                    .iter()
+                    .map(|v| v * if spins == 1 { 1. } else { 0.5 + 0.1 * (1. - 2. * s as f64) })
+                    .collect()
+            })
+            .collect();
+        let d = oc.evaluate(&base).unwrap().d_paw_per_spin;
+        // Symmetric direction per spin.
+        let dir: Vec<Vec<f64>> = (0..spins)
+            .map(|s| {
+                let mut m = vec![0.; nb * nb];
+                for i in 0..nb {
+                    for j in i..nb {
+                        let v = ((1 + i * 7 + j * 3 + s * 5) as f64).sin() * 0.1;
+                        m[i * nb + j] = v;
+                        m[j * nb + i] = v;
+                    }
+                }
+                m
+            })
+            .collect();
+        let analytic: f64 = d
+            .iter()
+            .zip(&dir)
+            .map(|(a, b)| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>())
+            .sum();
+        let energy = |h: f64| {
+            let r: Vec<Vec<f64>> = base
+                .iter()
+                .zip(&dir)
+                .map(|(a, b)| a.iter().zip(b).map(|(x, y)| x + h * y).collect())
+                .collect();
+            oc.evaluate(&r).unwrap().total_ha
+        };
+        let fd = |h: f64| (energy(h) - energy(-h)) / (2. * h);
+        let (h1, h2) = (1e-3, 5e-4);
+        let richardson = (4. * fd(h2) - fd(h1)) / 3.;
+        let err = (richardson - analytic).abs();
+        println!(
+            "S3 one-centre FD at converged rho {xc:?} spins {spins}: Tr[D Delta] = {analytic:.12e}, Richardson FD = {richardson:.12e}, |diff| = {err:.2e} Ha"
+        );
+        assert!(err <= 1e-10, "{xc:?}: {err:e}");
+    }
+}
+
+/// Whole-SCF variational consistency (Hellmann-Feynman): `D^0_ij` enters the
+/// functional only through `sum D^0 rho`, so at a stationary point `dE /
+/// d D^0_ij = rho_ij + rho_ji` summed over atoms. Any inconsistency between
+/// `D^PAW` and `Delta E` (or the band-form double counting) leaves a first-
+/// order term. Central differences of tight SCF energies, Richardson.
+#[test]
+fn paw_scf_obeys_hellmann_feynman_in_the_bare_coupling() {
+    let (_, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let energy = |shift: Option<(usize, usize, f64)>| {
+        let pp = dft_upf::parse_upf_any_class(&text(Kind::Paw, 4., "SLA PZ", shift)).unwrap();
+        let run = run_k(&cell, &atoms, &pp, &o, &klist(), tight(), &serial()).unwrap();
+        assert!(run.outcome.converged, "{}", run.exit_reason);
+        let r = &run.outcome.result;
+        (
+            r.total_hartree(),
+            r.uspp_report().unwrap().paw.clone().unwrap().rho_out,
+        )
+    };
+    let (_, rho) = energy(None);
+    // Projector (0, 1) -> channels (0, 1); projector 2 (p) -> channels 2..5.
+    for (i, j, channels) in [(0usize, 1usize, vec![(0usize, 1usize)]), (2, 2, vec![(2, 2), (3, 3), (4, 4)])]
+    {
+        let hellmann: f64 = rho[0]
+            .iter()
+            .map(|a| {
+                let n = (a.len() as f64).sqrt() as usize;
+                channels
+                    .iter()
+                    .map(|&(p, q)| {
+                        if p == q {
+                            a[p * n + p]
+                        } else {
+                            a[p * n + q] + a[q * n + p]
+                        }
+                    })
+                    .sum::<f64>()
+            })
+            .sum();
+        // PP_DIJ is in Ry: a shift of h Ry is h / 2 Ha.
+        let fd = |h: f64| {
+            (energy(Some((i, j, h))).0 - energy(Some((i, j, -h))).0) / h
+        };
+        let (h1, h2) = (4e-3, 2e-3);
+        let richardson = (4. * fd(h2) - fd(h1)) / 3.;
+        let err = (richardson - hellmann).abs();
+        println!(
+            "S3 Hellmann-Feynman D0({i},{j}): sum rho = {hellmann:.12e}, dE/dD0 (Richardson FD) = {richardson:.12e}, |diff| = {err:.2e}"
+        );
+        assert!(err <= 1e-7, "D0({i},{j}): {err:e}");
+    }
+}
+
+#[test]
+fn paw_fermi_dirac_and_collinear_spin() {
+    let (_, cell, atoms) = cells().remove(1);
+    // Fermi-Dirac, unpolarized (electronic driver).
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let o = ScfOptions {
+        bands: Some(10),
+        functional: Functional::LdaPz,
+        ..options(8)
+    };
+    let r = run_e(
+        &cell,
+        &atoms,
+        &pp,
+        &o,
+        &klist(),
+        Profile::default(),
+        electronic::Policy::FermiDirac {
+            theta_ha: 0.01,
+            band_cap: 10,
+        },
+    )
+    .unwrap();
+    assert!(r.converged);
+    let dv = cell.volume_bohr3() / r.density[0].len() as f64;
+    let charge = r.density[0].sum() * dv;
+    let l = r.energy.paw.as_ref().unwrap();
+    println!(
+        "S3 FD: E = {:.12} Ha, F = {:.12}, charge {charge:.15}, Delta E_PAW {:.10}, |E_bf - E| {:.2e}, maps {}",
+        r.energy.total_hartree(),
+        r.thermodynamics.free_energy_ha,
+        l.one_center_total_ha,
+        (r.energy.band_form - r.energy.total_hartree()).abs(),
+        r.history.len()
+    );
+    assert!((charge - 8.).abs() <= 1e-12 * 8.);
+    // Equal spins (LDA-PW at zero moment) reproduce the unpolarized fixed run.
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let opw = ScfOptions {
+        functional: Functional::LdaPw,
+        ..options(6)
+    };
+    let unpolarized = run_k(&cell, &atoms, &pw, &opw, &klist(), tight(), &serial()).unwrap();
+    let e0 = check(&unpolarized, 8., "LDA-PW unpolarized");
+    let sector = |up: usize, down: usize, seed: Option<f64>| {
+        electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
+            n_up: up,
+            n_down: down,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: seed,
+        })
+    };
+    let equal = run_e(&cell, &atoms, &pw, &opw, &klist(), tight(), sector(4, 4, None)).unwrap();
+    assert!(equal.converged);
+    let de = (equal.energy.total_hartree() - e0).abs();
+    println!(
+        "S3 spin 4/4 vs unpolarized (LDA-PW): E = {:.14} / {e0:.14} Ha, |dE| = {de:.2e}, moment {:.2e}, maps {}",
+        equal.energy.total_hartree(),
+        equal.moment_mu_b,
+        equal.history.len()
+    );
+    assert!(de <= 1e-9, "{de:e}");
+    // A polarized sector converges, conserves both channel charges and
+    // carries a spin-resolved PAW ledger (LDA-PW and PBE).
+    for (label, f, functional) in [
+        ("LDA-PW", Functional::LdaPw, "SLA PW"),
+        ("PBE", Functional::Pbe, "SLA PW PBX PBC"),
+    ] {
+        let pp = dataset(Kind::Paw, functional);
+        let os = ScfOptions {
+            functional: f,
+            ..options(6)
+        };
+        let r = run_e(&cell, &atoms, &pp, &os, &klist(), Profile::default(), sector(5, 3, Some(0.3)))
+            .unwrap();
+        assert!(r.converged, "{label}");
+        let dv = cell.volume_bohr3() / r.density[0].len() as f64;
+        let (up, down) = (r.density[0].sum() * dv, r.density[1].sum() * dv);
+        let p = r.uspp_report().unwrap().paw.clone().unwrap();
+        println!(
+            "S3 spin 5/3 {label}: E = {:.12} Ha, N_up {up:.15}, N_down {down:.15}, moment {:.12}, Delta E_PAW {:.10}, |E_bf - E| {:.2e}, maps {}",
+            r.energy.total_hartree(),
+            r.moment_mu_b,
+            r.energy.paw.as_ref().unwrap().one_center_total_ha,
+            (r.energy.band_form - r.energy.total_hartree()).abs(),
+            r.history.len()
+        );
+        assert_eq!(p.rho_out.len(), 2);
+        assert!((up - 5.).abs() <= 1e-12 * 5. && (down - 3.).abs() <= 1e-12 * 3.);
+        assert!((r.energy.band_form - r.energy.total_hartree()).abs() <= 1e-6);
+    }
+    // Ultrasoft collinear spin (no PAW) is lifted as well.
+    let us = dataset(Kind::UsLimit, "SLA PW");
+    let r = run_e(&cell, &atoms, &us, &opw, &klist(), Profile::default(), sector(5, 3, Some(0.3)))
+        .unwrap();
+    assert!(r.converged && r.energy.paw.is_none());
+    let dv = cell.volume_bohr3() / r.density[0].len() as f64;
+    let (up, down) = (r.density[0].sum() * dv, r.density[1].sum() * dv);
+    println!(
+        "S3 USPP spin 5/3: E = {:.12} Ha, N_up {up:.15}, N_down {down:.15}, moment {:.12}",
+        r.energy.total_hartree(),
+        r.moment_mu_b
+    );
+    assert!((up - 5.).abs() <= 1e-12 * 5. && (down - 3.).abs() <= 1e-12 * 3.);
+}
+
+#[test]
+fn paw_ranks_pools_and_threads_agree() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (name, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let base = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial()).unwrap();
+    let e0 = check(&base, 8., &format!("{name} serial"));
+    let threaded = ScfOptions {
+        threads: 2,
+        ..o.clone()
+    };
+    let t = run_k(&cell, &atoms, &pp, &threaded, &klist(), Profile::default(), &serial())
+        .unwrap();
+    assert_eq!(
+        t.outcome.result.total_hartree().to_bits(),
+        e0.to_bits(),
+        "threads 1 vs 2"
+    );
+    assert_eq!(
+        t.outcome.result.density.as_slice().unwrap(),
+        base.outcome.result.density.as_slice().unwrap()
+    );
+    for (ranks, pools) in [(2, "off"), (3, "off"), (2, "on")] {
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("refscf_k_pools", pools)]).unwrap();
+        let out = dft_mpi::simulate(ranks, |comm| {
+            let _scope = config.enter();
+            let r = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), comm).unwrap();
+            (
+                r.outcome.converged,
+                r.outcome.result.total_hartree(),
+                r.outcome.result.charge,
+            )
+        });
+        let rel = (out[0].1 - e0).abs() / e0.abs();
+        println!(
+            "S3 ranks {ranks} pools {pools}: E = {:.14} Ha, rel diff vs serial {rel:.2e}, charge {:.15}",
+            out[0].1, out[0].2
+        );
+        assert!(
+            out.iter()
+                .all(|r| r.0 && r.1.to_bits() == out[0].1.to_bits())
+        );
+        assert!(rel <= 1e-12, "ranks {ranks} pools {pools}: {rel:e}");
+        assert!((out[0].2 - 8.).abs() <= 1e-12 * 8.);
+    }
+    // Collinear spin on the electronic driver: ranks 2 against serial.
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let os = ScfOptions {
+        functional: Functional::LdaPw,
+        ..options(6)
+    };
+    let policy = electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
+        n_up: 5,
+        n_down: 3,
+        axis_cartesian: [0., 0., 1.],
+        initial_moment_seed: Some(0.3),
+    });
+    let s0 = run_e(&cell, &atoms, &pw, &os, &klist(), Profile::default(), policy.clone())
+        .unwrap()
+        .energy
+        .total_hartree();
+    let out = dft_mpi::simulate(2, |comm| {
+        electronic::run_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &[SpeciesPotential {
+                    label: "Xx",
+                    potential: &pw,
+                }],
+                options: &os,
+            },
+            Profile::default(),
+            &klist(),
+            policy.clone(),
+            comm,
+        )
+        .unwrap()
+        .energy
+        .total_hartree()
+    });
+    let rel = (out[0] - s0).abs() / s0.abs();
+    println!("S3 spin ranks 2: E = {:.14} / {s0:.14} Ha, rel {rel:.2e}", out[0]);
+    assert!(out.iter().all(|e| e.to_bits() == out[0].to_bits()));
+    assert!(rel <= 1e-12, "{rel:e}");
+}
+
+#[test]
+fn paw_unsupported_combinations_fail_closed() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    // LDA-PZ has no collinear one-centre XC: named rejection.
+    let r = run_e(
+        &cell,
+        &atoms,
+        &pp,
+        &options(6),
+        &klist(),
+        Profile::default(),
+        electronic::Policy::FixedSpin(dft_engine::collinear::SpinSector {
+            n_up: 5,
+            n_down: 3,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: Some(0.3),
+        }),
+    );
+    let m = r.err().map(|e| e.to_string()).unwrap_or_default();
+    println!("S3 rejection: {m}");
+    assert!(m.contains("LDA-PZ"), "{m}");
+    // Crystal symmetry stays rejected for USPP/PAW.
+    let o = ScfOptions {
+        crystal_density_group: true,
+        ..options(6)
+    };
+    let m = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    println!("S3 rejection: {m}");
+    assert!(m.contains("symmetry"), "{m}");
+    // Forces and stress: the PAW one-centre derivative row is unavailable.
+    let ledger = dft_engine::forces::derivative_ledger_with_paw(true);
+    assert!(
+        ledger
+            .iter()
+            .any(|e| e.term_id == "paw_one_center" && !e.force_available && !e.stress_available)
+    );
+    let m = dft_engine::forces::require_complete(&ledger).unwrap_err();
+    assert!(m.contains("paw_one_center"), "{m}");
+}

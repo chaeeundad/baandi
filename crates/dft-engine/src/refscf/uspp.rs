@@ -345,7 +345,11 @@ impl UsppState {
     /// The run record with the PAW part of the delivered map.
     pub fn full_report(&self) -> UsppReport {
         let mut r = self.report.clone();
-        r.paw = self.paw.as_ref().map(|p| p.report.clone());
+        r.paw = self.paw.as_ref().map(|p| {
+            let mut report = p.report.clone();
+            report.rho_out = p.rho_out.clone();
+            report
+        });
         r
     }
     /// Channel count of every atom.

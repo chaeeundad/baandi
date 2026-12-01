@@ -1,0 +1,38 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-cu-k888'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 1
+  ntyp = 1
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 16
+  nosym = .true.
+  noinv = .true.
+  nr1 = 27, nr2 = 27, nr3 = 27
+  nr1s = 20, nr2s = 20, nr3s = 20
+  occupations = 'smearing'
+  smearing = 'fd'
+  degauss = 0.01
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.3
+/
+ATOMIC_SPECIES
+  Cu 1.0 cu_pbe_v1.2.uspp.F.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 3.410955654950 3.410955654950
+  3.410955654950 0.000000000000 3.410955654950
+  3.410955654950 3.410955654950 0.000000000000
+ATOMIC_POSITIONS crystal
+  Cu 0.000000000000 0.000000000000 0.000000000000
+K_POINTS automatic
+  8 8 8 0 0 0

@@ -185,3 +185,20 @@ DIAGNOSIS (2026-12-01, claude-subagent; dev08 #136 gate fail, Si PSL 1.0.0 PAW v
   4e-8, angular <= 3e-8, radius-independent). Not fixed: the evidence shows a difference, not which side is
   wrong; next step is an independent PBE one-centre oracle (no BAANDI import, published formulas) on this
   dataset at rho_QE to adjudicate.
+- INDEPENDENT ORACLE (`scripts/oracles/paw_one_center_gga.py`: stdlib Python, no BAANDI import, own UPF
+  reader, Gauss-Legendre x uniform-phi 16x32 grid, own real harmonics and analytic tangential gradients,
+  Gaunt by quadrature, 7-point Lagrange radial derivative in the index coordinate, Simpson in the index,
+  published PW92 and PBE) at rho_QE, Si, 837 points, both atoms (Ha):
+  PBE (A = 0.0310907): AE -41.0840676634, PS -5.4816689996, Delta -35.6023986638
+    vs BAANDI AE -41.0840675072, PS -5.4816688589, Delta -35.6023986483 (diff 1.6e-8 in Delta, 1.6e-7 AE);
+    vs QE Delta -35.60369798 (oracle - QE = +1.299e-3).
+  PBE with PW92 A = 0.031091: Delta -35.6024044943 (-5.8e-6 vs 0.0310907).
+  Split (A = 0.0310907): LDA -33.7232550785, radial gradient -1.8791057722, tangential gradient -3.78e-5.
+  r < 0.2 Bohr: AE -19.2879222965, PS -0.1020313726 (PBE); AE -17.9654638325 (LDA).
+  LDA-PW92 control: oracle (A = 0.0310907) Delta -33.7232550785, BAANDI LdaPw Delta -33.7232616447 (6.6e-6;
+  BAANDI's LDA-PW uses the PW92 A = 0.031091 of the library's LDA correlation).
+  VERDICT: the independent oracle reproduces BAANDI's one-centre PBE XC at QE's occupancies to 1.6e-8 Ha and
+  disagrees with QE's printed value by 1.30e-3 Ha. No published-formula variant tested (PW92 A, tangential
+  gradient omitted, sphere end, n^ in/out, cores, radial and angular resolution) reproduces QE's value. BAANDI
+  is not changed; the remaining offset is attributed to QE's one-centre XC evaluation (its AE term, which
+  holds the core cusp, -19.3 Ha below r = 0.2 Bohr) and is reported as a gate finding for the owner.

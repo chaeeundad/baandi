@@ -6,18 +6,18 @@
 <title>BAANDI Issue #88 — Symmetry k-Reduction Scaling &amp; 3D FCC IBZ Explorer</title>
 <style>
   :root {
-    --bg:#0b1020; --bg2:#11182c; --card:#151e35; --card2:#1b2642; --border:#263458;
-    --text:#e6edf7; --muted:#93a4c3; --accent:#38bdf8; --accent2:#a78bfa; --good:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --bg:#f4f9f8; --bg2:#edf6f3; --card:#ffffff; --card2:#f4faf7; --border:#d1e2e0;
+    --text:#102c38; --muted:#415965; --accent:#075d54; --accent2:#624599; --good:#116248; --warn:#824208; --bad:#a5282c;
     --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:radial-gradient(circle at 20% 0%,#122546 0%,var(--bg) 55%); color:var(--text); font-family:var(--sans); line-height:1.5; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.5; }
   .wrap { max-width:1460px; margin:0 auto; padding:20px 22px 48px; }
   .nav { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; font-size:12.5px; }
   .nav a { color:var(--accent); text-decoration:none; padding:4px 10px; border:1px solid var(--border); border-radius:8px; background:var(--card); }
   .nav a:hover { border-color:var(--accent); }
-  header { background:linear-gradient(135deg,rgba(19,32,62,0.96),rgba(17,24,44,0.92)); border:1px solid var(--border); border-radius:16px; padding:22px 26px; margin-bottom:18px; box-shadow:0 12px 34px rgba(0,0,0,0.35); }
+  header { background:linear-gradient(115deg,#e9f8f0,#e1f2f7); border:1px solid var(--border); border-radius:16px; padding:22px 26px; margin-bottom:18px; box-shadow:0 6px 18px #102c380a; }
   .eyebrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
   .badge { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid transparent; }
   .badge.pass { background:rgba(52,211,153,0.14); color:var(--good); border-color:rgba(52,211,153,0.38); }
@@ -37,7 +37,7 @@
   .viz-grid { display:grid; grid-template-columns:1.08fr 0.92fr; gap:16px; align-items:start; }
   .dash-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
   @media (max-width:1080px) { .viz-grid, .dash-grid { grid-template-columns:1fr; } }
-  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:0 8px 24px rgba(0,0,0,0.24); }
+  .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; box-shadow:0 6px 18px #102c380a; }
   .panel-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
   .panel-head h3 { margin:0; font-size:15.5px; }
   .toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
@@ -54,10 +54,10 @@
   .hud-tr { position:absolute; right:10px; top:10px; background:rgba(11,16,32,0.84); border:1px solid rgba(52,211,153,0.38); border-radius:8px; padding:6px 10px; font-family:var(--mono); font-size:11.5px; color:#d1fae5; pointer-events:none; text-align:right; }
   table { width:100%; border-collapse:collapse; font-size:12.5px; }
   th, td { padding:7px 9px; border-bottom:1px solid rgba(38,52,88,0.75); text-align:left; }
-  th { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:0.04em; background:rgba(17,24,44,0.65); }
+  th { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:0.04em; background:#eff7f4; }
   td.num, th.num { text-align:right; font-family:var(--mono); }
   .pill-pass { display:inline-block; padding:1px 8px; border-radius:999px; background:rgba(52,211,153,0.16); color:var(--good); font-weight:700; font-size:11px; font-family:var(--mono); }
-  .note { margin-top:12px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.28); border-radius:10px; padding:10px 14px; font-size:12.5px; color:#bae6fd; }
+  .note { margin-top:12px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.28); border-radius:10px; padding:10px 14px; font-size:12.5px; color:var(--muted); }
   .fix-list { display:grid; gap:9px; }
   .fix-item { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-size:12.5px; }
   .fix-item strong { color:var(--accent); font-family:var(--mono); font-size:12px; }
@@ -66,8 +66,9 @@
   .bar-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#38bdf8,#34d399); }
   footer { margin-top:24px; padding-top:14px; border-top:1px solid var(--border); display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
 </style>
+<link rel="stylesheet" href="notebook-report.css">
 </head>
-<body>
+<body class="nb-feature">
 <div class="wrap">
   <nav class="nav">
     <a href="index.html">← Artifacts Hub</a>
@@ -84,10 +85,20 @@
       <span class="badge warn">ΔE = 0.0 Ha · 8/8 SHA-256 Exact</span>
     </div>
     <h1>BAANDI Symmetry k-Point Reduction &amp; 3D FCC IBZ Explorer</h1>
-    <p class="subtitle">
+    <details class="technical-overview"><summary>Technical overview</summary><p class="subtitle">
       Eliminating the quadratic setup and serialization bottleneck on dense metallic Brillouin-zone meshes (ACWF <code>Al-FCC 46³</code>, 97,336 full k-points → 2,456 irreducible points under 48-fold <code>O_h</code> symmetry). Explore the live 3D FCC truncated-octahedron Brillouin Zone, irreducible wedge orbits, and verified <code>dev08 np8</code> timing curves.
-    </p>
+    </p></details>
   </header>
+  <section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Measured · bitwise check</p>
+<h2 class="nb-question" id="study-question">Can replacing the symmetry-reduction setup remove most of the wall time without changing the calculation?</h2>
+<p class="nb-result">725.31 s to 23.09 s end to end; SCF start 579.29 s to 1.54 s. k points, weights, and free energy were bit-identical. Engine SCF time was unchanged.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>FCC Al, 46³ k-grid, dev08, 8 MPI ranks. Compare the recorded before and after builds.</dd></div>
+<div><dt>Method</dt><dd>Time setup and SCF separately, then compare k points, weights, and final free energy against the old path.</dd></div>
+<div><dt>Limits</dt><dd>This is not a generic SCF speedup. The old 34³ run did not finish, so that case has no end-to-end ratio.</dd></div></dl></details>
+<div class="nb-links"><a href="./">← Verification notebook</a><a href="#evidence-1">Scaling and FCC explorer</a><a href="#evidence-2">Phase timings</a><a href="#evidence-3">Bitwise checks</a><a href="https://github.com/chaeeundad/baandi/pull/95">Source evidence</a></div>
+</section>
 
   <section class="kpi-grid">
     <div class="kpi">
@@ -112,7 +123,7 @@
     </div>
   </section>
 
-  <div class="section-title">
+  <div class="section-title" id="evidence-1">
     <h2>1. Interactive 3D FCC Brillouin Zone &amp; Scaling Law</h2>
     <span>Drag to orbit the truncated-octahedron BZ · scrub k-grid density &amp; inspect 48-fold symmetry stars</span>
   </div>
@@ -182,7 +193,7 @@
         <div class="hud" id="scaleHud">Hover over any dev08 probe point to inspect exact timings &amp; speedup</div>
       </div>
 
-      <table style="margin-top:12px;">
+      <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table style="margin-top:12px;">
         <thead>
           <tr>
             <th>ACWF Mesh</th>
@@ -194,11 +205,11 @@
           </tr>
         </thead>
         <tbody id="probeTableBody"></tbody>
-      </table>
+      </table></div>
     </div>
   </section>
 
-  <div class="section-title">
+  <div class="section-title" id="evidence-2">
     <h2>2. End-to-End dev08 Phase Waterfall &amp; Stage-by-Stage Speedups</h2>
     <span>Exact wall-clock breakdowns from dev08 np8 (idle Socket 0 cores 4–11) and Mac Apple Silicon --release profiling</span>
   </div>
@@ -215,7 +226,7 @@
       <div class="canvas-box">
         <canvas id="waterfallChart" width="660" height="330"></canvas>
       </div>
-      <table style="margin-top:12px;">
+      <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table style="margin-top:12px;">
         <thead>
           <tr>
             <th>Timed Phase</th>
@@ -226,7 +237,7 @@
           </tr>
         </thead>
         <tbody id="phaseTableBody"></tbody>
-      </table>
+      </table></div>
     </div>
 
     <div class="panel">
@@ -234,7 +245,7 @@
         <h3>Mac --release Stage Profiling (Al-FCC 46³, 97,336 full k)</h3>
         <span class="badge pass">Up to 6,576× per-stage speedup</span>
       </div>
-      <table>
+      <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table>
         <thead>
           <tr>
             <th>Pipeline Stage</th>
@@ -245,14 +256,14 @@
           </tr>
         </thead>
         <tbody id="stageTableBody"></tbody>
-      </table>
+      </table></div>
       <div class="note">
         <strong>CLI Verification:</strong> <code>baandi validate</code> on <code>Al-FCC 34³</code> dropped from <strong>28.93 s → 0.71 s</strong> (40.7×). Local Mac <code>baandi run</code> setup → <code>scf_start</code> completes in <strong>0.139 s</strong> (<code>34³</code>) and <strong>0.341 s</strong> (<code>46³</code>).
       </div>
     </div>
   </section>
 
-  <div class="section-title">
+  <div class="section-title" id="evidence-3">
     <h2>3. Algorithmic Root-Cause Fixes &amp; Bit-Identity Verification</h2>
     <span>Zero numerical drift across energies, Kohn-Sham Hamiltonians, k-point orbits, and serialized JSON</span>
   </div>
@@ -292,7 +303,7 @@
         <h3>Bit-Identity &amp; SHA-256 Regression Proof</h3>
         <span class="badge pass">ΔE = 0.0 Ha · 8/8 HASHES EXACT</span>
       </div>
-      <table>
+      <div class="nb-table" tabindex="0" role="region" aria-label="Scrollable evidence table"><table>
         <thead>
           <tr>
             <th>Mesh</th>
@@ -302,7 +313,7 @@
           </tr>
         </thead>
         <tbody id="shaTableBody"></tbody>
-      </table>
+      </table></div>
       <div class="note">
         <strong>dev08 Al-FCC 46³ SCF Bit-Identity:</strong><br>
         • Free energy: <code>-2.3171610558725213 Ha</code> (Baseline vs PR #95 <strong>ΔE = 0.0 Ha</strong>)<br>

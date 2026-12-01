@@ -95,11 +95,13 @@ functional, NLCC and the file's cutoff hints (often null).
 
 No `protocol` key exists yet; these are guide defaults (state the level used).
 
-**Cutoff.** Use the largest provider hint over all species: `normal` for
+**Cutoff.** Keep an explicit user cutoff and its units (e.g. `cutoff = "500 eV"`).
+Report any recommendation separately. If no cutoff is specified, use the
+largest provider hint over all species: `normal` for
 standard, `low` for fast, `high` for precise and for stress / cell relaxation.
 PseudoDojo hints (Ha) for every element are in
 [pseudodojo hints](../../tests/reference/acwf/pseudodojo-nc-sr-04-pbe-standard-hints.json).
-Write it with its unit: `cutoff = "42 Ha"` (or `ecutwfc_ry = 84`, Ry = 2 Ha). For
+Write it with its unit: `cutoff = "42 Ha"` (or `ecutwfc_ry = 84`; 1 Ha = 2 Ry). For
 other libraries use their documented hint; validate warns
 (`PF_CUTOFF_BELOW_SUGGESTED`) when a UPF carries a larger one.
 
@@ -169,7 +171,7 @@ fix it and validate again.
 |---|---|
 | `PF_INPUT_INVALID` | unknown key, missing table, wrong type, UPF/functional mismatch, missing file: read `evidence.message`, look the key up in the schema |
 | `PF_ELECTRON_PARITY` | odd electrons, unpolarized fixed: collinear spin or Fermi-Dirac (section 7); never change the composition |
-| `PF_CUTOFF_BELOW_SUGGESTED` | raise the cutoff to the suggestion |
+| `PF_CUTOFF_BELOW_SUGGESTED` | report the recommendation; ask before changing a user-specified cutoff |
 | `PF_KMESH_CELL` | raise `kgrid` along the reported axis |
 | `PF_SLAB_VACUUM` | thicker vacuum (needs `preflight.slab_axis`) |
 | `PF_MIN_DISTANCE`, `PF_ATOM_OVERLAP` | coordinates, units (Angstrom vs Bohr) or fractional vs Cartesian are wrong |

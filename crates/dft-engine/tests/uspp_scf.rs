@@ -732,18 +732,14 @@ fn unsupported_combinations_fail_closed() {
         density_cutoff_hartree: None,
         ..ScfOptions::strict_reference()
     };
-    for (o, want) in [(
-        ScfOptions {
-            cutoff_hartree: 1.5,
-            bands: Some(6),
-            ..strict
-        },
-        "standard",
-    )] {
-        let m = message(o);
-        println!("S2c rejection: {m}");
-        assert!(m.contains(want), "{m}");
-    }
+    // The strict oracle path rejects USPP by name.
+    let m = message(ScfOptions {
+        cutoff_hartree: 1.5,
+        bands: Some(6),
+        ..strict
+    });
+    println!("S2c rejection: {m}");
+    assert!(m.contains("standard"), "{m}");
     // The real-Gamma driver rejects USPP by name (direct call).
     let direct = dft_engine::refscf::driver::run(
         StartInput {

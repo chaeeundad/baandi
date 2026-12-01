@@ -225,7 +225,8 @@ fn legacy_defaults_are_unchanged() {
     // R2-VEL-CHECK diagnostic: the physical velocity by default.
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
-    assert_eq!(TABLE.len(), 80);
+    assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
+    assert_eq!(TABLE.len(), 81);
 }
 
 #[test]

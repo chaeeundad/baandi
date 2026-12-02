@@ -2,6 +2,6 @@
   "id": "multiscale-ces-backends",
   "category": "multiscale",
   "label": "ASE CES backend and real multi-rank LAMMPS qualification",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/pull/106"
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md"
 }

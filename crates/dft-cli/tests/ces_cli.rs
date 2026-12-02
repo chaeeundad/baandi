@@ -2006,5 +2006,29 @@ density_tol = 1e-12"#,
         "expected actionable error naming input_script, got:\n{bad_stderr}"
     );
 
+    // 4. Fail-closed MPI guard: launching a serial liblammps under a multi-rank MPI launcher
+    //    (e.g. `mpirun -np 2` setting OMPI_COMM_WORLD_SIZE=2) must be rejected immediately.
+    let st_mpi_mismatch = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input_default.toml",
+            "--output-dir",
+            "rel_results_mpi_err",
+        ])
+        .env("OMPI_COMM_WORLD_SIZE", "2")
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_mpi_mismatch.status.success(),
+        "serial liblammps under OMPI_COMM_WORLD_SIZE=2 must fail closed"
+    );
+    let mpi_err = String::from_utf8_lossy(&st_mpi_mismatch.stderr);
+    assert!(
+        mpi_err.contains("mpi_mode=serial") && mpi_err.contains("world_size=2"),
+        "expected actionable MPI mismatch error, got:\n{mpi_err}"
+    );
+
     let _ = fs::remove_dir_all(&root);
 }

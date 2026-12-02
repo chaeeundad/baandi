@@ -229,3 +229,42 @@ Executed on `dev08` (socket 1, `16` threads, unmodified upstream `liblammps.so` 
   - **Bit-exact (`0.000e+00`, ULP = 0)** vs `BAANDI_CES_EXCHANGE=cube` across all 3 iterations on sample IDs `[255..750]`, all 4 grid SHA-256 digests, MM/QM forces, and all 8 energies (`cube_reads: 14 → 0`, `file_io: 1.495 s → 1.075 s` [`-28.1%`], `total_walltime: 44.672 s → 44.292 s`).
 
 *Observation: Eliminating 14 CUBE reads and 4 intermediate staging CUBE writes reduced `file_io` by `12.6%` on MgO(001) and `28.1%` on Example 19 while retaining all diagnostic/visualization CUBE outputs; QM SCF (`75–93%`) and MD (`4–21%`) dominate total walltime.*
+
+---
+
+## 6. Real Multi-Rank MPI `liblammps` Qualification & Optional ASE CES Backend
+
+### 6.1 Runtime Multi-Rank MPI Bridge (`dft_lammps::mpi` & `dft_cli::ces`)
+BAANDI remains free of compile-time MPI and GPL-2.0 LAMMPS dependencies. When an MPI-enabled `liblammps` shared library (`[md.lammps].mpi_mode = "mpi"`, installed separately via `baandi setup lammps --mpi`) is loaded via `libloading`:
+- **Dynamic MPI symbol resolution**: `dft_lammps::mpi` resolves `MPI_Comm_rank`, `MPI_Comm_size`, `MPI_Allreduce`, `MPI_Bcast`, `MPI_Allgather`, `MPI_Allgatherv`, `MPI_Barrier`, `MPI_Initialized`, `MPI_Finalized`, and `MPI_Finalize` directly from the loaded `liblammps` dependency DAG (supporting both Open MPI pointer-handle and MPICH integer-handle ABIs), and finalizes MPI once at process exit (`finalize_mpi_if_initialized`).
+- **Fail-closed serial guard**: Launching a serial `liblammps` (`mpi_mode = serial`) under a multi-rank MPI launcher (`OMPI_COMM_WORLD_SIZE` / `PMI_SIZE` / `PMIX_SIZE` / `MV2_COMM_WORLD_SIZE > 1`) fails closed immediately instead of running duplicate serial instances that race on `output_dir`.
+- **Rank-0 QM + parallel multi-rank LAMMPS MD**:
+  - Rank 0 runs QM SCF/relax and diagnostic file I/O (`iter_XX/qm`, `iter_XX/mm`, `results.json`), then broadcasts `QmGridExchange` (`phi_qm`, `n_qm`), QM coordinates, and outer convergence status to all ranks via `MPI_Bcast`.
+  - All ranks execute LAMMPS MD in lockstep. On every callback step, local external energies are summed via `MPI_Allreduce` before `lammps_fix_external_set_energy_global` (which takes a global scalar in LAMMPS); split-boundary TIP4P molecules gather `(id, pos)` and route cross-rank H forces by atom ID; sampled frames assert `sum(nlocal) == natoms` with zero duplicate atom IDs across ranks; and rank-local CIC grids (`rho_perm`, `pol[0..3]`, species densities) and QM dispersion forces are summed via `MPI_Allreduce` with cross-rank sample timestamp synchronization checks.
+
+### 6.2 Real Multi-Rank MPI Qualification (`dev08`, Open MPI 5.0.8 + `liblammps 2026-09-30`)
+Executed on `dev08` (socket 1, pinned MPI `liblammps.so` version `2026-09-30` built with `baandi setup lammps --mpi --offline` against Open MPI 5.0.8, `MgO(001) + *H2O` at `60 Ry`, `40×40×144` FFT, 27 explicit TIP4P/2005 waters = 81 MM atoms, full DFT-CES2 with induction, Pauli repulsion, TIP4P M-site, BJ dispersion, and slab dipole correction):
+
+#### A. Fixed-Frame Multi-Rank Comparison (`np = 1, 2, 4`, Frozen Coordinates, 2 Outer Iterations)
+| MPI Ranks | Global Atoms / Duplicates | Sample Timesteps | `max|ΔF_norm|` (Ha/Bohr) | `max|ΔΣF|` (Ha/Bohr) | `max|Δρ_MM|` (e/Bohr³) | `max|ΔV_Pauli|` (Ha) | `max|ΔE|` vs `np=1` (Ha) | `E_tot_CES` (Ha) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| `1` | `81 / 0` | `[1, 2]` | ref | ref | ref | ref | ref | `-320.3328469275` |
+| `2` | `81 / 0` | `[1, 2]` | `0.000e+00` (SHA-256 exact) | `0.000e+00` | `0.000e+00` | `0.000e+00` | `6.661e-16` | `-320.3328469275` |
+| `4` | `81 / 0` | `[1, 2]` | `5.819e-15` | `4.240e-13` | `2.326e-14` | `2.776e-16` | `2.160e-12` | `-320.3328469275` |
+
+#### B. Short Real Multi-Rank MD Verification (`np = 1, 2, 4`, 300 K NVT + `fix shake`, 20 Equil + 40 Avg, 10 Samples/Iter)
+| MPI Ranks | Global Atoms / Duplicates | Sample Timesteps | `mean(ρ_MM)` (e/Bohr³) | `E_QM_emb` (Ha) | `E_MM_grid` (Ha) | `E_MM_pure` (Ha) | `E_disp` (Ha) | `E_tot_CES` (Ha) | `md_s` |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `1` | `81 / 0` | `[124..160]` (10) | `3.084e-20` | `-321.617956` | `-0.005762` | `-0.042112` | `-0.004600` | `-321.66466823` | `0.448 s` |
+| `2` | `81 / 0` | `[124..160]` (10) | `-3.084e-20` | `-321.617956` | `-0.005762` | `-0.042112` | `-0.004600` | `-321.66466823` | `0.454 s` |
+| `4` | `81 / 0` | `[124..160]` (10) | `7.710e-20` | `-321.617956` | `-0.005762` | `-0.042112` | `-0.004600` | `-321.66466819` | `0.459 s` |
+
+*Scope note: Fixed-frame qualification verifies exact atom-ID force routing (including cross-rank TIP4P water molecules), grid summation, and global energy aggregation to `≤ 2.2e-12 Ha` across `np = 1, 2, 4`. Short live MD verifies synchronized sample timestamps, zero missing/duplicate atoms, charge neutrality (`< 1e-19`), and energy consistency; bit-exact trajectory identity across arbitrary rank counts is not claimed for longer chaotic MD runs due to parallel PPPM/reduction summation order. Multi-node distributed MPI and GPU-accelerated LAMMPS packages were not tested.*
+
+### 6.3 Optional ASE CES Backend (`python/baandi/ase_ces.py`)
+- **Zero impact on existing LAMMPS inputs/defaults**: Strictly optional Python module requiring `ase` + `numpy`; importing `baandi` without ASE remains unaffected.
+- **First supported force fields & scope**: Any periodic 3D ASE `Calculator` providing classical MM energies (eV) and forces (eV/Å), qualified first with `ase.calculators.lj.LennardJones` and `ase.calculators.tip3p.TIP3P` under serial single-process ASE MD (`VelocityVerlet` NVE and seeded `Langevin` NVT), supporting both `dft-ces` (electrostatic) and `dft-ces2` (2nd-order induction + Gaussian-blurred Pauli repulsion) through the exact same typed `CesScalarGrid` / `QmGridExchange` / `MmGridExchange` contract and double-counting-free energy ledger.
+- **True closed-loop QM-force coupling during ASE MD**: `CesExternalCalculator(Calculator)` evaluates and adds QM electrostatic/induction/Pauli forces inside ASE's `calculate()` at **every MD step** (verified to `< 1e-5 eV/Å` against central finite differences on a triclinic cell and proven to steer ASE MD trajectories relative to zero-field MD).
+- **Qualification (`dev08`, ASE 3.26.0 + real `target/release/baandi run`)**:
+  - Unit & closed-loop tests (`python/baandi/tests/test_ase_ces.py`): **4/4 passed** (fail-closed metadata validation, triclinic central-FD forces, active QM-force steering during `VelocityVerlet`, converged closed-loop `TIP3P` + `Langevin` `dft-ces2`).
+  - Live `target/release/baandi run` (`80 Ry` PBE `H2O`, PseudoDojo `O.upf`/`H.upf`, `72×72×72` FFT) ↔ `AseCesMdRunner` (`TIP3P`, `rc = 3.0 Å`, 2 waters, `Langevin` 300 K, `10` equil + `20` avg, `10` samples at steps `[12..30]`, 3 outer iterations): `ΔE` contracted `2.63e-3 → 3.32e-4 Ha`, net charge `-6.58e-17 e`, final ledger `E_QM_emb = -17.72988495 Ha`, `E_ces_QM = -0.01669719 Ha`, `E_QM_int = -17.71318776 Ha`, `E_MM_grid = -0.01974450 Ha`, `E_MM_pure = 0.00000000 Ha` (two waters separated by `4.06 Å > 3.0 Å` cutoff), `E_ces_total = -17.72988495 Ha`.

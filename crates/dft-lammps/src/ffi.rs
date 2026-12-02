@@ -15,6 +15,7 @@
 
 use crate::{
     LammpsError, LammpsMpiMode, LoadedLammpsInfo, RequestedMpiMode,
+    mpi::{MpiContext, MpiRuntime},
     resolve::ResolvedLibraryCandidate,
 };
 use std::{
@@ -35,8 +36,10 @@ type CommandsString = unsafe extern "C" fn(Handle, *const c_char);
 type GetThermo = unsafe extern "C" fn(Handle, *const c_char) -> f64;
 type ExtractAtom = unsafe extern "C" fn(Handle, *const c_char) -> *mut c_void;
 type ExtractSetting = unsafe extern "C" fn(Handle, *const c_char) -> c_int;
+type GetNatoms = unsafe extern "C" fn(Handle) -> f64;
 type HasError = unsafe extern "C" fn(Handle) -> c_int;
 type GetLastErrorMessage = unsafe extern "C" fn(Handle, *mut c_char, c_int) -> c_int;
+type MpiLifecycleFn = unsafe extern "C" fn();
 
 /// Standard LAMMPS `FixExternalFnPtr` (`bigint = int64_t`, `tagint = int32_t` or `int64_t`,
 /// passed opaquely as `*mut c_void` and decoded only after querying `tagint` width).
@@ -58,8 +61,12 @@ pub(crate) struct RawApi {
     set_fix_external_callback: SetFixExternalCallback,
     fix_external_set_energy_global: FixExternalSetEnergyGlobal,
     extract_setting: Option<ExtractSetting>,
+    get_natoms: Option<GetNatoms>,
     has_error: Option<HasError>,
     get_last_error_message: Option<GetLastErrorMessage>,
+    mpi_finalize: Option<MpiLifecycleFn>,
+    mpi_runtime: Option<&'static MpiRuntime>,
+    mpi_runtime_err: Option<String>,
 }
 
 struct CachedLibrary {
@@ -243,26 +250,34 @@ pub(crate) fn open_candidate(
                 "lammps_fix_external_set_energy_global",
             )?,
             extract_setting: load_optional_symbol(lib, b"lammps_extract_setting\0"),
+            get_natoms: load_optional_symbol(lib, b"lammps_get_natoms\0"),
             has_error: load_optional_symbol(lib, b"lammps_has_error\0"),
             get_last_error_message: load_optional_symbol(lib, b"lammps_get_last_error_message\0"),
+            mpi_finalize: load_optional_symbol(lib, b"lammps_mpi_finalize\0"),
+            mpi_runtime: None,
+            mpi_runtime_err: None,
         })
     };
 
-    let api = resolve_all().map_err(|reason| LammpsError::Incompatible {
+    let mut api = resolve_all().map_err(|reason| LammpsError::Incompatible {
         source_desc: candidate.source.to_string(),
         path: canonical.clone(),
         reason,
     })?;
-    let api: &'static RawApi = Box::leak(Box::new(api));
 
     // SAFETY: `lammps_config_has_mpi_support` takes no arguments and returns 0 (serial/stubs)
     // or non-zero (real MPI).
     let has_mpi = unsafe { (api.config_has_mpi_support)() } != 0;
     let mpi_mode = if has_mpi {
+        match MpiRuntime::from_library(lib) {
+            Ok(rt) => api.mpi_runtime = Some(Box::leak(Box::new(rt))),
+            Err(err) => api.mpi_runtime_err = Some(err),
+        }
         LammpsMpiMode::Mpi
     } else {
         LammpsMpiMode::Serial
     };
+    let api: &'static RawApi = Box::leak(Box::new(api));
     let version_code = probe_version(api).map_err(|reason| LammpsError::Incompatible {
         source_desc: candidate.source.to_string(),
         path: canonical.clone(),
@@ -479,6 +494,29 @@ impl LammpsSession {
         let c = CString::new(key).ok()?;
         // SAFETY: `self.handle` is live and `c` is a valid NUL-terminated C string.
         Some(unsafe { f(self.handle, c.as_ptr()) })
+    }
+
+    /// Query global atom count across all MPI ranks (`lammps_get_natoms`, falling back to thermo `atoms`).
+    pub fn get_natoms(&self) -> Result<i64, LammpsError> {
+        self.ensure_healthy()?;
+        if let Some(f) = self.api.get_natoms {
+            // SAFETY: `self.handle` is live.
+            let val = unsafe { f(self.handle) };
+            self.check_last_error("lammps_get_natoms")?;
+            if !val.is_finite() || val < 0.0 {
+                return Err(LammpsError::Runtime(format!(
+                    "invalid lammps_get_natoms value: {val}"
+                )));
+            }
+            return Ok(val.round() as i64);
+        }
+        let val = self.get_thermo("atoms")?;
+        if val < 0.0 {
+            return Err(LammpsError::Runtime(format!(
+                "invalid thermo 'atoms' value: {val}"
+            )));
+        }
+        Ok(val.round() as i64)
     }
 
     /// Register `fix external pf/callback` handler, execute `run <steps>`, and clear the callback.
@@ -807,6 +845,49 @@ impl Drop for LammpsSession {
                 (self.api.close)(self.handle);
             }
             self.handle = ptr::null_mut();
+        }
+    }
+}
+
+pub(crate) fn mpi_context_for(
+    api: &'static RawApi,
+    mpi_mode: LammpsMpiMode,
+) -> Result<MpiContext, LammpsError> {
+    if mpi_mode == LammpsMpiMode::Serial {
+        return Ok(MpiContext::serial());
+    }
+    if let Some(rt) = api.mpi_runtime {
+        MpiContext::from_runtime(rt)
+    } else {
+        Err(LammpsError::Runtime(format!(
+            "loaded MPI-enabled liblammps, but could not resolve MPI runtime symbols: {}",
+            api.mpi_runtime_err
+                .as_deref()
+                .unwrap_or("unknown MPI symbol resolution error")
+        )))
+    }
+}
+
+/// Finalize MPI cleanly once at process exit if an MPI-enabled `liblammps` initialized MPI.
+/// Must only be called right before process termination (after all `LammpsSession`s are dropped).
+pub fn finalize_mpi_if_initialized() {
+    if let Some(registry) = LIBRARIES.get()
+        && let Ok(guard) = registry.lock()
+    {
+        for entry in guard.iter() {
+            if entry.mpi_mode == LammpsMpiMode::Mpi
+                && let Some(rt) = entry.api.mpi_runtime
+                && rt.is_initialized()
+                && !rt.is_finalized()
+            {
+                if let Some(lmp_fin) = entry.api.mpi_finalize {
+                    // SAFETY: All sessions have been dropped; calling `lammps_mpi_finalize`
+                    // once before process exit cleanly tears down MPI_COMM_WORLD.
+                    unsafe { lmp_fin() };
+                } else {
+                    rt.finalize_if_needed();
+                }
+            }
         }
     }
 }

@@ -653,6 +653,7 @@ tests updated: `dft-numerics` `TABLE.len()` and the CLI `scf.switches` count).
 | `VERIFY_RESPONSE_PREDICTOR` | keep: (d) verification, default ON since 2026-11-29 (rollback switch) | adopted on dev08 GV1 A/B | ledger GV1-VERIFY-COST, GV1-ADOPT |
 | `RESPONSE_VELOCITY` | keep: diagnostic | R2-VEL-CHECK: q -> 0 dipoles with full / local-only / l <= 1 nonlocal velocity; R2-GAMMA-VEL: no-g0 drops the k+G = 0 projector gradient, no-g0-all also the k+G = 0 projector values (both physically wrong; they reproduce ABINIT and Yambo respectively); default full; results of the default unchanged | tests/reference/response/r2/README.md |
 | `RESPONSE_DIPOLE_DUMP` | keep: diagnostic | R2-VEL-CHECK: dipoles.csv of baandi dielectric for external dipole comparison; default off; results unchanged | tests/reference/response/r2/README.md |
+| `USPP_QIJ_SOURCE` | keep: diagnostic | USPP-QIJ: ultrasoft monopole q_ij from int Q^0 (default) or the file's PP_Q (stored, S and L = 0 augmentation scaled together); default integral; results of the default unchanged | docs/research/uspp-qij-diag-2026-12-02.md |
 
 ### Removed code
 

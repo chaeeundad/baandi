@@ -811,3 +811,81 @@ fn unsupported_combinations_fail_closed() {
         .is_ok()
     );
 }
+
+/// USPP-QIJ diagnostic switch `USPP_QIJ_SOURCE`: the default `integral` keeps
+/// `q = int Q^0 dr` and unit transform scales; `stored` puts `PP_Q` into the
+/// overlap `q` and scales the `L = 0` transforms by `PP_Q / int Q^0` (same-l
+/// pairs only), so `Omega Q_ab(0)` equals the overlap `q` under both values.
+#[test]
+fn qij_source_switch_default_integral_and_stored_consistent() {
+    use dft_physics::uspp::{UsppSpeciesTables, qij_monopole_scales};
+    let pp = uspp(4., 1.0);
+    let aug = pp.augmentation().unwrap();
+    let np = pp.projectors().len();
+    let ls: Vec<usize> = pp.projectors().iter().map(|p| p.l()).collect();
+    let integral = |i: usize, j: usize| {
+        pp.augmentation_transform(i.min(j), i.max(j), 0, 0.).unwrap() / (4. * PI)
+    };
+    let default = UsppSpeciesTables::from_pseudopotential(&pp).unwrap();
+    assert!(qij_monopole_scales(&pp).unwrap().iter().all(|&s| s == 1.));
+    let config =
+        dft_numerics::switches::RunConfig::from_pairs(&[("uspp_qij_source", "stored")]).unwrap();
+    let _scope = config.enter();
+    let stored = UsppSpeciesTables::from_pseudopotential(&pp).unwrap();
+    let scales = qij_monopole_scales(&pp).unwrap();
+    for i in 0..np {
+        for j in 0..np {
+            let k = i * np + j;
+            if ls[i] != ls[j] {
+                assert_eq!(default.q_radial[k], 0.);
+                assert_eq!(stored.q_radial[k], 0.);
+                assert_eq!(scales[k], 1.);
+                continue;
+            }
+            assert_eq!(default.q_radial[k], integral(i, j));
+            assert_eq!(stored.q_radial[k], aug.q_integrals[k]);
+            // Omega Q_ab(0) of the scaled table equals the overlap q.
+            assert!((integral(i, j) * scales[k] - aug.q_integrals[k]).abs() <= 1e-15);
+        }
+    }
+}
+
+/// USPP-QIJ audit (diagnostic, ignored): for every UPF in the colon-separated
+/// `USPP_QIJ_AUDIT_UPF` print per same-l pair the stored `PP_Q`, BAANDI's
+/// `int Q_ij^0 dr` and their difference. Not BAANDI_* (test-only variable).
+/// `USPP_QIJ_AUDIT_UPF=a.UPF:b.UPF cargo test -p dft-engine --test uspp_scf
+/// qij_audit -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs real UPF files given by USPP_QIJ_AUDIT_UPF"]
+fn qij_audit() {
+    let Ok(list) = std::env::var("USPP_QIJ_AUDIT_UPF") else {
+        return;
+    };
+    for path in list.split(':').filter(|p| !p.is_empty()) {
+        let pp = dft_upf::from_file_any_class(path).unwrap();
+        let aug = pp.augmentation().unwrap();
+        let ls: Vec<usize> = pp.projectors().iter().map(|p| p.l()).collect();
+        let np = ls.len();
+        println!(
+            "== {path} np={np} l={ls:?} max_defect={:.3e}",
+            aug.max_q_integral_defect
+        );
+        println!("pair l stored_q int_Q0 stored-int");
+        for i in 0..np {
+            for j in i..np {
+                if ls[i] != ls[j] {
+                    continue;
+                }
+                let int = pp.augmentation_transform(i, j, 0, 0.).unwrap() / (4. * PI);
+                let st = aug.q_integrals[i * np + j];
+                println!(
+                    "{},{} {} {st:.14e} {int:.14e} {:+.4e}",
+                    i + 1,
+                    j + 1,
+                    ls[i],
+                    st - int
+                );
+            }
+        }
+    }
+}

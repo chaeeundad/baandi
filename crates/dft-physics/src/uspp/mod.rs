@@ -84,6 +84,44 @@ pub fn expand_channels(ls: &[usize], radial: &[f64]) -> Result<Vec<f64>, UsppErr
     Ok(out)
 }
 
+/// Diagnostic `BAANDI_USPP_QIJ_SOURCE=stored` (USPP-QIJ): use the file's
+/// `PP_Q` instead of `int Q_ij^0 dr` for the monopole. Default `integral`.
+pub fn qij_source_stored() -> bool {
+    dft_numerics::switches::choice(dft_numerics::switches::Id::USPP_QIJ_SOURCE) == "stored"
+}
+
+/// Per-pair monopole scale `PP_Q_ij / int Q_ij^0 dr` of the diagnostic
+/// `USPP_QIJ_SOURCE=stored` (radial `np x np`, row-major): 1 for every pair
+/// under the default `integral`, for `l_i != l_j` pairs and for pairs whose
+/// integral is zero. Applied to the `L = 0` radial transform of the
+/// augmentation tables so that `Omega Q_ab(G = 0)` equals the `q` of `S`.
+pub fn qij_monopole_scales(pp: &Pseudopotential) -> Result<Vec<f64>, UsppError> {
+    let ls: Vec<usize> = pp.projectors().iter().map(|p| p.l()).collect();
+    let np = ls.len();
+    let mut out = vec![1.; np * np];
+    if !qij_source_stored() {
+        return Ok(out);
+    }
+    let augmentation = pp.augmentation().ok_or_else(|| {
+        UsppError::Pseudopotential("dataset has no augmentation (not USPP/PAW)".into())
+    })?;
+    for i in 0..np {
+        for j in 0..np {
+            if ls[i] != ls[j] || augmentation.channel(i, j, 0).is_none() {
+                continue;
+            }
+            let integral = pp
+                .augmentation_transform(i.min(j), i.max(j), 0, 0.)
+                .map_err(|e| UsppError::Pseudopotential(e.to_string()))?
+                / (4. * std::f64::consts::PI);
+            if integral != 0. {
+                out[i * np + j] = augmentation.q_integrals[i * np + j] / integral;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Per-species channel-space tables of an ultrasoft dataset.
 #[derive(Clone, Debug)]
 pub struct UsppSpeciesTables {
@@ -114,6 +152,12 @@ impl UsppSpeciesTables {
                     .augmentation_transform(i, j, 0, 0.)
                     .map_err(|e| UsppError::Pseudopotential(e.to_string()))?
                     / (4. * std::f64::consts::PI);
+                // Diagnostic USPP_QIJ_SOURCE=stored: the file's PP_Q.
+                let q = if qij_source_stored() {
+                    augmentation.q_integrals[i * np + j]
+                } else {
+                    q
+                };
                 q_radial[i * np + j] = q;
                 q_radial[j * np + i] = q;
             }

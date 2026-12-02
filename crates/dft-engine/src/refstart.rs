@@ -3067,6 +3067,7 @@ fn finish_kpoints<K: Collective>(
             std::mem::take(&mut uspp_ops),
             blocks,
             dims,
+            channels,
         )?));
         commons[0].setup.record("uspp_augmentation_tables", clock);
     }

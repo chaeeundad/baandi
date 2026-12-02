@@ -2101,10 +2101,16 @@ static int read_all(int fd, void *buf, size_t n) {
     return 0;
 }
 
+static int g_fifo_fd = -1;
+
 int MPI_Initialized(int *flag) { *flag = g_initialized; return 0; }
 int MPI_Finalized(int *flag) { *flag = g_finalized; return 0; }
 int MPI_Finalize(void) {
     g_finalized = 1;
+    if (g_fifo_fd >= 0) {
+        close(g_fifo_fd);
+        g_fifo_fd = -1;
+    }
     const char *dir = getenv("MOCK_MPI_FIN_DIR");
     if (dir) {
         char path[512];
@@ -2130,19 +2136,14 @@ int MPI_Bcast(void *buf, int count, void *datatype, int root, void *comm) {
     const char *fifo = getenv("MOCK_MPI_FIFO_01");
     if (!fifo) return 1;
     int r = mock_rank();
-    if (r == root) {
-        int fd = open(fifo, O_WRONLY);
-        if (fd < 0) return 1;
-        int rc = write_all(fd, buf, bytes);
-        close(fd);
-        return rc == 0 ? 0 : 1;
-    } else {
-        int fd = open(fifo, O_RDONLY);
-        if (fd < 0) return 1;
-        int rc = read_all(fd, buf, bytes);
-        close(fd);
-        return rc == 0 ? 0 : 1;
+    if (g_fifo_fd < 0) {
+        g_fifo_fd = open(fifo, r == root ? O_WRONLY : O_RDONLY);
+        if (g_fifo_fd < 0) return 1;
     }
+    int rc = (r == root)
+        ? write_all(g_fifo_fd, buf, bytes)
+        : read_all(g_fifo_fd, buf, bytes);
+    return rc == 0 ? 0 : 1;
 }
 
 int MPI_Barrier(void *comm) {

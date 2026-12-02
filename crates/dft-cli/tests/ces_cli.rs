@@ -1311,6 +1311,15 @@ const char *lammps_command(void *handle, const char *cmd) {{
         m->cb_ptr = NULL;
         return NULL;
     }}
+    if (strncmp(cmd, "info variables out overwrite ", 29) == 0) {{
+        const char *path = cmd + 29;
+        FILE *fp = fopen(path, "w");
+        if (fp) {{
+            fprintf(fp, "Variable information:\n\n");
+            fclose(fp);
+        }}
+        return NULL;
+    }}
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
         int pre_no = (strstr(cmd, "pre no") != NULL);

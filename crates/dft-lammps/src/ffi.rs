@@ -472,8 +472,9 @@ impl LammpsSession {
 
     /// Runtime defense-in-depth audit for opt-in `session_mode = "reuse_reset"`: queries LAMMPS's
     /// live variable table via `info variables out overwrite <tmp>` and taints + fails closed if
-    /// **any** script variable exists in the live LAMMPS instance (catching even nested/indirect
-    /// variable creation whose state would persist across LAMMPS `clear`).
+    /// the audit probe cannot be read, lacks LAMMPS's `Variable information:` header, or reports
+    /// **any** live script variable (catching even nested/indirect variable creation whose state
+    /// would persist across LAMMPS `clear`).
     pub fn assert_no_live_variables(&mut self) -> Result<(), LammpsError> {
         self.ensure_healthy()?;
         let id = INFO_PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -482,21 +483,42 @@ impl LammpsSession {
         let _ = fs::remove_file(&probe_path);
         let cmd = format!("info variables out overwrite {}", probe_path.display());
         let cmd_res = self.command(&cmd);
-        let text_opt = fs::read_to_string(&probe_path).ok();
+        let read_res = fs::read_to_string(&probe_path);
         let _ = fs::remove_file(&probe_path);
         cmd_res?;
 
-        if let Some(text) = text_opt {
-            let live_vars = parse_info_variables_output(&text);
-            if !live_vars.is_empty() {
+        let text = match read_res {
+            Ok(t) => t,
+            Err(e) => {
                 let err = LammpsError::Runtime(format!(
-                    "live LAMMPS session defines persistent variable(s) [{}] whose state is NOT \
-                     reset by LAMMPS `clear`; refusing `session_mode = \"reuse_reset\"` \
+                    "runtime variable audit failed: unable to read LAMMPS `info variables` probe \
+                     output '{}' ({e}); refusing `session_mode = \"reuse_reset\"` \
                      (use default `session_mode = \"fresh\"`)",
-                    live_vars.join(", ")
+                    probe_path.display()
                 ));
                 return self.taint_on_err(Err(err));
             }
+        };
+
+        if !text.contains("Variable information:") {
+            let err = LammpsError::Runtime(
+                "runtime variable audit failed: LAMMPS `info variables` probe output is missing \
+                 the expected `Variable information:` header; refusing \
+                 `session_mode = \"reuse_reset\"` (use default `session_mode = \"fresh\"`)"
+                    .into(),
+            );
+            return self.taint_on_err(Err(err));
+        }
+
+        let live_vars = parse_info_variables_output(&text);
+        if !live_vars.is_empty() {
+            let err = LammpsError::Runtime(format!(
+                "live LAMMPS session defines persistent variable(s) [{}] whose state is NOT \
+                 reset by LAMMPS `clear`; refusing `session_mode = \"reuse_reset\"` \
+                 (use default `session_mode = \"fresh\"`)",
+                live_vars.join(", ")
+            ));
+            return self.taint_on_err(Err(err));
         }
         Ok(())
     }

@@ -816,3 +816,114 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn runtime_variable_audit_fails_closed_when_probe_missing_or_malformed() {
+    let root = temp_dir("audit_probe_fail_closed");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_probe_bad.{ext}"));
+    let c_path = lib.with_extension("c");
+    let src = r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+typedef struct {
+    int mode; /* 0 = do not write probe file, 1 = write malformed output lacking header */
+} MockProbeLmp;
+
+int lammps_config_has_mpi_support(void) { return 0; }
+int lammps_version(void *h) { (void)h; return 20260930; }
+int lammps_has_error(void *h) { (void)h; return 0; }
+int lammps_get_last_error_message(void *h, char *b, int n) { (void)h; if (n > 0) b[0] = '\0'; return 0; }
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {
+    (void)argc; (void)argv; (void)comm;
+    return calloc(1, sizeof(MockProbeLmp));
+}
+void lammps_close(void *h) { free(h); }
+const char *lammps_command(void *h, const char *cmd) {
+    MockProbeLmp *m = (MockProbeLmp *)h;
+    if (strcmp(cmd, "mode_malformed") == 0) {
+        m->mode = 1;
+    } else if (strncmp(cmd, "info variables out overwrite ", 29) == 0 && m->mode == 1) {
+        const char *path = cmd + 29;
+        FILE *fp = fopen(path, "w");
+        if (fp) {
+            fprintf(fp, "unexpected output without section header\n");
+            fclose(fp);
+        }
+    }
+    return NULL;
+}
+void lammps_commands_string(void *h, const char *s) { (void)h; (void)s; }
+double lammps_get_thermo(void *h, const char *n) { (void)h; (void)n; return 0.0; }
+void *lammps_extract_atom(void *h, const char *n) { (void)h; (void)n; return NULL; }
+void lammps_set_fix_external_callback(void *h, const char *id, FixExtCb cb, void *p) {
+    (void)h; (void)id; (void)cb; (void)p;
+}
+void lammps_fix_external_set_energy_global(void *h, const char *id, double e) {
+    (void)h; (void)id; (void)e;
+}
+"#;
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Serial,
+    })
+    .unwrap();
+
+    // Case 1: missing/unreadable probe file MUST taint and fail closed (never silently pass).
+    let mut s_missing = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    let err_missing = s_missing.assert_no_live_variables().unwrap_err();
+    let msg_missing = err_missing.to_string();
+    assert!(
+        msg_missing.contains("unable to read") && msg_missing.contains("fresh"),
+        "expected fail-closed unreadable probe error, got: {msg_missing}"
+    );
+    assert!(s_missing.is_tainted());
+    assert!(matches!(
+        s_missing.command("run 0"),
+        Err(LammpsError::SessionTainted { .. })
+    ));
+
+    // Case 2: malformed probe output lacking `Variable information:` header MUST taint and fail closed.
+    let mut s_malformed = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    s_malformed.command("mode_malformed").unwrap();
+    let clean_script = "units real\nfix ces_ext all external pf/callback 1 1\n";
+    let err_malformed = s_malformed
+        .reset_to_initial_state("ces_ext", clean_script)
+        .unwrap_err();
+    let msg_malformed = err_malformed.to_string();
+    assert!(
+        msg_malformed.contains("Variable information:") && msg_malformed.contains("fresh"),
+        "expected fail-closed missing-header probe error, got: {msg_malformed}"
+    );
+    assert!(s_malformed.is_tainted());
+
+    let _ = fs::remove_dir_all(&root);
+}

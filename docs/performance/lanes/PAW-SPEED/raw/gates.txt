@@ -1,0 +1,112 @@
+fmt rc=0
+clippy rc=0
+clippy mpi rc=0
+test dft-physics paw_one_center rc=0 9 s: test result: ok. 13 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 7.29s
+test dft-engine paw_scf rc=0 170 s: test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 168.51s
+PAW-SPEED 3: 2 atoms, ranks 2, pools off: maps 10, converged true
+PAW-SPEED 3: 2 atoms, ranks 3, pools off: maps 10, converged true
+PAW-SPEED 3: 2 atoms, ranks 4, pools on: maps 10, converged true
+PAW-SPEED 3: 3 atoms, ranks 2, pools off: maps 13, converged true
+test dft-cli schema rc=0 29 s: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test dft-cli paw_cli rc=0 40 s: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.47s
+switches rc=101 test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.18s
+fmt rc=0
+clippy rc=101
+clippy mpi rc=0
+test dft-physics paw_one_center rc=0 7 s: test result: ok. 13 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.67s
+test dft-engine paw_scf rc=0 147 s: test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 145.98s
+test dft-cli schema rc=0 37 s: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test dft-cli paw_cli rc=0 38 s: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.53s
+switches rc=101 test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.18s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -17.796957033701332 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -17.796884297304935 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -16.852989572510268 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -16.852984916860741 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -41.409226713699205 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -41.406375001599990 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -39.392172184003286 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -39.385765927119479 Ha, all 7 energies bit-identical: true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 7.28s
+fmt rc=0
+clippy rc=0
+clippy mpi rc=0
+test dft-physics paw_one_center rc=0 7 s: test result: ok. 13 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.70s
+test dft-engine paw_scf rc=0 147 s: test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 144.99s
+test dft-cli schema rc=0 30 s: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test dft-cli paw_cli rc=0 38 s: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.53s
+switches rc=101 test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.23s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -17.796957033701332 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -17.796884297304935 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -16.852989572510268 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -16.852984916860741 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -41.409226713699205 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -41.406375001599990 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -39.392172184003286 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -39.385765927119479 Ha, all 7 energies bit-identical: true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 7.24s
+fmt rc=0
+clippy rc=0
+clippy mpi rc=0
+test dft-physics paw_one_center rc=0 7 s: test result: ok. 13 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 5.71s
+test dft-engine paw_scf rc=0 131 s: test result: ok. 11 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 129.55s
+test dft-cli schema rc=0 34 s: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test dft-cli paw_cli rc=0 39 s: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.70s
+switches rc=101 test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.26s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -17.796957033701332 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -17.796884297304935 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -16.852989572510268 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -16.852984916860741 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -41.409226713699205 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -41.406375001599990 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -39.392172184003286 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -39.385765927119479 Ha, all 7 energies bit-identical: true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 7.33s
+gather unit rc=0 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.05s
+debug paw_one_centre_rank_distribution_is_bit_identical rc=0 26 s
+debug paw_output_energy_only_is_bit_identical_in_the_scf rc=0 14 s
+debug paw_ranks_pools_and_threads_agree rc=0 12 s
+fmt rc=0
+clippy rc=0
+clippy mpi rc=0
+test dft-physics paw_one_center rc=0 7 s: test result: ok. 14 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 5.20s
+test dft-engine paw_scf rc=0 132 s: test result: ok. 9 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 129.59s
+test paw_one_centre_rank_distribution_is_bit_identical ... ignored, 26 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_one_centre_rank_distribution_is_bit_identical
+test paw_output_energy_only_is_bit_identical_in_the_scf ... ignored, 14 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_output_energy_only_is_bit_identical_in_the_scf
+test dft-cli schema rc=0 34 s: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test dft-cli paw_cli rc=0 38 s: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.64s
+switches rc=101 test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.18s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -17.796957033701332 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Si.pbe-n-kjpaw_psl.1.0.0.UPF atomic: Delta E = -17.793575153414434 Ha; 329/329 values bit-identical; evaluate direct 0.769 s, polarized 0.362 s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -17.796884297304935 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Si.pbe-n-kjpaw_psl.1.0.0.UPF anisotropic: Delta E = -17.796957033701332 Ha; 329/329 values bit-identical; evaluate direct 0.774 s, polarized 0.392 s
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -16.852989572510268 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Si.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -16.852984916860741 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF atomic: Delta E = -41.404366100269748 Ha; 329/329 values bit-identical; evaluate direct 0.784 s, polarized 0.369 s
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -41.409226713699205 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -41.406375001599990 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF anisotropic: Delta E = -41.409226713699205 Ha; 329/329 values bit-identical; evaluate direct 0.825 s, polarized 0.403 s
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -39.392172184003286 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Fe.pbe-spn-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -39.385765927119479 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF atomic: Delta E = -7.486795531575238 Ha; 69/69 values bit-identical; evaluate direct 0.700 s, polarized 0.323 s
+PAW-SPEED 2 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -7.488620808833430 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF anisotropic: Delta E = -7.488620808833430 Ha; 69/69 values bit-identical; evaluate direct 0.708 s, polarized 0.330 s
+PAW-SPEED 2 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -7.487616699331880 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -6.898290863990711 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 O.pbe-n-kjpaw_psl.1.0.0.UPF atomic: Delta E = -4.803015758364412 Ha; 69/69 values bit-identical; evaluate direct 0.669 s, polarized 0.304 s
+PAW-SPEED 2 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -6.895810055915705 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 O.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 1: Delta E = -4.805258294491366 Ha, all 7 energies bit-identical: true
+PAW-SPEED 4 O.pbe-n-kjpaw_psl.1.0.0.UPF anisotropic: Delta E = -4.805258294491366 Ha; 69/69 values bit-identical; evaluate direct 0.673 s, polarized 0.312 s
+PAW-SPEED 2 O.pbe-n-kjpaw_psl.1.0.0.UPF Pbe nspin 2: Delta E = -4.804836547838798 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 O.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 1: Delta E = -4.413891063975681 Ha, all 7 energies bit-identical: true
+PAW-SPEED 2 O.pbe-n-kjpaw_psl.1.0.0.UPF LdaPw nspin 2: Delta E = -4.413163872385757 Ha, all 7 energies bit-identical: true
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 10.05s
+gather unit rc=0 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.04s
+debug paw_pbe_c_polarized_path_is_bit_identical_in_the_scf rc=0 1 s
+PAW-SPEED 3: 2 atoms, ranks 2, pools off: maps 10, converged true
+PAW-SPEED 3: 2 atoms, ranks 3, pools off: maps 10, converged true
+PAW-SPEED 3: 2 atoms, ranks 4, pools on: maps 10, converged true
+PAW-SPEED 3: 3 atoms, ranks 2, pools off: maps 13, converged true
+PAW-SPEED 4 SCF: maps 10, converged true
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 25.89s
+check_lean rc=0
+LEAN_CHECK_PASS toolchain=leanprover/lean4:v4.36.0 project=leanrepo/formal/BaandiMath axioms_checked=126 exit_code=0

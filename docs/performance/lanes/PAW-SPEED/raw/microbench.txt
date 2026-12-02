@@ -1,0 +1,12 @@
+SCRATCH Si.pbe-n-kjpaw_psl.1.0.0.UPF: nb 18 radial 837 spin 1: new 0.012 s, full 0.7651 s, energy-only 0.7255 s (ratio 0.948), same bits true
+SCRATCH Si.pbe-n-kjpaw_psl.1.0.0.UPF: nb 18 radial 837 spin 2: new 0.012 s, full 0.4894 s, energy-only 0.4171 s (ratio 0.852), same bits true
+SCRATCH Fe.pbe-spn-kjpaw_psl.1.0.0.UPF: nb 18 radial 868 spin 1: new 0.001 s, full 0.7622 s, energy-only 0.7312 s (ratio 0.959), same bits true
+SCRATCH Fe.pbe-spn-kjpaw_psl.1.0.0.UPF: nb 18 radial 868 spin 2: new 0.001 s, full 0.5053 s, energy-only 0.4414 s (ratio 0.874), same bits true
+SCRATCHXC Unpolarized GgaXPbe: 0.0547 s for 252774 points (0.216 us/pt), exc0 -0.13241490703196707
+SCRATCHXC Unpolarized GgaCPbe: 0.4791 s for 252774 points (1.895 us/pt), exc0 -0.0000013860167407987734
+SCRATCHXC Unpolarized LdaX: 0.0153 s for 252774 points (0.061 us/pt), exc0 -0.07385587663820224
+SCRATCHXC Unpolarized LdaCPw: 0.1078 s for 252774 points (0.426 us/pt), exc0 -0.02493610113785632
+SCRATCHXC Polarized GgaXPbe: 0.0754 s for 252774 points (0.298 us/pt), exc0 -0.1935847471814084
+SCRATCHXC Polarized GgaCPbe: 0.1212 s for 252774 points (0.480 us/pt), exc0 -0.000006936946016167234
+SCRATCHXC Polarized LdaX: 0.0317 s for 252774 points (0.125 us/pt), exc0 -0.1091767887246472
+SCRATCHXC Polarized LdaCPw: 0.0560 s for 252774 points (0.222 us/pt), exc0 -0.02942527077838791

@@ -526,21 +526,26 @@ fn run_lammps_md_step(
     // semantics). When `working_dir = "script_dir"` is explicitly selected, switch CWD to the
     // script's parent directory for the duration of the LAMMPS session and restore it on drop.
     let setup_clock = Instant::now();
-    let _cwd_guard = match (lmp_cfg.working_dir, cached_script) {
-        (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
-            Some(CurrentDirGuard::enter(script_dir)?)
+    let setup_res = (|| -> Result<_, Box<dyn std::error::Error>> {
+        let cwd_guard = match (lmp_cfg.working_dir, cached_script) {
+            (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
+                Some(CurrentDirGuard::enter(script_dir)?)
+            }
+            _ => None,
+        };
+        let mut session = lammps.open_session(&["-log", "none", "-screen", "none"])?;
+        if let Some((_, script)) = cached_script {
+            session.commands_string(script)?;
         }
-        _ => None,
-    };
-    let mut session = lammps.open_session(&["-log", "none", "-screen", "none"])?;
-    if let Some((_, script)) = cached_script {
-        session.commands_string(script)?;
-    }
-    let expected_natoms = if mpi.is_parallel() {
-        Some(session.get_natoms()?)
-    } else {
-        None
-    };
+        let expected_natoms = if mpi.is_parallel() {
+            Some(session.get_natoms()?)
+        } else {
+            None
+        };
+        Ok((cwd_guard, session, expected_natoms))
+    })();
+    let (_cwd_guard, mut session, expected_natoms) =
+        sync_all_ranks_result(mpi, "LAMMPS session setup", setup_res)?;
     let mut session_setup_s = setup_clock.elapsed().as_secs_f64();
 
     struct AccumState {
@@ -588,6 +593,48 @@ fn run_lammps_md_step(
                              do_sample: bool,
                              acc: &mut AccumState|
      -> f64 {
+        if let Some(err_msg) = view.input_error
+            && acc.mpi_error.is_none()
+        {
+            acc.mpi_error = Some(format!(
+                "MPI rank {} LAMMPS callback input error at timestep {}: {err_msg}",
+                mpi.rank(),
+                view.timestep
+            ));
+        }
+
+        // Collective error check on EVERY callback step: if ANY rank encountered an FFI callback
+        // input error or prior callback failure, ALL ranks decide to abort together before
+        // entering any per-step TIP4P/energy/force collective.
+        if mpi.is_parallel() {
+            let local_err = i64::from(acc.mpi_error.is_some());
+            match mpi.allreduce_max_i64(local_err) {
+                Ok(any_err) if any_err != 0 => {
+                    if acc.mpi_error.is_none() {
+                        acc.mpi_error = Some(format!(
+                            "another MPI rank encountered an MD callback error at timestep {}; terminating rank {} cleanly",
+                            view.timestep,
+                            mpi.rank()
+                        ));
+                    }
+                    *view.callback_error = acc.mpi_error.clone();
+                    return 0.0;
+                }
+                Err(e) => {
+                    if acc.mpi_error.is_none() {
+                        acc.mpi_error =
+                            Some(format!("MPI callback error-sync allreduce failed: {e}"));
+                    }
+                    *view.callback_error = acc.mpi_error.clone();
+                    return 0.0;
+                }
+                Ok(_) => {}
+            }
+        } else if acc.mpi_error.is_some() {
+            *view.callback_error = acc.mpi_error.clone();
+            return 0.0;
+        }
+
         let n = view.positions.len();
         mm_pos_bohr_buf.clear();
         mm_pos_bohr_buf.reserve(n);
@@ -939,27 +986,61 @@ fn run_lammps_md_step(
             }
             acc.last_sample_forces = Some(force_summary);
         }
+
+        // Propagate any mid-step callback error across all MPI ranks before leaving the callback so
+        // every rank reports the same failure status when `run` returns.
+        if mpi.is_parallel() {
+            let local_err = i64::from(acc.mpi_error.is_some());
+            match mpi.allreduce_max_i64(local_err) {
+                Ok(any_err) if any_err != 0 => {
+                    if acc.mpi_error.is_none() {
+                        acc.mpi_error = Some(format!(
+                            "another MPI rank encountered an MD callback error at timestep {}; terminating rank {} cleanly",
+                            view.timestep,
+                            mpi.rank()
+                        ));
+                    }
+                    *view.callback_error = acc.mpi_error.clone();
+                }
+                Err(e) => {
+                    if acc.mpi_error.is_none() {
+                        acc.mpi_error =
+                            Some(format!("MPI callback post-step error sync failed: {e}"));
+                    }
+                    *view.callback_error = acc.mpi_error.clone();
+                }
+                Ok(_) => {}
+            }
+        } else if acc.mpi_error.is_some() {
+            *view.callback_error = acc.mpi_error.clone();
+        }
         global_u_ha
     };
 
     // Phase 0: Fail-closed verification that `fix_modify <fix_id> energy yes` is active so
     // `pe(t) - E_grid(t)` subtracts the exact external energy tallied into `pe(t)`.
     let probe_clock = Instant::now();
-    session.verify_fix_external_energy_included(&lmp_cfg.fix_id, |mut view| {
-        evaluate_step(&mut view, false, &mut accum) * ha_to_e
-    })?;
+    let probe_res = session
+        .verify_fix_external_energy_included(&lmp_cfg.fix_id, |mut view| {
+            evaluate_step(&mut view, false, &mut accum) * ha_to_e
+        })
+        .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+    sync_all_ranks_result(mpi, "LAMMPS external energy probe", probe_res)?;
     session_setup_s += probe_clock.elapsed().as_secs_f64();
 
     // Phase 1: Equilibration (forces applied, grids NOT accumulated).
     let md_run_clock = Instant::now();
     if lmp_cfg.equil_steps > 0 {
-        session.run_with_external_callback_options(
-            &lmp_cfg.fix_id,
-            lmp_cfg.equil_steps,
-            true,
-            false,
-            |mut view| evaluate_step(&mut view, false, &mut accum) * ha_to_e,
-        )?;
+        let equil_res = session
+            .run_with_external_callback_options(
+                &lmp_cfg.fix_id,
+                lmp_cfg.equil_steps,
+                true,
+                false,
+                |mut view| evaluate_step(&mut view, false, &mut accum) * ha_to_e,
+            )
+            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+        sync_all_ranks_result(mpi, "LAMMPS equilibration", equil_res)?;
     }
 
     // Phase 2: Production averaging strictly keyed by completed MD timestep relative to
@@ -967,7 +1048,14 @@ fn run_lammps_md_step(
     // forces but are never counted as production samples. Each eligible sample frame runs to
     // completion so LAMMPS tallies `pe(t)` (including `fix_external_set_energy_global`) before
     // Rust reads `pe(t)` for that exact frame.
-    let prod_start_step = session.get_thermo("step")?.round() as i64;
+    let prod_start_step = sync_all_ranks_result(
+        mpi,
+        "LAMMPS production start timestep query",
+        session
+            .get_thermo("step")
+            .map(|s| s.round() as i64)
+            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) }),
+    )?;
     let prod_end_step = prod_start_step + (lmp_cfg.average_steps as i64);
     let prod_window = Some((prod_start_step, prod_end_step));
     let sample_every = lmp_cfg.sample_interval;
@@ -983,84 +1071,96 @@ fn run_lammps_md_step(
         let use_pre = chunk_idx == 0;
         let mut frame_sampled_u_ha: Option<(i64, f64)> = None;
 
-        session.run_with_external_callback_window(
-            &lmp_cfg.fix_id,
-            sample_every,
-            prod_window,
-            use_pre,
-            false,
-            |mut view| {
-                let is_eligible = view.timestep > prod_start_step
-                    && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
-                    && last_sampled_step != Some(view.timestep);
-                let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
-                if is_eligible {
-                    last_sampled_step = Some(view.timestep);
-                    sampled_timesteps.push(view.timestep);
-                    frame_sampled_u_ha = Some((view.timestep, u_ha));
-                }
-                u_ha * ha_to_e
-            },
-        )?;
+        let chunk_res = (|| -> Result<f64, Box<dyn std::error::Error>> {
+            session.run_with_external_callback_window(
+                &lmp_cfg.fix_id,
+                sample_every,
+                prod_window,
+                use_pre,
+                false,
+                |mut view| {
+                    let is_eligible = view.timestep > prod_start_step
+                        && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
+                        && last_sampled_step != Some(view.timestep);
+                    let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
+                    if is_eligible {
+                        last_sampled_step = Some(view.timestep);
+                        sampled_timesteps.push(view.timestep);
+                        frame_sampled_u_ha = Some((view.timestep, u_ha));
+                    }
+                    u_ha * ha_to_e
+                },
+            )?;
 
-        let current_step = session.get_thermo("step")?.round() as i64;
-        if current_step != target_step {
-            return Err(format!(
-                "LAMMPS production chunk ended at timestep {current_step}, expected {target_step}"
-            )
-            .into());
-        }
-        let (sampled_step, _frame_u_ha) = frame_sampled_u_ha.ok_or_else(|| {
-            format!(
-                "LAMMPS did not invoke fix '{}' callback at eligible production timestep {target_step}",
-                lmp_cfg.fix_id
-            )
-        })?;
-        if sampled_step != current_step {
-            return Err(format!(
-                "LAMMPS callback sampled timestep {sampled_step} does not match tallied thermo timestep {current_step}"
-            )
-            .into());
-        }
-        // `pe` is read strictly after the chunk finishes (after `fix_external_set_energy_global`
-        // and LAMMPS thermo energy tallying for `current_step`).
-        sum_e_mm_total_ha += session.get_thermo("pe")? * e_to_ha;
+            let current_step = session.get_thermo("step")?.round() as i64;
+            if current_step != target_step {
+                return Err(format!(
+                    "LAMMPS production chunk ended at timestep {current_step}, expected {target_step}"
+                )
+                .into());
+            }
+            let (sampled_step, _frame_u_ha) = frame_sampled_u_ha.ok_or_else(|| {
+                format!(
+                    "LAMMPS did not invoke fix '{}' callback at eligible production timestep {target_step}",
+                    lmp_cfg.fix_id
+                )
+            })?;
+            if sampled_step != current_step {
+                return Err(format!(
+                    "LAMMPS callback sampled timestep {sampled_step} does not match tallied thermo timestep {current_step}"
+                )
+                .into());
+            }
+            // `pe` is read strictly after the chunk finishes (after `fix_external_set_energy_global`
+            // and LAMMPS thermo energy tallying for `current_step`).
+            Ok(session.get_thermo("pe")? * e_to_ha)
+        })();
+        sum_e_mm_total_ha += sync_all_ranks_result(
+            mpi,
+            &format!("LAMMPS production chunk {chunk_idx}"),
+            chunk_res,
+        )?;
     }
 
     if remainder > 0 {
-        session.run_with_external_callback_window(
-            &lmp_cfg.fix_id,
-            remainder,
-            prod_window,
-            num_chunks == 0,
-            false,
-            |mut view| {
-                let is_eligible = view.timestep > prod_start_step
-                    && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
-                    && last_sampled_step != Some(view.timestep);
-                let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
-                if is_eligible {
-                    last_sampled_step = Some(view.timestep);
-                    sampled_timesteps.push(view.timestep);
-                }
-                u_ha * ha_to_e
-            },
-        )?;
+        let rem_res = session
+            .run_with_external_callback_window(
+                &lmp_cfg.fix_id,
+                remainder,
+                prod_window,
+                num_chunks == 0,
+                false,
+                |mut view| {
+                    let is_eligible = view.timestep > prod_start_step
+                        && ((view.timestep - prod_start_step) as u64).is_multiple_of(sample_every)
+                        && last_sampled_step != Some(view.timestep);
+                    let u_ha = evaluate_step(&mut view, is_eligible, &mut accum);
+                    if is_eligible {
+                        last_sampled_step = Some(view.timestep);
+                        sampled_timesteps.push(view.timestep);
+                    }
+                    u_ha * ha_to_e
+                },
+            )
+            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+        sync_all_ranks_result(mpi, "LAMMPS production remainder", rem_res)?;
     }
 
     // Close the LAMMPS session before restoring the caller's working directory.
     drop(session);
     drop(_cwd_guard);
 
-    if let Some(err) = accum.mpi_error {
-        return Err(err.into());
-    }
-
-    if accum.samples == 0 {
-        return Err(
-            "MD averaging collected 0 samples (check average_steps >= sample_interval)".into(),
-        );
-    }
+    // Collectively decide MD success/failure across ALL ranks BEFORE returning early on any local
+    // error or entering post-MD collectives (`MPI_Allreduce`).
+    let local_post_md: Result<(), Box<dyn std::error::Error>> =
+        if let Some(err) = accum.mpi_error.take() {
+            Err(err.into())
+        } else if accum.samples == 0 {
+            Err("MD averaging collected 0 samples (check average_steps >= sample_interval)".into())
+        } else {
+            Ok(())
+        };
+    sync_all_ranks_result(mpi, "post-MD local completion check", local_post_md)?;
 
     // Under multi-rank MPI, verify sample timestamp synchronization across all ranks and sum
     // rank-local CIC grids and QM dispersion forces into identical global grids (zero missing,
@@ -1127,60 +1227,73 @@ fn run_lammps_md_step(
     let e_disp_qm_mm_ha = accum.sum_e_disp_ha * inv_samples_super;
     let e_mm_total_ha = sum_e_mm_total_ha * inv_samples_super;
 
-    let mut rho_mm = accum.rho_perm;
-    let mut v_pauli_ha = None;
+    let post_grid_res =
+        (|| -> Result<(MmGridExchange, Option<f64>), Box<dyn std::error::Error>> {
+            let mut rho_mm = accum.rho_perm;
+            let mut v_pauli_ha = None;
 
-    if mode == CesMode::DftCes2 {
-        if ces_cfg.enable_induction && !species_map.is_empty() {
-            for comp in &mut accum.pol {
-                for v in comp.iter_mut() {
-                    *v *= inv_samples;
+            if mode == CesMode::DftCes2 {
+                if ces_cfg.enable_induction && !species_map.is_empty() {
+                    for comp in &mut accum.pol {
+                        for v in comp.iter_mut() {
+                            *v *= inv_samples;
+                        }
+                    }
+                    let rho_bound = bound_charge_from_polarization(&accum.pol, dims, cell)?;
+                    for (dst, &rb) in rho_mm.iter_mut().zip(rho_bound.iter()) {
+                        *dst += rb;
+                    }
+                }
+                if !species_map.is_empty() {
+                    for grid in accum.species.values_mut() {
+                        for v in grid.iter_mut() {
+                            *v *= inv_samples;
+                        }
+                    }
+                    let pairs: Vec<(&PauliSpeciesParams, &[f64])> = species_map
+                        .iter()
+                        .filter_map(|(tid, p)| accum.species.get(tid).map(|g| (p, g.as_slice())))
+                        .collect();
+                    v_pauli_ha = Some(build_ces2_mm_pauli_potential(&pairs, dims, cell)?);
                 }
             }
-            let rho_bound = bound_charge_from_polarization(&accum.pol, dims, cell)?;
-            for (dst, &rb) in rho_mm.iter_mut().zip(rho_bound.iter()) {
-                *dst += rb;
+
+            if ces_cfg.charge_smearing_bohr > 0.0 {
+                rho_mm = gaussian_convolve_grid(&rho_mm, dims, cell, ces_cfg.charge_smearing_bohr)?;
             }
-        }
-        if !species_map.is_empty() {
-            for grid in accum.species.values_mut() {
-                for v in grid.iter_mut() {
-                    *v *= inv_samples;
-                }
-            }
-            let pairs: Vec<(&PauliSpeciesParams, &[f64])> = species_map
-                .iter()
-                .filter_map(|(tid, p)| accum.species.get(tid).map(|g| (p, g.as_slice())))
-                .collect();
-            v_pauli_ha = Some(build_ces2_mm_pauli_potential(&pairs, dims, cell)?);
-        }
-    }
 
-    if ces_cfg.charge_smearing_bohr > 0.0 {
-        rho_mm = gaussian_convolve_grid(&rho_mm, dims, cell, ces_cfg.charge_smearing_bohr)?;
-    }
+            let raw_slab_dipole = if let Some(dc) = &ces_cfg.dipole_correction {
+                Some(apply_slab_dipole_correction(
+                    &mut rho_mm,
+                    dims,
+                    dc.axis,
+                    dc.position_frac,
+                )?)
+            } else {
+                None
+            };
 
-    let raw_slab_dipole = if let Some(dc) = &ces_cfg.dipole_correction {
-        Some(apply_slab_dipole_correction(
-            &mut rho_mm,
-            dims,
-            dc.axis,
-            dc.position_frac,
-        )?)
-    } else {
-        None
-    };
-
-    let rho_grid =
-        CesScalarGrid::new_for_cell("rho_mm", CesGridUnit::ChargePerBohr3, cell, dims, rho_mm)?;
-    let pauli_grid = v_pauli_ha
-        .map(|vp| CesScalarGrid::new_for_cell("v_pauli", CesGridUnit::Hartree, cell, dims, vp))
-        .transpose()?;
-    let mm_grids = MmGridExchange {
-        rho_mm: rho_grid,
-        v_pauli: pauli_grid,
-    };
-    mm_grids.validate(cell, dims)?;
+            let rho_grid = CesScalarGrid::new_for_cell(
+                "rho_mm",
+                CesGridUnit::ChargePerBohr3,
+                cell,
+                dims,
+                rho_mm,
+            )?;
+            let pauli_grid = v_pauli_ha
+                .map(|vp| {
+                    CesScalarGrid::new_for_cell("v_pauli", CesGridUnit::Hartree, cell, dims, vp)
+                })
+                .transpose()?;
+            let mm_grids = MmGridExchange {
+                rho_mm: rho_grid,
+                v_pauli: pauli_grid,
+            };
+            mm_grids.validate(cell, dims)?;
+            Ok((mm_grids, raw_slab_dipole))
+        })();
+    let (mm_grids, raw_slab_dipole) =
+        sync_all_ranks_result(mpi, "post-MD grid post-processing", post_grid_res)?;
     md_s += md_run_clock.elapsed().as_secs_f64();
 
     Ok(MdSampleOutput {
@@ -1239,6 +1352,32 @@ fn force_summary_json(summary: Option<&SampledForceSummary>) -> Value {
         }),
         None => Value::Null,
     }
+}
+
+/// Collectively decide success or failure across all MPI ranks (`MPI_Allreduce(..., MAX)`),
+/// preventing any single rank from returning early on a local error while peer ranks wait in a
+/// subsequent collective or LAMMPS MD step.
+fn sync_all_ranks_result<T>(
+    mpi: MpiContext,
+    stage: &str,
+    local_res: Result<T, Box<dyn std::error::Error>>,
+) -> Result<T, Box<dyn std::error::Error>> {
+    if !mpi.is_parallel() {
+        return local_res;
+    }
+    let local_err = i64::from(local_res.is_err());
+    let any_err = mpi.allreduce_max_i64(local_err)?;
+    if any_err != 0 {
+        return match local_res {
+            Err(e) => Err(e),
+            Ok(_) => Err(format!(
+                "another MPI rank failed during {stage}; terminating rank {} cleanly",
+                mpi.rank()
+            )
+            .into()),
+        };
+    }
+    local_res
 }
 
 /// Broadcast whether a rank-0-only stage succeeded before any subsequent collective (`MPI_Bcast` /

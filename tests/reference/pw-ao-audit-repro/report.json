@@ -1,0 +1,54 @@
+{
+  "task_id": "PWAO-AUDIT-REPRO",
+  "status": "DONE",
+  "changed_files": [
+    "crates/dft-physics/src/hartree.rs",
+    "crates/dft-engine/src/mixed_basis.rs",
+    "crates/dft-engine/tests/pwao_hartree_diagnostic.rs",
+    "crates/dft-cli/src/run.rs",
+    "tests/reference/pw-ao-audit-repro/",
+    "artifacts/visual-validation/pw-ao-audit-repro.html"
+  ],
+  "design_choices": [
+    "Author: Codex",
+    "Compensated Hartree energy accumulation only for PW+AO; frozen oracle arithmetic preserved.",
+    "Backport test-only filesystem-clock fix from Codex b613cf7e."
+  ],
+  "commands": [
+    {
+      "command": "H200 original baandi run paddle-40-80.toml",
+      "exit_code": 3
+    },
+    {
+      "command": "H200 repaired baandi run paddle-40-80.toml",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 scripts/check.sh first attempt",
+      "exit_code": 1
+    },
+    {
+      "command": "H200 scripts/check.sh final",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-engine --test pwao_hartree_diagnostic -- --ignored --nocapture",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "SCF: 200 nonconverged iterations -> 25 converged iterations; verified=true.",
+    "Direct-HF gap: 1.7266756913159043e-9 -> 1.2255441106390208e-10 Ha.",
+    "Hartree identity replay: -1.7473666957812384e-9 -> 2.2737367544323206e-13 Ha.",
+    "Final full gate: 1332 passed, 0 failed, 252 ignored."
+  ],
+  "reference_comparison": "Same original input/UPF hashes and thresholds; original-source controlled replay with repair.",
+  "limitations": [
+    "Standard verification, not strict certification.",
+    "Not a full HKUST-1 framework or speed acceptance measurement.",
+    "Existing pure-PW/oracle Hartree arithmetic remains unchanged.",
+    "Original source and candidate base have identical mixed_basis.rs and hartree.rs before repair."
+  ],
+  "open_questions": [],
+  "commit": "See enclosing git commit; owner merges PR."
+}

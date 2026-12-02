@@ -1,0 +1,22 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 2.55s
+     Running tests/pwao_hartree_diagnostic.rs (/home/work/test/baandi-codex-pwao-s1b-db110222/target/release/deps/pwao_hartree_diagnostic-f35061e5ad4a4983)
+
+running 2 tests
+volume=8000 old_defect_ha=-6.42558006802573800e-10 fixed_defect_ha=4.54747350886464119e-13
+twice_hartree_naive_ha=1.40433910549495681e3
+density_potential_naive_ha=1.40433910549670418e3
+density_potential_compensated_ha=1.40433910549677171e3
+twice_hartree_compensated_ha=1.40433910549677194e3
+naive_identity_defect_ha=-1.74736669578123838e-9
+compensated_identity_defect_ha=2.27373675443232059e-13
+repaired_identity_defect_ha=2.27373675443232059e-13
+test external_density_hartree_identity ... ok
+volume=9058.332000000002 old_defect_ha=-7.27595761418342590e-10 fixed_defect_ha=0.00000000000000000e0
+test manufactured_localized_density_identity ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s

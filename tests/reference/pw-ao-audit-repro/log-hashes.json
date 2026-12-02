@@ -1,0 +1,50 @@
+{
+  "author": "Codex",
+  "normalization": "Strip trailing line whitespace and retain exactly one final newline; remote originals retained.",
+  "files": {
+    "repaired/logs/repair-build.log": {
+      "remote_sha256": "76b05f8d00e49c6b89a516f60d6f79f9d44afa058af3207ef2293d25b21a1305",
+      "repository_sha256": "76b05f8d00e49c6b89a516f60d6f79f9d44afa058af3207ef2293d25b21a1305"
+    },
+    "repaired/logs/candidate-check.log": {
+      "remote_sha256": "124f39061195b7e5cf245a2d779e7d5019db228473f584a2b199a4b3439b5e1d",
+      "repository_sha256": "124f39061195b7e5cf245a2d779e7d5019db228473f584a2b199a4b3439b5e1d"
+    },
+    "repaired/logs/repair-scf.log": {
+      "remote_sha256": "e2a3f082f2efc6c6a2aa5a311b50e44192ae63489ca8602416a2bb4d3a07b6f9",
+      "repository_sha256": "e2a3f082f2efc6c6a2aa5a311b50e44192ae63489ca8602416a2bb4d3a07b6f9"
+    },
+    "repaired/logs/candidate-diagnostic.log": {
+      "remote_sha256": "7e8ab25fa108ca2f79b42b3ac88e8902cd173c71b8443aea5df490fb670b4465",
+      "repository_sha256": "f47e191b5ee35cf968035f30affefe0f5f3c8a0e5ce50a64746110149e3c18bd"
+    },
+    "baseline/logs/hartree-diagnostic.log": {
+      "remote_sha256": "77ba429c075885a74af40c369e968317d7a11b398f566c1d489c65694c8ad1b1",
+      "repository_sha256": "b06abb17e8d39b6f5675cc708f4aeca6130c5e0c7fd8f3a9fd27001ce7ea833d"
+    },
+    "baseline/logs/paddle-80-0.run.log": {
+      "remote_sha256": "b387767de32e84cf1d0d04d0009b5373b16082832d34fdd8f7091223031c5098",
+      "repository_sha256": "b387767de32e84cf1d0d04d0009b5373b16082832d34fdd8f7091223031c5098"
+    },
+    "baseline/logs/paddle-40-80.run.log": {
+      "remote_sha256": "ddaac29dfe1b6c33f778c714ff04bb03c5d07e9ee3209d66450e24f56573b8e7",
+      "repository_sha256": "ddaac29dfe1b6c33f778c714ff04bb03c5d07e9ee3209d66450e24f56573b8e7"
+    },
+    "baseline/logs/repaired-diagnostic.log": {
+      "remote_sha256": "81e1c4492c3b5b8a5583e4138ff1b866967343cff80b3d467fd16c02fa956411",
+      "repository_sha256": "73e75b6690d413f28e9412641cff702dea4085813718341124eb84a7f7811056"
+    },
+    "baseline/logs/build.log": {
+      "remote_sha256": "22be0227d0a9c1a875438954ec6b9d2320e90ae92ac480cd3e19cf884e084a18",
+      "repository_sha256": "22be0227d0a9c1a875438954ec6b9d2320e90ae92ac480cd3e19cf884e084a18"
+    },
+    "final/logs/candidate-diagnostic-final.log": {
+      "remote_sha256": "6fdf4719af57599b3eff835eac92ec0fcb6168940c24eccc5d9008477e7e7c2e",
+      "repository_sha256": "c304be05b72fa5b2b337cb444707c65f392330194ab0c2b9616422bdbb68bf82"
+    },
+    "final/logs/candidate-recheck.log": {
+      "remote_sha256": "f9de06ed4500c5a6d910859d8b93f4d49af0c6601cf6044aad01e51668dff6da",
+      "repository_sha256": "f9de06ed4500c5a6d910859d8b93f4d49af0c6601cf6044aad01e51668dff6da"
+    }
+  }
+}

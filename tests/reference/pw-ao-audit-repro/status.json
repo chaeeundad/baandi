@@ -1,0 +1,89 @@
+{
+  "author": "Codex",
+  "status": "done",
+  "source_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
+  "remote_root": "/home/work/test/baandi-pwao-audit-45f5b1b6",
+  "supervisor_pid": 2077767,
+  "build_exit": 0,
+  "validation_exit": {
+    "paddle-40-80": 0,
+    "paddle-80-0": 0
+  },
+  "driver": "reference",
+  "threads_per_case": 1,
+  "cpus": [
+    48,
+    49
+  ],
+  "convergence_result": {
+    "mixed": {
+      "exit_code": 3,
+      "iterations": 200,
+      "converged": false,
+      "elapsed_seconds": 3683.9988136291504
+    },
+    "pure_pw": {
+      "exit_code": 0,
+      "iterations": 14,
+      "converged": true,
+      "elapsed_seconds": 214.47101259231567
+    }
+  },
+  "check_sh": "H200 bash scripts/check.sh: final exit 0",
+  "diagnostic": {
+    "direct_minus_hf_abs_ha": 1.7266756913159043e-09,
+    "direct_minus_band_abs_ha": 1.4438228390645236e-10,
+    "functional_difference_bound_ha": 7.435578325877071e-10,
+    "final_standard_error_ha": 1.2647154752287936e-23,
+    "root_cause": "Sequential reciprocal Hartree energy accumulation loses small positive terms on the large grid.",
+    "hartree_identity_defect_original_ha": -1.7473666957812384e-09,
+    "hartree_identity_defect_repaired_ha": 2.2737367544323206e-13,
+    "diagnostic_exit": 0,
+    "potential_bit_identical": true
+  },
+  "repair": {
+    "scope": "PW+AO-only compensated Hartree energy accumulation",
+    "thresholds_changed": false,
+    "original_source_replay": {
+      "exit_code": 0,
+      "iterations": 25,
+      "converged": true,
+      "verified": true,
+      "certified": false,
+      "energy_ha": -537.8018952709049,
+      "direct_minus_hf_abs_ha": 1.2255441106390208e-10,
+      "direct_minus_band_abs_ha": 1.0959411156363785e-10,
+      "functional_difference_bound_ha": 3.4734804920387156e-11,
+      "engine_total_seconds": 1037.907734384,
+      "verification_seconds": 45.119738873
+    },
+    "candidate_base": "b4689c75",
+    "candidate_check": {
+      "exit_code": 0,
+      "passed": 1332,
+      "failed": 0,
+      "ignored": 252,
+      "wall_seconds": 447
+    },
+    "remote_pids": {
+      "repair_supervisor": 3744649,
+      "gate_supervisor": 3745651
+    },
+    "candidate_first_check": {
+      "exit_code": 1,
+      "passed_tests": 1330,
+      "failed_tests": 2,
+      "ignored_tests": 252,
+      "failures": [
+        "Two existing CLI hash-cache tests assume host/filesystem clocks agree; test-only b613cf7e backport applied.",
+        "New diagnostic chunks_exact lint; changed to as_chunks."
+      ],
+      "recheck": "passed"
+    },
+    "release_diagnostic": {
+      "exit_code": 0,
+      "passed": 2,
+      "failed": 0
+    }
+  }
+}

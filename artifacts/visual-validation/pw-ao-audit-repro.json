@@ -1,0 +1,228 @@
+{
+  "schema": "baandi-visual-validation-1",
+  "title": "PW+AO Hartree audit: reciprocal summation defect",
+  "scope": "Original Cu2(HCOO)4 final density; isolated Hartree identity replay on H200.",
+  "limits": "Standard fixed-point verification passed; strict certificate is not claimed. Full H200 workspace gate passes (1332 passed, 252 ignored). Not a full HKUST-1 framework or performance validation.",
+  "provenance": {
+    "engine_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
+    "author": "Codex",
+    "command": "cargo test --release -p dft-engine --test pwao_hartree_diagnostic -- --ignored --nocapture",
+    "backend": "H200 CPU; one thread"
+  },
+  "metrics": [
+    {
+      "name": "Original Hartree identity defect",
+      "unit": "Ha",
+      "error": 1.7473666957812384e-09,
+      "tolerance": 1e-09
+    },
+    {
+      "name": "Compensated identity replay",
+      "unit": "Ha",
+      "error": 2.2737367544323206e-13,
+      "tolerance": 1e-09
+    },
+    {
+      "name": "Repaired original-input SCF: 25 iterations, verified",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "Full workspace gate: 1332 passed / 0 failed / 252 ignored",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0
+    },
+    {
+      "name": "Repaired direct-minus-HF audit",
+      "unit": "Ha",
+      "error": 1.2255441106390208e-10,
+      "tolerance": 1e-09
+    },
+    {
+      "name": "Manufactured cubic/skew Hartree identity (maximum)",
+      "unit": "Ha",
+      "error": 4.547473508864641e-13,
+      "tolerance": 1e-10
+    }
+  ],
+  "atoms": [
+    {
+      "label": "Cu",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        10.0,
+        12.475541224
+      ]
+    },
+    {
+      "label": "Cu",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        10.0,
+        7.524458776
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        13.68685567,
+        10.0,
+        12.11649326
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        13.68685567,
+        10.0,
+        7.8835067400000005
+      ]
+    },
+    {
+      "label": "C",
+      "region": "paddlewheel",
+      "position": [
+        14.777227644,
+        10.0,
+        10.0
+      ]
+    },
+    {
+      "label": "H",
+      "region": "paddlewheel",
+      "position": [
+        16.859705832,
+        10.0,
+        10.0
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        6.31314433,
+        10.0,
+        12.11649326
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        6.31314433,
+        10.0,
+        7.8835067400000005
+      ]
+    },
+    {
+      "label": "C",
+      "region": "paddlewheel",
+      "position": [
+        5.222772355999999,
+        10.0,
+        10.0
+      ]
+    },
+    {
+      "label": "H",
+      "region": "paddlewheel",
+      "position": [
+        3.140294168,
+        10.0,
+        10.0
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        13.68685567,
+        12.11649326
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        13.68685567,
+        7.8835067400000005
+      ]
+    },
+    {
+      "label": "C",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        14.777227644,
+        10.0
+      ]
+    },
+    {
+      "label": "H",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        16.859705832,
+        10.0
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        6.31314433,
+        12.11649326
+      ]
+    },
+    {
+      "label": "O",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        6.31314433,
+        7.8835067400000005
+      ]
+    },
+    {
+      "label": "C",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        5.222772355999999,
+        10.0
+      ]
+    },
+    {
+      "label": "H",
+      "region": "paddlewheel",
+      "position": [
+        10.0,
+        3.140294168,
+        10.0
+      ]
+    }
+  ],
+  "energy_terms": [
+    {
+      "name": "2 E_H (reciprocal)",
+      "reference": 1404.3391054949568,
+      "candidate": 1404.339105496772,
+      "unit": "Ha"
+    },
+    {
+      "name": "Integral n V_H (real space)",
+      "reference": 1404.3391054967042,
+      "candidate": 1404.3391054967717,
+      "unit": "Ha"
+    }
+  ]
+}

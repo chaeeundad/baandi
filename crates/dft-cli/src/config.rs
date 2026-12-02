@@ -1599,6 +1599,8 @@ pub struct LammpsMdConfig {
     pub mpi_mode: LammpsMpiModeInput,
     /// Working directory used when LAMMPS executes `input_script` (`"cwd"` default, or `"script_dir"`).
     pub working_dir: LammpsWorkingDirInput,
+    /// LAMMPS session lifecycle across outer CES iterations (`"fresh"` default, or opt-in `"reuse_reset"`).
+    pub session_mode: LammpsSessionModeInput,
     /// `fix external pf/callback` identifier declared in `input_script` (default `"ces_ext"`).
     pub fix_id: String,
     /// Equilibration steps with QM forces applied before accumulating MM grids.
@@ -1652,6 +1654,7 @@ impl Default for LammpsMdConfig {
             units: LammpsUnitsInput::Real,
             mpi_mode: LammpsMpiModeInput::Auto,
             working_dir: LammpsWorkingDirInput::Cwd,
+            session_mode: LammpsSessionModeInput::Fresh,
             fix_id: "ces_ext".into(),
             equil_steps: 0,
             average_steps: 100,
@@ -1724,6 +1727,20 @@ impl LammpsWorkingDirInput {
     }
 }
 
+/// `[md.lammps].session_mode`: LAMMPS session lifecycle across outer CES iterations.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LammpsSessionModeInput {
+    /// Default: open a fresh `LammpsSession` on every outer CES iteration (isolates all
+    /// LAMMPS script variables, PRNG state, fixes, and thermostats).
+    #[default]
+    Fresh,
+    /// Explicit opt-in: reuse one `LammpsSession` via LAMMPS `clear` + cached script replay,
+    /// guarded by both static lexical/nested-command auditing and a live `info variables`
+    /// runtime variable-table check (never mixes warm MD continuation into reset).
+    ReuseReset,
+}
+
 impl MdConfig {
     pub fn validate(&self) -> Result<(), String> {
         if let Some(lmp) = &self.lammps {
@@ -1740,6 +1757,13 @@ impl MdConfig {
             if lmp.working_dir == LammpsWorkingDirInput::ScriptDir && lmp.input_script.is_none() {
                 return Err(
                     "md.lammps.working_dir = \"script_dir\" requires [md.lammps].input_script"
+                        .into(),
+                );
+            }
+            if lmp.session_mode == LammpsSessionModeInput::ReuseReset && lmp.input_script.is_none()
+            {
+                return Err(
+                    "md.lammps.session_mode = \"reuse_reset\" requires [md.lammps].input_script"
                         .into(),
                 );
             }

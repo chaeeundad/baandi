@@ -16,14 +16,20 @@
 use crate::{
     LammpsError, LammpsMpiMode, LoadedLammpsInfo, RequestedMpiMode,
     resolve::ResolvedLibraryCandidate,
+    script_audit::{parse_info_variables_output, validate_script_safe_for_clear_reuse},
 };
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
     fs,
     path::{Path, PathBuf},
     ptr,
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
+
+static INFO_PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 type Handle = *mut c_void;
 type OpenNoMpi = unsafe extern "C" fn(c_int, *mut *mut c_char, *mut c_void) -> Handle;
@@ -312,6 +318,7 @@ pub struct LammpsSession {
     handle: Handle,
     info: LoadedLammpsInfo,
     tainted_reason: Option<String>,
+    resets: usize,
 }
 
 impl LammpsSession {
@@ -344,11 +351,17 @@ impl LammpsSession {
             handle,
             info,
             tainted_reason: None,
+            resets: 0,
         })
     }
 
     pub fn info(&self) -> &LoadedLammpsInfo {
         &self.info
+    }
+
+    /// Number of deterministic `clear` + script-replay resets performed on this session.
+    pub fn reset_count(&self) -> usize {
+        self.resets
     }
 
     /// Returns `true` if a prior LAMMPS error tainted this session (reuse is rejected fail-closed).
@@ -455,6 +468,64 @@ impl LammpsSession {
         }
         let res = self.check_last_error("clear_external_callback");
         self.taint_on_err(res)
+    }
+
+    /// Runtime defense-in-depth audit for opt-in `session_mode = "reuse_reset"`: queries LAMMPS's
+    /// live variable table via `info variables out overwrite <tmp>` and taints + fails closed if
+    /// **any** script variable exists in the live LAMMPS instance (catching even nested/indirect
+    /// variable creation whose state would persist across LAMMPS `clear`).
+    pub fn assert_no_live_variables(&mut self) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
+        let id = INFO_PROBE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let probe_path =
+            std::env::temp_dir().join(format!("baandi-lmp-vars-{}-{id}.txt", std::process::id()));
+        let _ = fs::remove_file(&probe_path);
+        let cmd = format!("info variables out overwrite {}", probe_path.display());
+        let cmd_res = self.command(&cmd);
+        let text_opt = fs::read_to_string(&probe_path).ok();
+        let _ = fs::remove_file(&probe_path);
+        cmd_res?;
+
+        if let Some(text) = text_opt {
+            let live_vars = parse_info_variables_output(&text);
+            if !live_vars.is_empty() {
+                let err = LammpsError::Runtime(format!(
+                    "live LAMMPS session defines persistent variable(s) [{}] whose state is NOT \
+                     reset by LAMMPS `clear`; refusing `session_mode = \"reuse_reset\"` \
+                     (use default `session_mode = \"fresh\"`)",
+                    live_vars.join(", ")
+                ));
+                return self.taint_on_err(Err(err));
+            }
+        }
+        Ok(())
+    }
+
+    /// Deterministically reset this live LAMMPS session back to the exact initial state produced
+    /// by `initial_script`, without mixing warm MD continuation into the reset path:
+    /// 1. Run static lexical/nested-command audit (`validate_script_safe_for_clear_reuse`).
+    /// 2. Audit live runtime variable table (`assert_no_live_variables`) before `clear`.
+    /// 3. Unregister any external callback on `fix_id`, execute LAMMPS `clear`, and replay
+    ///    `initial_script` via `commands_string`.
+    /// 4. Re-audit live runtime variable table (`assert_no_live_variables`) after replay.
+    ///
+    /// Any error taints the session fail-closed so it cannot be reused further.
+    pub fn reset_to_initial_state(
+        &mut self,
+        fix_id: &str,
+        initial_script: &str,
+    ) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
+        if let Err(err) = validate_script_safe_for_clear_reuse(initial_script) {
+            return self.taint_on_err(Err(err));
+        }
+        self.assert_no_live_variables()?;
+        let _ = self.clear_external_callback(fix_id);
+        self.command("clear")?;
+        self.commands_string(initial_script)?;
+        self.assert_no_live_variables()?;
+        self.resets += 1;
+        Ok(())
     }
 
     /// Query a scalar thermo keyword (e.g. `"pe"`, `"etotal"`, `"temp"`).

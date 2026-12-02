@@ -1091,6 +1091,7 @@ pub fn annotations() -> Vec<Key> {
         k("md.lammps.units", "-", "LAMMPS unit system at the BAANDI callback boundary.").d("real"),
         k("md.lammps.mpi_mode", "-", "Required LAMMPS library MPI build mode (auto, serial, mpi).").d("auto"),
         k("md.lammps.working_dir", "-", "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).").d("cwd"),
+        k("md.lammps.session_mode", "-", "LAMMPS session lifecycle across outer CES iterations (fresh: new instance per iteration [default]; reuse_reset: opt-in clear + script replay guarded by static nested-command auditing and live runtime variable-table checks).").d("fresh"),
         k("md.lammps.fix_id", "-", "Identifier of the `fix external pf/callback` command in the LAMMPS script.").d("ces_ext"),
         k("md.lammps.equil_steps", "steps", "Equilibration MD steps with QM forces applied before grid averaging.").d(0),
         k("md.lammps.average_steps", "steps", "Production MD steps over which MM densities are averaged.").d(100),

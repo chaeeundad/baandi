@@ -1,0 +1,51 @@
+# Norm-conserving control of uspp-si-slab-k441 (same cell, positions, k list, bands, FD 0.005 Ha): PseudoDojo Si.upf, 40/160 Ry, one grid 30x30x180, QE conventions (pw92 original, qe_like local mesh).
+[system]
+name = 'nc-si-slab-k441'
+lattice_unit = 'bohr'
+lattice_vectors = [[7.255773194171, 0.0, 0.0], [0.0, 7.255773194171, 0.0], [0.0, 0.0, 41.0448514268]]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.5, 0.0, 0.0625]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.5, 0.5, 0.125]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.0, 0.5, 0.1875]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.0, 0.0, 0.25]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.5, 0.0, 0.3125]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.5, 0.5, 0.375]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.0, 0.5, 0.4375]
+[pseudopotentials]
+Si = '<pseudo-dir>/Si.upf'
+[basis]
+ecutwfc_ry = 40.0
+ecutrho_ry = 160.0
+fft_grid = [30, 30, 180]
+kpoints = [[0.0, 0.0, 0.0, 0.0625], [0.0, 0.25, 0.0, 0.0625], [0.0, 0.5, 0.0, 0.0625], [0.0, 0.75, 0.0, 0.0625], [0.25, 0.0, 0.0, 0.0625], [0.25, 0.25, 0.0, 0.0625], [0.25, 0.5, 0.0, 0.0625], [0.25, 0.75, 0.0, 0.0625], [0.5, 0.0, 0.0, 0.0625], [0.5, 0.25, 0.0, 0.0625], [0.5, 0.5, 0.0, 0.0625], [0.5, 0.75, 0.0, 0.0625], [0.75, 0.0, 0.0, 0.0625], [0.75, 0.25, 0.0, 0.0625], [0.75, 0.5, 0.0, 0.0625], [0.75, 0.75, 0.0, 0.0625]]
+[symmetry]
+mode = 'off'
+[xc]
+functional = 'pbe'
+pw92_prefactor = 'original'
+[occupations]
+mode = 'fermi_dirac'
+smearing_ha = 0.005
+[scf]
+nbands = 24
+standard_threshold_ha = 1e-11
+max_iterations = 400
+[pseudo]
+local_mesh = 'qe_like'
+radial_even_rule = 'simpson_quadratic_end'

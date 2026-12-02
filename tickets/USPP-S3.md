@@ -222,3 +222,7 @@ DIAGNOSIS (2026-12-01, claude-subagent; dev08 #136 gate fail, Si PSL 1.0.0 PAW v
   map, minimum -4.09e-3 at grid point 906, screened 4.36e-3 e; budget 1e-4 x 8 e); at 48 Ha the limit set
   still fails (-5.32e-3, 1.09e-2 e) and the PAW set converges; at 120 Ha both converge: resolution of the
   sharp core / compensation charges, not a defect.
+
+
+## Acceptance change (owner decision 2026-12-02, option A)
+PBE PAW: QE total-energy gate replaced by one-centre vs independent oracle (<= 1e-6 Ha), QE eigenvalues and moments, and LDA PAW total energy vs QE (<= 1e-5 Ha/atom); PBE total-energy differences to QE stay recorded. Evidence: ADR 0067 section "Owner decision 2026-12-02". Two test changes (LDA-PZ excluded only from the converged-state FD gate; softened synthetic dataset with the sharp one kept as a fail-closed test) accepted by the owner on 2026-12-02.

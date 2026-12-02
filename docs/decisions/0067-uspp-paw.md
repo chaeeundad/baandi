@@ -265,3 +265,8 @@ real-dataset and QE 7.6 gates pending, request list in
 - `PseudoIdentity` still hashes the class and `Q_ij^L(r)` only (not the PAW
   partial waves / cores); it guards derivatives, which are unavailable for
   PAW.
+
+## Owner decision 2026-12-02: PBE PAW acceptance against QE 7.6
+
+Evidence (#136, records #137): with LDA (PSL 0.1 pz Si PAW) BAANDI matches QE 7.6 to 1.2-1.4e-6 Ha/atom (one-centre XC -1.2e-6 Ha); with PBE the one-centre XC differs by +1.30e-3 Ha for Si at QE's own rho_ij, while an independent Python PBE one-centre oracle agrees with BAANDI to 1.6e-8 Ha. QE's atomic code ld1.x gives an all-electron PBE XC that changes by 4.0e-4 Ha between radial meshes (dx 0.0125 vs 0.008) and moves towards the mesh-converged oracle value (oracle changes by <= 1.5e-6 Ha under mesh halving). The offset is therefore attributed to the radial-gradient discretization of the QE side (inference; QE source not read).
+Decision (option A): for GGA (PBE) PAW, the QE total-energy gate (1e-5 Ha/atom) is not an acceptance gate. PAW is accepted on (1) the one-centre terms against the independent oracle (<= 1e-6 Ha), (2) QE eigenvalues and magnetic moments (existing gates), and (3) the LDA PAW total energy against QE (<= 1e-5 Ha/atom). The PBE total-energy difference to QE is still recorded for every case.

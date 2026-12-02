@@ -1,0 +1,29 @@
+{
+  "dtype": "f64",
+  "endianness": "little",
+  "fft_grid": [
+    120,
+    120,
+    120
+  ],
+  "lattice_columns_bohr": [
+    [
+      20.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      20.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      20.0
+    ]
+  ],
+  "ordering": "C_z_fastest",
+  "sha256": "f0da3090cc081c3e92cb9ed4a548c57091bca9e6e5d7a2c638e44dfc232793ed",
+  "units": "electrons/Bohr^3"
+}

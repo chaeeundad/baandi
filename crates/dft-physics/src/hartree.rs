@@ -53,7 +53,21 @@ pub fn evaluate(
     cell: &Cell,
     fft: &mut impl Fft3d,
 ) -> Result<HartreeGrid, PhysicsError> {
-    evaluate_inner(n, cell, fft, None)
+    evaluate_inner(n, cell, fft, None, false)
+}
+
+/// Full-grid Hartree evaluation with compensated energy accumulation.
+///
+/// Used by PW+AO energy audits on large grids: sequential positive-term
+/// accumulation can lose the reciprocal tail and violate 2 E_H = integral n V_H.
+/// The potential and FFT arithmetic are unchanged. The existing `evaluate`
+/// entry point retains its arithmetic for the frozen oracle.
+pub fn evaluate_compensated(
+    n: &Array3<f64>,
+    cell: &Cell,
+    fft: &mut impl Fft3d,
+) -> Result<HartreeGrid, PhysicsError> {
+    evaluate_inner(n, cell, fft, None, true)
 }
 
 /// As `evaluate`, and copies the Fourier coefficients of the checked density
@@ -70,7 +84,7 @@ pub fn evaluate_keeping_density(
     if keep.shape() != n.shape() {
         return Err(PhysicsError::Shape);
     }
-    evaluate_inner(n, cell, fft, Some(keep))
+    evaluate_inner(n, cell, fft, Some(keep), false)
 }
 
 fn evaluate_inner(
@@ -78,6 +92,7 @@ fn evaluate_inner(
     cell: &Cell,
     fft: &mut impl Fft3d,
     keep: Option<&mut Array3<Complex64>>,
+    compensated: bool,
 ) -> Result<HartreeGrid, PhysicsError> {
     if n.shape() != fft.shape() {
         return Err(PhysicsError::Shape);
@@ -92,15 +107,30 @@ fn evaluate_inner(
         keep.assign(&reciprocal);
     }
     let g2 = squared_frequencies(cell, fft.shape())?;
-    let mut energy = 0.0;
+    let mut energy = 0.0_f64;
+    let mut correction = 0.0_f64;
     for ((index, z), &g2) in reciprocal.indexed_iter_mut().zip(&g2) {
         if index == (0, 0, 0) {
             *z = Complex64::default();
         } else {
             let kernel = 4.0 * PI / g2;
-            energy += kernel * z.norm_sqr();
+            let term = kernel * z.norm_sqr();
+            if compensated {
+                let next = energy + term;
+                correction += if energy.abs() >= term.abs() {
+                    (energy - next) + term
+                } else {
+                    (term - next) + energy
+                };
+                energy = next;
+            } else {
+                energy += term;
+            }
             *z *= kernel;
         }
+    }
+    if compensated {
+        energy += correction;
     }
     energy *= 0.5 * cell.volume_bohr3();
     fft.to_real(&reciprocal, &mut real)?;

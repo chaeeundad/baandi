@@ -1097,6 +1097,18 @@ mod binary_hash_cache {
             fn binary(&self) -> PathBuf {
                 self.0.join("binary")
             }
+            // Keep deterministic cache-window tests in the filesystem's clock
+            // domain. An NFS server need not share the client's wall clock.
+            // Production digest() still uses the real host clock unchanged.
+            fn clock(&self) -> u64 {
+                let stamp = Stamp::of(&fs::metadata(self.binary()).unwrap());
+                let nanos = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+                u64::try_from(
+                    nanos(stamp.modified_s, stamp.modified_ns)
+                        .max(nanos(stamp.changed_s, stamp.changed_ns)),
+                )
+                .unwrap()
+            }
         }
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -1109,15 +1121,16 @@ mod binary_hash_cache {
             let path = f.binary();
             fs::write(&path, b"original").unwrap();
             let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            let cold = digest(&path).unwrap();
+            let now = f.clock();
+            let cold = digest_at(&path, now).unwrap();
             assert_eq!(cold.digest, sha256(b"original"));
             assert_eq!(cold.hashed_bytes, 8);
             assert_eq!(cold.status, "miss");
             assert!(cold.published);
             // Immediate re-read is deliberately unverified; a later rehash
             // records a safe timestamp and enables ordinary cache hits.
-            assert_eq!(digest(&path).unwrap().status, "miss");
-            let later = now_ns().unwrap() + 3_000_000_000;
+            assert_eq!(digest_at(&path, now).unwrap().status, "miss");
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             for i in 0..50 {
@@ -1132,7 +1145,7 @@ mod binary_hash_cache {
                 // Force an exact metadata collision with a stale digest. This
                 // does not depend on the host ctime resolution or scheduling.
                 let stamp = Stamp::of(&fs::metadata(&path).unwrap());
-                let recorded_ns = now_ns().unwrap();
+                let recorded_ns = f.clock();
                 let stale = sha256(if i % 2 == 0 { b"original" } else { b"replaced" });
                 let record = Record {
                     schema: SCHEMA.into(),
@@ -1142,7 +1155,7 @@ mod binary_hash_cache {
                     sha256: stale,
                 };
                 publish(&sidecar(&path), &record).unwrap();
-                let changed = digest(&path).unwrap();
+                let changed = digest_at(&path, recorded_ns).unwrap();
                 assert_eq!(changed.status, "miss");
                 assert_eq!(changed.digest, sha256(bytes));
                 assert_eq!(changed.hashed_bytes, 8);
@@ -1239,13 +1252,14 @@ mod binary_hash_cache {
             let path = f.binary();
             let payload = vec![17; 131_081];
             fs::write(&path, &payload).unwrap();
+            let now = f.clock();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
             let threads: Vec<_> = (0..8)
                 .map(|_| {
                     let (path, barrier) = (path.clone(), barrier.clone());
                     std::thread::spawn(move || {
                         barrier.wait();
-                        digest(&path).unwrap().digest
+                        digest_at(&path, now).unwrap().digest
                     })
                 })
                 .collect();
@@ -1254,7 +1268,7 @@ mod binary_hash_cache {
             }
             // Concurrent publishers can all finish in the binary's ctime tick.
             // Their complete records remain unverified until a safe rehash.
-            let later = now_ns().unwrap() + 3_000_000_000;
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);

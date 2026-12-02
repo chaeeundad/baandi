@@ -1,0 +1,8 @@
+afa96721c21656afe4d02b777cc68fb2373a55bb403dba63b16d8ebc49a60a59  crates/dft-physics/src/hartree.rs
+eeb270029b7d02e3f1f43a3719194473d8012ada3cfb29ec234efc4c376327f4  crates/dft-engine/src/mixed_basis.rs
+caf01192f21f4b3459fcf9f14bd64f007aad167a19221abb9dce41d73b1d2f27  crates/dft-engine/tests/pwao_hartree_diagnostic.rs
+a87feade8b54149ac4284ae00f353409ba7060bd8805d166f3661b33473a3bbe  crates/dft-cli/src/run.rs
+1ac36c918d42c0da79e5d06e0d63977a96eb3970685baa4df58127ba89e0307b  crates/dft-cli/src/ces.rs
+bcf85af8b3c229bd5153950fa2ffd1b243d671ffe5b4cd729c3acc759e22aa46  crates/dft-numerics/src/switches.rs
+38fcbd7b467ef05e7147a3ab39372982f2ba42d75096b2c0f4e3422e0008828e  crates/dft-numerics/tests/all/switches.rs
+4f4b87504d512c0265d2c1509ce76df154e7998382ae1179bf7311d06c624623  crates/dft-cli/tests/all/run.rs

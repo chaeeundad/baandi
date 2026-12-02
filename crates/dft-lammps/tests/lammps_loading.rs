@@ -620,3 +620,136 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn mpi_library_without_open_mpi_symbols_fails_closed() {
+    let root = temp_dir("non_ompi_fail_closed");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_non_ompi.{ext}"));
+    // Compiled with `has_mpi = 1` but without Open MPI symbols (`ompi_mpi_comm_world`).
+    compile_mock_lammps(&lib, 20260930, 1, true);
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Mpi,
+    })
+    .unwrap();
+    assert_eq!(loaded.info().mpi_mode, LammpsMpiMode::Mpi);
+
+    let err = loaded
+        .mpi_context()
+        .err()
+        .expect("non-Open-MPI library must fail closed on mpi_context()");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("ompi_mpi_comm_world") && msg.contains("Open MPI"),
+        "expected actionable Open MPI-only diagnostic, got: {msg}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn callback_input_error_still_invokes_callback_and_taints_session() {
+    let root = temp_dir("cb_input_err");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_cb_null.{ext}"));
+    let c_path = lib.with_extension("c");
+    let src = r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+typedef struct {
+    FixExtCb cb;
+    void *cb_ptr;
+} MockNullLmp;
+
+int lammps_config_has_mpi_support(void) { return 0; }
+int lammps_version(void *h) { (void)h; return 20260930; }
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {
+    (void)argc; (void)argv; (void)comm;
+    return calloc(1, sizeof(MockNullLmp));
+}
+void lammps_close(void *h) { free(h); }
+const char *lammps_command(void *h, const char *cmd) {
+    MockNullLmp *m = (MockNullLmp *)h;
+    if (strncmp(cmd, "run ", 4) == 0 && m->cb) {
+        int32_t ids[1] = {1};
+        /* Deliberately pass NULL x pointer to trigger FFI input validation error. */
+        m->cb(m->cb_ptr, 1, 1, (void *)ids, NULL, NULL);
+    }
+    return NULL;
+}
+void lammps_commands_string(void *h, const char *s) { (void)h; (void)s; }
+double lammps_get_thermo(void *h, const char *n) { (void)h; (void)n; return 0.0; }
+void *lammps_extract_atom(void *h, const char *n) { (void)h; (void)n; return NULL; }
+void lammps_set_fix_external_callback(void *h, const char *id, FixExtCb cb, void *p) {
+    (void)id;
+    MockNullLmp *m = (MockNullLmp *)h;
+    m->cb = cb;
+    m->cb_ptr = p;
+}
+void lammps_fix_external_set_energy_global(void *h, const char *id, double e) {
+    (void)h; (void)id; (void)e;
+}
+int lammps_has_error(void *h) { (void)h; return 0; }
+int lammps_get_last_error_message(void *h, char *b, int n) { (void)h; if (n > 0) b[0] = '\0'; return 0; }
+"#;
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Serial,
+    })
+    .unwrap();
+
+    let mut session = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    let mut saw_input_error = None;
+    let err = session
+        .run_with_external_callback("ces_ext", 1, |view| {
+            saw_input_error = view.input_error.map(str::to_owned);
+            0.0
+        })
+        .unwrap_err();
+    assert!(
+        saw_input_error
+            .as_deref()
+            .is_some_and(|s| s.contains("NULL x or fexternal")),
+        "trampoline must still invoke callback with input_error so MPI ranks stay in lockstep, got: {saw_input_error:?}"
+    );
+    assert!(
+        err.to_string().contains("NULL x or fexternal"),
+        "expected NULL pointer runtime error, got: {err}"
+    );
+    assert!(session.is_tainted());
+
+    let _ = fs::remove_dir_all(&root);
+}

@@ -232,7 +232,7 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
     // PAW-SPEED 4: unpolarized PBE correlation through the polarized path.
     assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 84);
+    assert_eq!(TABLE.len(), 85); // Includes the environment-only CES transport override and the four PAW switches.
 }
 
 #[test]
@@ -302,4 +302,37 @@ fn moment_fd_defaults_on_and_off_remains_available() {
             Value::Choice("off")
         );
     }
+}
+
+#[test]
+fn ces_exchange_keeps_aliases_errors_and_environment_only_scope() {
+    use std::ffi::OsStr;
+    let spec = switches::switch(Id::CES_EXCHANGE);
+    assert_eq!(
+        switches::table_of(Id::CES_EXCHANGE),
+        switches::Table::EnvOnly
+    );
+    assert_eq!(
+        switches::resolve(spec, None),
+        (Value::Raw(None), Source::Default)
+    );
+    for value in [
+        "memory",
+        "in_memory",
+        "in-memory",
+        "cube",
+        "cube_file",
+        "cube-file",
+        "file",
+        " CUBE ",
+    ] {
+        assert_eq!(
+            switches::resolve(spec, Some(OsStr::new(value))),
+            (Value::Raw(Some(value.into())), Source::Env)
+        );
+    }
+    assert_eq!(
+        switches::resolve(spec, Some(OsStr::new("invalid_transport"))).1,
+        Source::InvalidToError
+    );
 }

@@ -15,6 +15,7 @@
 
 use crate::{
     LammpsError, LammpsMpiMode, LoadedLammpsInfo, RequestedMpiMode,
+    mpi::{MpiContext, MpiRuntime},
     resolve::ResolvedLibraryCandidate,
 };
 use std::{
@@ -35,8 +36,10 @@ type CommandsString = unsafe extern "C" fn(Handle, *const c_char);
 type GetThermo = unsafe extern "C" fn(Handle, *const c_char) -> f64;
 type ExtractAtom = unsafe extern "C" fn(Handle, *const c_char) -> *mut c_void;
 type ExtractSetting = unsafe extern "C" fn(Handle, *const c_char) -> c_int;
+type GetNatoms = unsafe extern "C" fn(Handle) -> f64;
 type HasError = unsafe extern "C" fn(Handle) -> c_int;
 type GetLastErrorMessage = unsafe extern "C" fn(Handle, *mut c_char, c_int) -> c_int;
+type MpiLifecycleFn = unsafe extern "C" fn();
 
 /// Standard LAMMPS `FixExternalFnPtr` (`bigint = int64_t`, `tagint = int32_t` or `int64_t`,
 /// passed opaquely as `*mut c_void` and decoded only after querying `tagint` width).
@@ -58,8 +61,12 @@ pub(crate) struct RawApi {
     set_fix_external_callback: SetFixExternalCallback,
     fix_external_set_energy_global: FixExternalSetEnergyGlobal,
     extract_setting: Option<ExtractSetting>,
+    get_natoms: Option<GetNatoms>,
     has_error: Option<HasError>,
     get_last_error_message: Option<GetLastErrorMessage>,
+    mpi_finalize: Option<MpiLifecycleFn>,
+    mpi_runtime: Option<&'static MpiRuntime>,
+    mpi_runtime_err: Option<String>,
 }
 
 struct CachedLibrary {
@@ -243,26 +250,34 @@ pub(crate) fn open_candidate(
                 "lammps_fix_external_set_energy_global",
             )?,
             extract_setting: load_optional_symbol(lib, b"lammps_extract_setting\0"),
+            get_natoms: load_optional_symbol(lib, b"lammps_get_natoms\0"),
             has_error: load_optional_symbol(lib, b"lammps_has_error\0"),
             get_last_error_message: load_optional_symbol(lib, b"lammps_get_last_error_message\0"),
+            mpi_finalize: load_optional_symbol(lib, b"lammps_mpi_finalize\0"),
+            mpi_runtime: None,
+            mpi_runtime_err: None,
         })
     };
 
-    let api = resolve_all().map_err(|reason| LammpsError::Incompatible {
+    let mut api = resolve_all().map_err(|reason| LammpsError::Incompatible {
         source_desc: candidate.source.to_string(),
         path: canonical.clone(),
         reason,
     })?;
-    let api: &'static RawApi = Box::leak(Box::new(api));
 
     // SAFETY: `lammps_config_has_mpi_support` takes no arguments and returns 0 (serial/stubs)
     // or non-zero (real MPI).
     let has_mpi = unsafe { (api.config_has_mpi_support)() } != 0;
     let mpi_mode = if has_mpi {
+        match MpiRuntime::from_library(lib) {
+            Ok(rt) => api.mpi_runtime = Some(Box::leak(Box::new(rt))),
+            Err(err) => api.mpi_runtime_err = Some(err),
+        }
         LammpsMpiMode::Mpi
     } else {
         LammpsMpiMode::Serial
     };
+    let api: &'static RawApi = Box::leak(Box::new(api));
     let version_code = probe_version(api).map_err(|reason| LammpsError::Incompatible {
         source_desc: candidate.source.to_string(),
         path: canonical.clone(),
@@ -297,6 +312,13 @@ pub struct StepCallbackView<'a> {
     pub charges: &'a [f64],
     pub types: &'a [i32],
     pub forces_out: &'a mut [[f64; 3]],
+    /// Non-`None` when LAMMPS passed invalid FFI callback inputs (`nlocal < 0`, NULL `x`/`fexternal`,
+    /// or NULL row pointers). The callback is still invoked so multi-rank MPI callers can participate
+    /// in collective error checks instead of deadlocking peer ranks.
+    pub input_error: Option<&'a str>,
+    /// Optional out-parameter allowing the callback to report a collective or domain error back to
+    /// `LammpsSession`, ensuring all MPI ranks fail together when `run` returns.
+    pub callback_error: &'a mut Option<String>,
 }
 
 /// Live LAMMPS instance backed by a runtime-loaded `liblammps` shared library.
@@ -481,6 +503,29 @@ impl LammpsSession {
         Some(unsafe { f(self.handle, c.as_ptr()) })
     }
 
+    /// Query global atom count across all MPI ranks (`lammps_get_natoms`, falling back to thermo `atoms`).
+    pub fn get_natoms(&self) -> Result<i64, LammpsError> {
+        self.ensure_healthy()?;
+        if let Some(f) = self.api.get_natoms {
+            // SAFETY: `self.handle` is live.
+            let val = unsafe { f(self.handle) };
+            self.check_last_error("lammps_get_natoms")?;
+            if !val.is_finite() || val < 0.0 {
+                return Err(LammpsError::Runtime(format!(
+                    "invalid lammps_get_natoms value: {val}"
+                )));
+            }
+            return Ok(val.round() as i64);
+        }
+        let val = self.get_thermo("atoms")?;
+        if val < 0.0 {
+            return Err(LammpsError::Runtime(format!(
+                "invalid thermo 'atoms' value: {val}"
+            )));
+        }
+        Ok(val.round() as i64)
+    }
+
     /// Register `fix external pf/callback` handler, execute `run <steps>`, and clear the callback.
     ///
     /// `callback` receives `(timestep, ids, positions, charges, types, forces_out)` in LAMMPS
@@ -558,14 +603,81 @@ impl LammpsSession {
         ) where
             F: FnMut(StepCallbackView<'_>) -> f64,
         {
-            if ptr.is_null() || nlocal < 0 {
+            if ptr.is_null() {
                 return;
             }
             // SAFETY: `ptr` points to our stack-pinned `TrampolineState` alive for the entire
             // `lammps_command("run ...")` invocation on this thread.
             let state = unsafe { &mut *ptr.cast::<TrampolineState<'_, F>>() };
+
+            // Validate ALL FFI callback inputs BEFORE invoking `state.callback`. If any pointer or
+            // count is invalid, STILL invoke `state.callback` with `input_error = Some(...)` so
+            // multi-rank MPI callers participate in collective error checks instead of deadlocking.
+            let mut input_err: Option<String> = None;
+            if nlocal < 0 {
+                input_err = Some(format!("LAMMPS callback received negative nlocal={nlocal}"));
+            } else if nlocal > 0 {
+                let n = nlocal as usize;
+                if x.is_null() || fexternal.is_null() {
+                    input_err = Some("LAMMPS callback received NULL x or fexternal pointer".into());
+                } else {
+                    state.positions_buf.clear();
+                    state.positions_buf.reserve(n);
+                    for i in 0..n {
+                        // SAFETY: LAMMPS guarantees `x` has `nlocal` row pointers.
+                        let x_row = unsafe { *x.add(i) };
+                        if x_row.is_null() {
+                            input_err = Some(format!("LAMMPS callback received NULL x[{i}]"));
+                            break;
+                        }
+                        // SAFETY: LAMMPS guarantees `fexternal` has `nlocal` row pointers.
+                        let f_row = unsafe { *fexternal.add(i) };
+                        if f_row.is_null() {
+                            input_err =
+                                Some(format!("LAMMPS callback received NULL fexternal[{i}]"));
+                            break;
+                        }
+                        // SAFETY: `x_row` points to 3 contiguous `f64` coordinates.
+                        let coords = unsafe { [*x_row, *x_row.add(1), *x_row.add(2)] };
+                        state.positions_buf.push(coords);
+                    }
+                }
+            }
+
+            if let Some(err_msg) = input_err {
+                if state.error.is_none() {
+                    state.error = Some(err_msg.clone());
+                }
+                let mut cb_err: Option<String> = None;
+                let _ = (state.callback)(StepCallbackView {
+                    timestep,
+                    ids: &[],
+                    positions: &[],
+                    charges: &[],
+                    types: &[],
+                    forces_out: &mut [],
+                    input_error: Some(&err_msg),
+                    callback_error: &mut cb_err,
+                });
+                if let Some(err) = cb_err
+                    && state.error.is_none()
+                {
+                    state.error = Some(err);
+                }
+                // SAFETY: `handle` and `fix_id_c` are live for the duration of `run`.
+                unsafe {
+                    (state.api.fix_external_set_energy_global)(
+                        state.handle,
+                        state.fix_id_c.as_ptr(),
+                        0.0,
+                    );
+                }
+                return;
+            }
+
             let n = nlocal as usize;
             if n == 0 {
+                let mut cb_err: Option<String> = None;
                 let energy = (state.callback)(StepCallbackView {
                     timestep,
                     ids: &[],
@@ -573,7 +685,14 @@ impl LammpsSession {
                     charges: &[],
                     types: &[],
                     forces_out: &mut [],
+                    input_error: None,
+                    callback_error: &mut cb_err,
                 });
+                if let Some(err) = cb_err
+                    && state.error.is_none()
+                {
+                    state.error = Some(err);
+                }
                 // SAFETY: `handle` and `fix_id_c` are live for the duration of `run`.
                 unsafe {
                     (state.api.fix_external_set_energy_global)(
@@ -582,10 +701,6 @@ impl LammpsSession {
                         energy,
                     );
                 }
-                return;
-            }
-            if x.is_null() || fexternal.is_null() {
-                state.error = Some("LAMMPS callback received NULL x or fexternal pointer".into());
                 return;
             }
 
@@ -603,20 +718,6 @@ impl LammpsSession {
                 }
             } else {
                 state.ids_buf.extend(1..=(n as i64));
-            }
-
-            state.positions_buf.clear();
-            state.positions_buf.reserve(n);
-            for i in 0..n {
-                // SAFETY: LAMMPS guarantees `x` has `nlocal` row pointers, each pointing to 3 `f64`s.
-                let row = unsafe { *x.add(i) };
-                if row.is_null() {
-                    state.error = Some(format!("LAMMPS callback received NULL x[{i}]"));
-                    return;
-                }
-                // SAFETY: `row` points to 3 contiguous `f64` coordinates.
-                let coords = unsafe { [*row, *row.add(1), *row.add(2)] };
-                state.positions_buf.push(coords);
             }
 
             // Extract local charges (`q`) and atom types (`type`) from the live LAMMPS instance.
@@ -651,6 +752,7 @@ impl LammpsSession {
             state.forces_buf.clear();
             state.forces_buf.resize(n, [0.0; 3]);
 
+            let mut cb_err: Option<String> = None;
             let energy = (state.callback)(StepCallbackView {
                 timestep,
                 ids: &state.ids_buf,
@@ -658,20 +760,25 @@ impl LammpsSession {
                 charges: &state.charges_buf,
                 types: &state.types_buf,
                 forces_out: &mut state.forces_buf,
+                input_error: None,
+                callback_error: &mut cb_err,
             });
+            if let Some(err) = cb_err
+                && state.error.is_none()
+            {
+                state.error = Some(err);
+            }
 
-            for (i, f) in state.forces_buf.iter().enumerate() {
-                // SAFETY: `fexternal` has `nlocal` row pointers, each pointing to 3 writable `f64`s.
-                let row = unsafe { *fexternal.add(i) };
-                if row.is_null() {
-                    state.error = Some(format!("LAMMPS callback received NULL fexternal[{i}]"));
-                    return;
-                }
-                // SAFETY: `row` points to 3 writable `f64` force components.
-                unsafe {
-                    *row = f[0];
-                    *row.add(1) = f[1];
-                    *row.add(2) = f[2];
+            if state.error.is_none() {
+                for (i, f) in state.forces_buf.iter().enumerate() {
+                    // SAFETY: Every `fexternal[i]` row pointer was validated non-null above.
+                    let row = unsafe { *fexternal.add(i) };
+                    // SAFETY: `row` points to 3 writable `f64` force components.
+                    unsafe {
+                        *row = f[0];
+                        *row.add(1) = f[1];
+                        *row.add(2) = f[2];
+                    }
                 }
             }
 
@@ -779,11 +886,14 @@ impl LammpsSession {
         self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
             eval_callback(view) + PROBE_DELTA
         })?;
-        let pe_hi = self.get_thermo("pe")?;
+        // Defer checking `pe_hi` until after Pass 3 so a single-rank thermo error never causes
+        // that rank to skip Pass 3 while peer MPI ranks enter LAMMPS `run 0`.
+        let pe_hi_res = self.get_thermo("pe");
         // Pass 3: restore bias 0 and verify thermo `pe` tracks the exact external energy delta.
         self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
             eval_callback(view)
         })?;
+        let pe_hi = pe_hi_res?;
         let pe_lo = self.get_thermo("pe")?;
         let observed = pe_hi - pe_lo;
         if !observed.is_finite() || (observed - PROBE_DELTA).abs() > 1.0e-2 {
@@ -807,6 +917,49 @@ impl Drop for LammpsSession {
                 (self.api.close)(self.handle);
             }
             self.handle = ptr::null_mut();
+        }
+    }
+}
+
+pub(crate) fn mpi_context_for(
+    api: &'static RawApi,
+    mpi_mode: LammpsMpiMode,
+) -> Result<MpiContext, LammpsError> {
+    if mpi_mode == LammpsMpiMode::Serial {
+        return Ok(MpiContext::serial());
+    }
+    if let Some(rt) = api.mpi_runtime {
+        MpiContext::from_runtime(rt)
+    } else {
+        Err(LammpsError::Runtime(format!(
+            "loaded MPI-enabled liblammps, but could not resolve MPI runtime symbols: {}",
+            api.mpi_runtime_err
+                .as_deref()
+                .unwrap_or("unknown MPI symbol resolution error")
+        )))
+    }
+}
+
+/// Finalize MPI cleanly once at process exit if an MPI-enabled `liblammps` initialized MPI.
+/// Must only be called right before process termination (after all `LammpsSession`s are dropped).
+pub fn finalize_mpi_if_initialized() {
+    if let Some(registry) = LIBRARIES.get()
+        && let Ok(guard) = registry.lock()
+    {
+        for entry in guard.iter() {
+            if entry.mpi_mode == LammpsMpiMode::Mpi
+                && let Some(rt) = entry.api.mpi_runtime
+                && rt.is_initialized()
+                && !rt.is_finalized()
+            {
+                if let Some(lmp_fin) = entry.api.mpi_finalize {
+                    // SAFETY: All sessions have been dropped; calling `lammps_mpi_finalize`
+                    // once before process exit cleanly tears down MPI_COMM_WORLD.
+                    unsafe { lmp_fin() };
+                } else {
+                    rt.finalize_if_needed();
+                }
+            }
         }
     }
 }

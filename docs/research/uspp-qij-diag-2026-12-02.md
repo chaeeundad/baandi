@@ -97,6 +97,8 @@ USPP, not vacuum alone: the NC slab (PseudoDojo `Si.upf`, sha256 `39822757f53f36
 
 Remaining after `abs`: −2e-7 Ha/atom and a 3e-5 Ha Hartree/one-electron trade, within the gate; the gradient correction at negative points (off under `abs`) is the next candidate and was not studied further.
 
+Owner decision A (2026-12-02): the engine keeps the ADR 0046 screening by default. The |n| rule is offered as the named QE-compatibility input option `[xc] negative_density = "abs"` (ADR 0046 amendment; `BAANDI_XC_NEGATIVE` overrides it). In the option the potential at the |n| points is v_LDA(|n|) alone; the first diagnostic build also added the neighbours' flux divergence there. The k 4×4×1 slab gives −2.016e-7 Ha/atom either way (energy change 2e-11 Ha). Record: `tests/reference/uspp-paw/slab-negative-density-2026-12-02/`.
+
 ## Consequence for the S2 gate (nothing changed here)
 
 For slabs with USPP the QE comparison also depends on the negative-density treatment: the engine's ADR 0046 screening (a documented, deliberate choice) differs from QE's |n| evaluation by 1.4e-6 Ha/atom on this slab; whether BAANDI should offer the |n| rule as a named compatibility option is an owner decision (not made here). The USPP comparison inputs should state the QE conventions explicitly (`[xc] pw92_prefactor = "original"`, `[pseudo] local_mesh = "qe_like"`, `radial_even_rule = "simpson_quadratic_end"`), as ADR 0036/0037 require for QE-equivalence comparisons. The engine defaults, the gates, ADR 0067's q_ij rule and the S2d record are not changed by this note. dev08 should repeat the S2d set (MPI 8, as recorded) with those three input lines for the record.

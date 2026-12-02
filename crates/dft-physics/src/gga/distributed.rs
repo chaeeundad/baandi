@@ -307,19 +307,15 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
             }
         };
         let energy = cell.volume_bohr3() / fields.dims().iter().product::<usize>() as f64
-            * Array1::from_iter(
-                rho.iter()
-                    .zip(&x.exc)
-                    .zip(&c.exc)
-                    .zip(density)
-                    .map(|(((n, x), c), &d)| {
-                        if crate::xc::negative_evaluated(d, abs_neg) {
-                            -n * (x + c)
-                        } else {
-                            n * (x + c)
-                        }
-                    }),
-            )
+            * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(density).map(
+                |(((n, x), c), &d)| {
+                    if crate::xc::negative_evaluated(d, abs_neg) {
+                        -n * (x + c)
+                    } else {
+                        n * (x + c)
+                    }
+                },
+            ))
             .sum();
         let potential: Vec<_> = x.vrho.iter().zip(&c.vrho).map(|(x, c)| x + c).collect();
         let flux_factor: Vec<_> = x

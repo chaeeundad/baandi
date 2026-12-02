@@ -322,19 +322,15 @@ pub fn evaluate(
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .zip(n.iter())
-                .map(|(((r, x), c), &d)| {
-                    if crate::xc::negative_evaluated(d, abs_neg) {
-                        -r * (x + c)
-                    } else {
-                        r * (x + c)
-                    }
-                }),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {
@@ -488,19 +484,15 @@ pub fn evaluate_pw92(
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .zip(n.iter())
-                .map(|(((r, x), c), &d)| {
-                    if crate::xc::negative_evaluated(d, abs_neg) {
-                        -r * (x + c)
-                    } else {
-                        r * (x + c)
-                    }
-                }),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {

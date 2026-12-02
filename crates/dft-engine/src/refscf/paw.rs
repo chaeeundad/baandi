@@ -214,8 +214,10 @@ impl PawState {
             for i in 0..nb {
                 let mut e = vec![0.; nb * nb];
                 e[i * nb + i] = 1.;
-                let r = c.evaluate_energy(&[e]).map_err(paw_error)?;
-                k = k.max(2. * r.hartree_ae_ha);
+                // Hartree only (PAW-SPEED 2c): the bits of the full
+                // evaluation's `hartree_ae_ha`, without the XC quadrature.
+                let (ae, _) = c.hartree_energies(&[e]).map_err(paw_error)?;
+                k = k.max(2. * ae);
             }
             if !(k.is_finite() && k > 0.) {
                 return Err(paw_error("non-positive one-centre Hartree curvature"));
@@ -368,8 +370,12 @@ impl PawState {
         &mut self,
         rho_out: &[Vec<Vec<f64>>],
     ) -> Result<PawEnergyLedger, ScfError> {
-        // Energy only: the ledger's derivative is the input `D^PAW[rho_in]`.
-        let ((eh, ex, e), _) = self.evaluate(rho_out, false)?;
+        // Energy only: the ledger's derivative is the input `D^PAW[rho_in]`
+        // (Lean L4 f); `PAW_OUTPUT_EVALUATION=full` restores the full
+        // evaluation (D discarded) for A/B.
+        let full = dft_numerics::switches::choice(dft_numerics::switches::Id::PAW_OUTPUT_EVALUATION)
+            == "full";
+        let ((eh, ex, e), _) = self.evaluate(rho_out, full)?;
         let mut band = 0.;
         let mut input_band = 0.;
         // Spin then atom order (fixed summation order on every rank).

@@ -953,6 +953,76 @@ fn paw_ranks_pools_and_threads_agree() {
     assert!(rel <= 1e-12, "{rel:e}");
 }
 
+/// Bits of everything a rank delivers: energy, every PAW ledger field,
+/// density, map count.
+fn delivered_bits(run: &Run) -> (u64, Vec<u64>, Vec<u64>, usize, bool) {
+    let r = &run.outcome.result;
+    let l = r.energy.paw.as_ref().expect("PAW ledger");
+    (
+        r.total_hartree().to_bits(),
+        [
+            l.one_center_hartree_ha,
+            l.one_center_xc_ha,
+            l.one_center_total_ha,
+            l.double_counting_ha,
+            l.input_energy_ha,
+            l.input_double_counting_ha,
+            l.bregman_remainder_ha,
+            l.max_frobenius_delta_rho,
+            r.energy.band_form,
+            r.energy.harris_foulkes,
+        ]
+        .iter()
+        .map(|v| v.to_bits())
+        .collect(),
+        r.density.iter().map(|v| v.to_bits()).collect(),
+        run.records.len(),
+        run.outcome.converged,
+    )
+}
+
+#[test]
+fn paw_output_energy_only_is_bit_identical_in_the_scf() {
+    // PAW-SPEED 2: the energy-only evaluation at rho_out (default) against
+    // the full evaluation (PAW_OUTPUT_EVALUATION=full): same convergence
+    // decision, map count, energy, ledger and density bits, unpolarized
+    // (LDA-PZ, k driver) and collinear (LDA-PW, electronic driver).
+    let full = dft_numerics::switches::RunConfig::from_pairs(&[("paw_output_evaluation", "full")])
+        .unwrap();
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let mut out = Vec::new();
+    for config in [full, joint()] {
+        let _scope = config.enter();
+        let r = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial()).unwrap();
+        out.push(delivered_bits(&r));
+    }
+    assert!(out[0].4);
+    assert_eq!(out[0], out[1], "k driver");
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let os = ScfOptions {
+        functional: Functional::LdaPw,
+        bands: Some(14),
+        ..options(6)
+    };
+    let mut spin = Vec::new();
+    for config in [full, joint()] {
+        let _scope = config.enter();
+        let r = run_e(&cell, &atoms, &pw, &os, &klist(), Profile::default(), polarized()).unwrap();
+        let l = r.energy.paw.as_ref().expect("PAW ledger");
+        spin.push((
+            r.energy.total_hartree().to_bits(),
+            l.one_center_total_ha.to_bits(),
+            l.bregman_remainder_ha.to_bits(),
+            r.converged,
+            r.history.len(),
+        ));
+    }
+    assert!(spin[0].3);
+    assert_eq!(spin[0], spin[1], "collinear");
+}
+
 #[test]
 fn paw_unsupported_combinations_fail_closed() {
     let pp = dataset(Kind::Paw, "SLA PZ");
@@ -1136,8 +1206,8 @@ fn real_si_paw_one_center_decomposition() {
     let eval = |s: &PawSphere, label: &str| {
         let oc = PawOneCenter::new(s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let mut sum = (0., 0., 0., 0.);
-        for a in 0..2 {
-            let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+        for block in &rho[0][..2] {
+            let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
             sum.0 += e.hartree_ae_ha;
             sum.1 += e.hartree_ps_ha;
             sum.2 += e.xc_ae_ha;
@@ -1233,8 +1303,8 @@ fn real_si_paw_one_center_decomposition() {
             let name = g.name().to_string();
             let oc = PawOneCenter::new(&sp, PawXc::Pbe, g).unwrap();
             let mut dxc = 0.;
-            for a in 0..2 {
-                let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+            for block in &rho[0][..2] {
+                let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
                 dxc += e.xc_ae_ha - e.xc_ps_ha;
             }
             println!("SI angular {name}: Delta xc {dxc:.10} Ha, change vs 302 {:+.3e}", dxc - base);
@@ -1328,8 +1398,8 @@ fn real_si_paw_one_center_decomposition() {
         );
         let oc = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let mut t = [0.; 4];
-        for a in 0..2 {
-            let e = oc.evaluate(&[q[a].clone()]).unwrap();
+        for block in &q[..2] {
+            let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
             t[0] += e.hartree_ae_ha;
             t[1] += e.hartree_ps_ha;
             t[2] += e.xc_ae_ha;
@@ -1348,8 +1418,8 @@ fn real_si_paw_one_center_decomposition() {
         // LDA-PW92 control at rho_QE (same sphere).
         let lda = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::LdaPw, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let (mut ae, mut ps) = (0., 0.);
-        for a in 0..2 {
-            let e = lda.evaluate(&[q[a].clone()]).unwrap();
+        for block in &q[..2] {
+            let e = lda.evaluate(std::slice::from_ref(block)).unwrap();
             ae += e.xc_ae_ha;
             ps += e.xc_ps_ha;
         }

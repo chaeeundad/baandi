@@ -482,28 +482,16 @@ impl PawOneCenter {
             .collect()
     }
 
-    // Index loops over (radial k, angular q, spin s) mirror the formulas.
-    #[allow(clippy::needless_range_loop)]
-    fn kind_terms(
-        &self,
-        kind: Kind,
-        coeff: &[Vec<f64>],
-        derivatives: bool,
-    ) -> Result<KindTerms, PawError> {
-        let nspin = coeff.len();
+    /// Hartree energy of the total valence density of one kind and (with
+    /// `derivatives`) its gradient per `LM` (empty where no component).
+    fn hartree_terms(&self, dens: &[Vec<Vec<f64>>], derivatives: bool) -> (f64, Vec<Vec<f64>>) {
         let n = self.ops.len();
-        let nlm = self.nlm;
-        let clock = stage::start();
-        let dens = self.components(kind, coeff);
-        stage::stop(stage::DENSITY, clock, true);
-        let clock = stage::start();
-        // Hartree on the total valence density.
         let mut hartree = 0.0;
-        let mut grad_hartree = vec![Vec::new(); nlm];
-        for lm in 0..nlm {
+        let mut grad_hartree = vec![Vec::new(); self.nlm];
+        for lm in 0..self.nlm {
             let mut total = vec![0.0; n];
             let mut any = false;
-            for d in &dens {
+            for d in dens {
                 if !d[lm].is_empty() {
                     any = true;
                     for (t, v) in total.iter_mut().zip(&d[lm]) {
@@ -519,6 +507,38 @@ impl PawOneCenter {
             hartree += term.energy;
             grad_hartree[lm] = term.gradient;
         }
+        (hartree, grad_hartree)
+    }
+
+    /// `(E_H[n1], E_H[n~1])` only, bit-identical to `hartree_ae_ha` and
+    /// `hartree_ps_ha` of [`Self::evaluate`] (same components and multipoles,
+    /// no XC). For the metric curvature at start-up.
+    pub fn hartree_energies(&self, rho: &[Vec<f64>]) -> Result<(f64, f64), PawError> {
+        let coeff = self.coefficients(rho)?;
+        let ae = self.hartree_terms(&self.components(Kind::Ae, &coeff), false).0;
+        let ps = self.hartree_terms(&self.components(Kind::Ps, &coeff), false).0;
+        if !(ae.is_finite() && ps.is_finite()) {
+            return Err(PawError::NonFinite);
+        }
+        Ok((ae, ps))
+    }
+
+    // Index loops over (radial k, angular q, spin s) mirror the formulas.
+    #[allow(clippy::needless_range_loop)]
+    fn kind_terms(
+        &self,
+        kind: Kind,
+        coeff: &[Vec<f64>],
+        derivatives: bool,
+    ) -> Result<KindTerms, PawError> {
+        let nspin = coeff.len();
+        let n = self.ops.len();
+        let nlm = self.nlm;
+        let clock = stage::start();
+        let dens = self.components(kind, coeff);
+        stage::stop(stage::DENSITY, clock, true);
+        let clock = stage::start();
+        let (hartree, grad_hartree) = self.hartree_terms(&dens, derivatives);
         stage::stop(stage::HARTREE, clock, true);
         let clock = stage::start();
         // XC on the radial x angular grid.

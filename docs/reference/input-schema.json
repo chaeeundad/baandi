@@ -3668,6 +3668,24 @@
             "unit": "-"
           }
         },
+        "paw_output_evaluation": {
+          "description": "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it (environment BAANDI_PAW_OUTPUT_EVALUATION; allowed: energy, full)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "energy",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it (environment BAANDI_PAW_OUTPUT_EVALUATION; allowed: energy, full)",
+            "origin": "switch",
+            "path": "performance.paw_output_evaluation",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "phase_validate": {
           "description": "G-PHASE-VALIDATE: owned projector finite-dot validation uses a sufficient numerical range proof (finite momentum and position components with maxima <= 2^500); otherwise retains the original pair loop and errors; coefficients and lazy materialization unchanged; off until dev08 A/B (environment BAANDI_PHASE_VALIDATE; allowed: on, off)",
           "type": [

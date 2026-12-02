@@ -226,7 +226,9 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
     assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
-    assert_eq!(TABLE.len(), 81);
+    // PAW-SPEED 2: energy-only evaluation at rho_out (bit-identical ledger).
+    assert_eq!(value(Id::PAW_OUTPUT_EVALUATION), Value::Choice("energy"));
+    assert_eq!(TABLE.len(), 82);
 }
 
 #[test]

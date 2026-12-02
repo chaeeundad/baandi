@@ -2006,5 +2006,792 @@ density_tol = 1e-12"#,
         "expected actionable error naming input_script, got:\n{bad_stderr}"
     );
 
+    // 4. Fail-closed MPI guard: launching a serial liblammps under a multi-rank MPI launcher
+    //    (e.g. `mpirun -np 2` setting OMPI_COMM_WORLD_SIZE=2) must be rejected immediately.
+    let st_mpi_mismatch = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&caller_dir)
+        .args([
+            "ces",
+            "../nested_case/input_default.toml",
+            "--output-dir",
+            "rel_results_mpi_err",
+        ])
+        .env("OMPI_COMM_WORLD_SIZE", "2")
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_mpi_mismatch.status.success(),
+        "serial liblammps under OMPI_COMM_WORLD_SIZE=2 must fail closed"
+    );
+    let mpi_err = String::from_utf8_lossy(&st_mpi_mismatch.stderr);
+    assert!(
+        mpi_err.contains("mpi_mode=serial") && mpi_err.contains("world_size=2"),
+        "expected actionable MPI mismatch error, got:\n{mpi_err}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Compile a mock MPI-enabled `liblammps` exporting Open MPI symbols backed by POSIX FIFOs for a
+/// 2-rank IPC test. Rank 0 writes to `MOCK_MPI_FIFO_01` and rank 1 reads from it during
+/// `MPI_Bcast(root=0)`, faithfully reproducing the blocking collective wait that would deadlock
+/// non-root ranks if rank 0 returned early on a QM error without broadcasting failure status.
+#[cfg(unix)]
+fn compile_mock_openmpi_lammps(out_path: &Path) {
+    let c_path = out_path.with_extension("c");
+    let src = r#"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+
+/* Exported Open MPI predefined handle symbols (addresses passed as opaque handles). */
+int ompi_mpi_comm_world = 1;
+int ompi_mpi_double = 2;
+int ompi_mpi_int64_t = 3;
+int ompi_mpi_op_sum = 4;
+int ompi_mpi_op_min = 5;
+int ompi_mpi_op_max = 6;
+
+static int g_initialized = 1;
+static int g_finalized = 0;
+
+static int mock_rank(void) {
+    const char *s = getenv("MOCK_MPI_RANK");
+    return s ? atoi(s) : 0;
+}
+
+static int mock_size(void) {
+    const char *s = getenv("MOCK_MPI_SIZE");
+    return s ? atoi(s) : 2;
+}
+
+static int write_all(int fd, const void *buf, size_t n) {
+    const unsigned char *p = (const unsigned char *)buf;
+    size_t done = 0;
+    while (done < n) {
+        ssize_t w = write(fd, p + done, n - done);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        done += (size_t)w;
+    }
+    return 0;
+}
+
+static int read_all(int fd, void *buf, size_t n) {
+    unsigned char *p = (unsigned char *)buf;
+    size_t done = 0;
+    while (done < n) {
+        ssize_t r = read(fd, p + done, n - done);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (r == 0) return -1;
+        done += (size_t)r;
+    }
+    return 0;
+}
+
+static int g_fifo_01_fd = -1;
+static int g_fifo_10_fd = -1;
+
+static int ensure_fifos_open(void) {
+    if (g_fifo_01_fd >= 0 && g_fifo_10_fd >= 0) return 0;
+    const char *f01 = getenv("MOCK_MPI_FIFO_01");
+    const char *f10 = getenv("MOCK_MPI_FIFO_10");
+    if (!f01) return -1;
+    int r = mock_rank();
+    if (r == 0) {
+        if (g_fifo_01_fd < 0) {
+            g_fifo_01_fd = open(f01, O_WRONLY);
+            if (g_fifo_01_fd < 0) return -1;
+        }
+        if (f10 && g_fifo_10_fd < 0) {
+            g_fifo_10_fd = open(f10, O_RDONLY);
+            if (g_fifo_10_fd < 0) return -1;
+        }
+    } else {
+        if (g_fifo_01_fd < 0) {
+            g_fifo_01_fd = open(f01, O_RDONLY);
+            if (g_fifo_01_fd < 0) return -1;
+        }
+        if (f10 && g_fifo_10_fd < 0) {
+            g_fifo_10_fd = open(f10, O_WRONLY);
+            if (g_fifo_10_fd < 0) return -1;
+        }
+    }
+    return 0;
+}
+
+int MPI_Initialized(int *flag) { *flag = g_initialized; return 0; }
+int MPI_Finalized(int *flag) { *flag = g_finalized; return 0; }
+int MPI_Finalize(void) {
+    g_finalized = 1;
+    if (g_fifo_01_fd >= 0) {
+        close(g_fifo_01_fd);
+        g_fifo_01_fd = -1;
+    }
+    if (g_fifo_10_fd >= 0) {
+        close(g_fifo_10_fd);
+        g_fifo_10_fd = -1;
+    }
+    const char *dir = getenv("MOCK_MPI_FIN_DIR");
+    if (dir) {
+        char path[512];
+        snprintf(path, sizeof(path), "%s/finalized_rank_%d", dir, mock_rank());
+        FILE *f = fopen(path, "w");
+        if (f) {
+            fprintf(f, "ok\n");
+            fclose(f);
+        }
+    }
+    return 0;
+}
+int MPI_Comm_rank(void *comm, int *rank) { (void)comm; *rank = mock_rank(); return 0; }
+int MPI_Comm_size(void *comm, int *size) { (void)comm; *size = mock_size(); return 0; }
+
+static int g_bcast_f64_calls = 0;
+
+int MPI_Bcast(void *buf, int count, void *datatype, int root, void *comm) {
+    (void)comm;
+    if (mock_size() <= 1 || count <= 0) return 0;
+    size_t elem_sz = (datatype == (void *)&ompi_mpi_double || datatype == (void *)&ompi_mpi_int64_t)
+        ? 8u
+        : 1u;
+    size_t bytes = (size_t)count * elem_sz;
+    if (ensure_fifos_open() != 0 || g_fifo_01_fd < 0) return 1;
+    int r = mock_rank();
+    int rc = (r == root)
+        ? write_all(g_fifo_01_fd, buf, bytes)
+        : read_all(g_fifo_01_fd, buf, bytes);
+    if (rc == 0 && datatype == (void *)&ompi_mpi_double) {
+        g_bcast_f64_calls += 1;
+        /* After the 3 QM f64 broadcasts (phi_qm, n_qm, pos_flat), optionally remove this rank's
+           script_dir to simulate a single-rank `chdir` failure right before LAMMPS session init. */
+        if (g_bcast_f64_calls == 3) {
+            const char *rm_dir = getenv("MOCK_MPI_REMOVE_SCRIPT_DIR");
+            const char *rm_file = getenv("MOCK_MPI_REMOVE_SCRIPT_FILE");
+            if (rm_file && rm_file[0] != '\0') unlink(rm_file);
+            if (rm_dir && rm_dir[0] != '\0') rmdir(rm_dir);
+        }
+    }
+    return rc == 0 ? 0 : 1;
+}
+
+int MPI_Barrier(void *comm) {
+    int64_t token = 42;
+    return MPI_Bcast(&token, 1, (void *)&ompi_mpi_int64_t, 0, comm);
+}
+
+int MPI_Allreduce(const void *s, void *r, int count, void *dt, void *op, void *comm) {
+    (void)comm;
+    if (mock_size() <= 1 || count <= 0) {
+        size_t elem_sz = (dt == (void *)&ompi_mpi_double || dt == (void *)&ompi_mpi_int64_t) ? 8u : 1u;
+        memcpy(r, s, (size_t)count * elem_sz);
+        return 0;
+    }
+    if (ensure_fifos_open() != 0 || g_fifo_01_fd < 0 || g_fifo_10_fd < 0) return 1;
+    size_t elem_sz = (dt == (void *)&ompi_mpi_double || dt == (void *)&ompi_mpi_int64_t) ? 8u : 1u;
+    size_t bytes = (size_t)count * elem_sz;
+    unsigned char *peer = (unsigned char *)malloc(bytes);
+    if (!peer) return 1;
+    int rank = mock_rank();
+    int rc = 0;
+    if (rank == 0) {
+        if (write_all(g_fifo_01_fd, s, bytes) != 0) rc = 1;
+        if (rc == 0 && read_all(g_fifo_10_fd, peer, bytes) != 0) rc = 1;
+    } else {
+        if (read_all(g_fifo_01_fd, peer, bytes) != 0) rc = 1;
+        if (rc == 0 && write_all(g_fifo_10_fd, s, bytes) != 0) rc = 1;
+    }
+    if (rc == 0) {
+        if (dt == (void *)&ompi_mpi_int64_t) {
+            const int64_t *a = (const int64_t *)s;
+            const int64_t *b = (const int64_t *)peer;
+            int64_t *out = (int64_t *)r;
+            for (int i = 0; i < count; i++) {
+                if (op == (void *)&ompi_mpi_op_max) out[i] = a[i] > b[i] ? a[i] : b[i];
+                else if (op == (void *)&ompi_mpi_op_min) out[i] = a[i] < b[i] ? a[i] : b[i];
+                else out[i] = a[i] + b[i];
+            }
+        } else if (dt == (void *)&ompi_mpi_double) {
+            const double *a = (const double *)s;
+            const double *b = (const double *)peer;
+            double *out = (double *)r;
+            for (int i = 0; i < count; i++) {
+                out[i] = a[i] + b[i];
+            }
+        } else {
+            memcpy(r, s, bytes);
+        }
+    }
+    free(peer);
+    return rc;
+}
+
+int MPI_Allgather(const void *s, int sc, void *sdt, void *r, int rc_n, void *rdt, void *comm) {
+    (void)sdt; (void)rc_n; (void)rdt; (void)comm;
+    if (mock_size() <= 1) {
+        memcpy(r, s, (size_t)sc * 8u);
+        return 0;
+    }
+    if (ensure_fifos_open() != 0 || g_fifo_01_fd < 0 || g_fifo_10_fd < 0) return 1;
+    size_t bytes = (size_t)sc * 8u;
+    unsigned char *dst = (unsigned char *)r;
+    if (mock_rank() == 0) {
+        memcpy(dst, s, bytes);
+        if (write_all(g_fifo_01_fd, s, bytes) != 0) return 1;
+        if (read_all(g_fifo_10_fd, dst + bytes, bytes) != 0) return 1;
+    } else {
+        memcpy(dst + bytes, s, bytes);
+        if (read_all(g_fifo_01_fd, dst, bytes) != 0) return 1;
+        if (write_all(g_fifo_10_fd, s, bytes) != 0) return 1;
+    }
+    return 0;
+}
+
+int MPI_Allgatherv(const void *s, int sc, void *sdt, void *r, const int *rc_arr, const int *displs, void *rdt, void *comm) {
+    (void)sdt; (void)rdt; (void)comm;
+    if (mock_size() <= 1) {
+        memcpy(r, s, (size_t)sc * 8u);
+        return 0;
+    }
+    if (ensure_fifos_open() != 0 || g_fifo_01_fd < 0 || g_fifo_10_fd < 0) return 1;
+    unsigned char *dst = (unsigned char *)r;
+    size_t b0 = (size_t)rc_arr[0] * 8u;
+    size_t b1 = (size_t)rc_arr[1] * 8u;
+    if (mock_rank() == 0) {
+        if (b0 > 0) memcpy(dst + (size_t)displs[0] * 8u, s, b0);
+        if (b0 > 0 && write_all(g_fifo_01_fd, s, b0) != 0) return 1;
+        if (b1 > 0 && read_all(g_fifo_10_fd, dst + (size_t)displs[1] * 8u, b1) != 0) return 1;
+    } else {
+        if (b1 > 0) memcpy(dst + (size_t)displs[1] * 8u, s, b1);
+        if (b0 > 0 && read_all(g_fifo_01_fd, dst + (size_t)displs[0] * 8u, b0) != 0) return 1;
+        if (b1 > 0 && write_all(g_fifo_10_fd, s, b1) != 0) return 1;
+    }
+    return 0;
+}
+
+/* Realistic 2-rank mock liblammps supporting optional single-rank FFI callback error injection. */
+typedef struct {
+    int64_t step;
+    int cb_calls;
+    double x[1][3];
+    double f[1][3];
+    double *x_ptrs[1];
+    double *f_ptrs[1];
+    double q[1];
+    int types[1];
+    double ext_energy;
+    double base_pe;
+    FixExtCb cb;
+    void *cb_ptr;
+} MockOmpiLmp;
+
+int lammps_config_has_mpi_support(void) { return 1; }
+int lammps_version(void *h) { (void)h; return 20260930; }
+double lammps_get_natoms(void *h) { (void)h; return (double)mock_size(); }
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {
+    (void)argc; (void)argv; (void)comm;
+    /* During MD session open (after QM broadcasts), simulate real MPI LAMMPS collective init
+       by recording an open marker and entering MPI_Barrier. */
+    if (g_bcast_f64_calls >= 3) {
+        const char *dir = getenv("MOCK_MPI_FIN_DIR");
+        if (dir) {
+            char path[512];
+            snprintf(path, sizeof(path), "%s/lammps_opened_rank_%d", dir, mock_rank());
+            FILE *f = fopen(path, "w");
+            if (f) {
+                fprintf(f, "opened\n");
+                fclose(f);
+            }
+        }
+        MPI_Barrier((void *)&ompi_mpi_comm_world);
+    }
+    MockOmpiLmp *m = (MockOmpiLmp *)calloc(1, sizeof(MockOmpiLmp));
+    int r = mock_rank();
+    m->x[0][0] = 0.5 + 0.4 * r;
+    m->x[0][1] = 0.5;
+    m->x[0][2] = 0.5;
+    m->x_ptrs[0] = m->x[0];
+    m->f_ptrs[0] = m->f[0];
+    m->q[0] = (r == 0) ? -0.3 : 0.3;
+    m->types[0] = r + 1;
+    m->base_pe = -4.0;
+    return (void *)m;
+}
+void lammps_close(void *h) { free(h); }
+static void mock_invoke_cb(MockOmpiLmp *m) {
+    if (!m->cb) return;
+    m->cb_calls += 1;
+    int32_t ids[1] = { mock_rank() + 1 };
+    const char *inj_rank_s = getenv("MOCK_MPI_INJECT_CB_ERR_RANK");
+    const char *inj_call_s = getenv("MOCK_MPI_INJECT_CB_ERR_CALL");
+    int inj_rank = inj_rank_s ? atoi(inj_rank_s) : -1;
+    int inj_call = inj_call_s ? atoi(inj_call_s) : 4;
+    if (mock_rank() == inj_rank && m->cb_calls == inj_call) {
+        /* Inject an FFI input pointer error ONLY on the target rank during MD. */
+        m->cb(m->cb_ptr, m->step, 1, (void *)ids, NULL, m->f_ptrs);
+    } else {
+        m->cb(m->cb_ptr, m->step, 1, (void *)ids, m->x_ptrs, m->f_ptrs);
+    }
+}
+const char *lammps_command(void *h, const char *cmd) {
+    MockOmpiLmp *m = (MockOmpiLmp *)h;
+    if (strncmp(cmd, "run ", 4) == 0) {
+        int steps = atoi(cmd + 4);
+        int pre_no = (strstr(cmd, "pre no") != NULL);
+        if (!pre_no) {
+            mock_invoke_cb(m);
+        }
+        for (int s = 1; s <= steps; s++) {
+            m->step += 1;
+            mock_invoke_cb(m);
+        }
+    }
+    return NULL;
+}
+void lammps_commands_string(void *h, const char *s) { (void)h; (void)s; }
+double lammps_get_thermo(void *h, const char *n) {
+    MockOmpiLmp *m = (MockOmpiLmp *)h;
+    if (strcmp(n, "step") == 0) return (double)m->step;
+    if (strcmp(n, "pe") == 0) return m->base_pe + m->ext_energy;
+    return 0.0;
+}
+void *lammps_extract_atom(void *h, const char *n) {
+    MockOmpiLmp *m = (MockOmpiLmp *)h;
+    if (strcmp(n, "q") == 0) return (void *)m->q;
+    if (strcmp(n, "type") == 0) return (void *)m->types;
+    return NULL;
+}
+void lammps_set_fix_external_callback(void *h, const char *id, FixExtCb cb, void *p) {
+    (void)id;
+    MockOmpiLmp *m = (MockOmpiLmp *)h;
+    m->cb = cb;
+    m->cb_ptr = p;
+}
+void lammps_fix_external_set_energy_global(void *h, const char *id, double e) {
+    (void)id;
+    ((MockOmpiLmp *)h)->ext_energy = e;
+}
+int lammps_has_error(void *h) { (void)h; return 0; }
+int lammps_get_last_error_message(void *h, char *b, int n) { (void)h; if (n > 0) b[0] = '\0'; return 0; }
+"#;
+    fs::write(&c_path, src).expect("write mock Open MPI liblammps C source");
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let st = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(out_path)
+        .arg(&c_path)
+        .status()
+        .expect("invoke C compiler `cc`");
+    assert!(st.success(), "cc failed to compile mock Open MPI liblammps");
+}
+
+#[cfg(unix)]
+#[test]
+fn mpi_rank0_qm_failure_terminates_all_ranks_without_deadlock() {
+    let root = temp_dir("mpi_rank0_qm_fail");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("libmock_ompi.{ext}"));
+    compile_mock_openmpi_lammps(&lib);
+
+    let fifo = root.join("mpi_01.fifo");
+    let mkfifo_st = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("invoke mkfifo");
+    assert!(mkfifo_st.success(), "mkfifo failed");
+
+    // Deliberately point the pseudopotential to a missing UPF so rank 0's QM step fails inside
+    // `execute_with_ces_memory` AFTER `config.prepare()` succeeds on all ranks. Without rank-0
+    // status broadcast before `MPI_Bcast`, rank 1 would hang indefinitely blocked on `fifo`.
+    let input = root.join("input_fail_qm.toml");
+    let toml = ces_input_toml(
+        &format!(
+            r#"[md.lammps]
+library_path = "libmock_ompi.{ext}"
+units = "real"
+mpi_mode = "mpi"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 2
+sample_interval = 1"#
+        ),
+        r#"[ces]
+mode = "dft-ces"
+max_iterations = 2"#,
+    )
+    .replace("He = \"He.xml\"", "He = \"does_not_exist_qm_failure.upf\"");
+    fs::write(&input, toml).unwrap();
+
+    let out_dir = root.join("out");
+    let spawn_rank = |rank: i32| {
+        Command::new(env!("CARGO_BIN_EXE_baandi"))
+            .args(["ces"])
+            .arg(&input)
+            .arg("--output-dir")
+            .arg(&out_dir)
+            .env("MOCK_MPI_RANK", rank.to_string())
+            .env("MOCK_MPI_SIZE", "2")
+            .env("MOCK_MPI_FIFO_01", &fifo)
+            .env("MOCK_MPI_FIN_DIR", &root)
+            .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn baandi ces mock MPI rank")
+    };
+
+    let mut child0 = spawn_rank(0);
+    let mut child1 = spawn_rank(1);
+
+    // Wait with a strict timeout so a regression (rank-1 broadcast deadlock) fails fast instead of
+    // hanging CI forever.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let (mut done0, mut done1) = (false, false);
+    while !(done0 && done1) {
+        if !done0 && child0.try_wait().unwrap().is_some() {
+            done0 = true;
+        }
+        if !done1 && child1.try_wait().unwrap().is_some() {
+            done1 = true;
+        }
+        if done0 && done1 {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child0.kill();
+            let _ = child1.kill();
+            let _ = child0.wait();
+            let _ = child1.wait();
+            panic!(
+                "MPI deadlock detected: rank 0 (done={done0}) / rank 1 (done={done1}) did not exit \
+                 within 15 s after forced rank-0 QM failure"
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    let out0 = child0.wait_with_output().unwrap();
+    let out1 = child1.wait_with_output().unwrap();
+    assert!(
+        !out0.status.success(),
+        "rank 0 must exit non-zero on forced QM failure"
+    );
+    assert!(
+        !out1.status.success(),
+        "rank 1 must exit non-zero after receiving rank-0 QM failure status"
+    );
+
+    let err0 = String::from_utf8_lossy(&out0.stderr);
+    let err1 = String::from_utf8_lossy(&out1.stderr);
+    assert!(
+        err0.contains("does_not_exist_qm_failure.upf") || err0.contains("No such file"),
+        "expected rank 0 stderr to report the QM failure, got:\n{err0}"
+    );
+    assert!(
+        err1.contains("MPI rank 0 failed during QM step (iteration 0)")
+            && err1.contains("terminating rank 1 cleanly"),
+        "expected rank 1 stderr to report clean collective termination, got:\n{err1}"
+    );
+    assert!(
+        root.join("finalized_rank_0").exists() && root.join("finalized_rank_1").exists(),
+        "both ranks must call MPI_Finalize before exiting on error"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn mpi_rank1_md_callback_error_terminates_all_ranks_without_deadlock() {
+    let root = temp_dir("mpi_rank1_md_cb_fail");
+    write_synthetic_upf(&root);
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("libmock_ompi_md.{ext}"));
+    compile_mock_openmpi_lammps(&lib);
+
+    let fifo01 = root.join("mpi_01.fifo");
+    let fifo10 = root.join("mpi_10.fifo");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo01)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo10)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let input = root.join("input_md_fail.toml");
+    let toml = ces_input_toml(
+        &format!(
+            r#"[md.lammps]
+library_path = "libmock_ompi_md.{ext}"
+units = "real"
+mpi_mode = "mpi"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 2
+sample_interval = 1"#
+        ),
+        r#"[ces]
+mode = "dft-ces"
+max_iterations = 2"#,
+    );
+    fs::write(&input, toml).unwrap();
+
+    let out_dir = root.join("out");
+    let spawn_rank = |rank: i32| {
+        Command::new(env!("CARGO_BIN_EXE_baandi"))
+            .args(["ces"])
+            .arg(&input)
+            .arg("--output-dir")
+            .arg(&out_dir)
+            .env("MOCK_MPI_RANK", rank.to_string())
+            .env("MOCK_MPI_SIZE", "2")
+            .env("MOCK_MPI_FIFO_01", &fifo01)
+            .env("MOCK_MPI_FIFO_10", &fifo10)
+            .env("MOCK_MPI_FIN_DIR", &root)
+            // Inject NULL `x` pointer ONLY on rank 1 on callback #4 (first production MD callback
+            // after the 3 Phase-0 `verify_fix_external_energy_included` probe calls succeed).
+            .env("MOCK_MPI_INJECT_CB_ERR_RANK", "1")
+            .env("MOCK_MPI_INJECT_CB_ERR_CALL", "4")
+            .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("spawn baandi ces mock MPI rank")
+    };
+
+    let mut child0 = spawn_rank(0);
+    let mut child1 = spawn_rank(1);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let (mut done0, mut done1) = (false, false);
+    while !(done0 && done1) {
+        if !done0 && child0.try_wait().unwrap().is_some() {
+            done0 = true;
+        }
+        if !done1 && child1.try_wait().unwrap().is_some() {
+            done1 = true;
+        }
+        if done0 && done1 {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child0.kill();
+            let _ = child1.kill();
+            let _ = child0.wait();
+            let _ = child1.wait();
+            panic!(
+                "MPI deadlock detected: rank 0 (done={done0}) / rank 1 (done={done1}) did not exit \
+                 within 20 s after rank-1-only MD callback error"
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    let out0 = child0.wait_with_output().unwrap();
+    let out1 = child1.wait_with_output().unwrap();
+    assert!(
+        !out0.status.success(),
+        "rank 0 must exit non-zero after rank 1 MD callback failure"
+    );
+    assert!(
+        !out1.status.success(),
+        "rank 1 must exit non-zero on injected MD callback input error"
+    );
+
+    let err0 = String::from_utf8_lossy(&out0.stderr);
+    let err1 = String::from_utf8_lossy(&out1.stderr);
+    assert!(
+        err1.contains("NULL x or fexternal"),
+        "expected rank 1 stderr to report FFI callback input error, got:\n{err1}"
+    );
+    assert!(
+        err0.contains("another MPI rank encountered an MD callback error")
+            && err0.contains("terminating rank 0 cleanly"),
+        "expected rank 0 stderr to report collective termination, got:\n{err0}"
+    );
+    assert!(
+        root.join("finalized_rank_0").exists() && root.join("finalized_rank_1").exists(),
+        "both ranks must call MPI_Finalize before exiting on MD callback error"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn mpi_rank1_script_dir_chdir_failure_aborts_before_lammps_init() {
+    let root = temp_dir("mpi_rank1_chdir_fail");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("libmock_ompi_chdir.{ext}"));
+    compile_mock_openmpi_lammps(&lib);
+
+    let fifo01 = root.join("mpi_01.fifo");
+    let fifo10 = root.join("mpi_10.fifo");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo01)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo10)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    // Give each rank its own case directory with an identical relative `sub/script.in` and
+    // `working_dir = "script_dir"`. Both ranks read `sub/script.in` cleanly at startup; right
+    // after QM broadcasts finish, rank 1's `sub/` directory disappears so ONLY rank 1 fails
+    // `chdir` to `script_dir`. Both ranks must agree on failure BEFORE `lammps_open_no_mpi`.
+    let rank0_dir = root.join("rank0_case");
+    let rank1_dir = root.join("rank1_case");
+    for d in [&rank0_dir, &rank1_dir] {
+        fs::create_dir_all(d.join("sub")).unwrap();
+        write_synthetic_upf(d);
+        fs::write(
+            d.join("sub/script.in"),
+            "units real\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+        )
+        .unwrap();
+        let toml = ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "{}"
+input_script = "sub/script.in"
+working_dir = "script_dir"
+units = "real"
+mpi_mode = "mpi"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 2
+sample_interval = 1"#,
+                lib.display()
+            ),
+            r#"[ces]
+mode = "dft-ces"
+max_iterations = 2"#,
+        );
+        fs::write(d.join("input.toml"), toml).unwrap();
+    }
+
+    let out_dir = root.join("out");
+    let mut child0 = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&rank0_dir)
+        .args(["ces", "input.toml", "--output-dir"])
+        .arg(&out_dir)
+        .env("MOCK_MPI_RANK", "0")
+        .env("MOCK_MPI_SIZE", "2")
+        .env("MOCK_MPI_FIFO_01", &fifo01)
+        .env("MOCK_MPI_FIFO_10", &fifo10)
+        .env("MOCK_MPI_FIN_DIR", &root)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn rank 0");
+
+    let mut child1 = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&rank1_dir)
+        .args(["ces", "input.toml", "--output-dir"])
+        .arg(&out_dir)
+        .env("MOCK_MPI_RANK", "1")
+        .env("MOCK_MPI_SIZE", "2")
+        .env("MOCK_MPI_FIFO_01", &fifo01)
+        .env("MOCK_MPI_FIFO_10", &fifo10)
+        .env("MOCK_MPI_FIN_DIR", &root)
+        .env(
+            "MOCK_MPI_REMOVE_SCRIPT_FILE",
+            rank1_dir.join("sub/script.in"),
+        )
+        .env("MOCK_MPI_REMOVE_SCRIPT_DIR", rank1_dir.join("sub"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn rank 1");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let (mut done0, mut done1) = (false, false);
+    while !(done0 && done1) {
+        if !done0 && child0.try_wait().unwrap().is_some() {
+            done0 = true;
+        }
+        if !done1 && child1.try_wait().unwrap().is_some() {
+            done1 = true;
+        }
+        if done0 && done1 {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child0.kill();
+            let _ = child1.kill();
+            let _ = child0.wait();
+            let _ = child1.wait();
+            panic!(
+                "MPI deadlock detected: rank 0 (done={done0}) / rank 1 (done={done1}) did not exit \
+                 within 20 s after rank-1-only script_dir chdir failure"
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+
+    let out0 = child0.wait_with_output().unwrap();
+    let out1 = child1.wait_with_output().unwrap();
+    assert!(
+        !out0.status.success(),
+        "rank 0 must exit non-zero when rank 1 fails script_dir chdir"
+    );
+    assert!(
+        !out1.status.success(),
+        "rank 1 must exit non-zero on script_dir chdir failure"
+    );
+
+    let err0 = String::from_utf8_lossy(&out0.stderr);
+    let err1 = String::from_utf8_lossy(&out1.stderr);
+    assert!(
+        err0.contains("another MPI rank failed during LAMMPS working directory setup")
+            && err0.contains("terminating rank 0 cleanly"),
+        "expected rank 0 stderr to report collective chdir abort, got:\n{err0}"
+    );
+    assert!(
+        err1.contains("No such file") || err1.contains("working directory") || err1.contains("sub"),
+        "expected rank 1 stderr to report chdir failure, got:\n{err1}"
+    );
+    assert!(
+        !root.join("lammps_opened_rank_0").exists() && !root.join("lammps_opened_rank_1").exists(),
+        "neither rank may enter collective lammps_open_no_mpi when chdir fails on any rank"
+    );
+    assert!(
+        root.join("finalized_rank_0").exists() && root.join("finalized_rank_1").exists(),
+        "both ranks must call MPI_Finalize before exiting on chdir failure"
+    );
+
     let _ = fs::remove_dir_all(&root);
 }

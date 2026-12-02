@@ -12,6 +12,44 @@ use xcx::{Functional, FunctionalId, Spin, XcInput};
 /// The existing LDA/QE-comparison candidate threshold is also 1e-10.
 pub const DENSITY_THRESHOLD: f64 = 1e-10;
 
+/// NC-XC (switch `NC_XC_UNPOLARIZED_C`): the library's unpolarized PBE
+/// correlation of `rho` and `sigma` (one value per point). `direct` calls the
+/// unpolarized path; `polarized` evaluates the spin-polarized path with equal
+/// channels (`n_up = n_down = n/2`, `sigma_uu = sigma_ud = sigma_dd =
+/// sigma/4`) and maps the derivatives back by the chain rule (`v_rho =
+/// (v_up + v_down)/2`, `v_sigma = (v_uu + v_ud + v_dd)/4`). The unpolarized
+/// dual-number path of xcx 0.3.1 runs into subnormal intermediates for a wide
+/// density range; the polarized path does not. Equal bits on every point of
+/// the measured grids (lanes/NC-XC), not a proof: `direct` is the rollback.
+pub(crate) fn pbe_correlation_unpolarized(
+    rho: &[f64],
+    sigma: &[f64],
+) -> Result<xcx::XcResult, PhysicsError> {
+    use dft_numerics::switches::{Id, choice};
+    let np = rho.len();
+    let xc = |e: xcx::XcError| PhysicsError::Xc(e.to_string());
+    if choice(Id::NC_XC_UNPOLARIZED_C) != "polarized" {
+        return Functional::new(FunctionalId::GgaCPbe, Spin::Unpolarized)
+            .and_then(|f| f.eval(np, &XcInput::gga(rho, sigma)))
+            .map_err(xc);
+    }
+    let rho2: Vec<f64> = rho.iter().flat_map(|&n| [0.5 * n, 0.5 * n]).collect();
+    let sigma3: Vec<f64> = sigma
+        .iter()
+        .flat_map(|&s| [0.25 * s, 0.25 * s, 0.25 * s])
+        .collect();
+    let mut r = Functional::new(FunctionalId::GgaCPbe, Spin::Polarized)
+        .and_then(|f| f.eval(np, &XcInput::gga(&rho2, &sigma3)))
+        .map_err(xc)?;
+    r.vrho = (0..np)
+        .map(|p| 0.5 * (r.vrho[2 * p] + r.vrho[2 * p + 1]))
+        .collect();
+    r.vsigma = (0..np)
+        .map(|p| 0.25 * (r.vsigma[3 * p] + r.vsigma[3 * p + 1] + r.vsigma[3 * p + 2]))
+        .collect();
+    Ok(r)
+}
+
 /// Cartesian spectral derivative. Zero each even-axis Nyquist Miller component
 /// BEFORE multiplying by B, including on skew cells. This real operator is
 /// skew-adjoint under the uniform-grid inner product.
@@ -173,7 +211,7 @@ pub fn evaluate_for_derivatives(
         let x = eval(FunctionalId::GgaXPbe)?;
         let c = match prefactor {
             None => {
-                let c = eval(FunctionalId::GgaCPbe)?;
+                let c = pbe_correlation_unpolarized(r, g)?;
                 CorrelationGrid {
                     exc: c.exc,
                     vrho: c.vrho,
@@ -290,7 +328,7 @@ pub fn evaluate(
             .map_err(|e| PhysicsError::Xc(e.to_string()))
     };
     let x = eval(FunctionalId::GgaXPbe)?;
-    let c = eval(FunctionalId::GgaCPbe)?;
+    let c = pbe_correlation_unpolarized(&rho, &sigma)?;
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
@@ -362,7 +400,7 @@ pub fn stress_metric(
             .map_err(|e| PhysicsError::Xc(e.to_string()))
     };
     let x = eval(FunctionalId::GgaXPbe)?;
-    let c = eval(FunctionalId::GgaCPbe)?;
+    let c = pbe_correlation_unpolarized(&rho, &sigma)?;
     Ok(std::array::from_fn(|a| {
         std::array::from_fn(|b| {
             -2. / n.len() as f64

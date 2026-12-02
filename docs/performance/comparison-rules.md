@@ -38,11 +38,10 @@ Every BAANDI input that is compared with Quantum ESPRESSO (accuracy or speed) se
 ```toml
 [xc]
 pw92_prefactor = "original"        # QE's PW92 A = 0.031091 (ADR 0036; BAANDI default "modified")
+negative_density = "abs"          # QE evaluates XC at |n| where the density is negative (owner decision A, 2026-12-02; BAANDI default "screen", ADR 0046)
 [pseudo]
 local_mesh = "qe_like"             # ADR 0037
 radial_even_rule = "simpson_quadratic_end"
-[xc]
-negative_density = "abs"          # QE evaluates XC at |n| where the density is negative (owner decision A, 2026-12-02; BAANDI default "screen", ADR 0046)
 ```
 Neither convention is more correct (ADR 0036/0037); the difference is O(1e-6) Ha/atom and only matters for code-to-code agreement. Evidence: USPP GaN/Cu offsets of 3.5e-6/5.3e-6 Ha/atom vanished (to <= 1.4e-7) with these lines (docs/research/uspp-qij-diag-2026-12-02.md, branch orch/uspp-qij-diag). `pw92_prefactor = "original"` is currently accepted only for unpolarized PBE; spin-polarized comparisons set the two radial lines and state the remaining PW92 difference. `negative_density` matters only where the converged density goes negative (seen for USPP slabs: Si(001) GBRV slab −1.6e-6 → −2.0e-7 Ha/atom with "abs", records PR #148); it is a no-op otherwise. Records name the convention lines used.
 

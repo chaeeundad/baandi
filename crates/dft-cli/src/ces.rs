@@ -117,29 +117,13 @@ impl CesLammpsSessionMode {
         }
     }
 
-    fn resolve(
-        override_mode: Option<Self>,
-        config_mode: LammpsSessionModeInput,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    fn resolve(override_mode: Option<Self>, config_mode: LammpsSessionModeInput) -> Self {
         if let Some(m) = override_mode {
-            return Ok(m);
+            return m;
         }
-        match std::env::var("BAANDI_CES_SESSION") {
-            Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
-                "fresh" | "fresh_per_iteration" => Ok(Self::FreshPerIteration),
-                "reuse" | "reuse_reset" | "reuse_reset_initial_state" => {
-                    Ok(Self::ReuseResetInitialState)
-                }
-                other => Err(format!(
-                    "invalid BAANDI_CES_SESSION='{other}' (expected 'fresh' or 'reuse')"
-                )
-                .into()),
-            },
-            Err(std::env::VarError::NotPresent) => Ok(match config_mode {
-                LammpsSessionModeInput::Fresh => Self::FreshPerIteration,
-                LammpsSessionModeInput::ReuseReset => Self::ReuseResetInitialState,
-            }),
-            Err(e) => Err(format!("failed to read BAANDI_CES_SESSION: {e}").into()),
+        match config_mode {
+            LammpsSessionModeInput::Fresh => Self::FreshPerIteration,
+            LammpsSessionModeInput::ReuseReset => Self::ReuseResetInitialState,
         }
     }
 }
@@ -166,7 +150,7 @@ pub struct CesRunOptions<'a> {
     pub cache_dir_override: Option<&'a Path>,
     /// Optional explicit grid exchange mode override (falls back to `BAANDI_CES_EXCHANGE` / default `InMemory`).
     pub exchange_mode_override: Option<CesGridExchangeMode>,
-    /// Optional explicit LAMMPS session lifecycle override (falls back to `BAANDI_CES_SESSION` / `[md.lammps].session_mode` / default `FreshPerIteration`).
+    /// Optional explicit LAMMPS session lifecycle override (falls back to `[md.lammps].session_mode` / default `FreshPerIteration`).
     pub session_mode_override: Option<CesLammpsSessionMode>,
 }
 
@@ -1108,7 +1092,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         .and_then(|m| m.lammps.clone())
         .unwrap_or_default();
     let session_mode =
-        CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode)?;
+        CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode);
     let ces_cfg = config.ces.clone().unwrap_or_default();
     let species_map = resolve_pauli_species(&lmp_cfg, &ces_cfg)?;
 
@@ -1158,6 +1142,20 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     })?;
     let mut total_session_setup_s = lmp_open_clock.elapsed().as_secs_f64();
     let lammps_info = lammps.info().clone();
+
+    if session_mode == CesLammpsSessionMode::ReuseResetInitialState
+        && lammps_info.mpi_mode != dft_lammps::LammpsMpiMode::Serial
+    {
+        return Err(format!(
+            "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
+             liblammps, but loaded library '{}' has mpi_mode={}; MPI session reuse is disabled \
+             until multi-rank MPI reuse parity and single-rank failure collective termination \
+             are verified (use default session_mode = \"fresh\")",
+            lammps_info.library_path.display(),
+            lammps_info.mpi_mode
+        )
+        .into());
+    }
 
     println!(
         "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, source={}, exchange={}, session={})",

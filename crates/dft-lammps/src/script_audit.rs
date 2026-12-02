@@ -316,22 +316,60 @@ pub fn validate_script_safe_for_clear_reuse(script: &str) -> Result<(), LammpsEr
     Ok(())
 }
 
-/// Parse the output of LAMMPS `info variables out overwrite <path>` and return all defined
-/// variable names (empty `Vec` if zero variables exist in the live LAMMPS instance).
-pub(crate) fn parse_info_variables_output(text: &str) -> Vec<String> {
+/// Parse and strictly validate the output of LAMMPS `info variables out overwrite <path>`.
+///
+/// Fails closed (`Err`) if the expected `Variable information:` header is absent or if any
+/// `Variable...` entry line is truncated or malformed (never treating corrupt output as an empty
+/// variable table). Returns `Ok(vec)` containing all live variable names (empty only when the
+/// header is present and zero variable lines exist).
+pub(crate) fn parse_info_variables_output(text: &str) -> Result<Vec<String>, String> {
+    let mut saw_header = false;
     let mut vars = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("Variable[")
-            && let Some((_, after_colon)) = rest.split_once("]:")
-        {
-            let name = after_colon.split(',').next().map(str::trim).unwrap_or("");
-            if !name.is_empty() {
-                vars.push(name.to_owned());
-            }
+        if trimmed == "Variable information:" {
+            saw_header = true;
+            continue;
         }
+        if !trimmed.starts_with("Variable") {
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix("Variable[") else {
+            return Err(format!(
+                "malformed LAMMPS `info variables` line '{trimmed}' (expected `Variable[...]: <name>, style = ...`)"
+            ));
+        };
+        let Some((idx_str, after_colon)) = rest.split_once("]:") else {
+            return Err(format!(
+                "truncated/malformed LAMMPS `info variables` line '{trimmed}' (missing `]:`)"
+            ));
+        };
+        let idx_trimmed = idx_str.trim();
+        if idx_trimmed.is_empty() || !idx_trimmed.chars().all(|c| c.is_ascii_digit()) {
+            return Err(format!(
+                "malformed LAMMPS `info variables` index in line '{trimmed}'"
+            ));
+        }
+        let Some((name_part, meta_part)) = after_colon.split_once(',') else {
+            return Err(format!(
+                "truncated/malformed LAMMPS `info variables` line '{trimmed}' (missing `, style = ...`)"
+            ));
+        };
+        let name = name_part.trim();
+        if name.is_empty() || !meta_part.contains("style") {
+            return Err(format!(
+                "truncated/malformed LAMMPS `info variables` entry in line '{trimmed}'"
+            ));
+        }
+        vars.push(name.to_owned());
     }
-    vars
+    if !saw_header {
+        return Err(
+            "LAMMPS `info variables` probe output is missing the expected `Variable information:` header"
+                .into(),
+        );
+    }
+    Ok(vars)
 }
 
 #[cfg(test)]
@@ -419,11 +457,52 @@ timestep        1.0
     }
 
     #[test]
-    fn parses_real_lammps_info_variables_output() {
+    fn parses_real_lammps_info_variables_output_and_rejects_broken_lines() {
         let clean = "\nInfo-Info-Info\nVariable information:\n\nInfo-Info-Info\n";
-        assert!(parse_info_variables_output(clean).is_empty());
+        assert!(parse_info_variables_output(clean).unwrap().is_empty());
 
         let dirty = "\nVariable information:\nVariable[  0]: seed,             style = index,            def = 1001 2002\nVariable[  1]: temp,             style = equal,            def = 300\n";
-        assert_eq!(parse_info_variables_output(dirty), vec!["seed", "temp"]);
+        assert_eq!(
+            parse_info_variables_output(dirty).unwrap(),
+            vec!["seed", "temp"]
+        );
+
+        let broken_cases = [
+            ("missing header", "no header here\n"),
+            (
+                "truncated before colon",
+                "Variable information:\nVariable[  0\n",
+            ),
+            (
+                "truncated after colon",
+                "Variable information:\nVariable[  0]: \n",
+            ),
+            (
+                "truncated before comma",
+                "Variable information:\nVariable[  0]: seed\n",
+            ),
+            (
+                "empty variable name",
+                "Variable information:\nVariable[  0]: , style = index\n",
+            ),
+            (
+                "corrupt index",
+                "Variable information:\nVariable[abc]: seed, style = index\n",
+            ),
+            (
+                "missing style clause",
+                "Variable information:\nVariable[  0]: seed, truncated\n",
+            ),
+            (
+                "non-bracket Variable line",
+                "Variable information:\nVariable 0: seed\n",
+            ),
+        ];
+        for (label, sample) in broken_cases {
+            assert!(
+                parse_info_variables_output(sample).is_err(),
+                "{label}: malformed/truncated `info variables` output must fail closed, not parse as empty"
+            );
+        }
     }
 }

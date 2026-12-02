@@ -2199,17 +2199,66 @@ enable_induction = true"#,
         "expected actionable error naming `if` and `fresh`, got:\n{nested_err}"
     );
 
-    // 3. Invalid BAANDI_CES_SESSION env var fails closed.
-    let st_bad_env = Command::new(env!("CARGO_BIN_EXE_baandi"))
-        .args(["ces"])
-        .arg(&in_ctrl)
-        .arg("--output-dir")
-        .arg(root.join("out_bad_sess"))
-        .env("BAANDI_CES_SESSION", "bogus_mode")
+    // 3. `session_mode = "reuse_reset"` is strictly restricted to serial liblammps until
+    //    multi-rank MPI reuse parity and single-rank failure collective termination are verified:
+    //    (a) `baandi validate` rejects `mpi_mode = "mpi"` + `session_mode = "reuse_reset"`.
+    let in_mpi_cfg = root.join("in_mpi_reuse_cfg.toml");
+    fs::write(
+        &in_mpi_cfg,
+        make_toml(
+            &format!("libmock_reuse.{ext}"),
+            "clean.in",
+            "session_mode = \"reuse_reset\"\n",
+        )
+        .replace("mpi_mode = \"serial\"", "mpi_mode = \"mpi\""),
+    )
+    .unwrap();
+    let st_mpi_val = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["validate"])
+        .arg(&in_mpi_cfg)
         .output()
         .unwrap();
-    assert!(!st_bad_env.status.success());
-    assert!(String::from_utf8_lossy(&st_bad_env.stderr).contains("BAANDI_CES_SESSION"));
+    assert!(
+        !st_mpi_val.status.success(),
+        "reuse_reset with mpi_mode=mpi must fail validation"
+    );
+    let mpi_val_err = String::from_utf8_lossy(&st_mpi_val.stderr);
+    assert!(
+        mpi_val_err.contains("serial") && mpi_val_err.contains("fresh"),
+        "expected serial-only reuse_reset validation error, got:\n{mpi_val_err}"
+    );
+
+    //    (b) `baandi ces` with `mpi_mode = "auto"` loading an MPI-enabled liblammps fails closed.
+    let lib_mpi = root.join(format!("libmock_mpi_reuse_blocked.{ext}"));
+    compile_mock_lammps(&lib_mpi, 20260930, 1);
+    let in_mpi_auto = root.join("in_mpi_reuse_auto.toml");
+    fs::write(
+        &in_mpi_auto,
+        make_toml(
+            &format!("libmock_mpi_reuse_blocked.{ext}"),
+            "clean.in",
+            "session_mode = \"reuse_reset\"\n",
+        )
+        .replace("mpi_mode = \"serial\"", "mpi_mode = \"auto\""),
+    )
+    .unwrap();
+    let st_mpi_auto = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&in_mpi_auto)
+        .arg("--output-dir")
+        .arg(root.join("out_mpi_reuse_blocked"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_mpi_auto.status.success(),
+        "reuse_reset with an MPI-enabled liblammps must fail closed at runtime"
+    );
+    let mpi_auto_err = String::from_utf8_lossy(&st_mpi_auto.stderr);
+    assert!(
+        mpi_auto_err.contains("serial") && mpi_auto_err.contains("mpi_mode=mpi"),
+        "expected runtime serial-only reuse_reset error, got:\n{mpi_auto_err}"
+    );
 
     let _ = fs::remove_dir_all(&root);
 }

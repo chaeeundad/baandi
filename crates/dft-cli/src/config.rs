@@ -1767,6 +1767,17 @@ impl MdConfig {
                         .into(),
                 );
             }
+            if lmp.session_mode == LammpsSessionModeInput::ReuseReset
+                && lmp.mpi_mode == LammpsMpiModeInput::Mpi
+            {
+                return Err(
+                    "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
+                     liblammps (mpi_mode = \"serial\"); MPI session reuse is disabled until \
+                     multi-rank MPI reuse parity and single-rank failure collective termination \
+                     are verified (use default session_mode = \"fresh\")"
+                        .into(),
+                );
+            }
             if lmp.fix_id.trim().is_empty() {
                 return Err("md.lammps.fix_id must be nonempty".into());
             }

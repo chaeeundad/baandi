@@ -831,7 +831,7 @@ fn runtime_variable_audit_fails_closed_when_probe_missing_or_malformed() {
 
 typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
 typedef struct {
-    int mode; /* 0 = do not write probe file, 1 = write malformed output lacking header */
+    int mode; /* 0 = no probe file, 1 = missing header, 2 = valid header + truncated Variable[ line */
 } MockProbeLmp;
 
 int lammps_config_has_mpi_support(void) { return 0; }
@@ -847,11 +847,17 @@ const char *lammps_command(void *h, const char *cmd) {
     MockProbeLmp *m = (MockProbeLmp *)h;
     if (strcmp(cmd, "mode_malformed") == 0) {
         m->mode = 1;
-    } else if (strncmp(cmd, "info variables out overwrite ", 29) == 0 && m->mode == 1) {
+    } else if (strcmp(cmd, "mode_truncated_var") == 0) {
+        m->mode = 2;
+    } else if (strncmp(cmd, "info variables out overwrite ", 29) == 0 && m->mode > 0) {
         const char *path = cmd + 29;
         FILE *fp = fopen(path, "w");
         if (fp) {
-            fprintf(fp, "unexpected output without section header\n");
+            if (m->mode == 1) {
+                fprintf(fp, "unexpected output without section header\n");
+            } else if (m->mode == 2) {
+                fprintf(fp, "Variable information:\nVariable[  0]: \n");
+            }
             fclose(fp);
         }
     }
@@ -924,6 +930,22 @@ void lammps_fix_external_set_energy_global(void *h, const char *id, double e) {
         "expected fail-closed missing-header probe error, got: {msg_malformed}"
     );
     assert!(s_malformed.is_tainted());
+
+    // Case 3: valid `Variable information:` header followed by a broken/truncated `Variable[` line
+    // MUST NOT be treated as an empty variable table — must taint and refuse reuse fail-closed!
+    let mut s_truncated = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    s_truncated.command("mode_truncated_var").unwrap();
+    let err_truncated = s_truncated
+        .reset_to_initial_state("ces_ext", clean_script)
+        .unwrap_err();
+    let msg_truncated = err_truncated.to_string();
+    assert!(
+        msg_truncated.contains("Variable[") && msg_truncated.contains("fresh"),
+        "expected fail-closed truncated Variable[ line error, got: {msg_truncated}"
+    );
+    assert!(s_truncated.is_tainted());
 
     let _ = fs::remove_dir_all(&root);
 }

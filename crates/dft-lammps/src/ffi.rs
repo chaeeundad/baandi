@@ -500,17 +500,16 @@ impl LammpsSession {
             }
         };
 
-        if !text.contains("Variable information:") {
-            let err = LammpsError::Runtime(
-                "runtime variable audit failed: LAMMPS `info variables` probe output is missing \
-                 the expected `Variable information:` header; refusing \
-                 `session_mode = \"reuse_reset\"` (use default `session_mode = \"fresh\"`)"
-                    .into(),
-            );
-            return self.taint_on_err(Err(err));
-        }
-
-        let live_vars = parse_info_variables_output(&text);
+        let live_vars = match parse_info_variables_output(&text) {
+            Ok(vars) => vars,
+            Err(reason) => {
+                let err = LammpsError::Runtime(format!(
+                    "runtime variable audit failed: {reason}; refusing \
+                     `session_mode = \"reuse_reset\"` (use default `session_mode = \"fresh\"`)"
+                ));
+                return self.taint_on_err(Err(err));
+            }
+        };
         if !live_vars.is_empty() {
             let err = LammpsError::Runtime(format!(
                 "live LAMMPS session defines persistent variable(s) [{}] whose state is NOT \

@@ -368,9 +368,9 @@ fn negative_density_option_reaches_the_xc_path() {
             "kpoints=[[0.0,0.0,0.0,0.25],[0.25,-0.125,0.0,0.75]]",
             "kpoints=[[0.0,0.0,0.0,1.0]]",
         );
-    let c = std::env::var("NEGTEST_C").unwrap_or("20.0".into());
-    let z2 = std::env::var("NEGTEST_Z").unwrap_or("0.12".into());
-    let pbe = pbe.replace("VACUUM", &c).replace("ZTWO", &z2);
+    // c = 12 Bohr and the second atom at z = 0.25: negative points inside
+    // the screened-charge budget (longer vacuum exceeds it, shorter has none).
+    let pbe = pbe.replace("VACUUM", "12.0").replace("ZTWO", "0.25");
     let run = |name: &str, extra: &str| -> serde_json::Value {
         let input = pbe.replace(
             "allow_functional_override=true",

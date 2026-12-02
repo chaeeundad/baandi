@@ -5164,3 +5164,23 @@ bases), all-(l, m) harmonics per direction, shared Bessel samples per (mesh, l, 
 (species, node) in the field tables with the local erf factor once per species, owned projector tile reused by the
 k operator, owned rows from the stick partition. Mac GeTe-shaped serial engine setup 1.56 -> 1.09-1.19 s (H apply
 unchanged); 60 fingerprints and the CLI density hash identical. dev08 A/B pending. Details: ledger GK18-SETUP-SMALL.
+
+
+## 2026-12-02 — #142: retire dead pure-PW Gamma candidate HX
+
+Author: Codex. Profiling of original Case C at main `63d53caf` places peak RSS
+in fixed-point verification's energy/PBE audit. Candidate HX is no longer read
+after residual/energy audits, but its capacity-wide backing overlaps the check
+map. `refscf/driver.rs` now releases it before verification. No arithmetic,
+threshold, solver capacity, kept-HX entry, PW+AO path or shared FFT/GEMM change.
+
+Existing MEMORY_TRIM was compared first with the same baseline binary: dev08
+CPU36 one rank/thread peak 5613376 -> 5175760 KiB. The separate HX-only arm,
+MEMORY_TRIM off, measured 5458820 KiB (158265344 B lower process peak); its
+140915536-B backing size is not the measured RSS reduction. Exact energies,
+forces, eigenvalues, density SHA and verification/work match. Walls were
+442.9228/383.2168/389.8481 s for baseline/trim/HX, one run each, no median claim.
+The limited saving does not justify widening this patch; remaining large
+allocations are documented, not optimized speculatively. Full gate exit 0
+(1401 passed, 0 failed, 255 ignored). No QE source or QE-derived note used.
+[Evidence and ownership census](../../tests/reference/pw-gamma-rss-142/diagnosis.md).

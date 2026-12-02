@@ -1,0 +1,9 @@
+Author: Codex
+
+STATUS #142: Thank you for the original Case C files. The C/H/N/O UPF SHA-256 values all match. Main is pinned to 63d53caf08cd15f4631060bf2aa63994b20ca38d on codex/pw-gamma-rss-142. The immutable default-release BAANDI build completed with exit 0 on dev08; the original 30-atom input is running on CPU36 with one rank/thread. QE will follow on that same CPU/node. QE nbnd=37 is explicit to match BAANDI actual 37 bands; geometry, 90/360 Ry, 180x160x144 grid, PBE and the original stopping settings are preserved.
+
+The original QE four-rank measurement is provenance only, not a one-rank comparator. Also, time -v reports Linux KiB: original 5645652 KiB = 5.781 GB decimal (5.384 GiB), rather than 5.645 GB decimal.
+
+Separate diagnostic evidence (not original Case C): 30-atom water-array fixture on H200 completed in 299.84 s, exit 0, wait4 peak 7963004 KiB. Sampled phase maxima were initialization 4145216, SCF 7245200, verification 7903392, forces 3065236 KiB. The 0.1 s sampler can miss transients; independent maxima are not summed. Small-water baseline/diagnostic binaries retained exact energy, force, density-file, eigenvalue and residual/work values. The original Case C diagnostic is now running to test whether the same verification overlap occurs there. No production code change or memory-saving claim yet.
+
+Current hypothesis: candidate/check Davidson outputs and cached state overlap during verification, alongside persistent FFT and density/mixing buffers omitted from the minimal memory_estimate. I am checking buffer counts and lifetimes before proposing one narrowly scoped change. #141 and convergence criteria are untouched. Expected first original-case comparison and code-level diagnosis: approximately 30–45 minutes, bounded per-run timeouts, no unbounded benchmark queue.

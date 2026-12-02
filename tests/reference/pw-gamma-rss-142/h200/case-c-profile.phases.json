@@ -1,0 +1,140 @@
+{
+  "author": "Codex",
+  "scope": "original Case C / TEMPOH",
+  "exit_code": 0,
+  "timed_out": false,
+  "wall_s": 305.2646712437272,
+  "wait4_peak_rss_kib": 5591540,
+  "phase_peaks": {
+    "process_start": {
+      "rss_kib": 242424,
+      "elapsed_s": 0.4021342135965824,
+      "hwm_kib": 242424,
+      "anon_kib": 225300,
+      "file_kib": 17124
+    },
+    "initialization": {
+      "rss_kib": 2828164,
+      "elapsed_s": 96.98250384349376,
+      "hwm_kib": 2828164,
+      "anon_kib": 2804640,
+      "file_kib": 23524
+    },
+    "scf_davidson": {
+      "rss_kib": 5160432,
+      "elapsed_s": 178.01334770582616,
+      "hwm_kib": 5160432,
+      "anon_kib": 5135948,
+      "file_kib": 24484
+    },
+    "verification": {
+      "rss_kib": 5593700,
+      "elapsed_s": 271.6561511075124,
+      "hwm_kib": 5593700,
+      "anon_kib": 5569216,
+      "file_kib": 24484
+    },
+    "output_preparation": {
+      "rss_kib": 2373828,
+      "elapsed_s": 273.0588152334094,
+      "hwm_kib": 5591540,
+      "anon_kib": 2348576,
+      "file_kib": 25252
+    },
+    "forces": {
+      "rss_kib": 2627236,
+      "elapsed_s": 301.0480077667162,
+      "hwm_kib": 5591540,
+      "anon_kib": 2601472,
+      "file_kib": 25764
+    }
+  },
+  "markers": [
+    [
+      0.0,
+      "process_start"
+    ],
+    [
+      0.457427849,
+      "initialization"
+    ],
+    [
+      97.050323165,
+      "scf_davidson"
+    ],
+    [
+      116.384246785,
+      "scf_davidson"
+    ],
+    [
+      128.517919672,
+      "scf_davidson"
+    ],
+    [
+      139.820139635,
+      "scf_davidson"
+    ],
+    [
+      153.427531252,
+      "scf_davidson"
+    ],
+    [
+      164.869389443,
+      "scf_davidson"
+    ],
+    [
+      178.724203922,
+      "scf_davidson"
+    ],
+    [
+      190.386868913,
+      "scf_davidson"
+    ],
+    [
+      201.700277596,
+      "scf_davidson"
+    ],
+    [
+      213.836575428,
+      "scf_davidson"
+    ],
+    [
+      224.970261885,
+      "scf_davidson"
+    ],
+    [
+      237.921053837,
+      "scf_davidson"
+    ],
+    [
+      248.441857648,
+      "scf_davidson"
+    ],
+    [
+      260.290349762,
+      "verification"
+    ],
+    [
+      272.521991231,
+      "scf_davidson"
+    ],
+    [
+      272.911889303,
+      "output_preparation"
+    ],
+    [
+      273.077516022,
+      "forces"
+    ],
+    [
+      305.070785873,
+      "output"
+    ]
+  ],
+  "sampling_interval_s": 0.1,
+  "limitations": [
+    "Sampled phase maxima can miss transients; wait4 peak is independent. /proc VmHWM and wait4 may differ slightly in Linux accounting.",
+    "Diagnostic binary boundary logging; not a QE timing comparison. Phase maxima and component maxima must not be added as simultaneous peak.",
+    "Fixture provenance is identified in scope; diagnostic and production results remain separate."
+  ]
+}

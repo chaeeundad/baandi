@@ -5312,3 +5312,31 @@ Written by: claude-dev08 (Claude Code, dev08 runner). Records: [lanes/KSLAB](lan
 | ID | Ticket / idea | Status | Measured effect (where) | Mechanism: why it worked or failed | Lesson | Source |
 |---|---|---|---|---|---|---|
 | K1 | K1 K_KEPT_SLABS default on (GK17/GF1 switch, eigensolver study candidate, PR #55) | rejected 2026-11-30 | dev08, main 231a434f mpi,mkl, MPI 8 on cores 0-7, one run per arm, 6 systems (B12, GeTe, IrI3, Au FD, Hg FD, si64 Gamma control): energy and density bit-identical in all; wall on/off 1.000-1.050 (0..+5%); peak RSS per rank +47-86% on the five k systems (si64 unchanged) | The kept slabs remove the kept-update FFT, but on dev08 (MKL FFT) that FFT is not a measurable share of wall; the slabs are pure memory cost. The Mac EIG-5 gain (GeTe engine 8.5 -> 7.7 s, pure build) does not carry over | Keep off; reopen only with a build or case where the kept-update both-way FFT is measured to dominate | lanes/KSLAB |
+
+
+## 2026-12-02 — #142 original Case C memory ownership (Codex)
+
+Author: Codex. Base `63d53caf`. dev08 CPU36, one rank/thread, original TEMPOH
+Case C, PBE 90/360 Ry, unchanged thresholds/verification. Existing P4-MEM was
+measured first, before the HX-only patch; this is new original-case/dev08
+evidence, not a repeat of a rejected optimization.
+
+| Arm | Peak RSS KiB (wait4) | Wall s | Scientific identity |
+|---|---:|---:|---|
+| Default off, original binary | 5613376 | 442.9228 | Control |
+| Same binary, MEMORY_TRIM=on | 5175760 | 383.2168 | Exact E/forces/eigenvalues/density SHA/work/verification, excluding timing |
+| HX-only, MEMORY_TRIM=off | 5458820 | 389.8481 | Same exact checks |
+
+P4-MEM measured 448118784 B less process peak; HX-only measured 158265344 B
+less. The retired HX backing is 140915536 B, not an RSS measurement. Effects
+must not be added; no combined arm was run. No global switch default changes.
+One-run wall values are screens, not medians. The limited patch releases only
+a dead candidate HX before the check map. Remaining peak is in verification's
+energy/PBE audit, with candidate/check ownership and large FFT/GEMM workspaces.
+No widening of the patch; shared workspace redesign requires separate evidence.
+
+Same-node QE 7.6 singleton: 1763416 KiB, 157.8381 s, exit 0. Delivered
+|delta E|=1.1301315339551365e-5 Ha and max |delta F|=9.539653795586061e-6
+Ha/Bohr pass the preregistered 2e-5 pilot caps (not 1e-10-Ha equality).
+H200 candidate full gate: exit 0, 1401 passed/0 failed/255 ignored.
+Details/limits: [diagnosis](../../tests/reference/pw-gamma-rss-142/diagnosis.md).

@@ -27,6 +27,10 @@ At the same time, BAANDI maintains strict architectural principles:
 3. **Safe-point mid-flight steering with bit-identical classic path**:
    - When `BAANDI_STEER_FILE` is unset (all classic CLI runs), `progress::solve` executes the exact existing `Stepper` loop unchanged.
    - When `BAANDI_STEER_FILE` is set by `_hi-worker`, `progress::solve` wraps `api::stepper` in `dft_engine::refscf::runtime::Runtime`, polling `<output_dir>/steer.jsonl` (mode `0600`) only at safe points, applying closed-allowlist `PolicyPatch` (`mixing_beta`, `mixing_history`, `threshold_ry` tighten-only, `verification`) and `Control` (`pause`, `resume`, `cancel`), writing durable records to `control-audit.jsonl`, and emitting additive `policy_applied`/`control` events to `progress.jsonl`.
+   - Safe-point cancellation exits with distinct exit code `6` and terminal status `cancelled` (never `failed`), writing no scientific `results.json`.
+   - Non-steerable drivers (`strict_oracle`, unmanaged legacy runs) and terminal jobs reject `control_job` / `plan_policy_change` / `apply_policy_change` immediately; `apply_policy_change` rechecks live steerability before enqueueing.
+   - Cancelling a queued job terminates its waiting worker cleanly, persists `cancelled` with an audit entry, and cascades downstream `depends_on` jobs to `blocked` identifying the cancelled dependency while releasing their worker slots.
+   - Mid-flight policy changes preserve initial launch settings (`steering.initial_policy`, `{single_path,execution}.initial_verification`) while updating effective final policy in `results.json` (`steering.effective_policy`, `{single_path,execution}.verification`, mixing, threshold) and exposing both under MCP `get_job_results.policy_provenance`.
 4. **Multi-session per-OS-user isolation and `/rename`**:
    - Per-OS-user session registry under `~/.config/baandi/sessions/` (`0700` dir, `0600` files) rejects symlinks, foreign UIDs, and group/world-accessible modes (`mode & 0o077 != 0`).
    - Mutating MCP tools verify workspace UID ownership; file path inputs are canonicalized and rejected if they escape the workspace root.

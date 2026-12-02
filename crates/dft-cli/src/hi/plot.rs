@@ -717,6 +717,7 @@ pub fn render_job_comparison(title: &str, entries: &[CompareEntry]) -> Vec<u8> {
             "completed" => GREEN,
             "running" => BLUE,
             "queued" => AMBER,
+            "cancelled" | "blocked" => MUTED,
             _ => RED,
         };
         if let Some(en) = e.energy_ha {

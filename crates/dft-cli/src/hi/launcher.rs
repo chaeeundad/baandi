@@ -5,7 +5,7 @@ use crate::hi::{
     HiArgs, McpArgs,
     mcp::{self, McpServer},
     session, steer,
-    workspace::{WORKER_STATE_FILE, WorkerState, Workspace},
+    workspace::{WorkerState, Workspace},
 };
 use serde_json::{Value, json};
 use std::{
@@ -641,19 +641,36 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
             updated_unix: unix_now(),
             detail,
         };
-        let _ = fs::write(
-            run_dir.join(WORKER_STATE_FILE),
-            serde_json::to_vec_pretty(&st).unwrap_or_default(),
-        );
+        crate::hi::workspace::write_worker_state(&run_dir, &st);
     };
 
+    let steer_file = out_dir.join(steer::STEER_FILE);
     // Wait on declared DAG dependencies.
     if !job.depends_on.is_empty() {
         write_state(
             "queued",
             Some(format!("waiting for {}", job.depends_on.join(", "))),
         );
+        let mut steer_rx =
+            steer::SteerReceiver::new(steer_file.clone(), out_dir.join(steer::AUDIT_FILE));
         loop {
+            // Check if this queued job itself was cancelled via steer.jsonl.
+            for cmd in steer_rx.poll_commands() {
+                if matches!(cmd.action, steer::SteerAction::Cancel) {
+                    let _ = steer::write_direct_audit(
+                        &out_dir,
+                        &cmd,
+                        "applied",
+                        Some("cancelled while queued waiting on dependencies".into()),
+                    );
+                    write_state(
+                        "cancelled",
+                        Some(format!("cancelled while queued: {}", cmd.reason)),
+                    );
+                    return Ok(crate::progress::EXIT_CANCELLED);
+                }
+            }
+
             let mut all_done = true;
             for dep_id in &job.depends_on {
                 let Some(dep) = ws.find_job(dep_id) else {
@@ -663,7 +680,7 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
                 let summary = ws.job_live_summary(&dep);
                 match summary.status.as_str() {
                     "completed" => {}
-                    "running" | "queued" | "idle" => {
+                    "running" | "queued" => {
                         all_done = false;
                     }
                     other => {
@@ -678,12 +695,11 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
             if all_done {
                 break;
             }
-            thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(100));
         }
     }
 
     write_state("running", None);
-    let steer_file = out_dir.join(steer::STEER_FILE);
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
 
     let status = Command::new(&exe)
@@ -696,12 +712,24 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
         .map_err(|e| format!("spawn baandi calculation: {e}"))?;
 
     let code = status.code().unwrap_or(1) as u8;
-    let final_status = match code {
-        0 => "completed",
-        3 => "not_converged",
-        _ => "failed",
-    };
-    write_state(final_status, None);
+    let prog_status = fs::read_to_string(out_dir.join(crate::progress::FILE))
+        .ok()
+        .and_then(|t| {
+            crate::monitor::State::parse(&t)
+                .end
+                .and_then(|e| e["status"].as_str().map(str::to_string))
+        });
+    let (final_status, final_detail) =
+        if code == crate::progress::EXIT_CANCELLED || prog_status.as_deref() == Some("cancelled") {
+            ("cancelled", Some("cancelled at safe point".to_string()))
+        } else if code == 0 {
+            ("completed", None)
+        } else if code == 3 {
+            ("not_converged", None)
+        } else {
+            ("failed", None)
+        };
+    write_state(final_status, final_detail);
 
     maybe_notify_user(job_id, &job.name, final_status);
     Ok(code)

@@ -826,11 +826,16 @@ fn real_main(cli: Resolved) -> ExitCode {
             return ExitCode::from(5);
         }
     };
-    let (code, message) = dispatch(cli.command);
+    let (mut code, mut message) = dispatch(cli.command);
+    if dft_cli::progress::was_cancelled() {
+        code = dft_cli::progress::EXIT_CANCELLED;
+        message = Some("cancelled by steering control at safe point".into());
+    }
     if let Some(session) = session {
         let status = match code {
             0 => "completed",
             3 => "not_converged",
+            dft_cli::progress::EXIT_CANCELLED => "cancelled",
             _ => "failed",
         };
         session.finish(status, code, message.as_deref());

@@ -21,7 +21,6 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -807,9 +806,29 @@ impl McpServer {
             images.push(png);
         }
 
+        let policy_provenance = results.as_ref().map(|res| {
+            if res["steering"].is_object() {
+                res["steering"].clone()
+            } else {
+                let policy = json!({
+                    "mixing": res["scf"]["mixing"],
+                    "threshold_ha": res["single_path"]["standard_threshold_ha"],
+                    "verification": res["single_path"]["verification"],
+                });
+                json!({
+                    "schema": "baandi-steering-provenance-1",
+                    "policy_revision": 0,
+                    "initial_policy": policy,
+                    "effective_policy": policy,
+                    "applied_policies": [],
+                })
+            }
+        });
+
         let mut out = ToolOutput::text(json!({
             "job": summary,
             "results": results,
+            "policy_provenance": policy_provenance,
             "output_files": output_files,
             "html_report": html_report,
             "control_audit": audit,
@@ -852,6 +871,19 @@ impl McpServer {
             _ => return Err("action must be one of: pause, resume, cancel".into()),
         };
 
+        // Queued jobs support immediate cancellation (with durable audit + worker exit) and reject pause/resume.
+        if summary.status == "queued" {
+            if matches!(action, steer::SteerAction::Cancel) {
+                return Ok(ToolOutput::text(ws.cancel_queued_job(&job, reason)?));
+            }
+            return Err(format!(
+                "job {job_id:?} is queued waiting on dependencies; only 'cancel' is supported while queued"
+            ));
+        }
+
+        // Terminal, idle, legacy, or non-steerable (e.g. strict_oracle) jobs are rejected immediately.
+        ws.check_steerable(&job, &summary)?;
+
         let out_dir = ws.resolve_path(&job.output_dir);
         let cmd_id = format!("ctrl-{job_id}-{}", summary.maps);
         let cmd = steer::new_command(
@@ -863,25 +895,13 @@ impl McpServer {
         );
         let path = steer::enqueue(&out_dir, &cmd)?;
 
-        // If the job is queued waiting on dependencies and user cancels, terminate the waiting worker cleanly.
-        let mut signal_note = None;
-        if matches!(action, steer::SteerAction::Cancel)
-            && summary.status == "queued"
-            && let Some(pid) = summary.pid
-        {
-            let _ = Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status();
-            signal_note = Some(format!("sent SIGTERM to queued worker pid {pid}"));
-        }
-
         Ok(ToolOutput::text(json!({
             "job_id": job_id,
             "command_id": cmd_id,
             "action": action_str,
             "reason": reason,
             "queued_to": path.display().to_string(),
-            "note": signal_note.unwrap_or_else(|| "Queued for next safe point.".into()),
+            "note": "Queued for next safe point.",
         })))
     }
 

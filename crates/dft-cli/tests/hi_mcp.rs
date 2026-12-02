@@ -377,6 +377,700 @@ fn bands_and_dos_results_render_png_and_offline_html_report() {
     let _ = fs::remove_dir_all(&root);
 }
 
+fn multi_map_si_toml(upf_path: &Path, extra: &str) -> String {
+    let upf = upf_path.display().to_string().replace('\\', "\\\\");
+    format!(
+        r#"[task]
+type = "scf"
+
+[system]
+name = "si-e2e"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.13, 0.21, 0.32]
+
+[pseudopotentials]
+Si = "{upf}"
+
+[basis]
+ecutwfc_ry = 6.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 80
+threads = 1
+{extra}
+"#
+    )
+}
+
+fn spawn_stdio_mcp(
+    root: &Path,
+) -> (
+    std::process::Child,
+    std::process::ChildStdin,
+    BufReader<std::process::ChildStdout>,
+) {
+    let mut child = Command::new(baandi_bin())
+        .args(["mcp", "--workspace"])
+        .arg(root)
+        .env("BAANDI_NO_NOTIFY", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let init = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "pr149-reg", "version": "0.1"}}
+        }),
+    );
+    assert_eq!(init["result"]["serverInfo"]["name"], "baandi");
+    writeln!(
+        stdin,
+        r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+    )
+    .unwrap();
+    stdin.flush().unwrap();
+    (child, stdin, stdout)
+}
+
+fn plan_and_start(
+    stdin: &mut impl Write,
+    stdout: &mut BufReader<impl Read>,
+    id_base: i64,
+    name: &str,
+    toml: &str,
+    depends_on: &[&str],
+) -> Value {
+    let plan = rpc_call(
+        stdin,
+        stdout,
+        json!({
+            "jsonrpc": "2.0", "id": id_base, "method": "tools/call",
+            "params": {
+                "name": "plan_job",
+                "arguments": {
+                    "name": name,
+                    "input_toml": toml,
+                    "depends_on": depends_on,
+                    "include_preview": false
+                }
+            }
+        }),
+    );
+    assert_eq!(plan["result"]["isError"], json!(false), "{plan}");
+    let pjson: Value =
+        serde_json::from_str(plan["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(pjson["valid"], json!(true), "{pjson}");
+    let plan_id = pjson["plan_id"].as_str().unwrap();
+
+    let started = rpc_call(
+        stdin,
+        stdout,
+        json!({
+            "jsonrpc": "2.0", "id": id_base + 1, "method": "tools/call",
+            "params": {"name": "start_job", "arguments": {"plan_id": plan_id}}
+        }),
+    );
+    assert_eq!(started["result"]["isError"], json!(false), "{started}");
+    serde_json::from_str(started["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+fn poll_job_status(
+    stdin: &mut impl Write,
+    stdout: &mut BufReader<impl Read>,
+    job_id: &str,
+) -> Value {
+    let resp = rpc_call(
+        stdin,
+        stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+            "params": {"name": "get_job_status", "arguments": {"job_id": job_id, "include_plot": false}}
+        }),
+    );
+    assert_eq!(resp["result"]["isError"], json!(false), "{resp}");
+    serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+/// Regression 1 (PR #149 review item 1):
+/// Cancelling a running reference SCF reports distinct terminal `cancelled` state (not `failed`),
+/// writes applied audit, writes no scientific `results.json`, and exits its worker cleanly.
+#[test]
+fn regression_pr149_cancel_running_reference_scf_reports_cancelled() {
+    let root = scratch_dir("reg-cancel-ref");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let toml = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
+    let started = plan_and_start(&mut stdin, &mut stdout, 10, "cancel-ref", &toml, &[]);
+    let job_id = started["job_id"].as_str().unwrap().to_string();
+    let worker_pid = started["pid"].as_u64().unwrap() as u32;
+    let out_dir = root.join(started["output_dir"].as_str().unwrap());
+
+    // Pause first (or cancel immediately while SCF is running) so cancellation is guaranteed mid-run.
+    let ctrl = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 20, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": job_id, "action": "cancel", "reason": "regression test cancel"}}
+        }),
+    );
+    assert_eq!(ctrl["result"]["isError"], json!(false), "{ctrl}");
+
+    // Wait for terminal status and worker exit.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut terminal = Value::Null;
+    while Instant::now() < deadline {
+        let st = poll_job_status(&mut stdin, &mut stdout, &job_id);
+        let s = st["job"]["status"].as_str().unwrap_or("");
+        if matches!(s, "cancelled" | "failed" | "completed" | "not_converged") {
+            terminal = st;
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        terminal["job"]["status"], "cancelled",
+        "expected distinct terminal 'cancelled' state, got: {terminal}"
+    );
+    assert!(
+        !out_dir.join("results.json").exists(),
+        "cancelled SCF must not write scientific results.json"
+    );
+    let audit = steer::read_audit(&out_dir);
+    assert!(
+        audit.iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("cancel")
+        }),
+        "expected applied cancel audit entry, got: {audit:?}"
+    );
+
+    // Confirm progress.jsonl end record also carries `cancelled`.
+    let prog = fs::read_to_string(out_dir.join(dft_cli::progress::FILE)).unwrap();
+    let parsed_prog = dft_cli::monitor::State::parse(&prog);
+    assert_eq!(
+        parsed_prog.end.as_ref().and_then(|e| e["status"].as_str()),
+        Some("cancelled")
+    );
+
+    // Wait briefly for worker process to release its slot.
+    let exit_deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < exit_deadline && dft_cli::progress::pid_alive(worker_pid) {
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        !dft_cli::progress::pid_alive(worker_pid),
+        "cancelled worker pid {worker_pid} should have exited"
+    );
+
+    // Control on terminal cancelled job must be rejected immediately.
+    let after = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 21, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": job_id, "action": "cancel", "reason": "duplicate"}}
+        }),
+    );
+    assert_eq!(after["result"]["isError"], json!(true), "{after}");
+
+    drop(stdin);
+    let _ = child.wait();
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Regression 2 (PR #149 review item 2):
+/// Non-steerable strict oracle rejects controls immediately (no bogus "Queued for next safe point",
+/// no audit entry), terminal jobs reject controls, and `apply_policy_change` rechecks liveness.
+#[test]
+fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
+    let root = scratch_dir("reg-strict");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+
+    // 2a. Strict oracle job via `[performance] reference_strict = true`
+    let strict_toml = multi_map_si_toml(&upf, "\n[performance]\nreference_strict = true\n");
+    let strict_started =
+        plan_and_start(&mut stdin, &mut stdout, 30, "strict-run", &strict_toml, &[]);
+    let strict_id = strict_started["job_id"].as_str().unwrap().to_string();
+    let strict_out = root.join(strict_started["output_dir"].as_str().unwrap());
+
+    let strict_cancel = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 35, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": strict_id, "action": "cancel", "reason": "try cancel strict"}}
+        }),
+    );
+    assert_eq!(
+        strict_cancel["result"]["isError"],
+        json!(true),
+        "strict oracle cancel must be rejected immediately: {strict_cancel}"
+    );
+    let strict_pol = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 36, "method": "tools/call",
+            "params": {"name": "plan_policy_change", "arguments": {"job_id": strict_id, "mixing_beta": 0.2, "reason": "try steer strict"}}
+        }),
+    );
+    assert_eq!(
+        strict_pol["result"]["isError"],
+        json!(true),
+        "strict oracle policy plan must be rejected immediately: {strict_pol}"
+    );
+    assert!(!strict_out.join(steer::STEER_FILE).exists());
+
+    // Wait for strict oracle to finish cleanly.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut strict_final = String::new();
+    while Instant::now() < deadline {
+        let st = poll_job_status(&mut stdin, &mut stdout, &strict_id);
+        strict_final = st["job"]["status"].as_str().unwrap_or("").to_string();
+        if matches!(
+            strict_final.as_str(),
+            "completed" | "not_converged" | "failed"
+        ) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(strict_final, "completed");
+    assert!(steer::read_audit(&strict_out).is_empty());
+
+    // 2b. Pending policy plan created while running (paused) must be rejected if applied after completion.
+    let ref_toml = multi_map_si_toml(&upf, "mixing_beta = 0.2\n");
+    let ref_started = plan_and_start(&mut stdin, &mut stdout, 40, "ref-stale", &ref_toml, &[]);
+    let ref_id = ref_started["job_id"].as_str().unwrap().to_string();
+    let ref_out = root.join(ref_started["output_dir"].as_str().unwrap());
+
+    // Pause while running so we can deterministically create a pending policy plan.
+    let pause = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 45, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": ref_id, "action": "pause", "reason": "hold for stale plan"}}
+        }),
+    );
+    assert_eq!(pause["result"]["isError"], json!(false), "{pause}");
+
+    // Wait until pause is recorded in audit (ensuring job is paused & alive).
+    let p_deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < p_deadline {
+        if steer::read_audit(&ref_out).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("pause")
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    let pol = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 46, "method": "tools/call",
+            "params": {"name": "plan_policy_change", "arguments": {"job_id": ref_id, "mixing_beta": 0.15, "reason": "will become stale"}}
+        }),
+    );
+    assert_eq!(pol["result"]["isError"], json!(false), "{pol}");
+    let pol_json: Value =
+        serde_json::from_str(pol["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let stale_plan_id = pol_json["plan_id"].as_str().unwrap().to_string();
+
+    // Resume and wait for job to reach terminal `completed`.
+    let resume = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 47, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": ref_id, "action": "resume", "reason": "let finish"}}
+        }),
+    );
+    assert_eq!(resume["result"]["isError"], json!(false), "{resume}");
+
+    let r_deadline = Instant::now() + Duration::from_secs(60);
+    let mut ref_final = String::new();
+    while Instant::now() < r_deadline {
+        let st = poll_job_status(&mut stdin, &mut stdout, &ref_id);
+        ref_final = st["job"]["status"].as_str().unwrap_or("").to_string();
+        if matches!(ref_final.as_str(), "completed" | "not_converged" | "failed") {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(ref_final, "completed");
+
+    // Now applying the stale pending policy plan MUST fail on liveness recheck!
+    let stale_apply = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 48, "method": "tools/call",
+            "params": {"name": "apply_policy_change", "arguments": {"plan_id": stale_plan_id}}
+        }),
+    );
+    assert_eq!(
+        stale_apply["result"]["isError"],
+        json!(true),
+        "applying policy plan after job completion must be rejected: {stale_apply}"
+    );
+
+    // Control on terminal completed job must also be rejected!
+    let term_ctrl = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 49, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": ref_id, "action": "cancel", "reason": "too late"}}
+        }),
+    );
+    assert_eq!(term_ctrl["result"]["isError"], json!(true), "{term_ctrl}");
+
+    drop(stdin);
+    let _ = child.wait();
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Regression 3 (PR #149 review item 3):
+/// In queued dependency chain A -> B -> C, cancelling B while waiting on A persists B as `cancelled`
+/// with a cancellation audit entry, transitions C to `blocked` naming B, releases both worker slots,
+/// and remains consistent after reconnecting MCP and letting A finish.
+#[test]
+fn regression_pr149_cancel_queued_dependency_chain_persists_and_blocks_downstream() {
+    let root = scratch_dir("reg-dep-chain");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child1, mut stdin1, mut stdout1) = spawn_stdio_mcp(&root);
+    let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.2\n");
+    let toml_bc = synthetic_scf_toml(&upf);
+
+    let job_a = plan_and_start(&mut stdin1, &mut stdout1, 10, "chain-a", &toml_a, &[]);
+    let id_a = job_a["job_id"].as_str().unwrap().to_string();
+    let out_a = root.join(job_a["output_dir"].as_str().unwrap());
+
+    // Pause A so B and C deterministically stay queued waiting on A.
+    let pause_a = rpc_call(
+        &mut stdin1,
+        &mut stdout1,
+        json!({
+            "jsonrpc": "2.0", "id": 15, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "pause", "reason": "hold A"}}
+        }),
+    );
+    assert_eq!(pause_a["result"]["isError"], json!(false), "{pause_a}");
+    let p_deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < p_deadline {
+        if steer::read_audit(&out_a).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("pause")
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    let job_b = plan_and_start(&mut stdin1, &mut stdout1, 20, "chain-b", &toml_bc, &[&id_a]);
+    let id_b = job_b["job_id"].as_str().unwrap().to_string();
+    let pid_b = job_b["pid"].as_u64().unwrap() as u32;
+    let out_b = root.join(job_b["output_dir"].as_str().unwrap());
+
+    let job_c = plan_and_start(&mut stdin1, &mut stdout1, 30, "chain-c", &toml_bc, &[&id_b]);
+    let id_c = job_c["job_id"].as_str().unwrap().to_string();
+    let pid_c = job_c["pid"].as_u64().unwrap() as u32;
+    let out_c = root.join(job_c["output_dir"].as_str().unwrap());
+
+    assert_eq!(
+        poll_job_status(&mut stdin1, &mut stdout1, &id_b)["job"]["status"],
+        "queued"
+    );
+    assert_eq!(
+        poll_job_status(&mut stdin1, &mut stdout1, &id_c)["job"]["status"],
+        "queued"
+    );
+
+    // Cancel B while queued on A.
+    let cancel_b = rpc_call(
+        &mut stdin1,
+        &mut stdout1,
+        json!({
+            "jsonrpc": "2.0", "id": 40, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_b, "action": "cancel", "reason": "drop B"}}
+        }),
+    );
+    assert_eq!(cancel_b["result"]["isError"], json!(false), "{cancel_b}");
+
+    // Wait for C to cascade to blocked and both B and C worker slots to be released.
+    let c_deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < c_deadline {
+        let st_c = poll_job_status(&mut stdin1, &mut stdout1, &id_c);
+        if st_c["job"]["status"] == "blocked"
+            && !dft_cli::progress::pid_alive(pid_b)
+            && !dft_cli::progress::pid_alive(pid_c)
+        {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    // Disconnect MCP completely and reconnect with a brand-new stdio MCP process.
+    drop(stdin1);
+    let _ = child1.wait();
+
+    let (mut child2, mut stdin2, mut stdout2) = spawn_stdio_mcp(&root);
+
+    // Resume A and wait for A to complete.
+    let resume_a = rpc_call(
+        &mut stdin2,
+        &mut stdout2,
+        json!({
+            "jsonrpc": "2.0", "id": 50, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "resume", "reason": "finish A"}}
+        }),
+    );
+    assert_eq!(resume_a["result"]["isError"], json!(false), "{resume_a}");
+
+    let a_deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < a_deadline {
+        let st = poll_job_status(&mut stdin2, &mut stdout2, &id_a);
+        if matches!(
+            st["job"]["status"].as_str(),
+            Some("completed" | "not_converged" | "failed" | "cancelled")
+        ) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    let final_a = poll_job_status(&mut stdin2, &mut stdout2, &id_a);
+    let final_b = poll_job_status(&mut stdin2, &mut stdout2, &id_b);
+    let final_c = poll_job_status(&mut stdin2, &mut stdout2, &id_c);
+
+    assert_eq!(final_a["job"]["status"], "completed");
+    assert_eq!(final_b["job"]["status"], "cancelled", "{final_b}");
+    assert_eq!(final_c["job"]["status"], "blocked", "{final_c}");
+    assert!(
+        final_c["job"]["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains(&id_b),
+        "C blocked detail must identify B ({id_b}): {final_c}"
+    );
+    assert!(
+        !dft_cli::progress::pid_alive(pid_b),
+        "B worker slot not released"
+    );
+    assert!(
+        !dft_cli::progress::pid_alive(pid_c),
+        "C worker slot not released"
+    );
+    assert!(!out_b.join("results.json").exists());
+    assert!(!out_c.join("results.json").exists());
+
+    let audit_b = steer::read_audit(&out_b);
+    assert!(
+        audit_b.iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("cancel")
+        }),
+        "B must have durable cancellation audit entry: {audit_b:?}"
+    );
+
+    drop(stdin2);
+    let _ = child2.wait();
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Regression 4 (PR #149 review item 4):
+/// Disabling verification mid-run preserves initial policy (`fixed_point`) for provenance
+/// while recording effective final policy (`off`) in `results.json` and exposing both in MCP results.
+#[test]
+fn regression_pr149_mid_run_verification_off_updates_effective_policy_provenance() {
+    let root = scratch_dir("reg-verify-prov");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let toml = multi_map_si_toml(&upf, "mixing_beta = 0.2\n");
+    let started = plan_and_start(&mut stdin, &mut stdout, 10, "verify-off", &toml, &[]);
+    let job_id = started["job_id"].as_str().unwrap().to_string();
+    let out_dir = root.join(started["output_dir"].as_str().unwrap());
+
+    // Pause deterministically mid-run so verification=false applies before convergence.
+    let pause = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 20, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": job_id, "action": "pause", "reason": "pause for verification toggle"}}
+        }),
+    );
+    assert_eq!(pause["result"]["isError"], json!(false), "{pause}");
+
+    let p_deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < p_deadline {
+        if steer::read_audit(&out_dir).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("pause")
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    let plan_pol = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 21, "method": "tools/call",
+            "params": {"name": "plan_policy_change", "arguments": {"job_id": job_id, "verification": false, "reason": "disable verification mid-run"}}
+        }),
+    );
+    assert_eq!(plan_pol["result"]["isError"], json!(false), "{plan_pol}");
+    let pol_json: Value =
+        serde_json::from_str(plan_pol["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let pol_id = pol_json["plan_id"].as_str().unwrap().to_string();
+
+    let apply_pol = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 22, "method": "tools/call",
+            "params": {"name": "apply_policy_change", "arguments": {"plan_id": pol_id}}
+        }),
+    );
+    assert_eq!(apply_pol["result"]["isError"], json!(false), "{apply_pol}");
+
+    // Wait until policy change is recorded as applied in control-audit.jsonl, then resume.
+    let a_deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < a_deadline {
+        if steer::read_audit(&out_dir).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("policy")
+                && e["action"]["verification"] == json!(false)
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    let resume = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 23, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": job_id, "action": "resume", "reason": "continue without verification"}}
+        }),
+    );
+    assert_eq!(resume["result"]["isError"], json!(false), "{resume}");
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut final_st = Value::Null;
+    while Instant::now() < deadline {
+        final_st = poll_job_status(&mut stdin, &mut stdout, &job_id);
+        if matches!(
+            final_st["job"]["status"].as_str(),
+            Some("completed" | "not_converged" | "failed" | "cancelled")
+        ) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(final_st["job"]["status"], "completed", "{final_st}");
+
+    // Inspect results.json on disk.
+    let results_disk: Value =
+        serde_json::from_slice(&fs::read(out_dir.join("results.json")).unwrap()).unwrap();
+    assert!(
+        results_disk["verification"].is_null(),
+        "verification certificate must be absent when disabled mid-run"
+    );
+    assert_eq!(results_disk["execution"]["verification"], "off");
+    assert_eq!(results_disk["single_path"]["verification"], "off");
+    assert_eq!(
+        results_disk["execution"]["initial_verification"],
+        "fixed_point"
+    );
+    assert_eq!(
+        results_disk["single_path"]["initial_verification"],
+        "fixed_point"
+    );
+    assert_eq!(
+        results_disk["steering"]["initial_policy"]["verification"],
+        "fixed_point"
+    );
+    assert_eq!(
+        results_disk["steering"]["effective_policy"]["verification"],
+        "off"
+    );
+    assert_eq!(results_disk["steering"]["policy_revision"], json!(1));
+
+    // Inspect MCP get_job_results exposure.
+    let mcp_res = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 24, "method": "tools/call",
+            "params": {"name": "get_job_results", "arguments": {"job_id": job_id, "include_plots": false}}
+        }),
+    );
+    assert_eq!(mcp_res["result"]["isError"], json!(false), "{mcp_res}");
+    let mcp_json: Value =
+        serde_json::from_str(mcp_res["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        mcp_json["policy_provenance"]["initial_policy"]["verification"],
+        "fixed_point"
+    );
+    assert_eq!(
+        mcp_json["policy_provenance"]["effective_policy"]["verification"],
+        "off"
+    );
+    assert_eq!(mcp_json["policy_provenance"]["policy_revision"], json!(1));
+
+    drop(stdin);
+    let _ = child.wait();
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn localhost_http_mcp_enforces_bearer_token_and_serves_tools() {
     let root = scratch_dir("http");

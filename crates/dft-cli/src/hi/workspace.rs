@@ -43,6 +43,17 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     s
 }
 
+/// Atomically persist `<run_dir>/worker-state.json` via write-and-rename so readers never observe torn JSON.
+pub fn write_worker_state(run_dir: &Path, state: &WorkerState) {
+    let tmp = run_dir.join(format!("{WORKER_STATE_FILE}.tmp.{}", std::process::id()));
+    let dst = run_dir.join(WORKER_STATE_FILE);
+    if let Ok(bytes) = serde_json::to_vec_pretty(state)
+        && fs::write(&tmp, bytes).is_ok()
+    {
+        let _ = fs::rename(&tmp, &dst);
+    }
+}
+
 /// Config directory for cross-session active-workspace pointer (used by Desktop/Web bridges).
 pub fn user_config_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os(ACTIVE_WORKSPACE_ENV) {
@@ -438,16 +449,21 @@ impl Workspace {
         let status = if lock_alive {
             "running".to_string()
         } else if let Some(ws) = &worker_state
-            && ws.status == "queued"
-            && worker_alive
+            && ws.status == "cancelled"
         {
             detail = ws.detail.clone();
-            "queued".to_string()
+            "cancelled".to_string()
         } else if let Some(ws) = &worker_state
             && ws.status == "blocked"
         {
             detail = ws.detail.clone();
             "blocked".to_string()
+        } else if let Some(ws) = &worker_state
+            && ws.status == "queued"
+            && worker_alive
+        {
+            detail = ws.detail.clone();
+            "queued".to_string()
         } else if let Some(end) = &state.end {
             end["status"].as_str().unwrap_or("completed").to_string()
         } else if results.is_some() {
@@ -457,7 +473,23 @@ impl Workspace {
             }
         } else if let Some(ws) = &worker_state {
             detail = ws.detail.clone();
-            ws.status.clone()
+            if (ws.status == "queued" || ws.status == "running") && !worker_alive {
+                let cancelled_in_audit = steer::read_audit(&out_dir).iter().any(|e| {
+                    e["outcome"].as_str() == Some("applied")
+                        && e["action"]["kind"].as_str() == Some("cancel")
+                });
+                if cancelled_in_audit {
+                    "cancelled".to_string()
+                } else {
+                    detail = Some(format!(
+                        "worker process (pid {}) exited while {}",
+                        ws.pid, ws.status
+                    ));
+                    "failed".to_string()
+                }
+            } else {
+                ws.status.clone()
+            }
         } else {
             "idle".to_string()
         };
@@ -909,6 +941,11 @@ impl Workspace {
         )
         .map_err(|e| format!("write run.json: {e}"))?;
 
+        // Register job record BEFORE spawning so the detached worker never races jobs.json.
+        let mut jobs = self.load_managed_jobs();
+        jobs.push(record.clone());
+        self.save_managed_jobs(&jobs)?;
+
         // Spawn detached background worker using the current `baandi` binary.
         let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
         let log_file = fs::File::create(out_dir_abs.join("worker.log"))
@@ -933,7 +970,7 @@ impl Workspace {
         let pid = child.id();
         record.worker_pid = Some(pid);
 
-        // Write initial worker state so immediate status polls see running/queued before lock appears.
+        // Write initial worker state atomically so immediate polls see running/queued before lock appears.
         let init_status = if depends_on.is_empty() {
             "running"
         } else {
@@ -952,13 +989,11 @@ impl Workspace {
                 ))
             },
         };
-        let _ = fs::write(
-            run_dir_abs.join(WORKER_STATE_FILE),
-            serde_json::to_vec_pretty(&ws).unwrap_or_default(),
-        );
+        write_worker_state(&run_dir_abs, &ws);
 
-        let mut jobs = self.load_managed_jobs();
-        jobs.push(record.clone());
+        if let Some(slot) = jobs.iter_mut().find(|j| j.id == job_id) {
+            slot.worker_pid = Some(pid);
+        }
         self.save_managed_jobs(&jobs)?;
 
         plan.consumed = true;
@@ -979,7 +1014,144 @@ impl Workspace {
         }))
     }
 
-    /// Create a validated `PolicyChange` plan for an active job.
+    /// Verify that a running job can actually consume safe-point steering commands.
+    ///
+    /// Rejects terminal/idle jobs, unmanaged legacy runs, and non-steerable drivers
+    /// (such as the strict validation oracle via `BAANDI_REFERENCE_STRICT=on`,
+    /// `[performance] reference_strict = true`, or G4D fallback).
+    pub fn check_steerable(&self, job: &JobRecord, summary: &JobLiveSummary) -> Result<(), String> {
+        if summary.status != "running" {
+            return Err(format!(
+                "job {:?} is {:?}, not running; safe-point control/policy commands apply only to active running jobs",
+                job.id, summary.status
+            ));
+        }
+        if !job.managed {
+            return Err(format!(
+                "job {:?} is an unmanaged legacy run without a BAANDI steering channel; safe-point control is unsupported",
+                job.id
+            ));
+        }
+        let out_dir = self.resolve_path(&job.output_dir);
+        if let Ok(prog_text) = fs::read_to_string(out_dir.join(progress::FILE)) {
+            for line in prog_text.lines().rev() {
+                if let Ok(v) = serde_json::from_str::<Value>(line)
+                    && v["event"].as_str() == Some("driver")
+                {
+                    if v["steerable"].as_bool() == Some(false) {
+                        let drv = v["driver"].as_str().unwrap_or("non-reference");
+                        return Err(format!(
+                            "job {:?} is running on non-steerable driver {:?}; safe-point control/policy commands are unsupported",
+                            job.id, drv
+                        ));
+                    }
+                    break;
+                }
+            }
+        }
+        // Static driver resolution catches strict oracle immediately (even before `driver` event is flushed).
+        let input_abs = self.resolve_path(&job.input_path);
+        if let Ok(Some(run_cfg)) = crate::run_config::resolve_file(&input_abs) {
+            let _guard = run_cfg.enter();
+            if let Ok(text) = fs::read_to_string(&input_abs)
+                && let Ok(cfg) = Config::parse_at(&text, &input_abs)
+            {
+                let sel = crate::driver_select::select(
+                    &cfg,
+                    crate::driver_select::Mode::Classic,
+                    crate::driver_select::Command::Run,
+                    &[],
+                );
+                if !sel.reference() {
+                    return Err(format!(
+                        "job {:?} selected the strict_oracle driver ({}); safe-point control/policy commands are unsupported",
+                        job.id,
+                        sel.reason.unwrap_or("strict oracle")
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Cancel a queued job waiting on dependencies, persist `cancelled` with an audit entry,
+    /// and confirm the waiting worker process exits so its worker slot is released.
+    pub fn cancel_queued_job(&self, job: &JobRecord, reason: &str) -> Result<Value, String> {
+        let run_dir = self.resolve_path(&job.run_dir);
+        let out_dir = self.resolve_path(&job.output_dir);
+        let worker_state: Option<WorkerState> = fs::read(run_dir.join(WORKER_STATE_FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let pid = worker_state.as_ref().map(|w| w.pid).or(job.worker_pid);
+
+        // Terminate the waiting worker first so it cannot overwrite state or launch SCF.
+        if let Some(p) = pid
+            && progress::pid_alive(p)
+        {
+            let _ = Command::new("kill")
+                .args(["-TERM", &p.to_string()])
+                .status();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while std::time::Instant::now() < deadline && progress::pid_alive(p) {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if progress::pid_alive(p) {
+                let _ = Command::new("kill")
+                    .args(["-KILL", &p.to_string()])
+                    .status();
+                let kill_deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                while std::time::Instant::now() < kill_deadline && progress::pid_alive(p) {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+            }
+        }
+
+        let cmd_id = format!(
+            "ctrl-{}-{}",
+            job.id,
+            (unix_now() * 1000.0) as u64 % 1_000_000
+        );
+        let cmd = steer::new_command(
+            cmd_id.clone(),
+            None,
+            "baandi-hi-user",
+            reason,
+            steer::SteerAction::Cancel,
+        );
+        let already_audited = steer::read_audit(&out_dir).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("cancel")
+        });
+        if !already_audited {
+            steer::write_direct_audit(
+                &out_dir,
+                &cmd,
+                "applied",
+                Some("cancelled while queued waiting on dependencies".into()),
+            )?;
+        }
+
+        let cancelled_state = WorkerState {
+            status: "cancelled".into(),
+            pid: pid.unwrap_or(0),
+            updated_unix: unix_now(),
+            detail: Some(format!("cancelled while queued: {reason}")),
+        };
+        write_worker_state(&run_dir, &cancelled_state);
+
+        let worker_exited = pid.is_none_or(|p| !progress::pid_alive(p));
+        Ok(json!({
+            "job_id": job.id,
+            "command_id": cmd_id,
+            "action": "cancel",
+            "reason": reason,
+            "status": "cancelled",
+            "worker_exited": worker_exited,
+            "note": "Queued job cancelled, audit recorded, and worker slot released."
+        }))
+    }
+
+    /// Create a validated `PolicyChange` plan for an active steerable job.
     pub fn create_policy_plan(
         &self,
         job_id: &str,
@@ -991,12 +1163,7 @@ impl Workspace {
             .find_job(job_id)
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = self.job_live_summary(&job);
-        if summary.status != "running" {
-            return Err(format!(
-                "job {job_id:?} is {:?}, not running; mid-flight policy changes apply only to running jobs (use fork_job to start a modified run)",
-                summary.status
-            ));
-        }
+        self.check_steerable(&job, &summary)?;
         let plan_id = format!(
             "pol-{}-{}",
             job_id,
@@ -1032,6 +1199,7 @@ impl Workspace {
     }
 
     /// Consume a `PolicyChange` plan and enqueue it into `<job>/results/steer.jsonl`.
+    /// Rechecks that the target job is still running and steerable before enqueueing.
     pub fn apply_policy_plan(&self, plan_id: &str) -> Result<Value, String> {
         let mut plan = self.load_plan(plan_id)?;
         if plan.consumed {
@@ -1049,6 +1217,8 @@ impl Workspace {
         let job = self
             .find_job(&job_id)
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
+        let summary = self.job_live_summary(&job);
+        self.check_steerable(&job, &summary)?;
         let out_dir = self.resolve_path(&job.output_dir);
         let cmd_id = format!(
             "cmd-{}-{}",

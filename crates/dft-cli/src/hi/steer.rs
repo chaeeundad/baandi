@@ -343,6 +343,151 @@ pub fn new_command(
     }
 }
 
+/// Write a durable audit entry directly to `<output_dir>/control-audit.jsonl`
+/// (used for lifecycle transitions outside the SCF stepper, e.g. cancelling a queued job).
+pub fn write_direct_audit(
+    output_dir: &Path,
+    cmd: &SteerCommand,
+    outcome: &str,
+    detail: Option<String>,
+) -> Result<(), String> {
+    fs::create_dir_all(output_dir)
+        .map_err(|e| format!("create output dir {}: {e}", output_dir.display()))?;
+    let audit_path = output_dir.join(AUDIT_FILE);
+    let entry = AuditEntry {
+        schema: "baandi-control-audit-1".into(),
+        timestamp_unix: unix_now(),
+        command_id: cmd.id.clone(),
+        plan_id: cmd.plan_id.clone(),
+        actor: cmd.actor.clone(),
+        reason: cmd.reason.clone(),
+        action: cmd.action.clone(),
+        outcome: outcome.into(),
+        detail,
+        state_version: 0,
+        policy_revision: 0,
+        completed_maps: 0,
+        iteration: 0,
+    };
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&audit_path)
+        .map_err(|e| format!("open {}: {e}", audit_path.display()))?;
+    let mut bytes = serde_json::to_vec(&entry).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    file.write_all(&bytes)
+        .and_then(|()| file.sync_data())
+        .map_err(|e| format!("write {}: {e}", audit_path.display()))
+}
+
+/// Record both initial launch policy and effective final policy in `results.json`
+/// after mid-flight safe-point policy changes were applied during `progress::solve`.
+///
+/// Matches the provenance contract of `telemetry::annotate_reference_result`:
+/// - Preserves initial launch policy under `steering.initial_policy` and
+///   `{single_path,execution}.initial_verification`.
+/// - Records effective final policy under `steering.effective_policy` and updates
+///   `{single_path,execution}.verification`, `scf.mixing`, and threshold fields
+///   to reflect what actually governed convergence and post-SCF verification.
+pub fn annotate_results_with_steering(
+    result: &mut Value,
+    policies: &[dft_engine::refscf::runtime::PolicyRecord],
+) {
+    if policies.is_empty() {
+        return;
+    }
+    let initial_mixing = result["scf"]["mixing"].clone();
+    let initial_threshold_ha = result["single_path"]["standard_threshold_ha"].clone();
+    let initial_verification = result["single_path"]["verification"].clone();
+
+    let initial_policy = json!({
+        "mixing": initial_mixing,
+        "threshold_ha": initial_threshold_ha,
+        "verification": initial_verification,
+    });
+
+    if !initial_verification.is_null() {
+        for key in ["single_path", "execution"] {
+            if result[key].is_object() {
+                result[key]["initial_verification"] = initial_verification.clone();
+            }
+        }
+    }
+
+    for rec in policies {
+        if let Some(beta) = rec.patch.beta
+            && result["scf"]["mixing"].is_object()
+        {
+            result["scf"]["mixing"]["beta"] = json!(beta);
+        }
+        if let Some(history) = rec.patch.history
+            && result["scf"]["mixing"].is_object()
+        {
+            result["scf"]["mixing"]["history"] = json!(history);
+        }
+        if let Some(ry) = rec.patch.threshold_ry {
+            let ha = ry / 2.0;
+            if result["reference_scf"].is_object() {
+                result["reference_scf"]["threshold_ry"] = json!(ry);
+                result["reference_scf"]["threshold_ha"] = json!(ha);
+            }
+            result["standard_threshold_ha"] = json!(ha);
+            for key in ["scf", "single_path", "execution"] {
+                if result[key].is_object() {
+                    result[key]["standard_threshold_ha"] = json!(ha);
+                }
+            }
+            if result["single_path"].is_object() {
+                result["single_path"]["threshold_source"] = json!("runtime_policy");
+            }
+        }
+        if let Some(enabled) = rec.patch.verification {
+            let name = if enabled {
+                dft_engine::Verification::FixedPoint
+            } else {
+                dft_engine::Verification::Off
+            }
+            .name();
+            for key in ["single_path", "execution"] {
+                if result[key].is_object() {
+                    result[key]["verification"] = json!(name);
+                }
+            }
+        }
+    }
+
+    let effective_policy = json!({
+        "mixing": result["scf"]["mixing"],
+        "threshold_ha": result["single_path"]["standard_threshold_ha"],
+        "verification": result["single_path"]["verification"],
+    });
+    let applied_json: Vec<Value> = policies
+        .iter()
+        .map(|r| {
+            json!({
+                "revision": r.revision,
+                "completed_maps": r.completed_maps,
+                "iteration": r.iteration,
+                "state_version": r.state_version,
+                "history_reset": r.history_reset,
+                "beta": r.patch.beta,
+                "history": r.patch.history,
+                "threshold_ry": r.patch.threshold_ry,
+                "verification": r.patch.verification,
+            })
+        })
+        .collect();
+    let final_revision = policies.last().map_or(0, |r| r.revision);
+    result["steering"] = json!({
+        "schema": "baandi-steering-provenance-1",
+        "policy_revision": final_revision,
+        "initial_policy": initial_policy,
+        "effective_policy": effective_policy,
+        "applied_policies": applied_json,
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

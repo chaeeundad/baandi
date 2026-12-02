@@ -824,7 +824,9 @@ fn qij_source_switch_default_integral_and_stored_consistent() {
     let np = pp.projectors().len();
     let ls: Vec<usize> = pp.projectors().iter().map(|p| p.l()).collect();
     let integral = |i: usize, j: usize| {
-        pp.augmentation_transform(i.min(j), i.max(j), 0, 0.).unwrap() / (4. * PI)
+        pp.augmentation_transform(i.min(j), i.max(j), 0, 0.)
+            .unwrap()
+            / (4. * PI)
     };
     let default = UsppSpeciesTables::from_pseudopotential(&pp).unwrap();
     assert!(qij_monopole_scales(&pp).unwrap().iter().all(|&s| s == 1.));

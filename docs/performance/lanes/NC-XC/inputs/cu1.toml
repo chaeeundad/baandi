@@ -1,0 +1,19 @@
+[system]
+name = 'cu1'
+lattice_unit = 'bohr'
+lattice_vectors = [[0, 3.4156799702145, 3.4156799702145], [3.4156799702145, 0, 3.4156799702145], [3.4156799702145, 3.4156799702145, 0]]
+[[system.atoms]]
+species = 'Cu'
+fractional = [0, 0, 0]
+[pseudopotentials]
+Cu = '/home/work/test/baandi-claude-main/pseudo/dojo/Cu.upf'
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+[xc]
+functional = 'pbe'
+[occupations]
+mode = 'fermi_dirac'
+smearing_ev = 0.2
+band_cap = 20

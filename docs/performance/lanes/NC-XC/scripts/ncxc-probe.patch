@@ -1,0 +1,161 @@
+diff --git a/crates/dft-physics/src/gga.rs b/crates/dft-physics/src/gga.rs
+index 60c71ba3..a11ec728 100644
+--- a/crates/dft-physics/src/gga.rs
++++ b/crates/dft-physics/src/gga.rs
+@@ -1,5 +1,6 @@
+ //! Spin-unpolarized PBE with a discrete variational spectral gradient.
+ pub mod distributed;
++pub(crate) mod ncxc_probe;
+ use crate::{PhysicsError, xc::XcGrid};
+ use dft_geometry::Cell;
+ use dft_numerics::Fft3d;
+@@ -170,10 +171,14 @@ pub fn evaluate_for_derivatives(
+                 .and_then(|f| f.eval(r.len(), &input))
+                 .map_err(|e| PhysicsError::Xc(e.to_string()))
+         };
++        let t0 = ncxc_probe::now();
+         let x = eval(FunctionalId::GgaXPbe)?;
++        let tx = ncxc_probe::ns(t0);
++        let t1 = ncxc_probe::now();
+         let c = match prefactor {
+             None => {
+                 let c = eval(FunctionalId::GgaCPbe)?;
++                ncxc_probe::report("deriv", r, g, tx, ncxc_probe::ns(t1));
+                 CorrelationGrid {
+                     exc: c.exc,
+                     vrho: c.vrho,
+@@ -289,8 +294,12 @@ pub fn evaluate(
+             .and_then(|f| f.eval(n.len(), &input))
+             .map_err(|e| PhysicsError::Xc(e.to_string()))
+     };
++    let t0 = ncxc_probe::now();
+     let x = eval(FunctionalId::GgaXPbe)?;
++    let tx = ncxc_probe::ns(t0);
++    let t1 = ncxc_probe::now();
+     let c = eval(FunctionalId::GgaCPbe)?;
++    ncxc_probe::report("serial", &rho, &sigma, tx, ncxc_probe::ns(t1));
+     let weight = cell.volume_bohr3() / n.len() as f64;
+     // ndarray uses multiple accumulators, reducing long-grid summation error.
+     let energy = weight
+diff --git a/crates/dft-physics/src/gga/distributed.rs b/crates/dft-physics/src/gga/distributed.rs
+index ec7cd494..2f586e7c 100644
+--- a/crates/dft-physics/src/gga/distributed.rs
++++ b/crates/dft-physics/src/gga/distributed.rs
+@@ -264,10 +264,14 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
+                 .and_then(|f| f.eval(rho.len(), &input))
+                 .map_err(|e| PhysicsError::Xc(e.to_string()))
+         };
++        let t0 = super::ncxc_probe::now();
+         let x = eval(FunctionalId::GgaXPbe)?;
++        let tx = super::ncxc_probe::ns(t0);
++        let t1 = super::ncxc_probe::now();
+         let c = match prefactor {
+             crate::pbe_pw92::Pw92Prefactor::Modified => {
+                 let c = eval(FunctionalId::GgaCPbe)?;
++                super::ncxc_probe::report("dist", &rho, &sigma, tx, super::ncxc_probe::ns(t1));
+                 super::CorrelationGrid {
+                     exc: c.exc,
+                     vrho: c.vrho,
+diff --git a/crates/dft-physics/src/gga/ncxc_probe.rs b/crates/dft-physics/src/gga/ncxc_probe.rs
+new file mode 100644
+index 00000000..0986f378
+--- /dev/null
++++ b/crates/dft-physics/src/gga/ncxc_probe.rs
+@@ -0,0 +1,97 @@
++// SCRATCH PROBE (NC-XC step 1, never committed): NCXC_PROBE=time|full.
++use std::sync::OnceLock;
++use std::time::Instant;
++use xcx::{Functional, FunctionalId, Spin, XcInput, XcResult};
++
++pub(crate) fn mode() -> u8 {
++    static M: OnceLock<u8> = OnceLock::new();
++    *M.get_or_init(|| match std::env::var("NCXC_PROBE").as_deref() {
++        Ok("time") => 1,
++        Ok("full") => 2,
++        _ => 0,
++    })
++}
++
++pub(crate) fn now() -> Option<Instant> {
++    (mode() > 0).then(Instant::now)
++}
++pub(crate) fn ns(t: Option<Instant>) -> u64 {
++    t.map_or(0, |t| t.elapsed().as_nanos() as u64)
++}
++
++fn unpol(id: FunctionalId, r: &[f64], g: &[f64]) -> XcResult {
++    Functional::new(id, Spin::Unpolarized)
++        .and_then(|f| f.eval(r.len(), &XcInput::gga(r, g)))
++        .unwrap()
++}
++fn pol_equal(id: FunctionalId, r: &[f64], g: &[f64]) -> XcResult {
++    let rho2: Vec<f64> = r.iter().flat_map(|&n| [0.5 * n, 0.5 * n]).collect();
++    let sigma3: Vec<f64> = g.iter().flat_map(|&s| [0.25 * s, 0.25 * s, 0.25 * s]).collect();
++    let np = r.len();
++    let mut out = Functional::new(id, Spin::Polarized)
++        .and_then(|f| f.eval(np, &XcInput::gga(&rho2, &sigma3)))
++        .unwrap();
++    out.vrho = (0..np).map(|p| 0.5 * (out.vrho[2 * p] + out.vrho[2 * p + 1])).collect();
++    out.vsigma = (0..np)
++        .map(|p| 0.25 * (out.vsigma[3 * p] + out.vsigma[3 * p + 1] + out.vsigma[3 * p + 2]))
++        .collect();
++    out
++}
++fn same(a: &XcResult, b: &XcResult) -> (usize, usize, usize, f64) {
++    let c = |x: &[f64], y: &[f64]| x.iter().zip(y).filter(|(p, q)| p.to_bits() != q.to_bits()).count();
++    let rel = a
++        .exc
++        .iter()
++        .zip(&b.exc)
++        .map(|(p, q)| if *p == 0. { (q - p).abs() } else { ((q - p) / p).abs() })
++        .fold(0., f64::max);
++    (c(&a.exc, &b.exc), c(&a.vrho, &b.vrho), c(&a.vsigma, &b.vsigma), rel)
++}
++
++/// Called after the production x and c evaluations of one block.
++pub(crate) fn report(site: &str, r: &[f64], g: &[f64], tx: u64, tc: u64) {
++    let m = mode();
++    if m == 0 {
++        return;
++    }
++    let pid = std::process::id();
++    eprintln!("NCXC pid={pid} site={site} np={} tx_ns={tx} tc_ns={tc}", r.len());
++    if m < 2 || r.is_empty() {
++        return;
++    }
++    // Decade bins of n (zero separately): count and unpolarized C time per bin.
++    let mut line = String::new();
++    for e in -11i32..=3 {
++        let (lo, hi) = (10f64.powi(e), 10f64.powi(e + 1));
++        let idx: Vec<usize> = (0..r.len()).filter(|&i| r[i] >= lo && r[i] < hi).collect();
++        if idx.is_empty() {
++            continue;
++        }
++        let rr: Vec<f64> = idx.iter().map(|&i| r[i]).collect();
++        let gg: Vec<f64> = idx.iter().map(|&i| g[i]).collect();
++        let _ = unpol(FunctionalId::GgaCPbe, &rr, &gg);
++        let t = Instant::now();
++        let _ = unpol(FunctionalId::GgaCPbe, &rr, &gg);
++        let tu = t.elapsed().as_nanos() as f64 / rr.len() as f64;
++        let t = Instant::now();
++        let _ = pol_equal(FunctionalId::GgaCPbe, &rr, &gg);
++        let tp = t.elapsed().as_nanos() as f64 / rr.len() as f64;
++        line += &format!(" [1e{e}:{} cu={tu:.0}ns cp={tp:.0}ns]", rr.len());
++    }
++    let zeros = r.iter().filter(|&&x| x == 0.).count();
++    eprintln!("NCXCBIN pid={pid} site={site} zeros={zeros}{line}");
++    // Whole block: unpolarized vs polarized-equal, timing and bits, C and X.
++    for (name, id) in [("C", FunctionalId::GgaCPbe), ("X", FunctionalId::GgaXPbe)] {
++        let t = Instant::now();
++        let a = unpol(id, r, g);
++        let tu = t.elapsed().as_nanos();
++        let t = Instant::now();
++        let b = pol_equal(id, r, g);
++        let tp = t.elapsed().as_nanos();
++        let (de, dv, ds, rel) = same(&a, &b);
++        eprintln!(
++            "NCXCCMP pid={pid} site={site} f={name} np={} unpol_ns={tu} pol_ns={tp} diff_exc={de} diff_vrho={dv} diff_vsigma={ds} maxrel_exc={rel:.2e}",
++            r.len()
++        );
++    }
++}

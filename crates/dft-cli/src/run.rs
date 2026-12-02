@@ -8,8 +8,7 @@ mod spin_run;
 pub mod volumetric_out;
 use dft_engine::{
     IterationRecord, Mixing, PhaseTimings, ScfError, ScfOptions, ScfProblem, SpeciesPotential,
-    energy::EnergyAudit,
-    input::{Atom, parse_upf},
+    energy::EnergyAudit, input::Atom,
 };
 use dft_units::{EnergyUnit, from_hartree};
 use serde_json::{Value, json};
@@ -106,6 +105,23 @@ pub struct RunError {
     pub code: u8,
     pub cause: String,
 }
+/// USPP-S2c: additive `uspp` record of an ultrasoft run (absent otherwise).
+fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value {
+    json!({
+        "stage": "USPP-S2",
+        "ecutwfc_ry": config.basis.ecutwfc_ry,
+        "ecutrho_ry": 2.0 * u.ecutrho_ha,
+        "smooth_grid": u.smooth_grid,
+        "dense_grid": u.dense_grid,
+        "min_overlap_eigenvalue": u.min_overlap_eigenvalue,
+        "max_s_orthonormality_defect": u.max_s_orthonormality_defect,
+        "augmentation_charge_e": u.augmentation_charge,
+        "kept_hx": u.kept_hx,
+        "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
+        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+    })
+}
+
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
     RunError {
         code,
@@ -305,6 +321,9 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
+            // USPP-S2a: a dual density grid runs on the complex k path
+            // (ADR 0067 decision 3: real Gamma later).
+            && !config.dual_density_grid()
         {
             dft_engine::GammaReal::On
         } else {
@@ -312,6 +331,8 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         },
         functional: config.xc.functional.engine(),
         cutoff_hartree: config.basis.ecutwfc_ry / 2.0,
+        density_cutoff_hartree: config.basis.ecutrho_ry.map(|r| r / 2.0),
+        smooth_grid_override: config.basis.smooth_fft_grid,
         grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
@@ -367,6 +388,12 @@ pub fn options_with_reference(
     }
 }
 fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOptions, RunError> {
+    if config.dual_density_grid() {
+        return Err(error(
+            1,
+            "basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT",
+        ));
+    }
     if config.solvation.is_some() {
         return Err(error(
             1,
@@ -507,6 +534,12 @@ fn options_json(o: &ScfOptions) -> Value {
         "residual_eigen_schedule":o.residual_eigen_schedule,"free_electron_initial_guess":o.free_electron_initial_guess,"initial_eigen_tolerance":o.initial_eigen_tolerance,"eigen_tolerance_decay":o.eigen_tolerance_decay,"max_iterations":o.max_iterations,
         "preconditioner":o.preconditioner.name(),"davidson_max_iterations":o.davidson_max_iterations,"davidson_subspace":o.davidson_subspace,"davidson_subspace_min_per_band":o.davidson_capacity_per_band,"davidson_capacity_per_band":o.davidson_capacity_per_band,"seed":o.seed,
         "divergence_factor":o.divergence_factor,"divergence_patience":o.divergence_patience});
+    // Only when the dual grid is active: an explicit ecutrho_ry = 4x run
+    // must produce the same results.json as the key absent (dev08 gate #120).
+    if o.dual_grid_active() {
+        result["density_cutoff_hartree"] = json!(o.density_cutoff());
+        result["smooth_grid_override"] = json!(o.smooth_grid_override);
+    }
     if let Some(metadata) = reference_metadata(o) {
         result["compat_mode"] = json!(o.compat_mode.name());
         result["compat"] = metadata;
@@ -1041,6 +1074,18 @@ mod binary_hash_cache {
             fn binary(&self) -> PathBuf {
                 self.0.join("binary")
             }
+            // Keep deterministic cache-window tests in the filesystem's clock
+            // domain. An NFS server need not share the client's wall clock.
+            // Production digest() still uses the real host clock unchanged.
+            fn clock(&self) -> u64 {
+                let stamp = Stamp::of(&fs::metadata(self.binary()).unwrap());
+                let nanos = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+                u64::try_from(
+                    nanos(stamp.modified_s, stamp.modified_ns)
+                        .max(nanos(stamp.changed_s, stamp.changed_ns)),
+                )
+                .unwrap()
+            }
         }
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -1053,15 +1098,16 @@ mod binary_hash_cache {
             let path = f.binary();
             fs::write(&path, b"original").unwrap();
             let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            let cold = digest(&path).unwrap();
+            let now = f.clock();
+            let cold = digest_at(&path, now).unwrap();
             assert_eq!(cold.digest, sha256(b"original"));
             assert_eq!(cold.hashed_bytes, 8);
             assert_eq!(cold.status, "miss");
             assert!(cold.published);
             // Immediate re-read is deliberately unverified; a later rehash
             // records a safe timestamp and enables ordinary cache hits.
-            assert_eq!(digest(&path).unwrap().status, "miss");
-            let later = now_ns().unwrap() + 3_000_000_000;
+            assert_eq!(digest_at(&path, now).unwrap().status, "miss");
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             for i in 0..50 {
@@ -1076,7 +1122,7 @@ mod binary_hash_cache {
                 // Force an exact metadata collision with a stale digest. This
                 // does not depend on the host ctime resolution or scheduling.
                 let stamp = Stamp::of(&fs::metadata(&path).unwrap());
-                let recorded_ns = now_ns().unwrap();
+                let recorded_ns = f.clock();
                 let stale = sha256(if i % 2 == 0 { b"original" } else { b"replaced" });
                 let record = Record {
                     schema: SCHEMA.into(),
@@ -1086,7 +1132,7 @@ mod binary_hash_cache {
                     sha256: stale,
                 };
                 publish(&sidecar(&path), &record).unwrap();
-                let changed = digest(&path).unwrap();
+                let changed = digest_at(&path, recorded_ns).unwrap();
                 assert_eq!(changed.status, "miss");
                 assert_eq!(changed.digest, sha256(bytes));
                 assert_eq!(changed.hashed_bytes, 8);
@@ -1183,13 +1229,14 @@ mod binary_hash_cache {
             let path = f.binary();
             let payload = vec![17; 131_081];
             fs::write(&path, &payload).unwrap();
+            let now = f.clock();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
             let threads: Vec<_> = (0..8)
                 .map(|_| {
                     let (path, barrier) = (path.clone(), barrier.clone());
                     std::thread::spawn(move || {
                         barrier.wait();
-                        digest(&path).unwrap().digest
+                        digest_at(&path, now).unwrap().digest
                     })
                 })
                 .collect();
@@ -1198,7 +1245,7 @@ mod binary_hash_cache {
             }
             // Concurrent publishers can all finish in the binary's ctime tick.
             // Their complete records remain unverified until a safe rehash.
-            let later = now_ns().unwrap() + 3_000_000_000;
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
@@ -1314,15 +1361,15 @@ fn energy_json(e: &EnergyAudit) -> Value {
     Value::Object(m)
 }
 fn embedding_summary_json(
-    input: &crate::config::Embedding,
+    input: Option<&crate::config::Embedding>,
     cfg: &dft_engine::EmbeddingConfig,
     ledger: Option<&dft_engine::EmbeddingEnergyLedger>,
 ) -> Value {
     let mut summary = json!({
         "schema": "embedding-1",
         "mm_charge_count": cfg.mm_charges.len(),
-        "has_rho_mm_cube": input.rho_mm_cube.is_some(),
-        "has_v_pauli_cube": input.v_pauli_cube.is_some(),
+        "has_rho_mm_cube": input.is_some_and(|i| i.rho_mm_cube.is_some()),
+        "has_v_pauli_cube": input.is_some_and(|i| i.v_pauli_cube.is_some()),
         "ewald_eta": cfg.ewald_eta,
         "ewald_tail_target": cfg.ewald_tail_target,
     });
@@ -1545,6 +1592,31 @@ fn write_json(path: &Path, value: &Value) -> Result<(), RunError> {
     Ok(())
 }
 
+/// In-process DFT-CES QM↔MM in-memory grid exchange options for [`execute_with_ces_memory`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CesInMemoryRunOptions<'a> {
+    /// Optional MM→QM embedding grids passed directly in memory (validated fail-closed against
+    /// unit, cell, origin, dims, and axis order; bypasses reading `rho_mm_cube`/`v_pauli_cube`
+    /// from disk in both preflight and SCF).
+    pub embedding_override: Option<&'a dft_physics::ces::MmGridExchange>,
+    /// Capture QM→MM grids (`phi_QM` in `Ha/e`, `n_QM` in `electrons/Bohr^3`) and energies
+    /// directly in memory without reading back CUBE or `results.json` files from disk.
+    pub capture_qm_grids: bool,
+}
+
+/// In-memory QM SCF payload returned to the DFT-CES outer loop.
+#[derive(Debug, Clone)]
+pub(crate) struct QmScfExchangeOutput {
+    pub e_qm_embedded_ha: f64,
+    pub e_ces_qm_ha: f64,
+    pub qm_grids: dft_physics::ces::QmGridExchange,
+    /// Time spent writing diagnostic/visualization volumetric files, `density.bin`, and
+    /// `results.json` during this QM run (kept separate from pure QM compute time).
+    pub qm_file_io_s: f64,
+    /// Optional QM ionic forces in `Ha/Bohr` when `[output] forces = true`.
+    pub qm_forces_ha_bohr: Option<Vec<[f64; 3]>>,
+}
+
 pub fn execute(input: &Path, output_override: Option<&Path>) -> Result<RunReport, RunError> {
     execute_mode(
         input,
@@ -1553,21 +1625,87 @@ pub fn execute(input: &Path, output_override: Option<&Path>) -> Result<RunReport
     )
 }
 
+pub(crate) fn execute_with_ces_memory(
+    input: &Path,
+    output_override: Option<&Path>,
+    ces_mem: &CesInMemoryRunOptions<'_>,
+) -> Result<(RunReport, Option<QmScfExchangeOutput>), RunError> {
+    let mut ces_out = None;
+    let report = execute_mode_inner(
+        input,
+        output_override,
+        &crate::telemetry::RunMode::default(),
+        Some(ces_mem),
+        &mut ces_out,
+    )?;
+    launch::since("run_teardown", "outputs_complete");
+    launch::mark("run_return");
+    Ok((report, ces_out))
+}
+
 pub fn execute_mode(
     input: &Path,
     output_override: Option<&Path>,
     mode: &crate::telemetry::RunMode,
 ) -> Result<RunReport, RunError> {
-    let report = execute_mode_inner(input, output_override, mode);
+    let mut ces_out = None;
+    let report = execute_mode_inner(input, output_override, mode, None, &mut ces_out);
     launch::since("run_teardown", "outputs_complete");
     launch::mark("run_return");
     report
+}
+
+fn build_in_memory_embedding_config(
+    config: &Config,
+    cell: &dft_geometry::Cell,
+    grid_dims: [usize; 3],
+    mm_grids: &dft_physics::ces::MmGridExchange,
+) -> Result<dft_engine::EmbeddingConfig, String> {
+    let ces_grid = mm_grids
+        .to_ces_grid_input(cell, grid_dims)
+        .map_err(|e| e.to_string())?;
+    let mut mm_charges = Vec::new();
+    let mut ewald_eta = None;
+    let mut ewald_tail_target = dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET;
+    if let Some(emb) = &config.embedding {
+        emb.validate()?;
+        for (idx, site) in emb.mm_charges.iter().enumerate() {
+            let fractional_position = match (site.fractional, site.cartesian_bohr) {
+                (Some(f), None) => f,
+                (None, Some(c)) => cell.cartesian_bohr_to_fractional(c),
+                _ => {
+                    return Err(format!(
+                        "mm_charges[{idx}]: specify exactly one of fractional or cartesian_bohr"
+                    ));
+                }
+            };
+            mm_charges.push(dft_engine::MmCharge {
+                charge_e: site.charge_e,
+                fractional_position,
+                sigma_bohr: site.sigma_bohr.unwrap_or(0.0),
+            });
+        }
+        ewald_eta = emb.ewald_eta;
+        if let Some(t) = emb.ewald_tail_target {
+            ewald_tail_target = t;
+        }
+    }
+    let cfg = dft_engine::EmbeddingConfig {
+        mm_charges,
+        ces_grid: Some(ces_grid),
+        ewald_eta,
+        ewald_tail_target,
+    };
+    cfg.validate(grid_dims).map_err(|e| e.to_string())?;
+    Ok(cfg)
 }
 
 fn execute_mode_inner(
     input: &Path,
     output_override: Option<&Path>,
     mode: &crate::telemetry::RunMode,
+    ces_mem: Option<&CesInMemoryRunOptions<'_>>,
+    ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     mode.validate()?;
     let start = Instant::now();
@@ -1579,8 +1717,23 @@ fn execute_mode_inner(
     let bytes = launch::timed("input_read", || fs::read(input))
         .map_err(|e| error(5, format!("{}: {e}", input.display())))?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
-    let config =
+    let mut config =
         launch::timed("input_parse", || Config::parse_at(text, input)).map_err(|e| error(1, e))?;
+    if ces_mem.and_then(|c| c.embedding_override).is_some() {
+        // Bypass CUBE reads in preflight and SCF; the in-memory MM grid payload is validated
+        // fail-closed against `(cell, origin, dims, unit, axis_order)` below.
+        let mut drop_empty_table = false;
+        if let Some(emb) = &mut config.embedding {
+            emb.rho_mm_cube = None;
+            emb.v_pauli_cube = None;
+            if emb.mm_charges.is_empty() {
+                drop_empty_table = true;
+            }
+        }
+        if drop_empty_table {
+            config.embedding = None;
+        }
+    }
     launch::elapsed("input_read_parse", input_clock);
     setup_seconds.insert("input_read_parse", phase_clock.elapsed().as_secs_f64());
     let config_clock = launch::clock();
@@ -1677,10 +1830,15 @@ fn execute_mode_inner(
         let read_s = read_clock.map(|t| t.elapsed().as_secs_f64());
         let parse_clock = upf_records.as_ref().map(|_| Instant::now());
         let upf_text = std::str::from_utf8(&data).map_err(|e| error(2, e))?;
+        // USPP-S2c: ultrasoft datasets are read for the S2 scope (NC files
+        // take the NC reader unchanged; PAW fails closed, stage S3).
         let p = phase(reference, &mut setup_seconds, "upf_parse", || {
-            parse_upf(upf_text)
+            crate::config::preflight::scf_upf(upf_text)
         })
         .map_err(|e| error(2, format!("{}: {e}", path.display())))?;
+        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         let parse_s = parse_clock.map(|t| t.elapsed().as_secs_f64());
         if !opts.functional.matches_upf(p.functional()) && !opts.allow_functional_override {
             if opts.functional == dft_engine::Functional::LdaPz {
@@ -1727,7 +1885,29 @@ fn execute_mode_inner(
         .map_err(|e| error(1, e))?;
     let reference = selection.reference();
     let mut opts = options_for(&config, selection)?;
-    if config.embedding.is_some() {
+    // USPP-S2c (ADR 0067 decision 3): Gamma runs of an ultrasoft species take
+    // the complex k path of the reference drivers.
+    let uspp = potentials
+        .iter()
+        .any(|(_, p)| p.class() == dft_upf::PseudopotentialClass::Ultrasoft);
+    if uspp {
+        if !reference {
+            return Err(error(
+                1,
+                "USPP (S2): ultrasoft pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+    }
+    if let Some(mm_grids) = ces_mem.and_then(|c| c.embedding_override) {
+        let grid_dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        let emb_cfg =
+            build_in_memory_embedding_config(&config, &prepared.cell, grid_dims, mm_grids)
+                .map_err(|e| error(1, format!("embedding: {e}")))?;
+        opts.embedding = Some(Box::new(emb_cfg));
+    } else if config.embedding.is_some() {
         let grid_dims = config
             .resolved_fft_grid_dims(&prepared)
             .map_err(|e| error(1, e))?;
@@ -1840,6 +2020,8 @@ fn execute_mode_inner(
             species,
             &bytes,
             mode,
+            ces_mem,
+            ces_out,
         );
     }
     // Collinear spin and Fermi-Dirac drivers: the standard path with the
@@ -2704,6 +2886,9 @@ fn execute_mode_inner(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(&config, u);
+    }
     if !config.basis.legacy_gamma() {
         result["time_reversal"] = crate::config::time_reversal_json(&config);
         result["kpoints"] = json!({
@@ -2891,6 +3076,8 @@ fn execute_mode_inner(
         "FFT/H psi included in enclosing phases; not separately measured."
     )
     .unwrap();
+    let mut qm_file_io_s = 0.0_f64;
+    let vol_io_start = Instant::now();
     phase(
         reference,
         &mut output_seconds,
@@ -2917,6 +3104,7 @@ fn execute_mode_inner(
             })
         },
     )?;
+    qm_file_io_s += vol_io_start.elapsed().as_secs_f64();
     // D3-DISPERSION (ADR 0048): once per geometry after the SCF; nothing runs
     // without [dispersion].
     let dispersion = dispersion_term(&config, &prepared.cell, &atoms, &refs)?;
@@ -2928,9 +3116,16 @@ fn execute_mode_inner(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
-    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
-        result["embedding"] =
-            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    if let Some(emb_cfg) = &opts.embedding {
+        let mut summary = embedding_summary_json(
+            config.embedding.as_ref(),
+            emb_cfg,
+            r.energy.embedding.as_ref(),
+        );
+        if ces_mem.and_then(|c| c.embedding_override).is_some() {
+            summary["source"] = json!("in_memory");
+        }
+        result["embedding"] = summary;
     }
     if let Some(mb) = &r.mixed_basis {
         result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
@@ -2962,10 +3157,12 @@ fn execute_mode_inner(
             density_floor,
         )?
     };
+    let mut captured_forces: Option<Vec<[f64; 3]>> = None;
     if let Some(mut force) = force {
         if let Some(d) = &dispersion {
             add_dispersion_forces(&mut force, d);
         }
+        captured_forces = Some(force.values.clone());
         console.push_str(&force_table(&force));
         result["forces"] = force_json(&force);
         if reference {
@@ -3176,6 +3373,12 @@ fn execute_mode_inner(
     if !reference_symmetry_record.is_null() {
         result["reference_scf"]["symmetry"] = reference_symmetry_record;
     }
+    let captured_e_qm_emb = result["total_energy"]["ha"]
+        .as_f64()
+        .or_else(|| result["energies"]["total"]["ha"].as_f64())
+        .unwrap_or_else(|| r.energy.total_hartree());
+    let captured_e_ces_qm = r.energy.embedding.as_ref().map_or(0.0, |e| e.total_ha);
+    let results_io_start = Instant::now();
     if reference {
         let total = io_clock.elapsed().as_secs_f64();
         let output = json!({"schema":"reference-output-1","rank":crate::parallel::rank(),
@@ -3188,6 +3391,44 @@ fn execute_mode_inner(
         let data = serde_json::to_vec_pretty(&result).map_err(|e| error(5, e))?;
         launch::elapsed("results_serialize", serialize_clock);
         launch::timed("results_write", || fs::write(&result_path, data))?;
+    }
+    qm_file_io_s += results_io_start.elapsed().as_secs_f64();
+    if ces_mem.is_some_and(|c| c.capture_qm_grids) {
+        let dims = [
+            r.density.shape()[0],
+            r.density.shape()[1],
+            r.density.shape()[2],
+        ];
+        let phi_arr =
+            volumetric_out::compute_electrostatic_potential(&config, &prepared, &refs, &r.density)
+                .map_err(|e| error(5, e))?;
+        let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "phi_qm",
+            dft_physics::ces::CesGridUnit::HartreePerE,
+            &prepared.cell,
+            dims,
+            phi_arr.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let n_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "n_qm",
+            dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+            &prepared.cell,
+            dims,
+            r.density.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let qm_grids = dft_physics::ces::QmGridExchange { phi_qm, n_qm };
+        qm_grids
+            .validate(&prepared.cell, dims)
+            .map_err(|e| error(5, e))?;
+        *ces_out = Some(QmScfExchangeOutput {
+            e_qm_embedded_ha: captured_e_qm_emb,
+            e_ces_qm_ha: captured_e_ces_qm,
+            qm_grids,
+            qm_file_io_s,
+            qm_forces_ha_bohr: captured_forces,
+        });
     }
     launch::output(&result_path);
     launch::mark("outputs_complete");
@@ -3277,6 +3518,8 @@ fn reference_electronic_run(
     species: Vec<Value>,
     input_bytes: &[u8],
     mode: &crate::telemetry::RunMode,
+    ces_mem: Option<&CesInMemoryRunOptions<'_>>,
+    ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     use dft_engine::refscf::electronic::Policy;
     let theta = config.finite_temperature().map_err(|e| error(1, e))?;
@@ -3392,6 +3635,7 @@ fn reference_electronic_run(
         )
         .map_err(|e| error(5, e))
     };
+    let vol_io_start = Instant::now();
     cube("density-total", &total)?;
     if r.density.len() == 2 {
         cube("density-up", &r.density[0])?;
@@ -3406,6 +3650,7 @@ fn reference_electronic_run(
         "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"units":"electrons/Bohr^3",
         "ordering":"C_z_fastest","dtype":"f64","endianness":"little","sha256":sha256(&bytes)}),
     )?;
+    let mut qm_file_io_s = vol_io_start.elapsed().as_secs_f64();
     launch::elapsed("volumetric_write", volumetric_clock);
     let calls = |calls: &[(usize, usize, dft_engine::refscf::record::SolveRecord)]| -> Vec<Value> {
         calls
@@ -3552,9 +3797,16 @@ fn reference_electronic_run(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
-    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
-        result["embedding"] =
-            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    if let Some(emb_cfg) = &opts.embedding {
+        let mut summary = embedding_summary_json(
+            config.embedding.as_ref(),
+            emb_cfg,
+            r.energy.embedding.as_ref(),
+        );
+        if ces_mem.and_then(|c| c.embedding_override).is_some() {
+            summary["source"] = json!("in_memory");
+        }
+        result["embedding"] = summary;
     }
     // DFT+U (ADR 0066, design 9.1): model record, state block, CSV.
     if let Some(h) = &r.hubbard {
@@ -3659,11 +3911,54 @@ fn reference_electronic_run(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(config, u);
+    }
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }
     let result_path = out.join("results.json");
+    let captured_e_qm_emb = result["total_energy"]["ha"]
+        .as_f64()
+        .or_else(|| result["energies"]["total"]["ha"].as_f64())
+        .unwrap_or_else(|| r.energy.total_hartree());
+    let captured_e_ces_qm = r.energy.embedding.as_ref().map_or(0.0, |e| e.total_ha);
+    let res_io_start = Instant::now();
     launch::timed("results_write", || write_json(&result_path, &result))?;
+    qm_file_io_s += res_io_start.elapsed().as_secs_f64();
+    if ces_mem.is_some_and(|c| c.capture_qm_grids) {
+        let dims = [total.shape()[0], total.shape()[1], total.shape()[2]];
+        let phi_arr =
+            volumetric_out::compute_electrostatic_potential(config, prepared, potentials, &total)
+                .map_err(|e| error(5, e))?;
+        let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "phi_qm",
+            dft_physics::ces::CesGridUnit::HartreePerE,
+            &prepared.cell,
+            dims,
+            phi_arr.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let n_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "n_qm",
+            dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+            &prepared.cell,
+            dims,
+            total.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let qm_grids = dft_physics::ces::QmGridExchange { phi_qm, n_qm };
+        qm_grids
+            .validate(&prepared.cell, dims)
+            .map_err(|e| error(5, e))?;
+        *ces_out = Some(QmScfExchangeOutput {
+            e_qm_embedded_ha: captured_e_qm_emb,
+            e_ces_qm_ha: captured_e_ces_qm,
+            qm_grids,
+            qm_file_io_s,
+            qm_forces_ha_bohr: None,
+        });
+    }
     launch::output(&result_path);
     launch::mark("outputs_complete");
     let console = if r.policy.is_grand_canonical()

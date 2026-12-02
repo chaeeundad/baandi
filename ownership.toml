@@ -29,8 +29,11 @@ deps = ["dft-physics", "dft-solvers", "dft-basis", "dft-geometry", "dft-upf", "d
 [crates.dft-dispersion] # D3 dispersion adapter (ADR 0048): simple-dftd3 C API opened at run time (libloading), feature `dftd3` only
 deps = []
 unsafe_allowed = true   # src/ffi.rs only
+[crates.dft-lammps]     # Runtime liblammps C API adapter and 4-tier library_path resolver for DFT-CES/DFT-CES2 (ADR 0068)
+deps = []
+unsafe_allowed = true   # src/ffi.rs only
 [crates.dft-cli]        # I/O only, no numerics
-deps = ["dft-engine", "dft-units", "dft-geometry", "dft-basis", "dft-upf", "dft-physics", "dft-solvers", "dft-numerics", "dft-dispersion"]   # direct deps on lower crates allowed until dft-engine exists; dft-dispersion optional (feature dftd3)
+deps = ["dft-engine", "dft-units", "dft-geometry", "dft-basis", "dft-upf", "dft-physics", "dft-solvers", "dft-numerics", "dft-dispersion", "dft-lammps"]   # direct deps on lower crates allowed until dft-engine exists; dft-dispersion optional (feature dftd3)
 [crates.baandi-mcp]    # MCP stdio adapter (ADRs 0028, 0029); serde/serde_json only, no SDK or async runtime
 deps = ["dft-engine"]
 [crates.baandi-py]     # PyO3 binding and ASE calculator (agent/workflow path, ADR 0030); nothing in the core depends on it

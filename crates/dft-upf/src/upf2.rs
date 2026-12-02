@@ -2,8 +2,8 @@
 //! ADR 0067 decisions 1-3, design `docs/roadmap/uspp-paw-design.md` section 2).
 //!
 //! Written from the published UPF v2.0.1 format description and the USPP/PAW
-//! literature only (Vanderbilt 1990; Laasonen et al. 1993; Bloechl 1994;
-//! Kresse and Joubert 1999). No other code was read for it.
+//! literature (Vanderbilt 1990; Laasonen et al. 1993; Bloechl 1994;
+//! Kresse and Joubert 1999).
 //!
 //! The norm-conserving reader (`parse_upf`) is untouched: NC files given to
 //! [`parse_upf_any_class`] are delegated to it bit for bit. `parse_upf` itself

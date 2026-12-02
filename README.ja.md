@@ -104,7 +104,7 @@ target/release/baandi run "$input" --output-dir results/si
 <a id="what-baandi-can-do-today"></a>
 ## BAANDIで現在できること
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット c8861bb1 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット e2af6cfe をもとに 2026-12-01 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 2026-11-30 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
 
@@ -167,7 +167,7 @@ target/release/baandi run "$input" --output-dir results/si
 |---|---|---|
 | 物理 | DFT+U、meta-GGA、ハイブリッド汎関数 | ロードマップと検証オラクルは docs/research/xc-and-manybody-roadmap.md にある。 |
 | 手法 | 電子状態の地形探索: 複数の自己無撞着解、状態の比較、分岐の追跡 | 設計は docs/roadmap/esle.md。ベースラインの完成後に開始。 |
-| 手法 | 外部環境とマルチスケール結合 | implicit solvation、固定電位DFT、周期的静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIPはmainにある(上記参照)。陽溶媒MD結合およびそれ以外の外部場は[設計の方向性](docs/architecture/scientific-coupling.md)のまま。 |
+| 手法 | 外部環境とマルチスケール結合 | implicit solvation、固定電位DFT、周期的静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIPはmainにある(上記参照)。ネイティブ DFT-CES/CES2 ドライバーは、シリアル LAMMPS を用いて陽溶媒の古典 MD と DFT を結合します。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | 速度 | GPUバックエンド | GPUは実装のない設計課題のまま。 |
 | 物理 | 分子動力学とフォノン | 計画中。まだ使えない。 |
 
@@ -177,7 +177,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 ## 検証結果
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット 7225f1f3 をもとに 2026-11-30 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット e2af6cfe をもとに 2026-12-01 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 `tests/reference` に保存された証拠とリンク先の共線スピンの報告から、`scripts/make_readme_figures.py` が生成します(手で編集しないでください)。参照: リモートサーバーで実行したQuantum ESPRESSO 7.6([検証記録](docs/validation.md)を参照)。保存されているQEの表とカットオフスキャンは、現在のリファレンスドライバーではなく、歴史的なレガシードライバーで生成されたものです。下記のQEとの比較は一つのセル(Siダイヤモンド構造)と、由来が未確認の一つの擬ポテンシャルを対象としたもので、一般的な材料の精度についての主張ではありません。
 
@@ -593,7 +593,8 @@ BAANDIはエージェントに駆動されるようにも作られています�
 ### 溶媒和とマルチスケール結合
 
 - **利用可能:** 暗黙的溶媒和、固定電位 GC-DFT、静電 QM/MM、DFT-CES 結合、減算型 QM/MLIP。それぞれ文書化された範囲内。
-- **未対応:** 明示的溶媒 MD 結合と体系的な電子状態探索。 [ESLE](docs/roadmap/esle.md).
+- **利用可能（実験的）:** `baandi ces input.toml` シリアル LAMMPS で DFT-CES/CES2 を実行できます。実際のシリアル LAMMPS でサンプリングとエネルギー集計を検証しました。MgO の試行は論文の再現ではありません。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **未検証・未対応:** ASE、マルチランク LAMMPS、セッション保持と全グリッド交換のメモリ化、JACS Au 論文の再現。 [#121](https://github.com/chaeeundad/baandi/issues/121). 体系的な電子状態探索にもまだ対応していません。 [ESLE](docs/roadmap/esle.md).
 
 ### ランタイムとエージェントツール
 

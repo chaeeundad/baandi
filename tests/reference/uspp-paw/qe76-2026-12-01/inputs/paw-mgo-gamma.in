@@ -1,0 +1,37 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'paw-mgo-gamma'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 2
+  ntyp = 2
+  ecutwfc = 60
+  ecutrho = 480
+  nbnd = 12
+  nosym = .true.
+  noinv = .true.
+  nr1 = 40, nr2 = 40, nr3 = 40
+  nr1s = 27, nr2s = 27, nr3s = 27
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Mg 1.0 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF
+  O 1.0 O.pbe-n-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 3.979763218462 3.979763218462
+  3.979763218462 0.000000000000 3.979763218462
+  3.979763218462 3.979763218462 0.000000000000
+ATOMIC_POSITIONS crystal
+  Mg 0.000000000000 0.000000000000 0.000000000000
+  O 0.500000000000 0.500000000000 0.500000000000
+K_POINTS automatic
+  1 1 1 0 0 0

@@ -225,7 +225,7 @@ fn legacy_defaults_are_unchanged() {
     // R2-VEL-CHECK diagnostic: the physical velocity by default.
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
-    assert_eq!(TABLE.len(), 80);
+    assert_eq!(TABLE.len(), 81); // Includes the environment-only CES transport override.
 }
 
 #[test]
@@ -295,4 +295,37 @@ fn moment_fd_defaults_on_and_off_remains_available() {
             Value::Choice("off")
         );
     }
+}
+
+#[test]
+fn ces_exchange_keeps_aliases_errors_and_environment_only_scope() {
+    use std::ffi::OsStr;
+    let spec = switches::switch(Id::CES_EXCHANGE);
+    assert_eq!(
+        switches::table_of(Id::CES_EXCHANGE),
+        switches::Table::EnvOnly
+    );
+    assert_eq!(
+        switches::resolve(spec, None),
+        (Value::Raw(None), Source::Default)
+    );
+    for value in [
+        "memory",
+        "in_memory",
+        "in-memory",
+        "cube",
+        "cube_file",
+        "cube-file",
+        "file",
+        " CUBE ",
+    ] {
+        assert_eq!(
+            switches::resolve(spec, Some(OsStr::new(value))),
+            (Value::Raw(Some(value.into())), Source::Env)
+        );
+    }
+    assert_eq!(
+        switches::resolve(spec, Some(OsStr::new("invalid_transport"))).1,
+        Source::InvalidToError
+    );
 }

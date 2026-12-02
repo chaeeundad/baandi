@@ -277,6 +277,20 @@ enum Command {
     },
     /// Print cell, cutoff, basis counts and FFT dimensions.
     Grid { input: PathBuf },
+    /// Run mean-field DFT-CES / DFT-CES2 QM<->MD coupling via runtime-loaded `liblammps` (ADR 0068).
+    Ces {
+        input: PathBuf,
+        /// Optional external TOML config file declaring `[md.lammps].library_path` or `[lammps].library_path`.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+    },
+    /// Prepare or verify pinned external shared libraries outside calculation runs (ADR 0068).
+    Setup {
+        #[command(subcommand)]
+        command: dft_cli::setup::Command,
+    },
 }
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match &command {
@@ -352,6 +366,30 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             output,
             warm,
         } => return checkpoint_io::restart(input, checkpoint, output, *warm),
+        Command::Ces {
+            input,
+            config,
+            output_dir,
+        } => {
+            let summary = dft_cli::ces::execute(&dft_cli::ces::CesRunOptions {
+                input,
+                external_config: config.as_deref(),
+                output_dir_override: output_dir.as_deref(),
+                user_config_override: None,
+                cache_dir_override: None,
+                exchange_mode_override: None,
+            })?;
+            println!(
+                "DFT-CES ({}) finished: converged={} iterations={} E_total={:.8} Ha output={}",
+                summary.mode.name(),
+                summary.converged,
+                summary.iterations,
+                summary.final_energies.e_ces_total_ha,
+                summary.output_dir.display()
+            );
+            return Ok(());
+        }
+        Command::Setup { command } => return dft_cli::setup::execute(command),
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -420,6 +458,8 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Explain { .. }
         | Command::Checkpoint { .. }
         | Command::Restart { .. }
+        | Command::Ces { .. }
+        | Command::Setup { .. }
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -452,6 +492,8 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Explain { .. }
         | Command::Checkpoint { .. }
         | Command::Restart { .. }
+        | Command::Ces { .. }
+        | Command::Setup { .. }
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -741,6 +783,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Run { input, .. }
         | Command::Validate { input, .. }
         | Command::Grid { input }
+        | Command::Ces { input, .. }
         | Command::RefscfCheck { input, .. } => Some(input),
         Command::PreflightReview { .. }
         | Command::Eval { .. }
@@ -749,6 +792,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Status { .. }
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
+        | Command::Setup { .. }
         | Command::Pseudo { .. } => None,
     }
 }

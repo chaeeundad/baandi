@@ -188,7 +188,7 @@ Status as of 2026-11-30, written for people who run calculations. Source: `docs/
 |---|---|---|
 | Physics | DFT+U, meta-GGA, hybrid functionals | Roadmap and validation oracles are in docs/research/xc-and-manybody-roadmap.md. |
 | Method | Electronic-state landscape exploration: several self-consistent solutions, state comparison, branch tracking | Design in docs/roadmap/esle.md; starts after the baseline is complete. |
-| Method | External environments and multiscale coupling | Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). Explicit solvent MD coupling and external fields beyond them remain [design directions](docs/architecture/scientific-coupling.md). |
+| Method | External environments and multiscale coupling | Implicit solvation, fixed-potential DFT, periodic electrostatic QM/MM, DFT-CES(2) 3D grid coupling and subtractive QM/MLIP are on main (see above). The native DFT-CES/CES2 driver couples DFT to explicit-solvent classical MD through serial LAMMPS. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | Speed | GPU backends | GPU remains a design topic with no implementation. |
 | Physics | Molecular dynamics and phonons | Planned; not available yet. |
 
@@ -611,7 +611,8 @@ BAANDI is also being built to be driven by agents, which is a separate matter: t
 ### Solvation and multiscale coupling
 
 - **Available:** Implicit solvation, fixed-potential GC-DFT, electrostatic QM/MM, DFT-CES coupling and subtractive QM/MLIP, each within documented limits.
-- **Not yet supported:** Explicit-solvent MD coupling and systematic electronic-state landscape exploration. [ESLE](docs/roadmap/esle.md).
+- **Available (experimental):** `baandi ces input.toml` run DFT-CES/CES2 with serial LAMMPS. Sampling and energy bookkeeping were tested with real serial LAMMPS; the MgO pilot is not a reproduction of the paper. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **Not yet qualified:** ASE, multi-rank LAMMPS, persistent sessions with all grid exchange in memory, and JACS Au reproduction. [#121](https://github.com/chaeeundad/baandi/issues/121). Systematic electronic-state landscape exploration is also not supported. [ESLE](docs/roadmap/esle.md).
 
 ### Runtime and agent tools
 

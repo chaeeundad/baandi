@@ -1,0 +1,696 @@
+{
+ "schema": "dev08-paw-s3-1",
+ "baandi": {
+  "pr": 136,
+  "commit": "6dfc12dd1af5ce3601f05ee9dfa26e25c758d2ff",
+  "binary_sha256": "0aecf0f79b661d53e5b63f835e3c23e85b7e6b48e4cd916d7d75554111f78ac2",
+  "build": "cargo build --release -p dft-cli --features mpi,mkl (rustc 1.99.1, Open MPI 5.0.8, MKL 2026.1)",
+  "command": "[env <case .env>] mpirun -np <np> --map-by pe-list=<cores>:ordered --bind-to core baandi run input.toml --output-dir output (OMP/MKL threads 1, no other BAANDI_* environment)"
+ },
+ "qe_record": "tests/reference/uspp-paw/qe76-2026-12-01 (PR #132)",
+ "gates": {
+  "energy_ha_per_atom": 1e-05,
+  "aligned_eigenvalues_ha": 1e-05,
+  "fe_moment_bohr_mag": 0.001,
+  "joint_vs_lagged_ha": 1e-09,
+  "ranks_pools_relative": 1e-12
+ },
+ "runs": [
+  {
+   "case": "paw-si-gamma",
+   "input": "inputs/paw-si-gamma.toml",
+   "input_sha256": "6cc07909618fd5c92467db892c497495bb1b9b045aa498d680e7000f5d1ef778",
+   "rc": 0,
+   "np": 8,
+   "converged": true,
+   "iterations": 22,
+   "qe_iterations": 12,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -46.09919733277209,
+   "e_qe_ha": -46.10047758805888,
+   "de_cell_ha": 0.001280255286786769,
+   "de_per_atom_ha": 0.0006401276433933845,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.2646080294807717,
+   "ref_qe_ha": 0.2646148785997444,
+   "dref_ha": -6.849118972696022e-06,
+   "eig_max_abs_diff_raw_ha": 6.849118972696022e-06,
+   "eig_max_abs_diff_aligned_all_ha": 4.490924231770332e-06,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 8.474911977751631e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 8.474911977751631e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": 2.2737367544323206e-13,
+   "augmentation_charge_e": -0.19738440813001445,
+   "s_defect": 1.3332706681703069e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     32,
+     32,
+     32
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     32,
+     32,
+     32
+    ]
+   ],
+   "wall_s": 129.18,
+   "energies_paw": {
+    "bregman_remainder_ha": 1.5154544286133387e-14,
+    "core_energy_ha": -533.3458649736,
+    "double_counting_ha": -0.28422814870526486,
+    "input_double_counting_ha": -0.2842281385460802,
+    "input_energy_ha": -35.590237613128544,
+    "max_frobenius_delta_rho": 1.2741648869936286e-06,
+    "one_center_hartree_ha": 0.012241710308359632,
+    "one_center_total_ha": -35.59023762328771,
+    "one_center_xc_ha": -35.60247933359607,
+    "total_with_core_energy_ha": -579.445062306372
+   },
+   "uspp_paw": {
+    "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+    "lebedev_points": 302,
+    "metric_curvature_ha": [
+     0.2010177446642196,
+     0.2010177446642196
+    ],
+    "mixed_parameters": 342,
+    "mixing": "joint",
+    "one_center_functional": "pbe",
+    "paw_atoms": 2,
+    "verification_delta_rho": 9.658396918278204e-08
+   },
+   "paw_history_len": 21,
+   "with_core_energy": {
+    "baandi_total_with_core_energy_ha": -579.445062306372,
+    "qe_total_all_electron_energy_ha": -579.4463425,
+    "difference_ha": 0.0012801936279629444,
+    "sum_core_energy_ha": -533.3458649736
+   },
+   "qe_printed_one_centre_lines": {
+    "total energy": -92.20095518,
+    "total all-electron energy": -1158.892685,
+    "one-center paw contrib.": -71.18294902,
+    "-> PAW hartree energy AE": 3.55999615,
+    "-> PAW hartree energy PS": -3.54777259,
+    "-> PAW xc energy AE": -41.11946523,
+    "-> PAW xc energy PS": 5.51576725,
+    "-> total E_H with PAW": 1.70546135,
+    "-> total E_XC with PAW": -48.21564359
+   },
+   "one_centre_split": {
+    "note": "QE '-> PAW ...' lines read as Hartree; this reading is checked by 2*(xc+hartree lines) - 'one-center paw contrib.' (Ry) = consistency_check_ry; the split is meaningful only where that is ~0",
+    "consistency_check_ry": 1.7999998647155735e-07,
+    "qe_xc_ae_minus_ps": -35.60369798000001,
+    "qe_hartree_ae_minus_ps": 0.0122235599999998,
+    "baandi_one_center_xc_ha": -35.60247933359607,
+    "baandi_one_center_hartree_ha": 0.012241710308359632,
+    "d_xc": 0.0012186464039345424,
+    "d_hartree": 1.8150308359832223e-05,
+    "d_rest": 4.345857449239432e-05
+   }
+  },
+  {
+   "case": "paw-si-k444",
+   "input": "inputs/paw-si-k444.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "rc": 0,
+   "np": 8,
+   "converged": true,
+   "iterations": 25,
+   "qe_iterations": 9,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -46.71840196387584,
+   "e_qe_ha": -46.71968762956043,
+   "de_cell_ha": 0.0012856656845912084,
+   "de_per_atom_ha": 0.0006428328422956042,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.22967089161568666,
+   "ref_qe_ha": 0.2296777660779123,
+   "dref_ha": -6.874462225636702e-06,
+   "eig_max_abs_diff_raw_ha": 8.933803116339956e-06,
+   "eig_max_abs_diff_aligned_all_ha": 8.099096153901808e-06,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.5846531566110489e-06,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.5846531566110489e-06,
+   "worst_aligned_nonbuffer": [
+    [
+     0.25,
+     0.75,
+     0.5
+    ],
+    2
+   ],
+   "buffer_band_entries": 256,
+   "nk_matched": 64,
+   "charge_error_e": 1.1368683772161603e-13,
+   "augmentation_charge_e": -0.2863455278497977,
+   "s_defect": 4.885113477066294e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     32,
+     32,
+     32
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     32,
+     32,
+     32
+    ]
+   ],
+   "wall_s": 142.33,
+   "energies_paw": {
+    "bregman_remainder_ha": -2.1649348980190553e-14,
+    "core_energy_ha": -533.3458649736,
+    "double_counting_ha": -0.2869493010149244,
+    "input_double_counting_ha": -0.2869492177610516,
+    "input_energy_ha": -35.59241417416456,
+    "max_frobenius_delta_rho": 4.392791134760858e-06,
+    "one_center_hartree_ha": 0.01146522394245264,
+    "one_center_total_ha": -35.592414257418454,
+    "one_center_xc_ha": -35.603879481360906,
+    "total_with_core_energy_ha": -580.0642669374758
+   },
+   "uspp_paw": {
+    "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+    "lebedev_points": 302,
+    "metric_curvature_ha": [
+     0.2010177446642196,
+     0.2010177446642196
+    ],
+    "mixed_parameters": 342,
+    "mixing": "joint",
+    "one_center_functional": "pbe",
+    "paw_atoms": 2,
+    "verification_delta_rho": 2.352367210160377e-06
+   },
+   "paw_history_len": 24,
+   "with_core_energy": {
+    "baandi_total_with_core_energy_ha": -580.0642669374758,
+    "qe_total_all_electron_energy_ha": -580.0655525,
+    "difference_ha": 0.0012855625241172675,
+    "sum_core_energy_ha": -533.3458649736
+   },
+   "qe_printed_one_centre_lines": {
+    "total energy": -93.43937526,
+    "total all-electron energy": -1160.131105,
+    "one-center paw contrib.": -71.18732797,
+    "-> PAW hartree energy AE": 2.99547744,
+    "-> PAW hartree energy PS": -2.98402767,
+    "-> PAW xc energy AE": -40.88307448,
+    "-> PAW xc energy PS": 5.27796061,
+    "-> total E_H with PAW": 1.13550891,
+    "-> total E_XC with PAW": -47.92600638
+   },
+   "one_centre_split": {
+    "note": "QE '-> PAW ...' lines read as Hartree; this reading is checked by 2*(xc+hartree lines) - 'one-center paw contrib.' (Ry) = consistency_check_ry; the split is meaningful only where that is ~0",
+    "consistency_check_ry": -2.2999999771400326e-07,
+    "qe_xc_ae_minus_ps": -35.60511387,
+    "qe_hartree_ae_minus_ps": 0.011449770000000026,
+    "baandi_one_center_xc_ha": -35.603879481360906,
+    "baandi_one_center_hartree_ha": 0.01146522394245264,
+    "d_xc": 0.0012343886390908665,
+    "d_hartree": 1.5453942452614555e-05,
+    "d_rest": 3.58231030477274e-05
+   }
+  },
+  {
+   "case": "paw-mgo-gamma",
+   "input": "inputs/paw-mgo-gamma.toml",
+   "input_sha256": "061c1182dc07e8509968e5608947839fa4f369d6d75781ddbecf17f9c52d6a5d",
+   "rc": 0,
+   "np": 8,
+   "converged": true,
+   "iterations": 84,
+   "qe_iterations": 27,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -91.25471130254354,
+   "e_qe_ha": -91.25527459521754,
+   "de_cell_ha": 0.0005632926740020139,
+   "de_per_atom_ha": 0.00028164633700100694,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.39980049715818405,
+   "ref_qe_ha": 0.3998028915433234,
+   "dref_ha": -2.394385139325994e-06,
+   "eig_max_abs_diff_raw_ha": 0.14934446265325296,
+   "eig_max_abs_diff_aligned_all_ha": 0.14934685703839223,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 6.440931782591974e-06,
+   "eig_max_abs_diff_aligned_occupied_ha": 6.440931782591974e-06,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": 4.547473508864641e-13,
+   "augmentation_charge_e": 4.089042242961025,
+   "s_defect": 4.218847493575595e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     27,
+     27,
+     27
+    ]
+   ],
+   "grids_qe": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     27,
+     27,
+     27
+    ]
+   ],
+   "wall_s": 351.19,
+   "energies_paw": {
+    "bregman_remainder_ha": -2.7700064464397656e-14,
+    "core_energy_ha": -184.05857943979998,
+    "double_counting_ha": -0.2616756824225307,
+    "input_double_counting_ha": -0.261675685305717,
+    "input_energy_ha": -12.24387524122003,
+    "max_frobenius_delta_rho": 2.2856439936862195e-06,
+    "one_center_hartree_ha": 0.21458067155981908,
+    "one_center_total_ha": -12.243875238336871,
+    "one_center_xc_ha": -12.45845590989669,
+    "total_with_core_energy_ha": -275.3132907423435
+   },
+   "uspp_paw": {
+    "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+    "lebedev_points": 302,
+    "metric_curvature_ha": [
+     1.4260657069099192,
+     0.6740358521696053
+    ],
+    "mixed_parameters": 72,
+    "mixing": "joint",
+    "one_center_functional": "pbe",
+    "paw_atoms": 2,
+    "verification_delta_rho": 2.0084363071263055e-06
+   },
+   "paw_history_len": 83,
+   "with_core_energy": {
+    "baandi_total_with_core_energy_ha": -275.3132907423435,
+    "qe_total_all_electron_energy_ha": -275.313854,
+    "difference_ha": 0.0005632576564948977,
+    "sum_core_energy_ha": -184.05857943979998
+   },
+   "qe_printed_one_centre_lines": {
+    "total energy": -182.51054919,
+    "total all-electron energy": -550.627708,
+    "one-center paw contrib.": -24.48886558,
+    "-> PAW hartree energy AE": 87.30649649,
+    "-> PAW hartree energy PS": -86.91061881,
+    "-> PAW xc energy AE": -32.05021029,
+    "-> PAW xc energy PS": 16.7041986,
+    "-> total E_H with PAW": 51.00392306,
+    "-> total E_XC with PAW": -41.09922616
+   },
+   "one_centre_split": {
+    "note": "QE '-> PAW ...' lines read as Hartree; this reading is checked by 2*(xc+hartree lines) - 'one-center paw contrib.' (Ry) = consistency_check_ry; the split is meaningful only where that is ~0",
+    "consistency_check_ry": -5.411402440000007,
+    "qe_xc_ae_minus_ps": -15.346011690000001,
+    "qe_hartree_ae_minus_ps": 0.3958776799999981,
+    "baandi_one_center_xc_ha": -12.45845590989669,
+    "baandi_one_center_hartree_ha": 0.21458067155981908,
+    "d_xc": 2.8875557801033107,
+    "d_hartree": -0.18129700844017904,
+    "d_rest": -2.7056954789891297
+   }
+  },
+  {
+   "case": "paw-mgo-k444",
+   "input": "inputs/paw-mgo-k444.toml",
+   "input_sha256": "b5df46b3ed9d322e5de9765cca614931c2d629e217a32060809f6727aa17cfed",
+   "rc": 0,
+   "np": 8,
+   "converged": true,
+   "iterations": 52,
+   "qe_iterations": 22,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -91.65569805803216,
+   "e_qe_ha": -91.6562647149809,
+   "de_cell_ha": 0.0005666569487488005,
+   "de_per_atom_ha": 0.00028332847437440023,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.2870253682807866,
+   "ref_qe_ha": 0.287028082398376,
+   "dref_ha": -2.7141175893974356e-06,
+   "eig_max_abs_diff_raw_ha": 1.1075882853317509e-05,
+   "eig_max_abs_diff_aligned_all_ha": 8.361765263975585e-06,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 6.292936084673073e-06,
+   "eig_max_abs_diff_aligned_occupied_ha": 6.292936084673073e-06,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 256,
+   "nk_matched": 64,
+   "charge_error_e": -2.5579538487363607e-13,
+   "augmentation_charge_e": 3.8764772424401652,
+   "s_defect": 5.7731597280851594e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     27,
+     27,
+     27
+    ]
+   ],
+   "grids_qe": [
+    [
+     40,
+     40,
+     40
+    ],
+    [
+     27,
+     27,
+     27
+    ]
+   ],
+   "wall_s": 268.9,
+   "energies_paw": {
+    "bregman_remainder_ha": 5.795364188543317e-14,
+    "core_energy_ha": -184.05857943979998,
+    "double_counting_ha": -0.28925227955531585,
+    "input_double_counting_ha": -0.289252278941841,
+    "input_energy_ha": -12.268156715093031,
+    "max_frobenius_delta_rho": 1.8880482487066913e-06,
+    "one_center_hartree_ha": 0.21299677499733605,
+    "one_center_total_ha": -12.268156715706448,
+    "one_center_xc_ha": -12.481153490703784,
+    "total_with_core_energy_ha": -275.71427749783214
+   },
+   "uspp_paw": {
+    "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+    "lebedev_points": 302,
+    "metric_curvature_ha": [
+     1.4260657069099192,
+     0.6740358521696053
+    ],
+    "mixed_parameters": 72,
+    "mixing": "joint",
+    "one_center_functional": "pbe",
+    "paw_atoms": 2,
+    "verification_delta_rho": 4.5645831120490845e-07
+   },
+   "paw_history_len": 51,
+   "with_core_energy": {
+    "baandi_total_with_core_energy_ha": -275.71427749783214,
+    "qe_total_all_electron_energy_ha": -275.714844,
+    "difference_ha": 0.000566502167885119,
+    "sum_core_energy_ha": -184.05857943979998
+   },
+   "qe_printed_one_centre_lines": {
+    "total energy": -183.31252943,
+    "total all-electron energy": -551.429688,
+    "one-center paw contrib.": -24.53743683,
+    "-> PAW hartree energy AE": 87.56683922,
+    "-> PAW hartree energy PS": -87.17424461,
+    "-> PAW xc energy AE": -32.06821734,
+    "-> PAW xc energy PS": 16.72161931,
+    "-> total E_H with PAW": 49.77459945,
+    "-> total E_XC with PAW": -40.66411012
+   },
+   "one_centre_split": {
+    "note": "QE '-> PAW ...' lines read as Hartree; this reading is checked by 2*(xc+hartree lines) - 'one-center paw contrib.' (Ry) = consistency_check_ry; the split is meaningful only where that is ~0",
+    "consistency_check_ry": -5.370570009999984,
+    "qe_xc_ae_minus_ps": -15.346598029999996,
+    "qe_hartree_ae_minus_ps": 0.3925946100000033,
+    "baandi_one_center_xc_ha": -12.481153490703784,
+    "baandi_one_center_hartree_ha": 0.21299677499733605,
+    "d_xc": 2.8654445392962113,
+    "d_hartree": -0.17959783500266724,
+    "d_rest": -2.6852800473447953
+   }
+  }
+ ],
+ "fe_runs": [
+  {
+   "case": "paw-fe-gamma",
+   "input": "inputs/paw-fe-gamma.toml",
+   "input_sha256": "5c518b503b999c7b185bca357865d870f14b8cab5029423a6624e0033c84e55d",
+   "env": [],
+   "rc": 1,
+   "status": "rejected before SCF",
+   "error": [
+    "\u0000error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls",
+    "error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls"
+   ],
+   "qe_total_magnetization_bohr_mag": 4.0
+  },
+  {
+   "case": "paw-fe-k888",
+   "input": "inputs/paw-fe-k888.toml",
+   "input_sha256": "fc1868222ab0587ecb075b0b70e5226abb7c2532907d01f538c8577f90f8df24",
+   "env": [],
+   "rc": 1,
+   "status": "rejected before SCF",
+   "error": [
+    "\u0000error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls",
+    "error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls"
+   ],
+   "qe_total_magnetization_bohr_mag": 2.12
+  },
+  {
+   "case": "paw-fe-k888-lagged",
+   "input": "inputs/paw-fe-k888-lagged.toml",
+   "input_sha256": "fc1868222ab0587ecb075b0b70e5226abb7c2532907d01f538c8577f90f8df24",
+   "env": [
+    "BAANDI_PAW_MIX_MODE=lagged"
+   ],
+   "rc": 1,
+   "status": "rejected before SCF",
+   "error": [
+    "\u0000error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls",
+    "error: invalid configuration: scf: basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT; cannot safely prepare the requested calculation; correct the SCF controls"
+   ],
+   "qe_total_magnetization_bohr_mag": 2.12
+  }
+ ],
+ "a_b_runs_si_k444": [
+  {
+   "run": "paw-si-k444-np1",
+   "input": "inputs/paw-si-k444-np1.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [],
+   "np": 1,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.718401963875856,
+   "minus_np8_joint_302_ha": -1.4210854715202004e-14,
+   "relative": -3.0418109605269227e-16,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": null,
+   "wall_s": 159.57
+  },
+  {
+   "run": "paw-si-k444-np2",
+   "input": "inputs/paw-si-k444-np2.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [],
+   "np": 2,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.71840196387586,
+   "minus_np8_joint_302_ha": -2.1316282072803006e-14,
+   "relative": -4.562716440790383e-16,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": 2,
+   "wall_s": 145.24
+  },
+  {
+   "run": "paw-si-k444-np4",
+   "input": "inputs/paw-si-k444-np4.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [],
+   "np": 4,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.718401963875856,
+   "minus_np8_joint_302_ha": -1.4210854715202004e-14,
+   "relative": -3.0418109605269227e-16,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": 4,
+   "wall_s": 138.92
+  },
+  {
+   "run": "paw-si-k444-np4-nopools",
+   "input": "inputs/paw-si-k444-np4-nopools.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [
+    "BAANDI_REFSCF_K_POOLS=off"
+   ],
+   "np": 4,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.71840196387585,
+   "minus_np8_joint_302_ha": -7.105427357601002e-15,
+   "relative": -1.5209054802634614e-16,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": 1,
+   "wall_s": 139.13
+  },
+  {
+   "run": "paw-si-k444-pools4",
+   "input": "inputs/paw-si-k444-pools4.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [
+    "BAANDI_REFSCF_K_POOLS=on"
+   ],
+   "np": 4,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.718401963875856,
+   "minus_np8_joint_302_ha": -1.4210854715202004e-14,
+   "relative": -3.0418109605269227e-16,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": 4,
+   "wall_s": 139.53
+  },
+  {
+   "run": "paw-si-k444-lagged",
+   "input": "inputs/paw-si-k444-lagged.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [
+    "BAANDI_PAW_MIX_MODE=lagged"
+   ],
+   "np": 8,
+   "rc": 0,
+   "converged": true,
+   "iterations": 20,
+   "total_ha": -46.71840196387586,
+   "minus_np8_joint_302_ha": -2.1316282072803006e-14,
+   "relative": -4.562716440790383e-16,
+   "mixing": "lagged",
+   "lebedev_points": 302,
+   "k_pools": 8,
+   "wall_s": 139.05
+  },
+  {
+   "run": "paw-si-k444-defstop",
+   "input": "inputs/paw-si-k444-defstop.toml",
+   "input_sha256": "ce47aebd5a15a218351c48ade83280dced8e1eaa05c943ff0437b4deab0abd73",
+   "env": [],
+   "np": 8,
+   "rc": 0,
+   "converged": true,
+   "iterations": 22,
+   "total_ha": -46.718401963872026,
+   "minus_np8_joint_302_ha": 3.815614491031738e-12,
+   "relative": 8.167262429014786e-14,
+   "mixing": "joint",
+   "lebedev_points": 302,
+   "k_pools": 8,
+   "wall_s": 143.39
+  },
+  {
+   "run": "paw-si-k444-leb194",
+   "input": "inputs/paw-si-k444-leb194.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [
+    "BAANDI_PAW_LEBEDEV=194"
+   ],
+   "np": 8,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.71840196387365,
+   "minus_np8_joint_302_ha": 2.1884716261411086e-12,
+   "relative": 4.684388879211461e-14,
+   "mixing": "joint",
+   "lebedev_points": 194,
+   "k_pools": 8,
+   "wall_s": 92.11
+  },
+  {
+   "run": "paw-si-k444-leb110",
+   "input": "inputs/paw-si-k444-leb110.toml",
+   "input_sha256": "150dcfdb18102e3bfa95257333a27bdec3ad72a40391b29cb2c8cecfc813f828",
+   "env": [
+    "BAANDI_PAW_LEBEDEV=110"
+   ],
+   "np": 8,
+   "rc": 0,
+   "converged": true,
+   "iterations": 25,
+   "total_ha": -46.7184019637335,
+   "minus_np8_joint_302_ha": 1.4234302625482087e-10,
+   "relative": 3.046829948611792e-12,
+   "mixing": "joint",
+   "lebedev_points": 110,
+   "k_pools": 8,
+   "wall_s": 54.16
+  }
+ ]
+}

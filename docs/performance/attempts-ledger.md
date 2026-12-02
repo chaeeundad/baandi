@@ -5304,3 +5304,11 @@ the experimental bit-identity failure pass. Logs and the preserved checked
 source snapshot: `/scr/mino/rustdft/codex-c4-dd4b1b14-20261130/logs/full.log`
 and `checked-source.tar.gz`. That scratch source path was subsequently reused
 for the C3 integration gate; use the snapshot for C4 provenance.
+
+## K1-KSLAB-AB (2026-11-30): `K_KEPT_SLABS` default on rejected (dev08 A/B)
+
+Written by: claude-dev08 (Claude Code, dev08 runner). Records: [lanes/KSLAB](lanes/KSLAB/).
+
+| ID | Ticket / idea | Status | Measured effect (where) | Mechanism: why it worked or failed | Lesson | Source |
+|---|---|---|---|---|---|---|
+| K1 | K1 K_KEPT_SLABS default on (GK17/GF1 switch, eigensolver study candidate, PR #55) | rejected 2026-11-30 | dev08, main 231a434f mpi,mkl, MPI 8 on cores 0-7, one run per arm, 6 systems (B12, GeTe, IrI3, Au FD, Hg FD, si64 Gamma control): energy and density bit-identical in all; wall on/off 1.000-1.050 (0..+5%); peak RSS per rank +47-86% on the five k systems (si64 unchanged) | The kept slabs remove the kept-update FFT, but on dev08 (MKL FFT) that FFT is not a measurable share of wall; the slabs are pure memory cost. The Mac EIG-5 gain (GeTe engine 8.5 -> 7.7 s, pure build) does not carry over | Keep off; reopen only with a build or case where the kept-update both-way FFT is measured to dominate | lanes/KSLAB |

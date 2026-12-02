@@ -13,6 +13,7 @@ pub mod checkpoint;
 pub mod delivered;
 pub mod density;
 pub mod driver;
+pub mod dual_grid;
 pub mod electronic;
 mod electronic_map;
 pub mod hubbard;
@@ -36,6 +37,7 @@ pub mod runtime;
 pub mod stall;
 pub mod stepper;
 pub mod symmetry;
+pub mod uspp;
 
 use std::fmt;
 #[derive(Debug, Clone, PartialEq)]

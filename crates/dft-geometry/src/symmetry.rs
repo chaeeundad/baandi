@@ -624,55 +624,66 @@ fn equivalent(a: [f64; 3], b: [f64; 3]) -> bool {
         (d - d.round()).abs() <= 1e-12
     })
 }
+/// Precomputed reciprocal-space linear map `sign * R^{-T}` for an operation,
+/// executing the exact same floating-point operations as `reciprocal_action`
+/// without repeating the 3x3 matrix inversion on every k-point.
+#[derive(Clone, Copy)]
+struct ReciprocalAction {
+    rt_inv: Matrix3<f64>,
+    sign: f64,
+}
+impl ReciprocalAction {
+    fn from_op(op: &SymmetryOperation) -> Self {
+        let r = Matrix3::from_fn(|i, j| f64::from(op.rotation[i][j]));
+        let rt_inv = r
+            .try_inverse()
+            .expect("validated unimodular rotation")
+            .transpose();
+        let sign = if op.antiunitary { -1.0 } else { 1.0 };
+        Self { rt_inv, sign }
+    }
+    #[inline]
+    fn apply(&self, k: [f64; 3]) -> [f64; 3] {
+        let v = self.rt_inv * Vector3::from(k);
+        [self.sign * v[0], self.sign * v[1], self.sign * v[2]]
+    }
+}
+
 /// Hash index of mesh points modulo reciprocal lattice vectors (GT2): replaces
 /// the former all-pairs searches (N^2 |G| equivalence tests) by O(1) lookups.
-/// Buckets are the wrapped coordinates rounded to 1e-6; a lookup scans the 27
-/// neighbouring buckets and accepts with the same 1e-12 test as before, so the
-/// result does not depend on bucket boundaries.
+/// Buckets are the wrapped coordinates rounded to 1e-6; lookups probe only the
+/// axes near a half-bucket boundary (1 bucket in the common interior case, up
+/// to 27 on corners) and accept with the same 1e-12 test as before, so the
+/// result is bit-identical and does not depend on bucket boundaries.
 struct MeshIndex<'a> {
     points: &'a [KPoint],
-    buckets: std::collections::HashMap<[i64; 3], Vec<usize>>,
+    buckets: kpoints::FastKeyMap<[i64; 3], kpoints::IndexBucket>,
 }
-const MESH_KEY_SCALE: f64 = 1e6;
 impl<'a> MeshIndex<'a> {
-    fn key(k: [f64; 3]) -> [i64; 3] {
-        k.map(|x| ((x - x.floor()) * MESH_KEY_SCALE).round() as i64 % MESH_KEY_SCALE as i64)
-    }
     fn new(points: &'a [KPoint]) -> Self {
-        let mut buckets: std::collections::HashMap<[i64; 3], Vec<usize>> =
-            std::collections::HashMap::with_capacity(points.len());
+        let mut buckets: kpoints::FastKeyMap<[i64; 3], kpoints::IndexBucket> =
+            kpoints::FastKeyMap::with_capacity_and_hasher(points.len(), Default::default());
         for (i, p) in points.iter().enumerate() {
-            buckets.entry(Self::key(p.fractional)).or_default().push(i);
+            kpoints::IndexBucket::insert(&mut buckets, kpoints::bucket_key(p.fractional), i);
         }
         Self { points, buckets }
     }
     /// Smallest index of a mesh point equivalent to k, if any.
+    #[inline]
     fn find(&self, k: [f64; 3]) -> Option<usize> {
-        let base = Self::key(k);
-        let n = MESH_KEY_SCALE as i64;
         let mut best: Option<usize> = None;
-        for d0 in -1..=1 {
-            for d1 in -1..=1 {
-                for d2 in -1..=1 {
-                    let key = [
-                        (base[0] + d0).rem_euclid(n),
-                        (base[1] + d1).rem_euclid(n),
-                        (base[2] + d2).rem_euclid(n),
-                    ];
-                    for &j in self.buckets.get(&key).into_iter().flatten() {
-                        if equivalent(k, self.points[j].fractional) && best.is_none_or(|b| j < b) {
-                            best = Some(j);
-                        }
-                    }
-                }
+        kpoints::probe_buckets(&self.buckets, k, |j| {
+            if best.is_none_or(|b| j < b) && equivalent(k, self.points[j].fractional) {
+                best = Some(j);
             }
-        }
+        });
         best
     }
     fn preserved_by(&self, o: &SymmetryOperation) -> bool {
+        let action = ReciprocalAction::from_op(o);
         self.points
             .iter()
-            .all(|p| self.find(o.reciprocal_action(p.fractional)).is_some())
+            .all(|p| self.find(action.apply(p.fractional)).is_some())
     }
 }
 /// Uniform, duplicate-free full mesh and unitary unimodular identity-spin
@@ -713,6 +724,7 @@ fn orbits(
     index: &MeshIndex<'_>,
     group: &[SymmetryOperation],
 ) -> Result<(Vec<KPoint>, Vec<KOrbitEntry>), SymmetryError> {
+    let actions: Vec<ReciprocalAction> = group.iter().map(ReciprocalAction::from_op).collect();
     let mut points = Vec::new();
     let mut entries: Vec<Option<KOrbitEntry>> = vec![None; full.len()];
     let mut members: Vec<(usize, usize)> = Vec::with_capacity(group.len());
@@ -722,8 +734,8 @@ fn orbits(
         }
         let rep = points.len();
         members.clear();
-        for (op_id, op) in group.iter().enumerate() {
-            if let Some(j) = index.find(op.reciprocal_action(full[i].fractional))
+        for (op_id, action) in actions.iter().enumerate() {
+            if let Some(j) = index.find(action.apply(full[i].fractional))
                 && !members.iter().any(|&(m, _)| m == j)
             {
                 members.push((j, op_id));
@@ -740,7 +752,7 @@ fn orbits(
                     "overlapping orbits: operation set is not a group",
                 ));
             }
-            let transformed = group[op_id].reciprocal_action(full[i].fractional);
+            let transformed = actions[op_id].apply(full[i].fractional);
             entries[j] = Some(KOrbitEntry {
                 full_id: j,
                 representative_id: rep,
@@ -841,10 +853,14 @@ pub fn reduce_mesh_with(
         o.antiunitary = true;
         o
     };
-    let tr_preserves = !time_reversal || operations.iter().all(|o| index.preserved_by(&partner(o)));
-    if reduction == KReduction::Pointwise && preserving == operations.len() && tr_preserves {
-        return reduce_mesh(full, operations, time_reversal, false);
-    }
+    let applied_reduction = if reduction == KReduction::Pointwise
+        && preserving == operations.len()
+        && (!time_reversal || operations.iter().all(|o| index.preserved_by(&partner(o))))
+    {
+        KReduction::MeshSubgroup
+    } else {
+        reduction
+    };
     let mut group = operations.to_vec();
     if reduction == KReduction::Pointwise && time_reversal {
         group.extend(operations.iter().map(partner));
@@ -872,7 +888,7 @@ pub fn reduce_mesh_with(
         operations: group,
         entries,
         phase_convention: PHASE_CONVENTION,
-        reduction,
+        reduction: applied_reduction,
         mesh_preserving_operations: preserving,
     })
 }

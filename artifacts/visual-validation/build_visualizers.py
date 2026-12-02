@@ -16,6 +16,7 @@ from artifacts/visual-validation-template.html.
 import html
 import json
 import os
+import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "artifacts", "visual-validation")
@@ -473,9 +474,9 @@ def rpa_r3():
 # ------------------------------------------------------------------ HTML assembly
 EXTRA_CSS = (".bars{display:grid;gap:4px;margin:.5em 0}.bar{display:grid;grid-template-columns:minmax(90px,36%) 1fr minmax(70px,auto);gap:8px;"
              "align-items:center;font-size:.85rem}.bar>span:first-child{overflow-wrap:anywhere;color:var(--muted)}"
-             ".track{position:relative;height:18px;background:#0c1528;border-radius:4px}.fill{position:absolute;left:0;top:2px;"
+             ".track{position:relative;height:18px;background:#e5efed;border-radius:4px}.fill{position:absolute;left:0;top:2px;"
              "bottom:2px;border-radius:3px}.track b{position:absolute;left:4px;top:0;font-weight:500;font-size:.75rem;line-height:18px;"
-             "color:#eaf0fd;text-shadow:0 0 3px #000}.mark{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #ffcf8c}"
+             "color:#eaf0fd;text-shadow:0 0 3px #000}.mark{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #914510}"
              ".band{position:absolute;top:0;bottom:0;background:rgba(141,235,192,.22);border:1px solid rgba(141,235,192,.6)}.legend span{display:inline-block;"
              "margin-right:1em;font-size:.8rem}.legend i{display:inline-block;width:.8em;height:.8em;border-radius:2px;"
              "margin-right:.3em;vertical-align:-.05em}")
@@ -551,8 +552,64 @@ catch(e){note('status','Embedded report not loaded: '+e.message);}
 """
 
 
-def build_html(template, report):
-    t = template
+# Keep the report introductions in sync with the corresponding notebook cards.
+STUDY_IDS = {
+    "dftu-1-pr59": "dftu",
+    "solvation-fd-pr48": "solvfd",
+    "kweight-pr87": "kweight",
+    "crpa-srvo3-pr38": "crpa",
+    "prelax-precon-lbfgs": "relax",
+    "rpa-r2-dielectric": "rpa2",
+    "rpa-r3-energy": "rpa3",
+}
+
+
+def notebook_study(index, study_id):
+    card = re.search(r'<article class="entry" id="' + re.escape(study_id)
+                     + r'"[^>]*>(.*?)</article>', index, re.S)
+    if not card:
+        raise ValueError(f"Missing notebook study: {study_id}")
+    card = card[1]
+    question = re.search(r'<p class="question">(.*?)</p>', card, re.S)[1]
+    fields = dict(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", card, re.S))
+    badge = re.search(r'<span class="badge[^"]*">(.*?)</span>', card, re.S)[1]
+    evidence = re.search(r'<a href="([^"]+)" aria-label="View evidence:', card)[1]
+    return (badge, question, fields["Result"], fields["Conditions"], fields["Method"],
+            fields["What this does not show"], evidence)
+
+
+def notebook_context(study, links=(), label_id="study-question"):
+    label, question, result, conditions, method, limits, evidence = study
+    if evidence:
+        links = (*links, (evidence, "Source evidence"))
+    links_html = "".join(f'<a href="{html.escape(url, quote=True)}">{html.escape(name)}</a>'
+                         for url, name in links)
+    return f"""<section class="nb-context" id="published-study" aria-labelledby="{label_id}">
+<p class="nb-label">{label}</p>
+<h2 class="nb-question" id="{label_id}">{question}</h2>
+<p class="nb-result">{result}</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>{conditions}</dd></div>
+<div><dt>Method</dt><dd>{method}</dd></div>
+<div><dt>Limits</dt><dd>{limits}</dd></div></dl></details>
+<div class="nb-links">{links_html}</div>
+</section>"""
+
+
+def build_html(template, report, study, slug):
+    t = template.replace("</head>", '<link rel="stylesheet" href="../notebook-report.css">\n</head>', 1)
+    t = t.replace('href="./">← Verification notebook', 'href="../">← Verification notebook', 1)
+    t = t.replace('<details id="loader" open>', '<details id="loader">', 1)
+    # The card's evidence URL is relative to artifacts/index.html, not this page.
+    *fields, evidence = study
+    evidence = html.unescape(evidence)
+    if evidence == f"visual-validation/{slug}.json":
+        evidence = None  # already shown as the explicit JSON link below
+    elif not evidence.startswith(("https://", "http://")):
+        evidence = "../" + evidence
+    t = t.replace("<!-- Notebook study context -->", notebook_context(
+        (*fields, evidence),
+        (("#verdicts", "Inspect the gates"), (slug + ".json", "Open evidence JSON"))), 1)
     title = html.escape(report["title"])
     t = t.replace("<title>BAANDI visual validation template</title>", f"<title>{title}</title>", 1)
     t = t.replace("<!-- Template adapted from", "<!-- Written by: claude-subagent (for claude-main), 2026-11-30. Per-item copy of\n"
@@ -564,7 +621,7 @@ def build_html(template, report):
     t = t.replace("Offline shell based on the QM/MM visual review in PR #96. No calculation data are embedded.",
                   "Loading the embedded report.", 1)
     t = t.replace('<div class="grid">', EXTRA_HTML + '<div class="grid">', 1)
-    t = t.replace('<section class="panel"><h2>5 ·', VIEWS_HTML + '<section class="panel"><h2>5 ·', 1)
+    t = t.replace('<section class="panel" id="provenance-section">', VIEWS_HTML + '<section class="panel" id="provenance-section">', 1)
     t = t.replace("No results are bundled with this template.", "This page embeds one report; it is rendered by JavaScript.", 1)
     payload = json.dumps(report, indent=1, ensure_ascii=False).replace("<", "\\u003c")
     t = t.replace("<script>\n'use strict';", f'<script type="application/json" id="embedded-report">\n{payload}\n</script>\n'
@@ -581,7 +638,10 @@ def build_html(template, report):
 def main():
     with open(TEMPLATE) as fh:
         template = fh.read()
+    with open(os.path.join(ROOT, "artifacts", "index.html")) as fh:
+        notebook = fh.read()
     items = [dftu(), solvation(), kweights(), crpa(), prelax(), rpa_r2(), rpa_r3()]
+    studies = {slug: notebook_study(notebook, study_id) for slug, study_id in STUDY_IDS.items()}
     entries = []
     for it in items:
         slug = it.pop("slug")
@@ -591,22 +651,24 @@ def main():
             json.dump(report, fh, indent=1, ensure_ascii=False)
             fh.write("\n")
         with open(os.path.join(OUT, slug + ".html"), "w") as fh:
-            fh.write(build_html(template, report))
+            fh.write(build_html(template, report, studies[slug], slug))
         entries.append((slug, report))
     lis = "\n".join(
         f'<li><a href="{s}.html">{html.escape(r["title"])}</a> · <a href="{s}.json">JSON</a><br><small>{html.escape(r["scope"][:220])}'
         f'{"..." if len(r["scope"]) > 220 else ""}</small></li>' for s, r in entries)
     index = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>BAANDI visual validations</title>
+<meta name="color-scheme" content="light"><title>BAANDI visual validations</title>
 <!-- Written by: claude-subagent (for claude-main), 2026-11-30. Generated by build_visualizers.py. -->
-<style>:root{{font:16px/1.5 system-ui;color:#eaf0fd;background:#0a1020}}body{{margin:0}}main{{max-width:960px;margin:auto;padding:clamp(18px,4vw,48px)}}
-a{{color:#78dbec}}li{{margin:.8em 0}}small{{color:#aab8d0}}.eyebrow{{color:#78dbec;letter-spacing:.13em;font-size:.75rem;font-weight:650}}</style></head>
-<body><main><div class="eyebrow">BAANDI / VERIFICATION</div><h1>Visual validations</h1>
+<link rel="stylesheet" href="../notebook-report.css">
+<style>:root{{font:16px/1.6 system-ui;color:#102c38;background:#f4f9f8}}body{{margin:0}}main{{max-width:1050px;margin:auto;padding:clamp(16px,4vw,44px)}}
+a{{color:#075d54;text-underline-offset:.2em}}small{{color:#415965}}h1{{font:500 clamp(2rem,5vw,3.5rem)/1.1 Georgia,serif;margin:.25em 0}}</style></head>
+<body><main><div class="nb-context"><a href="../">← Verification notebook</a>
+<p class="nb-label">Evidence collection</p><h1>Visual validations</h1>
 <p>One page per development item, built from <code>artifacts/visual-validation-template.html</code> (contract
 <code>baandi-visual-validation-1</code>) with the item's report embedded. Numbers come only from recorded evidence; each row links its source.
-Rows without a pre-registered tolerance are marked N/A.</p>
-<ul>
+Rows without a pre-registered tolerance are marked N/A.</p></div>
+<ul class="nb-index-list">
 {lis}
 </ul></main></body></html>
 """

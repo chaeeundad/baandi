@@ -148,3 +148,91 @@ as a corrupt file (`UpfError::CorruptAugmentation`). From S2 on the engine
 uses `q_ij = int Q_ij^0(r) dr` computed from the file's Q(r) consistently
 (overlap S, augmentation charge and D_ij), never the stored `PP_Q`, so the
 file's inconsistency does not enter results.
+
+## S2a amendment (2026-12-01, USPP-S2 slice S2a, branch `orch/uspp-s2a`)
+
+Dual smooth/dense grids for every class, following owner decision 1.
+`dft-basis`: `PlaneWaveBasis::density_basis_with_cutoff` (beside the unchanged
+`density_basis`), `DualGridSpec` (smooth `4 * ecutwfc` / dense `ecutrho`
+roles; aliased single grid at 4x), `GridTransfer` (embedding and restriction
+as pure Fourier copies on the smooth sphere; exact adjoint) and
+`SmoothDenseGMap` (deterministic pairing for one equal-block all-to-all).
+Engine: `ScfOptions::density_cutoff_hartree` / `smooth_grid_override`;
+`refscf::dual_grid::DualGrid` restricts the local potential once per map and
+prolongs the band density once per map on the reference k drivers (`k_driver`
+/ `k_map`, `electronic` / `electronic_map`, pools included); the `DensityPlan`
+is built at the dense cutoff with the smooth flags on the 4x sphere. Gamma runs
+with a dual grid take the complex k path (decision 3; the real-Gamma start
+rejects a dual grid by name). Without the key, or at exactly 4x, no new code
+runs. CLI: `[basis] ecutrho_ry`, `[basis] smooth_fft_grid`, the
+`PF_ECUTRHO_BELOW_AUGMENTED` validate finding for USPP/PAW below 8x, and named
+rejections of the combinations listed in `docs/cli.md` ("Density cutoff and
+dual grids"). Measured numbers: `tickets/USPP-S2.md` (S2a status).
+
+## S2b status note (2026-12-01, USPP-S2 slice S2b, branch `orch/uspp-s2b`)
+
+Implemented and tested on synthetic data, with the [dev08 gate for PR #123](https://github.com/chaeeundad/baandi/pull/123#issuecomment-7301973171)
+recorded separately (no SCF wiring; that is S2c):
+
+- `dft_physics::uspp` (new, isolated): `OverlapOperator` (`S = I + P Q P^H`
+  on owned rows, projector rows from the shared NC table, `s_diag`, runtime
+  certificate `lambda_min(S) = min(1, lambda_min(I + W^H Q W))` from the
+  replicated projector Gram matrix, fail-closed
+  `UsppError::NonPositiveOverlap` at `lambda_min(S) <= 1e-8`);
+  `DistributedGeneralizedComplexHamiltonian` (`apply_h_and_s_block` with one
+  shared `P^H X` GEMM and reduction, `apply_s_block`, mutable full-symmetric
+  per-atom `D_ij` with refreshed diagonal; S2b uses the bare `D^0`);
+  `UsppSpeciesTables` (`q_ij = int Q_ij^{L=0}(r) dr` from the file's Q(r) per
+  the S1 note, never `PP_Q`; channel expansion identical to
+  `NonlocalOperator::new`).
+- `dft_solvers::ref_davidson_generalized` (new sibling; `ref_davidson.rs` and
+  `ref_davidson_complex.rs` unchanged): trait
+  `DistributedGeneralizedComplexOperator`, S-metric Rayleigh-Ritz via the
+  Cholesky of `S_r = V^H (S V)`, residual `H x - theta S x`, preconditioner at
+  `h_diag - theta s_diag`, S-metric ideal-reset guard, repair with
+  `C = (S Q)^H X` and S-metric DGKS/MGS, returned `sx`, residual norms and
+  `max |X^H S X - I|`.
+- Convergence keeps the reference Ritz-change rule of the NC solvers (not a
+  residual threshold), which is what makes the `S = I` case bit-identical to
+  `ref_davidson_complex::solve`; residual norms are reported for
+  certification. A residual-based stop, if wanted, is an S2c decision.
+- Not in S2b: augmentation tables, `becsum`, `D^eff` update, SCF/CLI wiring,
+  Lean `L1`/`L2` files (optional in the slice; left to S2c).
+
+## S2c amendment (2026-12-01, USPP-S2 slice S2c, branch `orch/uspp-s2c`)
+
+First working ultrasoft SCF, synthetic evidence only (dev08 real-file and QE
+7.6 gates pending):
+
+- `dft_physics::uspp::augmentation`: `AugmentationTables` (`Q_ab^I(G) =
+  e^{-iG.tau}/Omega sum_LM (-i)^L G(lm,l'm';LM) Y_LM(G^) Q_ij^L(|G|)` on the
+  rank's dense-sphere G list, one structure-factor-free table per species and
+  channel pair plus one phase per atom; exact radial transform per distinct
+  |G|), `n_aug(G)`, the Parseval-dual integrals `int V Q_ab` of `D^eff`, and
+  `accumulate_becsum` (fixed band order, exactly symmetric).
+  `OverlapOperator::projections` and `ensure_capacity` on the S2b operators.
+- `dft_engine::refscf::uspp` (opt-in, `KStartState::uspp`): built in
+  `refstart::finish_kpoints` beside the NC operators (same projector table,
+  same owned rows); per map `D^eff = D^0 + Omega sum_G Re(conj V_eff(G)
+  Q(G))` from the dense input potential (ascending-rank tree sum), the
+  generalized Davidson on the restricted smooth potential, `becsum` per k
+  summed in global k order (pools: allgathered records), `n_aug` added to the
+  prolonged soft density on the dense grid. Energy ledger unchanged: total
+  density in `local`/`hartree`/`xc`/double counting, bare `sum D^0 rho` as
+  `nonlocal`, generalized eigenvalues in the band sum (Lean L3).
+- Hooks: `k_map` and `electronic_map` (fixed and Fermi-Dirac, unpolarized),
+  kept H X disabled (`disabled: uspp_paw`), Gamma kept on the complex k path
+  by `k_driver` and the CLI (`gamma_real` off; the real-Gamma driver rejects
+  USPP by name), named rejections of symmetry, spin, seeds, checkpoints,
+  grand canonical, RMM, strict, DFT+U, solvation, embedding, mixed basis,
+  NSCF; derivative ledger rows `uspp_overlap` and `uspp_augmentation`
+  (`force_available = stress_available = false`); `PseudoIdentity` hashes the
+  class and every `Q_ij^L(r)`, `ModelDescription` the density cutoff and smooth
+  grid override.
+- CLI: ultrasoft UPFs are read by the augmented reader for SCF (NC files keep
+  the NC reader), `Config::validate_uspp_scope`, additive `results.json`
+  `uspp` record (`docs/cli.md`, "Ultrasoft SCF").
+- Not added: the `BAANDI_USPP_SINGLE_GRID` switch of the S2a scope; the
+  equivalent oracle is `smooth_fft_grid` = the dense grid (tested,
+  `|dE| <= 8e-14 Ha`).
+- Lean `formal/BaandiMath/BaandiMath/UsppPaw.lean` (L1-L3) written, not built.

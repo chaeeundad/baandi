@@ -1,0 +1,64 @@
+[
+  {
+    "author": "Codex",
+    "source_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
+    "case": "paddle-40-80",
+    "cpu": 48,
+    "commands": [
+      {
+        "command": [
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/baandi",
+          "validate",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/inputs/paddle-40-80.toml"
+        ],
+        "exit_code": 0,
+        "elapsed_seconds": 0.14287662506103516
+      },
+      {
+        "command": [
+          "taskset",
+          "-c",
+          "48",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/baandi",
+          "run",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/inputs/paddle-40-80.toml",
+          "--output-dir",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/results/paddle-40-80"
+        ],
+        "exit_code": 3,
+        "elapsed_seconds": 3683.9988136291504
+      }
+    ]
+  },
+  {
+    "author": "Codex",
+    "source_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
+    "case": "paddle-80-0",
+    "cpu": 49,
+    "commands": [
+      {
+        "command": [
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/baandi",
+          "validate",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/inputs/paddle-80-0.toml"
+        ],
+        "exit_code": 0,
+        "elapsed_seconds": 0.3279914855957031
+      },
+      {
+        "command": [
+          "taskset",
+          "-c",
+          "49",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/baandi",
+          "run",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/inputs/paddle-80-0.toml",
+          "--output-dir",
+          "/home/work/test/baandi-pwao-audit-45f5b1b6/results/paddle-80-0"
+        ],
+        "exit_code": 0,
+        "elapsed_seconds": 214.47101259231567
+      }
+    ]
+  }
+]

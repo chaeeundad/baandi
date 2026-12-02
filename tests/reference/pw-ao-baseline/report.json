@@ -1,0 +1,63 @@
+{
+  "task_id": "PWAO-S0",
+  "status": "DONE",
+  "changed_files": [
+    "tests/reference/pw-ao-baseline/",
+    "tickets/PWAO-S0.md",
+    "docs/roadmap/pw-ao-completion.md",
+    "artifacts/visual-validation/pw-ao-baseline.html",
+    "artifacts/visual-validation/pw-ao-baseline.json",
+    "artifacts/agents.json",
+    "artifacts/sessions.json",
+    "artifacts/tests.json",
+    "artifacts/task_titles.json"
+  ],
+  "design_choices": [
+    "Author: Codex (OpenAI Codex, implementer/reviewer)",
+    "Fail closed on missing provenance, unmatched conditions and failed accuracy gates.",
+    "Preserve all engine feature guards and Gemini implementation attribution."
+  ],
+  "commands": [
+    {
+      "command": "python3 -m unittest discover -s tests/reference/pw-ao-baseline -p 'test_*.py'",
+      "exit_code": 0
+    },
+    {
+      "command": "scripts/check.sh fast (initial sandbox attempt: scratch/ps permission denied)",
+      "exit_code": 1
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CARGO_NET_OFFLINE=true bash scripts/check.sh fast (outside sandbox)",
+      "exit_code": 0
+    },
+    {
+      "command": "dev08: cargo test --release -p dft-physics --lib mixed_basis::tests -- --include-ignored --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "dev08: cargo test --release --workspace --features dft-cli/mpi,dft-cli/mkl --test mixed_basis_scf --test mixed_basis_cli -- --include-ignored --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "HTMLParser: unique IDs and required report controls",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "14 Python tests passed.",
+    "Local fast gate: 726 passed, 0 failed, 178 ignored; 98 binaries; gate wall 564 s (not a performance benchmark).",
+    "dev08: 4 physics + 7 engine + 6 CLI tests passed; chain exit 0."
+  ],
+  "reference_comparison": "No new material or QE reference comparison. Existing-path dev08 tests at b11a6793384925f2b8ba4311488cb2262ff618b7.",
+  "limitations": [
+    "Full #103 expansion remains open: spin/Hubbard/stress were not implemented in S0.",
+    "No measured material wall ratio or independently qualified cutoff reference supplied.",
+    "Declared conditions and clocks require runner audit.",
+    "HTML structural checks passed; browser rendering was not tested.",
+    "Local check used fast tier, not full workspace.",
+    "Raw dev08 logs retain original whitespace.",
+    "Dashboard JSON files are included in git; no separate external dataset service was updated."
+  ],
+  "open_questions": [],
+  "commit": "Containing commit on codex/pwao-baseline; exact SHA recorded in PR and issue #103."
+}

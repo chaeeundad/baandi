@@ -66,6 +66,12 @@ OWNED_FILES:
 - docs/cli.md (`ecutrho_ry`, `smooth_fft_grid`)
 - docs/decisions/0067-uspp-paw.md (S2 amendment)
 - tickets/USPP-S2.md
+- crates/dft-engine/src/refscf/dual_grid.rs (new, S2a: dual-grid field transfer shared by NC and USPP)
+- crates/dft-engine/tests/dual_grid_scf.rs (new, S2a)
+- crates/dft-engine/src/model/options.rs (S2a: density cutoff options and named rejections)
+- crates/dft-cli/src/schema.rs, docs/reference/input-keys.md, docs/reference/input-schema.json (S2a: new keys, regenerated)
+- crates/dft-cli/src/checkpoint_io.rs (S2a: named checkpoint rejection and wire defaults only)
+- docs/architecture/agent-preflight.md (S2a: PF_ECUTRHO_BELOW_AUGMENTED row)
 
 CONTRACTS:
 - Pure-NC paths (`uspp_paw == None` and `ecutrho == 4 * ecutwfc`) execute untouched NC operators/solvers and produce bit-identical energies, forces, stresses, and JSON schemas.
@@ -92,3 +98,66 @@ ESTIMATE: 10 to 14 implementer days plus 1 to 2 days `dev08` QE 7.6 & full gate 
 RULES:
 - Do not read QE source; QE 7.6 runs only as a black-box oracle on `dev08`.
 - Never commit UPF files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).
+
+## S2a status (2026-12-01, branch `orch/uspp-s2a`, claude-subagent)
+
+Scope items 1 and 5 (dual grids, CLI keys) plus the NC wiring of item 4
+(`ScfOptions::density_cutoff_hartree` / `smooth_grid_override`, dense
+`DensityPlan`). USPP/PAW SCF stays rejected until S2c. Mac-local evidence
+(debug-optimized test profile; dev08 gates pending):
+
+| Gate | Result |
+| --- | --- |
+| GridTransfer round trip on B_s (dft-basis, 3 cells x 4/6/8x) | bit-exact |
+| Adjoint, real-space quadrature form, naive DFT | max 5.8e-17 relative (gate 1e-14) |
+| SmoothDenseGMap np 1/2/3 vs serial (blocked vs strided layouts) | bit-identical |
+| Engine DualGrid through the distributed FFT, np 2/3 vs serial | bit-identical (restrict, prolong, round trip) |
+| Engine DualGrid adjoint / charge / round trip (skewed cell) | 1.2e-15 / 6.2e-16 / 7.7e-16 |
+| NC k path: explicit ecutrho = 4x vs absent (skewed, elongated) | bit-identical energies, density, eigenpairs |
+| NC 8x dual vs 4x (synthetic NLCC fixture, ecutwfc 3 Ry) | dE = -4.19e-6 Ha (skewed), +4.81e-6 Ha (elongated); converged, verification passed |
+| Threads 1 vs 2 (8x dual) | bit-identical |
+| Simulated P = 2 vs P = 1 (8x dual) | 2.4e-15 Ha |
+| Electronic driver FD / fixed spin: 4x explicit vs absent | bit-identical; 8x dF = 1.6e-7 / 7.7e-8 Ha; pooled P = 2 within 2.2e-15 Ha |
+| `validate` PF_ECUTRHO_BELOW_AUGMENTED (USPP header fixture) | at absent and 6x, not at 8x/12x |
+
+Not run on the Mac (owner instruction 2026-12-01: light compiling only):
+`scripts/check.sh full`, workspace tests, real Si, MPI builds; see the S2a
+report for the dev08 list.
+
+STATUS (slices):
+
+| Slice | Scope items | Branch / PR | State (2026-12-01) |
+| --- | --- | --- | --- |
+| S2a | 1 (dual grids, `GridTransfer`) | PR #120 | merged |
+| S2b | 2 (operator part: `OverlapOperator`, `DistributedGeneralizedComplexHamiltonian`, species q/D^0 tables), 3 (`ref_davidson_generalized`) | PR #123 | implemented; Mac targeted tests and dev08 gate passed at `f14f197e`; no SCF wiring |
+| S2c | 2 (augmentation, `becsum`, `D^eff`), 4-7 | - | not started |
+| S2a | 1 (dual grids, `GridTransfer`) | PR #120 | open |
+| S2b | 2 (operator part: `OverlapOperator`, `DistributedGeneralizedComplexHamiltonian`, species q/D^0 tables), 3 (`ref_davidson_generalized`) | `orch/uspp-s2b` | implemented, synthetic gates pass on Mac (targeted tests); dev08 gate pending |
+| S2c | 2 (augmentation, `becsum`, `D^eff`), 4-6 | `orch/uspp-s2c` | implemented; synthetic gates on H200 (see S2c status); dev08 real-file / QE 7.6 / Lean build pending (item 7) |
+
+## S2c status (2026-12-01, branch `orch/uspp-s2c`, claude-subagent)
+
+Built and tested on the H200 server only (synthetic USPP datasets written by
+the tests; no UPF file committed). Numbers from `crates/dft-physics/tests/uspp.rs`
+(`augmentation::*`), `crates/dft-engine/tests/uspp_scf.rs`,
+`crates/dft-cli/tests/uspp_cli.rs` and real `mpirun` runs of the `--features
+mpi` CLI:
+
+| Gate | Result |
+| --- | --- |
+| `Omega Q_ab(0) = q_ab` (overlap q from Q(r)) | 1.2e-15 |
+| `Q_ab(G)` vs direct real-space quadrature (no Gaunt/Bessel) | 9.7e-12 abs / 8.1e-4 max (1.2e-8 rel, quadrature-limited) |
+| `int V n_aug = sum rho (D^eff - D^0)`; `n_aug(-G) = conj n_aug(G)` | 1.0e-15; 6e-19 |
+| Orbital FD of the augmented model functional vs `H_eff` (cubic/skewed, Gamma/k) | <= 5.4e-10 rel, h^2 ratio 3.99-4.01 |
+| Q = 0 USPP vs NC SCF (k list, 1e-12 Ry stop) | dE = 2.4e-13 Ha skewed, 1.4e-13 Ha slab (gate 1e-12). End-of-SCF occupied eigenvalues differ 1.47e-8 / 7.8e-8 Ha: different SCF paths (kept H X on for NC, off for USPP), eigenvalues first order in the residual density error; no gate (owner decision A, 2026-12-01) |
+| Q = 0 equal potential (converged NC density; NC operator vs USPP(Q=0) generalized operator, same potential and start) | occupied eigenvalues and eigenvectors bitwise identical; occupied-subspace projection defect <= 3.9e-15 (gate 1e-12) |
+| SCF fcc / skewed / slab, Gamma (complex k path) and k list, 8x dual grid | converged, verification passed; charge error <= 8.0e-15 e; `max|X^H S X - I|` <= 2.9e-15; `|E_bf - E|` <= 7.1e-15 Ha; `|E_HF - E|` <= 5.1e-10 Ha |
+| Dual grid vs single dense grid (`smooth_fft_grid` = dense) | 8.0e-14 / 1.8e-15 Ha |
+| Fermi-Dirac (electronic driver), fcc / skewed k list | converged, verified; charge error 9.9e-14 / 2.5e-13 e; S-defect <= 2.6e-15 |
+| Simulated ranks 2/3, k pools 2 vs serial | <= 1.2e-15 rel; threads 1 vs 2 bitwise |
+| Real `mpirun` np 1/2/3/4 (G distribution) and np 2/3 with `BAANDI_REFSCF_K_POOLS=on` (CLI, 3 k points, 8x) | <= 6.0e-16 rel energy, <= 5e-15 Ha eigenvalues, S-defect <= 5.4e-15 |
+| Named rejections (engine and CLI) | symmetry auto, spin, forces/stress (ledger rows), DOS, real-Gamma driver, strict, GC, RMM |
+
+Pending on dev08: `scripts/check.sh full` (also run on H200, see the report),
+NC identity against the gen89 bits, MKL build, real GBRV/PSlibrary USPP files
+and the QE 7.6 comparison of item 7, and the Lean build of `UsppPaw.lean`.

@@ -122,7 +122,7 @@ Más información en [primeros pasos](docs/getting-started.md), [CLI](docs/cli.m
 <a id="what-baandi-can-do-today"></a>
 ## Lo que BAANDI puede hacer hoy
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base c8861bb1; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-01 a partir del commit base e2af6cfe; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feature-status.json` (esta sección la genera `scripts/make_readme_figures.py`).
 
@@ -185,7 +185,7 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 |---|---|---|
 | Física | DFT+U, meta-GGA, funcionales híbridos | La hoja de ruta y los oráculos de validación están en docs/research/xc-and-manybody-roadmap.md. |
 | Método | Exploración del paisaje de estados electrónicos: varias soluciones autoconsistentes, comparación de estados, seguimiento de ramas | Diseño en docs/roadmap/esle.md; empieza cuando la base esté completa. |
-| Método | Entornos externos y acoplamiento multiescala | La solvatación implícita, el DFT a potencial fijo, el QM/MM electrostático periódico, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo están en main (véase arriba). El acoplamiento MD con solvente explícito y los campos externos más allá de ellos siguen siendo [líneas de diseño](docs/architecture/scientific-coupling.md). |
+| Método | Entornos externos y acoplamiento multiescala | La solvatación implícita, el DFT a potencial fijo, el QM/MM electrostático periódico, el acoplamiento en rejilla 3D DFT-CES(2) y el QM/MLIP sustractivo están en main (véase arriba). El controlador nativo DFT-CES/CES2 acopla DFT con MD clásica de solvente explícito mediante LAMMPS en serie. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | Velocidad | Backends GPU | La GPU sigue siendo un tema de diseño sin implementación. |
 | Física | Dinámica molecular y fonones | Planificado; aún no disponible. |
 
@@ -195,7 +195,7 @@ Estado a 2026-11-30, escrito para quienes ejecutan cálculos. Fuente: `docs/feat
 
 ## Resultados de validación
 
-> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-11-30 a partir del commit base 7225f1f3; si los números o la redacción difieren, el README.md en inglés es la referencia.
+> Esta sección es una copia traducida de la sección en inglés generada automáticamente en [README.md](README.md) (generada por `scripts/make_readme_figures.py`), hecha el 2026-12-01 a partir del commit base e2af6cfe; si los números o la redacción difieren, el README.md en inglés es la referencia.
 
 Generado por `scripts/make_readme_figures.py` a partir de la evidencia almacenada en `tests/reference` y del informe colineal enlazado (no editar a mano). Referencia: Quantum ESPRESSO 7.6 ejecutado en un servidor remoto (véase el [registro de validación](docs/validation.md)). La tabla de QE almacenada y el barrido de corte los produjo el driver heredado histórico, no el driver de referencia actual. La comparación con QE de abajo cubre una celda (Si diamante) y un pseudopotencial de procedencia no verificada; no es una afirmación sobre la precisión general para materiales.
 
@@ -611,7 +611,8 @@ BAANDI también se está construyendo para que lo manejen agentes, lo cual es un
 ### Solvatación y acoplamiento multiescala
 
 - **Disponible:** Solvatación implícita, GC-DFT a potencial fijo, QM/MM electrostático, acoplamiento DFT-CES y QM/MLIP sustractivo, cada uno dentro de sus límites documentados.
-- **Todavía no disponible:** Acoplamiento MD con solvente explícito y exploración sistemática de estados electrónicos. [ESLE](docs/roadmap/esle.md).
+- **Disponible (experimental):** `baandi ces input.toml` ejecuta DFT-CES/CES2 con LAMMPS en serie. El muestreo y el balance de energía se verificaron con LAMMPS en serie real; el piloto de MgO no reproduce el artículo. [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **Pendiente de implementar o validar:** ASE, LAMMPS con múltiples procesos, sesiones persistentes con todo el intercambio de rejillas en memoria y reproducción del artículo de JACS Au. [#121](https://github.com/chaeeundad/baandi/issues/121). La exploración sistemática de estados electrónicos tampoco está disponible. [ESLE](docs/roadmap/esle.md).
 
 ### Entorno de ejecución y herramientas para agentes
 

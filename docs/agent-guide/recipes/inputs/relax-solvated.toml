@@ -1,0 +1,26 @@
+# Relax a structure file (POSCAR) in implicit water (VASPsol-type continuum).
+[task]
+type = "relax"
+
+[structure]
+file = "h2o-box.vasp"  # POSCAR/CONTCAR or extended XYZ, relative to this input
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4    # water at room temperature
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 100

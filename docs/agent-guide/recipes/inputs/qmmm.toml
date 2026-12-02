@@ -1,0 +1,32 @@
+# Electrostatic QM/MM: DFT region in the field of classical point/Gaussian charges.
+[structure]
+name = "H2O with three MM charges"
+lattice_unit = "bohr"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "fractional"
+atoms = """
+O 0.35 0.50 0.50
+H 0.44 0.62 0.50
+H 0.44 0.38 0.50
+"""
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[embedding]
+mm_charges = [
+  { charge_e = -0.834, cartesian_bohr = [9.0, 6.0, 6.0], sigma_bohr = 0.5 },
+  { charge_e = 0.417, cartesian_bohr = [9.9, 7.1, 6.0], sigma_bohr = 0.0 },
+  { charge_e = 0.417, cartesian_bohr = [9.9, 4.9, 6.0], sigma_bohr = 0.0 },
+]
+
+[output]
+forces = true

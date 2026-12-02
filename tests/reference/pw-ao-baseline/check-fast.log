@@ -1,0 +1,15 @@
+  base b11a67933849; 18 changed paths
+    baandi-mcp: direct dependent of dft-engine
+    baandi-py: direct dependent of dft-engine
+    dft-cli: reads tests/reference/pw-ao-baseline/README.md (crates/dft-cli/src/dielectric.rs)
+    dft-engine: reads tests/reference/pw-ao-baseline/analyze.py (crates/dft-engine/tests/generalized_gram_stage0.rs)
+LOAD 3.6 3.8 3.7 on 12 cpus; 0 cargo/rustc processes running; tier fast: -p baandi-mcp -p baandi-py -p dft-cli -p dft-engine
+PASS build
+PASS test
+  98 binaries, 726 passed, 0 failed, 178 ignored, 246 s wall with 4 jobs; slowest: dft-engine test gc_dft_scf 245 s, dft-engine test solvation_scf 182 s, dft-cli test spin 19 s
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 30 s
+WALL 564 s (fast)

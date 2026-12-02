@@ -91,29 +91,159 @@ pub fn monkhorst_pack(grid: [usize; 3], shift: [f64; 3]) -> Result<Vec<KPoint>, 
     Ok(points)
 }
 
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// Fast deterministic non-cryptographic hasher for integer k-point bucket keys.
+#[derive(Default)]
+pub(crate) struct FastKeyHasher(u64);
+impl Hasher for FastKeyHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ u64::from(b)).wrapping_mul(0x517cc1b727220a95);
+        }
+    }
+    #[inline]
+    fn write_i64(&mut self, i: i64) {
+        self.0 = (self.0.rotate_left(5) ^ (i as u64)).wrapping_mul(0x517cc1b727220a95);
+    }
+}
+
+pub(crate) type FastKeyMap<K, V> = HashMap<K, V, BuildHasherDefault<FastKeyHasher>>;
+
+/// Compact bucket storage avoiding per-point heap allocations in spatial k-point indices.
+pub(crate) enum IndexBucket {
+    One(usize),
+    Many(Vec<usize>),
+}
+impl IndexBucket {
+    #[inline]
+    pub(crate) fn insert(map: &mut FastKeyMap<[i64; 3], Self>, key: [i64; 3], idx: usize) {
+        match map.get_mut(&key) {
+            None => {
+                map.insert(key, Self::One(idx));
+            }
+            Some(Self::One(first)) => {
+                let first = *first;
+                *map.get_mut(&key).unwrap() = Self::Many(vec![first, idx]);
+            }
+            Some(Self::Many(list)) => list.push(idx),
+        }
+    }
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[usize] {
+        match self {
+            Self::One(i) => std::slice::from_ref(i),
+            Self::Many(v) => v.as_slice(),
+        }
+    }
+}
+
+pub(crate) const K_BUCKET_SCALE: f64 = 1e6;
+pub(crate) const K_BUCKET_MOD: i64 = 1_000_000;
+// Equivalence tolerance is 1e-12, i.e. 1e-6 bucket widths. Coordinates within
+// 1e-12 mod 1 can only land in adjacent buckets near a half-integer in scaled
+// units; 0.49 leaves a >10,000x safety margin while keeping >99% of lookups to
+// a single bucket probe per axis.
+const K_BUCKET_BOUNDARY_GUARD: f64 = 0.49;
+
+#[inline]
+pub(crate) fn axis_bucket(x: f64) -> (i64, bool) {
+    let scaled = (x - x.floor()) * K_BUCKET_SCALE;
+    let rounded = scaled.round();
+    let idx = (rounded as i64).rem_euclid(K_BUCKET_MOD);
+    let near_boundary = (scaled - rounded).abs() > K_BUCKET_BOUNDARY_GUARD;
+    (idx, near_boundary)
+}
+
+#[inline]
+pub(crate) fn bucket_key(k: [f64; 3]) -> [i64; 3] {
+    [
+        axis_bucket(k[0]).0,
+        axis_bucket(k[1]).0,
+        axis_bucket(k[2]).0,
+    ]
+}
+
+#[inline]
+pub(crate) fn probe_buckets(
+    buckets: &FastKeyMap<[i64; 3], IndexBucket>,
+    k: [f64; 3],
+    mut visit: impl FnMut(usize),
+) {
+    let (b0, n0) = axis_bucket(k[0]);
+    let (b1, n1) = axis_bucket(k[1]);
+    let (b2, n2) = axis_bucket(k[2]);
+    if !n0 && !n1 && !n2 {
+        if let Some(bucket) = buckets.get(&[b0, b1, b2]) {
+            for &j in bucket.as_slice() {
+                visit(j);
+            }
+        }
+        return;
+    }
+    let r0 = if n0 { -1..=1 } else { 0..=0 };
+    let r1 = if n1 { -1..=1 } else { 0..=0 };
+    let r2 = if n2 { -1..=1 } else { 0..=0 };
+    for d0 in r0 {
+        let k0 = (b0 + d0).rem_euclid(K_BUCKET_MOD);
+        for d1 in r1.clone() {
+            let k1 = (b1 + d1).rem_euclid(K_BUCKET_MOD);
+            for d2 in r2.clone() {
+                let key = [k0, k1, (b2 + d2).rem_euclid(K_BUCKET_MOD)];
+                if let Some(bucket) = buckets.get(&key) {
+                    for &j in bucket.as_slice() {
+                        visit(j);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Merge only equivalent k and -k modulo reciprocal integers, summing weights.
 /// Keeps the first representative. Also accepts an already reduced quadrature.
 /// Coordinate equivalence uses an absolute 1e-12 fractional allowance.
 pub fn reduce_time_reversal(points: &[KPoint]) -> Result<Vec<KPoint>, KPointError> {
     validate(points)?;
-    let mut result: Vec<KPoint> = Vec::new();
+    let mut result: Vec<KPoint> = Vec::with_capacity(points.len().div_ceil(2));
+    let mut buckets: FastKeyMap<[i64; 3], IndexBucket> =
+        FastKeyMap::with_capacity_and_hasher(points.len().div_ceil(2), Default::default());
     for point in points {
         let k = wrap_fractional(point.fractional)?;
-        let found = result.iter_mut().find(|p| {
-            [1.0, -1.0].iter().any(|s| {
+        let neg_k = [-k[0], -k[1], -k[2]];
+        let mut best: Option<usize> = None;
+        let mut check = |j: usize| {
+            if best.is_some_and(|b| j >= b) {
+                return;
+            }
+            let p = &result[j];
+            let matched = [1.0, -1.0].iter().any(|s| {
                 (0..3).all(|a| {
                     let d = k[a] - s * p.fractional[a];
                     (d - d.round()).abs() <= 1e-12
                 })
-            })
-        });
-        if let Some(p) = found {
-            p.weight += point.weight;
+            });
+            if matched {
+                best = Some(j);
+            }
+        };
+        probe_buckets(&buckets, k, &mut check);
+        probe_buckets(&buckets, neg_k, &mut check);
+        if let Some(j) = best {
+            result[j].weight += point.weight;
         } else {
+            let idx = result.len();
             result.push(KPoint {
                 fractional: k,
                 weight: point.weight,
             });
+            IndexBucket::insert(&mut buckets, bucket_key(k), idx);
         }
     }
     validate(&result)?;
@@ -176,6 +306,116 @@ mod tests {
         assert!(monkhorst_pack([2; 3], [0.25; 3]).is_err());
         assert!(wrap_fractional([f64::NAN; 3]).is_err());
         assert!(reduce_time_reversal(&[]).is_err());
+    }
+
+    fn reduce_time_reversal_naive(points: &[KPoint]) -> Result<Vec<KPoint>, KPointError> {
+        validate(points)?;
+        let mut result: Vec<KPoint> = Vec::new();
+        for point in points {
+            let k = wrap_fractional(point.fractional)?;
+            let found = result.iter_mut().find(|p| {
+                [1.0, -1.0].iter().any(|s| {
+                    (0..3).all(|a| {
+                        let d = k[a] - s * p.fractional[a];
+                        (d - d.round()).abs() <= 1e-12
+                    })
+                })
+            });
+            if let Some(p) = found {
+                p.weight += point.weight;
+            } else {
+                result.push(KPoint {
+                    fractional: k,
+                    weight: point.weight,
+                });
+            }
+        }
+        validate(&result)?;
+        Ok(result)
+    }
+
+    fn assert_points_bit_identical(actual: &[KPoint], expected: &[KPoint], ctx: &str) {
+        assert_eq!(actual.len(), expected.len(), "{ctx}: length mismatch");
+        for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
+            for axis in 0..3 {
+                assert_eq!(
+                    a.fractional[axis].to_bits(),
+                    e.fractional[axis].to_bits(),
+                    "{ctx}: point {i} axis {axis} bits differ ({} vs {})",
+                    a.fractional[axis],
+                    e.fractional[axis]
+                );
+            }
+            assert_eq!(
+                a.weight.to_bits(),
+                e.weight.to_bits(),
+                "{ctx}: point {i} weight bits differ ({} vs {})",
+                a.weight,
+                e.weight
+            );
+        }
+    }
+
+    #[test]
+    fn reduce_time_reversal_bit_identical_to_naive_oracle() {
+        for grid in [[2, 2, 2], [3, 4, 5], [6, 6, 6], [7, 5, 3]] {
+            for shift in [[0.0, 0.0, 0.0], [0.5, 0.5, 0.5], [0.0, 0.5, 0.0]] {
+                let full = monkhorst_pack(grid, shift).unwrap();
+                let actual = reduce_time_reversal(&full).unwrap();
+                let expected = reduce_time_reversal_naive(&full).unwrap();
+                assert_points_bit_identical(
+                    &actual,
+                    &expected,
+                    &format!("grid={grid:?} shift={shift:?}"),
+                );
+            }
+        }
+        // Stress bucket boundaries (0.5e-6 mod 1e-6), wraparound at +/-0.5 and 0/1,
+        // unwrapped coordinates, duplicates, and smallest-index representative tie-break.
+        let b = 0.5e-6;
+        let eps = 4.0e-13;
+        let raw_coords: &[[f64; 3]] = &[
+            [b - eps, 0.0, -0.5],
+            [b + eps, 0.0, 0.5 - eps],
+            [-b + eps, 1.0 - eps, 0.5],
+            [-b - eps, -eps, -0.5 + eps],
+            [1.25, -2.75, 0.75 + eps],
+            [-0.25, 0.75, -0.75],
+            [0.25 - eps, 0.25, 0.25],
+            [-1e-17, 0.0, 0.0],
+            [1e-13, -1e-13, 0.0],
+            [0.333_333_5 - eps, 0.166_666_5 + eps, -0.499_999_5 + eps],
+            [-0.333_333_5 + eps, -0.166_666_5 - eps, 0.499_999_5 - eps],
+            [0.123_456_5, -0.234_567_5, 0.345_678_5],
+            [
+                0.123_456_5 + 5e-13,
+                -0.234_567_5 - 5e-13,
+                0.345_678_5 + 5e-13,
+            ],
+            [0.123_456_5 + 2e-12, -0.234_567_5, 0.345_678_5],
+        ];
+        let n = raw_coords.len();
+        let mut weights = vec![0.0; n];
+        let mut sum = 0.0;
+        for (i, w) in weights.iter_mut().enumerate().take(n - 1) {
+            *w = (i as f64 + 1.0) / ((n * (n + 1)) as f64 / 2.0);
+            sum += *w;
+        }
+        weights[n - 1] = 1.0 - sum;
+        let explicit: Vec<KPoint> = raw_coords
+            .iter()
+            .zip(weights)
+            .map(|(&fractional, weight)| KPoint { fractional, weight })
+            .collect();
+        let actual = reduce_time_reversal(&explicit).unwrap();
+        let expected = reduce_time_reversal_naive(&explicit).unwrap();
+        assert_points_bit_identical(&actual, &expected, "boundary_explicit");
+
+        // Large-mesh sanity check (fast in debug mode under O(N) hash index).
+        let large = monkhorst_pack([18, 18, 18], [0.0; 3]).unwrap();
+        let reduced = reduce_time_reversal(&large).unwrap();
+        // Even 18^3 grid has 8 inversion-invariant TRIM points; others pair up: (18^3 + 8) / 2 = 2920.
+        assert_eq!(reduced.len(), (18 * 18 * 18 + 8) / 2);
     }
 }
 

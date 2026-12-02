@@ -4068,6 +4068,24 @@
             "unit": "-"
           }
         },
+        "uspp_qij_source": {
+          "description": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "integral",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+            "origin": "switch",
+            "path": "performance.uspp_qij_source",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "verify_feed": {
           "description": "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class) (environment BAANDI_VERIFY_FEED; allowed: off, feed, half)",
           "type": [

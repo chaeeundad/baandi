@@ -69,6 +69,9 @@ pub mod progress;
 pub mod task;
 pub mod telemetry;
 
+/// Conversational multi-job UX workbench (`baandi hi`) and unified MCP bridge (Issue #146).
+pub mod hi;
+
 mod checkpoint_inspect;
 pub mod checkpoint_io;
 /// R1 `nscf_bands_v1` per-k checkpoint units (docs/checkpoint-format.md).

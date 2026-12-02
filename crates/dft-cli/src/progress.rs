@@ -239,22 +239,54 @@ pub fn solve(
     input: dft_engine::refstart::StartInput<'_>,
     request: dft_engine::refscf::api::Request,
 ) -> Result<dft_engine::refscf::api::Delivered, dft_engine::ScfError> {
-    use dft_engine::refscf::api;
+    use dft_engine::{
+        refscf::{api, runtime::Runtime},
+        runtime::RuntimeState,
+    };
     if !active() {
         return api::solve(input, request);
     }
     scf_start(request.profile.threshold_ry);
-    let result = (|| {
-        let mut stepper = api::stepper(input, request);
-        stepper.initialize()?;
-        phase("scf");
-        while !stepper.is_done() {
-            let report = stepper.step()?;
-            scf_map(&report);
-        }
-        phase("post-scf");
-        stepper.finish()
-    })();
+    let result = if let Some(mut steer) = crate::hi::steer::SteerReceiver::from_env() {
+        (|| {
+            let mut runtime = Runtime::new(api::stepper(input, request));
+            runtime.initialize()?;
+            phase("scf");
+            loop {
+                steer.apply_pending(&mut runtime, emit);
+                match runtime.snapshot().state {
+                    RuntimeState::Paused => {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        continue;
+                    }
+                    RuntimeState::Cancelled => {
+                        warning("control", "job cancelled at safe point");
+                        return Err(dft_engine::ScfError::InvalidInput(
+                            "cancelled by steering control at safe point",
+                        ));
+                    }
+                    s if s.terminal() => break,
+                    _ => {}
+                }
+                let report = runtime.step()?;
+                scf_map(&report);
+            }
+            phase("post-scf");
+            runtime.finish()
+        })()
+    } else {
+        (|| {
+            let mut stepper = api::stepper(input, request);
+            stepper.initialize()?;
+            phase("scf");
+            while !stepper.is_done() {
+                let report = stepper.step()?;
+                scf_map(&report);
+            }
+            phase("post-scf");
+            stepper.finish()
+        })()
+    };
     match &result {
         Ok(delivered) => {
             let converged = match &delivered.run {

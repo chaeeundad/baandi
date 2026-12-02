@@ -712,37 +712,106 @@ impl McpServer {
             output_files.sort();
         }
 
-        let mut images = Vec::new();
+        let mut images: Vec<Vec<u8>> = Vec::new();
+        let mut fig_entries: Vec<(&'static str, Vec<u8>)> = Vec::new();
         if include_plots {
             let prog_text = fs::read_to_string(out_dir.join(progress::FILE)).unwrap_or_default();
             let state = monitor::State::parse(&prog_text);
             let markers = ws.policy_markers(&job);
             if !state.steps.is_empty() {
-                images.push(plot::render_relax_trajectory(
-                    &format!("{} ({}) - Final Relaxation", job.id, job.name),
-                    &state,
+                fig_entries.push((
+                    "Relaxation Trajectory",
+                    plot::render_relax_trajectory(
+                        &format!("{} ({}) - Final Relaxation", job.id, job.name),
+                        &state,
+                    ),
                 ));
             } else if !state.cycles.is_empty() {
-                images.push(plot::render_scf_convergence(
-                    &format!("{} ({}) - Final SCF", job.id, job.name),
-                    &state,
-                    &markers,
+                fig_entries.push((
+                    "SCF Convergence",
+                    plot::render_scf_convergence(
+                        &format!("{} ({}) - Final SCF", job.id, job.name),
+                        &state,
+                        &markers,
+                    ),
+                ));
+            }
+            if let Some((dists, bands, ticks, breaks, gap_ev)) = load_bands_data(&out_dir) {
+                fig_entries.push((
+                    "Electronic Band Structure",
+                    plot::render_bands_plot(
+                        &format!("{} ({}) - Band Structure", job.id, job.name),
+                        &dists,
+                        &bands,
+                        &ticks,
+                        &breaks,
+                        gap_ev,
+                    ),
                 ));
             }
             if let Some((e_ev, dos, ef)) = load_dos_csv(&out_dir) {
-                images.push(plot::render_dos_plot(
-                    &format!("{} ({}) - DOS", job.id, job.name),
-                    &e_ev,
-                    &dos,
-                    ef,
+                fig_entries.push((
+                    "Density of States",
+                    plot::render_dos_plot(
+                        &format!("{} ({}) - DOS", job.id, job.name),
+                        &e_ev,
+                        &dos,
+                        ef,
+                    ),
                 ));
             }
+        }
+
+        // Write a self-contained offline HTML report (zero CDN / external scripts).
+        let html_path = out_dir.join("report.html");
+        let summary_rows = vec![
+            ("Job ID", summary.id.clone()),
+            ("Name", summary.name.clone()),
+            ("Task", summary.task.clone()),
+            ("Status", summary.status.clone()),
+            (
+                "Total Energy (Ha)",
+                summary
+                    .last_energy_ha
+                    .map_or_else(|| "-".into(), |e| format!("{e:.10}")),
+            ),
+            (
+                "Max Force (Ha/Bohr)",
+                summary
+                    .last_max_force_ha_bohr
+                    .map_or_else(|| "-".into(), |f| format!("{f:.6e}")),
+            ),
+            ("SCF Maps", summary.maps.to_string()),
+            ("Relax Steps", summary.relax_steps.to_string()),
+            (
+                "Converged / Verified",
+                format!("{:?} / {:?}", summary.converged, summary.verified),
+            ),
+            ("Elapsed (s)", format!("{:.2}", summary.elapsed_s)),
+        ];
+        let fig_refs: Vec<(&str, &[u8])> = fig_entries
+            .iter()
+            .map(|(cap, bytes)| (*cap, bytes.as_slice()))
+            .collect();
+        let html_report = plot::write_offline_html_report(
+            &html_path,
+            &format!("BAANDI Report: {} ({})", job.id, job.name),
+            &summary_rows,
+            &fig_refs,
+            &audit,
+        )
+        .ok()
+        .map(|()| html_path.display().to_string());
+
+        for (_, png) in fig_entries {
+            images.push(png);
         }
 
         let mut out = ToolOutput::text(json!({
             "job": summary,
             "results": results,
             "output_files": output_files,
+            "html_report": html_report,
             "control_audit": audit,
         }));
         out.images = images;
@@ -1070,6 +1139,84 @@ fn resolve_input_source(ws: &Workspace, args: &Value) -> Result<(PathBuf, bool),
         return Ok((p, false));
     }
     Err("provide either 'input_toml' or 'path'".into())
+}
+
+type BandsPlotData = (
+    Vec<f64>,
+    Vec<Vec<f64>>,
+    Vec<plot::BandTick>,
+    Vec<usize>,
+    Option<f64>,
+);
+
+fn load_bands_data(out_dir: &Path) -> Option<BandsPlotData> {
+    let csv_text = fs::read_to_string(out_dir.join("bands.csv")).ok()?;
+    let mut distances = Vec::new();
+    let mut bands: Vec<Vec<f64>> = Vec::new();
+    for line in csv_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("k_index") {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split(',').collect();
+        // Format from bands.rs: k_index,distance_inv_bohr,kx,ky,kz,band_1,band_2,...
+        if cols.len() < 6 {
+            continue;
+        }
+        let Ok(dist) = cols[1].trim().parse::<f64>() else {
+            continue;
+        };
+        let nb = cols.len() - 5;
+        if bands.is_empty() {
+            bands.resize_with(nb, Vec::new);
+        }
+        if bands.len() != nb {
+            continue;
+        }
+        distances.push(dist);
+        for (bi, col) in cols[5..].iter().enumerate() {
+            let e = col.trim().parse::<f64>().unwrap_or(f64::NAN);
+            bands[bi].push(e);
+        }
+    }
+    if distances.len() < 2 || bands.is_empty() {
+        return None;
+    }
+
+    let mut ticks = Vec::new();
+    if let Ok(lbl_text) = fs::read_to_string(out_dir.join("bands_labels.csv")) {
+        for line in lbl_text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with("label") {
+                continue;
+            }
+            let cols: Vec<&str> = trimmed.split(',').collect();
+            if cols.len() >= 3
+                && let Ok(dist) = cols[2].trim().parse::<f64>()
+            {
+                ticks.push(plot::BandTick {
+                    distance: dist,
+                    label: cols[0].trim().trim_matches('"').to_string(),
+                });
+            }
+        }
+    }
+
+    let meta: Option<Value> = fs::read(out_dir.join("bands.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let breaks: Vec<usize> = meta
+        .as_ref()
+        .and_then(|m| m["path_break_indices"].as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let gap_ev = meta.as_ref().and_then(|m| m["gap_ev"].as_f64());
+
+    Some((distances, bands, ticks, breaks, gap_ev))
 }
 
 fn load_dos_csv(out_dir: &Path) -> Option<(Vec<f64>, Vec<f64>, Option<f64>)> {

@@ -36,6 +36,9 @@ pub struct HiArgs {
     /// Switch the active session by session name or ID and exit.
     #[arg(long)]
     pub select: Option<String>,
+    /// Print a single-line live status summary (for tmux, shell prompt, or Claude Code statusLine) and exit.
+    #[arg(long)]
+    pub status_line: bool,
     /// CLI agent to launch (`claude`, `gemini`, `codex`). Auto-detects when omitted.
     #[arg(long)]
     pub agent: Option<String>,

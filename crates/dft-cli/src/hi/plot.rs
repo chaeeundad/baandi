@@ -14,6 +14,13 @@ pub struct PolicyMarker {
     pub label: String,
 }
 
+/// High-symmetry label tick on a band-structure k-path.
+#[derive(Clone, Debug)]
+pub struct BandTick {
+    pub distance: f64,
+    pub label: String,
+}
+
 /// Summary row for a multi-job comparison chart.
 #[derive(Clone, Debug)]
 pub struct CompareEntry {
@@ -823,6 +830,181 @@ pub fn render_dos_plot(
     c.encode_png()
 }
 
+/// Render a band-structure diagram from `bands.csv` (`distances` in 1/Bohr, `bands[band_idx][k_idx]` in eV relative to VBM).
+pub fn render_bands_plot(
+    title: &str,
+    distances: &[f64],
+    bands: &[Vec<f64>],
+    ticks: &[BandTick],
+    breaks: &[usize],
+    gap_ev: Option<f64>,
+) -> Vec<u8> {
+    let (w, h) = (760, 440);
+    let mut c = Canvas::new(w, h, BG);
+    c.draw_text(20, 14, &truncate(title, 58), INK, 2);
+
+    let px = 72i32;
+    let py = 52i32;
+    let pw = 656i32;
+    let ph = 310i32;
+    c.fill_rect(px, py, pw, ph, PANEL_BG);
+
+    if distances.len() < 2 || bands.is_empty() {
+        c.stroke_rect(px, py, pw, ph, BORDER);
+        c.draw_text(px + 20, py + 140, "No band data available", MUTED, 2);
+        return c.encode_png();
+    }
+
+    let dmin = distances.first().copied().unwrap_or(0.0);
+    let dmax = distances.last().copied().unwrap_or(1.0).max(dmin + 1e-6);
+    let mut emin = f64::INFINITY;
+    let mut emax = f64::NEG_INFINITY;
+    for b in bands {
+        for &e in b {
+            if e.is_finite() {
+                emin = emin.min(e);
+                emax = emax.max(e);
+            }
+        }
+    }
+    if !emin.is_finite() || !emax.is_finite() {
+        emin = -5.0;
+        emax = 5.0;
+    }
+    let span = (emax - emin).max(1.0);
+    emin = (emin - 0.08 * span).floor();
+    emax = (emax + 0.08 * span).ceil();
+
+    let map_x = |d: f64| -> i32 {
+        let t = ((d - dmin) / (dmax - dmin)).clamp(0.0, 1.0);
+        px + 8 + (t * (pw - 16) as f64).round() as i32
+    };
+    let map_y = |e: f64| -> i32 {
+        let t = ((e - emin) / (emax - emin)).clamp(0.0, 1.0);
+        py + ph - 8 - (t * (ph - 16) as f64).round() as i32
+    };
+
+    // Horizontal Y gridlines
+    for k in 0..=5 {
+        let v = emin + (emax - emin) * (k as f64 / 5.0);
+        let gy = map_y(v);
+        c.draw_line(px, gy, px + pw, gy, GRID, 1);
+        c.draw_text(10, gy - 4, &format!("{v:>+.1}"), MUTED, 1);
+    }
+
+    // Reference VBM / Fermi zero line
+    if emin <= 0.0 && emax >= 0.0 {
+        let zy = map_y(0.0);
+        c.draw_dashed_line(px, zy, px + pw, zy, RED, 5);
+        c.draw_text(px + pw - 56, zy - 10, "VBM 0 eV", RED, 1);
+    }
+
+    // High-symmetry vertical lines and labels
+    for tick in ticks {
+        let tx = map_x(tick.distance);
+        c.draw_dashed_line(tx, py, tx, py + ph, BORDER, 4);
+        c.draw_text(tx - 6, py + ph + 10, &truncate(&tick.label, 8), INK, 1);
+    }
+
+    // Band curves (skip across path breaks)
+    for b in bands {
+        for i in 1..distances.len().min(b.len()) {
+            if breaks.contains(&i) {
+                continue;
+            }
+            let (e0, e1) = (b[i - 1], b[i]);
+            if e0.is_finite() && e1.is_finite() {
+                c.draw_line(
+                    map_x(distances[i - 1]),
+                    map_y(e0),
+                    map_x(distances[i]),
+                    map_y(e1),
+                    BLUE,
+                    1,
+                );
+            }
+        }
+    }
+
+    c.stroke_rect(px, py, pw, ph, BORDER);
+    let footer = format!(
+        "Bands: {} | k-points: {} | Energy ref: VBM (0 eV) | Gap: {}",
+        bands.len(),
+        distances.len(),
+        gap_ev.map_or_else(|| "-".into(), |g| format!("{g:.4} eV"))
+    );
+    c.draw_text(20, 404, &truncate(&footer, 118), MUTED, 1);
+    c.encode_png()
+}
+
+/// Write a self-contained offline HTML report (zero external CDN or third-party scripts).
+pub fn write_offline_html_report(
+    out_path: &std::path::Path,
+    title: &str,
+    summary_rows: &[(&str, String)],
+    figures: &[(&str, &[u8])],
+    audit_json: &[serde_json::Value],
+) -> Result<(), String> {
+    let mut html = String::with_capacity(8192);
+    html.push_str(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <title>",
+    );
+    html.push_str(&escape_html(title));
+    html.push_str(
+        "</title><style>\
+         body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:960px;margin:28px auto;padding:0 18px;color:#0f172a;background:#f8fafc;}\
+         h1{font-size:1.5rem;margin-bottom:4px;} h2{font-size:1.1rem;margin-top:24px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;}\
+         table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #cbd5e1;margin:12px 0;}\
+         th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:0.9rem;}\
+         th{background:#f1f5f9;width:30%;color:#334155;}\
+         .fig{background:#fff;border:1px solid #cbd5e1;padding:12px;margin:14px 0;border-radius:6px;}\
+         .fig img{max-width:100%;height:auto;display:block;}\
+         .cap{font-size:0.85rem;color:#475569;margin-top:6px;}\
+         pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:6px;overflow-x:auto;font-size:0.8rem;}\
+         </style></head><body><h1>",
+    );
+    html.push_str(&escape_html(title));
+    html.push_str("</h1><p style=\"color:#475569;font-size:0.85rem;\">Offline self-contained BAANDI report (no external scripts or network assets).</p>");
+    html.push_str("<h2>Summary</h2><table>");
+    for (k, v) in summary_rows {
+        html.push_str("<tr><th>");
+        html.push_str(&escape_html(k));
+        html.push_str("</th><td>");
+        html.push_str(&escape_html(v));
+        html.push_str("</td></tr>");
+    }
+    html.push_str("</table>");
+    if !figures.is_empty() {
+        html.push_str("<h2>Visualizations</h2>");
+        for (caption, png) in figures {
+            html.push_str("<div class=\"fig\"><img src=\"data:image/png;base64,");
+            html.push_str(&base64_encode(png));
+            html.push_str("\" alt=\"");
+            html.push_str(&escape_html(caption));
+            html.push_str("\"><div class=\"cap\">");
+            html.push_str(&escape_html(caption));
+            html.push_str("</div></div>");
+        }
+    }
+    if !audit_json.is_empty() {
+        html.push_str("<h2>Mid-Flight Control Audit</h2><pre>");
+        let pretty = serde_json::to_string_pretty(audit_json).unwrap_or_default();
+        html.push_str(&escape_html(&pretty));
+        html.push_str("</pre>");
+    }
+    html.push_str("</body></html>");
+    std::fs::write(out_path, html).map_err(|e| format!("write {}: {e}", out_path.display()))
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 fn draw_series(
     c: &mut Canvas,
     pts: &[(usize, f64)],
@@ -964,5 +1146,39 @@ mod tests {
             ],
         );
         assert!(cmp.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let bands_png = render_bands_plot(
+            "Si Bands",
+            &[0.0, 0.5, 1.0],
+            &[vec![-2.0, -1.0, 0.0], vec![1.2, 1.5, 2.0]],
+            &[
+                BandTick {
+                    distance: 0.0,
+                    label: "G".into(),
+                },
+                BandTick {
+                    distance: 1.0,
+                    label: "X".into(),
+                },
+            ],
+            &[],
+            Some(1.2),
+        );
+        assert!(bands_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let report_path =
+            std::env::temp_dir().join(format!("baandi-report-unit-{}.html", std::process::id()));
+        write_offline_html_report(
+            &report_path,
+            "Si Report",
+            &[("Energy", "-7.9 Ha".into())],
+            &[("Bands", &bands_png)],
+            &[],
+        )
+        .unwrap();
+        let html = std::fs::read_to_string(&report_path).unwrap();
+        assert!(html.contains("data:image/png;base64,iVBORw0KGgo"));
+        assert!(!html.contains("http://") && !html.contains("https://"));
+        let _ = std::fs::remove_file(&report_path);
     }
 }

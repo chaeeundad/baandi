@@ -118,6 +118,11 @@ pub fn run_hi(args: &HiArgs) -> Result<u8, String> {
         return Ok(0);
     }
 
+    if args.status_line {
+        print_status_line(args.workspace.as_deref());
+        return Ok(0);
+    }
+
     if let Some(sel) = args.select.as_deref() {
         let rec = session::select_session(sel)?;
         println!(
@@ -174,6 +179,54 @@ pub fn run_hi(args: &HiArgs) -> Result<u8, String> {
     }
 
     launch_cli_agent(&ws, &rec, agent, args.model.as_deref())
+}
+
+fn print_status_line(workspace_override: Option<&Path>) {
+    let (label, ws_path) = if let Some(p) = workspace_override {
+        let name = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("workspace")
+            .to_string();
+        (name, p.to_path_buf())
+    } else if let Some(rec) = session::active_session() {
+        (rec.name, PathBuf::from(rec.workspace))
+    } else {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let name = cwd
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("baandi")
+            .to_string();
+        (name, cwd)
+    };
+    let ws = Workspace::open(&ws_path);
+    let jobs: Vec<_> = ws
+        .all_jobs()
+        .iter()
+        .map(|j| ws.job_live_summary(j))
+        .collect();
+    let running: Vec<_> = jobs.iter().filter(|j| j.status == "running").collect();
+    let queued = jobs.iter().filter(|j| j.status == "queued").count();
+    let done = jobs.iter().filter(|j| j.status == "completed").count();
+
+    if let Some(first) = running.first() {
+        let detail = if let Some(dr2) = first.last_dr2_ry {
+            format!("{} {} m={} dr2={dr2:.1e}", first.id, first.task, first.maps)
+        } else {
+            format!("{} {} {}", first.id, first.task, first.phase)
+        };
+        let extra = if running.len() > 1 {
+            format!(" +{} more", running.len() - 1)
+        } else {
+            String::new()
+        };
+        println!("baandi[{label}]: RUNNING {detail}{extra} | {queued} queued | {done} done");
+    } else if queued > 0 {
+        println!("baandi[{label}]: {queued} queued | {done} done");
+    } else {
+        println!("baandi[{label}]: idle ({done} done)");
+    }
 }
 
 fn print_session_list() {

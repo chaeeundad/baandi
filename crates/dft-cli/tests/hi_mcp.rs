@@ -287,8 +287,93 @@ fn stdio_mcp_detached_worker_plots_fork_and_legacy_compare() {
     let cmp_json: Value = serde_json::from_str(cmp_items[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(cmp_json["comparisons"].as_array().unwrap().len(), 3);
 
+    // 8. Fetch final job results with offline HTML report & verify `--status-line`
+    let res = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+            "params": {"name": "get_job_results", "arguments": {"job_id": "j001", "include_plots": true}}
+        }),
+    );
+    let res_items = res["result"]["content"].as_array().unwrap();
+    assert!(
+        res_items.len() >= 2,
+        "expected results JSON + final SCF PNG"
+    );
+    let res_json: Value = serde_json::from_str(res_items[0]["text"].as_str().unwrap()).unwrap();
+    let html_path = PathBuf::from(res_json["html_report"].as_str().unwrap());
+    assert!(html_path.is_file(), "expected offline report.html");
+    let html_body = fs::read_to_string(&html_path).unwrap();
+    assert!(html_body.contains("data:image/png;base64,iVBORw0KGgo"));
+
+    let sl = Command::new(baandi_bin())
+        .args(["hi", "--status-line", "--workspace"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert!(sl.status.success());
+    let sl_text = String::from_utf8_lossy(&sl.stdout);
+    assert!(sl_text.contains("3 done"), "{sl_text}");
+
     drop(stdin);
     let _ = child.wait();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn bands_and_dos_results_render_png_and_offline_html_report() {
+    let root = scratch_dir("bands-dos");
+    let out_dir = root.join("si_bands/results");
+    fs::create_dir_all(&out_dir).unwrap();
+    fs::write(
+        root.join("si_bands/input.toml"),
+        "[system]\nname = 'si-bands'\n[task]\ntype = 'bands'\n",
+    )
+    .unwrap();
+    fs::write(
+        out_dir.join("results.json"),
+        r#"{"converged":true,"verified":true,"energies":{"total_ha":-7.9123}}"#,
+    )
+    .unwrap();
+    fs::write(
+        out_dir.join("bands.csv"),
+        "# k fractional; distance 1/Bohr; energies eV relative to sampled VBM\n\
+         k_index,distance_inv_bohr,kx,ky,kz,band_1,band_2\n\
+         0,0.0,0.0,0.0,0.0,-2.5,1.1\n\
+         1,0.5,0.25,0.0,0.0,-1.0,1.4\n\
+         2,1.0,0.5,0.0,0.0,0.0,1.8\n",
+    )
+    .unwrap();
+    fs::write(
+        out_dir.join("bands_labels.csv"),
+        "label,k_index,distance\nG,0,0.0\nX,2,1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        out_dir.join("bands.json"),
+        r#"{"gap_ev":1.1,"path_break_indices":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        out_dir.join("dos.csv"),
+        "energy_ev,dos\n-2.0,0.5\n0.0,1.2\n2.0,0.8\n",
+    )
+    .unwrap();
+
+    let mut srv = McpServer::new(Some(root.clone()), false);
+    let resp = srv
+        .handle_frame(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_job_results","arguments":{"job_id":"legacy-si-bands","include_plots":true}}}"#,
+        )
+        .unwrap();
+    assert_eq!(resp["result"]["isError"], json!(false));
+    let items = resp["result"]["content"].as_array().unwrap();
+    assert_eq!(items.len(), 3, "expected JSON + bands PNG + DOS PNG");
+    assert_eq!(items[1]["mimeType"], "image/png");
+    assert_eq!(items[2]["mimeType"], "image/png");
+    assert!(out_dir.join("report.html").is_file());
+
     let _ = fs::remove_dir_all(&root);
 }
 

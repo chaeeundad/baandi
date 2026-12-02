@@ -52,6 +52,7 @@ baandi hi --name pt-co-water --http --port 0       # auto-selects a free port
 baandi hi --list                                   # lists only current OS user's sessions
 baandi hi --select pt-co-water                     # switches active session
 baandi hi --rename pt111-co-solvation              # or type `/rename pt111-co-solvation` in chat!
+baandi hi --status-line                            # one-line summary for tmux / shell / statusLine
 ```
 
 Network connectivity options:
@@ -83,12 +84,13 @@ my-project/
     └── 002-si-bands/
 ```
 
-## MCP tools (18 tools in 5 groups)
+## MCP tools (21 tools in 6 groups) & prompts
 
 | Group | Tools |
 |---|---|
+| Sessions (per OS user) | `list_sessions`, `select_session`, `rename_session` (+ MCP prompts `rename`, `sessions`) |
 | Discovery & Compare | `inspect_workspace`, `list_jobs`, `compare_jobs` |
 | Input & Preflight | `get_schema`, `list_recipes`, `get_recipe`, `validate_input`, `explain_input`, `preview_structure` |
 | Plan, Run & Fork | `plan_job`, `start_job`, `fork_job` |
-| Monitor & Results | `get_job_status`, `diagnose_job`, `get_job_results` |
+| Monitor & Results | `get_job_status`, `diagnose_job`, `get_job_results` (with SCF/relax/bands/DOS PNGs + offline `report.html`) |
 | Safe-Point Steering | `plan_policy_change`, `apply_policy_change`, `control_job` |

@@ -511,7 +511,7 @@ fn evaluate_ks_map<K: Collective>(
     let mut timings = PhaseTimings::default();
 
     let t0 = Instant::now();
-    let h_in = hartree::evaluate(n_in, cell, fft)?;
+    let h_in = hartree::evaluate_compensated(n_in, cell, fft)?;
     let xc_in = options.evaluate_xc(n_in, core_density, xc_scratch, cell, fft, None)?;
     let mut v_eff = Array3::zeros(dims);
     for (((dst, &v_ion), &v_h), &v_xc) in v_eff
@@ -580,7 +580,7 @@ fn evaluate_ks_map<K: Collective>(
     timings.density = t2.elapsed();
 
     let t3 = Instant::now();
-    let h_out = hartree::evaluate(&n_out, cell, fft)?;
+    let h_out = hartree::evaluate_compensated(&n_out, cell, fft)?;
     let xc_out = options.evaluate_xc(&n_out, core_density, xc_scratch, cell, fft, None)?;
     let local = local_energy(&n_out, ionic_g, volume, fft)?;
     let charge = n_out.sum() * dv;
@@ -1537,7 +1537,7 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let ionic_real = ionic_real_c.mapv(|z| z.re);
 
     let core_density = density::core_density(&density_basis_aug, &dg, volume, &species, &mut fft)?;
-    let h_grid = hartree::evaluate(density, cell, &mut fft)?;
+    let h_grid = hartree::evaluate_compensated(density, cell, &mut fft)?;
     let mut xc_scratch = Array3::zeros(dims);
     let xc_grid = state.options.evaluate_xc(
         density,

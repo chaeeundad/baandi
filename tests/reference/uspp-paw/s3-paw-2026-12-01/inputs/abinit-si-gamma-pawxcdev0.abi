@@ -1,0 +1,21 @@
+# ABINIT 10.8.3 Si diamond PAW, Gamma only, same cell/UPF/cutoffs/grids as QE 7.6 paw-si-gamma (dev08 2026-12-01)
+pp_dirpath "<pseudo-dir>"
+pseudos "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+acell 3*1.0
+rprim 0.000000000000 5.130606428350 5.130606428350
+      5.130606428350 0.000000000000 5.130606428350
+      5.130606428350 5.130606428350 0.000000000000
+ntypat 1  znucl 14  natom 2  typat 1 1
+xred 0.0 0.0 0.0
+     0.25 0.25 0.25
+ecut 22.5
+pawecutdg 180.0
+ngfft 32 32 32
+ngfftdg 45 45 45
+kptopt 0  nkpt 1  kpt 0 0 0  wtk 1
+istwfk 1
+nsym 1  chksymbreak 0
+nband 8  occopt 1
+pawxcdev 0
+nstep 200  toldfe 1.0d-12
+prtwf 0  prtden 0  prteig 1

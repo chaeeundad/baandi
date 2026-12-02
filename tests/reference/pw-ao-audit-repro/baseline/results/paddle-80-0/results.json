@@ -1,0 +1,3119 @@
+{
+  "band_data": {
+    "eigenvalues_ha": [
+      -4.270828482070733,
+      -4.270771302108155,
+      -2.7114520187094415,
+      -2.71145200589512,
+      -2.7113874829129174,
+      -2.7113874700862053,
+      -2.6937602101722895,
+      -2.692995385108932,
+      -0.9718348143544401,
+      -0.9650566748829049,
+      -0.9650563196678114,
+      -0.9606405932847792,
+      -0.8868867731692731,
+      -0.8803950400222743,
+      -0.8803945842562247,
+      -0.8771957823766356,
+      -0.5360745286978335,
+      -0.5156559255109522,
+      -0.5156558600302036,
+      -0.5140987522884957,
+      -0.4432178381666567,
+      -0.4188439854392569,
+      -0.4126247004847849,
+      -0.4101568589225112,
+      -0.4101565605730834,
+      -0.40602610469105577,
+      -0.4060256838626197,
+      -0.40591534740461394,
+      -0.3867188361796717,
+      -0.36208043052059735,
+      -0.3620801917648797,
+      -0.33986658010076154,
+      -0.2967481033052378,
+      -0.29150044711460754,
+      -0.28239315667067244,
+      -0.2579746762818913,
+      -0.25797447678332097,
+      -0.2515496763215261,
+      -0.25154954158347226,
+      -0.2473153420425057,
+      -0.24691319195642575,
+      -0.2365366869443406,
+      -0.23653636804838812,
+      -0.23648046424858257,
+      -0.22564802887194366,
+      -0.21840180578108243,
+      -0.2056462353216043,
+      -0.2056460813760251,
+      -0.19603060304615286,
+      -0.19158906573711995,
+      -0.19158884350386063,
+      -0.1880433314473289,
+      -0.15166913107162824,
+      -0.1322579852538709,
+      -0.011750513035336202,
+      -0.007535508903595651,
+      -0.007535400544219606,
+      0.0115796620679724,
+      0.018375801823206573,
+      0.020671149268201548,
+      0.027039011612867876,
+      0.039747615361588086,
+      0.06357779104895751,
+      0.06942180802808716
+    ],
+    "k_points": [
+      {
+        "fractional": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "weight": 1.0
+      }
+    ],
+    "ordering": "spin_k_band",
+    "residuals_ha": [
+      5.2343981998400394e-08,
+      5.0883428606474615e-08,
+      9.87776194895435e-08,
+      9.483509401496511e-08,
+      9.663316805700868e-08,
+      9.555394609210375e-08,
+      9.517608769938836e-08,
+      1.0326754006167981e-07,
+      1.8515330467201673e-07,
+      2.8811826626924416e-07,
+      2.459854430527942e-07,
+      2.62908136519457e-07,
+      2.0732475243491882e-07,
+      1.3258468263472356e-07,
+      1.0569213559492146e-07,
+      2.0931538820393803e-07,
+      2.3531691212556637e-07,
+      2.381621529534469e-07,
+      1.8238732129379603e-07,
+      2.2236228420384643e-07,
+      2.4446122657912787e-07,
+      2.548731282397183e-07,
+      3.1012329572061584e-07,
+      4.113196398641862e-07,
+      3.81432551316093e-07,
+      4.249263777651804e-07,
+      5.094936602287907e-07,
+      3.2291645226434737e-07,
+      9.903198676933243e-08,
+      2.3308682763677622e-07,
+      9.666539537984894e-08,
+      5.99448712117575e-08,
+      2.415140028306641e-07,
+      1.2109242951687645e-07,
+      1.3962282143783045e-07,
+      2.9201983593113604e-07,
+      4.0366109761139025e-07,
+      1.9039759973021224e-07,
+      2.224214595676929e-07,
+      2.2394107924440284e-07,
+      3.3728201629796456e-07,
+      1.9979835579521308e-07,
+      3.506896391776718e-07,
+      3.8394093915977757e-07,
+      3.9766860727483727e-07,
+      8.910215603174379e-08,
+      3.1880757645917124e-07,
+      2.604325997950369e-07,
+      1.228790356170498e-07,
+      3.435516730565543e-07,
+      3.5709643906792123e-07,
+      3.446255573119733e-07,
+      2.2230061210508134e-07,
+      4.5013536295302593e-07,
+      8.113291553765085e-05,
+      7.990878847284287e-06,
+      8.078520613721813e-06,
+      1.3280375197933074e-06,
+      2.2739766877741272e-05,
+      3.66232435966578e-05,
+      3.3830136484780095e-05,
+      3.2098881978315393e-06,
+      8.742287466126895e-05,
+      3.957339595582849e-05
+    ],
+    "shape": [
+      1,
+      1,
+      64
+    ]
+  },
+  "certified": false,
+  "convergence": {
+    "converged": true,
+    "estimator": "E_H[d_n] + E_H[d_m] + E_0[d_m] (collinear; d_m = 0 without spin), Ha; docs/design/onepath3-spin-metals.md",
+    "iterations": 14,
+    "standard_error_ha": [
+      2.6509796159928376,
+      5.955388773835171,
+      0.19687375720541453,
+      0.03166573474375826,
+      0.0029228631554463627,
+      0.0004238599267694308,
+      7.424939266155593e-05,
+      5.275241031437104e-07,
+      1.7143593039266916e-07,
+      3.832090492337487e-08,
+      2.6840765165962034e-06,
+      2.582594622379229e-09,
+      3.1556790126684637e-10,
+      2.0589034601117788e-11
+    ]
+  },
+  "convergence_profile": "standard",
+  "density": {},
+  "energies": {
+    "band_form": {
+      "ha": -537.8028625287006,
+      "ry": -1075.6057250574013
+    },
+    "band_sum": {
+      "ha": -87.7462726955632,
+      "ry": -175.4925453911264
+    },
+    "double_counting": {
+      "ha": 1307.9336221911115,
+      "ry": 2615.867244382223
+    },
+    "ewald": {
+      "ha": 245.48247449876777,
+      "ry": 490.96494899753554
+    },
+    "functional_difference_bound": {
+      "ha": 2.4258219928971055e-05,
+      "ry": 4.851643985794211e-05
+    },
+    "harris_foulkes": {
+      "ha": -537.8028625288041,
+      "ry": -1075.6057250576082
+    },
+    "hartree": {
+      "ha": 702.1712541467708,
+      "ry": 1404.3425082935416
+    },
+    "kinetic": {
+      "ha": 281.69335195587627,
+      "ry": 563.3867039117525
+    },
+    "local": {
+      "ha": -1588.248105114383,
+      "ry": -3176.496210228766
+    },
+    "local_zero_mode": {
+      "ha": 1.478739236675003,
+      "ry": 2.957478473350006
+    },
+    "nlcc": {
+      "core_electrons": 12.500022221912232,
+      "core_potential_integral_ha": -20.67476422022319,
+      "energy_convention": "xc_includes_core; Hartree_and_band_double_counting_valence_only",
+      "force_stress": "unavailable",
+      "valence_potential_integral_ha": -96.40888828263945
+    },
+    "nonlocal": {
+      "ha": -89.12514172809993,
+      "ry": -178.25028345619987
+    },
+    "total": {
+      "ha": -537.8028625286324,
+      "ry": -1075.6057250572649
+    },
+    "xc": {
+      "ha": -89.77669628756453,
+      "ry": -179.55339257512907
+    }
+  },
+  "energy_audit": {
+    "free_energy_band_ha": -537.8064588993204,
+    "free_energy_direct_ha": -537.8064588992522
+  },
+  "execution": {
+    "backend": {
+      "linear_algebra": "pure",
+      "mpi_feature": false,
+      "ranks": 1,
+      "threads": 1
+    },
+    "davidson_mode": "lean",
+    "effective_profile": "standard",
+    "effective_solver": "reference_complex_davidson",
+    "lean_solves": 0,
+    "non_default_switches": {},
+    "parallel_model": "threads",
+    "path_reason": null,
+    "path_status": "applied",
+    "real_gamma": false,
+    "real_gamma_fallback_reason": "spin/FD",
+    "requested": {
+      "gamma_real": "auto",
+      "reference_strict": false,
+      "standard_threshold_ha": null,
+      "threads": null,
+      "verify": null
+    },
+    "solver_note": "lean applies to Ritz-value (standard-path) real-Gamma solves; residual-criterion solves (strict path, certificate) use the classic real Davidson; process totals including the cutoff-ladder coarse stage",
+    "standard_threshold_ha": 5e-09,
+    "verification": "fixed_point"
+  },
+  "gamma_real_fallback_reason": "spin/FD uses complex Davidson",
+  "gamma_real_used": false,
+  "hubbard_model": "none",
+  "input_sha256": "83e418e876de9a2fe62b97f7aba6c606f991ffe366f90fbc808a80b479820e77",
+  "limitations": [
+    "retained-basis occupation coverage is not an infinite-tail bound",
+    "polarized PZ unavailable; free-moment collinear FD with PBE routes to legacy pending G4D"
+  ],
+  "occupations": {
+    "chemical_potential": [
+      {
+        "bracket_ha": [
+          -0.14196335748374656,
+          -0.14196335748325228
+        ],
+        "iterations": 44,
+        "mu_ha": -0.14196335748349942
+      },
+      null
+    ],
+    "chemical_potential_kind": "common",
+    "edge_electrons": 2.0895331155492485e-25,
+    "edge_max_fraction": 1.0447665577746243e-25,
+    "moment_residual": null,
+    "number_residual": -5.6985527407960035e-12,
+    "policy": "fermi_dirac",
+    "shape": [
+      1,
+      1,
+      64
+    ],
+    "theta_ha": 0.0036749322175654944,
+    "values": [
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      1.999999999999961,
+      1.999999999999961,
+      1.9999999999997757,
+      1.9999999999997757,
+      1.9999999999992908,
+      1.9999999999992086,
+      1.9999999999866773,
+      1.9999999999866764,
+      1.9999999999864722,
+      1.9999999997421418,
+      1.9999999981476564,
+      1.9999999404140905,
+      1.9999999404115942,
+      1.9999991843661125,
+      1.9999972686029381,
+      1.9999972684377583,
+      1.9999928318008602,
+      1.8669176020979124,
+      0.1330959660154673,
+      8.18078918862015e-16,
+      2.5982225307413715e-16,
+      2.598145920451766e-16,
+      1.4311735192329494e-18,
+      2.2518587919825445e-19,
+      1.205820376878825e-19,
+      2.1317891864402453e-20,
+      6.712319398420303e-22,
+      1.0248985077004087e-24,
+      2.0895331155492485e-25
+    ],
+    "weights_excluded": true
+  },
+  "output_profile": "reference_spin_fd_v1",
+  "parallel": {
+    "g_vectors": "distributed",
+    "k_concurrency": 1,
+    "k_pools": {
+      "fallback_reason": "one rank",
+      "npool": 1,
+      "path": "distributed",
+      "ranks_per_pool": [
+        1
+      ]
+    },
+    "model": "threads",
+    "rank": 0,
+    "ranks": 1
+  },
+  "preflight": {
+    "atomic_start": {
+      "atomic_orbitals_available_per_k": 72,
+      "atomic_orbitals_used": null,
+      "fallback_reason": null,
+      "requested": "atomic",
+      "supplied_initial_vectors_take_precedence": true
+    },
+    "bands": 70,
+    "electrons": 106,
+    "estimated_array_bytes": 150077280,
+    "fft_grid": [
+      120,
+      120,
+      120
+    ],
+    "findings": [],
+    "findings_schema_version": 1,
+    "memory_note": "orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS",
+    "overrides": [],
+    "plane_waves_per_k": [
+      96969
+    ],
+    "schema_version": 1,
+    "structure": {
+      "atoms": [
+        {
+          "fractional": [
+            0.5,
+            0.5,
+            0.6237770612
+          ],
+          "species": "Cu"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.5,
+            0.3762229388
+          ],
+          "species": "Cu"
+        },
+        {
+          "fractional": [
+            0.6843427835,
+            0.5,
+            0.605824663
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.6843427835,
+            0.5,
+            0.394175337
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.7388613822,
+            0.5,
+            0.5
+          ],
+          "species": "C"
+        },
+        {
+          "fractional": [
+            0.8429852916,
+            0.5,
+            0.5
+          ],
+          "species": "H"
+        },
+        {
+          "fractional": [
+            0.3156572165,
+            0.5,
+            0.605824663
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.3156572165,
+            0.5,
+            0.394175337
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.2611386178,
+            0.5,
+            0.5
+          ],
+          "species": "C"
+        },
+        {
+          "fractional": [
+            0.1570147084,
+            0.5,
+            0.5
+          ],
+          "species": "H"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.6843427835,
+            0.605824663
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.6843427835,
+            0.394175337
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.7388613822,
+            0.5
+          ],
+          "species": "C"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.8429852916,
+            0.5
+          ],
+          "species": "H"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.3156572165,
+            0.605824663
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.3156572165,
+            0.394175337
+          ],
+          "species": "O"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.2611386178,
+            0.5
+          ],
+          "species": "C"
+        },
+        {
+          "fractional": [
+            0.5,
+            0.1570147084,
+            0.5
+          ],
+          "species": "H"
+        }
+      ],
+      "lattice_vectors_bohr": [
+        [
+          20.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          20.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          20.0
+        ]
+      ],
+      "review": {
+        "k_spacing_inverse_bohr": null,
+        "minimum_distance_bohr": 2.082478187999999,
+        "nearest_atoms": [
+          8,
+          9
+        ],
+        "vacuum_gap_bohr": null,
+        "volume_bohr3": 8000.0,
+        "volume_ratio": 1.0
+      }
+    },
+    "summary": "Valid: paddle-L20-80-0. Will compute spin-unpolarized finite-T pbe SCF for UPF composition C:4, Cu:2, H:4, O:8 (labels C:4, Cu:2, H:4, O:8; 18 atoms, 106 electrons), k mesh Gamma only (1 resolved points), cutoff 80 Ry, 70 bands, 1 threads.",
+    "valid": true,
+    "warnings": []
+  },
+  "reference_scf": {
+    "band_count_growth": {
+      "band_cap": 70,
+      "events": [],
+      "final_bands": 64,
+      "growth_rule": "max(bands+4, ceil(1.2*bands)), at most band_cap",
+      "growth_trigger": "stopping, budget-final or verification map (GB2)",
+      "initial_bands": 64,
+      "mode": "automatic",
+      "transient_coverage_misses": []
+    },
+    "iterations": [
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              55,
+              6,
+              1
+            ],
+            "active_bands_sum": 133,
+            "avg_iterations": 4.0,
+            "davidson_iterations": 4,
+            "dropped_corrections": 0,
+            "ethr_ha": 0.005,
+            "ethr_ry": 0.01,
+            "first_step_all_occupied": true,
+            "h_columns": 133,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              126,
+              132,
+              133
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 2.6509796159928376,
+        "dr2_ry": 5.301959231985675,
+        "entropy_term_ha": 0.014659307374912998,
+        "ethr_ry": 0.01,
+        "first_iteration_redo": false,
+        "free_energy_ha": -536.0056120338764,
+        "internal_energy_ha": -535.9909527265015,
+        "iteration": 1,
+        "mixing": {
+          "condition": null,
+          "fraction": 1.0,
+          "history_used": 0
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 0.023151475468555418
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              57,
+              5
+            ],
+            "active_bands_sum": 133,
+            "avg_iterations": 3.0,
+            "davidson_iterations": 3,
+            "dropped_corrections": 0,
+            "ethr_ha": 0.002500924166030979,
+            "ethr_ry": 0.005001848332061958,
+            "first_step_all_occupied": false,
+            "h_columns": 133,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              128,
+              133
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 5.955388773835171,
+        "dr2_ry": 11.910777547670342,
+        "entropy_term_ha": 0.011781651271414315,
+        "ethr_ry": 0.005001848332061958,
+        "first_iteration_redo": false,
+        "free_energy_ha": -534.1612497707589,
+        "internal_energy_ha": -534.1494681194874,
+        "iteration": 2,
+        "mixing": {
+          "condition": 1.0,
+          "fraction": 1.0,
+          "history_used": 1
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 0.03831968541484255
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              24
+            ],
+            "active_bands_sum": 95,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 0.002500924166030979,
+            "ethr_ry": 0.005001848332061958,
+            "first_step_all_occupied": false,
+            "h_columns": 95,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              95
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 0.19687375720541453,
+        "dr2_ry": 0.39374751441082906,
+        "entropy_term_ha": 0.003184273918264487,
+        "ethr_ry": 0.005001848332061958,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.6643208196327,
+        "internal_energy_ha": -537.6611365457145,
+        "iteration": 3,
+        "mixing": {
+          "condition": 175.6237514362864,
+          "fraction": 1.0,
+          "history_used": 2
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 0.024367716352675477
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              24,
+              1,
+              1
+            ],
+            "active_bands_sum": 97,
+            "avg_iterations": 4.0,
+            "davidson_iterations": 4,
+            "dropped_corrections": 0,
+            "ethr_ha": 0.00018572995962774956,
+            "ethr_ry": 0.0003714599192554991,
+            "first_step_all_occupied": false,
+            "h_columns": 97,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              95,
+              96,
+              97
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 0.03166573474375826,
+        "dr2_ry": 0.06333146948751651,
+        "entropy_term_ha": 0.004216419451857738,
+        "ethr_ry": 0.0003714599192554991,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.7847458187395,
+        "internal_energy_ha": -537.7805293992876,
+        "iteration": 4,
+        "mixing": {
+          "condition": 397.1700252149696,
+          "fraction": 1.0,
+          "history_used": 3
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 0.004276053607313668
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              21,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1
+            ],
+            "active_bands_sum": 100,
+            "avg_iterations": 9.0,
+            "davidson_iterations": 9,
+            "dropped_corrections": 0,
+            "ethr_ha": 2.9873334663922883e-05,
+            "ethr_ry": 5.9746669327845766e-05,
+            "first_step_all_occupied": false,
+            "h_columns": 100,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              92,
+              93,
+              94,
+              95,
+              97,
+              98,
+              99,
+              100
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 0.0029228631554463627,
+        "dr2_ry": 0.0058457263108927255,
+        "entropy_term_ha": 0.003427450247358922,
+        "ethr_ry": 5.9746669327845766e-05,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.804943941423,
+        "internal_energy_ha": -537.8015164911756,
+        "iteration": 5,
+        "mixing": {
+          "condition": 2837.499890048678,
+          "fraction": 1.0,
+          "history_used": 4
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 0.0007439364152430496
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              40,
+              6,
+              5,
+              3,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "active_bands_sum": 134,
+            "avg_iterations": 14.0,
+            "davidson_iterations": 14,
+            "dropped_corrections": 0,
+            "ethr_ha": 2.7574180711758136e-06,
+            "ethr_ry": 5.514836142351627e-06,
+            "first_step_all_occupied": false,
+            "h_columns": 134,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              111,
+              117,
+              122,
+              125,
+              126,
+              127,
+              128,
+              129,
+              130,
+              131,
+              132,
+              133,
+              134
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 0.0004238599267694308,
+        "dr2_ry": 0.0008477198535388616,
+        "entropy_term_ha": 0.003666221379506825,
+        "ethr_ry": 5.514836142351627e-06,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8062084172036,
+        "internal_energy_ha": -537.8025421958241,
+        "iteration": 6,
+        "mixing": {
+          "condition": 12254.735319296433,
+          "fraction": 1.0,
+          "history_used": 5
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 3.6148500851763174e-05
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              24
+            ],
+            "active_bands_sum": 95,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 3.9986785544285926e-07,
+            "ethr_ry": 7.997357108857185e-07,
+            "first_step_all_occupied": false,
+            "h_columns": 95,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              95
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 7.424939266155593e-05,
+        "dr2_ry": 0.00014849878532311185,
+        "entropy_term_ha": 0.0035626479872833995,
+        "ethr_ry": 7.997357108857185e-07,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064082526794,
+        "internal_energy_ha": -537.802845604692,
+        "iteration": 7,
+        "mixing": {
+          "condition": 445777.6393962541,
+          "fraction": 1.0,
+          "history_used": 6
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 4.727492002666644e-06
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              11
+            ],
+            "active_bands_sum": 82,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 7.004659685052447e-08,
+            "ethr_ry": 1.4009319370104893e-07,
+            "first_step_all_occupied": false,
+            "h_columns": 82,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              82
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 5.275241031437104e-07,
+        "dr2_ry": 1.0550482062874207e-06,
+        "entropy_term_ha": 0.003597434120599136,
+        "ethr_ry": 1.4009319370104893e-07,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064585914233,
+        "internal_energy_ha": -537.8028611573027,
+        "iteration": 8,
+        "mixing": {
+          "condition": 5438481.887334932,
+          "fraction": 1.0,
+          "history_used": 7
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 8.994563097915056e-07
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              46,
+              12,
+              5
+            ],
+            "active_bands_sum": 134,
+            "avg_iterations": 4.0,
+            "davidson_iterations": 4,
+            "dropped_corrections": 0,
+            "ethr_ha": 4.976642482487834e-10,
+            "ethr_ry": 9.953284964975668e-10,
+            "first_step_all_occupied": false,
+            "h_columns": 134,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              117,
+              129,
+              134
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 1.7143593039266916e-07,
+        "dr2_ry": 3.428718607853383e-07,
+        "entropy_term_ha": 0.003596406976891579,
+        "ethr_ry": 9.953284964975668e-10,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064588160703,
+        "internal_energy_ha": -537.8028624090934,
+        "iteration": 9,
+        "mixing": {
+          "condition": 46356827.44771406,
+          "fraction": 1.0,
+          "history_used": 8
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 1.1339886019192256e-08
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              22
+            ],
+            "active_bands_sum": 93,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 1.6173200980440488e-10,
+            "ethr_ry": 3.2346401960880975e-10,
+            "first_step_all_occupied": false,
+            "h_columns": 93,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              93
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 3.832090492337487e-08,
+        "dr2_ry": 7.664180984674973e-08,
+        "entropy_term_ha": 0.00359704829388139,
+        "ethr_ry": 3.2346401960880975e-10,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064588717705,
+        "internal_energy_ha": -537.8028618234766,
+        "iteration": 10,
+        "mixing": {
+          "condition": 132369288.87063228,
+          "fraction": 1.0,
+          "history_used": 8
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 2.9118001670115155e-09
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              27
+            ],
+            "active_bands_sum": 98,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 3.615179709752346e-11,
+            "ethr_ry": 7.230359419504692e-11,
+            "first_step_all_occupied": false,
+            "h_columns": 98,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              98
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 2.6840765165962034e-06,
+        "dr2_ry": 5.368153033192407e-06,
+        "entropy_term_ha": 0.003596518937820215,
+        "ethr_ry": 7.230359419504692e-11,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064564577422,
+        "internal_energy_ha": -537.8028599388044,
+        "iteration": 11,
+        "mixing": {
+          "condition": 19175661.024546508,
+          "fraction": 1.0,
+          "history_used": 8
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 8.930229138456208e-10
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              18
+            ],
+            "active_bands_sum": 89,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 3.615179709752346e-11,
+            "ethr_ry": 7.230359419504692e-11,
+            "first_step_all_occupied": false,
+            "h_columns": 89,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              89
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 2.582594622379229e-09,
+        "dr2_ry": 5.165189244758458e-09,
+        "entropy_term_ha": 0.0035962402153202574,
+        "ethr_ry": 7.230359419504692e-11,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064588979303,
+        "internal_energy_ha": -537.802862657715,
+        "iteration": 12,
+        "mixing": {
+          "condition": 18941739.351901848,
+          "fraction": 1.0,
+          "history_used": 8
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 5.798736300659604e-10
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              16
+            ],
+            "active_bands_sum": 87,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 2.4364100211124803e-12,
+            "ethr_ry": 4.8728200422249605e-12,
+            "first_step_all_occupied": false,
+            "h_columns": 87,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              87
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 3.1556790126684637e-10,
+        "dr2_ry": 6.311358025336927e-10,
+        "entropy_term_ha": 0.0035963410933437484,
+        "ethr_ry": 4.8728200422249605e-12,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064588992894,
+        "internal_energy_ha": -537.802862558196,
+        "iteration": 13,
+        "mixing": {
+          "condition": 26247224.675394803,
+          "fraction": 1.0,
+          "history_used": 8
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 4.652375064789649e-11
+      },
+      {
+        "calls": [
+          {
+            "active_bands_per_iteration": [
+              71,
+              36
+            ],
+            "active_bands_sum": 107,
+            "avg_iterations": 2.0,
+            "davidson_iterations": 2,
+            "dropped_corrections": 0,
+            "ethr_ha": 2.9770556723287393e-13,
+            "ethr_ry": 5.954111344657479e-13,
+            "first_step_all_occupied": false,
+            "h_columns": 107,
+            "inner_clocks": null,
+            "k_index": 0,
+            "reduced_problem_orders": [
+              71,
+              142,
+              107
+            ],
+            "repairs": 0,
+            "restarts": 1,
+            "ritz_changes_ha": [],
+            "spin_index": 0,
+            "unconverged_bands": 0
+          }
+        ],
+        "channel_edge_residual_ha": [
+          null,
+          null
+        ],
+        "channel_gap_ha": [
+          null,
+          null
+        ],
+        "dr2_ha": 2.0589034601117788e-11,
+        "dr2_ry": 4.1178069202235576e-11,
+        "entropy_term_ha": 0.003596370619737609,
+        "ethr_ry": 5.954111344657479e-13,
+        "first_iteration_redo": false,
+        "free_energy_ha": -537.8064588992522,
+        "internal_energy_ha": -537.8028625286324,
+        "iteration": 14,
+        "mixing": {
+          "condition": null,
+          "fraction": 1.0,
+          "history_used": 0
+        },
+        "moment_mu_b": 0.0,
+        "occupied_subspace_loss": [
+          null,
+          null
+        ],
+        "residual_guard_ha": 6.903661120342489e-12
+      }
+    ],
+    "kept_hx": [
+      {
+        "cache_hits": 16,
+        "full_h_starting_columns_replaced": 1136,
+        "spin_index": 0
+      }
+    ],
+    "schema": "reference-spin-fd-1",
+    "stalls": [],
+    "start": {
+      "density": "atomic",
+      "orbitals": "atomic"
+    },
+    "verification_calls": [
+      {
+        "active_bands_per_iteration": [
+          71,
+          54,
+          16,
+          4
+        ],
+        "active_bands_sum": 145,
+        "avg_iterations": 4.0,
+        "davidson_iterations": 4,
+        "dropped_corrections": 0,
+        "ethr_ha": 2.9770556723287393e-13,
+        "ethr_ry": 5.954111344657479e-13,
+        "first_step_all_occupied": false,
+        "h_columns": 145,
+        "inner_clocks": null,
+        "k_index": 0,
+        "reduced_problem_orders": [
+          71,
+          142,
+          125,
+          141,
+          75
+        ],
+        "repairs": 0,
+        "restarts": 2,
+        "ritz_changes_ha": [],
+        "spin_index": 0,
+        "unconverged_bands": 0
+      },
+      {
+        "active_bands_per_iteration": [
+          71,
+          46,
+          4,
+          1
+        ],
+        "active_bands_sum": 122,
+        "avg_iterations": 4.0,
+        "davidson_iterations": 4,
+        "dropped_corrections": 0,
+        "ethr_ha": 5e-14,
+        "ethr_ry": 1e-13,
+        "first_step_all_occupied": false,
+        "h_columns": 122,
+        "inner_clocks": null,
+        "k_index": 0,
+        "reduced_problem_orders": [
+          71,
+          142,
+          117,
+          121,
+          122
+        ],
+        "repairs": 0,
+        "restarts": 1,
+        "ritz_changes_ha": [],
+        "spin_index": 0,
+        "unconverged_bands": 0
+      }
+    ]
+  },
+  "run": {
+    "binary": {
+      "hash_cache": {
+        "hashed_bytes": 34278464,
+        "published": true,
+        "status": "miss"
+      },
+      "path": "/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/baandi",
+      "sha256": "104e04bf8ae24b69e31902a62dcac2ba7ec50648ffa937e84b5100a6735bd116"
+    },
+    "completed": true,
+    "counters": {
+      "ewald_computed": 0,
+      "ewald_hits": 0,
+      "glue_lane.density.eligible_calls": 0,
+      "glue_lane.density.fused_calls": 0,
+      "glue_lane.density.logical_bytes": 0,
+      "glue_lane.density.paired_band_points": 0,
+      "glue_lane.density.saved_bytes": 0,
+      "glue_lane.dist.charge.calls": 0,
+      "glue_lane.dist.charge.ns": 0,
+      "glue_lane.dist.dot_elements": 0,
+      "glue_lane.dist.gather.calls": 0,
+      "glue_lane.dist.gather.ns": 0,
+      "glue_lane.dist.history": 0,
+      "glue_lane.dist.local_points": 0,
+      "glue_lane.dist.mix.calls": 0,
+      "glue_lane.dist.mix.ns": 0,
+      "glue_lane.dist.partial.calls": 0,
+      "glue_lane.dist.partial.ns": 0,
+      "glue_lane.dist.prepare.calls": 0,
+      "glue_lane.dist.prepare.ns": 0,
+      "glue_lane.dist.recv_values": 0,
+      "glue_lane.dist.reduce.calls": 0,
+      "glue_lane.dist.reduce.ns": 0,
+      "glue_lane.dist.send_values": 0,
+      "glue_lane.dist.solve.calls": 0,
+      "glue_lane.dist.solve.ns": 0,
+      "glue_lane.dist.update.calls": 0,
+      "glue_lane.dist.update.ns": 0,
+      "glue_lane.dist.update_elements": 0,
+      "glue_lane.grid.assemble.calls": 0,
+      "glue_lane.grid.assemble.ns": 0,
+      "glue_lane.grid.audit.calls": 0,
+      "glue_lane.grid.audit.ns": 0,
+      "glue_lane.grid.audit_local.calls": 0,
+      "glue_lane.grid.audit_local.ns": 0,
+      "glue_lane.grid.forward.calls": 0,
+      "glue_lane.grid.forward.ns": 0,
+      "glue_lane.grid.gather.calls": 0,
+      "glue_lane.grid.gather.ns": 0,
+      "glue_lane.grid.hartree.calls": 0,
+      "glue_lane.grid.hartree.ns": 0,
+      "glue_lane.grid.inverse.calls": 0,
+      "glue_lane.grid.inverse.ns": 0,
+      "glue_lane.grid.local_coefficients": 0,
+      "glue_lane.grid.local_points": 0,
+      "glue_lane.grid.pack.calls": 0,
+      "glue_lane.grid.pack.ns": 0,
+      "glue_lane.grid.potential.calls": 0,
+      "glue_lane.grid.potential.ns": 0,
+      "glue_lane.grid.recv_values": 0,
+      "glue_lane.grid.reduce.calls": 0,
+      "glue_lane.grid.reduce.ns": 0,
+      "glue_lane.grid.send_values": 0,
+      "glue_lane.grid.xc.calls": 0,
+      "glue_lane.grid.xc.ns": 0,
+      "glue_lane.grid.xc_points": 0,
+      "glue_lane.serial.charge.calls": 0,
+      "glue_lane.serial.charge.ns": 0,
+      "glue_lane.serial.fit.calls": 0,
+      "glue_lane.serial.fit.ns": 0,
+      "glue_lane.serial.history": 0,
+      "glue_lane.serial.mix.calls": 0,
+      "glue_lane.serial.mix.ns": 0,
+      "glue_lane.serial.norms.calls": 0,
+      "glue_lane.serial.norms.ns": 0,
+      "glue_lane.serial.points": 0,
+      "glue_lane.serial.update_elements": 0,
+      "init_lane.atomic.bands": 0,
+      "init_lane.atomic.block_factor.calls": 0,
+      "init_lane.atomic.block_factor.ns": 0,
+      "init_lane.atomic.block_fill.calls": 0,
+      "init_lane.atomic.block_fill.ns": 0,
+      "init_lane.atomic.block_gather.calls": 0,
+      "init_lane.atomic.block_gather.ns": 0,
+      "init_lane.atomic.block_gram.calls": 0,
+      "init_lane.atomic.block_gram.ns": 0,
+      "init_lane.atomic.block_gram_flops": 0,
+      "init_lane.atomic.block_update.calls": 0,
+      "init_lane.atomic.block_update.ns": 0,
+      "init_lane.atomic.block_update_flops": 0,
+      "init_lane.atomic.columns": 0,
+      "init_lane.atomic.grid_points": 0,
+      "init_lane.atomic.grid_x": 0,
+      "init_lane.atomic.grid_y": 0,
+      "init_lane.atomic.grid_z": 0,
+      "init_lane.atomic.input_bytes": 0,
+      "init_lane.atomic.local_accepted": 0,
+      "init_lane.atomic.local_attempts": 0,
+      "init_lane.atomic.local_fallbacks": 0,
+      "init_lane.atomic.mgs.calls": 0,
+      "init_lane.atomic.mgs.ns": 0,
+      "init_lane.atomic.mgs_projection_macs_upper_bound": 0,
+      "init_lane.atomic.rows": 0,
+      "init_lane.atomic.span.calls": 0,
+      "init_lane.atomic.span.ns": 0,
+      "init_lane.band_density.calls": 0,
+      "init_lane.band_density.ns": 0,
+      "init_lane.check_basis.calls": 0,
+      "init_lane.check_basis.ns": 0,
+      "init_lane.check_grid.calls": 0,
+      "init_lane.check_grid.ns": 0,
+      "init_lane.core_density.calls": 0,
+      "init_lane.core_density.ns": 0,
+      "init_lane.factors.bytes": 0,
+      "init_lane.factors.calls": 0,
+      "init_lane.factors.harmonics": 0,
+      "init_lane.factors.ns": 0,
+      "init_lane.factors.radial_samples": 0,
+      "init_lane.factors.radial_transforms": 0,
+      "init_lane.factors.rows": 0,
+      "init_lane.factors.shells": 0,
+      "init_lane.hamiltonian.calls": 0,
+      "init_lane.hamiltonian.ns": 0,
+      "init_lane.ionic.calls": 0,
+      "init_lane.ionic.ns": 0,
+      "init_lane.ionic.phase_pairs": 0,
+      "init_lane.ionic.radial_samples": 0,
+      "init_lane.ionic.rows": 0,
+      "init_lane.ionic.shells": 0,
+      "init_lane.ionic.table_species": 0,
+      "init_lane.ionic_fft.calls": 0,
+      "init_lane.ionic_fft.ns": 0,
+      "init_lane.owned_rows_build.calls": 0,
+      "init_lane.owned_rows_build.ns": 0,
+      "init_lane.phase_tables.calls": 0,
+      "init_lane.phase_tables.ns": 0,
+      "init_lane.preflight.calls": 0,
+      "init_lane.preflight.density_rows": 0,
+      "init_lane.preflight.grid_points": 0,
+      "init_lane.preflight.ns": 0,
+      "init_lane.preflight.wave_rows": 0,
+      "init_lane.prepare.calls": 0,
+      "init_lane.prepare.ns": 0,
+      "init_lane.problem.atoms": 0,
+      "init_lane.problem.bands": 0,
+      "init_lane.problem.calls": 0,
+      "init_lane.problem.density_rows": 0,
+      "init_lane.problem.grid_points": 0,
+      "init_lane.problem.kpoints": 0,
+      "init_lane.problem.ns": 0,
+      "init_lane.problem.wave_rows": 0,
+      "init_lane.projector_assembly.calls": 0,
+      "init_lane.projector_assembly.ns": 0,
+      "init_lane.projectors.calls": 0,
+      "init_lane.projectors.materialized_bytes": 0,
+      "init_lane.projectors.ns": 0,
+      "init_lane.projectors.owned_calls": 0,
+      "init_lane.projectors.phase_pairs": 0,
+      "init_lane.start_density.calls": 0,
+      "init_lane.start_density.ns": 0,
+      "init_lane.state_grid.calls": 0,
+      "init_lane.state_grid.ns": 0,
+      "init_lane.structure.calls": 0,
+      "init_lane.structure.ns": 0,
+      "init_lane.upf.calls": 0,
+      "init_lane.upf.ns": 0,
+      "init_lane.worker_ffts.calls": 0,
+      "init_lane.worker_ffts.ns": 0,
+      "owned.states_full_builds": 0,
+      "owned.states_recipe_bytes": 68266176,
+      "owned.states_replicated_bytes": 297888768,
+      "owned.states_table_bytes": 297888768,
+      "owned_lane.input.allocated_bytes": 0,
+      "owned_lane.input.baseline_bytes": 0,
+      "owned_lane.input.calls": 0,
+      "owned_lane.input.direct_calls": 0,
+      "owned_lane.input.saved_bytes": 0,
+      "phase_validate.calls": 4,
+      "phase_validate.constructors": 2,
+      "phase_validate.fallbacks": 0,
+      "phase_validate.fast_accepts": 0,
+      "phase_validate.nanoseconds": 0,
+      "phase_validate.pair_checks": 1745442,
+      "problems": 0,
+      "session_steps": 0,
+      "stop_fft": 0,
+      "stop_kept": 0,
+      "verifications": 0
+    },
+    "exit_reason": "converged",
+    "rank": 0,
+    "ranks": 1,
+    "run_id": "1dea4f668f0ba6f1",
+    "schema": "run-report-1",
+    "source_commit": "unknown",
+    "switch_agreement_hash": "72d273fd750afd34"
+  },
+  "scf": {
+    "convergence_profile": "standard",
+    "cutoff_hartree": 40.0,
+    "davidson_capacity_per_band": 6,
+    "davidson_max_iterations": 400,
+    "davidson_subspace": 48,
+    "davidson_subspace_min_per_band": 6,
+    "density_residual_tolerance": 1e-07,
+    "divergence_factor": 20.0,
+    "divergence_patience": 3,
+    "driver": "reference",
+    "driver_reason": null,
+    "driver_source": "default",
+    "eigen_tolerance": 1e-08,
+    "eigen_tolerance_decay": 0.5,
+    "eigensolver_stopping_rule": "ritz_value_change",
+    "empty_threshold_rule": "max(5 * occupied_threshold_ha, 5e-6 Ha); first empty required",
+    "energy_tolerance_ha": 1e-08,
+    "extra_bands": 4,
+    "free_electron_initial_guess": true,
+    "gamma_real": "off",
+    "grid_override": null,
+    "initial_eigen_tolerance": 1e-05,
+    "max_iterations": 200,
+    "mixing": {
+      "beta": 0.7,
+      "history": 8,
+      "method": "pulay"
+    },
+    "mixing_metric": "l2",
+    "nbands": null,
+    "preconditioner": "default",
+    "residual_eigen_schedule": true,
+    "seed": 2026,
+    "spectral_guard": "off",
+    "standard_eigen_cap_ha": 0.005,
+    "standard_eigen_floor_ha": 5e-14,
+    "standard_threshold_ha": 5e-09,
+    "start_density": "atomic",
+    "start_wavefunctions": "atomic",
+    "switches": {
+      "BAANDI_BINARY_HASH_CACHE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_COLLECTIVE_TRACE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "bounded per-rank collective arrivals in maps; requires PHASE_PROFILE, clocks follow STAGE_TIMERS",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_COLLINEAR_TIME_REVERSAL": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GT1 (ADR 0050): collinear spin runs accept basis.ktime_reversal (k ~ -k within each spin channel: each channel Hamiltonian has real local and nonlocal potentials without spin-orbit coupling, so H_s(-k) = conj H_s(k)); a k grid therefore reduces by time reversal by default as in unpolarized runs; off restores the former rejection (collinear input then needs basis.ktime_reversal = false)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DAVIDSON_PROFILE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "Bounded per-call Davidson lane trace with shapes and rank/map labels; diagnostic only.",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_DAVIDSON_STAGES": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "Davidson stage timers",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_DERIV_JOINT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: when a reference delivery requests both forces and stress, one joint pass computes both (shared preconditions, density transform, shell values, core density, XC evaluation, core potential transform, projector tables and one k pass whose nonlocal kernel returns forces and stress together); forces and stress bit-identical to the separate passes; the stress record then reports its stages inside the force record; off restores the separate passes",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DERIV_SHELL_TABLES": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: the local/core |G|-shell values (and q slopes) of the derivative pass are interpolated from one uniform radial table per potential and function (step 0.005 Bohr^-1, 8-point Lagrange, node values = the exact quadrature split over ranks, one allgatherv) instead of one quadrature per distinct |G|, when the table has fewer nodes than there are distinct |G| (large or low-symmetry cells; otherwise the exact per-shell values are kept); only the q-dependent radial integral is tabulated, the analytic Gaussian-Coulomb term stays exact; rounding class; off restores the per-shell quadrature",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DERIV_XC_SPLIT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: the unpolarized PBE evaluation of the derivative pass (NLCC core force potential, XC stress) splits its pointwise functional evaluation over the ranks (contiguous point blocks, one allgatherv of the per-point energy density, vrho and vsigma), forms the three density gradients from one forward FFT, and takes the GGA stress metric from the same evaluation instead of a second gradient + functional pass; bit-identical; off restores the replicated evaluation and the separate metric",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DGEMM_TIMERS": {
+        "allowed": "any value (presence)",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "print per-site dgemm timers at exit (dgemm-timers builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": false
+      },
+      "BAANDI_ENERGY_IDENTITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "nonlocal energy of SCF iterations from the band-sum identity",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_EWALD_FAST": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-EWALD-FAST: balanced Ewald scheme (dft-physics ewald::Scheme::Balanced): splitting parameter from the real/reciprocal cost balance for the cell volume and ion count, cutoffs from rigorous tail bounds (truncation <= min(tolerance (sum |Z|)^2 / Omega^(1/3), tolerance * N) Ha), ion pairs i <= j and the reciprocal half space with per-ion phase tables; energy, forces and stress share the parameters; rounding class (different truncation and summation, error vs a tight reference far below 1e-12 Ha/atom); off = reference scheme (eta sqrt(pi)/Omega^(1/3), bit-identical to the previous evaluator)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_BUFFER": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GF2: the spin/FD reference Davidson solves max(4, ceil(n / 10)) buffer columns beyond the n retained bands (empty-band threshold, never required, not in the density); off solves exactly n columns (experiment only: on the GF2 Mac fixtures Au, Al, Sr, Ru the top retained bands then converge to wrong eigenpairs, missed states up to 0.36 Ha, and Sr converges to a free energy 2.7e-10 Ha away, outside the strict class); SCF trajectory change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_EMPTY_THRESHOLD": {
+        "allowed": "off, weighted, percent",
+        "consulted": true,
+        "default": "weighted",
+        "fallback_reason": null,
+        "meaning": "GF2 (plan GK13): ordinary spin/FD SCF maps after the first solve converge a retained band whose previous-map occupation fraction (occupation / channel capacity) is at or below a cut with the empty-band Ritz threshold max(5 thr, 5e-6 Ha) instead of the occupied threshold thr; weighted: cut = sqrt(thr / empty threshold), so the band's density error, about f sqrt(threshold / gap), stays at or below that of a fully occupied band converged at thr; percent: cut = 0.01; the first map, verification maps and fixed-sector policies are unchanged; SCF trajectory change (accuracy class); off = every retained band at thr",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "weighted"
+      },
+      "BAANDI_FD_EMPTY_VERIFY": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GF2: with FD_EMPTY_THRESHOLD on, the fixed-point verification map of the spin/FD driver also uses the empty-band rule with the occupations of the map it verifies (the verification criterion, the Coulomb-metric error of the fresh output density, is unchanged); off = the verification map converges every retained band at the occupied threshold; default on since 2026-11-27 (dev08 gen63: identical results, verification -8..-42 %)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_GROWTH_AT_STOP": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GB2: automatic FD band growth reacts to an empty-state coverage miss only on a map that meets the stop rule, the last map of the budget or a verification map (grow, solve the same input density again, continue); earlier maps that miss are recorded as transient (reference_scf.band_count_growth.transient_coverage_misses); off restores growth on every map that misses (pre-GB2)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_VERIFY_PREDICTOR": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GB2: the spin/FD driver uses the closed-shell verification predictor: after a verification attempt with Coulomb error e at stop residual r0, a later stop at residual r < r0 skips its attempt (an ordinary map instead) when e r / r0 >= the threshold, never twice in a row; the pass criterion is unchanged and a run with at most one failed attempt is unchanged; off verifies at every stop",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FFT_A2A_BALANCE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-A2A: cap rank stick counts to reduce padded FFT alltoall payload, preserving mirror units; use only if the block shrinks, row-reduction rounding class, default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_DIRECT_PACK": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-FFT: pack distributed real H input ORC rows directly into FFT sticks, avoiding the intermediate coefficient write/read; default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_KEPT_FUSE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-FFT: fuse M2 kept-plane copy with potential multiplication; bit-identical, no separate kept_copy pass",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_KERNEL_BY_LENGTH": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-PERMAP: calibrate rustfft/MKL per actual lane length, batch and direction once per run; pure builds retain rustfft",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-FFT Phase 0: detailed FFT stages and logical traffic under PHASE_PROFILE; clocks follow STAGE_TIMERS; no numerical change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_SPARSE_CLEAR": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-FFT: clear only holes before coefficient/middle/slab scatter using cached contiguous ranges; same FFT order, default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_GLUE_PROFILE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-GLUE Phase 0: rank-local grid and mixer spans/work; requires PHASE_PROFILE; clocks follow STAGE_TIMERS; no numerical change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_GRID_INCOMPATIBLE_OPS": {
+        "allowed": "drop, reciprocal",
+        "consulted": false,
+        "default": "reciprocal",
+        "fallback_reason": null,
+        "meaning": "GS1D-B (ADR 0049): with an explicit basis.fft_grid, crystal operations whose rotation does not map the grid onto itself. drop = keep only the grid-permuting subgroup (GS1C/GS1D); reciprocal = keep them (QE-like): the density is projected onto the whole group in G space as before and the local potential (ionic + Hartree + XC, each spin channel) is projected onto the group in G space after every evaluation, so the Hamiltonian stays invariant although the real-space XC quadrature is not; k reduction, forces, stress and relaxation then use the whole group. Operations whose fractional translation is not a multiple of the grid spacing are dropped in both modes",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "reciprocal"
+      },
+      "BAANDI_HUBBARD_MIX_WEIGHT": {
+        "allowed": "positive factor 0..1e6",
+        "consulted": false,
+        "default": "1",
+        "fallback_reason": null,
+        "meaning": "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 1.0
+      },
+      "BAANDI_INIT_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-INIT phase 0: rank-local startup call/work counters and nested timers; STAGE_TIMERS=off retains counts without clocks; no numerical changes, default off",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_IONIC_FAST": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-IONIC-FAST: the structure factor of the local ionic potential sum_I exp(-i G.tau_I) from per-ion, per-axis phase tables exp(-i m_k b_k.tau_I) (two complex products per ion and G) instead of one sin/cos pair per ion and G; falls back to the direct phase for any G whose Cartesian vector is not the Miller combination of the unit-Miller vectors; rounding class (phase rounding, about 1e-13 relative)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_K_FIRST_EMPTY_RULE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GK10B research: the first k map of the fixed-occupation reference k driver applies the empty-band Ritz threshold to empty bands (occupations are known before the first solve) instead of converging every band to the occupied threshold; changes the map-1 density when no redo follows (SCF trajectory; one synthetic fixture left the standard class), default off pending a dev08 A/B on redo cases",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_K_KEPT_SLABS": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GK17 (plan GK15; GF1: also the spin/FD map, budget shared by its channels): the fixed-occupation reference k map keeps the real-space planes psi_b(r) that its density pass computes for the leading bands of each k (bounded by K_KEPT_SLAB_MB per rank), and the next map's kept-HX update reuses them, so (V_new - V_old) psi_b needs only the forward transform; bit-identical; costs the slab memory; off = inverse and forward transform per band",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_K_KEPT_SLAB_MB": {
+        "allowed": "integer MiB 0..1048576",
+        "consulted": false,
+        "default": "1024",
+        "fallback_reason": null,
+        "meaning": "GK17: per-rank budget of K_KEPT_SLABS in MiB, split evenly over the rank's k points in k order (bands per k = min(bands, budget / (k count x plane bytes))); 0 keeps no slab",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 1024.0
+      },
+      "BAANDI_K_REDUCTION": {
+        "allowed": "pointwise, mesh, unreduced",
+        "consulted": false,
+        "default": "pointwise",
+        "fallback_reason": null,
+        "meaning": "GT2 (ADR 0051): symmetry.mode=auto k reduction. pointwise = orbits under every crystal operation, k and S k merged whenever S k lies on the mesh (QE-like); density, forces, stress and relaxation projectors use the whole crystal group; on a mesh that every operation preserves this is the mesh value bit for bit; on other meshes the k quadrature becomes the crystal-group average of the mesh (exactly the full mesh with crystal projection). mesh = orbits under the mesh-preserving subgroup only (former behaviour; exactly the unsymmetrized full mesh). unreduced = full mesh with the crystal-group projection (oracle of pointwise; no k saving)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "pointwise"
+      },
+      "BAANDI_M2_ATOMIC": {
+        "allowed": "replicated, split",
+        "consulted": false,
+        "default": "split",
+        "fallback_reason": null,
+        "meaning": "atomic start on the M2 path: replicated, or split (span columns, two-pass Gram-Schmidt first passes, H Q and the Gram columns split over ranks with one broadcast per column and one allgatherv; Gram-Schmidt bit-identical, Gram block GEMM rounding class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "split"
+      },
+      "BAANDI_M2_ATOMIC_BLOCK": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-SCALE: with M2_ATOMIC=split, every rank fills its contiguous block of span rows (same elementwise arithmetic) and the span is orthonormalized by a row-distributed CholQR2 (local Gram GEMM, one tree_sum, replicated Cholesky and triangular inverse, local update; twice; one allgatherv of the rows) instead of the column-cyclic two-pass Gram-Schmidt whose second pass is a serial chain over the columns; falls back to the split Gram-Schmidt when a pivot is below the dependence guard or data is nonfinite; rounding class (span and trajectory change)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_DGEMM": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "distributed Davidson rotations and projections and the M2 nonlocal products through the per-panel dgemm at any width (MKL builds: rounding class; pure builds bit-identical)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_FFT": {
+        "allowed": "rust, mkl",
+        "consulted": true,
+        "default": "rust",
+        "fallback_reason": null,
+        "meaning": "1D kernels of the M2 distributed FFT (mkl: MKL DFTI batch lanes on MKL builds, rounding class; pure builds stay rustfft)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "rust"
+      },
+      "BAANDI_M2_GRID": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-GRID: on the M2 path (2+ ranks, LDA PZ/PW, no core density, density floor or symmetry) the full-grid stages outside the solve run on a slab-decomposed full-grid FFT (owned real-space planes, owned sticks, two transposes per transform): the input density's Hartree FFT pair, the LDA XC and the effective potential on the planes with one allgatherv of the effective potential and the partial sums; the energy audit's output-density Hartree FFT and grid sums on the planes with one allgatherv of partial sums; the stop-rule Coulomb estimate from the kept owned coefficients; every sum in a canonical plane/stick order, so results do not depend on the rank count; rounding class against the replicated path",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LAZY_RESULT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "LAZY-RESULT: when the caller declared that it reads no delivered orbitals (dft-cli run without forces, stress, ELF or partial-charge output, classic mode), an M2 result keeps its lazy distributed orbital blocks instead of gathering the full N x B block on every rank at delivery; ScfResult::materialize_orbitals gathers them on demand (collective); energy, density, eigenvalues and history unchanged; off = always gather",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LOCAL_DENSITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-OWNED (default on since 2026-11-18, dev08 si32/si64 np=8 wall -2.5 to -6.0 %; declines automatically for active-boundary consumers): with M2_LOCAL_FIELDS and M2_MIX on, the output density stays on the owned slab planes through the energy audit, the stop rule, the session metrics (residual, charge, minimum: canonical per-plane sums), the distributed Pulay mixer (window on the owned planes) and the next potential; the full density is gathered only for a consumer that needs it (delivered result, checkpoint, ladder hand-off, declined map); rounding class against M2_MIX alone (per-plane instead of per-chunk canonical sums)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LOCAL_FIELDS": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-OWNED (default on since 2026-11-18, dev08 si32/si64 np=8 wall -2.5 to -6.0 %; declines automatically for active-boundary consumers): with M2_GRID on the M2 standard path, the effective potential stays on the producing ranks' slab planes (the planes the distributed H apply multiplies; redistributed by one alltoall only when the slab and operator plane axes differ) and is fed to the distributed operator and its kept-start potential change (delta V) without the full-grid allgatherv; the complex Hamiltonian's full potential is gathered only for a consumer that needs it (cold atomic start, complex or M1 fallback), tagged with an epoch so a stale potential is rejected; bit-identical to M2_GRID alone",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_SCREEN": {
+        "allowed": "replicated, dist",
+        "consulted": false,
+        "default": "dist",
+        "fallback_reason": null,
+        "meaning": "certificate screen clusters on the M2 path: replicated (every rank transforms the cluster bands on the full grid) or dist (band values on each rank's FFT planes, local sums plus one tree_sum per cluster; rounding class of the screen estimate only)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "dist"
+      },
+      "BAANDI_M2_STICKS": {
+        "allowed": "greedy, mirror",
+        "consulted": true,
+        "default": "mirror",
+        "fallback_reason": null,
+        "meaning": "stick partition of the M2 distributed FFT: greedy (sticks one by one to the least loaded rank) or mirror (a stick and its Gamma mirror stick go to the same rank as one unit, so no ORC representative is split and the two mirror alltoalls of every apply vanish; rounding class: rows are summed in a different order)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "mirror"
+      },
+      "BAANDI_MKL_DGEMM": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "rotation panels by MKL dgemm (MKL builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_MKL_EVD": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "reduced symmetric eigensolve by MKL (MKL builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_MPI_TREE": {
+        "allowed": "binomial, rd, rhd",
+        "consulted": true,
+        "default": "rd",
+        "fallback_reason": null,
+        "meaning": "message pattern of the deterministic MPI tree sum: binomial (reduce to rank 0 plus broadcast, 2 log2 P rounds), rd (recursive doubling with MPI_Sendrecv, log2 P rounds) or rhd (REL-TREE-RHD: payloads of at least 2048 doubles by a recursive-halving reduce-scatter plus a recursive-doubling allgather, 2 (P-1)/P of the payload moved instead of log2 P times it; smaller payloads rd); all bit-identical for power-of-two rank counts, other counts stay binomial; read by the CLI at MPI start",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "rd"
+      },
+      "BAANDI_NL_ENERGY": {
+        "allowed": "fast, exact",
+        "consulted": false,
+        "default": "fast",
+        "fallback_reason": null,
+        "meaning": "nonlocal energy from blocked projections (exact: band-by-band operator)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "fast"
+      },
+      "BAANDI_NONLOCAL_BLOCK": {
+        "allowed": "auto, on, off",
+        "consulted": true,
+        "default": "auto",
+        "fallback_reason": null,
+        "meaning": "complex (k-point) nonlocal of a band block by two GEMMs (P48C; auto: when n_pw x n_projectors x 16 B >= 256 KiB)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "BAANDI_PACK_FIXED": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "PERCORE-KERNELS: the aarch64 pure GEMM kernel packs full eight-row strips and stores full tile columns by constant-length copies instead of one memmove call per eight doubles (bit-identical; acts on pure builds on aarch64 only)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PAIR_FFT": {
+        "allowed": "grid, pruned",
+        "consulted": false,
+        "default": "grid",
+        "fallback_reason": null,
+        "meaning": "pair FFT plan of MKL builds (pruned: stick lanes)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "grid"
+      },
+      "BAANDI_PHASE_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "exclusive nested phase profile per rank (init / coarse SCF / fine ordinary SCF / verification pass and fail / materialization; map phases and solve stages inside; maximum over ranks and imbalance); clocks follow BAANDI_STAGE_TIMERS (off: counts only); printed by dft-cli (results.json phase_profile, parallel.phases), m2_entry_cost and davidson_bench",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PHASE_VALIDATE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G-PHASE-VALIDATE: owned projector finite-dot validation uses a sufficient numerical range proof (finite momentum and position components with maxima <= 2^500); otherwise retains the original pair loop and errors; coefficients and lazy materialization unchanged; off until dev08 A/B",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PHASE_WAIT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "wait probe of the phase profile (ticket BREAKTHROUGH-4-OTHER-AND-INIT): a timed barrier before every collective of the distributed solver and at the entry of every M2 solve, so that the time ranks spend waiting for the last rank (load imbalance, arrival skew) is reported apart from the collective's own transfer (`solve.wait`, `solve.entry_wait`, `coll.barrier`); changes the timing (extra barriers), never the arithmetic; diagnostic only, never an acceptance arm",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PSEUDO_DIR": {
+        "allowed": "absolute path",
+        "consulted": false,
+        "default": "platform cache",
+        "fallback_reason": null,
+        "meaning": "pseudopotential cache directory",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_PURE_GEMM": {
+        "allowed": "nano, packed",
+        "consulted": true,
+        "default": "packed",
+        "fallback_reason": null,
+        "meaning": "pure-Rust real GEMM panels: nano tiles or one packed product per panel (P48B; default packed in pure builds, nano on MKL builds where dgemm replaces these sites)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "packed"
+      },
+      "BAANDI_REFERENCE_STRICT": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "ADR 0043 (2026-11-16): force the strict reference SCF path with its fixed-point certificate (accuracy gates and tests); off = the single standard path with verification",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_CANONICAL_CLUSTER": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G4G research: canonical coordinates within roundoff-degenerate Ritz clusters; default off",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_KEPT_RECOMPUTE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P4-DENSKEEP: keep Ritz HX but recompute f64 inverse planes for the local-potential delta; no retained slabs; retained HX enabled",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_K_NPOOL": {
+        "allowed": "integer 1..65536",
+        "consulted": true,
+        "default": "unset",
+        "fallback_reason": null,
+        "meaning": "GK9B: force this many k-point pools (clamped to the rank count and the k count; 1 = distributed layout), overriding REFSCF_K_POOLS=auto/on (not off); pool sizes and k blocks follow dft_mpi::block_counts; for A/B tests",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_REFSCF_K_POOLS": {
+        "allowed": "off, auto, on",
+        "consulted": true,
+        "default": "auto",
+        "fallback_reason": "one rank",
+        "meaning": "GK9 k-point pools (ADR 0041 option D) for the reference k and spin/FD drivers: the ranks form npool pools (contiguous rank blocks, MPI_Comm_split), each pool owns a contiguous block of whole k points and distributes each k's plane-wave rows over its ranks exactly as the distributed layout does over all ranks; per map one potential allgatherv, one record allgatherv from the pool leaders and one density alltoall summed in global k order; on = one rank per pool (stage 1; with fewer k than ranks the largest divisor of the rank count not above the k count); auto = the pool count of the GK9B cost rule (divisors of the rank count not above the k count, minimum of max over pools of sum_k (N_pw,k / p + 32 ceil(log2 p)) rows, ties to more pools); off = distributed layout; npool 1 is the distributed layout bit for bit; rounding class across rank/pool counts, fixed (ranks, npool) bit-reproducible; REFSCF_K_NPOOL forces a count",
+        "path": "distributed",
+        "requested": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "BAANDI_REFSCF_LADDER": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-LADDER: reference coarse cutoff 0.5, exact owned prolongation, fresh fine Broyden history",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_LADDER_RATIO": {
+        "allowed": "number in [1, 1e6]",
+        "consulted": false,
+        "default": "100",
+        "fallback_reason": null,
+        "meaning": "reference cutoff ladder: coarse stopping threshold = fine dr2 threshold times this ratio (material independent)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 100.0
+      },
+      "BAANDI_REFSCF_MEMORY_TRIM": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P4-MEM: release dead start/map/delivery arrays and return band-sized Davidson storage; identical arithmetic; pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_PERMAP": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-PERMAP: cache unchanged Broyden Gram entries and fuse descf with map diagnostic passes/reduction",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_RMM": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: bounded RMM-DIIS sweeps between Davidson SCF iterations 1, 2 and multiples of five; verification always Davidson",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_RMM_BLOCK": {
+        "allowed": "integer 1..64",
+        "consulted": false,
+        "default": "16",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: band-order Gram-Schmidt panel width; default sixteen",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 16.0
+      },
+      "BAANDI_REFSCF_RMM_STEPS": {
+        "allowed": "integer 1..16",
+        "consulted": false,
+        "default": "4",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: maximum DIIS steps per sweep; default four, experimental overrides require multi-system evidence",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 4.0
+      },
+      "BAANDI_REFSCF_SPIN_FD_MOMENT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "R6a: reference collinear FD moment policies enabled by default; G4B 48/48 and dev08 gen15 fixed-moment Fe VERIFIED in 75.8 s; free-moment PBE remains G4D",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_REFSCF_SPIN_PULAY": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G4G research: per-channel real-space Pulay replaces the Broyden proposal (serial fixed-sector only); default off pending dev08 O run",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_RELAX_EXTRAPOLATION": {
+        "allowed": "none, first_order, second_order",
+        "consulted": false,
+        "default": "config",
+        "fallback_reason": null,
+        "meaning": "overrides the relaxation density extrapolation of the input file",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_RESPONSE_DIPOLE_DUMP": {
+        "allowed": "off, gamma, all",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "R2-VEL-CHECK diagnostic: baandi dielectric also writes dipoles.csv, the gauge-invariant q -> 0 dipole sums per (occupied, empty) degenerate-group pair (groups: consecutive bands within 1e-5 Ha): sum |<v|dH/dk_a|c>|^2 and sum |<v|r_a|c>|^2, with and without the nonlocal commutator; gamma = mesh k index 0 (Gamma) and 1 (the first other k), all = every k; results unchanged; off writes nothing",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_RESPONSE_VELOCITY": {
+        "allowed": "full, local, sp, no-g0, no-g0-all",
+        "consulted": false,
+        "default": "full",
+        "fallback_reason": null,
+        "meaning": "R2-VEL-CHECK diagnostic of the q -> 0 dipoles of baandi dielectric: full = d H_k / d k with the kinetic and the nonlocal commutator (the physical velocity); local = kinetic part k + G only (drops [V_NL, r]); sp = nonlocal commutator of the l = 0, 1 projector channels only (drops l >= 2); no-g0 (R2-GAMMA-VEL) = full without the projector k-gradient at k + G = 0 (drops the l = 1 term beta_1'(0) Y_1m(e_b) of the G = 0 plane wave at Gamma; physically wrong); no-g0-all = also the projector values at k + G = 0 dropped from the commutator (no G = 0 plane wave in [V_NL, r] at Gamma; physically wrong); both model other codes' treatments and apply to the dipole dump too; the Hamiltonian, bands and pair densities are unchanged; never a production setting",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "full"
+      },
+      "BAANDI_ROTATE_KERNEL": {
+        "allowed": "legacy, blocked",
+        "consulted": true,
+        "default": "legacy",
+        "fallback_reason": null,
+        "meaning": "rotation kernel of the tiled workspace",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "legacy"
+      },
+      "BAANDI_SCF_ETHR_GUARD": {
+        "allowed": "off, redo, forecast, both",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GM1: eigensolver accuracy of the spin/FD reference SCF maps relative to the SCF residual. redo = the first-map rule (a map whose dr2 is below its own diagonalization-error estimate ethr x max(1, N) is solved again from its orbitals at ethr = 0.1 dr2 / max(1, N) before mixing; the mixing history is untouched) applies to every ordinary map, not only the first; forecast = the next threshold follows min(dr2, |F~|^2) with F~ = F - sum gamma_i dF_i the Broyden history-reduced residual (Coulomb metric, Ry); both = the two; off = QE's rule (redo on the first map only, threshold from the previous dr2)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_SNAPSHOT_DIR": {
+        "allowed": "absolute directory",
+        "consulted": false,
+        "default": "unset",
+        "fallback_reason": null,
+        "meaning": "SCF snapshot capture: every real Gamma solve of the run writes the state that replays it (input density, this rank's orbital rows, kept H X and its armed flag, tolerance, policy, layout hash, context) to this directory outside the timed map phases; replay with davidson_bench --snapshot <manifest.json>",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_SPIN_FD_ATOMIC_DENSITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GB2: collinear Fermi-Dirac runs start each channel from the atomic start density scaled to the channel count (N +- m)/2 when that density is strictly positive on every grid point (otherwise, and for fixed sectors, uniform channel counts as before); off restores the uniform channel start; SCF trajectory change (accuracy class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_STAGE_TIMERS": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "F21: MPI stage and collective counters measure wall time (on, the earlier behaviour) or run count-only (off: calls and collective payload bytes counted, no clock read, stage seconds 0)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_STANDARD_RESIDUAL_GUARD": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "standard-class stop also requires sum_k w_k sum_occupied f_i |r_i|^2 x 1 Ha^-1 (empirical second-order band-energy estimator, not a bound; review F03) below the threshold; read only by the reference spin/FD driver; default off since 2026-11-27 (dev08 gen59: binds only on Au of six metals, one map fewer, dF 3.9e-9 Ha, unchanged against QE), aligned with the scalar k path and QE",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_VERIFY_FEED": {
+        "allowed": "off, feed, half",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_VERIFY_RESPONSE_PREDICTOR": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GV1: before the FIRST fixed-point verification attempt of a reference run (Gamma, k, spin/FD with the reference Broyden mixer) the attempt's Coulomb error E_H[F(y)] is predicted from the mixer's secant pairs: linearly F(y) = K F with K the output response (dy = K dx, known exactly on the span of the stored input differences), F is projected onto that span by metric least squares and the prediction is E_H[sum c_i dy_i]; a stop whose prediction is at or above the threshold is skipped (an ordinary map instead; never two in a row unless VERIFY_SKIPS=run). Later stops keep the measured-ratio predictor. Not the rejected I25 first-attempt gate (maximum secant amplification over the history). The pass criterion and the SCF trajectory are unchanged; a correct skip removes a failed attempt bit-identically, a wrong skip adds one ordinary map; off = no prediction before the first attempt",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_VERIFY_SKIPS": {
+        "allowed": "one, run",
+        "consulted": true,
+        "default": "one",
+        "fallback_reason": null,
+        "meaning": "GV1: the verification predictor of the reference drivers (after an attempt with Coulomb error e at stop residual r0, a later stop at r < r0 is predicted at e r / r0). one = a stop whose prediction is at or above the threshold is skipped (an ordinary map instead), never twice in a row (I25 V2 gate, GB2); run = consecutive stops may be skipped while the prediction stays at or above the threshold and each skipped stop's residual is below the previous skipped stop's (a stop whose residual did not fall is attempted). The pass criterion is unchanged; runs with at most one failed attempt and no later skip candidate are unchanged",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "one"
+      },
+      "BAANDI_XC_SCREEN_NEGATIVE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "G4E: screen XC-only small/signed vacuum densities with a screened-charge budget; accepted ADR 0046",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      }
+    },
+    "threads": 1
+  },
+  "schema_version": 2,
+  "single_path": {
+    "adr": "0043",
+    "effective_profile": "standard",
+    "reason": null,
+    "standard_threshold_ha": 5e-09,
+    "status": "applied",
+    "switch": "BAANDI_REFERENCE_STRICT",
+    "threshold_source": "default",
+    "verification": "fixed_point"
+  },
+  "species": [
+    {
+      "functional": "PBE",
+      "n_projectors": 4,
+      "name": "C",
+      "path": "/home/work/test/baandi-pwao-audit-45f5b1b6/pseudo/C.upf",
+      "sha256": "f828e50a154e3cad756d748c0b6d5320f920bbcd36d07f2cde696fd68f0fc188",
+      "z_valence": 4.0
+    },
+    {
+      "functional": "PBE",
+      "n_projectors": 6,
+      "name": "Cu",
+      "path": "/home/work/test/baandi-pwao-audit-45f5b1b6/pseudo/Cu.upf",
+      "sha256": "0b53f2257151069b2e092336ff39463cd0bb38394bf22ab995a6e432bdbf9919",
+      "z_valence": 19.0
+    },
+    {
+      "functional": "PBE",
+      "n_projectors": 3,
+      "name": "H",
+      "path": "/home/work/test/baandi-pwao-audit-45f5b1b6/pseudo/H.upf",
+      "sha256": "38add5ec2a81b907d7ae0891de1d8353c5d60f4b53b27ed854f05c2a955d7ddf",
+      "z_valence": 1.0
+    },
+    {
+      "functional": "PBE",
+      "n_projectors": 5,
+      "name": "O",
+      "path": "/home/work/test/baandi-pwao-audit-45f5b1b6/pseudo/O.upf",
+      "sha256": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11",
+      "z_valence": 6.0
+    }
+  ],
+  "spin": {
+    "absolute_moment_mu_b": 0.0,
+    "axis_cartesian": null,
+    "channel_capacity_electrons": [
+      2
+    ],
+    "channel_electrons": [
+      105.99999999999913
+    ],
+    "channel_order": [
+      "total"
+    ],
+    "constraint": {
+      "kind": "none"
+    },
+    "mode": "unpolarized",
+    "moment_mu_b": 0.0
+  },
+  "standard_threshold_ha": 5e-09,
+  "thermodynamics": {
+    "entropy_over_kb": 0.9786223001740344,
+    "entropy_term_ha": 0.003596370619737609,
+    "free_energy_ha": -537.8064588992522,
+    "internal_energy_ha": -537.8028625286324,
+    "variational_quantity": "free_energy"
+  },
+  "time_reversal": {
+    "policy": "ADR 0050",
+    "scope": "spin-unpolarized",
+    "source": "explicit-list default",
+    "used": false
+  },
+  "timings": {
+    "engine_total_s": 213.485368148,
+    "setup_s": 11.312414546,
+    "verification_s": 26.717296129
+  },
+  "tool": {
+    "git_commit": "unknown",
+    "name": "dft-cli",
+    "version": "0.1.0"
+  },
+  "verification": {
+    "attempts": [
+      {
+        "chemical_potential_change_ha": 3.0075986493516282e-06,
+        "coulomb_error_ha": 2.099714135882712e-08,
+        "davidson_iterations": 4,
+        "density_residual": 9.646045810489696e-07,
+        "eigen_tolerance_ha": 2.9770556723287393e-13,
+        "h_vectors": 145,
+        "iteration": 13,
+        "occupation_change_electrons": 1.0222587776638108e-05,
+        "occupied_eigenvalue_change_ha": 4.9005506603805316e-06,
+        "passed": false,
+        "residual_bound_ha": null,
+        "strict_criteria_met": false,
+        "threshold_ha": 5e-09,
+        "wall_s": 13.832564234
+      },
+      {
+        "chemical_potential_change_ha": 2.8520656225605734e-08,
+        "coulomb_error_ha": 3.17999222130355e-09,
+        "davidson_iterations": 4,
+        "density_residual": 3.769404288893667e-07,
+        "eigen_tolerance_ha": 5e-14,
+        "h_vectors": 122,
+        "iteration": 14,
+        "occupation_change_electrons": 1.593921625243526e-08,
+        "occupied_eigenvalue_change_ha": 2.789431428062983e-07,
+        "passed": true,
+        "residual_bound_ha": null,
+        "strict_criteria_met": false,
+        "threshold_ha": 5e-09,
+        "wall_s": 12.884731895
+      }
+    ],
+    "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+    "mode": "fixed_point",
+    "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+    "passed": true,
+    "wall_s": 26.717296129
+  },
+  "verified": true,
+  "xc": "pbe",
+  "xc_screening": {
+    "density_threshold_bohr_minus3": 1e-10,
+    "maximum_screened_charge_fraction_per_channel": 0.0001,
+    "records": [
+      {
+        "channel": "total",
+        "evaluation_index": 0,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.390275772670542e-06,
+        "minimum_grid_index": 13,
+        "screened_absolute_charge_electrons": 0.0001540738444701007,
+        "screened_points": 124093,
+        "stage": "start"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 1,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.390275772670542e-06,
+        "minimum_grid_index": 13,
+        "screened_absolute_charge_electrons": 0.0001540738444701007,
+        "screened_points": 124093,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 2,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.569161559801633e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00037268859413598106,
+        "screened_points": 267387,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 3,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.4584029631599604e-06,
+        "minimum_grid_index": 107,
+        "screened_absolute_charge_electrons": 0.00023616697998366098,
+        "screened_points": 182279,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 4,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.545203615717083e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003058978675086771,
+        "screened_points": 222968,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 5,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.4706045691150208e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00024754656255263443,
+        "screened_points": 188839,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 6,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5870755129481054e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00033981467620274654,
+        "screened_points": 241912,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 7,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.541042375143882e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.000287971987062939,
+        "screened_points": 212095,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 8,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5983146422079624e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00034781480812428657,
+        "screened_points": 247063,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 9,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.571289876557165e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00031551421947756847,
+        "screened_points": 229287,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 10,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598312029258053e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00036003976140357657,
+        "screened_points": 254040,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 11,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5920016917523747e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003455804438725769,
+        "screened_points": 246080,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 12,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5984599943454426e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035558306297337665,
+        "screened_points": 251196,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 13,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.595608263383995e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035132139434013046,
+        "screened_points": 249114,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 14,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598528193933957e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003563659568934461,
+        "screened_points": 251644,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 15,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.597494196179343e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035432097088257966,
+        "screened_points": 250604,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 16,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598612361102286e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035592044008608343,
+        "screened_points": 251316,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 17,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598496917850663e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035578286572035913,
+        "screened_points": 251228,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 18,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598584672746318e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003560664680542569,
+        "screened_points": 251380,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 19,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985863043384577e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003560052156333029,
+        "screened_points": 251346,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 20,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598579674497635e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.0003560486386243941,
+        "screened_points": 251372,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 21,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985826755761157e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.00035603369676705384,
+        "screened_points": 251362,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 22,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985805746613295e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035605369099708106,
+        "screened_points": 251388,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 23,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598581045753103e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.00035605563324327697,
+        "screened_points": 251372,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 24,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598580608973861e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.0003560634900490858,
+        "screened_points": 251412,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 25,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985814617727524e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.0003560597024688421,
+        "screened_points": 251372,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 26,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598580669387706e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035606252116980895,
+        "screened_points": 251408,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 27,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598580669387706e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035606252116980895,
+        "screened_points": 251408,
+        "stage": "verification"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 28,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985804258807944e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.0003560587300422391,
+        "screened_points": 251396,
+        "stage": "verification"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 29,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.598582332781e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035606274504342407,
+        "screened_points": 251408,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 30,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985803962377795e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.000356061511430247,
+        "screened_points": 251404,
+        "stage": "map"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 31,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985803962377795e-06,
+        "minimum_grid_index": 27,
+        "screened_absolute_charge_electrons": 0.000356061511430247,
+        "screened_points": 251404,
+        "stage": "verification"
+      },
+      {
+        "channel": "total",
+        "evaluation_index": 32,
+        "gate_total_electrons": 106.0,
+        "minimum_density_bohr_minus3": -2.5985803446477886e-06,
+        "minimum_grid_index": 93,
+        "screened_absolute_charge_electrons": 0.00035606119356414243,
+        "screened_points": 251404,
+        "stage": "verification"
+      }
+    ],
+    "schema": "xc-screening-1",
+    "scope": "XC field evaluations, including input/output audits; global C-order grid indices"
+  }
+}

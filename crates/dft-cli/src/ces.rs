@@ -525,27 +525,39 @@ fn run_lammps_md_step(
     // executes in the caller's working directory (preserving existing `#106` relative-path
     // semantics). When `working_dir = "script_dir"` is explicitly selected, switch CWD to the
     // script's parent directory for the duration of the LAMMPS session and restore it on drop.
+    //
+    // Under multi-rank MPI, agree on `chdir` success/failure BEFORE any rank enters collective
+    // `lammps.open_session(...)`, and agree on `open_session` and `commands_string` separately so
+    // a single-rank preparation failure can never leave peer ranks waiting inside LAMMPS init.
     let setup_clock = Instant::now();
-    let setup_res = (|| -> Result<_, Box<dyn std::error::Error>> {
-        let cwd_guard = match (lmp_cfg.working_dir, cached_script) {
-            (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
-                Some(CurrentDirGuard::enter(script_dir)?)
-            }
-            _ => None,
-        };
-        let mut session = lammps.open_session(&["-log", "none", "-screen", "none"])?;
-        if let Some((_, script)) = cached_script {
-            session.commands_string(script)?;
+    let cwd_res = match (lmp_cfg.working_dir, cached_script) {
+        (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
+            CurrentDirGuard::enter(script_dir).map(Some)
         }
-        let expected_natoms = if mpi.is_parallel() {
-            Some(session.get_natoms()?)
-        } else {
-            None
-        };
-        Ok((cwd_guard, session, expected_natoms))
-    })();
-    let (_cwd_guard, mut session, expected_natoms) =
-        sync_all_ranks_result(mpi, "LAMMPS session setup", setup_res)?;
+        _ => Ok(None),
+    };
+    let _cwd_guard = sync_all_ranks_result(mpi, "LAMMPS working directory setup", cwd_res)?;
+
+    let session_res = lammps
+        .open_session(&["-log", "none", "-screen", "none"])
+        .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+    let mut session = sync_all_ranks_result(mpi, "LAMMPS session open", session_res)?;
+
+    if let Some((_, script)) = cached_script {
+        let script_res = session
+            .commands_string(script)
+            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+        sync_all_ranks_result(mpi, "LAMMPS input script execution", script_res)?;
+    }
+    let natoms_res = if mpi.is_parallel() {
+        session
+            .get_natoms()
+            .map(Some)
+            .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) })
+    } else {
+        Ok(None)
+    };
+    let expected_natoms = sync_all_ranks_result(mpi, "LAMMPS atom count query", natoms_res)?;
     let mut session_setup_s = setup_clock.elapsed().as_secs_f64();
 
     struct AccumState {

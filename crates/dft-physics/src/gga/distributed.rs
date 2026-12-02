@@ -253,6 +253,16 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
             *s = 0.;
         }
     }
+    // SLAB-VAC diagnostic (off by default): no gradient correction at or
+    // below the screen density.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    if let Some(t) = gc_screen {
+        for (s, n) in sigma.iter_mut().zip(&rho) {
+            if *n <= t {
+                *s = 0.;
+            }
+        }
+    }
     // Empty slab owners skip only the local library call, never transforms.
     let local = (|| -> Result<_, PhysicsError> {
         if rho.is_empty() {
@@ -303,7 +313,14 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         local.is_err(),
         "distributed PBE library evaluation failed on a rank",
     )?;
-    let (mut potential, factor, energy) = local?;
+    let (mut potential, mut factor, energy) = local?;
+    if let Some(t) = gc_screen {
+        for (f, n) in factor.iter_mut().zip(&rho) {
+            if *n <= t {
+                *f = 0.;
+            }
+        }
+    }
     let b = cell.reciprocal_columns_inverse_bohr();
     let mut divergence_g = vec![C::default(); density_g.len()];
     for (axis, mut flux) in gradients.into_iter().enumerate() {

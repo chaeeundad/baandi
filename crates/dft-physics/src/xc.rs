@@ -116,6 +116,13 @@ pub fn evaluate(n: &Array3<f64>, volume_bohr3: f64) -> Result<XcGrid, PhysicsErr
 /// Proposed ADR 0046. This bounds a model modification, not an energy error.
 pub const SCREENED_CHARGE_FRACTION: f64 = 1e-4;
 
+/// SLAB-VAC diagnostic `BAANDI_XC_GGA_SCREEN`: density at or below which the
+/// unpolarized PBE evaluators drop the gradient correction; `None` when off
+/// (the default 0), so callers leave every value untouched.
+pub fn gga_gradient_screen() -> Option<f64> {
+    dft_numerics::switches::number(dft_numerics::switches::Id::XC_GGA_SCREEN).filter(|&v| v > 0.)
+}
+
 pub fn screen_negative() -> bool {
     dft_numerics::switches::on(dft_numerics::switches::Id::XC_SCREEN_NEGATIVE)
 }

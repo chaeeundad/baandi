@@ -283,6 +283,16 @@ pub fn evaluate(
             *s = 0.0;
         }
     }
+    // SLAB-VAC diagnostic (off by default): no gradient correction at or
+    // below the screen density.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    if let Some(t) = gc_screen {
+        for (s, r) in sigma.iter_mut().zip(&rho) {
+            if *r <= t {
+                *s = 0.0;
+            }
+        }
+    }
     let input = XcInput::gga(&rho, &sigma);
     let eval = |id| {
         Functional::new(id, Spin::Unpolarized)
@@ -308,6 +318,13 @@ pub fn evaluate(
     for (axis, mut flux) in gradients.into_iter().enumerate() {
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
+        }
+        if let Some(t) = gc_screen {
+            for (f, r) in flux.iter_mut().zip(&rho) {
+                if *r <= t {
+                    *f = 0.0;
+                }
+            }
         }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }
@@ -407,6 +424,16 @@ pub fn evaluate_pw92(
             *s = 0.0;
         }
     }
+    // SLAB-VAC diagnostic (off by default): no gradient correction at or
+    // below the screen density.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    if let Some(t) = gc_screen {
+        for (s, r) in sigma.iter_mut().zip(&rho) {
+            if *r <= t {
+                *s = 0.0;
+            }
+        }
+    }
     let input = XcInput::gga(&rho, &sigma);
     let eval = |id| {
         Functional::new(id, Spin::Unpolarized)
@@ -432,6 +459,13 @@ pub fn evaluate_pw92(
     for (axis, mut flux) in gradients.into_iter().enumerate() {
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
+        }
+        if let Some(t) = gc_screen {
+            for (f, r) in flux.iter_mut().zip(&rho) {
+                if *r <= t {
+                    *f = 0.0;
+                }
+            }
         }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }

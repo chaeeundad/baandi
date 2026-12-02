@@ -52,6 +52,11 @@ fn add_negative_density(
     let Some(value) = negative_density else {
         return Ok(());
     };
+    if !matches!(value, "screen" | "abs") {
+        return Err(format!(
+            "xc.negative_density must be screen or abs, found \"{value}\""
+        ));
+    }
     if input.iter().any(|(_, key, _)| key == "xc_negative") {
         return Err(
             "set the negative-density rule once: [xc] negative_density or [performance] xc_negative, not both"

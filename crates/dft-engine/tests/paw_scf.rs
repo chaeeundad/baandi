@@ -1285,6 +1285,8 @@ fn sphere_to(pp: &Pseudopotential, n: usize) -> PawSphere {
     }
 }
 
+// Diagnostic: per-atom index loops over (atom, matrix) read clearer here.
+#[allow(clippy::needless_range_loop)]
 #[test]
 #[ignore = "needs BAANDI_PAW_SI_UPF (PSL 1.0.0 Si PAW, sha256 8f630aad...); diagnostic"]
 fn real_si_paw_one_center_decomposition() {

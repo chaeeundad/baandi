@@ -335,8 +335,16 @@ fn paw_onecentre_energy_only_is_bit_identical_to_the_full_evaluation() {
                 (Ok(f), Ok(e)) => {
                     let bits = |v: f64| v.to_bits();
                     let (hae, hps) = oc.hartree_energies(&rho).unwrap();
-                    assert_eq!(bits(f.hartree_ae_ha), bits(hae), "{xc:?} {label} Hartree AE");
-                    assert_eq!(bits(f.hartree_ps_ha), bits(hps), "{xc:?} {label} Hartree PS");
+                    assert_eq!(
+                        bits(f.hartree_ae_ha),
+                        bits(hae),
+                        "{xc:?} {label} Hartree AE"
+                    );
+                    assert_eq!(
+                        bits(f.hartree_ps_ha),
+                        bits(hps),
+                        "{xc:?} {label} Hartree PS"
+                    );
                     for (a, b) in [
                         (f.hartree_ae_ha, e.hartree_ae_ha),
                         (f.hartree_ps_ha, e.hartree_ps_ha),

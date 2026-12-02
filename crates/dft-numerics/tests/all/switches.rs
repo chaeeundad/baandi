@@ -228,7 +228,9 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
     // PAW-SPEED 2: energy-only evaluation at rho_out (bit-identical ledger).
     assert_eq!(value(Id::PAW_OUTPUT_EVALUATION), Value::Choice("energy"));
-    assert_eq!(TABLE.len(), 82);
+    // PAW-SPEED 3: one-centre terms distributed over the ranks by atom.
+    assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
+    assert_eq!(TABLE.len(), 83);
 }
 
 #[test]

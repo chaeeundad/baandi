@@ -515,8 +515,12 @@ impl PawOneCenter {
     /// no XC). For the metric curvature at start-up.
     pub fn hartree_energies(&self, rho: &[Vec<f64>]) -> Result<(f64, f64), PawError> {
         let coeff = self.coefficients(rho)?;
-        let ae = self.hartree_terms(&self.components(Kind::Ae, &coeff), false).0;
-        let ps = self.hartree_terms(&self.components(Kind::Ps, &coeff), false).0;
+        let ae = self
+            .hartree_terms(&self.components(Kind::Ae, &coeff), false)
+            .0;
+        let ps = self
+            .hartree_terms(&self.components(Kind::Ps, &coeff), false)
+            .0;
         if !(ae.is_finite() && ps.is_finite()) {
             return Err(PawError::NonFinite);
         }

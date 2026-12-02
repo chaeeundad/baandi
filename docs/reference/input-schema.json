@@ -3668,6 +3668,24 @@
             "unit": "-"
           }
         },
+        "paw_one_centre_ranks": {
+          "description": "PAW-SPEED 3: which ranks of a multi-rank run evaluate the PAW one-centre terms (energy and D^PAW per PAW atom, at rho_in and rho_out). distribute = the PAW atoms in contiguous blocks of the atom order over the ranks of the field communicator (dft_mpi::block_counts); root = rank 0 evaluates every atom; replicate = every rank evaluates every atom (before PAW-SPEED 3). distribute and root gather the per-atom records by exact copy (one allgatherv per evaluation) and sum them in atom order on every rank, so all three give bit-identical results for every rank count; a failure on its owner rank is reported on every rank. One-rank runs and runs without a PAW dataset are unchanged (environment BAANDI_PAW_ONE_CENTRE_RANKS; allowed: distribute, root, replicate)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "distribute",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "PAW-SPEED 3: which ranks of a multi-rank run evaluate the PAW one-centre terms (energy and D^PAW per PAW atom, at rho_in and rho_out). distribute = the PAW atoms in contiguous blocks of the atom order over the ranks of the field communicator (dft_mpi::block_counts); root = rank 0 evaluates every atom; replicate = every rank evaluates every atom (before PAW-SPEED 3). distribute and root gather the per-atom records by exact copy (one allgatherv per evaluation) and sum them in atom order on every rank, so all three give bit-identical results for every rank count; a failure on its owner rank is reported on every rank. One-rank runs and runs without a PAW dataset are unchanged (environment BAANDI_PAW_ONE_CENTRE_RANKS; allowed: distribute, root, replicate)",
+            "origin": "switch",
+            "path": "performance.paw_one_centre_ranks",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "paw_output_evaluation": {
           "description": "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it (environment BAANDI_PAW_OUTPUT_EVALUATION; allowed: energy, full)",
           "type": [

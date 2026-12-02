@@ -413,7 +413,7 @@ pub(super) fn update_couplings<K: Collective>(
     let uspp = state.uspp.as_deref_mut().expect("USPP state");
     // PAW: the one-centre derivative at this map's input occupancy.
     if let Some(paw) = uspp.paw.as_mut() {
-        paw.prepare()?;
+        paw.prepare(comm)?;
         for (s, channel) in deff.iter_mut().enumerate() {
             for (atom, d) in channel.iter_mut().enumerate() {
                 for (a, b) in d.iter_mut().zip(paw.d_paw(s, atom)) {
@@ -589,7 +589,7 @@ pub(super) fn finish_map<K: Collective>(
     comm.tree_sum_f64(&mine, &mut all).map_err(numerical)?;
     uspp.report.max_s_orthonormality_defect = all.into_iter().fold(0., f64::max);
     match uspp.paw.as_mut() {
-        Some(paw) => Ok(Some(paw.output(&uspp.becsum)?)),
+        Some(paw) => Ok(Some(paw.output(comm, &uspp.becsum)?)),
         None => Ok(None),
     }
 }

@@ -982,6 +982,7 @@ fn delivered_bits(run: &Run) -> (u64, Vec<u64>, Vec<u64>, usize, bool) {
 }
 
 #[test]
+#[ignore = "14 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_output_energy_only_is_bit_identical_in_the_scf"]
 fn paw_output_energy_only_is_bit_identical_in_the_scf() {
     // PAW-SPEED 2: the energy-only evaluation at rho_out (default) against
     // the full evaluation (PAW_OUTPUT_EVALUATION=full): same convergence
@@ -995,7 +996,16 @@ fn paw_output_energy_only_is_bit_identical_in_the_scf() {
     let mut out = Vec::new();
     for config in [full, joint()] {
         let _scope = config.enter();
-        let r = run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial()).unwrap();
+        let r = run_k(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &klist(),
+            Profile::default(),
+            &serial(),
+        )
+        .unwrap();
         out.push(delivered_bits(&r));
     }
     assert!(out[0].4);
@@ -1009,7 +1019,16 @@ fn paw_output_energy_only_is_bit_identical_in_the_scf() {
     let mut spin = Vec::new();
     for config in [full, joint()] {
         let _scope = config.enter();
-        let r = run_e(&cell, &atoms, &pw, &os, &klist(), Profile::default(), polarized()).unwrap();
+        let r = run_e(
+            &cell,
+            &atoms,
+            &pw,
+            &os,
+            &klist(),
+            Profile::default(),
+            polarized(),
+        )
+        .unwrap();
         let l = r.energy.paw.as_ref().expect("PAW ledger");
         spin.push((
             r.energy.total_hartree().to_bits(),
@@ -1021,6 +1040,117 @@ fn paw_output_energy_only_is_bit_identical_in_the_scf() {
     }
     assert!(spin[0].3);
     assert_eq!(spin[0], spin[1], "collinear");
+}
+
+/// `rho_out` bits of the delivered map (the occupancy entering the last
+/// one-centre evaluations).
+fn rho_out_bits(run: &Run) -> Vec<u64> {
+    let u = run.outcome.result.uspp_report().expect("USPP report");
+    let p = u.paw.as_ref().expect("PAW report");
+    p.rho_out
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|v| v.to_bits())
+        .collect()
+}
+
+#[test]
+#[ignore = "26 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_one_centre_rank_distribution_is_bit_identical"]
+fn paw_one_centre_rank_distribution_is_bit_identical() {
+    // PAW-SPEED 3: (1) the occupancies entering the one-centre terms are the
+    // same bits on every rank (the premise of evaluating each atom once);
+    // (2) the atoms split over the ranks (distribute) or evaluated on rank 0
+    // (root) give the bits of the replicated evaluation on every rank, for
+    // rank counts with one, several and no atoms per rank, with and without
+    // k pools, and on the collinear electronic driver.
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    let mut three = atoms.clone();
+    three.push(Atom::new("Xx", [0.37, 0.88, 0.05]));
+    for (atoms, bands, ranks, pools) in [
+        (&atoms, 6, 2, "off"),
+        (&atoms, 6, 3, "off"),
+        (&atoms, 6, 4, "on"),
+        (&three, 9, 2, "off"),
+    ] {
+        let o = options(bands);
+        let mut out = Vec::new();
+        for mode in ["replicate", "distribute", "root"] {
+            let pairs = [("refscf_k_pools", pools), ("paw_one_centre_ranks", mode)];
+            let config = dft_numerics::switches::RunConfig::from_pairs(&pairs).unwrap();
+            let per_rank = dft_mpi::simulate(ranks, |comm| {
+                let _scope = config.enter();
+                let r = run_k(&cell, atoms, &pp, &o, &klist(), Profile::default(), comm).unwrap();
+                (delivered_bits(&r), rho_out_bits(&r))
+            });
+            assert!(
+                per_rank.iter().all(|r| r.1 == per_rank[0].1),
+                "{mode}: rho_out differs between ranks"
+            );
+            out.push(per_rank);
+        }
+        println!(
+            "PAW-SPEED 3: {} atoms, ranks {ranks}, pools {pools}: maps {}, converged {}",
+            atoms.len(),
+            out[0][0].0.3,
+            out[0][0].0.4
+        );
+        assert!(out[0][0].0.4, "converged");
+        assert_eq!(
+            out[0],
+            out[1],
+            "distribute: {} atoms ranks {ranks} pools {pools}",
+            atoms.len()
+        );
+        assert_eq!(
+            out[0],
+            out[2],
+            "root: {} atoms ranks {ranks} pools {pools}",
+            atoms.len()
+        );
+    }
+    // Collinear spin (LDA-PW) on the electronic driver, 3 ranks.
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let os = ScfOptions {
+        functional: Functional::LdaPw,
+        bands: Some(14),
+        ..options(6)
+    };
+    let mut out = Vec::new();
+    for mode in ["replicate", "distribute"] {
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("paw_one_centre_ranks", mode)])
+                .unwrap();
+        out.push(dft_mpi::simulate(3, |comm| {
+            let _scope = config.enter();
+            let r = electronic::run_with(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &[SpeciesPotential {
+                        label: "Xx",
+                        potential: &pw,
+                    }],
+                    options: &os,
+                },
+                Profile::default(),
+                &klist(),
+                polarized(),
+                comm,
+            )
+            .unwrap();
+            let l = r.energy.paw.as_ref().expect("PAW ledger");
+            (
+                r.energy.total_hartree().to_bits(),
+                l.one_center_total_ha.to_bits(),
+                l.bregman_remainder_ha.to_bits(),
+                r.history.len(),
+            )
+        }));
+    }
+    assert!(out[0].iter().all(|r| r == &out[0][0]), "spin: ranks differ");
+    assert_eq!(out[0], out[1], "spin ranks 3");
 }
 
 #[test]
@@ -1204,7 +1334,8 @@ fn real_si_paw_one_center_decomposition() {
         charge(paw.ps_core_density.as_ref().unwrap(), mesh.len())
     );
     let eval = |s: &PawSphere, label: &str| {
-        let oc = PawOneCenter::new(s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let oc =
+            PawOneCenter::new(s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let mut sum = (0., 0., 0., 0.);
         for block in &rho[0][..2] {
             let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
@@ -1235,7 +1366,10 @@ fn real_si_paw_one_center_decomposition() {
     }
     // (a'') point-by-point sweep near the sphere end.
     for n in n0..n0 + 10 {
-        eval(&sphere_to(&pp, n), &format!("a'': {n} pts r = {:.5}", mesh[n - 1]));
+        eval(
+            &sphere_to(&pp, n),
+            &format!("a'': {n} pts r = {:.5}", mesh[n - 1]),
+        );
     }
     // (a') radius sweep: absolute AE and PS terms against QE's lines.
     for rmax in [2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0] {
@@ -1245,7 +1379,8 @@ fn real_si_paw_one_center_decomposition() {
     // Spherical (L = 0) parts of the one-centre valence densities.
     {
         let sp = PawSphere::from_upf(&pp).unwrap();
-        let oc = PawOneCenter::new(&sp, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let oc =
+            PawOneCenter::new(&sp, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let ch = oc.channels().to_vec();
         let nb = ch.len();
         let (mut min_ps, mut r_ps, mut neg_ps) = (f64::MAX, 0., 0.);
@@ -1292,11 +1427,20 @@ fn real_si_paw_one_center_decomposition() {
     // (e) angular quadrature sensitivity of Delta xc (cell, Ha).
     {
         let sp = PawSphere::from_upf(&pp).unwrap();
-        let mut grids: Vec<AngularGrid> = [LebedevOrder::L110, LebedevOrder::L194, LebedevOrder::L302]
-            .into_iter()
-            .map(AngularGrid::lebedev)
-            .collect();
-        for (t, f) in [(3, 6), (4, 8), (5, 10), (6, 12), (8, 16), (12, 24), (48, 96)] {
+        let mut grids: Vec<AngularGrid> =
+            [LebedevOrder::L110, LebedevOrder::L194, LebedevOrder::L302]
+                .into_iter()
+                .map(AngularGrid::lebedev)
+                .collect();
+        for (t, f) in [
+            (3, 6),
+            (4, 8),
+            (5, 10),
+            (6, 12),
+            (8, 16),
+            (12, 24),
+            (48, 96),
+        ] {
             grids.push(AngularGrid::gauss_product(t, f).unwrap());
         }
         for g in grids {
@@ -1307,7 +1451,10 @@ fn real_si_paw_one_center_decomposition() {
                 let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
                 dxc += e.xc_ae_ha - e.xc_ps_ha;
             }
-            println!("SI angular {name}: Delta xc {dxc:.10} Ha, change vs 302 {:+.3e}", dxc - base);
+            println!(
+                "SI angular {name}: Delta xc {dxc:.10} Ha, change vs 302 {:+.3e}",
+                dxc - base
+            );
         }
     }
     // QE 7.6's converged rho_ij (dev08 PR #137, paw.txt; whitespace text
@@ -1396,7 +1543,12 @@ fn real_si_paw_one_center_decomposition() {
             "SI QE rho_ij mapped: signs {:?}; ||rho_QE - rho_BAANDI||_F = {:.3e}, max |d rho| = {maxdiff:.3e}",
             best.1, best.0
         );
-        let oc = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let oc = PawOneCenter::new(
+            &PawSphere::from_upf(&pp).unwrap(),
+            PawXc::Pbe,
+            AngularGrid::lebedev(LebedevOrder::L302),
+        )
+        .unwrap();
         let mut t = [0.; 4];
         for block in &q[..2] {
             let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
@@ -1409,24 +1561,44 @@ fn real_si_paw_one_center_decomposition() {
         if let Ok(out) = std::env::var("BAANDI_PAW_SI_QE_RHO_OUT") {
             let text: Vec<String> = q
                 .iter()
-                .flat_map(|m| m.chunks(nb).map(|row| {
-                    row.iter().map(|v| format!("{v:.17e}")).collect::<Vec<_>>().join(" ")
-                }))
+                .flat_map(|m| {
+                    m.chunks(nb).map(|row| {
+                        row.iter()
+                            .map(|v| format!("{v:.17e}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                })
                 .collect();
             std::fs::write(out, text.join("\n") + "\n").unwrap();
         }
         // LDA-PW92 control at rho_QE (same sphere).
-        let lda = PawOneCenter::new(&PawSphere::from_upf(&pp).unwrap(), PawXc::LdaPw, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let lda = PawOneCenter::new(
+            &PawSphere::from_upf(&pp).unwrap(),
+            PawXc::LdaPw,
+            AngularGrid::lebedev(LebedevOrder::L302),
+        )
+        .unwrap();
         let (mut ae, mut ps) = (0., 0.);
         for block in &q[..2] {
             let e = lda.evaluate(std::slice::from_ref(block)).unwrap();
             ae += e.xc_ae_ha;
             ps += e.xc_ps_ha;
         }
-        println!("SI LDA-PW92 at rho_QE: xc AE {ae:.10} xc PS {ps:.10} Delta {:.10} Ha", ae - ps);
+        println!(
+            "SI LDA-PW92 at rho_QE: xc AE {ae:.10} xc PS {ps:.10} Delta {:.10} Ha",
+            ae - ps
+        );
         println!(
             "SI one-centre at rho_QE: H AE {:.8} H PS {:.8} xc AE {:.10} xc PS {:.10}; Delta H {:.10} (QE 0.01222356, diff {:+.3e}); Delta xc {:.10} (QE -35.60369798, diff {:+.3e}) Ha",
-            t[0], t[1], t[2], t[3], t[0] - t[1], t[0] - t[1] - 0.01222356, t[2] - t[3], t[2] - t[3] + 35.60369798
+            t[0],
+            t[1],
+            t[2],
+            t[3],
+            t[0] - t[1],
+            t[0] - t[1] - 0.01222356,
+            t[2] - t[3],
+            t[2] - t[3] + 35.60369798
         );
     }
     // (b) compensation charge left out of the PS density (Hartree changes too;
@@ -1477,7 +1649,11 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
     SHARP.with(|s| s.set(true));
     let (_, cell, atoms) = cells().remove(1);
     for (label, kind, policy) in [
-        ("limit (PS core = sharp AE core), fixed", Kind::PawLimit, None),
+        (
+            "limit (PS core = sharp AE core), fixed",
+            Kind::PawLimit,
+            None,
+        ),
         (
             "PAW (AE - PS 0.3), Fermi-Dirac",
             Kind::Paw,
@@ -1495,18 +1671,39 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
                 ..options(6)
             };
             let result = match &policy {
-                None => run_k(&cell, &atoms, &pp, &o, &klist(), Profile::default(), &serial())
-                    .map(|r| (r.outcome.converged, r.outcome.result.total_hartree())),
-                Some(p) => run_e(&cell, &atoms, &pp, &o, &klist(), Profile::default(), p.clone())
-                    .map(|r| (r.converged, r.energy.total_hartree())),
+                None => run_k(
+                    &cell,
+                    &atoms,
+                    &pp,
+                    &o,
+                    &klist(),
+                    Profile::default(),
+                    &serial(),
+                )
+                .map(|r| (r.outcome.converged, r.outcome.result.total_hartree())),
+                Some(p) => run_e(
+                    &cell,
+                    &atoms,
+                    &pp,
+                    &o,
+                    &klist(),
+                    Profile::default(),
+                    p.clone(),
+                )
+                .map(|r| (r.converged, r.energy.total_hartree())),
             };
             match &result {
-                Ok((c, e)) => println!("S3 sharp set {label}, ecutrho {ecutrho} Ha: converged {c}, E = {e:.10} Ha"),
+                Ok((c, e)) => println!(
+                    "S3 sharp set {label}, ecutrho {ecutrho} Ha: converged {c}, E = {e:.10} Ha"
+                ),
                 Err(m) => println!("S3 sharp set {label}, ecutrho {ecutrho} Ha: REJECTED {m}"),
             }
             if ecutrho == 12.0 {
                 let m = result.err().map(|e| e.to_string()).unwrap_or_default();
-                assert!(m.contains("XC library") && m.contains("screened charge"), "{label}: {m}");
+                assert!(
+                    m.contains("XC library") && m.contains("screened charge"),
+                    "{label}: {m}"
+                );
             } else if ecutrho == 120.0 {
                 // Measured 2026-12-01: the limit set passes the audit at 120
                 // Ha (still rejected at 48), the PAW set from 48 Ha on: the

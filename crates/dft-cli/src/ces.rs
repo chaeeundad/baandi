@@ -17,7 +17,10 @@
 //! loaded at runtime by [`dft_lammps::LoadedLammps`].
 
 use crate::{
-    config::{CesConfig, CesModeInput, Config, LammpsMdConfig, LammpsWorkingDirInput},
+    config::{
+        CesConfig, CesModeInput, Config, LammpsMdConfig, LammpsSessionModeInput,
+        LammpsWorkingDirInput,
+    },
     run::{
         CesInMemoryRunOptions,
         volumetric_out::{self, OutputAtom},
@@ -25,8 +28,8 @@ use crate::{
 };
 use dft_geometry::Cell;
 use dft_lammps::{
-    LammpsMpiMode, LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, MpiContext, ResolveRequest,
-    detect_mpi_launcher_world_size,
+    LammpsMpiMode, LammpsSession, LammpsUnitSystem, LoadedLammps, LoadedLammpsInfo, MpiContext,
+    ResolveRequest, detect_mpi_launcher_world_size, validate_script_safe_for_clear_reuse,
 };
 use dft_physics::{
     ces::{
@@ -99,6 +102,42 @@ impl CesGridExchangeMode {
     }
 }
 
+/// Lifecycle policy for `LammpsSession` across outer DFT-CES iterations.
+///
+/// Opening a fresh `LammpsSession` on every outer iteration (`FreshPerIteration`) is the safe
+/// default because upstream LAMMPS `clear` preserves script-level `variable` definitions.
+/// Deterministic session reuse (`ReuseResetInitialState`) is an explicit opt-in guarded by BOTH
+/// static lexical/nested-command auditing (`validate_script_safe_for_clear_reuse`) AND live
+/// runtime `info variables` auditing (`LammpsSession::assert_no_live_variables`), and never mixes
+/// warm MD continuation into the reset path.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CesLammpsSessionMode {
+    /// Default: open and close a fresh `LammpsSession` on every outer iteration.
+    #[default]
+    FreshPerIteration,
+    /// Explicit opt-in: reuse one `LammpsSession` via LAMMPS `clear` + validated script replay.
+    ReuseResetInitialState,
+}
+
+impl CesLammpsSessionMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FreshPerIteration => "fresh_per_iteration",
+            Self::ReuseResetInitialState => "reuse_reset_initial_state",
+        }
+    }
+
+    fn resolve(override_mode: Option<Self>, config_mode: LammpsSessionModeInput) -> Self {
+        if let Some(m) = override_mode {
+            return m;
+        }
+        match config_mode {
+            LammpsSessionModeInput::Fresh => Self::FreshPerIteration,
+            LammpsSessionModeInput::ReuseReset => Self::ReuseResetInitialState,
+        }
+    }
+}
+
 /// Separated walltime components (seconds) for a single CES iteration or full run.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CesWalltimeBreakdown {
@@ -121,6 +160,8 @@ pub struct CesRunOptions<'a> {
     pub cache_dir_override: Option<&'a Path>,
     /// Optional explicit grid exchange mode override (falls back to `BAANDI_CES_EXCHANGE` / default `InMemory`).
     pub exchange_mode_override: Option<CesGridExchangeMode>,
+    /// Optional explicit LAMMPS session lifecycle override (falls back to `[md.lammps].session_mode` / default `FreshPerIteration`).
+    pub session_mode_override: Option<CesLammpsSessionMode>,
 }
 
 /// Summary returned by [`execute`] after writing `results.json` and `ces_results.json`.
@@ -134,9 +175,11 @@ pub struct CesRunSummary {
     pub final_energies: CesEnergyLedger,
     pub e_disp_qm_mm_ha: f64,
     pub exchange_mode: CesGridExchangeMode,
+    pub session_mode: CesLammpsSessionMode,
     pub mpi_rank: i32,
     pub mpi_ranks: i32,
     pub session_opens: usize,
+    pub session_resets: usize,
     pub cube_reads: usize,
     pub timings: CesWalltimeBreakdown,
 }
@@ -456,12 +499,16 @@ struct MdSampleOutput {
     last_sample_forces: Option<SampledForceSummary>,
     session_setup_s: f64,
     md_s: f64,
+    session_opened: bool,
+    session_reset: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_lammps_md_step(
     lammps: &LoadedLammps,
     mpi: MpiContext,
+    persistent_session: &mut Option<LammpsSession>,
+    session_mode: CesLammpsSessionMode,
     cached_script: Option<(&Path, &str)>,
     lmp_cfg: &LammpsMdConfig,
     ces_cfg: &CesConfig,
@@ -530,15 +577,15 @@ fn run_lammps_md_step(
     }
     let mut md_s = md_pre_clock.elapsed().as_secs_f64();
 
-    // Open a fresh LAMMPS session on every outer iteration so all script variables, PRNG state,
-    // fixes, and thermostats start completely isolated. By default (`working_dir = "cwd"`), LAMMPS
-    // executes in the caller's working directory (preserving existing `#106` relative-path
-    // semantics). When `working_dir = "script_dir"` is explicitly selected, switch CWD to the
-    // script's parent directory for the duration of the LAMMPS session and restore it on drop.
+    // Acquire a fresh LAMMPS session (default, serial + multi-rank MPI) or deterministically reset
+    // a reused session (opt-in `reuse_reset`, restricted to serial `liblammps`, guarded by static
+    // nested-command auditing + live runtime `info variables` audit). Respect
+    // `[md.lammps].working_dir` (`"cwd"` default vs `"script_dir"`).
     //
     // Under multi-rank MPI, agree on `chdir` success/failure BEFORE any rank enters collective
-    // `lammps.open_session(...)`, and agree on `open_session` and `commands_string` separately so
-    // a single-rank preparation failure can never leave peer ranks waiting inside LAMMPS init.
+    // `lammps.open_session(...)`, and agree on `open_session`, `commands_string`, and `get_natoms`
+    // separately so a single-rank preparation failure can never leave peer ranks waiting inside
+    // LAMMPS initialization.
     let setup_clock = Instant::now();
     let cwd_res = match (lmp_cfg.working_dir, cached_script) {
         (LammpsWorkingDirInput::ScriptDir, Some((script_dir, _))) => {
@@ -548,17 +595,40 @@ fn run_lammps_md_step(
     };
     let _cwd_guard = sync_all_ranks_result(mpi, "LAMMPS working directory setup", cwd_res)?;
 
-    let session_res = lammps
-        .open_session(&["-log", "none", "-screen", "none"])
-        .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
-    let mut session = sync_all_ranks_result(mpi, "LAMMPS session open", session_res)?;
+    let can_reuse = session_mode == CesLammpsSessionMode::ReuseResetInitialState
+        && cached_script.is_some()
+        && !mpi.is_parallel();
+    let mut session_opened = false;
+    let mut session_reset = false;
+    let mut owned_fresh_session: Option<LammpsSession> = None;
 
-    if let Some((_, script)) = cached_script {
-        let script_res = session
-            .commands_string(script)
+    let session: &mut LammpsSession = if can_reuse {
+        let (_, script) = cached_script.expect("checked Some");
+        if let Some(existing) = persistent_session.as_mut() {
+            existing.reset_to_initial_state(&lmp_cfg.fix_id, script)?;
+            session_reset = true;
+            existing
+        } else {
+            let mut fresh = lammps.open_session(&["-log", "none", "-screen", "none"])?;
+            session_opened = true;
+            fresh.commands_string(script)?;
+            fresh.assert_no_live_variables()?;
+            persistent_session.insert(fresh)
+        }
+    } else {
+        let session_res = lammps
+            .open_session(&["-log", "none", "-screen", "none"])
             .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
-        sync_all_ranks_result(mpi, "LAMMPS input script execution", script_res)?;
-    }
+        let mut fresh = sync_all_ranks_result(mpi, "LAMMPS session open", session_res)?;
+        session_opened = true;
+        if let Some((_, script)) = cached_script {
+            let script_res = fresh
+                .commands_string(script)
+                .map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) });
+            sync_all_ranks_result(mpi, "LAMMPS input script execution", script_res)?;
+        }
+        owned_fresh_session.insert(fresh)
+    };
     let natoms_res = if mpi.is_parallel() {
         session
             .get_natoms()
@@ -1168,8 +1238,8 @@ fn run_lammps_md_step(
         sync_all_ranks_result(mpi, "LAMMPS production remainder", rem_res)?;
     }
 
-    // Close the LAMMPS session before restoring the caller's working directory.
-    drop(session);
+    // Close any fresh per-iteration session before restoring the caller's working directory.
+    drop(owned_fresh_session);
     drop(_cwd_guard);
 
     // Collectively decide MD success/failure across ALL ranks BEFORE returning early on any local
@@ -1331,6 +1401,8 @@ fn run_lammps_md_step(
         last_sample_forces: accum.last_sample_forces,
         session_setup_s,
         md_s,
+        session_opened,
+        session_reset,
     })
 }
 
@@ -1457,6 +1529,8 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         .as_ref()
         .and_then(|m| m.lammps.clone())
         .unwrap_or_default();
+    let session_mode =
+        CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode);
     let ces_cfg = config.ces.clone().unwrap_or_default();
     let species_map = resolve_pauli_species(&lmp_cfg, &ces_cfg)?;
 
@@ -1464,8 +1538,8 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         return Err("ces.qm_relax = true requires a [relax] table in the input file".into());
     }
 
-    // Read the LAMMPS input script once and record its parent directory so relative LAMMPS
-    // directives (e.g. `read_data water_tip4p.data`) resolve next to the script from any CWD.
+    // Read the LAMMPS input script once, record its parent directory, and validate fail-closed
+    // BEFORE running QM SCF when opt-in `reuse_reset` is requested.
     let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
         let script_io_clock = Instant::now();
         let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
@@ -1485,6 +1559,13 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     } else {
         None
     };
+
+    if session_mode == CesLammpsSessionMode::ReuseResetInitialState {
+        let (_, script) = cached_lammps_script.as_ref().ok_or(
+            "md.lammps.session_mode = \"reuse_reset\" requires [md.lammps].input_script to replay after LAMMPS `clear`",
+        )?;
+        validate_script_safe_for_clear_reuse(script)?;
+    }
 
     // Resolve and open liblammps BEFORE running any QM SCF (strict fail-closed, zero download).
     let lmp_open_clock = Instant::now();
@@ -1512,11 +1593,32 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         )
         .into());
     }
+    if session_mode == CesLammpsSessionMode::ReuseResetInitialState
+        && lammps_info.mpi_mode != LammpsMpiMode::Serial
+    {
+        return Err(format!(
+            "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
+             liblammps, but loaded library '{}' has mpi_mode={}; MPI session reuse is disabled \
+             until multi-rank MPI reuse parity and single-rank failure collective termination \
+             are verified (use default session_mode = \"fresh\")",
+            lammps_info.library_path.display(),
+            lammps_info.mpi_mode
+        )
+        .into());
+    }
     let mpi = lammps.mpi_context()?;
+    if session_mode == CesLammpsSessionMode::ReuseResetInitialState && mpi.is_parallel() {
+        return Err(format!(
+            "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial execution \
+             (mpi_ranks={}); use default session_mode = \"fresh\" for multi-rank MPI runs",
+            mpi.size()
+        )
+        .into());
+    }
 
     if mpi.is_root() {
         println!(
-            "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, mpi_ranks={}, source={}, exchange={})",
+            "DFT-CES ({}) using liblammps '{}' (version {}, mpi_mode={}, mpi_ranks={}, source={}, exchange={}, session={})",
             ces_cfg.mode.name(),
             lammps_info.library_path.display(),
             lammps_info.version,
@@ -1524,6 +1626,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             mpi.size(),
             lammps_info.library_source,
             exchange_mode.as_str(),
+            session_mode.as_str(),
         );
     }
 
@@ -1571,7 +1674,9 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     let mut last_e_disp = 0.0_f64;
     let mut last_f_disp_qm = vec![[0.0_f64; 3]; qm_species.len()];
 
+    let mut persistent_session: Option<LammpsSession> = None;
     let mut session_opens: usize = 0;
+    let mut session_resets: usize = 0;
     let mut cube_reads: usize = 0;
     let mut total_qm_s = 0.0_f64;
     let mut total_md_s = 0.0_f64;
@@ -1907,6 +2012,8 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         let md_out = run_lammps_md_step(
             &lammps,
             mpi,
+            &mut persistent_session,
+            session_mode,
             cached_lammps_script
                 .as_ref()
                 .map(|(dir, txt)| (dir.as_path(), txt.as_str())),
@@ -1919,7 +2026,12 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             &qm_grids,
             &species_map,
         )?;
-        session_opens += 1;
+        if md_out.session_opened {
+            session_opens += 1;
+        }
+        if md_out.session_reset {
+            session_resets += 1;
+        }
 
         // Double-counting-free energy ledger:
         // `md_out.e_mm_grid_ha` includes elec + Pauli + induction + BJ dispersion.
@@ -2112,6 +2224,8 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         }
     }
 
+    drop(persistent_session);
+
     let final_io_clock = Instant::now();
     let total_walltime_before_json = total_clock.elapsed().as_secs_f64();
     let iterations = history.len();
@@ -2159,7 +2273,11 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             "mpi_ranks": mpi.size(),
             "units": lmp_cfg.units.to_lammps_units(),
             "working_dir": lmp_cfg.working_dir.as_str(),
+            "session_mode": session_mode.as_str(),
+            "session_reused": session_mode == CesLammpsSessionMode::ReuseResetInitialState
+                && cached_lammps_script.is_some(),
             "session_opens": session_opens,
+            "session_resets": session_resets,
         },
         "timings": {
             "session_setup_s": timings.session_setup_s,
@@ -2223,9 +2341,11 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         final_energies: last_ledger,
         e_disp_qm_mm_ha: last_e_disp,
         exchange_mode,
+        session_mode,
         mpi_rank: mpi.rank(),
         mpi_ranks: mpi.size(),
         session_opens,
+        session_resets,
         cube_reads,
         timings: final_timings,
     })

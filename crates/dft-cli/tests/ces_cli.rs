@@ -1311,6 +1311,15 @@ const char *lammps_command(void *handle, const char *cmd) {{
         m->cb_ptr = NULL;
         return NULL;
     }}
+    if (strncmp(cmd, "info variables out overwrite ", 29) == 0) {{
+        const char *path = cmd + 29;
+        FILE *fp = fopen(path, "w");
+        if (fp) {{
+            fprintf(fp, "Variable information:\n\n");
+            fclose(fp);
+        }}
+        return NULL;
+    }}
     if (strncmp(cmd, "run ", 4) == 0) {{
         int steps = atoi(cmd + 4);
         int pre_no = (strstr(cmd, "pre no") != NULL);
@@ -2791,6 +2800,251 @@ max_iterations = 2"#,
     assert!(
         root.join("finalized_rank_0").exists() && root.join("finalized_rank_1").exists(),
         "both ranks must call MPI_Finalize before exiting on chdir failure"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn baandi_ces_opt_in_reuse_reset_matches_fresh_bit_exact_and_rejects_nested_if_variables() {
+    let root = temp_dir("opt_in_reuse_reset_and_nested_if");
+    write_synthetic_upf(&root);
+    let ext = shared_lib_ext();
+    let lib_ctrl = root.join(format!("libmock_ctrl.{ext}"));
+    let trace_ctrl = root.join("trace_ctrl.log");
+    compile_mock_lammps_session_reuse(&lib_ctrl, &trace_ctrl);
+
+    let lib_reuse = root.join(format!("libmock_reuse.{ext}"));
+    let trace_reuse = root.join("trace_reuse.log");
+    compile_mock_lammps_session_reuse(&lib_reuse, &trace_reuse);
+
+    // 1. Clean stateless script: opt-in `session_mode = "reuse_reset"` must reuse 1 session,
+    //    run 2 `clear` resets, and match `#106` `cube` + `fresh` bit-for-bit.
+    fs::write(
+        root.join("clean.in"),
+        "units real\nreset_timestep 100\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+
+    let make_toml = |lib_name: &str, script_name: &str, extra_lmp: &str| {
+        ces_input_toml(
+            &format!(
+                r#"[md.lammps]
+library_path = "{lib_name}"
+input_script = "{script_name}"
+units = "real"
+mpi_mode = "serial"
+{extra_lmp}fix_id = "ces_ext"
+equil_steps = 2
+average_steps = 6
+sample_interval = 2
+species_types = {{ "1" = "O", "2" = "H" }}"#
+            ),
+            r#"[ces]
+mode = "dft-ces2"
+max_iterations = 3
+energy_tol_ha = 1e-12
+density_tol = 1e-12
+mixing_beta = 0.7
+charge_smearing_bohr = 0.4
+enable_induction = true"#,
+        )
+    };
+
+    let in_ctrl = root.join("in_ctrl.toml");
+    let in_reuse = root.join("in_reuse.toml");
+    fs::write(
+        &in_ctrl,
+        make_toml(&format!("libmock_ctrl.{ext}"), "clean.in", ""),
+    )
+    .unwrap();
+    fs::write(
+        &in_reuse,
+        make_toml(
+            &format!("libmock_reuse.{ext}"),
+            "clean.in",
+            "session_mode = \"reuse_reset\"\n",
+        ),
+    )
+    .unwrap();
+
+    let out_ctrl = root.join("out_ctrl");
+    let st_ctrl = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&in_ctrl)
+        .arg("--output-dir")
+        .arg(&out_ctrl)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .env("BAANDI_CES_EXCHANGE", "cube")
+        .output()
+        .unwrap();
+    assert!(
+        st_ctrl.status.success(),
+        "ctrl failed:\n{}",
+        String::from_utf8_lossy(&st_ctrl.stderr)
+    );
+
+    let out_reuse = root.join("out_reuse");
+    let st_reuse = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&in_reuse)
+        .arg("--output-dir")
+        .arg(&out_reuse)
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        st_reuse.status.success(),
+        "opt-in reuse_reset failed:\n{}",
+        String::from_utf8_lossy(&st_reuse.stderr)
+    );
+
+    let res_ctrl: Value =
+        serde_json::from_str(&fs::read_to_string(out_ctrl.join("results.json")).unwrap()).unwrap();
+    let res_reuse: Value =
+        serde_json::from_str(&fs::read_to_string(out_reuse.join("results.json")).unwrap()).unwrap();
+
+    assert_eq!(res_ctrl["lammps"]["session_mode"], "fresh_per_iteration");
+    assert_eq!(res_ctrl["lammps"]["session_opens"], 3);
+    assert_eq!(res_ctrl["lammps"]["session_resets"], 0);
+
+    assert_eq!(res_reuse["exchange"]["mode"], "in_memory");
+    assert_eq!(res_reuse["exchange"]["cube_reads"], 0);
+    assert_eq!(
+        res_reuse["lammps"]["session_mode"],
+        "reuse_reset_initial_state"
+    );
+    assert_eq!(res_reuse["lammps"]["session_reused"], true);
+    assert_eq!(res_reuse["lammps"]["session_opens"], 1);
+    assert_eq!(res_reuse["lammps"]["session_resets"], 2);
+
+    let trace_txt = fs::read_to_string(&trace_reuse).unwrap();
+    assert_eq!(trace_txt.lines().filter(|&l| l == "open").count(), 2);
+    assert_eq!(trace_txt.lines().filter(|&l| l == "clear").count(), 2);
+    assert_eq!(trace_txt.lines().filter(|&l| l == "script").count(), 3);
+
+    for iter in 0..3 {
+        assert_eq!(
+            res_reuse["history"][iter]["sampled_timesteps"],
+            res_ctrl["history"][iter]["sampled_timesteps"]
+        );
+        assert_eq!(
+            res_reuse["history"][iter]["grid_digests"],
+            res_ctrl["history"][iter]["grid_digests"]
+        );
+        assert_eq!(
+            res_reuse["history"][iter]["mm_forces"],
+            res_ctrl["history"][iter]["mm_forces"]
+        );
+        for key in [
+            "e_qm_embedded_ha",
+            "e_ces_qm_ha",
+            "e_qm_internal_ha",
+            "e_mm_total_ha",
+            "e_mm_grid_ha",
+            "e_mm_pure_ha",
+            "e_ces_total_ha",
+        ] {
+            let a = res_reuse["history"][iter][key].as_f64().unwrap();
+            let b = res_ctrl["history"][iter][key].as_f64().unwrap();
+            assert_eq!(a.to_bits(), b.to_bits(), "iter {iter} {key}: {a} != {b}");
+        }
+    }
+
+    // 2. Adversarial nested `if ... then "variable ..." "next ..."` script MUST be rejected
+    //    fail-closed under `session_mode = "reuse_reset"`, while default `fresh` succeeds.
+    fs::write(
+        root.join("nested_if_var.in"),
+        "units real\nif \"1 == 1\" then \"variable seed index 1001 2002\" \"next seed\"\nfix ces_ext all external pf/callback 1 1\nfix_modify ces_ext energy yes\n",
+    )
+    .unwrap();
+    let in_nested_reuse = root.join("in_nested_reuse.toml");
+    fs::write(
+        &in_nested_reuse,
+        make_toml(
+            &format!("libmock_reuse.{ext}"),
+            "nested_if_var.in",
+            "session_mode = \"reuse_reset\"\n",
+        ),
+    )
+    .unwrap();
+    let st_nested_rejected = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&in_nested_reuse)
+        .arg("--output-dir")
+        .arg(root.join("out_nested_rejected"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_nested_rejected.status.success(),
+        "reuse_reset must reject nested `if ... then \"variable ...\"` fail-closed"
+    );
+    let nested_err = String::from_utf8_lossy(&st_nested_rejected.stderr);
+    assert!(
+        nested_err.contains("if") && nested_err.contains("fresh"),
+        "expected actionable error naming `if` and `fresh`, got:\n{nested_err}"
+    );
+
+    // 3. `session_mode = "reuse_reset"` is strictly restricted to serial liblammps until
+    //    multi-rank MPI reuse parity and single-rank failure collective termination are verified:
+    //    (a) `baandi validate` rejects `mpi_mode = "mpi"` + `session_mode = "reuse_reset"`.
+    let in_mpi_cfg = root.join("in_mpi_reuse_cfg.toml");
+    fs::write(
+        &in_mpi_cfg,
+        make_toml(
+            &format!("libmock_reuse.{ext}"),
+            "clean.in",
+            "session_mode = \"reuse_reset\"\n",
+        )
+        .replace("mpi_mode = \"serial\"", "mpi_mode = \"mpi\""),
+    )
+    .unwrap();
+    let st_mpi_val = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["validate"])
+        .arg(&in_mpi_cfg)
+        .output()
+        .unwrap();
+    assert!(
+        !st_mpi_val.status.success(),
+        "reuse_reset with mpi_mode=mpi must fail validation"
+    );
+    let mpi_val_err = String::from_utf8_lossy(&st_mpi_val.stderr);
+    assert!(
+        mpi_val_err.contains("serial") && mpi_val_err.contains("fresh"),
+        "expected serial-only reuse_reset validation error, got:\n{mpi_val_err}"
+    );
+
+    //    (b) `baandi ces` with `mpi_mode = "auto"` loading an MPI-enabled liblammps fails closed.
+    let lib_mpi = root.join(format!("libmock_mpi_reuse_blocked.{ext}"));
+    compile_mock_lammps(&lib_mpi, 20260930, 1);
+    let in_mpi_auto = root.join("in_mpi_reuse_auto.toml");
+    fs::write(
+        &in_mpi_auto,
+        make_toml(
+            &format!("libmock_mpi_reuse_blocked.{ext}"),
+            "clean.in",
+            "session_mode = \"reuse_reset\"\n",
+        )
+        .replace("mpi_mode = \"serial\"", "mpi_mode = \"auto\""),
+    )
+    .unwrap();
+    let st_mpi_auto = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .args(["ces"])
+        .arg(&in_mpi_auto)
+        .arg("--output-dir")
+        .arg(root.join("out_mpi_reuse_blocked"))
+        .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
+        .output()
+        .unwrap();
+    assert!(
+        !st_mpi_auto.status.success(),
+        "reuse_reset with an MPI-enabled liblammps must fail closed at runtime"
+    );
+    let mpi_auto_err = String::from_utf8_lossy(&st_mpi_auto.stderr);
+    assert!(
+        mpi_auto_err.contains("serial") && mpi_auto_err.contains("mpi_mode=mpi"),
+        "expected runtime serial-only reuse_reset error, got:\n{mpi_auto_err}"
     );
 
     let _ = fs::remove_dir_all(&root);

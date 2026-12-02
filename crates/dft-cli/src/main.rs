@@ -378,6 +378,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                 user_config_override: None,
                 cache_dir_override: None,
                 exchange_mode_override: None,
+                session_mode_override: None,
             });
             dft_lammps::finalize_mpi_if_initialized();
             let summary = result?;

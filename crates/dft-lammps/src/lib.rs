@@ -18,10 +18,12 @@ mod ffi;
 pub mod mpi;
 pub mod registry;
 pub mod resolve;
+mod script_audit;
 
 pub use ffi::{LammpsSession, StepCallbackView, finalize_mpi_if_initialized};
 pub use mpi::{MpiContext, detect_mpi_launcher_world_size};
 pub use resolve::{LibrarySource, ResolveRequest, ResolvedLibraryCandidate, resolve_library_path};
+pub use script_audit::validate_script_safe_for_clear_reuse;
 
 use serde::{Deserialize, Serialize};
 use std::{fmt, path::PathBuf};

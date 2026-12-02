@@ -274,21 +274,39 @@ pub fn evaluate(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
         }
     }
-    // SLAB-VAC diagnostic (off by default): no gradient correction at or
-    // below the screen density.
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
     let gc_screen = crate::xc::gga_gradient_screen();
-    if let Some(t) = gc_screen {
-        for (s, r) in sigma.iter_mut().zip(&rho) {
-            if *r <= t {
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
                 *s = 0.0;
             }
         }
@@ -308,7 +326,14 @@ pub fn evaluate(
             rho.iter()
                 .zip(&x.exc)
                 .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
+                .zip(n.iter())
+                .map(|(((r, x), c), &d)| {
+                    if crate::xc::negative_evaluated(d, abs_neg) {
+                        -r * (x + c)
+                    } else {
+                        r * (x + c)
+                    }
+                }),
         )
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
@@ -319,9 +344,9 @@ pub fn evaluate(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
-        if let Some(t) = gc_screen {
-            for (f, r) in flux.iter_mut().zip(&rho) {
-                if *r <= t {
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
                     *f = 0.0;
                 }
             }
@@ -330,7 +355,7 @@ pub fn evaluate(
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
             }
         }
@@ -415,21 +440,39 @@ pub fn evaluate_pw92(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
         }
     }
-    // SLAB-VAC diagnostic (off by default): no gradient correction at or
-    // below the screen density.
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
     let gc_screen = crate::xc::gga_gradient_screen();
-    if let Some(t) = gc_screen {
-        for (s, r) in sigma.iter_mut().zip(&rho) {
-            if *r <= t {
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
                 *s = 0.0;
             }
         }
@@ -449,7 +492,14 @@ pub fn evaluate_pw92(
             rho.iter()
                 .zip(&x.exc)
                 .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
+                .zip(n.iter())
+                .map(|(((r, x), c), &d)| {
+                    if crate::xc::negative_evaluated(d, abs_neg) {
+                        -r * (x + c)
+                    } else {
+                        r * (x + c)
+                    }
+                }),
         )
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
@@ -460,9 +510,9 @@ pub fn evaluate_pw92(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
-        if let Some(t) = gc_screen {
-            for (f, r) in flux.iter_mut().zip(&rho) {
-                if *r <= t {
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
                     *f = 0.0;
                 }
             }
@@ -471,7 +521,7 @@ pub fn evaluate_pw92(
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
             }
         }

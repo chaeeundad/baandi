@@ -228,7 +228,8 @@ fn legacy_defaults_are_unchanged() {
     // USPP-QIJ diagnostic: the engine's integral rule by default.
     assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
     assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
-    assert_eq!(TABLE.len(), 83); // Includes the environment-only CES transport override.
+    assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
+    assert_eq!(TABLE.len(), 84); // Includes the environment-only CES transport override.
 }
 
 #[test]

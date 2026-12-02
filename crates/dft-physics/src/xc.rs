@@ -123,6 +123,17 @@ pub fn gga_gradient_screen() -> Option<f64> {
     dft_numerics::switches::number(dft_numerics::switches::Id::XC_GGA_SCREEN).filter(|&v| v > 0.)
 }
 
+/// SLAB-VAC diagnostic `BAANDI_XC_NEGATIVE=abs`: negative densities below
+/// `-DENSITY_THRESHOLD` are evaluated at `|n|` (LDA only) instead of screened.
+pub fn negative_abs() -> bool {
+    dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs"
+}
+
+/// Points evaluated at `|n|` under [`negative_abs`].
+pub fn negative_evaluated(n: f64, abs: bool) -> bool {
+    abs && n < -DENSITY_THRESHOLD
+}
+
 pub fn screen_negative() -> bool {
     dft_numerics::switches::on(dft_numerics::switches::Id::XC_SCREEN_NEGATIVE)
 }

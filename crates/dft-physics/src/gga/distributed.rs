@@ -238,9 +238,19 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         cell,
         projected_g.as_deref().unwrap_or(density_g),
     )?;
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = density
         .iter()
-        .map(|&n| if n <= DENSITY_THRESHOLD { 0. } else { n })
+        .map(|&n| {
+            if crate::xc::negative_evaluated(n, abs_neg) {
+                -n
+            } else if n <= DENSITY_THRESHOLD {
+                0.
+            } else {
+                n
+            }
+        })
         .collect();
     let mut sigma = vec![0.; density.len()];
     for grad in &gradients {
@@ -256,9 +266,17 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
     // SLAB-VAC diagnostic (off by default): no gradient correction at or
     // below the screen density.
     let gc_screen = crate::xc::gga_gradient_screen();
-    if let Some(t) = gc_screen {
-        for (s, n) in sigma.iter_mut().zip(&rho) {
-            if *n <= t {
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(density)
+            .map(|(&r, &d)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(d, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
                 *s = 0.;
             }
         }
@@ -293,7 +311,14 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
                 rho.iter()
                     .zip(&x.exc)
                     .zip(&c.exc)
-                    .map(|((n, x), c)| n * (x + c)),
+                    .zip(density)
+                    .map(|(((n, x), c), &d)| {
+                        if crate::xc::negative_evaluated(d, abs_neg) {
+                            -n * (x + c)
+                        } else {
+                            n * (x + c)
+                        }
+                    }),
             )
             .sum();
         let potential: Vec<_> = x.vrho.iter().zip(&c.vrho).map(|(x, c)| x + c).collect();
@@ -314,9 +339,9 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         "distributed PBE library evaluation failed on a rank",
     )?;
     let (mut potential, mut factor, energy) = local?;
-    if let Some(t) = gc_screen {
-        for (f, n) in factor.iter_mut().zip(&rho) {
-            if *n <= t {
+    if let Some(off) = &gc_off {
+        for (f, &o) in factor.iter_mut().zip(off) {
+            if o {
                 *f = 0.;
             }
         }
@@ -343,7 +368,7 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
     }
     if screening {
         for (v, &n) in potential.iter_mut().zip(density) {
-            if n <= DENSITY_THRESHOLD {
+            if n <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(n, abs_neg) {
                 *v = 0.;
             }
         }

@@ -654,6 +654,7 @@ tests updated: `dft-numerics` `TABLE.len()` and the CLI `scf.switches` count).
 | `RESPONSE_VELOCITY` | keep: diagnostic | R2-VEL-CHECK: q -> 0 dipoles with full / local-only / l <= 1 nonlocal velocity; R2-GAMMA-VEL: no-g0 drops the k+G = 0 projector gradient, no-g0-all also the k+G = 0 projector values (both physically wrong; they reproduce ABINIT and Yambo respectively); default full; results of the default unchanged | tests/reference/response/r2/README.md |
 | `RESPONSE_DIPOLE_DUMP` | keep: diagnostic | R2-VEL-CHECK: dipoles.csv of baandi dielectric for external dipole comparison; default off; results unchanged | tests/reference/response/r2/README.md |
 | `XC_GGA_SCREEN` | keep: diagnostic | SLAB-VAC: drop the PBE gradient correction at or below a density (vacuum handling study); default 0 = off; results of the default unchanged | docs/research/uspp-qij-diag-2026-12-02.md |
+| `XC_NEGATIVE` | keep: diagnostic | SLAB-VAC: evaluate negative densities below -1e-10 at \|n\| (LDA, signed energy) instead of screening them; default screen; results of the default unchanged | docs/research/uspp-qij-diag-2026-12-02.md |
 | `USPP_QIJ_SOURCE` | keep: diagnostic | USPP-QIJ: ultrasoft monopole q_ij from int Q^0 (default) or the file's PP_Q (stored, S and L = 0 augmentation scaled together); default integral; results of the default unchanged | docs/research/uspp-qij-diag-2026-12-02.md |
 
 ### Removed code

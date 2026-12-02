@@ -620,3 +620,37 @@ void lammps_fix_external_set_energy_global(void *handle, const char *id, double 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn mpi_library_without_open_mpi_symbols_fails_closed() {
+    let root = temp_dir("non_ompi_fail_closed");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_non_ompi.{ext}"));
+    // Compiled with `has_mpi = 1` but without Open MPI symbols (`ompi_mpi_comm_world`).
+    compile_mock_lammps(&lib, 20260930, 1, true);
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Mpi,
+    })
+    .unwrap();
+    assert_eq!(loaded.info().mpi_mode, LammpsMpiMode::Mpi);
+
+    let err = loaded
+        .mpi_context()
+        .err()
+        .expect("non-Open-MPI library must fail closed on mpi_context()");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("ompi_mpi_comm_world") && msg.contains("Open MPI"),
+        "expected actionable Open MPI-only diagnostic, got: {msg}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

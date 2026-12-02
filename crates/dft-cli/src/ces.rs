@@ -1241,6 +1241,41 @@ fn force_summary_json(summary: Option<&SampledForceSummary>) -> Value {
     }
 }
 
+/// Broadcast whether a rank-0-only stage succeeded before any subsequent collective (`MPI_Bcast` /
+/// `MPI_Barrier`), preventing non-root ranks from deadlocking when rank 0 fails.
+fn sync_root_status<T>(
+    mpi: MpiContext,
+    stage: &str,
+    root_res: Option<Result<T, Box<dyn std::error::Error>>>,
+) -> Result<Option<T>, Box<dyn std::error::Error>> {
+    if !mpi.is_parallel() {
+        return match root_res {
+            Some(Ok(v)) => Ok(Some(v)),
+            Some(Err(e)) => Err(e),
+            None => Ok(None),
+        };
+    }
+    let mut ok_flag = [match &root_res {
+        Some(Ok(_)) => 1_i64,
+        Some(Err(_)) | None => 0_i64,
+    }];
+    mpi.bcast_i64(&mut ok_flag, 0)?;
+    if ok_flag[0] == 0 {
+        return match root_res {
+            Some(Err(e)) => Err(e),
+            _ => Err(format!(
+                "MPI rank 0 failed during {stage} (see rank 0 error output); terminating rank {} cleanly",
+                mpi.rank()
+            )
+            .into()),
+        };
+    }
+    match root_res {
+        Some(Ok(v)) => Ok(Some(v)),
+        _ => Ok(None),
+    }
+}
+
 /// Execute `baandi ces input.toml [--config FILE] [--output-dir DIR]` end-to-end.
 pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::error::Error>> {
     let total_clock = Instant::now();
@@ -1347,10 +1382,14 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     } else {
         std::env::current_dir()?.join(raw_out_dir)
     };
-    if mpi.is_root() {
-        fs::create_dir_all(&out_dir)?;
-    }
-    mpi.barrier()?;
+    let mkdir_root = if mpi.is_root() {
+        Some(
+            fs::create_dir_all(&out_dir).map_err(|e| -> Box<dyn std::error::Error> { Box::new(e) }),
+        )
+    } else {
+        None
+    };
+    sync_root_status(mpi, "output directory creation", mkdir_root)?;
 
     let qm_species: Vec<String> = config
         .system
@@ -1382,10 +1421,6 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         let iter_dir = out_dir.join(format!("iter_{iter:02}"));
         let qm_dir = iter_dir.join("qm");
         let mm_dir = iter_dir.join("mm");
-        if mpi.is_root() {
-            fs::create_dir_all(&qm_dir)?;
-            fs::create_dir_all(&mm_dir)?;
-        }
 
         let qm_positions_bohr: Vec<[f64; 3]> = current_qm_frac
             .iter()
@@ -1405,11 +1440,15 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
             .collect();
 
         // 1. Run QM SCF / relax on rank 0 (preventing duplicate QM work & file races across MPI
-        //    ranks), then broadcast QM grids (`phi_qm`, `n_qm`) and QM coordinates to all ranks.
+        //    ranks), broadcast success/failure to all ranks FIRST (preventing MPI deadlock if
+        //    rank 0 fails), and then broadcast QM grids (`phi_qm`, `n_qm`) and QM coordinates.
         let mut qm_relaxed = false;
         let mut qm_disp_applied = false;
-        let (e_qm_emb, e_ces_qm, qm_grids, iter_qm_s, qm_forces_ha_bohr, qm_positions_for_md) =
-            if mpi.is_root() {
+        let root_qm_res = if mpi.is_root() {
+            let res = (|| -> Result<_, Box<dyn std::error::Error>> {
+                fs::create_dir_all(&qm_dir)?;
+                fs::create_dir_all(&mm_dir)?;
+
                 // In `CubeFile` mode (#106 control), stage `rho_mm_in.cube` / `v_pauli_in.cube` and read
                 // them back during QM SCF/relax. In `InMemory` mode (default), pass `mixed_mm_grids`
                 // directly in memory with zero CUBE reads, while `qm_input.toml` references the previous
@@ -1519,7 +1558,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                     }
                 }
 
-                let (e_qm_emb, e_ces_qm, mut qm_grids, qm_file_io_s, qm_forces_ha_bohr) =
+                let (e_qm_emb, e_ces_qm, qm_grids, qm_file_io_s, qm_forces_ha_bohr) =
                     match exchange_mode {
                         CesGridExchangeMode::InMemory => {
                             let (_report, maybe_out) = crate::run::execute_with_ces_memory(
@@ -1622,6 +1661,34 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                     .map(|&f| prepared.cell.fractional_to_cartesian_bohr(f))
                     .collect();
 
+                Ok((
+                    e_qm_emb,
+                    e_ces_qm,
+                    qm_grids,
+                    iter_qm_s,
+                    qm_forces_ha_bohr,
+                    qm_positions_for_md,
+                ))
+            })();
+            Some(res)
+        } else {
+            None
+        };
+
+        // Propagate rank-0 QM success/error status BEFORE any grid broadcast so non-root ranks
+        // never hang waiting for `MPI_Bcast` when rank 0 errors.
+        let synced_qm = sync_root_status(mpi, &format!("QM step (iteration {iter})"), root_qm_res)?;
+
+        let (e_qm_emb, e_ces_qm, qm_grids, iter_qm_s, qm_forces_ha_bohr, qm_positions_for_md) =
+            if let Some((
+                e_qm_emb,
+                e_ces_qm,
+                mut qm_grids,
+                iter_qm_s,
+                qm_forces_ha_bohr,
+                qm_positions_for_md,
+            )) = synced_qm
+            {
                 if mpi.is_parallel() {
                     mpi.bcast_f64(&mut qm_grids.phi_qm.values, 0)?;
                     mpi.bcast_f64(&mut qm_grids.n_qm.values, 0)?;
@@ -1631,7 +1698,6 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                     }
                     mpi.bcast_f64(&mut pos_flat, 0)?;
                 }
-
                 (
                     e_qm_emb,
                     e_ces_qm,
@@ -1759,35 +1825,47 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         // Write CUBE files strictly as verification & visualization outputs (rank 0 only under MPI).
         let mm_cube_io_clock = Instant::now();
         let rho_out_cube = mm_dir.join("rho_mm.cube");
-        let pauli_out_cube = if mpi.is_root() {
-            write_flat_cube(
-                &rho_out_cube,
-                &prepared.cell,
-                &output_atoms,
-                dims,
-                &next_mm_grids.rho_mm.values,
-                "rho_mm_avg",
-            )?;
-            if let Some(vp) = &next_mm_grids.v_pauli {
-                let p = mm_dir.join("v_pauli.cube");
+        let mm_io_root = if mpi.is_root() {
+            let res = (|| -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
                 write_flat_cube(
-                    &p,
+                    &rho_out_cube,
                     &prepared.cell,
                     &output_atoms,
                     dims,
-                    &vp.values,
-                    "v_pauli_avg",
+                    &next_mm_grids.rho_mm.values,
+                    "rho_mm_avg",
                 )?;
-                Some(p)
-            } else {
-                None
-            }
+                if let Some(vp) = &next_mm_grids.v_pauli {
+                    let p = mm_dir.join("v_pauli.cube");
+                    write_flat_cube(
+                        &p,
+                        &prepared.cell,
+                        &output_atoms,
+                        dims,
+                        &vp.values,
+                        "v_pauli_avg",
+                    )?;
+                    Ok(Some(p))
+                } else {
+                    Ok(None)
+                }
+            })();
+            Some(res)
         } else {
+            None
+        };
+        let pauli_out_cube = sync_root_status(
+            mpi,
+            &format!("MM diagnostic CUBE write (iteration {iter})"),
+            mm_io_root,
+        )?
+        .flatten()
+        .or_else(|| {
             next_mm_grids
                 .v_pauli
                 .as_ref()
                 .map(|_| mm_dir.join("v_pauli.cube"))
-        };
+        });
         iter_file_io_s += mm_cube_io_clock.elapsed().as_secs_f64();
 
         let iter_total_s = iter_clock.elapsed().as_secs_f64();
@@ -1954,12 +2032,18 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         }
     });
 
-    if mpi.is_root() {
-        let serialized = serde_json::to_string_pretty(&payload)?;
-        fs::write(out_dir.join("ces_results.json"), &serialized)?;
-        fs::write(out_dir.join("results.json"), &serialized)?;
-    }
-    mpi.barrier()?;
+    let final_io_root = if mpi.is_root() {
+        let res = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let serialized = serde_json::to_string_pretty(&payload)?;
+            fs::write(out_dir.join("ces_results.json"), &serialized)?;
+            fs::write(out_dir.join("results.json"), &serialized)?;
+            Ok(())
+        })();
+        Some(res)
+    } else {
+        None
+    };
+    sync_root_status(mpi, "final results.json write", final_io_root)?;
     let final_io_s = final_io_clock.elapsed().as_secs_f64();
     let final_timings = CesWalltimeBreakdown {
         session_setup_s: total_session_setup_s,

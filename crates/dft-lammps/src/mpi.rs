@@ -2,24 +2,16 @@
 //! (ADR 0068).
 //!
 //! BAANDI does not link MPI at compile time. When an MPI-enabled `liblammps` shared library is
-//! loaded via `libloading`, its linked `libmpi` symbols (`MPI_Comm_rank`, `MPI_Allreduce`,
+//! loaded via `libloading`, its linked Open MPI symbols (`MPI_Comm_rank`, `MPI_Allreduce`,
 //! `MPI_Bcast`, `MPI_Allgather`, `MPI_Allgatherv`, etc.) are resolved from the same library
-//! handle, supporting both Open MPI (opaque pointer handles) and MPICH-family (32-bit `int`
-//! handles) ABIs without compile-time MPI headers.
+//! handle. Currently only Open MPI (qualified on 1/2/4 ranks) is supported; non-Open-MPI
+//! libraries fail closed with an actionable diagnostic rather than running an unverified ABI.
 #![allow(unsafe_code)]
 
 use crate::LammpsError;
 use std::ffi::{c_int, c_void};
 
 const MPI_SUCCESS: c_int = 0;
-
-// MPICH / Intel MPI / MVAPICH standard integer handle constants.
-const MPICH_COMM_WORLD: c_int = 0x4400_0000;
-const MPICH_DOUBLE: c_int = 0x4c00_080b;
-const MPICH_INT64_T: c_int = 0x4c00_0817;
-const MPICH_SUM: c_int = 0x5800_0003;
-const MPICH_MAX: c_int = 0x5800_0001;
-const MPICH_MIN: c_int = 0x5800_0002;
 
 type MpiInitializedFn = unsafe extern "C" fn(*mut c_int) -> c_int;
 type MpiFinalizedFn = unsafe extern "C" fn(*mut c_int) -> c_int;
@@ -59,26 +51,6 @@ type OmpiAllgathervFn = unsafe extern "C" fn(
     *mut c_void,
 ) -> c_int;
 
-// MPICH-family ABI: MPI_Comm, MPI_Datatype, MPI_Op are `c_int`.
-type MpichCommRankFn = unsafe extern "C" fn(c_int, *mut c_int) -> c_int;
-type MpichCommSizeFn = unsafe extern "C" fn(c_int, *mut c_int) -> c_int;
-type MpichBarrierFn = unsafe extern "C" fn(c_int) -> c_int;
-type MpichAllreduceFn =
-    unsafe extern "C" fn(*const c_void, *mut c_void, c_int, c_int, c_int, c_int) -> c_int;
-type MpichBcastFn = unsafe extern "C" fn(*mut c_void, c_int, c_int, c_int, c_int) -> c_int;
-type MpichAllgatherFn =
-    unsafe extern "C" fn(*const c_void, c_int, c_int, *mut c_void, c_int, c_int, c_int) -> c_int;
-type MpichAllgathervFn = unsafe extern "C" fn(
-    *const c_void,
-    c_int,
-    c_int,
-    *mut c_void,
-    *const c_int,
-    *const c_int,
-    c_int,
-    c_int,
-) -> c_int;
-
 #[derive(Clone, Copy)]
 struct OmpiVtable {
     comm_world: *mut c_void,
@@ -106,28 +78,8 @@ unsafe impl Send for OmpiVtable {}
 // addresses valid for the lifetime of the leaked shared library.
 unsafe impl Sync for OmpiVtable {}
 
-#[derive(Clone, Copy)]
-struct MpichVtable {
-    comm_rank: MpichCommRankFn,
-    comm_size: MpichCommSizeFn,
-    barrier: MpichBarrierFn,
-    allreduce: MpichAllreduceFn,
-    bcast: MpichBcastFn,
-    allgather: MpichAllgatherFn,
-    allgatherv: MpichAllgathervFn,
-    initialized: MpiInitializedFn,
-    finalized: MpiFinalizedFn,
-    finalize: MpiFinalizeFn,
-}
-
-#[derive(Clone, Copy)]
-enum MpiBackend {
-    Ompi(OmpiVtable),
-    Mpich(MpichVtable),
-}
-
 pub(crate) struct MpiRuntime {
-    backend: MpiBackend,
+    ompi: OmpiVtable,
 }
 
 fn load_sym<T: Copy>(
@@ -135,7 +87,7 @@ fn load_sym<T: Copy>(
     name: &'static [u8],
     display: &str,
 ) -> Result<T, String> {
-    // SAFETY: `lib` is leaked for `'static` and `T` matches the documented MPI C ABI signature.
+    // SAFETY: `lib` is leaked for `'static` and `T` matches the documented Open MPI C ABI signature.
     unsafe {
         lib.get::<T>(name)
             .map(|s| *s)
@@ -158,38 +110,23 @@ fn load_data_addr(
 }
 
 impl MpiRuntime {
-    /// Resolve MPI runtime symbols from the same `libloading::Library` handle as `liblammps`.
+    /// Resolve Open MPI runtime symbols from the same `libloading::Library` handle as `liblammps`.
+    /// Fails closed on non-Open-MPI libraries (MPICH/Intel MPI ABIs are not yet hardware-qualified).
     pub(crate) fn from_library(lib: &'static libloading::Library) -> Result<Self, String> {
-        let initialized: MpiInitializedFn = load_sym(lib, b"MPI_Initialized\0", "MPI_Initialized")?;
-        let finalized: MpiFinalizedFn = load_sym(lib, b"MPI_Finalized\0", "MPI_Finalized")?;
-        let finalize: MpiFinalizeFn = load_sym(lib, b"MPI_Finalize\0", "MPI_Finalize")?;
-
-        if let Ok(comm_world) = load_data_addr(lib, b"ompi_mpi_comm_world\0", "ompi_mpi_comm_world")
-        {
-            let vtable = OmpiVtable {
-                comm_world,
-                dt_double: load_data_addr(lib, b"ompi_mpi_double\0", "ompi_mpi_double")?,
-                dt_int64: load_data_addr(lib, b"ompi_mpi_int64_t\0", "ompi_mpi_int64_t")?,
-                op_sum: load_data_addr(lib, b"ompi_mpi_op_sum\0", "ompi_mpi_op_sum")?,
-                op_min: load_data_addr(lib, b"ompi_mpi_op_min\0", "ompi_mpi_op_min")?,
-                op_max: load_data_addr(lib, b"ompi_mpi_op_max\0", "ompi_mpi_op_max")?,
-                comm_rank: load_sym(lib, b"MPI_Comm_rank\0", "MPI_Comm_rank")?,
-                comm_size: load_sym(lib, b"MPI_Comm_size\0", "MPI_Comm_size")?,
-                barrier: load_sym(lib, b"MPI_Barrier\0", "MPI_Barrier")?,
-                allreduce: load_sym(lib, b"MPI_Allreduce\0", "MPI_Allreduce")?,
-                bcast: load_sym(lib, b"MPI_Bcast\0", "MPI_Bcast")?,
-                allgather: load_sym(lib, b"MPI_Allgather\0", "MPI_Allgather")?,
-                allgatherv: load_sym(lib, b"MPI_Allgatherv\0", "MPI_Allgatherv")?,
-                initialized,
-                finalized,
-                finalize,
-            };
-            return Ok(Self {
-                backend: MpiBackend::Ompi(vtable),
-            });
-        }
-
-        let vtable = MpichVtable {
+        let comm_world = load_data_addr(lib, b"ompi_mpi_comm_world\0", "ompi_mpi_comm_world")
+            .map_err(|_| {
+                "loaded MPI-enabled liblammps does not export Open MPI symbols (ompi_mpi_comm_world); \
+                 currently only Open MPI is qualified for multi-rank `baandi ces` \
+                 (MPICH/Intel MPI ABIs are not yet verified on multi-rank hardware)"
+                    .to_owned()
+            })?;
+        let ompi = OmpiVtable {
+            comm_world,
+            dt_double: load_data_addr(lib, b"ompi_mpi_double\0", "ompi_mpi_double")?,
+            dt_int64: load_data_addr(lib, b"ompi_mpi_int64_t\0", "ompi_mpi_int64_t")?,
+            op_sum: load_data_addr(lib, b"ompi_mpi_op_sum\0", "ompi_mpi_op_sum")?,
+            op_min: load_data_addr(lib, b"ompi_mpi_op_min\0", "ompi_mpi_op_min")?,
+            op_max: load_data_addr(lib, b"ompi_mpi_op_max\0", "ompi_mpi_op_max")?,
             comm_rank: load_sym(lib, b"MPI_Comm_rank\0", "MPI_Comm_rank")?,
             comm_size: load_sym(lib, b"MPI_Comm_size\0", "MPI_Comm_size")?,
             barrier: load_sym(lib, b"MPI_Barrier\0", "MPI_Barrier")?,
@@ -197,36 +134,24 @@ impl MpiRuntime {
             bcast: load_sym(lib, b"MPI_Bcast\0", "MPI_Bcast")?,
             allgather: load_sym(lib, b"MPI_Allgather\0", "MPI_Allgather")?,
             allgatherv: load_sym(lib, b"MPI_Allgatherv\0", "MPI_Allgatherv")?,
-            initialized,
-            finalized,
-            finalize,
+            initialized: load_sym(lib, b"MPI_Initialized\0", "MPI_Initialized")?,
+            finalized: load_sym(lib, b"MPI_Finalized\0", "MPI_Finalized")?,
+            finalize: load_sym(lib, b"MPI_Finalize\0", "MPI_Finalize")?,
         };
-        Ok(Self {
-            backend: MpiBackend::Mpich(vtable),
-        })
+        Ok(Self { ompi })
     }
 
     pub(crate) fn is_initialized(&self) -> bool {
         let mut flag: c_int = 0;
         // SAFETY: `MPI_Initialized` writes to a valid stack `c_int` pointer.
-        let rc = unsafe {
-            match self.backend {
-                MpiBackend::Ompi(v) => (v.initialized)(&mut flag),
-                MpiBackend::Mpich(v) => (v.initialized)(&mut flag),
-            }
-        };
+        let rc = unsafe { (self.ompi.initialized)(&mut flag) };
         rc == MPI_SUCCESS && flag != 0
     }
 
     pub(crate) fn is_finalized(&self) -> bool {
         let mut flag: c_int = 0;
         // SAFETY: `MPI_Finalized` writes to a valid stack `c_int` pointer.
-        let rc = unsafe {
-            match self.backend {
-                MpiBackend::Ompi(v) => (v.finalized)(&mut flag),
-                MpiBackend::Mpich(v) => (v.finalized)(&mut flag),
-            }
-        };
+        let rc = unsafe { (self.ompi.finalized)(&mut flag) };
         rc == MPI_SUCCESS && flag != 0
     }
 
@@ -234,14 +159,7 @@ impl MpiRuntime {
         if self.is_initialized() && !self.is_finalized() {
             // SAFETY: Caller invokes this once right before process exit after all sessions drop.
             unsafe {
-                match self.backend {
-                    MpiBackend::Ompi(v) => {
-                        let _ = (v.finalize)();
-                    }
-                    MpiBackend::Mpich(v) => {
-                        let _ = (v.finalize)();
-                    }
-                }
+                let _ = (self.ompi.finalize)();
             }
         }
     }
@@ -256,16 +174,10 @@ impl MpiRuntime {
         let mut size: c_int = 0;
         // SAFETY: MPI is initialized; `MPI_Comm_rank`/`MPI_Comm_size` write to valid stack `c_int`s.
         let (rc_r, rc_s) = unsafe {
-            match self.backend {
-                MpiBackend::Ompi(v) => (
-                    (v.comm_rank)(v.comm_world, &mut rank),
-                    (v.comm_size)(v.comm_world, &mut size),
-                ),
-                MpiBackend::Mpich(v) => (
-                    (v.comm_rank)(MPICH_COMM_WORLD, &mut rank),
-                    (v.comm_size)(MPICH_COMM_WORLD, &mut size),
-                ),
-            }
+            (
+                (self.ompi.comm_rank)(self.ompi.comm_world, &mut rank),
+                (self.ompi.comm_size)(self.ompi.comm_world, &mut size),
+            )
         };
         if rc_r != MPI_SUCCESS || rc_s != MPI_SUCCESS || rank < 0 || size < 1 || rank >= size {
             return Err(LammpsError::Runtime(format!(
@@ -323,14 +235,9 @@ impl MpiContext {
         if self.size <= 1 {
             return Ok(());
         }
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: MPI is initialized and all ranks enter `MPI_Barrier(MPI_COMM_WORLD)` collectively.
-        let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.barrier)(v.comm_world),
-                MpiBackend::Mpich(v) => (v.barrier)(MPICH_COMM_WORLD),
-            }
-        };
+        let rc = unsafe { (v.barrier)(v.comm_world) };
         check_rc("MPI_Barrier", rc)
     }
 
@@ -339,27 +246,17 @@ impl MpiContext {
             return Ok(val);
         }
         let mut out = 0.0_f64;
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: `val` and `out` are distinct live `f64` stack locations matching `MPI_DOUBLE`.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.allreduce)(
-                    (&val as *const f64).cast::<c_void>(),
-                    (&mut out as *mut f64).cast::<c_void>(),
-                    1,
-                    v.dt_double,
-                    v.op_sum,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.allreduce)(
-                    (&val as *const f64).cast::<c_void>(),
-                    (&mut out as *mut f64).cast::<c_void>(),
-                    1,
-                    MPICH_DOUBLE,
-                    MPICH_SUM,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.allreduce)(
+                (&val as *const f64).cast::<c_void>(),
+                (&mut out as *mut f64).cast::<c_void>(),
+                1,
+                v.dt_double,
+                v.op_sum,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allreduce(f64, SUM)", rc)?;
         Ok(out)
@@ -372,27 +269,17 @@ impl MpiContext {
         let count = c_int::try_from(buf.len())
             .map_err(|_| LammpsError::Runtime("MPI buffer length exceeds c_int::MAX".into()))?;
         let mut recv = vec![0.0_f64; buf.len()];
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: `buf` and `recv` are non-overlapping slices of `count` `f64` elements.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.allreduce)(
-                    buf.as_ptr().cast::<c_void>(),
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    v.dt_double,
-                    v.op_sum,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.allreduce)(
-                    buf.as_ptr().cast::<c_void>(),
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    MPICH_DOUBLE,
-                    MPICH_SUM,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.allreduce)(
+                buf.as_ptr().cast::<c_void>(),
+                recv.as_mut_ptr().cast::<c_void>(),
+                count,
+                v.dt_double,
+                v.op_sum,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allreduce(f64[], SUM)", rc)?;
         buf.copy_from_slice(&recv);
@@ -416,41 +303,22 @@ impl MpiContext {
             return Ok(val);
         }
         let mut out = 0_i64;
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
+        let op_h = match op {
+            IntOp::Sum => v.op_sum,
+            IntOp::Min => v.op_min,
+            IntOp::Max => v.op_max,
+        };
         // SAFETY: `val` and `out` are distinct live `i64` stack locations matching `MPI_INT64_T`.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => {
-                    let op_h = match op {
-                        IntOp::Sum => v.op_sum,
-                        IntOp::Min => v.op_min,
-                        IntOp::Max => v.op_max,
-                    };
-                    (v.allreduce)(
-                        (&val as *const i64).cast::<c_void>(),
-                        (&mut out as *mut i64).cast::<c_void>(),
-                        1,
-                        v.dt_int64,
-                        op_h,
-                        v.comm_world,
-                    )
-                }
-                MpiBackend::Mpich(v) => {
-                    let op_h = match op {
-                        IntOp::Sum => MPICH_SUM,
-                        IntOp::Min => MPICH_MIN,
-                        IntOp::Max => MPICH_MAX,
-                    };
-                    (v.allreduce)(
-                        (&val as *const i64).cast::<c_void>(),
-                        (&mut out as *mut i64).cast::<c_void>(),
-                        1,
-                        MPICH_INT64_T,
-                        op_h,
-                        MPICH_COMM_WORLD,
-                    )
-                }
-            }
+            (v.allreduce)(
+                (&val as *const i64).cast::<c_void>(),
+                (&mut out as *mut i64).cast::<c_void>(),
+                1,
+                v.dt_int64,
+                op_h,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allreduce(i64)", rc)?;
         Ok(out)
@@ -462,25 +330,16 @@ impl MpiContext {
         }
         let count = c_int::try_from(buf.len())
             .map_err(|_| LammpsError::Runtime("MPI bcast length exceeds c_int::MAX".into()))?;
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: `buf` is a live writable slice of `count` `f64` elements across all ranks.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.bcast)(
-                    buf.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    v.dt_double,
-                    root as c_int,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.bcast)(
-                    buf.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    MPICH_DOUBLE,
-                    root as c_int,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.bcast)(
+                buf.as_mut_ptr().cast::<c_void>(),
+                count,
+                v.dt_double,
+                root as c_int,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Bcast(f64)", rc)
     }
@@ -491,25 +350,16 @@ impl MpiContext {
         }
         let count = c_int::try_from(buf.len())
             .map_err(|_| LammpsError::Runtime("MPI bcast length exceeds c_int::MAX".into()))?;
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: `buf` is a live writable slice of `count` `i64` elements across all ranks.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.bcast)(
-                    buf.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    v.dt_int64,
-                    root as c_int,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.bcast)(
-                    buf.as_mut_ptr().cast::<c_void>(),
-                    count,
-                    MPICH_INT64_T,
-                    root as c_int,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.bcast)(
+                buf.as_mut_ptr().cast::<c_void>(),
+                count,
+                v.dt_int64,
+                root as c_int,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Bcast(i64)", rc)
     }
@@ -526,33 +376,21 @@ impl MpiContext {
             return Ok(Vec::new());
         }
         let mut recv = vec![0_i64; total];
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         let send_n = counts[self.rank as usize];
         // SAFETY: `local` has `send_n` elements; `recv` has `total == sum(counts)` elements and
         // `counts`/`displs` have `self.size` entries computed from `MPI_Allgather`.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.allgatherv)(
-                    local.as_ptr().cast::<c_void>(),
-                    send_n,
-                    v.dt_int64,
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    counts.as_ptr(),
-                    displs.as_ptr(),
-                    v.dt_int64,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.allgatherv)(
-                    local.as_ptr().cast::<c_void>(),
-                    send_n,
-                    MPICH_INT64_T,
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    counts.as_ptr(),
-                    displs.as_ptr(),
-                    MPICH_INT64_T,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.allgatherv)(
+                local.as_ptr().cast::<c_void>(),
+                send_n,
+                v.dt_int64,
+                recv.as_mut_ptr().cast::<c_void>(),
+                counts.as_ptr(),
+                displs.as_ptr(),
+                v.dt_int64,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allgatherv(i64)", rc)?;
         Ok(recv)
@@ -570,33 +408,21 @@ impl MpiContext {
             return Ok(Vec::new());
         }
         let mut recv = vec![0.0_f64; total];
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         let send_n = counts[self.rank as usize];
         // SAFETY: `local` has `send_n` elements; `recv` has `total == sum(counts)` elements and
         // `counts`/`displs` have `self.size` entries computed from `MPI_Allgather`.
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.allgatherv)(
-                    local.as_ptr().cast::<c_void>(),
-                    send_n,
-                    v.dt_double,
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    counts.as_ptr(),
-                    displs.as_ptr(),
-                    v.dt_double,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.allgatherv)(
-                    local.as_ptr().cast::<c_void>(),
-                    send_n,
-                    MPICH_DOUBLE,
-                    recv.as_mut_ptr().cast::<c_void>(),
-                    counts.as_ptr(),
-                    displs.as_ptr(),
-                    MPICH_DOUBLE,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.allgatherv)(
+                local.as_ptr().cast::<c_void>(),
+                send_n,
+                v.dt_double,
+                recv.as_mut_ptr().cast::<c_void>(),
+                counts.as_ptr(),
+                displs.as_ptr(),
+                v.dt_double,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allgatherv(f64)", rc)?;
         Ok(recv)
@@ -608,29 +434,18 @@ impl MpiContext {
     ) -> Result<(Vec<c_int>, Vec<c_int>, usize), LammpsError> {
         let nprocs = self.size as usize;
         let mut raw_counts = vec![0_i64; nprocs];
-        let rt = self.runtime.expect("parallel context has runtime");
+        let v = self.runtime.expect("parallel context has runtime").ompi;
         // SAFETY: `local_n` is 1 `i64` and `raw_counts` has length `nprocs` (`MPI_Comm_size`).
         let rc = unsafe {
-            match rt.backend {
-                MpiBackend::Ompi(v) => (v.allgather)(
-                    (&local_n as *const i64).cast::<c_void>(),
-                    1,
-                    v.dt_int64,
-                    raw_counts.as_mut_ptr().cast::<c_void>(),
-                    1,
-                    v.dt_int64,
-                    v.comm_world,
-                ),
-                MpiBackend::Mpich(v) => (v.allgather)(
-                    (&local_n as *const i64).cast::<c_void>(),
-                    1,
-                    MPICH_INT64_T,
-                    raw_counts.as_mut_ptr().cast::<c_void>(),
-                    1,
-                    MPICH_INT64_T,
-                    MPICH_COMM_WORLD,
-                ),
-            }
+            (v.allgather)(
+                (&local_n as *const i64).cast::<c_void>(),
+                1,
+                v.dt_int64,
+                raw_counts.as_mut_ptr().cast::<c_void>(),
+                1,
+                v.dt_int64,
+                v.comm_world,
+            )
         };
         check_rc("MPI_Allgather(counts)", rc)?;
 

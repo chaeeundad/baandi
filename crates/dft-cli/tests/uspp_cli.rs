@@ -345,3 +345,60 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// ADR 0046 amendment (2026-12-02): `[xc] negative_density` reaches the XC
+/// path through the run configuration; `screen` (explicit) gives the default
+/// run's bits; `abs` is recorded and changes the energy when the density has
+/// negative points; unsupported combinations are rejected by name.
+#[test]
+fn negative_density_option_reaches_the_xc_path() {
+    let d = dir("negative-density");
+    std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    let pbe = SKEWED.replace(
+        "functional='lda-pz'",
+        "functional='pbe'\nallow_functional_override=true",
+    );
+    let run = |name: &str, extra: &str| -> serde_json::Value {
+        let input = pbe.replace("allow_functional_override=true", &format!("allow_functional_override=true\n{extra}"));
+        std::fs::write(d.join(format!("{name}.toml")), input).unwrap();
+        let out = cli(&d, &["run", &format!("{name}.toml"), "--output-dir", name]);
+        assert!(
+            out.status.success(),
+            "{name}: {}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = std::fs::read_to_string(d.join(name).join("results.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let total = |r: &serde_json::Value| r["energies"]["total"]["ha"].as_f64().unwrap();
+    let default = run("default", "");
+    let screen = run("screen", "negative_density='screen'");
+    let abs = run("abs", "negative_density='abs'");
+    assert_eq!(total(&default).to_bits(), total(&screen).to_bits());
+    assert!(default["negative_density"].is_null() && screen["negative_density"].is_null());
+    assert_eq!(abs["negative_density"], "abs");
+    let switch = &abs["scf"]["switches"]["BAANDI_XC_NEGATIVE"];
+    assert_eq!(switch["value"], "abs", "{switch:#}");
+    assert_eq!(switch["source"], "input", "{switch:#}");
+    let negative = default["xc_screening"]["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["minimum_density_bohr_minus3"].as_f64().unwrap() < -1e-10);
+    println!(
+        "negative points in the default run: {negative}; E(abs) - E(screen) = {:e} Ha",
+        total(&abs) - total(&default)
+    );
+    assert!(negative, "the synthetic dual-grid case must exercise negative points");
+    assert_ne!(total(&abs).to_bits(), total(&default).to_bits());
+    for (extra, functional) in [("negative_density='abs'", "lda-pz"), ("negative_density='bad'", "pbe")] {
+        let input = SKEWED.replace("functional='lda-pz'", &format!("functional='{functional}'\nallow_functional_override=true\n{extra}"));
+        std::fs::write(d.join("bad.toml"), input).unwrap();
+        let out = cli(&d, &["run", "bad.toml", "--output-dir", "bad"]);
+        assert!(!out.status.success());
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(text.contains("xc.negative_density"), "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

@@ -335,6 +335,8 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         "distributed PBE library evaluation failed on a rank",
     )?;
     let (mut potential, mut factor, energy) = local?;
+    // XC_NEGATIVE=abs: v_LDA(|n|) at the |n| points (see gga::evaluate_pw92).
+    let lda_part = abs_neg.then(|| potential.clone());
     if let Some(off) = &gc_off {
         for (f, &o) in factor.iter_mut().zip(off) {
             if o {
@@ -366,6 +368,13 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         for (v, &n) in potential.iter_mut().zip(density) {
             if n <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(n, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    if let Some(lda) = &lda_part {
+        for ((v, &n), &l) in potential.iter_mut().zip(density).zip(lda) {
+            if crate::xc::negative_evaluated(n, true) {
+                *v = l;
             }
         }
     }

@@ -521,6 +521,9 @@ impl Basis {
 #[serde(deny_unknown_fields)]
 pub struct Xc {
     pub pw92_prefactor: Option<String>,
+    /// Negative-density rule of the PBE evaluation (ADR 0046 amendment
+    /// 2026-12-02): `screen` (default) or `abs` (QE-compatibility option).
+    pub negative_density: Option<String>,
     pub functional: Functional,
     #[serde(default)]
     pub allow_functional_override: bool,
@@ -532,6 +535,18 @@ impl Xc {
             "original" => Ok(dft_engine::Pw92Prefactor::Original),
             _ => Err(ConfigError::Invalid(
                 "xc.pw92_prefactor must be modified or original".into(),
+            )),
+        }
+    }
+    /// `xc.negative_density`: `screen` (default) or `abs`. The value is the
+    /// input-file layer of the `XC_NEGATIVE` switch (the environment variable
+    /// `BAANDI_XC_NEGATIVE` overrides it, see `run_config`).
+    pub fn negative_density(&self) -> Result<&'static str, ConfigError> {
+        match self.negative_density.as_deref().unwrap_or("screen") {
+            "screen" => Ok("screen"),
+            "abs" => Ok("abs"),
+            _ => Err(ConfigError::Invalid(
+                "xc.negative_density must be screen or abs".into(),
             )),
         }
     }
@@ -2502,6 +2517,16 @@ impl Config {
         {
             return Err(ConfigError::Invalid(
                 "xc.pw92_prefactor=original requires unpolarized PBE".into(),
+            ));
+        }
+        if self.xc.negative_density()? == "abs"
+            && (self.xc.functional.engine() != dft_engine::Functional::Pbe
+                || self.collinear()
+                || self.relax.is_some()
+                || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
+        {
+            return Err(ConfigError::Invalid(
+                "xc.negative_density=abs requires unpolarized PBE without forces, stress or relaxation".into(),
             ));
         }
         if self.finite_temperature()?.is_some() {

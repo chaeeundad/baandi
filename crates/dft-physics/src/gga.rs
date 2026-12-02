@@ -356,6 +356,16 @@ pub fn evaluate(
             }
         }
     }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
+            }
+        }
+    }
     let integral = weight * (n * &potential).sum();
     if !energy.is_finite() || !integral.is_finite() || potential.iter().any(|v| !v.is_finite()) {
         return Err(PhysicsError::Unrepresentable);
@@ -515,6 +525,16 @@ pub fn evaluate_pw92(
         for (v, &density) in potential.iter_mut().zip(n) {
             if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
             }
         }
     }

@@ -4159,7 +4159,7 @@
           }
         },
         "xc_negative": {
-          "description": "SLAB-VAC diagnostic of unpolarized PBE (serial and distributed SCF evaluators): screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; never a production setting; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+          "description": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
           "type": [
             "string",
             "boolean",
@@ -4168,7 +4168,7 @@
           "x-baandi": {
             "default": "screen",
             "doc": "docs/performance/run-config.md",
-            "meaning": "SLAB-VAC diagnostic of unpolarized PBE (serial and distributed SCF evaluators): screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; never a production setting; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+            "meaning": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
             "origin": "switch",
             "path": "performance.xc_negative",
             "required": false,
@@ -7578,6 +7578,29 @@
             "path": "xc.functional",
             "required": true,
             "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "negative_density": {
+          "description": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+          "enum": [
+            "screen",
+            "abs"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "screen",
+              "abs"
+            ],
+            "default": "screen",
+            "doc": "docs/cli.md#pbe-selection-and-explicit-pseudopotential-override-p7b",
+            "meaning": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+            "notes": "abs requires unpolarized PBE without forces, stress or relaxation; the environment variable BAANDI_XC_NEGATIVE overrides it; matters where the density goes negative, e.g. USPP slabs in vacuum",
+            "origin": "serde",
+            "path": "xc.negative_density",
+            "required": false,
+            "type": "string",
             "unit": "-"
           }
         },

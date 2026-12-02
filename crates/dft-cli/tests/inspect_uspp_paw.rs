@@ -1,6 +1,7 @@
 //! USPP-S1 process-boundary checks: `inspect-upf` reports USPP/PAW metadata,
 //! and every SCF entry (validate/run/explain) rejects augmented datasets with a
-//! named reason until stage S2 (USPP) / S3 (PAW). Synthetic SYNTHETIC "Si"
+//! named reason until stage S2 (USPP; since USPP-S2c only `explain`) / S3
+//! (PAW). Synthetic SYNTHETIC "Si"
 //! datasets generated at runtime only; not real pseudopotentials.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -147,10 +148,17 @@ fn inspect_reports_augmented_metadata_and_blocks_scf() {
         let out = cli(&d, &["inspect-upf", "synthetic.upf"]);
         assert!(!out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).contains(stage));
-        // SCF entry points reject with the named reason.
+        // SCF entry points reject with the named reason. USPP-S2c lifts
+        // `validate` and `run` for ultrasoft datasets in the S2 scope
+        // (`tests/uspp_cli.rs`); the non-SCF `explain` path keeps the blocker.
         let input = "[system]\nname='synthetic'\nlattice_unit='bohr'\nlattice_vectors=[[6.0,0.0,0.0],[0.0,6.0,0.0],[0.0,0.0,6.0]]\n[[system.atoms]]\nspecies='Si'\nfractional=[0.0,0.0,0.0]\n[pseudopotentials]\nSi='synthetic.upf'\n[basis]\necutwfc_ry=3.0\nkpoints=[[0.0,0.0,0.0]]\n[xc]\nfunctional='lda-pz'\n";
         std::fs::write(d.join("input.toml"), input).unwrap();
-        for command in ["validate", "run", "explain"] {
+        let commands: &[&str] = if paw {
+            &["validate", "run", "explain"]
+        } else {
+            &["explain"]
+        };
+        for &command in commands {
             let out = cli(&d, &[command, "input.toml"]);
             assert!(!out.status.success(), "{command} must fail closed");
             let err = String::from_utf8_lossy(&out.stderr);

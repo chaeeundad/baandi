@@ -808,6 +808,12 @@ pub(super) async fn run_continuation<K: Collective>(
             "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
         ));
     }
+    opts.validate_density_cutoff()?;
+    if opts.dual_grid_active() && (prepared.is_some() || policy.is_grand_canonical()) {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry or grand-canonical DFT in USPP-S2a",
+        ));
+    }
     if opts.standard.is_none()
         || opts.max_iterations == 0
         || (opts.crystal_density_group && prepared.is_none())
@@ -1098,7 +1104,12 @@ pub(super) async fn run_continuation<K: Collective>(
         input.cell,
         opts.strain_reference.as_deref(),
         dims,
-        4. * opts.cutoff_hartree,
+        // USPP-S2a: dense sphere with a dual grid (4x otherwise, unchanged).
+        if opts.dual_grid_active() {
+            opts.density_cutoff()
+        } else {
+            4. * opts.cutoff_hartree
+        },
         4. * opts.cutoff_hartree,
         states[0].fields.shared_fft(),
     )?;
@@ -1172,8 +1183,16 @@ pub(super) async fn run_continuation<K: Collective>(
     let mut hub_history: Vec<f64> = Vec::new();
     // Kept-HX reuse corrects local-potential changes only: disabled while a
     // Hubbard operator is attached (reported as such, design 6.5).
+    // USPP-S2c: kept H X is also disabled on ultrasoft runs (D^eff changes
+    // every map; reported as `disabled: uspp_paw`).
+    let uspp_run = states[0].uspp.is_some();
+    if uspp_run && policy.is_grand_canonical() {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): grand-canonical DFT is not supported with ultrasoft pseudopotentials (stage S5)",
+        ));
+    }
     let mut kept: Vec<_> = (0..policy.channels())
-        .map(|_| KeptHx::new(!hub_active))
+        .map(|_| KeptHx::new(!hub_active && !uspp_run))
         .collect();
     let mut x = transform(&mut plan, comm, &n, &policy, target_n, volume)?;
     if let Some(h) = &hubbard {
@@ -1200,6 +1219,11 @@ pub(super) async fn run_continuation<K: Collective>(
             .rotation_request
             .as_ref()
             .map(|(pairs, angle)| {
+                if states[0].dual.is_some() || states[0].uspp.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "dual density grid / USPP: the orbital-rotation probe is unsupported in USPP-S2",
+                    ));
+                }
                 super::rotation::Probe::new(pairs, *angle, &states, &plan, comm, volume)
             })
             .transpose()?;
@@ -1287,6 +1311,11 @@ pub(super) async fn run_continuation<K: Collective>(
                 if hubbard.is_some() {
                     return Err(super::checkpoint::invalid(
                         "checkpoint of a DFT+U ([hubbard]) run is unsupported in DFTU-1",
+                    ));
+                }
+                if states[0].uspp.is_some() {
+                    return Err(super::checkpoint::invalid(
+                        "checkpoint of an ultrasoft (USPP) run is unsupported in USPP-S2 (stage S5)",
                     ));
                 }
                 super::checkpoint::header(io, &input, profile, comm, "electronic", dims)?;
@@ -2225,7 +2254,9 @@ pub(super) async fn run_continuation<K: Collective>(
                 coverage_misses: coverage_misses.clone(),
                 setup_s,
                 total_s: clock.elapsed().as_secs_f64(),
-                force_identity: identity.with_policy(occupation_identity(&policy)),
+                force_identity: identity
+                    .with_policy(occupation_identity(&policy))
+                    .with_uspp(states[0].uspp.as_deref().map(|u| u.report.clone())),
                 policy: policy.clone(),
                 mixed_basis: None,
             });
@@ -2723,5 +2754,12 @@ mod gap_tests {
                 );
             });
         }
+    }
+}
+
+impl Run {
+    /// USPP-S2c: the ultrasoft run record (`None` for norm-conserving runs).
+    pub fn uspp_report(&self) -> Option<&super::uspp::UsppReport> {
+        self.force_identity.uspp()
     }
 }

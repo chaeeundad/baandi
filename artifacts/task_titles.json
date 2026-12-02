@@ -280,5 +280,6 @@
  "DFTU-1": "DFT+U 1단계: 원자 오비탈 투영(직교화 포함)·점유행렬·에너지·퍼텐셜을 SCF에 연결하고 결과 출력과 시험 (힘·응력 제외)",
  "DFTU-2": "DFT+U 2단계: 힘·응력, Lean 증명, QE 7.6과 NiO·MnO·FeO·ZnO·SrVO3 비교 검증",
  "DFTU-MAIN-INTEGRATION": "DFT+U와 최신 main의 PW+AO 기능 통합 검증",
+ "PWAO-S0": "PW+AO 확장 전 기준선 검증 도구와 증거 정리",
  "PWAO-AUDIT-REPRO": "Cu₂ 패들휠 PW+AO 수렴 문제 H200 재현"
 }

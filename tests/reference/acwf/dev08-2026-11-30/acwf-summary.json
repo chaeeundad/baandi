@@ -1,0 +1,946 @@
+{
+ "schema": "baandi-acwf-analyze-1",
+ "label": "BAANDI",
+ "inputs_manifest_sha256": "2a9d0673c9908fc00fcd34d76e65894280ee8260b48f63a14d6405845bb3d2f1",
+ "protocol": {
+  "functional": "pbe",
+  "spin": "unpolarized",
+  "relativistic": "scalar (pseudopotentials)",
+  "occupations": "fermi_dirac",
+  "smearing_ry": 0.0045,
+  "smearing_ha": 0.00225,
+  "kmesh_rule": "Gamma-including MP, n_i = max(1, ceil(round(|b_i|/spacing, 5))), |b_i| with 2 pi, on the 0.94 x V_central cell, same mesh for all 7 volumes",
+  "kspacing_inv_angstrom": 0.06,
+  "volume_scales": [
+   0.94,
+   0.96,
+   0.98,
+   1.0,
+   1.02,
+   1.04,
+   1.06
+  ],
+  "volume_reference": "cell volume of the ACWF XSF (central volume)",
+  "cutoff_rule": "max over species of the PseudoDojo 'high' hint (Ha) x 2 = ecutwfc_ry; ecutrho BAANDI default (4 x ecutwfc)",
+  "symmetry": "auto (BAANDI ADR 0049/0051): k-point reduction with the crystal group",
+  "scf": "BAANDI defaults: standard stop rule 5e-9 Ha with fixed-point verification",
+  "fitted_quantity": "free energy F = E - TS (thermodynamics.free_energy_ha)"
+ },
+ "metric_definitions": {
+  "epsilon": "Bosoni et al. 2024 Eq. 5, integrals over [Vmin, Vmax], curves aligned at their minima",
+  "nu": "Eq. 7, 100 * sqrt(sum_Y (w_Y * (Y_a - Y_b) / ((Y_a + Y_b)/2))^2), w = 1, 1/20, 1/400",
+  "delta": "Eq. 3, meV/atom, curves aligned at their minima",
+  "range": "[0.94, 1.06] x XSF central volume",
+  "fit": "third-order Birch-Murnaghan, least-squares cubic in V^(-2/3) on F = E - TS per cell"
+ },
+ "references": {
+  "unaries/AE-average": {
+   "path": "results-unaries-verification-PBE-v1-AE-average.json",
+   "sha256": "d7844caa127eae860fe5087ead42f80d1b6b5eb952a686ff4b912ddaed7db48b"
+  },
+  "unaries/abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+   "path": "results-unaries-verification-PBE-v1-abinit-PseudoDojo-0.4-PBE-SR-standard-psp8.json",
+   "sha256": "f7719462a71789c841e5b5cb9317e5cbcc2c55435bfc29d65f62e5cedaff7f0c"
+  },
+  "unaries/quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+   "path": "results-unaries-verification-PBE-v1-quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim.json",
+   "sha256": "9d52b6db45dece9559f5dbc90b158d19cff1c6796bb02b97d907a316bf90fcce"
+  },
+  "unaries/quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+   "path": "results-unaries-verification-PBE-v1-quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf.json",
+   "sha256": "7efea16732499ba4c98dc4debf4bd8bf9835de8246ba1a307ae7debe93a2d5dc"
+  },
+  "oxides/AE-average": {
+   "path": "results-oxides-verification-PBE-v1-AE-average.json",
+   "sha256": "6dd6873cde0d80da9126ef9b5bc8f0489ee3e1ad27d2860fab719591579c11f9"
+  },
+  "oxides/abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+   "path": "results-oxides-verification-PBE-v1-abinit-PseudoDojo-0.4-PBE-SR-standard-psp8.json",
+   "sha256": "1fdee6195a1bfcdf78501e8562f6f68838b7c6e55ea2f198710a878555f909bc"
+  },
+  "oxides/quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+   "path": "results-oxides-verification-PBE-v1-quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim.json",
+   "sha256": "f4be16003fa28268f254076b4449b801f1fb9815b2895dec2687e463de8b674d"
+  },
+  "oxides/quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+   "path": "results-oxides-verification-PBE-v1-quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf.json",
+   "sha256": "d4165e84e44ed21f78c7029c6538845342682aeb85e5e44299f5d4f9d41eedfc"
+  }
+ },
+ "systems": [
+  {
+   "set": "unaries",
+   "system": "Al-FCC",
+   "acwf_key": "Al-X/FCC",
+   "natoms": 1,
+   "ecutwfc_ry": 52.0,
+   "kgrid": [
+    46,
+    46,
+    46
+   ],
+   "central_volume_angstrom3": 16.48998312608165,
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 15.500584138516752,
+     "free_energy_ha": -2.3171610558725213,
+     "results_sha256": "831c3f36e3959bdfc35c205983d46a4cd318ae65b18f484b1497bf19212db8de",
+     "volume_from_results_angstrom3": 15.500584138516752,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.05316448550855
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 15.830383801038382,
+     "free_energy_ha": -2.317482189528818,
+     "results_sha256": "39ef9f0477ff800b377f26615bf47e17f845323be7c5348e8c9eae0e9e727bfe",
+     "volume_from_results_angstrom3": 15.830383801038382,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.06190297746663
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 16.160183463560024,
+     "free_energy_ha": -2.3176567368235705,
+     "results_sha256": "b740a54cf540727d2b50533d6a23163e051e9650dc2fe63810e45002a90e7cde",
+     "volume_from_results_angstrom3": 16.16018346356002,
+     "volume_rel_diff": 2.1984364761771412e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.066652651322336
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 16.48998312608165,
+     "free_energy_ha": -2.317700160500778,
+     "results_sha256": "3b4dfd442576f65c07d37a8e72aa321c29fce5664f85d2718b8b7b3c56f448a0",
+     "volume_from_results_angstrom3": 16.48998312608165,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.06783426977505
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 16.81978278860329,
+     "free_energy_ha": -2.317626423236316,
+     "results_sha256": "6f4169bee3ba68bef22093e7486af84856c666b78baea158d6a470b862e83c3e",
+     "volume_from_results_angstrom3": 16.819782788603288,
+     "volume_rel_diff": 2.1122232810329396e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.06582777659105
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 17.149582451124914,
+     "free_energy_ha": -2.317448182401912,
+     "results_sha256": "7e2c835dbf6d93853309f9742de07181756ac43b1f65e62a896a19c121314a95",
+     "volume_from_results_angstrom3": 17.149582451124907,
+     "volume_rel_diff": 4.1432072051030763e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.06097759640127
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 17.47938211364655,
+     "free_energy_ha": -2.317176843750584,
+     "results_sha256": "7ecff12d41b5a7e454725c7aa0237ce10b2b221b79d40ee378f4905f863026b0",
+     "volume_from_results_angstrom3": 17.47938211364655,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -63.05359409555653
+    }
+   ],
+   "fit": {
+    "E0": -63.0678667577494,
+    "V0": 16.44143744094768,
+    "B0": 0.4888605802269339,
+    "B1": 4.6447383987098325,
+    "residuals": 2.280998947391346e-11,
+    "in_range": true,
+    "points_used": 7,
+    "partial": false,
+    "B0_GPa": 78.3240998923276
+   },
+   "comparisons": {
+    "BAANDI vs AE-average": {
+     "epsilon": 0.20858783768588593,
+     "nu": 0.3315495836940402,
+     "delta_mev_per_atom": 0.9070542933974185,
+     "class_epsilon": "intermediate",
+     "class_nu": "intermediate",
+     "rel_dV0": -0.003268896340664386,
+     "rel_dB0": 0.01047916550473818,
+     "rel_dB1": 0.004663320481384925
+    },
+    "BAANDI vs abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+     "epsilon": 0.0010522962934610073,
+     "nu": 0.0016442892691832574,
+     "delta_mev_per_atom": 0.0045436599261505384,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": 1.6298094140300138e-05,
+     "rel_dB0": -4.3565849583163586e-05,
+     "rel_dB1": 1.3737285895058239e-06
+    },
+    "abinit-PseudoDojo-0.4-PBE-SR-standard-psp8 vs AE-average": {
+     "epsilon": 0.20962874039648438,
+     "nu": 0.33319334529750827,
+     "delta_mev_per_atom": 0.911594491929454,
+     "class_epsilon": "intermediate",
+     "class_nu": "intermediate",
+     "rel_dV0": -0.0032851408932691433,
+     "rel_dB0": 0.010523189806025568,
+     "rel_dB1": 0.00466194034855468
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+     "epsilon": 0.0009862045683877638,
+     "nu": 0.0015322974910620675,
+     "delta_mev_per_atom": 0.004258269674229367,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": 1.5222354623709483e-05,
+     "rel_dB0": -3.503465348695205e-05,
+     "rel_dB1": 3.6513097592829964e-05
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim vs AE-average": {
+     "epsilon": 0.20956410175106993,
+     "nu": 0.33308037913495936,
+     "delta_mev_per_atom": 0.9113099904644649,
+     "class_epsilon": "intermediate",
+     "class_nu": "intermediate",
+     "rel_dV0": -0.0032840687040296738,
+     "rel_dB0": 0.010514568532490233,
+     "rel_dB1": 0.004626638450890811
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+     "epsilon": 0.007905442877686462,
+     "nu": 0.013454667123238824,
+     "delta_mev_per_atom": 0.034148027467646544,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0001298694559961089,
+     "rel_dB0": -0.0006549544771378144,
+     "rel_dB1": 0.005095062828519836
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf vs AE-average": {
+     "epsilon": 0.20077842289378597,
+     "nu": 0.3192798979674839,
+     "delta_mev_per_atom": 0.8734530087874155,
+     "class_epsilon": "intermediate",
+     "class_nu": "good",
+     "rel_dV0": -0.0031394346013320874,
+     "rel_dB0": 0.011141417102889191,
+     "rel_dB1": -0.0004295537438219126
+    }
+   }
+  },
+  {
+   "set": "unaries",
+   "system": "Si-Diamond",
+   "acwf_key": "Si-X/Diamond",
+   "natoms": 2,
+   "ecutwfc_ry": 48.0,
+   "kgrid": [
+    34,
+    34,
+    34
+   ],
+   "central_volume_angstrom3": 40.92143438604505,
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 38.46614832288235,
+     "free_energy_ha": -8.461006241747333,
+     "results_sha256": "9ad1fc888c00bef04d494355390b21f443898b47a635158173c518b34ecbfc36",
+     "volume_from_results_angstrom3": 38.46614832288235,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.23570887390198
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 39.284577010603236,
+     "free_energy_ha": -8.461942544330881,
+     "results_sha256": "e950e1a9e85fdee548a444f2245721ddcdaa2f8a80856e65e0832b2d9f3c3181",
+     "volume_from_results_angstrom3": 39.284577010603236,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.26118696514604
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 40.10300569832416,
+     "free_energy_ha": -8.46247026498078,
+     "results_sha256": "d86e36e645cac2349ee0e71467668db4a1f7d46854d78fbcb65f8aed558cc98c",
+     "volume_from_results_angstrom3": 40.10300569832414,
+     "volume_rel_diff": 5.315382650655978e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.27554697558043
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 40.92143438604505,
+     "free_energy_ha": -8.462630218616445,
+     "results_sha256": "156a08b254c89d5f11ebde12e1a0eec55eb63953f328339cba3bac6359a849a0",
+     "volume_from_results_angstrom3": 40.92143438604505,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.27989953574195
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 41.73986307376597,
+     "free_energy_ha": -8.46245932517009,
+     "results_sha256": "5bc8d2a1f538cae6b43588bba5d0637082d1d3566719e249ad523e0973e5f897",
+     "volume_from_results_angstrom3": 41.73986307376596,
+     "volume_rel_diff": 1.70231209073296e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.2752492881663
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 42.55829176148684,
+     "free_energy_ha": -8.461991007478769,
+     "results_sha256": "1f082c27dc524b53f489b760a5997b63eee84a6418a281d83b102fc581f7728d",
+     "volume_from_results_angstrom3": 42.55829176148684,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.2625057145819
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 43.37672044920774,
+     "free_energy_ha": -8.461255567180984,
+     "results_sha256": "37ca2bf056cf75ba641c54cb335b7116a0695208f0b9edfda4c01d2003630783",
+     "volume_from_results_angstrom3": 43.37672044920774,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -230.24249336457802
+    }
+   ],
+   "fit": {
+    "E0": -230.27990047491875,
+    "V0": 40.89351296068037,
+    "B0": 0.5506503419290245,
+    "B1": 4.297322968756059,
+    "residuals": 8.125264217589612e-11,
+    "in_range": true,
+    "points_used": 7,
+    "partial": false,
+    "B0_GPa": 88.22391113427935
+   },
+   "comparisons": {
+    "BAANDI vs AE-average": {
+     "epsilon": 0.035144875604821185,
+     "nu": 0.0548721582187186,
+     "delta_mev_per_atom": 0.21538158977114358,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0005238659813534563,
+     "rel_dB0": -0.003247130326146738,
+     "rel_dB1": -0.0033539827252209464
+    },
+    "BAANDI vs abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+     "epsilon": 0.0012587425881337554,
+     "nu": 0.001986922792795726,
+     "delta_mev_per_atom": 0.007680851894083922,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -1.9657399193730543e-05,
+     "rel_dB0": 5.7845071569498604e-05,
+     "rel_dB1": -1.0059742695089119e-05
+    },
+    "abinit-PseudoDojo-0.4-PBE-SR-standard-psp8 vs AE-average": {
+     "epsilon": 0.03391820953513007,
+     "nu": 0.05308757912179532,
+     "delta_mev_per_atom": 0.2078772120991324,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0005042184937839389,
+     "rel_dB0": -0.003304784232235801,
+     "rel_dB1": -0.003343956621869057
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+     "epsilon": 0.0012634548479049889,
+     "nu": 0.0020079794285812855,
+     "delta_mev_per_atom": 0.007709612343497133,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -1.9878540094651736e-05,
+     "rel_dB0": 5.652406328389446e-05,
+     "rel_dB1": 8.667938585945086e-05
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim vs AE-average": {
+     "epsilon": 0.033913185700996586,
+     "nu": 0.05306489775283851,
+     "delta_mev_per_atom": 0.2078465898978288,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0005039974599925207,
+     "rel_dB0": -0.0033034676640153354,
+     "rel_dB1": -0.0034403639024501997
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+     "epsilon": 0.00047348670307342854,
+     "nu": 0.001292070568595598,
+     "delta_mev_per_atom": 0.00288911948705866,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -1.1166340595167493e-05,
+     "rel_dB0": -1.618871952099686e-06,
+     "rel_dB1": 0.0026033698680207945
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf vs AE-average": {
+     "epsilon": 0.03469200663139124,
+     "nu": 0.05381846499724798,
+     "delta_mev_per_atom": 0.21261242329405342,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0005127053658010284,
+     "rel_dB0": -0.0032455167082706075,
+     "rel_dB1": -0.0059418836723299125
+    }
+   }
+  },
+  {
+   "set": "oxides",
+   "system": "Mg-XO",
+   "acwf_key": "Mg-XO",
+   "natoms": 2,
+   "ecutwfc_ry": 96.0,
+   "kgrid": [
+    44,
+    44,
+    44
+   ],
+   "central_volume_angstrom3": 19.249697791680344,
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 18.094715924179525,
+     "free_energy_ha": -76.05004566330342,
+     "results_sha256": "8420a59776d02d6636998ada48a4dd606763c7d9cd5da52da1c81c9c180766d8",
+     "volume_from_results_angstrom3": 18.09471592417952,
+     "volume_rel_diff": 1.9633984273016948e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.427166569174
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 18.479709880013125,
+     "free_energy_ha": -76.05078295839503,
+     "results_sha256": "4fdcc72ce0ca18fba03b17620d4aaf2623c8c39eb55727a49644564ee8eb82f9",
+     "volume_from_results_angstrom3": 18.479709880013125,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.4472293906892
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 18.86470383584674,
+     "free_energy_ha": -76.05119805126296,
+     "results_sha256": "5e6f00a3ec989102f02b6ec23e4391519a4de34543fa8d4bb2d1a908186f855f",
+     "volume_from_results_angstrom3": 18.86470383584674,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.458524643046
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 19.249697791680344,
+     "free_energy_ha": -76.05132236995458,
+     "results_sha256": "08f4d2ee98bfa3bc6bba2c0f879af8ff9364fd92211d963caaa9a15b7e9cb15b",
+     "volume_from_results_angstrom3": 19.249697791680347,
+     "volume_rel_diff": 1.845594521663593e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.4619075269816
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 19.63469174751396,
+     "free_energy_ha": -76.05118413455534,
+     "results_sha256": "42922149815d4a08f9fd66fd9147450cd8c2f2cb7253705cba8d2376e642a28d",
+     "volume_from_results_angstrom3": 19.634691747513955,
+     "volume_rel_diff": 1.8094063937878357e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.45814595014
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 20.019685703347555,
+     "free_energy_ha": -76.05080874631113,
+     "results_sha256": "0e40523e3c470d90d3feb1db4abc833da9b40d30066dd190816948bb77f6179a",
+     "volume_from_results_angstrom3": 20.01968570334756,
+     "volume_rel_diff": 1.7746101169842243e-16,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.4479311156347
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 20.404679659181163,
+     "free_energy_ha": -76.05021582832889,
+     "results_sha256": "84fc47065d57a3b7881843516fdf55dbfaa933723a9371b6d463eb491c1bdf1d",
+     "volume_from_results_angstrom3": 20.404679659181163,
+     "volume_rel_diff": 0.0,
+     "tool": {
+      "git_commit": "d8284c77829903269056239ad4e9bf514811525e",
+      "name": "dft-cli",
+      "version": "0.1.0"
+     },
+     "free_energy_ev": -2069.4317969954077
+    }
+   ],
+   "fit": {
+    "E0": -2069.461923447942,
+    "V0": 19.233376041872482,
+    "B0": 0.9317984886795906,
+    "B1": 3.98521577446392,
+    "residuals": 6.632174383978139e-10,
+    "in_range": true,
+    "points_used": 7,
+    "partial": false,
+    "B0_GPa": 149.29057661589536
+   },
+   "comparisons": {
+    "BAANDI vs AE-average": {
+     "epsilon": 0.05450867963311619,
+     "nu": 0.08232080919164636,
+     "delta_mev_per_atom": 0.26487252354719903,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0008136803621957231,
+     "rel_dB0": 0.002078078872645933,
+     "rel_dB1": -0.02584009980304593
+    },
+    "BAANDI vs abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+     "epsilon": 0.012711395559366588,
+     "nu": 0.020186568832566747,
+     "delta_mev_per_atom": 0.061553796868699495,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": 0.00019791571287172983,
+     "rel_dB0": -0.000796297623016482,
+     "rel_dB1": 0.00024990417073111475
+    },
+    "abinit-PseudoDojo-0.4-PBE-SR-standard-psp8 vs AE-average": {
+     "epsilon": 0.06718362705464327,
+     "nu": 0.10241830819344347,
+     "delta_mev_per_atom": 0.32635144523619763,
+     "class_epsilon": "good",
+     "class_nu": "good",
+     "rel_dV0": -0.0010113959039261319,
+     "rel_dB0": 0.0028766671788991818,
+     "rel_dB1": -0.026083485601937916
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+     "epsilon": 0.003431981834868938,
+     "nu": 0.005729459171513793,
+     "delta_mev_per_atom": 0.016624862967062545,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": 5.317567991947512e-05,
+     "rel_dB0": -0.00042651012609385206,
+     "rel_dB1": 0.00017728972690070655
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim vs AE-average": {
+     "epsilon": 0.05789682081156178,
+     "nu": 0.0878640480282098,
+     "delta_mev_per_atom": 0.28133793198985574,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.000866809948906804,
+     "rel_dB0": 0.0025056576871158647,
+     "rel_dB1": -0.026012777731686657
+    },
+    "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+     "epsilon": 0.0027279740747987156,
+     "nu": 0.01092778039632351,
+     "delta_mev_per_atom": 0.013205072185899294,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": 2.4069661367810025e-05,
+     "rel_dB0": 0.0016403211009545944,
+     "rel_dB1": -0.02689992047337862
+    },
+    "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf vs AE-average": {
+     "epsilon": 0.05375084268869724,
+     "nu": 0.08383700302985397,
+     "delta_mev_per_atom": 0.2610034804472741,
+     "class_epsilon": "excellent",
+     "class_nu": "excellent",
+     "rel_dV0": -0.0008377298596894926,
+     "rel_dB0": 0.0004370408843068301,
+     "rel_dB1": 0.001089117853991188
+    }
+   }
+  }
+ ],
+ "aggregate": {
+  "BAANDI vs AE-average": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.05450867963311619,
+    "max": 0.20858783768588593
+   },
+   "nu": {
+    "median": 0.08232080919164636,
+    "max": 0.3315495836940402
+   },
+   "delta_mev_per_atom": {
+    "median": 0.26487252354719903,
+    "max": 0.9070542933974185
+   },
+   "classes_epsilon": {
+    "intermediate": 1,
+    "excellent": 2
+   },
+   "classes_nu": {
+    "intermediate": 1,
+    "excellent": 2
+   },
+   "worst_nu": [
+    [
+     "Al-FCC",
+     0.3315495836940402
+    ],
+    [
+     "Mg-XO",
+     0.08232080919164636
+    ],
+    [
+     "Si-Diamond",
+     0.0548721582187186
+    ]
+   ]
+  },
+  "BAANDI vs abinit-PseudoDojo-0.4-PBE-SR-standard-psp8": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.0012587425881337554,
+    "max": 0.012711395559366588
+   },
+   "nu": {
+    "median": 0.001986922792795726,
+    "max": 0.020186568832566747
+   },
+   "delta_mev_per_atom": {
+    "median": 0.007680851894083922,
+    "max": 0.061553796868699495
+   },
+   "classes_epsilon": {
+    "excellent": 3
+   },
+   "classes_nu": {
+    "excellent": 3
+   },
+   "worst_nu": [
+    [
+     "Mg-XO",
+     0.020186568832566747
+    ],
+    [
+     "Si-Diamond",
+     0.001986922792795726
+    ],
+    [
+     "Al-FCC",
+     0.0016442892691832574
+    ]
+   ]
+  },
+  "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.0027279740747987156,
+    "max": 0.007905442877686462
+   },
+   "nu": {
+    "median": 0.01092778039632351,
+    "max": 0.013454667123238824
+   },
+   "delta_mev_per_atom": {
+    "median": 0.013205072185899294,
+    "max": 0.034148027467646544
+   },
+   "classes_epsilon": {
+    "excellent": 3
+   },
+   "classes_nu": {
+    "excellent": 3
+   },
+   "worst_nu": [
+    [
+     "Al-FCC",
+     0.013454667123238824
+    ],
+    [
+     "Mg-XO",
+     0.01092778039632351
+    ],
+    [
+     "Si-Diamond",
+     0.001292070568595598
+    ]
+   ]
+  },
+  "BAANDI vs quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.0012634548479049889,
+    "max": 0.003431981834868938
+   },
+   "nu": {
+    "median": 0.0020079794285812855,
+    "max": 0.005729459171513793
+   },
+   "delta_mev_per_atom": {
+    "median": 0.007709612343497133,
+    "max": 0.016624862967062545
+   },
+   "classes_epsilon": {
+    "excellent": 3
+   },
+   "classes_nu": {
+    "excellent": 3
+   },
+   "worst_nu": [
+    [
+     "Mg-XO",
+     0.005729459171513793
+    ],
+    [
+     "Si-Diamond",
+     0.0020079794285812855
+    ],
+    [
+     "Al-FCC",
+     0.0015322974910620675
+    ]
+   ]
+  },
+  "abinit-PseudoDojo-0.4-PBE-SR-standard-psp8 vs AE-average": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.06718362705464327,
+    "max": 0.20962874039648438
+   },
+   "nu": {
+    "median": 0.10241830819344347,
+    "max": 0.33319334529750827
+   },
+   "delta_mev_per_atom": {
+    "median": 0.32635144523619763,
+    "max": 0.911594491929454
+   },
+   "classes_epsilon": {
+    "intermediate": 1,
+    "excellent": 1,
+    "good": 1
+   },
+   "classes_nu": {
+    "intermediate": 1,
+    "excellent": 1,
+    "good": 1
+   },
+   "worst_nu": [
+    [
+     "Al-FCC",
+     0.33319334529750827
+    ],
+    [
+     "Mg-XO",
+     0.10241830819344347
+    ],
+    [
+     "Si-Diamond",
+     0.05308757912179532
+    ]
+   ]
+  },
+  "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf vs AE-average": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.05375084268869724,
+    "max": 0.20077842289378597
+   },
+   "nu": {
+    "median": 0.08383700302985397,
+    "max": 0.3192798979674839
+   },
+   "delta_mev_per_atom": {
+    "median": 0.2610034804472741,
+    "max": 0.8734530087874155
+   },
+   "classes_epsilon": {
+    "intermediate": 1,
+    "excellent": 2
+   },
+   "classes_nu": {
+    "good": 1,
+    "excellent": 2
+   },
+   "worst_nu": [
+    [
+     "Al-FCC",
+     0.3192798979674839
+    ],
+    [
+     "Mg-XO",
+     0.08383700302985397
+    ],
+    [
+     "Si-Diamond",
+     0.05381846499724798
+    ]
+   ]
+  },
+  "quantum_espresso-PseudoDojo-0.4-PBE-SR-standard-upf-trim vs AE-average": {
+   "count": 3,
+   "epsilon": {
+    "median": 0.05789682081156178,
+    "max": 0.20956410175106993
+   },
+   "nu": {
+    "median": 0.0878640480282098,
+    "max": 0.33308037913495936
+   },
+   "delta_mev_per_atom": {
+    "median": 0.28133793198985574,
+    "max": 0.9113099904644649
+   },
+   "classes_epsilon": {
+    "intermediate": 1,
+    "excellent": 2
+   },
+   "classes_nu": {
+    "intermediate": 1,
+    "excellent": 2
+   },
+   "worst_nu": [
+    [
+     "Al-FCC",
+     0.33308037913495936
+    ],
+    [
+     "Mg-XO",
+     0.0878640480282098
+    ],
+    [
+     "Si-Diamond",
+     0.05306489775283851
+    ]
+   ]
+  }
+ },
+ "binaries": [
+  "0.1.0 d8284c77829903269056239ad4e9bf514811525e"
+ ],
+ "counts": {
+  "systems": 3,
+  "fitted": 3,
+  "skipped_no_pseudo": 0
+ }
+}

@@ -93,6 +93,45 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
         reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0066 section 7)",
     }
 }
+/// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
+/// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
+/// ultrasoft run. Active with an ultrasoft species; forces and stress are
+/// stage S4, so a force, stress or relaxation request fails closed through
+/// [`require_complete`].
+pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
+    [
+        (
+            "uspp_overlap",
+            "physics::uspp",
+            "generalized nonlocal force/stress with D^eff - eps q is USPP-S4 (ADR 0067 decision 9)",
+        ),
+        (
+            "uspp_augmentation",
+            "physics::uspp",
+            "augmentation force/stress int V_eff dQ is USPP-S4 (ADR 0067 decision 9)",
+        ),
+    ]
+    .into_iter()
+    .map(|(term_id, owner, reason)| DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id,
+        owner,
+        reason,
+        force_available: false,
+        stress_available: false,
+    })
+    .collect()
+}
+/// [`derivative_ledger`] with the USPP entries appended (active when an
+/// ultrasoft species is present).
+pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger();
+    ledger.extend(uspp_entries(active));
+    ledger
+}
 /// [`derivative_ledger`] with the Hubbard entry appended.
 pub fn derivative_ledger_with_hubbard(active: bool) -> Vec<DerivativeEntry> {
     let mut ledger = derivative_ledger();
@@ -1106,6 +1145,19 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
+    // USPP-S2c: the ultrasoft derivative rows are unavailable (stage S4).
+    if crate::refscf::uspp::active(state.potentials)? {
+        let message = require_complete(&derivative_ledger_with_uspp(true))
+            .expect_err("USPP rows are unavailable");
+        return Err(ScfError::Numerical(message));
+    }
+    // USPP-S2a: the force and stress kernels assume one density grid; a dual
+    // (smooth/dense) grid run fails closed until its derivatives exist.
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "forces and stress are not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

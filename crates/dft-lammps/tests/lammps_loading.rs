@@ -463,3 +463,160 @@ fn session_executes_fix_external_callback_and_reports_energy() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn session_taints_on_error_and_fails_closed() {
+    let root = temp_dir("taint_fail_closed");
+    let ext = shared_lib_ext();
+    let lib = root.join(format!("mock_taint.{ext}"));
+    let c_path = lib.with_extension("c");
+    let src = r#"
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef void (*FixExtCb)(void *, int64_t, int, void *, double **, double **);
+typedef struct {
+    int64_t step;
+    int cb_cleared;
+    int has_err;
+    char err_msg[256];
+    double x[1][3];
+    double f[1][3];
+    double *x_ptrs[1];
+    double *f_ptrs[1];
+    double q[1];
+    int types[1];
+    double ext_energy;
+    FixExtCb cb;
+    void *cb_ptr;
+} MockTaintLmp;
+
+int lammps_config_has_mpi_support(void) { return 0; }
+int lammps_version(void *handle) { (void)handle; return 20260930; }
+int lammps_has_error(void *handle) { return ((MockTaintLmp *)handle)->has_err; }
+int lammps_get_last_error_message(void *handle, char *buf, int buf_size) {
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    snprintf(buf, (size_t)buf_size, "%s", m->err_msg);
+    return m->has_err;
+}
+
+void *lammps_open_no_mpi(int argc, char **argv, void *comm) {
+    (void)argc; (void)argv; (void)comm;
+    MockTaintLmp *m = (MockTaintLmp *)calloc(1, sizeof(MockTaintLmp));
+    m->x_ptrs[0] = m->x[0];
+    m->f_ptrs[0] = m->f[0];
+    m->q[0] = 0.5;
+    m->types[0] = 1;
+    return (void *)m;
+}
+void lammps_close(void *handle) { free(handle); }
+
+const char *lammps_command(void *handle, const char *cmd) {
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    if (strcmp(cmd, "fail_now") == 0) {
+        m->has_err = 1;
+        snprintf(m->err_msg, sizeof(m->err_msg), "injected LAMMPS error");
+    } else if (strncmp(cmd, "run ", 4) == 0) {
+        int steps = atoi(cmd + 4);
+        int32_t ids[1] = {1};
+        for (int s = 0; s < steps; s++) {
+            m->step += 1;
+            if (m->cb) {
+                m->cb(m->cb_ptr, m->step, 1, (void *)ids, m->x_ptrs, m->f_ptrs);
+            }
+        }
+    }
+    return NULL;
+}
+
+void lammps_commands_string(void *handle, const char *str) {
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    if (strstr(str, "reset_timestep 100") != NULL) {
+        m->step = 100;
+    }
+}
+
+double lammps_get_thermo(void *handle, const char *name) {
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    if (strcmp(name, "step") == 0) return (double)m->step;
+    if (strcmp(name, "cb_cleared") == 0) return (double)m->cb_cleared;
+    return 0.0;
+}
+
+void *lammps_extract_atom(void *handle, const char *name) {
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    if (strcmp(name, "q") == 0) return (void *)m->q;
+    if (strcmp(name, "type") == 0) return (void *)m->types;
+    return NULL;
+}
+
+void lammps_set_fix_external_callback(void *handle, const char *id, FixExtCb cb, void *ptr) {
+    (void)id;
+    MockTaintLmp *m = (MockTaintLmp *)handle;
+    if (cb == NULL) m->cb_cleared += 1;
+    m->cb = cb;
+    m->cb_ptr = ptr;
+}
+
+void lammps_fix_external_set_energy_global(void *handle, const char *id, double eng) {
+    (void)id;
+    ((MockTaintLmp *)handle)->ext_energy = eng;
+}
+"#;
+    fs::write(&c_path, src).unwrap();
+    let flag = if cfg!(target_os = "macos") {
+        "-dynamiclib"
+    } else {
+        "-shared"
+    };
+    let status = Command::new("cc")
+        .args([flag, "-fPIC", "-O2", "-o"])
+        .arg(&lib)
+        .arg(&c_path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let input_toml = root.join("input.toml");
+    let loaded = LoadedLammps::resolve_and_open(&ResolveRequest {
+        input_file: Some(&input_toml),
+        input_library_path: Some(lib.to_str().unwrap()),
+        external_config_file: None,
+        user_config_file: None,
+        cache_dir: None,
+        platform: None,
+        requested_mpi: RequestedMpiMode::Serial,
+    })
+    .unwrap();
+
+    let script = "units real\nreset_timestep 100\nfix ces_ext all external pf/callback 1 1\n";
+    let mut session = loaded
+        .open_session(&["-log", "none", "-screen", "none"])
+        .unwrap();
+    session.commands_string(script).unwrap();
+    assert_eq!(session.get_thermo("step").unwrap(), 100.0);
+
+    // RAII CallbackGuard must always unregister the external callback on return.
+    session
+        .run_with_external_callback("ces_ext", 2, |_v| -1.0)
+        .unwrap();
+    assert_eq!(session.get_thermo("cb_cleared").unwrap(), 1.0);
+
+    // Any LAMMPS error taints the session and blocks subsequent calls fail-closed.
+    assert!(!session.is_tainted());
+    let err = session.command("fail_now").unwrap_err();
+    assert!(matches!(err, LammpsError::Runtime(_)));
+    assert!(session.is_tainted());
+    assert!(matches!(
+        session.get_thermo("step"),
+        Err(LammpsError::SessionTainted { .. })
+    ));
+    assert!(matches!(
+        session.command("run 0"),
+        Err(LammpsError::SessionTainted { .. })
+    ));
+
+    let _ = fs::remove_dir_all(&root);
+}

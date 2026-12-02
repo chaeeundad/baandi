@@ -317,6 +317,21 @@
             "unit": "energy string"
           }
         },
+        "ecutrho_ry": {
+          "description": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
+          "type": "number",
+          "x-baandi": {
+            "default_rule": "absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry",
+            "doc": "docs/cli.md#k-point-sampling-p7a2",
+            "meaning": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
+            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path",
+            "origin": "serde",
+            "path": "basis.ecutrho_ry",
+            "required": false,
+            "type": "number",
+            "unit": "Ry"
+          }
+        },
         "ecutwfc_ry": {
           "anyOf": [
             {
@@ -343,7 +358,7 @@
           }
         },
         "fft_grid": {
-          "description": "Explicit FFT grid dimensions.",
+          "description": "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).",
           "items": {
             "anyOf": [
               {
@@ -359,10 +374,10 @@
           "minItems": 3,
           "type": "array",
           "x-baandi": {
-            "default_rule": "automatic from the cutoff (and symmetry when symmetry.mode = auto)",
+            "default_rule": "automatic from the density cutoff (and symmetry when symmetry.mode = auto)",
             "doc": "docs/cli.md#k-point-sampling-p7a2",
             "expression": true,
-            "meaning": "Explicit FFT grid dimensions.",
+            "meaning": "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).",
             "origin": "serde",
             "path": "basis.fft_grid",
             "required": false,
@@ -473,6 +488,26 @@
             "required": false,
             "type": "boolean",
             "unit": "-"
+          }
+        },
+        "smooth_fft_grid": {
+          "description": "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "automatic from the 4 * ecutwfc_ry sphere",
+            "doc": "docs/cli.md#k-point-sampling-p7a2",
+            "meaning": "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.",
+            "origin": "serde",
+            "path": "basis.smooth_fft_grid",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
           }
         }
       },
@@ -2153,6 +2188,28 @@
                 "meaning": "LAMMPS unit system at the BAANDI callback boundary.",
                 "origin": "serde",
                 "path": "md.lammps.units",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "working_dir": {
+              "description": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+              "enum": [
+                "cwd",
+                "script_dir"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "cwd",
+                  "script_dir"
+                ],
+                "default": "cwd",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+                "origin": "serde",
+                "path": "md.lammps.working_dir",
                 "required": false,
                 "type": "string (choice)",
                 "unit": "-"

@@ -5418,6 +5418,24 @@
     "note": "Main integration and owner-requested neutral FD regression gates complete locally (1275 passed, full gate exit 0); source 971c7401. Fresh dev08 gate pending before owner merge."
   },
   {
+    "run_id": "PWAO-S0#1",
+    "task_id": "PWAO-S0",
+    "mode": "owner-directed",
+    "role": "implementer",
+    "status": "done",
+    "codex_pid": null,
+    "wrapper_pid": null,
+    "session_id": null,
+    "branch": "codex/pwao-baseline",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/pwao-baseline",
+    "ticket": "tickets/PWAO-S0.md",
+    "report": "tests/reference/pw-ao-baseline/report.json",
+    "started_at": "2026-12-01T00:28:57.079874+00:00",
+    "ended_at": "2026-12-01T00:40:43.968596+00:00",
+    "exit_code": 0,
+    "note": "Author: Codex. S0 tooling complete: Python 14 passed; fast gate 726 passed/178 ignored, exit 0; dev08 17 passed, phase/chain exits 0. Full #103 feature expansion remains open."
+  },
+  {
     "run_id": "PWAO-AUDIT-REPRO#1",
     "task_id": "PWAO-AUDIT-REPRO",
     "mode": "direct",

@@ -26,9 +26,11 @@ use std::time::{Duration, Instant};
 use super::driver::{Run, VerificationPredictor, VerifyFeed, feed_attempt};
 use dft_geometry::kpoints::{self, KPoint};
 pub fn run(input: StartInput<'_>, profile: Profile, points: &[KPoint]) -> Result<Run, ScfError> {
+    // USPP-S2c (ADR 0067 decision 3): ultrasoft Gamma stays on this path.
     if points.len() == 1
         && points[0].fractional == [0.; 3]
         && input.options.gamma_real == crate::model::GammaReal::On
+        && !super::uspp::active(input.potentials)?
     {
         kpoints::validate(points).map_err(numerical)?;
         return super::driver::run(input, profile);
@@ -123,11 +125,18 @@ pub(super) async fn run_continuation<K: Collective>(
             "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the fixed-occupation unpolarized k driver rejects them",
         ));
     }
+    let uspp_run = super::uspp::active(input.potentials)?;
+    if uspp_run && (prepared.is_some() || seed.is_some()) {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): crystal symmetry and seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
+        ));
+    }
     if seed.is_none()
         && prepared.is_none()
         && points.len() == 1
         && points[0].fractional == [0.; 3]
         && input.options.gamma_real == crate::model::GammaReal::On
+        && !uspp_run
     {
         return super::driver::run_inner(input, profile, comm, None, boundary).await;
     }
@@ -155,6 +164,12 @@ pub(super) async fn run_continuation<K: Collective>(
     if o.embedding.is_some() && prepared.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() && prepared.is_some() {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"",
         ));
     }
     if o.standard.is_none()
@@ -215,7 +230,13 @@ pub(super) async fn run_continuation<K: Collective>(
         cell,
         o.strain_reference.as_deref(),
         dims,
-        4. * o.cutoff_hartree,
+        // USPP-S2a: dense sphere (4x without the dual grid, bit-identical);
+        // the smooth flags (history, metric) stay on the 4x sphere.
+        if o.dual_grid_active() {
+            o.density_cutoff()
+        } else {
+            4. * o.cutoff_hartree
+        },
         4. * o.cutoff_hartree,
         state.fields.shared_fft(),
     )?;
@@ -304,7 +325,9 @@ pub(super) async fn run_continuation<K: Collective>(
     let permap = config.on(Id::REFSCF_PERMAP);
     let mut field_cache = None;
 
-    let mut kept = super::k_kept::KeptHx::new(true);
+    // USPP-S2c: kept H X is disabled on ultrasoft runs (D^eff changes every
+    // map; reported as `disabled: uspp_paw`).
+    let mut kept = super::k_kept::KeptHx::new(state.uspp.is_none());
     let mut completed = 0usize;
     // R8b: closure creation borrows locals only. State visits occur exclusively
     // on an explicit checkpoint poll; ordinary maps allocate nothing here.
@@ -340,6 +363,11 @@ pub(super) async fn run_continuation<K: Collective>(
                         return Ok(completed);
                     }
                 };
+                if state.uspp.is_some() {
+                    return Err(super::checkpoint::invalid(
+                        "checkpoint of an ultrasoft (USPP) run is unsupported in USPP-S2 (stage S5)",
+                    ));
+                }
                 super::checkpoint::header(io, &input, profile, comm, "complex-k", dims)?;
                 super::checkpoint::symmetry(io, &mut symmetry)?;
                 io.same(&plan.g2)?;
@@ -1168,14 +1196,17 @@ pub(super) async fn run_continuation<K: Collective>(
                 local_mesh: options.local_mesh,
                 radial_even_rule: options.radial_even_rule,
                 gamma_real_used: false,
-                gamma_real_fallback_reason: None,
-                force_identity: identity.with_policy(
-                    crate::force_identity::OccupationIdentity::new(
+                gamma_real_fallback_reason: state
+                    .uspp
+                    .is_some()
+                    .then(|| "uspp: complex k path (ADR 0067 decision 3)".into()),
+                force_identity: identity
+                    .with_policy(crate::force_identity::OccupationIdentity::new(
                         &vec![occupations.as_slice(); points.len()],
                         None,
                         None,
-                    ),
-                ),
+                    ))
+                    .with_uspp(state.uspp.as_deref().map(|u| u.report.clone())),
                 standard: options.standard,
                 certified: false,
                 verification,

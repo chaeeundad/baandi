@@ -300,10 +300,18 @@ pub struct StepCallbackView<'a> {
 }
 
 /// Live LAMMPS instance backed by a runtime-loaded `liblammps` shared library.
+///
+/// # Failure Semantics
+/// - External force callbacks are unregistered unconditionally via an RAII guard on return,
+///   error, or unwind.
+/// - Any LAMMPS runtime, script, callback, or probe error marks the session **tainted**; all
+///   subsequent operations fail closed with [`LammpsError::SessionTainted`] until the session is
+///   dropped (`lammps_close`).
 pub struct LammpsSession {
     api: &'static RawApi,
     handle: Handle,
     info: LoadedLammpsInfo,
+    tainted_reason: Option<String>,
 }
 
 impl LammpsSession {
@@ -331,11 +339,39 @@ impl LammpsSession {
                 info.library_path.display()
             )));
         }
-        Ok(Self { api, handle, info })
+        Ok(Self {
+            api,
+            handle,
+            info,
+            tainted_reason: None,
+        })
     }
 
     pub fn info(&self) -> &LoadedLammpsInfo {
         &self.info
+    }
+
+    /// Returns `true` if a prior LAMMPS error tainted this session (reuse is rejected fail-closed).
+    pub fn is_tainted(&self) -> bool {
+        self.tainted_reason.is_some()
+    }
+
+    fn ensure_healthy(&self) -> Result<(), LammpsError> {
+        if let Some(reason) = &self.tainted_reason {
+            return Err(LammpsError::SessionTainted {
+                reason: reason.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    fn taint_on_err<T>(&mut self, res: Result<T, LammpsError>) -> Result<T, LammpsError> {
+        if let Err(err) = &res
+            && self.tainted_reason.is_none()
+        {
+            self.tainted_reason = Some(err.to_string());
+        }
+        res
     }
 
     fn check_last_error(&self, context: &str) -> Result<(), LammpsError> {
@@ -366,29 +402,34 @@ impl LammpsSession {
 
     /// Execute a single LAMMPS command line.
     pub fn command(&mut self, cmd: &str) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
         let c = CString::new(cmd)
             .map_err(|_| LammpsError::Runtime("LAMMPS command contains NUL byte".into()))?;
         // SAFETY: `self.handle` is live and `c` is a valid NUL-terminated C string.
         unsafe {
             (self.api.command)(self.handle, c.as_ptr());
         }
-        self.check_last_error(cmd)
+        let res = self.check_last_error(cmd);
+        self.taint_on_err(res)
     }
 
     /// Execute a multi-line LAMMPS script string.
     pub fn commands_string(&mut self, script: &str) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
         let c = CString::new(script)
             .map_err(|_| LammpsError::Runtime("LAMMPS script contains NUL byte".into()))?;
         // SAFETY: `self.handle` is live and `c` is a valid NUL-terminated C string.
         unsafe {
             (self.api.commands_string)(self.handle, c.as_ptr());
         }
-        self.check_last_error("commands_string")
+        let res = self.check_last_error("commands_string");
+        self.taint_on_err(res)
     }
 
     /// Execute a LAMMPS input file on disk via `commands_string` after reading in Rust
     /// (ensuring clean UTF-8/I/O error reporting).
     pub fn run_input_file(&mut self, path: &Path) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
         let text = fs::read_to_string(path).map_err(|e| {
             LammpsError::Runtime(format!(
                 "cannot read LAMMPS input script '{}': {e}",
@@ -398,8 +439,27 @@ impl LammpsSession {
         self.commands_string(&text)
     }
 
+    /// Unregister any callback currently attached to `fix_id`.
+    pub fn clear_external_callback(&mut self, fix_id: &str) -> Result<(), LammpsError> {
+        self.ensure_healthy()?;
+        let fix_id_c = CString::new(fix_id)
+            .map_err(|_| LammpsError::Runtime("fix_id contains NUL byte".into()))?;
+        // SAFETY: `self.handle` and `fix_id_c` are live; passing `None`/`NULL` clears the callback.
+        unsafe {
+            (self.api.set_fix_external_callback)(
+                self.handle,
+                fix_id_c.as_ptr(),
+                None,
+                ptr::null_mut(),
+            );
+        }
+        let res = self.check_last_error("clear_external_callback");
+        self.taint_on_err(res)
+    }
+
     /// Query a scalar thermo keyword (e.g. `"pe"`, `"etotal"`, `"temp"`).
     pub fn get_thermo(&self, keyword: &str) -> Result<f64, LammpsError> {
+        self.ensure_healthy()?;
         let c = CString::new(keyword)
             .map_err(|_| LammpsError::Runtime("thermo keyword contains NUL".into()))?;
         // SAFETY: `self.handle` is live and `c` is a valid NUL-terminated C string.
@@ -625,6 +685,7 @@ impl LammpsSession {
             }
         }
 
+        self.ensure_healthy()?;
         let fix_id_c = CString::new(fix_id)
             .map_err(|_| LammpsError::Runtime("fix_id contains NUL byte".into()))?;
         let tagint_bytes = self.extract_setting("tagint").unwrap_or(4);
@@ -642,8 +703,28 @@ impl LammpsSession {
             error: None,
         };
 
+        struct CallbackGuard<'a> {
+            api: &'static RawApi,
+            handle: Handle,
+            fix_id_c: &'a CString,
+        }
+        impl Drop for CallbackGuard<'_> {
+            fn drop(&mut self) {
+                // SAFETY: Always clear the callback before `state` drops off the stack,
+                // including on early error returns or unwinds.
+                unsafe {
+                    (self.api.set_fix_external_callback)(
+                        self.handle,
+                        self.fix_id_c.as_ptr(),
+                        None,
+                        ptr::null_mut(),
+                    );
+                }
+            }
+        }
+
         // SAFETY: `self.handle` and `fix_id_c` are live; `state` stays pinned on this stack frame
-        // until the callback is unregistered below.
+        // until `_guard` drops and unregisters the callback below.
         unsafe {
             (self.api.set_fix_external_callback)(
                 self.handle,
@@ -652,6 +733,11 @@ impl LammpsSession {
                 (&mut state as *mut TrampolineState<'_, F>).cast::<c_void>(),
             );
         }
+        let guard = CallbackGuard {
+            api: self.api,
+            handle: self.handle,
+            fix_id_c: &fix_id_c,
+        };
         let pre_str = if pre { "yes" } else { "no" };
         let post_str = if post { "yes" } else { "no" };
         let run_cmd = match start_stop {
@@ -662,18 +748,10 @@ impl LammpsSession {
             None => format!("run {steps} pre {pre_str} post {post_str}"),
         };
         let run_res = self.command(&run_cmd);
-        // SAFETY: Always clear the callback before `state` drops off the stack.
-        unsafe {
-            (self.api.set_fix_external_callback)(
-                self.handle,
-                fix_id_c.as_ptr(),
-                None,
-                ptr::null_mut(),
-            );
-        }
+        drop(guard);
         run_res?;
         if let Some(err) = state.error {
-            return Err(LammpsError::Runtime(err));
+            return self.taint_on_err(Err(LammpsError::Runtime(err)));
         }
         Ok(())
     }
@@ -691,6 +769,7 @@ impl LammpsSession {
     where
         F: FnMut(StepCallbackView<'_>) -> f64,
     {
+        self.ensure_healthy()?;
         const PROBE_DELTA: f64 = 100.0;
         // Pass 1: settle any initial setup constraints (e.g., SHAKE after minimize) at bias 0.
         self.run_with_external_callback_options(fix_id, 0, true, false, |view| {
@@ -708,12 +787,13 @@ impl LammpsSession {
         let pe_lo = self.get_thermo("pe")?;
         let observed = pe_hi - pe_lo;
         if !observed.is_finite() || (observed - PROBE_DELTA).abs() > 1.0e-2 {
-            return Err(LammpsError::Runtime(format!(
+            let err = LammpsError::Runtime(format!(
                 "LAMMPS fix '{fix_id}' energy is not tallied in thermo 'pe' \
                  (expected delta +{PROBE_DELTA:.1}, observed {observed:.6}); \
                  ensure your LAMMPS input script sets `fix_modify {fix_id} energy yes` \
                  and does not exclude fix energies from 'pe'"
-            )));
+            ));
+            return self.taint_on_err(Err(err));
         }
         Ok(())
     }

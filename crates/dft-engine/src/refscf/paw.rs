@@ -214,7 +214,7 @@ impl PawState {
             for i in 0..nb {
                 let mut e = vec![0.; nb * nb];
                 e[i * nb + i] = 1.;
-                let r = c.evaluate(&[e]).map_err(paw_error)?;
+                let r = c.evaluate_energy(&[e]).map_err(paw_error)?;
                 k = k.max(2. * r.hartree_ae_ha);
             }
             if !(k.is_finite() && k > 0.) {
@@ -293,7 +293,7 @@ impl PawState {
     /// Evaluate the one-centre terms at `rho_in`: `D^PAW[rho_in]` and
     /// `Delta E[rho_in]` for this map.
     pub(crate) fn prepare(&mut self) -> Result<(), ScfError> {
-        let (e, d) = self.evaluate(&self.rho_in)?;
+        let (e, d) = self.evaluate(&self.rho_in, true)?;
         self.e_in = e.2;
         self.d_in = d;
         Ok(())
@@ -302,14 +302,34 @@ impl PawState {
     pub(crate) fn d_paw(&self, s: usize, atom: usize) -> &[f64] {
         &self.d_in[s][atom]
     }
-    /// `((Delta E_H, Delta E_xc, Delta E), D[s][atom])` at `rho`.
+    /// `((Delta E_H, Delta E_xc, Delta E), D[s][atom])` at `rho`. With
+    /// `derivatives = false` only the energy is evaluated (PAW-SPEED 2: the
+    /// same bits as the full evaluation) and `D` is empty.
     #[allow(clippy::type_complexity)]
     fn evaluate(
         &self,
         rho: &[Vec<Vec<f64>>],
+        derivatives: bool,
     ) -> Result<((f64, f64, f64), Vec<Vec<Vec<f64>>>), ScfError> {
         if rho.len() != self.spins || rho.iter().any(|s| s.len() != self.centers.len()) {
             return Err(ScfError::InvalidInput("PAW: occupancy layout"));
+        }
+        if !derivatives {
+            let (mut eh, mut ex) = (0., 0.);
+            for (atom, center) in self.centers.iter().enumerate() {
+                let Some(c) = center else { continue };
+                let blocks: Vec<Vec<f64>> =
+                    (0..self.spins).map(|s| rho[s][atom].clone()).collect();
+                let clock = one_centre_clock();
+                let r = c.evaluate_energy(&blocks).map_err(paw_error)?;
+                one_centre_count(1, clock);
+                eh += r.energy_hartree_ha;
+                ex += r.energy_xc_ha;
+            }
+            if !(eh.is_finite() && ex.is_finite()) {
+                return Err(ScfError::NonFinite);
+            }
+            return Ok(((eh, ex, eh + ex), Vec::new()));
         }
         let mut d: Vec<Vec<Vec<f64>>> = (0..self.spins)
             .map(|_| self.channels.iter().map(|n| vec![0.; n * n]).collect())
@@ -348,7 +368,8 @@ impl PawState {
         &mut self,
         rho_out: &[Vec<Vec<f64>>],
     ) -> Result<PawEnergyLedger, ScfError> {
-        let ((eh, ex, e), _) = self.evaluate(rho_out)?;
+        // Energy only: the ledger's derivative is the input `D^PAW[rho_in]`.
+        let ((eh, ex, e), _) = self.evaluate(rho_out, false)?;
         let mut band = 0.;
         let mut input_band = 0.;
         // Spin then atom order (fixed summation order on every rank).

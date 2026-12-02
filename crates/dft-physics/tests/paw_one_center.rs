@@ -293,6 +293,61 @@ fn paw_onecentre_collinear_equal_spins_match_unpolarized() {
     }
 }
 
+#[test]
+fn paw_onecentre_energy_only_is_bit_identical_to_the_full_evaluation() {
+    // PAW-SPEED 2: the energy-only path used at rho_out returns the same bits
+    // as the energy fields of the full evaluation, for every functional and
+    // spin layout, at a regular occupancy, at the zero occupancy (screened
+    // points only from the core) and at an indefinite occupancy (negative
+    // pseudo densities, screening active).
+    for (xc, nspin) in [
+        (PawXc::LdaPz, 1),
+        (PawXc::LdaPw, 1),
+        (PawXc::LdaPw, 2),
+        (PawXc::Pbe, 1),
+        (PawXc::Pbe, 2),
+    ] {
+        let oc = PawOneCenter::new(
+            &sphere(&[0, 0, 1, 2], 0.02, 600),
+            xc,
+            AngularGrid::lebedev(LebedevOrder::L194),
+        )
+        .unwrap();
+        let nb = oc.channel_count();
+        let regular: Vec<Vec<f64>> = (0..nspin).map(|s| rho_matrix(nb, s + nspin - 1)).collect();
+        let zero = vec![vec![0.0; nb * nb]; nspin];
+        let indefinite: Vec<Vec<f64>> = (0..nspin)
+            .map(|s| direction(nb, 0.7 + s as f64).iter().map(|v| -20.0 * v).collect())
+            .collect();
+        for (label, rho) in [("regular", regular), ("zero", zero), ("indefinite", indefinite)] {
+            let full = oc.evaluate(&rho);
+            let energy = oc.evaluate_energy(&rho);
+            match (full, energy) {
+                (Ok(f), Ok(e)) => {
+                    let bits = |v: f64| v.to_bits();
+                    for (a, b) in [
+                        (f.hartree_ae_ha, e.hartree_ae_ha),
+                        (f.hartree_ps_ha, e.hartree_ps_ha),
+                        (f.xc_ae_ha, e.xc_ae_ha),
+                        (f.xc_ps_ha, e.xc_ps_ha),
+                        (f.energy_hartree_ha, e.energy_hartree_ha),
+                        (f.energy_xc_ha, e.energy_xc_ha),
+                        (f.total_ha, e.total_ha),
+                    ] {
+                        assert_eq!(bits(a), bits(b), "{xc:?} nspin={nspin} {label}");
+                    }
+                }
+                (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+                (f, e) => panic!(
+                    "{xc:?} nspin={nspin} {label}: full ok={} energy ok={}",
+                    f.is_ok(),
+                    e.is_ok()
+                ),
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------- USPP limit
 #[test]
 fn paw_onecentre_vanishes_in_the_uspp_limit() {

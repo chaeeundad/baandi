@@ -31,7 +31,7 @@ pub mod one_center;
 pub mod xc;
 
 pub use lebedev::{AngularGrid, LebedevOrder};
-pub use one_center::{PawOneCenter, PawOneCenterResult};
+pub use one_center::{PawOneCenter, PawOneCenterEnergy, PawOneCenterResult};
 pub use xc::PawXc;
 
 use dft_upf::{Pseudopotential, PseudopotentialClass};

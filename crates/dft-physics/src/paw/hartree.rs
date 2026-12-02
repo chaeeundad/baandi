@@ -26,6 +26,14 @@ pub(crate) struct MultipoleTerm {
 }
 
 pub(crate) fn multipole(ops: &RadialOps, l: usize, n: &[f64]) -> MultipoleTerm {
+    multipole_with(ops, l, n, true)
+}
+
+/// [`multipole`]; with `gradient = false` the transposed (backward)
+/// integrations are skipped and `gradient` is empty. The energy and the
+/// potential are computed by the same operations in the same order either way
+/// (bit-identical).
+pub(crate) fn multipole_with(ops: &RadialOps, l: usize, n: &[f64], gradient: bool) -> MultipoleTerm {
     let r = &ops.r;
     let alpha = 4.0 * PI / (2 * l + 1) as f64;
     let li = l as i32;
@@ -44,6 +52,13 @@ pub(crate) fn multipole(ops: &RadialOps, l: usize, n: &[f64]) -> MultipoleTerm {
         .map(|k| ops.weights[k] * r[k] * r[k] * n[k])
         .collect();
     let energy = 0.5 * u.iter().zip(&potential).map(|(u, v)| u * v).sum::<f64>();
+    if !gradient {
+        return MultipoleTerm {
+            energy,
+            potential,
+            gradient: Vec::new(),
+        };
+    }
     let y1: Vec<f64> = r.iter().zip(&u).map(|(r, u)| r.powi(-li - 1) * u).collect();
     let y2: Vec<f64> = r.iter().zip(&u).map(|(r, u)| r.powi(li) * u).collect();
     let t1 = ops.inner_t(&y1, head);

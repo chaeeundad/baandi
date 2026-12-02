@@ -81,6 +81,12 @@ pub mod local {
     pub const OP_COUNT: usize = 40;
     /// Serial Davidson stages (`dft_solvers::davidson_stages::Stage` order).
     pub const SERIAL_STAGE: usize = 48;
+    /// PAW one-centre evaluations (calls = atom evaluations; nanoseconds in
+    /// time mode): slot `PAW_ONE_CENTRE` the full evaluation (energy and
+    /// `D^PAW`), slot `PAW_ONE_CENTRE + 1` the energy-only evaluation. After
+    /// the eight serial Davidson stages; at or above `OP_COUNT`, so they never
+    /// enter the arrival trace.
+    pub const PAW_ONE_CENTRE: usize = SERIAL_STAGE + 8;
     /// Number of slots.
     pub const SLOTS: usize = 64;
 

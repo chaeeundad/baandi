@@ -318,7 +318,9 @@ impl PawState {
         for (atom, center) in self.centers.iter().enumerate() {
             let Some(c) = center else { continue };
             let blocks: Vec<Vec<f64>> = (0..self.spins).map(|s| rho[s][atom].clone()).collect();
+            let clock = one_centre_clock();
             let r = c.evaluate(&blocks).map_err(paw_error)?;
+            one_centre_count(0, clock);
             eh += r.energy_hartree_ha;
             ex += r.energy_xc_ha;
             // The derivative is symmetric in exact arithmetic; the operator
@@ -452,6 +454,22 @@ impl PawState {
         self.rho_in = next;
         Ok(())
     }
+}
+
+/// Phase-profile clock of one atom evaluation: `None` unless the profile
+/// mirror is on (profile off: one relaxed load, no clock read).
+fn one_centre_clock() -> Option<std::time::Instant> {
+    use dft_numerics::stage_clock;
+    if stage_clock::local::enabled() {
+        stage_clock::start()
+    } else {
+        None
+    }
+}
+/// Count one atom evaluation (`kind` 0 full, 1 energy-only) in the profile.
+fn one_centre_count(kind: usize, clock: Option<std::time::Instant>) {
+    use dft_numerics::stage_clock::{self, local};
+    local::add(local::PAW_ONE_CENTRE + kind, stage_clock::elapsed_ns(clock));
 }
 
 /// Largest `||a - b||_F` over (spin, atom) blocks.

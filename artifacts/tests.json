@@ -452,7 +452,7 @@
     "check": "Original Case C memory attribution, P4-MEM and HX-only identity",
     "phase": "PW-GAMMA-RSS-142",
     "result": "pass",
-    "detail": "Author: Codex. dev08 CPU36 1 rank/thread: peak RSS KiB default 5613376, existing trim 5175760, HX-only 5458820; exact E/forces/eigenvalues/density SHA/verification. QE pilot caps pass. H200 scripts/check.sh full exit 0: 1401 passed, 0 failed, 255 ignored. Raw evidence: tests/reference/pw-gamma-rss-142/report.json. One-run screen, no combined arm or default change.",
+    "detail": "Author: Codex. dev08 CPU36 1 rank/thread: peak RSS KiB default 5613376, existing trim 5175760, HX-only 5458820; exact E/forces/eigenvalues/density SHA/verification. QE pilot caps pass. H200 scripts/check.sh full exit 0: 1401 passed, 0 failed, 255 ignored. Raw evidence: tests/reference/pw-gamma-rss-142/report.json. One-run screen, no combined arm or default change. PR #153, implementation 44b7f160; not merged.",
     "date": "2026-12-02"
   }
 ]

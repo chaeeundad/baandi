@@ -1,7 +1,7 @@
 {
   "author": "Codex",
   "task": "PW-GAMMA-RSS-142",
-  "status": "validated; PR publication pending",
+  "status": "complete; PR open for owner review",
   "base_sha": "63d53caf08cd15f4631060bf2aa63994b20ca38d",
   "driver_sha256": "9c7a4f20fe81af519d3588a7d685ea257024c7020793c6d17c25e2b35131cdb7",
   "commands": [
@@ -55,5 +55,8 @@
     "crates/dft-engine/src/refscf/driver.rs"
   ],
   "readme_changed": false,
-  "pwao_changed": false
+  "pwao_changed": false,
+  "pr": "https://github.com/chaeeundad/baandi/pull/153",
+  "implementation_commit": "44b7f160a6002193ba732ee7d060541f1e61dd09",
+  "completed_at": "2026-12-02T08:25:07.321763+00:00"
 }

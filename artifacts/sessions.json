@@ -5494,17 +5494,17 @@
     "task_id": "PW-GAMMA-RSS-142",
     "mode": "direct",
     "role": "Codex implementer",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": null,
     "session_id": null,
     "branch": "codex/pw-gamma-rss-142",
     "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/pw-gamma-rss-142",
     "ticket": "tickets/PW-GAMMA-RSS-142.md",
-    "report": null,
+    "report": "tests/reference/pw-gamma-rss-142/report.json",
     "started_at": "2026-12-02T05:58:56.321159+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Author: Codex. Original Case C reproduced and narrowed to verification energy/PBE audit. Existing MEMORY_TRIM compared first, then HX-only. Exact scientific identity and full gate exit 0 (1401/0/255). Measurements complete; PR publication pending. No #141/README changes."
+    "ended_at": "2026-12-02T08:25:07.321763+00:00",
+    "exit_code": 0,
+    "note": "Author: Codex. Complete; PR #153 open, not merged. Baseline 63d53caf; implementation 44b7f160. dev08 existing trim tested first, then HX-only; exact scientific identity. Full gate exit 0: 1401 passed/0 failed/255 ignored. No #141/README changes, no DFT job remaining."
   }
 ]

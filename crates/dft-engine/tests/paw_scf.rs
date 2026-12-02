@@ -1154,6 +1154,41 @@ fn paw_one_centre_rank_distribution_is_bit_identical() {
 }
 
 #[test]
+#[ignore = "28 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_pbe_c_polarized_path_is_bit_identical_in_the_scf"]
+fn paw_pbe_c_polarized_path_is_bit_identical_in_the_scf() {
+    // PAW-SPEED 4: unpolarized PBE PAW SCF with the one-centre PBE
+    // correlation through the polarized path (default) against the direct
+    // unpolarized path: convergence, map count, energy, ledger, density bits.
+    let pp = dataset(Kind::Paw, "SLA PW PBX PBC");
+    let (_, cell, atoms) = cells().remove(1);
+    let o = ScfOptions {
+        functional: Functional::Pbe,
+        ..options(6)
+    };
+    let mut out = Vec::new();
+    for mode in ["direct", "polarized"] {
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("paw_xc_unpolarized_c", mode)])
+                .unwrap();
+        let _scope = config.enter();
+        let r = run_k(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &klist(),
+            Profile::default(),
+            &serial(),
+        )
+        .unwrap();
+        out.push(delivered_bits(&r));
+    }
+    println!("PAW-SPEED 4 SCF: maps {}, converged {}", out[0].3, out[0].4);
+    assert!(out[0].4);
+    assert_eq!(out[0], out[1]);
+}
+
+#[test]
 fn paw_unsupported_combinations_fail_closed() {
     let pp = dataset(Kind::Paw, "SLA PZ");
     let (_, cell, atoms) = cells().remove(1);

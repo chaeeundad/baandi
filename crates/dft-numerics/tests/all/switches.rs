@@ -230,7 +230,9 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_OUTPUT_EVALUATION), Value::Choice("energy"));
     // PAW-SPEED 3: one-centre terms distributed over the ranks by atom.
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
-    assert_eq!(TABLE.len(), 83);
+    // PAW-SPEED 4: unpolarized PBE correlation through the polarized path.
+    assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
+    assert_eq!(TABLE.len(), 84);
 }
 
 #[test]

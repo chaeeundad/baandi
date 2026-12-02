@@ -126,3 +126,6 @@ correlation time); dev08 decides.
   `distributed_pbe_c_polarized_path_is_bit_identical` (skewed slab cell, 1/3/8
   simulated ranks, screening off/on): owned potential and local energy
   bit-identical. PASS.
+- `CHECK_NICE=0 scripts/check.sh fast dft-physics dft-numerics dft-cli` on H200
+  (tree identical to commit `8a1547cf`, diff SHA-256 checked): build, test, fmt,
+  clippy, production-check, production-clippy PASS, exit 0 (`raw/gates.txt`).

@@ -354,10 +354,23 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
 fn negative_density_option_reaches_the_xc_path() {
     let d = dir("negative-density");
     std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
-    let pbe = SKEWED.replace(
-        "functional='lda-pz'",
-        "functional='pbe'\nallow_functional_override=true",
-    );
+    // An elongated cell with vacuum: the band-limited augmented density
+    // rings negative far from the atoms.
+    let pbe = SKEWED
+        .replace(
+            "functional='lda-pz'",
+            "functional='pbe'\nallow_functional_override=true",
+        )
+        .replace("[0.0,0.3,7.1]", "[0.0,0.0,VACUUM]")
+        .replace("[0.13,0.21,0.32]", "[0.13,0.21,0.0]")
+        .replace("[0.61,0.55,0.71]", "[0.61,0.55,ZTWO]")
+        .replace(
+            "kpoints=[[0.0,0.0,0.0,0.25],[0.25,-0.125,0.0,0.75]]",
+            "kpoints=[[0.0,0.0,0.0,1.0]]",
+        );
+    let c = std::env::var("NEGTEST_C").unwrap_or("20.0".into());
+    let z2 = std::env::var("NEGTEST_Z").unwrap_or("0.12".into());
+    let pbe = pbe.replace("VACUUM", &c).replace("ZTWO", &z2);
     let run = |name: &str, extra: &str| -> serde_json::Value {
         let input = pbe.replace(
             "allow_functional_override=true",

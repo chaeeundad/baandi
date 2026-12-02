@@ -59,8 +59,13 @@ fn screen_and_abs_rules() {
                 .zip(&a.potential)
                 .all(|(x, y)| x.to_bits() == y.to_bits())
         );
-        // Negative points (n down to -0.04).
-        let mixed = field(dims, 0.12);
+        // A few small negative points (inside the screened-charge budget).
+        let mut mixed = field(dims, 0.2);
+        for (index, n) in mixed.iter_mut().enumerate() {
+            if index % 37 == 0 {
+                *n = -1e-4 * (1. + (index % 5) as f64);
+            }
+        }
         let negative: Vec<bool> = mixed.iter().map(|&n| n < -1e-10).collect();
         assert!(negative.iter().filter(|&&b| b).count() > 10);
         let (s, a) = (eval(&mixed, &screen), eval(&mixed, &abs));

@@ -1,0 +1,10 @@
+ &input
+   title='Si',
+   zed=14.,
+   rel=1,
+   config='[Ne] 3s2 3p2',
+   iswitch=1,
+   dft='PBE',
+   prefix='si_ae',
+   file_charge='si_ae.charge'
+ /

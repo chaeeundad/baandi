@@ -1,0 +1,288 @@
+{
+ "schema": "dev08-ld1-si-1",
+ "ld1_sha256": "109f4f41e3a0a09b41f0089a4097b024c5f0c41321dea50be9022b7bcbd8dd19",
+ "upf": "Si.pbe-n-kjpaw_psl.1.0.0.UPF",
+ "upf_sha256": "8f630aadb55097e3b456a4a7c49b0aabafb5c4b8ef586ff15fe247f98361d39e",
+ "regenerated_upf_sha256_not_committed": "204df847f01463d15f1a9dcdec0600b26aabfae8ef36b4642be5dc370ea5cf62",
+ "charge_files": {
+  "columns": "r (bohr), 4 pi r^2 rho(r) (electrons/bohr), total density (core + valence), spherical atom",
+  "files": [
+   "si_ae.charge",
+   "si_ae_upfmesh.charge"
+  ],
+  "integral_upfmesh": 14.000364583590938
+ },
+ "runs": {
+  "ae": {
+   "description": "all-electron PBE, [Ne] 3s2 3p2, ld1 default radial mesh",
+   "input": "ae.ld1.in",
+   "output": "ae.ld1.out",
+   "command": "ld1.x < ld1.in (serial)",
+   "version": "v.7.6",
+   "energies_in_print_order": [
+    {
+     "name": "Etot",
+     "ry": -579.674259,
+     "ha": -289.837129
+    },
+    {
+     "name": "Ekin",
+     "ry": 581.106733,
+     "ha": 290.553367
+    },
+    {
+     "name": "Encl",
+     "ry": -1383.799807,
+     "ha": -691.899903
+    },
+    {
+     "name": "Eh",
+     "ry": 264.316734,
+     "ha": 132.158367
+    },
+    {
+     "name": "Exc",
+     "ry": -41.297919,
+     "ha": -20.648959
+    }
+   ],
+   "meshes": [
+    {
+     "mesh": 1907,
+     "rmax": 100.37796,
+     "xmin": -8.0,
+     "dx": 0.008
+    }
+   ]
+  },
+  "ae-upfmesh": {
+   "description": "all-electron PBE, [Ne] 3s2 3p2, on the UPF radial mesh (xmin -7, dx 0.0125, 1141 points)",
+   "input": "ae-upfmesh.ld1.in",
+   "output": "ae-upfmesh.ld1.out",
+   "command": "ld1.x < ld1.in (serial)",
+   "version": "v.7.6",
+   "energies_in_print_order": [
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Ekin",
+     "ry": 581.106155,
+     "ha": 290.553077
+    },
+    {
+     "name": "Encl",
+     "ry": -1383.798685,
+     "ha": -691.899343
+    },
+    {
+     "name": "Eh",
+     "ry": 264.316384,
+     "ha": 132.158192
+    },
+    {
+     "name": "Exc",
+     "ry": -41.298724,
+     "ha": -20.649362
+    }
+   ],
+   "meshes": [
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    }
+   ]
+  },
+  "test-upf": {
+   "description": "test of the PSlibrary 1.0.0 UPF itself (iswitch=2, configuration 3s2 3p2 3d-1): AE and PAW (PS + one-centre) energies",
+   "input": "test-upf.ld1.in",
+   "output": "test-upf.ld1.out",
+   "command": "ld1.x < ld1.in (serial)",
+   "version": "v.7.6",
+   "energies_in_print_order": [
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Ekin",
+     "ry": 581.106155,
+     "ha": 290.553077
+    },
+    {
+     "name": "Encl",
+     "ry": -1383.798685,
+     "ha": -691.899343
+    },
+    {
+     "name": "Eh",
+     "ry": 264.316384,
+     "ha": 132.158192
+    },
+    {
+     "name": "Exc",
+     "ry": -41.298724,
+     "ha": -20.649362
+    },
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Etotps",
+     "ry": -46.329006,
+     "ha": -23.164503
+    },
+    {
+     "name": "Ekin",
+     "ry": 10.346913,
+     "ha": 5.173456
+    },
+    {
+     "name": "Encl",
+     "ry": -21.263217,
+     "ha": -10.631609
+    },
+    {
+     "name": "Ehrt",
+     "ry": 5.886021,
+     "ha": 2.943011
+    },
+    {
+     "name": "Ecxc",
+     "ry": -41.298723,
+     "ha": -20.649361
+    }
+   ],
+   "meshes": [
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    },
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    }
+   ]
+  },
+  "gen": {
+   "description": "regeneration from the UPF PP_INPUTFILE with ld1 7.6 (iswitch=3); the regenerated UPF is not committed",
+   "input": "gen.ld1.in",
+   "output": "gen.ld1.out",
+   "command": "ld1.x < ld1.in (serial)",
+   "version": "v.7.6",
+   "energies_in_print_order": [
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Ekin",
+     "ry": 581.106155,
+     "ha": 290.553077
+    },
+    {
+     "name": "Encl",
+     "ry": -1383.798685,
+     "ha": -691.899343
+    },
+    {
+     "name": "Eh",
+     "ry": 264.316384,
+     "ha": 132.158192
+    },
+    {
+     "name": "Exc",
+     "ry": -41.298724,
+     "ha": -20.649362
+    },
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Ekin",
+     "ry": 581.106155,
+     "ha": 290.553077
+    },
+    {
+     "name": "Encl",
+     "ry": -1383.798685,
+     "ha": -691.899343
+    },
+    {
+     "name": "Eh",
+     "ry": 264.316384,
+     "ha": 132.158192
+    },
+    {
+     "name": "Exc",
+     "ry": -41.298724,
+     "ha": -20.649362
+    },
+    {
+     "name": "Etot",
+     "ry": -579.674871,
+     "ha": -289.837435
+    },
+    {
+     "name": "Etotps",
+     "ry": -46.329006,
+     "ha": -23.164503
+    },
+    {
+     "name": "Ekin",
+     "ry": 10.346913,
+     "ha": 5.173456
+    },
+    {
+     "name": "Encl",
+     "ry": -21.263217,
+     "ha": -10.631609
+    },
+    {
+     "name": "Ehrt",
+     "ry": 5.886021,
+     "ha": 2.943011
+    },
+    {
+     "name": "Ecxc",
+     "ry": -41.298723,
+     "ha": -20.649361
+    }
+   ],
+   "meshes": [
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    },
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    },
+    {
+     "mesh": 1141,
+     "rmax": 100.57892,
+     "xmin": -7.0,
+     "dx": 0.0125
+    }
+   ]
+  }
+ }
+}

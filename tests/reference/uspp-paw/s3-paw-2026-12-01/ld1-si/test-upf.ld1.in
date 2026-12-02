@@ -1,0 +1,14 @@
+ &input
+   title='Si',
+   zed=14.,
+   rel=1,
+   config='[Ne] 3s2 3p2 3d-1',
+   iswitch=2,
+   dft='PBE',
+   prefix='si_test'
+ /
+ &test
+   file_pseudo='Si.pbe-n-kjpaw_psl.1.0.0.UPF',
+   nconf=1,
+   configts(1)='3s2 3p2 3d-1'
+ /

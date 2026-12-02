@@ -1,0 +1,230 @@
+
+     Program LD1 v.7.6 starts on  2Dec2026 at 12:36:12 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI & OpenMP), running on       1 processor cores
+     Number of MPI processes:                 1
+     Threads/MPI process:                     1
+
+     MPI processes distributed on     1 nodes
+     1802 MiB available memory on the printing compute node when the environment starts
+
+     Waiting for input...
+     Reading input from standard input
+     --------------------------- All-electron run ----------------------------
+
+     Si                                                                         
+     scalar relativistic calculation
+
+     atomic number is 14.00
+     dft =PBE   lsd =0 sic =0 latt =0  beta=0.20 tr2=1.0E-14
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+     mesh =1141 r(mesh) = 100.57892 a.u. xmin = -7.00 dx = 0.01250
+     1 Ry =  13.60569312 eV, c = 137.03599908
+
+     n l     nl                  e(Ry)          e(Ha)          e(eV)
+     1 0     1S 1( 2.00)      -131.2640       -65.6320     -1785.9374
+     2 0     2S 1( 2.00)       -10.2531        -5.1266      -139.5006
+     2 1     2P 1( 6.00)        -7.0235        -3.5117       -95.5594
+     3 0     3S 1( 2.00)        -0.7947        -0.3974       -10.8128
+     3 1     3P 1( 2.00)        -0.3000        -0.1500        -4.0812
+
+     final scf error:  5.1E-15 reached in  24 iterations
+
+     Etot =    -579.674871 Ry,    -289.837435 Ha,   -7886.878406 eV
+
+     Ekin =     581.106155 Ry,     290.553077 Ha,    7906.352011 eV
+     Encl =   -1383.798685 Ry,    -691.899343 Ha,  -18827.540255 eV
+     Eh   =     264.316384 Ry,     132.158192 Ha,    3596.207606 eV
+     Exc  =     -41.298724 Ry,     -20.649362 Ha,    -561.897768 eV
+
+
+     normalization and overlap integrals
+
+     s(1S/1S) =  1.000000  <r> =   0.1113  <r2> =    0.0167  r(max) =   0.0723
+     s(1S/2S) = -0.000783
+     s(1S/3S) = -0.000216
+     s(2S/2S) =  1.000000  <r> =   0.5680  <r2> =    0.3856  r(max) =   0.4543
+     s(2S/3S) = -0.000108
+     s(2P/2P) =  1.000000  <r> =   0.5376  <r2> =    0.3649  r(max) =   0.3861
+     s(2P/3P) = -0.000071
+     s(3S/3S) =  1.000000  <r> =   2.1632  <r2> =    5.4537  r(max) =   1.7967
+     s(3P/3P) =  1.000000  <r> =   2.7953  <r2> =    9.4191  r(max) =   2.1672
+
+     ------------------------ End of All-electron run ------------------------
+
+
+     --------------------- Generating PAW atomic setup --------------------
+
+
+      Generating local potential from pseudized AE potential:
+      Matching radius rcloc =   1.9000
+
+      Local pseudo, rcloc= 1.889 Estimated cut-off energy=     6.74 Ry
+
+      Computing core charge for nlcc: 
+
+       r > 1.31 : true rho core
+      Core charge pseudized with two Bessel functions
+      Integrated core pseudo-charge :   2.60
+      Wfc-us  3S rcutus= 1.797  Estimated cut-off energy=    13.78 Ry
+      Wfc-us  3S rcutus= 1.797  Estimated cut-off energy=    30.87 Ry
+      Wfc-us  3P rcutus= 1.797  Estimated cut-off energy=    22.52 Ry
+      Wfc-us  3P rcutus= 1.797  Estimated cut-off energy=    43.74 Ry
+      Wfc-us  3D rcutus= 1.797  Estimated cut-off energy=    32.61 Ry
+      Wfc-us  3D rcutus= 1.797  Estimated cut-off energy=    32.86 Ry
+
+      The bmat matrix
+     0.77399     1.22118     0.00000     0.00000     0.00000     0.00000
+     0.76902     1.51335     0.00000     0.00000     0.00000     0.00000
+     0.00000     0.00000     0.17554     0.41465     0.00000     0.00000
+     0.00000     0.00000     0.25775     0.86427     0.00000     0.00000
+     0.00000     0.00000     0.00000     0.00000    -0.09391    -0.09746
+     0.00000     0.00000     0.00000     0.00000    -0.09617    -0.09975
+
+      The bmat + epsilon qq matrix
+     0.83530     0.82158     0.00000     0.00000     0.00000     0.00000
+     0.82195     1.26187     0.00000     0.00000     0.00000     0.00000
+     0.00000     0.00000     0.17840     0.26499     0.00000     0.00000
+     0.00000     0.00000     0.26523     0.52741     0.00000     0.00000
+     0.00000     0.00000     0.00000     0.00000    -0.09332    -0.09552
+     0.00000     0.00000     0.00000     0.00000    -0.09552    -0.09763
+
+      The qq matrix
+    -0.07716    -0.06660     0.00000     0.00000     0.00000     0.00000
+    -0.06660    -0.04191     0.00000     0.00000     0.00000     0.00000
+     0.00000     0.00000    -0.00953    -0.02494     0.00000     0.00000
+     0.00000     0.00000    -0.02494    -0.05614     0.00000     0.00000
+     0.00000     0.00000     0.00000     0.00000     0.00589     0.00646
+     0.00000     0.00000     0.00000     0.00000     0.00646     0.00705
+
+
+    multipoles (all-electron charge) - (pseudo charge)
+        ns l1:ns1 l2    l=0     l=1     l=2     l=3     l=4     l=5  
+         1  0:  1  0 -0.0772
+         2  0:  1  0 -0.0666
+         2  0:  2  0 -0.0419
+         3  1:  1  0  0.0000  0.0438
+         3  1:  2  0  0.0000  0.0315
+         3  1:  3  1 -0.0095  0.0000 -0.0275
+         4  1:  1  0  0.0000  0.0814
+         4  1:  2  0  0.0000  0.0583
+         4  1:  3  1 -0.0249  0.0000 -0.0401
+         4  1:  4  1 -0.0561  0.0000 -0.0618
+         5  2:  1  0  0.0000  0.0000 -0.0343
+         5  2:  2  0  0.0000  0.0000 -0.0079
+         5  2:  3  1  0.0000  0.0202  0.0000  0.0195
+         5  2:  4  1  0.0000  0.0181  0.0000  0.0124
+         5  2:  5  2  0.0059  0.0000  0.0018  0.0000 -0.0020
+         6  2:  1  0  0.0000  0.0000 -0.0346
+         6  2:  2  0  0.0000  0.0000 -0.0077
+         6  2:  3  1  0.0000  0.0204  0.0000  0.0195
+         6  2:  4  1  0.0000  0.0182  0.0000  0.0122
+         6  2:  5  2  0.0065  0.0000  0.0023  0.0000 -0.0015
+         6  2:  6  2  0.0070  0.0000  0.0028  0.0000 -0.0009
+     Required augmentation: PSQ   radius:    1.800000
+
+     Q pseudized with Bessel functions
+     Expected ecutrho=     172.2294 due to l1=  1   l2=  2
+
+     Estimated PAW energy =  -46.328998 Ryd
+
+     The PAW screened D coefficients
+     0.83530     0.82195     0.00000     0.00000     0.00000     0.00000
+     0.82195     1.26187     0.00000     0.00000     0.00000     0.00000
+     0.00000     0.00000     0.17840     0.26523     0.00000     0.00000
+     0.00000     0.00000     0.26523     0.52741     0.00000     0.00000
+     0.00000     0.00000     0.00000     0.00000    -0.09332    -0.09552
+     0.00000     0.00000     0.00000     0.00000    -0.09552    -0.09763
+
+     The PAW descreened D coefficients (US)
+     0.58563     0.58773     0.00000     0.00000     0.00000     0.00000
+     0.58773     1.19752     0.00000     0.00000     0.00000     0.00000
+     0.00000     0.00000     0.21749     0.22277     0.00000     0.00000
+     0.00000     0.00000     0.22277     0.37458     0.00000     0.00000
+     0.00000     0.00000     0.00000     0.00000    -0.04558    -0.04483
+     0.00000     0.00000     0.00000     0.00000    -0.04483    -0.04386
+
+     ------------------- End of pseudopotential generation -------------------
+
+     --------------------------- All-electron run ----------------------------
+
+     Si                                                                         
+     scalar relativistic calculation
+
+     atomic number is 14.00
+     dft = SLA  PW   PBX  PBC   lsd =0 sic =0 latt =0  beta=0.20 tr2=1.0E-14
+     Exchange-correlation=  SLA  PW   PBX  PBC
+                           (   1   4   3   4   0   0   0)
+     mesh =1141 r(mesh) = 100.57892 a.u. xmin = -7.00 dx = 0.01250
+     1 Ry =  13.60569312 eV, c = 137.03599908
+
+     n l     nl                  e(Ry)          e(Ha)          e(eV)
+     1 0     1S 1( 2.00)      -131.2640       -65.6320     -1785.9374
+     2 0     2S 1( 2.00)       -10.2531        -5.1266      -139.5006
+     2 1     2P 1( 6.00)        -7.0235        -3.5117       -95.5594
+     3 0     3S 1( 2.00)        -0.7947        -0.3974       -10.8128
+     3 1     3P 1( 2.00)        -0.3000        -0.1500        -4.0812
+
+     final scf error:  5.1E-15 reached in  24 iterations
+
+     Etot =    -579.674871 Ry,    -289.837435 Ha,   -7886.878406 eV
+
+     Ekin =     581.106155 Ry,     290.553077 Ha,    7906.352011 eV
+     Encl =   -1383.798685 Ry,    -691.899343 Ha,  -18827.540255 eV
+     Eh   =     264.316384 Ry,     132.158192 Ha,    3596.207606 eV
+     Exc  =     -41.298724 Ry,     -20.649362 Ha,    -561.897768 eV
+
+
+     normalization and overlap integrals
+
+     s(1S/1S) =  1.000000  <r> =   0.1113  <r2> =    0.0167  r(max) =   0.0723
+     s(1S/2S) = -0.000783
+     s(1S/3S) = -0.000216
+     s(2S/2S) =  1.000000  <r> =   0.5680  <r2> =    0.3856  r(max) =   0.4543
+     s(2S/3S) = -0.000108
+     s(2P/2P) =  1.000000  <r> =   0.5376  <r2> =    0.3649  r(max) =   0.3861
+     s(2P/3P) = -0.000071
+     s(3S/3S) =  1.000000  <r> =   2.1632  <r2> =    5.4537  r(max) =   1.7967
+     s(3P/3P) =  1.000000  <r> =   2.7953  <r2> =    9.4191  r(max) =   2.1672
+
+     ------------------------ End of All-electron run ------------------------
+
+
+     ---------------------- Testing the pseudopotential ----------------------
+
+     Si                                                                         
+     scalar relativistic calculation
+
+     atomic number is 14.00   valence charge is  4.00
+     dft = SLA  PW   PBX  PBC   lsd =0 sic =0 latt =0  beta=0.20 tr2=1.0E-14
+     mesh =1141 r(mesh) = 100.57892 xmin = -7.00 dx = 0.01250
+
+     n l     nl             e AE (Ry)        e PS (Ry)    De AE-PS (Ry) 
+     1 0     3S   1( 2.00)       -0.79473       -0.79473        0.00000
+     2 1     3P   1( 2.00)       -0.29996       -0.29997        0.00000
+
+     eps = 1.1E-15  iter =  3
+
+     Etot =    -579.674871 Ry,    -289.837435 Ha,   -7886.878406 eV
+     Etotps =   -46.329006 Ry,     -23.164503 Ha,    -630.338238 eV
+
+     Ekin =      10.346913 Ry,       5.173456 Ha,     140.776921 eV
+     Encl =     -21.263217 Ry,     -10.631609 Ha,    -289.300807 eV
+     Ehrt =       5.886021 Ry,       2.943011 Ha,      80.083396 eV
+     Ecxc =     -41.298723 Ry,     -20.649361 Ha,    -561.897749 eV
+     (Ecc =      -3.462708 Ry,      -1.731354 Ha,     -47.112536 eV)
+
+     ---------------------- End of pseudopotential test ----------------------
+
+     Message from routine export_upf:
+     Warning: size of PAW augfun larger than size of qvanl

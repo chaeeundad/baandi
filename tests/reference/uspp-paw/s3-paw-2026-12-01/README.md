@@ -91,6 +91,23 @@ The energy and residual stop changing after these maps: the mixer takes no furth
 
 **ABINIT.** ABINIT 10.8.3 on dev08 cannot read the PSlibrary PAW UPF. Both inputs (`inputs/abinit-si-gamma-pawxcdev{1,0}.abi`) use the same cell, cutoffs (22.5 / 180 Ha), grids, 8 bands and Γ, and both stop at the pseudopotential read with "Only NC pseudos in UPF2 format are supported while type is: PAW". No other dataset was substituted, so there is no ABINIT number for this file.
 
+## QE ld1.x atomic runs for Si PBE (`ld1-si/`)
+
+QE 7.6 `ld1.x` was built in the same user-space QE tree (`make ld1`, with user approval 2026-12-02) and run serially as an external program. The inputs come from the Si PSlibrary 1.0.0 UPF's `PP_INPUTFILE`: Z = 14, scalar-relativistic, PBE, reference configuration [Ne] 3s² 3p². No UPF is committed.
+
+| run | what | Etot (Ha) | Exc (Ha) |
+|---|---|---|---|
+| `ae` | all-electron, ld1 default radial mesh (1907 points, dx 0.008) | −289.837129 | −20.648959 |
+| `ae-upfmesh` | all-electron on the UPF mesh (1141 points, xmin −7, dx 0.0125) | −289.837435 | −20.649362 |
+| `test-upf` | `iswitch=2` test of the UPF itself: AE part | −289.837435 | −20.649362 |
+| `test-upf` | the same test, PAW part: Etotps −23.164503 Ha (equal to the UPF total_psenergy); PAW Ecxc −20.649361 Ha (PS + one-centre XC, includes NLCC); Ehrt 2.943011; Ekin 5.173456; Encl −10.631609; Ecc −1.731354 | | |
+| `gen` | regeneration from `PP_INPUTFILE` with ld1 7.6: AE and PS energies equal to the `test-upf` values | | |
+
+- The two AE meshes differ by 4.0e−4 Ha in Exc and 3.1e−4 Ha in Etot. The UPF-mesh values are the ones that match the dataset.
+- On the UPF mesh, ld1's PAW atom reproduces the all-electron XC energy to 1e−6 Ha (−20.649361 vs −20.649362).
+- `si_ae.charge` and `si_ae_upfmesh.charge` contain r (bohr) and 4πr²ρ(r) for the total (core + valence) spherical all-electron density. On the UPF mesh it integrates to 14.0004 by the trapezoidal rule.
+- `ld1-si.json` holds every printed energy and mesh, the ld1.x sha256 and the sha256 of the regenerated UPF.
+
 ## Si k 4³ A/B runs (gate: ranks and pools ≤ 1e-12 relative, joint vs lagged ≤ 1e-9 Ha)
 
 The difference is to the 8-rank run (joint mixing, Lebedev 302, auto k pools = 8 pools).

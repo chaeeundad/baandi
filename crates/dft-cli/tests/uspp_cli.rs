@@ -359,7 +359,10 @@ fn negative_density_option_reaches_the_xc_path() {
         "functional='pbe'\nallow_functional_override=true",
     );
     let run = |name: &str, extra: &str| -> serde_json::Value {
-        let input = pbe.replace("allow_functional_override=true", &format!("allow_functional_override=true\n{extra}"));
+        let input = pbe.replace(
+            "allow_functional_override=true",
+            &format!("allow_functional_override=true\n{extra}"),
+        );
         std::fs::write(d.join(format!("{name}.toml")), input).unwrap();
         let out = cli(&d, &["run", &format!("{name}.toml"), "--output-dir", name]);
         assert!(
@@ -390,14 +393,27 @@ fn negative_density_option_reaches_the_xc_path() {
         "negative points in the default run: {negative}; E(abs) - E(screen) = {:e} Ha",
         total(&abs) - total(&default)
     );
-    assert!(negative, "the synthetic dual-grid case must exercise negative points");
+    assert!(
+        negative,
+        "the synthetic dual-grid case must exercise negative points"
+    );
     assert_ne!(total(&abs).to_bits(), total(&default).to_bits());
-    for (extra, functional) in [("negative_density='abs'", "lda-pz"), ("negative_density='bad'", "pbe")] {
-        let input = SKEWED.replace("functional='lda-pz'", &format!("functional='{functional}'\nallow_functional_override=true\n{extra}"));
+    for (extra, functional) in [
+        ("negative_density='abs'", "lda-pz"),
+        ("negative_density='bad'", "pbe"),
+    ] {
+        let input = SKEWED.replace(
+            "functional='lda-pz'",
+            &format!("functional='{functional}'\nallow_functional_override=true\n{extra}"),
+        );
         std::fs::write(d.join("bad.toml"), input).unwrap();
         let out = cli(&d, &["run", "bad.toml", "--output-dir", "bad"]);
         assert!(!out.status.success());
-        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert!(text.contains("xc.negative_density"), "{text}");
     }
     std::fs::remove_dir_all(d).unwrap();

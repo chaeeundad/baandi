@@ -213,12 +213,17 @@ mod tests {
         let absent = resolve("[xc]\nfunctional = \"pbe\"\n").unwrap().unwrap();
         assert_eq!(absent.choice(Id::XC_NEGATIVE), "screen");
         assert_eq!(absent.source(Id::XC_NEGATIVE), Source::Default);
-        let abs = resolve("[xc]\nnegative_density = \"abs\"\n").unwrap().unwrap();
+        let abs = resolve("[xc]\nnegative_density = \"abs\"\n")
+            .unwrap()
+            .unwrap();
         assert_eq!(abs.choice(Id::XC_NEGATIVE), "abs");
         assert_eq!(abs.source(Id::XC_NEGATIVE), Source::Input);
-        let screen = resolve("[xc]\nnegative_density = \"screen\"\n").unwrap().unwrap();
+        let screen = resolve("[xc]\nnegative_density = \"screen\"\n")
+            .unwrap()
+            .unwrap();
         assert_eq!(screen.choice(Id::XC_NEGATIVE), "screen");
-        let both = resolve("[xc]\nnegative_density = \"abs\"\n[performance]\nxc_negative = \"abs\"\n");
+        let both =
+            resolve("[xc]\nnegative_density = \"abs\"\n[performance]\nxc_negative = \"abs\"\n");
         assert!(both.unwrap_err().contains("not both"));
     }
 

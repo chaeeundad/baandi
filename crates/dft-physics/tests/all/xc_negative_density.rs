@@ -53,7 +53,12 @@ fn screen_and_abs_rules() {
         let positive = field(dims, 0.2);
         let (s, a) = (eval(&positive, &screen), eval(&positive, &abs));
         assert_eq!(s.energy.0.to_bits(), a.energy.0.to_bits());
-        assert!(s.potential.iter().zip(&a.potential).all(|(x, y)| x.to_bits() == y.to_bits()));
+        assert!(
+            s.potential
+                .iter()
+                .zip(&a.potential)
+                .all(|(x, y)| x.to_bits() == y.to_bits())
+        );
         // Negative points (n down to -0.04).
         let mixed = field(dims, 0.12);
         let negative: Vec<bool> = mixed.iter().map(|&n| n < -1e-10).collect();
@@ -76,11 +81,18 @@ fn screen_and_abs_rules() {
             (delta - expected).abs() <= 1e-10 * expected.abs(),
             "{prefactor:?}: delta {delta:e} expected {expected:e}"
         );
-        for ((&n, (&vs, &va)), &b) in mixed.iter().zip(s.potential.iter().zip(&a.potential)).zip(&negative) {
+        for ((&n, (&vs, &va)), &b) in mixed
+            .iter()
+            .zip(s.potential.iter().zip(&a.potential))
+            .zip(&negative)
+        {
             if b {
                 assert_eq!(vs, 0.);
                 let v = lda(-n, pa).1;
-                assert!((va - v).abs() <= 1e-9 * v.abs(), "{prefactor:?} n {n:e}: {va:e} vs {v:e}");
+                assert!(
+                    (va - v).abs() <= 1e-9 * v.abs(),
+                    "{prefactor:?} n {n:e}: {va:e} vs {v:e}"
+                );
             }
         }
     }

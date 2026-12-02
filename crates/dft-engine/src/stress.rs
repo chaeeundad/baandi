@@ -112,6 +112,13 @@ pub fn forces_and_frozen_stress(
 }
 
 fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
+    // USPP-S2c: stress of an ultrasoft run is stage S4 (derivative ledger rows
+    // `uspp_overlap`, `uspp_augmentation` unavailable).
+    if crate::refscf::uspp::active(state.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: incomplete derivative coverage: uspp_overlap, uspp_augmentation (USPP-S4)",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

@@ -438,5 +438,13 @@
     "result": "pass",
     "detail": "Author: Codex. Python 14 passed; local scripts/check.sh fast exit 0 (726 passed, 178 ignored); dev08 b11a6793 physics 4 / engine 7 / CLI 6 passed, exits 0. No material speed claim. Evidence: tests/reference/pw-ao-baseline/report.json",
     "date": "2026-12-01"
+  },
+  {
+    "id": "PWAO-AUDIT-REPRO-H200",
+    "check": "PW+AO false nonconvergence repair and latest-main integration",
+    "phase": "PWAO-AUDIT-REPRO",
+    "result": "pass",
+    "detail": "Author: Codex. H200 original input: 200 iterations/exit 3 -> repaired 25 iterations/exit 0, verified=true; unchanged tolerance. Final integrated scripts/check.sh exit 0: 1374 passed, 0 failed, 252 ignored; all six gates PASS. Release identity diagnostics: 2 passed, exit 0. PR #139; tests/reference/pw-ao-audit-repro/report.json.",
+    "date": "2026-12-02"
   }
 ]

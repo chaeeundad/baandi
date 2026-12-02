@@ -1,0 +1,47 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling bitflags v2.13.2
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.1
+   Compiling anstream v1.0.0
+   Compiling raw-cpuid v11.6.0
+   Compiling rayon v1.12.0
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling env_logger v0.11.11
+   Compiling indexmap v2.14.2
+   Compiling validify v2.0.0
+   Compiling pulp v0.22.3
+   Compiling upf v0.1.1
+   Compiling spindle v0.2.6
+   Compiling private-gemm-x86 v0.1.22
+   Compiling dft-upf v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-upf)
+   Compiling gemm-common v0.19.0
+   Compiling qd v0.8.0
+   Compiling faer-traits v0.24.0
+   Compiling gemm-c64 v0.19.0
+   Compiling gemm-f32 v0.19.0
+   Compiling gemm-c32 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling gemm v0.19.0
+   Compiling faer v0.24.4
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-numerics)
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 12s
+     Running tests/pwao_hartree_diagnostic.rs (/home/work/test/baandi-pwao-audit-45f5b1b6/target/release/deps/pwao_hartree_diagnostic-f35061e5ad4a4983)
+
+running 1 test
+twice_hartree_naive_ha=1.40433910549495681e3
+density_potential_naive_ha=1.40433910549670418e3
+density_potential_compensated_ha=1.40433910549677171e3
+twice_hartree_compensated_ha=1.40433910549677194e3
+naive_identity_defect_ha=-1.74736669578123838e-9
+compensated_identity_defect_ha=2.27373675443232059e-13
+test external_density_hartree_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s

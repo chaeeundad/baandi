@@ -8,8 +8,7 @@ mod spin_run;
 pub mod volumetric_out;
 use dft_engine::{
     IterationRecord, Mixing, PhaseTimings, ScfError, ScfOptions, ScfProblem, SpeciesPotential,
-    energy::EnergyAudit,
-    input::{Atom, parse_upf},
+    energy::EnergyAudit, input::Atom,
 };
 use dft_units::{EnergyUnit, from_hartree};
 use serde_json::{Value, json};
@@ -106,6 +105,23 @@ pub struct RunError {
     pub code: u8,
     pub cause: String,
 }
+/// USPP-S2c: additive `uspp` record of an ultrasoft run (absent otherwise).
+fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value {
+    json!({
+        "stage": "USPP-S2",
+        "ecutwfc_ry": config.basis.ecutwfc_ry,
+        "ecutrho_ry": 2.0 * u.ecutrho_ha,
+        "smooth_grid": u.smooth_grid,
+        "dense_grid": u.dense_grid,
+        "min_overlap_eigenvalue": u.min_overlap_eigenvalue,
+        "max_s_orthonormality_defect": u.max_s_orthonormality_defect,
+        "augmentation_charge_e": u.augmentation_charge,
+        "kept_hx": u.kept_hx,
+        "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
+        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+    })
+}
+
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
     RunError {
         code,
@@ -1058,6 +1074,18 @@ mod binary_hash_cache {
             fn binary(&self) -> PathBuf {
                 self.0.join("binary")
             }
+            // Keep deterministic cache-window tests in the filesystem's clock
+            // domain. An NFS server need not share the client's wall clock.
+            // Production digest() still uses the real host clock unchanged.
+            fn clock(&self) -> u64 {
+                let stamp = Stamp::of(&fs::metadata(self.binary()).unwrap());
+                let nanos = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+                u64::try_from(
+                    nanos(stamp.modified_s, stamp.modified_ns)
+                        .max(nanos(stamp.changed_s, stamp.changed_ns)),
+                )
+                .unwrap()
+            }
         }
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -1070,15 +1098,16 @@ mod binary_hash_cache {
             let path = f.binary();
             fs::write(&path, b"original").unwrap();
             let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            let cold = digest(&path).unwrap();
+            let now = f.clock();
+            let cold = digest_at(&path, now).unwrap();
             assert_eq!(cold.digest, sha256(b"original"));
             assert_eq!(cold.hashed_bytes, 8);
             assert_eq!(cold.status, "miss");
             assert!(cold.published);
             // Immediate re-read is deliberately unverified; a later rehash
             // records a safe timestamp and enables ordinary cache hits.
-            assert_eq!(digest(&path).unwrap().status, "miss");
-            let later = now_ns().unwrap() + 3_000_000_000;
+            assert_eq!(digest_at(&path, now).unwrap().status, "miss");
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             for i in 0..50 {
@@ -1093,7 +1122,7 @@ mod binary_hash_cache {
                 // Force an exact metadata collision with a stale digest. This
                 // does not depend on the host ctime resolution or scheduling.
                 let stamp = Stamp::of(&fs::metadata(&path).unwrap());
-                let recorded_ns = now_ns().unwrap();
+                let recorded_ns = f.clock();
                 let stale = sha256(if i % 2 == 0 { b"original" } else { b"replaced" });
                 let record = Record {
                     schema: SCHEMA.into(),
@@ -1103,7 +1132,7 @@ mod binary_hash_cache {
                     sha256: stale,
                 };
                 publish(&sidecar(&path), &record).unwrap();
-                let changed = digest(&path).unwrap();
+                let changed = digest_at(&path, recorded_ns).unwrap();
                 assert_eq!(changed.status, "miss");
                 assert_eq!(changed.digest, sha256(bytes));
                 assert_eq!(changed.hashed_bytes, 8);
@@ -1200,13 +1229,14 @@ mod binary_hash_cache {
             let path = f.binary();
             let payload = vec![17; 131_081];
             fs::write(&path, &payload).unwrap();
+            let now = f.clock();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
             let threads: Vec<_> = (0..8)
                 .map(|_| {
                     let (path, barrier) = (path.clone(), barrier.clone());
                     std::thread::spawn(move || {
                         barrier.wait();
-                        digest(&path).unwrap().digest
+                        digest_at(&path, now).unwrap().digest
                     })
                 })
                 .collect();
@@ -1215,7 +1245,7 @@ mod binary_hash_cache {
             }
             // Concurrent publishers can all finish in the binary's ctime tick.
             // Their complete records remain unverified until a safe rehash.
-            let later = now_ns().unwrap() + 3_000_000_000;
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
@@ -1800,10 +1830,15 @@ fn execute_mode_inner(
         let read_s = read_clock.map(|t| t.elapsed().as_secs_f64());
         let parse_clock = upf_records.as_ref().map(|_| Instant::now());
         let upf_text = std::str::from_utf8(&data).map_err(|e| error(2, e))?;
+        // USPP-S2c: ultrasoft datasets are read for the S2 scope (NC files
+        // take the NC reader unchanged; PAW fails closed, stage S3).
         let p = phase(reference, &mut setup_seconds, "upf_parse", || {
-            parse_upf(upf_text)
+            crate::config::preflight::scf_upf(upf_text)
         })
         .map_err(|e| error(2, format!("{}: {e}", path.display())))?;
+        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         let parse_s = parse_clock.map(|t| t.elapsed().as_secs_f64());
         if !opts.functional.matches_upf(p.functional()) && !opts.allow_functional_override {
             if opts.functional == dft_engine::Functional::LdaPz {
@@ -1850,6 +1885,20 @@ fn execute_mode_inner(
         .map_err(|e| error(1, e))?;
     let reference = selection.reference();
     let mut opts = options_for(&config, selection)?;
+    // USPP-S2c (ADR 0067 decision 3): Gamma runs of an ultrasoft species take
+    // the complex k path of the reference drivers.
+    let uspp = potentials
+        .iter()
+        .any(|(_, p)| p.class() == dft_upf::PseudopotentialClass::Ultrasoft);
+    if uspp {
+        if !reference {
+            return Err(error(
+                1,
+                "USPP (S2): ultrasoft pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+    }
     if let Some(mm_grids) = ces_mem.and_then(|c| c.embedding_override) {
         let grid_dims = config
             .resolved_fft_grid_dims(&prepared)
@@ -2837,6 +2886,9 @@ fn execute_mode_inner(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(&config, u);
+    }
     if !config.basis.legacy_gamma() {
         result["time_reversal"] = crate::config::time_reversal_json(&config);
         result["kpoints"] = json!({
@@ -3859,6 +3911,9 @@ fn reference_electronic_run(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(config, u);
+    }
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }

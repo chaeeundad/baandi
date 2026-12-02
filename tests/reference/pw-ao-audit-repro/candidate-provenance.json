@@ -1,0 +1,15 @@
+{
+  "author": "Codex",
+  "candidate_base_sha": "b4689c75",
+  "baseline_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
+  "candidate_files": {
+    "crates/dft-physics/src/hartree.rs": "afa96721c21656afe4d02b777cc68fb2373a55bb403dba63b16d8ebc49a60a59",
+    "crates/dft-engine/src/mixed_basis.rs": "eeb270029b7d02e3f1f43a3719194473d8012ada3cfb29ec234efc4c376327f4",
+    "crates/dft-engine/tests/pwao_hartree_diagnostic.rs": "caf01192f21f4b3459fcf9f14bd64f007aad167a19221abb9dce41d73b1d2f27",
+    "crates/dft-cli/src/run.rs": "0240da418d4032909bb097d8374107a1299f57fe12a50c9695f9d7f7beaab4c4"
+  },
+  "source_archive_sha256": "6be83c734ffc48ef67369078ce2d5843e5b8279d42d342b410e256ae5cc06d6c",
+  "candidate_overlay_sha256": "2f634a302649da304a535236f578c36e6731eada9aad17fe87cfcca63b75aebb",
+  "limits": "Original replay uses original source plus identical Hartree repair and three mixed-basis call-site substitutions. Full gate uses candidate base plus recorded overlay.",
+  "gate_fix_overlay_sha256": "57a349e8a83a2e74be2ca1cd64233daf27ff819a5e597b05ead536fe8ae164c8"
+}

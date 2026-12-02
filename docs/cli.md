@@ -1977,5 +1977,31 @@ the strict reference path (`BAANDI_REFERENCE_STRICT=on`).
 
 `baandi validate` reports `PF_ECUTRHO_BELOW_AUGMENTED` (warning) for every
 USPP/PAW species when the density cutoff (default `4 * ecutwfc_ry`) is below
-`8 * ecutwfc_ry`; no class-specific default is applied. USPP/PAW SCF itself
-stays rejected until stage S2c.
+`8 * ecutwfc_ry`; no class-specific default is applied.
+
+### Ultrasoft SCF (USPP-S2c)
+
+An ultrasoft UPF v2 file (`pseudo_type="US"`, read by the augmented reader of
+USPP-S1) is accepted by `validate` and `run` in the S2 scope (ADR 0067,
+design `docs/roadmap/uspp-paw-design.md` section 9): spin-unpolarized,
+`symmetry.mode = "off"`, fixed or Fermi-Dirac occupations, Gamma and k meshes
+(Gamma runs on the complex k path, decision 3), serial, threads, MPI G
+distribution and k pools, single or dual density grid. The map solves `H x =
+eps S x` with `S = 1 + sum |beta> q <beta|` (`q` from the file's `Q(r)`, never
+`PP_Q`), adds the augmentation charge `sum rho_ij Q_ij(G)` on the dense sphere
+and updates `D^eff = D^0 + int V_eff Q` every map. Kept H X is disabled
+(`disabled: uspp_paw`).
+
+Named rejections with an ultrasoft species: `symmetry.mode = "auto"`, collinear
+spin and starting magnetization, forces, stress and relaxation (derivative
+ledger rows `uspp_overlap`, `uspp_augmentation`; stage S4), bands/DOS/NSCF,
+response/RPA/subspace/cRPA, DFT+U, solvation, embedding, mixed basis, D3
+dispersion, grand-canonical occupations, `REFSCF_RMM`, the strict reference
+path, and checkpoints/restart. PAW stays rejected until stage S3.
+
+`results.json` gains an additive `uspp` object only for ultrasoft runs:
+`ecutwfc_ry`, `ecutrho_ry`, `smooth_grid`, `dense_grid`,
+`min_overlap_eigenvalue` (smallest certified `lambda_min(S(k))`),
+`max_s_orthonormality_defect` (largest `max |X^H S X - I|` of the delivered
+map), `augmentation_charge_e` (`sum rho_ij q_ij`), `kept_hx`, `path` and
+`derivatives`. Norm-conserving results are unchanged (no `uspp` key).

@@ -267,6 +267,45 @@ impl OverlapOperator {
     pub fn local_len(&self) -> usize {
         self.projectors.rows()
     }
+    /// Grow the column capacity of the scratch (no change when `capacity` is
+    /// not larger). Local.
+    pub fn ensure_capacity(&mut self, capacity: usize) -> Result<(), UsppError> {
+        if capacity <= self.capacity {
+            return Ok(());
+        }
+        let (rows, p) = (self.projectors.rows(), self.projectors.cols());
+        self.gemm = GemmWorkspace::with_pool(
+            rows.max(p),
+            capacity.max(p),
+            self.pool.workers_created().max(1),
+            self.pool.clone(),
+        )?;
+        self.projection = ComplexMatrix::zeros(p, capacity)?;
+        self.qb = ComplexMatrix::zeros(p, capacity)?;
+        self.back = ComplexMatrix::zeros(rows, capacity)?;
+        self.partial = vec![0.; 2 * p * capacity];
+        self.reduced = vec![0.; 2 * p * capacity];
+        self.capacity = capacity;
+        Ok(())
+    }
+    /// `P^H x` reduced over all ranks (replicated `p x cols`). Collective.
+    pub fn projections<K: Collective>(
+        &mut self,
+        comm: &K,
+        x: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, SolverError> {
+        self.agree(
+            comm,
+            x.rows() != self.local_len()
+                || x.cols() > self.capacity
+                || x.validate_finite().is_err(),
+        )?;
+        self.project(comm, x)?;
+        let mut out = ComplexMatrix::zeros(self.projectors.cols(), x.cols())?;
+        out.as_mut_slice()
+            .copy_from_slice(&self.projection.as_slice()[..self.projectors.cols() * x.cols()]);
+        Ok(out)
+    }
     pub fn projector_count(&self) -> usize {
         self.projectors.cols()
     }

@@ -16,9 +16,14 @@
 //! - [`UsppSpeciesTables`]: per-species channel-space `q` and `D^0`, with
 //!   `q_ij = int Q_ij^{L=0}(r) dr` computed from the file's `Q(r)` (never the
 //!   stored `PP_Q`, ADR 0067 S1 note).
+//! - [`augmentation::AugmentationTables`] (S2c): `Q_ab^I(G)` on the dense
+//!   sphere, the augmentation density `n_aug(G)`, the integrals
+//!   `int V Q_ab^I` of `D^eff`, and the deterministic `becsum` accumulation.
+pub mod augmentation;
 pub mod hamiltonian;
 pub mod overlap;
 
+pub use augmentation::{AugmentationTables, accumulate_becsum, pack_blocks, unpack_blocks};
 pub use hamiltonian::DistributedGeneralizedComplexHamiltonian;
 pub use overlap::{OVERLAP_SPD_THRESHOLD, OverlapOperator, overlap_min_eigenvalue};
 

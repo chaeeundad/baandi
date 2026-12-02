@@ -371,7 +371,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             config,
             output_dir,
         } => {
-            let summary = dft_cli::ces::execute(&dft_cli::ces::CesRunOptions {
+            let result = dft_cli::ces::execute(&dft_cli::ces::CesRunOptions {
                 input,
                 external_config: config.as_deref(),
                 output_dir_override: output_dir.as_deref(),
@@ -379,15 +379,20 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                 cache_dir_override: None,
                 exchange_mode_override: None,
                 session_mode_override: None,
-            })?;
-            println!(
-                "DFT-CES ({}) finished: converged={} iterations={} E_total={:.8} Ha output={}",
-                summary.mode.name(),
-                summary.converged,
-                summary.iterations,
-                summary.final_energies.e_ces_total_ha,
-                summary.output_dir.display()
-            );
+            });
+            dft_lammps::finalize_mpi_if_initialized();
+            let summary = result?;
+            if summary.mpi_rank == 0 {
+                println!(
+                    "DFT-CES ({}) finished: converged={} iterations={} mpi_ranks={} E_total={:.8} Ha output={}",
+                    summary.mode.name(),
+                    summary.converged,
+                    summary.iterations,
+                    summary.mpi_ranks,
+                    summary.final_energies.e_ces_total_ha,
+                    summary.output_dir.display()
+                );
+            }
             return Ok(());
         }
         Command::Setup { command } => return dft_cli::setup::execute(command),

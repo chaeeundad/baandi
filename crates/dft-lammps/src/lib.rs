@@ -15,11 +15,13 @@
 //!   LAMMPS version string/code, MPI mode) for recording in calculation outputs.
 
 mod ffi;
+pub mod mpi;
 pub mod registry;
 pub mod resolve;
 mod script_audit;
 
-pub use ffi::{LammpsSession, StepCallbackView};
+pub use ffi::{LammpsSession, StepCallbackView, finalize_mpi_if_initialized};
+pub use mpi::{MpiContext, detect_mpi_launcher_world_size};
 pub use resolve::{LibrarySource, ResolveRequest, ResolvedLibraryCandidate, resolve_library_path};
 pub use script_audit::validate_script_safe_for_clear_reuse;
 
@@ -199,5 +201,10 @@ impl LoadedLammps {
     /// Spawn a live [`LammpsSession`] (caller passes LAMMPS CLI args such as `["-log", "none", "-screen", "none"]`).
     pub fn open_session(&self, extra_args: &[&str]) -> Result<LammpsSession, LammpsError> {
         LammpsSession::new(self.api, self.info.clone(), extra_args)
+    }
+
+    /// Return the MPI collective context for this loaded library (`size == 1` no-op for serial builds).
+    pub fn mpi_context(&self) -> Result<MpiContext, LammpsError> {
+        ffi::mpi_context_for(self.api, self.info.mpi_mode)
     }
 }

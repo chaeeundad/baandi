@@ -71,8 +71,19 @@ impl CesGridExchangeMode {
         if let Some(m) = override_mode {
             return Ok(m);
         }
-        match std::env::var("BAANDI_CES_EXCHANGE") {
-            Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+        match dft_numerics::switches::os(dft_numerics::switches::Id::CES_EXCHANGE) {
+            Some(raw) => match raw
+                .to_str()
+                .ok_or_else(|| {
+                    format!(
+                        "failed to read BAANDI_CES_EXCHANGE: {}",
+                        std::env::VarError::NotUnicode(raw.to_owned())
+                    )
+                })?
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
                 "memory" | "in_memory" | "in-memory" => Ok(Self::InMemory),
                 "cube" | "cube_file" | "cube-file" | "file" => Ok(Self::CubeFile),
                 other => Err(format!(
@@ -80,8 +91,7 @@ impl CesGridExchangeMode {
                 )
                 .into()),
             },
-            Err(std::env::VarError::NotPresent) => Ok(Self::InMemory),
-            Err(e) => Err(format!("failed to read BAANDI_CES_EXCHANGE: {e}").into()),
+            None => Ok(Self::InMemory),
         }
     }
 }

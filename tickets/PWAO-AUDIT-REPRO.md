@@ -23,3 +23,5 @@ Additional OWNED_FILES: crates/dft-engine/tests/pwao_hartree_diagnostic.rs.
 Repair scope: crates/dft-physics/src/hartree.rs; crates/dft-engine/src/mixed_basis.rs. Add compensated Hartree evaluation for PW+AO; preserve existing oracle entry-point arithmetic. No tolerance changes.
 
 Additional validation scope: crates/dft-cli/src/run.rs, test-only hash-cache clock fixture backport from Codex b613cf7e (PR #122). First full H200 gate reproduces its two known clock-domain failures; production cache code remains unchanged.
+
+Integration gate repair (main 10ea9cd7): register BAANDI_CES_EXCHANGE centrally without bypassing the environment-read guard. Additional OWNED_FILES: crates/dft-cli/src/ces.rs; crates/dft-numerics/src/switches.rs; crates/dft-numerics/tests/all/switches.rs. Preserve CLI override precedence, aliases, invalid-value errors and in-memory default; environment-only registry scope.

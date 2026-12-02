@@ -114,6 +114,13 @@ fn ladder_ratio_valid(v: f64) -> bool {
     v.is_finite() && (1.0..=1e6).contains(&v)
 }
 
+fn ces_exchange_valid(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "memory" | "in_memory" | "in-memory" | "cube" | "cube_file" | "cube-file" | "file"
+    )
+}
+
 fn relax_extrapolation_valid(v: &str) -> bool {
     matches!(v, "none" | "first_order" | "second_order")
 }
@@ -252,6 +259,9 @@ table! {
     }, if crate::MKL_BACKEND { "pruned" } else { "grid" }, "grid, pruned",
         "pair FFT plan of MKL builds (pruned: stick lanes)";
     // CLI (dft-cli).
+    CES_EXCHANGE: Kind::Override { valid: ces_exchange_valid }, "memory",
+        "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
+        "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -412,7 +422,7 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR => Table::EnvOnly,
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE => Table::EnvOnly,
         _ => Table::Performance,
     }
 }

@@ -296,3 +296,36 @@ fn moment_fd_defaults_on_and_off_remains_available() {
         );
     }
 }
+
+#[test]
+fn ces_exchange_keeps_aliases_errors_and_environment_only_scope() {
+    use std::ffi::OsStr;
+    let spec = switches::switch(Id::CES_EXCHANGE);
+    assert_eq!(
+        switches::table_of(Id::CES_EXCHANGE),
+        switches::Table::EnvOnly
+    );
+    assert_eq!(
+        switches::resolve(spec, None),
+        (Value::Raw(None), Source::Default)
+    );
+    for value in [
+        "memory",
+        "in_memory",
+        "in-memory",
+        "cube",
+        "cube_file",
+        "cube-file",
+        "file",
+        " CUBE ",
+    ] {
+        assert_eq!(
+            switches::resolve(spec, Some(OsStr::new(value))),
+            (Value::Raw(Some(value.into())), Source::Env)
+        );
+    }
+    assert_eq!(
+        switches::resolve(spec, Some(OsStr::new("invalid_transport"))).1,
+        Source::InvalidToError
+    );
+}

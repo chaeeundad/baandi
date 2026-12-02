@@ -33,6 +33,17 @@ fast jobs are limited to 600 s, authorized `final-` jobs to 7200 s.
    elsewhere retain provenance; their superseded instructions do not authorize
    a new mixed-model comparison.
 
+## Numerical conventions in every QE comparison (owner decision A, 2026-12-02)
+Every BAANDI input that is compared with Quantum ESPRESSO (accuracy or speed) sets QE's conventions explicitly; BAANDI's defaults stay unchanged:
+```toml
+[xc]
+pw92_prefactor = "original"        # QE's PW92 A = 0.031091 (ADR 0036; BAANDI default "modified")
+[pseudo]
+local_mesh = "qe_like"             # ADR 0037
+radial_even_rule = "simpson_quadratic_end"
+```
+Neither convention is more correct (ADR 0036/0037); the difference is O(1e-6) Ha/atom and only matters for code-to-code agreement. Evidence: USPP GaN/Cu offsets of 3.5e-6/5.3e-6 Ha/atom vanished (to <= 1.4e-7) with these lines (docs/research/uspp-qij-diag-2026-12-02.md, branch orch/uspp-qij-diag). `pw92_prefactor = "original"` is currently accepted only for unpolarized PBE; spin-polarized comparisons set the two radial lines and state the remaining PW92 difference. Records name the convention lines used.
+
 ## Diagnostics level: QE comparison versus hypothesis A/B (user rule, 2026-11-23)
 
 - A run timed against QE uses fully identical conditions on both sides, including the

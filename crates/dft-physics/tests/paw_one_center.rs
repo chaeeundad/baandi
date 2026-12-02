@@ -317,9 +317,18 @@ fn paw_onecentre_energy_only_is_bit_identical_to_the_full_evaluation() {
         let regular: Vec<Vec<f64>> = (0..nspin).map(|s| rho_matrix(nb, s + nspin - 1)).collect();
         let zero = vec![vec![0.0; nb * nb]; nspin];
         let indefinite: Vec<Vec<f64>> = (0..nspin)
-            .map(|s| direction(nb, 0.7 + s as f64).iter().map(|v| -20.0 * v).collect())
+            .map(|s| {
+                direction(nb, 0.7 + s as f64)
+                    .iter()
+                    .map(|v| -20.0 * v)
+                    .collect()
+            })
             .collect();
-        for (label, rho) in [("regular", regular), ("zero", zero), ("indefinite", indefinite)] {
+        for (label, rho) in [
+            ("regular", regular),
+            ("zero", zero),
+            ("indefinite", indefinite),
+        ] {
             let full = oc.evaluate(&rho);
             let energy = oc.evaluate_energy(&rho);
             match (full, energy) {
@@ -862,7 +871,10 @@ fn pz81_potential_matches_fd_except_at_the_rs1_switch() {
         above.eps_c - below.eps_c,
         above.v_c - below.v_c
     );
-    assert!(away <= 1e-9, "PZ81 potential vs FD away from r_s = 1: {away:e}");
+    assert!(
+        away <= 1e-9,
+        "PZ81 potential vs FD away from r_s = 1: {away:e}"
+    );
 }
 
 /// Owner check: r_s range crossed by the one-centre densities of the

@@ -33,7 +33,12 @@ pub(crate) fn multipole(ops: &RadialOps, l: usize, n: &[f64]) -> MultipoleTerm {
 /// integrations are skipped and `gradient` is empty. The energy and the
 /// potential are computed by the same operations in the same order either way
 /// (bit-identical).
-pub(crate) fn multipole_with(ops: &RadialOps, l: usize, n: &[f64], gradient: bool) -> MultipoleTerm {
+pub(crate) fn multipole_with(
+    ops: &RadialOps,
+    l: usize,
+    n: &[f64],
+    gradient: bool,
+) -> MultipoleTerm {
     let r = &ops.r;
     let alpha = 4.0 * PI / (2 * l + 1) as f64;
     let li = l as i32;

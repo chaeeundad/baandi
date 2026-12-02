@@ -2,7 +2,7 @@
   "schema": "baandi-visual-validation-1",
   "title": "PW+AO Hartree audit: reciprocal summation defect",
   "scope": "Original Cu2(HCOO)4 final density; isolated Hartree identity replay on H200.",
-  "limits": "Standard fixed-point verification passed; strict certificate is not claimed. Full H200 workspace gate passes (1332 passed, 252 ignored). Not a full HKUST-1 framework or performance validation.",
+  "limits": "Standard fixed-point verification passed; strict certificate is not claimed. Latest-main H200 gate passes (1374 passed, 252 ignored). The original failing row is retained deliberately as the baseline. Not a full HKUST-1 framework or performance validation.",
   "provenance": {
     "engine_sha": "45f5b1b6c5f043739caafd4f7bb9cbc545b5ec36",
     "author": "Codex",
@@ -11,7 +11,7 @@
   },
   "metrics": [
     {
-      "name": "Original Hartree identity defect",
+      "name": "Original Hartree defect before repair (expected FAIL)",
       "unit": "Ha",
       "error": 1.7473666957812384e-09,
       "tolerance": 1e-09
@@ -29,7 +29,7 @@
       "tolerance": 0
     },
     {
-      "name": "Full workspace gate: 1332 passed / 0 failed / 252 ignored",
+      "name": "Latest-main full workspace gate: 1374 passed / 0 failed / 252 ignored",
       "unit": "exit code",
       "error": 0,
       "tolerance": 0

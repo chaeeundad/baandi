@@ -25,3 +25,7 @@ Repair scope: crates/dft-physics/src/hartree.rs; crates/dft-engine/src/mixed_bas
 Additional validation scope: crates/dft-cli/src/run.rs, test-only hash-cache clock fixture backport from Codex b613cf7e (PR #122). First full H200 gate reproduces its two known clock-domain failures; production cache code remains unchanged.
 
 Integration gate repair (main 10ea9cd7): register BAANDI_CES_EXCHANGE centrally without bypassing the environment-read guard. Additional OWNED_FILES: crates/dft-cli/src/ces.rs; crates/dft-numerics/src/switches.rs; crates/dft-numerics/tests/all/switches.rs. Preserve CLI override precedence, aliases, invalid-value errors and in-memory default; environment-only registry scope.
+
+Additional integration test file: crates/dft-cli/tests/all/run.rs. Update both exact switch inventory expectations from 80 to 81 for the explicitly registered CES override.
+
+Dashboard verification record: artifacts/tests.json. Final integrated full gate exit 0, 1374 passed / 0 failed / 252 ignored; release diagnostics 2 passed.

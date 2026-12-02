@@ -85,5 +85,56 @@
       "passed": 2,
       "failed": 0
     }
+  },
+  "integration": {
+    "author": "Codex",
+    "integrated_sha": "0060df62a8d0980052c31b326b085fcd3fd034a3",
+    "main_parent": "10ea9cd77c1c0ce61b166d739713f0acaa3453b0",
+    "source_archive_sha256": "21974fa2189a00c8da08d803e5f45c78ddb14b1e09051363893d3536c1213328",
+    "source_files": {
+      "crates/dft-physics/src/hartree.rs": "afa96721c21656afe4d02b777cc68fb2373a55bb403dba63b16d8ebc49a60a59",
+      "crates/dft-engine/src/mixed_basis.rs": "eeb270029b7d02e3f1f43a3719194473d8012ada3cfb29ec234efc4c376327f4",
+      "crates/dft-engine/tests/pwao_hartree_diagnostic.rs": "caf01192f21f4b3459fcf9f14bd64f007aad167a19221abb9dce41d73b1d2f27",
+      "crates/dft-cli/src/run.rs": "a87feade8b54149ac4284ae00f353409ba7060bd8805d166f3661b33473a3bbe",
+      "crates/dft-cli/src/ces.rs": "1ac36c918d42c0da79e5d06e0d63977a96eb3970685baa4df58127ba89e0307b",
+      "crates/dft-numerics/src/switches.rs": "bcf85af8b3c229bd5153950fa2ffd1b243d671ffe5b4cd729c3acc759e22aa46",
+      "crates/dft-numerics/tests/all/switches.rs": "38fcbd7b467ef05e7147a3ab39372982f2ba42d75096b2c0f4e3422e0008828e",
+      "crates/dft-cli/tests/all/run.rs": "4f4b87504d512c0265d2c1509ce76df154e7998382ae1179bf7311d06c624623"
+    },
+    "status": "passed",
+    "remote_supervisor_pid": 4015961,
+    "first_gate": {
+      "exit_code": 1,
+      "passed": 1372,
+      "failed": 1,
+      "ignored": 252,
+      "cause": "Latest-main CES directly read BAANDI_CES_EXCHANGE outside the central registry."
+    },
+    "integration_fix_archive_sha256": "c51dab6553db606d466d7386bc9c60cdc7cd4f5f6a98a0be6281394f88d5ea45",
+    "production_code_commit": "e1045484",
+    "inventory_fix_archive_sha256": "9fe923579b777b7cd21632ac8b63098a0606c3268c811712b4c58416a2cd9cfd",
+    "second_gate": {
+      "exit_code": 1,
+      "passed": 1372,
+      "failed": 2,
+      "ignored": 252,
+      "cause": "Two exact switch inventory assertions still expected 80 instead of 81."
+    },
+    "final_gate": {
+      "exit_code": 0,
+      "passed": 1374,
+      "failed": 0,
+      "ignored": 252,
+      "binaries": 174,
+      "wall_seconds": 281
+    },
+    "release_diagnostics": {
+      "exit_code": 0,
+      "passed": 2
+    },
+    "input_validation_exit_codes": [
+      0,
+      0
+    ]
   }
 }

@@ -45,6 +45,30 @@
     "final/logs/candidate-recheck.log": {
       "remote_sha256": "f9de06ed4500c5a6d910859d8b93f4d49af0c6601cf6044aad01e51668dff6da",
       "repository_sha256": "f9de06ed4500c5a6d910859d8b93f4d49af0c6601cf6044aad01e51668dff6da"
+    },
+    "integration/logs/integrated-check.log": {
+      "remote_sha256": "f0878fe1a8b7a404763a8e9d11d5749551e580917df13d568306e96c4a0ccf95",
+      "repository_sha256": "f0878fe1a8b7a404763a8e9d11d5749551e580917df13d568306e96c4a0ccf95"
+    },
+    "integration/logs/integrated-recheck.log": {
+      "remote_sha256": "286f9196ff03f16fbacf3063d051d716ff6259e61e24af9e6b80076c734b9bc7",
+      "repository_sha256": "286f9196ff03f16fbacf3063d051d716ff6259e61e24af9e6b80076c734b9bc7"
+    },
+    "integration/logs/final-integrated-check.log": {
+      "remote_sha256": "e38e2d85fc87186e491377adfd5d926ac976fdbdf314d719c36a7f881b82abc4",
+      "repository_sha256": "e38e2d85fc87186e491377adfd5d926ac976fdbdf314d719c36a7f881b82abc4"
+    },
+    "integration/logs/final-integrated-diagnostic.log": {
+      "remote_sha256": "974224740e6055107a350b62e6baa347ab84a9f166276f0d963ab0fd1d8c488a",
+      "repository_sha256": "1b7c7a48c0c4748ce054a8d4bf71374f6ea359564f64691e1097edca5623eafc"
+    },
+    "integration/logs/integrated-validate-paddle-40-80.log": {
+      "remote_sha256": "1ca32415d5d9a9be3d6afab3537caaf4d9e8c977ffd722dd26f87df9a2275542",
+      "repository_sha256": "1ca32415d5d9a9be3d6afab3537caaf4d9e8c977ffd722dd26f87df9a2275542"
+    },
+    "integration/logs/integrated-validate-paddle-80-0.log": {
+      "remote_sha256": "1a4aa4929d31a4b7aa4cc9fa2d89f93e2ad8b71b48bf5926db029be40ef27094",
+      "repository_sha256": "1a4aa4929d31a4b7aa4cc9fa2d89f93e2ad8b71b48bf5926db029be40ef27094"
     }
   }
 }

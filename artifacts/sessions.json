@@ -5470,5 +5470,23 @@
     "ended_at": "2026-12-02T00:51:03Z",
     "exit_code": 0,
     "note": "Author: Codex. Repaired original input converges in 25 iterations, verified=true, exit 0. H200 full gate exit 0: 1332 passed, 0 failed, 252 ignored; release diagnostics 2 passed. Publishing code, evidence and visualizer; owner merges."
+  },
+  {
+    "run_id": "PWAO-AUDIT-REPRO#3",
+    "task_id": "PWAO-AUDIT-REPRO",
+    "mode": "direct",
+    "role": "Codex integration verification",
+    "status": "done",
+    "codex_pid": null,
+    "wrapper_pid": null,
+    "session_id": null,
+    "branch": "codex/pwao-audit-repro",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/pwao-audit-repro",
+    "ticket": "tickets/PWAO-AUDIT-REPRO.md",
+    "report": null,
+    "started_at": "2026-12-02T01:11:45Z",
+    "ended_at": "2026-12-02T01:53:19Z",
+    "exit_code": 0,
+    "note": "Author: Codex. Latest-main integration gate exit 0: 1374 passed, 0 failed, 252 ignored. Release diagnostics 2 passed. CES guard and exact inventory fixes included; PR #139, no merge."
   }
 ]

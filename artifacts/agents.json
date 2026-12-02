@@ -1811,7 +1811,7 @@
   {
     "id": "A202",
     "agent": "Codex",
-    "role": "Codex implementer",
+    "role": "Codex integration verification",
     "state": "done",
     "task": "PWAO-AUDIT-REPRO: Cu₂ 패들휠 PW+AO 수렴 문제 H200 재현",
     "ref": "pid not recorded, session no sessi, codex/pwao-audit-repro",

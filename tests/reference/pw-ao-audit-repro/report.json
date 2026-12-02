@@ -7,12 +7,17 @@
     "crates/dft-engine/tests/pwao_hartree_diagnostic.rs",
     "crates/dft-cli/src/run.rs",
     "tests/reference/pw-ao-audit-repro/",
-    "artifacts/visual-validation/pw-ao-audit-repro.html"
+    "artifacts/visual-validation/pw-ao-audit-repro.html",
+    "crates/dft-cli/src/ces.rs",
+    "crates/dft-numerics/src/switches.rs",
+    "crates/dft-numerics/tests/all/switches.rs",
+    "crates/dft-cli/tests/all/run.rs"
   ],
   "design_choices": [
     "Author: Codex",
     "Compensated Hartree energy accumulation only for PW+AO; frozen oracle arithmetic preserved.",
-    "Backport test-only filesystem-clock fix from Codex b613cf7e."
+    "Backport test-only filesystem-clock fix from Codex b613cf7e.",
+    "Repair the inherited CES environment-read guard violation through the central EnvOnly registry; preserve behavior and update exact inventory count."
   ],
   "commands": [
     {
@@ -34,13 +39,29 @@
     {
       "command": "H200 cargo test --release -p dft-engine --test pwao_hartree_diagnostic -- --ignored --nocapture",
       "exit_code": 0
+    },
+    {
+      "command": "H200 integrated scripts/check.sh initial",
+      "exit_code": 1
+    },
+    {
+      "command": "H200 integrated scripts/check.sh after CES registration",
+      "exit_code": 1
+    },
+    {
+      "command": "H200 integrated scripts/check.sh after inventory update",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 integrated release pwao_hartree_diagnostic tests",
+      "exit_code": 0
     }
   ],
   "numerical_outputs": [
     "SCF: 200 nonconverged iterations -> 25 converged iterations; verified=true.",
     "Direct-HF gap: 1.7266756913159043e-9 -> 1.2255441106390208e-10 Ha.",
     "Hartree identity replay: -1.7473666957812384e-9 -> 2.2737367544323206e-13 Ha.",
-    "Final full gate: 1332 passed, 0 failed, 252 ignored."
+    "Latest-main full gate: 1374 passed, 0 failed, 252 ignored; exit 0."
   ],
   "reference_comparison": "Same original input/UPF hashes and thresholds; original-source controlled replay with repair.",
   "limitations": [

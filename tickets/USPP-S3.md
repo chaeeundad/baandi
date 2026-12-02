@@ -80,3 +80,8 @@ ESTIMATE: 12 to 16 implementer days plus 2 days `dev08` QE 7.6 / ABINIT PAW & fu
 RULES:
 - Do not read QE or ABINIT source code; run them only as black-box oracles on `dev08`.
 - Never commit UPF/PAW dataset files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).
+
+PROGRESS (2026-12-01, branch `orch/paw-s3-onecentre`, claude-subagent; Mac checks only):
+- One-centre module `dft_physics::paw` (`lebedev.rs`, `hartree.rs`, `xc.rs`, `one_center.rs`, `mod.rs` with radial operators and `PawSphere::from_upf`), independent of the S2 SCF wiring. `symmetrize.rs`, `EnergyAudit.paw`, mixing, CLI and Lean L4 are not part of this change.
+- Gates measured on synthetic analytic data (`crates/dft-physics/tests/paw_one_center.rs`): Lebedev 110/194/302 exact on all monomials up to degree (<= 1e-14, moment residual 2.8e-15); radial Poisson vs analytic Gaussian multipoles L = 0..6: max|v| 9.1e-11, max|E| 7.8e-12; D_ij vs Richardson central FD (LDA-PZ, LDA-PW, PBE; unpolarized and collinear): rel <= 4.1e-10, abs <= 4.5e-12 Ha; independent oracle `scripts/oracles/paw_one_center.py` (Hartree + PW92, unpolarized and collinear): energies <= 1.2e-11 Ha, D <= 1.0e-11 Ha; USPP limit 0 exactly; octahedral rotations exact to 2.5e-15; generic rotation Hartree 1.6e-15.
+- FAILING pre-registered gate (not loosened, test ignored with reason): Lebedev convergence < 1e-9 Ha on synthetic s/p/d/f densities: |194 - 302| = 1.1e-5 Ha (LDA), 3.6e-5 Ha (PBE); vs a converged 48x96 product rule, 302 is off by 5.5e-8 Ha. Default order is an open decision; dev08 measures real datasets with `real_upf_lebedev_convergence`.

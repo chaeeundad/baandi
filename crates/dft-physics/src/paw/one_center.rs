@@ -339,7 +339,11 @@ impl PawOneCenter {
         let mut out = [(f64::MAX, f64::MIN, 0, 0); 2];
         for (slot, kind) in [Kind::Ae, Kind::Ps].into_iter().enumerate() {
             let dens = self.components(kind, &coeff);
-            let core = if kind == Kind::Ae { &self.ae_core } else { &self.ps_core };
+            let core = if kind == Kind::Ae {
+                &self.ae_core
+            } else {
+                &self.ps_core
+            };
             for k in 0..self.ops.len() {
                 for q in 0..self.angular.len() {
                     let y = &self.ylm[q * self.nlm..(q + 1) * self.nlm];

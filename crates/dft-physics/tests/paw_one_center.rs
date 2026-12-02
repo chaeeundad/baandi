@@ -807,7 +807,10 @@ fn pz81_potential_matches_fd_except_at_the_rs1_switch() {
         above.eps_c - below.eps_c,
         above.v_c - below.v_c
     );
-    assert!(away <= 1e-9, "PZ81 potential vs FD away from r_s = 1: {away:e}");
+    assert!(
+        away <= 1e-9,
+        "PZ81 potential vs FD away from r_s = 1: {away:e}"
+    );
 }
 
 /// Owner check: r_s range crossed by the one-centre densities of the

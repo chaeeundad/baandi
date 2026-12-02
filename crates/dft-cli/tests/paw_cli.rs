@@ -312,7 +312,10 @@ fn free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver() {
     let r: serde_json::Value = serde_json::from_str(&text).unwrap();
     println!(
         "S3 CLI free-moment FD PBE PAW: driver {} reason {}; converged {}; energies.paw.one_center_total_ha {}",
-        r["scf"]["driver"], r["scf"]["driver_reason"], r["convergence"]["converged"], r["energies"]["paw"]["one_center_total_ha"]
+        r["scf"]["driver"],
+        r["scf"]["driver_reason"],
+        r["convergence"]["converged"],
+        r["energies"]["paw"]["one_center_total_ha"]
     );
     assert_eq!(r["scf"]["driver"], "reference", "{r:#}");
     assert!(r["reference_driver_fallback_reason"].is_null());

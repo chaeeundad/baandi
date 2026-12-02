@@ -63,6 +63,26 @@ The default q_ij (integral) is the one that matches QE.
 
 The two conventions move the PAW totals by at most 1.8e−6 Ha/atom, so the 1e−3 PBE one-centre offset (ADR 0067) is unaffected. For Fe, the radial-mesh lines leave the free energy unchanged to the last bit.
 
+## Si(001) slab: negative density in the vacuum (`slab_vacuum` in `summary.json`)
+
+**QE.** QE prints `negative rho` on every SCF iteration of both GBRV slab runs. The last values are 4.634e−4 (Γ, 23 lines) and 5.684e−4 (k 4×4×1, 21 lines).
+
+**Norm-conserving control slab.** Same cell and positions as the USPP slab, PseudoDojo `Si.upf` (sha256 `39822757…c45282`), 40 / 160 Ry, grid 30 × 30 × 180, 24 bands, FD 0.01 Ry, full unshifted 4 × 4 × 1 mesh, `conv_thr` 1e−12, β 0.3.
+- QE 7.6 prints `negative rho` only before iterations 0 to 5 (last 2.2e−7); the converged density is positive.
+- QE: 20 iterations, F = −67.40243471 Ry.
+- BAANDI on main 63d53caf with the QE conventions: 19 iterations, F = −33.701218462586 Ha. That is **−1.4e−7 Ha/atom** against QE.
+
+**GBRV slabs on `orch/uspp-qij-diag` 50e061d4, QE conventions.**
+
+| case | default | `BAANDI_XC_NEGATIVE=abs` |
+|---|---|---|
+| k 4×4×1 | −1.605e−6 Ha/atom | **−2.0e−7** Ha/atom; eigenvalues 4.0e−7 Ha; ΔE_F 7.9e−7 Ha |
+| Γ, 32 bands | −1.322e−6 | **−1.7e−7**; eigenvalues 2.0e−7; ΔE_F 1.1e−6 |
+
+The default runs on 50e061d4 are bit-identical to main.
+
+The slab residual therefore comes from the treatment of XC where the augmented USPP density is negative in the vacuum. BAANDI screens XC for n ≤ 1e−10 (ADR 0046), while QE evaluates it at |n|.
+
 ## README result supported
 
 This record supports the README Physics row "Nonlinear core correction and PseudoDojo NC file support" (its "ultrasoft and PAW unavailable" and "comparison with QE pending" parts). The README itself is not changed.

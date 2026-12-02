@@ -1686,5 +1686,357 @@
   "run": "paw-si-gamma-f860ctl",
   "note": "unchanged #137 paw-si-gamma input on f860b1c9: energy and density.bin bit-identical to the 4763e007 run of the same input",
   "binary_sha256": "ec3a0919d7ec8b80b3427a64402abab3319374b14f7bfd4b2adfd1022c5887fc"
+ },
+ "slab_vacuum": {
+  "note": "Si(001) slab: QE evaluates XC at |n| where the USPP density is negative in the vacuum; BAANDI screens n <= 1e-10 (ADR 0046). Diagnostic BAANDI_XC_NEGATIVE=abs on orch/uspp-qij-diag 50e061d4.",
+  "uspp_runs": [
+   {
+    "run": "uspp-si-slab-k441-qeconv-50e0",
+    "qe_record": "uspp-si-slab-k441",
+    "input": "inputs/uspp-si-slab-k441-qeconv-50e0.toml",
+    "input_sha256": "75de4080b01753da54f81b3db00942afff6eb746970a4dab6ce349b787c6ab69",
+    "env": [],
+    "binary_sha256": "29883f7e206d0b005d49ad6ca08d5dab3b33484a09cdb1123f1c0afc7181ab10",
+    "case": "uspp-si-slab-k441",
+    "converged": true,
+    "iterations": 18,
+    "qe_iterations": 20,
+    "energy_kind": "free energy F",
+    "e_baandi_ha": -38.2376854504455,
+    "e_qe_ha": -38.23767261380888,
+    "de_cell_ha": -1.283663661411083e-05,
+    "de_per_atom_ha": -1.6045795767638538e-06,
+    "nat": 8,
+    "ref_level": "Fermi",
+    "ref_baandi_ha": 0.012716705556624902,
+    "ref_qe_ha": 0.01270737090644366,
+    "dref_ha": 9.33465018124191e-06,
+    "eig_max_abs_diff_raw_ha": 4.55887258804244e-05,
+    "eig_max_abs_diff_aligned_all_ha": 3.6254075699182486e-05,
+    "eig_max_abs_diff_aligned_nonbuffer_ha": 3.6254075699182486e-05,
+    "eig_max_abs_diff_aligned_occupied_ha": 4.072582996578894e-06,
+    "worst_aligned_nonbuffer": [
+     [
+      0.75,
+      0.0,
+      0.0
+     ],
+     21
+    ],
+    "buffer_band_entries": 0,
+    "nk_matched": 16,
+    "charge_error_e": -4.121147867408581e-13,
+    "augmentation_charge_e": 0.05209808916951456,
+    "s_defect": 7.549552593069677e-15,
+    "upf_sha_match": true,
+    "grids_baandi": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "grids_qe": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "wall_s": 30.13,
+    "ts_baandi_ha": -0.008623247013188402,
+    "ts_qe_demet_ha": -0.008623489000539622,
+    "internal_energy_baandi_ha": -38.229062203432306,
+    "edge_max_fraction": 5.853179718847154e-11
+   },
+   {
+    "run": "uspp-si-slab-k441-qeconv-xcabs",
+    "qe_record": "uspp-si-slab-k441",
+    "input": "inputs/uspp-si-slab-k441-qeconv-xcabs.toml",
+    "input_sha256": "75de4080b01753da54f81b3db00942afff6eb746970a4dab6ce349b787c6ab69",
+    "env": [
+     "BAANDI_XC_NEGATIVE=abs"
+    ],
+    "binary_sha256": "29883f7e206d0b005d49ad6ca08d5dab3b33484a09cdb1123f1c0afc7181ab10",
+    "case": "uspp-si-slab-k441",
+    "converged": true,
+    "iterations": 18,
+    "qe_iterations": 20,
+    "energy_kind": "free energy F",
+    "e_baandi_ha": -38.23767422677144,
+    "e_qe_ha": -38.23767261380888,
+    "de_cell_ha": -1.6129625564076377e-06,
+    "de_per_atom_ha": -2.0162031955095472e-07,
+    "nat": 8,
+    "ref_level": "Fermi",
+    "ref_baandi_ha": 0.012708159271069663,
+    "ref_qe_ha": 0.01270737090644366,
+    "dref_ha": 7.883646260028326e-07,
+    "eig_max_abs_diff_raw_ha": 2.737706942329554e-05,
+    "eig_max_abs_diff_aligned_all_ha": 2.816543404929317e-05,
+    "eig_max_abs_diff_aligned_nonbuffer_ha": 2.816543404929317e-05,
+    "eig_max_abs_diff_aligned_occupied_ha": 4.0112236556789915e-07,
+    "worst_aligned_nonbuffer": [
+     [
+      0.75,
+      0.25,
+      0.0
+     ],
+     23
+    ],
+    "buffer_band_entries": 0,
+    "nk_matched": 16,
+    "charge_error_e": 1.9895196601282805e-12,
+    "augmentation_charge_e": 0.05210826146599147,
+    "s_defect": 9.769979114668581e-15,
+    "upf_sha_match": true,
+    "grids_baandi": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "grids_qe": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "wall_s": 40.54,
+    "ts_baandi_ha": -0.008623464145706507,
+    "ts_qe_demet_ha": -0.008623489000539622,
+    "internal_energy_baandi_ha": -38.22905076262573,
+    "edge_max_fraction": 5.872615998818287e-11
+   },
+   {
+    "run": "uspp-si-slab-gamma-nb32-qeconv-50e0",
+    "qe_record": "uspp-si-slab-gamma",
+    "input": "inputs/uspp-si-slab-gamma-nb32-qeconv-50e0.toml",
+    "input_sha256": "207e452ec2da4665a05301466b08df23237b9534dc818e01fc836b99b146f8da",
+    "env": [],
+    "binary_sha256": "29883f7e206d0b005d49ad6ca08d5dab3b33484a09cdb1123f1c0afc7181ab10",
+    "case": "uspp-si-slab-gamma",
+    "converged": true,
+    "iterations": 22,
+    "qe_iterations": 22,
+    "energy_kind": "free energy F",
+    "e_baandi_ha": -37.57186216379048,
+    "e_qe_ha": -37.57185158732092,
+    "de_cell_ha": -1.0576469556156098e-05,
+    "de_per_atom_ha": -1.3220586945195123e-06,
+    "nat": 8,
+    "ref_level": "Fermi",
+    "ref_baandi_ha": 0.02445638593793644,
+    "ref_qe_ha": 0.02444470007616302,
+    "dref_ha": 1.1685861773420847e-05,
+    "eig_max_abs_diff_raw_ha": 1.3498506371112384e-05,
+    "eig_max_abs_diff_aligned_all_ha": 1.8126445976845984e-06,
+    "eig_max_abs_diff_aligned_nonbuffer_ha": 1.8126445976845984e-06,
+    "eig_max_abs_diff_aligned_occupied_ha": 1.8126445976845984e-06,
+    "worst_aligned_nonbuffer": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     23
+    ],
+    "buffer_band_entries": 0,
+    "nk_matched": 1,
+    "charge_error_e": 2.7000623958883807e-13,
+    "augmentation_charge_e": 0.07301665008815567,
+    "s_defect": 4.885344809176179e-15,
+    "upf_sha_match": true,
+    "grids_baandi": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "grids_qe": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "wall_s": 20.39,
+    "ts_baandi_ha": -0.01131118126740798,
+    "ts_qe_demet_ha": -0.01131138781216788,
+    "internal_energy_baandi_ha": -37.56055098252307,
+    "edge_max_fraction": 4.608931728056199e-20
+   },
+   {
+    "run": "uspp-si-slab-gamma-nb32-qeconv-xcabs",
+    "qe_record": "uspp-si-slab-gamma",
+    "input": "inputs/uspp-si-slab-gamma-nb32-qeconv-xcabs.toml",
+    "input_sha256": "207e452ec2da4665a05301466b08df23237b9534dc818e01fc836b99b146f8da",
+    "env": [
+     "BAANDI_XC_NEGATIVE=abs"
+    ],
+    "binary_sha256": "29883f7e206d0b005d49ad6ca08d5dab3b33484a09cdb1123f1c0afc7181ab10",
+    "case": "uspp-si-slab-gamma",
+    "converged": true,
+    "iterations": 23,
+    "qe_iterations": 22,
+    "energy_kind": "free energy F",
+    "e_baandi_ha": -37.571852940648036,
+    "e_qe_ha": -37.57185158732092,
+    "de_cell_ha": -1.3533271143728598e-06,
+    "de_per_atom_ha": -1.6916588929660747e-07,
+    "nat": 8,
+    "ref_level": "Fermi",
+    "ref_baandi_ha": 0.024445828342265972,
+    "ref_qe_ha": 0.02444470007616302,
+    "dref_ha": 1.1282661029517194e-06,
+    "eig_max_abs_diff_raw_ha": 1.1576596959245178e-06,
+    "eig_max_abs_diff_aligned_all_ha": 2.0303942328825375e-07,
+    "eig_max_abs_diff_aligned_nonbuffer_ha": 2.0303942328825375e-07,
+    "eig_max_abs_diff_aligned_occupied_ha": 2.0303942328825375e-07,
+    "worst_aligned_nonbuffer": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     23
+    ],
+    "buffer_band_entries": 0,
+    "nk_matched": 1,
+    "charge_error_e": -1.850963826655061e-12,
+    "augmentation_charge_e": 0.07302412743327945,
+    "s_defect": 4.218951952658935e-15,
+    "upf_sha_match": true,
+    "grids_baandi": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "grids_qe": [
+     [
+      45,
+      45,
+      240
+     ],
+     [
+      30,
+      30,
+      180
+     ]
+    ],
+    "wall_s": 20.38,
+    "ts_baandi_ha": -0.011311361183918964,
+    "ts_qe_demet_ha": -0.01131138781216788,
+    "internal_energy_baandi_ha": -37.560541579464115,
+    "edge_max_fraction": 4.608477516361611e-20
+   }
+  ],
+  "qe_uspp_negative_rho": {
+   "uspp-si-slab-gamma": {
+    "count": 23,
+    "last": "negative rho (up, down):  4.634E-04 0.000E+00"
+   },
+   "uspp-si-slab-k441": {
+    "count": 21,
+    "last": "negative rho (up, down):  5.684E-04 0.000E+00"
+   }
+  },
+  "nc_slab": {
+   "qe": {
+    "input": "inputs/qe-nc-si-slab-k441.in",
+    "input_sha256": "1326d16a1c07ca87d9a40211700ecf89dae17ee1d3b8b7b9bec08b7e1b4b5fc5",
+    "upf": "PseudoDojo nc-sr-04 pbe standard Si.upf",
+    "upf_sha256": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282",
+    "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in input.in (OMP_NUM_THREADS=1)",
+    "version": "v.7.6",
+    "iterations": 20,
+    "free_energy_ha": -33.701217355,
+    "printed_energy_terms_ry": {
+     "total energy": -67.40243471,
+     "smearing contrib. (-TS)": -0.01729891,
+     "one-electron contribution": -393.32158695,
+     "hartree contribution": 204.35722261,
+     "xc contribution": -24.29093825,
+     "ewald contribution": 145.87016679
+    },
+    "negative_rho_lines": [
+     {
+      "before_iteration": null,
+      "line": "negative rho (up, down):  4.330E-05 0.000E+00"
+     },
+     {
+      "before_iteration": 1,
+      "line": "negative rho (up, down):  2.368E-05 0.000E+00"
+     },
+     {
+      "before_iteration": 2,
+      "line": "negative rho (up, down):  1.926E-05 0.000E+00"
+     },
+     {
+      "before_iteration": 3,
+      "line": "negative rho (up, down):  3.620E-06 0.000E+00"
+     },
+     {
+      "before_iteration": 4,
+      "line": "negative rho (up, down):  5.398E-07 0.000E+00"
+     },
+     {
+      "before_iteration": 5,
+      "line": "negative rho (up, down):  2.174E-07 0.000E+00"
+     }
+    ]
+   },
+   "baandi": {
+    "run": "nc-si-slab-k441-qeconv",
+    "input": "inputs/nc-si-slab-k441-qeconv.toml",
+    "input_sha256": "9c819538dbe34590bd1adcdfb2f8a0137a2369dcc9dbfb2e4ac08a086256f4a1",
+    "binary_sha256": "52728aa2c39cb097758a5b8376c0b8ae8aa0e05c900330e6664064b543a838e6",
+    "converged": true,
+    "iterations": 19,
+    "free_energy_ha": -33.70121846258641
+   },
+   "df_cell_ha": -1.1075864136955715e-06,
+   "df_per_atom_ha": -1.3844830171194644e-07
+  }
  }
 }

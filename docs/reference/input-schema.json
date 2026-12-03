@@ -7632,7 +7632,7 @@
             "default": "screen",
             "doc": "docs/cli.md#pbe-selection-and-explicit-pseudopotential-override-p7b",
             "meaning": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
-            "notes": "abs requires unpolarized PBE without forces, stress or relaxation; the environment variable BAANDI_XC_NEGATIVE overrides it; matters where the density goes negative, e.g. USPP slabs in vacuum",
+            "notes": "abs requires unpolarized PBE without forces, stress, relaxation, [md] or [ces]; the scope is checked on the effective value, whichever layer sets it (the environment variable BAANDI_XC_NEGATIVE overrides [xc] negative_density or [performance] xc_negative); matters where the density goes negative, e.g. USPP slabs in vacuum",
             "origin": "serde",
             "path": "xc.negative_density",
             "required": false,

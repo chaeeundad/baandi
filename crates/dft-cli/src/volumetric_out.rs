@@ -634,6 +634,82 @@ pub fn write_outputs(
     Ok(())
 }
 
+/// Write density-only volumetric outputs (`"density"`, `"hartree"`, `"electrostatic_potential"`)
+/// for finite-temperature and/or collinear-spin runs, where orbital-resolved fields (`elf`,
+/// `partial_charge`) are not requested.
+///
+/// Returns `Ok(Some(phi_qm))` if `"electrostatic_potential"` was computed so callers such as
+/// in-memory DFT-CES can reuse it without recomputing the Poisson FFT.
+pub fn write_density_only_outputs(
+    config: &Config,
+    prepared: &PreparedInput,
+    potentials: &[SpeciesPotential<'_>],
+    total_density: &Array3<f64>,
+    out: &Path,
+) -> Result<Option<Array3<f64>>> {
+    let Some(v) = selection(config) else {
+        return Ok(None);
+    };
+    v.validate()?;
+    let cell = &prepared.cell;
+    let atoms_opt: Option<Vec<OutputAtom>> = config
+        .system
+        .atoms
+        .iter()
+        .map(|a| {
+            let p = potentials.iter().find(|p| p.label == a.species)?.potential;
+            atomic_number(p.element().trim())
+                .ok()
+                .map(|atomic_number| OutputAtom {
+                    atomic_number,
+                    valence_charge: p.z_valence(),
+                    position_bohr: cell.fractional_to_cartesian_bohr(a.fractional),
+                })
+        })
+        .collect();
+    let atoms = atoms_opt.as_deref().unwrap_or(&[]);
+    let mut cached_phi: Option<Array3<f64>> = None;
+    let mut fields = Vec::new();
+    for q in &v.quantities {
+        let data = match q.as_str() {
+            "density" => total_density.clone(),
+            "hartree" => volumetric::hartree_potential(total_density, cell)?,
+            "electrostatic_potential" => {
+                let phi =
+                    compute_electrostatic_potential(config, prepared, potentials, total_density)?;
+                cached_phi = Some(phi.clone());
+                phi
+            }
+            _ => {
+                return Err(format!(
+                    "volumetric quantity {q:?} is unsupported for finite-temperature/spin runs"
+                )
+                .into());
+            }
+        };
+        fields.push((q, data));
+    }
+    for (q, data) in fields {
+        for f in &v.formats {
+            let mut file = BufWriter::new(
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out.join(output_name(q, f)))?,
+            );
+            match f.as_str() {
+                "cube" => write_cube(&mut file, cell, atoms, &data, q)?,
+                "xsf" => write_xsf(&mut file, cell, atoms, &data, q)?,
+                "vasp" => write_vasp(&mut file, cell, atoms, &data, q)?,
+                "vti" => write_vti(&mut file, cell, &data, q)?,
+                _ => return Err("unknown volumetric format".into()),
+            }
+            file.flush()?;
+        }
+    }
+    Ok(cached_phi)
+}
+
 /// Viewer filename; VASP suffix records the different scalar normalization.
 pub fn output_name(quantity: &str, format: &str) -> String {
     let extension = if format == "vasp" {

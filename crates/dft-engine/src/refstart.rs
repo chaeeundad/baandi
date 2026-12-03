@@ -275,6 +275,19 @@ pub struct PbeCore {
     total_density_g: Vec<C>,
 }
 impl PbeCore {
+    pub(crate) fn from_core<K: Collective>(
+        fields: &mut StartFields,
+        comm: &K,
+        core: &[f64],
+    ) -> Result<Self, ScfError> {
+        let density_g = fields.forward(comm, core)?;
+        Ok(Self {
+            total_density_g: vec![C::default(); density_g.len()],
+            total_density: vec![0.; core.len()],
+            density_g,
+        })
+    }
+
     /// Normalized core coefficients in `StartFields::reciprocal_indices` order.
     pub fn density_g(&self) -> &[C] {
         &self.density_g

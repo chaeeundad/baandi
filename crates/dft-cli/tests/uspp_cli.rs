@@ -318,7 +318,6 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
         ("[output]\nforces=true\n", "uspp_overlap"),
         ("[dos]\n", "dos"),
-        ("[spin]\nmode='collinear'\nn_up=5\nn_down=3\n", "spin"),
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
         // (with a dual grid the S2a dual-grid checks answer first).

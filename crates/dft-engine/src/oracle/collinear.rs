@@ -461,6 +461,7 @@ impl CollinearProblem {
         let audit = EnergyAudit {
             xc_floor: None,
             hubbard: None,
+            paw: None,
             kinetic,
             local,
             local_zero_mode: self.total.sum() * weight * p.ionic_g[[0, 0, 0]].re,

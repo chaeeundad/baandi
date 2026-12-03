@@ -225,11 +225,12 @@ fn legacy_defaults_are_unchanged() {
     // R2-VEL-CHECK diagnostic: the physical velocity by default.
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
+    assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
     // USPP-QIJ diagnostic: the engine's integral rule by default.
     assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
     assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
     assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
-    assert_eq!(TABLE.len(), 84); // Includes the environment-only CES transport override.
+    assert_eq!(TABLE.len(), 85); // Includes the environment-only CES transport override, PAW_MIX_MODE and the USPP-QIJ/SLAB-VAC switches.
 }
 
 #[test]

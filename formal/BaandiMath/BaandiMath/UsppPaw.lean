@@ -1,7 +1,7 @@
 import Mathlib
 
 /-!
-# BAANDI USPP-S2 — overlap, generalized Rayleigh–Ritz and augmentation (Lean L1–L3)
+# BAANDI USPP-S2/S3 — overlap, generalized Rayleigh–Ritz, augmentation and the PAW one-centre ledger (Lean L1–L4)
 
 Level-1 statements behind ADR 0067 decisions 5–7 and
 `docs/roadmap/uspp-paw-design.md` sections 5.2, 6.2 and 7.2, mapped to Rust in
@@ -30,7 +30,15 @@ Level-1 statements behind ADR 0067 decisions 5–7 and
 The floating-point, FFT and solver-tolerance bridges are the Rust tests
 listed in the map (`dft-physics/tests/uspp.rs`, `dft-engine/tests/uspp_scf.rs`).
 
-Status: written 2026-12-01 (USPP-S2c); built and audited with
+* **L4 (PAW one-centre ledger, USPP-S3).** (a) band form: the
+  `⟨D^PAW(ρ_in), ρ_out⟩` inside the band sum is removed exactly once and
+  `ΔE(ρ_out)` added; (b) Harris–Foulkes: direct minus HF PAW part is the
+  Bregman remainder `ΔE(ρ_out) - ΔE(ρ_in) - ⟨D, ρ_out - ρ_in⟩`; (c) it
+  vanishes at `ρ_out = ρ_in`; (d) for the quadratic one-centre Hartree part
+  the remainder is exactly `½⟨Δ, K Δ⟩`; (e) `E₁ = Ẽ₁` gives `ΔE ≡ 0` and the
+  USPP map.
+
+Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 2026-12-01 (USPP-S3); built and audited with
 `scripts/check_lean.sh` (Lean v4.36.0, Mathlib v4.36.0).
 -/
 
@@ -313,5 +321,122 @@ theorem zero_augmentation {G pair : Type*} [Fintype G] [Fintype pair] (ρ : pair
 #print axioms band_form_double_counting
 #print axioms harris_foulkes_bregman
 #print axioms zero_augmentation
+
+/-! ## L4: PAW one-centre ledger (USPP-S3)
+
+`ΔE(ρ) = Σ_I (E₁ᴵ - Ẽ₁ᴵ)` is a function of the (finite) occupancy vector
+`ρ = (ρ_ij^{I,s})`; `D = ∂ΔE/∂ρ` is installed in `D^eff`, so the band sum holds
+`⟨D(ρ_in), ρ_out⟩` once. The statements below are about an arbitrary function
+`E : (p → ℝ) → ℝ` with a supplied gradient value `D`; the differentiability of
+the real one-centre functional and the identity `D = ∇ΔE` (exact derivative of
+the discrete radial × Lebedev energy) are the Rust gates
+`paw_onecentre_derivative_fd_*` and
+`paw_one_center_derivative_at_the_converged_occupancy`. -/
+
+/-- Euclidean pairing of occupancy vectors. -/
+def pair {p : Type*} [Fintype p] (a b : p → ℝ) : ℝ := ∑ i, a i * b i
+
+theorem pair_sub {p : Type*} [Fintype p] (a b c : p → ℝ) :
+    pair a (b - c) = pair a b - pair a c := by
+  unfold pair
+  rw [← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp [mul_sub]
+
+/-- L4 (a): PAW band-form double counting. If the band sum is the USPP band
+sum plus `⟨D(ρ_in), ρ_out⟩`, then subtracting that term and adding `ΔE(ρ_out)`
+gives the USPP band form plus `ΔE(ρ_out)`: the one-centre derivative is counted
+exactly once (zero double counting). -/
+theorem paw_band_form {p : Type*} [Fintype p] (E : (p → ℝ) → ℝ) (D ρin ρout : p → ℝ)
+    (bandUspp formUspp dcUspp : ℝ) (hform : formUspp = bandUspp - dcUspp) :
+    let band := bandUspp + pair D ρout
+    (band - dcUspp - pair D ρout + E ρout) = formUspp + E ρout := by
+  intro band
+  simp only [band]
+  rw [hform]
+  ring
+
+/-- L4 (b): Harris–Foulkes PAW part. `E_HF = E_HF,USPP + ΔE(ρ_in) - ⟨D, ρ_in⟩`
+combined with the `⟨D, ρ_out⟩` inside the band sum is the first-order expansion
+of `ΔE` at `ρ_in`; the direct minus Harris–Foulkes PAW part is the Bregman
+remainder `ΔE(ρ_out) - ΔE(ρ_in) - ⟨D(ρ_in), ρ_out - ρ_in⟩`. -/
+theorem paw_harris_foulkes {p : Type*} [Fintype p] (E : (p → ℝ) → ℝ) (D ρin ρout : p → ℝ) :
+    (E ρout) - (E ρin - pair D ρin + pair D ρout)
+      = E ρout - E ρin - pair D (ρout - ρin) := by
+  rw [pair_sub]
+  ring
+
+/-- L4 (c): at self-consistency (`ρ_out = ρ_in`) the Bregman remainder
+vanishes and the band form, Harris–Foulkes and direct PAW parts coincide. -/
+theorem paw_fixed_point {p : Type*} [Fintype p] (E : (p → ℝ) → ℝ) (D ρ : p → ℝ) :
+    E ρ - E ρ - pair D (ρ - ρ) = 0 := by
+  unfold pair
+  simp
+
+/-- L4 (d): quadratic Hartree part. For a symmetric bilinear one-centre
+Hartree energy `E_H(ρ) = ½⟨ρ, K ρ⟩` with gradient `K ρ`, the Bregman
+remainder is exactly `½⟨Δ, K Δ⟩` with `Δ = ρ_out - ρ_in` (second order; for a
+positive semidefinite `K` it is nonnegative). -/
+theorem paw_hartree_remainder {p : Type*} [Fintype p]
+    (K : Matrix p p ℝ) (hK : Kᵀ = K) (ρin ρout : p → ℝ) :
+    let EH := fun ρ : p → ℝ => (1 / 2 : ℝ) * pair ρ (K.mulVec ρ)
+    EH ρout - EH ρin - pair (K.mulVec ρin) (ρout - ρin)
+      = (1 / 2 : ℝ) * pair (ρout - ρin) (K.mulVec (ρout - ρin)) := by
+  intro EH
+  simp only [EH]
+  have hsym : pair ρin (K.mulVec ρout) = pair ρout (K.mulVec ρin) := by
+    unfold pair
+    simp only [Matrix.mulVec, dotProduct]
+    simp_rw [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    apply Finset.sum_congr rfl
+    intro i _
+    apply Finset.sum_congr rfl
+    intro j _
+    have : K j i = K i j := by
+      have := congrArg (fun M => M i j) hK
+      simpa [Matrix.transpose_apply] using this
+    rw [this]
+    ring
+  have hmv : K.mulVec (ρout - ρin) = K.mulVec ρout - K.mulVec ρin := Matrix.mulVec_sub K ρout ρin
+  rw [hmv]
+  unfold pair at *
+  simp only [Pi.sub_apply]
+  have e1 : ∑ i, (ρout i - ρin i) * ((K.mulVec ρout) i - (K.mulVec ρin) i)
+      = ∑ i, ρout i * (K.mulVec ρout) i - ∑ i, ρout i * (K.mulVec ρin) i
+        - ∑ i, ρin i * (K.mulVec ρout) i + ∑ i, ρin i * (K.mulVec ρin) i := by
+    rw [← Finset.sum_sub_distrib, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  have e2 : ∑ i, (K.mulVec ρin) i * (ρout i - ρin i)
+      = ∑ i, ρout i * (K.mulVec ρin) i - ∑ i, ρin i * (K.mulVec ρin) i := by
+    rw [← Finset.sum_sub_distrib]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  rw [e1, e2, hsym]
+  ring
+
+/-- L4 (e): USPP limit. If the one-centre AE and PS densities coincide for
+every occupancy (`E₁ = Ẽ₁` as functions), then `ΔE ≡ 0`, its gradient is
+zero and the PAW map is the USPP map (`D^eff` unchanged). -/
+theorem paw_uspp_limit {p : Type*} [Fintype p] (E1 E1t : (p → ℝ) → ℝ) (h : E1 = E1t)
+    (D0 : p → ℝ) :
+    (fun ρ => E1 ρ - E1t ρ) = (fun _ => (0 : ℝ)) ∧ (fun i => D0 i + (0 : ℝ)) = D0 := by
+  subst h
+  constructor
+  · funext ρ
+    simp
+  · funext i
+    simp
+
+#print axioms pair_sub
+#print axioms paw_band_form
+#print axioms paw_harris_foulkes
+#print axioms paw_fixed_point
+#print axioms paw_hartree_remainder
+#print axioms paw_uspp_limit
 
 end BaandiMath.UsppPaw

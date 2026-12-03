@@ -28,6 +28,7 @@ mod map;
 pub mod memory;
 pub mod metric;
 pub mod nscf;
+pub mod paw;
 pub mod profile;
 pub mod prolong;
 pub mod qe_reference;

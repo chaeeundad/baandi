@@ -3672,6 +3672,24 @@
             "unit": "-"
           }
         },
+        "paw_mix_mode": {
+          "description": "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only (environment BAANDI_PAW_MIX_MODE; allowed: joint, lagged)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "joint",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only (environment BAANDI_PAW_MIX_MODE; allowed: joint, lagged)",
+            "origin": "switch",
+            "path": "performance.paw_mix_mode",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "phase_validate": {
           "description": "G-PHASE-VALIDATE: owned projector finite-dot validation uses a sufficient numerical range proof (finite momentum and position components with maxima <= 2^500); otherwise retains the original pair loop and errors; coefficients and lazy materialization unchanged; off until dev08 A/B (environment BAANDI_PHASE_VALIDATE; allowed: on, off)",
           "type": [

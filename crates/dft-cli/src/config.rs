@@ -2663,17 +2663,14 @@ impl Config {
     /// and MPI; every other feature fails closed by name.
     pub fn validate_uspp_scope(&self) -> Result<(), ConfigError> {
         let invalid = |m: String| Err(ConfigError::Invalid(m));
-        const WHAT: &str = "ultrasoft (USPP) pseudopotentials in USPP-S2";
+        const WHAT: &str = "ultrasoft (USPP) and PAW pseudopotentials in USPP-S3";
         if self.symmetry.mode == SymmetryMode::Auto {
             return invalid(format!(
-                "symmetry.mode: {WHAT} require symmetry.mode = \"off\" (rho_ij symmetrization is stage S3)"
+                "symmetry.mode: {WHAT} require symmetry.mode = \"off\" (Wigner-D symmetrization of rho_ij is not implemented yet)"
             ));
         }
-        if self.collinear() || self.starting_magnetization().is_some() {
-            return invalid(format!(
-                "spin: collinear spin with {WHAT} is not supported until stage S3"
-            ));
-        }
+        // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
+        // reference spin/FD driver with per-channel D^eff and becsum.
         if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
             return invalid(format!(
                 "output: forces and stress with {WHAT} are not available (derivative ledger rows uspp_overlap, uspp_augmentation; stage S4)"

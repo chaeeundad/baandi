@@ -5596,5 +5596,23 @@
     "ended_at": "2026-12-03T13:09:22.281875+00:00",
     "exit_code": 0,
     "note": "Review source 7fc0ba79 over main d74c1c20. H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass. Default root np4: five bands and exact energy parity. Main MPI-feature np4 timeout retained. Script guard 12 real cases pass. Two current mock failure blocks match main; draft PR #170."
+  },
+  {
+    "run_id": "CES-QM-MPI#5",
+    "task_id": "CES-QM-MPI",
+    "mode": "implementation",
+    "role": "Codex latest-main qualification",
+    "status": "running",
+    "codex_pid": null,
+    "wrapper_pid": 0,
+    "session_id": null,
+    "branch": "codex/ces-qm-mpi",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/ces-qm-mpi",
+    "ticket": "tickets/CES-QM-MPI.md",
+    "report": "tests/reference/ces-qm-mpi/latest-main/report.json",
+    "started_at": "2026-12-03T22:32:14.972875+00:00",
+    "ended_at": null,
+    "exit_code": null,
+    "note": "User-requested latest main 57eac0df integration, fresh CI checkout/base/head audit and two real np4 fixed-frame root/collective runs. No merge or broader qualification."
   }
 ]

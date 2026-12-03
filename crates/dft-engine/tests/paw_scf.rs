@@ -953,6 +953,241 @@ fn paw_ranks_pools_and_threads_agree() {
     assert!(rel <= 1e-12, "{rel:e}");
 }
 
+/// Bits of everything a rank delivers: energy, every PAW ledger field,
+/// density, map count.
+fn delivered_bits(run: &Run) -> (u64, Vec<u64>, Vec<u64>, usize, bool) {
+    let r = &run.outcome.result;
+    let l = r.energy.paw.as_ref().expect("PAW ledger");
+    (
+        r.total_hartree().to_bits(),
+        [
+            l.one_center_hartree_ha,
+            l.one_center_xc_ha,
+            l.one_center_total_ha,
+            l.double_counting_ha,
+            l.input_energy_ha,
+            l.input_double_counting_ha,
+            l.bregman_remainder_ha,
+            l.max_frobenius_delta_rho,
+            r.energy.band_form,
+            r.energy.harris_foulkes,
+        ]
+        .iter()
+        .map(|v| v.to_bits())
+        .collect(),
+        r.density.iter().map(|v| v.to_bits()).collect(),
+        run.records.len(),
+        run.outcome.converged,
+    )
+}
+
+#[test]
+#[ignore = "14 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_output_energy_only_is_bit_identical_in_the_scf"]
+fn paw_output_energy_only_is_bit_identical_in_the_scf() {
+    // PAW-SPEED 2: the energy-only evaluation at rho_out (default) against
+    // the full evaluation (PAW_OUTPUT_EVALUATION=full): same convergence
+    // decision, map count, energy, ledger and density bits, unpolarized
+    // (LDA-PZ, k driver) and collinear (LDA-PW, electronic driver).
+    let full = dft_numerics::switches::RunConfig::from_pairs(&[("paw_output_evaluation", "full")])
+        .unwrap();
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    let o = options(6);
+    let mut out = Vec::new();
+    for config in [full, joint()] {
+        let _scope = config.enter();
+        let r = run_k(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &klist(),
+            Profile::default(),
+            &serial(),
+        )
+        .unwrap();
+        out.push(delivered_bits(&r));
+    }
+    assert!(out[0].4);
+    assert_eq!(out[0], out[1], "k driver");
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let os = ScfOptions {
+        functional: Functional::LdaPw,
+        bands: Some(14),
+        ..options(6)
+    };
+    let mut spin = Vec::new();
+    for config in [full, joint()] {
+        let _scope = config.enter();
+        let r = run_e(
+            &cell,
+            &atoms,
+            &pw,
+            &os,
+            &klist(),
+            Profile::default(),
+            polarized(),
+        )
+        .unwrap();
+        let l = r.energy.paw.as_ref().expect("PAW ledger");
+        spin.push((
+            r.energy.total_hartree().to_bits(),
+            l.one_center_total_ha.to_bits(),
+            l.bregman_remainder_ha.to_bits(),
+            r.converged,
+            r.history.len(),
+        ));
+    }
+    assert!(spin[0].3);
+    assert_eq!(spin[0], spin[1], "collinear");
+}
+
+/// `rho_out` bits of the delivered map (the occupancy entering the last
+/// one-centre evaluations).
+fn rho_out_bits(run: &Run) -> Vec<u64> {
+    let u = run.outcome.result.uspp_report().expect("USPP report");
+    let p = u.paw.as_ref().expect("PAW report");
+    p.rho_out
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|v| v.to_bits())
+        .collect()
+}
+
+#[test]
+#[ignore = "26 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_one_centre_rank_distribution_is_bit_identical"]
+fn paw_one_centre_rank_distribution_is_bit_identical() {
+    // PAW-SPEED 3: (1) the occupancies entering the one-centre terms are the
+    // same bits on every rank (the premise of evaluating each atom once);
+    // (2) the atoms split over the ranks (distribute) or evaluated on rank 0
+    // (root) give the bits of the replicated evaluation on every rank, for
+    // rank counts with one, several and no atoms per rank, with and without
+    // k pools, and on the collinear electronic driver.
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    let (_, cell, atoms) = cells().remove(1);
+    let mut three = atoms.clone();
+    three.push(Atom::new("Xx", [0.37, 0.88, 0.05]));
+    for (atoms, bands, ranks, pools) in [
+        (&atoms, 6, 2, "off"),
+        (&atoms, 6, 3, "off"),
+        (&atoms, 6, 4, "on"),
+        (&three, 9, 2, "off"),
+    ] {
+        let o = options(bands);
+        let mut out = Vec::new();
+        for mode in ["replicate", "distribute", "root"] {
+            let pairs = [("refscf_k_pools", pools), ("paw_one_centre_ranks", mode)];
+            let config = dft_numerics::switches::RunConfig::from_pairs(&pairs).unwrap();
+            let per_rank = dft_mpi::simulate(ranks, |comm| {
+                let _scope = config.enter();
+                let r = run_k(&cell, atoms, &pp, &o, &klist(), Profile::default(), comm).unwrap();
+                (delivered_bits(&r), rho_out_bits(&r))
+            });
+            assert!(
+                per_rank.iter().all(|r| r.1 == per_rank[0].1),
+                "{mode}: rho_out differs between ranks"
+            );
+            out.push(per_rank);
+        }
+        println!(
+            "PAW-SPEED 3: {} atoms, ranks {ranks}, pools {pools}: maps {}, converged {}",
+            atoms.len(),
+            out[0][0].0.3,
+            out[0][0].0.4
+        );
+        assert!(out[0][0].0.4, "converged");
+        assert_eq!(
+            out[0],
+            out[1],
+            "distribute: {} atoms ranks {ranks} pools {pools}",
+            atoms.len()
+        );
+        assert_eq!(
+            out[0],
+            out[2],
+            "root: {} atoms ranks {ranks} pools {pools}",
+            atoms.len()
+        );
+    }
+    // Collinear spin (LDA-PW) on the electronic driver, 3 ranks.
+    let pw = dataset(Kind::Paw, "SLA PW");
+    let os = ScfOptions {
+        functional: Functional::LdaPw,
+        bands: Some(14),
+        ..options(6)
+    };
+    let mut out = Vec::new();
+    for mode in ["replicate", "distribute"] {
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("paw_one_centre_ranks", mode)])
+                .unwrap();
+        out.push(dft_mpi::simulate(3, |comm| {
+            let _scope = config.enter();
+            let r = electronic::run_with(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &[SpeciesPotential {
+                        label: "Xx",
+                        potential: &pw,
+                    }],
+                    options: &os,
+                },
+                Profile::default(),
+                &klist(),
+                polarized(),
+                comm,
+            )
+            .unwrap();
+            let l = r.energy.paw.as_ref().expect("PAW ledger");
+            (
+                r.energy.total_hartree().to_bits(),
+                l.one_center_total_ha.to_bits(),
+                l.bregman_remainder_ha.to_bits(),
+                r.history.len(),
+            )
+        }));
+    }
+    assert!(out[0].iter().all(|r| r == &out[0][0]), "spin: ranks differ");
+    assert_eq!(out[0], out[1], "spin ranks 3");
+}
+
+#[test]
+#[ignore = "28 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_pbe_c_polarized_path_is_bit_identical_in_the_scf"]
+fn paw_pbe_c_polarized_path_is_bit_identical_in_the_scf() {
+    // PAW-SPEED 4: unpolarized PBE PAW SCF with the one-centre PBE
+    // correlation through the polarized path (default) against the direct
+    // unpolarized path: convergence, map count, energy, ledger, density bits.
+    let pp = dataset(Kind::Paw, "SLA PW PBX PBC");
+    let (_, cell, atoms) = cells().remove(1);
+    let o = ScfOptions {
+        functional: Functional::Pbe,
+        ..options(6)
+    };
+    let mut out = Vec::new();
+    for mode in ["direct", "polarized"] {
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("paw_xc_unpolarized_c", mode)])
+                .unwrap();
+        let _scope = config.enter();
+        let r = run_k(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &klist(),
+            Profile::default(),
+            &serial(),
+        )
+        .unwrap();
+        out.push(delivered_bits(&r));
+    }
+    println!("PAW-SPEED 4 SCF: maps {}, converged {}", out[0].3, out[0].4);
+    assert!(out[0].4);
+    assert_eq!(out[0], out[1]);
+}
+
 #[test]
 fn paw_unsupported_combinations_fail_closed() {
     let pp = dataset(Kind::Paw, "SLA PZ");
@@ -1139,8 +1374,8 @@ fn real_si_paw_one_center_decomposition() {
         let oc =
             PawOneCenter::new(s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
         let mut sum = (0., 0., 0., 0.);
-        for a in 0..2 {
-            let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+        for block in &rho[0][..2] {
+            let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
             sum.0 += e.hartree_ae_ha;
             sum.1 += e.hartree_ps_ha;
             sum.2 += e.xc_ae_ha;
@@ -1249,8 +1484,8 @@ fn real_si_paw_one_center_decomposition() {
             let name = g.name().to_string();
             let oc = PawOneCenter::new(&sp, PawXc::Pbe, g).unwrap();
             let mut dxc = 0.;
-            for a in 0..2 {
-                let e = oc.evaluate(&[rho[0][a].clone()]).unwrap();
+            for block in &rho[0][..2] {
+                let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
                 dxc += e.xc_ae_ha - e.xc_ps_ha;
             }
             println!(
@@ -1352,8 +1587,8 @@ fn real_si_paw_one_center_decomposition() {
         )
         .unwrap();
         let mut t = [0.; 4];
-        for a in 0..2 {
-            let e = oc.evaluate(&[q[a].clone()]).unwrap();
+        for block in &q[..2] {
+            let e = oc.evaluate(std::slice::from_ref(block)).unwrap();
             t[0] += e.hartree_ae_ha;
             t[1] += e.hartree_ps_ha;
             t[2] += e.xc_ae_ha;
@@ -1382,8 +1617,8 @@ fn real_si_paw_one_center_decomposition() {
         )
         .unwrap();
         let (mut ae, mut ps) = (0., 0.);
-        for a in 0..2 {
-            let e = lda.evaluate(&[q[a].clone()]).unwrap();
+        for block in &q[..2] {
+            let e = lda.evaluate(std::slice::from_ref(block)).unwrap();
             ae += e.xc_ae_ha;
             ps += e.xc_ps_ha;
         }

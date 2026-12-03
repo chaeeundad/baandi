@@ -6,7 +6,7 @@ use serde_json::json;
 use std::{fmt::Write as _, path::Path};
 
 pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load(
+    let ctx = Context::load_postscf(
         input,
         output,
         dft_cli::driver_select::Command::Dos,

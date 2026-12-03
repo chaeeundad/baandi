@@ -3089,10 +3089,10 @@
   {
     "id": "A351",
     "agent": "Codex",
-    "role": "Codex review follow-up",
-    "state": "done",
+    "role": "Codex latest-main qualification",
+    "state": "active",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "PR #170 review verified: default root and script identity; draft",
-    "updated": "2026-12-03"
+    "ref": "PR #170 latest-main CI and two np4 routes",
+    "updated": "2026-12-04"
   }
 ]

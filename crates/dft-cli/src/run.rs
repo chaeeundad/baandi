@@ -3891,6 +3891,7 @@ fn reference_electronic_run(
     ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     use dft_engine::refscf::electronic::Policy;
+    let run_clock = Instant::now();
     let theta = config.finite_temperature().map_err(|e| error(1, e))?;
     let fixed_mu = config
         .fixed_chemical_potential_ha()
@@ -3933,11 +3934,18 @@ fn reference_electronic_run(
         .output
         .as_ref()
         .and_then(|o| o.volumetric.as_ref())
-        .is_some()
+        .is_some_and(|v| {
+            v.quantities.iter().any(|q| {
+                !matches!(
+                    q.as_str(),
+                    "density" | "hartree" | "electrostatic_potential"
+                )
+            })
+        })
     {
         return Err(error(
             1,
-            "reference spin/FD writes total/channel density cubes; optional orbital/potential volumetric outputs are unavailable",
+            "reference spin/FD supports density, hartree, and electrostatic_potential volumetric outputs; orbital-resolved quantities (elf, partial_charge, local_potential) are unavailable",
         ));
     }
     let profile = reference_profile(config)?;
@@ -4019,6 +4027,9 @@ fn reference_electronic_run(
         "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"units":"electrons/Bohr^3",
         "ordering":"C_z_fastest","dtype":"f64","endianness":"little","sha256":sha256(&bytes)}),
     )?;
+    let cached_phi =
+        volumetric_out::write_density_only_outputs(config, prepared, potentials, &total, out)
+            .map_err(|e| error(5, e))?;
     let mut qm_file_io_s = vol_io_start.elapsed().as_secs_f64();
     launch::elapsed("volumetric_write", volumetric_clock);
     let calls = |calls: &[(usize, usize, dft_engine::refscf::record::SolveRecord)]| -> Vec<Value> {
@@ -4286,6 +4297,21 @@ fn reference_electronic_run(
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }
+    // PAW-SPEED 1b: the exclusive phase profile of a spin/FD run
+    // (BAANDI_PHASE_PROFILE=on; absent otherwise): the table on the console
+    // and `phase_profile` in results.json, as on the other reference paths.
+    let mut profile_table = String::new();
+    if let Some(mut mine) = dft_engine::profile::finish_rank(crate::parallel::rank()) {
+        let wall = run_clock.elapsed().as_secs_f64();
+        mine.wall = wall;
+        let ranks = match dft_engine::parallel::SharedComm::active() {
+            Some(comm) => dft_engine::profile::gather(&comm, &mine).map_err(|e| error(5, e))?,
+            None => vec![mine],
+        };
+        let report = dft_engine::profile::Report::from_ranks(&ranks);
+        profile_table = report.table(Some(wall));
+        result["phase_profile"] = profile_json(&report, wall);
+    }
     let steered_policies = crate::progress::take_applied_policies();
     if !steered_policies.is_empty() {
         crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
@@ -4301,9 +4327,13 @@ fn reference_electronic_run(
     qm_file_io_s += res_io_start.elapsed().as_secs_f64();
     if ces_mem.is_some_and(|c| c.capture_qm_grids) {
         let dims = [total.shape()[0], total.shape()[1], total.shape()[2]];
-        let phi_arr =
-            volumetric_out::compute_electrostatic_potential(config, prepared, potentials, &total)
-                .map_err(|e| error(5, e))?;
+        let phi_arr = match cached_phi {
+            Some(phi) => phi,
+            None => volumetric_out::compute_electrostatic_potential(
+                config, prepared, potentials, &total,
+            )
+            .map_err(|e| error(5, e))?,
+        };
         let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
             "phi_qm",
             dft_physics::ces::CesGridUnit::HartreePerE,
@@ -4374,6 +4404,7 @@ fn reference_electronic_run(
             r.converged
         )
     };
+    let console = console + &profile_table;
     Ok(RunReport {
         converged: r.converged,
         console,

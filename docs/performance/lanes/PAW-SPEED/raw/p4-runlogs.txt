@@ -1,0 +1,84 @@
+== sig1 np=1 start 12:24:19 load 15.48 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sig1 rc=0 end 12:25:17 load 16.93
+DONE
+== sik1 np=1 start 12:25:49 load 16.49 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sik1 rc=0 end 12:27:15 load 15.65
+DONE
+== mgo1 np=1 start 12:28:12 load 15.44 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+mgo1 rc=0 end 12:32:25 load 15.22
+DONE
+== sig1 np=1 start 12:24:51 load 16.42 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sig1 rc=0 end 12:25:49 load 16.49
+DONE
+== sik1 np=1 start 12:26:43 load 16.19 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sik1 rc=0 end 12:28:16 load 15.44
+DONE
+== mgo1 np=1 start 12:30:20 load 15.97 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+mgo1 rc=0 end 12:34:34 load 21.62
+DONE
+== sig1 np=1 start 12:24:19 load 15.48 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sig1 rc=0 end 12:25:16 load 17.01
+DONE
+== sik1 np=1 start 12:25:49 load 16.49 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+sik1 rc=0 end 12:27:20 load 15.67
+DONE
+== mgo1 np=1 start 12:28:12 load 15.44 env -x BAANDI_PHASE_PROFILE -x BAANDI_PAW_XC_UNPOLARIZED_C
+mgo1 rc=0 end 12:32:24 load 15.22
+DONE
+== sig1 np=1 start 12:25:17 load 16.93 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 12:25:49 load 16.49
+DONE
+== sik1 np=1 start 12:27:16 load 15.65 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 12:28:12 load 15.44
+DONE
+== mgo1 np=1 start 12:32:25 load 15.22 env -x BAANDI_PHASE_PROFILE
+mgo1 rc=0 end 12:34:28 load 20.28
+DONE
+== sig8 np=8 start 12:34:28 load 20.28 env -x BAANDI_PHASE_PROFILE
+sig8 rc=0 end 12:34:52 load 28.91
+DONE
+== sik8 np=8 start 12:34:52 load 28.91 env -x BAANDI_PHASE_PROFILE
+sik8 rc=0 end 12:35:35 load 35.00
+DONE
+== mgo8 np=8 start 12:35:35 load 35.00 env -x BAANDI_PHASE_PROFILE
+mgo8 rc=0 end 12:36:27 load 36.85
+DONE
+== fe1 np=1 start 12:36:27 load 36.85 env -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 12:37:20 load 32.16
+DONE
+== sig1 np=1 start 12:24:19 load 15.48 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 12:24:51 load 16.42
+DONE
+== sik1 np=1 start 12:25:49 load 16.49 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 12:26:43 load 16.19
+DONE
+== mgo1 np=1 start 12:28:16 load 15.44 env -x BAANDI_PHASE_PROFILE
+mgo1 rc=0 end 12:30:20 load 15.97
+DONE
+== sig8 np=8 start 12:34:35 load 21.62 env -x BAANDI_PHASE_PROFILE
+sig8 rc=0 end 12:35:10 load 32.88
+DONE
+== sik8 np=8 start 12:35:10 load 32.88 env -x BAANDI_PHASE_PROFILE
+sik8 rc=0 end 12:35:39 load 35.16
+DONE
+== mgo8 np=8 start 12:35:40 load 35.16 env -x BAANDI_PHASE_PROFILE
+mgo8 rc=0 end 12:36:43 load 33.50
+DONE
+== sig1 np=1 start 12:25:16 load 17.01 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 12:25:49 load 16.49
+DONE
+== sik1 np=1 start 12:27:20 load 15.67 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 12:28:12 load 15.44
+DONE
+== mgo1 np=1 start 12:32:24 load 15.22 env -x BAANDI_PHASE_PROFILE
+mgo1 rc=0 end 12:34:27 load 20.28
+DONE
+== sig8 np=8 start 12:34:27 load 20.28 env -x BAANDI_PHASE_PROFILE
+sig8 rc=0 end 12:34:46 load 25.23
+DONE
+== sik8 np=8 start 12:34:46 load 25.23 env -x BAANDI_PHASE_PROFILE
+sik8 rc=0 end 12:35:15 load 33.29
+DONE
+== mgo8 np=8 start 12:35:15 load 33.29 env -x BAANDI_PHASE_PROFILE
+mgo8 rc=0 end 12:36:22 load 37.27
+DONE

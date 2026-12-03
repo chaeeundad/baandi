@@ -259,6 +259,16 @@ pub fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "reference NSCF: invalid bands/tolerance",
         ));
     }
+    if input.options.mixed_basis.is_some() {
+        return crate::mixed_basis_nscf::nscf_bands_with(
+            input,
+            density,
+            points,
+            band_options,
+            comm,
+            store,
+        );
+    }
     // The many-band solvers need the start only for the operator (and, for
     // Chebyshev, the occupied-like leading columns); the start block is
     // capped near the occupied count so that a large band request does not

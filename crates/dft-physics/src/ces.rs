@@ -1092,10 +1092,13 @@ impl BjDispersionPair {
         Ok(())
     }
 
-    /// Compute `R0 = beta * ((2/pi)^(1/2) * alpha_ij / 3)^(1/3)` in Bohr from a pair
-    /// polarizability `alpha_ij` (Bohr^3), matching DFT-CES2 `PairBjdisp`.
+    /// Compute `R0` in **Bohr** from a pair polarizability `alpha_ij` (Bohr^3), matching the
+    /// published DFT-CES2 `PairBjdisp` convention (`pair_bjdisp.cpp` in LAMMPS `units real`,
+    /// where `R0_ang = beta * ((2/pi)^(1/2) * alpha_ij / 3)^(1/3)` is evaluated in Angstroms
+    /// and converted to Bohr via `1 / BOHR_IN_ANGSTROM`).
     pub fn r0_from_polarizability(alpha_ij_bohr3: f64, beta: f64) -> f64 {
-        beta * (((2.0 / PI).sqrt() * alpha_ij_bohr3) / 3.0).cbrt()
+        let r0_ang = beta * (((2.0 / PI).sqrt() * alpha_ij_bohr3) / 3.0).cbrt();
+        r0_ang / dft_units::BOHR_IN_ANGSTROM
     }
 }
 
@@ -1504,6 +1507,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn bj_r0_from_polarizability_matches_published_graphene_water_bohr_values() {
+        // From dft-ces/dft-ces2 example/base.in.lammps (C-O: alpha_ij=6.51134594, C-H: 3.88918809;
+        // upstream pair_bjdisp.cpp uses 3.141592 for pi, matching to ~7e-5 Bohr).
+        let r0_co = BjDispersionPair::r0_from_polarizability(
+            6.511_345_94,
+            BjDispersionPair::DFT_CES2_BJ_BETA,
+        );
+        let r0_ch = BjDispersionPair::r0_from_polarizability(
+            3.889_188_09,
+            BjDispersionPair::DFT_CES2_BJ_BETA,
+        );
+        assert!(
+            (r0_co - 4.765_568_2).abs() < 1e-6,
+            "C-O R0 mismatch: {r0_co}"
+        );
+        assert!(
+            (r0_ch - 4.013_384_3).abs() < 1e-6,
+            "C-H R0 mismatch: {r0_ch}"
+        );
     }
 
     #[test]

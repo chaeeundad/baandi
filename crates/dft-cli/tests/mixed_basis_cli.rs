@@ -537,13 +537,13 @@ fn fail_closed_preflight_guards() {
             expected_substr: "strict_oracle",
         },
         GuardCase {
-            name: "with_bands_command",
-            subcmd: "bands",
+            name: "with_rpa_command",
+            subcmd: "rpa",
             toml_text: dimer_toml(
                 "he_pswfc.xml",
                 4.0,
                 [16, 16, 16],
-                &format!("{mb_valid}\n[bands]\npreset = \"sc\"\npoints_per_segment = 2\n"),
+                &format!("{mb_valid}\n[rpa]\n"),
             ),
             env: vec![],
             expected_substr: "mixed_basis",

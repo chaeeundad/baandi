@@ -511,3 +511,81 @@ mm_charges = [{ charge_e = 0.2, fractional = [0.8, 0.2, 0.2], sigma_bohr = 0.5 }
 
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn finite_temperature_embedding_and_density_volumetric_export_succeeds() {
+    let root = temp_dir("finite_t_ces_volumetric");
+    write_synthetic_upf(&root);
+
+    let cell =
+        Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+    let dims = [12, 12, 12];
+    let rho_mm = Array3::from_shape_fn(dims, |(i, j, k)| {
+        let fx = i as f64 / dims[0] as f64;
+        let fy = j as f64 / dims[1] as f64;
+        let fz = k as f64 / dims[2] as f64;
+        0.015 * (TAU * fx).cos() * (TAU * fy).sin() + 0.01 * (TAU * fz).cos()
+    });
+    let mut rho_bytes = Vec::new();
+    volumetric_out::write_cube(&mut rho_bytes, &cell, &[], &rho_mm, "rho_mm").unwrap();
+    fs::write(root.join("rho_mm.cube"), &rho_bytes).unwrap();
+
+    // 1. Finite-T Fermi-Dirac + embedding + density/electrostatic_potential volumetric export
+    //    must succeed (required by `baandi ces` on metallic/smeared slabs).
+    let input = root.join("fd_ces.toml");
+    let out = root.join("out_fd");
+    let toml_text = base_dimer_toml(
+        r#"[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.005
+band_cap = 8
+
+[embedding]
+rho_mm_cube = "rho_mm.cube"
+
+[output.volumetric]
+quantities = ["density", "electrostatic_potential"]
+formats = ["cube"]
+"#,
+    )
+    .replace("nbands = 4", "nbands = 8");
+    fs::write(&input, &toml_text).unwrap();
+
+    let res = run_baandi(&input, &out, &[]);
+    assert!(
+        res.status.success(),
+        "finite-T embedding + volumetric run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&res.stdout),
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let density_vals = volumetric_out::read_cube(&out.join("density.cube"), &cell, dims).unwrap();
+    let phi_vals =
+        volumetric_out::read_cube(&out.join("electrostatic_potential.cube"), &cell, dims).unwrap();
+    let dvol = cell.volume_bohr3() / density_vals.len() as f64;
+    let n_el: f64 = density_vals.iter().sum::<f64>() * dvol;
+    assert!(
+        (n_el - 4.0).abs() < 1.0e-7,
+        "finite-T density cube integral {n_el:.10} != 4.0"
+    );
+    let phi_mean: f64 = phi_vals.iter().sum::<f64>() / phi_vals.len() as f64;
+    assert!(
+        phi_mean.abs() < 1.0e-12,
+        "finite-T electrostatic_potential mean {phi_mean:e} != 0"
+    );
+
+    // 2. Orbital-resolved volumetric quantities (`elf`) remain rejected under finite-T.
+    let bad_input = root.join("fd_elf.toml");
+    let bad_out = root.join("out_fd_elf");
+    let bad_toml = toml_text.replace(
+        r#"quantities = ["density", "electrostatic_potential"]"#,
+        r#"quantities = ["density", "elf"]"#,
+    );
+    fs::write(&bad_input, &bad_toml).unwrap();
+    let bad_res = run_baandi(&bad_input, &bad_out, &[]);
+    assert!(
+        !bad_res.status.success(),
+        "finite-T ELF request should still be rejected"
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+}

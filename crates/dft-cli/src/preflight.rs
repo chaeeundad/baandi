@@ -794,18 +794,23 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         ));
     }
     let finite = config.finite_temperature()?.is_some();
-    if finite
-        && (config.bands.is_some()
-            || config.dos.is_some()
-            || config
-                .output
-                .as_ref()
-                .is_some_and(|o| o.volumetric.is_some()))
-    {
+    let has_orbital_volumetric = config
+        .output
+        .as_ref()
+        .and_then(|o| o.volumetric.as_ref())
+        .is_some_and(|v| {
+            v.quantities.iter().any(|q| {
+                !matches!(
+                    q.as_str(),
+                    "density" | "hartree" | "electrostatic_potential"
+                )
+            })
+        });
+    if finite && (config.bands.is_some() || config.dos.is_some() || has_orbital_volumetric) {
         return Err(fail(
             "occupations.outputs",
-            "finite-T legacy postprocessing or XC floor is unsupported",
-            "remove these options; finite-T writes total density cube and spin-resolved JSON",
+            "finite-T legacy band/DOS/orbital volumetric postprocessing is unsupported",
+            "remove bands/DOS/elf/partial_charge/local_potential; finite-T supports density, hartree, and electrostatic_potential volumetric output",
         ));
     }
     let sector = config.spin_sector(electrons)?;
@@ -819,17 +824,12 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         ));
     }
     if sector.is_some()
-        && (config.bands.is_some()
-            || config.dos.is_some()
-            || config
-                .output
-                .as_ref()
-                .is_some_and(|o| o.volumetric.is_some()))
+        && (config.bands.is_some() || config.dos.is_some() || has_orbital_volumetric)
     {
         return Err(fail(
             "spin.outputs",
-            "legacy band/DOS/volumetric requests are not spin-resolved",
-            "remove these requests; spin runs write channel density cubes and JSON",
+            "legacy band/DOS/orbital volumetric requests are not spin-resolved",
+            "remove bands/DOS/elf/partial_charge/local_potential; spin runs support total density, hartree, and electrostatic_potential volumetric output",
         ));
     }
     let occupied = sector

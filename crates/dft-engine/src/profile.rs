@@ -35,7 +35,7 @@
 //! solve is one number.
 use dft_mpi::Collective;
 use dft_numerics::stage_clock::local::{
-    self, COLLECTIVE, DIST_STAGE, M2_STAGE, OP_COUNT, SERIAL_STAGE, Snapshot,
+    self, COLLECTIVE, DIST_STAGE, M2_STAGE, OP_COUNT, PAW_ONE_CENTRE, SERIAL_STAGE, Snapshot,
 };
 /// Davidson lane diagnostic transport; serialization remains in the CLI.
 pub use dft_solvers::real_davidson::lane_profile as davidson_lane;
@@ -178,6 +178,13 @@ pub const SEC_LABELS: [&str; NSEC] = [
     "nonlocal.back",
     "nonlocal.add",
     "nonlocal.audit",
+    "paw.one_centre",
+    "paw.one_centre_energy",
+    "paw.hartree",
+    "paw.density",
+    "paw.xc_call",
+    "paw.xc_back",
+    "paw.d_assembly",
 ];
 const S_WALL: usize = 0;
 const S_POTENTIAL: usize = 1;
@@ -221,7 +228,9 @@ const S_SOLVE_REAL_STATE: usize = 58;
 const S_ATOMIC_DETAIL: usize = 59;
 const S_BETWEEN_TRUNCATION: usize = 66;
 const S_NONLOCAL: usize = 67;
-pub const NSEC: usize = 73;
+const S_PAW: usize = 73;
+const PAW_SLOTS: usize = 7;
+pub const NSEC: usize = 80;
 
 /// Parts of problem construction (`init` bucket; seconds only, the bucket wall
 /// is the caller's construction clock).
@@ -361,6 +370,13 @@ pub const COUNT_LABELS: [&str; NCOUNT] = [
     "nonlocal.width3_8",
     "nonlocal.width9_32",
     "nonlocal.width33_plus",
+    "paw.one_centre.calls",
+    "paw.one_centre_energy.calls",
+    "paw.hartree.calls",
+    "paw.density.calls",
+    "paw.xc_call.calls",
+    "paw.xc_back.calls",
+    "paw.d_assembly.calls",
 ];
 const C_MAPS: usize = 0;
 const C_ITER: usize = 1;
@@ -379,7 +395,8 @@ const C_EIGEN_CALLS: usize = 17;
 const C_RESTART_CALLS: usize = 18;
 const C_ORTHO_CALLS: usize = 19;
 const C_NONLOCAL: usize = 20;
-pub const NCOUNT: usize = 46;
+const C_PAW: usize = 46;
+pub const NCOUNT: usize = 53;
 
 /// Accumulated seconds and counts of one bucket.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -471,6 +488,11 @@ impl Accum {
         self.seconds[S_M2 + 5] += ns(M2_STAGE + 9);
         self.seconds[S_M2 + 7] += ns(M2_STAGE + 5);
         self.seconds[S_M2 + 8] += ns(M2_STAGE + 3) + ns(M2_STAGE + 4);
+        // PAW one-centre evaluations (full, energy-only) and their stages.
+        for i in 0..PAW_SLOTS {
+            self.seconds[S_PAW + i] += ns(PAW_ONE_CENTRE + i);
+            self.counts[C_PAW + i] += d.calls[PAW_ONE_CENTRE + i];
+        }
         // Operator counts.
         self.counts[C_OP_COLS] += d.calls[OP_COUNT];
         self.counts[C_HDELTA] += d.calls[OP_COUNT + 1];
@@ -992,6 +1014,8 @@ pub struct Report {
     pub ranks: usize,
     pub max: [Accum; BUCKETS],
     pub min: [Accum; BUCKETS],
+    /// Sum over ranks of every entry (total work; not a wall).
+    pub sum: [Accum; BUCKETS],
     /// RUN-REPORT: each rank's exclusive tree closed on that rank alone.
     pub per_rank: Vec<RankClosure>,
     pub fft_ranks: Vec<FftRankProfile>,
@@ -1040,6 +1064,12 @@ impl Report {
             }
         }
         let profiles = &derived[..];
+        let mut sum = [Accum::default(); BUCKETS];
+        for p in profiles {
+            for (s, a) in sum.iter_mut().zip(&p.buckets) {
+                s.add(a);
+            }
+        }
         for b in 0..BUCKETS {
             for i in 0..NSEC {
                 let it = profiles.iter().map(|p| p.buckets[b].seconds[i]);
@@ -1077,6 +1107,7 @@ impl Report {
             ranks: profiles.len(),
             max,
             min,
+            sum,
             per_rank,
             fft_ranks: if fft_lane_enabled() {
                 profiles
@@ -1209,6 +1240,37 @@ impl Report {
                     mx.seconds[S_M2_LAZY_MATERIALIZE],
                     mx.seconds[S_IO] - mx.seconds[S_M2_LAZY_MATERIALIZE]
                 );
+            }
+        }
+        if self
+            .max
+            .iter()
+            .any(|b| b.counts[C_PAW] + b.counts[C_PAW + 1] > 0)
+        {
+            let _ = writeln!(
+                out,
+                "  PAW one-centre (inside potential/density; per entry: seconds max [min] sum over ranks, calls max [min] sum; full/energy calls = atom evaluations, stage calls per AE/PS kind)"
+            );
+            for (b, label) in BUCKET_LABELS.iter().enumerate() {
+                let (mx, mn, sm) = (&self.max[b], &self.min[b], &self.sum[b]);
+                if mx.counts[C_PAW] + mx.counts[C_PAW + 1] == 0 {
+                    continue;
+                }
+                let parts: Vec<String> = (0..PAW_SLOTS)
+                    .map(|i| {
+                        format!(
+                            "{} {:.4} [{:.4}] {:.4} s, {} [{}] {}",
+                            &SEC_LABELS[S_PAW + i][4..],
+                            mx.seconds[S_PAW + i],
+                            mn.seconds[S_PAW + i],
+                            sm.seconds[S_PAW + i],
+                            mx.counts[C_PAW + i],
+                            mn.counts[C_PAW + i],
+                            sm.counts[C_PAW + i]
+                        )
+                    })
+                    .collect();
+                let _ = writeln!(out, "  {:<12} | {}", label, parts.join(" | "));
             }
         }
         let covered = self.covered_wall();

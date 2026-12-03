@@ -1,0 +1,56 @@
+SCRATCHXC2 all GgaCPbe: unpol 0.367 us/pt, pol(equal halves) 0.427 us/pt, exc max rel diff 0.00e0, bit-identical 200000/200000
+SCRATCHXC2 all GgaXPbe: unpol 0.124 us/pt, pol(equal halves) 0.262 us/pt, exc max rel diff 6.33e-16, bit-identical 179384/200000
+SCRATCHXC2 all LdaCPw: unpol 0.419 us/pt, pol 0.199 us/pt
+SCRATCHXC2 low n<1e-2 GgaCPbe: unpol 1.810 us/pt, pol(equal halves) 0.421 us/pt, exc max rel diff 0.00e0, bit-identical 200000/200000
+SCRATCHXC2 low n<1e-2 GgaXPbe: unpol 0.123 us/pt, pol(equal halves) 0.279 us/pt, exc max rel diff 5.84e-16, bit-identical 179616/200000
+SCRATCHXC2 low n<1e-2 LdaCPw: unpol 0.413 us/pt, pol 0.187 us/pt
+SCRATCHXC2 mid GgaCPbe: unpol 1.829 us/pt, pol(equal halves) 0.449 us/pt, exc max rel diff 0.00e0, bit-identical 200000/200000
+SCRATCHXC2 mid GgaXPbe: unpol 0.123 us/pt, pol(equal halves) 0.261 us/pt, exc max rel diff 5.81e-16, bit-identical 178243/200000
+SCRATCHXC2 mid LdaCPw: unpol 0.425 us/pt, pol 0.209 us/pt
+SCRATCHXC2 high n>1 GgaCPbe: unpol 1.829 us/pt, pol(equal halves) 0.439 us/pt, exc max rel diff 0.00e0, bit-identical 200000/200000
+SCRATCHXC2 high n>1 GgaXPbe: unpol 0.123 us/pt, pol(equal halves) 0.261 us/pt, exc max rel diff 6.25e-16, bit-identical 179403/200000
+SCRATCHXC2 high n>1 LdaCPw: unpol 0.424 us/pt, pol 0.209 us/pt
+SCRATCHXC3 round 0 high: unpol 0.444 us/pt pol 0.445 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 0 all: unpol 0.347 us/pt pol 0.428 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 0 low: unpol 0.330 us/pt pol 0.420 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 0 all: unpol 0.349 us/pt pol 0.432 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 1 high: unpol 0.368 us/pt pol 0.444 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 1 all: unpol 0.349 us/pt pol 0.432 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 1 low: unpol 0.330 us/pt pol 0.420 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 1 all: unpol 0.349 us/pt pol 0.432 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 2 high: unpol 0.368 us/pt pol 0.443 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 2 all: unpol 0.348 us/pt pol 0.432 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 2 low: unpol 0.330 us/pt pol 0.420 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC3 round 2 all: unpol 0.349 us/pt pol 0.432 us/pt; exc identical 100000/100000; vrho identical 100000/100000 max rel 0.0e0; vsigma identical 100000/100000 max rel 0.0e0
+SCRATCHXC4 full evaluate 0.800 s
+SCRATCHXC4 ae rep 0: np 252774: X unpol 0.124 us/pt, C unpol 1.226 us/pt, C pol-equal 0.447 us/pt; exc/vrho/vsigma identical 252774/252774
+SCRATCHXC4 ae rep 1: np 252774: X unpol 0.125 us/pt, C unpol 1.222 us/pt, C pol-equal 0.439 us/pt; exc/vrho/vsigma identical 252774/252774
+SCRATCHXC4 ae n in 1e-2: 15402 points, C unpol 0.355 us/pt, pol-equal 0.421 us/pt
+SCRATCHXC4 ae n in 1e-1: 11778 points, C unpol 1.825 us/pt, pol-equal 0.424 us/pt
+SCRATCHXC4 ae n in 1e0: 19630 points, C unpol 1.825 us/pt, pol-equal 0.424 us/pt
+SCRATCHXC4 ae n in 1e1: 27180 points, C unpol 0.358 us/pt, pol-equal 0.431 us/pt
+SCRATCHXC4 ae n in 1e2: 39260 points, C unpol 0.358 us/pt, pol-equal 0.434 us/pt
+SCRATCHXC4 ae n in 1e3: 139524 points, C unpol 0.364 us/pt, pol-equal 0.439 us/pt
+SCRATCHXC4 ae: nonpositive 0, max n 1.904e3, max sigma 9.373e10
+SCRATCHXC4 ps rep 0: np 252774: X unpol 0.124 us/pt, C unpol 1.216 us/pt, C pol-equal 0.432 us/pt; exc/vrho/vsigma identical 252774/252774
+SCRATCHXC4 ps rep 1: np 252774: X unpol 0.124 us/pt, C unpol 1.216 us/pt, C pol-equal 0.432 us/pt; exc/vrho/vsigma identical 252774/252774
+SCRATCHXC4 ps n in 1e-2: 15402 points, C unpol 0.354 us/pt, pol-equal 0.421 us/pt
+SCRATCHXC4 ps n in 1e-1: 21442 points, C unpol 1.824 us/pt, pol-equal 0.424 us/pt
+SCRATCHXC4 ps n in 1e0: 215930 points, C unpol 1.833 us/pt, pol-equal 0.432 us/pt
+SCRATCHXC4 ps: nonpositive 0, max n 1.657e0, max sigma 4.399e0
+SCRATCHXC5 n in [1e-2,1e-1) FTZ/DAZ false: C unpol 0.573 us/pt (exc[0] -3.742513074577611e-2)
+SCRATCHXC5 n in [1e-2,1e-1) FTZ/DAZ true: C unpol 0.355 us/pt (exc[0] -3.742513074577611e-2)
+SCRATCHXC5 n in [1e-2,1e-1) FTZ/DAZ false: C unpol 1.309 us/pt (exc[0] -3.742513074577611e-2)
+SCRATCHXC5 n in [1e-1,1e0) FTZ/DAZ false: C unpol 1.309 us/pt (exc[0] -5.2666741444876417e-2)
+SCRATCHXC5 n in [1e-1,1e0) FTZ/DAZ true: C unpol 0.356 us/pt (exc[0] -5.2666741444876417e-2)
+SCRATCHXC5 n in [1e-1,1e0) FTZ/DAZ false: C unpol 1.308 us/pt (exc[0] -5.2666741444876417e-2)
+SCRATCHXC5 n in [1e0,1e1) FTZ/DAZ false: C unpol 1.309 us/pt (exc[0] -6.995488988567965e-2)
+SCRATCHXC5 n in [1e0,1e1) FTZ/DAZ true: C unpol 0.357 us/pt (exc[0] -6.995488988567965e-2)
+SCRATCHXC5 n in [1e0,1e1) FTZ/DAZ false: C unpol 1.309 us/pt (exc[0] -6.995488988567965e-2)
+SCRATCHXC5 n in [1e1,1e2) FTZ/DAZ false: C unpol 1.309 us/pt (exc[0] -8.849485426269305e-2)
+SCRATCHXC5 n in [1e1,1e2) FTZ/DAZ true: C unpol 0.357 us/pt (exc[0] -8.849485426269305e-2)
+SCRATCHXC5 n in [1e1,1e2) FTZ/DAZ false: C unpol 1.316 us/pt (exc[0] -8.849485426269305e-2)
+SCRATCHXC5 edge near n 1.0000e-2 rs 2.8794: 1.308 us/pt
+SCRATCHXC6 rep 0: 4 calls (AE, PS separately) 0.3771 s; 2 batched calls 0.2894 s
+SCRATCHXC6 rep 1: 4 calls (AE, PS separately) 0.2724 s; 2 batched calls 0.2868 s
+SCRATCHXC6 rep 2: 4 calls (AE, PS separately) 0.2779 s; 2 batched calls 0.2845 s

@@ -107,7 +107,11 @@ pub(crate) fn evaluate(
                     .map_err(|e| PawError::Xc(e.to_string()))
             };
             let rx = run(x)?;
-            let rc = run(c)?;
+            let rc = if xc.is_gga() && nspin == 1 && unpolarized_c_through_polarized() {
+                pbe_c_unpolarized_through_polarized(np, &rho_s, &sigma_s)?
+            } else {
+                run(c)?
+            };
             let energy_density = (0..np)
                 .map(|p| {
                     let total: f64 = rho_s[nspin * p..nspin * (p + 1)].iter().sum();
@@ -150,4 +154,39 @@ pub(crate) fn evaluate(
         return Err(PawError::NonFinite);
     }
     Ok(out)
+}
+
+/// PAW-SPEED 4 (switch `PAW_XC_UNPOLARIZED_C`): evaluate the unpolarized PBE
+/// correlation through the library's spin-polarized path with equal
+/// channels (`n_up = n_down = n/2`, `sigma_uu = sigma_ud = sigma_dd =
+/// sigma/4`), mapping the derivatives back by the chain rule
+/// (`v_rho = (v_up + v_down)/2`, `v_sigma = (v_uu + v_ud + v_dd)/4`). The
+/// library's unpolarized dual-number path runs into subnormal intermediates
+/// for a wide range of one-centre densities (measured 3.7x slower than with
+/// flush-to-zero, and than the polarized path); the polarized path does not.
+fn unpolarized_c_through_polarized() -> bool {
+    use dft_numerics::switches::{Id, choice};
+    choice(Id::PAW_XC_UNPOLARIZED_C) == "polarized"
+}
+
+fn pbe_c_unpolarized_through_polarized(
+    np: usize,
+    rho: &[f64],
+    sigma: &[f64],
+) -> Result<xcx::XcResult, PawError> {
+    let rho2: Vec<f64> = rho.iter().flat_map(|&n| [0.5 * n, 0.5 * n]).collect();
+    let sigma3: Vec<f64> = sigma
+        .iter()
+        .flat_map(|&s| [0.25 * s, 0.25 * s, 0.25 * s])
+        .collect();
+    let mut r = Functional::new(FunctionalId::GgaCPbe, Spin::Polarized)
+        .and_then(|f| f.eval(np, &XcInput::gga(&rho2, &sigma3)))
+        .map_err(|e| PawError::Xc(e.to_string()))?;
+    r.vrho = (0..np)
+        .map(|p| 0.5 * (r.vrho[2 * p] + r.vrho[2 * p + 1]))
+        .collect();
+    r.vsigma = (0..np)
+        .map(|p| 0.25 * (r.vsigma[3 * p] + r.vsigma[3 * p + 1] + r.vsigma[3 * p + 2]))
+        .collect();
+    Ok(r)
 }

@@ -131,7 +131,7 @@ Future macOS source tar transfers should set `COPYFILE_DISABLE=1` or use
 
 ## Reproduction
 
-Extract `raw-grids.tar.gz` in this directory, then run:
+Extract `raw-grids.tar.gz` and `raw-qm-results.tar.gz` in this directory, then run:
 
 ```sh
 python3 -I compare-collective.py final5-gamma

@@ -402,6 +402,7 @@ impl<'a> Problem<'a> {
         let rx = self.xc_output.energy_ha - self.xc_input.energy_ha - linear_x;
         let audit = EnergyAudit {
             xc_floor: None,
+            paw: None,
             hubbard: None,
             solvation: None,
             embedding: None,

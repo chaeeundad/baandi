@@ -629,7 +629,10 @@ pub fn run_mcp(args: &McpArgs) -> Result<u8, String> {
 /// Optional deterministic handoff synchronization barrier used only when `BAANDI_TEST_HANDOFF_DIR`
 /// is set by integration tests. Zero-overhead no-op in production runs.
 fn test_handoff_barrier(job_id: &str, stage: &str) {
-    let Ok(dir) = std::env::var("BAANDI_TEST_HANDOFF_DIR") else {
+    let Some(dir) = dft_numerics::switches::os(dft_numerics::switches::Id::TEST_HANDOFF_DIR)
+        .and_then(|d| d.to_str())
+        .map(str::to_owned)
+    else {
         return;
     };
     if dir.trim().is_empty() {
@@ -870,7 +873,7 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
 }
 
 fn maybe_notify_user(job_id: &str, name: &str, status: &str) {
-    if std::env::var_os("BAANDI_NO_NOTIFY").is_some() {
+    if dft_numerics::switches::present(dft_numerics::switches::Id::NO_NOTIFY) {
         return;
     }
     let msg = format!("BAANDI {job_id} ({name}) finished: {status}");

@@ -1,0 +1,52 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling bitflags v2.13.2
+   Compiling raw-cpuid v11.6.0
+   Compiling serde_json v1.0.154
+   Compiling hashbrown v0.17.1
+   Compiling anstream v1.0.0
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-mpi)
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-units)
+   Compiling rayon v1.12.0
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling pulp v0.22.3
+   Compiling indexmap v2.14.2
+   Compiling env_logger v0.11.11
+   Compiling dft-geometry v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-geometry)
+   Compiling validify v2.0.0
+   Compiling gemm-common v0.19.0
+   Compiling spindle v0.2.6
+   Compiling qd v0.8.0
+   Compiling dft-basis v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-basis)
+   Compiling upf v0.1.1
+   Compiling gemm-c32 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling gemm-c64 v0.19.0
+   Compiling gemm-f32 v0.19.0
+   Compiling faer-traits v0.24.0
+   Compiling private-gemm-x86 v0.1.22
+   Compiling dft-upf v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-upf)
+   Compiling gemm v0.19.0
+   Compiling faer v0.24.4
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-numerics)
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 3m 44s
+     Running tests/response_crpa.rs (/home/work/test/baandi-review-20261203/pr69/target-candidate/release/deps/response_crpa-baa69c27e13fec91)
+
+running 7 tests
+test isolated_manifold_schemes_limits_and_order ... ok
+test metal_fixture_guard_and_band_check ... ok
+test degenerate_window_cut_rejected_and_rank_counts_agree ... ok
+test entangled_window_grid_and_rank_counts ... ok
+test degenerate_group_occupations_pass_the_guard ... ok
+test projected_crpa_recomputes_changed_density_and_preserves_unchanged_bits ... ok
+test transition_classification_is_rank_count_independent ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.55s
+

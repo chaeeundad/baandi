@@ -104,5 +104,34 @@
     "test_executable_sha256": "200f4055ada4ac9ec6e612309c67502e95ec2de45c5ebedf639819b3b77842fa",
     "baandi_sha256": "7b24cf0ec57d3c1bad8333954eb8e583381d9784cb8089acbbd77d4b8ed33b54",
     "scope": "Resolves the isolated process-inspection failure; original aggregate gate exit 1 remains historical and is not rewritten as a fresh full pass."
+  },
+  "post_measurement_integration": {
+    "main": "841b22aa",
+    "candidate": "f1ecfdb7f23ca9f8d8d022902c0c85edb305750e",
+    "status": "complete: response 7 passed, private API doctest 1 passed, CLI MPI release check passed on H200",
+    "conflicts": "Only attempts-ledger.md and backlog.md concurrent additions; both sections retained.",
+    "source_archive_sha256": "367931889558f90bc3e02dadda2977c271fce2de29b399e31e9d6b32fc8fe28c",
+    "scope": "The four cRPA implementation/test source hashes are unchanged. H200 performance observations remain tied to measured candidate 482943be; no retiming or fresh full-suite pass claimed.",
+    "checks": [
+      {
+        "command": "cargo test --release -p dft-engine --test response_crpa",
+        "exit_code": 0,
+        "passed": 7,
+        "log": "h200/integration-logs-attempt2/response.log"
+      },
+      {
+        "command": "cargo test --release -p dft-engine --doc crpa_projected",
+        "exit_code": 0,
+        "passed": 1,
+        "log": "h200/integration-logs-attempt2/doc.log"
+      },
+      {
+        "command": "cargo check --release -p dft-cli --features mpi",
+        "exit_code": 0,
+        "passed": null,
+        "log": "h200/integration-logs-attempt2/cli.log"
+      }
+    ],
+    "initial_attempt": "Engine tests were initially invoked with unsupported engine feature mpi and exited 101 before compilation. Corrected commands passed; original logs preserved in h200/integration-logs."
   }
 }

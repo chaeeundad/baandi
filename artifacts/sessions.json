@@ -5503,8 +5503,8 @@
     "ticket": "tickets/C3-CRPA-REUSE.md",
     "report": "tests/reference/response/crpa/review-2026-12-03/report.json",
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": "2026-12-03T06:44:54.796043Z",
+    "ended_at": "2026-12-03T06:56:47.154112Z",
     "exit_code": 0,
-    "note": "Scoped H200 MPI follow-up complete: 32/32 launches pass and matched-rank outputs exact. SrVO3 median wall -25.23%/-27.92%; Si no improvement; SrVO3 one-rank RSS +3388 KiB. Original aggregate gate exit 1 retained; isolated sandbox failure recheck passes. See report for scope."
+    "note": "H200 32-run MPI evidence complete; same-rank outputs exact. Post-measurement main integration f1ecfdb7 passes H200 release response 7, doctest 1, CLI MPI check. Performance remains scoped to 482943be; historical aggregate failure preserved."
   }
 ]

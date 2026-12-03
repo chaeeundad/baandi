@@ -1,0 +1,6 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr69/integration/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+error: the package 'dft-engine' does not contain this feature: mpi
+help: packages with the missing feature: dft-mpi, dft-cli

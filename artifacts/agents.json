@@ -18,6 +18,15 @@
     "updated": "2026-11-02"
   },
   {
+    "id": "A345",
+    "agent": "Codex",
+    "role": "Codex implementer",
+    "state": "done",
+    "task": "PW-GAMMA-RSS-142: 순수 PW Γ 계산의 메모리 피크 원인 조사",
+    "ref": "pid not recorded, session no sessi, codex/pw-gamma-rss-142",
+    "updated": "2026-12-03"
+  },
+  {
     "id": "A3",
     "agent": "Codex",
     "role": "implementer (wrapper smoke test)",
@@ -3080,10 +3089,10 @@
   {
     "id": "A351",
     "agent": "Codex",
-    "role": "Codex implementer",
-    "state": "done",
+    "role": "Codex integration verification",
+    "state": "active",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "PR #170: collective NC QM validated; broader qualification remains",
+    "ref": "PR #170: latest-main af57bc7e integration verification",
     "updated": "2026-12-03"
   }
 ]

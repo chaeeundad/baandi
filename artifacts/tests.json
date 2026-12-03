@@ -448,6 +448,22 @@
     "date": "2026-12-02"
   },
   {
+    "id": "PW-GAMMA-RSS-142",
+    "check": "Original Case C memory attribution, P4-MEM and HX-only identity",
+    "phase": "PW-GAMMA-RSS-142",
+    "result": "pass",
+    "detail": "Author: Codex. dev08 CPU36 1 rank/thread: peak RSS KiB default 5613376, existing trim 5175760, HX-only 5458820; exact E/forces/eigenvalues/density SHA/verification. QE pilot caps pass. H200 scripts/check.sh full exit 0: 1401 passed, 0 failed, 255 ignored. Raw evidence: tests/reference/pw-gamma-rss-142/report.json. One-run screen, no combined arm or default change. PR #153, implementation 44b7f160; not merged.",
+    "date": "2026-12-02"
+  },
+  {
+    "id": "T-PW-GAMMA-RSS-142-MAIN-20261203",
+    "phase": "PW-GAMMA-RSS-142",
+    "check": "Latest-main integration with main-only CI reproduction",
+    "result": "fail",
+    "detail": "H200 full gate exit 1: 1445 passed, 2 failed, 256 ignored. Environment rule fails identically on main and candidate. Runtime socket-path recheck passes with short scratch. Build/fmt/clippy/production pass; no green full-gate claim. Evidence: tests/reference/pw-gamma-rss-142/integration-2026-12-03/report.json",
+    "date": "2026-12-03"
+  },
+  {
     "id": "T44",
     "check": "CES QM MPI foundation: H200 scoped communicator, CES regressions and real MPI root control",
     "phase": "CES-QM-MPI",

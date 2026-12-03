@@ -324,7 +324,7 @@
             "default_rule": "absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry",
             "doc": "docs/cli.md#k-point-sampling-p7a2",
             "meaning": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
-            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path",
+            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no stress/relax/bands/dos/nscf/response/checkpoints (forces available for NC), complex k path",
             "origin": "serde",
             "path": "basis.ecutrho_ry",
             "required": false,
@@ -3623,16 +3623,16 @@
           }
         },
         "nc_xc_unpolarized_c": {
-          "description": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+          "description": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
           "type": [
             "string",
             "boolean",
             "number"
           ],
           "x-baandi": {
-            "default": "direct",
+            "default": "polarized",
             "doc": "docs/performance/run-config.md",
-            "meaning": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+            "meaning": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
             "origin": "switch",
             "path": "performance.nc_xc_unpolarized_c",
             "required": false,

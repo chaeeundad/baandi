@@ -84,6 +84,7 @@ mod tests;
 pub mod ces;
 pub mod embedding;
 pub mod mixed_basis;
+pub mod mixed_basis_distributed;
 pub mod occupations;
 pub mod pbe_pw92;
 pub mod solvation;

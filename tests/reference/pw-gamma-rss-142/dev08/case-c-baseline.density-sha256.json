@@ -1,0 +1,7 @@
+{
+  "author": "Codex",
+  "file": "density.bin",
+  "sha256": "ecdcfb77879490fdc10d8a5396a4093a2065f08d51e82d362d5ff39278a72867",
+  "command": "sha256sum results/case-c-baseline/density.bin",
+  "exit_code": 0
+}

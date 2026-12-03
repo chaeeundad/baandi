@@ -1,0 +1,6 @@
+# Author: Codex. Preserve byte-exact program output, including QE trailing spaces.
+*.stdout -whitespace linguist-generated=true
+original-case-c/pw.out -whitespace linguist-generated=true
+*.rss.json linguist-generated=true
+*.results.json linguist-generated=true
+original-case-c/results.json linguist-generated=true

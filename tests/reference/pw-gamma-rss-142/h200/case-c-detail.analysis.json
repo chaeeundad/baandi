@@ -1,0 +1,170 @@
+{
+  "author": "Codex",
+  "scope": "original Case C; diagnostic binary only",
+  "phase_peaks": {
+    "startup/none": {
+      "elapsed_s": 0.4019099222496152,
+      "VmSize": 467968,
+      "VmHWM": 207664,
+      "VmRSS": 207664,
+      "RssAnon": 190604,
+      "RssFile": 17060,
+      "Threads": 1
+    },
+    "initialization/none": {
+      "elapsed_s": 97.7847559908405,
+      "VmSize": 4611712,
+      "VmHWM": 2879324,
+      "VmRSS": 2879324,
+      "RssAnon": 2855800,
+      "RssFile": 23524,
+      "Threads": 1
+    },
+    "scf_davidson/map_fields": {
+      "elapsed_s": 192.54676993284374,
+      "VmSize": 6105796,
+      "VmHWM": 5158976,
+      "VmRSS": 4399320,
+      "RssAnon": 4374836,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "scf_davidson/map_davidson": {
+      "elapsed_s": 184.82623334601521,
+      "VmSize": 6247420,
+      "VmHWM": 5158976,
+      "VmRSS": 4537224,
+      "RssAnon": 4512740,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "scf_davidson/map_density": {
+      "elapsed_s": 185.62865461874753,
+      "VmSize": 6449836,
+      "VmHWM": 5158976,
+      "VmRSS": 4739512,
+      "RssAnon": 4715028,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "scf_davidson/map_return": {
+      "elapsed_s": 179.8126443484798,
+      "VmSize": 6867032,
+      "VmHWM": 5160428,
+      "VmRSS": 5160428,
+      "RssAnon": 5135944,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "scf_davidson/map_kept_prepare": {
+      "elapsed_s": 118.34222348593175,
+      "VmSize": 6142204,
+      "VmHWM": 5064384,
+      "VmRSS": 4436504,
+      "RssAnon": 4412020,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "scf_davidson/map_audit": {
+      "elapsed_s": 122.65321550797671,
+      "VmSize": 6417436,
+      "VmHWM": 5064384,
+      "VmRSS": 4710832,
+      "RssAnon": 4686348,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_fields": {
+      "elapsed_s": 263.3361729318276,
+      "VmSize": 6334144,
+      "VmHWM": 5158976,
+      "VmRSS": 4590812,
+      "RssAnon": 4566328,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_kept_prepare": {
+      "elapsed_s": 264.338762097992,
+      "VmSize": 6536560,
+      "VmHWM": 5158976,
+      "VmRSS": 4797920,
+      "RssAnon": 4773436,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_davidson": {
+      "elapsed_s": 267.2470362074673,
+      "VmSize": 6682268,
+      "VmHWM": 5158976,
+      "VmRSS": 4945516,
+      "RssAnon": 4921032,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_density": {
+      "elapsed_s": 268.2496794909239,
+      "VmSize": 6714608,
+      "VmHWM": 5158976,
+      "VmRSS": 4977856,
+      "RssAnon": 4953372,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_audit": {
+      "elapsed_s": 274.6663490338251,
+      "VmSize": 7330216,
+      "VmHWM": 5593696,
+      "VmRSS": 5593696,
+      "RssAnon": 5569212,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "verification/map_return": {
+      "elapsed_s": 275.4685982214287,
+      "VmSize": 6840200,
+      "VmHWM": 5591536,
+      "VmRSS": 5103680,
+      "RssAnon": 5079196,
+      "RssFile": 24484,
+      "Threads": 1
+    },
+    "output_preparation/none": {
+      "elapsed_s": 275.9697198998183,
+      "VmSize": 4014212,
+      "VmHWM": 5591536,
+      "VmRSS": 2373888,
+      "RssAnon": 2348572,
+      "RssFile": 25316,
+      "Threads": 1
+    },
+    "forces/none": {
+      "elapsed_s": 303.54069972317666,
+      "VmSize": 4014212,
+      "VmHWM": 5591536,
+      "VmRSS": 2627296,
+      "RssAnon": 2601468,
+      "RssFile": 25828,
+      "Threads": 1
+    },
+    "output/none": {
+      "elapsed_s": 307.6520749712363,
+      "VmSize": 4014212,
+      "VmHWM": 5591536,
+      "VmRSS": 2627360,
+      "RssAnon": 2601468,
+      "RssFile": 25892,
+      "Threads": 1
+    }
+  },
+  "buffer_records": [
+    "RSS142_BUFFER fft_growth block=776700 np=19 ranks=1 direct=false sticks_bytes=12427200 middle_bytes=181760 slab_bytes=368640 target_batch_bytes=472233600",
+    "RSS142_BUFFER gemm_tiles long=238033 short=188 tiles=930 tile_bytes=262959360 packing_bytes=282752",
+    "RSS142_BUFFER gemm_tiles long=238033 short=63 tiles=930 tile_bytes=29529360 packing_bytes=32256",
+    "RSS142_BUFFER gemm_tiles long=238033 short=74 tiles=930 tile_bytes=40741440 packing_bytes=44992",
+    "RSS142_BUFFER hamiltonian rows=238033 bands=37 projector_columns=188 hbuf_bytes=72362032 projector_bytes=358001632 image_bytes=70457768 projection_reduction_bytes=111296 mirror_bytes=0"
+  ],
+  "limitations": [
+    "Sampled maxima, not complete live allocator census.",
+    "Arrays may share or reuse ownership; do not add independent maxima."
+  ]
+}

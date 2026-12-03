@@ -398,7 +398,7 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         density += densities[1];
     }
     let volume = state.cell.volume_bohr3();
-    let density_basis = state.options.basis(state.cell, [0.; 3], 4.0)?;
+    let density_basis = state.options.density_sphere(state.cell)?;
     let dims: [usize; 3] = density
         .shape()
         .try_into()
@@ -1178,13 +1178,10 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
         let message = require_complete(&ledger).expect_err("USPP rows are unavailable");
         return Err(ScfError::Numerical(message));
     }
-    // USPP-S2a: the force and stress kernels assume one density grid; a dual
-    // (smooth/dense) grid run fails closed until its derivatives exist.
-    if state.options.dual_grid_active() {
-        return Err(ScfError::InvalidInput(
-            "forces and stress are not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
-        ));
-    }
+    // Dual-grid NC forces use the dense density sphere (`density_sphere`) for
+    // local/core terms and the smooth wavefunction sphere for nonlocal terms;
+    // USPP/PAW forces stay gated above (`uspp::active`), and dual-grid stress
+    // stays gated in `stress::preconditions`.
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

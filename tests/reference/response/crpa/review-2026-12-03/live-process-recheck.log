@@ -1,0 +1,6 @@
+
+running 1 test
+test single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 97 filtered out; finished in 4.08s
+

@@ -1,0 +1,1538 @@
+[
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 0,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-0-baseline/output"
+    ],
+    "elapsed_seconds": 14.58034909516573,
+    "exit_code": 0,
+    "load_before": [
+      48.7548828125,
+      36.79833984375,
+      28.2392578125
+    ],
+    "load_after": [
+      47.9833984375,
+      37.21630859375,
+      28.51416015625
+    ],
+    "rank_metrics": {
+      "rank-0.time": "666900 14.234778482 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 1,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-1-baseline/output"
+    ],
+    "elapsed_seconds": 12.913297694176435,
+    "exit_code": 0,
+    "load_before": [
+      47.9833984375,
+      37.21630859375,
+      28.51416015625
+    ],
+    "load_after": [
+      47.03271484375,
+      37.533203125,
+      28.7578125
+    ],
+    "rank_metrics": {
+      "rank-0.time": "667392 12.573279569 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 2,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-2-baseline/output"
+    ],
+    "elapsed_seconds": 13.761570437811315,
+    "exit_code": 0,
+    "load_before": [
+      47.03271484375,
+      37.533203125,
+      28.7578125
+    ],
+    "load_after": [
+      52.49560546875,
+      39.2060546875,
+      29.44580078125
+    ],
+    "rank_metrics": {
+      "rank-0.time": "666748 13.404122138 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 3,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-3-candidate/output"
+    ],
+    "elapsed_seconds": 13.673451977781951,
+    "exit_code": 0,
+    "load_before": [
+      52.49560546875,
+      39.2060546875,
+      29.44580078125
+    ],
+    "load_after": [
+      58.4765625,
+      40.927734375,
+      30.111328125
+    ],
+    "rank_metrics": {
+      "rank-0.time": "667020 13.293829040 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 4,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-4-baseline/output"
+    ],
+    "elapsed_seconds": 13.716969484463334,
+    "exit_code": 0,
+    "load_before": [
+      58.4765625,
+      40.927734375,
+      30.111328125
+    ],
+    "load_after": [
+      60.328125,
+      42.17822265625,
+      30.69287109375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "668544 13.374081948 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 5,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-5-candidate/output"
+    ],
+    "elapsed_seconds": 14.127665596082807,
+    "exit_code": 0,
+    "load_before": [
+      60.328125,
+      42.17822265625,
+      30.69287109375
+    ],
+    "load_after": [
+      63.93603515625,
+      43.8935546875,
+      31.4404296875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "667052 13.653277495 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 6,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-6-baseline/output"
+    ],
+    "elapsed_seconds": 13.177633930929005,
+    "exit_code": 0,
+    "load_before": [
+      63.93603515625,
+      43.8935546875,
+      31.4404296875
+    ],
+    "load_after": [
+      61.951171875,
+      44.451171875,
+      31.82421875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "668484 12.827494031 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 7,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np1-7-candidate/output"
+    ],
+    "elapsed_seconds": 14.226018954999745,
+    "exit_code": 0,
+    "load_before": [
+      61.951171875,
+      44.451171875,
+      31.82421875
+    ],
+    "load_after": [
+      62.3046875,
+      45.123046875,
+      32.17919921875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "667212 13.697551776 0"
+    },
+    "output_sha256": {
+      "crpa.json": "e6b25dcc15a5acba91c0891c98662eb14c2e25902635c623ac6291f0d2a7f020",
+      "crpa_U.csv": "5aeb684ab7a6c264befea4455347eab8500fc26d5d6416f500466806d456046e",
+      "crpa_V.csv": "1b6be470c6e87e1354ec8bcfaeabf975e03570881f05f8c690e2dc33d1789a41",
+      "crpa_kanamori.csv": "5a94f5807b48780433cd9bc7881b807135795582ff88d38b8c73f51d50f4d656",
+      "crpa_U_iw.csv": "f9176c6b1e531cc04952fbb82e98a0197dcb6cf29caf602137d4e99f854f5c14"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 0,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-0-baseline/output"
+    ],
+    "elapsed_seconds": 13.286315855570138,
+    "exit_code": 0,
+    "load_before": [
+      64.76318359375,
+      45.91796875,
+      32.50634765625
+    ],
+    "load_after": [
+      67.640625,
+      47.12939453125,
+      33.04296875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1238548 12.777356723 0",
+      "rank-1.time": "1233824 12.784475892 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 1,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-1-baseline/output"
+    ],
+    "elapsed_seconds": 13.335833765566349,
+    "exit_code": 0,
+    "load_before": [
+      67.640625,
+      47.12939453125,
+      33.04296875
+    ],
+    "load_after": [
+      66.9453125,
+      47.97412109375,
+      33.54541015625
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1232984 12.924876668 0",
+      "rank-0.time": "1237640 12.959903426 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 2,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-2-baseline/output"
+    ],
+    "elapsed_seconds": 13.7274103872478,
+    "exit_code": 0,
+    "load_before": [
+      66.9453125,
+      47.97412109375,
+      33.54541015625
+    ],
+    "load_after": [
+      67.24072265625,
+      48.99755859375,
+      34.1142578125
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1238044 12.585636031 0",
+      "rank-1.time": "1235320 12.568729000 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 3,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-3-candidate/output"
+    ],
+    "elapsed_seconds": 14.067879380658269,
+    "exit_code": 0,
+    "load_before": [
+      67.24072265625,
+      48.99755859375,
+      34.1142578125
+    ],
+    "load_after": [
+      64.95361328125,
+      49.3896484375,
+      34.48193359375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1237032 13.616822795 0",
+      "rank-1.time": "1233504 13.616348071 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 4,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-4-baseline/output"
+    ],
+    "elapsed_seconds": 13.175025562755764,
+    "exit_code": 0,
+    "load_before": [
+      64.95361328125,
+      49.3896484375,
+      34.48193359375
+    ],
+    "load_after": [
+      67.19677734375,
+      50.39501953125,
+      34.9697265625
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1239252 12.715561640 0",
+      "rank-1.time": "1235760 12.733132521 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 5,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-5-candidate/output"
+    ],
+    "elapsed_seconds": 13.541442145593464,
+    "exit_code": 0,
+    "load_before": [
+      67.19677734375,
+      50.39501953125,
+      34.9697265625
+    ],
+    "load_after": [
+      65.15673828125,
+      50.76806640625,
+      35.33984375
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1233348 13.089611812 0",
+      "rank-0.time": "1236968 13.114761238 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 6,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-6-baseline/output"
+    ],
+    "elapsed_seconds": 13.19251948222518,
+    "exit_code": 0,
+    "load_before": [
+      65.15673828125,
+      50.76806640625,
+      35.33984375
+    ],
+    "load_after": [
+      61.84033203125,
+      50.71923828125,
+      35.57080078125
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1233732 12.683576536 0",
+      "rank-0.time": "1237816 12.710788762 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "si",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 7,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/si-np2-7-candidate/output"
+    ],
+    "elapsed_seconds": 13.422958930023015,
+    "exit_code": 0,
+    "load_before": [
+      61.84033203125,
+      50.71923828125,
+      35.57080078125
+    ],
+    "load_after": [
+      60.5546875,
+      50.81103515625,
+      35.76318359375
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1232276 13.054594189 0",
+      "rank-0.time": "1237712 13.067512132 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9a6611ba0ffa1c3c14aa18ca76405fc9577a5d3c6d3313cee2f37b59b7931793",
+      "crpa_U.csv": "f37fcd38333e0832806b3d560334e258b36e9a672c697aefbc8e566a77dc1b90",
+      "crpa_V.csv": "48edd598296c5f0201ec14be4709cf5c645dc676958fe3c93d98a6092fc1ff16",
+      "crpa_kanamori.csv": "2f7c3e877ecf26a7a793cfd20ae269ab6fe2d9e1aec7fb4f0e19455c04c769fa",
+      "crpa_U_iw.csv": "10951b045ba2227374403c837c51f87f9465d0d6e8cafb58e59c868856899506"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 0,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-0-baseline/output"
+    ],
+    "elapsed_seconds": 238.29811168741435,
+    "exit_code": 0,
+    "load_before": [
+      60.5546875,
+      50.81103515625,
+      35.76318359375
+    ],
+    "load_after": [
+      57.5810546875,
+      56.69677734375,
+      41.75927734375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1475388 237.878004774 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 1,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-1-baseline/output"
+    ],
+    "elapsed_seconds": 236.21022409014404,
+    "exit_code": 0,
+    "load_before": [
+      57.5810546875,
+      56.69677734375,
+      41.75927734375
+    ],
+    "load_after": [
+      70.5048828125,
+      65.0419921875,
+      48.54296875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1469844 235.720355798 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 2,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-2-baseline/output"
+    ],
+    "elapsed_seconds": 239.15341020189226,
+    "exit_code": 0,
+    "load_before": [
+      70.5048828125,
+      65.0419921875,
+      48.54296875
+    ],
+    "load_after": [
+      59.345703125,
+      66.5009765625,
+      53.1376953125
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1470848 238.682552158 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 3,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-3-candidate/output"
+    ],
+    "elapsed_seconds": 177.4813330862671,
+    "exit_code": 0,
+    "load_before": [
+      59.345703125,
+      66.5009765625,
+      53.1376953125
+    ],
+    "load_after": [
+      30.02978515625,
+      50.8212890625,
+      49.4951171875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1478384 177.115490765 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 4,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-4-baseline/output"
+    ],
+    "elapsed_seconds": 235.11893268860877,
+    "exit_code": 0,
+    "load_before": [
+      30.02978515625,
+      50.8212890625,
+      49.4951171875
+    ],
+    "load_after": [
+      25.18994140625,
+      35.51611328125,
+      43.416015625
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1474756 234.780524087 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 5,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-5-candidate/output"
+    ],
+    "elapsed_seconds": 175.8282566741109,
+    "exit_code": 0,
+    "load_before": [
+      25.18994140625,
+      35.51611328125,
+      43.416015625
+    ],
+    "load_after": [
+      30.6298828125,
+      34.06689453125,
+      41.5322265625
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1469372 175.387675347 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 6,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-6-baseline/output"
+    ],
+    "elapsed_seconds": 235.17184788361192,
+    "exit_code": 0,
+    "load_before": [
+      30.6298828125,
+      34.06689453125,
+      41.5322265625
+    ],
+    "load_after": [
+      20.79443359375,
+      29.31591796875,
+      38.15576171875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1469560 234.725736327 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 1,
+    "arm": "candidate",
+    "index": 7,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np1-7-candidate/output"
+    ],
+    "elapsed_seconds": 175.52923500258476,
+    "exit_code": 0,
+    "load_before": [
+      20.79443359375,
+      29.31591796875,
+      38.15576171875
+    ],
+    "load_after": [
+      21.94140625,
+      26.6494140625,
+      35.638671875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1474236 175.196573301 0"
+    },
+    "output_sha256": {
+      "crpa.json": "8346bf2b46113491c965cd7a31a1c8977f108c9029a5b65c410b118c8377a2d4",
+      "crpa_U.csv": "d7f9f8e12044c2966cf09e723e44cea433bfb9b68482e440ee1e5f6b7d58be1f",
+      "crpa_V.csv": "12d8ce896c636134a7e0817f8258fbaaa0dbb6f1f92c8cb5f2878bd9a3314fa9",
+      "crpa_kanamori.csv": "ccf6f785f7a9eceb30bd1b4d877634bb906dbe2108814b28dd5445da4de27153"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 0,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-0-baseline/output"
+    ],
+    "elapsed_seconds": 224.39887028560042,
+    "exit_code": 0,
+    "load_before": [
+      21.94140625,
+      26.6494140625,
+      35.638671875
+    ],
+    "load_after": [
+      32.74462890625,
+      29.57861328125,
+      34.7919921875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1807516 224.058903947 0",
+      "rank-1.time": "1793000 224.072718610 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 1,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-1-baseline/output"
+    ],
+    "elapsed_seconds": 222.76110337488353,
+    "exit_code": 0,
+    "load_before": [
+      32.74462890625,
+      29.57861328125,
+      34.7919921875
+    ],
+    "load_after": [
+      50.92236328125,
+      38.72314453125,
+      37.1708984375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1798992 222.366027081 0",
+      "rank-1.time": "1789752 222.358943279 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 2,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-2-baseline/output"
+    ],
+    "elapsed_seconds": 220.97161390911788,
+    "exit_code": 0,
+    "load_before": [
+      50.92236328125,
+      38.72314453125,
+      37.1708984375
+    ],
+    "load_after": [
+      66.3916015625,
+      52.42138671875,
+      42.88232421875
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1806064 220.524891617 0",
+      "rank-0.time": "1806304 220.530456966 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 3,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-3-candidate/output"
+    ],
+    "elapsed_seconds": 157.79183534439653,
+    "exit_code": 0,
+    "load_before": [
+      66.3916015625,
+      52.42138671875,
+      42.88232421875
+    ],
+    "load_after": [
+      63.625,
+      56.40576171875,
+      45.88330078125
+    ],
+    "rank_metrics": {
+      "rank-1.time": "1783236 157.298345310 0",
+      "rank-0.time": "1795336 157.268226587 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 4,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-4-baseline/output"
+    ],
+    "elapsed_seconds": 219.73401953466237,
+    "exit_code": 0,
+    "load_before": [
+      63.625,
+      56.40576171875,
+      45.88330078125
+    ],
+    "load_after": [
+      68.43359375,
+      64.703125,
+      51.59912109375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1793968 219.275044824 0",
+      "rank-1.time": "1793084 219.190226606 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 5,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-5-candidate/output"
+    ],
+    "elapsed_seconds": 158.386694714427,
+    "exit_code": 0,
+    "load_before": [
+      68.43359375,
+      64.703125,
+      51.59912109375
+    ],
+    "load_after": [
+      62.125,
+      65.14111328125,
+      53.94384765625
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1796508 157.801995981 0",
+      "rank-1.time": "1783480 157.803425832 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "baseline",
+    "index": 6,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-6-baseline/output"
+    ],
+    "elapsed_seconds": 219.12435075826943,
+    "exit_code": 0,
+    "load_before": [
+      62.125,
+      65.14111328125,
+      53.94384765625
+    ],
+    "load_after": [
+      21.3583984375,
+      43.033203125,
+      47.46240234375
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1805392 218.662517239 0",
+      "rank-1.time": "1792404 218.664263367 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  },
+  {
+    "case": "srvo3",
+    "ranks": 2,
+    "arm": "candidate",
+    "index": 7,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "2",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-candidate/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/srvo3.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs-attempt2/srvo3-np2-7-candidate/output"
+    ],
+    "elapsed_seconds": 159.0648816144094,
+    "exit_code": 0,
+    "load_before": [
+      21.3583984375,
+      43.033203125,
+      47.46240234375
+    ],
+    "load_after": [
+      29.59619140625,
+      35.9990234375,
+      43.96435546875
+    ],
+    "rank_metrics": {
+      "rank-0.time": "1791244 158.750706256 0",
+      "rank-1.time": "1783448 158.754463347 0"
+    },
+    "output_sha256": {
+      "crpa.json": "9dc11fe0073566c43dbc32d529a3abdf91fb0d816ae05eb6641bda7e57724888",
+      "crpa_U.csv": "9216be9cc4d6b7829ba59730e00d2eda8ecce394423a1980d1d6b06ef394b90b",
+      "crpa_V.csv": "553d4f65c96babda89d345e354b9dfe676dc9327d73e03cb1179f49bd9e11a63",
+      "crpa_kanamori.csv": "5f8a1925a47f3f48b2b8824f50b5d1bebc689898e6fe674adcfbd5bcb15f69dc"
+    },
+    "exact_output_identity": true
+  }
+]

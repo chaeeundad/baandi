@@ -1,0 +1,137 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+  "status": "correctness implementation and scoped H200 real-MPI validation complete",
+  "change": "Retained projection bands are crate-private. crpa_projected runs projection and response over the same borrowed input, density and communicator.",
+  "source_sha256": {
+    "crates/dft-engine/src/response/crpa.rs": "6eb8760641cde0aff134b4a19e9e4c7105d8e9f464a0b145f798d74a4555f337",
+    "crates/dft-engine/src/response/subspace.rs": "45aca9b3382afa77e7f810010138735dce3ebc4ad281c7ef9f742c853190ac75",
+    "crates/dft-engine/tests/response_crpa.rs": "4af9c5ba8188d7a392ef85a0829a3c3ea667d5b5076fbc7c51e65d4c56d544a2",
+    "crates/dft-cli/src/crpa.rs": "4bb5dd553a4263e60208ed6d6c84b9de01a6e94c77cf8e5021affe53703ab246"
+  },
+  "checks": [
+    {
+      "command": "cargo test -p dft-engine --test response_crpa",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "log": "suite.log"
+    },
+    {
+      "command": "cargo test -p dft-engine --doc crpa_projected",
+      "exit_code": 0,
+      "passed": 1,
+      "log": "doc.log"
+    },
+    {
+      "command": "cargo check -p dft-cli",
+      "exit_code": 0,
+      "log": "cli.log"
+    },
+    {
+      "command": "cargo clippy -p dft-engine -p dft-cli --all-targets -- -D warnings",
+      "exit_code": 0,
+      "log": "clippy.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "CARGO_BUILD_JOBS=2 CHECK_TEST_JOBS=2 CHECK_SCCACHE=0 CHECK_NICE=0 bash scripts/check.sh fast dft-engine dft-cli",
+      "exit_code": 1,
+      "binaries": 103,
+      "passed": 757,
+      "failed": 1,
+      "ignored": 181,
+      "passing_gates": [
+        "build",
+        "fmt",
+        "clippy",
+        "production-check",
+        "production-clippy"
+      ],
+      "failure": "single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job",
+      "cause": "Sandbox denies ps; unchanged main pid_alive code misidentifies the live fixture process. Same failure independently reproduced for PR #153. This is not a green integration gate.",
+      "log": "check-engine-cli.log"
+    }
+  ],
+  "regression": "Same-grid zero-net-charge perturbation changes projection eigenvalues; both original and changed densities produce bit-identical V/U versus independent fresh NSCF, for fixed/FD occupations and 1/2 simulated ranks.",
+  "limitations": [
+    "H200 shared-host pure-Rust MPI CPU observations only; no GPU, dev08/MKL adoption or large-mesh extrapolation.",
+    "Si does not demonstrate speed improvement; SrVO3 one-rank median RSS rises 3388 KiB.",
+    "Exact output identity is within matching case/rank groups and covers emitted scientific files, not every internal array.",
+    "No new physical formula or Lean theorem.",
+    "Original aggregate local gate exited 1; same isolated failing test passes outside sandbox, not a fresh full-suite rerun."
+  ],
+  "mpi_reservation": {
+    "owner_authorized": true,
+    "request_url": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029",
+    "status": "dev08 request withdrawn after owner redirected to H200; H200 measurements complete",
+    "candidate": "3fca80bbd49df2da7b2d6cc478ba6c18eadef301"
+  },
+  "h200_followup": {
+    "status": "complete: 32/32 launches passed, all matched-rank outputs exact",
+    "host": "main1",
+    "root": "~/test/baandi-review-20261203/pr69",
+    "baseline": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+    "candidate": "482943bead9a5b14b9909b8081e017b3c059ae26",
+    "features": "mpi (no MKL found in inspected installation)",
+    "authorization": "Owner directed H200 testing on 2026-12-03; replaces dev08 allocation wait",
+    "input_upf_hashes": "All four match the historical record",
+    "scope": "H200 CPU real MPI, no GPU work, no dev08 performance conclusion",
+    "source_archive_sha256": {
+      "baseline": "43dc6ce99f6ba0c1a4c4240035c3b50db143c11de3b2456e1244e9f40d0eb95f",
+      "candidate": "3a4accc099c09b09d1cc5f282171cd64c9ac6767588d199f5a10caea2a7e90c4"
+    },
+    "coordination_update": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368915273",
+    "initial_launch": "First launcher ran before transfer completed and exited because build.sh was absent; preserved remote launch log. Relaunched after successful transfer.",
+    "rss_method": "Linux os.wait4 ru_maxrss (KiB) for each rank child; wall measured with monotonic clock. /usr/bin/time absent, first attempt exit 127 before calculation.",
+    "measurement_file": "h200/evidence/measurements-attempt2.json",
+    "launches": 32,
+    "rank_measurements": 48,
+    "summary": "h200/summary.json",
+    "evidence": "h200/evidence/manifest.json",
+    "report": "h200/README.md"
+  },
+  "live_process_recheck": {
+    "command": "Existing CLI test executable --exact single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job --nocapture; outside sandbox after owner enabled automatic review",
+    "exit_code": 0,
+    "passed": 1,
+    "failed": 0,
+    "log": "live-process-recheck.log",
+    "source_change": false,
+    "test_executable_sha256": "200f4055ada4ac9ec6e612309c67502e95ec2de45c5ebedf639819b3b77842fa",
+    "baandi_sha256": "7b24cf0ec57d3c1bad8333954eb8e583381d9784cb8089acbbd77d4b8ed33b54",
+    "scope": "Resolves the isolated process-inspection failure; original aggregate gate exit 1 remains historical and is not rewritten as a fresh full pass."
+  },
+  "post_measurement_integration": {
+    "main": "841b22aa",
+    "candidate": "f1ecfdb7f23ca9f8d8d022902c0c85edb305750e",
+    "status": "complete: response 7 passed, private API doctest 1 passed, CLI MPI release check passed on H200",
+    "conflicts": "Only attempts-ledger.md and backlog.md concurrent additions; both sections retained.",
+    "source_archive_sha256": "367931889558f90bc3e02dadda2977c271fce2de29b399e31e9d6b32fc8fe28c",
+    "scope": "The four cRPA implementation/test source hashes are unchanged. H200 performance observations remain tied to measured candidate 482943be; no retiming or fresh full-suite pass claimed.",
+    "checks": [
+      {
+        "command": "cargo test --release -p dft-engine --test response_crpa",
+        "exit_code": 0,
+        "passed": 7,
+        "log": "h200/integration-logs-attempt2/response.log"
+      },
+      {
+        "command": "cargo test --release -p dft-engine --doc crpa_projected",
+        "exit_code": 0,
+        "passed": 1,
+        "log": "h200/integration-logs-attempt2/doc.log"
+      },
+      {
+        "command": "cargo check --release -p dft-cli --features mpi",
+        "exit_code": 0,
+        "passed": null,
+        "log": "h200/integration-logs-attempt2/cli.log"
+      }
+    ],
+    "initial_attempt": "Engine tests were initially invoked with unsupported engine feature mpi and exited 101 before compilation. Corrected commands passed; original logs preserved in h200/integration-logs."
+  }
+}

@@ -1,0 +1,49 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.26s
+     Running tests/response_crpa.rs (target/debug/deps/response_crpa-dbe3393563d065e5)
+
+running 7 tests
+bands 1-3: Numerical("subspace: the band window splits a degenerate group at k index 1 ([0.0, 0.0, 0.5]): band 3 (in the window, 0.5313059782 Ha) and band 4 (outside, 0.5313059782 Ha) differ by 1.33e-15 Ha < 1e-6 Ha; the gauge would depend on the eigensolver's arbitrary basis inside the group (results change with the MPI rank count); move the window edge so that every degenerate group lies wholly inside or outside it")
+bands 1-5: Numerical("subspace: the band window splits a degenerate group at k index 1 ([0.0, 0.0, 0.5]): band 5 (in the window, 0.5450674269 Ha) and band 6 (outside, 0.5450674269 Ha) differ by 3.44e-15 Ha < 1e-6 Ha; the gauge would depend on the eigensolver's arbitrary basis inside the group (results change with the MPI rank count); move the window edge so that every degenerate group lies wholly inside or outside it")
+Fermi-Dirac s target: scheme band q0 madelung N_orb 1 bands 12 | V: U 18.093477 U' NaN J NaN UU 18.093477 JJ NaN eV | U(0): U 12.429612 U' NaN J NaN UU 12.429612 JJ NaN eV | kept 3800 removed 28 dropped 0 | Loewner V-U 3.13e-1 | M0 4.4e-15 sym V 3.1e-18/0.0e0 U 6.2e-18/0.0e0 | pivot 1.0042
+isolated s (Fermi-Dirac): scheme weighted q0 madelung N_orb 1 bands 12 | V: U 18.093477 U' NaN J NaN UU 18.093477 JJ NaN eV | U(0): U 12.429612 U' NaN J NaN UU 12.429612 JJ NaN eV | kept 3800 removed 28 dropped 0 | Loewner V-U 3.13e-1 | M0 4.4e-15 sym V 3.1e-18/0.0e0 U 4.5e-18/0.0e0 | pivot 1.0042
+reference kept 3800 removed 28 dropped 0
+entangled sp3 static: scheme weighted q0 madelung N_orb 4 bands 12 | V: U 8.461024 U' 7.982729 J 0.941714 UU 8.102303 JJ 1.061288 eV | U(0): U 8.191045 U' 7.727305 J 0.824702 UU 7.843240 JJ 0.940637 eV | kept 640 removed 0 dropped 0 | Loewner V-U -1.06e-17 | M0 9.1e-15 sym V 4.4e-17/4.4e-17 U 1.5e-16/1.5e-16 | pivot 1.0039
+paired s, whole groups: scheme weighted q0 madelung N_orb 2 bands 12 | V: U 18.032487 U' 6.134782 J 0.003661 UU 12.083635 JJ 5.952514 eV | U(0): U 15.753125 U' 5.485928 J 0.003321 UU 10.619527 JJ 5.136920 eV | kept 1024 removed 0 dropped 0 | Loewner V-U -5.61e-19 | M0 4.2e-15 sym V 5.3e-17/5.3e-17 U 1.6e-16/1.6e-16 | pivot 1.0094
+isolated s (Fermi-Dirac): scheme band q0 madelung N_orb 1 bands 12 | V: U 18.093477 U' NaN J NaN UU 18.093477 JJ NaN eV | U(0): U 12.429612 U' NaN J NaN UU 12.429612 JJ NaN eV | kept 3800 removed 28 dropped 0 | Loewner V-U 3.13e-1 | M0 4.4e-15 sym V 3.1e-18/0.0e0 U 4.5e-18/0.0e0 | pivot 1.0042
+paired s, FD tails split in degenerate pairs: scheme weighted q0 madelung N_orb 2 bands 12 | V: U 18.032487 U' 6.134782 J 0.003661 UU 12.083635 JJ 5.952514 eV | U(0): U 15.744182 U' 5.485220 J 0.003321 UU 10.614701 JJ 5.132802 eV | kept 3040 removed 120 dropped 0 | Loewner V-U 3.45e-18 | M0 4.2e-15 sym V 5.3e-17/5.3e-17 U 3.2e-7/3.2e-7 | pivot 1.0094
+density x (1 + 1e-15 sin): V 1.68e-16, U 1.92e-16
+guard: Numerical("crpa: constrained-gap guard: transition k 0 -> k+q 0 (q index 0), bands 1 -> 2 has weight factor c (f_n - f_m) = 8.895e-1 (guard 1e-12) and D = e_n - e_m = -6.501e-1 Ha (a weighted column needs D <= -gap_floor = -5.0e1 Ha) (an entangled metal: use scheme 'band' only for an isolated target, or wait for the disentangled scheme / metallic response)")
+U(i w): w [0.0, 0.039911822667681285, 0.2329278037354816, 0.7020668460712244, 1.8580192658468528, 5.600249111497402, 32.683391504667036] Ha, UU [0.28823374426989756, 0.28824939950643635, 0.2887311939718707, 0.2912286960666356, 0.2952682606452197, 0.2973775970617005, 0.2977425470104157] Ha, V UU 0.29775414932538996 Ha, Loewner over the grid -1.07e-17
+isolated s (Fermi-Dirac): scheme none q0 madelung N_orb 1 bands 12 | V: U 18.093477 U' NaN J NaN UU 18.093477 JJ NaN eV | U(0): U 12.290503 U' NaN J NaN UU 12.290503 JJ NaN eV | kept 3828 removed 0 dropped 0 | Loewner V-U 3.21e-1 | M0 4.4e-15 sym V 3.1e-18/0.0e0 U 4.1e-18/0.0e0 | pivot 1.0042
+weighted vs band: 0.00e0
+Loewner U_r - U_full: 1.119e-2
+bare heads (madelung, mini-bz, sphere) [0.23563936283538328, 0.2037540470822006, 0.20726439055175824] Ha
+test isolated_manifold_schemes_limits_and_order ... ok
+density x (1 + 1e-14 sin): V 1.01e-15, U 1.34e-15
+split vs unsplit: V 0.00e0, U 2.07e-8
+test metal_fixture_guard_and_band_check ... ok
+np 2: V 0.00e0, U 6.66e-18
+np 2: V 0.00e0, U 6.66e-18
+tolerance 3e-6: limit columns 177 (default 177), U vs default 0.00e0
+np 3: V 4.44e-17, U 1.92e-16
+np 3: V 4.44e-17, U 1.92e-16
+np 3: V 4.44e-17, U 1.92e-16
+tolerance 1e-5: limit columns 177 (default 177), U vs default 0.00e0
+test entangled_window_grid_and_rank_counts ... ok
+np 4: V 0.00e0, U 6.41e-18
+np 4: V 0.00e0, U 6.41e-18
+np 4: V 0.00e0, U 6.41e-18
+np 4: V 0.00e0, U 6.41e-18
+test degenerate_window_cut_rejected_and_rank_counts_agree ... ok
+tolerance 1e-4: limit columns 177 (default 177), U vs default 0.00e0
+tolerance 1e-3: limit columns 177 (default 177), U vs default 0.00e0
+test degenerate_group_occupations_pass_the_guard ... ok
+test projected_crpa_recomputes_changed_density_and_preserves_unchanged_bits ... ok
+test transition_classification_is_rank_count_independent ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.96s
+

@@ -3085,5 +3085,14 @@
     "task": "USPP-S4: USPP-S4",
     "ref": "not started",
     "updated": ""
+  },
+  {
+    "id": "A349",
+    "agent": "Codex",
+    "role": "Codex implementer",
+    "state": "done",
+    "task": "C3-CRPA-REUSE: cRPA 밴드 재사용 API의 입력 일관성 보장",
+    "ref": "pid not recorded, session no sessi, codex/crpa-reuse-nscf",
+    "updated": "2026-12-03"
   }
 ]

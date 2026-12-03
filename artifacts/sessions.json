@@ -5524,5 +5524,23 @@
     "ended_at": "2026-12-03T08:06:19.850506Z",
     "exit_code": 1,
     "note": "Latest-main validation complete: H200 full 1445 passed/2 failed/256 ignored. Main-common launcher env rule reproduced; isolated socket-path failure recheck passes. All other gates pass. No green full gate, no process running."
+  },
+  {
+    "run_id": "C3-CRPA-REUSE#1",
+    "task_id": "C3-CRPA-REUSE",
+    "mode": "review-followup",
+    "role": "Codex implementer",
+    "status": "done",
+    "codex_pid": null,
+    "wrapper_pid": 0,
+    "session_id": null,
+    "branch": "codex/crpa-reuse-nscf",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync",
+    "ticket": "tickets/C3-CRPA-REUSE.md",
+    "report": "tests/reference/response/crpa/review-2026-12-03/report.json",
+    "started_at": "2026-12-03T04:19:50Z",
+    "ended_at": "2026-12-03T06:56:47.154112Z",
+    "exit_code": 0,
+    "note": "H200 32-run MPI evidence complete; same-rank outputs exact. Post-measurement main integration f1ecfdb7 passes H200 release response 7, doctest 1, CLI MPI check. Performance remains scoped to 482943be; historical aggregate failure preserved."
   }
 ]

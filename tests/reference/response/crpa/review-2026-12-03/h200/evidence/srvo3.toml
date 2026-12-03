@@ -1,0 +1,43 @@
+[system]
+name = "SrVO3 cubic a=3.84 A (R4 cRPA t2g)"
+lattice_unit = "angstrom"
+lattice_vectors = [[3.84, 0.0, 0.0], [0.0, 3.84, 0.0], [0.0, 0.0, 3.84]]
+atoms = [{ "species" = "Sr", "fractional" = [0.0, 0.0, 0.0] }, { "species" = "V", "fractional" = [0.5, 0.5, 0.5] }, { "species" = "O", "fractional" = [0.5, 0.5, 0.0] }, { "species" = "O", "fractional" = [0.5, 0.0, 0.5] }, { "species" = "O", "fractional" = [0.0, 0.5, 0.5] }]
+
+[pseudopotentials]
+Sr = "/home/work/test/baandi-review-20261203/pr69/pseudo/Sr.upf"
+V = "/home/work/test/baandi-review-20261203/pr69/pseudo/V.upf"
+O = "/home/work/test/baandi-review-20261203/pr69/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [3, 3, 3]
+
+[xc]
+functional = "pbe"
+
+[scf]
+threads = 1
+max_iterations = 200
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.0025
+
+[subspace]
+method = "atomic-projection"
+species = "V"
+orbitals = ["t2g"]
+k_mesh = [3, 3, 3]
+band_range = [21, 23]
+band_solver = "dense"
+eigen_tolerance_ha = 1e-06
+
+[crpa]
+scheme = "weighted"
+ecut_chi_ha = 4.0
+ecut_bare_ha = "density"
+bands = 60
+frequencies = "static"
+q0 = "madelung"
+band_block = 32

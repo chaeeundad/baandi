@@ -1,0 +1,334 @@
+{
+  "base_commit": "7225f1f331338c65a184259218a75de388485b0a",
+  "host": "macOS-27.0.1-arm64-arm-64bit",
+  "profile": "dev (opt-level=1), one thread; observations only",
+  "load_at_capture": [
+    6.95849609375,
+    20.25,
+    21.17626953125
+  ],
+  "binaries": {
+    "baseline": "8e7edf3e0268ab4076a371767418a6f0c2483b19c243d91f5fa3a29ad06b066c",
+    "candidate": "c5b97f2b24bb58e619b1376d22d808cf2f74635c01d36e3bccdfd7b313817148"
+  },
+  "inputs": {
+    "si": {
+      "pseudopotentials": {
+        "Si": "e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217"
+      },
+      "input": {
+        "system": {
+          "name": "Si sp3 cRPA smoke",
+          "lattice_unit": "angstrom",
+          "lattice_vectors": [
+            [
+              0.0,
+              2.715,
+              2.715
+            ],
+            [
+              2.715,
+              0.0,
+              2.715
+            ],
+            [
+              2.715,
+              2.715,
+              0.0
+            ]
+          ],
+          "atoms": [
+            {
+              "species": "Si",
+              "fractional": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "species": "Si",
+              "fractional": [
+                0.25,
+                0.25,
+                0.25
+              ]
+            }
+          ]
+        },
+        "pseudopotentials": {
+          "Si": "<pseudo>/Si.pz-vbc.UPF"
+        },
+        "basis": {
+          "ecutwfc_ry": 12.0,
+          "kgrid": [
+            2,
+            2,
+            2
+          ]
+        },
+        "xc": {
+          "functional": "lda-pz"
+        },
+        "subspace": {
+          "species": "Si",
+          "orbitals": [
+            "sp3"
+          ],
+          "k_mesh": [
+            3,
+            3,
+            3
+          ],
+          "bands": 24,
+          "band_range": [
+            1,
+            11
+          ]
+        },
+        "crpa": {
+          "scheme": "weighted",
+          "ecut_chi_ha": 3.0,
+          "frequencies": "grid",
+          "frequency_points": 6,
+          "band_block": 8
+        },
+        "scf": {
+          "threads": 1
+        }
+      },
+      "original_input_sha256": "d66ae62e57833ad8efe14103f1f1baa73e3edf7a203fcc3f162ee17420f6ca29"
+    },
+    "srvo3": {
+      "pseudopotentials": {
+        "Sr": "1c3bc7a8bcda41b8d18dd308015102e6c96aedf3c90af7cfad2ef2d3087b70ef",
+        "V": "e1ee37c0003003ae9520ac934ed8d90a488b4b01e5a862c658ecfc1e47e402a2",
+        "O": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+      },
+      "input": {
+        "system": {
+          "name": "SrVO3 cubic a=3.84 A (R4 cRPA t2g)",
+          "lattice_unit": "angstrom",
+          "lattice_vectors": [
+            [
+              3.84,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              3.84,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              3.84
+            ]
+          ],
+          "atoms": [
+            {
+              "species": "Sr",
+              "fractional": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "species": "V",
+              "fractional": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            },
+            {
+              "species": "O",
+              "fractional": [
+                0.5,
+                0.5,
+                0.0
+              ]
+            },
+            {
+              "species": "O",
+              "fractional": [
+                0.5,
+                0.0,
+                0.5
+              ]
+            },
+            {
+              "species": "O",
+              "fractional": [
+                0.0,
+                0.5,
+                0.5
+              ]
+            }
+          ]
+        },
+        "pseudopotentials": {
+          "Sr": "<pseudo>/Sr.upf",
+          "V": "<pseudo>/V.upf",
+          "O": "<pseudo>/O.upf"
+        },
+        "basis": {
+          "ecutwfc_ry": 40.0,
+          "kgrid": [
+            3,
+            3,
+            3
+          ]
+        },
+        "xc": {
+          "functional": "pbe"
+        },
+        "scf": {
+          "threads": 1,
+          "max_iterations": 200
+        },
+        "occupations": {
+          "mode": "fermi_dirac",
+          "smearing_ha": 0.0025
+        },
+        "subspace": {
+          "method": "atomic-projection",
+          "species": "V",
+          "orbitals": [
+            "t2g"
+          ],
+          "k_mesh": [
+            3,
+            3,
+            3
+          ],
+          "band_range": [
+            21,
+            23
+          ],
+          "band_solver": "dense",
+          "eigen_tolerance_ha": 1e-06
+        },
+        "crpa": {
+          "scheme": "weighted",
+          "ecut_chi_ha": 4.0,
+          "ecut_bare_ha": "density",
+          "bands": 60,
+          "frequencies": "static",
+          "q0": "madelung",
+          "band_block": 32
+        }
+      },
+      "original_input_sha256": "f1563e6ac56704ee0a8b9e527a93a5d72518727605aeacc62b9aa743dc0e15f8"
+    }
+  },
+  "candidate_source_sha256": {
+    "crates/dft-engine/src/response/crpa.rs": "8100df72ab6d856f25f9c5b972bf791407647d95de2cf13b1afcc72a85eec1f7",
+    "crates/dft-engine/src/response/subspace.rs": "57a5f27768bc276a4d26c7a625c0d93ce192c5219c913d1da63aa854a2d55219",
+    "crates/dft-cli/src/crpa.rs": "617248549f9c76078da1c50026f8e93e1fe9d45234f0cd41e1e30f897e4b98d4",
+    "crates/dft-engine/tests/response_crpa.rs": "2e9280bf6277bf9d74c2a69d10f276c4bf75d826f7e20a607b86509931a31837"
+  },
+  "runs": [
+    {
+      "case": "si",
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_seconds": 12.562288167
+    },
+    {
+      "case": "si",
+      "variant": "candidate",
+      "exit_code": 0,
+      "wall_seconds": 11.79792175
+    },
+    {
+      "case": "srvo3",
+      "variant": "baseline",
+      "exit_code": 0,
+      "wall_seconds": 255.232517167
+    },
+    {
+      "case": "srvo3",
+      "variant": "candidate",
+      "exit_code": 0,
+      "wall_seconds": 188.707349083
+    }
+  ],
+  "identity": {
+    "si": {
+      "byte_identical": true,
+      "sha256": {
+        "crpa.json": "0082dbe860f03bbb877f3c77920cf1d99d5a2a5e831b90139976df35952bbe45",
+        "crpa_U.csv": "c1f4f6cce14bed78a81c155a288f7540fcbfb7eb926622753e941232ca2031ae",
+        "crpa_U_iw.csv": "70230837a392ae87de3897d7761d9943b5512bd1cd6b34f128819a37e2233e14",
+        "crpa_V.csv": "627590e686395ccd26d47d8bdf6823634c9c1467166bb7c977abead1c12677c8",
+        "crpa_kanamori.csv": "3b49d497972fe2fc178f05cd8276ffa8d9575210561a05cea951a1e0ff506041",
+        "results.json": "0082dbe860f03bbb877f3c77920cf1d99d5a2a5e831b90139976df35952bbe45"
+      },
+      "bare_U_ha": 0.43574957391127,
+      "static_U_ha": 0.22942602695091827,
+      "n_pw_range": [
+        181,
+        194
+      ],
+      "k_points": 27,
+      "max_nscf_residual_ha": 2.2472910323539197e-14
+    },
+    "srvo3": {
+      "byte_identical": true,
+      "sha256": {
+        "crpa.json": "85d7b92cb4e9781a0c56939f46ecf5b5d142ecd5ee873cbd49ef5c71f25c8e34",
+        "crpa_U.csv": "3d25d1ec80b280cd9f83a35b2870a5a7316fc0f13cf5f4bf67a98c5eda3a7720",
+        "crpa_V.csv": "4f9e71f4916f1ea4c8611564b62440b5667602f0ced6c03562928b2e72a8dbe2",
+        "crpa_kanamori.csv": "aa5272f323e4fb2229a0dc40b2ce45e5d5b462bedde44fc837cb7448aacbf91d",
+        "results.json": "85d7b92cb4e9781a0c56939f46ecf5b5d142ecd5ee873cbd49ef5c71f25c8e34"
+      },
+      "bare_U_ha": 0.5606027901770819,
+      "static_U_ha": 0.13695061142361153,
+      "n_pw_range": [
+        1614,
+        1647
+      ],
+      "k_points": 27,
+      "max_nscf_residual_ha": 4.965222436228989e-14
+    }
+  },
+  "scope": "Mac observations only; one paired run per input, dev profile, no timing acceptance or external-reference claim. All output files compared byte for byte.",
+  "command": "cargo build -p dft-cli --bin dft-cli --offline; <baseline|candidate> crpa <same input.toml> --output-dir <variant> --no-progress",
+  "raw_runs": "rust-dft-codex/target/c3-observations",
+  "dev08_gate": {
+    "command": "scripts/check.sh full",
+    "exit_code": 0,
+    "passed": 1229,
+    "failed": 0,
+    "ignored": 249,
+    "binaries": 154,
+    "wall_seconds": 411,
+    "rust": "1.99.1",
+    "root": "/scr/mino/rustdft/codex-c3-7225f1f3-20261130",
+    "log": "logs/final-full.log",
+    "initial_exit_code": 1,
+    "initial_failure": "Four generated AppleDouble metadata files broke two source scanners; removed without changing Rust source."
+  },
+  "merged_main_verification": {
+    "merge_commit": "8b1b503d7b78471919334c5a2c579f6442386e92",
+    "main_commit": "dd4b1b14a69a2db9a464d71d4f6b0b43c0992cf1",
+    "source_archive_sha256": "eb46a3bdaa5ff32fe37a103fccea0456a275f6a68e3b26dd4ef906c3a220ffec",
+    "source_archive": "/scr/mino/rustdft/codex-c3-7225f1f3-20261130/merged-source.tar.gz",
+    "gate_working_source_path": "/scr/mino/rustdft/codex-c4-dd4b1b14-20261130/src",
+    "local_reuse_regression_exit_code": 0,
+    "local_si_smoke_exit_code": 0,
+    "local_si_files_byte_identical": 6,
+    "command": "scripts/check.sh full",
+    "exit_code": 0,
+    "binaries": 155,
+    "passed": 1231,
+    "failed": 0,
+    "ignored": 249,
+    "test_wall_seconds": 560,
+    "wall_seconds": 1096,
+    "log": "/scr/mino/rustdft/codex-c3-7225f1f3-20261130/logs/merged-full.log"
+  }
+}

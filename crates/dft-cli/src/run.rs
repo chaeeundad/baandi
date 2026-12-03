@@ -2495,6 +2495,11 @@ fn execute_mode_inner(
         );
     }
     let ngrid = r.density.len();
+    let actual_fft_grid: [usize; 3] = r
+        .density
+        .shape()
+        .try_into()
+        .unwrap_or_else(|_| prepared.grid.dims());
     let bands = r.occupations.len();
     let npw = prepared.wavefunctions.vectors().len();
     let volume = prepared.cell.volume_bohr3();
@@ -2505,7 +2510,7 @@ fn execute_mode_inner(
         })
     });
     let integral = r.density.iter().sum::<f64>() * volume / ngrid as f64;
-    let density_meta = json!({"schema_version":1,"fft_grid":prepared.grid.dims(),"lattice_columns_bohr":cell,"volume_bohr3":volume,
+    let density_meta = json!({"schema_version":1,"fft_grid":actual_fft_grid,"lattice_columns_bohr":cell,"volume_bohr3":volume,
         "units":"electrons per Bohr^3","ordering":"C: (i*n2+j)*n3+k; k fastest","endianness":"little","dtype":"f64",
         "normalization":{"expected_electrons":electrons,"integral_electrons":integral},"sha256":phase(reference, &mut output_seconds, "density_hash", || launch::timed("density_sha256", || sha256(&density_bytes)))});
     let history: Vec<_> = launch::timed("history_json", || {
@@ -2570,7 +2575,7 @@ fn execute_mode_inner(
         "cell":{"lattice_columns_bohr":cell,"volume_bohr3":volume,"reciprocal_columns_inverse_bohr":prepared.cell.reciprocal_columns_inverse_bohr()},
         "atoms":config.system.atoms.iter().map(|a|json!({"species":a.species,"fractional":a.fractional,"cartesian_bohr":prepared.cell.fractional_to_cartesian_bohr(a.fractional)})).collect::<Vec<_>>(),
         "cutoff":{"ecutwfc_ry":config.basis.ecutwfc_ry,"ecutwfc_ha":opts.cutoff_hartree},
-        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":prepared.grid.dims(),"fft_grid_overridden":prepared.grid.overridden()},
+        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":actual_fft_grid,"fft_grid_overridden":prepared.grid.overridden()},
         "electrons":electrons,"bands":bands,"occupations":r.occupations,"xc":opts.functional.name(),"scf":options_json(&opts),
         "convergence":{"converged":outcome.converged,"iterations":r.history.len(),"last_iteration":last,"history":history,
             "work":{

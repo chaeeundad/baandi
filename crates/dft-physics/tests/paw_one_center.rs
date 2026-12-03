@@ -293,6 +293,245 @@ fn paw_onecentre_collinear_equal_spins_match_unpolarized() {
     }
 }
 
+#[test]
+fn paw_onecentre_energy_only_is_bit_identical_to_the_full_evaluation() {
+    // PAW-SPEED 2: the energy-only path used at rho_out returns the same bits
+    // as the energy fields of the full evaluation, for every functional and
+    // spin layout, at a regular occupancy, at the zero occupancy (screened
+    // points only from the core) and at an indefinite occupancy (negative
+    // pseudo densities, screening active).
+    for (xc, nspin) in [
+        (PawXc::LdaPz, 1),
+        (PawXc::LdaPw, 1),
+        (PawXc::LdaPw, 2),
+        (PawXc::Pbe, 1),
+        (PawXc::Pbe, 2),
+    ] {
+        let oc = PawOneCenter::new(
+            &sphere(&[0, 0, 1, 2], 0.02, 600),
+            xc,
+            AngularGrid::lebedev(LebedevOrder::L194),
+        )
+        .unwrap();
+        let nb = oc.channel_count();
+        let regular: Vec<Vec<f64>> = (0..nspin).map(|s| rho_matrix(nb, s + nspin - 1)).collect();
+        let zero = vec![vec![0.0; nb * nb]; nspin];
+        let indefinite: Vec<Vec<f64>> = (0..nspin)
+            .map(|s| {
+                direction(nb, 0.7 + s as f64)
+                    .iter()
+                    .map(|v| -20.0 * v)
+                    .collect()
+            })
+            .collect();
+        for (label, rho) in [
+            ("regular", regular),
+            ("zero", zero),
+            ("indefinite", indefinite),
+        ] {
+            let full = oc.evaluate(&rho);
+            let energy = oc.evaluate_energy(&rho);
+            match (full, energy) {
+                (Ok(f), Ok(e)) => {
+                    let bits = |v: f64| v.to_bits();
+                    let (hae, hps) = oc.hartree_energies(&rho).unwrap();
+                    assert_eq!(
+                        bits(f.hartree_ae_ha),
+                        bits(hae),
+                        "{xc:?} {label} Hartree AE"
+                    );
+                    assert_eq!(
+                        bits(f.hartree_ps_ha),
+                        bits(hps),
+                        "{xc:?} {label} Hartree PS"
+                    );
+                    for (a, b) in [
+                        (f.hartree_ae_ha, e.hartree_ae_ha),
+                        (f.hartree_ps_ha, e.hartree_ps_ha),
+                        (f.xc_ae_ha, e.xc_ae_ha),
+                        (f.xc_ps_ha, e.xc_ps_ha),
+                        (f.energy_hartree_ha, e.energy_hartree_ha),
+                        (f.energy_xc_ha, e.energy_xc_ha),
+                        (f.total_ha, e.total_ha),
+                    ] {
+                        assert_eq!(bits(a), bits(b), "{xc:?} nspin={nspin} {label}");
+                    }
+                }
+                (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+                (f, e) => panic!(
+                    "{xc:?} nspin={nspin} {label}: full ok={} energy ok={}",
+                    f.is_ok(),
+                    e.is_ok()
+                ),
+            }
+        }
+    }
+}
+
+/// PAW-SPEED 2 acceptance at fixed occupancy on real datasets
+/// (`BAANDI_PAW_UPF=a.UPF:b.UPF`, PSlibrary/PseudoDojo PAW; not committed):
+/// the energy-only evaluation returns the bits of the full evaluation's AE,
+/// PS and difference energies, unpolarized and collinear, at anisotropic
+/// occupancies (unequal m weights and off-diagonal couplings). Release:
+/// `BAANDI_PAW_UPF=... cargo test --release -p dft-physics --test
+/// paw_one_center real_upf_energy_only -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs real PAW UPF files"]
+fn real_upf_energy_only_is_bit_identical() {
+    let Ok(paths) = std::env::var("BAANDI_PAW_UPF") else {
+        panic!("set BAANDI_PAW_UPF");
+    };
+    for path in paths.split(':') {
+        let text = std::fs::read_to_string(path).unwrap();
+        let pp = dft_upf::parse_upf_any_class(&text).unwrap();
+        let s = PawSphere::from_upf(&pp).unwrap();
+        let occ = pp.paw().unwrap().occupations.clone();
+        let mut xcs = vec![PawXc::Pbe, PawXc::LdaPw];
+        if dft_upf::functional_is_lda_pz(pp.functional()) {
+            xcs.push(PawXc::LdaPz);
+        }
+        for xc in xcs {
+            let oc = PawOneCenter::new(&s, xc, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+            let nb = oc.channel_count();
+            let mut rho = vec![0.0; nb * nb];
+            for (i, &(a, l, m)) in oc.channels().iter().enumerate() {
+                rho[i * nb + i] =
+                    occ[a] / (2 * l + 1) as f64 * (1.0 + 0.3 * m as f64 / (l.max(1)) as f64);
+            }
+            let d = direction(nb, 0.37);
+            let aniso: Vec<f64> = rho.iter().zip(&d).map(|(r, d)| r + 0.2 * d).collect();
+            let spins: Vec<Vec<Vec<f64>>> = if xc == PawXc::LdaPz {
+                vec![vec![aniso.clone()]]
+            } else {
+                vec![
+                    vec![aniso.clone()],
+                    vec![
+                        aniso.iter().map(|v| 0.6 * v).collect(),
+                        aniso.iter().map(|v| 0.4 * v).collect(),
+                    ],
+                ]
+            };
+            for r in spins {
+                let f = oc.evaluate(&r).unwrap();
+                let e = oc.evaluate_energy(&r).unwrap();
+                let pairs = [
+                    (f.hartree_ae_ha, e.hartree_ae_ha),
+                    (f.hartree_ps_ha, e.hartree_ps_ha),
+                    (f.xc_ae_ha, e.xc_ae_ha),
+                    (f.xc_ps_ha, e.xc_ps_ha),
+                    (f.energy_hartree_ha, e.energy_hartree_ha),
+                    (f.energy_xc_ha, e.energy_xc_ha),
+                    (f.total_ha, e.total_ha),
+                ];
+                println!(
+                    "PAW-SPEED 2 {path} {xc:?} nspin {}: Delta E = {:.15} Ha, all 7 energies bit-identical: {}",
+                    r.len(),
+                    e.total_ha,
+                    pairs.iter().all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+                for (a, b) in pairs {
+                    assert_eq!(a.to_bits(), b.to_bits(), "{path} {xc:?} nspin {}", r.len());
+                }
+            }
+        }
+    }
+}
+
+/// Full results (energies and every `D` entry) as bits.
+fn result_bits(r: &PawOneCenterResult) -> Vec<u64> {
+    [
+        r.hartree_ae_ha,
+        r.hartree_ps_ha,
+        r.xc_ae_ha,
+        r.xc_ps_ha,
+        r.total_ha,
+    ]
+    .into_iter()
+    .chain(r.d_paw_per_spin.iter().flatten().copied())
+    .map(f64::to_bits)
+    .collect()
+}
+
+/// Evaluate under `PAW_XC_UNPOLARIZED_C=mode`.
+fn with_c_path(oc: &PawOneCenter, rho: &[Vec<f64>], mode: &str) -> PawOneCenterResult {
+    let config =
+        dft_numerics::switches::RunConfig::from_pairs(&[("paw_xc_unpolarized_c", mode)]).unwrap();
+    let _scope = config.enter();
+    oc.evaluate(rho).unwrap()
+}
+
+#[test]
+fn paw_onecentre_pbe_c_polarized_path_is_bit_identical() {
+    // PAW-SPEED 4: the unpolarized PBE correlation through the library's
+    // polarized path with equal channels gives the bits of the direct
+    // unpolarized path (energies and D^PAW) at regular, zero and indefinite
+    // occupancies (screened points and vanishing gradients included).
+    let oc = PawOneCenter::new(
+        &sphere(&[0, 0, 1, 2], 0.02, 600),
+        PawXc::Pbe,
+        AngularGrid::lebedev(LebedevOrder::L194),
+    )
+    .unwrap();
+    let nb = oc.channel_count();
+    let regular = vec![rho_matrix(nb, 0)];
+    let zero = vec![vec![0.0; nb * nb]];
+    let indefinite = vec![direction(nb, 0.7).iter().map(|v| -20.0 * v).collect()];
+    for (label, rho) in [
+        ("regular", regular),
+        ("zero", zero),
+        ("indefinite", indefinite),
+    ] {
+        let a = with_c_path(&oc, &rho, "direct");
+        let b = with_c_path(&oc, &rho, "polarized");
+        assert_eq!(result_bits(&a), result_bits(&b), "{label}");
+    }
+}
+
+/// PAW-SPEED 4 acceptance on real datasets (`BAANDI_PAW_UPF`, ignored):
+/// direct vs polarized PBE correlation path, unpolarized PBE, anisotropic
+/// occupancy: every energy and D^PAW entry bit-identical. Release:
+/// `BAANDI_PAW_UPF=... cargo test --release -p dft-physics --test
+/// paw_one_center real_upf_pbe_c -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs real PAW UPF files"]
+fn real_upf_pbe_c_polarized_path_is_bit_identical() {
+    let Ok(paths) = std::env::var("BAANDI_PAW_UPF") else {
+        panic!("set BAANDI_PAW_UPF");
+    };
+    for path in paths.split(':') {
+        let text = std::fs::read_to_string(path).unwrap();
+        let pp = dft_upf::parse_upf_any_class(&text).unwrap();
+        let s = PawSphere::from_upf(&pp).unwrap();
+        let occ = pp.paw().unwrap().occupations.clone();
+        let oc =
+            PawOneCenter::new(&s, PawXc::Pbe, AngularGrid::lebedev(LebedevOrder::L302)).unwrap();
+        let nb = oc.channel_count();
+        let mut rho = vec![0.0; nb * nb];
+        for (i, &(a, l, m)) in oc.channels().iter().enumerate() {
+            rho[i * nb + i] =
+                occ[a] / (2 * l + 1) as f64 * (1.0 + 0.3 * m as f64 / (l.max(1)) as f64);
+        }
+        let d = direction(nb, 0.37);
+        let aniso: Vec<f64> = rho.iter().zip(&d).map(|(r, d)| r + 0.2 * d).collect();
+        for (label, r) in [("atomic", rho), ("anisotropic", aniso)] {
+            let t = std::time::Instant::now();
+            let a = with_c_path(&oc, std::slice::from_ref(&r), "direct");
+            let ta = t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            let b = with_c_path(&oc, std::slice::from_ref(&r), "polarized");
+            let tb = t.elapsed().as_secs_f64();
+            let (x, y) = (result_bits(&a), result_bits(&b));
+            let same = x.iter().zip(&y).filter(|(a, b)| a == b).count();
+            println!(
+                "PAW-SPEED 4 {path} {label}: Delta E = {:.15} Ha; {same}/{} values bit-identical; evaluate direct {ta:.3} s, polarized {tb:.3} s",
+                b.total_ha,
+                x.len()
+            );
+            assert_eq!(x, y, "{path} {label}");
+        }
+    }
+}
+
 // ------------------------------------------------------- USPP limit
 #[test]
 fn paw_onecentre_vanishes_in_the_uspp_limit() {

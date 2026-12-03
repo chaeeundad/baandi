@@ -1,0 +1,5 @@
+before fe1 wall=108.872117127 tables=0 scf=50.66 maps=33 conv=True E=-164.9195934573217 bits=-0x1.49d6d4f4219fep+7 dens=43b550719a1c eig=bdb36e7ad402 | 
+before sig1 wall=109.622604 tables=55.758805485 scf=53.34 maps=16 conv=True E=-46.099197332771226 bits=-0x1.70cb27f8a0d2ap+5 dens=e93e3b29268f eig=c51bb6bef01f/8 | 
+before sig8 wall=106.518971 tables=55.151794453 scf=50.65 maps=16 conv=True E=-46.0991973327713 bits=-0x1.70cb27f8a0d34p+5 dens=88f2f1418a56 eig=a567d9b4ab45/8 | 
+before sik1 wall=139.090046 tables=55.829630284 scf=82.34 maps=23 conv=True E=-46.718401963872 bits=-0x1.75bf498761b30p+5 dens=9e7397f84039 eig=352cf62f50f5/40 | 
+before sik8 wall=130.150451 tables=55.28442918 scf=74.3 maps=23 conv=True E=-46.71840196387206 bits=-0x1.75bf498761b39p+5 dens=796e225aeee7 eig=7309a9367070/46 | 

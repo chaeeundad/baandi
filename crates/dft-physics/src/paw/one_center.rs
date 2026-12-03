@@ -23,13 +23,44 @@
 //! `F^s = 2 v_sigma_ss grad n^s + v_sigma_ud grad n^s'` (collinear). No second
 //! derivative of the density is formed; the result is the exact derivative
 //! of the discrete energy.
-use super::hartree::multipole;
+use super::hartree::multipole_with;
 use super::lebedev::AngularGrid;
 use super::xc::{PawXc, evaluate as xc_evaluate};
 use super::{PawError, PawSphere, RadialOps};
 use dft_upf::gaunt::real_gaunt_table;
 use dft_upf::radial::{real_spherical_harmonic_gradient, real_spherical_harmonics_extended_upto};
 use std::f64::consts::PI;
+
+/// PAW-SPEED 1b: sub-stage clocks of the phase profile (slots after
+/// `stage_clock::local::PAW_ONE_CENTRE` and `+ 1`): Hartree multipoles,
+/// density and gradient assembly, XC library call with the energy quadrature,
+/// XC back-projection, `D^PAW` assembly. Profile off: one relaxed load per
+/// site, no clock read; nothing numerical reads them.
+mod stage {
+    use dft_numerics::stage_clock::{self, local};
+    pub(super) const HARTREE: usize = 2;
+    pub(super) const DENSITY: usize = 3;
+    pub(super) const XC_CALL: usize = 4;
+    pub(super) const XC_BACK: usize = 5;
+    pub(super) const D_ASSEMBLY: usize = 6;
+    #[inline]
+    pub(super) fn start() -> Option<std::time::Instant> {
+        if local::enabled() {
+            stage_clock::start()
+        } else {
+            None
+        }
+    }
+    /// Add the time since `clock` to `slot`; `call` counts one call.
+    #[inline]
+    pub(super) fn stop(slot: usize, clock: Option<std::time::Instant>, call: bool) {
+        local::add_n(
+            local::PAW_ONE_CENTRE + slot,
+            stage_clock::elapsed_ns(clock),
+            u64::from(call),
+        );
+    }
+}
 
 /// One radial pair function at one `L`.
 #[derive(Clone, Debug)]
@@ -68,6 +99,19 @@ pub struct PawOneCenter {
     ps_core_dr: Vec<f64>,
 }
 
+/// Result of [`PawOneCenter::evaluate_energy`] (Hartree units): the energy
+/// fields of [`PawOneCenterResult`], bit-identical to them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PawOneCenterEnergy {
+    pub hartree_ae_ha: f64,
+    pub hartree_ps_ha: f64,
+    pub xc_ae_ha: f64,
+    pub xc_ps_ha: f64,
+    pub energy_hartree_ha: f64,
+    pub energy_xc_ha: f64,
+    pub total_ha: f64,
+}
+
 /// Result of [`PawOneCenter::evaluate`] (Hartree units).
 #[derive(Clone, Debug)]
 pub struct PawOneCenterResult {
@@ -101,7 +145,8 @@ enum Kind {
 }
 
 /// Energy of one kind (AE or PS) and the exact gradient with respect to the
-/// valence radial components, per spin (`[s][lm][k]`).
+/// valence radial components, per spin (`[s][lm][k]`; empty when only the
+/// energy was requested).
 struct KindTerms {
     hartree: f64,
     xc: f64,
@@ -229,34 +274,11 @@ impl PawOneCenter {
     pub fn evaluate(&self, rho: &[Vec<f64>]) -> Result<PawOneCenterResult, PawError> {
         let nb = self.channels.len();
         let nspin = rho.len();
-        if !(nspin == 1 || nspin == 2) {
-            return Err(PawError::Argument("rho must hold one or two spin matrices"));
-        }
-        if rho
-            .iter()
-            .any(|m| m.len() != nb * nb || m.iter().any(|v| !v.is_finite()))
-        {
-            return Err(PawError::Argument("rho shape or non-finite entry"));
-        }
-        if self.xc == PawXc::LdaPz && nspin == 2 {
-            return Err(PawError::Unsupported(
-                "LDA-PZ with collinear spin (use LdaPw)",
-            ));
-        }
-        // c^s[func * nlm + lm] = sum rho_ij G
         let nf = self.funcs.len();
-        let coeff: Vec<Vec<f64>> = rho
-            .iter()
-            .map(|m| {
-                let mut c = vec![0.0; nf * self.nlm];
-                for cp in &self.couplings {
-                    c[cp.func * self.nlm + cp.lm] += m[cp.i * nb + cp.j] * cp.gaunt;
-                }
-                c
-            })
-            .collect();
-        let ae = self.kind_terms(Kind::Ae, &coeff)?;
-        let ps = self.kind_terms(Kind::Ps, &coeff)?;
+        let coeff = self.coefficients(rho)?;
+        let ae = self.kind_terms(Kind::Ae, &coeff, true)?;
+        let ps = self.kind_terms(Kind::Ps, &coeff, true)?;
+        let clock = stage::start();
         // g^s[func, lm] = grad_AE . f_AE - grad_PS . f_PS
         let project = |grad_ae: &[Vec<f64>], grad_ps: &[Vec<f64>]| -> Vec<f64> {
             let mut d = vec![0.0; nb * nb];
@@ -291,6 +313,7 @@ impl PawOneCenter {
             .iter()
             .map(|dx| dx.iter().zip(&d_hartree).map(|(x, h)| x + h).collect())
             .collect();
+        stage::stop(stage::D_ASSEMBLY, clock, true);
         let energy_hartree_ha = ae.hartree - ps.hartree;
         let energy_xc_ha = ae.xc - ps.xc;
         let result = PawOneCenterResult {
@@ -309,6 +332,63 @@ impl PawOneCenter {
             return Err(PawError::NonFinite);
         }
         Ok(result)
+    }
+
+    /// The energy fields of [`Self::evaluate`] only, bit-identical to them:
+    /// the same densities, Hartree multipoles and XC quadrature (including
+    /// the PBE density gradient), without the Hartree backward integrations,
+    /// the XC back-projection and the derivative `D^PAW`. Fails exactly when
+    /// [`Self::evaluate`] fails.
+    pub fn evaluate_energy(&self, rho: &[Vec<f64>]) -> Result<PawOneCenterEnergy, PawError> {
+        let coeff = self.coefficients(rho)?;
+        let ae = self.kind_terms(Kind::Ae, &coeff, false)?;
+        let ps = self.kind_terms(Kind::Ps, &coeff, false)?;
+        let energy_hartree_ha = ae.hartree - ps.hartree;
+        let energy_xc_ha = ae.xc - ps.xc;
+        let result = PawOneCenterEnergy {
+            hartree_ae_ha: ae.hartree,
+            hartree_ps_ha: ps.hartree,
+            xc_ae_ha: ae.xc,
+            xc_ps_ha: ps.xc,
+            energy_hartree_ha,
+            energy_xc_ha,
+            total_ha: energy_hartree_ha + energy_xc_ha,
+        };
+        if !result.total_ha.is_finite() {
+            return Err(PawError::NonFinite);
+        }
+        Ok(result)
+    }
+
+    /// Checked input: `c^s[func * nlm + lm] = sum_ij rho^s_ij G`.
+    fn coefficients(&self, rho: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, PawError> {
+        let nb = self.channels.len();
+        let nspin = rho.len();
+        if !(nspin == 1 || nspin == 2) {
+            return Err(PawError::Argument("rho must hold one or two spin matrices"));
+        }
+        if rho
+            .iter()
+            .any(|m| m.len() != nb * nb || m.iter().any(|v| !v.is_finite()))
+        {
+            return Err(PawError::Argument("rho shape or non-finite entry"));
+        }
+        if self.xc == PawXc::LdaPz && nspin == 2 {
+            return Err(PawError::Unsupported(
+                "LDA-PZ with collinear spin (use LdaPw)",
+            ));
+        }
+        let nf = self.funcs.len();
+        Ok(rho
+            .iter()
+            .map(|m| {
+                let mut c = vec![0.0; nf * self.nlm];
+                for cp in &self.couplings {
+                    c[cp.func * self.nlm + cp.lm] += m[cp.i * nb + cp.j] * cp.gaunt;
+                }
+                c
+            })
+            .collect())
     }
 
     /// Diagnostic: statistics of the total (spin-summed, core included)
@@ -402,20 +482,16 @@ impl PawOneCenter {
             .collect()
     }
 
-    // Index loops over (radial k, angular q, spin s) mirror the formulas.
-    #[allow(clippy::needless_range_loop)]
-    fn kind_terms(&self, kind: Kind, coeff: &[Vec<f64>]) -> Result<KindTerms, PawError> {
-        let nspin = coeff.len();
+    /// Hartree energy of the total valence density of one kind and (with
+    /// `derivatives`) its gradient per `LM` (empty where no component).
+    fn hartree_terms(&self, dens: &[Vec<Vec<f64>>], derivatives: bool) -> (f64, Vec<Vec<f64>>) {
         let n = self.ops.len();
-        let nlm = self.nlm;
-        let dens = self.components(kind, coeff);
-        // Hartree on the total valence density.
         let mut hartree = 0.0;
-        let mut grad_hartree = vec![Vec::new(); nlm];
-        for lm in 0..nlm {
+        let mut grad_hartree = vec![Vec::new(); self.nlm];
+        for lm in 0..self.nlm {
             let mut total = vec![0.0; n];
             let mut any = false;
-            for d in &dens {
+            for d in dens {
                 if !d[lm].is_empty() {
                     any = true;
                     for (t, v) in total.iter_mut().zip(&d[lm]) {
@@ -427,10 +503,48 @@ impl PawOneCenter {
                 continue;
             }
             let l = (lm as f64).sqrt() as usize;
-            let term = multipole(&self.ops, l, &total);
+            let term = multipole_with(&self.ops, l, &total, derivatives);
             hartree += term.energy;
             grad_hartree[lm] = term.gradient;
         }
+        (hartree, grad_hartree)
+    }
+
+    /// `(E_H[n1], E_H[n~1])` only, bit-identical to `hartree_ae_ha` and
+    /// `hartree_ps_ha` of [`Self::evaluate`] (same components and multipoles,
+    /// no XC). For the metric curvature at start-up.
+    pub fn hartree_energies(&self, rho: &[Vec<f64>]) -> Result<(f64, f64), PawError> {
+        let coeff = self.coefficients(rho)?;
+        let ae = self
+            .hartree_terms(&self.components(Kind::Ae, &coeff), false)
+            .0;
+        let ps = self
+            .hartree_terms(&self.components(Kind::Ps, &coeff), false)
+            .0;
+        if !(ae.is_finite() && ps.is_finite()) {
+            return Err(PawError::NonFinite);
+        }
+        Ok((ae, ps))
+    }
+
+    // Index loops over (radial k, angular q, spin s) mirror the formulas.
+    #[allow(clippy::needless_range_loop)]
+    fn kind_terms(
+        &self,
+        kind: Kind,
+        coeff: &[Vec<f64>],
+        derivatives: bool,
+    ) -> Result<KindTerms, PawError> {
+        let nspin = coeff.len();
+        let n = self.ops.len();
+        let nlm = self.nlm;
+        let clock = stage::start();
+        let dens = self.components(kind, coeff);
+        stage::stop(stage::DENSITY, clock, true);
+        let clock = stage::start();
+        let (hartree, grad_hartree) = self.hartree_terms(&dens, derivatives);
+        stage::stop(stage::HARTREE, clock, true);
+        let clock = stage::start();
         // XC on the radial x angular grid.
         let (core, core_dr) = match kind {
             Kind::Ae => (&self.ae_core, &self.ae_core_dr),
@@ -522,6 +636,8 @@ impl PawOneCenter {
                 }
             }
         }
+        stage::stop(stage::DENSITY, clock, false);
+        let clock = stage::start();
         let out = xc_evaluate(self.xc, nspin, &rho, &sigma)?;
         let w = self.angular.weights();
         let radial_weight: Vec<f64> = (0..n)
@@ -535,7 +651,17 @@ impl PawOneCenter {
             }
             xc += radial_weight[k] * shell;
         }
+        stage::stop(stage::XC_CALL, clock, true);
+        if !derivatives {
+            return Ok(KindTerms {
+                hartree,
+                xc,
+                grad_hartree: Vec::new(),
+                grad_xc: Vec::new(),
+            });
+        }
         // Gradient with respect to the valence components n^s_LM(r_k).
+        let clock = stage::start();
         let mut grad_xc = vec![vec![Vec::new(); nlm]; nspin];
         for s in 0..nspin {
             // Every LM gets a gradient: D needs dE/dn_LM wherever a coupling
@@ -574,6 +700,7 @@ impl PawOneCenter {
                 grad_xc[s][lm] = std::mem::take(&mut a_term[lm]);
             }
         }
+        stage::stop(stage::XC_BACK, clock, true);
         Ok(KindTerms {
             hartree,
             xc,

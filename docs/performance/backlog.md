@@ -420,8 +420,8 @@ atomic `crpa_projected` entry; changed-density recomputation and unchanged
 bit identity pass on serial/simulated ranks. Owner-directed H200 measurements are complete: 32 successful launches, matched-rank outputs exact. SrVO3 median wall falls 25.23%/27.92% at one/two ranks; Si shows no improvement, and SrVO3 one-rank median RSS rises 3388 KiB. See `tests/reference/response/crpa/review-2026-12-03/h200/README.md` for ranges and limitations. Shared-host pure-Rust MPI observations do not qualify dev08/MKL adoption or large meshes.
 
 ## After NC-XC (2026-12-02; ledger NX0-NX1, records lanes/NC-XC)
-- **NX-K1 default `NC_XC_UNPOLARIZED_C=polarized`** after the dev08 A/B (owner decision; H200: 3-22 % of wall at
-  1 rank on five cases, bit-identical). Merge note: the PAW branch adds `PAW_XC_UNPOLARIZED_C`; one shared helper
+- **NX-K1 default `NC_XC_UNPOLARIZED_C=polarized`**: DONE 2026-12-03 (owner decision A after the dev08 A/B of #150,
+  records PR #154: bits identical in all 10 arms; median wall -2 to -24 %). Merge note: the PAW branch adds `PAW_XC_UNPOLARIZED_C`; one shared helper
   for both call sites is the natural follow-up once both are on main.
 - **NX-K2 LDA-PW correlation through the polarized path.** PS-lane micro-benchmark: xcx `LdaCPw` unpolarized 0.42
   us/point, polarized 0.20; same mechanism expected. Applies only to runs with the library PW92 LDA (`spin::unpolarized_pw`);

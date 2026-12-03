@@ -282,5 +282,6 @@
  "DFTU-MAIN-INTEGRATION": "DFT+U와 최신 main의 PW+AO 기능 통합 검증",
  "PWAO-S0": "PW+AO 확장 전 기준선 검증 도구와 증거 정리",
  "PWAO-AUDIT-REPRO": "Cu₂ 패들휠 PW+AO 수렴 문제 H200 재현",
+ "PW-GAMMA-RSS-142": "순수 PW Γ 계산의 메모리 피크 원인 조사",
  "C3-CRPA-REUSE": "cRPA 밴드 재사용 API의 입력 일관성 보장"
 }

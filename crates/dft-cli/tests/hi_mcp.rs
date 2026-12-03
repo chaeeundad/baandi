@@ -37,25 +37,31 @@ fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// Collect `.baandi/jobs.json` and every run's `worker.log`, `worker-state.json`,
-/// `progress.jsonl`, `steer.jsonl`, and `control-audit.jsonl` for CI failure diagnostics.
+/// Collect compact diagnostics for `.baandi/jobs.json`, `.baandi/health-policy.json`,
+/// and every run's `worker-state.json`, `launch.claim`, `worker.log`, `progress.jsonl`,
+/// `steer.jsonl`, and `control-audit.jsonl` (concise enough to stay inside CI's 40-line tail).
 fn dump_workspace_diagnostics(root: &Path) -> String {
     use std::fmt::Write as _;
+    let compact_json = |text: &str| -> String {
+        serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|v| serde_json::to_string(&v).ok())
+            .unwrap_or_else(|| text.replace('\n', " "))
+    };
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "=== BAANDI WORKSPACE DIAGNOSTICS ({}) ===",
-        root.display()
-    );
+    let _ = writeln!(out, "=== BAANDI DIAG ({}) ===", root.display());
 
     let jobs_path = root.join(".baandi/jobs.json");
     match fs::read_to_string(&jobs_path) {
         Ok(s) => {
-            let _ = writeln!(out, "--- .baandi/jobs.json ---\n{s}");
+            let _ = writeln!(out, "jobs.json: {}", compact_json(&s));
         }
         Err(e) => {
-            let _ = writeln!(out, "--- .baandi/jobs.json: <{e}> ---");
+            let _ = writeln!(out, "jobs.json: <{e}>");
         }
+    }
+    if let Ok(hp) = fs::read_to_string(root.join(".baandi/health-policy.json")) {
+        let _ = writeln!(out, "health-policy.json: {}", compact_json(&hp));
     }
 
     let runs_dir = root.join("runs");
@@ -67,40 +73,44 @@ fn dump_workspace_diagnostics(root: &Path) -> String {
                 continue;
             }
             let name = run.file_name().and_then(|s| s.to_str()).unwrap_or("?");
-            let _ = writeln!(out, "=== RUN {name} ===");
-            for rel in [
-                "launch.claim",
-                "worker-state.json",
-                "results/worker.log",
-                "results/steer.jsonl",
-                "results/control-audit.jsonl",
-                "results/baandi.lock",
-            ] {
-                let p = run.join(rel);
-                if let Ok(text) = fs::read_to_string(&p) {
-                    let _ = writeln!(out, "--- {name}/{rel} ---\n{}", text.trim_end());
-                }
-            }
-            let prog = run.join("results/progress.jsonl");
-            if let Ok(text) = fs::read_to_string(&prog) {
-                let lines: Vec<&str> = text.lines().collect();
-                let tail = &lines[lines.len().saturating_sub(25)..];
-                let _ = writeln!(
-                    out,
-                    "--- {name}/results/progress.jsonl (last {} of {} lines) ---\n{}",
-                    tail.len(),
-                    lines.len(),
-                    tail.join("\n")
-                );
-            }
+            let ws = fs::read_to_string(run.join("worker-state.json"))
+                .map(|s| compact_json(&s))
+                .unwrap_or_else(|_| "<none>".into());
+            let claim = fs::read_to_string(run.join("launch.claim"))
+                .map(|s| compact_json(&s))
+                .unwrap_or_else(|_| "<none>".into());
+            let has_res = run.join("results/results.json").is_file();
+            let has_lock = run.join("results/baandi.lock").is_file();
             let _ = writeln!(
                 out,
-                "--- {name}/results/results.json exists={} ---",
-                run.join("results/results.json").is_file()
+                "RUN {name}: results={has_res} lock={has_lock} state={ws} claim={claim}"
             );
+            for rel in ["results/steer.jsonl", "results/control-audit.jsonl"] {
+                if let Ok(text) = fs::read_to_string(run.join(rel))
+                    && !text.trim().is_empty()
+                {
+                    let lines: Vec<&str> = text.lines().collect();
+                    let tail = &lines[lines.len().saturating_sub(3)..];
+                    let _ = writeln!(out, "  {rel}: {}", tail.join(" | "));
+                }
+            }
+            if let Ok(text) = fs::read_to_string(run.join("results/worker.log"))
+                && !text.trim().is_empty()
+            {
+                let lines: Vec<&str> = text.lines().collect();
+                let tail = &lines[lines.len().saturating_sub(2)..];
+                let _ = writeln!(out, "  worker.log(tail): {}", tail.join(" | "));
+            }
+            if let Ok(text) = fs::read_to_string(run.join("results/progress.jsonl"))
+                && !text.trim().is_empty()
+            {
+                let lines: Vec<&str> = text.lines().collect();
+                let last = lines.last().copied().unwrap_or("");
+                let _ = writeln!(out, "  progress({} lines, last): {last}", lines.len());
+            }
         }
     }
-    let _ = writeln!(out, "=== END DIAGNOSTICS ===");
+    let _ = writeln!(out, "=== END DIAG ===");
     out
 }
 
@@ -2201,15 +2211,18 @@ fn regression_pr149_queued_job_rechecks_host_health_at_dependency_release() {
     );
     assert_eq!(pause_a["result"]["isError"], json!(false), "{pause_a}");
     let p_deadline = Instant::now() + Duration::from_secs(30);
+    let mut paused_a = false;
     while Instant::now() < p_deadline {
         if steer::read_audit(&out_a).iter().any(|e| {
             e["outcome"].as_str() == Some("applied")
                 && e["action"]["kind"].as_str() == Some("pause")
         }) {
+            paused_a = true;
             break;
         }
         thread::sleep(Duration::from_millis(25));
     }
+    assert!(paused_a, "expected pause to apply to A before queueing B/C");
 
     // 2. Submit queued B (no override) and queued C (explicit force=true override) while host is healthy.
     let job_b = plan_and_start(
@@ -2267,12 +2280,24 @@ fn regression_pr149_queued_job_rechecks_host_health_at_dependency_release() {
         "queued"
     );
 
-    // 3. Host becomes overloaded while B and C are waiting on A (live workspace health policy).
-    fs::write(
-        root.join(".baandi/health-policy.json"),
-        r#"{"min_free_ram_mib": 999999999}"#,
+    // 3. Host becomes overloaded while B and C are waiting on A (atomic live workspace health policy).
+    workspace::atomic_write(
+        &root.join(".baandi/health-policy.json"),
+        br#"{"min_free_ram_mib": 999999999}"#,
     )
     .unwrap();
+    let hc_check = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 35, "method": "tools/call",
+            "params": {"name": "check_host_health", "arguments": {}}
+        }),
+    );
+    assert_eq!(hc_check["result"]["isError"], json!(false), "{hc_check}");
+    let hc_json: Value =
+        serde_json::from_str(hc_check["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(hc_json["status"], "overloaded", "{hc_json}");
 
     // 4. Resume A and wait for A, B, and C to settle.
     let resume_a = rpc_call(

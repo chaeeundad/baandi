@@ -18,6 +18,15 @@
     "updated": "2026-11-02"
   },
   {
+    "id": "A345",
+    "agent": "Codex",
+    "role": "Codex implementer",
+    "state": "done",
+    "task": "PW-GAMMA-RSS-142: 순수 PW Γ 계산의 메모리 피크 원인 조사",
+    "ref": "pid not recorded, session no sessi, codex/pw-gamma-rss-142",
+    "updated": "2026-12-03"
+  },
+  {
     "id": "A3",
     "agent": "Codex",
     "role": "implementer (wrapper smoke test)",

@@ -783,6 +783,11 @@ async fn run_stage<K: Collective>(
             let qe_before = qe_scope.as_ref().map(|s| s.snapshot());
             verification_start_s = Some(start.elapsed().as_secs_f64());
             let clock = Instant::now();
+            // The candidate residual and energy audits are complete. Verification
+            // and delivery need its Ritz vectors, eigenvalues and density, but
+            // never this HX block; kept-HX owns its separate warm-start entry.
+            // Release the capacity-wide backing before allocating the check map.
+            step.solve.hx = None;
             state.orbitals = step.solve.eigenvectors.clone();
             let tol = next_ethr_ry(ethr, dr2, state.electrons);
             if let Some(solv) = &mut state.solvation {

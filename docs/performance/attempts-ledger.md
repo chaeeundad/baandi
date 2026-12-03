@@ -5381,6 +5381,34 @@ Written by: claude-dev08 (Claude Code, dev08 runner). Records: [lanes/KSLAB](lan
 |---|---|---|---|---|---|---|
 | K1 | K1 K_KEPT_SLABS default on (GK17/GF1 switch, eigensolver study candidate, PR #55) | rejected 2026-11-30 | dev08, main 231a434f mpi,mkl, MPI 8 on cores 0-7, one run per arm, 6 systems (B12, GeTe, IrI3, Au FD, Hg FD, si64 Gamma control): energy and density bit-identical in all; wall on/off 1.000-1.050 (0..+5%); peak RSS per rank +47-86% on the five k systems (si64 unchanged) | The kept slabs remove the kept-update FFT, but on dev08 (MKL FFT) that FFT is not a measurable share of wall; the slabs are pure memory cost. The Mac EIG-5 gain (GeTe engine 8.5 -> 7.7 s, pure build) does not carry over | Keep off; reopen only with a build or case where the kept-update both-way FFT is measured to dominate | lanes/KSLAB |
 
+
+## 2026-12-02 — #142 original Case C memory ownership (Codex)
+
+Author: Codex. Base `63d53caf`. dev08 CPU36, one rank/thread, original TEMPOH
+Case C, PBE 90/360 Ry, unchanged thresholds/verification. Existing P4-MEM was
+measured first, before the HX-only patch; this is new original-case/dev08
+evidence, not a repeat of a rejected optimization.
+
+| Arm | Peak RSS KiB (wait4) | Wall s | Scientific identity |
+|---|---:|---:|---|
+| Default off, original binary | 5613376 | 442.9228 | Control |
+| Same binary, MEMORY_TRIM=on | 5175760 | 383.2168 | Exact E/forces/eigenvalues/density SHA/work/verification, excluding timing |
+| HX-only, MEMORY_TRIM=off | 5458820 | 389.8481 | Same exact checks |
+
+P4-MEM measured 448118784 B less process peak; HX-only measured 158265344 B
+less. The retired HX backing is 140915536 B, not an RSS measurement. Effects
+must not be added; no combined arm was run. No global switch default changes.
+One-run wall values are screens, not medians. The limited patch releases only
+a dead candidate HX before the check map. Remaining peak is in verification's
+energy/PBE audit, with candidate/check ownership and large FFT/GEMM workspaces.
+No widening of the patch; shared workspace redesign requires separate evidence.
+
+Same-node QE 7.6 singleton: 1763416 KiB, 157.8381 s, exit 0. Delivered
+|delta E|=1.1301315339551365e-5 Ha and max |delta F|=9.539653795586061e-6
+Ha/Bohr pass the preregistered 2e-5 pilot caps (not 1e-10-Ha equality).
+H200 candidate full gate: exit 0, 1401 passed/0 failed/255 ignored.
+Details/limits: [diagnosis](../../tests/reference/pw-gamma-rss-142/diagnosis.md).
+
 ### PR #69 correctness review follow-up (2026-12-03)
 
 Integrated main `e34a2b56`. The public retained-band handoff has been removed:
@@ -5409,6 +5437,6 @@ Written by: claude-subagent (perf-optimizer role, subagent of claude-main). Bran
 | ID | Ticket / idea | Status | Measured effect (where) | Mechanism: why it worked or failed | Lesson | Source |
 |---|---|---|---|---|---|---|
 | NX0 | Measurement: does the NC/USPP plane-wave XC pay the PS4 xcx penalty? (scratch probe, not committed) | measurement | Share of wall in the xcx calls (x + c, slowest rank), 1 rank / 8 ranks: H2O 39.9 / 27.2 %, Si64 17.0 / 13.3 %, MgO8 9.5 / 7.1 %, Cu NC 4.5 / 3.5 %, Cu USPP 5.0 / 2.8 %; correlation alone 36.0 / 24.7, 15.4 / 12.1, 8.6 / 6.4, 4.1 / 3.2, 4.5 / 2.6 %. Unpolarized correlation 850-1280 ns/point averaged (decade bins 872-1807), exchange 89-129 ns/point; polarized-equal correlation 411-471 ns/point (one MgO 1e-3 bin 619) | Every nonzero plane-wave point (vacuum tail 1e-10 to semicore 10 Bohr^-3) is in the slow regime of the unpolarized dual-number path; the PAW "0.1 <= n < 10 window" of PS4 does not describe plane-wave grids (the slow condition depends on n and sigma together) | The penalty is larger on plane-wave grids than on the PAW one-centre grids; molecule/vacuum and large-cell Gamma cases are XC-heavy | lanes/NC-XC raw/step1-summary.txt |
-| NX1 | `NC_XC_UNPOLARIZED_C=polarized|direct` (default `direct` pending the owner): unpolarized PBE library correlation of the plane-wave XC (serial `gga::evaluate`, `stress_metric`, `evaluate_for_derivatives`, distributed `evaluate_pw92` Modified) through the polarized path with n/2, n/2, sigma/4 x 3, derivatives mapped back; exchange unchanged | implemented, A/B on H200; default decision by the owner | Bit identity: exc, v_rho, v_sigma equal on every point of every evaluation of all five cases (24.9 M points); SCF A/B 3 runs per arm: maps, energy bits, density sha, eigenvalue record identical in all 60 runs. Wall direct -> polarized, median [min-max] s: H2O 1 rank 37.15 [36.73-37.21] -> 28.92 [28.70-28.98] (0.778), 8 ranks 8.69 -> 6.50 (0.748); Si64 1 rank 57.23 -> 51.36 (0.897), 8 ranks 8.33 -> 8.50 (noise, ranges overlap); MgO8 18.34 -> 17.32 (0.944), 3.15 -> 3.09; Cu NC 15.51 -> 14.99 (0.966), 2.96 -> 2.92; Cu USPP 11.87 -> 11.52 (0.971), 2.55 -> 2.54 | Same mechanism as PS4: the polarized path avoids the subnormal intermediates; the equal-channel spin scaling of PBE correlation reproduces the unpolarized arithmetic bit for bit on all measured points | Identity is empirical (all measured points, synthetic tests with screened zeros and vacuum), not proven; `direct` is the rollback. Polarized exchange is slower (225-277 ns) and differs in the last bit (0.6e-15 relative): keep exchange direct | tests `nc_pbe_c_polarized_path_is_bit_identical`, `distributed_pbe_c_polarized_path_is_bit_identical`; lanes/NC-XC raw/ab-summary.txt |
+| NX1 | `NC_XC_UNPOLARIZED_C=polarized|direct` (default `polarized` since 2026-12-03, owner decision A after the dev08 A/B; sigma-floor fallback added 2026-12-03 after dev08/H200 found ~1e-12 Ha polarized-vs-direct differences under `negative_density = "abs"`: xcx floors sigma per channel in the polarized path, so points with sigma/4 < dens_threshold^(8/3) now go through the direct path; bits identical in all 10 arms; np1 si64 -12.7 %, mgo8 -6.7 %, cu1 -2.1 %, cu1us -3.9 %, h2o -24.3 %; np8 -9.9/-7.8/-3.9/-2.1/-16.2 %; records PR #154): unpolarized PBE library correlation of the plane-wave XC (serial `gga::evaluate`, `stress_metric`, `evaluate_for_derivatives`, distributed `evaluate_pw92` Modified) through the polarized path with n/2, n/2, sigma/4 x 3, derivatives mapped back; exchange unchanged | implemented, A/B on H200; default decision by the owner | Bit identity: exc, v_rho, v_sigma equal on every point of every evaluation of all five cases (24.9 M points); SCF A/B 3 runs per arm: maps, energy bits, density sha, eigenvalue record identical in all 60 runs. Wall direct -> polarized, median [min-max] s: H2O 1 rank 37.15 [36.73-37.21] -> 28.92 [28.70-28.98] (0.778), 8 ranks 8.69 -> 6.50 (0.748); Si64 1 rank 57.23 -> 51.36 (0.897), 8 ranks 8.33 -> 8.50 (noise, ranges overlap); MgO8 18.34 -> 17.32 (0.944), 3.15 -> 3.09; Cu NC 15.51 -> 14.99 (0.966), 2.96 -> 2.92; Cu USPP 11.87 -> 11.52 (0.971), 2.55 -> 2.54 | Same mechanism as PS4: the polarized path avoids the subnormal intermediates; the equal-channel spin scaling of PBE correlation reproduces the unpolarized arithmetic bit for bit on all measured points | Identity is empirical (all measured points, synthetic tests with screened zeros and vacuum), not proven; `direct` is the rollback. Polarized exchange is slower (225-277 ns) and differs in the last bit (0.6e-15 relative): keep exchange direct | tests `nc_pbe_c_polarized_path_is_bit_identical`, `distributed_pbe_c_polarized_path_is_bit_identical`; lanes/NC-XC raw/ab-summary.txt |
 
 dev08 request (proposed): main + this branch, mpi,mkl build, cases si64 Gamma, MgO8 k, Cu FD (NC and USPP), H2O vacuum, 1 and 8 ranks on socket 0, `BAANDI_NC_XC_UNPOLARIZED_C=direct|polarized`, 3 runs per arm interleaved; adopt `polarized` as the default when the median improves with identical bits (adoption rule 2026-11-10).

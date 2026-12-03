@@ -356,7 +356,9 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         cutoff_hartree: config.basis.ecutwfc_ry / 2.0,
         density_cutoff_hartree: config.basis.ecutrho_ry.map(|r| r / 2.0),
         smooth_grid_override: config.basis.smooth_fft_grid,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid
@@ -465,7 +467,9 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
         pw92_prefactor: config.xc.prefactor().map_err(|e| error(1, e.to_string()))?,
         allow_functional_override: config.xc.allow_functional_override,
         cutoff_hartree: config.basis.ecutwfc_ry / 2.,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid

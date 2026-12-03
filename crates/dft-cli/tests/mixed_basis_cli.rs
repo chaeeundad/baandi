@@ -494,18 +494,6 @@ fn fail_closed_preflight_guards() {
             expected_substr: "embedding",
         },
         GuardCase {
-            name: "with_symmetry_auto",
-            subcmd: "validate",
-            toml_text: dimer_toml(
-                "he_pswfc.xml",
-                4.0,
-                [16, 16, 16],
-                &format!("{mb_valid}\n[symmetry]\nmode = \"auto\"\n"),
-            ),
-            env: vec![],
-            expected_substr: "symmetry.mode",
-        },
-        GuardCase {
             name: "with_stress",
             subcmd: "validate",
             toml_text: dimer_toml(

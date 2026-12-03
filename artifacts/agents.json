@@ -18,6 +18,24 @@
     "updated": "2026-11-02"
   },
   {
+    "id": "A346",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "blocked",
+    "task": "C5: 동일 정확도에서 NC·PAW·USPP 계산 비용 측정",
+    "ref": "pid not recorded, session no sessi, codex/paw-need",
+    "updated": "2026-12-03"
+  },
+  {
+    "id": "A287",
+    "agent": "Codex",
+    "role": "Codex implementer",
+    "state": "done",
+    "task": "PAW-MEASURE: 의사퍼텐셜 비교 하네스와 미지원 범위 정리",
+    "ref": "pid not recorded, session no sessi, codex/paw-need",
+    "updated": "2026-12-03"
+  },
+  {
     "id": "A3",
     "agent": "Codex",
     "role": "implementer (wrapper smoke test)",
@@ -1800,6 +1818,15 @@
     "updated": "2026-11-30"
   },
   {
+    "id": "A347",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "blocked",
+    "task": "C5-NIO-PILOT: NiO 반강자성 상태 확인 파일럿: BAANDI NC와 QE NC",
+    "ref": "pid not recorded, session no sessi, codex/nio-afm-pilot",
+    "updated": "2026-11-30"
+  },
+  {
     "id": "A201",
     "agent": "Codex",
     "role": "implementer",
@@ -2552,15 +2579,6 @@
     "role": "implementer",
     "state": "planned",
     "task": "P48F-THREAD-PHASES: 8스레드에서 직렬로 남은 단계(퍼텐셜·혼합·에너지 등) 결정적 병렬화",
-    "ref": "not started",
-    "updated": ""
-  },
-  {
-    "id": "A287",
-    "agent": "Codex",
-    "role": "implementer",
-    "state": "planned",
-    "task": "PAW-MEASURE: PAW-MEASURE",
     "ref": "not started",
     "updated": ""
   },

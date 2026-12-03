@@ -1,0 +1,44 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "reviewed_head": "14391e462ada666403bad1c0bf39274d0e773ea8",
+  "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+  "scope": "C5 harness/evidence only; draft, no matched-constraint or performance qualification",
+  "checks": [
+    {
+      "command": "python3 -m unittest discover -s tests/reference/paw-need -p 'test_*.py'",
+      "exit_code": 0,
+      "passed": 21
+    },
+    {
+      "command": "cargo fmt --all --check",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "command": "Python JSON, generator syntax and existing agent-ID assertions",
+      "exit_code": 0
+    }
+  ],
+  "not_run": [
+    "New DFT calculations",
+    "Matched-constraint NiO pair",
+    "Full Rust gate on this documentation/harness update"
+  ],
+  "aborted_checks": [
+    {
+      "command": "CHECK_BASE=HEAD CHECK_SCCACHE=0 bash scripts/check.sh fast",
+      "exit_code": 130,
+      "reason": "Wrong diff base selected incoming main changes; cancelled before reporting a gate result. The own diff contains no Rust changes."
+    }
+  ],
+  "exclusions": {
+    "NiO_free_moment": "Rejected on historical 24dd1516 baseline; current-main support not newly tested",
+    "NiO_existing_pair": "Different fixed/free moment constraints, ineligible",
+    "CeO2_NC_GBRV": "Specified Ce datasets unavailable",
+    "all_timing": "Equal-accuracy qualification incomplete"
+  },
+  "dashboard_scope_followup": "Remove unrelated DFTU-FINAL-INTEGRATION records, retain existing PAW-MEASURE ID A287, and mark historical C5 campaign blocked rather than running."
+}

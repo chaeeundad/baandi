@@ -1,0 +1,1 @@
+mpirun -np 4 --map-by pe-list=36\,37\,38\,39:ordered --bind-to core --report-bindings /scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release-mpimkl/release/baandi run /scr/mino/rustdft/codex-c5-nio-24dd1516/baandi-fixed-m0.toml --output-dir out 

@@ -1,5 +1,7 @@
 # Documentation map
 
+- [C5 pseudopotential-family measurement](research/paw-need.md): NC/PAW/USPP preparation, availability limits and pending equal-accuracy gates.
+
 Current SCF contract: [ADR 0047: single production reference driver](decisions/0047-reference-driver-single-path.md).
 Start with [CLI usage](cli.md), [checkpoint v2](checkpoint-format.md), and
 [reference runtime](design/reference-scf.md#runtime-control). Historical evidence

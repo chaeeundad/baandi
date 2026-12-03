@@ -446,5 +446,29 @@
     "result": "pass",
     "detail": "Author: Codex. H200 original input: 200 iterations/exit 3 -> repaired 25 iterations/exit 0, verified=true; unchanged tolerance. Final integrated scripts/check.sh exit 0: 1374 passed, 0 failed, 252 ignored; all six gates PASS. Release identity diagnostics: 2 passed, exit 0. PR #139; tests/reference/pw-ao-audit-repro/report.json.",
     "date": "2026-12-02"
+  },
+  {
+    "id": "T-C5-PREPARATION",
+    "check": "C5 cutoff/EOS analysis and input-generation preparation",
+    "phase": "C5",
+    "result": "pass",
+    "detail": "Preparation only: standard-library unittest passed 17 tests on Mac and dev08 (exit 0). Six NC inputs at 80 Ry passed baandi validate on dev08, each exit 0. No SCF convergence or timing claim. Requested pytest invocation exited 1 because pytest is absent. Full scripts/check.sh gate pending. Potential availability: NC 10, PAW 11, GBRV USPP 10 requested elements; Ce absent from NC/GBRV. All NC files byte-match the pinned archive.",
+    "date": "2026-11-30"
+  },
+  {
+    "id": "T-C5-REVIEW-FIX",
+    "check": "C5 failed-cutoff tail and NiO AFM generator regressions",
+    "phase": "C5",
+    "result": "pass",
+    "detail": "Python unittest: 19 passed, exit 0. Independent Python 3.12 TOML parse/seed/species-map assertions: exit 0. 20 Ry SCF failure permits a passing 60/80 Ry tail; an 80 Ry failure disqualifies 60 Ry. NiO uses opposite Ni1/Ni2 seeds, identical Ni UPF, PBE and no Hubbard U. PR #59 remains open; paired real AFM pilot not run. pytest unavailable (exit 1). Mac check.sh fast exit 0 after moving scratch outside checkout: 93 binaries, 684 passed, 0 failed, 178 ignored; all six gates PASS, 177 s. Initial sandbox run exit 1 (cache fixture requires an external scratch path); no source fix or tolerance change for rerun.",
+    "date": "2026-11-30"
+  },
+  {
+    "id": "T-C5-DEV08-PREPARATION",
+    "check": "C5 pre-review Rust source full dev08 gate",
+    "phase": "C5",
+    "result": "pass",
+    "detail": "Pre-review snapshot only, not the later Python review fixes: scripts/check.sh full exit 0, 155 binaries, 1230 passed, 0 failed, 249 ignored; all six gates PASS, 2469 s wall. Log: /scr/mino/rustdft/codex-c5-e115dd76-20261130/check-full.log. No DFT benchmark result.",
+    "date": "2026-11-30"
   }
 ]

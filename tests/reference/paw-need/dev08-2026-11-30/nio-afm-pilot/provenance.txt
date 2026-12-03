@@ -1,0 +1,11 @@
+dev08
+2026-11-30T22:30:53+09:00
+24dd1516625fcce645806577e2c36d2fd8e6a4eb
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+pid 4029382's current affinity list: 36-39
+4bc99624bc1920326a7ff9d3ea35fa1f4f9e6085e62715757f70497c7a373e8f  /scr/mino/rustdft/codex-c5-nio-24dd1516/baandi.toml
+6e4428e879924d7b9a96161e9d2ab391ccfed4d90d12243b3e538ad2b26e6f42  /scr/mino/rustdft/codex-c5-nio-24dd1516/qe.in
+f83c9ee8062152d26e736c0ff9c0af7c86936f0642f3ab66ffb2eda42bd46a64  /scr/mino/rustdft/pseudo/Ni.upf
+2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11  /scr/mino/rustdft/pseudo/O.upf
+ef40562685d1687729552cfad451b355dbf99ca025b72ab7b5d7166b2fe74a22  /scr/mino/rustdft/codex-pr59-080690b2-20261130/target-release-mpimkl/release/baandi
+07c7cd7935f42b15157500ab719a5c3948825d8ce8a4487d992d7501c659658f  /home/mino/fq/builds/orig-mpi-dfti/bin/pw.x

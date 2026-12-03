@@ -1,0 +1,83 @@
+driver: reference (default, no input-only conflict)
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+{"scf":{"driver":"reference","driver_reason":null,"driver_source":"default"}}
+System: nio
+Cell volume: 244.666647050231 Bohr^3
+Reciprocal lattice vectors (Bohr^-1):
+  b1 = [1.196013840446, -0.398671280149, -0.398671280149]
+  b2 = [-0.398671280149, 1.196013840446, -0.398671280149]
+  b3 = [-0.398671280149, -0.398671280149, 1.196013840446]
+Ecut: 80.000000000000 Ry = 40.000000000000 Ha
+Plane-wave count: 2935
+Density-sphere count: 23595
+FFT dims: 60 x 60 x 60 (automatic)
+XC: pbe
+atomic_start: {"atomic_orbitals_available_per_k":28,"atomic_orbitals_used":null,"fallback_reason":null,"requested":"atomic","supplied_initial_vectors_take_precedence":true}
+warning: symmetry.density_group=Mesh: 12 density operations; all must permute FFT grid [60, 60, 60]
+warning: symmetry.fft_grid: automatic dimensions [60, 60, 60] selected for alias-free density support [55, 55, 55], FFT-friendly factors 2/3/5, and all density translations/rotations
+warning: symmetry.mode=auto: 216 full k points -> 32 irreducible; 12 of 12 crystal operations preserve the k mesh and reduce it (mesh_subgroup); time reversal on within each spin channel (k ~ -k; ADR 0050); tolerance=0.0001 Bohr; spin swaps and spin-flipping magnetic operations disabled
+Valid: nio. Will compute collinear finite-T pbe SCF for UPF composition Ni:2, O:2 (labels Ni1:1, Ni2:1, O:2; 4 atoms, 48 electrons), k mesh [6, 6, 6], shift [0.0, 0.0, 0.0] (32 resolved points), cutoff 80 Ry, 33 bands, 1 threads.
+Plane waves per k: [2935, 2942, 2957, 2956, 2924, 2956, 2976, 2960, 2972, 2957, 2957, 2976, 2952, 2945, 2938, 2956, 2951, 2953, 2947, 2957, 2964, 2963, 2949, 2951, 2966, 2954, 2930, 2946, 2954, 2953, 2950, 2936]; FFT grid: [60, 60, 60]; estimated array payload: 55071024 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+Resolved SCF controls (energies in Ha): ScfOptions {
+    start_wavefunctions: Atomic,
+    start_density: Atomic,
+    compat_mode: None,
+    crystal_density_group: false,
+    gamma_real: Off,
+    standard: Some(
+        StandardProfile {
+            threshold_ha: 2e-10,
+        },
+    ),
+    standard_stall_guard: false,
+    standard_density_forcing: false,
+    verification: FixedPoint,
+    hartree_mixing: false,
+    spectral_guard: Off,
+    locking: Off,
+    eigensolver: Davidson,
+    threads: 1,
+    functional: Pbe,
+    pw92_prefactor: Modified,
+    local_mesh: Baandi,
+    radial_even_rule: Simpson3_8,
+    allow_functional_override: false,
+    cutoff_hartree: 40.0,
+    bands: Some(
+        33,
+    ),
+    extra_bands: 4,
+    grid_override: Some(
+        [
+            60,
+            60,
+            60,
+        ],
+    ),
+    strain_reference: None,
+    mixing: Pulay {
+        beta: 0.7,
+        history: 8,
+    },
+    density_tolerance: 1e-7,
+    energy_tolerance: 1e-8,
+    eigen_tolerance: 1e-8,
+    initial_eigen_tolerance: 1e-5,
+    eigen_tolerance_decay: 0.5,
+    residual_eigen_schedule: true,
+    free_electron_initial_guess: true,
+    max_iterations: 300,
+    davidson_max_iterations: 400,
+    davidson_subspace: 48,
+    davidson_capacity_per_band: 6,
+    preconditioner: Default,
+    seed: 2026,
+    divergence_factor: 20.0,
+    divergence_patience: 3,
+    solvation: None,
+    embedding: None,
+    hubbard: None,
+    starting_magnetization: None,
+    mixed_basis: None,
+}
+Preflight validates supported input and resource estimates; it does not establish numerical convergence or physical accuracy.

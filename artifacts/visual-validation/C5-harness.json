@@ -1,0 +1,24 @@
+[
+  {
+    "schema": "baandi-visual-validation-1",
+    "title": "C5 \u00b7 Cutoff-tail qualification",
+    "scope": "Measurement harness and failed-SCF-tail behavior; interactive example below is SYNTHETIC.",
+    "limits": "No NC/PAW/USPP performance result exists. The synthetic tail demonstration is not a material calculation. Ce is absent from specified NC/GBRV families.",
+    "provenance": {
+      "author": "Codex (OpenAI Codex, implementer)",
+      "evidence": "https://github.com/chaeeundad/baandi/pull/79",
+      "template": "Main visual-validation-template.html; adapted from Gemini PR #96 review workflow; original template attribution retained",
+      "test_command": "python3 -m unittest discover -s tests/reference/paw-need -p test_*.py",
+      "tests_passed": 21
+    },
+    "metrics": [
+      {
+        "name": "Python harness tests including periodic-sphere checks",
+        "error": 0,
+        "tolerance": 0,
+        "unit": "failures",
+        "evidence": "https://github.com/chaeeundad/baandi/pull/79"
+      }
+    ]
+  }
+]

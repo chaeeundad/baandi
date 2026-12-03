@@ -1,0 +1,131 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "status": "blocked",
+  "purpose": "AFM state qualification only; no performance comparison",
+  "baandi_source_sha": "24dd1516625fcce645806577e2c36d2fd8e6a4eb",
+  "coordination_url": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7279918327",
+  "host": "dev08",
+  "cores": [
+    36,
+    37,
+    38,
+    39
+  ],
+  "mpi_ranks": 4,
+  "threads_per_rank": 1,
+  "common_input": {
+    "functional": "PBE",
+    "hubbard_u": false,
+    "fixed_total_moment": false,
+    "cutoff_ry": 80,
+    "kgrid": [
+      6,
+      6,
+      6
+    ],
+    "kshift": [
+      0,
+      0,
+      0
+    ],
+    "smearing": "Fermi-Dirac",
+    "width_ha": 0.00225,
+    "bands_per_spin": 33,
+    "electrons": 48,
+    "fft_grid": [
+      60,
+      60,
+      60
+    ],
+    "fft_note": "BAANDI preflight, QE actual; BAANDI never entered SCF",
+    "starting_polarization": {
+      "Ni1": 0.1111111111111111,
+      "Ni2": -0.1111111111111111,
+      "O": 0
+    }
+  },
+  "hashes": {
+    "qe-retry.in": "0258178fdfeb21f82f56eadde40c2b6f196edafcbce999e862debe3cfe80104b",
+    "qe.in": "6e4428e879924d7b9a96161e9d2ab391ccfed4d90d12243b3e538ad2b26e6f42",
+    "baandi.toml": "4bc99624bc1920326a7ff9d3ea35fa1f4f9e6085e62715757f70497c7a373e8f",
+    "diagnostic/pp.in": "fc3059aaf7f50477a5fd36d5b3c4ce5d7f9e7cb088765d5db194839767ef38f9",
+    "diagnostic/qe-free-nowf.in": "3f9a28a804eff4aa31d58da2d44dd8783f28d6d0e16ec21d6a43a004606153b6",
+    "diagnostic/baandi-fixed-m0.toml": "9c2beb82ee7147521d180d2662aae7aed0524bad7a42ed953b6dade92d3ba4a5"
+  },
+  "upf_sha256": {
+    "Ni": "f83c9ee8062152d26e736c0ff9c0af7c86936f0642f3ab66ffb2eda42bd46a64",
+    "O": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+  },
+  "baandi": {
+    "build_exit": 0,
+    "validate_exit": 0,
+    "run_exit": 1,
+    "scf_started": false,
+    "scf_converged": null,
+    "ni_moments_mu_b": null,
+    "total_moment_mu_b": null,
+    "reason": "Free-total-moment PBE FD selects G4D strict_oracle; per-site starting_magnetization requires reference electronic route. Misleading hubbard-labelled error despite no Hubbard input.",
+    "binary_sha256": "ef40562685d1687729552cfad451b355dbf99ca025b72ab7b5d7166b2fe74a22"
+  },
+  "qe": {
+    "version": "7.6",
+    "initial_run_exit": 1,
+    "initial_failure": "UPF read failure with absolute filenames in ATOMIC_SPECIES; retained original input/log",
+    "retry_exit": 0,
+    "scf_converged": true,
+    "iterations": 12,
+    "ni_moments_mu_b": [
+      1.38,
+      -1.38
+    ],
+    "oxygen_moments_mu_b": [
+      0,
+      0
+    ],
+    "total_moment_mu_b_reported": -0.0,
+    "absolute_moment_mu_b_reported": 3.06,
+    "moment_definition": "QE pw.x atomic-sphere integral of spin density, not Hubbard-projector occupation or Bader charge. R printed as 0.168 in raw output; no inferred radius unit conversion. Moments printed to 4 decimals; total/absolute printed to 2 decimals.",
+    "scf_accuracy_ry_upper_bound": 2.9e-11,
+    "total_energy_ry_reported": -737.16714311,
+    "binary_sha256": "07c7cd7935f42b15157500ab719a5c3948825d8ce8a4487d992d7501c659658f"
+  },
+  "same_afm_state_confirmed": false,
+  "bulk_nio_allowed": false,
+  "limitations": [
+    "BAANDI local moments unavailable; no cross-code local-moment comparison is possible.",
+    "QE alone retains opposite nonzero Ni moments. Near-zero total moment alone was not used as AFM evidence.",
+    "No added U, total-moment constraint, route bypass, tolerance adjustment, or engine patch.",
+    "No new scripts/check.sh run: measurement evidence only, no Rust implementation changes."
+  ],
+  "diagnostic": {
+    "constraints_matched": false,
+    "baandi_total_moment_constraint_mu_b": 0.0,
+    "qe_total_moment_constraint": null,
+    "qe_disk_io": "nowf",
+    "baandi_driver_preflight": "reference",
+    "baandi_iterations": 11,
+    "baandi_verified": true,
+    "baandi_run_exit": 0,
+    "qe_iterations": 12,
+    "qe_run_exit": 0,
+    "qe_pp_plot_num": 6,
+    "qe_pp_exit": 0,
+    "primary_sphere": {
+      "radius_bohr": 1.5,
+      "baandi_mu_b": [
+        1.3171947350292512,
+        -1.3171948228463162
+      ],
+      "qe_mu_b": [
+        1.3171983579872,
+        -1.317198544432247
+      ],
+      "sample_counts": [
+        12427,
+        12427
+      ]
+    },
+    "full_sphere_record": "sphere-integrals.json",
+    "browser_qa": "not performed; owner requested publishing completed artifacts"
+  }
+}

@@ -1,0 +1,7 @@
+&INPUTPP
+ prefix='c5', outdir='./scratch', filplot='spin-density.dat', plot_num=6,
+/
+&PLOT
+ nfile=1, filepp(1)='spin-density.dat', weight(1)=1.0,
+ iflag=3, output_format=6, fileout='magnetization.cube',
+/

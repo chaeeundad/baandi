@@ -1,0 +1,35 @@
+full-np1 cu11 ranks=1 wall=18.124174024 E=-1.8960741531691247e2 calls=25 pts_total=492075 maxrank tx=0.06s tc=0.61s share(x+c)=3.7% share(c)=3.3% per-pt x=124ns c=1231ns
+   bins (n decade: fraction, unpol ns/pt, pol ns/pt); zeros 0.0%; slow(>800ns) fraction 100.0%
+   1e-2:78.0%/1524/443 1e-1:15.9%/969/464 1e0:6.0%/941/451 1e1:0.1%/959/541
+   C: points 492075 in 25 calls: unpol 926 ns/pt, pol-equal 451 ns/pt; differing bits exc 0 vrho 0 vsigma 0; max rel exc 0.0e+00
+   X: points 492075 in 25 calls: unpol 120 ns/pt, pol-equal 277 ns/pt; differing bits exc 48874 vrho 190898 vsigma 46599; max rel exc 6.6e-16
+full-np1 cu1us1 ranks=1 wall=13.541225027 E=-2.0189180361553105e2 calls=31 pts_total=428544 maxrank tx=0.05s tc=0.53s share(x+c)=4.3% share(c)=3.9% per-pt x=125ns c=1236ns
+   bins (n decade: fraction, unpol ns/pt, pol ns/pt); zeros 0.0%; slow(>800ns) fraction 100.0%
+   1e-3:0.1%/902/464 1e-2:77.9%/927/441 1e-1:17.2%/934/458 1e0:4.8%/925/458 1e1:0.1%/946/548
+   C: points 428544 in 31 calls: unpol 919 ns/pt, pol-equal 441 ns/pt; differing bits exc 0 vrho 0 vsigma 0; max rel exc 0.0e+00
+   X: points 428544 in 31 calls: unpol 122 ns/pt, pol-equal 255 ns/pt; differing bits exc 44019 vrho 167834 vsigma 41779; max rel exc 5.9e-16
+full-np1 h2o1 ranks=1 wall=85.888904836 E=-17.716798126567951 calls=13 pts_total=15600000 maxrank tx=1.47s tc=13.35s share(x+c)=17.3% share(c)=15.5% per-pt x=94ns c=856ns
+   bins (n decade: fraction, unpol ns/pt, pol ns/pt); zeros 28.8%; slow(>800ns) fraction 71.2%
+   1e-10:0.1%/1186/412 1e-9:1.3%/925/415 1e-8:12.3%/872/411 1e-7:30.6%/881/433 1e-6:11.6%/1807/411 1e-5:7.4%/890/429 1e-4:4.4%/900/420 1e-3:2.2%/913/457 1e-2:0.9%/922/450 1e-1:0.3%/922/452 1e0:0.0%/930/471
+   C: points 15600000 in 13 calls: unpol 630 ns/pt, pol-equal 337 ns/pt; differing bits exc 0 vrho 0 vsigma 0; max rel exc 0.0e+00
+   X: points 15600000 in 13 calls: unpol 89 ns/pt, pol-equal 225 ns/pt; differing bits exc 1184427 vrho 4361057 vsigma 1171720; max rel exc 6.0e-16
+full-np1 mgo81 ranks=1 wall=23.546819787 E=-304.201140060594639 calls=14 pts_total=1275750 maxrank tx=0.16s tc=1.57s share(x+c)=7.3% share(c)=6.7% per-pt x=122ns c=1234ns
+   bins (n decade: fraction, unpol ns/pt, pol ns/pt); zeros 0.0%; slow(>800ns) fraction 100.0%
+   1e-3:0.0%/1140/619 1e-2:79.9%/908/462 1e-1:17.4%/1368/448 1e0:2.7%/941/454
+   C: points 1275750 in 14 calls: unpol 926 ns/pt, pol-equal 458 ns/pt; differing bits exc 0 vrho 0 vsigma 0; max rel exc 0.0e+00
+   X: points 1275750 in 14 calls: unpol 122 ns/pt, pol-equal 260 ns/pt; differing bits exc 141298 vrho 529754 vsigma 135429; max rel exc 6.4e-16
+full-np1 si641 ranks=1 wall=88.790383178 E=-270.542337142612837 calls=19 pts_total=7091712 maxrank tx=0.90s tc=8.79s share(x+c)=10.9% share(c)=9.9% per-pt x=127ns c=1239ns
+   bins (n decade: fraction, unpol ns/pt, pol ns/pt); zeros 0.0%; slow(>800ns) fraction 100.0%
+   1e-3:21.1%/1322/444 1e-2:75.4%/980/466 1e-1:3.4%/1724/435
+   C: points 7091712 in 19 calls: unpol 928 ns/pt, pol-equal 462 ns/pt; differing bits exc 0 vrho 0 vsigma 0; max rel exc 0.0e+00
+   X: points 7091712 in 19 calls: unpol 125 ns/pt, pol-equal 265 ns/pt; differing bits exc 765561 vrho 2949704 vsigma 726928; max rel exc 6.6e-16
+t1 h2o1 ranks=1 wall=37.354294855 E=-17.716798126567951 calls=13 pts_total=15600000 maxrank tx=1.47s tc=13.43s share(x+c)=39.9% share(c)=36.0% per-pt x=94ns c=861ns
+time-np1 cu11 ranks=1 wall=14.889388511 E=-1.8960741531691247e2 calls=25 pts_total=492075 maxrank tx=0.06s tc=0.61s share(x+c)=4.5% share(c)=4.1% per-pt x=122ns c=1231ns
+time-np1 cu1us1 ranks=1 wall=11.669744032 E=-2.0189180361553105e2 calls=31 pts_total=428544 maxrank tx=0.05s tc=0.53s share(x+c)=5.0% share(c)=4.5% per-pt x=126ns c=1232ns
+time-np1 mgo81 ranks=1 wall=18.31859249 E=-304.201140060594639 calls=14 pts_total=1275750 maxrank tx=0.16s tc=1.58s share(x+c)=9.5% share(c)=8.6% per-pt x=123ns c=1236ns
+time-np1 si641 ranks=1 wall=57.104481003 E=-270.542337142612837 calls=19 pts_total=7091712 maxrank tx=0.88s tc=8.82s share(x+c)=17.0% share(c)=15.4% per-pt x=124ns c=1243ns
+time-np8 cu18 ranks=8 wall=2.805709956 E=-1.8960741531691289e2 calls=24 pts_total=452709 maxrank tx=0.01s tc=0.09s share(x+c)=3.5% share(c)=3.2% per-pt x=129ns c=1278ns
+time-np8 cu1us8 ranks=8 wall=2.585794156 E=-2.0189180361552874e2 calls=31 pts_total=257472 maxrank tx=0.01s tc=0.07s share(x+c)=2.8% share(c)=2.6% per-pt x=124ns c=1249ns
+time-np8 h2o8 ranks=8 wall=7.819783966 E=-17.716798126570751 calls=13 pts_total=15600000 maxrank tx=0.20s tc=1.93s share(x+c)=27.2% share(c)=24.7% per-pt x=90ns c=848ns
+time-np8 mgo88 ranks=8 wall=3.289039205 E=-304.201140060591797 calls=14 pts_total=1198800 maxrank tx=0.02s tc=0.21s share(x+c)=7.1% share(c)=6.4% per-pt x=122ns c=1236ns
+time-np8 si648 ranks=8 wall=8.05259298 E=-270.542337142580095 calls=17 pts_total=5785344 maxrank tx=0.10s tc=0.97s share(x+c)=13.3% share(c)=12.1% per-pt x=122ns c=1230ns

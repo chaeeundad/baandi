@@ -68,5 +68,24 @@
     "request_url": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029",
     "status": "awaiting coordinated core allocation; no measurement launched",
     "candidate": "3fca80bbd49df2da7b2d6cc478ba6c18eadef301"
+  },
+  "h200_followup": {
+    "status": "both MPI builds passed; real MPI measurement attempt 2 running",
+    "host": "main1",
+    "root": "~/test/baandi-review-20261203/pr69",
+    "baseline": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+    "candidate": "482943be",
+    "features": "mpi (no MKL found in inspected installation)",
+    "authorization": "Owner directed H200 testing on 2026-12-03; replaces dev08 allocation wait",
+    "input_upf_hashes": "All four match the historical record",
+    "scope": "H200 CPU real MPI, no GPU work, no dev08 performance conclusion",
+    "source_archive_sha256": {
+      "baseline": "43dc6ce99f6ba0c1a4c4240035c3b50db143c11de3b2456e1244e9f40d0eb95f",
+      "candidate": "3a4accc099c09b09d1cc5f282171cd64c9ac6767588d199f5a10caea2a7e90c4"
+    },
+    "coordination_update": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368915273",
+    "initial_launch": "First launcher ran before transfer completed and exited because build.sh was absent; preserved remote launch log. Relaunched after successful transfer.",
+    "rss_method": "Linux os.wait4 ru_maxrss (KiB) for each rank child; wall measured with monotonic clock. /usr/bin/time absent, first attempt exit 127 before calculation.",
+    "measurement_file": "~/test/baandi-review-20261203/pr69/measurements-attempt2.json"
   }
 }

@@ -5494,7 +5494,7 @@
     "task_id": "C3-CRPA-REUSE",
     "mode": "review-followup",
     "role": "Codex implementer",
-    "status": "blocked",
+    "status": "running",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5503,8 +5503,8 @@
     "ticket": "tickets/C3-CRPA-REUSE.md",
     "report": "tests/reference/response/crpa/review-2026-12-03/report.json",
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": "2026-12-03T04:43:48.993862+00:00",
-    "exit_code": 1,
-    "note": "Code review fixes and scoped verification complete. Owner authorized MPI measurement and request posted at #31 issuecomment-7368816029. Awaiting coordinated core allocation; no measurement launched."
+    "ended_at": null,
+    "exit_code": null,
+    "note": "Owner redirected MPI validation to H200. Isolated builds and dependent bounded measurement runner active under ~/test/baandi-review-20261203/pr69; dev08 reservation request no longer needed."
   }
 ]

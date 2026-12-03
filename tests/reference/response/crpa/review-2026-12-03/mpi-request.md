@@ -47,3 +47,7 @@ Report per-case/per-rank median [min,max] time and rank-specific RSS values,
 including any memory regression from retaining all k blocks. No speedup or
 large-mesh extrapolation is accepted from the existing Mac single pairs or
 simulated-MPI tests. A negative timing/memory result remains valid evidence.
+
+## Owner-directed H200 follow-up (2026-12-03)
+
+Owner redirected testing to H200 main1. No dev08 cores claimed. Use ~/test/baandi-review-20261203/pr69, baseline e34a2b56 and candidate 482943be. Existing Open MPI 4.1.9a1 is available; MKL was not found in the inspected installation, so both arms use the same pure-Rust `--features mpi` backend. All four UPF hashes match the original inputs. Build with 8 jobs, nice 10, separate targets. Rank wrappers bind to CPUs 88 and 90 and capture external rank RSS/time; whole-command elapsed includes launch overhead. These are H200 observations, not dev08 adoption evidence.

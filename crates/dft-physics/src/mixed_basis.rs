@@ -1616,6 +1616,160 @@ impl DistributedComplexOperator for MixedBasisOpAdapter<'_> {
     }
 }
 
+/// Optional on-site Hubbard operator $V_U = P_{\mathrm{mixed}} V P_{\mathrm{mixed}}^\dagger$
+/// acting directly in the orthonormal mixed basis ($P_{\mathrm{mixed}} = Q^\dagger \tilde{\Phi}_{\mathrm{aug}}$).
+pub(crate) struct HubbardMixedTerm {
+    proj: ComplexMatrix,
+    dims: Vec<usize>,
+    offsets: Vec<usize>,
+    coupling: Vec<Complex64>,
+}
+
+impl HubbardMixedTerm {
+    pub(crate) fn new(proj: ComplexMatrix, site_dims: &[usize]) -> Result<Self, MixedBasisError> {
+        let count: usize = site_dims.iter().sum();
+        if proj.cols() != count {
+            return Err(MixedBasisError::Shape(format!(
+                "hubbard projector columns {} != sum of site dims {count}",
+                proj.cols()
+            )));
+        }
+        let mut offsets = Vec::with_capacity(site_dims.len());
+        let mut off = 0usize;
+        for &d in site_dims {
+            offsets.push(off);
+            off += d;
+        }
+        let coupling_len: usize = site_dims.iter().map(|d| d * d).sum();
+        Ok(Self {
+            proj,
+            dims: site_dims.to_vec(),
+            offsets,
+            coupling: vec![Complex64::default(); coupling_len],
+        })
+    }
+
+    pub(crate) fn set_coupling(
+        &mut self,
+        v: &crate::hubbard::Occupations,
+        spin: usize,
+    ) -> Result<(), MixedBasisError> {
+        if v.dims() != self.dims.as_slice() || spin >= v.spins() {
+            return Err(MixedBasisError::Shape(
+                "hubbard coupling shape mismatch".into(),
+            ));
+        }
+        let mut at = 0usize;
+        for site in 0..self.dims.len() {
+            let block = v.block(spin, site);
+            self.coupling[at..at + block.len()].copy_from_slice(block);
+            at += block.len();
+        }
+        Ok(())
+    }
+
+    fn couple_column(&self, p: &[Complex64], q: &mut [Complex64]) {
+        let mut at = 0usize;
+        for (&d, &o) in self.dims.iter().zip(&self.offsets) {
+            let v = &self.coupling[at..at + d * d];
+            for m in 0..d {
+                let mut sum = Complex64::default();
+                for mp in 0..d {
+                    sum += v[m * d + mp] * p[o + mp];
+                }
+                q[o + m] = sum;
+            }
+            at += d * d;
+        }
+    }
+
+    pub(crate) fn add_diagonal(&self, diag: &mut [f64]) {
+        let rows = self.proj.rows();
+        debug_assert_eq!(rows, diag.len());
+        for (i, slot) in diag.iter_mut().enumerate().take(rows) {
+            let mut at = 0usize;
+            let mut add = 0.0_f64;
+            for (&d, &o) in self.dims.iter().zip(&self.offsets) {
+                let v = &self.coupling[at..at + d * d];
+                for m in 0..d {
+                    let p_im = self.proj[(i, o + m)];
+                    for mp in 0..d {
+                        add += (p_im * v[m * d + mp] * self.proj[(i, o + mp)].conj()).re;
+                    }
+                }
+                at += d * d;
+            }
+            *slot += add;
+        }
+    }
+
+    pub(crate) fn apply_add(
+        &self,
+        x: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), MixedBasisError> {
+        let n_hub = self.proj.cols();
+        let nb = x.cols();
+        if n_hub == 0 || nb == 0 || self.proj.rows() == 0 {
+            return Ok(());
+        }
+        let p = gemm(&self.proj, MatrixOp::Adjoint, x, MatrixOp::Identity)?;
+        let mut q = ComplexMatrix::zeros(n_hub, nb)?;
+        for b in 0..nb {
+            self.couple_column(p.column(b), q.column_mut(b));
+        }
+        let delta = gemm(&self.proj, MatrixOp::Identity, &q, MatrixOp::Identity)?;
+        for (dst, &val) in out.as_mut_slice().iter_mut().zip(delta.as_slice()) {
+            *dst += val;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_add_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        x: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), SolverError> {
+        let n_hub = self.proj.cols();
+        let nb = x.cols();
+        if n_hub == 0 || nb == 0 {
+            return Ok(());
+        }
+        let local_p = if self.proj.rows() > 0 {
+            gemm(&self.proj, MatrixOp::Adjoint, x, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(n_hub, nb)?
+        };
+        let send_f: Vec<f64> = local_p
+            .as_slice()
+            .iter()
+            .flat_map(|z| [z.re, z.im])
+            .collect();
+        let mut recv_f = vec![0.0_f64; send_f.len()];
+        comm.tree_sum_f64(&send_f, &mut recv_f)
+            .map_err(|e| SolverError::Application(format!("mixed_basis hubbard tree_sum: {e}")))?;
+        let global_data: Vec<Complex64> = recv_f
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Complex64::new(pair[0], pair[1]))
+            .collect();
+        let global_p = ComplexMatrix::new(n_hub, nb, global_data)?;
+        let mut q = ComplexMatrix::zeros(n_hub, nb)?;
+        for b in 0..nb {
+            self.couple_column(global_p.column(b), q.column_mut(b));
+        }
+        if self.proj.rows() > 0 {
+            let delta = gemm(&self.proj, MatrixOp::Identity, &q, MatrixOp::Identity)?;
+            for (dst, &val) in out.as_mut_slice().iter_mut().zip(delta.as_slice()) {
+                *dst += val;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Orthonormal mixed-basis Hamiltonian $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$,
 /// wrapping BAANDI's exact augmentation-sphere `Hamiltonian` with optional exact
 /// block decomposition ($H_{\mathrm{PW,PW}}$ on the smooth `4 * ecut_pw` grid and
@@ -1626,6 +1780,7 @@ pub struct MixedBasisHamiltonian {
     dense_solver_max_dim: usize,
     pw_op: Option<SmoothPwOperator>,
     ao_cache: Option<AoBlockCache>,
+    hubbard: Option<HubbardMixedTerm>,
 }
 
 impl MixedBasisHamiltonian {
@@ -1647,6 +1802,7 @@ impl MixedBasisHamiltonian {
             dense_solver_max_dim,
             pw_op: None,
             ao_cache: None,
+            hubbard: None,
         })
     }
 
@@ -1943,6 +2099,7 @@ impl MixedBasisHamiltonian {
             dense_solver_max_dim,
             pw_op: Some(pw_op),
             ao_cache,
+            hubbard: None,
         };
         this.refresh_blocks()?;
         Ok(this)
@@ -1971,6 +2128,43 @@ impl MixedBasisHamiltonian {
     pub fn set_local_potential(&mut self, potential: Array3<f64>) -> Result<(), MixedBasisError> {
         self.ham_aug.set_local_potential(potential)?;
         self.refresh_blocks()
+    }
+
+    /// Attach on-site Hubbard projector columns $P_{\mathrm{mixed}} = Q^\dagger \tilde{\Phi}_{\mathrm{aug}}$
+    /// (`n_mixed × n_hub`). When not attached, the Hamiltonian path is untouched.
+    pub fn set_hubbard_projectors(
+        &mut self,
+        proj_mixed: ComplexMatrix,
+        site_dims: &[usize],
+    ) -> Result<(), MixedBasisError> {
+        if proj_mixed.rows() != self.space.n_mixed() {
+            return Err(MixedBasisError::Shape(format!(
+                "hubbard projector rows {} != n_mixed {}",
+                proj_mixed.rows(),
+                self.space.n_mixed()
+            )));
+        }
+        self.hubbard = Some(HubbardMixedTerm::new(proj_mixed, site_dims)?);
+        Ok(())
+    }
+
+    /// Update the Hubbard coupling blocks $V(n_{\mathrm{in}})$ for `spin`.
+    pub fn set_hubbard_coupling(
+        &mut self,
+        v: &crate::hubbard::Occupations,
+        spin: usize,
+    ) -> Result<(), MixedBasisError> {
+        let Some(hub) = self.hubbard.as_mut() else {
+            return Err(MixedBasisError::InvalidConfig(
+                "set_hubbard_coupling called without attached hubbard projectors".into(),
+            ));
+        };
+        hub.set_coupling(v, spin)
+    }
+
+    /// Detach any Hubbard term (restoring the bit-identical non-Hubbard path).
+    pub fn clear_hubbard(&mut self) {
+        self.hubbard = None;
     }
 
     /// Refresh the smooth PW local potential and the exact cached AO blocks
@@ -2439,11 +2633,17 @@ impl MixedBasisHamiltonian {
                     out.column_mut(b)[..n_pw].copy_from_slice(y_pw.column(b));
                 }
             }
+            if let Some(hub) = &self.hubbard {
+                hub.apply_add(u_mixed, out)?;
+            }
             return Ok(());
         }
 
         let res = self.apply_block_aug_reference(u_mixed)?;
         out.as_mut_slice().copy_from_slice(res.as_slice());
+        if let Some(hub) = &self.hubbard {
+            hub.apply_add(u_mixed, out)?;
+        }
         Ok(())
     }
 
@@ -2483,6 +2683,9 @@ impl MixedBasisHamiltonian {
             }
         } else {
             diag.extend(self.space.chi_kinetic_diag().iter().map(|&t| t + v_mean));
+        }
+        if let Some(hub) = &self.hubbard {
+            hub.add_diagonal(&mut diag);
         }
         diag
     }

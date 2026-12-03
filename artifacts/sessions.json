@@ -5602,7 +5602,7 @@
     "task_id": "CES-QM-MPI",
     "mode": "implementation",
     "role": "Codex latest-main qualification",
-    "status": "running",
+    "status": "failed",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5611,8 +5611,8 @@
     "ticket": "tickets/CES-QM-MPI.md",
     "report": "tests/reference/ces-qm-mpi/latest-main/report.json",
     "started_at": "2026-12-03T22:32:14.972875+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "User-requested latest main 57eac0df integration, fresh CI checkout/base/head audit and two real np4 fixed-frame root/collective runs. No merge or broader qualification."
+    "ended_at": "2026-12-03T23:07:18.253372+00:00",
+    "exit_code": 1,
+    "note": "Latest main57eac0df/sourcec11f956c. Fresh CI47218414199 fails hi_mcp queued-job health-state assertion (1434pass1fail263ignored); CI Python skipped, separate H200 Python5pass. Lean audit skipped by scope. Two real np4 routes pass; MPI mocks10/2 #145. Draft retained, no merge."
   }
 ]

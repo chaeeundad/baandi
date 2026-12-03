@@ -494,5 +494,13 @@
     "result": "partial",
     "detail": "Author: Codex. H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass. Main d74c1c20 vs candidate 7fc0ba79: default root np4 five bands, QM/ledger delta 0 Ha, exits 0. Main MPI-feature np4 times out (124); candidate exits 0. Script equality/mismatch 12 real cases pass. Main mocks 9/2 vs candidate 10/2 with identical normalized failure signatures. See tests/reference/ces-qm-mpi/review/report.json.",
     "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-LATEST-MAIN",
+    "phase": "CES-QM-MPI",
+    "check": "Latest-main CI and two fixed-frame np4 routes",
+    "result": "partial",
+    "detail": "Author: Codex. Main57eac0df/sourcec11f956c. CI47218414199 fails hi_mcp (1434pass1fail263ignored); separate H200 Python5pass. Lean audit skipped. Two real np4 routes pass, five bands, inner QM convergence/verification. Energy delta1.33e-15 Ha/grid1.11e-15 vs5e-9 gates. Mocks10pass2 #145fail. Draft retained. See tests/reference/ces-qm-mpi/latest-main/REPORT.md.",
+    "date": "2026-12-04"
   }
 ]

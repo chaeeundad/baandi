@@ -3090,9 +3090,9 @@
     "id": "A351",
     "agent": "Codex",
     "role": "Codex latest-main qualification",
-    "state": "active",
+    "state": "failed",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "PR #170 latest-main CI and two np4 routes",
-    "updated": "2026-12-04"
+    "ref": "PR #170 draft: latest-main CI hi_mcp failure; real np4 gates pass",
+    "updated": "2026-12-03"
   }
 ]

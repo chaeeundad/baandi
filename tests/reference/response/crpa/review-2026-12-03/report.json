@@ -1,7 +1,7 @@
 {
   "author": "Codex (OpenAI Codex, implementer)",
   "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
-  "status": "correctness implementation complete; real MPI measurement pending",
+  "status": "correctness implementation and scoped H200 real-MPI validation complete",
   "change": "Retained projection bands are crate-private. crpa_projected runs projection and response over the same borrowed input, density and communicator.",
   "source_sha256": {
     "crates/dft-engine/src/response/crpa.rs": "6eb8760641cde0aff134b4a19e9e4c7105d8e9f464a0b145f798d74a4555f337",
@@ -58,23 +58,24 @@
   ],
   "regression": "Same-grid zero-net-charge perturbation changes projection eigenvalues; both original and changed densities produce bit-identical V/U versus independent fresh NSCF, for fixed/FD occupations and 1/2 simulated ranks.",
   "limitations": [
-    "Simulated ranks do not qualify real MPI performance.",
-    "No new elapsed-time or per-rank RSS measurements. mpi-request.md records the pending protocol.",
-    "No speed extrapolation from Mac observations.",
-    "No new physical formula or Lean theorem."
+    "H200 shared-host pure-Rust MPI CPU observations only; no GPU, dev08/MKL adoption or large-mesh extrapolation.",
+    "Si does not demonstrate speed improvement; SrVO3 one-rank median RSS rises 3388 KiB.",
+    "Exact output identity is within matching case/rank groups and covers emitted scientific files, not every internal array.",
+    "No new physical formula or Lean theorem.",
+    "Original aggregate local gate exited 1; same isolated failing test passes outside sandbox, not a fresh full-suite rerun."
   ],
   "mpi_reservation": {
     "owner_authorized": true,
     "request_url": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029",
-    "status": "awaiting coordinated core allocation; no measurement launched",
+    "status": "dev08 request withdrawn after owner redirected to H200; H200 measurements complete",
     "candidate": "3fca80bbd49df2da7b2d6cc478ba6c18eadef301"
   },
   "h200_followup": {
-    "status": "both MPI builds passed; real MPI measurement attempt 2 running",
+    "status": "complete: 32/32 launches passed, all matched-rank outputs exact",
     "host": "main1",
     "root": "~/test/baandi-review-20261203/pr69",
     "baseline": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
-    "candidate": "482943be",
+    "candidate": "482943bead9a5b14b9909b8081e017b3c059ae26",
     "features": "mpi (no MKL found in inspected installation)",
     "authorization": "Owner directed H200 testing on 2026-12-03; replaces dev08 allocation wait",
     "input_upf_hashes": "All four match the historical record",
@@ -86,6 +87,22 @@
     "coordination_update": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368915273",
     "initial_launch": "First launcher ran before transfer completed and exited because build.sh was absent; preserved remote launch log. Relaunched after successful transfer.",
     "rss_method": "Linux os.wait4 ru_maxrss (KiB) for each rank child; wall measured with monotonic clock. /usr/bin/time absent, first attempt exit 127 before calculation.",
-    "measurement_file": "~/test/baandi-review-20261203/pr69/measurements-attempt2.json"
+    "measurement_file": "h200/evidence/measurements-attempt2.json",
+    "launches": 32,
+    "rank_measurements": 48,
+    "summary": "h200/summary.json",
+    "evidence": "h200/evidence/manifest.json",
+    "report": "h200/README.md"
+  },
+  "live_process_recheck": {
+    "command": "Existing CLI test executable --exact single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job --nocapture; outside sandbox after owner enabled automatic review",
+    "exit_code": 0,
+    "passed": 1,
+    "failed": 0,
+    "log": "live-process-recheck.log",
+    "source_change": false,
+    "test_executable_sha256": "200f4055ada4ac9ec6e612309c67502e95ec2de45c5ebedf639819b3b77842fa",
+    "baandi_sha256": "7b24cf0ec57d3c1bad8333954eb8e583381d9784cb8089acbbd77d4b8ed33b54",
+    "scope": "Resolves the isolated process-inspection failure; original aggregate gate exit 1 remains historical and is not rewritten as a fresh full pass."
   }
 }

@@ -5394,6 +5394,10 @@ charge change, verifies that a fresh projection changes its eigenvalues, and
 compares the resulting response bitwise with the independent fresh-NSCF path.
 It covers fixed/FD occupations and one/two simulated ranks. The response suite
 passes 7 tests, and a compile-fail doctest prevents public retained-band access.
-No physical formula, tolerance, or solver policy changed. Real-MPI timing and
-per-rank RSS remain unmeasured; see the bounded request in
-`tests/reference/response/crpa/review-2026-12-03/mpi-request.md`.
+No physical formula, tolerance, or solver policy changed. Owner-directed H200 real-MPI validation is now complete; see the results below.
+
+### PR #69 H200 measurement (2026-12-03)
+
+Written by: Codex (OpenAI Codex, implementer)
+
+Baseline e34a2b56 against candidate 482943be, pure-Rust release MPI, one/two ranks, one thread per rank, pinned CPUs 88/90. All 32 runs pass with all emitted scientific output files byte-identical within each case/rank. After A/A, three alternating A/B pairs give median launcher seconds: Si 13.717 -> 14.128 (1 rank), 13.193 -> 13.541 (2); SrVO3 235.172 -> 175.828 (1), 219.734 -> 158.387 (2). SrVO3 wall falls 25.23%/27.92%; Si shows no improvement. SrVO3 one-rank median RSS rises 3388 KiB; two-rank medians fall 10056/9636 KiB. Never sum per-rank peaks. Shared host, no MKL, no GPU or dev08 adoption claim. Full ranges, load, hashes, inputs and raw logs: [H200 report](../../tests/reference/response/crpa/review-2026-12-03/h200/README.md). Reuse remains private inside the atomic entry; no physics/tolerance change.

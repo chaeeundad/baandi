@@ -1,0 +1,6 @@
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+fd coverage: iteration 1: transient map misses the empty-state criterion at 25 bands (edge fraction 1.024e-6, edge electrons 7.588e-8); checked again at delivery
+band growth: iteration 12: FD coverage insufficient at 25 bands (edge fraction 1.407e-6, edge electrons 1.042e-7); continuing with 30 bands (cap 36)
+SCF converged: -157.446145760636 Ha, 14 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":5e-9,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":2,"verified":true}
+cRPA R4B complete: 3 orbitals, scheme weighted, q0 madelung, 27 q points; bare UU 14.420136 eV, screened static UU 2.982169 eV, U 3.726625 eV, J 0.537058 eV

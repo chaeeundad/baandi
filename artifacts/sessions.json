@@ -5494,7 +5494,7 @@
     "task_id": "C3-CRPA-REUSE",
     "mode": "review-followup",
     "role": "Codex implementer",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5503,8 +5503,8 @@
     "ticket": "tickets/C3-CRPA-REUSE.md",
     "report": "tests/reference/response/crpa/review-2026-12-03/report.json",
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Owner redirected MPI validation to H200. Isolated builds and dependent bounded measurement runner active under ~/test/baandi-review-20261203/pr69; dev08 reservation request no longer needed."
+    "ended_at": "2026-12-03T06:44:54.796043Z",
+    "exit_code": 0,
+    "note": "Scoped H200 MPI follow-up complete: 32/32 launches pass and matched-rank outputs exact. SrVO3 median wall -25.23%/-27.92%; Si no improvement; SrVO3 one-rank RSS +3388 KiB. Original aggregate gate exit 1 retained; isolated sandbox failure recheck passes. See report for scope."
   }
 ]

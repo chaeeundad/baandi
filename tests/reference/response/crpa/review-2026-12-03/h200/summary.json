@@ -1,0 +1,197 @@
+{
+  "results": [
+    {
+      "case": "si",
+      "ranks": 1,
+      "completed": 8,
+      "all_success": true,
+      "all_outputs_exact": true,
+      "arms": {
+        "baseline": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 13.716969484463334,
+            "minimum": 13.177633930929005,
+            "maximum": 13.761570437811315
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 668484,
+              "minimum": 666748,
+              "maximum": 668544
+            }
+          }
+        },
+        "candidate": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 14.127665596082807,
+            "minimum": 13.673451977781951,
+            "maximum": 14.226018954999745
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 667052,
+              "minimum": 667020,
+              "maximum": 667212
+            }
+          }
+        }
+      },
+      "baseline_AA_seconds": [
+        14.58034909516573,
+        12.913297694176435
+      ]
+    },
+    {
+      "case": "si",
+      "ranks": 2,
+      "completed": 8,
+      "all_success": true,
+      "all_outputs_exact": true,
+      "arms": {
+        "baseline": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 13.19251948222518,
+            "minimum": 13.175025562755764,
+            "maximum": 13.7274103872478
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1238044,
+              "minimum": 1237816,
+              "maximum": 1239252
+            },
+            "1": {
+              "median": 1235320,
+              "minimum": 1233732,
+              "maximum": 1235760
+            }
+          }
+        },
+        "candidate": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 13.541442145593464,
+            "minimum": 13.422958930023015,
+            "maximum": 14.067879380658269
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1237032,
+              "minimum": 1236968,
+              "maximum": 1237712
+            },
+            "1": {
+              "median": 1233348,
+              "minimum": 1232276,
+              "maximum": 1233504
+            }
+          }
+        }
+      },
+      "baseline_AA_seconds": [
+        13.286315855570138,
+        13.335833765566349
+      ]
+    },
+    {
+      "case": "srvo3",
+      "ranks": 1,
+      "completed": 8,
+      "all_success": true,
+      "all_outputs_exact": true,
+      "arms": {
+        "baseline": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 235.17184788361192,
+            "minimum": 235.11893268860877,
+            "maximum": 239.15341020189226
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1470848,
+              "minimum": 1469560,
+              "maximum": 1474756
+            }
+          }
+        },
+        "candidate": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 175.8282566741109,
+            "minimum": 175.52923500258476,
+            "maximum": 177.4813330862671
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1474236,
+              "minimum": 1469372,
+              "maximum": 1478384
+            }
+          }
+        }
+      },
+      "baseline_AA_seconds": [
+        238.29811168741435,
+        236.21022409014404
+      ]
+    },
+    {
+      "case": "srvo3",
+      "ranks": 2,
+      "completed": 8,
+      "all_success": true,
+      "all_outputs_exact": true,
+      "arms": {
+        "baseline": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 219.73401953466237,
+            "minimum": 219.12435075826943,
+            "maximum": 220.97161390911788
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1805392,
+              "minimum": 1793968,
+              "maximum": 1806304
+            },
+            "1": {
+              "median": 1793084,
+              "minimum": 1792404,
+              "maximum": 1806064
+            }
+          }
+        },
+        "candidate": {
+          "samples": 3,
+          "launcher_seconds": {
+            "median": 158.386694714427,
+            "minimum": 157.79183534439653,
+            "maximum": 159.0648816144094
+          },
+          "rank_peak_rss_kib": {
+            "0": {
+              "median": 1795336,
+              "minimum": 1791244,
+              "maximum": 1796508
+            },
+            "1": {
+              "median": 1783448,
+              "minimum": 1783236,
+              "maximum": 1783480
+            }
+          }
+        }
+      },
+      "baseline_AA_seconds": [
+        224.39887028560042,
+        222.76110337488353
+      ]
+    }
+  ],
+  "scope": "H200 pure-Rust MPI observations; shared-host load recorded per run; rank RSS maxima are not summed. No GPU or dev08 performance qualification."
+}

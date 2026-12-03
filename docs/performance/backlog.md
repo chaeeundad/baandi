@@ -417,5 +417,4 @@ fp32 kernel, ethr constant sweeps, batched FFT.
 
 PR #69 follow-up (2026-12-03): close the public stale-band API gap with the
 atomic `crpa_projected` entry; changed-density recomputation and unchanged
-bit identity pass on serial/simulated ranks. Real-MPI per-rank peak RSS and
-alternating wall-time observations remain required (request in the PR evidence).
+bit identity pass on serial/simulated ranks. Owner-directed H200 measurements are complete: 32 successful launches, matched-rank outputs exact. SrVO3 median wall falls 25.23%/27.92% at one/two ranks; Si shows no improvement, and SrVO3 one-rank median RSS rises 3388 KiB. See `tests/reference/response/crpa/review-2026-12-03/h200/README.md` for ranges and limitations. Shared-host pure-Rust MPI observations do not qualify dev08/MKL adoption or large meshes.

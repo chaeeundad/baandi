@@ -446,5 +446,13 @@
     "result": "pass",
     "detail": "Author: Codex. H200 original input: 200 iterations/exit 3 -> repaired 25 iterations/exit 0, verified=true; unchanged tolerance. Final integrated scripts/check.sh exit 0: 1374 passed, 0 failed, 252 ignored; all six gates PASS. Release identity diagnostics: 2 passed, exit 0. PR #139; tests/reference/pw-ao-audit-repro/report.json.",
     "date": "2026-12-02"
+  },
+  {
+    "id": "T-C3-H200-MPI-20261203",
+    "check": "Atomic cRPA reuse real-MPI matched-rank identity and observations",
+    "phase": "C3-CRPA-REUSE",
+    "result": "pass",
+    "detail": "Author: Codex. H200 pure-Rust MPI: Si/SrVO3, one/two ranks, A/A then three A/B pairs: 32 launches exit 0, 48 rank records, all emitted scientific files exact within each group. No full-suite, GPU or dev08/MKL claim. Evidence: tests/reference/response/crpa/review-2026-12-03/h200/README.md",
+    "date": "2026-12-03"
   }
 ]

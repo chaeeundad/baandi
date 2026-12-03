@@ -1,0 +1,7 @@
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+SCF converged: -7.808442100697 Ha, 6 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":5e-9,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":1,"verified":true}
+SCF converged: -7.808442100697 Ha, 6 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":5e-9,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":1,"verified":true}
+cRPA R4B complete: 8 orbitals, scheme weighted, q0 madelung, 27 q points; bare UU 7.947080 eV, screened static UU 3.829438 eV, U 6.243000 eV, J 0.305483 eV

@@ -1,0 +1,40 @@
+[
+  {
+    "case": "si",
+    "ranks": 1,
+    "arm": "baseline",
+    "index": 0,
+    "command": [
+      "timeout",
+      "600",
+      "nice",
+      "-n",
+      "10",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "-np",
+      "1",
+      "bash",
+      "/home/work/test/baandi-review-20261203/pr69/rank.sh",
+      "/home/work/test/baandi-review-20261203/pr69/target-baseline/release/baandi",
+      "crpa",
+      "/home/work/test/baandi-review-20261203/pr69/si.toml",
+      "--output-dir",
+      "/home/work/test/baandi-review-20261203/pr69/runs/si-np1-0-baseline/output"
+    ],
+    "elapsed_seconds": 2.3354905946180224,
+    "exit_code": 127,
+    "load_before": [
+      51.1083984375,
+      35.38427734375,
+      27.42333984375
+    ],
+    "load_after": [
+      50.458984375,
+      35.5107421875,
+      27.50732421875
+    ],
+    "rank_metrics": {}
+  }
+]

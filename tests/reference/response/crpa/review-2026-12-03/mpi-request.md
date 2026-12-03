@@ -2,11 +2,11 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
-Status: owner authorized; reservation request posted, allocation confirmation pending. No measurement executed.
+Status: completed on owner-directed H200; dev08 request withdrawn. See [final H200 report](h200/README.md). The original request below is retained as history and superseded by the follow-up.
 Reservation request: https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029
 Candidate requested: 3fca80bbd49df2da7b2d6cc478ba6c18eadef301. The current correctness change makes
 projection/reuse a single engine operation. Serial and simulated ranks are not
-real-MPI memory or performance evidence. Keep the PR held for this measurement.
+real-MPI memory or performance evidence. The requested bounded measurement has now completed on H200.
 
 ## Inputs and builds
 
@@ -51,3 +51,5 @@ simulated-MPI tests. A negative timing/memory result remains valid evidence.
 ## Owner-directed H200 follow-up (2026-12-03)
 
 Owner redirected testing to H200 main1. No dev08 cores claimed. Use ~/test/baandi-review-20261203/pr69, baseline e34a2b56 and candidate 482943be. Existing Open MPI 4.1.9a1 is available; MKL was not found in the inspected installation, so both arms use the same pure-Rust `--features mpi` backend. All four UPF hashes match the original inputs. Build with 8 jobs, nice 10, separate targets. Rank wrappers bind to CPUs 88 and 90 and capture external rank RSS/time; whole-command elapsed includes launch overhead. These are H200 observations, not dev08 adoption evidence.
+
+Completed: all 32 launches exit 0, all matched-rank scientific outputs byte-identical. Each group has A/A plus three A/B pairs. `/usr/bin/time` was absent (initial attempt exit 127 before calculation); attempt 2 uses Linux Python `os.wait4` ru_maxrss in KiB per rank. Final report includes time and rank RSS ranges, Si non-improvement and the SrVO3 one-rank memory increase. No dev08 resources remain requested.

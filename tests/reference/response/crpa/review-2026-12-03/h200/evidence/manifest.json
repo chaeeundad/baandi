@@ -1,0 +1,20 @@
+{
+  "host": "main1",
+  "platform": "Linux-6.8.0-138-generic-x86_64-with-glibc2.39",
+  "hashes": {
+    "si.toml": "f066e9b54b75428f604b46a6b3d1b577fe3147d86933a2f1cfb79e828784ef23",
+    "srvo3.toml": "634b3446d0082b7356a02cb40443e7c10f02acf88a0a61b1e566bd940d855805",
+    "pseudo/Sr.upf": "1c3bc7a8bcda41b8d18dd308015102e6c96aedf3c90af7cfad2ef2d3087b70ef",
+    "pseudo/V.upf": "e1ee37c0003003ae9520ac934ed8d90a488b4b01e5a862c658ecfc1e47e402a2",
+    "pseudo/O.upf": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11",
+    "pseudo/Si.pz-vbc.UPF": "e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217",
+    "target-baseline/release/baandi": "cce87ed137790a15df5bba9df3d2e84f96a193391ede83b3c9980353bac6953d",
+    "target-candidate/release/baandi": "de839a2c085a30b89d3463636f20494f782839593bbfaf8168e9908438038fab"
+  },
+  "complete": true,
+  "rss_method": "Linux wait4 ru_maxrss in KiB per rank, not summed",
+  "raw_results_root": "/home/work/test/baandi-review-20261203/pr69/runs-attempt2",
+  "excluded": "Full progress.jsonl logs remain in the raw remote directories; one full scientific output set per case/rank is stored, all run output hashes are retained.",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "mpi": "mpirun (Open MPI) 4.1.9a1\n\nReport bugs to http://www.open-mpi.org/community/help/"
+}

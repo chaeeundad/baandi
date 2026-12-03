@@ -18,3 +18,5 @@ PLAN: One rank/thread same-node BAANDI and QE; exact input/UPF/source/binary has
 RESULT: See tests/reference/pw-gamma-rss-142/diagnosis.md and report.json. Existing trim tested before HX-only. Full gate exit 0; PR #153 open; not merged. No further DFT run scheduled.
 
 REVIEW_FOLLOWUP_2026_12_03: Integrated main e34a2b56; restored all existing dashboard IDs. Full local gate exit 1: 1414 passed / 1 failed / 256 ignored; the sole CLI liveness test is blocked by sandbox denial of ps. Build/fmt/clippy/production gates pass. See review-2026-12-03/report.json; no new performance campaign.
+
+LATEST_MAIN_REVIEW: Main 841b22aa merged as 83dd1739. H200 full gate exit 1: 1445 passed, 2 failed, 256 ignored; build/fmt/clippy/production gates pass. Main-only and candidate environment-rule tests reproduce the same hi/launcher.rs failure. The other failure is Unix socket path length; same executable recheck with short ~/test scratch passes. No UI code change, new performance campaign or green full-gate claim. Evidence: tests/reference/pw-gamma-rss-142/integration-2026-12-03/report.json.

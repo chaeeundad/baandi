@@ -5521,8 +5521,8 @@
     "ticket": "tickets/PW-GAMMA-RSS-142.md",
     "report": null,
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": "2026-12-03T04:31:28Z",
+    "ended_at": "2026-12-03T08:06:19.850506Z",
     "exit_code": 1,
-    "note": "PR153 scope fix and recheck complete; full gate has one sandbox ps-denial failure, not a green gate; Permission follow-up: same prebuilt failing CLI test passes outside sandbox, exit 0, 1 passed; no source change or fresh full-gate claim."
+    "note": "Latest-main validation complete: H200 full 1445 passed/2 failed/256 ignored. Main-common launcher env rule reproduced; isolated socket-path failure recheck passes. All other gates pass. No green full gate, no process running."
   }
 ]

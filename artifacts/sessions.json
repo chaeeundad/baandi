@@ -5494,7 +5494,7 @@
     "task_id": "C5",
     "mode": "owner-directed",
     "role": "implementer",
-    "status": "running",
+    "status": "blocked",
     "codex_pid": null,
     "wrapper_pid": null,
     "session_id": null,
@@ -5503,27 +5503,9 @@
     "ticket": "tickets/PAW-MEASURE.md",
     "report": null,
     "started_at": "2026-11-30T07:22:36Z",
-    "ended_at": null,
+    "ended_at": "2026-12-03T04:53:21.522211+00:00",
     "exit_code": null,
-    "note": "Input and analysis preparation; heavy dev08 jobs not started; requested cores occupied; pytest unavailable on default Mac Python"
-  },
-  {
-    "run_id": "DFTU-FINAL-INTEGRATION#1",
-    "task_id": "DFTU-FINAL-INTEGRATION",
-    "mode": "owner-directed",
-    "role": "implementer",
-    "status": "done",
-    "codex_pid": null,
-    "wrapper_pid": null,
-    "session_id": null,
-    "branch": "codex/dftu-main-integration",
-    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/dftu-main-integration",
-    "ticket": "tickets/DFTU-1.md",
-    "report": null,
-    "started_at": "2026-11-30T12:36:15Z",
-    "ended_at": "2026-11-30T12:54:10Z",
-    "exit_code": 0,
-    "note": "Author: Codex. Final a9747a164e8e4db752c1c72ab184b72f79916f24 pushed to PR59. All 9 dev08 selective phases exit 0, 768 seconds. Baseline full gate reused per owner instruction; numerical/MPI/MKL source unchanged except occupations weight preflight, covered by new regressions. Evidence target/pr59-final-evidence/final-a9747a16; PR comment 7279072316."
+    "note": "Input and analysis preparation; heavy dev08 jobs not started; requested cores occupied; pytest unavailable on default Mac Python; 2026-12-03 review: preparation delivered, matched constrained comparison and full campaign remain unqualified; no process is running."
   },
   {
     "run_id": "C5-NIO-PILOT#1",

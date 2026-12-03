@@ -39,5 +39,6 @@
     "NiO_existing_pair": "Different fixed/free moment constraints, ineligible",
     "CeO2_NC_GBRV": "Specified Ce datasets unavailable",
     "all_timing": "Equal-accuracy qualification incomplete"
-  }
+  },
+  "dashboard_scope_followup": "Remove unrelated DFTU-FINAL-INTEGRATION records, retain existing PAW-MEASURE ID A287, and mark historical C5 campaign blocked rather than running."
 }

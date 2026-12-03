@@ -283,7 +283,6 @@
  "PWAO-S0": "PW+AO 확장 전 기준선 검증 도구와 증거 정리",
  "PWAO-AUDIT-REPRO": "Cu₂ 패들휠 PW+AO 수렴 문제 H200 재현",
  "C5": "동일 정확도에서 NC·PAW·USPP 계산 비용 측정",
- "DFTU-FINAL-INTEGRATION": "PR #59 최신 main 통합 및 선별 검증",
  "C5-NIO-PILOT": "NiO 반강자성 상태 확인 파일럿: BAANDI NC와 QE NC",
  "PAW-MEASURE": "의사퍼텐셜 비교 하네스와 미지원 범위 정리"
 }

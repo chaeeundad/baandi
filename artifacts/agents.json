@@ -21,13 +21,13 @@
     "id": "A345",
     "agent": "Codex",
     "role": "implementer",
-    "state": "active",
+    "state": "blocked",
     "task": "C5: 동일 정확도에서 NC·PAW·USPP 계산 비용 측정",
     "ref": "pid not recorded, session no sessi, codex/paw-need",
-    "updated": "2026-11-30"
+    "updated": "2026-12-03"
   },
   {
-    "id": "A348",
+    "id": "A287",
     "agent": "Codex",
     "role": "Codex implementer",
     "state": "done",
@@ -1814,15 +1814,6 @@
     "role": "implementer",
     "state": "done",
     "task": "DFTU-MAIN-INTEGRATION: DFT+U와 최신 main의 PW+AO 기능 통합 검증",
-    "ref": "pid not recorded, session no sessi, codex/dftu-main-integration",
-    "updated": "2026-11-30"
-  },
-  {
-    "id": "A346",
-    "agent": "Codex",
-    "role": "implementer",
-    "state": "done",
-    "task": "DFTU-FINAL-INTEGRATION: PR #59 최신 main 통합 및 선별 검증",
     "ref": "pid not recorded, session no sessi, codex/dftu-main-integration",
     "updated": "2026-11-30"
   },

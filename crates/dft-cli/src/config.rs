@@ -2660,9 +2660,9 @@ impl Config {
                 "symmetry.mode: {WHAT} is not supported with symmetry.mode = \"auto\" in USPP-S2a; set symmetry.mode = \"off\""
             ));
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+        if self.wants_stress() {
             return invalid(format!(
-                "output: forces and stress are not available with a {WHAT} in USPP-S2a"
+                "output: stress is not available with a {WHAT} in USPP-S2a"
             ));
         }
         for (present, key) in [

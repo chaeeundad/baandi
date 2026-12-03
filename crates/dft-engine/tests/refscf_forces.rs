@@ -1831,3 +1831,235 @@ fn distributed_derivatives_match_replicated_and_rank_count() {
         }
     }
 }
+
+/// NC dual-grid forces (`ecutrho_ry > 4 * ecutwfc_ry`) with NLCC match central
+/// finite differences of the total energy (`F = -dE/dR`) while dual-grid stress
+/// remains fail-closed.
+#[test]
+fn nc_dual_grid_forces_match_finite_difference_with_nlcc_and_stress_fails_closed() {
+    use dft_engine::refscf::api::{Derivatives, Request, solve};
+    let pp = common::potential_with_nlcc(true, "SLA PW PBX PBC");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let cell = Cell::from_user_rows_bohr([[7.5, 0., 0.], [0.3, 7.8, 0.], [0., 0.2, 8.1]]).unwrap();
+    let base_atoms = [
+        Atom::new("Xx", [0.15, 0.22, 0.31]),
+        Atom::new("Xx", [0.58, 0.51, 0.67]),
+    ];
+    let points = vec![KPoint {
+        fractional: [0.; 3],
+        weight: 1.,
+    }];
+    let profile = Profile::from_standard_ha(5e-13).unwrap();
+    let run = |atoms: &[Atom], want_forces: bool, want_stress: bool| {
+        let mut opts = options();
+        opts.functional = dft_engine::Functional::Pbe;
+        opts.cutoff_hartree = 2.5;
+        opts.density_cutoff_hartree = Some(20.0); // 8 * ecutwfc dual grid
+        opts.gamma_real = GammaReal::Off;
+        opts.bands = Some(4);
+        let mut request = Request::new(profile, points.clone());
+        request.derivatives = Derivatives {
+            forces: want_forces,
+            stress: want_stress,
+            deferred: false,
+            ..Default::default()
+        };
+        solve(
+            StartInput {
+                cell: &cell,
+                atoms,
+                potentials: &species,
+                options: &opts,
+            },
+            request,
+        )
+    };
+
+    let delivered = run(&base_atoms, true, false).unwrap();
+    let force_res = delivered.derivatives.forces.expect("NC dual-grid forces");
+    let forces = &force_res.values;
+    assert_eq!(forces.len(), 2);
+    // Confirm NLCC core term actually contributed on the dense density grid.
+    let max_core = force_res
+        .core
+        .iter()
+        .flatten()
+        .fold(0.0_f64, |m, v| m.max(v.abs()));
+    assert!(
+        max_core > 1e-5,
+        "expected nonzero NLCC core force, got {max_core:e}"
+    );
+    let net: [f64; 3] = std::array::from_fn(|a| forces.iter().map(|f| f[a]).sum());
+    let net_max = net.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    assert!(
+        net_max < 1e-4,
+        "net force should be small on dual-grid NC: {net:?}"
+    );
+
+    // Central finite difference along Cartesian x for atom 0: F_0x = -(E(+h) - E(-h)) / (2h).
+    let h = 1e-4_f64;
+    let shift = |s: f64| {
+        let mut a = base_atoms.clone();
+        let mut cart = cell.fractional_to_cartesian_bohr(a[0].fractional_position);
+        cart[0] += s;
+        a[0].fractional_position = cell.cartesian_bohr_to_fractional(cart);
+        a
+    };
+    let e_plus = run(&shift(h), false, false)
+        .unwrap()
+        .run
+        .into_scalar()
+        .unwrap()
+        .outcome
+        .result
+        .total_hartree();
+    let e_minus = run(&shift(-h), false, false)
+        .unwrap()
+        .run
+        .into_scalar()
+        .unwrap()
+        .outcome
+        .result
+        .total_hartree();
+    let fd_0x = -(e_plus - e_minus) / (2.0 * h);
+    let err_0x = (forces[0][0] - fd_0x).abs();
+    println!(
+        "NC dual-grid NLCC force check: analytic={:.10e} fd={:.10e} |diff|={err_0x:.3e} Ha/Bohr net_max={net_max:.3e}",
+        forces[0][0], fd_0x
+    );
+    assert!(
+        err_0x < 1e-6,
+        "dual-grid force mismatch vs central FD: analytic={} fd={} diff={err_0x:e}",
+        forces[0][0],
+        fd_0x
+    );
+
+    // Stress on dual-grid must remain fail-closed.
+    let stress_err = match run(&base_atoms, false, true) {
+        Ok(_) => panic!("dual-grid stress should stay rejected"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        stress_err.contains("stress is not available with a dual density grid"),
+        "unexpected dual-grid stress error: {stress_err}"
+    );
+}
+
+/// Low-cutoff NLCC vacuum abort preserves the ADR 0046 error message and
+/// appends an actionable `ecutrho_ry` hint; raising `density_cutoff_hartree`
+/// resolves the abort cleanly.
+#[test]
+fn nlcc_start_xc_screening_failure_reports_ecutrho_hint_and_dual_grid_resolves_it() {
+    use dft_engine::refscf::api::{Request, solve};
+    let sharp_core_upf = {
+        // Sharp localized Gaussian core (a = 2.0 Bohr^-2) on a vacuum box rings
+        // strongly at low ecutrho (12 Ry) and converges once ecutrho is raised (72 Ry).
+        let base = common::potential_with_nlcc(false, "SLA PW PBX PBC");
+        let r = base.mesh().r();
+        let rab = base.mesh().rab();
+        let fmt = |v: &[f64]| {
+            v.iter()
+                .map(|x| format!("{x:.12e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let a = 1.5_f64;
+        let core: Vec<f64> = r
+            .iter()
+            .map(|&x| (a / std::f64::consts::PI).powf(1.5) * (-a * x * x).exp())
+            .collect();
+        let rho_atom: Vec<f64> = r
+            .iter()
+            .map(|&x| {
+                2.0 * 4.0
+                    * std::f64::consts::PI
+                    * x
+                    * x
+                    * (0.4 / std::f64::consts::PI).powf(1.5)
+                    * (-0.4 * x * x).exp()
+            })
+            .collect();
+        let local_ry: Vec<f64> = base.local_hartree().iter().map(|&v| 2.0 * v).collect();
+        let n = r.len();
+        let xml = format!(
+            concat!(
+                "<UPF version=\"2.0.1\"><PP_INFO>SYNTHETIC sharp NLCC test.</PP_INFO>",
+                "<PP_HEADER generated=\"synthetic\" author=\"tests\" date=\"2026\" ",
+                "comment=\"synthetic\" element=\"Xx\" pseudo_type=\"NC\" ",
+                "relativistic=\"scalar\" is_ultrasoft=\"F\" is_paw=\"F\" is_coulomb=\"F\" ",
+                "has_so=\"F\" has_wfc=\"F\" has_gipaw=\"F\" core_correction=\"T\" ",
+                "functional=\"SLA PW PBX PBC\" z_valence=\"2\" total_psenergy=\"0\" ",
+                "wfc_cutoff=\"0\" rho_cutoff=\"0\" l_max=\"0\" l_max_rho=\"0\" l_local=\"-1\" ",
+                "mesh_size=\"{n}\" number_of_wfc=\"0\" number_of_proj=\"0\"/>",
+                "<PP_MESH dx=\"0.01\" mesh=\"{n}\" xmin=\"0\" rmax=\"12\" zmesh=\"1\">",
+                "<PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH>",
+                "<PP_NLCC>{}</PP_NLCC><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL/>",
+                "<PP_RHOATOM>{}</PP_RHOATOM></UPF>"
+            ),
+            fmt(r),
+            fmt(rab),
+            fmt(&core),
+            fmt(&local_ry),
+            fmt(&rho_atom),
+            n = n,
+        );
+        dft_upf::parse_upf(&xml).unwrap()
+    };
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &sharp_core_upf,
+    }];
+    let cell = Cell::from_user_rows_bohr([[12., 0., 0.], [0., 12., 0.], [0., 0., 12.]]).unwrap();
+    let atoms = [Atom::new("Xx", [0.5, 0.5, 0.5])];
+    let points = vec![KPoint {
+        fractional: [0.; 3],
+        weight: 1.,
+    }];
+    let profile = Profile::from_standard_ha(5e-9).unwrap();
+
+    // Low single-grid cutoff (ecutwfc = 1.5 Ha -> ecutrho = 6.0 Ha = 12 Ry) must fail
+    // with the original ADR 0046 message plus the actionable NLCC ecutrho_ry hint.
+    let mut low = options();
+    low.functional = dft_engine::Functional::Pbe;
+    low.cutoff_hartree = 1.5;
+    low.gamma_real = GammaReal::Off;
+    low.bands = Some(3);
+    low.standard = Some(dft_engine::StandardProfile { threshold_ha: 5e-9 });
+    let err = match solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &low,
+        },
+        Request::new(profile, points.clone()),
+    ) {
+        Ok(_) => panic!("expected low-cutoff NLCC vacuum start abort"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("exceeds fraction 0.0001"), "{err}");
+    assert!(
+        err.contains("hint: NLCC core_density Fourier truncation at ecutrho = 12 Ry"),
+        "{err}"
+    );
+    assert!(err.contains("raise [basis] ecutrho_ry"), "{err}");
+
+    // Raising only ecutrho (dual grid, ecutrho = 36 Ha = 72 Ry) resolves the abort.
+    let mut high_rho = low;
+    high_rho.density_cutoff_hartree = Some(36.0);
+    let delivered = solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &high_rho,
+        },
+        Request::new(profile, points),
+    )
+    .unwrap();
+    let res = delivered.run.into_scalar().unwrap().outcome.result;
+    assert!(res.verification.as_ref().unwrap().passed());
+}

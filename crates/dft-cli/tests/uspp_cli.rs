@@ -64,7 +64,7 @@ fn ecutrho_key_contract() {
 fn dual_grid_fails_closed_where_unsupported() {
     for (extra, needle) in [
         ("[symmetry]\nmode = \"auto\"\n", "symmetry.mode"),
-        ("[output]\nforces = true\n", "forces and stress"),
+        ("[output]\nstress = true\n", "stress is not available"),
         ("[dos]\n", "dos"),
     ] {
         let text = format!("{}\n{extra}", with_basis("ecutrho_ry = 240.0"));
@@ -568,4 +568,57 @@ fn negative_density_environment_layer_is_checked_by_the_cli() {
     );
     assert!(!d.join("lda").join("results.json").exists());
     std::fs::remove_dir_all(d).unwrap();
+
+#[test]
+fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() {
+    // 1. NC dual-grid run with output.forces = true succeeds and writes verified forces.
+    let d_nc = dir("dual-nc-forces");
+    std::fs::write(d_nc.join("synthetic.upf"), synthetic_upf(false)).unwrap();
+    std::fs::write(
+        d_nc.join("input.toml"),
+        format!("{SKEWED}[output]\nforces = true\n"),
+    )
+    .unwrap();
+    let out = cli(&d_nc, &["run", "input.toml"]);
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = std::fs::read_to_string(d_nc.join("results").join("results.json")).unwrap();
+    let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(r["convergence"]["converged"], true, "{r:#}");
+    assert_eq!(r["forces"]["status"], "available", "{r:#}");
+    let vals = r["forces"]["values"].as_array().unwrap();
+    assert_eq!(vals.len(), 2);
+    let net_max = r["forces"]["net_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap().abs())
+        .fold(0.0_f64, f64::max);
+    assert!(net_max < 1e-4, "unexpected net force: {net_max:e}");
+    std::fs::remove_dir_all(d_nc).unwrap();
+
+    // 2. USPP dual-grid with output.forces = true still fails closed by name.
+    let d_us = dir("dual-us-forces");
+    std::fs::write(d_us.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    std::fs::write(
+        d_us.join("input.toml"),
+        format!("{SKEWED}[output]\nforces = true\n"),
+    )
+    .unwrap();
+    let out_us = cli(&d_us, &["validate", "input.toml"]);
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out_us.stdout),
+        String::from_utf8_lossy(&out_us.stderr)
+    );
+    assert!(
+        !out_us.status.success() || all.contains("\"valid\": false"),
+        "{all}"
+    );
+    assert!(all.contains("uspp_overlap"), "{all}");
+    std::fs::remove_dir_all(d_us).unwrap();
 }

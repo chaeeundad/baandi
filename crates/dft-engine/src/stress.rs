@@ -119,6 +119,11 @@ fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
             "observables.stress: incomplete derivative coverage: uspp_overlap, uspp_augmentation (USPP-S4)",
         ));
     }
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "stress is not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

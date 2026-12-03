@@ -228,7 +228,7 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
     // NC-XC: unpolarized plane-wave PBE correlation, library path by default.
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 83); // Includes the environment-only CES transport override, PAW_MIX_MODE and NC_XC_UNPOLARIZED_C.
+    assert_eq!(TABLE.len(), 85); // Includes the environment-only CES transport override, PAW_MIX_MODE and NC_XC_UNPOLARIZED_C, NO_NOTIFY and TEST_HANDOFF_DIR.
 }
 
 #[test]

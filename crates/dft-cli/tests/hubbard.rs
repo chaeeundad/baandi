@@ -356,27 +356,33 @@ lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
                 String::from_utf8_lossy(&result.stdout),
                 String::from_utf8_lossy(&result.stderr)
             );
-            if h && m {
-                assert!(!result.status.success(), "{verb} accepted both models");
-                assert!(
-                    text.contains("hubbard: cannot be combined with [mixed_basis]"),
-                    "{verb}: {text}"
-                );
-                assert!(!out.join("results.json").exists());
-            } else {
-                assert!(result.status.success(), "{tag} {verb}: {text}");
-                if verb == "run" {
-                    let r: Value = serde_json::from_str(
-                        &fs::read_to_string(out.join("results.json")).unwrap(),
-                    )
-                    .unwrap();
-                    assert_eq!(r["convergence"]["converged"], true, "{tag}");
-                    assert_eq!(r["spin"]["moment_mu_b"], 0.0);
-                    let electrons = r["spin"]["channel_electrons"].as_array().unwrap();
-                    assert_eq!(electrons.len(), 1);
-                    assert!((electrons[0].as_f64().unwrap() - 2.0).abs() < 1e-10);
-                    assert_eq!(r.get("hubbard").is_some(), h);
-                    assert_eq!(r.get("mixed_basis").is_some(), m);
+            assert!(result.status.success(), "{tag} {verb}: {text}");
+            if verb == "run" {
+                let r: Value =
+                    serde_json::from_str(&fs::read_to_string(out.join("results.json")).unwrap())
+                        .unwrap();
+                assert_eq!(r["convergence"]["converged"], true, "{tag}");
+                assert_eq!(r["spin"]["moment_mu_b"], 0.0);
+                let electrons = r["spin"]["channel_electrons"].as_array().unwrap();
+                assert_eq!(electrons.len(), 1);
+                assert!((electrons[0].as_f64().unwrap() - 2.0).abs() < 1e-10);
+                assert_eq!(r.get("hubbard").is_some(), h);
+                assert_eq!(r.get("mixed_basis").is_some(), m);
+                if h {
+                    assert!(out.join("hubbard_occupations.csv").exists(), "{tag}");
+                    let reader = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/read_hubbard_outputs.py");
+                    let check = Command::new("python3")
+                        .arg("-I")
+                        .arg(&reader)
+                        .arg(&out)
+                        .output()
+                        .unwrap();
+                    assert!(
+                        check.status.success(),
+                        "{tag} reader failed: {}",
+                        String::from_utf8_lossy(&check.stderr)
+                    );
                 }
             }
         }

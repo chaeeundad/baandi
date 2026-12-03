@@ -17,7 +17,13 @@ use crate::{
         api::{Request, Run},
         broyden::{Broyden, ConditioningDiagnostics, Diagnostics as BroydenDiagnostics},
         density::{DensityPlan, g_squared},
-        driver, electronic, kept_hx, memory,
+        driver, electronic,
+        hubbard::{
+            self as ref_hubbard, Hubbard as RefHubbard, HubbardDelivery, HubbardMixing,
+            HubbardModel, HubbardOutput, OutputDiagnostics, SiteRecord, VerificationChecks,
+            verification_checks as hubbard_verification_checks,
+        },
+        kept_hx, memory,
         metric::Metric,
         profile::{Preconditioning, Profile, next_ethr_ry},
         record::{SetupTimings, SolveRecord},
@@ -37,7 +43,12 @@ use dft_physics::{
     hamiltonian::{
         Hamiltonian, NonlocalOperator, Species, ionic_local, ionic_local_rows, structure_factor,
     },
-    hartree, kinetic,
+    hartree,
+    hubbard::{
+        self as phys_hubbard, AoChannel, Occupations as HubbardOccupations, ProjectorKind,
+        Site as HubbardSite, projectors as hubbard_projectors,
+    },
+    kinetic,
     mixed_basis::{
         MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
         MixedBasisSpace, MixedBasisSpecies,
@@ -181,9 +192,18 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
     };
     cfg.validate(input.options.cutoff_hartree).map_err(mb_err)?;
 
-    if input.options.hubbard.is_some() {
+    if let Some(hub) = input.options.hubbard.as_deref() {
+        hub.validate(input.potentials)?;
+        if hub.active() && (request.derivatives.forces || request.derivatives.stress) {
+            let ledger = crate::forces::derivative_ledger_with_hubbard(true);
+            let message =
+                crate::forces::require_complete(&ledger).expect_err("hubbard derivatives gated");
+            return Err(ScfError::Numerical(message));
+        }
+    }
+    if input.options.starting_magnetization.is_some() {
         return Err(ScfError::InvalidInput(
-            "mixed_basis cannot be combined with hubbard in Phase 1",
+            "mixed_basis does not support collinear starting_magnetization before spin S1/S2",
         ));
     }
     if input.options.solvation.is_some() {
@@ -194,6 +214,11 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
     if input.options.embedding.is_some() {
         return Err(ScfError::InvalidInput(
             "mixed_basis cannot be combined with electrostatic or CES embedding in Phase 1",
+        ));
+    }
+    if input.options.hubbard.is_some() && request.symmetry.is_some() {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard requires symmetry.mode = \"off\" (DFTU-1)",
         ));
     }
     if input.options.crystal_density_group && request.symmetry.is_none() {
@@ -496,6 +521,364 @@ impl ActiveMbHam {
             Self::Serial(h) => h.ham_aug().nonlocal(),
             Self::Distributed { nl_aug, .. } => nl_aug,
         }
+    }
+
+    fn set_hubbard_projectors(
+        &mut self,
+        proj_mixed: &ComplexMatrix,
+        site_dims: &[usize],
+    ) -> Result<(), ScfError> {
+        match self {
+            Self::Serial(h) => h
+                .set_hubbard_projectors(proj_mixed.clone(), site_dims)
+                .map_err(mb_err),
+            Self::Distributed { ham, .. } => ham
+                .set_hubbard_projectors(proj_mixed, site_dims)
+                .map_err(mb_err),
+        }
+    }
+
+    fn set_hubbard_coupling(
+        &mut self,
+        v: &HubbardOccupations,
+        spin: usize,
+    ) -> Result<(), ScfError> {
+        match self {
+            Self::Serial(h) => h.set_hubbard_coupling(v, spin).map_err(mb_err),
+            Self::Distributed { ham, .. } => ham.set_hubbard_coupling(v, spin).map_err(mb_err),
+        }
+    }
+}
+
+/// Run-owned DFT+U (Dudarev) Hubbard state for the PW+AO mixed-basis driver (S3, ADR 0066).
+///
+/// Hubbard atomic-orbital projectors $\tilde{\Phi}_{\mathrm{aug}}(\mathbf{k})$ are constructed
+/// on the augmentation plane-wave sphere `basis_aug` (matching pure PW at `ecut_aug`) and
+/// projected once at setup into the orthonormal mixed basis via
+/// $P_{\mathrm{mixed}}(\mathbf{k}) = Q_{\mathbf{k}}^\dagger \tilde{\Phi}_{\mathrm{aug}}(\mathbf{k})$.
+struct MixedBasisHubbard {
+    model: HubbardModel,
+    sites: Vec<HubbardSite>,
+    records: Vec<SiteRecord>,
+    ao_labels: Vec<String>,
+    ao_columns: usize,
+    active: bool,
+    proj_mixed_per_k: Vec<ComplexMatrix>,
+    n_in: HubbardOccupations,
+    v: HubbardOccupations,
+    weights: Vec<f64>,
+    min_overlap_eigenvalue: Vec<f64>,
+    orthonormality_defect: f64,
+    fingerprint_text: String,
+}
+
+impl MixedBasisHubbard {
+    #[allow(clippy::too_many_arguments)]
+    fn new<K: Collective>(
+        model: &HubbardModel,
+        cell: &Cell,
+        atoms: &[Atom],
+        potentials: &[SpeciesPotential<'_>],
+        bases_aug: &[PlaneWaveBasis],
+        mb_hams: &mut [ActiveMbHam],
+        comm: &K,
+        rule: crate::RadialEvenRule,
+    ) -> Result<Self, ScfError> {
+        let hub_err = |e: phys_hubbard::HubbardError| ScfError::Numerical(e.to_string());
+        model.validate(potentials)?;
+        let pp_of = |label: &str| {
+            potentials
+                .iter()
+                .find(|p| p.label == label)
+                .map(|p| p.potential)
+                .ok_or(ScfError::InvalidInput(
+                    "hubbard: atom species without potential",
+                ))
+        };
+
+        let mut channels = Vec::new();
+        let mut ao_labels = Vec::new();
+        let mut hubbard_columns = Vec::new();
+        let mut sites = Vec::new();
+        let mut records = Vec::new();
+        let mut column = 0usize;
+        for (a, atom) in atoms.iter().enumerate() {
+            let pp = pp_of(&atom.species)?;
+            let wfcs = pp.atomic_wavefunctions().unwrap_or(&[]);
+            for (c, w) in wfcs.iter().enumerate() {
+                if w.l > phys_hubbard::MAX_L {
+                    continue;
+                }
+                let label = w
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| format!("chi{}_l{}", c + 1, w.l));
+                channels.push(AoChannel {
+                    atom: a,
+                    position_cartesian_bohr: cell
+                        .fractional_to_cartesian_bohr(atom.fractional_position),
+                    potential: pp,
+                    channel: c,
+                    l: w.l,
+                });
+                ao_labels.push(format!("{}#{}:{}", atom.species, a + 1, label));
+                if let Some(shell) = model
+                    .shells
+                    .iter()
+                    .find(|s| s.species == atom.species && s.channel == c)
+                {
+                    hubbard_columns.extend(column..column + 2 * w.l + 1);
+                    sites.push(HubbardSite {
+                        atom: a,
+                        l: w.l,
+                        u_eff_ha: shell.u_eff_ha(),
+                    });
+                    records.push(SiteRecord {
+                        atom: a,
+                        species: atom.species.clone(),
+                        channel_label: label,
+                        channel: c,
+                        l: w.l,
+                        u_ha: shell.u_ha,
+                        j_ha: shell.j_ha,
+                    });
+                }
+                column += 2 * w.l + 1;
+            }
+        }
+        if sites.is_empty() {
+            return Err(ScfError::InvalidInput(
+                "hubbard: no atom carries a [[hubbard.site]] shell",
+            ));
+        }
+
+        let dims: Vec<usize> = sites.iter().map(HubbardSite::dim).collect();
+        let active = model.active();
+        let volume = cell.volume_bohr3();
+        let mut proj_mixed_per_k = Vec::with_capacity(bases_aug.len());
+        let mut min_overlap_eigenvalue = Vec::with_capacity(bases_aug.len());
+        let mut orthonormality_defect = 0.0_f64;
+
+        for (ik, basis_aug) in bases_aug.iter().enumerate() {
+            let ao = hubbard_projectors::atomic_orbital_columns(basis_aug, volume, &channels, rule)
+                .map_err(hub_err)?;
+            let cols =
+                hubbard_projectors::hubbard_columns(&ao, &hubbard_columns, model.projector, ik)
+                    .map_err(hub_err)?;
+            if model.projector == ProjectorKind::OrthoAtomic && cols.orthonormality_defect > 1e-12 {
+                return Err(ScfError::Numerical(format!(
+                    "hubbard: ortho-atomic orthonormality defect {:e} > 1e-12 at k index {ik}",
+                    cols.orthonormality_defect
+                )));
+            }
+            orthonormality_defect = orthonormality_defect.max(cols.orthonormality_defect);
+            min_overlap_eigenvalue.push(cols.min_overlap_eigenvalue);
+
+            let proj_mixed = mb_hams[ik]
+                .space()
+                .project_block(&cols.columns)
+                .map_err(mb_err)?;
+            if active {
+                mb_hams[ik].set_hubbard_projectors(&proj_mixed, &dims)?;
+            }
+            proj_mixed_per_k.push(proj_mixed);
+        }
+
+        // Unpolarized isotropic start (spins = 1; per-spin trace = occ / 2).
+        let mut traces = Vec::with_capacity(sites.len());
+        for (site, rec) in sites.iter().zip(&records) {
+            let pp = pp_of(&rec.species)?;
+            let oc = pp
+                .atomic_wavefunctions()
+                .and_then(|w| w[rec.channel].occupation)
+                .unwrap_or(0.0)
+                .max(0.0);
+            let d = site.dim() as f64;
+            traces.push((oc / 2.0).min(d));
+        }
+        let n_in = HubbardOccupations::isotropic(1, &dims, &traces).map_err(hub_err)?;
+        let factor = dft_numerics::switches::number(dft_numerics::switches::Id::HUBBARD_MIX_WEIGHT)
+            .unwrap_or(1.0);
+        let abs_sites: Vec<HubbardSite> = sites
+            .iter()
+            .map(|s| HubbardSite {
+                u_eff_ha: s.u_eff_ha.abs(),
+                ..s.clone()
+            })
+            .collect();
+        let mut weights = n_in
+            .parameter_weights(&abs_sites, 2.0 * factor)
+            .map_err(hub_err)?;
+        if comm.rank() != 0 {
+            weights.fill(0.0);
+        }
+        let fingerprint_text = ref_hubbard::fingerprint(model, &ao_labels, &records, potentials);
+        let v = n_in.clone();
+        Ok(Self {
+            model: model.clone(),
+            sites,
+            records,
+            ao_labels,
+            ao_columns: column,
+            active,
+            proj_mixed_per_k,
+            n_in,
+            v,
+            weights,
+            min_overlap_eigenvalue,
+            orthonormality_defect,
+            fingerprint_text,
+        })
+    }
+
+    fn mixed_parameters(&self) -> usize {
+        if self.active && self.model.mixing == HubbardMixing::Joint {
+            self.n_in.parameter_count()
+        } else {
+            0
+        }
+    }
+
+    fn prepare(&mut self, mb_hams: &mut [ActiveMbHam]) -> Result<(), ScfError> {
+        if !self.active {
+            return Ok(());
+        }
+        phys_hubbard::potential(&self.n_in, &self.sites, &mut self.v)
+            .map_err(|e| ScfError::Numerical(e.to_string()))?;
+        for mb in mb_hams {
+            mb.set_hubbard_coupling(&self.v, 0)?;
+        }
+        Ok(())
+    }
+
+    fn accumulate_output(
+        &self,
+        packs: &[KSolvePack],
+        points: &[KPoint],
+        occupations_per_k: &[Vec<f64>],
+    ) -> Result<HubbardOutput, ScfError> {
+        let hub_err = |e: phys_hubbard::HubbardError| ScfError::Numerical(e.to_string());
+        let mut n_out = HubbardOccupations::for_sites(1, &self.sites).map_err(hub_err)?;
+        for (ik, (pack, point)) in packs.iter().zip(points).enumerate() {
+            let proj = &self.proj_mixed_per_k[ik];
+            let n_hub = proj.cols();
+            let mut p_col = vec![Complex64::default(); n_hub];
+            for (b, &occ_b) in occupations_per_k[ik].iter().enumerate() {
+                if occ_b == 0.0 {
+                    continue;
+                }
+                let u_col = pack.u_mixed.column(b);
+                // Exact fixed-order inner product p_j = <P_mixed[:, j] | u_b>.
+                for (j, slot) in p_col.iter_mut().enumerate() {
+                    let mut sum = Complex64::default();
+                    for (a, u) in proj.column(j).iter().zip(u_col) {
+                        sum += a.conj() * u;
+                    }
+                    *slot = sum;
+                }
+                // Unpolarized Occupations stores per-spin n^s (multiplicity = 2).
+                n_out.add_band(0, &p_col, point.weight * occ_b * 0.5);
+            }
+        }
+        let hermiticity_defect = n_out.hermitize();
+        let max_imag_before_tr = n_out.max_imag();
+        let out_e = phys_hubbard::energy(&n_out, &self.sites).map_err(hub_err)?;
+        let in_e = phys_hubbard::energy(&self.n_in, &self.sites).map_err(hub_err)?;
+        let ledger = crate::energy::HubbardEnergyLedger {
+            energy_ha: out_e.total_ha,
+            per_block_ha: out_e.per_block_ha,
+            band_term_ha: phys_hubbard::trace_product(&self.v, &n_out).map_err(hub_err)?,
+            input_energy_ha: in_e.total_ha,
+            input_band_term_ha: phys_hubbard::trace_product(&self.v, &self.n_in)
+                .map_err(hub_err)?,
+            remainder_ha: phys_hubbard::remainder(&self.n_in, &n_out, &self.sites)
+                .map_err(hub_err)?,
+            max_abs_delta_n: n_out.max_abs_difference(&self.n_in).map_err(hub_err)?,
+        };
+        Ok(HubbardOutput {
+            n_in: self.n_in.clone(),
+            n_out,
+            ledger,
+            diagnostics: OutputDiagnostics {
+                hermiticity_defect,
+                max_imag_before_tr,
+                symmetrization_defect: 0.0,
+            },
+        })
+    }
+
+    fn residual_norm(
+        &self,
+        n_out: &HubbardOccupations,
+        n_in: &HubbardOccupations,
+    ) -> Result<f64, ScfError> {
+        let d2 = n_out
+            .frobenius_distance2(n_in)
+            .map_err(|e| ScfError::Numerical(e.to_string()))?;
+        let factor = dft_numerics::switches::number(dft_numerics::switches::Id::HUBBARD_MIX_WEIGHT)
+            .unwrap_or(1.0);
+        let mut total = 0.0_f64;
+        for (i, site) in self.sites.iter().enumerate() {
+            total += 2.0 * factor * n_in.multiplicity() * site.u_eff_ha.abs() * d2[i];
+        }
+        Ok(total)
+    }
+
+    fn advance(
+        &mut self,
+        mixed: Option<&[Complex64]>,
+        n_out: &HubbardOccupations,
+        fraction: f64,
+    ) -> Result<(), ScfError> {
+        let mut next = self.n_in.clone();
+        match mixed {
+            Some(tail) if self.mixed_parameters() > 0 => next
+                .unpack(tail)
+                .map_err(|e| ScfError::Numerical(e.to_string()))?,
+            _ => next.clone_from(n_out),
+        }
+        if fraction < 1.0 {
+            for (a, b) in next.as_mut_slice().iter_mut().zip(self.n_in.as_slice()) {
+                *a = b + fraction * (*a - b);
+            }
+        }
+        self.n_in = next;
+        Ok(())
+    }
+
+    fn verification_checks(
+        &self,
+        before: &HubbardOccupations,
+        after: &HubbardOccupations,
+        eps_class_ha: f64,
+    ) -> Result<VerificationChecks, ScfError> {
+        hubbard_verification_checks(&self.sites, before, after, eps_class_ha)
+    }
+
+    fn deliver(
+        &self,
+        out: &HubbardOutput,
+        verification: Option<VerificationChecks>,
+        history: Vec<f64>,
+    ) -> Result<HubbardDelivery, ScfError> {
+        Ok(HubbardDelivery {
+            model: self.model.clone(),
+            sites: self.records.clone(),
+            u_eff_ha: self.sites.iter().map(|s| s.u_eff_ha).collect(),
+            active: self.active,
+            ao_labels: self.ao_labels.clone(),
+            ao_columns: self.ao_columns,
+            fingerprint_text: self.fingerprint_text.clone(),
+            n_in: out.n_in.clone(),
+            n_out: out.n_out.clone(),
+            ledger: out.ledger.clone(),
+            diagnostics: out.diagnostics.clone(),
+            min_overlap_eigenvalue: self.min_overlap_eigenvalue.clone(),
+            orthonormality_defect: self.orthonormality_defect,
+            occupation_residual: RefHubbard::max_frobenius(&out.n_out, &out.n_in)?,
+            verification,
+            history,
+        })
     }
 }
 
@@ -1403,6 +1786,7 @@ struct MapEval {
     fd_eval: Option<Evaluation>,
     n_out: Array3<f64>,
     audit: EnergyAudit,
+    hub_out: Option<HubbardOutput>,
     max_eig_res: f64,
     timings: PhaseTimings,
 }
@@ -1561,6 +1945,7 @@ fn evaluate_ks_map<K: Collective>(
     symmetry: Option<&mut MixedBasisSymmetry>,
     iteration: usize,
     is_verification: bool,
+    mut hubbard: Option<&mut MixedBasisHubbard>,
 ) -> Result<MapEval, ScfError> {
     let dims = grids_aug[0].dims();
     let volume = cell.volume_bohr3();
@@ -1635,6 +2020,9 @@ fn evaluate_ks_map<K: Collective>(
             }
         }
     }
+    if let Some(hub) = hubbard.as_deref_mut() {
+        hub.prepare(mb_hams)?;
+    }
     timings.potential = t0.elapsed();
 
     let t1 = Instant::now();
@@ -1672,6 +2060,12 @@ fn evaluate_ks_map<K: Collective>(
     } else {
         let occ = fixed_occ.expect("fixed occupations");
         (vec![occ.to_vec(); nk], None)
+    };
+
+    let hub_out = if let Some(hub) = hubbard.as_deref() {
+        Some(hub.accumulate_output(&packs, points, &occupations_per_k)?)
+    } else {
+        None
     };
 
     let t2 = Instant::now();
@@ -1819,7 +2213,7 @@ fn evaluate_ks_map<K: Collective>(
     };
     let harris_foulkes = band_sum - h_in_e + xc_in_e - xc_in_vint + ewald_total;
 
-    let audit = match (in_fields, dist_fields) {
+    let mut audit = match (in_fields, dist_fields) {
         (
             InputFields::Distributed {
                 n_in_planes,
@@ -2026,6 +2420,16 @@ fn evaluate_ks_map<K: Collective>(
         }
         _ => unreachable!("InputFields variant always matches dist_fields presence"),
     };
+    if let (Some(hub), Some(h_out)) = (hubbard.as_deref(), hub_out.as_ref())
+        && hub.active
+    {
+        if !full_audit {
+            audit.local += h_out.ledger.input_energy_ha
+                - h_out.ledger.input_band_term_ha
+                - h_out.ledger.energy_ha;
+        }
+        RefHubbard::patch_energy(&h_out.ledger, &mut audit);
+    }
     if ![
         audit.total_hartree(),
         audit.band_sum,
@@ -2047,6 +2451,7 @@ fn evaluate_ks_map<K: Collective>(
         fd_eval,
         n_out,
         audit,
+        hub_out,
         max_eig_res,
         timings,
     })
@@ -2438,6 +2843,23 @@ pub(crate) async fn run_request<K: Collective>(
     }
     let _ = &bases_pw;
 
+    let mut mb_hub = options
+        .hubbard
+        .as_deref()
+        .map(|m| {
+            MixedBasisHubbard::new(
+                m,
+                cell,
+                atoms,
+                potentials,
+                &bases_aug,
+                &mut mb_hams,
+                comm,
+                options.radial_even_rule,
+            )
+        })
+        .transpose()?;
+
     let mb_report = MixedBasisReport::from_k_reports(
         &k_reports,
         options.cutoff_hartree,
@@ -2451,6 +2873,7 @@ pub(crate) async fn run_request<K: Collective>(
     // only if DensityPlan rejects a non-standard overridden grid.
     struct RefBroydenState {
         plan: DensityPlan,
+        n_density_g: usize,
         metric: Metric,
         broyden: Broyden,
         in_planes: Vec<f64>,
@@ -2470,6 +2893,9 @@ pub(crate) async fn run_request<K: Collective>(
         Linear(LinearMixer),
     }
 
+    let hub_joint_params = mb_hub
+        .as_ref()
+        .map_or(0, MixedBasisHubbard::mixed_parameters);
     let mut mixer = match options.mixing {
         crate::model::Mixing::Linear { beta } => ActiveMixer::Linear(LinearMixer { beta }),
         crate::model::Mixing::Pulay { beta, history }
@@ -2496,7 +2922,7 @@ pub(crate) async fn run_request<K: Collective>(
                 )?;
                 let ng = plan.g2.len();
                 let nplanes = plan.plane_len();
-                let metric = Metric::new(
+                let mut metric = Metric::new(
                     volume,
                     &plan.g2,
                     &plan.smooth,
@@ -2505,17 +2931,25 @@ pub(crate) async fn run_request<K: Collective>(
                 )?;
                 let mut broyden =
                     Broyden::new(mix_profile, &plan.g2, &plan.smooth, volume, electrons)?;
+                if let Some(hub) = mb_hub.as_ref()
+                    && hub_joint_params > 0
+                {
+                    metric.append_hubbard_block(&hub.weights)?;
+                    broyden.append_hubbard_block(hub_joint_params)?;
+                }
                 broyden.condition_history();
+                let total_len = ng + hub_joint_params;
                 Ok(RefBroydenState {
                     plan,
+                    n_density_g: ng,
                     metric,
                     broyden,
                     in_planes: vec![0.0; nplanes],
                     out_planes: vec![0.0; nplanes],
-                    x_g: vec![Complex64::default(); ng],
-                    y_g: vec![Complex64::default(); ng],
-                    f_g: vec![Complex64::default(); ng],
-                    next_g: vec![Complex64::default(); ng],
+                    x_g: vec![Complex64::default(); total_len],
+                    y_g: vec![Complex64::default(); total_len],
+                    f_g: vec![Complex64::default(); total_len],
+                    next_g: vec![Complex64::default(); total_len],
                     next_planes: vec![0.0; nplanes],
                     x_g_cached: false,
                     last_diag: BroydenDiagnostics::default(),
@@ -2568,6 +3002,8 @@ pub(crate) async fn run_request<K: Collective>(
     let mut electronic_history: Vec<electronic::Iteration> = Vec::new();
     let mut verification_attempts: Vec<VerificationAttempt> = Vec::new();
     let mut verification_calls: Vec<(usize, usize, SolveRecord)> = Vec::new();
+    let mut hub_history: Vec<f64> = Vec::new();
+    let mut hub_verification: Option<VerificationChecks> = None;
     let mut prev_energy: Option<f64> = None;
     let mut prev_density_l2 = 1.0_f64;
     let mut mixing_resets = 0usize;
@@ -2765,6 +3201,7 @@ pub(crate) async fn run_request<K: Collective>(
             mb_sym.as_mut(),
             iter,
             false,
+            mb_hub.as_mut(),
         )?;
 
         // Automatic Fermi-Dirac band growth if highest retained band carries non-negligible occupation.
@@ -2810,6 +3247,7 @@ pub(crate) async fn run_request<K: Collective>(
                         mb_sym.as_mut(),
                         iter,
                         false,
+                        mb_hub.as_mut(),
                     )?;
                 }
             }
@@ -2828,15 +3266,32 @@ pub(crate) async fn run_request<K: Collective>(
                 .sum::<f64>())
         .sqrt();
 
-        // Compute Coulomb error dr2 = E_H[n_out - n_in] reusing DensityPlan FFT (and cached x_g from previous Broyden step).
-        let coulomb_err = match &mut mixer {
+        if let Some(h_out) = eval.hub_out.as_ref() {
+            hub_history.push(RefHubbard::max_frobenius(&h_out.n_out, &h_out.n_in)?);
+        }
+
+        // Compute Coulomb error dr2 = E_H[n_out - n_in] (+ Hubbard metric term when active)
+        // reusing DensityPlan FFT (and cached x_g from previous Broyden step).
+        let mut coulomb_err = match &mut mixer {
             ActiveMixer::Broyden(st) => {
+                let nd = st.n_density_g;
                 if !st.x_g_cached {
                     st.plan.planes_from_full(&n_in, &mut st.in_planes)?;
-                    st.plan.forward(comm, &st.in_planes, &mut st.x_g)?;
+                    st.plan.forward(comm, &st.in_planes, &mut st.x_g[..nd])?;
                 }
                 st.plan.planes_from_full(&eval.n_out, &mut st.out_planes)?;
-                st.plan.forward(comm, &st.out_planes, &mut st.y_g)?;
+                st.plan.forward(comm, &st.out_planes, &mut st.y_g[..nd])?;
+                if hub_joint_params > 0
+                    && let (Some(hub), Some(h_out)) = (mb_hub.as_ref(), eval.hub_out.as_ref())
+                {
+                    hub.n_in
+                        .pack(&mut st.x_g[nd..])
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    h_out
+                        .n_out
+                        .pack(&mut st.y_g[nd..])
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                }
                 for ((f, &y), &x) in st.f_g.iter_mut().zip(&st.y_g).zip(&st.x_g) {
                     *f = y - x;
                 }
@@ -2857,6 +3312,12 @@ pub(crate) async fn run_request<K: Collective>(
                 }
             }
         };
+        if let (Some(hub), Some(h_out)) = (mb_hub.as_ref(), eval.hub_out.as_ref())
+            && hub.active
+            && (hub_joint_params == 0 || !matches!(mixer, ActiveMixer::Broyden(_)))
+        {
+            coulomb_err += 0.5 * hub.residual_norm(&h_out.n_out, &h_out.n_in)?;
+        }
         let dr2_ry = 2.0 * coulomb_err;
 
         let var_energy = match &eval.fd_eval {
@@ -2924,6 +3385,14 @@ pub(crate) async fn run_request<K: Collective>(
                     .unwrap_or(1)
                     .min(nbands),
             };
+            let hub_saved = match (&mut mb_hub, eval.hub_out.as_ref()) {
+                (Some(hub), Some(h_out)) if hub.active => {
+                    let prev = hub.n_in.clone();
+                    hub.n_in = h_out.n_out.clone();
+                    Some(prev)
+                }
+                _ => None,
+            };
             let t_ver = Instant::now();
             let ver_eval = evaluate_ks_map(
                 comm,
@@ -2955,8 +3424,23 @@ pub(crate) async fn run_request<K: Collective>(
                 mb_sym.as_mut(),
                 iter,
                 true,
+                mb_hub.as_mut(),
             )?;
             let ver_wall = t_ver.elapsed();
+            let ver_hub_checks = match (
+                mb_hub.as_ref(),
+                eval.hub_out.as_ref(),
+                ver_eval.hub_out.as_ref(),
+            ) {
+                (Some(hub), Some(a), Some(b)) => {
+                    Some(hub.verification_checks(&a.n_out, &b.n_out, threshold_ha)?)
+                }
+                _ => None,
+            };
+            let hub_passed = match (mb_hub.as_ref(), ver_hub_checks.as_ref()) {
+                (Some(hub), Some(c)) if hub.active => c.passed(),
+                _ => true,
+            };
             let ver_coulomb = if let Some(df) = dist_fields.as_mut() {
                 df.hartree_difference_energy(comm, &ver_eval.n_out, &eval.n_out, volume)?
             } else {
@@ -2996,7 +3480,8 @@ pub(crate) async fn run_request<K: Collective>(
                 && ver_d_hf.is_finite()
                 && ver_d_hf <= hf_gate
                 && ver_d_band.is_finite()
-                && ver_d_band <= hf_gate;
+                && ver_d_band <= hf_gate
+                && hub_passed;
 
             if policy.is_some() {
                 verification_calls.extend(ver_eval.packs.iter().enumerate().map(|(ik, pack)| {
@@ -3032,8 +3517,12 @@ pub(crate) async fn run_request<K: Collective>(
             if passed {
                 stop_now = true;
                 verified_in_loop = true;
+                hub_verification = ver_hub_checks;
                 verified_eval = Some(ver_eval);
             } else {
+                if let (Some(hub), Some(prev)) = (mb_hub.as_mut(), hub_saved) {
+                    hub.n_in = prev;
+                }
                 ethr_ry = (0.1 * ethr_ry).max(1e-13);
             }
         } else if criteria_met {
@@ -3061,9 +3550,11 @@ pub(crate) async fn run_request<K: Collective>(
                         .update(comm, &mut st.metric, &st.x_g, &st.f_g, &mut st.next_g)
                     {
                         Ok(diag) => {
+                            let nd = st.n_density_g;
                             st.last_diag = diag;
                             st.last_cond = st.broyden.conditioning_diagnostics();
-                            st.plan.inverse(comm, &st.next_g, &mut st.next_planes)?;
+                            st.plan
+                                .inverse(comm, &st.next_g[..nd], &mut st.next_planes)?;
                             let min_prop =
                                 st.next_planes.iter().copied().fold(f64::INFINITY, f64::min);
                             let local_bad_neg = if xc_screens_negative {
@@ -3091,14 +3582,27 @@ pub(crate) async fn run_request<K: Collective>(
                                     .collect();
                                 n_in = Array3::from_shape_vec(dims, next_vec)
                                     .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                                if let (Some(hub), Some(h_out)) =
+                                    (mb_hub.as_mut(), eval.hub_out.as_ref())
+                                    && hub.active
+                                {
+                                    hub.advance(None, &h_out.n_out, linear_beta)?;
+                                }
                             } else {
                                 if let Some(df) = dist_fields.as_ref() {
                                     n_in = df.fields.gather(comm, &st.next_planes)?;
                                 } else {
                                     st.plan.write_serial_full(&st.next_planes, &mut n_in)?;
                                 }
-                                st.x_g.copy_from_slice(&st.next_g);
+                                st.x_g[..nd].copy_from_slice(&st.next_g[..nd]);
                                 st.x_g_cached = true;
+                                if let (Some(hub), Some(h_out)) =
+                                    (mb_hub.as_mut(), eval.hub_out.as_ref())
+                                    && hub.active
+                                {
+                                    let tail = (hub_joint_params > 0).then_some(&st.next_g[nd..]);
+                                    hub.advance(tail, &h_out.n_out, 1.0)?;
+                                }
                             }
                         }
                         Err(_) => {
@@ -3113,6 +3617,12 @@ pub(crate) async fn run_request<K: Collective>(
                                 .collect();
                             n_in = Array3::from_shape_vec(dims, next_vec)
                                 .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                            if let (Some(hub), Some(h_out)) =
+                                (mb_hub.as_mut(), eval.hub_out.as_ref())
+                                && hub.active
+                            {
+                                hub.advance(None, &h_out.n_out, linear_beta)?;
+                            }
                         }
                     }
                 }
@@ -3144,6 +3654,11 @@ pub(crate) async fn run_request<K: Collective>(
                     }
                     n_in = Array3::from_shape_vec(dims, next_vec)
                         .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    if let (Some(hub), Some(h_out)) = (mb_hub.as_mut(), eval.hub_out.as_ref())
+                        && hub.active
+                    {
+                        hub.advance(None, &h_out.n_out, linear_beta)?;
+                    }
                 }
                 ActiveMixer::Linear(lm) => {
                     let next_vec = lm
@@ -3151,6 +3666,11 @@ pub(crate) async fn run_request<K: Collective>(
                         .map_err(|e| ScfError::Numerical(e.to_string()))?;
                     n_in = Array3::from_shape_vec(dims, next_vec)
                         .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    if let (Some(hub), Some(h_out)) = (mb_hub.as_mut(), eval.hub_out.as_ref())
+                        && hub.active
+                    {
+                        hub.advance(None, &h_out.n_out, lm.beta)?;
+                    }
                 }
             }
             mix_time = t_mix.elapsed();
@@ -3299,6 +3819,11 @@ pub(crate) async fn run_request<K: Collective>(
             Some(occ) => occ.iter().filter(|&&f| f > 0.0).count().min(nbands),
             None => nbands,
         };
+        if let (Some(hub), Some(h_out)) = (mb_hub.as_mut(), delivered.hub_out.as_ref())
+            && hub.active
+        {
+            hub.n_in = h_out.n_out.clone();
+        }
         let t_ver = Instant::now();
         let ver_eval = evaluate_ks_map(
             comm,
@@ -3330,8 +3855,28 @@ pub(crate) async fn run_request<K: Collective>(
             mb_sym.as_mut(),
             history.len(),
             true,
+            mb_hub.as_mut(),
         )?;
         let ver_wall = t_ver.elapsed();
+        let ver_hub_checks = match (
+            mb_hub.as_ref(),
+            delivered.hub_out.as_ref(),
+            ver_eval.hub_out.as_ref(),
+        ) {
+            (Some(hub), Some(a), Some(b)) => Some(
+                hub.verification_checks(
+                    &a.n_out,
+                    &b.n_out,
+                    options
+                        .standard
+                        .map_or(profile_thresh_ha, |p| p.threshold_ha),
+                )?,
+            ),
+            _ => None,
+        };
+        if ver_hub_checks.is_some() {
+            hub_verification = ver_hub_checks.clone();
+        }
         let ver_coulomb = if let Some(df) = dist_fields.as_mut() {
             df.hartree_difference_energy(comm, &ver_eval.n_out, &delivered.n_out, volume)?
         } else {
@@ -3387,7 +3932,11 @@ pub(crate) async fn run_request<K: Collective>(
             && options.verification == Verification::FixedPoint
         {
             let threshold_ha = std_prof.threshold_ha;
-            let passed = ver_coulomb.is_finite() && ver_coulomb < threshold_ha;
+            let hub_passed = match (mb_hub.as_ref(), ver_hub_checks.as_ref()) {
+                (Some(hub), Some(c)) if hub.active => c.passed(),
+                _ => true,
+            };
+            let passed = ver_coulomb.is_finite() && ver_coulomb < threshold_ha && hub_passed;
             if !passed {
                 converged = false;
             }
@@ -3493,6 +4042,11 @@ pub(crate) async fn run_request<K: Collective>(
         let mut force_identity = identity.with_policy(occ_id);
         force_identity.reference_delivery = true;
 
+        let hubbard_delivery = match (&mb_hub, &delivered.hub_out) {
+            (Some(h), Some(o)) => Some(h.deliver(o, hub_verification, hub_history)?),
+            _ => None,
+        };
+
         let el_run = electronic::Run {
             map_diagnostics: Vec::new(),
             stalls: Vec::new(),
@@ -3517,7 +4071,7 @@ pub(crate) async fn run_request<K: Collective>(
             total_s: total_start.elapsed().as_secs_f64(),
             policy: pol,
             force_identity,
-            hubbard: None,
+            hubbard: hubbard_delivery,
             mixed_basis: Some(Box::new(mb_result)),
         };
         return Ok(Run::Electronic(Box::new(el_run)));
@@ -3637,6 +4191,17 @@ pub(crate) async fn run_request<K: Collective>(
 /// Exact analytic mixed-basis forces: Hellmann–Feynman on the augmentation grid
 /// (`ewald + local + nonlocal + core`) plus exact Pulay force (`pulay_forces_at_k`).
 pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
+    if state
+        .options
+        .hubbard
+        .as_deref()
+        .is_some_and(HubbardModel::active)
+    {
+        let ledger = crate::forces::derivative_ledger_with_hubbard(true);
+        let message =
+            crate::forces::require_complete(&ledger).expect_err("hubbard forces are gated");
+        return Err(ScfError::Numerical(message));
+    }
     let start = Instant::now();
     let validated = crate::forces::validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];

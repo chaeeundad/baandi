@@ -2692,11 +2692,7 @@ impl ReferenceContext {
         config.validate()?;
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
-        if config.mixed_basis.is_some() {
-            return Err(invalid(
-                "checkpoint.mixed_basis: checkpoint save/resume is not supported with [mixed_basis] in Phase 1 (ADR 0065)",
-            ));
-        }
+        crate::config::preflight::mixed_basis_check(&config)?;
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {

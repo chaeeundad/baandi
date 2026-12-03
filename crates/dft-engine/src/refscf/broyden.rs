@@ -518,7 +518,7 @@ impl Broyden {
 impl Broyden {
     /// Scratch eigensolver workspaces are rebuilt; history and the incremental
     /// Gram cache are authoritative and retain their exact bits and slot order.
-    pub(super) fn checkpoint(
+    pub(crate) fn checkpoint(
         &mut self,
         io: &mut super::checkpoint::Exchange<'_>,
         metric: &Metric,

@@ -100,7 +100,16 @@ impl Context {
         command: dft_cli::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
-        Self::load_with(input, output, command, names, false)
+        Self::load_with(input, output, command, names, false, false)
+    }
+    /// Context for post-SCF band/DOS/NSCF workflows that also support `[mixed_basis]` (S4a).
+    pub fn load_postscf(
+        input: &Path,
+        output: Option<&Path>,
+        command: dft_cli::driver_select::Command,
+        names: &[&str],
+    ) -> Result<Self, RunError> {
+        Self::load_with(input, output, command, names, false, true)
     }
     /// Context that also admits Fermi-Dirac (finite-temperature) inputs,
     /// unpolarized and collinear (R4-SLICE1B: `subspace` and `crpa`, whose
@@ -114,7 +123,7 @@ impl Context {
         command: dft_cli::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
-        Self::load_with(input, output, command, names, true)
+        Self::load_with(input, output, command, names, true, false)
     }
     fn load_with(
         input: &Path,
@@ -122,6 +131,7 @@ impl Context {
         command: dft_cli::driver_select::Command,
         names: &[&str],
         allow_finite: bool,
+        allow_mixed_basis: bool,
     ) -> Result<Self, RunError> {
         let bytes = fs::read(input)?;
         let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| err(1, e))?, input)
@@ -132,10 +142,10 @@ impl Context {
                 "embedding: bands/DOS/subspace/cRPA post-processing is not supported with [embedding] (ADR 0064)",
             ));
         }
-        if config.mixed_basis.is_some() {
+        if config.mixed_basis.is_some() && !allow_mixed_basis {
             return Err(err(
                 1,
-                "mixed_basis: bands/DOS/NSCF/subspace/cRPA post-processing is not supported with [mixed_basis] (ADR 0065)",
+                "mixed_basis: subspace/cRPA/dielectric/wannier/RPA post-processing is not supported with [mixed_basis] (ADR 0065)",
             ));
         }
         let smearing_ha = config.finite_temperature().map_err(|e| err(1, e))?;
@@ -298,7 +308,7 @@ impl Context {
         Ok(Scf::scalar(result, &self.options))
     }
     fn reference_scf(&self) -> Result<Scf, RunError> {
-        let points = self.config.basis.resolve_kpoints().map_err(|e| err(1, e))?;
+        let points = self.config.resolved_points().map_err(|e| err(1, e))?;
         let potentials = self.refs();
         let electrons = self
             .atoms
@@ -488,6 +498,14 @@ impl Context {
         metadata["nscf"] = self.selection.json();
         metadata["band_data"] = json!({"ordering":"spin_k_band", "shape":[result.eigenvalues.len(), result.points.len(), result.bands()],
             "eigenvalues_ha":result.eigenvalues,"residuals_ha":result.residuals});
+        if let Some(mb) = &self.options.mixed_basis {
+            metadata["mixed_basis"] = json!({
+                "ecut_pw_ha": self.options.cutoff_hartree,
+                "ecut_aug_ha": mb.ecut_aug_ha,
+                "enrichment": mb.enrichment.label(),
+                "overlap_threshold": mb.overlap_threshold,
+            });
+        }
         if result.polarized() {
             metadata["schema_version"] = json!(2);
             metadata["vbm"]["spin_index"] = json!(edges.vs);
@@ -644,7 +662,7 @@ fn csv_label(s: &str) -> String {
 }
 
 pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load(
+    let ctx = Context::load_postscf(
         input,
         output,
         dft_cli::driver_select::Command::Bands,

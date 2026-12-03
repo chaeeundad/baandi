@@ -13,6 +13,7 @@ pub use dft_physics::mixed_basis::{
     MixedBasisReport, TruncationForcePolicy,
 };
 pub mod mixed_basis;
+pub(crate) mod mixed_basis_nscf;
 pub use energy::SolvationEnergyLedger;
 pub use mixed_basis::MixedBasisResult;
 #[cfg(feature = "strict-oracle")]

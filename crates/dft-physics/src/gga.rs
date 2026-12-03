@@ -312,13 +312,41 @@ pub fn evaluate(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
+        }
+    }
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
+                *s = 0.0;
+            }
         }
     }
     let input = XcInput::gga(&rho, &sigma);
@@ -332,12 +360,15 @@ pub fn evaluate(
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {
@@ -347,12 +378,29 @@ pub fn evaluate(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
+                    *f = 0.0;
+                }
+            }
+        }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
             }
         }
     }
@@ -436,13 +484,41 @@ pub fn evaluate_pw92(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
+        }
+    }
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
+                *s = 0.0;
+            }
         }
     }
     let input = XcInput::gga(&rho, &sigma);
@@ -456,12 +532,15 @@ pub fn evaluate_pw92(
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {
@@ -471,12 +550,29 @@ pub fn evaluate_pw92(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
+                    *f = 0.0;
+                }
+            }
+        }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
             }
         }
     }

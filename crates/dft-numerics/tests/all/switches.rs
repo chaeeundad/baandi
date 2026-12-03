@@ -232,9 +232,14 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
     // PAW-SPEED 4: unpolarized PBE correlation through the polarized path.
     assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 86); // CES transport override, the four PAW switches and NC_XC_UNPOLARIZED_C.
     // NC-XC: unpolarized plane-wave PBE correlation, library path by default.
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("direct"));
+    // USPP-QIJ diagnostic: the engine's integral rule by default.
+    assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
+    assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
+    assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
+    // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches, NC_XC_UNPOLARIZED_C, three USPP-QIJ/SLAB-VAC switches.
+    assert_eq!(TABLE.len(), 89);
 }
 
 #[test]

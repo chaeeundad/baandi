@@ -576,6 +576,10 @@ fn options_json(o: &ScfOptions) -> Value {
     if o.pw92_prefactor == dft_engine::Pw92Prefactor::Original {
         result["pw92_prefactor"] = json!(o.pw92_prefactor.name());
     }
+    // ADR 0046 amendment: recorded only when the |n| rule is in effect.
+    if dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs" {
+        result["negative_density"] = json!("abs");
+    }
     // Always recorded: the default is atomic (ADR 0042), so omitting the default
     // would hide the non-default free_electron.
     result["start_wavefunctions"] = json!(o.start_wavefunctions.name());
@@ -2911,6 +2915,10 @@ fn execute_mode_inner(
     }
     if opts.pw92_prefactor == dft_engine::Pw92Prefactor::Original {
         result["pw92_prefactor"] = json!(r.pw92_prefactor.name());
+    }
+    // ADR 0046 amendment: recorded only when the |n| rule is in effect.
+    if dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs" {
+        result["negative_density"] = json!("abs");
     }
     if opts.functional != dft_engine::Functional::LdaPz || opts.allow_functional_override {
         result["allow_functional_override"] = json!(opts.allow_functional_override);

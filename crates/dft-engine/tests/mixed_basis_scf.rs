@@ -931,3 +931,56 @@ fn l3_7_fail_closed_guards() {
     );
     assert!(f_dk.pulay.is_some());
 }
+
+#[test]
+fn l3_8_multithread_block_decomposed_scf_parity() {
+    let fix = HeteroDimer::skewed();
+    let species = fix.species();
+    let ecut_pw = 1.6;
+    let ecut_aug = 3.6;
+    let thresh = 1e-11;
+
+    let mb_cfg = MixedBasisConfig {
+        ecut_aug_ha: ecut_aug,
+        enrichment: AoEnrichmentMode::Pswfc,
+        dense_solver_max_dim: 0, // force iterative block-decomposed ref_davidson_complex
+        ..MixedBasisConfig::new(ecut_aug)
+    };
+    let mut opts_1 = make_options(ecut_pw, 5, thresh, None, Some(mb_cfg.clone()));
+    opts_1.threads = 1;
+    let mut opts_4 = make_options(ecut_pw, 5, thresh, None, Some(mb_cfg));
+    opts_4.threads = 4;
+
+    let (run_1, f_1) = run_scalar_with_forces(
+        &fix.cell,
+        &fix.atoms,
+        &species,
+        &opts_1,
+        gamma_kpoints(),
+        thresh,
+    );
+    let (run_4, f_4) = run_scalar_with_forces(
+        &fix.cell,
+        &fix.atoms,
+        &species,
+        &opts_4,
+        gamma_kpoints(),
+        thresh,
+    );
+
+    let de = (run_1.outcome.result.total_hartree() - run_4.outcome.result.total_hartree()).abs();
+    assert!(
+        de < 1e-12,
+        "1-thread vs 4-thread mixed_basis SCF energy mismatch: |dE| = {de:e} Ha >= 1e-12"
+    );
+    let max_df = f_1
+        .values
+        .iter()
+        .zip(&f_4.values)
+        .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+        .fold(0.0_f64, f64::max);
+    assert!(
+        max_df < 1e-11,
+        "1-thread vs 4-thread mixed_basis SCF force mismatch: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
+    );
+}

@@ -230,7 +230,9 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
     assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
     assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
-    assert_eq!(TABLE.len(), 85); // Includes the environment-only CES transport override, PAW_MIX_MODE and the USPP-QIJ/SLAB-VAC switches.
+    // NC-XC: unpolarized plane-wave PBE correlation, library path by default.
+    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("direct"));
+    assert_eq!(TABLE.len(), 86); // Includes the environment-only CES transport override, PAW_MIX_MODE, NC_XC_UNPOLARIZED_C and the USPP-QIJ/SLAB-VAC switches.
 }
 
 #[test]

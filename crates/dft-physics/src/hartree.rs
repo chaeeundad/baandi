@@ -53,7 +53,8 @@ pub fn evaluate(
     cell: &Cell,
     fft: &mut impl Fft3d,
 ) -> Result<HartreeGrid, PhysicsError> {
-    evaluate_inner(n, cell, fft, None, false)
+    let g2 = squared_frequencies(cell, fft.shape())?;
+    evaluate_inner(n, &g2, cell.volume_bohr3(), fft, None, false, false)
 }
 
 /// Full-grid Hartree evaluation with compensated energy accumulation.
@@ -67,7 +68,34 @@ pub fn evaluate_compensated(
     cell: &Cell,
     fft: &mut impl Fft3d,
 ) -> Result<HartreeGrid, PhysicsError> {
-    evaluate_inner(n, cell, fft, None, true)
+    let g2 = squared_frequencies(cell, fft.shape())?;
+    evaluate_inner(n, &g2, cell.volume_bohr3(), fft, None, true, false)
+}
+
+/// Full-grid Hartree evaluation with compensated energy accumulation for signed
+/// real densities (e.g. Broyden-mixed vacuum densities with tiny negative ripples
+/// when `xc_screen_negative` is active). Rejects non-finite values.
+pub fn evaluate_signed_compensated(
+    n: &Array3<f64>,
+    cell: &Cell,
+    fft: &mut impl Fft3d,
+) -> Result<HartreeGrid, PhysicsError> {
+    let g2 = squared_frequencies(cell, fft.shape())?;
+    evaluate_inner(n, &g2, cell.volume_bohr3(), fft, None, true, true)
+}
+
+/// As [`evaluate_signed_compensated`], reusing a precomputed `squared_frequencies` grid
+/// across fixed-cell SCF iterations.
+pub fn evaluate_signed_compensated_with_g2(
+    n: &Array3<f64>,
+    g2: &Array3<f64>,
+    volume_bohr3: f64,
+    fft: &mut impl Fft3d,
+) -> Result<HartreeGrid, PhysicsError> {
+    if g2.shape() != fft.shape() {
+        return Err(PhysicsError::Shape);
+    }
+    evaluate_inner(n, g2, volume_bohr3, fft, None, true, true)
 }
 
 /// As `evaluate`, and copies the Fourier coefficients of the checked density
@@ -84,32 +112,43 @@ pub fn evaluate_keeping_density(
     if keep.shape() != n.shape() {
         return Err(PhysicsError::Shape);
     }
-    evaluate_inner(n, cell, fft, Some(keep), false)
+    let g2 = squared_frequencies(cell, fft.shape())?;
+    evaluate_inner(n, &g2, cell.volume_bohr3(), fft, Some(keep), false, false)
 }
 
 fn evaluate_inner(
     n: &Array3<f64>,
-    cell: &Cell,
+    g2: &Array3<f64>,
+    volume_bohr3: f64,
     fft: &mut impl Fft3d,
     keep: Option<&mut Array3<Complex64>>,
     compensated: bool,
+    allow_signed: bool,
 ) -> Result<HartreeGrid, PhysicsError> {
     if n.shape() != fft.shape() {
         return Err(PhysicsError::Shape);
     }
     let mut real = Array3::zeros(n.raw_dim());
-    for (z, &n) in real.iter_mut().zip(n) {
-        *z = Complex64::new(checked_density(n)?, 0.0);
+    if allow_signed {
+        for (z, &val) in real.iter_mut().zip(n) {
+            if !val.is_finite() {
+                return Err(PhysicsError::Density(val));
+            }
+            *z = Complex64::new(val, 0.0);
+        }
+    } else {
+        for (z, &n) in real.iter_mut().zip(n) {
+            *z = Complex64::new(checked_density(n)?, 0.0);
+        }
     }
     let mut reciprocal = Array3::zeros(n.raw_dim());
     fft.to_reciprocal(&real, &mut reciprocal)?;
     if let Some(keep) = keep {
         keep.assign(&reciprocal);
     }
-    let g2 = squared_frequencies(cell, fft.shape())?;
     let mut energy = 0.0_f64;
     let mut correction = 0.0_f64;
-    for ((index, z), &g2) in reciprocal.indexed_iter_mut().zip(&g2) {
+    for ((index, z), &g2) in reciprocal.indexed_iter_mut().zip(g2) {
         if index == (0, 0, 0) {
             *z = Complex64::default();
         } else {
@@ -132,7 +171,7 @@ fn evaluate_inner(
     if compensated {
         energy += correction;
     }
-    energy *= 0.5 * cell.volume_bohr3();
+    energy *= 0.5 * volume_bohr3;
     fft.to_real(&reciprocal, &mut real)?;
     if !energy.is_finite() || real.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()) {
         return Err(PhysicsError::Unrepresentable);

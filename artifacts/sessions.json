@@ -5505,6 +5505,6 @@
     "started_at": "2026-12-03T04:19:50Z",
     "ended_at": "2026-12-03T04:43:48.993862+00:00",
     "exit_code": 1,
-    "note": "Code review fixes complete; targeted response 7 and private API doctest 1 pass. Broader gate 757 pass/1 sandbox ps failure/181 ignored. Real MPI measurement awaits explicit authorization to post the required reservation on issue #31."
+    "note": "Code review fixes and scoped verification complete. Owner authorized MPI measurement and request posted at #31 issuecomment-7368816029. Awaiting coordinated core allocation; no measurement launched."
   }
 ]

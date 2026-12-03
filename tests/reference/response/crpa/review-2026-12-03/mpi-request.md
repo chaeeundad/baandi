@@ -2,7 +2,9 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
-Status: prepared, not executed or reserved. The current correctness change makes
+Status: owner authorized; reservation request posted, allocation confirmation pending. No measurement executed.
+Reservation request: https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029
+Candidate requested: 3fca80bbd49df2da7b2d6cc478ba6c18eadef301. The current correctness change makes
 projection/reuse a single engine operation. Serial and simulated ranks are not
 real-MPI memory or performance evidence. Keep the PR held for this measurement.
 

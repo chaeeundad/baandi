@@ -62,5 +62,11 @@
     "No new elapsed-time or per-rank RSS measurements. mpi-request.md records the pending protocol.",
     "No speed extrapolation from Mac observations.",
     "No new physical formula or Lean theorem."
-  ]
+  ],
+  "mpi_reservation": {
+    "owner_authorized": true,
+    "request_url": "https://github.com/chaeeundad/baandi/issues/31#issuecomment-7368816029",
+    "status": "awaiting coordinated core allocation; no measurement launched",
+    "candidate": "3fca80bbd49df2da7b2d6cc478ba6c18eadef301"
+  }
 }

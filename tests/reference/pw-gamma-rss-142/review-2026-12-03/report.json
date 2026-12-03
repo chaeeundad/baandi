@@ -35,5 +35,16 @@
     "Do not add trim and HX-only savings; no combined run",
     "Single wall observations are not speedup medians",
     "Issue #142 remains open"
-  ]
+  ],
+  "live_process_recheck": {
+    "command": "Existing CLI test executable --exact single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job --nocapture; outside sandbox after owner enabled automatic review",
+    "exit_code": 0,
+    "passed": 1,
+    "failed": 0,
+    "log": "live-process-recheck.log",
+    "source_change": false,
+    "test_executable_sha256": "5d79070e94d62c23d2df361f4453e6769ed63f62e6c89c2b2b3511ccf12f14cf",
+    "baandi_sha256": "86bd01317ad14e7adace969b55cb2ae1254ced32a56551757db7dc3ed7a4ff82",
+    "scope": "Resolves the isolated process-inspection failure; original aggregate gate exit 1 remains historical and is not rewritten as a fresh full pass."
+  }
 }

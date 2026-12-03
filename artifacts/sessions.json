@@ -5523,6 +5523,6 @@
     "started_at": "2026-12-03T04:19:50Z",
     "ended_at": "2026-12-03T04:31:28Z",
     "exit_code": 1,
-    "note": "PR153 scope fix and recheck complete; full gate has one sandbox ps-denial failure, not a green gate"
+    "note": "PR153 scope fix and recheck complete; full gate has one sandbox ps-denial failure, not a green gate; Permission follow-up: same prebuilt failing CLI test passes outside sandbox, exit 0, 1 passed; no source change or fresh full-gate claim."
   }
 ]

@@ -447,13 +447,17 @@ pub(super) fn fields_with_budget<K: Collective>(
                         .map_or(0., |c| 0.5 * c[i])
                 })
                 .collect();
-            dft_physics::gga::distributed::audit(
+            crate::refstart::audit_xc_total(
                 &state.common.fields,
                 comm,
                 &combined,
+                &density[s],
+                state.common.core_density.as_deref(),
+                0.5,
                 dv,
                 if s == 0 { "up" } else { "down" },
                 electron_budget,
+                None,
             )?;
         }
     }

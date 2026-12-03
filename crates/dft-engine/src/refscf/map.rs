@@ -112,13 +112,17 @@ pub(super) fn fields_with_budget<K: Collective>(
             .collect::<Vec<_>>()
     });
     if let Some(total) = &total {
-        dft_physics::gga::distributed::audit(
+        crate::refstart::audit_xc_total(
             &state.fields,
             comm,
             total,
+            density,
+            state.core_density.as_deref(),
+            1.0,
             dv,
             "total",
             electron_budget,
+            None,
         )?;
     }
     let _scope = screening.then(|| {

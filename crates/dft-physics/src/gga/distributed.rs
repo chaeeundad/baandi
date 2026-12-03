@@ -267,7 +267,7 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         let x = eval(FunctionalId::GgaXPbe)?;
         let c = match prefactor {
             crate::pbe_pw92::Pw92Prefactor::Modified => {
-                let c = eval(FunctionalId::GgaCPbe)?;
+                let c = super::pbe_correlation_unpolarized(&rho, &sigma)?;
                 super::CorrelationGrid {
                     exc: c.exc,
                     vrho: c.vrho,

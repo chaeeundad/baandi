@@ -132,3 +132,58 @@ fn screened_spin_pbe_matches_serial_at_one_three_eight_ranks() {
         }
     }
 }
+
+/// NC-XC (switch `NC_XC_UNPOLARIZED_C`): the distributed unpolarized PBE
+/// (library correlation) through the polarized path with equal channels gives
+/// the bits of the direct path (owned potential and local energy) at 1, 3 and
+/// 8 simulated ranks, on a skewed cell with vacuum, valence and core-like
+/// densities, screening off and on.
+#[test]
+fn distributed_pbe_c_polarized_path_is_bit_identical() {
+    use dft_numerics::switches::RunConfig;
+    use dft_physics::gga::distributed;
+    let dims = [9, 10, 24];
+    let cell =
+        Cell::from_user_rows_bohr([[6., 0.2, 0.], [0.3, 6.5, 0.1], [0.2, 0.4, 20.]]).unwrap();
+    let density = Array3::from_shape_fn(dims, |(i, j, k)| {
+        let z = k as f64 / dims[2] as f64 - 0.5;
+        let r2 = (i as f64 / 9. - 0.4).powi(2) + (j as f64 / 10. - 0.6).powi(2) + z * z;
+        50. * (-400. * r2).exp() + 0.1 * (-12. * z * z * 40.).exp() + 1e-13
+    });
+    for screening in ["off", "on"] {
+        let mut reference: Option<Vec<(Vec<u64>, u64)>> = None;
+        for mode in ["direct", "polarized"] {
+            let config = RunConfig::from_pairs(&[
+                ("xc_screen_negative", screening),
+                ("nc_xc_unpolarized_c", mode),
+            ])
+            .unwrap();
+            let mut all = Vec::new();
+            for ranks in [1, 3, 8] {
+                let runs = dft_mpi::simulate(ranks, |comm| {
+                    let _s = config.enter();
+                    let mut fields = Slabs::new(dims, comm);
+                    let local: Vec<_> = fields
+                        .offsets()
+                        .iter()
+                        .map(|&i| density.as_slice().unwrap()[i])
+                        .collect();
+                    let g = fields.forward(comm, &local).unwrap();
+                    let out = distributed::evaluate(&mut fields, comm, &cell, &local, &g).unwrap();
+                    (
+                        out.potential
+                            .iter()
+                            .map(|v| v.to_bits())
+                            .collect::<Vec<_>>(),
+                        out.energy.to_bits(),
+                    )
+                });
+                all.extend(runs);
+            }
+            match &reference {
+                Some(r) => assert_eq!(r, &all, "screening={screening}"),
+                None => reference = Some(all),
+            }
+        }
+    }
+}

@@ -1,0 +1,126 @@
+== h2o1 np=1 start 15:36:21 load 25.24 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:36:59 load 23.09
+== mgo81 np=1 start 15:37:00 load 23.09 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:37:19 load 22.45
+== cu11 np=1 start 15:37:19 load 22.45 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:37:36 load 22.12
+== cu1us1 np=1 start 15:37:36 load 22.12 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:37:49 load 21.66
+== si641 np=1 start 15:37:49 load 21.66 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:38:49 load 28.46
+== h2o8 np=8 start 15:38:49 load 28.46 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:39:08 load 30.79
+== mgo88 np=8 start 15:39:08 load 30.79 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:39:28 load 31.76
+== cu18 np=8 start 15:39:28 load 31.76 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:39:42 load 32.64
+== cu1us8 np=8 start 15:39:42 load 32.64 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:39:52 load 32.33
+== si648 np=8 start 15:39:52 load 32.33 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:40:08 load 31.57
+DONE
+== h2o1 np=1 start 15:43:12 load 54.42 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:43:50 load 47.50
+== mgo81 np=1 start 15:43:50 load 47.50 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:44:10 load 41.22
+== cu11 np=1 start 15:44:10 load 41.22 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:44:26 load 38.44
+== cu1us1 np=1 start 15:44:26 load 38.44 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:44:40 load 35.87
+== si641 np=1 start 15:44:40 load 35.87 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:45:37 load 30.15
+== h2o8 np=8 start 15:45:37 load 30.15 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:45:50 load 54.45
+== mgo88 np=8 start 15:45:50 load 54.45 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:45:57 load 56.33
+== cu18 np=8 start 15:45:57 load 56.33 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:46:05 load 51.36
+== cu1us8 np=8 start 15:46:05 load 51.36 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:46:13 load 49.65
+== si648 np=8 start 15:46:13 load 49.65 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:46:28 load 47.56
+DONE
+== h2o1 np=1 start 15:49:20 load 26.58 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:49:59 load 26.80
+== mgo81 np=1 start 15:49:59 load 26.80 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:50:18 load 28.37
+== cu11 np=1 start 15:50:18 load 28.37 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:50:35 load 28.04
+== cu1us1 np=1 start 15:50:35 load 28.04 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:50:49 load 29.07
+== si641 np=1 start 15:50:49 load 29.07 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:51:48 load 37.73
+== h2o8 np=8 start 15:51:48 load 37.73 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:52:01 load 42.43
+== mgo88 np=8 start 15:52:02 load 42.43 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:52:09 load 41.01
+== cu18 np=8 start 15:52:09 load 41.01 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:52:16 load 46.14
+== cu1us8 np=8 start 15:52:16 load 46.14 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:52:23 load 46.37
+== si648 np=8 start 15:52:23 load 46.37 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:52:36 load 46.35
+DONE
+== h2o1 np=1 start 15:40:08 load 31.57 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:40:40 load 47.29
+== mgo81 np=1 start 15:40:40 load 47.29 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:40:59 load 47.63
+== cu11 np=1 start 15:40:59 load 47.63 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:41:16 load 44.02
+== cu1us1 np=1 start 15:41:16 load 44.02 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:41:29 load 44.99
+== si641 np=1 start 15:41:29 load 44.99 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:42:23 load 53.11
+== h2o8 np=8 start 15:42:23 load 53.11 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:42:35 load 53.68
+== mgo88 np=8 start 15:42:35 load 53.68 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:42:44 load 53.39
+== cu18 np=8 start 15:42:44 load 53.39 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:42:52 load 53.55
+== cu1us8 np=8 start 15:42:52 load 53.55 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:42:59 load 54.47
+== si648 np=8 start 15:42:59 load 54.43 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:43:11 load 54.42
+DONE
+== h2o1 np=1 start 15:46:28 load 47.56 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:46:58 load 35.47
+== mgo81 np=1 start 15:46:58 load 35.47 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:47:17 load 29.88
+== cu11 np=1 start 15:47:17 load 29.88 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:47:33 load 26.80
+== cu1us1 np=1 start 15:47:33 load 26.80 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:47:45 load 26.61
+== si641 np=1 start 15:47:46 load 26.61 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:48:37 load 23.25
+== h2o8 np=8 start 15:48:37 load 23.25 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:48:48 load 24.64
+== mgo88 np=8 start 15:48:48 load 24.64 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:48:55 load 25.17
+== cu18 np=8 start 15:48:55 load 25.17 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:49:01 load 25.16
+== cu1us8 np=8 start 15:49:01 load 25.16 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:49:06 load 25.07
+== si648 np=8 start 15:49:06 load 25.07 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:49:20 load 26.58
+DONE
+== h2o1 np=1 start 15:52:36 load 46.35 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o1 rc=0 end 15:53:06 load 49.71
+== mgo81 np=1 start 15:53:06 load 49.71 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo81 rc=0 end 15:53:25 load 45.76
+== cu11 np=1 start 15:53:26 load 45.76 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu11 rc=0 end 15:53:42 load 50.29
+== cu1us1 np=1 start 15:53:42 load 50.29 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us1 rc=0 end 15:53:56 load 53.45
+== si641 np=1 start 15:53:56 load 53.45 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si641 rc=0 end 15:54:49 load 52.98
+== h2o8 np=8 start 15:54:49 load 52.98 env -x BAANDI_NC_XC_UNPOLARIZED_C
+h2o8 rc=0 end 15:55:01 load 59.86
+== mgo88 np=8 start 15:55:01 load 59.86 env -x BAANDI_NC_XC_UNPOLARIZED_C
+mgo88 rc=0 end 15:55:07 load 58.19
+== cu18 np=8 start 15:55:07 load 58.19 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu18 rc=0 end 15:55:14 load 59.15
+== cu1us8 np=8 start 15:55:14 load 59.15 env -x BAANDI_NC_XC_UNPOLARIZED_C
+cu1us8 rc=0 end 15:55:20 load 61.14
+== si648 np=8 start 15:55:20 load 61.14 env -x BAANDI_NC_XC_UNPOLARIZED_C
+si648 rc=0 end 15:55:33 load 63.04
+DONE

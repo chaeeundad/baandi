@@ -226,13 +226,22 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
     assert_eq!(value(Id::PAW_MIX_MODE), Value::Choice("joint"));
+    // PAW-SPEED 2: energy-only evaluation at rho_out (bit-identical ledger).
+    assert_eq!(value(Id::PAW_OUTPUT_EVALUATION), Value::Choice("energy"));
+    // PAW-SPEED 3: one-centre terms distributed over the ranks by atom.
+    assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
+    // PAW-SPEED 4: PAW one-centre unpolarized PBE correlation through the polarized path (PAW default).
+    assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
     // USPP-QIJ diagnostic: the engine's integral rule by default.
     assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
     assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
+    // Negative-density rule (ADR 0046): screen by default; abs only by request.
     assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
-    // NC-XC: unpolarized plane-wave PBE correlation, library path by default.
+    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (#158; distinct switch).
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 88); // Includes the environment-only CES transport override, PAW_MIX_MODE, NC_XC_UNPOLARIZED_C and the USPP-QIJ/SLAB-VAC switches, NO_NOTIFY and TEST_HANDOFF_DIR.
+    // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches, NC_XC_UNPOLARIZED_C,
+    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY and TEST_HANDOFF_DIR.
+    assert_eq!(TABLE.len(), 91);
 }
 
 #[test]

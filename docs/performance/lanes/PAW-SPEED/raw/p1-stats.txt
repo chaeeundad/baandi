@@ -1,0 +1,5 @@
+arm | case | n | wall median [min-max] | init(tables+curvature) | SCF phase | one-centre max-rank s | one-centre sum-ranks s | evaluations (full, energy) max-rank | maps | identity
+p1-energy | sig1 | 3 | 107.06 [106.68-107.57] | 54.76 [54.69-54.77] | 51.78 [51.48-52.29] | 48.22 [48.16-48.74] | 48.22 [48.16-48.74] | (32, 32) | 16 | same in all runs E=-0x1.70cb27f8a0d2ap+5 dens=e93e3b29268f eig=c51bb6bef01f/8
+p1-full | sig1 | 3 | 108.49 [108.12-108.58] | 55.16 [54.72-55.19] | 52.87 [52.81-52.87] | 49.34 [49.30-49.34] | 49.34 [49.30-49.34] | (64, 0) | 16 | same in all runs E=-0x1.70cb27f8a0d2ap+5 dens=e93e3b29268f eig=c51bb6bef01f/8
+p1-energy | sik1 | 3 | 136.80 [136.21-137.02] | 55.07 [54.93-55.27] | 80.79 [80.35-80.82] | 70.09 [69.87-70.17] | 70.09 [69.87-70.17] | (46, 46) | 23 | same in all runs E=-0x1.75bf498761b30p+5 dens=9e7397f84039 eig=352cf62f50f5/40
+p1-full | sik1 | 3 | 137.94 [136.81-138.39] | 54.93 [54.68-55.23] | 82.09 [81.21-82.22] | 71.41 [70.77-71.65] | 71.41 [70.77-71.65] | (92, 0) | 23 | same in all runs E=-0x1.75bf498761b30p+5 dens=9e7397f84039 eig=352cf62f50f5/40

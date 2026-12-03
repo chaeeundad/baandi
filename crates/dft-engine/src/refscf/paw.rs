@@ -20,10 +20,13 @@
 //! The dataset `core_energy` is reported in the ledger and is not part of the
 //! total (an additive constant of all-electron energies; the convention is
 //! checked against QE 7.6 on dev08). Every quantity here is replicated: the
-//! occupancies are tree sums, the one-centre evaluation is serial and
-//! deterministic on every rank, and the mixing block is counted once (metric
-//! weights on rank 0 only).
+//! occupancies are tree sums (the same bits on every rank), the one-centre
+//! terms are evaluated by their owner ranks and gathered by exact copy in
+//! atom order (PAW-SPEED 3, [`gather_records`]; the bits of the serial
+//! evaluation for every rank count), and the mixing block is counted once
+//! (metric weights on rank 0 only).
 use crate::{Functional, energy::PawEnergyLedger, model::ScfError};
+use dft_mpi::Collective;
 use dft_physics::{
     data::Complex64 as C,
     hamiltonian::Species,
@@ -214,8 +217,10 @@ impl PawState {
             for i in 0..nb {
                 let mut e = vec![0.; nb * nb];
                 e[i * nb + i] = 1.;
-                let r = c.evaluate(&[e]).map_err(paw_error)?;
-                k = k.max(2. * r.hartree_ae_ha);
+                // Hartree only (PAW-SPEED 2c): the bits of the full
+                // evaluation's `hartree_ae_ha`, without the XC quadrature.
+                let (ae, _) = c.hartree_energies(&[e]).map_err(paw_error)?;
+                k = k.max(2. * ae);
             }
             if !(k.is_finite() && k > 0.) {
                 return Err(paw_error("non-positive one-centre Hartree curvature"));
@@ -292,8 +297,9 @@ impl PawState {
     }
     /// Evaluate the one-centre terms at `rho_in`: `D^PAW[rho_in]` and
     /// `Delta E[rho_in]` for this map.
-    pub(crate) fn prepare(&mut self) -> Result<(), ScfError> {
-        let (e, d) = self.evaluate(&self.rho_in)?;
+    /// Collective over `comm`.
+    pub(crate) fn prepare<K: Collective + ?Sized>(&mut self, comm: &K) -> Result<(), ScfError> {
+        let (e, d) = self.evaluate(comm, &self.rho_in, true)?;
         self.e_in = e.2;
         self.d_in = d;
         Ok(())
@@ -302,38 +308,90 @@ impl PawState {
     pub(crate) fn d_paw(&self, s: usize, atom: usize) -> &[f64] {
         &self.d_in[s][atom]
     }
-    /// `((Delta E_H, Delta E_xc, Delta E), D[s][atom])` at `rho`.
+    /// One atom: `(Delta E_H, Delta E_xc, D[s])`; `D` symmetrized, empty
+    /// without `derivatives` (PAW-SPEED 2: energy only, the same bits).
     #[allow(clippy::type_complexity)]
-    fn evaluate(
+    fn evaluate_atom(
         &self,
+        center: &PawOneCenter,
+        atom: usize,
         rho: &[Vec<Vec<f64>>],
+        derivatives: bool,
+    ) -> Result<(f64, f64, Vec<Vec<f64>>), ScfError> {
+        let blocks: Vec<Vec<f64>> = (0..self.spins).map(|s| rho[s][atom].clone()).collect();
+        let clock = one_centre_clock();
+        if !derivatives {
+            let r = center.evaluate_energy(&blocks).map_err(paw_error)?;
+            one_centre_count(1, clock);
+            return Ok((r.energy_hartree_ha, r.energy_xc_ha, Vec::new()));
+        }
+        let r = center.evaluate(&blocks).map_err(paw_error)?;
+        one_centre_count(0, clock);
+        // The derivative is symmetric in exact arithmetic; the operator
+        // blocks must be exactly symmetric (the generalized operator checks
+        // it), so the rounding-level asymmetry is averaged out.
+        let n = self.channels[atom];
+        let mut d = r.d_paw_per_spin;
+        for ds in &mut d {
+            for i in 0..n {
+                for j in 0..i {
+                    let z = 0.5 * (ds[i * n + j] + ds[j * n + i]);
+                    ds[i * n + j] = z;
+                    ds[j * n + i] = z;
+                }
+            }
+        }
+        Ok((r.energy_hartree_ha, r.energy_xc_ha, d))
+    }
+    /// `((Delta E_H, Delta E_xc, Delta E), D[s][atom])` at `rho`; `D` is
+    /// empty with `derivatives = false` (energy only). Collective over
+    /// `comm`: the per-atom records `[Delta E_H, Delta E_xc, D]` come from
+    /// [`gather_records`] (PAW-SPEED 3; owner per `PAW_ONE_CENTRE_RANKS`) and
+    /// are summed in atom order on every rank, so the result has the bits of
+    /// the serial evaluation for every rank count and mode.
+    #[allow(clippy::type_complexity)]
+    fn evaluate<K: Collective + ?Sized>(
+        &self,
+        comm: &K,
+        rho: &[Vec<Vec<f64>>],
+        derivatives: bool,
     ) -> Result<((f64, f64, f64), Vec<Vec<Vec<f64>>>), ScfError> {
         if rho.len() != self.spins || rho.iter().any(|s| s.len() != self.centers.len()) {
             return Err(ScfError::InvalidInput("PAW: occupancy layout"));
         }
-        let mut d: Vec<Vec<Vec<f64>>> = (0..self.spins)
-            .map(|_| self.channels.iter().map(|n| vec![0.; n * n]).collect())
+        let paw: Vec<usize> = (0..self.centers.len())
+            .filter(|&a| self.centers[a].is_some())
             .collect();
-        let (mut eh, mut ex) = (0., 0.);
-        for (atom, center) in self.centers.iter().enumerate() {
-            let Some(c) = center else { continue };
-            let blocks: Vec<Vec<f64>> = (0..self.spins).map(|s| rho[s][atom].clone()).collect();
-            let r = c.evaluate(&blocks).map_err(paw_error)?;
-            eh += r.energy_hartree_ha;
-            ex += r.energy_xc_ha;
-            // The derivative is symmetric in exact arithmetic; the operator
-            // blocks must be exactly symmetric (the generalized operator
-            // checks it), so the rounding-level asymmetry is averaged out.
+        let payload = |atom: usize| {
             let n = self.channels[atom];
-            for (s, mut ds) in r.d_paw_per_spin.into_iter().enumerate() {
-                for i in 0..n {
-                    for j in 0..i {
-                        let z = 0.5 * (ds[i * n + j] + ds[j * n + i]);
-                        ds[i * n + j] = z;
-                        ds[j * n + i] = z;
-                    }
+            2 + if derivatives { self.spins * n * n } else { 0 }
+        };
+        let records = gather_records(comm, OneCentreRanks::from_switch(), &paw, payload, |atom| {
+            let center = self.centers[atom].as_deref().expect("PAW atom");
+            let (eh, ex, d) = self.evaluate_atom(center, atom, rho, derivatives)?;
+            let mut r = Vec::with_capacity(payload(atom));
+            r.extend([eh, ex]);
+            for ds in d {
+                r.extend(ds);
+            }
+            Ok(r)
+        })?;
+        let mut d: Vec<Vec<Vec<f64>>> = if derivatives {
+            (0..self.spins)
+                .map(|_| self.channels.iter().map(|n| vec![0.; n * n]).collect())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (mut eh, mut ex) = (0., 0.);
+        for (&atom, r) in paw.iter().zip(&records) {
+            eh += r[0];
+            ex += r[1];
+            if derivatives {
+                let nn = self.channels[atom] * self.channels[atom];
+                for (s, ds) in d.iter_mut().enumerate() {
+                    ds[atom] = r[2 + s * nn..2 + (s + 1) * nn].to_vec();
                 }
-                d[s][atom] = ds;
             }
         }
         if !(eh.is_finite() && ex.is_finite()) {
@@ -342,11 +400,19 @@ impl PawState {
         Ok(((eh, ex, eh + ex), d))
     }
     /// The map's ledger at `rho_out` against the prepared `rho_in`.
-    pub(crate) fn output(
+    /// Collective over `comm`.
+    pub(crate) fn output<K: Collective + ?Sized>(
         &mut self,
+        comm: &K,
         rho_out: &[Vec<Vec<f64>>],
     ) -> Result<PawEnergyLedger, ScfError> {
-        let ((eh, ex, e), _) = self.evaluate(rho_out)?;
+        // Energy only: the ledger's derivative is the input `D^PAW[rho_in]`
+        // (Lean L4 f); `PAW_OUTPUT_EVALUATION=full` restores the full
+        // evaluation (D discarded) for A/B.
+        let full =
+            dft_numerics::switches::choice(dft_numerics::switches::Id::PAW_OUTPUT_EVALUATION)
+                == "full";
+        let ((eh, ex, e), _) = self.evaluate(comm, rho_out, full)?;
         let mut band = 0.;
         let mut input_band = 0.;
         // Spin then atom order (fixed summation order on every rank).
@@ -454,6 +520,126 @@ impl PawState {
     }
 }
 
+/// Phase-profile clock of one atom evaluation: `None` unless the profile
+/// mirror is on (profile off: one relaxed load, no clock read).
+fn one_centre_clock() -> Option<std::time::Instant> {
+    use dft_numerics::stage_clock;
+    if stage_clock::local::enabled() {
+        stage_clock::start()
+    } else {
+        None
+    }
+}
+/// Count one atom evaluation (`kind` 0 full, 1 energy-only) in the profile.
+fn one_centre_count(kind: usize, clock: Option<std::time::Instant>) {
+    use dft_numerics::stage_clock::{self, local};
+    local::add(local::PAW_ONE_CENTRE + kind, stage_clock::elapsed_ns(clock));
+}
+
+/// Who evaluates the PAW one-centre terms of a multi-rank run (PAW-SPEED 3,
+/// switch `PAW_ONE_CENTRE_RANKS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OneCentreRanks {
+    /// Contiguous blocks of the atom order over the ranks (`block_counts`).
+    Distribute,
+    /// Rank 0 evaluates every atom; the others receive the records.
+    Root,
+    /// Every rank evaluates every atom (before PAW-SPEED 3).
+    Replicate,
+}
+impl OneCentreRanks {
+    fn from_switch() -> Self {
+        use dft_numerics::switches::{Id, choice};
+        match choice(Id::PAW_ONE_CENTRE_RANKS) {
+            "root" => Self::Root,
+            "replicate" => Self::Replicate,
+            _ => Self::Distribute,
+        }
+    }
+}
+
+/// Evaluate `items` (in this order) on their owner ranks and give every rank
+/// the payload of every item in item order, by exact copy (allgatherv). Item
+/// `i` has `payload(i)` words; `eval(i)` runs only on its owner. Collective
+/// over `comm` unless the mode is `Replicate` or the communicator has one
+/// rank (then every item is evaluated here, the earlier behaviour). Failures
+/// reach every rank: each record carries a status word, the gather always
+/// completes, the owner returns its own error and every other rank a named
+/// error for the first failed item, so no rank waits in a later collective.
+pub(crate) fn gather_records<K: Collective + ?Sized>(
+    comm: &K,
+    mode: OneCentreRanks,
+    items: &[usize],
+    payload: impl Fn(usize) -> usize,
+    mut eval: impl FnMut(usize) -> Result<Vec<f64>, ScfError>,
+) -> Result<Vec<Vec<f64>>, ScfError> {
+    let size = comm.size();
+    if size == 1 || mode == OneCentreRanks::Replicate {
+        return items.iter().map(|&i| eval(i)).collect();
+    }
+    let counts = match mode {
+        OneCentreRanks::Root => {
+            let mut c = vec![0; size];
+            c[0] = items.len();
+            c
+        }
+        _ => dft_mpi::block_counts(items.len(), size),
+    };
+    let rank = comm.rank();
+    let first: usize = counts[..rank].iter().sum();
+    let mine = &items[first..first + counts[rank]];
+    let mut local = Vec::with_capacity(mine.iter().map(|&i| 1 + payload(i)).sum());
+    let mut failure = None;
+    for &i in mine {
+        let n = payload(i);
+        let outcome = eval(i).and_then(|r| {
+            if r.len() == n {
+                Ok(r)
+            } else {
+                Err(ScfError::InvalidInput("PAW: one-centre record length"))
+            }
+        });
+        match outcome {
+            Ok(r) => {
+                local.push(0.);
+                local.extend(r);
+            }
+            Err(e) => {
+                if failure.is_none() {
+                    failure = Some(e);
+                }
+                local.push(1.);
+                local.resize(local.len() + n, 0.);
+            }
+        }
+    }
+    let mut words = Vec::with_capacity(size);
+    let mut at = 0;
+    for &c in &counts {
+        words.push(items[at..at + c].iter().map(|&i| 1 + payload(i)).sum());
+        at += c;
+    }
+    let mut all = vec![0.; words.iter().sum()];
+    comm.allgatherv_f64(&local, &words, &mut all)
+        .map_err(paw_error)?;
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let mut at = 0;
+    for &i in items {
+        let n = payload(i);
+        if all[at] != 0. {
+            return Err(ScfError::Numerical(format!(
+                "PAW: one-centre evaluation of atom {i} failed on another rank"
+            )));
+        }
+        out.push(all[at + 1..at + 1 + n].to_vec());
+        at += 1 + n;
+    }
+    Ok(out)
+}
+
 /// Largest `||a - b||_F` over (spin, atom) blocks.
 pub fn max_frobenius(a: &[Vec<Vec<f64>>], b: &[Vec<Vec<f64>>]) -> f64 {
     a.iter()
@@ -487,5 +673,94 @@ impl PawState {
         self.append(rho, &mut packed);
         out.copy_from_slice(&packed);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    const ITEMS: [usize; 5] = [0, 2, 3, 5, 7];
+    fn payload(i: usize) -> usize {
+        i + 2
+    }
+    fn record(i: usize) -> Vec<f64> {
+        (0..payload(i))
+            .map(|k| (10 * i + k) as f64 + 0.125)
+            .collect()
+    }
+
+    #[test]
+    fn gather_records_gives_every_rank_the_serial_records() {
+        let serial = gather_records(
+            &crate::refscf::metric::Serial,
+            OneCentreRanks::Distribute,
+            &ITEMS,
+            payload,
+            |i| Ok(record(i)),
+        )
+        .unwrap();
+        for mode in [
+            OneCentreRanks::Distribute,
+            OneCentreRanks::Root,
+            OneCentreRanks::Replicate,
+        ] {
+            for ranks in [1, 2, 3, 4, 8] {
+                let out = dft_mpi::simulate(ranks, |comm| {
+                    let calls = Cell::new(0);
+                    let r = gather_records(comm, mode, &ITEMS, payload, |i| {
+                        calls.set(calls.get() + 1);
+                        Ok(record(i))
+                    })
+                    .unwrap();
+                    (r, calls.get())
+                });
+                let total: usize = out.iter().map(|o| o.1).sum();
+                let expected = if mode == OneCentreRanks::Replicate || ranks == 1 {
+                    ranks * ITEMS.len()
+                } else {
+                    ITEMS.len()
+                };
+                assert_eq!(total, expected, "{mode:?} ranks {ranks}: evaluations");
+                for (r, _) in &out {
+                    assert_eq!(r, &serial, "{mode:?} ranks {ranks}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gather_records_propagates_a_failure_on_one_rank_to_every_rank() {
+        // Item 5 is the fourth item: block_counts(5, 4) = [2, 1, 1, 1] puts it
+        // on rank 2 alone (Distribute); Root puts it on rank 0.
+        for (mode, owner) in [(OneCentreRanks::Distribute, 2), (OneCentreRanks::Root, 0)] {
+            let out = dft_mpi::simulate(4, |comm| {
+                gather_records(comm, mode, &ITEMS, payload, |i| {
+                    if i == 5 {
+                        Err(ScfError::NonFinite)
+                    } else {
+                        Ok(record(i))
+                    }
+                })
+                .map_err(|e| e.to_string())
+            });
+            for (rank, r) in out.iter().enumerate() {
+                let e = r.as_ref().expect_err("every rank fails");
+                if rank == owner {
+                    assert_eq!(e, &ScfError::NonFinite.to_string(), "{mode:?}");
+                } else {
+                    assert!(e.contains("atom 5 failed on another rank"), "{mode:?}: {e}");
+                }
+            }
+            // A wrong record length is a failure of its owner, not a hang.
+            let out = dft_mpi::simulate(3, |comm| {
+                gather_records(comm, mode, &ITEMS, payload, |i| {
+                    Ok(if i == 7 { vec![0.; 1] } else { record(i) })
+                })
+                .is_err()
+            });
+            assert!(out.iter().all(|&failed| failed), "{mode:?}");
+        }
     }
 }

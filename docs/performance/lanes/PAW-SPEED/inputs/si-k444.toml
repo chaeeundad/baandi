@@ -1,0 +1,26 @@
+[system]
+name = 'paw-si-k444'
+lattice_unit = 'bohr'
+lattice_vectors = [[0.0, 5.130606428350, 5.130606428350], [5.130606428350, 0.0, 5.130606428350], [5.130606428350, 5.130606428350, 0.0]]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = 'Si'
+fractional = [0.25, 0.25, 0.25]
+[pseudopotentials]
+Si = '<pslib>/Si.pbe-n-kjpaw_psl.1.0.0.UPF'
+[basis]
+ecutwfc_ry = 45.0
+ecutrho_ry = 360.0
+fft_grid = [45, 45, 45]
+smooth_fft_grid = [32, 32, 32]
+kgrid = [4, 4, 4]
+ktime_reversal = true
+[symmetry]
+mode = 'off'
+[xc]
+functional = 'pbe'
+[scf]
+nbands = 8
+max_iterations = 300

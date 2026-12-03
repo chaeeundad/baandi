@@ -3583,6 +3583,7 @@ fn reference_electronic_run(
     ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     use dft_engine::refscf::electronic::Policy;
+    let run_clock = Instant::now();
     let theta = config.finite_temperature().map_err(|e| error(1, e))?;
     let fixed_mu = config
         .fixed_chemical_potential_ha()
@@ -3978,6 +3979,21 @@ fn reference_electronic_run(
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }
+    // PAW-SPEED 1b: the exclusive phase profile of a spin/FD run
+    // (BAANDI_PHASE_PROFILE=on; absent otherwise): the table on the console
+    // and `phase_profile` in results.json, as on the other reference paths.
+    let mut profile_table = String::new();
+    if let Some(mut mine) = dft_engine::profile::finish_rank(crate::parallel::rank()) {
+        let wall = run_clock.elapsed().as_secs_f64();
+        mine.wall = wall;
+        let ranks = match dft_engine::parallel::SharedComm::active() {
+            Some(comm) => dft_engine::profile::gather(&comm, &mine).map_err(|e| error(5, e))?,
+            None => vec![mine],
+        };
+        let report = dft_engine::profile::Report::from_ranks(&ranks);
+        profile_table = report.table(Some(wall));
+        result["phase_profile"] = profile_json(&report, wall);
+    }
     let steered_policies = crate::progress::take_applied_policies();
     if !steered_policies.is_empty() {
         crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
@@ -4066,6 +4082,7 @@ fn reference_electronic_run(
             r.converged
         )
     };
+    let console = console + &profile_table;
     Ok(RunReport {
         converged: r.converged,
         console,

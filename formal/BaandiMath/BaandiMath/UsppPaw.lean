@@ -36,7 +36,9 @@ listed in the map (`dft-physics/tests/uspp.rs`, `dft-engine/tests/uspp_scf.rs`).
   Bregman remainder `ΔE(ρ_out) - ΔE(ρ_in) - ⟨D, ρ_out - ρ_in⟩`; (c) it
   vanishes at `ρ_out = ρ_in`; (d) for the quadratic one-centre Hartree part
   the remainder is exactly `½⟨Δ, K Δ⟩`; (e) `E₁ = Ẽ₁` gives `ΔE ≡ 0` and the
-  USPP map.
+  USPP map; (f) the ledger depends on the output occupancy only through
+  `ΔE(ρ_out)` (with `ΔE(ρ_in)` and `D(ρ_in)`), so an energy-only evaluation at
+  `ρ_out` gives the same ledger (PAW-SPEED 2, 2026-12-02).
 
 Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 2026-12-01 (USPP-S3); built and audited with
 `scripts/check_lean.sh` (Lean v4.36.0, Mathlib v4.36.0).
@@ -432,11 +434,34 @@ theorem paw_uspp_limit {p : Type*} [Fintype p] (E1 E1t : (p → ℝ) → ℝ) (h
   · funext i
     simp
 
+/-- The PAW ledger of one map, in the order the engine forms it
+(`refscf::paw::PawState::output`): `ΔE(ρ_out)`, the band-sum double counting
+`⟨D(ρ_in), ρ_out⟩`, `ΔE(ρ_in)`, the input double counting `⟨D(ρ_in), ρ_in⟩`
+and the Bregman remainder `ΔE(ρ_out) - ΔE(ρ_in) - (⟨D, ρ_out⟩ - ⟨D, ρ_in⟩)`.
+`Dof` is the derivative field of the one-centre evaluator (its value at any
+occupancy). -/
+def pawLedger {p : Type*} [Fintype p] (E : (p → ℝ) → ℝ) (Dof : (p → ℝ) → p → ℝ)
+    (ρin ρout : p → ℝ) : ℝ × ℝ × ℝ × ℝ × ℝ :=
+  (E ρout, pair (Dof ρin) ρout, E ρin, pair (Dof ρin) ρin,
+    E ρout - E ρin - (pair (Dof ρin) ρout - pair (Dof ρin) ρin))
+
+/-- L4 (f): the ledger at `ρ_out` needs only the output ENERGY. Two evaluators
+that agree on the energies at `ρ_in` and `ρ_out` and on the derivative at
+`ρ_in` give the same ledger, whatever their derivative at `ρ_out` (PAW-SPEED 2:
+the energy-only evaluation at `ρ_out`, whose energy bits equal the full
+evaluation's, is a Rust gate). -/
+theorem paw_ledger_output_energy_only {p : Type*} [Fintype p]
+    (E E' : (p → ℝ) → ℝ) (Dof Dof' : (p → ℝ) → p → ℝ) (ρin ρout : p → ℝ)
+    (hout : E ρout = E' ρout) (hin : E ρin = E' ρin) (hD : Dof ρin = Dof' ρin) :
+    pawLedger E Dof ρin ρout = pawLedger E' Dof' ρin ρout := by
+  simp only [pawLedger, hout, hin, hD]
+
 #print axioms pair_sub
 #print axioms paw_band_form
 #print axioms paw_harris_foulkes
 #print axioms paw_fixed_point
 #print axioms paw_hartree_remainder
 #print axioms paw_uspp_limit
+#print axioms paw_ledger_output_energy_only
 
 end BaandiMath.UsppPaw

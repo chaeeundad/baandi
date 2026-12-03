@@ -53,6 +53,16 @@ main section{scroll-margin-top:1rem}.section{padding-block:clamp(2rem,5vw,3.8rem
 </details>
 <div class="links"><a href="dft-ces-surface-reaction-visualizer.html" aria-label="Open interactive report: DFT-CES2 at a water–MgO interface">Interactive report</a><a href="https://github.com/chaeeundad/baandi/pull/106#issuecomment-7297258243" aria-label="View evidence: DFT-CES2 at a water–MgO interface">Evidence</a></div>
 </article>
+<article class="entry" id="ces2-jacs" data-topic="Solvent &amp; embedding" aria-labelledby="ces2-jacs-title">
+<div class="tags"><span class="topic-label">Solvent &amp; embedding</span><span class="badge">Literature reproduction · dev08</span></div>
+<h3 id="ces2-jacs-title">DFT-CES2 reproduction of JACS Au 2025</h3>
+<p class="metric">93.4° vs 89.7°</p><p class="caption">Graphene–water contact angle (Stage 1: 90.9°); 0.921 vs 0.922 kcal/mol molecular MAE</p>
+<p class="question">Does BAANDI&rsquo;s native DFT-CES2 engine reproduce the published JACS Au 2025 benchmarks from molecular pairs to solid–liquid contact angles?</p>
+<details><summary>Conditions, method, and results</summary>
+<dl><dt>Conditions</dt><dd>dev08, MKL 2026.1, upstream liblammps 2026-09-30 (serial &amp; Open MPI 5.0.8), s-dftd3 1.7.0, PseudoDojo NC PBE UPFs. Initial suites plus post-fix verification for PR #178 (merged) and PR #177.</dd><dt>Method</dt><dd>Reproduce Table 1 (20 species), Figs. 2–3 (45 Ar–molecule points), Fig. 4a (89 unique / 101 weighted pairs + 12 TIP4P-Ew controls), Fig. 4b (30 Graphene–H₂O points), Fig. 5 (1.28 ns FDTI contact angles), and Detailed Guide 1,000-water MPI scaling.</dd><dt>Result</dt><dd>20/20 Table 1 exact; 0.921 kcal/mol Fig. 4a MAE (TIP4P-Ew control, excl. S22-3 periodic ESP; disp/mixed 0.585); Graphene–H₂O −98.3 meV post-fix; Graphene &theta;<sub>c</sub> = 93.4° ± 0.3° (S1: 90.9° vs 89.7°); MD 2.88× on 4 MPI ranks. Four bugs fixed (#178 merged, #177 open); fixed-&phi;<sub>QM</sub> induction adjoint exact to ≤ 2.2 × 10⁻¹⁶ kcal/mol at &sigma; = 0.</dd><dt>What this does not show</dt><dd>Publisher SI PDF was anti-bot gated and not bypassed; CeO₂(111) was blocked by PAW UPF rejection; bare TiO₂(101) chemisorbed 1 ML (0°); exact induction adjointness in #177 applies strictly at fixed &phi;<sub>QM</sub> and charge_smearing_bohr = 0 (&sigma; = 0.4 Bohr measured at 1.88% on H₂O–O₂).</dd></dl>
+</details>
+<div class="links"><a href="dft-ces2-jacs-au-2025-validation.html" aria-label="Open full comparison tables: DFT-CES2 reproduction of JACS Au 2025">Full comparison tables</a><a href="https://github.com/chaeeundad/baandi/pull/178" aria-label="View PR #178">PR #178</a><a href="https://github.com/chaeeundad/baandi/pull/177" aria-label="View PR #177">PR #177</a></div>
+</article>
 <article class="entry" id="kmesh" data-topic="Numerics &amp; performance" aria-labelledby="kmesh-title">
 <div class="tags"><span class="topic-label">Numerics &amp; performance</span><span class="badge">Measured · bitwise check</span></div>
 <h3 id="kmesh-title">Faster dense k-mesh setup</h3>

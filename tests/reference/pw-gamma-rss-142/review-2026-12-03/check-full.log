@@ -1,0 +1,58 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 505, in run
+    with Popen(*popenargs, **kwargs) as process:
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 951, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 1821, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+PermissionError: [Errno 1] Operation not permitted: 'ps'
+PASS build
+FAIL test
+test volumetric::symbols_and_selection ... ok
+PASS stress schema and physical reporting semantics
+test symmetry::explicit_incompatible_grid_runs_with_subgroup ... ok
+test volumetric::cube_independent_round_trip_and_xsf ... ok
+test structure_convert::converted_input_matches_hand_written_bits_and_records_provenance ... ok
+PASS stress schema and physical reporting semantics
+test stress::stress_output_identity_schema_and_paths ... ok
+test run::failures_and_paths ... ok
+test structure_input::input_forms_are_bit_identical ... ok
+test run_config::input_tables_precedence_manifest_and_run_block ... ok
+test volumetric::final_scf_exports_identical_across_thread_counts ... ok
+test volumetric::normal_cli_emits_all_formats_and_protects_existing_files ... ok
+test structure_input::relax_constraints_from_flags_and_selective_dynamics ... ok
+test volumetric::vasp_vti_skew_handedness_and_atom_grouping ... ok
+test run::threading_metadata_and_identical_outputs ... ok
+
+failures:
+
+---- single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job stdout ----
+
+thread 'single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job' (269207) panicked at crates/dft-cli/tests/all/single_entry.rs:33:5:
+assertion `left == right` failed: stdout=SCF converged: -0.727551862051 Ha, 5 iterations
+SCF path: {"adr":"0043","certified":false,"effective_profile":"standard","standard_threshold_ha":5e-9,"switch":"BAANDI_REFERENCE_STRICT","verification":"fixed_point","verification_attempts":1,"verified":true}
+NSCF: 8 k points, 6 bands, residual tolerance 0.00000001 Ha; all bands strict (degenerate top bands may need more bands/iterations)
+
+stderr=SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+error: InvalidInput("reference NSCF: too many bands for a k basis")
+
+  left: Some(4)
+ right: Some(5)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job
+
+test result: FAILED. 68 passed; 1 failed; 29 ignored; 0 measured; 0 filtered out; finished in 2.07s
+
+177 binaries, 1414 passed, 1 failed, 256 ignored, 227 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 170 s, dft-engine test solvation_scf 106 s, dft-engine test paw_scf 22 s
+failed binaries: dft-cli test all
+  failed binaries: dft-cli test all
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 51 s
+WALL 864 s (full)

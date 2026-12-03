@@ -1,0 +1,53 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr153-main-integration/main/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.9
+   Compiling once_cell v1.21.4
+   Compiling matrixmultiply v0.3.11
+   Compiling rustdct v0.7.1
+   Compiling realfft v3.5.1
+   Compiling rayon v1.12.0
+   Compiling pest_generator v2.9.5
+   Compiling thiserror-impl v2.0.21
+   Compiling pest_derive v2.9.5
+   Compiling gemm-common v0.19.0
+   Compiling ndarray v0.17.2
+   Compiling equator-macro v0.4.2
+   Compiling equator-macro v0.2.1
+   Compiling gemm-f64 v0.19.0
+   Compiling gemm-f32 v0.19.0
+   Compiling py_literal v0.4.0
+   Compiling gemm-c64 v0.19.0
+   Compiling equator v0.2.2
+   Compiling equator v0.4.2
+   Compiling gemm-c32 v0.19.0
+   Compiling spindle v0.2.6
+   Compiling nano-gemm v0.2.2
+   Compiling private-gemm-x86 v0.1.22
+   Compiling gemm v0.19.0
+   Compiling npyz v0.8.4
+   Compiling thiserror v2.0.21
+   Compiling faer v0.24.4
+   Compiling ndrustfft v0.6.2
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr153-main-integration/main/crates/dft-numerics)
+    Finished `release` profile [optimized] target(s) in 1m 15s
+     Running tests/all/main.rs (/home/work/test/baandi-review-20261203/pr69/target-candidate/release/deps/all-0c740005ef9b5007)
+
+running 1 test
+
+thread 'switches::no_baandi_env_reads_outside_switches_module' (299062) panicked at crates/dft-numerics/tests/all/switches.rs:39:5:
+read BAANDI_* switches through dft_numerics::switches: ["/home/work/test/baandi-review-20261203/pr153-main-integration/main/crates/dft-cli/src/hi/launcher.rs:632", "/home/work/test/baandi-review-20261203/pr153-main-integration/main/crates/dft-cli/src/hi/launcher.rs:873"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test switches::no_baandi_env_reads_outside_switches_module ... FAILED
+
+failures:
+
+failures:
+    switches::no_baandi_env_reads_outside_switches_module
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 1.41s
+
+error: test failed, to rerun pass `-p dft-numerics --test all`

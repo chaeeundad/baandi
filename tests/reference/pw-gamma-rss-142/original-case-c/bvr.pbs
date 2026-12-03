@@ -1,0 +1,14 @@
+#PBS -q avx512
+#PBS -l select=1:ncpus=4:mem=6gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -N bv-baandi
+# usage: qsub -v NAME=PP-one bvr.pbs  (BAANDI then QE, sequential, same node; accuracy comparison, not timing)
+B=$HOME/baandi-val; cd $B/runs/$NAME || exit 1
+export RAYON_NUM_THREADS=4 OMP_NUM_THREADS=1
+/usr/bin/time -v $B/src/target/release/baandi run input.toml --output-dir out > baandi.log 2> baandi.err; echo "baandi rc $?"
+grep -E "Maximum resident|Elapsed" baandi.err
+export LD_LIBRARY_PATH=$HOME/fastdft-dft/lib:/usr/local/openmpi-4.1.6/build/lib:$LD_LIBRARY_PATH
+/usr/bin/time -v /usr/local/openmpi-4.1.6/build/bin/mpirun -np 4 --bind-to core --mca opal_warn_on_missing_libcuda 0 -x LD_LIBRARY_PATH -x OMP_NUM_THREADS $HOME/fastdft-dft/src_mpi/bin/pw.x -in pw.in > pw.out 2> qe.err; echo "qe rc $?"
+grep -E "Maximum resident|Elapsed" qe.err; grep -E "^!|Total force|JOB DONE" pw.out
+rm -rf tmp

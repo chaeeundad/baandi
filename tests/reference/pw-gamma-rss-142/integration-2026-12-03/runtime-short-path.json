@@ -1,0 +1,12 @@
+{
+  "command": [
+    "/home/work/test/baandi-142-63d53caf/target/debug/deps/reference_runtime-c9bb50539a3554bd",
+    "--exact",
+    "cli_plain_observe_and_agent_have_identical_outputs",
+    "--nocapture"
+  ],
+  "exit_code": 0,
+  "executable_sha256": "d44f9e4135fcaf2f383457875de1034a9fc667436ccc620b26903935de64392e",
+  "scratch": "/home/work/test/t153",
+  "source_change": false
+}

@@ -1,0 +1,58 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr153-main-integration/candidate/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling bitflags v2.13.2
+   Compiling syn v2.0.119
+   Compiling syn v3.0.9
+   Compiling raw-cpuid v11.6.0
+   Compiling rayon v1.12.0
+   Compiling pulp v0.22.3
+   Compiling once_cell v1.21.4
+   Compiling pest_generator v2.9.5
+   Compiling equator-macro v0.4.2
+   Compiling matrixmultiply v0.3.11
+   Compiling pest_derive v2.9.5
+   Compiling gemm-common v0.19.0
+   Compiling equator v0.4.2
+   Compiling equator-macro v0.2.1
+   Compiling spindle v0.2.6
+   Compiling py_literal v0.4.0
+   Compiling equator v0.2.2
+   Compiling gemm-c64 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling gemm-f32 v0.19.0
+   Compiling gemm-c32 v0.19.0
+   Compiling qd v0.8.0
+   Compiling npyz v0.8.4
+   Compiling gemm v0.19.0
+   Compiling faer-traits v0.24.0
+   Compiling private-gemm-x86 v0.1.22
+   Compiling nano-gemm v0.2.2
+   Compiling ndarray v0.17.2
+   Compiling thiserror-impl v2.0.21
+   Compiling faer v0.24.4
+   Compiling thiserror v2.0.21
+   Compiling rustdct v0.7.1
+   Compiling realfft v3.5.1
+   Compiling ndrustfft v0.6.2
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr153-main-integration/candidate/crates/dft-numerics)
+    Finished `release` profile [optimized] target(s) in 1m 54s
+     Running tests/all/main.rs (/home/work/test/baandi-142-63d53caf/target/release/deps/all-0c740005ef9b5007)
+
+running 1 test
+test switches::no_baandi_env_reads_outside_switches_module ... 
+thread 'switches::no_baandi_env_reads_outside_switches_module' (415439) panicked at crates/dft-numerics/tests/all/switches.rs:39:5:
+read BAANDI_* switches through dft_numerics::switches: ["/home/work/test/baandi-review-20261203/pr153-main-integration/candidate/crates/dft-cli/src/hi/launcher.rs:632", "/home/work/test/baandi-review-20261203/pr153-main-integration/candidate/crates/dft-cli/src/hi/launcher.rs:873"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    switches::no_baandi_env_reads_outside_switches_module
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 9.64s
+
+error: test failed, to rerun pass `-p dft-numerics --test all`

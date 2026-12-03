@@ -69,6 +69,7 @@ fn dump_workspace_diagnostics(root: &Path) -> String {
             let name = run.file_name().and_then(|s| s.to_str()).unwrap_or("?");
             let _ = writeln!(out, "=== RUN {name} ===");
             for rel in [
+                "launch.claim",
                 "worker-state.json",
                 "results/worker.log",
                 "results/steer.jsonl",
@@ -2165,4 +2166,462 @@ fn regression_host_health_check_and_overloaded_block() {
 
     drop(stdin2);
     let _ = child2.wait();
+}
+
+/// Regression 8 (PR #149 review item 1 — queued launch host readiness recheck):
+/// A job queued on a healthy host that becomes overloaded while waiting on dependencies
+/// must block at dependency release without spawning the solver, while a job submitted
+/// with an explicit `force=true` override is authorized to proceed.
+#[test]
+fn regression_pr149_queued_job_rechecks_host_health_at_dependency_release() {
+    let root = WorkspaceGuard::new("reg-queued-overload");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
+    let toml_bc = synthetic_scf_toml(&upf);
+
+    // 1. Host is healthy at submission: start A and pause A deterministically.
+    let job_a = plan_and_start(&mut stdin, &mut stdout, 10, "health-dep-a", &toml_a, &[]);
+    let id_a = job_a["job_id"].as_str().unwrap().to_string();
+    let out_a = root.join(job_a["output_dir"].as_str().unwrap());
+
+    let pause_a = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 15, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "pause", "reason": "hold A while host becomes overloaded"}}
+        }),
+    );
+    assert_eq!(pause_a["result"]["isError"], json!(false), "{pause_a}");
+    let p_deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < p_deadline {
+        if steer::read_audit(&out_a).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("pause")
+        }) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+
+    // 2. Submit queued B (no override) and queued C (explicit force=true override) while host is healthy.
+    let job_b = plan_and_start(
+        &mut stdin,
+        &mut stdout,
+        20,
+        "queued-normal-b",
+        &toml_bc,
+        &[&id_a],
+    );
+    let id_b = job_b["job_id"].as_str().unwrap().to_string();
+    let pid_b = job_b["pid"].as_u64().unwrap() as u32;
+    let out_b = root.join(job_b["output_dir"].as_str().unwrap());
+
+    let plan_c = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 30, "method": "tools/call",
+            "params": {
+                "name": "plan_job",
+                "arguments": {
+                    "name": "queued-forced-c",
+                    "input_toml": toml_bc,
+                    "depends_on": [id_a],
+                    "include_preview": false
+                }
+            }
+        }),
+    );
+    assert_eq!(plan_c["result"]["isError"], json!(false), "{plan_c}");
+    let plan_c_json: Value =
+        serde_json::from_str(plan_c["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let plan_c_id = plan_c_json["plan_id"].as_str().unwrap().to_string();
+    let start_c = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 31, "method": "tools/call",
+            "params": {"name": "start_job", "arguments": {"plan_id": plan_c_id, "force": true}}
+        }),
+    );
+    assert_eq!(start_c["result"]["isError"], json!(false), "{start_c}");
+    let job_c: Value =
+        serde_json::from_str(start_c["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let id_c = job_c["job_id"].as_str().unwrap().to_string();
+    let out_c = root.join(job_c["output_dir"].as_str().unwrap());
+
+    assert_eq!(
+        poll_job_status(&mut stdin, &mut stdout, &id_b)["job"]["status"],
+        "queued"
+    );
+    assert_eq!(
+        poll_job_status(&mut stdin, &mut stdout, &id_c)["job"]["status"],
+        "queued"
+    );
+
+    // 3. Host becomes overloaded while B and C are waiting on A (live workspace health policy).
+    fs::write(
+        root.join(".baandi/health-policy.json"),
+        r#"{"min_free_ram_mib": 999999999}"#,
+    )
+    .unwrap();
+
+    // 4. Resume A and wait for A, B, and C to settle.
+    let resume_a = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 40, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "resume", "reason": "release queued jobs under overload"}}
+        }),
+    );
+    assert_eq!(resume_a["result"]["isError"], json!(false), "{resume_a}");
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut final_b = Value::Null;
+    let mut final_c = Value::Null;
+    while Instant::now() < deadline {
+        let st_b = poll_job_status(&mut stdin, &mut stdout, &id_b);
+        let st_c = poll_job_status(&mut stdin, &mut stdout, &id_c);
+        let sb = st_b["job"]["status"].as_str().unwrap_or("");
+        let sc = st_c["job"]["status"].as_str().unwrap_or("");
+        let b_done = matches!(sb, "blocked" | "completed" | "failed" | "cancelled");
+        let c_done = matches!(sc, "blocked" | "completed" | "failed" | "cancelled");
+        if b_done && c_done {
+            final_b = st_b;
+            final_c = st_c;
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+
+    assert_eq!(
+        final_b["job"]["status"],
+        "blocked",
+        "queued B without override must block on overloaded host at launch: {final_b}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    assert!(
+        final_b["job"]["detail"]
+            .as_str()
+            .unwrap_or("")
+            .contains("overloaded"),
+        "B blocked detail must explain host overload: {final_b}"
+    );
+    assert!(
+        !out_b.join("results.json").exists() && !out_b.join(dft_cli::progress::FILE).exists(),
+        "blocked B must never have spawned the solver\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    let exit_deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < exit_deadline && dft_cli::progress::pid_alive(pid_b) {
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        !dft_cli::progress::pid_alive(pid_b),
+        "blocked B worker pid {pid_b} must exit and release its slot"
+    );
+
+    // Authorized override C must have launched and completed cleanly.
+    assert_eq!(
+        final_c["job"]["status"],
+        "completed",
+        "queued C with force=true override should complete: {final_c}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    assert!(out_c.join("results.json").is_file());
+
+    drop(stdin);
+    let _ = child.wait();
+}
+
+/// Regression 9 (PR #149 review item 2 — deterministic mutually exclusive handoff):
+/// Uses synchronized barriers (`BAANDI_TEST_HANDOFF_DIR`) around `<run_dir>/launch.claim`
+/// (`O_CREAT | O_EXCL`) to deterministically exercise both sides of the `queued -> running`
+/// boundary without relying on sleep timing offsets:
+/// - Case A: Cancel wins `launch.claim` right before worker claims launch -> worker never spawns
+///   a solver and exits cooperatively as `cancelled` with `applied` audit.
+/// - Case B: Worker wins `launch.claim` right before `worker-state.json` flips to `running` ->
+///   canceller does NOT kill worker and does NOT write premature `applied` audit; solver starts,
+///   consumes `Cancel` from `steer.jsonl`, and exits cleanly as `cancelled` with zero orphans.
+/// - Case C: Worker wins `launch.claim` on a non-steerable `strict_oracle` job -> canceller
+///   rejects immediately, worker completes normally, and `applied` is never recorded.
+#[test]
+fn regression_pr149_deterministic_exclusive_handoff_cancel() {
+    let root = WorkspaceGuard::new("reg-det-handoff");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+    let barrier_dir = root.join(".baandi/test-barriers");
+    fs::create_dir_all(&barrier_dir).unwrap();
+    let barrier_env = barrier_dir.display().to_string();
+
+    let wait_ready = |job_id: &str, stage: &str| {
+        let p = barrier_dir.join(format!("{job_id}.{stage}.ready"));
+        let dl = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < dl {
+            if p.exists() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!(
+            "timed out waiting for barrier {job_id}.{stage}.ready\n{}",
+            dump_workspace_diagnostics(&root)
+        );
+    };
+    let release = |job_id: &str, stage: &str| {
+        let p = barrier_dir.join(format!("{job_id}.{stage}.go"));
+        fs::write(&p, b"go\n").unwrap();
+    };
+
+    let (mut child, mut stdin, mut stdout) =
+        spawn_stdio_mcp_with_env(&root, &[("BAANDI_TEST_HANDOFF_DIR", &barrier_env)]);
+
+    let fast_toml = synthetic_scf_toml(&upf);
+    let upf_escaped = upf.display().to_string().replace('\\', "\\\\");
+    let slow_toml = format!(
+        r#"[task]
+type = "scf"
+
+[system]
+name = "si-det-slow"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.13, 0.21, 0.32]
+
+[pseudopotentials]
+Si = "{upf_escaped}"
+
+[basis]
+ecutwfc_ry = 30.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 80
+mixing_beta = 0.02
+mixing_history = 1
+threads = 1
+"#
+    );
+
+    // --- Case A: Canceller wins atomic `launch.claim` right at `before_claim` ---
+    let a1 = plan_and_start(&mut stdin, &mut stdout, 10, "det-a1", &fast_toml, &[]);
+    let id_a1 = a1["job_id"].as_str().unwrap().to_string();
+    let b1 = plan_and_start(&mut stdin, &mut stdout, 20, "det-b1", &slow_toml, &[&id_a1]);
+    let id_b1 = b1["job_id"].as_str().unwrap().to_string();
+    let pid_b1 = b1["pid"].as_u64().unwrap() as u32;
+    let run_b1 = root.join(b1["run_dir"].as_str().unwrap());
+    let out_b1 = root.join(b1["output_dir"].as_str().unwrap());
+
+    // Let A1 complete; hold B1 deterministically right BEFORE `try_claim_launch_gate`.
+    release(&id_a1, "before_claim");
+    release(&id_a1, "after_claim");
+    wait_ready(&id_b1, "before_claim");
+
+    // Release B1's `before_claim` gate ONLY AFTER `launch.claim` is created by `control_job(cancel)`.
+    let claim_path_b1 = run_b1.join(workspace::LAUNCH_CLAIM_FILE);
+    let go_path_b1 = barrier_dir.join(format!("{id_b1}.before_claim.go"));
+    let releaser = thread::spawn(move || {
+        let dl = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < dl && !claim_path_b1.exists() {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = fs::write(&go_path_b1, b"go\n");
+    });
+
+    let cancel_b1 = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 30, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_b1, "action": "cancel", "reason": "case A cancel wins claim"}}
+        }),
+    );
+    releaser.join().unwrap();
+    assert_eq!(cancel_b1["result"]["isError"], json!(false), "{cancel_b1}");
+
+    let claim_b1 = workspace::read_launch_claim(&run_b1).expect("launch.claim must exist");
+    assert_eq!(claim_b1.winner, "cancel");
+    assert!(!dft_cli::progress::pid_alive(pid_b1));
+    assert!(
+        !out_b1.join(dft_cli::progress::FILE).exists() && !out_b1.join("results.json").exists(),
+        "Case A: B1 must NEVER spawn the solver when cancel won launch.claim\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    assert_eq!(
+        poll_job_status(&mut stdin, &mut stdout, &id_b1)["job"]["status"],
+        "cancelled"
+    );
+    assert!(steer::read_audit(&out_b1).iter().any(|e| {
+        e["outcome"].as_str() == Some("applied") && e["action"]["kind"].as_str() == Some("cancel")
+    }));
+
+    // --- Case B: Worker wins `launch.claim` right at `after_claim` (before `running` & spawn) ---
+    let a2 = plan_and_start(&mut stdin, &mut stdout, 40, "det-a2", &fast_toml, &[]);
+    let id_a2 = a2["job_id"].as_str().unwrap().to_string();
+    let b2 = plan_and_start(&mut stdin, &mut stdout, 50, "det-b2", &slow_toml, &[&id_a2]);
+    let id_b2 = b2["job_id"].as_str().unwrap().to_string();
+    let pid_b2 = b2["pid"].as_u64().unwrap() as u32;
+    let run_b2 = root.join(b2["run_dir"].as_str().unwrap());
+    let out_b2 = root.join(b2["output_dir"].as_str().unwrap());
+
+    release(&id_a2, "before_claim");
+    release(&id_a2, "after_claim");
+    release(&id_b2, "before_claim");
+    // Hold B2 right AFTER winning `launch.claim`, while worker-state.json is still `queued` and no solver exists!
+    wait_ready(&id_b2, "after_claim");
+
+    let claim_b2 = workspace::read_launch_claim(&run_b2).expect("B2 launch.claim must exist");
+    assert_eq!(claim_b2.winner, "launch");
+
+    let cancel_b2 = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 60, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_b2, "action": "cancel", "reason": "case B launch won claim"}}
+        }),
+    );
+    assert_eq!(cancel_b2["result"]["isError"], json!(false), "{cancel_b2}");
+    let cancel_b2_json: Value =
+        serde_json::from_str(cancel_b2["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        cancel_b2_json["status"], "cancel_queued_for_safe_point",
+        "{cancel_b2_json}"
+    );
+    // CRITICAL INVARIANT: Before releasing B2 to spawn its solver, B2 worker MUST still be alive
+    // and control-audit.jsonl MUST NOT have recorded `applied` prematurely!
+    assert!(
+        dft_cli::progress::pid_alive(pid_b2),
+        "Case B: canceller must NOT kill worker after worker won launch.claim"
+    );
+    assert!(
+        steer::read_audit(&out_b2).is_empty(),
+        "Case B: 'applied' must NEVER be recorded before solver actually cancels: {:?}",
+        steer::read_audit(&out_b2)
+    );
+
+    // Release B2 -> solver spawns, consumes `Cancel` from steer.jsonl, exits cleanly with zero orphans.
+    release(&id_b2, "after_claim");
+    let dl_b2 = Instant::now() + Duration::from_secs(60);
+    let mut final_b2 = Value::Null;
+    while Instant::now() < dl_b2 {
+        let st = poll_job_status(&mut stdin, &mut stdout, &id_b2);
+        let s = st["job"]["status"].as_str().unwrap_or("");
+        if matches!(s, "cancelled" | "completed" | "not_converged" | "failed") {
+            final_b2 = st;
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!(
+        final_b2["job"]["status"],
+        "cancelled",
+        "Case B: solver must cancel cleanly at safe point: {final_b2}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    let ex_b2 = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < ex_b2 && dft_cli::progress::pid_alive(pid_b2) {
+        thread::sleep(Duration::from_millis(25));
+    }
+    let ws_b2: Option<workspace::WorkerState> = fs::read(run_b2.join("worker-state.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    assert!(!dft_cli::progress::pid_alive(pid_b2));
+    assert!(
+        !ws_b2
+            .as_ref()
+            .and_then(|w| w.solver_pid)
+            .is_some_and(dft_cli::progress::pid_alive)
+    );
+    assert!(!dft_cli::progress::read_lock(&out_b2).is_some_and(|l| {
+        matches!(
+            dft_cli::progress::liveness(&l),
+            dft_cli::progress::Liveness::Alive
+        )
+    }));
+    assert!(!out_b2.join("results.json").exists());
+    assert!(steer::read_audit(&out_b2).iter().any(|e| {
+        e["outcome"].as_str() == Some("applied") && e["action"]["kind"].as_str() == Some("cancel")
+    }));
+
+    // --- Case C: Worker wins `launch.claim` on non-steerable strict_oracle -> cancel rejects, no `applied` ---
+    let strict_toml = format!("{fast_toml}\n[performance]\nreference_strict = true\n");
+    let a3 = plan_and_start(&mut stdin, &mut stdout, 70, "det-a3", &fast_toml, &[]);
+    let id_a3 = a3["job_id"].as_str().unwrap().to_string();
+    let b3 = plan_and_start(
+        &mut stdin,
+        &mut stdout,
+        80,
+        "det-b3-strict",
+        &strict_toml,
+        &[&id_a3],
+    );
+    let id_b3 = b3["job_id"].as_str().unwrap().to_string();
+    let out_b3 = root.join(b3["output_dir"].as_str().unwrap());
+
+    release(&id_a3, "before_claim");
+    release(&id_a3, "after_claim");
+    release(&id_b3, "before_claim");
+    wait_ready(&id_b3, "after_claim");
+
+    let cancel_b3 = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": 90, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_b3, "action": "cancel", "reason": "case C strict oracle after launch claim"}}
+        }),
+    );
+    assert_eq!(
+        cancel_b3["result"]["isError"],
+        json!(true),
+        "Case C: strict_oracle after launch claim must reject cancel: {cancel_b3}"
+    );
+    release(&id_b3, "after_claim");
+
+    let dl_b3 = Instant::now() + Duration::from_secs(60);
+    let mut final_b3 = Value::Null;
+    while Instant::now() < dl_b3 {
+        let st = poll_job_status(&mut stdin, &mut stdout, &id_b3);
+        let s = st["job"]["status"].as_str().unwrap_or("");
+        if matches!(s, "cancelled" | "completed" | "not_converged" | "failed") {
+            final_b3 = st;
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!(
+        final_b3["job"]["status"],
+        "completed",
+        "Case C: strict_oracle job must complete cleanly: {final_b3}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    assert!(out_b3.join("results.json").is_file());
+    assert!(
+        steer::read_audit(&out_b3).is_empty(),
+        "Case C: 'applied' must NEVER be recorded when cancellation did not take effect: {:?}",
+        steer::read_audit(&out_b3)
+    );
+
+    drop(stdin);
+    let _ = child.wait();
 }

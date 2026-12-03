@@ -11,6 +11,7 @@ use std::{fs, path::Path, process::Command};
 pub const HEALTH_BYPASS_ENV: &str = "BAANDI_HEALTH_BYPASS";
 pub const MIN_FREE_RAM_ENV: &str = "BAANDI_MIN_FREE_RAM_MIB";
 pub const MAX_LOAD_FACTOR_ENV: &str = "BAANDI_MAX_LOAD_FACTOR";
+pub const WORKSPACE_HEALTH_POLICY_FILE: &str = "health-policy.json";
 
 const DEFAULT_MIN_FREE_RAM_MIB: u64 = 512;
 const DEFAULT_WARN_FREE_RAM_MIB: u64 = 2048;
@@ -60,6 +61,44 @@ impl HealthThresholds {
             max_load_factor,
             warn_load_factor: DEFAULT_WARN_LOAD_FACTOR,
         }
+    }
+
+    /// Load thresholds from environment and apply any live workspace overrides from
+    /// `.baandi/health-policy.json` (checked dynamically at both submission and queued launch).
+    pub fn for_workspace(baandi_dir: &Path) -> Self {
+        let mut t = Self::from_env();
+        let policy_path = baandi_dir.join(WORKSPACE_HEALTH_POLICY_FILE);
+        if let Ok(bytes) = fs::read(&policy_path)
+            && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes)
+        {
+            if let Some(m) = v.get("min_free_ram_mib").and_then(|x| x.as_u64()) {
+                t.min_free_ram_mib = m;
+                t.warn_free_ram_mib = t.warn_free_ram_mib.max(m);
+            }
+            if let Some(w) = v.get("warn_free_ram_mib").and_then(|x| x.as_u64()) {
+                t.warn_free_ram_mib = w.max(t.min_free_ram_mib);
+            }
+            if let Some(d) = v.get("min_free_disk_mib").and_then(|x| x.as_u64()) {
+                t.min_free_disk_mib = d;
+                t.warn_free_disk_mib = t.warn_free_disk_mib.max(d);
+            }
+            if let Some(w) = v.get("warn_free_disk_mib").and_then(|x| x.as_u64()) {
+                t.warn_free_disk_mib = w.max(t.min_free_disk_mib);
+            }
+            if let Some(l) = v.get("max_load_factor").and_then(|x| x.as_f64())
+                && l.is_finite()
+                && l > 0.0
+            {
+                t.max_load_factor = l;
+            }
+            if let Some(w) = v.get("warn_load_factor").and_then(|x| x.as_f64())
+                && w.is_finite()
+                && w > 0.0
+            {
+                t.warn_load_factor = w;
+            }
+        }
+        t
     }
 }
 

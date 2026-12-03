@@ -25,6 +25,7 @@ pub const WORKSPACE_FILE: &str = "workspace.json";
 pub const JOBS_FILE: &str = "jobs.json";
 pub const PLANS_DIR: &str = "plans";
 pub const WORKER_STATE_FILE: &str = "worker-state.json";
+pub const LAUNCH_CLAIM_FILE: &str = "launch.claim";
 pub const ACTIVE_WORKSPACE_ENV: &str = "BAANDI_HI_CONFIG_DIR";
 
 fn unix_now() -> f64 {
@@ -88,6 +89,53 @@ pub fn write_worker_state(run_dir: &Path, state: &WorkerState) {
     if let Ok(bytes) = serde_json::to_vec_pretty(state) {
         let _ = atomic_write(&dst, &bytes);
     }
+}
+
+/// Exclusive handoff record written atomically via `O_CREAT | O_EXCL` (`create_new(true)`)
+/// to make queued cancellation and solver launch strictly mutually exclusive.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LaunchClaim {
+    /// `"launch"` (worker won exclusive right to spawn solver) or `"cancel"` (canceller won).
+    pub winner: String,
+    pub pid: u32,
+    pub updated_unix: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Atomically claim the `queued -> running` transition gate via `O_CREAT | O_EXCL` (`create_new(true)`).
+///
+/// Returns `Ok(true)` if the caller won exclusive ownership of `launch.claim`, or `Ok(false)` if
+/// the competing side already created it.
+pub fn try_claim_launch_gate(run_dir: &Path, claim: &LaunchClaim) -> Result<bool, String> {
+    let path = run_dir.join(LAUNCH_CLAIM_FILE);
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(mut f) => {
+            let bytes = serde_json::to_vec_pretty(claim).map_err(|e| e.to_string())?;
+            f.write_all(&bytes)
+                .and_then(|()| f.sync_data())
+                .map_err(|e| format!("write {}: {e}", path.display()))?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(format!("claim {}: {e}", path.display())),
+    }
+}
+
+pub fn read_launch_claim(run_dir: &Path) -> Option<LaunchClaim> {
+    fs::read(run_dir.join(LAUNCH_CLAIM_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Config directory for cross-session active-workspace pointer (used by Desktop/Web bridges).
@@ -182,6 +230,10 @@ pub struct JobRecord {
     pub input_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_min_ram_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub force_overloaded: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -418,6 +470,8 @@ impl Workspace {
             created_unix: 0.0,
             input_sha256: sha256_hex(text.as_bytes()),
             worker_pid: None,
+            estimated_min_ram_mib: None,
+            force_overloaded: false,
         })
     }
 
@@ -676,7 +730,7 @@ impl Workspace {
             .map(|j| j.threads.saturating_mul(j.ranks.max(1)))
             .sum();
         let metrics = health::probe_host(&self.root);
-        let thresholds = health::HealthThresholds::from_env();
+        let thresholds = health::HealthThresholds::for_workspace(&self.baandi_dir());
         health::evaluate_health(
             metrics,
             &thresholds,
@@ -1059,6 +1113,8 @@ impl Workspace {
             created_unix: unix_now(),
             input_sha256,
             worker_pid: None,
+            estimated_min_ram_mib,
+            force_overloaded,
         };
 
         // Atomically write per-run metadata and jobs.json BEFORE spawning so workers never read partial JSON.
@@ -1142,18 +1198,9 @@ impl Workspace {
         }))
     }
 
-    /// Verify that a running job can actually consume safe-point steering commands.
-    ///
-    /// Rejects terminal/idle jobs, unmanaged legacy runs, and non-steerable drivers
-    /// (such as the strict validation oracle via `BAANDI_REFERENCE_STRICT=on`,
-    /// `[performance] reference_strict = true`, or G4D fallback).
-    pub fn check_steerable(&self, job: &JobRecord, summary: &JobLiveSummary) -> Result<(), String> {
-        if summary.status != "running" {
-            return Err(format!(
-                "job {:?} is {:?}, not running; safe-point control/policy commands apply only to active running jobs",
-                job.id, summary.status
-            ));
-        }
+    /// Verify that a job's configured/observed driver supports safe-point steering
+    /// (independent of current lifecycle state).
+    pub fn check_steerable_driver(&self, job: &JobRecord) -> Result<(), String> {
         if !job.managed {
             return Err(format!(
                 "job {:?} is an unmanaged legacy run without a BAANDI steering channel; safe-point control is unsupported",
@@ -1202,17 +1249,36 @@ impl Workspace {
         Ok(())
     }
 
-    /// Cancel a queued job safely across the `queued -> running` handoff boundary.
+    /// Verify that a running job can actually consume safe-point steering commands.
     ///
-    /// Guarantees:
-    /// 1. Enqueues `Cancel` to `steer.jsonl` FIRST without recording `applied` prematurely.
-    /// 2. Lets `_hi-worker` consume `Cancel` in its 50ms poll loop (or before spawning the solver).
-    /// 3. If the worker already handed off to a running solver (`solver_pid` or `baandi.lock` live),
-    ///    never kills only the wrapper (which would orphan the solver) and never records `applied`
-    ///    before actual cancellation succeeds: the running steerable solver consumes `Cancel` from
-    ///    `steer.jsonl` at the next safe point and writes its own `applied` audit.
-    /// 4. Only writes direct `applied` audit + `cancelled` state when BOTH the worker and any solver
-    ///    process are confirmed exited and no scientific `results.json` was produced.
+    /// Rejects terminal/idle jobs, unmanaged legacy runs, and non-steerable drivers
+    /// (such as the strict validation oracle via `BAANDI_REFERENCE_STRICT=on`,
+    /// `[performance] reference_strict = true`, or G4D fallback).
+    pub fn check_steerable(&self, job: &JobRecord, summary: &JobLiveSummary) -> Result<(), String> {
+        if summary.status != "running" {
+            return Err(format!(
+                "job {:?} is {:?}, not running; safe-point control/policy commands apply only to active running jobs",
+                job.id, summary.status
+            ));
+        }
+        self.check_steerable_driver(job)
+    }
+
+    /// Cancel a queued job with strict mutual exclusion against `_hi-worker`'s `queued -> running`
+    /// solver launch via atomic `O_CREAT | O_EXCL` ownership of `<run_dir>/launch.claim`.
+    ///
+    /// Protocol:
+    /// 1. Enqueue `Cancel` into `steer.jsonl` FIRST (without recording `applied`), so if the worker
+    ///    already owns launch, the solver consumes `Cancel` at its first safe point.
+    /// 2. Atomically attempt `try_claim_launch_gate(winner = "cancel")`:
+    ///    - **Canceller wins (`Ok(true)`)**: `_hi-worker` is guaranteed unable to win `launch.claim`
+    ///      and will never spawn the solver. Wait cooperatively for `_hi-worker` to exit (falling back
+    ///      to SIGTERM only if wedged, which can never orphan a solver because no solver was launched),
+    ///      then confirm exit + absence of `results.json` before persisting `applied` audit & `cancelled`.
+    ///    - **Worker already won (`Ok(false)`, `winner == "launch"`)**: NEVER kill `_hi-worker` and
+    ///      NEVER write `applied` prematurely. Wait briefly for solver launch/terminal state; if the
+    ///      solver is running/launching on a steerable driver, return `cancel_queued_for_safe_point`
+    ///      so only the solver records `applied` when cancellation actually takes effect.
     pub fn cancel_queued_job(&self, job: &JobRecord, reason: &str) -> Result<Value, String> {
         let run_dir = self.resolve_path(&job.run_dir);
         let out_dir = self.resolve_path(&job.output_dir);
@@ -1247,12 +1313,35 @@ impl Workspace {
         );
         let steer_path = steer::enqueue(&out_dir, &cmd)?;
 
-        // Step 2: Give `_hi-worker` up to 800ms to consume `Cancel` cleanly in its queued loop
-        // or detect a `queued -> running` handoff to the solver.
-        let grace_deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
-        while std::time::Instant::now() < grace_deadline {
-            let ws = read_ws();
-            if solver_is_live(&ws) {
+        // Step 2: Compete atomically for exclusive ownership of `launch.claim` (`O_CREAT | O_EXCL`).
+        let cancel_claim = LaunchClaim {
+            winner: "cancel".into(),
+            pid: std::process::id(),
+            updated_unix: unix_now(),
+            command_id: Some(cmd_id.clone()),
+            reason: Some(reason.to_string()),
+        };
+        let won_claim = try_claim_launch_gate(&run_dir, &cancel_claim)?;
+
+        if !won_claim {
+            // `launch.claim` already exists — inspect whether worker won launch or cancel already claimed.
+            let existing = (0..10).find_map(|_| {
+                if let Some(c) = read_launch_claim(&run_dir) {
+                    return Some(c);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                None
+            });
+            if existing.as_ref().is_some_and(|c| c.winner == "cancel") {
+                // Another cancel (or worker's own queued-loop cancel) already claimed cancellation.
+                let pid = read_ws().map(|w| w.pid).or(job.worker_pid);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while std::time::Instant::now() < deadline {
+                    if pid.is_none_or(|p| !progress::pid_alive(p)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
                 let fresh = self.job_live_summary(job);
                 if fresh.status == "cancelled" {
                     return Ok(json!({
@@ -1261,11 +1350,73 @@ impl Workspace {
                         "action": "cancel",
                         "reason": reason,
                         "status": "cancelled",
-                        "worker_exited": true,
-                        "note": "Solver cancelled cleanly at safe point."
+                        "worker_exited": pid.is_none_or(|p| !progress::pid_alive(p)),
+                        "note": "Queued job cancelled cleanly by cooperative handoff."
                     }));
                 }
-                self.check_steerable(job, &fresh)?;
+                return Err(format!(
+                    "job {:?} is in state {:?}; cancellation not marked applied",
+                    job.id, fresh.status
+                ));
+            }
+
+            // Worker WON `launch.claim` (`winner == "launch"`):
+            // NEVER SIGTERM `_hi-worker` and NEVER write `applied` prematurely!
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+            while std::time::Instant::now() < deadline {
+                let ws = read_ws();
+                if solver_is_live(&ws) {
+                    let fresh = self.job_live_summary(job);
+                    if fresh.status == "cancelled" {
+                        return Ok(json!({
+                            "job_id": job.id,
+                            "command_id": cmd_id,
+                            "action": "cancel",
+                            "reason": reason,
+                            "status": "cancelled",
+                            "worker_exited": true,
+                            "note": "Solver cancelled cleanly at safe point."
+                        }));
+                    }
+                    self.check_steerable_driver(job)?;
+                    return Ok(json!({
+                        "job_id": job.id,
+                        "command_id": cmd_id,
+                        "action": "cancel",
+                        "reason": reason,
+                        "queued_to": steer_path.display().to_string(),
+                        "status": "cancel_queued_for_safe_point",
+                        "note": "Worker won atomic launch gate before cancel; Cancel is queued in steer.jsonl for safe-point termination by the solver."
+                    }));
+                }
+                if let Some(w) = &ws
+                    && !matches!(w.status.as_str(), "queued" | "running")
+                    && !progress::pid_alive(w.pid)
+                {
+                    if w.status == "cancelled" {
+                        return Ok(json!({
+                            "job_id": job.id,
+                            "command_id": cmd_id,
+                            "action": "cancel",
+                            "reason": reason,
+                            "status": "cancelled",
+                            "worker_exited": true,
+                            "note": "Solver cancelled cleanly at safe point."
+                        }));
+                    }
+                    return Err(format!(
+                        "job {:?} reached terminal state {:?} before cancellation could be applied",
+                        job.id, w.status
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+
+            // Worker won launch and is still alive transitioning into solver spawn.
+            let ws_now = read_ws();
+            let worker_pid = ws_now.as_ref().map(|w| w.pid).or(job.worker_pid);
+            if worker_pid.is_some_and(progress::pid_alive) {
+                self.check_steerable_driver(job)?;
                 return Ok(json!({
                     "job_id": job.id,
                     "command_id": cmd_id,
@@ -1273,42 +1424,9 @@ impl Workspace {
                     "reason": reason,
                     "queued_to": steer_path.display().to_string(),
                     "status": "cancel_queued_for_safe_point",
-                    "note": "Job transitioned from queued to running during cancellation; Cancel was queued in steer.jsonl for safe-point termination by the solver."
+                    "note": "Worker won atomic launch gate and is spawning the solver; Cancel is queued in steer.jsonl for safe-point termination."
                 }));
             }
-            if let Some(w) = &ws
-                && w.status == "cancelled"
-                && !progress::pid_alive(w.pid)
-            {
-                return Ok(json!({
-                    "job_id": job.id,
-                    "command_id": cmd_id,
-                    "action": "cancel",
-                    "reason": reason,
-                    "status": "cancelled",
-                    "worker_exited": true,
-                    "note": "Queued job cancelled cleanly by worker, audit recorded, and worker slot released."
-                }));
-            }
-            if let Some(w) = &ws
-                && !matches!(w.status.as_str(), "queued" | "running")
-                && !progress::pid_alive(w.pid)
-            {
-                return Err(format!(
-                    "job {:?} reached terminal state {:?} before cancellation could be applied",
-                    job.id, w.status
-                ));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-
-        // Step 3: Verify solver is NOT live and worker is NOT in `running` handoff before SIGTERM.
-        let ws_now = read_ws();
-        if solver_is_live(&ws_now)
-            || ws_now
-                .as_ref()
-                .is_some_and(|w| w.status == "running" && progress::pid_alive(w.pid))
-        {
             let fresh = self.job_live_summary(job);
             if fresh.status == "cancelled" {
                 return Ok(json!({
@@ -1321,27 +1439,34 @@ impl Workspace {
                     "note": "Job cancelled cleanly at safe point."
                 }));
             }
-            self.check_steerable(job, &fresh)?;
-            return Ok(json!({
-                "job_id": job.id,
-                "command_id": cmd_id,
-                "action": "cancel",
-                "reason": reason,
-                "queued_to": steer_path.display().to_string(),
-                "status": "cancel_queued_for_safe_point",
-                "note": "Job transitioned from queued to running; Cancel queued for safe-point termination by the solver."
-            }));
+            return Err(format!(
+                "job {:?} reached state {:?} after launch claim before cancellation could be applied",
+                job.id, fresh.status
+            ));
         }
 
-        let pid = ws_now.as_ref().map(|w| w.pid).or(job.worker_pid);
+        // Canceller WON `launch.claim` (`winner == "cancel"`):
+        // `_hi-worker` CANNOT spawn a solver now. Wait cooperatively for `_hi-worker` to observe
+        // `steer.jsonl` / `launch.claim` and exit cleanly.
+        let pid = read_ws().map(|w| w.pid).or(job.worker_pid);
+        let coop_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < coop_deadline {
+            if pid.is_none_or(|p| !progress::pid_alive(p)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+
+        // Only if `_hi-worker` failed to exit cooperatively (wedged), terminate it cleanly;
+        // because canceller owns `launch.claim`, no solver child can have been spawned.
         if let Some(p) = pid
             && progress::pid_alive(p)
         {
             let _ = Command::new("kill")
                 .args(["-TERM", &p.to_string()])
                 .status();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while std::time::Instant::now() < deadline && progress::pid_alive(p) {
+            let term_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while std::time::Instant::now() < term_deadline && progress::pid_alive(p) {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             if progress::pid_alive(p) {
@@ -1355,23 +1480,6 @@ impl Workspace {
             }
         }
 
-        // Step 4: Re-verify after worker exit that no late-spawned solver is still running and no results.json appeared!
-        let ws_after = read_ws();
-        if solver_is_live(&ws_after) {
-            // A solver slipped out right at the boundary; steer.jsonl already holds Cancel.
-            // Wait for the solver to finish cancelling before reporting.
-            let fresh = self.job_live_summary(job);
-            self.check_steerable(job, &fresh)?;
-            return Ok(json!({
-                "job_id": job.id,
-                "command_id": cmd_id,
-                "action": "cancel",
-                "reason": reason,
-                "queued_to": steer_path.display().to_string(),
-                "status": "cancel_queued_for_safe_point",
-                "note": "Solver spawned at handoff boundary; Cancel is queued in steer.jsonl for safe-point exit."
-            }));
-        }
         if out_dir.join("results.json").is_file() {
             return Err(format!(
                 "job {:?} completed and wrote results.json before cancellation could take effect",
@@ -1387,7 +1495,7 @@ impl Workspace {
             ));
         }
 
-        // Both worker and solver are confirmed exited without results.json -> record durable audit & cancelled state.
+        // Worker is confirmed exited with no solver spawned and no results.json -> ensure durable audit & cancelled state.
         let already_audited = steer::read_audit(&out_dir).iter().any(|e| {
             e["outcome"].as_str() == Some("applied")
                 && e["action"]["kind"].as_str() == Some("cancel")
@@ -1417,7 +1525,7 @@ impl Workspace {
             "reason": reason,
             "status": "cancelled",
             "worker_exited": true,
-            "note": "Queued job cancelled, audit recorded, and worker slot released."
+            "note": "Queued job cancelled via exclusive launch claim, audit recorded, and worker slot released."
         }))
     }
 

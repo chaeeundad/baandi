@@ -291,9 +291,9 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
-    /// Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
+    /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
-    /// Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
+    /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
     Mcp(dft_cli::hi::McpArgs),
     /// Internal detached background job worker spawned by `baandi mcp` (`start_job`).
     #[command(name = "_hi-worker", hide = true)]

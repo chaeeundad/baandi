@@ -270,7 +270,7 @@ fn launch_cli_agent(
     let bootstrap = build_bootstrap_prompt(ws, &rec.name);
 
     eprintln!(
-        "BAANDI hi -> session {:?} ({}) | connecting `{}` to {} via `baandi mcp`...",
+        "BAANDI hi [experimental] -> session {:?} ({}) | connecting `{}` to {} via `baandi mcp`...",
         rec.name,
         rec.session_id,
         agent.bin_name(),
@@ -399,7 +399,10 @@ fn run_http_bridge(
         Some(url.clone()),
     )?;
 
-    eprintln!("BAANDI Streamable HTTP MCP bridge listening on {url}");
+    eprintln!("BAANDI Streamable HTTP MCP bridge [experimental] listening on {url}");
+    eprintln!(
+        "Notice    : Experimental labs feature; tool schemas and session workflows may evolve."
+    );
     eprintln!(
         "Session   : {} ({}) | OS user: {} (uid {})",
         rec.name, rec.session_id, rec.owner_user, rec.owner_uid
@@ -609,7 +612,7 @@ pub fn run_mcp(args: &McpArgs) -> Result<u8, String> {
         let (listener, actual_port) = McpServer::bind_http_listener(&args.bind, args.port)
             .map_err(|e| format!("bind {}:{} failed: {e}", args.bind, args.port))?;
         eprintln!(
-            "BAANDI MCP HTTP listening on http://{}:{actual_port}/mcp (Bearer {token})",
+            "BAANDI MCP HTTP [experimental] listening on http://{}:{actual_port}/mcp (Bearer {token})",
             args.bind
         );
         server
@@ -621,6 +624,25 @@ pub fn run_mcp(args: &McpArgs) -> Result<u8, String> {
             .map_err(|e| format!("stdio MCP failed: {e}"))?;
     }
     Ok(0)
+}
+
+/// Optional deterministic handoff synchronization barrier used only when `BAANDI_TEST_HANDOFF_DIR`
+/// is set by integration tests. Zero-overhead no-op in production runs.
+fn test_handoff_barrier(job_id: &str, stage: &str) {
+    let Ok(dir) = std::env::var("BAANDI_TEST_HANDOFF_DIR") else {
+        return;
+    };
+    if dir.trim().is_empty() {
+        return;
+    }
+    let dir = PathBuf::from(dir);
+    let ready = dir.join(format!("{job_id}.{stage}.ready"));
+    let go = dir.join(format!("{job_id}.{stage}.go"));
+    let _ = crate::hi::workspace::atomic_write(&ready, b"ready\n");
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < deadline && !go.exists() {
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Detached background worker (`baandi _hi-worker --workspace DIR --job-id ID`).
@@ -648,22 +670,66 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
     let steer_file = out_dir.join(steer::STEER_FILE);
     let mut steer_rx =
         steer::SteerReceiver::new(steer_file.clone(), out_dir.join(steer::AUDIT_FILE));
+    let finalize_queued_cancel = |cmd: Option<steer::SteerCommand>, fallback_reason: &str| -> u8 {
+        let already_audited = steer::read_audit(&out_dir).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("cancel")
+        });
+        let reason_text = cmd
+            .as_ref()
+            .map(|c| c.reason.clone())
+            .unwrap_or_else(|| fallback_reason.to_string());
+        if !already_audited {
+            let audit_cmd = cmd.unwrap_or_else(|| {
+                steer::new_command(
+                    format!("ctrl-{job_id}-claim"),
+                    None,
+                    "baandi-hi-user",
+                    &reason_text,
+                    steer::SteerAction::Cancel,
+                )
+            });
+            let _ = steer::write_direct_audit(
+                &out_dir,
+                &audit_cmd,
+                "applied",
+                Some("cancelled while queued waiting on dependencies".into()),
+            );
+        }
+        write_state(
+            "cancelled",
+            None,
+            Some(format!("cancelled while queued: {reason_text}")),
+        );
+        crate::progress::EXIT_CANCELLED
+    };
+
     let mut check_queued_cancel = || -> Option<u8> {
+        let mut cancel_cmd = None;
         for cmd in steer_rx.poll_commands() {
             if matches!(cmd.action, steer::SteerAction::Cancel) {
-                let _ = steer::write_direct_audit(
-                    &out_dir,
-                    &cmd,
-                    "applied",
-                    Some("cancelled while queued waiting on dependencies".into()),
-                );
-                write_state(
-                    "cancelled",
-                    None,
-                    Some(format!("cancelled while queued: {}", cmd.reason)),
-                );
-                return Some(crate::progress::EXIT_CANCELLED);
+                cancel_cmd = Some(cmd);
+                break;
             }
+        }
+        if let Some(cmd) = cancel_cmd {
+            let claim = crate::hi::workspace::LaunchClaim {
+                winner: "cancel".into(),
+                pid,
+                updated_unix: unix_now(),
+                command_id: Some(cmd.id.clone()),
+                reason: Some(cmd.reason.clone()),
+            };
+            let _ = crate::hi::workspace::try_claim_launch_gate(&run_dir, &claim);
+            return Some(finalize_queued_cancel(Some(cmd), "cancelled while queued"));
+        }
+        if let Some(claim) = crate::hi::workspace::read_launch_claim(&run_dir)
+            && claim.winner == "cancel"
+        {
+            let reason = claim
+                .reason
+                .unwrap_or_else(|| "cancelled via exclusive launch claim".into());
+            return Some(finalize_queued_cancel(None, &reason));
         }
         None
     };
@@ -676,7 +742,7 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
             Some(format!("waiting for {}", job.depends_on.join(", "))),
         );
         loop {
-            // Check if this queued job itself was cancelled via steer.jsonl.
+            // Check if this queued job itself was cancelled via steer.jsonl or launch.claim.
             if let Some(code) = check_queued_cancel() {
                 return Ok(code);
             }
@@ -712,12 +778,53 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
             }
             thread::sleep(Duration::from_millis(50));
         }
+
+        // Recheck host readiness right when the queued job is released to launch!
+        if !job.force_overloaded {
+            let req_cores = job.threads.saturating_mul(job.ranks.max(1));
+            let host_health = ws.host_health(req_cores, job.estimated_min_ram_mib);
+            if !host_health.can_launch {
+                write_state(
+                    "blocked",
+                    None,
+                    Some(format!(
+                        "host overloaded at dependency release (status={}): {}; resolve resource pressure or resubmit with force=true",
+                        host_health.status,
+                        host_health.blockers.join(" | ")
+                    )),
+                );
+                return Ok(1);
+            }
+        }
     }
 
-    // Final queued-cancel check right before transitioning to running and spawning the solver.
-    if let Some(code) = check_queued_cancel() {
-        return Ok(code);
+    // Optional deterministic barrier right BEFORE attempting the atomic launch gate claim.
+    test_handoff_barrier(job_id, "before_claim");
+
+    // Mutually exclusive `queued -> running` transition via `O_CREAT | O_EXCL` on `launch.claim`.
+    let launch_claim = crate::hi::workspace::LaunchClaim {
+        winner: "launch".into(),
+        pid,
+        updated_unix: unix_now(),
+        command_id: None,
+        reason: None,
+    };
+    let won_launch = crate::hi::workspace::try_claim_launch_gate(&run_dir, &launch_claim)?;
+    if !won_launch {
+        // Canceller won `launch.claim` atomically — NEVER spawn the solver!
+        let cancel_cmd = steer_rx
+            .poll_commands()
+            .into_iter()
+            .find(|c| matches!(c.action, steer::SteerAction::Cancel));
+        let fallback_reason = crate::hi::workspace::read_launch_claim(&run_dir)
+            .and_then(|c| c.reason)
+            .unwrap_or_else(|| "cancelled at launch handoff".into());
+        return Ok(finalize_queued_cancel(cancel_cmd, &fallback_reason));
     }
+
+    // Optional deterministic barrier right AFTER winning `launch.claim` and BEFORE updating
+    // `worker-state.json` / spawning the solver.
+    test_handoff_barrier(job_id, "after_claim");
 
     write_state("running", None, Some("launching solver".into()));
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;

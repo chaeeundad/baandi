@@ -1,4 +1,7 @@
-# Conversational multi-job workbench (`baandi hi` & `baandi mcp`)
+# Conversational multi-job workbench (`baandi hi` & `baandi mcp`) — Experimental
+
+> [!NOTE]
+> **Experimental (Labs) feature**: `baandi hi` and `baandi mcp` are built into `baandi` as an experimental UX layer (zero extra dependencies; the classic `baandi` DFT engine path is unaffected). MCP tool schemas, session metadata, and conversational workflows may evolve based on field feedback.
 
 Design reference: [Issue #146](https://github.com/chaeeundad/baandi/issues/146).
 
@@ -11,8 +14,8 @@ Design reference: [Issue #146](https://github.com/chaeeundad/baandi/issues/146).
 - **Non-blocking detached workers**: Calculations execute in independent background worker processes that survive closing or switching LLM sessions.
 - **Multi-job & legacy-run native**: Run multiple jobs concurrently (with CPU budget tracking), chain jobs with `depends_on`, fork from existing runs, and automatically discover and link pre-existing manual BAANDI runs in the same workspace.
 - **Single-window visual results**: MCP tool responses return both unit-annotated JSON numbers and pure-Rust offline PNG images (structure projections, live SCF convergence with policy markers, relaxation trajectories, DOS curves, and multi-job comparisons).
-- **Host readiness & overload protection**: Before launching a calculation, `baandi mcp` probes live CPU load, available RAM/swap, workspace disk space, and the job's estimated minimum RAM (`check_host_health`, also embedded in `inspect_workspace` and `plan_job`). If the host is critically low on memory/disk or severely overloaded, `start_job` blocks launch unless explicitly overridden (`force: true` or `BAANDI_HEALTH_BYPASS=1`; thresholds tunable via `BAANDI_MIN_FREE_RAM_MIB` and `BAANDI_MAX_LOAD_FACTOR`).
-- **Atomic metadata & safe handoff cancellation**: `.baandi/jobs.json`, `worker-state.json`, plans, and session records are published via atomic same-directory temp + `sync_data` + `rename` so concurrent workers never read truncated JSON, and decode errors surface explicitly instead of masking as `"job not found"`. Cancelling across a `queued -> running` dependency handoff tracks the real solver child PID and never marks `"applied"` unless cancellation actually takes effect.
+- **Host readiness & overload protection**: Before launching a calculation—and again when a queued dependency job is released to launch—`baandi mcp` / `_hi-worker` probes live CPU load, available RAM/swap, workspace disk space, and the job's estimated minimum RAM (`check_host_health`, also embedded in `inspect_workspace` and `plan_job`). If the host is critically low on memory/disk or severely overloaded, `start_job` blocks submission and waiting workers transition to `blocked` without spawning the solver unless explicitly authorized (`force: true` or `BAANDI_HEALTH_BYPASS=1`; thresholds tunable via `BAANDI_MIN_FREE_RAM_MIB`, `BAANDI_MAX_LOAD_FACTOR`, or live `.baandi/health-policy.json`).
+- **Atomic metadata & mutually exclusive handoff cancellation**: `.baandi/jobs.json`, `worker-state.json`, plans, and session records are published via atomic same-directory temp + `sync_data` + `rename` so concurrent workers never read truncated JSON, and decode errors surface explicitly instead of masking as `"job not found"`. Queued cancellation and solver launch are mutually exclusive via `O_CREAT | O_EXCL` on `<run_dir>/launch.claim`, ensuring no orphan solvers and never recording `"applied"` unless cancellation actually takes effect.
 - **Safe-point mid-flight steering**: Numerical policy adjustments (`mixing_beta`, `mixing_history`, `threshold_ry` tighten-only, `verification`) and lifecycle controls (`pause`, `resume`, `cancel`) are applied only at SCF map safe points through `dft_engine::refscf::runtime::Runtime` and recorded in `control-audit.jsonl`.
 
 ## Quick start

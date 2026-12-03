@@ -27,7 +27,7 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 
 pub const SERVER_INSTRUCTIONS: &str = "\
-BAANDI conversational DFT workbench (baandi hi).
+BAANDI conversational DFT workbench (baandi hi / baandi mcp — experimental labs feature; tool schemas and workflows may evolve).
 Workflow rules:
 1. Call inspect_workspace (or check_host_health) first to see host readiness (RAM, load average, disk), existing structures, UPFs, running/completed/legacy jobs, active session info, and CPU budget. If host_health.status is 'overloaded', warn the user and do not bypass without explicit confirmation.
 2. Multiple sessions may run on the same server under the current OS user. Use list_sessions and select_session to view or switch sessions. When the user types `/rename <new-name>` (or asks to rename the session), immediately call rename_session(name=...).
@@ -144,6 +144,7 @@ impl McpServer {
                     },
                     "serverInfo": {
                         "name": "baandi",
+                        "title": "BAANDI MCP (Experimental)",
                         "version": env!("CARGO_PKG_VERSION")
                     },
                     "instructions": SERVER_INSTRUCTIONS

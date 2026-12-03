@@ -37,6 +37,152 @@ fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
+/// Collect `.baandi/jobs.json` and every run's `worker.log`, `worker-state.json`,
+/// `progress.jsonl`, `steer.jsonl`, and `control-audit.jsonl` for CI failure diagnostics.
+fn dump_workspace_diagnostics(root: &Path) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "=== BAANDI WORKSPACE DIAGNOSTICS ({}) ===",
+        root.display()
+    );
+
+    let jobs_path = root.join(".baandi/jobs.json");
+    match fs::read_to_string(&jobs_path) {
+        Ok(s) => {
+            let _ = writeln!(out, "--- .baandi/jobs.json ---\n{s}");
+        }
+        Err(e) => {
+            let _ = writeln!(out, "--- .baandi/jobs.json: <{e}> ---");
+        }
+    }
+
+    let runs_dir = root.join("runs");
+    if let Ok(entries) = fs::read_dir(&runs_dir) {
+        let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        dirs.sort();
+        for run in dirs {
+            if !run.is_dir() {
+                continue;
+            }
+            let name = run.file_name().and_then(|s| s.to_str()).unwrap_or("?");
+            let _ = writeln!(out, "=== RUN {name} ===");
+            for rel in [
+                "worker-state.json",
+                "results/worker.log",
+                "results/steer.jsonl",
+                "results/control-audit.jsonl",
+                "results/baandi.lock",
+            ] {
+                let p = run.join(rel);
+                if let Ok(text) = fs::read_to_string(&p) {
+                    let _ = writeln!(out, "--- {name}/{rel} ---\n{}", text.trim_end());
+                }
+            }
+            let prog = run.join("results/progress.jsonl");
+            if let Ok(text) = fs::read_to_string(&prog) {
+                let lines: Vec<&str> = text.lines().collect();
+                let tail = &lines[lines.len().saturating_sub(25)..];
+                let _ = writeln!(
+                    out,
+                    "--- {name}/results/progress.jsonl (last {} of {} lines) ---\n{}",
+                    tail.len(),
+                    lines.len(),
+                    tail.join("\n")
+                );
+            }
+            let _ = writeln!(
+                out,
+                "--- {name}/results/results.json exists={} ---",
+                run.join("results/results.json").is_file()
+            );
+        }
+    }
+    let _ = writeln!(out, "=== END DIAGNOSTICS ===");
+    out
+}
+
+/// Kill any lingering worker or solver processes recorded under `root/runs/*` so panicking
+/// tests never leave orphan `baandi` processes behind on CI or local hosts.
+fn cleanup_workspace_processes(root: &Path) {
+    let mut pids = Vec::new();
+    if let Ok(entries) = fs::read_dir(root.join("runs")) {
+        for entry in entries.flatten() {
+            let run = entry.path();
+            if let Ok(bytes) = fs::read(run.join("worker-state.json"))
+                && let Ok(ws) = serde_json::from_slice::<workspace::WorkerState>(&bytes)
+            {
+                if ws.pid > 0 {
+                    pids.push(ws.pid);
+                }
+                if let Some(spid) = ws.solver_pid
+                    && spid > 0
+                {
+                    pids.push(spid);
+                }
+            }
+            if let Some(lock) = dft_cli::progress::read_lock(&run.join("results"))
+                && lock.pid > 0
+            {
+                pids.push(lock.pid);
+            }
+        }
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    for pid in pids {
+        if dft_cli::progress::pid_alive(pid) {
+            let _ = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status();
+        }
+    }
+}
+
+/// RAII test workspace guard: dumps full job/worker diagnostics on panic, terminates any
+/// lingering workers/solvers, and removes the temporary workspace directory.
+struct WorkspaceGuard {
+    root: PathBuf,
+}
+
+impl WorkspaceGuard {
+    fn new(name: &str) -> Self {
+        Self {
+            root: scratch_dir(name),
+        }
+    }
+}
+
+impl std::ops::Deref for WorkspaceGuard {
+    type Target = Path;
+    fn deref(&self) -> &Self::Target {
+        &self.root
+    }
+}
+
+impl AsRef<Path> for WorkspaceGuard {
+    fn as_ref(&self) -> &Path {
+        &self.root
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for WorkspaceGuard {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.root.as_os_str()
+    }
+}
+
+impl Drop for WorkspaceGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("{}", dump_workspace_diagnostics(&self.root));
+        }
+        cleanup_workspace_processes(&self.root);
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
 fn synthetic_scf_toml(upf_path: &Path) -> String {
     let upf = upf_path.display().to_string().replace('\\', "\\\\");
     format!(
@@ -80,7 +226,7 @@ fn rpc_call(stdin: &mut impl Write, stdout: &mut BufReader<impl Read>, req: Valu
 
 #[test]
 fn stdio_mcp_detached_worker_plots_fork_and_legacy_compare() {
-    let root = scratch_dir("e2e");
+    let root = WorkspaceGuard::new("e2e");
     let upf = root.join("Si.upf");
     fs::write(
         &upf,
@@ -270,7 +416,12 @@ fn stdio_mcp_detached_worker_plots_fork_and_legacy_compare() {
         }
         thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(status2, "completed");
+    assert_eq!(
+        status2,
+        "completed",
+        "j002 did not complete:\n{}",
+        dump_workspace_diagnostics(&root)
+    );
 
     // 7. Compare all jobs (j001, j002, legacy-old-manual) with comparison PNG
     let cmp = rpc_call(
@@ -318,7 +469,6 @@ fn stdio_mcp_detached_worker_plots_fork_and_legacy_compare() {
 
     drop(stdin);
     let _ = child.wait();
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -396,7 +546,7 @@ fractional = [0.13, 0.21, 0.32]
 Si = "{upf}"
 
 [basis]
-ecutwfc_ry = 6.0
+ecutwfc_ry = 14.0
 kpoints = [[0.0, 0.0, 0.0]]
 
 [xc]
@@ -410,22 +560,25 @@ threads = 1
     )
 }
 
-fn spawn_stdio_mcp(
+fn spawn_stdio_mcp_with_env(
     root: &Path,
+    extra_env: &[(&str, &str)],
 ) -> (
     std::process::Child,
     std::process::ChildStdin,
     BufReader<std::process::ChildStdout>,
 ) {
-    let mut child = Command::new(baandi_bin())
-        .args(["mcp", "--workspace"])
+    let mut cmd = Command::new(baandi_bin());
+    cmd.args(["mcp", "--workspace"])
         .arg(root)
         .env("BAANDI_NO_NOTIFY", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let init = rpc_call(
@@ -444,6 +597,16 @@ fn spawn_stdio_mcp(
     .unwrap();
     stdin.flush().unwrap();
     (child, stdin, stdout)
+}
+
+fn spawn_stdio_mcp(
+    root: &Path,
+) -> (
+    std::process::Child,
+    std::process::ChildStdin,
+    BufReader<std::process::ChildStdout>,
+) {
+    spawn_stdio_mcp_with_env(root, &[])
 }
 
 fn plan_and_start(
@@ -510,7 +673,7 @@ fn poll_job_status(
 /// writes applied audit, writes no scientific `results.json`, and exits its worker cleanly.
 #[test]
 fn regression_pr149_cancel_running_reference_scf_reports_cancelled() {
-    let root = scratch_dir("reg-cancel-ref");
+    let root = WorkspaceGuard::new("reg-cancel-ref");
     let upf = root.join("Si.upf");
     fs::write(
         &upf,
@@ -596,7 +759,6 @@ fn regression_pr149_cancel_running_reference_scf_reports_cancelled() {
 
     drop(stdin);
     let _ = child.wait();
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// Regression 2 (PR #149 review item 2):
@@ -604,7 +766,7 @@ fn regression_pr149_cancel_running_reference_scf_reports_cancelled() {
 /// no audit entry), terminal jobs reject controls, and `apply_policy_change` rechecks liveness.
 #[test]
 fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
-    let root = scratch_dir("reg-strict");
+    let root = WorkspaceGuard::new("reg-strict");
     let upf = root.join("Si.upf");
     fs::write(
         &upf,
@@ -759,7 +921,6 @@ fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
 
     drop(stdin);
     let _ = child.wait();
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// Regression 3 (PR #149 review item 3):
@@ -768,7 +929,7 @@ fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
 /// and remains consistent after reconnecting MCP and letting A finish.
 #[test]
 fn regression_pr149_cancel_queued_dependency_chain_persists_and_blocks_downstream() {
-    let root = scratch_dir("reg-dep-chain");
+    let root = WorkspaceGuard::new("reg-dep-chain");
     let upf = root.join("Si.upf");
     fs::write(
         &upf,
@@ -921,7 +1082,7 @@ fn regression_pr149_cancel_queued_dependency_chain_persists_and_blocks_downstrea
 /// while recording effective final policy (`off`) in `results.json` and exposing both in MCP results.
 #[test]
 fn regression_pr149_mid_run_verification_off_updates_effective_policy_provenance() {
-    let root = scratch_dir("reg-verify-prov");
+    let root = WorkspaceGuard::new("reg-verify-prov");
     let upf = root.join("Si.upf");
     fs::write(
         &upf,
@@ -1068,7 +1229,6 @@ fn regression_pr149_mid_run_verification_off_updates_effective_policy_provenance
 
     drop(stdin);
     let _ = child.wait();
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -1428,4 +1588,581 @@ fn multi_session_rename_select_and_os_user_access_control() {
     let _ = fs::remove_dir_all(&cfg_dir);
     let _ = fs::remove_dir_all(&ws1);
     let _ = fs::remove_dir_all(&ws2);
+}
+
+/// Regression 5 (PR #149 follow-up item 1 & 2):
+/// Rapid back-to-back multi-job launches must never suffer truncated `.baandi/jobs.json`
+/// reads or spurious `"job not found"` worker failures across repeated rounds.
+#[test]
+fn regression_pr149_repeatable_rapid_multi_job_startup() {
+    let root = WorkspaceGuard::new("reg-rapid-startup");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let toml = synthetic_scf_toml(&upf);
+
+    let mut id_counter = 100i64;
+    for round in 0..2 {
+        let mut launched = Vec::new();
+        for i in 0..4 {
+            let name = format!("rapid-r{round}-j{i}");
+            let started = plan_and_start(&mut stdin, &mut stdout, id_counter, &name, &toml, &[]);
+            id_counter += 10;
+            launched.push((
+                started["job_id"].as_str().unwrap().to_string(),
+                root.join(started["output_dir"].as_str().unwrap()),
+            ));
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        for (job_id, out_dir) in &launched {
+            let mut terminal = Value::Null;
+            while Instant::now() < deadline {
+                let st = poll_job_status(&mut stdin, &mut stdout, job_id);
+                let s = st["job"]["status"].as_str().unwrap_or("");
+                if matches!(s, "completed" | "not_converged" | "failed" | "cancelled") {
+                    terminal = st;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            assert_eq!(
+                terminal["job"]["status"],
+                "completed",
+                "round {round} job {job_id} did not complete: {terminal}\n{}",
+                dump_workspace_diagnostics(&root)
+            );
+            assert!(
+                out_dir.join("results.json").is_file(),
+                "round {round} job {job_id} missing results.json\n{}",
+                dump_workspace_diagnostics(&root)
+            );
+            let wlog = fs::read_to_string(out_dir.join("worker.log")).unwrap_or_default();
+            assert!(
+                !wlog.contains("not found") && !wlog.contains("decode"),
+                "unexpected worker.log error for {job_id}: {wlog}"
+            );
+        }
+    }
+
+    drop(stdin);
+    let _ = child.wait();
+}
+
+/// Regression 6 (PR #149 follow-up item 3):
+/// Cancelling across the `queued -> running` handoff boundary must ensure any spawned solver
+/// child exits cleanly (no orphan solver) and never record `"applied"` in `control-audit.jsonl`
+/// unless cancellation actually took effect.
+#[test]
+fn regression_pr149_cancel_at_queued_to_running_handoff() {
+    let root = WorkspaceGuard::new("reg-handoff-cancel");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+
+    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
+    let toml_b = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
+
+    let mut id_counter = 200i64;
+    for (trial, offset_ms) in [0u64, 30, 90].into_iter().enumerate() {
+        let job_a = plan_and_start(
+            &mut stdin,
+            &mut stdout,
+            id_counter,
+            &format!("handoff-a-{trial}"),
+            &toml_a,
+            &[],
+        );
+        id_counter += 10;
+        let id_a = job_a["job_id"].as_str().unwrap().to_string();
+        let out_a = root.join(job_a["output_dir"].as_str().unwrap());
+
+        // Pause A so B deterministically starts queued.
+        let pause_a = rpc_call(
+            &mut stdin,
+            &mut stdout,
+            json!({
+                "jsonrpc": "2.0", "id": id_counter, "method": "tools/call",
+                "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "pause", "reason": "hold A for handoff"}}
+            }),
+        );
+        id_counter += 1;
+        assert_eq!(pause_a["result"]["isError"], json!(false), "{pause_a}");
+        let p_deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < p_deadline {
+            if steer::read_audit(&out_a).iter().any(|e| {
+                e["outcome"].as_str() == Some("applied")
+                    && e["action"]["kind"].as_str() == Some("pause")
+            }) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+
+        let job_b = plan_and_start(
+            &mut stdin,
+            &mut stdout,
+            id_counter,
+            &format!("handoff-b-{trial}"),
+            &toml_b,
+            &[&id_a],
+        );
+        id_counter += 10;
+        let id_b = job_b["job_id"].as_str().unwrap().to_string();
+        let pid_b = job_b["pid"].as_u64().unwrap() as u32;
+        let run_b = root.join(job_b["run_dir"].as_str().unwrap());
+        let out_b = root.join(job_b["output_dir"].as_str().unwrap());
+
+        assert_eq!(
+            poll_job_status(&mut stdin, &mut stdout, &id_b)["job"]["status"],
+            "queued",
+            "trial {trial}: B must start queued\n{}",
+            dump_workspace_diagnostics(&root)
+        );
+
+        // Resume A and fire cancel(B) right across the A-completion / B-handoff boundary.
+        let resume_a = rpc_call(
+            &mut stdin,
+            &mut stdout,
+            json!({
+                "jsonrpc": "2.0", "id": id_counter, "method": "tools/call",
+                "params": {"name": "control_job", "arguments": {"job_id": id_a, "action": "resume", "reason": "trigger handoff"}}
+            }),
+        );
+        id_counter += 1;
+        assert_eq!(resume_a["result"]["isError"], json!(false), "{resume_a}");
+
+        let a_deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < a_deadline {
+            let st_a = poll_job_status(&mut stdin, &mut stdout, &id_a);
+            if st_a["job"]["status"] == "completed" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        if offset_ms > 0 {
+            thread::sleep(Duration::from_millis(offset_ms));
+        }
+
+        let cancel_b = rpc_call(
+            &mut stdin,
+            &mut stdout,
+            json!({
+                "jsonrpc": "2.0", "id": id_counter, "method": "tools/call",
+                "params": {"name": "control_job", "arguments": {"job_id": id_b, "action": "cancel", "reason": format!("handoff cancel trial {trial}")}}
+            }),
+        );
+        id_counter += 1;
+
+        // Wait for B to reach terminal status and for both worker and any solver child to exit.
+        let b_deadline = Instant::now() + Duration::from_secs(60);
+        let mut final_b = Value::Null;
+        while Instant::now() < b_deadline {
+            let st_b = poll_job_status(&mut stdin, &mut stdout, &id_b);
+            let s = st_b["job"]["status"].as_str().unwrap_or("");
+            if matches!(s, "cancelled" | "completed" | "not_converged" | "failed") {
+                final_b = st_b;
+                break;
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+
+        // Wait briefly for worker + solver processes to finish exiting.
+        let exit_deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < exit_deadline {
+            let ws_b: Option<workspace::WorkerState> = fs::read(run_b.join("worker-state.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok());
+            let solver_alive = ws_b
+                .as_ref()
+                .and_then(|w| w.solver_pid)
+                .is_some_and(dft_cli::progress::pid_alive)
+                || dft_cli::progress::read_lock(&out_b).is_some_and(|l| {
+                    matches!(
+                        dft_cli::progress::liveness(&l),
+                        dft_cli::progress::Liveness::Alive
+                    )
+                });
+            if !dft_cli::progress::pid_alive(pid_b) && !solver_alive {
+                break;
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+
+        let ws_b: Option<workspace::WorkerState> = fs::read(run_b.join("worker-state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        assert!(
+            !dft_cli::progress::pid_alive(pid_b),
+            "trial {trial}: B worker pid {pid_b} still alive\n{}",
+            dump_workspace_diagnostics(&root)
+        );
+        if let Some(spid) = ws_b.as_ref().and_then(|w| w.solver_pid) {
+            assert!(
+                !dft_cli::progress::pid_alive(spid),
+                "trial {trial}: B solver pid {spid} still alive (orphan solver!)\n{}",
+                dump_workspace_diagnostics(&root)
+            );
+        }
+        assert!(
+            !dft_cli::progress::read_lock(&out_b).is_some_and(|l| {
+                matches!(
+                    dft_cli::progress::liveness(&l),
+                    dft_cli::progress::Liveness::Alive
+                )
+            }),
+            "trial {trial}: B baandi.lock still alive (orphan solver!)\n{}",
+            dump_workspace_diagnostics(&root)
+        );
+
+        let b_status = final_b["job"]["status"].as_str().unwrap_or("");
+        let has_applied_cancel = steer::read_audit(&out_b).iter().any(|e| {
+            e["outcome"].as_str() == Some("applied")
+                && e["action"]["kind"].as_str() == Some("cancel")
+        });
+        match b_status {
+            "cancelled" => {
+                assert!(
+                    !out_b.join("results.json").exists(),
+                    "trial {trial}: cancelled job must not write results.json\n{}",
+                    dump_workspace_diagnostics(&root)
+                );
+                assert!(
+                    has_applied_cancel,
+                    "trial {trial}: cancelled job must record applied cancel audit\n{}",
+                    dump_workspace_diagnostics(&root)
+                );
+            }
+            "completed" => {
+                assert!(
+                    !has_applied_cancel,
+                    "trial {trial}: completed job must NEVER have an 'applied' cancel audit entry!\n{}",
+                    dump_workspace_diagnostics(&root)
+                );
+                if cancel_b["result"]["isError"] == json!(false) {
+                    let body: Value = serde_json::from_str(
+                        cancel_b["result"]["content"][0]["text"].as_str().unwrap(),
+                    )
+                    .unwrap();
+                    assert_ne!(
+                        body["status"], "cancelled",
+                        "trial {trial}: cancel must not claim immediate cancelled when job completed: {body}"
+                    );
+                }
+            }
+            other => {
+                panic!(
+                    "trial {trial}: unexpected terminal status {other:?} for B: {final_b}\n{}",
+                    dump_workspace_diagnostics(&root)
+                );
+            }
+        }
+    }
+
+    // Explicit active-solver handoff check: let B genuinely transition queued -> running with a live solver,
+    // then cancel B and verify the real solver child exits as `cancelled` with zero orphans.
+    let fast_a = plan_and_start(
+        &mut stdin,
+        &mut stdout,
+        id_counter,
+        "handoff-fast-a",
+        &synthetic_scf_toml(&upf),
+        &[],
+    );
+    id_counter += 10;
+    let id_fast_a = fast_a["job_id"].as_str().unwrap().to_string();
+    let upf_escaped = upf.display().to_string().replace('\\', "\\\\");
+    let slow_toml_b = format!(
+        r#"[task]
+type = "scf"
+
+[system]
+name = "si-slow-handoff"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.13, 0.21, 0.32]
+
+[pseudopotentials]
+Si = "{upf_escaped}"
+
+[basis]
+ecutwfc_ry = 30.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 80
+mixing_beta = 0.02
+mixing_history = 1
+threads = 1
+"#
+    );
+    let slow_b = plan_and_start(
+        &mut stdin,
+        &mut stdout,
+        id_counter,
+        "handoff-live-b",
+        &slow_toml_b,
+        &[&id_fast_a],
+    );
+    id_counter += 10;
+    let id_slow_b = slow_b["job_id"].as_str().unwrap().to_string();
+    let pid_slow_b = slow_b["pid"].as_u64().unwrap() as u32;
+    let run_slow_b = root.join(slow_b["run_dir"].as_str().unwrap());
+    let out_slow_b = root.join(slow_b["output_dir"].as_str().unwrap());
+
+    // Wait until B transitions to `running` and has a live solver (solver_pid or baandi.lock).
+    let run_deadline = Instant::now() + Duration::from_secs(30);
+    let mut observed_solver_pid: Option<u32> = None;
+    while Instant::now() < run_deadline {
+        let ws_b: Option<workspace::WorkerState> = fs::read(run_slow_b.join("worker-state.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        if let Some(spid) = ws_b.as_ref().and_then(|w| w.solver_pid) {
+            observed_solver_pid = Some(spid);
+            break;
+        }
+        if let Some(lock) = dft_cli::progress::read_lock(&out_slow_b) {
+            observed_solver_pid = Some(lock.pid);
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        observed_solver_pid.is_some(),
+        "expected B to transition from queued to running with a live solver\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+
+    let cancel_live = rpc_call(
+        &mut stdin,
+        &mut stdout,
+        json!({
+            "jsonrpc": "2.0", "id": id_counter, "method": "tools/call",
+            "params": {"name": "control_job", "arguments": {"job_id": id_slow_b, "action": "cancel", "reason": "cancel active solver after handoff"}}
+        }),
+    );
+    assert_eq!(
+        cancel_live["result"]["isError"],
+        json!(false),
+        "{cancel_live}"
+    );
+
+    let live_deadline = Instant::now() + Duration::from_secs(60);
+    let mut final_live = Value::Null;
+    while Instant::now() < live_deadline {
+        let st = poll_job_status(&mut stdin, &mut stdout, &id_slow_b);
+        let s = st["job"]["status"].as_str().unwrap_or("");
+        if matches!(s, "cancelled" | "completed" | "not_converged" | "failed") {
+            final_live = st;
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!(
+        final_live["job"]["status"],
+        "cancelled",
+        "expected B to cancel cleanly after queued->running handoff: {final_live}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+    let exit_deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < exit_deadline
+        && (dft_cli::progress::pid_alive(pid_slow_b)
+            || observed_solver_pid.is_some_and(dft_cli::progress::pid_alive))
+    {
+        thread::sleep(Duration::from_millis(30));
+    }
+    assert!(!dft_cli::progress::pid_alive(pid_slow_b));
+    assert!(!observed_solver_pid.is_some_and(dft_cli::progress::pid_alive));
+    assert!(!out_slow_b.join("results.json").exists());
+    assert!(steer::read_audit(&out_slow_b).iter().any(|e| {
+        e["outcome"].as_str() == Some("applied") && e["action"]["kind"].as_str() == Some("cancel")
+    }));
+
+    drop(stdin);
+    let _ = child.wait();
+}
+
+/// Regression 7 (host readiness / overload guard):
+/// MCP exposes `check_host_health` (and embeds `host_health` in `inspect_workspace` and `plan_job`)
+/// and refuses `start_job` when the host is overloaded unless `force=true` is explicitly passed.
+#[test]
+fn regression_host_health_check_and_overloaded_block() {
+    let root = WorkspaceGuard::new("reg-host-health");
+    let upf = root.join("Si.upf");
+    fs::write(
+        &upf,
+        common::fixture().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+    let toml = synthetic_scf_toml(&upf);
+
+    // 1. Normal host health probe via check_host_health & inspect_workspace.
+    let (mut child1, mut stdin1, mut stdout1) = spawn_stdio_mcp(&root);
+    let hc = rpc_call(
+        &mut stdin1,
+        &mut stdout1,
+        json!({
+            "jsonrpc": "2.0", "id": 10, "method": "tools/call",
+            "params": {"name": "check_host_health", "arguments": {"requested_cores": 1, "estimated_min_ram_mib": 16}}
+        }),
+    );
+    assert_eq!(hc["result"]["isError"], json!(false), "{hc}");
+    let hc_json: Value =
+        serde_json::from_str(hc["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(
+        hc_json["metrics"]["cpu_cores"].as_u64().unwrap_or(0) >= 1,
+        "{hc_json}"
+    );
+    assert!(
+        matches!(
+            hc_json["status"].as_str(),
+            Some("healthy" | "degraded" | "overloaded")
+        ),
+        "{hc_json}"
+    );
+
+    let insp = rpc_call(
+        &mut stdin1,
+        &mut stdout1,
+        json!({
+            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+            "params": {"name": "inspect_workspace", "arguments": {}}
+        }),
+    );
+    assert_eq!(insp["result"]["isError"], json!(false), "{insp}");
+    let insp_json: Value =
+        serde_json::from_str(insp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(
+        insp_json["host_health"]["metrics"]["cpu_cores"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{insp_json}"
+    );
+
+    drop(stdin1);
+    let _ = child1.wait();
+
+    // 2. Simulated low-RAM overload via BAANDI_MIN_FREE_RAM_MIB=999999999:
+    //    plan_job warns (`can_launch=false`), start_job blocks without force, and start_job(force=true) runs.
+    let (mut child2, mut stdin2, mut stdout2) =
+        spawn_stdio_mcp_with_env(&root, &[("BAANDI_MIN_FREE_RAM_MIB", "999999999")]);
+
+    let hc_over = rpc_call(
+        &mut stdin2,
+        &mut stdout2,
+        json!({
+            "jsonrpc": "2.0", "id": 20, "method": "tools/call",
+            "params": {"name": "check_host_health", "arguments": {}}
+        }),
+    );
+    assert_eq!(hc_over["result"]["isError"], json!(false), "{hc_over}");
+    let hc_over_json: Value =
+        serde_json::from_str(hc_over["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(hc_over_json["status"], "overloaded", "{hc_over_json}");
+    assert_eq!(hc_over_json["can_launch"], json!(false), "{hc_over_json}");
+    assert!(
+        !hc_over_json["blockers"].as_array().unwrap().is_empty(),
+        "{hc_over_json}"
+    );
+
+    let plan = rpc_call(
+        &mut stdin2,
+        &mut stdout2,
+        json!({
+            "jsonrpc": "2.0", "id": 21, "method": "tools/call",
+            "params": {
+                "name": "plan_job",
+                "arguments": {"name": "health-guard-test", "input_toml": toml, "include_preview": false}
+            }
+        }),
+    );
+    assert_eq!(plan["result"]["isError"], json!(false), "{plan}");
+    let plan_json: Value =
+        serde_json::from_str(plan["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(plan_json["valid"], json!(true), "{plan_json}");
+    assert_eq!(
+        plan_json["host_health"]["status"], "overloaded",
+        "{plan_json}"
+    );
+    assert_eq!(
+        plan_json["host_health"]["can_launch"],
+        json!(false),
+        "{plan_json}"
+    );
+    assert!(
+        plan_json["resources"]["estimated_min_ram_mib"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "{plan_json}"
+    );
+    let plan_id = plan_json["plan_id"].as_str().unwrap().to_string();
+
+    // start_job without force MUST refuse to launch and create no run directory.
+    let blocked = rpc_call(
+        &mut stdin2,
+        &mut stdout2,
+        json!({
+            "jsonrpc": "2.0", "id": 22, "method": "tools/call",
+            "params": {"name": "start_job", "arguments": {"plan_id": plan_id}}
+        }),
+    );
+    assert_eq!(blocked["result"]["isError"], json!(true), "{blocked}");
+    let err_text = blocked["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(err_text.contains("overloaded"), "{err_text}");
+    assert!(
+        !root.join("runs").exists(),
+        "blocked launch must not materialize runs/"
+    );
+
+    // Explicit force=true overrides the health guard and completes the job.
+    let forced = rpc_call(
+        &mut stdin2,
+        &mut stdout2,
+        json!({
+            "jsonrpc": "2.0", "id": 23, "method": "tools/call",
+            "params": {"name": "start_job", "arguments": {"plan_id": plan_id, "force": true}}
+        }),
+    );
+    assert_eq!(forced["result"]["isError"], json!(false), "{forced}");
+    let forced_json: Value =
+        serde_json::from_str(forced["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let job_id = forced_json["job_id"].as_str().unwrap().to_string();
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut final_st = Value::Null;
+    while Instant::now() < deadline {
+        let st = poll_job_status(&mut stdin2, &mut stdout2, &job_id);
+        let s = st["job"]["status"].as_str().unwrap_or("");
+        if matches!(s, "completed" | "not_converged" | "failed" | "cancelled") {
+            final_st = st;
+            break;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    assert_eq!(
+        final_st["job"]["status"],
+        "completed",
+        "{final_st}\n{}",
+        dump_workspace_diagnostics(&root)
+    );
+
+    drop(stdin2);
+    let _ = child2.wait();
 }

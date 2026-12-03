@@ -7,6 +7,7 @@
 //! - Pure-Rust offline PNG rendering delivers visual intermediate/final results directly in chat.
 //! - Multi-session registry with per-OS-user (`0700`/`0600` + UID) access control for shared servers.
 
+pub mod health;
 pub mod launcher;
 pub mod mcp;
 pub mod plot;

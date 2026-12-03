@@ -85,9 +85,14 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         enforce_private_dir(parent)?;
     }
-    fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-        .map_err(|e| format!("chmod 0600 {}: {e}", path.display()))
+    let tmp = workspace::unique_tmp_path(path);
+    fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
+        .map_err(|e| format!("chmod 0600 {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename {} -> {}: {e}", tmp.display(), path.display())
+    })
 }
 
 #[cfg(not(unix))]
@@ -95,7 +100,7 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
-    fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
+    workspace::atomic_write(path, bytes)
 }
 
 /// Verify a session metadata file belongs to the current OS user and is not group/world accessible.

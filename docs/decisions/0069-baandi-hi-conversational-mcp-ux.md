@@ -1,7 +1,7 @@
 # ADR 0069: Conversational multi-job UX (`baandi hi`) and unified MCP bridge
 
 - Status: **Proposed** (Issue [#146](https://github.com/chaeeundad/baandi/issues/146), 2026-12-02).
-- Scope: `crates/dft-cli/src/hi/{mod.rs, launcher.rs, mcp.rs, workspace.rs, session.rs, steer.rs, plot.rs, recipes.rs}`, additive safe-point steering hook in `crates/dft-cli/src/progress.rs`, CLI wiring in `crates/dft-cli/src/main.rs`, integration tests in `crates/dft-cli/tests/hi_mcp.rs`, user guide in [baandi-hi.md](../user/baandi-hi.md).
+- Scope: `crates/dft-cli/src/hi/{mod.rs, launcher.rs, mcp.rs, workspace.rs, session.rs, health.rs, steer.rs, plot.rs, recipes.rs}`, additive safe-point steering hook in `crates/dft-cli/src/progress.rs`, CLI wiring in `crates/dft-cli/src/main.rs`, integration tests in `crates/dft-cli/tests/hi_mcp.rs`, user guide in [baandi-hi.md](../user/baandi-hi.md).
 - Written by: gemini-ux (Antigravity / UX architect & implementer).
 
 ## Context
@@ -29,9 +29,12 @@ At the same time, BAANDI maintains strict architectural principles:
    - When `BAANDI_STEER_FILE` is set by `_hi-worker`, `progress::solve` wraps `api::stepper` in `dft_engine::refscf::runtime::Runtime`, polling `<output_dir>/steer.jsonl` (mode `0600`) only at safe points, applying closed-allowlist `PolicyPatch` (`mixing_beta`, `mixing_history`, `threshold_ry` tighten-only, `verification`) and `Control` (`pause`, `resume`, `cancel`), writing durable records to `control-audit.jsonl`, and emitting additive `policy_applied`/`control` events to `progress.jsonl`.
    - Safe-point cancellation exits with distinct exit code `6` and terminal status `cancelled` (never `failed`), writing no scientific `results.json`.
    - Non-steerable drivers (`strict_oracle`, unmanaged legacy runs) and terminal jobs reject `control_job` / `plan_policy_change` / `apply_policy_change` immediately; `apply_policy_change` rechecks live steerability before enqueueing.
-   - Cancelling a queued job terminates its waiting worker cleanly, persists `cancelled` with an audit entry, and cascades downstream `depends_on` jobs to `blocked` identifying the cancelled dependency while releasing their worker slots.
+   - Cancelling a queued job terminates its waiting worker cleanly, persists `cancelled` with an audit entry, and cascades downstream `depends_on` jobs to `blocked` identifying the cancelled dependency while releasing their worker slots. Across the `queued -> running` handoff boundary, `_hi-worker` tracks `solver_pid` explicitly and `cancel_queued_job` enqueues `Cancel` into `steer.jsonl` first, never kills only the wrapper while a solver is live, and never writes an `applied` audit entry before actual cancellation succeeds.
    - Mid-flight policy changes preserve initial launch settings (`steering.initial_policy`, `{single_path,execution}.initial_verification`) while updating effective final policy in `results.json` (`steering.effective_policy`, `{single_path,execution}.verification`, mixing, threshold) and exposing both under MCP `get_job_results.policy_provenance`.
-4. **Multi-session per-OS-user isolation and `/rename`**:
+   - All workspace metadata and session files (`.baandi/jobs.json`, `worker-state.json`, plans, session JSONs) are published via atomic same-directory temp + `sync_data` + `rename`, and job registry reads distinguish missing files from JSON decode errors.
+4. **Host readiness guard (`hi::health`)**:
+   - Before launching calculations via MCP, `check_host_health` (also surfaced in `inspect_workspace` and `plan_job`) probes live CPU load, available RAM/swap, workspace disk space, and an estimated minimum job RAM floor. `start_job` refuses launch on an `overloaded` host unless explicitly overridden (`force: true` or `BAANDI_HEALTH_BYPASS=1`) to prevent host OOM/freeze on laptops and shared workstations.
+5. **Multi-session per-OS-user isolation and `/rename`**:
    - Per-OS-user session registry under `~/.config/baandi/sessions/` (`0700` dir, `0600` files) rejects symlinks, foreign UIDs, and group/world-accessible modes (`mode & 0o077 != 0`).
    - Mutating MCP tools verify workspace UID ownership; file path inputs are canonicalized and rejected if they escape the workspace root.
    - Custom HTTP Bearer tokens are supplied via `BAANDI_MCP_TOKEN` environment variable rather than CLI flags so `ps aux` never leaks tokens on shared Linux hosts.
@@ -45,6 +48,6 @@ At the same time, BAANDI maintains strict architectural principles:
 
 ## Evidence
 
-- Unit tests: `cargo test -p dft-cli --lib -- hi::` (steering static validation & inbox round-trip, embedded recipes, PNG signature/chunks/bands/offline HTML report, legacy run discovery, session name/UID/path-escape checks, MCP handshake + 21 tools + prompts).
-- Integration tests (`crates/dft-cli/tests/hi_mcp.rs`): real stdio MCP detached worker SCF run + live PNGs + DAG fork + 3-way compare + offline `report.html` + `--status-line`, HTTP Bearer 401/200/OPTIONS auth, `--follow-active` workspace switching, multi-session `/rename`/`select_session`/OS-user permission & path-escape enforcement, bands+DOS PNG/HTML report rendering, and live `dft_engine::refscf::runtime::Runtime` safe-point steering + audit verification.
+- Unit tests: `cargo test -p dft-cli --lib -- hi::` (steering static validation & inbox round-trip, embedded recipes, PNG signature/chunks/bands/offline HTML report, legacy run discovery, missing-vs-corrupt `jobs.json` distinction, host health evaluator & macOS parser, session name/UID/path-escape checks, MCP handshake + 22 tools + prompts).
+- Integration tests (`crates/dft-cli/tests/hi_mcp.rs`): real stdio MCP detached worker SCF run + live PNGs + DAG fork + 3-way compare + offline `report.html` + `--status-line`, HTTP Bearer 401/200/OPTIONS auth, `--follow-active` workspace switching, multi-session `/rename`/`select_session`/OS-user permission & path-escape enforcement, bands+DOS PNG/HTML report rendering, repeatable rapid multi-job startup stress, `queued -> running` handoff cancellation regression, host health / overloaded launch block regression, and live `dft_engine::refscf::runtime::Runtime` safe-point steering + audit verification.
 - Verification gate: `scripts/check.sh fast dft-cli` (build, test, fmt, clippy `-D warnings`, production-check, production-clippy).

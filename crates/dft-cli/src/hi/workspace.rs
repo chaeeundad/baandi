@@ -3,7 +3,7 @@
 
 use crate::{
     config::Config,
-    hi::{plot, steer},
+    hi::{health, plot, steer},
     monitor, progress, task,
 };
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,10 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -43,14 +45,48 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     s
 }
 
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Generate a unique same-directory temporary path for atomic write-and-rename.
+pub fn unique_tmp_path(target: &Path) -> PathBuf {
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let name = target
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    parent.join(format!(".{name}.tmp.{}.{seq}", std::process::id()))
+}
+
+/// Atomically replace `path` via write + fsync + same-directory rename so concurrent readers
+/// never observe empty or truncated files.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    let tmp = unique_tmp_path(path);
+    let write_res = (|| -> io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_data()
+    })();
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write {}: {e}", tmp.display()));
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename {} -> {}: {e}", tmp.display(), path.display())
+    })
+}
+
 /// Atomically persist `<run_dir>/worker-state.json` via write-and-rename so readers never observe torn JSON.
 pub fn write_worker_state(run_dir: &Path, state: &WorkerState) {
-    let tmp = run_dir.join(format!("{WORKER_STATE_FILE}.tmp.{}", std::process::id()));
     let dst = run_dir.join(WORKER_STATE_FILE);
-    if let Ok(bytes) = serde_json::to_vec_pretty(state)
-        && fs::write(&tmp, bytes).is_ok()
-    {
-        let _ = fs::rename(&tmp, &dst);
+    if let Ok(bytes) = serde_json::to_vec_pretty(state) {
+        let _ = atomic_write(&dst, &bytes);
     }
 }
 
@@ -89,7 +125,7 @@ pub fn set_active_workspace(root: &Path) -> Result<PathBuf, String> {
         host: progress::host().into(),
     };
     let bytes = serde_json::to_vec_pretty(&pointer).map_err(|e| e.to_string())?;
-    fs::write(&path, bytes).map_err(|e| format!("write {}: {e}", path.display()))?;
+    atomic_write(&path, &bytes)?;
     Ok(canonical)
 }
 
@@ -152,6 +188,8 @@ pub struct JobRecord {
 pub struct WorkerState {
     pub status: String,
     pub pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver_pid: Option<u32>,
     pub updated_unix: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -175,6 +213,8 @@ pub enum PlanPayload {
         valid: bool,
         warning_count: usize,
         error_count: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        estimated_min_ram_mib: Option<u64>,
     },
     PolicyChange {
         job_id: String,
@@ -266,22 +306,30 @@ impl Workspace {
         let dir = self.baandi_dir();
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let bytes = serde_json::to_vec_pretty(meta).map_err(|e| e.to_string())?;
-        fs::write(dir.join(WORKSPACE_FILE), bytes).map_err(|e| e.to_string())
+        atomic_write(&dir.join(WORKSPACE_FILE), &bytes)
+    }
+
+    /// Load managed jobs, distinguishing a missing `jobs.json` (`Ok(vec![])`) from
+    /// an I/O or JSON decode error (`Err(...)`) so corrupt state is never misreported as "job not found".
+    pub fn try_load_managed_jobs(&self) -> Result<Vec<JobRecord>, String> {
+        let path = self.baandi_dir().join(JOBS_FILE);
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| format!("decode {}: {e}", path.display())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(format!("read {}: {e}", path.display())),
+        }
     }
 
     pub fn load_managed_jobs(&self) -> Vec<JobRecord> {
-        let path = self.baandi_dir().join(JOBS_FILE);
-        fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        self.try_load_managed_jobs().unwrap_or_default()
     }
 
     pub fn save_managed_jobs(&self, jobs: &[JobRecord]) -> Result<(), String> {
         let dir = self.baandi_dir();
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let bytes = serde_json::to_vec_pretty(jobs).map_err(|e| e.to_string())?;
-        fs::write(dir.join(JOBS_FILE), bytes).map_err(|e| e.to_string())
+        atomic_write(&dir.join(JOBS_FILE), &bytes)
     }
 
     /// Discover pre-existing manual BAANDI runs in root or immediate subdirectories without modifying them.
@@ -373,12 +421,21 @@ impl Workspace {
         })
     }
 
-    /// Return all jobs (managed + discovered legacy runs).
-    pub fn all_jobs(&self) -> Vec<JobRecord> {
-        let mut jobs = self.load_managed_jobs();
+    /// Return all jobs (managed + discovered legacy runs), propagating any `jobs.json` decode error.
+    pub fn try_all_jobs(&self) -> Result<Vec<JobRecord>, String> {
+        let mut jobs = self.try_load_managed_jobs()?;
         let legacy = self.discover_legacy_jobs(&jobs);
         jobs.extend(legacy);
-        jobs
+        Ok(jobs)
+    }
+
+    /// Return all jobs (managed + discovered legacy runs).
+    pub fn all_jobs(&self) -> Vec<JobRecord> {
+        self.try_all_jobs().unwrap_or_default()
+    }
+
+    pub fn try_find_job(&self, job_id: &str) -> Result<Option<JobRecord>, String> {
+        Ok(self.try_all_jobs()?.into_iter().find(|j| j.id == job_id))
     }
 
     pub fn find_job(&self, job_id: &str) -> Option<JobRecord> {
@@ -408,6 +465,10 @@ impl Workspace {
         let worker_alive = worker_state
             .as_ref()
             .is_some_and(|w| progress::pid_alive(w.pid));
+        let solver_alive = worker_state
+            .as_ref()
+            .and_then(|w| w.solver_pid)
+            .is_some_and(progress::pid_alive);
 
         let prog_text = fs::read_to_string(out_dir.join(progress::FILE)).unwrap_or_default();
         let state = monitor::State::parse(&prog_text);
@@ -446,7 +507,7 @@ impl Workspace {
             .as_ref()
             .and_then(|e| e["message"].as_str().map(str::to_string));
 
-        let status = if lock_alive {
+        let status = if lock_alive || solver_alive {
             "running".to_string()
         } else if let Some(ws) = &worker_state
             && ws.status == "cancelled"
@@ -597,6 +658,35 @@ impl Workspace {
         (total, allocated, available)
     }
 
+    /// Probe live host CPU load, RAM, swap, and workspace disk space against safety thresholds.
+    pub fn host_health(
+        &self,
+        requested_cores: usize,
+        estimated_job_min_ram_mib: Option<u64>,
+    ) -> health::HostHealthReport {
+        let summaries: Vec<JobLiveSummary> = self
+            .all_jobs()
+            .iter()
+            .map(|j| self.job_live_summary(j))
+            .collect();
+        let running_jobs = summaries.iter().filter(|j| j.status == "running").count();
+        let allocated_cores: usize = summaries
+            .iter()
+            .filter(|j| j.status == "running")
+            .map(|j| j.threads.saturating_mul(j.ranks.max(1)))
+            .sum();
+        let metrics = health::probe_host(&self.root);
+        let thresholds = health::HealthThresholds::from_env();
+        health::evaluate_health(
+            metrics,
+            &thresholds,
+            running_jobs,
+            allocated_cores,
+            requested_cores,
+            estimated_job_min_ram_mib,
+        )
+    }
+
     /// Scan workspace for structure files, UPF files, jobs, and compute budget.
     pub fn inspect(&self) -> Value {
         let mut structures = Vec::new();
@@ -648,6 +738,7 @@ impl Workspace {
             .map(|j| self.job_live_summary(j))
             .collect();
         let (cpu_total, cpu_allocated, cpu_available) = self.cpu_budget_status();
+        let host_health = self.host_health(0, None);
 
         json!({
             "workspace": self.root.display().to_string(),
@@ -655,6 +746,7 @@ impl Workspace {
             "workspace_upfs": upfs,
             "pseudo_dir": pseudo_dir,
             "pseudo_dir_upfs": pseudo_dir_upfs,
+            "host_health": host_health,
             "cpu_budget": {
                 "total_cores": cpu_total,
                 "allocated_cores": cpu_allocated,
@@ -678,7 +770,7 @@ impl Workspace {
             .join(PLANS_DIR)
             .join(format!("{}.json", plan.plan_id));
         let bytes = serde_json::to_vec_pretty(plan).map_err(|e| e.to_string())?;
-        fs::write(&path, bytes).map_err(|e| format!("write plan {}: {e}", path.display()))
+        atomic_write(&path, &bytes)
     }
 
     pub fn load_plan(&self, plan_id: &str) -> Result<PlanRecord, String> {
@@ -714,12 +806,12 @@ impl Workspace {
 
         // Verify referenced parent and dependencies exist
         if let Some(pid) = &parent_job_id
-            && self.find_job(pid).is_none()
+            && self.try_find_job(pid)?.is_none()
         {
             return Err(format!("parent_job_id {pid:?} not found in workspace"));
         }
         for dep in &depends_on {
-            if self.find_job(dep).is_none() {
+            if self.try_find_job(dep)?.is_none() {
                 return Err(format!("depends_on job {dep:?} not found in workspace"));
             }
         }
@@ -811,6 +903,16 @@ impl Workspace {
             ))
         });
 
+        let estimated_min_ram_mib = parsed.as_ref().and_then(health::estimate_job_min_ram_mib);
+        let host_health = self.host_health(
+            if depends_on.is_empty() {
+                requested_cores
+            } else {
+                0
+            },
+            estimated_min_ram_mib,
+        );
+
         let plan = PlanRecord {
             schema: "baandi-plan-1".into(),
             plan_id: plan_id.clone(),
@@ -831,6 +933,7 @@ impl Workspace {
                 valid,
                 warning_count,
                 error_count,
+                estimated_min_ram_mib,
             },
         };
         self.save_plan(&plan)?;
@@ -846,27 +949,36 @@ impl Workspace {
             "resources": {
                 "threads": threads,
                 "ranks": ranks.max(1),
+                "estimated_min_ram_mib": estimated_min_ram_mib,
                 "workspace_total_cores": total_cores,
                 "workspace_allocated_cores": allocated_cores,
                 "workspace_available_cores": available_cores,
                 "budget_warning": budget_warning,
             },
+            "host_health": host_health,
             "lineage": {
                 "parent_job_id": parent_job_id,
                 "depends_on": depends_on,
             },
             "validation": validation,
-            "next_step": if valid {
-                "Present this Plan Card to the user; once confirmed, call start_job(plan_id)."
-            } else {
+            "next_step": if !valid {
                 "Input failed preflight validation. Fix the reported errors and call plan_job again."
+            } else if !host_health.can_launch {
+                "Host health check reports OVERLOADED (insufficient RAM/disk or extreme load). Free host resources or queue via depends_on before calling start_job."
+            } else {
+                "Present this Plan Card to the user; once confirmed, call start_job(plan_id)."
             }
         });
         Ok((plan, card, preview_png))
     }
 
-    /// Consume a validated `JobPlan`, materialize `runs/NNN-<slug>/`, and spawn a detached worker.
-    pub fn start_job_from_plan(&self, plan_id: &str) -> Result<Value, String> {
+    /// Consume a validated `JobPlan`, check host health, materialize `runs/NNN-<slug>/`,
+    /// and spawn a detached worker using atomic metadata publication.
+    pub fn start_job_from_plan(
+        &self,
+        plan_id: &str,
+        force_overloaded: bool,
+    ) -> Result<Value, String> {
         let mut plan = self.load_plan(plan_id)?;
         if plan.consumed {
             return Err(format!("plan {plan_id:?} has already been executed"));
@@ -884,6 +996,7 @@ impl Workspace {
             tags,
             note,
             valid,
+            estimated_min_ram_mib,
             ..
         } = plan.payload.clone()
         else {
@@ -892,6 +1005,21 @@ impl Workspace {
         if !valid {
             return Err(format!(
                 "plan {plan_id:?} failed preflight validation and cannot be started"
+            ));
+        }
+
+        // Server readiness guard: refuse launch if host is critically low on RAM/disk or severely overloaded.
+        let req_cores = if depends_on.is_empty() {
+            threads.saturating_mul(ranks.max(1))
+        } else {
+            0
+        };
+        let host_health = self.host_health(req_cores, estimated_min_ram_mib);
+        if !host_health.can_launch && !force_overloaded {
+            return Err(format!(
+                "refusing to start job on overloaded host (status={}): {}; resolve resource pressure, queue via depends_on, or pass force=true only with explicit user confirmation",
+                host_health.status,
+                host_health.blockers.join(" | ")
             ));
         }
 
@@ -912,8 +1040,7 @@ impl Workspace {
         let normalized_toml = normalize_input_for_run_dir(&input_toml, &self.root, &run_dir_abs)?;
         let input_rel = format!("{run_dir_rel}/input.toml");
         let output_rel = format!("{run_dir_rel}/results");
-        fs::write(run_dir_abs.join("input.toml"), &normalized_toml)
-            .map_err(|e| format!("write input.toml: {e}"))?;
+        atomic_write(&run_dir_abs.join("input.toml"), normalized_toml.as_bytes())?;
 
         let mut record = JobRecord {
             id: job_id.clone(),
@@ -934,15 +1061,11 @@ impl Workspace {
             worker_pid: None,
         };
 
-        // Write per-run metadata file for portability.
-        fs::write(
-            run_dir_abs.join("run.json"),
-            serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("write run.json: {e}"))?;
+        // Atomically write per-run metadata and jobs.json BEFORE spawning so workers never read partial JSON.
+        let run_json_bytes = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
+        atomic_write(&run_dir_abs.join("run.json"), &run_json_bytes)?;
 
-        // Register job record BEFORE spawning so the detached worker never races jobs.json.
-        let mut jobs = self.load_managed_jobs();
+        let mut jobs = self.try_load_managed_jobs()?;
         jobs.push(record.clone());
         self.save_managed_jobs(&jobs)?;
 
@@ -970,27 +1093,31 @@ impl Workspace {
         let pid = child.id();
         record.worker_pid = Some(pid);
 
-        // Write initial worker state atomically so immediate polls see running/queued before lock appears.
+        // Write initial worker state atomically ONLY if the worker hasn't already written its own state.
         let init_status = if depends_on.is_empty() {
             "running"
         } else {
             "queued"
         };
-        let ws = WorkerState {
-            status: init_status.into(),
-            pid,
-            updated_unix: unix_now(),
-            detail: if depends_on.is_empty() {
-                None
-            } else {
-                Some(format!(
-                    "waiting for dependencies: {}",
-                    depends_on.join(", ")
-                ))
-            },
-        };
-        write_worker_state(&run_dir_abs, &ws);
+        if !run_dir_abs.join(WORKER_STATE_FILE).exists() {
+            let ws = WorkerState {
+                status: init_status.into(),
+                pid,
+                solver_pid: None,
+                updated_unix: unix_now(),
+                detail: if depends_on.is_empty() {
+                    None
+                } else {
+                    Some(format!(
+                        "waiting for dependencies: {}",
+                        depends_on.join(", ")
+                    ))
+                },
+            };
+            write_worker_state(&run_dir_abs, &ws);
+        }
 
+        // Atomically update worker_pid in jobs.json (rename never truncates visible file for concurrent readers).
         if let Some(slot) = jobs.iter_mut().find(|j| j.id == job_id) {
             slot.worker_pid = Some(pid);
         }
@@ -1010,6 +1137,7 @@ impl Workspace {
             "output_dir": output_rel,
             "depends_on": depends_on,
             "detached": true,
+            "host_health": host_health,
             "note": "Calculation is running in a detached background worker. You can keep chatting, inspect plots via get_job_status, or launch additional jobs."
         }))
     }
@@ -1074,17 +1202,138 @@ impl Workspace {
         Ok(())
     }
 
-    /// Cancel a queued job waiting on dependencies, persist `cancelled` with an audit entry,
-    /// and confirm the waiting worker process exits so its worker slot is released.
+    /// Cancel a queued job safely across the `queued -> running` handoff boundary.
+    ///
+    /// Guarantees:
+    /// 1. Enqueues `Cancel` to `steer.jsonl` FIRST without recording `applied` prematurely.
+    /// 2. Lets `_hi-worker` consume `Cancel` in its 50ms poll loop (or before spawning the solver).
+    /// 3. If the worker already handed off to a running solver (`solver_pid` or `baandi.lock` live),
+    ///    never kills only the wrapper (which would orphan the solver) and never records `applied`
+    ///    before actual cancellation succeeds: the running steerable solver consumes `Cancel` from
+    ///    `steer.jsonl` at the next safe point and writes its own `applied` audit.
+    /// 4. Only writes direct `applied` audit + `cancelled` state when BOTH the worker and any solver
+    ///    process are confirmed exited and no scientific `results.json` was produced.
     pub fn cancel_queued_job(&self, job: &JobRecord, reason: &str) -> Result<Value, String> {
         let run_dir = self.resolve_path(&job.run_dir);
         let out_dir = self.resolve_path(&job.output_dir);
-        let worker_state: Option<WorkerState> = fs::read(run_dir.join(WORKER_STATE_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
-        let pid = worker_state.as_ref().map(|w| w.pid).or(job.worker_pid);
 
-        // Terminate the waiting worker first so it cannot overwrite state or launch SCF.
+        let read_ws = || -> Option<WorkerState> {
+            fs::read(run_dir.join(WORKER_STATE_FILE))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+        };
+        let solver_is_live = |ws: &Option<WorkerState>| -> bool {
+            let lock_alive = progress::read_lock(&out_dir)
+                .is_some_and(|l| matches!(progress::liveness(&l), progress::Liveness::Alive));
+            let spid_alive = ws
+                .as_ref()
+                .and_then(|w| w.solver_pid)
+                .is_some_and(progress::pid_alive);
+            lock_alive || spid_alive
+        };
+
+        // Step 1: Enqueue `Cancel` into steer.jsonl FIRST so both queued-loop and handoff-to-solver see it.
+        let cmd_id = format!(
+            "ctrl-{}-{}",
+            job.id,
+            (unix_now() * 1000.0) as u64 % 1_000_000
+        );
+        let cmd = steer::new_command(
+            cmd_id.clone(),
+            None,
+            "baandi-hi-user",
+            reason,
+            steer::SteerAction::Cancel,
+        );
+        let steer_path = steer::enqueue(&out_dir, &cmd)?;
+
+        // Step 2: Give `_hi-worker` up to 800ms to consume `Cancel` cleanly in its queued loop
+        // or detect a `queued -> running` handoff to the solver.
+        let grace_deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+        while std::time::Instant::now() < grace_deadline {
+            let ws = read_ws();
+            if solver_is_live(&ws) {
+                let fresh = self.job_live_summary(job);
+                if fresh.status == "cancelled" {
+                    return Ok(json!({
+                        "job_id": job.id,
+                        "command_id": cmd_id,
+                        "action": "cancel",
+                        "reason": reason,
+                        "status": "cancelled",
+                        "worker_exited": true,
+                        "note": "Solver cancelled cleanly at safe point."
+                    }));
+                }
+                self.check_steerable(job, &fresh)?;
+                return Ok(json!({
+                    "job_id": job.id,
+                    "command_id": cmd_id,
+                    "action": "cancel",
+                    "reason": reason,
+                    "queued_to": steer_path.display().to_string(),
+                    "status": "cancel_queued_for_safe_point",
+                    "note": "Job transitioned from queued to running during cancellation; Cancel was queued in steer.jsonl for safe-point termination by the solver."
+                }));
+            }
+            if let Some(w) = &ws
+                && w.status == "cancelled"
+                && !progress::pid_alive(w.pid)
+            {
+                return Ok(json!({
+                    "job_id": job.id,
+                    "command_id": cmd_id,
+                    "action": "cancel",
+                    "reason": reason,
+                    "status": "cancelled",
+                    "worker_exited": true,
+                    "note": "Queued job cancelled cleanly by worker, audit recorded, and worker slot released."
+                }));
+            }
+            if let Some(w) = &ws
+                && !matches!(w.status.as_str(), "queued" | "running")
+                && !progress::pid_alive(w.pid)
+            {
+                return Err(format!(
+                    "job {:?} reached terminal state {:?} before cancellation could be applied",
+                    job.id, w.status
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+
+        // Step 3: Verify solver is NOT live and worker is NOT in `running` handoff before SIGTERM.
+        let ws_now = read_ws();
+        if solver_is_live(&ws_now)
+            || ws_now
+                .as_ref()
+                .is_some_and(|w| w.status == "running" && progress::pid_alive(w.pid))
+        {
+            let fresh = self.job_live_summary(job);
+            if fresh.status == "cancelled" {
+                return Ok(json!({
+                    "job_id": job.id,
+                    "command_id": cmd_id,
+                    "action": "cancel",
+                    "reason": reason,
+                    "status": "cancelled",
+                    "worker_exited": true,
+                    "note": "Job cancelled cleanly at safe point."
+                }));
+            }
+            self.check_steerable(job, &fresh)?;
+            return Ok(json!({
+                "job_id": job.id,
+                "command_id": cmd_id,
+                "action": "cancel",
+                "reason": reason,
+                "queued_to": steer_path.display().to_string(),
+                "status": "cancel_queued_for_safe_point",
+                "note": "Job transitioned from queued to running; Cancel queued for safe-point termination by the solver."
+            }));
+        }
+
+        let pid = ws_now.as_ref().map(|w| w.pid).or(job.worker_pid);
         if let Some(p) = pid
             && progress::pid_alive(p)
         {
@@ -1106,18 +1355,39 @@ impl Workspace {
             }
         }
 
-        let cmd_id = format!(
-            "ctrl-{}-{}",
-            job.id,
-            (unix_now() * 1000.0) as u64 % 1_000_000
-        );
-        let cmd = steer::new_command(
-            cmd_id.clone(),
-            None,
-            "baandi-hi-user",
-            reason,
-            steer::SteerAction::Cancel,
-        );
+        // Step 4: Re-verify after worker exit that no late-spawned solver is still running and no results.json appeared!
+        let ws_after = read_ws();
+        if solver_is_live(&ws_after) {
+            // A solver slipped out right at the boundary; steer.jsonl already holds Cancel.
+            // Wait for the solver to finish cancelling before reporting.
+            let fresh = self.job_live_summary(job);
+            self.check_steerable(job, &fresh)?;
+            return Ok(json!({
+                "job_id": job.id,
+                "command_id": cmd_id,
+                "action": "cancel",
+                "reason": reason,
+                "queued_to": steer_path.display().to_string(),
+                "status": "cancel_queued_for_safe_point",
+                "note": "Solver spawned at handoff boundary; Cancel is queued in steer.jsonl for safe-point exit."
+            }));
+        }
+        if out_dir.join("results.json").is_file() {
+            return Err(format!(
+                "job {:?} completed and wrote results.json before cancellation could take effect",
+                job.id
+            ));
+        }
+
+        let worker_exited = pid.is_none_or(|p| !progress::pid_alive(p));
+        if !worker_exited {
+            return Err(format!(
+                "failed to confirm worker exit for job {:?}; cancellation not marked applied",
+                job.id
+            ));
+        }
+
+        // Both worker and solver are confirmed exited without results.json -> record durable audit & cancelled state.
         let already_audited = steer::read_audit(&out_dir).iter().any(|e| {
             e["outcome"].as_str() == Some("applied")
                 && e["action"]["kind"].as_str() == Some("cancel")
@@ -1134,19 +1404,19 @@ impl Workspace {
         let cancelled_state = WorkerState {
             status: "cancelled".into(),
             pid: pid.unwrap_or(0),
+            solver_pid: None,
             updated_unix: unix_now(),
             detail: Some(format!("cancelled while queued: {reason}")),
         };
         write_worker_state(&run_dir, &cancelled_state);
 
-        let worker_exited = pid.is_none_or(|p| !progress::pid_alive(p));
         Ok(json!({
             "job_id": job.id,
             "command_id": cmd_id,
             "action": "cancel",
             "reason": reason,
             "status": "cancelled",
-            "worker_exited": worker_exited,
+            "worker_exited": true,
             "note": "Queued job cancelled, audit recorded, and worker slot released."
         }))
     }
@@ -1160,7 +1430,7 @@ impl Workspace {
     ) -> Result<(PlanRecord, Value), String> {
         action.validate_static()?;
         let job = self
-            .find_job(job_id)
+            .try_find_job(job_id)?
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = self.job_live_summary(&job);
         self.check_steerable(&job, &summary)?;
@@ -1215,7 +1485,7 @@ impl Workspace {
             return Err(format!("plan {plan_id:?} is not a policy change plan"));
         };
         let job = self
-            .find_job(&job_id)
+            .try_find_job(&job_id)?
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = self.job_live_summary(&job);
         self.check_steerable(&job, &summary)?;
@@ -1557,5 +1827,28 @@ mod tests {
     fn slugify_produces_clean_directory_names() {
         assert_eq!(slugify("Pt(111) + CO / Water"), "pt-111-co-water");
         assert_eq!(slugify("!!!"), "job");
+    }
+
+    #[test]
+    fn try_load_managed_jobs_distinguishes_missing_from_corrupt_json() {
+        let root = std::env::temp_dir().join(format!("baandi-ws-decode-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(BAANDI_DIR)).unwrap();
+        let ws = Workspace::open(&root);
+
+        // Missing jobs.json -> Ok(empty)
+        assert!(ws.try_load_managed_jobs().unwrap().is_empty());
+
+        // Truncated/corrupt jobs.json -> explicit Err (never silently Ok(empty) / "job not found")
+        fs::write(root.join(BAANDI_DIR).join(JOBS_FILE), b"[{truncated").unwrap();
+        let err = ws.try_load_managed_jobs().unwrap_err();
+        assert!(err.contains("decode"), "expected decode error, got: {err}");
+        let find_err = ws.try_find_job("j001").unwrap_err();
+        assert!(
+            find_err.contains("decode"),
+            "expected decode error, got: {find_err}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

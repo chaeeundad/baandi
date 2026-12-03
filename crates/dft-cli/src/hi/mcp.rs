@@ -29,10 +29,10 @@ const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const SERVER_INSTRUCTIONS: &str = "\
 BAANDI conversational DFT workbench (baandi hi).
 Workflow rules:
-1. Call inspect_workspace first to see existing structures, UPFs, running/completed/legacy jobs, active session info, and CPU budget.
+1. Call inspect_workspace (or check_host_health) first to see host readiness (RAM, load average, disk), existing structures, UPFs, running/completed/legacy jobs, active session info, and CPU budget. If host_health.status is 'overloaded', warn the user and do not bypass without explicit confirmation.
 2. Multiple sessions may run on the same server under the current OS user. Use list_sessions and select_session to view or switch sessions. When the user types `/rename <new-name>` (or asks to rename the session), immediately call rename_session(name=...).
 3. Never invent TOML keys or physical assumptions: consult get_schema and list_recipes/get_recipe, and ask the user for physically consequential choices (spin state, smearing, solvation, pseudopotentials).
-4. Always use 2-phase confirmation: call plan_job (or fork_job) first, show the Plan Card + structure preview + preflight status to the user, and call start_job(plan_id) only after user confirmation.
+4. Always use 2-phase confirmation: call plan_job (or fork_job) first, show the Plan Card + host health + structure preview + preflight status to the user, and call start_job(plan_id) only after user confirmation.
 5. Calculations run in detached background workers. Use get_job_status(include_plot=true) and diagnose_job to inspect live progress and render SCF/relaxation plots directly in chat.
 6. For mid-flight strategy adjustments on running jobs, call plan_policy_change first, confirm with the user, then call apply_policy_change(plan_id). For model/structure changes, use fork_job.";
 
@@ -233,6 +233,17 @@ impl McpServer {
 
         let ws = self.resolve_workspace(args)?;
         match name {
+            "check_host_health" => {
+                let requested_cores = args
+                    .get("requested_cores")
+                    .and_then(Value::as_u64)
+                    .and_then(|v| usize::try_from(v).ok())
+                    .unwrap_or(0);
+                let report = ws.host_health(requested_cores, None);
+                Ok(ToolOutput::text(
+                    serde_json::to_value(report).map_err(|e| e.to_string())?,
+                ))
+            }
             "inspect_workspace" => {
                 let mut report = ws.inspect();
                 report["os_user"] = json!({
@@ -245,7 +256,7 @@ impl McpServer {
             }
             "list_jobs" => {
                 let jobs: Vec<_> = ws
-                    .all_jobs()
+                    .try_all_jobs()?
                     .iter()
                     .map(|j| ws.job_live_summary(j))
                     .collect();
@@ -278,7 +289,8 @@ impl McpServer {
             "start_job" => {
                 session::verify_workspace_owner(&ws.root)?;
                 let plan_id = req_str(args, "plan_id")?;
-                Ok(ToolOutput::text(ws.start_job_from_plan(plan_id)?))
+                let force = args.get("force").and_then(Value::as_bool).unwrap_or(false);
+                Ok(ToolOutput::text(ws.start_job_from_plan(plan_id, force)?))
             }
             "fork_job" => {
                 session::verify_workspace_owner(&ws.root)?;
@@ -288,7 +300,7 @@ impl McpServer {
             "diagnose_job" => {
                 let job_id = req_str(args, "job_id")?;
                 let job = ws
-                    .find_job(job_id)
+                    .try_find_job(job_id)?
                     .ok_or_else(|| format!("job {job_id:?} not found"))?;
                 Ok(ToolOutput::text(ws.diagnose_job(&job)))
             }
@@ -323,7 +335,7 @@ impl McpServer {
             .and_then(Value::as_bool)
             .unwrap_or(true);
 
-        let all = ws.all_jobs();
+        let all = ws.try_all_jobs()?;
         let selected: Vec<_> = match filter_ids {
             Some(ids) if !ids.is_empty() => {
                 all.into_iter().filter(|j| ids.contains(&j.id)).collect()
@@ -580,7 +592,7 @@ impl McpServer {
     fn tool_fork_job(&self, ws: &Workspace, args: &Value) -> Result<ToolOutput, String> {
         let source_job_id = req_str(args, "source_job_id")?;
         let parent = ws
-            .find_job(source_job_id)
+            .try_find_job(source_job_id)?
             .ok_or_else(|| format!("source_job_id {source_job_id:?} not found"))?;
         let override_toml = args.get("override_toml").and_then(Value::as_str);
         let new_task = args.get("new_task").and_then(Value::as_str);
@@ -614,7 +626,7 @@ impl McpServer {
             .and_then(Value::as_bool)
             .unwrap_or(true);
         let job = ws
-            .find_job(job_id)
+            .try_find_job(job_id)?
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = ws.job_live_summary(&job);
         let out_dir = ws.resolve_path(&job.output_dir);
@@ -692,7 +704,7 @@ impl McpServer {
             .and_then(Value::as_bool)
             .unwrap_or(true);
         let job = ws
-            .find_job(job_id)
+            .try_find_job(job_id)?
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = ws.job_live_summary(&job);
         let out_dir = ws.resolve_path(&job.output_dir);
@@ -861,7 +873,7 @@ impl McpServer {
             .and_then(Value::as_str)
             .unwrap_or("requested via baandi mcp");
         let job = ws
-            .find_job(job_id)
+            .try_find_job(job_id)?
             .ok_or_else(|| format!("job {job_id:?} not found"))?;
         let summary = ws.job_live_summary(&job);
         let action = match action_str {
@@ -1387,6 +1399,19 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "check_host_health",
+            "description": "Check whether this host/server is currently healthy enough to launch a DFT calculation (CPU cores, load average, available RAM, swap usage, workspace free disk space, and active BAANDI jobs).",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "requested_cores": { "type": "integer", "minimum": 0, "description": "Optional core count planned for the next job." },
+                    "session": { "type": "string" },
+                    "workspace": { "type": "string" }
+                }
+            }
+        },
+        {
             "name": "inspect_workspace",
             "description": "Scan the active BAANDI workspace for structure files (POSCAR/CIF/XYZ), UPF pseudopotentials, managed and pre-existing legacy runs, and CPU budget.",
             "annotations": ro,
@@ -1514,13 +1539,14 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "start_job",
-            "description": "Phase 2: consume a validated plan_id, materialize runs/NNN-name/input.toml, and spawn a detached non-blocking background worker.",
+            "description": "Phase 2: consume a validated plan_id, check host health, materialize runs/NNN-name/input.toml, and spawn a detached non-blocking background worker.",
             "annotations": rw,
             "inputSchema": {
                 "type": "object",
                 "required": ["plan_id"],
                 "properties": {
                     "plan_id": { "type": "string" },
+                    "force": { "type": "boolean", "default": false, "description": "Override an 'overloaded' host health block only with explicit user confirmation." },
                     "workspace": { "type": "string" }
                 }
             }
@@ -1659,7 +1685,7 @@ mod tests {
             .handle_frame(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#)
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 21);
+        assert_eq!(tools.len(), 22);
 
         let prompts = srv
             .handle_frame(r#"{"jsonrpc":"2.0","id":20,"method":"prompts/list","params":{}}"#)

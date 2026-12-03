@@ -628,16 +628,17 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
     session::verify_workspace_owner(workspace_root)?;
     let ws = Workspace::open(workspace_root);
     let job = ws
-        .find_job(job_id)
+        .try_find_job(job_id)?
         .ok_or_else(|| format!("worker: job {job_id:?} not found in {}", ws.root.display()))?;
     let run_dir = ws.resolve_path(&job.run_dir);
     let out_dir = ws.resolve_path(&job.output_dir);
     let pid = std::process::id();
 
-    let write_state = |status: &str, detail: Option<String>| {
+    let write_state = |status: &str, solver_pid: Option<u32>, detail: Option<String>| {
         let st = WorkerState {
             status: status.into(),
             pid,
+            solver_pid,
             updated_unix: unix_now(),
             detail,
         };
@@ -645,36 +646,49 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
     };
 
     let steer_file = out_dir.join(steer::STEER_FILE);
+    let mut steer_rx =
+        steer::SteerReceiver::new(steer_file.clone(), out_dir.join(steer::AUDIT_FILE));
+    let mut check_queued_cancel = || -> Option<u8> {
+        for cmd in steer_rx.poll_commands() {
+            if matches!(cmd.action, steer::SteerAction::Cancel) {
+                let _ = steer::write_direct_audit(
+                    &out_dir,
+                    &cmd,
+                    "applied",
+                    Some("cancelled while queued waiting on dependencies".into()),
+                );
+                write_state(
+                    "cancelled",
+                    None,
+                    Some(format!("cancelled while queued: {}", cmd.reason)),
+                );
+                return Some(crate::progress::EXIT_CANCELLED);
+            }
+        }
+        None
+    };
+
     // Wait on declared DAG dependencies.
     if !job.depends_on.is_empty() {
         write_state(
             "queued",
+            None,
             Some(format!("waiting for {}", job.depends_on.join(", "))),
         );
-        let mut steer_rx =
-            steer::SteerReceiver::new(steer_file.clone(), out_dir.join(steer::AUDIT_FILE));
         loop {
             // Check if this queued job itself was cancelled via steer.jsonl.
-            for cmd in steer_rx.poll_commands() {
-                if matches!(cmd.action, steer::SteerAction::Cancel) {
-                    let _ = steer::write_direct_audit(
-                        &out_dir,
-                        &cmd,
-                        "applied",
-                        Some("cancelled while queued waiting on dependencies".into()),
-                    );
-                    write_state(
-                        "cancelled",
-                        Some(format!("cancelled while queued: {}", cmd.reason)),
-                    );
-                    return Ok(crate::progress::EXIT_CANCELLED);
-                }
+            if let Some(code) = check_queued_cancel() {
+                return Ok(code);
             }
 
             let mut all_done = true;
             for dep_id in &job.depends_on {
-                let Some(dep) = ws.find_job(dep_id) else {
-                    write_state("blocked", Some(format!("dependency {dep_id} disappeared")));
+                let Some(dep) = ws.try_find_job(dep_id)? else {
+                    write_state(
+                        "blocked",
+                        None,
+                        Some(format!("dependency {dep_id} disappeared")),
+                    );
                     return Ok(1);
                 };
                 let summary = ws.job_live_summary(&dep);
@@ -686,6 +700,7 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
                     other => {
                         write_state(
                             "blocked",
+                            None,
                             Some(format!("dependency {dep_id} ended with status {other}")),
                         );
                         return Ok(1);
@@ -695,21 +710,33 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
             if all_done {
                 break;
             }
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
-    write_state("running", None);
+    // Final queued-cancel check right before transitioning to running and spawning the solver.
+    if let Some(code) = check_queued_cancel() {
+        return Ok(code);
+    }
+
+    write_state("running", None, Some("launching solver".into()));
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
 
-    let status = Command::new(&exe)
+    let mut child = Command::new(&exe)
         .arg("-i")
         .arg(run_dir.join("input.toml"))
         .current_dir(&run_dir)
         .env(steer::STEER_ENV, &steer_file)
         .stdin(Stdio::null())
-        .status()
+        .spawn()
         .map_err(|e| format!("spawn baandi calculation: {e}"))?;
+
+    // Immediately persist the real solver child PID so cancellation and liveness checks see it.
+    write_state("running", Some(child.id()), None);
+
+    let status = child
+        .wait()
+        .map_err(|e| format!("wait baandi calculation: {e}"))?;
 
     let code = status.code().unwrap_or(1) as u8;
     let prog_status = fs::read_to_string(out_dir.join(crate::progress::FILE))
@@ -729,7 +756,7 @@ pub fn run_detached_worker(workspace_root: &Path, job_id: &str) -> Result<u8, St
         } else {
             ("failed", None)
         };
-    write_state(final_status, final_detail);
+    write_state(final_status, None, final_detail);
 
     maybe_notify_user(job_id, &job.name, final_status);
     Ok(code)

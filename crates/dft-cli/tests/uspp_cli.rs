@@ -568,6 +568,7 @@ fn negative_density_environment_layer_is_checked_by_the_cli() {
     );
     assert!(!d.join("lda").join("results.json").exists());
     std::fs::remove_dir_all(d).unwrap();
+}
 
 #[test]
 fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() {

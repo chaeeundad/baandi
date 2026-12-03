@@ -3625,11 +3625,18 @@ fn reference_electronic_run(
         .output
         .as_ref()
         .and_then(|o| o.volumetric.as_ref())
-        .is_some()
+        .is_some_and(|v| {
+            v.quantities.iter().any(|q| {
+                !matches!(
+                    q.as_str(),
+                    "density" | "hartree" | "electrostatic_potential"
+                )
+            })
+        })
     {
         return Err(error(
             1,
-            "reference spin/FD writes total/channel density cubes; optional orbital/potential volumetric outputs are unavailable",
+            "reference spin/FD supports density, hartree, and electrostatic_potential volumetric outputs; orbital-resolved quantities (elf, partial_charge, local_potential) are unavailable",
         ));
     }
     let profile = reference_profile(config)?;
@@ -3711,6 +3718,9 @@ fn reference_electronic_run(
         "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"units":"electrons/Bohr^3",
         "ordering":"C_z_fastest","dtype":"f64","endianness":"little","sha256":sha256(&bytes)}),
     )?;
+    let cached_phi =
+        volumetric_out::write_density_only_outputs(config, prepared, potentials, &total, out)
+            .map_err(|e| error(5, e))?;
     let mut qm_file_io_s = vol_io_start.elapsed().as_secs_f64();
     launch::elapsed("volumetric_write", volumetric_clock);
     let calls = |calls: &[(usize, usize, dft_engine::refscf::record::SolveRecord)]| -> Vec<Value> {
@@ -3993,9 +4003,13 @@ fn reference_electronic_run(
     qm_file_io_s += res_io_start.elapsed().as_secs_f64();
     if ces_mem.is_some_and(|c| c.capture_qm_grids) {
         let dims = [total.shape()[0], total.shape()[1], total.shape()[2]];
-        let phi_arr =
-            volumetric_out::compute_electrostatic_potential(config, prepared, potentials, &total)
-                .map_err(|e| error(5, e))?;
+        let phi_arr = match cached_phi {
+            Some(phi) => phi,
+            None => volumetric_out::compute_electrostatic_potential(
+                config, prepared, potentials, &total,
+            )
+            .map_err(|e| error(5, e))?,
+        };
         let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
             "phi_qm",
             dft_physics::ces::CesGridUnit::HartreePerE,

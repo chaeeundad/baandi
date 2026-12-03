@@ -263,6 +263,8 @@ pub(super) fn execute(
         &out.join("density.json"),
         &json!({"fft_grid":prepared.grid.dims(),"lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"units":"electrons/Bohr^3","ordering":"C_z_fastest","dtype":"f64","endianness":"little","sha256":sha256(&bytes)}),
     )?;
+    volumetric_out::write_density_only_outputs(config, prepared, potentials, &total, out)
+        .map_err(|e| error(5, e))?;
     let physical_spin = json!({"mode":spin["mode"],"axis_cartesian":spin["axis_cartesian"],"constraint":spin["constraint"],"channel_capacity_electrons":spin["channel_capacity_electrons"]});
     let policy_record = json!({"policy":"fermi_dirac","version":1,"theta_ha":theta,"target":target,"spin":physical_spin,"weights":points.iter().map(|p|p.weight).collect::<Vec<_>>(),"bands":cap,"number_relative_tolerance":1e-13,"max_root_iterations":256});
     let policy_digest = super::spin_run::digest(&policy_record);

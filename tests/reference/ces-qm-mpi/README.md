@@ -2,6 +2,9 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
+Historical foundation report. The subsequent opt-in collective QM implementation
+and its validation are documented in [collective/README.md](collective/README.md).
+
 Issue [#167](https://github.com/chaeeundad/baandi/issues/167). Numerical source
 `c64f3d76d53649a87afe2b85b047b90a258c8dcb`, main baseline
 `a15b733d1a4450e7e002818ae64a9ea7a0c80a4a`. This increment preserves the

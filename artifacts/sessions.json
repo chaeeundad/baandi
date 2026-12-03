@@ -5512,7 +5512,7 @@
     "task_id": "CES-QM-MPI",
     "mode": "implementation",
     "role": "Codex implementer",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5521,8 +5521,8 @@
     "ticket": "tickets/CES-QM-MPI.md",
     "report": "tests/reference/ces-qm-mpi/collective/report.json",
     "started_at": "2026-12-03T10:21:27.713174+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Collective NC pure-PW adapter implemented. Final H200 Gamma/nonlocal-k2 np1/2/4 parity and negative gates pass; full regression pipeline running. Draft PR #170; no performance qualification."
+    "ended_at": "2026-12-03T11:32:18.850026+00:00",
+    "exit_code": 1,
+    "note": "Collective NC pure-PW increment complete. H200 full exit 1: 178 binaries, 1448 passed, 1 failed, 256 ignored. Gamma/nonlocal-k2 matched np1/2/4, same-rank repeats and ten negative launches pass. MPI mock 2 main-common failures retained. Draft PR #170; broader physics/performance remains unqualified."
   }
 ]

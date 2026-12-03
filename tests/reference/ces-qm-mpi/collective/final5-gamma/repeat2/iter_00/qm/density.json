@@ -1,0 +1,29 @@
+{
+  "dtype": "f64-le",
+  "lattice_columns_bohr": [
+    [
+      6.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      6.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      6.0
+    ]
+  ],
+  "order": "C_z_fastest",
+  "sha256": "ded98b993bb05f29c31a05ceb8f11b297fec8e462452147f269f111739f560f9",
+  "shape": [
+    12,
+    12,
+    12
+  ],
+  "units": "electrons/Bohr^3",
+  "volume_bohr3": 216.0
+}

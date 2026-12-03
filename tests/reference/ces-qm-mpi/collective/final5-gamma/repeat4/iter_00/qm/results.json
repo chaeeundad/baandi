@@ -1,0 +1,1578 @@
+{
+  "bands": 5,
+  "charge_e": 2.000000000000001,
+  "converged": true,
+  "driver": "reference",
+  "energies": {
+    "band_form": {
+      "ha": -1.5411161679347964,
+      "ry": -3.082232335869593
+    },
+    "band_sum": {
+      "ha": -0.6061333315004337,
+      "ry": -1.2122666630008674
+    },
+    "double_counting": {
+      "ha": -0.3501522608493608,
+      "ry": -0.7003045216987216
+    },
+    "ewald": {
+      "ha": -0.945765826493543,
+      "ry": -1.891531652987086
+    },
+    "functional_difference_bound": {
+      "ha": 0.000055564581271333325,
+      "ry": 0.00011112916254266665
+    },
+    "harris_foulkes": {
+      "ha": -1.5411161719462165,
+      "ry": -3.082232343892433
+    },
+    "hartree": {
+      "ha": 0.13184999912051712,
+      "ry": 0.26369999824103424
+    },
+    "kinetic": {
+      "ha": 0.3074560264598026,
+      "ry": 0.6149120529196052
+    },
+    "local": {
+      "ha": -0.5634370971108753,
+      "ry": -1.1268741942217506
+    },
+    "local_zero_mode": {
+      "ha": 0.05250532166418171,
+      "ry": 0.10501064332836342
+    },
+    "nonlocal": {
+      "ha": 0.0,
+      "ry": 0.0
+    },
+    "total": {
+      "ha": -1.5411161679347962,
+      "ry": -3.0822323358695924
+    },
+    "xc": {
+      "ha": -0.4712192699106976,
+      "ry": -0.9424385398213952
+    }
+  },
+  "grid_dims": [
+    12,
+    12,
+    12
+  ],
+  "input_sha256": "b7c21f3fbec1719f6c5ce0f05c197008bcfe380f7c1b18d4156f05543f4ac6ea",
+  "iterations": [
+    {
+      "a_condition_2": null,
+      "active_bands_sum": 10,
+      "beta": 0.7,
+      "calls": [
+        {
+          "active_bands_per_iteration": [
+            5,
+            5
+          ],
+          "active_bands_sum": 10,
+          "avg_iterations": 2.0,
+          "davidson_iterations": 2,
+          "dropped_corrections": 0,
+          "ethr_ha": 0.005,
+          "ethr_ry": 0.01,
+          "first_step_all_occupied": true,
+          "h_columns": 15,
+          "inner_clocks": null,
+          "reduced_problem_orders": [
+            5,
+            10,
+            10
+          ],
+          "repairs": 0,
+          "restarts": 1,
+          "ritz_changes_ha": [],
+          "unconverged_bands": 0
+        }
+      ],
+      "davidson_iterations": 2,
+      "descf_ha": 0.03410532061584643,
+      "descf_ry": 0.06821064123169286,
+      "dr2_ha": 0.20673836336438378,
+      "dr2_ry": 0.41347672672876756,
+      "energies_ha": {
+        "band": -0.770437941759649,
+        "double_counting": -0.5010176660931766,
+        "hartree": null,
+        "mixed_hartree": 0.10130179804854797,
+        "mixed_xc": -0.4534017992487001,
+        "total": null,
+        "xc": null
+      },
+      "estimator_s": 0.019590027,
+      "ethr_ha": 0.005,
+      "ethr_requested_ha": 0.005,
+      "ethr_requested_ry": 0.01,
+      "ethr_ry": 0.01,
+      "ethr_used_ry": 0.01,
+      "first_iteration_redo": false,
+      "gamma_l2": -0.0,
+      "gamma_max": 0.0,
+      "h_columns": 15,
+      "history_inserted_slot": null,
+      "history_occupancy": 0,
+      "iteration": 1,
+      "map_end_s": 0.019822359,
+      "map_start_s": 0.018790256,
+      "reduced_problem_orders": [
+        5,
+        10,
+        10
+      ],
+      "restarts": 1,
+      "stage": "fine",
+      "variational_energy_ha": -1.5331807827443213,
+      "variational_energy_ry": -3.0663615654886427,
+      "verification_cost": {
+        "actual_error_ha": null,
+        "gate_enabled": true,
+        "predicted_error_ha": null,
+        "reused_from": null,
+        "skipped": false
+      },
+      "verification_end_s": null,
+      "verification_start_s": null,
+      "wall_s": {
+        "density": 0.000030367,
+        "density_transform": 0.000019039,
+        "energy": 0.000031137,
+        "energy_correction": 0.000161271,
+        "map": 0.000771463,
+        "metric": 8.763e-6,
+        "mix": 0.000037894,
+        "potential": 0.000181818,
+        "solve": 0.00051709,
+        "verification": 0.0
+      }
+    },
+    {
+      "a_condition_2": 1.0,
+      "active_bands_sum": 5,
+      "beta": 0.7,
+      "calls": [
+        {
+          "active_bands_per_iteration": [
+            5
+          ],
+          "active_bands_sum": 5,
+          "avg_iterations": 1.0,
+          "davidson_iterations": 1,
+          "dropped_corrections": 0,
+          "ethr_ha": 0.005,
+          "ethr_ry": 0.01,
+          "first_step_all_occupied": false,
+          "h_columns": 5,
+          "inner_clocks": null,
+          "reduced_problem_orders": [
+            5,
+            10
+          ],
+          "repairs": 0,
+          "restarts": 0,
+          "ritz_changes_ha": [],
+          "unconverged_bands": 0
+        }
+      ],
+      "davidson_iterations": 1,
+      "descf_ha": 0.0035042381795240807,
+      "descf_ry": 0.0070084763590481615,
+      "dr2_ha": 0.003689061120526558,
+      "dr2_ry": 0.007378122241053116,
+      "energies_ha": {
+        "band": -0.6321116219242396,
+        "double_counting": -0.37224750871170353,
+        "hartree": null,
+        "mixed_hartree": 0.13416691658532545,
+        "mixed_xc": -0.47274453330565586,
+        "total": null,
+        "xc": null
+      },
+      "estimator_s": 0.020206649,
+      "ethr_ha": 0.005,
+      "ethr_requested_ha": 0.005,
+      "ethr_requested_ry": 0.01,
+      "ethr_ry": 0.01,
+      "ethr_used_ry": 0.01,
+      "first_iteration_redo": false,
+      "gamma_l2": 0.14947482888940283,
+      "gamma_max": 0.14947482888940283,
+      "h_columns": 5,
+      "history_inserted_slot": 0,
+      "history_occupancy": 1,
+      "iteration": 2,
+      "map_end_s": 0.020409955,
+      "map_start_s": 0.019829235,
+      "reduced_problem_orders": [
+        5,
+        10
+      ],
+      "restarts": 0,
+      "stage": "fine",
+      "variational_energy_ha": -1.5407033182468854,
+      "variational_energy_ry": -3.081406636493771,
+      "verification_cost": {
+        "actual_error_ha": null,
+        "gate_enabled": true,
+        "predicted_error_ha": null,
+        "reused_from": null,
+        "skipped": false
+      },
+      "verification_end_s": null,
+      "verification_start_s": null,
+      "wall_s": {
+        "density": 0.000020563,
+        "density_transform": 0.000019498,
+        "energy": 0.000025381,
+        "energy_correction": 0.000133349,
+        "map": 0.000345499,
+        "metric": 0.000012113,
+        "mix": 0.000043074,
+        "potential": 0.000023671,
+        "solve": 0.000274224,
+        "verification": 0.0
+      }
+    },
+    {
+      "a_condition_2": 2359.2309875117276,
+      "active_bands_sum": 5,
+      "beta": 0.7,
+      "calls": [
+        {
+          "active_bands_per_iteration": [
+            5
+          ],
+          "active_bands_sum": 5,
+          "avg_iterations": 1.0,
+          "davidson_iterations": 1,
+          "dropped_corrections": 0,
+          "ethr_ha": 0.0001844530560263279,
+          "ethr_ry": 0.0003689061120526558,
+          "first_step_all_occupied": false,
+          "h_columns": 5,
+          "inner_clocks": null,
+          "reduced_problem_orders": [
+            5,
+            10
+          ],
+          "repairs": 0,
+          "restarts": 0,
+          "ritz_changes_ha": [],
+          "unconverged_bands": 0
+        }
+      ],
+      "davidson_iterations": 1,
+      "descf_ha": 0.0004949750921577367,
+      "descf_ry": 0.0009899501843154733,
+      "dr2_ha": 0.000060506289164602846,
+      "dr2_ry": 0.00012101257832920569,
+      "energies_ha": {
+        "band": -0.6042454971327325,
+        "double_counting": -0.34877441418783617,
+        "hartree": null,
+        "mixed_hartree": 0.129287409442508,
+        "mixed_xc": -0.46965720681445283,
+        "total": null,
+        "xc": null
+      },
+      "estimator_s": 0.020793432,
+      "ethr_ha": 0.0001844530560263279,
+      "ethr_requested_ha": 0.0001844530560263279,
+      "ethr_requested_ry": 0.0003689061120526558,
+      "ethr_ry": 0.0003689061120526558,
+      "ethr_used_ry": 0.0003689061120526558,
+      "first_iteration_redo": false,
+      "gamma_l2": 0.6873396938382261,
+      "gamma_max": 0.6761348593273673,
+      "h_columns": 5,
+      "history_inserted_slot": 1,
+      "history_occupancy": 2,
+      "iteration": 3,
+      "map_end_s": 0.021028045,
+      "map_start_s": 0.020411409,
+      "reduced_problem_orders": [
+        5,
+        10
+      ],
+      "restarts": 0,
+      "stage": "fine",
+      "variational_energy_ha": -1.5411117317182266,
+      "variational_energy_ry": -3.082223463436453,
+      "verification_cost": {
+        "actual_error_ha": null,
+        "gate_enabled": true,
+        "predicted_error_ha": null,
+        "reused_from": null,
+        "skipped": false
+      },
+      "verification_end_s": null,
+      "verification_start_s": null,
+      "wall_s": {
+        "density": 0.000026296,
+        "density_transform": 0.000019509,
+        "energy": 0.000025488,
+        "energy_correction": 0.000171453,
+        "map": 0.00035529,
+        "metric": 6.943e-6,
+        "mix": 0.000035436,
+        "potential": 0.00003263,
+        "solve": 0.000269531,
+        "verification": 0.0
+      }
+    },
+    {
+      "a_condition_2": 514430.70420477225,
+      "active_bands_sum": 5,
+      "beta": 0.7,
+      "calls": [
+        {
+          "active_bands_per_iteration": [
+            5
+          ],
+          "active_bands_sum": 5,
+          "avg_iterations": 1.0,
+          "davidson_iterations": 1,
+          "dropped_corrections": 0,
+          "ethr_ha": 3.0253144582301425e-6,
+          "ethr_ry": 6.050628916460285e-6,
+          "first_step_all_occupied": false,
+          "h_columns": 5,
+          "inner_clocks": null,
+          "reduced_problem_orders": [
+            5,
+            10
+          ],
+          "repairs": 0,
+          "restarts": 0,
+          "ritz_changes_ha": [],
+          "unconverged_bands": 0
+        }
+      ],
+      "davidson_iterations": 1,
+      "descf_ha": 0.0003935857618274016,
+      "descf_ry": 0.0007871715236548033,
+      "dr2_ha": 0.00002509092813098421,
+      "dr2_ry": 0.00005018185626196842,
+      "energies_ha": {
+        "band": -0.6081644986624861,
+        "double_counting": -0.35181839774268625,
+        "hartree": null,
+        "mixed_hartree": 0.13178374239804122,
+        "mixed_xc": -0.47117916806047855,
+        "total": null,
+        "xc": null
+      },
+      "estimator_s": 0.021401151,
+      "ethr_ha": 3.0253144582301425e-6,
+      "ethr_requested_ha": 3.0253144582301425e-6,
+      "ethr_requested_ry": 6.050628916460285e-6,
+      "ethr_ry": 6.050628916460285e-6,
+      "ethr_used_ry": 6.050628916460285e-6,
+      "first_iteration_redo": false,
+      "gamma_l2": 0.21236135903957354,
+      "gamma_max": 0.2063605334397393,
+      "h_columns": 5,
+      "history_inserted_slot": 2,
+      "history_occupancy": 3,
+      "iteration": 4,
+      "map_end_s": 0.021686092,
+      "map_start_s": 0.021029151,
+      "reduced_problem_orders": [
+        5,
+        10
+      ],
+      "restarts": 0,
+      "stage": "fine",
+      "variational_energy_ha": -1.541113767313953,
+      "variational_energy_ry": -3.082227534627906,
+      "verification_cost": {
+        "actual_error_ha": null,
+        "gate_enabled": true,
+        "predicted_error_ha": null,
+        "reused_from": null,
+        "skipped": false
+      },
+      "verification_end_s": null,
+      "verification_start_s": null,
+      "wall_s": {
+        "density": 0.000020166,
+        "density_transform": 0.000032576,
+        "energy": 0.000025573,
+        "energy_correction": 0.000139764,
+        "map": 0.000334748,
+        "metric": 4.395e-6,
+        "mix": 0.000118521,
+        "potential": 0.000027866,
+        "solve": 0.000259962,
+        "verification": 0.0
+      }
+    },
+    {
+      "a_condition_2": null,
+      "active_bands_sum": 5,
+      "beta": 0.7,
+      "calls": [
+        {
+          "active_bands_per_iteration": [
+            5
+          ],
+          "active_bands_sum": 5,
+          "avg_iterations": 1.0,
+          "davidson_iterations": 1,
+          "dropped_corrections": 0,
+          "ethr_ha": 1.2545464065492107e-6,
+          "ethr_ry": 2.5090928130984213e-6,
+          "first_step_all_occupied": false,
+          "h_columns": 5,
+          "inner_clocks": null,
+          "reduced_problem_orders": [
+            5,
+            10
+          ],
+          "repairs": 0,
+          "restarts": 0,
+          "ritz_changes_ha": [],
+          "unconverged_bands": 0
+        }
+      ],
+      "davidson_iterations": 1,
+      "descf_ha": 0.0,
+      "descf_ry": 0.0,
+      "dr2_ha": 9.190916679051043e-9,
+      "dr2_ry": 1.8381833358102086e-8,
+      "energies_ha": {
+        "band": -0.6061333315004337,
+        "double_counting": -0.3501522608493608,
+        "hartree": 0.13184999912051712,
+        "mixed_hartree": 0.13184999912051712,
+        "mixed_xc": -0.4712192699106976,
+        "total": -1.5411161679347962,
+        "xc": -0.4712192699106976
+      },
+      "estimator_s": 0.022073312,
+      "ethr_ha": 1.2545464065492107e-6,
+      "ethr_requested_ha": 1.2545464065492107e-6,
+      "ethr_requested_ry": 2.5090928130984213e-6,
+      "ethr_ry": 2.5090928130984213e-6,
+      "ethr_used_ry": 2.5090928130984213e-6,
+      "first_iteration_redo": false,
+      "gamma_l2": 0.0,
+      "gamma_max": 0.0,
+      "h_columns": 5,
+      "history_inserted_slot": null,
+      "history_occupancy": 3,
+      "iteration": 5,
+      "map_end_s": 0.022903665,
+      "map_start_s": 0.021687168,
+      "reduced_problem_orders": [
+        5,
+        10
+      ],
+      "restarts": 0,
+      "stage": "fine",
+      "variational_energy_ha": -1.5411161679347964,
+      "variational_energy_ry": -3.082232335869593,
+      "verification_cost": {
+        "actual_error_ha": 1.2313552536222203e-9,
+        "gate_enabled": true,
+        "predicted_error_ha": 1.7328938235007126e-10,
+        "reused_from": null,
+        "skipped": false
+      },
+      "verification_end_s": 0.022875972,
+      "verification_start_s": 0.022271727,
+      "wall_s": {
+        "density": 0.000019413,
+        "density_transform": 0.000020115,
+        "energy": 0.000190347,
+        "energy_correction": 0.0,
+        "map": 0.000528875,
+        "metric": 3.598e-6,
+        "mix": 0.0,
+        "potential": 0.000027343,
+        "solve": 0.000290417,
+        "verification": 0.000604153
+      }
+    }
+  ],
+  "model": {
+    "atoms": [
+      {
+        "fractional": [
+          0.5,
+          0.5,
+          0.5
+        ],
+        "species": "He"
+      }
+    ],
+    "fft_grid": [
+      12,
+      12,
+      12
+    ],
+    "kpoints": [
+      {
+        "fractional": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "weight": 1.0
+      }
+    ],
+    "lattice_columns_bohr": [
+      [
+        6.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        6.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        6.0
+      ]
+    ]
+  },
+  "parallel": {
+    "mode": "collective",
+    "peak_rss_bytes_per_rank": [
+      1610346496,
+      1610588160,
+      1610973184,
+      1610592256
+    ],
+    "ranks": 4,
+    "reference_solve_calls_rank0": 5
+  },
+  "scf": {
+    "convergence_profile": "standard",
+    "cutoff_hartree": 4.0,
+    "davidson_capacity_per_band": 6,
+    "davidson_max_iterations": 400,
+    "davidson_subspace": 48,
+    "davidson_subspace_min_per_band": 6,
+    "density_residual_tolerance": 1e-7,
+    "divergence_factor": 20.0,
+    "divergence_patience": 3,
+    "eigen_tolerance": 1e-8,
+    "eigen_tolerance_decay": 0.5,
+    "eigensolver_stopping_rule": "ritz_value_change",
+    "empty_threshold_rule": "max(5 * occupied_threshold_ha, 5e-6 Ha); first empty required",
+    "energy_tolerance_ha": 1e-8,
+    "extra_bands": 4,
+    "free_electron_initial_guess": true,
+    "gamma_real": "on",
+    "grid_override": [
+      12,
+      12,
+      12
+    ],
+    "initial_eigen_tolerance": 0.00001,
+    "max_iterations": 40,
+    "mixing": {
+      "beta": 0.7,
+      "history": 8,
+      "method": "pulay"
+    },
+    "mixing_metric": "l2",
+    "nbands": 5,
+    "preconditioner": "default",
+    "residual_eigen_schedule": true,
+    "seed": 2026,
+    "spectral_guard": "off",
+    "standard_eigen_cap_ha": 0.005,
+    "standard_eigen_floor_ha": 5e-14,
+    "standard_threshold_ha": 1e-8,
+    "start_density": "atomic",
+    "start_wavefunctions": "atomic",
+    "switches": {
+      "BAANDI_BINARY_HASH_CACHE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_CES_EXCHANGE": {
+        "allowed": "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
+        "consulted": true,
+        "default": "memory",
+        "fallback_reason": null,
+        "meaning": "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_COLLECTIVE_TRACE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "bounded per-rank collective arrivals in maps; requires PHASE_PROFILE, clocks follow STAGE_TIMERS",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_COLLINEAR_TIME_REVERSAL": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GT1 (ADR 0050): collinear spin runs accept basis.ktime_reversal (k ~ -k within each spin channel: each channel Hamiltonian has real local and nonlocal potentials without spin-orbit coupling, so H_s(-k) = conj H_s(k)); a k grid therefore reduces by time reversal by default as in unpolarized runs; off restores the former rejection (collinear input then needs basis.ktime_reversal = false)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DAVIDSON_PROFILE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "Bounded per-call Davidson lane trace with shapes and rank/map labels; diagnostic only.",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_DAVIDSON_STAGES": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "Davidson stage timers",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_DERIV_JOINT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: when a reference delivery requests both forces and stress, one joint pass computes both (shared preconditions, density transform, shell values, core density, XC evaluation, core potential transform, projector tables and one k pass whose nonlocal kernel returns forces and stress together); forces and stress bit-identical to the separate passes; the stress record then reports its stages inside the force record; off restores the separate passes",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DERIV_SHELL_TABLES": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: the local/core |G|-shell values (and q slopes) of the derivative pass are interpolated from one uniform radial table per potential and function (step 0.005 Bohr^-1, 8-point Lagrange, node values = the exact quadrature split over ranks, one allgatherv) instead of one quadrature per distinct |G|, when the table has fewer nodes than there are distinct |G| (large or low-symmetry cells; otherwise the exact per-shell values are kept); only the q-dependent radial integral is tabulated, the analytic Gaussian-Coulomb term stays exact; rounding class; off restores the per-shell quadrature",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DERIV_XC_SPLIT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GD2: the unpolarized PBE evaluation of the derivative pass (NLCC core force potential, XC stress) splits its pointwise functional evaluation over the ranks (contiguous point blocks, one allgatherv of the per-point energy density, vrho and vsigma), forms the three density gradients from one forward FFT, and takes the GGA stress metric from the same evaluation instead of a second gradient + functional pass; bit-identical; off restores the replicated evaluation and the separate metric",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_DGEMM_TIMERS": {
+        "allowed": "any value (presence)",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "print per-site dgemm timers at exit (dgemm-timers builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": false
+      },
+      "BAANDI_ENERGY_IDENTITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "nonlocal energy of SCF iterations from the band-sum identity",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_EWALD_FAST": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-EWALD-FAST: balanced Ewald scheme (dft-physics ewald::Scheme::Balanced): splitting parameter from the real/reciprocal cost balance for the cell volume and ion count, cutoffs from rigorous tail bounds (truncation <= min(tolerance (sum |Z|)^2 / Omega^(1/3), tolerance * N) Ha), ion pairs i <= j and the reciprocal half space with per-ion phase tables; energy, forces and stress share the parameters; rounding class (different truncation and summation, error vs a tight reference far below 1e-12 Ha/atom); off = reference scheme (eta sqrt(pi)/Omega^(1/3), bit-identical to the previous evaluator)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_BUFFER": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GF2: the spin/FD reference Davidson solves max(4, ceil(n / 10)) buffer columns beyond the n retained bands (empty-band threshold, never required, not in the density); off solves exactly n columns (experiment only: on the GF2 Mac fixtures Au, Al, Sr, Ru the top retained bands then converge to wrong eigenpairs, missed states up to 0.36 Ha, and Sr converges to a free energy 2.7e-10 Ha away, outside the strict class); SCF trajectory change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_EMPTY_THRESHOLD": {
+        "allowed": "off, weighted, percent",
+        "consulted": false,
+        "default": "weighted",
+        "fallback_reason": null,
+        "meaning": "GF2 (plan GK13): ordinary spin/FD SCF maps after the first solve converge a retained band whose previous-map occupation fraction (occupation / channel capacity) is at or below a cut with the empty-band Ritz threshold max(5 thr, 5e-6 Ha) instead of the occupied threshold thr; weighted: cut = sqrt(thr / empty threshold), so the band's density error, about f sqrt(threshold / gap), stays at or below that of a fully occupied band converged at thr; percent: cut = 0.01; the first map, verification maps and fixed-sector policies are unchanged; SCF trajectory change (accuracy class); off = every retained band at thr",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "weighted"
+      },
+      "BAANDI_FD_EMPTY_VERIFY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GF2: with FD_EMPTY_THRESHOLD on, the fixed-point verification map of the spin/FD driver also uses the empty-band rule with the occupations of the map it verifies (the verification criterion, the Coulomb-metric error of the fresh output density, is unchanged); off = the verification map converges every retained band at the occupied threshold; default on since 2026-11-27 (dev08 gen63: identical results, verification -8..-42 %)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_GROWTH_AT_STOP": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GB2: automatic FD band growth reacts to an empty-state coverage miss only on a map that meets the stop rule, the last map of the budget or a verification map (grow, solve the same input density again, continue); earlier maps that miss are recorded as transient (reference_scf.band_count_growth.transient_coverage_misses); off restores growth on every map that misses (pre-GB2)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FD_VERIFY_PREDICTOR": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GB2: the spin/FD driver uses the closed-shell verification predictor: after a verification attempt with Coulomb error e at stop residual r0, a later stop at residual r < r0 skips its attempt (an ordinary map instead) when e r / r0 >= the threshold, never twice in a row; the pass criterion is unchanged and a run with at most one failed attempt is unchanged; off verifies at every stop",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_FFT_A2A_BALANCE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-A2A: cap rank stick counts to reduce padded FFT alltoall payload, preserving mirror units; use only if the block shrinks, row-reduction rounding class, default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_DIRECT_PACK": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-FFT: pack distributed real H input ORC rows directly into FFT sticks, avoiding the intermediate coefficient write/read; default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_KEPT_FUSE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-FFT: fuse M2 kept-plane copy with potential multiplication; bit-identical, no separate kept_copy pass",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_KERNEL_BY_LENGTH": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-PERMAP: calibrate rustfft/MKL per actual lane length, batch and direction once per run; pure builds retain rustfft",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-FFT Phase 0: detailed FFT stages and logical traffic under PHASE_PROFILE; clocks follow STAGE_TIMERS; no numerical change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_FFT_SPARSE_CLEAR": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-FFT: clear only holes before coefficient/middle/slab scatter using cached contiguous ranges; same FFT order, default off pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_GLUE_PROFILE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-GLUE Phase 0: rank-local grid and mixer spans/work; requires PHASE_PROFILE; clocks follow STAGE_TIMERS; no numerical change",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_GRID_INCOMPATIBLE_OPS": {
+        "allowed": "drop, reciprocal",
+        "consulted": false,
+        "default": "reciprocal",
+        "fallback_reason": null,
+        "meaning": "GS1D-B (ADR 0049): with an explicit basis.fft_grid, crystal operations whose rotation does not map the grid onto itself. drop = keep only the grid-permuting subgroup (GS1C/GS1D); reciprocal = keep them (QE-like): the density is projected onto the whole group in G space as before and the local potential (ionic + Hartree + XC, each spin channel) is projected onto the group in G space after every evaluation, so the Hamiltonian stays invariant although the real-space XC quadrature is not; k reduction, forces, stress and relaxation then use the whole group. Operations whose fractional translation is not a multiple of the grid spacing are dropped in both modes",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "reciprocal"
+      },
+      "BAANDI_HUBBARD_MIX_WEIGHT": {
+        "allowed": "positive factor 0..1e6",
+        "consulted": false,
+        "default": "1",
+        "fallback_reason": null,
+        "meaning": "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 1.0
+      },
+      "BAANDI_INIT_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "LANE-INIT phase 0: rank-local startup call/work counters and nested timers; STAGE_TIMERS=off retains counts without clocks; no numerical changes, default off",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_IONIC_FAST": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-IONIC-FAST: the structure factor of the local ionic potential sum_I exp(-i G.tau_I) from per-ion, per-axis phase tables exp(-i m_k b_k.tau_I) (two complex products per ion and G) instead of one sin/cos pair per ion and G; falls back to the direct phase for any G whose Cartesian vector is not the Miller combination of the unit-Miller vectors; rounding class (phase rounding, about 1e-13 relative)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_K_FIRST_EMPTY_RULE": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GK10B research: the first k map of the fixed-occupation reference k driver applies the empty-band Ritz threshold to empty bands (occupations are known before the first solve) instead of converging every band to the occupied threshold; changes the map-1 density when no redo follows (SCF trajectory; one synthetic fixture left the standard class), default off pending a dev08 A/B on redo cases",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_K_KEPT_SLABS": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GK17 (plan GK15; GF1: also the spin/FD map, budget shared by its channels): the fixed-occupation reference k map keeps the real-space planes psi_b(r) that its density pass computes for the leading bands of each k (bounded by K_KEPT_SLAB_MB per rank), and the next map's kept-HX update reuses them, so (V_new - V_old) psi_b needs only the forward transform; bit-identical; costs the slab memory; off = inverse and forward transform per band",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_K_KEPT_SLAB_MB": {
+        "allowed": "integer MiB 0..1048576",
+        "consulted": false,
+        "default": "1024",
+        "fallback_reason": null,
+        "meaning": "GK17: per-rank budget of K_KEPT_SLABS in MiB, split evenly over the rank's k points in k order (bands per k = min(bands, budget / (k count x plane bytes))); 0 keeps no slab",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 1024.0
+      },
+      "BAANDI_K_REDUCTION": {
+        "allowed": "pointwise, mesh, unreduced",
+        "consulted": false,
+        "default": "pointwise",
+        "fallback_reason": null,
+        "meaning": "GT2 (ADR 0051): symmetry.mode=auto k reduction. pointwise = orbits under every crystal operation, k and S k merged whenever S k lies on the mesh (QE-like); density, forces, stress and relaxation projectors use the whole crystal group; on a mesh that every operation preserves this is the mesh value bit for bit; on other meshes the k quadrature becomes the crystal-group average of the mesh (exactly the full mesh with crystal projection). mesh = orbits under the mesh-preserving subgroup only (former behaviour; exactly the unsymmetrized full mesh). unreduced = full mesh with the crystal-group projection (oracle of pointwise; no k saving)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "pointwise"
+      },
+      "BAANDI_M2_ATOMIC": {
+        "allowed": "replicated, split",
+        "consulted": false,
+        "default": "split",
+        "fallback_reason": null,
+        "meaning": "atomic start on the M2 path: replicated, or split (span columns, two-pass Gram-Schmidt first passes, H Q and the Gram columns split over ranks with one broadcast per column and one allgatherv; Gram-Schmidt bit-identical, Gram block GEMM rounding class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "split"
+      },
+      "BAANDI_M2_ATOMIC_BLOCK": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "INIT-SCALE: with M2_ATOMIC=split, every rank fills its contiguous block of span rows (same elementwise arithmetic) and the span is orthonormalized by a row-distributed CholQR2 (local Gram GEMM, one tree_sum, replicated Cholesky and triangular inverse, local update; twice; one allgatherv of the rows) instead of the column-cyclic two-pass Gram-Schmidt whose second pass is a serial chain over the columns; falls back to the split Gram-Schmidt when a pivot is below the dependence guard or data is nonfinite; rounding class (span and trajectory change)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_DGEMM": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "distributed Davidson rotations and projections and the M2 nonlocal products through the per-panel dgemm at any width (MKL builds: rounding class; pure builds bit-identical)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_FFT": {
+        "allowed": "rust, mkl",
+        "consulted": true,
+        "default": "rust",
+        "fallback_reason": null,
+        "meaning": "1D kernels of the M2 distributed FFT (mkl: MKL DFTI batch lanes on MKL builds, rounding class; pure builds stay rustfft)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "rust"
+      },
+      "BAANDI_M2_GRID": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-GRID: on the M2 path (2+ ranks, LDA PZ/PW, no core density, density floor or symmetry) the full-grid stages outside the solve run on a slab-decomposed full-grid FFT (owned real-space planes, owned sticks, two transposes per transform): the input density's Hartree FFT pair, the LDA XC and the effective potential on the planes with one allgatherv of the effective potential and the partial sums; the energy audit's output-density Hartree FFT and grid sums on the planes with one allgatherv of partial sums; the stop-rule Coulomb estimate from the kept owned coefficients; every sum in a canonical plane/stick order, so results do not depend on the rank count; rounding class against the replicated path",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LAZY_RESULT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "LAZY-RESULT: when the caller declared that it reads no delivered orbitals (dft-cli run without forces, stress, ELF or partial-charge output, classic mode), an M2 result keeps its lazy distributed orbital blocks instead of gathering the full N x B block on every rank at delivery; ScfResult::materialize_orbitals gathers them on demand (collective); energy, density, eigenvalues and history unchanged; off = always gather",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LOCAL_DENSITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-OWNED (default on since 2026-11-18, dev08 si32/si64 np=8 wall -2.5 to -6.0 %; declines automatically for active-boundary consumers): with M2_LOCAL_FIELDS and M2_MIX on, the output density stays on the owned slab planes through the energy audit, the stop rule, the session metrics (residual, charge, minimum: canonical per-plane sums), the distributed Pulay mixer (window on the owned planes) and the next potential; the full density is gathered only for a consumer that needs it (delivered result, checkpoint, ladder hand-off, declined map); rounding class against M2_MIX alone (per-plane instead of per-chunk canonical sums)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_LOCAL_FIELDS": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "M2-OWNED (default on since 2026-11-18, dev08 si32/si64 np=8 wall -2.5 to -6.0 %; declines automatically for active-boundary consumers): with M2_GRID on the M2 standard path, the effective potential stays on the producing ranks' slab planes (the planes the distributed H apply multiplies; redistributed by one alltoall only when the slab and operator plane axes differ) and is fed to the distributed operator and its kept-start potential change (delta V) without the full-grid allgatherv; the complex Hamiltonian's full potential is gathered only for a consumer that needs it (cold atomic start, complex or M1 fallback), tagged with an epoch so a stale potential is rejected; bit-identical to M2_GRID alone",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_M2_SCREEN": {
+        "allowed": "replicated, dist",
+        "consulted": false,
+        "default": "dist",
+        "fallback_reason": null,
+        "meaning": "certificate screen clusters on the M2 path: replicated (every rank transforms the cluster bands on the full grid) or dist (band values on each rank's FFT planes, local sums plus one tree_sum per cluster; rounding class of the screen estimate only)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "dist"
+      },
+      "BAANDI_M2_STICKS": {
+        "allowed": "greedy, mirror",
+        "consulted": true,
+        "default": "mirror",
+        "fallback_reason": null,
+        "meaning": "stick partition of the M2 distributed FFT: greedy (sticks one by one to the least loaded rank) or mirror (a stick and its Gamma mirror stick go to the same rank as one unit, so no ORC representative is split and the two mirror alltoalls of every apply vanish; rounding class: rows are summed in a different order)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "mirror"
+      },
+      "BAANDI_MKL_DGEMM": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "rotation panels by MKL dgemm (MKL builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_MKL_EVD": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "reduced symmetric eigensolve by MKL (MKL builds)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_MPI_TREE": {
+        "allowed": "binomial, rd, rhd",
+        "consulted": true,
+        "default": "rd",
+        "fallback_reason": null,
+        "meaning": "message pattern of the deterministic MPI tree sum: binomial (reduce to rank 0 plus broadcast, 2 log2 P rounds), rd (recursive doubling with MPI_Sendrecv, log2 P rounds) or rhd (REL-TREE-RHD: payloads of at least 2048 doubles by a recursive-halving reduce-scatter plus a recursive-doubling allgather, 2 (P-1)/P of the payload moved instead of log2 P times it; smaller payloads rd); all bit-identical for power-of-two rank counts, other counts stay binomial; read by the CLI at MPI start",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "rd"
+      },
+      "BAANDI_NC_XC_UNPOLARIZED_C": {
+        "allowed": "polarized, direct",
+        "consulted": false,
+        "default": "direct",
+        "fallback_reason": null,
+        "meaning": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "direct"
+      },
+      "BAANDI_NL_ENERGY": {
+        "allowed": "fast, exact",
+        "consulted": false,
+        "default": "fast",
+        "fallback_reason": null,
+        "meaning": "nonlocal energy from blocked projections (exact: band-by-band operator)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "fast"
+      },
+      "BAANDI_NONLOCAL_BLOCK": {
+        "allowed": "auto, on, off",
+        "consulted": true,
+        "default": "auto",
+        "fallback_reason": null,
+        "meaning": "complex (k-point) nonlocal of a band block by two GEMMs (P48C; auto: when n_pw x n_projectors x 16 B >= 256 KiB)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "BAANDI_NO_NOTIFY": {
+        "allowed": "any value (presence)",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "baandi hi launcher: suppress the desktop notification when a job finishes (tests, headless use)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": false
+      },
+      "BAANDI_PACK_FIXED": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "PERCORE-KERNELS: the aarch64 pure GEMM kernel packs full eight-row strips and stores full tile columns by constant-length copies instead of one memmove call per eight doubles (bit-identical; acts on pure builds on aarch64 only)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PAIR_FFT": {
+        "allowed": "grid, pruned",
+        "consulted": false,
+        "default": "grid",
+        "fallback_reason": null,
+        "meaning": "pair FFT plan of MKL builds (pruned: stick lanes)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "grid"
+      },
+      "BAANDI_PAW_MIX_MODE": {
+        "allowed": "joint, lagged",
+        "consulted": false,
+        "default": "joint",
+        "fallback_reason": null,
+        "meaning": "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "joint"
+      },
+      "BAANDI_PHASE_PROFILE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "exclusive nested phase profile per rank (init / coarse SCF / fine ordinary SCF / verification pass and fail / materialization; map phases and solve stages inside; maximum over ranks and imbalance); clocks follow BAANDI_STAGE_TIMERS (off: counts only); printed by dft-cli (results.json phase_profile, parallel.phases), m2_entry_cost and davidson_bench",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PHASE_VALIDATE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G-PHASE-VALIDATE: owned projector finite-dot validation uses a sufficient numerical range proof (finite momentum and position components with maxima <= 2^500); otherwise retains the original pair loop and errors; coefficients and lazy materialization unchanged; off until dev08 A/B",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PHASE_WAIT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "wait probe of the phase profile (ticket BREAKTHROUGH-4-OTHER-AND-INIT): a timed barrier before every collective of the distributed solver and at the entry of every M2 solve, so that the time ranks spend waiting for the last rank (load imbalance, arrival skew) is reported apart from the collective's own transfer (`solve.wait`, `solve.entry_wait`, `coll.barrier`); changes the timing (extra barriers), never the arithmetic; diagnostic only, never an acceptance arm",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_PSEUDO_DIR": {
+        "allowed": "absolute path",
+        "consulted": false,
+        "default": "platform cache",
+        "fallback_reason": null,
+        "meaning": "pseudopotential cache directory",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_PURE_GEMM": {
+        "allowed": "nano, packed",
+        "consulted": true,
+        "default": "packed",
+        "fallback_reason": null,
+        "meaning": "pure-Rust real GEMM panels: nano tiles or one packed product per panel (P48B; default packed in pure builds, nano on MKL builds where dgemm replaces these sites)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "packed"
+      },
+      "BAANDI_REFERENCE_STRICT": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "ADR 0043 (2026-11-16): force the strict reference SCF path with its fixed-point certificate (accuracy gates and tests); off = the single standard path with verification",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_CANONICAL_CLUSTER": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G4G research: canonical coordinates within roundoff-degenerate Ritz clusters; default off",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_KEPT_RECOMPUTE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P4-DENSKEEP: keep Ritz HX but recompute f64 inverse planes for the local-potential delta; no retained slabs; retained HX enabled",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_K_NPOOL": {
+        "allowed": "integer 1..65536",
+        "consulted": false,
+        "default": "unset",
+        "fallback_reason": null,
+        "meaning": "GK9B: force this many k-point pools (clamped to the rank count and the k count; 1 = distributed layout), overriding REFSCF_K_POOLS=auto/on (not off); pool sizes and k blocks follow dft_mpi::block_counts; for A/B tests",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_REFSCF_K_POOLS": {
+        "allowed": "off, auto, on",
+        "consulted": false,
+        "default": "auto",
+        "fallback_reason": null,
+        "meaning": "GK9 k-point pools (ADR 0041 option D) for the reference k and spin/FD drivers: the ranks form npool pools (contiguous rank blocks, MPI_Comm_split), each pool owns a contiguous block of whole k points and distributes each k's plane-wave rows over its ranks exactly as the distributed layout does over all ranks; per map one potential allgatherv, one record allgatherv from the pool leaders and one density alltoall summed in global k order; on = one rank per pool (stage 1; with fewer k than ranks the largest divisor of the rank count not above the k count); auto = the pool count of the GK9B cost rule (divisors of the rank count not above the k count, minimum of max over pools of sum_k (N_pw,k / p + 32 ceil(log2 p)) rows, ties to more pools); off = distributed layout; npool 1 is the distributed layout bit for bit; rounding class across rank/pool counts, fixed (ranks, npool) bit-reproducible; REFSCF_K_NPOOL forces a count",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "auto"
+      },
+      "BAANDI_REFSCF_LADDER": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-LADDER: reference coarse cutoff 0.5, exact owned prolongation, fresh fine Broyden history",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_LADDER_RATIO": {
+        "allowed": "number in [1, 1e6]",
+        "consulted": false,
+        "default": "100",
+        "fallback_reason": null,
+        "meaning": "reference cutoff ladder: coarse stopping threshold = fine dr2 threshold times this ratio (material independent)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 100.0
+      },
+      "BAANDI_REFSCF_MEMORY_TRIM": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P4-MEM: release dead start/map/delivery arrays and return band-sized Davidson storage; identical arithmetic; pending dev08",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_PERMAP": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-PERMAP: cache unchanged Broyden Gram entries and fuse descf with map diagnostic passes/reduction",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_RMM": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: bounded RMM-DIIS sweeps between Davidson SCF iterations 1, 2 and multiples of five; verification always Davidson",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_REFSCF_RMM_BLOCK": {
+        "allowed": "integer 1..64",
+        "consulted": false,
+        "default": "16",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: band-order Gram-Schmidt panel width; default sixteen",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 16.0
+      },
+      "BAANDI_REFSCF_RMM_STEPS": {
+        "allowed": "integer 1..16",
+        "consulted": false,
+        "default": "4",
+        "fallback_reason": null,
+        "meaning": "P3-RMM: maximum DIIS steps per sweep; default four, experimental overrides require multi-system evidence",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": 4.0
+      },
+      "BAANDI_REFSCF_SPIN_FD_MOMENT": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "R6a: reference collinear FD moment policies enabled by default; G4B 48/48 and dev08 gen15 fixed-moment Fe VERIFIED in 75.8 s; free-moment PBE remains G4D",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_REFSCF_SPIN_PULAY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "G4G research: per-channel real-space Pulay replaces the Broyden proposal (serial fixed-sector only); default off pending dev08 O run",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_RELAX_EXTRAPOLATION": {
+        "allowed": "none, first_order, second_order",
+        "consulted": false,
+        "default": "config",
+        "fallback_reason": null,
+        "meaning": "overrides the relaxation density extrapolation of the input file",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_RESPONSE_DIPOLE_DUMP": {
+        "allowed": "off, gamma, all",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "R2-VEL-CHECK diagnostic: baandi dielectric also writes dipoles.csv, the gauge-invariant q -> 0 dipole sums per (occupied, empty) degenerate-group pair (groups: consecutive bands within 1e-5 Ha): sum |<v|dH/dk_a|c>|^2 and sum |<v|r_a|c>|^2, with and without the nonlocal commutator; gamma = mesh k index 0 (Gamma) and 1 (the first other k), all = every k; results unchanged; off writes nothing",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_RESPONSE_VELOCITY": {
+        "allowed": "full, local, sp, no-g0, no-g0-all",
+        "consulted": false,
+        "default": "full",
+        "fallback_reason": null,
+        "meaning": "R2-VEL-CHECK diagnostic of the q -> 0 dipoles of baandi dielectric: full = d H_k / d k with the kinetic and the nonlocal commutator (the physical velocity); local = kinetic part k + G only (drops [V_NL, r]); sp = nonlocal commutator of the l = 0, 1 projector channels only (drops l >= 2); no-g0 (R2-GAMMA-VEL) = full without the projector k-gradient at k + G = 0 (drops the l = 1 term beta_1'(0) Y_1m(e_b) of the G = 0 plane wave at Gamma; physically wrong); no-g0-all = also the projector values at k + G = 0 dropped from the commutator (no G = 0 plane wave in [V_NL, r] at Gamma; physically wrong); both model other codes' treatments and apply to the dipole dump too; the Hamiltonian, bands and pair densities are unchanged; never a production setting",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "full"
+      },
+      "BAANDI_ROTATE_KERNEL": {
+        "allowed": "legacy, blocked",
+        "consulted": true,
+        "default": "legacy",
+        "fallback_reason": null,
+        "meaning": "rotation kernel of the tiled workspace",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "legacy"
+      },
+      "BAANDI_SCF_ETHR_GUARD": {
+        "allowed": "off, redo, forecast, both",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GM1: eigensolver accuracy of the spin/FD reference SCF maps relative to the SCF residual. redo = the first-map rule (a map whose dr2 is below its own diagonalization-error estimate ethr x max(1, N) is solved again from its orbitals at ethr = 0.1 dr2 / max(1, N) before mixing; the mixing history is untouched) applies to every ordinary map, not only the first; forecast = the next threshold follows min(dr2, |F~|^2) with F~ = F - sum gamma_i dF_i the Broyden history-reduced residual (Coulomb metric, Ry); both = the two; off = QE's rule (redo on the first map only, threshold from the previous dr2)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_SNAPSHOT_DIR": {
+        "allowed": "absolute directory",
+        "consulted": false,
+        "default": "unset",
+        "fallback_reason": null,
+        "meaning": "SCF snapshot capture: every real Gamma solve of the run writes the state that replays it (input density, this rank's orbital rows, kept H X and its armed flag, tolerance, policy, layout hash, context) to this directory outside the timed map phases; replay with davidson_bench --snapshot <manifest.json>",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_SPIN_FD_ATOMIC_DENSITY": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GB2: collinear Fermi-Dirac runs start each channel from the atomic start density scaled to the channel count (N +- m)/2 when that density is strictly positive on every grid point (otherwise, and for fixed sectors, uniform channel counts as before); off restores the uniform channel start; SCF trajectory change (accuracy class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_STAGE_TIMERS": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "F21: MPI stage and collective counters measure wall time (on, the earlier behaviour) or run count-only (off: calls and collective payload bytes counted, no clock read, stage seconds 0)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_STANDARD_RESIDUAL_GUARD": {
+        "allowed": "on, off",
+        "consulted": false,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "standard-class stop also requires sum_k w_k sum_occupied f_i |r_i|^2 x 1 Ha^-1 (empirical second-order band-energy estimator, not a bound; review F03) below the threshold; read only by the reference spin/FD driver; default off since 2026-11-27 (dev08 gen59: binds only on Au of six metals, one map fewer, dF 3.9e-9 Ha, unchanged against QE), aligned with the scalar k path and QE",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_TEST_HANDOFF_DIR": {
+        "allowed": "absolute path",
+        "consulted": false,
+        "default": "unset",
+        "fallback_reason": null,
+        "meaning": "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": null
+      },
+      "BAANDI_VERIFY_FEED": {
+        "allowed": "off, feed, half",
+        "consulted": true,
+        "default": "off",
+        "fallback_reason": null,
+        "meaning": "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class)",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "off"
+      },
+      "BAANDI_VERIFY_RESPONSE_PREDICTOR": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "GV1: before the FIRST fixed-point verification attempt of a reference run (Gamma, k, spin/FD with the reference Broyden mixer) the attempt's Coulomb error E_H[F(y)] is predicted from the mixer's secant pairs: linearly F(y) = K F with K the output response (dy = K dx, known exactly on the span of the stored input differences), F is projected onto that span by metric least squares and the prediction is E_H[sum c_i dy_i]; a stop whose prediction is at or above the threshold is skipped (an ordinary map instead; never two in a row unless VERIFY_SKIPS=run). Later stops keep the measured-ratio predictor. Not the rejected I25 first-attempt gate (maximum secant amplification over the history). The pass criterion and the SCF trajectory are unchanged; a correct skip removes a failed attempt bit-identically, a wrong skip adds one ordinary map; off = no prediction before the first attempt",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "on"
+      },
+      "BAANDI_VERIFY_SKIPS": {
+        "allowed": "one, run",
+        "consulted": true,
+        "default": "one",
+        "fallback_reason": null,
+        "meaning": "GV1: the verification predictor of the reference drivers (after an attempt with Coulomb error e at stop residual r0, a later stop at r < r0 is predicted at e r / r0). one = a stop whose prediction is at or above the threshold is skipped (an ordinary map instead), never twice in a row (I25 V2 gate, GB2); run = consecutive stops may be skipped while the prediction stays at or above the threshold and each skipped stop's residual is below the previous skipped stop's (a stop whose residual did not fall is attempted). The pass criterion is unchanged; runs with at most one failed attempt and no later skip candidate are unchanged",
+        "path": null,
+        "requested": null,
+        "source": "default",
+        "value": "one"
+      },
+      "BAANDI_XC_SCREEN_NEGATIVE": {
+        "allowed": "on, off",
+        "consulted": true,
+        "default": "on",
+        "fallback_reason": null,
+        "meaning": "G4E: screen XC-only small/signed vacuum densities with a screened-charge budget; accepted ADR 0046",
+        "path": null,
+        "requested": "off",
+        "source": "env",
+        "value": "off"
+      }
+    },
+    "threads": 1
+  },
+  "schema": "ces-qm-collective-1",
+  "species": [
+    {
+      "name": "He",
+      "path": "/home/work/test/cq167/final5-gamma/He.xml",
+      "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420"
+    }
+  ],
+  "total_energy": {
+    "ha": -1.5411161679347962
+  },
+  "verification": {
+    "attempts": [
+      {
+        "coulomb_error_ha": 1.2313552536222203e-9,
+        "davidson_iterations": 2,
+        "density_residual": 0.00002036578502774883,
+        "eigen_tolerance_ha": 4.595458339525522e-10,
+        "h_columns": 6,
+        "h_vectors": 6,
+        "iteration": 5,
+        "occupied_eigenvalue_change_ha": 0.00002688319100702108,
+        "passed": true,
+        "residual_bound_ha": 1.3202960823885483e-13,
+        "strict_criteria_met": false,
+        "threshold_ha": 1e-8,
+        "wall_s": 0.000603114,
+        "warm_start": true
+      }
+    ],
+    "criterion": "E_H[F(rho_out) - rho_out] < threshold_ha (and the residual estimate residual_bound_ha, an empirical estimator, not a bound, when BAANDI_STANDARD_RESIDUAL_GUARD=on); strict_criteria_met is information only",
+    "mode": "fixed_point",
+    "note": "delivered state is the converged step's own; a failed attempt continues SCF; work is also in the history entry's fixed_point_certificate",
+    "passed": true,
+    "wall_s": 0.000603114
+  },
+  "verified": true
+}

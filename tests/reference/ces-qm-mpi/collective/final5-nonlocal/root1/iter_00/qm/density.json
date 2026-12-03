@@ -1,0 +1,35 @@
+{
+  "dtype": "f64",
+  "endianness": "little",
+  "fft_grid": [
+    12,
+    12,
+    12
+  ],
+  "lattice_columns_bohr": [
+    [
+      6.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      6.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      6.0
+    ]
+  ],
+  "normalization": {
+    "expected_electrons": 2.0,
+    "integral_electrons": 1.999999999999999
+  },
+  "ordering": "C: (i*n2+j)*n3+k; k fastest",
+  "schema_version": 1,
+  "sha256": "8aff49d104da1a3b275b47856d80b560f9d8302be7b6058aa0bd0008c00613c8",
+  "units": "electrons per Bohr^3",
+  "volume_bohr3": 216.0
+}

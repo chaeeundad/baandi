@@ -1,0 +1,63 @@
+[basis]
+ecutwfc_ry = 8.0
+fft_grid = [
+    12,
+    12,
+    12,
+]
+kpoints = [[
+    0.0,
+    0.0,
+    0.0,
+]]
+
+[embedding]
+rho_mm_cube = "/home/work/test/cq167/final5-gamma/root2/iter_00/mm/rho_mm.cube"
+v_pauli_cube = "/home/work/test/cq167/final5-gamma/root2/iter_00/mm/v_pauli.cube"
+
+[output.volumetric]
+formats = ["cube"]
+quantities = [
+    "density",
+    "electrostatic_potential",
+]
+
+[pseudopotentials]
+He = "/home/work/test/cq167/final5-gamma/He.xml"
+
+[scf]
+max_iterations = 40
+nbands = 5
+standard_threshold_ha = 0.00000001
+
+[system]
+lattice_unit = "bohr"
+lattice_vectors = [
+    [
+    6.0,
+    0.0,
+    0.0,
+],
+    [
+    0.0,
+    6.0,
+    0.0,
+],
+    [
+    0.0,
+    0.0,
+    6.0,
+],
+]
+name = "ces_he_smoke"
+
+[[system.atoms]]
+fractional = [
+    0.5,
+    0.5,
+    0.5,
+]
+species = "He"
+
+[xc]
+functional = "lda-pz"

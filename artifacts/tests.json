@@ -454,5 +454,13 @@
     "result": "partial",
     "detail": "c64f3d76 H200 full gate exit 0: 178 binaries, 1448 passed, 256 ignored; all build/lint/production gates pass. Scope 1 pass; default CES 11 pass; MPI CES 9 pass/2 fail, same 2 failures on freshly rebuilt main a15b733d. Real root-QM/MPI-MD np1/2/4 exit 0, energy ledger/grid hashes identical; root-output failure np2/4 exit 1 without timeout. Draft PR #170; collective QM not implemented. See tests/reference/ces-qm-mpi/report.json.",
     "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-COLLECTIVE-H200",
+    "check": "Opt-in collective CES NC pure-PW QM: real MPI, failures, repeatability and full regression",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "Author: Codex. Source 08629c73. Full H200 workspace gate exit 1: 178 binaries, 1448 passed, 1 failed, 256 ignored; hi_mcp queued-job health recheck failed. Build/fmt/clippy/production-check/production-clippy pass. This same queued-job test passed in the earlier full run; retained as an unresolved intermittent failure, not a green gate. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). Real Gamma/nonlocal-k2 root/collective np1/2/4 and four repeats pass; ten expected-failure launches terminate all ranks. Max energy difference 7.85e-11 Ha. No speedup/live-MD/broader physics claim. Evidence: tests/reference/ces-qm-mpi/collective/report.json; draft PR #170.",
+    "date": "2026-12-03"
   }
 ]

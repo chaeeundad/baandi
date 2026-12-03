@@ -289,9 +289,8 @@ impl<'a> Problem<'a> {
         })
     }
 
-    fn evaluate<K: Collective>(
+    fn evaluate(
         &mut self,
-        comm: &K,
         input: &[Array3<f64>; 2],
         eig_tol: f64,
         warm: &[Vec<Option<ComplexMatrix>>; 2],
@@ -313,14 +312,31 @@ impl<'a> Problem<'a> {
             for h in &mut self.hams[s] {
                 h.set_local_potential(v.clone()).map_err(mb_err)?;
             }
-            packs[s] = solve_all_k_points(
-                comm,
-                &self.hams[s],
-                self.occupation.bands,
-                eig_tol,
-                self.options.davidson_max_iterations.max(100),
-                &warm[s],
-            )?;
+            // Keep the test-only spin qualification on its residual-norm solver.
+            // The scalar path now uses a different start/convergence policy;
+            // adopting that policy for spin needs separate qualification.
+            packs[s] = self.hams[s]
+                .iter()
+                .zip(&warm[s])
+                .map(|(ham, previous)| {
+                    let solved = ham
+                        .solve_eigenpairs(
+                            self.occupation.bands,
+                            eig_tol,
+                            self.options.davidson_max_iterations.max(100),
+                            previous.as_ref(),
+                        )
+                        .map_err(mb_err)?;
+                    Ok(KSolvePack {
+                        evals: solved.eigenvalues,
+                        residuals: solved.residuals,
+                        u_mixed: solved.eigenvectors,
+                        iters: solved.iterations,
+                        h_columns: solved.h_columns,
+                        restarts: solved.restarts,
+                    })
+                })
+                .collect::<Result<_, ScfError>>()?;
         }
         let weights: Vec<_> = self.points.iter().map(|p| p.weight).collect();
         let (occupations, fd) = self.occupation.evaluate(&packs, &weights)?;
@@ -470,6 +486,11 @@ struct Delivered {
 }
 
 fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered, ScfError> {
+    if comm.size() != 1 {
+        return Err(ScfError::InvalidInput(
+            "mixed spin qualification does not support MPI",
+        ));
+    }
     let o = problem.options;
     let dv =
         problem.cell.volume_bohr3() / problem.density_grid.dims().iter().product::<usize>() as f64;
@@ -508,7 +529,7 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
     let mut warm = std::array::from_fn(|_| vec![None; problem.points.len()]);
     let mut last = [0.; 8];
     for iteration in 1..=o.max_iterations {
-        let map = problem.evaluate(comm, &input, eig_tol, &warm)?;
+        let map = problem.evaluate(&input, eig_tol, &warm)?;
         for (channel, packs) in warm.iter_mut().zip(&map.packs) {
             for (slot, p) in channel.iter_mut().zip(packs) {
                 *slot = Some(p.u_mixed.clone());
@@ -542,7 +563,7 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
             && coverage_ok
             && audit_ok
         {
-            let verified = problem.evaluate(comm, &map.density, eig_tol.min(1e-11), &warm)?;
+            let verified = problem.evaluate(&map.density, eig_tol.min(1e-11), &warm)?;
             let spin_residual = channel_residual(&verified.density, &map.density, dv);
             let passed = spin_residual <= density_tol
                 && (verified.free_energy() - map.free_energy()).abs() <= energy_tol

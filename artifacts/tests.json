@@ -446,5 +446,13 @@
     "result": "pass",
     "detail": "Author: Codex. H200 original input: 200 iterations/exit 3 -> repaired 25 iterations/exit 0, verified=true; unchanged tolerance. Final integrated scripts/check.sh exit 0: 1374 passed, 0 failed, 252 ignored; all six gates PASS. Release identity diagnostics: 2 passed, exit 0. PR #139; tests/reference/pw-ao-audit-repro/report.json.",
     "date": "2026-12-02"
+  },
+  {
+    "id": "T44",
+    "check": "CES QM MPI foundation: H200 scoped communicator, CES regressions and real MPI root control",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "c64f3d76: communicator test 1 pass; default CES 11 pass; MPI CES 9 pass/2 fail (baseline comparison pending); fmt and MPI clippy exit 0. Real np1/2/4 root-only QM + MPI MD exit 0, ledger and grid digests identical; injected root-output failure np2/4 exit 1 without timeout. Full gate running. See tests/reference/ces-qm-mpi/README.md; collective QM not implemented.",
+    "date": "2026-12-03"
   }
 ]

@@ -1,0 +1,14 @@
+error: incompatible liblammps from input file [md.lammps].library_path in 'input.toml' (declared as '/home/work/test/build_lammps/lammps-mpi/build_mliap/liblammps.so') (resolved path '/home/work/test/build_lammps/lammps-mpi/build_mliap/liblammps.so'): requested mpi_mode='mpi', but loaded library reports mpi_mode='serial' (built without MPI support). BAANDI will not silently fall back to another library.
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[36840,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+[main1:1895261] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237
+[main1:1895261] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 246

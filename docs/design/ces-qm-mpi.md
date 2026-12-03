@@ -29,3 +29,24 @@ Use owner-authorized H200, all source/build/log/scratch files under `~/test`, wi
 ## Delivery / status
 
 Implementation started in `codex/ces-qm-mpi`; initial work is the communicator/lifetime boundary and its regressions. Full QM MPI is not yet implemented or qualified. Keep the first PR draft until its declared gates pass; only the owner merges. Related: #145, #161, #143, #121, ADRs 0041 and 0068.
+
+
+## First increment and next integration seam
+
+The initial source is `c64f3d76`: `ces::with_serial_qm` scopes both engine
+communicator registration and CLI rank/size metadata, and main tears down the
+engine registration before its MPI universe and runtime-loaded adapter.
+Evidence and limitations are in
+[the H200 foundation report](../../tests/reference/ces-qm-mpi/README.md).
+
+The next implementation must not simply run the existing root closure on all
+ranks. That closure creates directories, writes QM inputs and optional cubes,
+may enter ionic relaxation, and then invokes `run::execute_with_ces_memory`.
+That run function can return on local preparation or output I/O failures, and
+its MPI output convention uses per-rank directories. A local failure before a
+peer's engine collective can strand that peer. Split the phase into agreed
+preparation, qualified collective solve/capture, and agreed output/publication;
+keep the serial-control route available for an equal-input comparison. Runtime
+Open MPI identity and supported physics checks belong before the first
+collective QM solve. The successful root-control np=1/2/4 run does not validate
+that future collective protocol.

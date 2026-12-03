@@ -3083,7 +3083,7 @@
     "role": "Codex implementer",
     "state": "active",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "codex/ces-qm-mpi; issue #167",
+    "ref": "codex/ces-qm-mpi; issue #167; H200 verification running",
     "updated": "2026-12-03"
   }
 ]

@@ -1,0 +1,69 @@
+{
+  "scope": "Root-only QM control; real MPI LAMMPS. Not distributed QM or converged CES qualification.",
+  "source": "c64f3d76d53649a87afe2b85b047b90a258c8dcb",
+  "rows": [
+    {
+      "ranks": 1,
+      "exit_code": 0,
+      "converged": false,
+      "iterations": 2,
+      "max_final_energy_delta_ha": 0.0,
+      "grid_digest_identity": [
+        true,
+        true
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      }
+    },
+    {
+      "ranks": 2,
+      "exit_code": 0,
+      "converged": false,
+      "iterations": 2,
+      "max_final_energy_delta_ha": 0.0,
+      "grid_digest_identity": [
+        true,
+        true
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      }
+    },
+    {
+      "ranks": 4,
+      "exit_code": 0,
+      "converged": false,
+      "iterations": 2,
+      "max_final_energy_delta_ha": 0.0,
+      "grid_digest_identity": [
+        true,
+        true
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      }
+    }
+  ]
+}

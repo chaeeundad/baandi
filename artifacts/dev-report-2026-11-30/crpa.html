@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:viewport-fit-sides" content="cover"><title>#38 R4C: SrVO3 t2g cRPA, BAANDI vs RESPACK (and #32 cRPA slice 1, #35 literature)</title><style>:root{--bg:#f4f9f8;--panel:#fff;--fg:#102c38;--muted:#415965;--line:#d1e2e0;--accent:#075d54;--chip:#e9f5f0;--f-d:Georgia,system-ui,sans-serif;--f-b:system-ui,system-ui,sans-serif;--f-m:ui-monospace,ui-monospace,monospace}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-b);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem;margin:0}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:1.4rem}
+h1,h2{font-family:var(--f-d);text-wrap:balance;margin:0}h1{font-size:1.6rem;line-height:1.2}h2{font-size:1.15rem}
+p{margin:0;max-width:72ch}a{color:var(--accent)}
+.eyebrow{font:500 .75rem var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-block;font:500 .75rem var(--f-m);padding:.15rem .5rem;border-radius:999px;background:var(--chip)}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}
+code,.m{font-family:var(--f-m);font-size:.83rem;overflow-wrap:anywhere}
+td input{width:1.1rem;height:1.1rem}
+ol{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.35rem}
+</style><link rel="stylesheet" href="../notebook-report.css">
+</head><body><main class="nb-archive"><nav aria-label="Report navigation"><a href="../">← Verification notebook</a> · <a href="../dev-report-2026-11-30.html">Development sheets</a></nav>
+<span class="eyebrow">BAANDI · verification sheet · 2026-11-30</span><h1 class="nb-sheet-title">#38 R4C: SrVO3 t2g cRPA, BAANDI vs RESPACK (and #32 cRPA slice 1, #35 literature)</h1>
+<p><span class="chip">merged; gap under study</span> &nbsp; <a href="https://github.com/chaeeundad/baandi/pull/38">#38</a> · <a href="https://github.com/chaeeundad/baandi/pull/32">#32</a> · <a href="https://github.com/chaeeundad/baandi/pull/35">#35</a> · <a href="https://github.com/chaeeundad/baandi/pull/69">#69</a></p><p>Screened Coulomb U, U', J of the SrVO3 t2g shell from BAANDI's cRPA compared with RESPACK on dev08 and with 12 published values.</p>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Historical snapshot · 30 Nov 2026</p>
+<h2 class="nb-question" id="study-question">How close were the recorded SrVO₃ t₂g screening results to RESPACK?</h2>
+<p class="nb-result">The reported static U was 3.540 eV in BAANDI and 3.410 eV in RESPACK.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>Quick dev08 SrVO₃ t₂g runs and a separate literature survey.</dd></div>
+<div><dt>Method</dt><dd>Inspect screened and bare U, U′ and J; compare window and numerical choices before interpreting the gap.</dd></div>
+<div><dt>Limits</dt><dd>A descriptive comparison, not a matched equivalence test. The table also records unfinished convergence checks.</dd></div></dl></details>
+<div class="nb-links"><a href="#recorded-evidence">Inspect recorded checks</a><a href="https://github.com/chaeeundad/baandi/pull/38">Source evidence</a></div>
+</section>
+<h2 id="recorded-evidence">What to verify</h2><div class="tbl" tabindex="0" role="region" aria-label="Scrollable evidence table"><table><tr><th>OK</th><th>Claim</th><th>Recorded evidence</th><th>How to check</th></tr><tr><td><input type="checkbox" id="c0" aria-label="verified"></td><td>Static values</td><td>BAANDI 3.540/2.382/0.558 eV vs RESPACK 3.410/2.248/0.550</td><td><code>tests/reference/response/crpa/dev08-2026-11-30/</code></td></tr><tr><td><input type="checkbox" id="c1" aria-label="verified"></td><td>Bare values</td><td>15.891/14.601/0.609 vs 15.570/14.274/0.601 (about 2 %)</td><td><code>same</code></td></tr><tr><td><input type="checkbox" id="c2" aria-label="verified"></td><td>Literature band</td><td>static U 3.0-3.5 eV, J 0.43-0.53</td><td><code>tests/reference/response/crpa/literature-srvo3.md</code></td></tr><tr><td><input type="checkbox" id="c3" aria-label="verified"></td><td>Rank independence</td><td>degenerate-split windows rejected; classification fixed at 1e-12</td><td><code>#32</code></td></tr><tr><td><input type="checkbox" id="c4" aria-label="verified"></td><td>Open</td><td>static U differs 4-6 %: k6 convergence, ecut_bare=&#x27;same&#x27;, scheme=&#x27;band&#x27; runs pending</td><td><code>dev08</code></td></tr></table></div>
+<p class="eyebrow">This sheet preserves the original status and numbers. Checkboxes are reading aids, not new verdicts, and are not saved.</p></main></body></html>

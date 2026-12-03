@@ -403,24 +403,61 @@ impl<'a> Exchange<'a> {
         Ok(())
     }
 }
-record!(crate::energy::EnergyAudit {
-    xc_floor,
-    nlcc,
-    solvation,
-    embedding,
-    kinetic,
-    local,
-    local_zero_mode,
-    nonlocal,
-    hartree,
-    xc,
-    ewald,
-    band_sum,
-    double_counting,
-    band_form,
-    harris_foulkes,
-    functional_difference_bound
-});
+/// The checkpoint format of the energy audit is unchanged by DFT+U: a Hubbard
+/// run cannot be checkpointed (ADR 0066, DFTU-1), so a present Hubbard ledger
+/// is refused and a restored audit never carries one.
+impl Codec for crate::energy::EnergyAudit {
+    fn put(&self, out: &mut Vec<u8>) -> Result<(), ScfError> {
+        if self.hubbard.is_some() {
+            return Err(invalid(
+                "checkpoint of a DFT+U ([hubbard]) run is unsupported in DFTU-1",
+            ));
+        }
+        self.xc_floor.put(out)?;
+        self.nlcc.put(out)?;
+        self.solvation.put(out)?;
+        self.embedding.put(out)?;
+        for v in [
+            self.kinetic,
+            self.local,
+            self.local_zero_mode,
+            self.nonlocal,
+            self.hartree,
+            self.xc,
+            self.ewald,
+            self.band_sum,
+            self.double_counting,
+            self.band_form,
+            self.harris_foulkes,
+            self.functional_difference_bound,
+        ] {
+            v.put(out)?;
+        }
+        Ok(())
+    }
+    fn get(input: &mut Reader<'_>) -> Result<Self, ScfError> {
+        Ok(Self {
+            xc_floor: Codec::get(input)?,
+            nlcc: Codec::get(input)?,
+            solvation: Codec::get(input)?,
+            embedding: Codec::get(input)?,
+            hubbard: None,
+            paw: None,
+            kinetic: Codec::get(input)?,
+            local: Codec::get(input)?,
+            local_zero_mode: Codec::get(input)?,
+            nonlocal: Codec::get(input)?,
+            hartree: Codec::get(input)?,
+            xc: Codec::get(input)?,
+            ewald: Codec::get(input)?,
+            band_sum: Codec::get(input)?,
+            double_counting: Codec::get(input)?,
+            band_form: Codec::get(input)?,
+            harris_foulkes: Codec::get(input)?,
+            functional_difference_bound: Codec::get(input)?,
+        })
+    }
+}
 record!(dft_physics::embedding::EmbeddingEnergyLedger {
     el_mm_ha,
     ion_mm_ha,

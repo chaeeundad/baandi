@@ -414,3 +414,8 @@ fp32 kernel, ethr constant sweeps, batched FFT.
   of H columns on k/FD cases, about 0 on Gamma insulators (EIG-4); after K3.
 - Low: fused narrow kernel for tail iterations with u <= 4 (Si64 13 ms, Si128 102 ms non-H per tail iteration; at most
   1-1.5 % of wall, less after K3).
+
+PR #69 follow-up (2026-12-03): close the public stale-band API gap with the
+atomic `crpa_projected` entry; changed-density recomputation and unchanged
+bit identity pass on serial/simulated ranks. Real-MPI per-rank peak RSS and
+alternating wall-time observations remain required (request in the PR evidence).

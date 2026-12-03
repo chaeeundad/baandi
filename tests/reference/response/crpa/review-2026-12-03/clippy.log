@@ -1,0 +1,68 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling serde v1.0.229
+    Checking regex-automata v0.4.19
+    Checking num-rational v0.4.2
+   Compiling heapless v0.7.17
+    Checking regex v1.13.2
+    Checking percent-encoding v2.3.2
+   Compiling postcard v1.1.3
+   Compiling phonenumber v0.3.10+9.0.33
+    Checking regex-cache v0.2.1
+   Compiling dft-units v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-units)
+    Checking form_urlencoded v1.2.2
+    Checking card-validate v2.4.0
+    Checking url v2.5.8
+    Checking env_filter v2.0.0
+    Checking exmex v0.21.0
+   Compiling dft-mpi v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-mpi)
+    Checking validify v2.0.0
+    Checking env_logger v0.11.11
+    Checking nalgebra v0.34.2
+    Checking nalgebra v0.35.0
+    Checking quick-xml v0.39.4
+    Checking dft-geometry v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-geometry)
+    Checking num-dual v0.13.7
+    Checking upf v0.1.1
+    Checking dft-numerics v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-numerics)
+    Checking xcx v0.3.1
+    Checking dft-upf v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-upf)
+    Checking dft-solvers v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-solvers)
+    Checking dft-basis v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-basis)
+    Checking strum v0.28.0
+    Checking ratatui-core v0.1.2
+   Compiling ahash v0.8.15
+   Compiling ref-cast v1.0.27
+    Checking dft-physics v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-physics)
+    Checking ratatui-widgets v0.3.2
+    Checking ratatui-crossterm v0.1.2
+    Checking num-iter v0.1.46
+   Compiling ref-cast-impl v1.0.27
+    Checking dft-response v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-response)
+    Checking dft-engine v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-engine)
+   Compiling dft-cli v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-cli)
+    Checking dft-lammps v0.1.0 (/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-lammps)
+    Checking num v0.4.3
+    Checking ratatui v0.30.2
+   Compiling jsonschema-value v0.63.2
+    Checking bit-vec v0.8.0
+    Checking borrow-or-share v0.2.4
+   Compiling unicode-general-category v1.1.0
+    Checking fluent-uri v0.4.1
+    Checking bit-set v0.8.0
+    Checking fraction v0.17.0
+    Checking num-cmp v0.1.0
+    Checking bytecount v0.6.9
+    Checking vsimd v0.8.0
+    Checking micromap v0.3.0
+    Checking outref v0.5.2
+    Checking uuid-simd v0.8.0
+    Checking referencing v0.63.2
+    Checking fancy-regex v0.20.2
+    Checking email_address v0.2.10
+    Checking jsonschema-regex v0.63.2
+    Checking data-encoding v2.11.1
+    Checking jsonschema v0.63.2
+    Finished `dev` profile [optimized + debuginfo] target(s) in 31.64s

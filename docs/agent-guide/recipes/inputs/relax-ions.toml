@@ -1,0 +1,38 @@
+# Fixed-cell relaxation of atomic positions (unpolarized, fixed occupations).
+[task]
+type = "relax"
+
+[structure]
+name = "Si8 with one displaced atom"
+lattice_unit = "angstrom"
+lattice = [[5.43, 0.0, 0.0], [0.0, 5.43, 0.0], [0.0, 0.0, 5.43]]
+coordinates = "fractional"
+atoms = """
+Si 0.01 0.00 0.00
+Si 0.00 0.50 0.50
+Si 0.50 0.00 0.50
+Si 0.50 0.50 0.00
+Si 0.25 0.25 0.25
+Si 0.25 0.75 0.75
+Si 0.75 0.25 0.75
+Si 0.75 0.75 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "18 Ha"
+kgrid = [4, 4, 4]      # spacing <= 0.20 Bohr^-1
+
+[xc]
+functional = "pbe"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4   # 0.02 eV/Angstrom (the default, written out)
+max_steps = 100
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20

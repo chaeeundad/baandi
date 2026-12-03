@@ -1,0 +1,21 @@
+[system]
+name = 'h2o'
+lattice_unit = 'bohr'
+lattice_vectors = [[16.0, 0, 0], [0, 17.0, 0], [0, 0, 22.0]]
+[[system.atoms]]
+species = 'O'
+fractional = [0.5, 0.5, 0.5]
+[[system.atoms]]
+species = 'H'
+fractional = [0.589401800528, 0.5, 0.550325320185]
+[[system.atoms]]
+species = 'H'
+fractional = [0.410598199472, 0.5, 0.550325320185]
+[pseudopotentials]
+O = '<pseudodojo-dir>/O.upf'
+H = '<pseudodojo-dir>/H.upf'
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+[xc]
+functional = 'pbe'

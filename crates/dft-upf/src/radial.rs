@@ -995,3 +995,377 @@ mod convention_tests {
         );
     }
 }
+
+// ------------------------------------------------------------------------
+// USPP-S1 (ADR 0067 decision 3): radial primitives for augmentation charges.
+// The l <= 3 functions above are unchanged (bit-identical NC numerics, and
+// their l > 3 rejections stay tested); the extended functions below return
+// the same bits for l <= 3 and add 4 <= l <= 7 (Bessel) and l <= 6 (harmonics).
+
+/// Largest spherical Bessel order served by [`spherical_bessel_extended`].
+pub const MAX_BESSEL_L: usize = 7;
+/// Largest real-harmonic degree served by [`real_spherical_harmonic_extended`].
+pub const MAX_HARMONIC_L: usize = 6;
+
+impl RadialMesh {
+    /// Integrate the first `values.len()` mesh points (at least two) with the
+    /// rule of [`RadialMesh::integrate`].
+    pub fn integrate_prefix(&self, values: &[f64]) -> Result<f64, RadialError> {
+        if values.len() < 2 || values.len() > self.r.len() || values.iter().any(|x| !x.is_finite())
+        {
+            return Err(RadialError::Argument(
+                "integrand length or non-finite values",
+            ));
+        }
+        finite(integrate(values.len(), |i| values[i] * self.rab[i]))
+    }
+}
+
+fn bessel_high(l: usize, x: f64) -> f64 {
+    if l <= 3 {
+        return bessel(l, x);
+    }
+    if x < (l + 4) as f64 {
+        // Alternating power series; for x < l + 4 <= 11 the largest term stays
+        // within a few units of the result's scale (no upward recurrence for x < l).
+        let mut term = 1.0;
+        for k in 1..=l {
+            term *= x / (2 * k + 1) as f64;
+        }
+        let mut sum = term;
+        for k in 1..200 {
+            term *= -x * x / (2 * k * (2 * l + 2 * k + 1)) as f64;
+            sum += term;
+            if term.abs() <= f64::EPSILON * sum.abs() {
+                break;
+            }
+        }
+        return sum;
+    }
+    // x >= l + 4 > l: upward recurrence from j0, j1 is stable.
+    let (sin, cos) = x.sin_cos();
+    let mut prev = sin / x;
+    let mut cur = (prev - cos) / x;
+    for k in 1..l {
+        let next = (2 * k + 1) as f64 / x * cur - prev;
+        prev = cur;
+        cur = next;
+    }
+    cur
+}
+
+/// Spherical Bessel j_l(x) for l <= 7, finite x >= 0. Equal bit for bit to
+/// [`spherical_bessel`] for l <= 3; for 4 <= l <= 7 a power series for
+/// x < l + 4 and upward recurrence above.
+pub fn spherical_bessel_extended(l: usize, x: f64) -> Result<f64, RadialError> {
+    if l > MAX_BESSEL_L || !x.is_finite() || x < 0.0 {
+        return Err(RadialError::Argument("j_l requires l <= 7, finite x >= 0"));
+    }
+    Ok(bessel_high(l, x))
+}
+
+/// `out[l] = spherical_bessel_extended(l, x)` for `l <= lmax <= 7`.
+pub fn spherical_bessel_upto(lmax: usize, x: f64, out: &mut [f64]) -> Result<(), RadialError> {
+    if lmax > MAX_BESSEL_L || out.len() <= lmax || !x.is_finite() || x < 0.0 {
+        return Err(RadialError::Argument("j_l requires l <= 7, finite x >= 0"));
+    }
+    for (l, o) in out.iter_mut().enumerate().take(lmax + 1) {
+        *o = bessel_high(l, x);
+    }
+    Ok(())
+}
+
+/// j_l'(x) for l <= 6: `-j_1` for l = 0, else `(l j_{l-1} - (l+1) j_{l+1}) / (2l+1)`
+/// (finite at x = 0, no division by x).
+pub fn spherical_bessel_derivative(l: usize, x: f64) -> Result<f64, RadialError> {
+    if l + 1 > MAX_BESSEL_L || !x.is_finite() || x < 0.0 {
+        return Err(RadialError::Argument("j_l' requires l <= 6, finite x >= 0"));
+    }
+    Ok(if l == 0 {
+        -bessel_high(1, x)
+    } else {
+        (l as f64 * bessel_high(l - 1, x) - (l + 1) as f64 * bessel_high(l + 1, x))
+            / (2 * l + 1) as f64
+    })
+}
+
+/// Y_lm for 4 <= l <= 6 from cos(theta) = z, sin(theta) = s >= 0 and
+/// sin/cos(|m| phi). Same recurrence as `real_spherical_harmonic`, but sin(theta)
+/// is supplied as hypot(x, y)/|q| instead of sqrt((1-z)(1+z)), which keeps full
+/// accuracy near the poles (the l <= 3 function, kept bit-identical, loses
+/// about 1e-16/sin(theta) there).
+fn harmonic_value(l: usize, m: isize, z: f64, s: f64, sin_a: f64, cos_a: f64) -> f64 {
+    let a = m.unsigned_abs();
+    let mut p = 1.0;
+    for k in 1..=a {
+        p *= -((2 * k - 1) as f64) * s;
+    }
+    if l > a {
+        let mut prev = p;
+        p *= (2 * a + 1) as f64 * z;
+        for k in a + 2..=l {
+            let next = ((2 * k - 1) as f64 * z * p - (k + a - 1) as f64 * prev) / (k - a) as f64;
+            prev = p;
+            p = next;
+        }
+    }
+    let ratio = ((l - a + 1)..=l + a).fold(1.0, |v, k| v / k as f64);
+    let norm = ((2 * l + 1) as f64 / (4.0 * PI) * ratio).sqrt();
+    let angular = if m == 0 {
+        1.0
+    } else {
+        let sign = if a.is_multiple_of(2) { 1.0 } else { -1.0 };
+        2.0_f64.sqrt() * sign * if m < 0 { sin_a } else { cos_a }
+    };
+    norm * p * angular
+}
+
+/// Real harmonic Y_lm for l <= 6 with the convention of
+/// [`real_spherical_harmonic`] (Condon-Shortley P_l^m and an extra (-1)^m in
+/// the real combination; negative m sine, positive m cosine). Equal bit for
+/// bit to [`real_spherical_harmonic`] for l <= 3.
+pub fn real_spherical_harmonic_extended(
+    l: usize,
+    m: isize,
+    direction: [f64; 3],
+) -> Result<f64, RadialError> {
+    if l <= 3 {
+        return real_spherical_harmonic(l, m, direction);
+    }
+    if l > MAX_HARMONIC_L || m.unsigned_abs() > l || direction.iter().any(|v| !v.is_finite()) {
+        return Err(RadialError::Argument("Y_lm index or direction"));
+    }
+    let norm = direction[0].hypot(direction[1]).hypot(direction[2]);
+    if norm == 0.0 || !norm.is_finite() {
+        return Err(RadialError::Argument("zero or unrepresentable direction"));
+    }
+    let z = (direction[2] / norm).clamp(-1.0, 1.0);
+    let s = (direction[0].hypot(direction[1]) / norm).min(1.0);
+    let phi = direction[1].atan2(direction[0]);
+    let x = m.unsigned_abs() as f64 * phi;
+    Ok(harmonic_value(
+        l,
+        m,
+        z,
+        s,
+        std::hint::black_box(x).sin(),
+        std::hint::black_box(x).cos(),
+    ))
+}
+
+/// Every real harmonic up to `lmax <= 6` into `out[l*l + l + m]`; equal bit
+/// for bit to [`real_spherical_harmonic_extended`] (and, for l <= 3, to
+/// [`real_spherical_harmonics_upto`]).
+pub fn real_spherical_harmonics_extended_upto(
+    lmax: usize,
+    direction: [f64; 3],
+    out: &mut [f64],
+) -> Result<(), RadialError> {
+    if lmax > MAX_HARMONIC_L || out.len() < (lmax + 1) * (lmax + 1) {
+        return Err(RadialError::Argument("Y_lm index or direction"));
+    }
+    real_spherical_harmonics_upto(lmax.min(3), direction, out)?;
+    if lmax <= 3 {
+        return Ok(());
+    }
+    let norm = direction[0].hypot(direction[1]).hypot(direction[2]);
+    let z = (direction[2] / norm).clamp(-1.0, 1.0);
+    let s = (direction[0].hypot(direction[1]) / norm).min(1.0);
+    let phi = direction[1].atan2(direction[0]);
+    let mut trig = [(0.0, 0.0); MAX_HARMONIC_L + 1];
+    for (a, t) in trig.iter_mut().enumerate().take(lmax + 1).skip(1) {
+        let x = a as f64 * phi;
+        *t = (std::hint::black_box(x).sin(), std::hint::black_box(x).cos());
+    }
+    for l in 4..=lmax {
+        for m in -(l as isize)..=l as isize {
+            let (sa, ca) = trig[m.unsigned_abs()];
+            out[(l * l + l).wrapping_add_signed(m)] = harmonic_value(l, m, z, s, sa, ca);
+        }
+    }
+    Ok(())
+}
+
+/// Monomial expansion of the regular solid harmonic R_lm(q) = |q|^l Y_lm(q^),
+/// as (coefficient, [x, y, z] exponents); index l*l + l + m, l <= 6.
+type Monomials = Vec<(f64, [u32; 3])>;
+fn solid_harmonic_polynomials() -> &'static [Monomials] {
+    use std::sync::OnceLock;
+    static TABLE: OnceLock<Vec<Monomials>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        fn binom(n: u64, k: u64) -> f64 {
+            (0..k).fold(1.0, |v, i| v * (n - i) as f64 / (i + 1) as f64)
+        }
+        fn fact(n: u64) -> f64 {
+            (1..=n).fold(1.0, |v, i| v * i as f64)
+        }
+        type Poly = BTreeMap<[u32; 3], f64>;
+        use std::collections::BTreeMap;
+        fn mul(a: &Poly, b: &Poly) -> Poly {
+            let mut out = Poly::new();
+            for (ea, ca) in a {
+                for (eb, cb) in b {
+                    let e = [ea[0] + eb[0], ea[1] + eb[1], ea[2] + eb[2]];
+                    *out.entry(e).or_insert(0.0) += ca * cb;
+                }
+            }
+            out
+        }
+        let r2: Poly = [([2, 0, 0], 1.0), ([0, 2, 0], 1.0), ([0, 0, 2], 1.0)].into();
+        let mut table = Vec::new();
+        for l in 0..=MAX_HARMONIC_L as u64 {
+            for m in -(l as i64)..=l as i64 {
+                let a = m.unsigned_abs();
+                // Re or Im of (x + i y)^a.
+                let mut s = Poly::new();
+                for j in 0..=a {
+                    let even = j % 2 == 0;
+                    if (m > 0 && !even) || (m < 0 && even) {
+                        continue;
+                    }
+                    let sign = if (if even { j / 2 } else { (j - 1) / 2 }) % 2 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    s.insert([(a - j) as u32, j as u32, 0], sign * binom(a, j));
+                }
+                if m == 0 {
+                    s = [([0, 0, 0], 1.0)].into();
+                }
+                // r^(l-a) d^a P_l(z/r) = sum_k d_k z^(l-2k-a) (r^2)^k.
+                let mut zpart = Poly::new();
+                let mut r2k: Poly = [([0, 0, 0], 1.0)].into();
+                for k in 0..=(l - a) / 2 {
+                    let p = l - 2 * k;
+                    let d = (if k % 2 == 0 { 1.0 } else { -1.0 })
+                        * binom(l, k)
+                        * binom(2 * l - 2 * k, l)
+                        * fact(p)
+                        / fact(p - a)
+                        / 2f64.powi(l as i32);
+                    for (e, c) in &r2k {
+                        *zpart
+                            .entry([e[0], e[1], e[2] + (p - a) as u32])
+                            .or_insert(0.0) += d * c;
+                    }
+                    r2k = mul(&r2k, &r2);
+                }
+                let norm = ((2 * l + 1) as f64 / (4.0 * PI) * fact(l - a) / fact(l + a)).sqrt()
+                    * if m == 0 { 1.0 } else { 2f64.sqrt() };
+                table.push(
+                    mul(&s, &zpart)
+                        .into_iter()
+                        .filter(|(_, c)| *c != 0.0)
+                        .map(|(e, c)| (norm * c, e))
+                        .collect(),
+                );
+            }
+        }
+        table
+    })
+}
+
+/// Gradient with respect to q of Y_lm(q / |q|), l <= 6, in Bohr (for q in
+/// Bohr^-1): `grad Y = grad R_lm / |q|^l - l R_lm q / |q|^(l+2)` with the
+/// regular solid harmonic R_lm (same phase convention). Tangential:
+/// `q . grad Y = 0`. Zero or non-finite q is rejected.
+pub fn real_spherical_harmonic_gradient(
+    l: usize,
+    m: isize,
+    q: [f64; 3],
+) -> Result<[f64; 3], RadialError> {
+    if l > MAX_HARMONIC_L || m.unsigned_abs() > l || q.iter().any(|v| !v.is_finite()) {
+        return Err(RadialError::Argument("Y_lm index or direction"));
+    }
+    let norm = q[0].hypot(q[1]).hypot(q[2]);
+    if norm == 0.0 || !norm.is_finite() {
+        return Err(RadialError::Argument("zero or unrepresentable direction"));
+    }
+    // Evaluate on the unit vector (scale invariance), then divide by |q|.
+    let u = [q[0] / norm, q[1] / norm, q[2] / norm];
+    let pow = |x: f64, e: u32| (0..e).fold(1.0, |v, _| v * x);
+    let poly = &solid_harmonic_polynomials()[(l * l + l).wrapping_add_signed(m)];
+    let mut value = 0.0;
+    let mut grad = [0.0; 3];
+    for (c, e) in poly {
+        let (px, py, pz) = (pow(u[0], e[0]), pow(u[1], e[1]), pow(u[2], e[2]));
+        value += c * px * py * pz;
+        if e[0] > 0 {
+            grad[0] += c * e[0] as f64 * pow(u[0], e[0] - 1) * py * pz;
+        }
+        if e[1] > 0 {
+            grad[1] += c * e[1] as f64 * px * pow(u[1], e[1] - 1) * pz;
+        }
+        if e[2] > 0 {
+            grad[2] += c * e[2] as f64 * px * py * pow(u[2], e[2] - 1);
+        }
+    }
+    let mut out = [0.0; 3];
+    for k in 0..3 {
+        out[k] = (grad[k] - l as f64 * value * u[k]) / norm;
+    }
+    Ok(out)
+}
+
+/// Augmentation radial transform `4 pi int Q(r) j_L(q r) dr` for L <= 6. The
+/// UPF Q_ij^L(r) already carries r^2, so no extra radial weight is applied.
+/// `values` may be a prefix of the mesh (zero beyond).
+pub fn augmentation_transform(
+    mesh: &RadialMesh,
+    l: usize,
+    values: &[f64],
+    q: f64,
+) -> Result<f64, RadialError> {
+    let n = values.len();
+    if l > MAX_HARMONIC_L
+        || !q.is_finite()
+        || q < 0.0
+        || n < 2
+        || n > mesh.r.len()
+        || values.iter().any(|x| !x.is_finite())
+        || !(q * mesh.r[n - 1]).is_finite()
+    {
+        return Err(RadialError::Argument("augmentation samples, L or q"));
+    }
+    finite(
+        4.0 * PI
+            * integrate(n, |i| {
+                values[i] * bessel_high(l, q * mesh.r[i]) * mesh.rab[i]
+            }),
+    )
+}
+
+/// `d/dq` of [`augmentation_transform`]: `4 pi int r Q(r) j_L'(q r) dr`.
+pub fn augmentation_transform_slope(
+    mesh: &RadialMesh,
+    l: usize,
+    values: &[f64],
+    q: f64,
+) -> Result<f64, RadialError> {
+    let n = values.len();
+    if l > MAX_HARMONIC_L
+        || !q.is_finite()
+        || q < 0.0
+        || n < 2
+        || n > mesh.r.len()
+        || values.iter().any(|x| !x.is_finite())
+        || !(q * mesh.r[n - 1]).is_finite()
+    {
+        return Err(RadialError::Argument("augmentation samples, L or q"));
+    }
+    finite(
+        4.0 * PI
+            * integrate(n, |i| {
+                let r = mesh.r[i];
+                let x = q * r;
+                let d = if l == 0 {
+                    -bessel_high(1, x)
+                } else {
+                    (l as f64 * bessel_high(l - 1, x) - (l + 1) as f64 * bessel_high(l + 1, x))
+                        / (2 * l + 1) as f64
+                };
+                r * values[i] * d * mesh.rab[i]
+            }),
+    )
+}

@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:viewport-fit-sides" content="cover"><title>#70 INTENT-I2: agent guide, recipe cards, portable skill, llms.txt</title><style>:root{--bg:#f4f9f8;--panel:#fff;--fg:#102c38;--muted:#415965;--line:#d1e2e0;--accent:#075d54;--chip:#e9f5f0;--f-d:Georgia,system-ui,sans-serif;--f-b:system-ui,system-ui,sans-serif;--f-m:ui-monospace,ui-monospace,monospace}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-b);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem;margin:0}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:1.4rem}
+h1,h2{font-family:var(--f-d);text-wrap:balance;margin:0}h1{font-size:1.6rem;line-height:1.2}h2{font-size:1.15rem}
+p{margin:0;max-width:72ch}a{color:var(--accent)}
+.eyebrow{font:500 .75rem var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-block;font:500 .75rem var(--f-m);padding:.15rem .5rem;border-radius:999px;background:var(--chip)}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}
+code,.m{font-family:var(--f-m);font-size:.83rem;overflow-wrap:anywhere}
+td input{width:1.1rem;height:1.1rem}
+ol{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.35rem}
+</style><link rel="stylesheet" href="../notebook-report.css">
+</head><body><main class="nb-archive"><nav aria-label="Report navigation"><a href="../">← Verification notebook</a> · <a href="../dev-report-2026-11-30.html">Development sheets</a></nav>
+<span class="eyebrow">BAANDI · verification sheet · 2026-11-30</span><h1 class="nb-sheet-title">#70 INTENT-I2: agent guide, recipe cards, portable skill, llms.txt</h1>
+<p><span class="chip">review</span> &nbsp; <a href="https://github.com/chaeeundad/baandi/pull/70">#70</a></p><p>A 39 kB guide an AI reads before writing an input: system and task classification, numerics rules, ask-or-assume list, what BAANDI cannot do; 11 recipe cards; Claude Code skill; llms.txt.</p>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Historical snapshot · 30 Nov 2026</p>
+<h2 class="nb-question" id="study-question">Can the input guide produce valid recipes without teaching to the evaluation?</h2>
+<p class="nb-result">The sheet records 16 validated recipe inputs and nine runs with exit code zero on the Mac.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>The guide, accompanying recipe cards, CLI schema and listed examples at the archived revision.</dd></div>
+<div><dt>Method</dt><dd>Validate recipes, execute a subset, compare allowed keys, and inspect mistakes found by the intent benchmark.</dd></div>
+<div><dt>Limits</dt><dd>The snapshot still documents issues including an overridden user cutoff. Passing recipe tests does not prove correctness for new requests.</dd></div></dl></details>
+<div class="nb-links"><a href="#recorded-evidence">Inspect recorded checks</a><a href="https://github.com/chaeeundad/baandi/pull/70">Source evidence</a></div>
+</section>
+<h2 id="recorded-evidence">What to verify</h2><div class="tbl" tabindex="0" role="region" aria-label="Scrollable evidence table"><table><tr><th>OK</th><th>Claim</th><th>Recorded evidence</th><th>How to check</th></tr><tr><td><input type="checkbox" id="c0" aria-label="verified"></td><td>Recipe inputs are valid</td><td>16/16 pass baandi validate; 9 ran to exit 0 on the Mac (Fe M=2.2 mu_B, Si eps_inf 13.22, relaxations converged)</td><td><code>BAANDI_BIN=... python3 -I scripts/tests/test_agent_guide.py</code></td></tr><tr><td><input type="checkbox" id="c1" aria-label="verified"></td><td>Only real keys, size budget</td><td>keys checked against input-schema.json; 39,275 bytes &lt; 40,000</td><td><code>same test</code></td></tr><tr><td><input type="checkbox" id="c2" aria-label="verified"></td><td>Not taught to the test</td><td>written without reading tests/agent-eval</td><td><code>PR description</code></td></tr><tr><td><input type="checkbox" id="c3" aria-label="verified"></td><td>Known gaps from the comparison</td><td>intent 06 no input; user cutoff overridden (25); multi-step link (21)</td><td><code>Codex C7 &lt;a href=&quot;https://github.com/chaeeundad/baandi/issues/73&quot;&gt;#73&lt;/a&gt;</code></td></tr></table></div>
+<p class="eyebrow">This sheet preserves the original status and numbers. Checkboxes are reading aids, not new verdicts, and are not saved.</p></main></body></html>

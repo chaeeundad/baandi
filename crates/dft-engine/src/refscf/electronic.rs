@@ -262,6 +262,11 @@ pub struct Run {
     pub policy: Policy,
     /// Setup-time model record checked by post-SCF derivatives.
     pub(crate) force_identity: crate::force_identity::ForceIdentity,
+    /// DFT+U record of the delivered map (`None` without [hubbard]).
+    pub hubbard: Option<super::hubbard::HubbardDelivery>,
+    /// Track A mixed-basis telemetry and native mixed-basis orbitals (ADR 0065).
+    /// `None` on all pure-PW runs.
+    pub mixed_basis: Option<Box<crate::mixed_basis::MixedBasisResult>>,
 }
 impl Run {
     /// GK18B: whether every k block is held as a full complex block (false
@@ -803,6 +808,12 @@ pub(super) async fn run_continuation<K: Collective>(
             "embedding cannot currently be combined with implicit solvation or grand-canonical DFT",
         ));
     }
+    opts.validate_density_cutoff()?;
+    if opts.dual_grid_active() && (prepared.is_some() || policy.is_grand_canonical()) {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry or grand-canonical DFT in USPP-S2a",
+        ));
+    }
     if opts.standard.is_none()
         || opts.max_iterations == 0
         || (opts.crystal_density_group && prepared.is_none())
@@ -980,8 +991,9 @@ pub(super) async fn run_continuation<K: Collective>(
         comm,
         policy.channels(),
         // GK9 pools: the external trace (subspace loss, rotation probe)
-        // reads every k block's rows and keeps the distributed layout.
-        trace.is_none(),
+        // reads every k block's rows and keeps the distributed layout; DFT+U
+        // runs keep it too (DFTU-1 forms n_out from every k block in k order).
+        trace.is_none() && opts.hubbard.is_none(),
     )?;
     // FD buffer bands: the solved block holds `bands` plus the buffer; the
     // start's columns are kept bit for bit and the buffer is appended.
@@ -1030,6 +1042,47 @@ pub(super) async fn run_continuation<K: Collective>(
             }
         })
         .collect();
+    // Design 7.5: site-resolved starting magnetization. Channels
+    // max((rho +- m) / 2, 0), each scaled to its count (N +- M) / 2 with M the
+    // sector or fixed moment, else the integral of m. Absent: unchanged.
+    if opts.starting_magnetization.is_some() {
+        if policy.channels() != 2 {
+            return Err(ScfError::InvalidInput(
+                "spin.starting_magnetization requires collinear spin",
+            ));
+        }
+        let Some(m) = states[0].magnetization.clone() else {
+            return Err(ScfError::InvalidInput(
+                "spin.starting_magnetization requires an atomic start density (PP_RHOATOM in every dataset)",
+            ));
+        };
+        let mut total = [0.];
+        comm.tree_sum_f64(&[m.iter().sum::<f64>()], &mut total)
+            .map_err(super::numerical)?;
+        let moment = policy.target_moment().unwrap_or(total[0] * dv);
+        let rho = &states[0].density;
+        for (s, sign) in [1_f64, -1.].into_iter().enumerate() {
+            let mut channel: Vec<f64> = rho
+                .iter()
+                .zip(&m)
+                .map(|(r, m)| ((r + sign * m) / 2.).max(0.))
+                .collect();
+            let mut charge = [0.];
+            comm.tree_sum_f64(&[channel.iter().sum::<f64>()], &mut charge)
+                .map_err(super::numerical)?;
+            let target = (target_n + sign * moment) / 2.;
+            if charge[0].is_nan() || charge[0] * dv <= 0. || target < 0. {
+                return Err(ScfError::InvalidInput(
+                    "spin.starting_magnetization: empty start channel; reduce |mu| or the moment",
+                ));
+            }
+            let scale = target / (charge[0] * dv);
+            for x in &mut channel {
+                *x *= scale;
+            }
+            n[s] = channel;
+        }
+    }
     let mut symmetry = prepared
         .map(|p| {
             super::symmetry::Workspace::new(
@@ -1051,7 +1104,12 @@ pub(super) async fn run_continuation<K: Collective>(
         input.cell,
         opts.strain_reference.as_deref(),
         dims,
-        4. * opts.cutoff_hartree,
+        // USPP-S2a: dense sphere with a dual grid (4x otherwise, unchanged).
+        if opts.dual_grid_active() {
+            opts.density_cutoff()
+        } else {
+            4. * opts.cutoff_hartree
+        },
         4. * opts.cutoff_hartree,
         states[0].fields.shared_fft(),
     )?;
@@ -1093,8 +1151,70 @@ pub(super) async fn run_continuation<K: Collective>(
     if spin_fd || grand_canonical {
         mixer.condition_history();
     }
-    let mut kept: Vec<_> = (0..policy.channels()).map(|_| KeptHx::new(true)).collect();
+    // DFT+U (ADR 0066): run-owned Hubbard state (`None` without [hubbard]).
+    let mut hubbard = super::hubbard::Hubbard::new(
+        opts.hubbard.as_deref(),
+        input.cell,
+        input.atoms,
+        input.potentials,
+        &states[0],
+        comm,
+        policy.channels(),
+        prepared.map(|p| (p.operations(opts.crystal_density_group), p.time_reversal)),
+        opts.starting_magnetization
+            .as_deref()
+            .map_or(&[][..], Vec::as_slice),
+        opts.radial_even_rule,
+    )?;
+    if hubbard.is_some() && (trace.is_some() || pulay.is_some() || grand_canonical) {
+        return Err(ScfError::InvalidInput(
+            "hubbard: external traces, REFSCF_SPIN_PULAY and grand-canonical runs are unsupported with [hubbard] in DFTU-1",
+        ));
+    }
+    let hub_active = hubbard.as_ref().is_some_and(|h| h.active);
+    // Density part of the mixed vector; a joint Hubbard block follows it.
+    let nd = plan.miller.len() * policy.channels();
+    if let Some(h) = &hubbard
+        && h.mixed_parameters() > 0
+    {
+        metric.append_hubbard_block(&h.weights)?;
+        mixer.append_hubbard_block(h.mixed_parameters())?;
+    }
+    // USPP-S3 (design 7.5, owner decision 4): the joint PAW occupancy block.
+    let paw_parameters = super::paw::of(&states[0]).map_or(0, |p| p.mixed_parameters());
+    if super::paw::of(&states[0]).is_some()
+        && (hubbard.is_some() || trace.is_some() || pulay.is_some())
+    {
+        return Err(ScfError::InvalidInput(
+            "PAW (S3): DFT+U, external traces and REFSCF_SPIN_PULAY are unsupported with PAW datasets",
+        ));
+    }
+    if paw_parameters > 0 {
+        let weights = super::paw::of(&states[0]).expect("PAW").weights.clone();
+        metric.append_paw_block(&weights)?;
+        mixer.append_paw_block(paw_parameters)?;
+    }
+    let mut hub_history: Vec<f64> = Vec::new();
+    // Kept-HX reuse corrects local-potential changes only: disabled while a
+    // Hubbard operator is attached (reported as such, design 6.5).
+    // USPP-S2c: kept H X is also disabled on ultrasoft runs (D^eff changes
+    // every map; reported as `disabled: uspp_paw`).
+    let uspp_run = states[0].uspp.is_some();
+    if uspp_run && policy.is_grand_canonical() {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): grand-canonical DFT is not supported with ultrasoft pseudopotentials (stage S5)",
+        ));
+    }
+    let mut kept: Vec<_> = (0..policy.channels())
+        .map(|_| KeptHx::new(!hub_active && !uspp_run))
+        .collect();
     let mut x = transform(&mut plan, comm, &n, &policy, target_n, volume)?;
+    if let Some(h) = &hubbard {
+        h.append(&h.n_in, &mut x)?;
+    }
+    if let Some(p) = super::paw::of(&states[0]) {
+        p.append(&p.rho_in, &mut x);
+    }
     let mut workspace = map::Workspace::new(
         &states[0],
         comm,
@@ -1116,6 +1236,11 @@ pub(super) async fn run_continuation<K: Collective>(
             .rotation_request
             .as_ref()
             .map(|(pairs, angle)| {
+                if states[0].dual.is_some() || states[0].uspp.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "dual density grid / USPP: the orbital-rotation probe is unsupported in USPP-S2",
+                    ));
+                }
                 super::rotation::Probe::new(pairs, *angle, &states, &plan, comm, volume)
             })
             .transpose()?;
@@ -1177,6 +1302,14 @@ pub(super) async fn run_continuation<K: Collective>(
                             if spin_fd || grand_canonical {
                                 replacement.condition_history();
                             }
+                            if let Some(h) = &hubbard
+                                && h.mixed_parameters() > 0
+                            {
+                                replacement.append_hubbard_block(h.mixed_parameters())?;
+                            }
+                            if paw_parameters > 0 {
+                                replacement.append_paw_block(paw_parameters)?;
+                            }
                             mixer = replacement;
                         }
                         if let Some(enabled) = patch.verification {
@@ -1193,6 +1326,16 @@ pub(super) async fn run_continuation<K: Collective>(
                 if trace.is_some() {
                     return Err(super::checkpoint::invalid(
                         "electronic checkpoint with external trace is unsupported",
+                    ));
+                }
+                if hubbard.is_some() {
+                    return Err(super::checkpoint::invalid(
+                        "checkpoint of a DFT+U ([hubbard]) run is unsupported in DFTU-1",
+                    ));
+                }
+                if states[0].uspp.is_some() {
+                    return Err(super::checkpoint::invalid(
+                        "checkpoint of an ultrasoft (USPP) run is unsupported in USPP-S2 (stage S5)",
                     ));
                 }
                 super::checkpoint::header(io, &input, profile, comm, "electronic", dims)?;
@@ -1393,6 +1536,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 (growth.is_some() && legacy_growth).then_some(&mut transient_shortfall),
                 bands,
                 previous_occupations.as_deref(),
+                hubbard.as_mut(),
             );
             let step = match step {
                 Err(ScfError::InvalidInput(m)) if growth.is_some() && m == map::COVERAGE => {
@@ -1416,9 +1560,26 @@ pub(super) async fn run_continuation<K: Collective>(
             if empty_rule {
                 previous_occupations = Some(occupations_of(&step));
             }
-            let y = transform(&mut plan, comm, &step.density, &policy, target_n, volume)?;
+            let mut y = transform(&mut plan, comm, &step.density, &policy, target_n, volume)?;
+            // DFT+U: joint mode appends n_out (the stop rule then reads the
+            // joint norm); lagged mode adds the occupation residual to dr2.
+            let mut hub_dr2 = 0.;
+            if let (Some(h), Some(o)) = (&hubbard, &step.hubbard) {
+                h.append(&o.n_out, &mut y)?;
+                if h.active && h.mixed_parameters() == 0 {
+                    hub_dr2 = h.residual_norm(&o.n_out, &o.n_in)?;
+                }
+            }
+            // USPP-S3 PAW: joint mode appends rho_out; lagged adds the
+            // occupancy residual to dr2 (the DFT+U pattern).
+            if let Some(p) = super::paw::of(&states[0]) {
+                p.append(&p.rho_out, &mut y);
+                if p.mixed_parameters() == 0 {
+                    hub_dr2 += p.residual_norm(&p.rho_out, &p.rho_in);
+                }
+            }
             let f: Vec<_> = y.iter().zip(&x).map(|(a, b)| a - b).collect();
-            let base_dr2 = metric.norm(comm, &f)?;
+            let base_dr2 = metric.norm(comm, &f)? + hub_dr2;
             let stiffness_ha = if stiffness {
                 workspace.spin_stiffness(comm, &n, &step.density, dv)?
             } else {
@@ -1567,6 +1728,8 @@ pub(super) async fn run_continuation<K: Collective>(
             predictor.skip_with(prediction, profile.threshold_ry / 2., dr2, skip_run)
         };
         let mut passed = stopped && !skipped;
+        let mut hub_verification = None;
+        let mut hub_lagged_error = 0.;
         let mut fed = None;
         if passed && let Some(report) = &mut verification {
             boundary.emit(map_report).await;
@@ -1584,6 +1747,18 @@ pub(super) async fn run_continuation<K: Collective>(
                 s.verification = true;
             }
             let _xc_stage = dft_physics::xc::screening_scope("verification", false, xc_budget);
+            // DFT+U: the verification map's input is (rho_out, n_out) of the
+            // stopped map; the mixing input is restored afterwards.
+            let hub_saved = match (&mut hubbard, &step.hubbard) {
+                (Some(h), Some(o)) => Some(std::mem::replace(&mut h.n_in, o.n_out.clone())),
+                _ => None,
+            };
+            // PAW: the verification map's input occupancy is the stopped
+            // map's rho_out; the mixing input is restored afterwards.
+            let paw_saved = super::paw::of_mut(&mut states[0]).map(|p| {
+                let out = p.rho_out.clone();
+                (std::mem::replace(&mut p.rho_in, out.clone()), out)
+            });
             let before = bands;
             let mut shortfall = map::Shortfall::default();
             let fresh = loop {
@@ -1610,6 +1785,7 @@ pub(super) async fn run_continuation<K: Collective>(
                     } else {
                         None
                     },
+                    hubbard.as_mut(),
                 ) {
                     Err(ScfError::InvalidInput(m)) if growth.is_some() && m == map::COVERAGE => {
                         grow(
@@ -1636,7 +1812,36 @@ pub(super) async fn run_continuation<K: Collective>(
             collect_calls(&fresh, &mut verification_calls);
             delivered_coverage(&fresh, comm, bands, true)?;
             check_gaps(&fresh, &policy, opts.eigen_tolerance)?;
-            let z = transform(&mut plan, comm, &fresh.density, &policy, target_n, volume)?;
+            let mut z = transform(&mut plan, comm, &fresh.density, &policy, target_n, volume)?;
+            let mut hub_verified = true;
+            if let Some(h) = &mut hubbard {
+                if let Some(saved) = hub_saved {
+                    h.n_in = saved;
+                }
+                if let (Some(a), Some(b)) = (&step.hubbard, &fresh.hubbard) {
+                    h.append(&b.n_out, &mut z)?;
+                    let checks =
+                        h.verification_checks(&a.n_out, &b.n_out, profile.threshold_ry / 2.)?;
+                    hub_verified = !h.active || checks.passed();
+                    hub_verification = Some(checks);
+                    if h.active && h.mixed_parameters() == 0 {
+                        hub_lagged_error = h.residual_norm(&b.n_out, &a.n_out)? / 2.;
+                    }
+                }
+            }
+            if let (Some((saved, stopped)), Some(p)) =
+                (paw_saved, super::paw::of_mut(&mut states[0]))
+            {
+                p.rho_in = saved;
+                p.append(&p.rho_out, &mut z);
+                if p.mixed_parameters() == 0 {
+                    hub_lagged_error += p.residual_norm(&p.rho_out, &stopped) / 2.;
+                }
+                p.report.verification_delta_rho =
+                    Some(super::paw::max_frobenius(&p.rho_out, &stopped));
+                // The mixing step below reads the stopped map's rho_out.
+                p.rho_out = stopped;
+            }
             let residual: Vec<_> = z.iter().zip(&y).map(|(a, b)| a - b).collect();
             if let Some(trace) = trace.as_deref_mut() {
                 trace.record(
@@ -1651,7 +1856,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 )?;
                 trace.spectrum(comm, &fresh, &policy)?;
             }
-            let base_error = metric.norm(comm, &residual)? / 2.;
+            let base_error = metric.norm(comm, &residual)? / 2. + hub_lagged_error;
             let stiffness_ha = if stiffness {
                 workspace.spin_stiffness(comm, &step.density, &fresh.density, dv)?
             } else {
@@ -1703,7 +1908,8 @@ pub(super) async fn run_continuation<K: Collective>(
             });
             passed = error < profile.threshold_ry / 2.
                 && (!guard || fresh.guard < profile.threshold_ry / 2.)
-                && valid_map(&fresh, &policy, target_n);
+                && valid_map(&fresh, &policy, target_n)
+                && hub_verified;
             // GV1: a band-count change inside the attempt leaves the pair
             // consistent (both densities are full densities), so it is kept.
             if !passed && feed != super::driver::VerifyFeed::Off && pulay.is_none() {
@@ -1819,7 +2025,10 @@ pub(super) async fn run_continuation<K: Collective>(
                     }
                 }
             }
-            let mut proposal = inverse(&mut plan, comm, &next, policy.channels())?;
+            let hub_tail: Option<Vec<C>> = hubbard.as_ref().map(|_| next[nd..].to_vec());
+            let paw_tail: Option<Vec<C>> =
+                (paw_parameters > 0).then(|| next[nd..nd + paw_parameters].to_vec());
+            let mut proposal = inverse(&mut plan, comm, &next[..nd], policy.channels())?;
             if let Some(mixers) = &mut pulay {
                 use dft_solvers::mixing::DensityMixer;
                 for s in 0..policy.channels() {
@@ -1840,9 +2049,21 @@ pub(super) async fn run_continuation<K: Collective>(
                 }
                 // Same common feasibility fraction as the legacy spin driver;
                 // preserve both number constraints and never clip a channel.
+                // USPP-S3: on augmented (USPP/PAW) runs a channel density
+                // `~n_s + n^_s` is not pointwise positive (compensation
+                // charges); the quantity the spin XC acts on is the channel
+                // density plus half the partial core, so feasibility is
+                // measured on that argument there. NC runs are unchanged.
+                let half_core = if uspp_run {
+                    states[0].core_density.as_deref()
+                } else {
+                    None
+                };
                 let mut fraction = 1_f64;
                 for (old, new) in n.iter().zip(&proposal) {
-                    for (&a, &b) in old.iter().zip(new) {
+                    for (i, (&a, &b)) in old.iter().zip(new).enumerate() {
+                        let c = half_core.map_or(0., |c| 0.5 * c[i]);
+                        let (a, b) = (a + c, b + c);
                         if b < 0. {
                             fraction = fraction.min(0.9 * a / (a - b));
                         }
@@ -1874,6 +2095,21 @@ pub(super) async fn run_continuation<K: Collective>(
             } else {
                 x = next;
             }
+            // DFT+U: next n_in from the joint tail (or n_out when lagged),
+            // with the common feasibility fraction of the spin step.
+            if let (Some(h), Some(o), Some(tail)) = (&mut hubbard, &step.hubbard, &hub_tail) {
+                h.advance(Some(tail), &o.n_out, mixing_fraction)?;
+                x.truncate(nd);
+                h.append(&h.n_in, &mut x)?;
+            }
+            // PAW: next rho_in from the joint tail (or rho_out when lagged),
+            // with the common feasibility fraction of the spin step.
+            if let Some(p) = super::paw::of_mut(&mut states[0]) {
+                let out = p.rho_out.clone();
+                p.advance(paw_tail.as_deref(), &out, mixing_fraction)?;
+                x.truncate(nd);
+                p.append(&p.rho_in, &mut x);
+            }
             n = proposal;
             // After a verification-map growth the states hold the enlarged
             // verification solution; the smaller ordinary block is not restored.
@@ -1883,6 +2119,12 @@ pub(super) async fn run_continuation<K: Collective>(
         }
         if let Some(trace) = trace.as_deref_mut() {
             trace.records[ordinary_trace.unwrap()].mixing_fraction = mixing_fraction;
+        }
+        if let Some(o) = &step.hubbard {
+            hub_history.push(super::hubbard::Hubbard::max_frobenius(&o.n_out, &o.n_in)?);
+        }
+        if let (Some(p), Some(l)) = (super::paw::of_mut(&mut states[0]), &step.energy.paw) {
+            p.report.history.push(l.max_frobenius_delta_rho);
         }
         history.push(Iteration {
             iteration,
@@ -2026,7 +2268,17 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(p) = prepared {
                 identity.symmetry = p.operations(opts.crystal_density_group).to_vec();
             }
+            let hubbard = match (&hubbard, &step.hubbard) {
+                (Some(h), Some(o)) => Some(h.deliver(
+                    o,
+                    profile.threshold_ry / 2.,
+                    hub_verification,
+                    hub_history.clone(),
+                )?),
+                _ => None,
+            };
             return Ok(Run {
+                hubbard,
                 stalls,
                 map_diagnostics,
                 start_report: refstart::StartReport {
@@ -2074,8 +2326,11 @@ pub(super) async fn run_continuation<K: Collective>(
                 coverage_misses: coverage_misses.clone(),
                 setup_s,
                 total_s: clock.elapsed().as_secs_f64(),
-                force_identity: identity.with_policy(occupation_identity(&policy)),
+                force_identity: identity
+                    .with_policy(occupation_identity(&policy))
+                    .with_uspp(states[0].uspp.as_deref().map(|u| u.full_report())),
                 policy: policy.clone(),
+                mixed_basis: None,
             });
         }
         completed = iteration;
@@ -2185,6 +2440,7 @@ fn precondition_grand_canonical<K: Collective>(
             false,
             None,
             bands,
+            None,
             None,
         )?;
         drop(xc_stage);
@@ -2570,5 +2826,12 @@ mod gap_tests {
                 );
             });
         }
+    }
+}
+
+impl Run {
+    /// USPP-S2c: the ultrasoft run record (`None` for norm-conserving runs).
+    pub fn uspp_report(&self) -> Option<&super::uspp::UsppReport> {
+        self.force_identity.uspp()
     }
 }

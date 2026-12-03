@@ -48,9 +48,13 @@ dft-upf = { path = "../dft-upf" }
 dft-engine = { path = "../dft-engine", features = ["strict-oracle"] }
 dft-mpi = { path = "../dft-mpi" }
 dft-dispersion = { path = "../dft-dispersion", optional = true }
+dft-lammps = { path = "../dft-lammps" }
 
 dft-physics = { path = "../dft-physics" }
 
 [dev-dependencies]
 # examples/davidson_bench.rs (stage-0 benchmark) reads the solver counters.
 dft-solvers = { path = "../dft-solvers" }
+# INTENT-I1 (tests/schema.rs): independent JSON Schema validator for the generated
+# input schema; no default features (no HTTP/file reference resolution, no TLS).
+jsonschema = { version = "0.63", default-features = false }

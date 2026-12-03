@@ -1,0 +1,7 @@
+{
+  "id": "dft-uspp-scf",
+  "category": "dft",
+  "label": "Native USPP overlap, augmentation and SCF",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S2.md"
+}

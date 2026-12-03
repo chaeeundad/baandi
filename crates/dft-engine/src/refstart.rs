@@ -258,6 +258,13 @@ pub struct StartState {
     /// Optional static Track C embedding state (ADR 0064). `None` allocates
     /// zero heap memory and zero FFT plans.
     pub embedding: Option<Box<EmbeddingState>>,
+    /// Site-resolved starting magnetization density on the owned planes
+    /// (`sum_I mu_I rho_atom,I`, design 7.5); `None` unless
+    /// `ScfOptions::starting_magnetization` is set and the start is atomic.
+    pub magnetization: Option<Vec<f64>>,
+    /// USPP-S2a dual density grid: the smooth (operator) field layer and the
+    /// smooth/dense transfer. `None` (single grid) keeps every legacy path.
+    pub dual: Option<Box<crate::refscf::dual_grid::DualGrid>>,
 }
 
 /// Owned NLCC inputs for PBE. The core coefficients are prepared once from
@@ -343,7 +350,15 @@ impl<K: Collective> dft_physics::gga::distributed::Fields<K> for StartFields {
     }
 }
 impl StartFields {
-    fn new<K: Collective>(dims: [usize; 3], comm: &K) -> Result<Self, ScfError> {
+    /// Grid dimensions of this field layer.
+    pub fn dims(&self) -> [usize; 3] {
+        self.dims
+    }
+    /// Owned real-space plane points of this rank.
+    pub fn plane_len(&self) -> usize {
+        self.fft.plane_points()
+    }
+    pub(crate) fn new<K: Collective>(dims: [usize; 3], comm: &K) -> Result<Self, ScfError> {
         let indices: Vec<_> = (0..dims[0])
             .flat_map(|i| (0..dims[1]).flat_map(move |j| (0..dims[2]).map(move |k| [i, j, k])))
             .collect();
@@ -572,6 +587,12 @@ fn start_inner<K: Collective>(
         options: o,
     } = input;
     validate_strain_grid(o)?;
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() && !fields_only {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the complex k path only in USPP-S2a (gamma_real off)",
+        ));
+    }
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
@@ -648,7 +669,7 @@ fn start_inner<K: Collective>(
     setup.record("validate_species", clock);
     let clock = Instant::now();
     let basis = o.basis(cell, [0.; 3], 1.)?;
-    let db = o.basis(cell, [0.; 3], 4.)?;
+    let db = o.density_sphere(cell)?;
     let grid = FftGridSpec::new(&basis, &db, o.grid_override)?;
 
     let half = HalfSphere::new(&basis, &grid).map_err(err)?;
@@ -780,7 +801,27 @@ fn start_inner<K: Collective>(
     } else {
         None
     };
-    let coeff = atomic_fields(&fields, &db, volume, &species, o, field_tables.as_deref());
+    // Design 7.5: species starting magnetization (potential order); absent
+    // labels start unpolarized.
+    let species_mu: Option<Vec<f64>> = o.starting_magnetization.as_ref().map(|list| {
+        potentials
+            .iter()
+            .map(|p| {
+                list.iter()
+                    .find(|(l, _)| l == p.label)
+                    .map_or(0., |(_, m)| *m)
+            })
+            .collect()
+    });
+    let coeff = atomic_fields(
+        &fields,
+        &db,
+        volume,
+        &species,
+        o,
+        field_tables.as_deref(),
+        species_mu.as_deref(),
+    );
     drop(field_tables);
     agree(
         comm,
@@ -791,6 +832,7 @@ fn start_inner<K: Collective>(
         rho: rho_hat,
         ion: ion_hat,
         core: core_hat,
+        mag: mag_hat,
     } = coeff?;
     let embedding = build_embedding_state(
         cell,
@@ -842,6 +884,7 @@ fn start_inner<K: Collective>(
     let prolonged = seed
         .map(|s| s.inject(&basis, &grid, &half, operator.local_rows(), &fields, comm))
         .transpose()?;
+    let mut magnetization = None;
     let (density, density_g, warm_orbitals) = if let Some((density_g, orbitals)) = prolonged {
         drop(rho_hat);
         let density = fields.inverse(comm, &density_g)?;
@@ -870,6 +913,14 @@ fn start_inner<K: Collective>(
         }
         for x in &mut density {
             *x *= electrons / charge;
+        }
+        if let Some(m) = &mag_hat {
+            // Same scale as the density; no clipping (the channels clip).
+            let mut planes = fields.inverse(comm, m)?;
+            for x in &mut planes {
+                *x *= electrons / charge;
+            }
+            magnetization = Some(planes);
         }
         let mut density_g = fields.forward(comm, &density)?;
         for (z, &g) in density_g.iter_mut().zip(fields.reciprocal_indices()) {
@@ -1108,6 +1159,8 @@ fn start_inner<K: Collective>(
         potential_symmetry: None,
         solvation,
         embedding,
+        magnetization,
+        dual: None,
     })
 }
 
@@ -1141,6 +1194,9 @@ struct AtomicFields {
     rho: Vec<C>,
     ion: Vec<C>,
     core: Option<Vec<C>>,
+    /// Site-resolved starting magnetization `sum_I mu_I rho_atom,I` (design
+    /// 7.5); `None` unless requested (the other fields are unchanged).
+    mag: Option<Vec<C>>,
 }
 
 fn core_radial(s: &Species<'_>, q: f64, volume: f64, o: &ScfOptions) -> Result<f64, ScfError> {
@@ -1286,6 +1342,7 @@ fn atomic_fields(
     species: &[Species<'_>],
     o: &ScfOptions,
     tables: Option<&[FieldTables]>,
+    magnetization: Option<&[f64]>,
 ) -> Result<AtomicFields, ScfError> {
     let mut core = species
         .iter()
@@ -1318,6 +1375,7 @@ fn atomic_fields(
     };
     let mut rho = vec![C::default(); fields.fft.local_len()];
     let mut ion = rho.clone();
+    let mut mag = magnetization.map(|_| rho.clone());
     for (si, s) in species.iter().enumerate() {
         let mesh = s.potential.mesh();
         let samples = &s.potential.raw().rhoatom.values;
@@ -1381,6 +1439,9 @@ fn atomic_fields(
             for &pos in s.positions_bohr {
                 let phase = structure_factor(g.cartesian, &[pos])?;
                 rho[i] += phase * r;
+                if let (Some(m), Some(mu)) = (&mut mag, magnetization) {
+                    m[i] += phase * (r * mu[si]);
+                }
                 {
                     phases.push(phase);
                 }
@@ -1392,7 +1453,12 @@ fn atomic_fields(
             }
         }
     }
-    Ok(AtomicFields { rho, ion, core })
+    Ok(AtomicFields {
+        rho,
+        ion,
+        core,
+        mag,
+    })
 }
 
 fn gram<K: Collective>(
@@ -1921,6 +1987,9 @@ pub struct KStartState {
     pub orbitals: KOrbitals,
     /// GK9 k-point pools (`BAANDI_REFSCF_K_POOLS`); `None`: distributed layout.
     pub(crate) pool: Option<crate::refscf::k_pool::KPool>,
+    /// USPP-S2c: generalized operators, augmentation tables and `D^eff` of an
+    /// ultrasoft run (`None` for every norm-conserving run).
+    pub uspp: Option<Box<crate::refscf::uspp::UsppState>>,
 }
 impl KStartState {
     /// Whether this start uses GK9 k-point pools.
@@ -2115,6 +2184,9 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
             .operator
             .ensure_capacity((2 * bands).min(total))
             .map_err(err)?;
+        if let Some(u) = state.uspp.as_deref_mut() {
+            u.ensure_capacity(k, (2 * bands).min(total))?;
+        }
         if extend_hx {
             let rows = q.rows();
             let mut appended = Matrix::zeros(rows, bands - have).map_err(err)?;
@@ -2165,7 +2237,8 @@ fn start_kpoints_inner<K: Collective>(
         emb.validate_parameters()?;
     }
     let bases_clock = Instant::now();
-    let db = o.basis(cell, [0.; 3], 4.)?;
+    o.validate_density_cutoff()?;
+    let db = o.density_sphere(cell)?;
     // GK18: without a strain reference the k bases are first known by their
     // summaries (count, Miller extents, largest |k+G|^2: what the band check,
     // the grid, the pool decision and the radial tables need); a pooled rank
@@ -2221,6 +2294,44 @@ fn start_kpoints_inner<K: Collective>(
             dims[a] = dims[a].max(d[a]);
         }
     }
+    // USPP-S2a dual grid: the operators use the smooth 4x sphere and grid
+    // (union over k as for the dense grid); the field layer keeps `dims`.
+    let smooth = if o.dual_grid_active() {
+        let sdb = o.basis(cell, [0.; 3], 4.)?;
+        let mut sdims = FftGridSpec::new(&gamma, &sdb, o.smooth_grid_override)?.dims();
+        for (k, b) in bases.iter().enumerate() {
+            let d = match (b, &summaries) {
+                (Some(b), _) => FftGridSpec::new(b, &sdb, o.smooth_grid_override)?.dims(),
+                (None, Some(s)) => {
+                    FftGridSpec::dims_for_summary(&s[k], &sdb, o.smooth_grid_override, || {
+                        o.basis(cell, points[k].fractional, 1.)
+                    })?
+                }
+                (None, None) => unreachable!("bases built without summaries"),
+            };
+            for a in 0..3 {
+                sdims[a] = sdims[a].max(d[a]);
+            }
+        }
+        dft_basis::DualGridSpec::from_dims(
+            dft_physics::data::Hartree(4. * o.cutoff_hartree),
+            dft_physics::data::Hartree(o.density_cutoff()),
+            sdims,
+            dims,
+            false,
+        )
+        .map_err(|e| {
+            ScfError::InvalidInput(match e {
+                dft_basis::DualGridError::SmoothExceedsDense { .. } => {
+                    "basis.smooth_fft_grid must not exceed the dense FFT grid on any axis"
+                }
+                _ => "dual density grid: invalid cutoffs",
+            })
+        })?;
+        Some((sdb, sdims))
+    } else {
+        None
+    };
     let q_max = match &summaries {
         Some(s) => s
             .iter()
@@ -2275,6 +2386,16 @@ fn start_kpoints_inner<K: Collective>(
             .phases
             .entry("complex_k_bases_grids")
             .or_default() += if commons.is_empty() { bases_s } else { 0. };
+        if let Some((sdb, sdims)) = &smooth {
+            let clock = Instant::now();
+            common.dual = Some(Box::new(crate::refscf::dual_grid::DualGrid::new(
+                comm,
+                sdb,
+                &common.fields,
+                *sdims,
+            )?));
+            common.setup.record("dual_grid_transfer_plan", clock);
+        }
         commons.push(common);
     }
     let pool = crate::refscf::k_pool::KPool::decide(points, counts, comm, pools)?;
@@ -2292,8 +2413,9 @@ fn start_kpoints_inner<K: Collective>(
             .entry("complex_k_bases_grids")
             .or_default() += clock.elapsed().as_secs_f64();
     }
+    let op_db = smooth.as_ref().map_or(&db, |(sdb, _)| sdb);
     finish_kpoints(
-        input, points, comm, bases, q_max, &db, commons,
+        input, points, comm, bases, q_max, op_db, commons,
         // GK10B (fixed occupations) / GF1 (spin/FD): keep the start H X.
         true, pool,
     )
@@ -2542,7 +2664,31 @@ fn finish_kpoints<K: Collective>(
     let channels = commons.len();
     // Channels are built from identical inputs (GK1B share); the first one
     // carries the stage timers and the start H column count.
-    let dims = commons[0].grid.dims();
+    // USPP-S2a: with a dual grid `db` is the smooth sphere, the operators
+    // use the smooth grid and the start potentials are restricted to it.
+    let restricted = if commons[0].dual.is_some() {
+        let mut out = Vec::with_capacity(commons.len());
+        for c in commons.iter_mut() {
+            let StartState {
+                dual,
+                fields,
+                potential,
+                ..
+            } = c;
+            out.push(
+                dual.as_mut()
+                    .expect("every channel has the dual grid")
+                    .restrict(comm, fields, potential)?,
+            );
+        }
+        Some(out)
+    } else {
+        None
+    };
+    let (dims, field_axis) = match commons[0].dual.as_deref() {
+        Some(d) => (d.smooth_dims(), d.smooth_axis()),
+        None => (commons[0].grid.dims(), commons[0].fields.first_axis()),
+    };
     let bands = commons[0].orbitals.cols();
     let mut positions = vec![Vec::new(); input.potentials.len()];
     for a in input.atoms {
@@ -2569,7 +2715,15 @@ fn finish_kpoints<K: Collective>(
     let mut orbitals: Vec<Vec<Matrix>> = (0..channels).map(|_| Vec::new()).collect();
     let mut initial_h_columns = 0;
     // The caller decided (the SCF starts keep it; the fixed-density start not).
-    let keep_start_hx = keep_hx;
+    // USPP-S2c: an ultrasoft run builds the generalized operators beside the
+    // NC ones and never keeps the start H X (kept H X is disabled).
+    let uspp_on = crate::refscf::uspp::active(input.potentials)?;
+    if uspp_on {
+        crate::refscf::uspp::validate(o, channels)?;
+    }
+    let keep_start_hx = keep_hx && !uspp_on;
+    let mut uspp_ops = Vec::new();
+    let mut uspp_blocks = None;
     let mut same_start_potential = vec![true; channels];
     let mut start_hx = Vec::new();
     let mut memo_scratch = KColumnScratch::default();
@@ -2593,12 +2747,13 @@ fn finish_kpoints<K: Collective>(
         .then(|| {
             commons
                 .iter()
-                .map(|c| {
+                .enumerate()
+                .map(|(i, c)| {
                     crate::refscf::k_pool::FullField::gather(
                         comm,
                         dims,
-                        c.fields.first_axis(),
-                        &c.potential,
+                        field_axis,
+                        restricted.as_ref().map_or(&c.potential, |r| &r[i]),
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()
@@ -2690,10 +2845,14 @@ fn finish_kpoints<K: Collective>(
                         dims,
                         comm.rank(),
                         comm.size(),
-                        channel.fields.first_axis(),
+                        field_axis,
                         op.first_axis(),
                     );
-                    planes.a_to_b(comm, &channel.potential, &mut potential)?;
+                    planes.a_to_b(
+                        comm,
+                        restricted.as_ref().map_or(&channel.potential, |r| &r[c]),
+                        &mut potential,
+                    )?;
                 }
                 op.set_owned_potential(&potential, 1).map_err(err)?;
                 ops.push(op);
@@ -2710,6 +2869,22 @@ fn finish_kpoints<K: Collective>(
                 {
                     same_start_potential[c] = false;
                 }
+            }
+            if uspp_on {
+                let blocks = match uspp_blocks.take() {
+                    Some(b) => b,
+                    None => crate::refscf::uspp::atom_blocks(&species, &nl)?,
+                };
+                uspp_ops.push(crate::refscf::uspp::operator(
+                    kc,
+                    &basis,
+                    &grid,
+                    &nl,
+                    &blocks,
+                    ops[0].capacity(),
+                    workers.clone(),
+                )?);
+                uspp_blocks = Some(blocks);
             }
             drop(nl);
             let common = &mut commons[0];
@@ -2870,6 +3045,32 @@ fn finish_kpoints<K: Collective>(
         built?;
     }
     commons[0].setup.record("complex_k_atomic_starts", clock);
+    let mut uspp = None;
+    if uspp_on {
+        let clock = Instant::now();
+        // A pooled rank without k blocks still holds the species blocks.
+        let blocks = match uspp_blocks {
+            Some(b) => b,
+            None => {
+                let basis = o.basis(cell, [0.; 3], 1.)?;
+                let nl =
+                    NonlocalOperator::new(&basis, cell.volume_bohr3(), &species).map_err(err)?;
+                crate::refscf::uspp::atom_blocks(&species, &nl)?
+            }
+        };
+        uspp = Some(Box::new(crate::refscf::uspp::UsppState::new(
+            comm,
+            cell,
+            o,
+            &species,
+            &commons[0].fields,
+            std::mem::take(&mut uspp_ops),
+            blocks,
+            dims,
+            channels,
+        )?));
+        commons[0].setup.record("uspp_augmentation_tables", clock);
+    }
     // GF1: a further collinear channel shares the first channel's start H X
     // when its start potential had the same bits at every local k (then its
     // operator is the same H); channel 0 takes the original.
@@ -2895,6 +3096,7 @@ fn finish_kpoints<K: Collective>(
             blocks,
             orbitals: KOrbitals(orbitals),
             pool: pool.clone(),
+            uspp: if c == 0 { uspp.take() } else { None },
         });
     }
     Ok(out)
@@ -2914,6 +3116,17 @@ pub fn start_kpoints_from_density<K: Collective>(
     let o = input.options;
     let cell = input.cell;
     dft_geometry::kpoints::validate(points).map_err(err)?;
+    o.validate_density_cutoff()?;
+    if crate::refscf::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): the fixed-density (NSCF, bands, DOS) start is not supported with ultrasoft pseudopotentials (stage S5)",
+        ));
+    }
+    if o.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported by the fixed-density (NSCF, bands, DOS) start in USPP-S2a",
+        ));
+    }
     if let Some(solv) = &o.solvation {
         solv.validate()?;
     }
@@ -3063,7 +3276,15 @@ pub fn start_kpoints_from_density<K: Collective>(
             .sqrt();
         field_radial_tables(&species, volume, q_max, o, comm)?
     });
-    let atomic = atomic_fields(&fields, &db, volume, &species, o, field_tables.as_deref());
+    let atomic = atomic_fields(
+        &fields,
+        &db,
+        volume,
+        &species,
+        o,
+        field_tables.as_deref(),
+        None,
+    );
     drop(field_tables);
     agree(
         comm,
@@ -3151,6 +3372,7 @@ pub fn start_kpoints_from_density<K: Collective>(
             ),
         },
         setup: Default::default(),
+        dual: None,
         basis,
         grid,
         half,
@@ -3202,6 +3424,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         potential_symmetry: None,
         solvation,
         embedding,
+        magnetization: None,
     };
     let mut state = KStartState {
         initial_h_columns: 0,
@@ -3210,6 +3433,7 @@ pub fn start_kpoints_from_density<K: Collective>(
         blocks: Vec::new(),
         orbitals: KOrbitals(Vec::new()),
         pool: None,
+        uspp: None,
     };
     let potentials = crate::refscf::nscf::potentials(&mut state, comm, cell, o.functional, &local)?;
     state.common.potential = potentials[0].clone();

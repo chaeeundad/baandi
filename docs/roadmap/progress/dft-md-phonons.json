@@ -1,0 +1,7 @@
+{
+  "id": "dft-md-phonons",
+  "category": "dft",
+  "label": "Native molecular dynamics and phonon workflows",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

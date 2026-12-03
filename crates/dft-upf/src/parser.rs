@@ -3,6 +3,8 @@ use std::{collections::BTreeMap, path::Path};
 use thiserror::Error;
 use upf::model::PpBetaNode;
 
+use crate::upf2::{AugmentationData, PawData, PseudopotentialClass};
+
 #[derive(Debug, Error)]
 pub enum UpfError {
     #[error("UPF I/O: {0}")]
@@ -19,8 +21,76 @@ pub enum UpfError {
     Invalid { field: String, reason: String },
     #[error("PP_DIJ is not symmetric within 1e-12 Ha")]
     NonSymmetricD,
+    /// Named rejection of the augmented (USPP/PAW) reader, USPP-S1 (ADR 0067).
+    #[error("unsupported UPF feature: {0}")]
+    UnsupportedFeature(UnsupportedFeature),
+    /// Corrupt-file guard (USPP-S1): PP_Q and int Q_ij^0 dr disagree by more
+    /// than `Q_INTEGRAL_CORRUPT_LIMIT` (1e-3), or the defect is not finite.
+    #[error(
+        "corrupt augmentation data: monopole defect |q_ij - int Q_ij^0 dr| = {defect:e} exceeds the corrupt-file limit 1e-3"
+    )]
+    CorruptAugmentation { defect: f64 },
 }
-fn invalid(field: &str, reason: &str) -> UpfError {
+
+/// Named reasons why `parse_upf_any_class` rejects a file (USPP-S1, ADR 0067).
+/// Each variant is a capability BAANDI does not read; nothing is skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnsupportedFeature {
+    /// UPF v1 (no `<UPF version=...>` root) or a version other than 2.0/2.0.0/2.0.1.
+    UpfVersion(String),
+    /// `has_so = true` or a `PP_SPIN_ORB` section.
+    SpinOrbit,
+    /// `relativistic = "full"` (or `PP_AEWFC_REL.*`).
+    FullyRelativistic,
+    /// `has_gipaw = true` or a `PP_GIPAW` section.
+    Gipaw,
+    /// `paw_as_gipaw = true`.
+    PawAsGipaw,
+    /// `is_coulomb = true` (bare Coulomb potential).
+    BareCoulomb,
+    /// A projector with angular momentum above 3.
+    ProjectorAngularMomentum(usize),
+    /// An augmentation `shape` other than PSQ, GAUSS, SINC or BESSEL.
+    AugmentationShape(String),
+    /// An explicit `units` attribute other than the nominal one of its section.
+    Units { section: String, units: String },
+    /// A section the augmented reader does not interpret.
+    Section(String),
+}
+impl UnsupportedFeature {
+    /// Stable machine-readable code (also printed by the Python oracle).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::UpfVersion(_) => "upf_version",
+            Self::SpinOrbit => "spin_orbit",
+            Self::FullyRelativistic => "fully_relativistic",
+            Self::Gipaw => "gipaw",
+            Self::PawAsGipaw => "paw_as_gipaw",
+            Self::BareCoulomb => "bare_coulomb",
+            Self::ProjectorAngularMomentum(_) => "projector_l",
+            Self::AugmentationShape(_) => "augmentation_shape",
+            Self::Units { .. } => "units",
+            Self::Section(_) => "section",
+        }
+    }
+}
+impl std::fmt::Display for UnsupportedFeature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UpfVersion(v) => write!(f, "UPF version {v:?} (only UPF v2.0, 2.0.0, 2.0.1)"),
+            Self::SpinOrbit => write!(f, "spin-orbit (has_so / PP_SPIN_ORB)"),
+            Self::FullyRelativistic => write!(f, "fully relativistic dataset"),
+            Self::Gipaw => write!(f, "GIPAW data (has_gipaw / PP_GIPAW)"),
+            Self::PawAsGipaw => write!(f, "paw_as_gipaw"),
+            Self::BareCoulomb => write!(f, "bare Coulomb potential (is_coulomb)"),
+            Self::ProjectorAngularMomentum(l) => write!(f, "projector l={l} (l <= 3 only)"),
+            Self::AugmentationShape(s) => write!(f, "augmentation shape {s:?}"),
+            Self::Units { section, units } => write!(f, "{section} units={units}"),
+            Self::Section(s) => write!(f, "section {s}"),
+        }
+    }
+}
+pub(crate) fn invalid(field: &str, reason: &str) -> UpfError {
     UpfError::Invalid {
         field: field.into(),
         reason: reason.into(),
@@ -28,7 +98,7 @@ fn invalid(field: &str, reason: &str) -> UpfError {
 }
 
 /// Immutable after validation. The stored function is u(r)=r*beta(r), Bohr^-1/2.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Projector {
     pub(crate) l: usize,
     pub(crate) radial_times_r: Vec<f64>,
@@ -61,6 +131,24 @@ impl Projector {
     pub fn largest_tail_magnitude(&self) -> f64 {
         self.largest_tail
     }
+    /// Augmented reader (USPP-S1): the support rule of the NC reader. `values`
+    /// has length `declared_cutoff` or the mesh length; every supplied nonzero
+    /// sample is kept, exact zeros beyond the declared cutoff are dropped.
+    pub(crate) fn from_samples(l: usize, values: &[f64], declared_cutoff: usize) -> Self {
+        let largest_tail = values[declared_cutoff.min(values.len())..]
+            .iter()
+            .map(|x| x.abs())
+            .fold(0.0, f64::max);
+        let support =
+            declared_cutoff.max(values.iter().rposition(|&x| x != 0.0).map_or(0, |i| i + 1));
+        Self {
+            l,
+            radial_times_r: values[..support.min(values.len())].to_vec(),
+            cutoff: support.min(values.len()),
+            declared_cutoff,
+            largest_tail,
+        }
+    }
 }
 /// Atomic pseudo-wavefunction, chi(r) = r R(r), on the full radial mesh.
 /// Occupation is informational and does not weight an atomic starting basis.
@@ -82,10 +170,59 @@ pub struct Pseudopotential {
     atomic_wavefunctions: Option<Vec<AtomicWavefunction>>,
     dij: Vec<f64>,
     raw: upf::UpfData,
+    class: PseudopotentialClass,
+    augmentation: Option<Box<AugmentationData>>,
+    paw: Option<Box<PawData>>,
+}
+/// Validated parts of an augmented dataset, assembled by `upf2`.
+pub(crate) struct Parts {
+    pub element: String,
+    pub z_valence: f64,
+    pub functional: String,
+    pub mesh: crate::radial::RadialMesh,
+    pub local: Vec<f64>,
+    pub projectors: Vec<Projector>,
+    pub atomic_wavefunctions: Option<Vec<AtomicWavefunction>>,
+    pub dij: Vec<f64>,
+    pub raw: upf::UpfData,
+    pub class: PseudopotentialClass,
+    pub augmentation: Option<Box<AugmentationData>>,
+    pub paw: Option<Box<PawData>>,
 }
 impl Pseudopotential {
+    pub(crate) fn from_parts(p: Parts) -> Self {
+        Self {
+            element: p.element,
+            z_valence: p.z_valence,
+            functional: p.functional,
+            mesh: p.mesh,
+            local: p.local,
+            projectors: p.projectors,
+            atomic_wavefunctions: p.atomic_wavefunctions,
+            dij: p.dij,
+            raw: p.raw,
+            class: p.class,
+            augmentation: p.augmentation,
+            paw: p.paw,
+        }
+    }
+    /// Pseudopotential class. `parse_upf` only ever returns `NormConserving`;
+    /// `parse_upf_any_class` also returns `Ultrasoft` and `Paw` (USPP-S1).
+    pub fn class(&self) -> PseudopotentialClass {
+        self.class
+    }
+    /// Augmentation data (`PP_AUGMENTATION`); `None` iff `NormConserving`.
+    pub fn augmentation(&self) -> Option<&AugmentationData> {
+        self.augmentation.as_deref()
+    }
+    /// PAW data (`PP_PAW`, `PP_FULL_WFC`); `Some` iff `Paw`.
+    pub fn paw(&self) -> Option<&PawData> {
+        self.paw.as_deref()
+    }
     /// Reader compatibility model in UPF units, never a numerical-kernel input.
-    /// Original facts come from header_facts. Missing informational attributes
+    /// For USPP/PAW datasets it carries the NC-shaped subset only (header,
+    /// mesh, local, betas, D, NLCC, PSWFC, RHOATOM); augmentation and PAW data
+    /// are in `augmentation()` and `paw()`. Original facts come from header_facts. Missing informational attributes
     /// use reader-only neutral defaults; numbered tags above 3 use enum variant
     /// 3 with their original index/order and every sample preserved.
     pub fn raw(&self) -> &upf::UpfData {
@@ -131,7 +268,7 @@ struct Tag {
     start: usize,
     end: usize,
 }
-fn decode_attribute(mut text: &str) -> Result<String, UpfError> {
+pub(crate) fn decode_attribute(mut text: &str) -> Result<String, UpfError> {
     let mut result = String::new();
     while let Some(i) = text.find('&') {
         result.push_str(&text[..i]);
@@ -303,7 +440,7 @@ fn attr<'a>(tag: &'a Tag, key: &str) -> Result<&'a str, UpfError> {
         .ok_or_else(|| UpfError::Missing(format!("{}/{key}", tag.name)))
 }
 
-fn flag(s: &str) -> Option<bool> {
+pub(crate) fn flag(s: &str) -> Option<bool> {
     match s.trim().to_ascii_lowercase().as_str() {
         "t" | ".t." | "true" | ".true." | "1" => Some(true),
         "f" | ".f." | "false" | ".false." | "0" => Some(false),
@@ -323,6 +460,10 @@ pub struct HeaderFacts {
     pub blockers: Vec<String>,
 }
 pub fn header_facts(text: &str) -> Result<HeaderFacts, UpfError> {
+    if crate::upf2::looks_like_upf_v1(text) {
+        return header_facts(&crate::upf2::upf_v1_to_v2(text)?);
+    }
+    let text = &*crate::upf2::opaque_info(text);
     let metadata = scan_tags(text, true)?;
     let headers: Vec<_> = metadata.iter().filter(|t| t.name == "PP_HEADER").collect();
     if headers.len() != 1 {
@@ -399,6 +540,14 @@ pub fn from_file(path: impl AsRef<Path>) -> Result<Pseudopotential, UpfError> {
     parse_upf(&std::fs::read_to_string(path)?)
 }
 pub fn parse_upf(text: &str) -> Result<Pseudopotential, UpfError> {
+    // UPF v1 (no <UPF> root, 2026-12-01): read through the equivalent v2
+    // document; an ultrasoft v1 file is then rejected like a v2 one.
+    if crate::upf2::looks_like_upf_v1(text) {
+        return parse_upf(&crate::upf2::upf_v1_to_v2(text)?);
+    }
+    // Free text in PP_INFO (unescaped `&input`, `<`) is made well-formed;
+    // identity for well-formed files.
+    let text = &*crate::upf2::opaque_info(text);
     let metadata = tags(text)?;
     let find = |name: &str| -> Result<&Tag, UpfError> {
         let mut matching = metadata.iter().filter(|t| t.name == name);
@@ -768,6 +917,9 @@ pub fn parse_upf(text: &str) -> Result<Pseudopotential, UpfError> {
         atomic_wavefunctions,
         dij,
         raw: original,
+        class: PseudopotentialClass::NormConserving,
+        augmentation: None,
+        paw: None,
     })
 }
 

@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="claude:viewport-fit-sides" content="cover"><title>#67 INTENT-I1: generated input schema (baandi schema), input key reference, completeness tests</title><style>:root{--bg:#f4f9f8;--panel:#fff;--fg:#102c38;--muted:#415965;--line:#d1e2e0;--accent:#075d54;--chip:#e9f5f0;--f-d:Georgia,system-ui,sans-serif;--f-b:system-ui,system-ui,sans-serif;--f-m:ui-monospace,ui-monospace,monospace}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--f-b);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:2rem 4rem;margin:0}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:1.4rem}
+h1,h2{font-family:var(--f-d);text-wrap:balance;margin:0}h1{font-size:1.6rem;line-height:1.2}h2{font-size:1.15rem}
+p{margin:0;max-width:72ch}a{color:var(--accent)}
+.eyebrow{font:500 .75rem var(--f-m);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-block;font:500 .75rem var(--f-m);padding:.15rem .5rem;border-radius:999px;background:var(--chip)}
+.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.9rem}
+th,td{text-align:left;padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}tr:last-child td{border-bottom:0}
+code,.m{font-family:var(--f-m);font-size:.83rem;overflow-wrap:anywhere}
+td input{width:1.1rem;height:1.1rem}
+ol{margin:0;padding-left:1.4rem;display:flex;flex-direction:column;gap:.35rem}
+</style><link rel="stylesheet" href="../notebook-report.css">
+</head><body><main class="nb-archive"><nav aria-label="Report navigation"><a href="../">← Verification notebook</a> · <a href="../dev-report-2026-11-30.html">Development sheets</a></nav>
+<span class="eyebrow">BAANDI · verification sheet · 2026-11-30</span><h1 class="nb-sheet-title">#67 INTENT-I1: generated input schema (baandi schema), input key reference, completeness tests</h1>
+<p><span class="chip">dev08 GATE FAIL (MKL build only), fix pending</span> &nbsp; <a href="https://github.com/chaeeundad/baandi/pull/67">#67</a></p><p>baandi schema lists every input key with type, unit, default, allowed values and cross-key rules, generated from the parser. docs/reference/input-keys.md and input-schema.json are generated files.</p>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Historical snapshot · 30 Nov 2026</p>
+<h2 class="nb-question" id="study-question">Does the emitted input schema agree with what the CLI parser accepts?</h2>
+<p class="nb-result">The archived check counted 327 key paths and 22 validating examples, but the MKL default snapshot check failed at this revision.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>Reference examples, independent schema validator, and the pure-Rust versus MKL build defaults.</dd></div>
+<div><dt>Method</dt><dd>Check accepted and rejected keys, examples, and representative output identity; compare the regenerated build snapshots.</dd></div>
+<div><dt>Limits</dt><dd>This is the dated failure record, not the current status of the PR.</dd></div></dl></details>
+<div class="nb-links"><a href="#recorded-evidence">Inspect recorded checks</a><a href="https://github.com/chaeeundad/baandi/pull/67">Source evidence</a></div>
+</section>
+<h2 id="recorded-evidence">What to verify</h2><div class="tbl" tabindex="0" role="region" aria-label="Scrollable evidence table"><table><tr><th>OK</th><th>Claim</th><th>Recorded evidence</th><th>How to check</th></tr><tr><td><input type="checkbox" id="c0" aria-label="verified"></td><td>Schema covers exactly what the parser accepts</td><td>327 key paths; every key accepted one by one; unknown keys rejected in every closed table</td><td><code>cargo test -p dft-cli --test schema</code></td></tr><tr><td><input type="checkbox" id="c1" aria-label="verified"></td><td>All examples conform</td><td>22/22 examples validate with the independent jsonschema crate</td><td><code>same test</code></td></tr><tr><td><input type="checkbox" id="c2" aria-label="verified"></td><td>No numerical change</td><td>dev08 identity 4/4 bitwise; check full 1238/0</td><td><code>#67 GATE comment</code></td></tr><tr><td><input type="checkbox" id="c3" aria-label="verified"></td><td>Open defect</td><td>MKL test build emits pair_fft=pruned, pure_gemm=nano defaults; committed files hold the pure-build values (grid, packed)</td><td><code>#67 GATE FAIL comment; fix: record both build defaults</code></td></tr></table></div>
+<p class="eyebrow">This sheet preserves the original status and numbers. Checkboxes are reading aids, not new verdicts, and are not saved.</p></main></body></html>

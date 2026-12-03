@@ -118,6 +118,18 @@ pub struct ScfOptions {
     pub bands: Option<usize>,
     pub extra_bands: usize,
     pub grid_override: Option<[usize; 3]>,
+    /// Dense density cutoff in Ha (`[basis] ecutrho_ry / 2`, ADR 0067 owner
+    /// decision 1). `None` (and any value equal to `4 * cutoff_hartree`
+    /// without `smooth_grid_override`) is the single-grid run, bit-identical
+    /// to the legacy path. A larger value puts the density, Hartree, XC and
+    /// local potentials on a dense grid (`grid_override` is its explicit
+    /// dimension) while the Hamiltonian applies on the smooth `4 * cutoff`
+    /// grid through `dft_basis::GridTransfer` (USPP-S2a).
+    pub density_cutoff_hartree: Option<f64>,
+    /// Explicit smooth (wavefunction) FFT grid of a dual-grid run
+    /// (`[basis] smooth_fft_grid`); `None` selects it from the `4 * cutoff`
+    /// sphere. Setting it activates the dual-grid path.
+    pub smooth_grid_override: Option<[usize; 3]>,
     /// Opt-in frozen Miller protocol. The reference cell selects all reciprocal
     /// lists; an explicit reference FFT grid is required. None is legacy.
     pub strain_reference: Option<Box<Cell>>,
@@ -152,8 +164,92 @@ pub struct ScfOptions {
     /// configuration (ADR 0064). Boxed to keep `ScfOptions` compact; `None`
     /// keeps pure-PW execution bit-identical with zero allocations or extra FFTs.
     pub embedding: Option<Box<dft_physics::embedding::EmbeddingConfig>>,
+    /// DFT+U model (ADR 0066, `[hubbard]`). `None`: no Hubbard code runs
+    /// (bit-identical); a model with every `U_eff = 0` attaches no operator.
+    pub hubbard: Option<Box<crate::refscf::hubbard::HubbardModel>>,
+    /// Site-resolved collinear starting magnetization per species label,
+    /// `mu in [-1, 1]` (design 7.5). `None`: the global moment seed as before.
+    pub starting_magnetization: Option<Box<Vec<(String, f64)>>>,
+    /// Optional Track A joint variational PW + AO mixed-basis solver configuration
+    /// (ADR 0065). Boxed to keep `ScfOptions` compact; `None` keeps pure-PW
+    /// execution bit-identical with zero allocations or extra FFTs.
+    pub mixed_basis: Option<Box<dft_physics::mixed_basis::MixedBasisConfig>>,
 }
 impl ScfOptions {
+    /// Dense density cutoff in Ha (`4 * cutoff_hartree` when absent).
+    pub fn density_cutoff(&self) -> f64 {
+        self.density_cutoff_hartree
+            .unwrap_or(4.0 * self.cutoff_hartree)
+    }
+    /// True when the density lives on a dense grid distinct from the smooth
+    /// wavefunction grid (USPP-S2a). False keeps every legacy code path.
+    pub fn dual_grid_active(&self) -> bool {
+        self.smooth_grid_override.is_some()
+            || self
+                .density_cutoff_hartree
+                .is_some_and(|d| d != 4.0 * self.cutoff_hartree)
+    }
+    /// Named rejection of an invalid density cutoff and of the combinations
+    /// the dual-grid path does not support yet (fail closed).
+    pub fn validate_density_cutoff(&self) -> Result<(), super::ScfError> {
+        if let Some(d) = self.density_cutoff_hartree
+            && (!d.is_finite() || d < 4.0 * self.cutoff_hartree)
+        {
+            return Err(super::ScfError::InvalidInput(
+                "basis.ecutrho_ry must be >= 4 * basis.ecutwfc_ry",
+            ));
+        }
+        if !self.dual_grid_active() {
+            return Ok(());
+        }
+        let unsupported = [
+            (
+                self.strain_reference.is_some(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with a frozen strain reference (stress / variable cell) in USPP-S2a",
+            ),
+            (
+                self.solvation.is_some(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with implicit solvation in USPP-S2a",
+            ),
+            (
+                self.embedding.is_some(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with embedding in USPP-S2a",
+            ),
+            (
+                self.hubbard.is_some(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with DFT+U in USPP-S2a",
+            ),
+            (
+                self.mixed_basis.is_some(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with the mixed basis in USPP-S2a",
+            ),
+            (
+                self.crystal_density_group,
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"",
+            ),
+            (
+                self.is_strict_reference(),
+                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the standard reference path only (not BAANDI_REFERENCE_STRICT) in USPP-S2a",
+            ),
+        ];
+        match unsupported.iter().find(|(bad, _)| *bad) {
+            Some((_, message)) => Err(super::ScfError::InvalidInput(message)),
+            None => Ok(()),
+        }
+    }
+    /// The density sphere of the field layer: the legacy `4 * cutoff` sphere
+    /// (`basis(cell, [0; 3], 4.)`, bit-identical) unless the dual grid is
+    /// active, then the dense `density_cutoff()` sphere.
+    pub(crate) fn density_sphere(
+        &self,
+        cell: &Cell,
+    ) -> Result<PlaneWaveBasis, dft_basis::BasisError> {
+        if self.dual_grid_active() {
+            PlaneWaveBasis::new(cell, Hartree(self.density_cutoff()))
+        } else {
+            self.basis(cell, [0.; 3], 4.)
+        }
+    }
     pub(crate) fn basis(
         &self,
         cell: &Cell,
@@ -222,6 +318,8 @@ impl ScfOptions {
             bands: None,
             extra_bands: 4,
             grid_override: None,
+            density_cutoff_hartree: None,
+            smooth_grid_override: None,
             strain_reference: None,
             mixing: Mixing::default(),
             density_tolerance: 1e-7,
@@ -241,6 +339,9 @@ impl ScfOptions {
             divergence_patience: 3,
             solvation: None,
             embedding: None,
+            hubbard: None,
+            starting_magnetization: None,
+            mixed_basis: None,
         }
     }
     /// Host default that mirrors the reference switch of the CLI:

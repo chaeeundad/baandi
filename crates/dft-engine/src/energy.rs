@@ -16,6 +16,15 @@ pub struct EnergyAudit {
     /// Electrostatic QM/MM and/or DFT-CES(2) embedding energy ledger (ADR 0064).
     /// `None` preserves bit-identical pure-PW summation.
     pub embedding: Option<dft_physics::embedding::EmbeddingEnergyLedger>,
+    /// DFT+U (Dudarev) ledger of the map (ADR 0066): `E_U[n_out]` enters the
+    /// total; band form and Harris-Foulkes carry their Hubbard parts and
+    /// `|R_U|` is in the bound. `None` keeps every sum bit-identical.
+    pub hubbard: Option<HubbardEnergyLedger>,
+    /// PAW one-centre ledger of the map (USPP-S3, design 7.3 item 4):
+    /// `Delta E_PAW[rho_out]` enters the total; band form and Harris-Foulkes
+    /// carry their PAW parts and the Bregman remainder is in the bound.
+    /// `None` (NC and USPP) keeps every sum bit-identical.
+    pub paw: Option<PawEnergyLedger>,
     pub kinetic: f64,
     pub local: f64,
     pub local_zero_mode: f64,
@@ -32,6 +41,67 @@ pub struct EnergyAudit {
     /// Bound using exact Hartree remainder, absolute XC remainder, and
     /// sum f_b ||H c_b-eps_b c_b|| (normalized orbitals).
     pub functional_difference_bound: f64,
+}
+/// Hubbard energy ledger of one map (Ha; design 6.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HubbardEnergyLedger {
+    /// `E_U[n_out]` (enters the direct functional).
+    pub energy_ha: f64,
+    pub per_block_ha: Vec<f64>,
+    /// `Re Tr[V(n_in) n_out]` (inside the band sum).
+    pub band_term_ha: f64,
+    /// `E_U[n_in]` and `Re Tr[V(n_in) n_in]` (Harris-Foulkes part).
+    pub input_energy_ha: f64,
+    pub input_band_term_ha: f64,
+    /// `R_U = -(U/2) ||n_out - n_in||_F^2` (exact functional difference).
+    pub remainder_ha: f64,
+    pub max_abs_delta_n: f64,
+}
+/// PAW one-centre energy ledger of one map (Ha; design 7.3 item 4, Lean L4).
+///
+/// `rho_in` is the occupancy the map's `D^PAW` was evaluated at (the mixed
+/// one in joint mode, the previous output when lagged), `rho_out` the map's
+/// own `rho_ij^{I,s}`. `Delta E = sum_I (E_1^I - E~_1^I)` (Hartree + XC).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PawEnergyLedger {
+    /// `sum_I (E_H[n1] - E_H[n~1])` at `rho_out`.
+    pub one_center_hartree_ha: f64,
+    /// `sum_I (E_xc[n1 + n_c] - E_xc[n~1 + n~_c])` at `rho_out`.
+    pub one_center_xc_ha: f64,
+    /// `Delta E[rho_out]` (enters the direct functional and the total).
+    pub one_center_total_ha: f64,
+    /// `sum_I core_energy^I` of the datasets: an additive constant reported
+    /// for all-electron comparisons, NOT part of `total_hartree()`.
+    pub core_energy_ha: f64,
+    /// `sum D^PAW[rho_in] rho_out` (inside the band sum).
+    pub double_counting_ha: f64,
+    /// `Delta E[rho_in]` and `sum D^PAW[rho_in] rho_in` (Harris-Foulkes part).
+    pub input_energy_ha: f64,
+    pub input_double_counting_ha: f64,
+    /// `Delta E[rho_out] - Delta E[rho_in] - sum D^PAW[rho_in] (rho_out -
+    /// rho_in)` (second order in `rho_out - rho_in`).
+    pub bregman_remainder_ha: f64,
+    /// Largest `||rho_out - rho_in||_F` over (spin, atom) blocks.
+    pub max_frobenius_delta_rho: f64,
+}
+impl PawEnergyLedger {
+    /// Add the PAW parts to a map's audit (band form only when finite: lean
+    /// maps fill it later through [`Self::complete_band_form`]).
+    pub fn patch(&self, e: &mut EnergyAudit) {
+        if e.band_form.is_finite() {
+            e.band_form += self.one_center_total_ha - self.double_counting_ha;
+        }
+        e.harris_foulkes += self.input_energy_ha - self.input_double_counting_ha;
+        if e.functional_difference_bound.is_finite() {
+            e.functional_difference_bound += self.bregman_remainder_ha.abs();
+        }
+        e.paw = Some(self.clone());
+    }
+    /// The PAW part of a band form and bound assembled after `patch`.
+    pub fn complete_band_form(&self, e: &mut EnergyAudit) {
+        e.band_form += self.one_center_total_ha - self.double_counting_ha;
+        e.functional_difference_bound += self.bregman_remainder_ha.abs();
+    }
 }
 /// Implicit continuum solvation energy breakdown and inner-solver telemetry (ADR 0061).
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +165,12 @@ impl EnergyAudit {
         }
         if let Some(e) = &self.embedding {
             total += e.total_ha;
+        }
+        if let Some(h) = &self.hubbard {
+            total += h.energy_ha;
+        }
+        if let Some(p) = &self.paw {
+            total += p.one_center_total_ha;
         }
         total
     }
@@ -391,6 +467,8 @@ pub(crate) fn evaluate_with_core_xc(
         .sum::<f64>();
     let audit = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
+        paw: None,
         nlcc: core_ledger(core, n, x, volume),
         solvation: None,
         embedding: None,
@@ -643,6 +721,8 @@ pub(crate) fn evaluate_shared_with_kinetic(
         .sum::<f64>();
     let audit = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
+        paw: None,
         nlcc: shared.nlcc.clone(),
         solvation: None,
         embedding: None,
@@ -686,6 +766,8 @@ pub(crate) fn weighted_audits(audits: &[(f64, EnergyAudit)]) -> EnergyAudit {
     }
     EnergyAudit {
         xc_floor: None,
+        hubbard: None,
+        paw: None,
         nlcc: audits.first().and_then(|(_, a)| a.nlcc.clone()),
         solvation: None,
         embedding: None,

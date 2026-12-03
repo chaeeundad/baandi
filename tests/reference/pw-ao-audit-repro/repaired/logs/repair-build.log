@@ -1,0 +1,9 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-engine)
+   Compiling dft-cli v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/src/crates/dft-cli)
+    Finished `release` profile [optimized] target(s) in 40.38s

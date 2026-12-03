@@ -1,0 +1,47 @@
+# PR #69: real-MPI acceptance request
+
+Written by: Codex (OpenAI Codex, implementer)
+
+Status: prepared, not executed or reserved. The current correctness change makes
+projection/reuse a single engine operation. Serial and simulated ranks are not
+real-MPI memory or performance evidence. Keep the PR held for this measurement.
+
+## Inputs and builds
+
+- Baseline: main `e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f`.
+- Candidate: the updated `codex/crpa-reuse-nscf` PR head containing this request;
+  record its exact SHA and the source hashes in `report.json` before execution.
+- Build both in release with the same pinned toolchain and `--features mpi,mkl`.
+  Use distinct source/output directories and preserve binary SHA-256 values.
+- Reuse the Si sp3 and reduced SrVO3 inputs and UPF hashes from
+  `../c3-reuse-2026-11-30.json`; retain material, cutoff, k mesh, bands, solver,
+  response cutoffs/frequencies, occupations and stopping/verification settings.
+  Hash the actual runnable TOML files (including resolved paths) as well.
+- Do not use historical baseline/candidate binaries: they predate current main.
+
+## Resource request and measurement
+
+Obtain a fresh #31 reservation through the orchestrator/runner before starting:
+up to four physical cores on one dev08 socket, one thread per rank, nice 10;
+initial 60-minute window. No currently occupied core may be assumed available.
+Build outside acceptance timings. Start with one bounded Si job (600 seconds);
+continue to SrVO3 only if the input is supported and every correctness gate passes.
+
+Compare one and two real MPI ranks separately. Within each case/rank count,
+run baseline A/A to observe noise, then three alternating A/B pairs. Capture
+external whole-command elapsed time, load and binding for every observation.
+Wrap each MPI rank with `/usr/bin/time` writing to a separate file selected by
+`OMPI_COMM_WORLD_RANK`; record `%M` (KiB), `%e` (seconds), and `%x` (exit).
+Record launcher elapsed time separately. Keep per-rank values and the maximum;
+never sum rank high-water marks into a claimed simultaneous job peak.
+
+Every arm must exit zero and preserve all scientific cRPA tensors/reductions,
+NSCF residuals, occupations and output arrays relative to its matched-rank
+baseline. Compare numerical content after removing only explicitly listed
+provenance/timing fields, and retain raw outputs. Report changed bits explicitly;
+do not loosen tolerances to obtain a pass. Preserve failures and timeouts.
+
+Report per-case/per-rank median [min,max] time and rank-specific RSS values,
+including any memory regression from retaining all k blocks. No speedup or
+large-mesh extrapolation is accepted from the existing Mac single pairs or
+simulated-MPI tests. A negative timing/memory result remains valid evidence.

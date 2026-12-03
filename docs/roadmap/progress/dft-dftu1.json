@@ -1,0 +1,7 @@
+{
+  "id": "dft-dftu1",
+  "category": "dft",
+  "label": "DFT+U energy and SCF in qualified spin/occupation combinations",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/59"
+}

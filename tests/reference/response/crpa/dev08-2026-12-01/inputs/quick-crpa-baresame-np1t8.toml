@@ -1,0 +1,86 @@
+# follow-up (1) (rust-dft 2026-11-30): quick + [crpa] ecut_bare_ha = "same" (bare sphere = ecut_chi 4 Ha = RESPACK Ecut_for_eps 8 Ry); nothing else changed.
+# dev08 quick check (rust-dft 2026-11-29 / README): srvo3-t2g-static.toml with ecutwfc_ry 60, bands 60; nothing else changed.
+# R4C level 2 preparation (R4-SLICE1B): SrVO3 t2g cRPA, BAANDI-only series on
+# dev08 (no external oracle in this file). Run instructions, expected cost and
+# what to record: README.md in this directory ("SrVO3 t2g on dev08").
+#
+# Cubic perovskite Pm-3m, a = 3.84 Angstrom (experimental), Sr at the corner,
+# V at the body centre, O at the face centres.
+# PseudoDojo nc-sr-04 PBE standard (nc-sr-04_pbe_standard_upf.tgz; NOT
+# committed): Sr.upf (z = 10, 4s4p5s), V.upf (z = 13, 3s3p3d4s), O.upf
+# (z = 6); all three carry NLCC. 41 valence electrons: an unpolarized
+# Fermi-Dirac metal (odd count) with one electron in the t2g manifold.
+# Bands below t2g: Sr 4s, 4p; V 3s, 3p; O 2s, 2p = 20 bands, so t2g are
+# bands 21-23 at every k when the manifold is isolated.
+#
+# Cutoff 90 Ry (45 Ha): about the PseudoDojo "normal" hints of V and O; a
+# convergence point for the series, not a converged value by itself.
+# Fermi-Dirac width 0.0025 Ha (68 meV, about 790 K): small against the t2g
+# width (about 2.5 eV), large enough for the 4x4x4 SCF mesh.
+[system]
+name = "SrVO3 cubic a=3.84 A (R4 cRPA t2g)"
+lattice_unit = "angstrom"
+lattice_vectors = [[3.84, 0.0, 0.0], [0.0, 3.84, 0.0], [0.0, 0.0, 3.84]]
+[[system.atoms]]
+species = "Sr"
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = "V"
+fractional = [0.5, 0.5, 0.5]
+[[system.atoms]]
+species = "O"
+fractional = [0.5, 0.5, 0.0]
+[[system.atoms]]
+species = "O"
+fractional = [0.5, 0.0, 0.5]
+[[system.atoms]]
+species = "O"
+fractional = [0.0, 0.5, 0.5]
+
+[pseudopotentials]
+Sr = "Sr.upf"
+V = "V.upf"
+O = "O.upf"
+
+[basis]
+ecutwfc_ry = 60.0
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "pbe"
+
+[scf]
+max_iterations = 200
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.0025
+
+# t2g projection on V: d_xy, d_yz, d_zx (real harmonics, ADR 0059 item 1).
+# Window: the three bands around E_F (Fermi level re-solved on the subspace
+# mesh, `reference = fermi`), given by band index. The t2g manifold is
+# isolated per k (Mac smoke, 60 Ry, 2x2x2: e(24) - e(23) >= 0.35 eV,
+# e(21) - e(20) >= 1.50 eV at every k) but its energy range overlaps the
+# e_g range across k (t2g up to +2.40 eV, e_g from +2.16 eV relative to
+# E_F), so no single energy window `window_ha` isolates it; a window_ha
+# run would mix e_g bands at some k. Check `subspace.json` k_projections
+# (window_bands_1based = [21, 22, 23]) and summary.fermi_level_ha.
+[subspace]
+method = "atomic-projection"
+species = "V"
+orbitals = ["t2g"]
+k_mesh = [4, 4, 4]
+band_range = [21, 23]
+band_solver = "dense"
+eigen_tolerance_ha = 1e-6
+
+# Static U (the w = 0 node). bands = 120: series point (120, 200 in the
+# follow-up runs); the band count is the NSCF band count of the subspace too.
+[crpa]
+scheme = "weighted"
+ecut_chi_ha = 4.0
+ecut_bare_ha = "same"
+bands = 60
+frequencies = "static"
+q0 = "madelung"
+band_block = 32

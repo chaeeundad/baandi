@@ -27,6 +27,18 @@ written in the compact `[structure]` form or read from a POSCAR or extended XYZ
 file, and pseudopotentials can be looked up in a directory; see
 [Structure input](#structure-input).
 
+## Input key reference
+
+`baandi schema` lists every input key with its type, unit, effective default,
+allowed values and cross-key rules; `--section NAME` restricts it to one table,
+`--json` prints a JSON Schema (draft 2020-12, one `x-baandi` annotation object
+per key) and `--markdown` the reference page. Both are generated from the
+parser and committed as [input-keys.md](reference/input-keys.md) and
+[input-schema.json](reference/input-schema.json);
+`crates/dft-cli/tests/schema.rs` checks that every key the parser accepts is in
+the schema and vice versa, that every example validates and that the committed
+files are current.
+
 ## Structure input
 
 (SI1, user decision 2026-11-27.) Three equivalent ways to give the structure;
@@ -418,6 +430,7 @@ Pretty JSON uses the following top-level keys:
 | `atoms` | `species`, original `fractional`, corresponding `cartesian_bohr` |
 | `cutoff` | `ecutwfc_ry`, `ecutwfc_ha` |
 | `basis` | `n_plane_waves`, `n_density_g`, `fft_grid`, `fft_grid_overridden` |
+| `dual_density_grid` | only when `[basis] ecutrho_ry > 4 * ecutwfc_ry` or `smooth_fft_grid` is set (USPP-S2a): `ecutwfc_ry`, `ecutrho_ry`, `smooth_fft_grid`, `dense_fft_grid`, role and transfer notes; `basis.fft_grid` and `density.json` then describe the dense grid, and `scf` adds `density_cutoff_hartree` and `smooth_grid_override` |
 | `electrons`, `bands`, `occupations`, `xc` | electron count, actual band count, electron occupations, `lda-pz` |
 | `scf` | all actual engine option values, described below |
 | `convergence` | `converged`, `iterations`, `last_iteration`, full `history`; each mixed history entry has `pulay` (SCF-TRAJECTORY diagnostic, never feeds back): `differences`, `kept`, `gram_condition` (null = singular), `coefficients` (oldest difference first), `residual_l2_sum`, `predicted_ratio` (fit-metric norm of R - dR gamma over that of R), `step_l2_sum`, `coulomb_predicted_ratio` and `coulomb_refit` (`BAANDI_MIX_COULOMB_GUARD`); `work.cutoff_ladder.coarse_history` holds the coarse-stage maps in the same format (energies at the coarse cutoff) |
@@ -1866,3 +1879,129 @@ the requested external pressure by at least `stress_tol_ha_bohr3`. This check is
 separate from the Pulay tensor-difference threshold; frozen-only convergence
 alone is not a nominal-cutoff equilibrium claim. The default `rebuild_every=0`
 remains unchanged.
+
+## DFT+U `[hubbard]` and site-resolved starting magnetization (DFTU-1, ADR 0066)
+
+Slice 1 of MF10: the simplified rotationally invariant (Dudarev) functional
+`E_U = sum_I (U_eff,I/2) sum_s Tr[n^{Is}(1 - n^{Is})]`, `U_eff = U - J`, with
+the fully localized limit double counting built in
+([design](roadmap/dftu-design.md), [ADR 0066](decisions/0066-dft-plus-u.md)).
+
+```toml
+[hubbard]
+form = "dudarev"            # only value in slice 1 ("liechtenstein" reserved, rejected)
+projector = "ortho-atomic"  # ortho-atomic (default; Loewdin of the full AO set per k) | atomic
+mixing = "joint"            # joint (default) | lagged (A/B only)
+
+[[hubbard.site]]
+species = "Ni1"             # every atom of the label gets the shell
+shell = "3D"                # UPF PP_CHI label; or l = 2 (+ channel = "3D" when ambiguous)
+u_ev = 6.0                  # exactly one of u_ev | u_ha
+j_ev = 0.0                  # j_ev | j_ha (default 0)
+
+[spin]
+mode = "collinear"
+total_moment = 0.0
+starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-1, 1]
+```
+
+- Units are converted at the input boundary through `dft_units`; Hartree
+  internally. `U_eff < 0` rejects (owner review 2026-11-30).
+- Route: the reference spin/Fermi-Dirac driver (`[spin] mode = "collinear"`
+  or Fermi-Dirac occupations). Unpolarized fixed occupations, the real-Gamma
+  and the legacy/strict-oracle drivers, runtime control (`observe`/`agent`),
+  k-point pools (Hubbard runs keep the distributed layout), checkpoints,
+  `u_source` (cRPA handoff), forces, stress, relaxation and the non-SCF
+  commands (`[bands]`, `[dos]`, `[nscf]`, `[response]`, `[rpa]`,
+  `[subspace]`, `[crpa]`, `[relax]`) reject with the key named. An
+  insulator's unpolarized state is the collinear run at `total_moment = 0`
+  (equal to the unpolarized FD result within 6.5e-13 Ha on the synthetic
+  gate).
+- Every `U_eff = 0`: no operator, no mixer block, no energy change
+  (bit-identical to the run without `[hubbard]`); the occupation matrices are
+  still reported.
+- `[hubbard]` cannot be combined with `[mixed_basis]` in this slice. The CLI
+  and engine both reject the combination before SCF; neither operator is
+  silently dropped. This also applies to a zero-U Hubbard model.
+- `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
+  dataset): channel start densities `max((rho +- m)/2, 0)` with
+  `m = sum_I mu_I rho_atom,I`, each scaled to `(N +- M)/2` (`M` the sector or
+  fixed moment, else the integral of `m`). It also seeds the Hubbard start
+  matrices. Absent: unchanged start.
+- Verification after convergence (design 6.4) adds two checks between the
+  delivered and the verification map, both reported: per site and spin
+  `||Delta n||_F <= tau_n` (1e-5 strict class, 1e-4 otherwise, U-independent)
+  and the budget `sum (|U_eff|/2) ||Delta n||_F^2 <= eps_class / 2`.
+- Switch `BAANDI_HUBBARD_MIX_WEIGHT` (default 1) scales the metric weight
+  `|U_eff|` (Ry per squared Frobenius entry) of the occupation block of the
+  joint Broyden vector.
+
+Outputs (reference spin/FD `results.json`): `hubbard_model` (form,
+projector, mixing, sites with U, J, U_eff in Ha and eV, AO set count and
+labels, projector fingerprint = SHA-256 of the canonical projector record and
+the dataset hashes) or `"none"`; `hubbard` (E_U in Ha and eV, band term,
+remainder `R_U`, per site and spin matrix, eigenvalues, eigenvectors, trace,
+site moments, orthonormality and Hermiticity defects, symmetrization defect,
+occupation residual per map, verification checks); `spin.starting_magnetization`;
+and `hubbard_occupations.csv` (`section,atom,species,channel,spin,m,m_prime,re,im`;
+`matrix` rows of `n_mm'`, then `eigenvalue` rows; atoms 1-based, real
+harmonics `m = -l..l`, spin `up`/`down`, or `each` for unpolarized storage).
+`crates/dft-cli/tests/read_hubbard_outputs.py` is the independent reader.
+
+
+## Density cutoff and dual grids (`[basis] ecutrho_ry`, `smooth_fft_grid`; USPP-S2a)
+
+`ecutrho_ry` is the density cutoff in Ry, one key with the same meaning and
+default for NC, USPP and PAW (ADR 0067 owner decision 1). Absent, or exactly
+`4 * ecutwfc_ry` without `smooth_fft_grid`, the run is the single-grid run,
+bit-identical to an input without the key. Below `4 * ecutwfc_ry` the input is
+rejected (`basis.ecutrho_ry must be >= 4 * basis.ecutwfc_ry`).
+
+Above `4 * ecutwfc_ry` (or with an explicit `smooth_fft_grid`) the density,
+Hartree, XC, NLCC core and local ionic potential, the mixer and the delivered
+density live on the dense grid (`basis.fft_grid` is its explicit size), while
+H is applied on the smooth grid of the `4 * ecutwfc_ry` sphere
+(`smooth_fft_grid`, never larger than the dense grid on any axis). Once per SCF
+map the local potential is restricted dense to smooth and the band density is
+prolonged smooth to dense by Fourier copy on the smooth sphere (ADR 0033
+`GridTransfer`, exact adjoint pair). For NC the converged energy then differs
+from the 4x run only by the finer sampling of XC (and NLCC).
+
+S2a scope of the dual grid: reference production path on the complex k path
+(Gamma runs switch to it automatically), fixed occupations, Fermi-Dirac and
+fixed collinear spin, serial, threads, MPI G distribution and k pools. It fails
+closed with a named error for `symmetry.mode = "auto"`, forces, stress,
+relaxation, bands/DOS/NSCF, response/RPA/subspace/cRPA, DFT+U, solvation,
+embedding, mixed basis, grand-canonical occupations, checkpoints/restart and
+the strict reference path (`BAANDI_REFERENCE_STRICT=on`).
+
+`baandi validate` reports `PF_ECUTRHO_BELOW_AUGMENTED` (warning) for every
+USPP/PAW species when the density cutoff (default `4 * ecutwfc_ry`) is below
+`8 * ecutwfc_ry`; no class-specific default is applied.
+
+### Ultrasoft SCF (USPP-S2c)
+
+An ultrasoft UPF v2 file (`pseudo_type="US"`, read by the augmented reader of
+USPP-S1) is accepted by `validate` and `run` in the S2 scope (ADR 0067,
+design `docs/roadmap/uspp-paw-design.md` section 9): spin-unpolarized,
+`symmetry.mode = "off"`, fixed or Fermi-Dirac occupations, Gamma and k meshes
+(Gamma runs on the complex k path, decision 3), serial, threads, MPI G
+distribution and k pools, single or dual density grid. The map solves `H x =
+eps S x` with `S = 1 + sum |beta> q <beta|` (`q` from the file's `Q(r)`, never
+`PP_Q`), adds the augmentation charge `sum rho_ij Q_ij(G)` on the dense sphere
+and updates `D^eff = D^0 + int V_eff Q` every map. Kept H X is disabled
+(`disabled: uspp_paw`).
+
+Named rejections with an ultrasoft species: `symmetry.mode = "auto"`, collinear
+spin and starting magnetization, forces, stress and relaxation (derivative
+ledger rows `uspp_overlap`, `uspp_augmentation`; stage S4), bands/DOS/NSCF,
+response/RPA/subspace/cRPA, DFT+U, solvation, embedding, mixed basis, D3
+dispersion, grand-canonical occupations, `REFSCF_RMM`, the strict reference
+path, and checkpoints/restart. PAW stays rejected until stage S3.
+
+`results.json` gains an additive `uspp` object only for ultrasoft runs:
+`ecutwfc_ry`, `ecutrho_ry`, `smooth_grid`, `dense_grid`,
+`min_overlap_eigenvalue` (smallest certified `lambda_min(S(k))`),
+`max_s_orthonormality_defect` (largest `max |X^H S X - I|` of the delivered
+map), `augmentation_charge_e` (`sum rho_ij q_ij`), `kept_hx`, `path` and
+`derivatives`. Norm-conserving results are unchanged (no `uspp` key).

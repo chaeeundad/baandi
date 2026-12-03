@@ -1,0 +1,7 @@
+{
+  "id": "dft-fixed-spin",
+  "category": "dft",
+  "label": "Collinear spin with fixed spin populations",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

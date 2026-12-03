@@ -63,6 +63,7 @@ emitted after failure.
 | `PF_CUTOFF_BELOW_SUGGESTED` | warning: positive finite UPF wfc_cutoff exceeds requested cutoff | species, cutoff_ry, suggested_cutoff_ry; increase cutoff and test convergence |
 | `PF_ELEMENT_OVERRIDE` | info: element mismatch permission enabled, including when unnecessary | species, declared_element, upf_element, mismatch; review permission |
 | `PF_FUNCTIONAL_OVERRIDE` | info: functional mismatch explicitly permitted | species, requested_functional, upf_functional; review compatibility |
+| `PF_ECUTRHO_BELOW_AUGMENTED` | warning: USPP/PAW species with density cutoff (`basis.ecutrho_ry`, default `4 * ecutwfc_ry`) below `8 * ecutwfc_ry` (ADR 0067 decision 1); reported also when an SCF blocker stops validation | species, class, ecutrho_ry, ecutwfc_ry, minimum_ry; raise ecutrho_ry and test convergence |
 
 Missing/nonpositive UPF suggestions emit no cutoff warning. Unsupported elements,
 nonintegral/nonpositive valence sums and disallowed functional mismatches retain

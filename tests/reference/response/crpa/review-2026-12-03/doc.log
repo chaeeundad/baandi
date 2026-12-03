@@ -1,0 +1,12 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/rust-dft-codex/target/c3-sync/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.08s
+   Doc-tests dft_engine
+
+running 1 test
+test crates/dft-engine/src/response/crpa.rs - response::crpa::crpa_projected (line 399) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+

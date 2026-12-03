@@ -748,28 +748,15 @@ pub(crate) fn window_cut_error(
 /// reuse only with the same Hamiltonian/density, mesh and communicator. Private
 /// fields keep the gathered vectors paired with the NSCF that defined the gauge.
 #[derive(Debug)]
-pub struct SubspaceBands {
+pub(crate) struct SubspaceBands {
     pub(crate) nscf: NscfResult,
     pub(crate) full_eigenvectors: Vec<Vec<ComplexMatrix>>,
     pub(crate) rank: usize,
     pub(crate) ranks: usize,
 }
 
-/// Project and retain the certified bands for a following cRPA calculation.
-pub fn subspace_with_bands(
-    input: StartInput<'_>,
-    density: &[Array3<f64>],
-    options: &SubspaceOptions,
-) -> Result<(SubspaceResult, SubspaceBands), ScfError> {
-    if let Some(comm) = crate::parallel::SharedComm::active() {
-        subspace_with_bands_on(input, density, options, &comm)
-    } else {
-        subspace_with_bands_on(input, density, options, &crate::refscf::metric::Serial)
-    }
-}
-
-/// Collective counterpart of [`subspace_with_bands`].
-pub fn subspace_with_bands_on<K: Collective>(
+/// Private collective projection retaining bands for the atomic cRPA operation.
+pub(crate) fn subspace_with_bands_on<K: Collective>(
     input: StartInput<'_>,
     density: &[Array3<f64>],
     options: &SubspaceOptions,

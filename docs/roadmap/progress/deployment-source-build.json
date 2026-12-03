@@ -1,0 +1,7 @@
+{
+  "id": "deployment-source-build",
+  "category": "deployment",
+  "label": "Rust source build with optional MPI and MKL",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/README.md"
+}

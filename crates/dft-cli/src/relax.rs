@@ -463,6 +463,15 @@ struct Restart {
 }
 /// Frame, converged density and (C3) the atomic superposition at its positions.
 type Evaluated = (Frame, Vec<f64>, Option<Vec<f64>>);
+/// Fixed per-atom external ionic forces (e.g., DFT-CES2 time-averaged QM–MM BJ dispersion
+/// forces during `ces.qm_relax = true`), paired with their reference positions so the linear
+/// external potential `E_ext(R) = -sum_I F_I^ext · (R_I - R_I^ref)` is strictly variational
+/// (`F_I^ext = -dE_ext / dR_I`) for L-BFGS/FIRE line searches.
+struct ExternalIonicForces {
+    forces_ha_bohr: Vec<[f64; 3]>,
+    reference_positions_bohr: Vec<[f64; 3]>,
+}
+
 struct Context {
     config: Config,
     cell: Cell,
@@ -473,6 +482,7 @@ struct Context {
     scf_path: crate::config::ScfPath,
     selection: crate::driver_select::Selection,
     reference_seed: std::cell::RefCell<Option<(Cell, dft_engine::refscf::delivered::IonicSeed)>>,
+    external_ionic_forces: Option<ExternalIonicForces>,
 }
 impl Context {
     fn position(&mut self, fractional: &[[f64; 3]]) {
@@ -578,14 +588,14 @@ impl Context {
             let points = self.config.resolved_points().map_err(|e| error(1, e))?;
             // Reuse the existing atomic-superposition builder, without running
             // a legacy SCF. The predictor remains an opt-in ionic start policy.
-            let n_at = if atomic {
+            let n_at = if atomic && self.opts.mixed_basis.is_none() {
                 self.problem_with(true)?
                     .atomic_superposition_density()
                     .map(|a| a.iter().copied().collect::<Vec<_>>())
             } else {
                 None
             };
-            let mut seed = if warm.is_some() {
+            let mut seed = if warm.is_some() && self.opts.mixed_basis.is_none() {
                 self.reference_seed
                     .borrow()
                     .clone()
@@ -828,6 +838,23 @@ impl Context {
         if let Some(d) = &dispersion {
             crate::run::add_dispersion_forces(&mut forces, d);
         }
+        let mut ext_energy_ha = 0.0_f64;
+        if let Some(ext) = &self.external_ionic_forces {
+            for ((dst_f, &f_ext), (pos_chunk, &r_ref)) in
+                forces.values.iter_mut().zip(ext.forces_ha_bohr.iter()).zip(
+                    positions
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .zip(ext.reference_positions_bohr.iter()),
+                )
+            {
+                for a in 0..3 {
+                    dst_f[a] += f_ext[a];
+                    ext_energy_ha -= f_ext[a] * (pos_chunk[a] - r_ref[a]);
+                }
+            }
+        }
         let mut projected: Vec<_> = forces.values.iter().flatten().copied().collect();
         settings.project(&mut projected);
         let mut pulay_assessment = None;
@@ -903,7 +930,7 @@ impl Context {
                 .collect(),
             energy_ha: dispersion.as_ref().map_or(state.total_hartree(), |d| {
                 state.total_hartree() + d.energy_ha
-            }),
+            }) + ext_energy_ha,
             forces_ha_bohr: forces.values,
             max_force_ha_bohr: projected.iter().map(|v| v.abs()).fold(0., f64::max),
             max_force_norm_ha_bohr: max_atom_norm(&projected),
@@ -927,7 +954,7 @@ impl Context {
             verification: verification_summary(&state, &self.opts),
             optimizer: None,
         };
-        if reference && settings.warm_start {
+        if reference && settings.warm_start && self.opts.mixed_basis.is_none() {
             *self.reference_seed.borrow_mut() = Some((
                 self.cell.clone(),
                 reference_derivatives
@@ -1058,10 +1085,24 @@ fn load(path: &Path, identity: &str, n: usize) -> Result<Restart, RunError> {
 /// Ionic iteration count excludes the initial evaluated structure. Exit 3 is
 /// max-step exhaustion, exit 4 is an SCF/derivative failure, exit 0 converged.
 pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
+    execute_with_external_forces(input, out, resume, None, None)
+}
+
+/// Same as [`execute`], optionally adding variational fixed external ionic forces (Ha/Bohr)
+/// such as DFT-CES2 time-averaged QM–MM BJ dispersion forces and/or in-memory MM embedding grids
+/// during `ces.qm_relax = true`.
+pub(crate) fn execute_with_external_forces(
+    input: &Path,
+    out: &Path,
+    resume: bool,
+    external_forces_ha_bohr: Option<&[[f64; 3]]>,
+    embedding_override: Option<&dft_physics::ces::MmGridExchange>,
+) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| error(1, e))?, input)
         .map_err(|e| error(1, e))?;
     crate::config::preflight::embedding_check(&config).map_err(|e| error(1, e))?;
+    crate::config::preflight::mixed_basis_check(&config).map_err(|e| error(1, e))?;
     if config.compat.reference() {
         return Err(error(1, crate::config::REFERENCE_SCOPE));
     }
@@ -1144,7 +1185,56 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     );
     selection.announce();
     let mut opts = crate::run::options_for(&config, selection)?;
-    if let Some(emb) = &config.embedding {
+    if let Some(mm_grids) = embedding_override {
+        let prepared = config.prepare().map_err(|e| error(1, e))?;
+        let dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        let ces_grid = mm_grids
+            .to_ces_grid_input(&cell, dims)
+            .map_err(|e| error(1, format!("embedding: {e}")))?;
+        let digest = dft_physics::embedding::ces_grid_digest(&ces_grid);
+        for word in digest {
+            identity_bytes.extend(word.to_le_bytes());
+        }
+        let mut emb_cfg = dft_engine::EmbeddingConfig {
+            mm_charges: Vec::new(),
+            ces_grid: Some(ces_grid),
+            ewald_eta: None,
+            ewald_tail_target: dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET,
+        };
+        if let Some(emb) = &config.embedding {
+            emb.validate()
+                .map_err(|e| error(1, format!("embedding: {e}")))?;
+            for (idx, site) in emb.mm_charges.iter().enumerate() {
+                let fractional_position = match (site.fractional, site.cartesian_bohr) {
+                    (Some(f), None) => f,
+                    (None, Some(c)) => cell.cartesian_bohr_to_fractional(c),
+                    _ => {
+                        return Err(error(
+                            1,
+                            format!(
+                                "embedding: mm_charges[{idx}]: specify exactly one of fractional or cartesian_bohr"
+                            ),
+                        ));
+                    }
+                };
+                emb_cfg.mm_charges.push(dft_engine::MmCharge {
+                    charge_e: site.charge_e,
+                    fractional_position,
+                    sigma_bohr: site.sigma_bohr.unwrap_or(0.0),
+                });
+            }
+            emb_cfg.ewald_eta = emb.ewald_eta;
+            if let Some(t) = emb.ewald_tail_target {
+                emb_cfg.ewald_tail_target = t;
+            }
+        }
+        emb_cfg
+            .validate(dims)
+            .map_err(|e| error(1, format!("embedding: {e}")))?;
+        opts.embedding = Some(Box::new(emb_cfg));
+    } else if let Some(emb) = &config.embedding {
         let prepared = config.prepare().map_err(|e| error(1, e))?;
         let dims = config
             .resolved_fft_grid_dims(&prepared)
@@ -1178,6 +1268,41 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
         eprintln!("warning: {message}");
         crate::progress::warning("relax", &message);
     }
+    let external_ionic_forces = if let Some(ext_f) = external_forces_ha_bohr {
+        if ext_f.len() != config.system.atoms.len() {
+            return Err(error(
+                1,
+                format!(
+                    "external ionic forces length {} does not match atom count {}",
+                    ext_f.len(),
+                    config.system.atoms.len()
+                ),
+            ));
+        }
+        if ext_f
+            .iter()
+            .any(|v| !v[0].is_finite() || !v[1].is_finite() || !v[2].is_finite())
+        {
+            return Err(error(1, "external ionic forces must be finite"));
+        }
+        for v in ext_f {
+            for c in v {
+                identity_bytes.extend(c.to_le_bytes());
+            }
+        }
+        let reference_positions_bohr: Vec<[f64; 3]> = config
+            .system
+            .atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional))
+            .collect();
+        Some(ExternalIonicForces {
+            forces_ha_bohr: ext_f.to_vec(),
+            reference_positions_bohr,
+        })
+    } else {
+        None
+    };
     let identity = sha256(&identity_bytes);
     fs::create_dir_all(out)?;
     let names = [
@@ -1222,6 +1347,7 @@ pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
         scf_path,
         selection,
         reference_seed: std::cell::RefCell::new(None),
+        external_ionic_forces,
         provenance: json!({"input_sha256":sha256(&bytes),"executable_sha256":build_sha256,"pseudopotentials_sha256":pp_hashes,"platform":std::env::consts::OS,"architecture":std::env::consts::ARCH}),
     };
     if settings.mode != cell::Mode::Ions {

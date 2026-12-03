@@ -1,0 +1,66 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+  "status": "correctness implementation complete; real MPI measurement pending",
+  "change": "Retained projection bands are crate-private. crpa_projected runs projection and response over the same borrowed input, density and communicator.",
+  "source_sha256": {
+    "crates/dft-engine/src/response/crpa.rs": "6eb8760641cde0aff134b4a19e9e4c7105d8e9f464a0b145f798d74a4555f337",
+    "crates/dft-engine/src/response/subspace.rs": "45aca9b3382afa77e7f810010138735dce3ebc4ad281c7ef9f742c853190ac75",
+    "crates/dft-engine/tests/response_crpa.rs": "4af9c5ba8188d7a392ef85a0829a3c3ea667d5b5076fbc7c51e65d4c56d544a2",
+    "crates/dft-cli/src/crpa.rs": "4bb5dd553a4263e60208ed6d6c84b9de01a6e94c77cf8e5021affe53703ab246"
+  },
+  "checks": [
+    {
+      "command": "cargo test -p dft-engine --test response_crpa",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "log": "suite.log"
+    },
+    {
+      "command": "cargo test -p dft-engine --doc crpa_projected",
+      "exit_code": 0,
+      "passed": 1,
+      "log": "doc.log"
+    },
+    {
+      "command": "cargo check -p dft-cli",
+      "exit_code": 0,
+      "log": "cli.log"
+    },
+    {
+      "command": "cargo clippy -p dft-engine -p dft-cli --all-targets -- -D warnings",
+      "exit_code": 0,
+      "log": "clippy.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "CARGO_BUILD_JOBS=2 CHECK_TEST_JOBS=2 CHECK_SCCACHE=0 CHECK_NICE=0 bash scripts/check.sh fast dft-engine dft-cli",
+      "exit_code": 1,
+      "binaries": 103,
+      "passed": 757,
+      "failed": 1,
+      "ignored": 181,
+      "passing_gates": [
+        "build",
+        "fmt",
+        "clippy",
+        "production-check",
+        "production-clippy"
+      ],
+      "failure": "single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job",
+      "cause": "Sandbox denies ps; unchanged main pid_alive code misidentifies the live fixture process. Same failure independently reproduced for PR #153. This is not a green integration gate.",
+      "log": "check-engine-cli.log"
+    }
+  ],
+  "regression": "Same-grid zero-net-charge perturbation changes projection eigenvalues; both original and changed densities produce bit-identical V/U versus independent fresh NSCF, for fixed/FD occupations and 1/2 simulated ranks.",
+  "limitations": [
+    "Simulated ranks do not qualify real MPI performance.",
+    "No new elapsed-time or per-rank RSS measurements. mpi-request.md records the pending protocol.",
+    "No speed extrapolation from Mac observations.",
+    "No new physical formula or Lean theorem."
+  ]
+}

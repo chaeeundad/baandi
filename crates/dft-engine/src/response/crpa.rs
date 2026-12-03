@@ -8,7 +8,7 @@
 //!
 //! Pipeline: the [`CorrelatedSubspace`] handoff (R4A, any method) defines the
 //! full Gamma-centred mesh, the windows, gauges `U(k)`, weights `p_mk` and
-//! occupations; callers can retain and reuse the projection NSCF in-process.
+//! occupations; [`crpa_projected`] privately reuses its own projection NSCF.
 //! Without that handoff the NSCF is re-run with the subspace's band count on the
 //! same mesh and its eigenvalues are checked bit for bit against the
 //! subspace's (the gauge applies to the same Bloch vectors; the dense solver
@@ -391,59 +391,57 @@ pub fn crpa_with<K: Collective>(
     )
 }
 
-/// Use the exact bands retained by atomic subspace projection. The Hamiltonian,
-/// density and communicator must be the same as in that projection. This is an
-/// in-process handoff, not a cache accepting persisted or foreign orbitals.
-pub fn crpa_reusing_bands(
+/// Project atomic orbitals and evaluate cRPA from one immutable input/density.
+/// Retained bands never cross the public API: a later call (including one with
+/// a changed density) performs its own projection and cannot reuse stale bands.
+/// Imported subspaces continue to use [`crpa`].
+///
+/// ```compile_fail
+/// use dft_engine::response::subspace::SubspaceBands;
+/// ```
+pub fn crpa_projected(
     input: StartInput<'_>,
     density: &[Array3<f64>],
+    projection: &super::subspace::SubspaceOptions,
     options: &CrpaOptions,
-    subspace: &CorrelatedSubspace,
-    reference_eigenvalues: &[Vec<f64>],
-    bands: &SubspaceBands,
-) -> Result<CrpaResult, ScfError> {
+) -> Result<(super::subspace::SubspaceResult, CrpaResult), ScfError> {
     if let Some(comm) = crate::parallel::SharedComm::active() {
-        crpa_reusing_bands_with(
-            input,
-            density,
-            options,
-            subspace,
-            reference_eigenvalues,
-            bands,
-            &comm,
-        )
+        crpa_projected_with(input, density, projection, options, &comm)
     } else {
-        crpa_reusing_bands_with(
+        crpa_projected_with(
             input,
             density,
+            projection,
             options,
-            subspace,
-            reference_eigenvalues,
-            bands,
             &crate::refscf::metric::Serial,
         )
     }
 }
 
-/// Collective counterpart of [`crpa_reusing_bands`].
-pub fn crpa_reusing_bands_with<K: Collective>(
+/// Collective counterpart of [`crpa_projected`]. The same communicator and
+/// borrowed Hamiltonian input are used for projection and response.
+pub fn crpa_projected_with<K: Collective>(
     input: StartInput<'_>,
     density: &[Array3<f64>],
+    projection: &super::subspace::SubspaceOptions,
     options: &CrpaOptions,
-    subspace: &CorrelatedSubspace,
-    reference_eigenvalues: &[Vec<f64>],
-    bands: &SubspaceBands,
     comm: &K,
-) -> Result<CrpaResult, ScfError> {
-    crpa_impl(
+) -> Result<(super::subspace::SubspaceResult, CrpaResult), ScfError> {
+    let (subspace, bands) =
+        super::subspace::subspace_with_bands_on(StartInput { ..input }, density, projection, comm)?;
+    // The fingerprint is adapter provenance, not a numerical input. The caller
+    // can build its output handoff from the returned projection after this call.
+    let handoff = subspace.correlated_subspace("private atomic projection".into())?;
+    let result = crpa_impl(
         input,
         density,
         options,
-        subspace,
-        Some(reference_eigenvalues),
+        &handoff,
+        Some(&subspace.channels[0].eigenvalues),
         comm,
-        Some(bands),
-    )
+        Some(&bands),
+    )?;
+    Ok((subspace, result))
 }
 
 fn crpa_impl<K: Collective>(

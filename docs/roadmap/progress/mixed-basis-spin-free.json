@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-spin-free",
+  "category": "mixed-basis",
+  "label": "PW+AO free-moment PBE FD and site-resolved starts",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+}

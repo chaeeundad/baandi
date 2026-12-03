@@ -5311,3 +5311,89 @@ Source archive and log: `/scr/mino/rustdft/codex-c3-7225f1f3-20261130/merged-sou
 and `logs/merged-full.log`. The gate reused the C4 scratch source path only
 after preserving C4 as its `checked-source.tar.gz`; the integration archive
 SHA-256 is recorded in the C3 evidence JSON.
+## C4-GAMMA-MAP1-HX (2026-11-30): direct redo port rejected by exact identity
+
+Issue #57 requires bit-identical energy and density on Si32, Si8 strict and
+Si64. Base `dd4b1b14`. The smallest direct GK10B port was measured: remove only
+the real driver's `kept.invalidate()` before the map-1 redo. No tolerance,
+start, solver or arithmetic kernel was changed. **Not adopted; production Rust
+source is restored to the base.** The atomic-start extension was not added
+after this required identity gate failed.
+
+Mac arm64 dev profile, Si.pz-vbc, 30 Ry, one thread, seed 601, fractional
+displacement amplitude 1e-3 from `scripts/fast_screen.py`. Ten CLI runs exited
+0 and converged. Counts are measured; timings are not acceptance evidence.
+SCF H columns below include ordinary maps and verification, but exclude atomic
+startup. All stored inputs, hashes, commands, the one-line experimental patch
+and the comparator are in
+[C4 evidence](../../tests/reference/gamma-map1-hx/c4-2026-11-30/).
+
+| Case | SCF H columns before -> redo reuse | Map-1 call columns before -> after | Energy change (Ha) | Density bits | SCF iterations |
+|---|---:|---|---:|---|---|
+| Si8 reference, no redo | 651 -> 651 | [64] -> [64] | 0 | identical | 14 -> 14 |
+| Si8 strict oracle control | not counted by reference counters | not applicable | 0 | identical | 10 -> 10 |
+| Si32 reference | 2202 -> 2135 | [204, 139] -> [204, 71] | -3.126388037344441e-13 | **different** | 14 -> 14 |
+| Si64 reference | 4237 -> 4105 | [396, 267] -> [396, 135] | +2.842170943040401e-13 | **different** | 13 -> 13 |
+| Si8 complex Gamma control | 631 -> 631 | [44] -> [44] | 0 | identical | 14 -> 14 |
+
+The Si32 ordinary count falls 1809 -> 1741 (68 columns), while verification
+changes 393 -> 394, hence 67 fewer total columns. Si64 saves 132 columns;
+verification stays 777. A general claim that only H counts change is false.
+Maximum density differences are 2.498001805406602e-16 (Si32) and
+2.7755575615628914e-16 (Si64) electrons/Bohr^3. Both arms pass their standard
+fixed-point certificate: Si32 1.625078266363465e-9 -> 1.625078265046564e-9 Ha;
+Si64 2.091314169715480e-9 -> 2.091314170403097e-9 Ha (threshold 5e-9 Ha).
+These small errors do not satisfy an exact-bit requirement.
+`compare.py target/c4-identity --output comparison.json` exits **1**, rejecting
+the two non-identical cases. The experiment's `cargo test -p dft-engine --test
+refscf --offline` exits **0** (94 passed, 0 failed, 33 ignored; 4.47 s). Passing
+the existing numerical tests does not override the ticket's stricter gate.
+
+Cause: `ref_davidson::workspace::finish` returns X = V C and HX = (H V) C.
+The old redo computes H(X) afresh; the port consumes the rotated HX. Exact-real
+linearity equates them, but floating-point GEMM and H application associate the
+operations differently. An unchanged potential does not make these products
+bit-identical. GK10B and EIG-K2 already classify this reuse as a rounding-class
+change. This is a data-reuse experiment, not a new physical formulation or a
+new exact-real theorem; no Lean verification is claimed. Complex Gamma is
+already routed through the k driver with start/redo reuse; its control is
+unchanged. No QE source was read.
+
+Decision: keep the exact-identity requirement and do not ship this port. A
+rounding-class continuation needs an explicit change to issue #57's acceptance
+contract; small energy differences alone do not authorize it. This experiment
+does not prove that every possible bit-preserving optimization is impossible.
+It establishes that the requested direct GK10B-style redo port is not one.
+
+Final restored-source branch: dev08 `scripts/check.sh full` **exit 0**, all
+six gates PASS, **155 binaries, 1230 passed, 0 failed, 249 ignored**, 1569 s wall
+(440 s tests). This validates the unchanged production path; it does not make
+the experimental bit-identity failure pass. Logs and the preserved checked
+source snapshot: `/scr/mino/rustdft/codex-c4-dd4b1b14-20261130/logs/full.log`
+and `checked-source.tar.gz`. That scratch source path was subsequently reused
+for the C3 integration gate; use the snapshot for C4 provenance.
+
+## K1-KSLAB-AB (2026-11-30): `K_KEPT_SLABS` default on rejected (dev08 A/B)
+
+Written by: claude-dev08 (Claude Code, dev08 runner). Records: [lanes/KSLAB](lanes/KSLAB/).
+
+| ID | Ticket / idea | Status | Measured effect (where) | Mechanism: why it worked or failed | Lesson | Source |
+|---|---|---|---|---|---|---|
+| K1 | K1 K_KEPT_SLABS default on (GK17/GF1 switch, eigensolver study candidate, PR #55) | rejected 2026-11-30 | dev08, main 231a434f mpi,mkl, MPI 8 on cores 0-7, one run per arm, 6 systems (B12, GeTe, IrI3, Au FD, Hg FD, si64 Gamma control): energy and density bit-identical in all; wall on/off 1.000-1.050 (0..+5%); peak RSS per rank +47-86% on the five k systems (si64 unchanged) | The kept slabs remove the kept-update FFT, but on dev08 (MKL FFT) that FFT is not a measurable share of wall; the slabs are pure memory cost. The Mac EIG-5 gain (GeTe engine 8.5 -> 7.7 s, pure build) does not carry over | Keep off; reopen only with a build or case where the kept-update both-way FFT is measured to dominate | lanes/KSLAB |
+
+### PR #69 correctness review follow-up (2026-12-03)
+
+Integrated main `e34a2b56`. The public retained-band handoff has been removed:
+`SubspaceBands` and its producer are crate-private, and the CLI calls
+`crpa_projected` to run projection and response with the same borrowed immutable
+input, density and communicator. This supersedes the earlier public reuse API
+contract above; a caller cannot attach old bands to a new Hamiltonian.
+
+The new regression perturbs a same-grid density at two points with zero net
+charge change, verifies that a fresh projection changes its eigenvalues, and
+compares the resulting response bitwise with the independent fresh-NSCF path.
+It covers fixed/FD occupations and one/two simulated ranks. The response suite
+passes 7 tests, and a compile-fail doctest prevents public retained-band access.
+No physical formula, tolerance, or solver policy changed. Real-MPI timing and
+per-rank RSS remain unmeasured; see the bounded request in
+`tests/reference/response/crpa/review-2026-12-03/mpi-request.md`.

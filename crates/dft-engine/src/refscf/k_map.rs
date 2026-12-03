@@ -30,6 +30,8 @@ pub(super) struct KTerms {
     pub nonlocal: Option<f64>,
     pub r2: Vec<f64>,
     pub warm: bool,
+    /// USPP-S2c: packed `becsum` contribution of this k (empty for NC).
+    pub becsum: Vec<f64>,
 }
 /// Weights of every global k point (the pool's list with pools).
 pub(super) fn k_weights(state: &KStartState) -> Vec<f64> {
@@ -50,7 +52,7 @@ pub(super) struct Map {
     pub residuals: Vec<f64>,
     pub energy: EnergyAudit,
     pub timings: PhaseTimings,
-    input_fields: Fields,
+    pub(super) input_fields: Fields,
 }
 fn sum<K: Collective>(comm: &K, v: &[f64]) -> Result<Vec<f64>, ScfError> {
     let mut out = vec![0.; v.len()];
@@ -105,9 +107,18 @@ pub(super) fn evaluate<K: Collective>(
     let dims = state.grid.dims();
     let points = dims.iter().product::<usize>();
     let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
+    // USPP-S2c: D^eff = D^0 + int V_eff Q from the dense input potential.
+    if state.uspp.is_some() {
+        super::uspp::update_couplings(state, comm, &[&potential])?;
+    }
+    // USPP-S2a: the operators' field layout (smooth grid with a dual grid;
+    // otherwise the field layer itself and `potential` is moved unchanged).
+    let (op_dims, op_axis) = state.operator_field_layout();
+    let op_points = op_dims.iter().product::<usize>();
+    let potential = state.operator_potential(comm, potential)?;
     timings.potential = clock.elapsed();
     let bands = occupations.len();
-    let mut density = vec![0.; input.len()];
+    let mut density = vec![0.; state.operator_plane_len()];
     let mut kinetic = 0.;
     let mut nonlocal = 0.;
     let mut band_sum = 0.;
@@ -126,10 +137,9 @@ pub(super) fn evaluate<K: Collective>(
     let pooled = state.pool.is_some();
     let layout = super::k_pool::KPool::comm_of(state.pool.as_ref());
     let kc = super::k_pool::KComm::new(comm, &layout);
-    let field_axis = state.fields.first_axis();
     let mut full_potential = if pooled {
         Some(super::k_pool::FullField::gather(
-            comm, dims, field_axis, &potential,
+            comm, op_dims, op_axis, &potential,
         )?)
     } else {
         None
@@ -137,7 +147,7 @@ pub(super) fn evaluate<K: Collective>(
     let mut exchange = state
         .pool
         .as_ref()
-        .map(|p| super::k_pool::DensityExchange::new(p, dims, field_axis, 1));
+        .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, 1));
     let solved = (|| -> Result<_, ScfError> {
         let mut vectors = Vec::new();
         let mut products = Vec::new();
@@ -153,10 +163,10 @@ pub(super) fn evaluate<K: Collective>(
                 )?);
             } else {
                 let mut planes = crate::grid_dist::PlaneMap::new(
-                    dims,
+                    op_dims,
                     comm.rank(),
                     comm.size(),
-                    field_axis,
+                    op_axis,
                     state.blocks[k].operator.first_axis(),
                 );
                 planes.a_to_b(comm, &potential, &mut op_potential)?;
@@ -169,7 +179,11 @@ pub(super) fn evaluate<K: Collective>(
                 .ok_or(ScfError::InvalidInput("k potential epoch overflow"))?;
             op.set_owned_potential(&op_potential, epoch)
                 .map_err(numerical)?;
-            let diagonal: Vec<_> = op.diagonal_static().iter().map(|v| v + v0).collect();
+            // USPP-S2c: the generalized operator's preconditioner diagonal.
+            let diagonal: Vec<_> = match state.uspp.as_deref_mut() {
+                Some(u) => super::uspp::prepare(u, k, &op_potential, epoch, v0)?,
+                None => op.diagonal_static().iter().map(|v| v + v0).collect(),
+            };
             let initial_hx = kept.prepare(k, &kc, op, &state.orbitals.0[k], &op_potential)?;
             let warm = initial_hx.is_some();
             let mut options = ref_davidson::Options::new(
@@ -188,15 +202,23 @@ pub(super) fn evaluate<K: Collective>(
             options.profile = diagnostics;
             let clock = Instant::now();
             let mut calls = Vec::new();
-            let mut solve = ref_davidson_complex::solve_with_initial_hx(
-                &kc,
-                op,
-                &state.orbitals.0[k],
-                &diagonal,
-                options,
-                initial_hx.as_ref(),
-            )
-            .map_err(numerical)?;
+            let mut uspp_sx = None;
+            let mut solve = if let Some(u) = state.uspp.as_deref_mut() {
+                let (solve, sx) =
+                    super::uspp::solve(&kc, u, k, &state.orbitals.0[k], &diagonal, options)?;
+                uspp_sx = Some(sx);
+                solve
+            } else {
+                ref_davidson_complex::solve_with_initial_hx(
+                    &kc,
+                    op,
+                    &state.orbitals.0[k],
+                    &diagonal,
+                    options,
+                    initial_hx.as_ref(),
+                )
+                .map_err(numerical)?
+            };
             for retry in 0..6 {
                 calls.push(super::k_driver::solve_record(
                     &mut solve,
@@ -214,9 +236,15 @@ pub(super) fn evaluate<K: Collective>(
                     ));
                 }
                 options.first_step = false;
-                solve =
+                solve = if let Some(u) = state.uspp.as_deref_mut() {
+                    let (solve, sx) =
+                        super::uspp::solve(&kc, u, k, &solve.eigenvectors, &diagonal, options)?;
+                    uspp_sx = Some(sx);
+                    solve
+                } else {
                     ref_davidson_complex::solve(&kc, op, &solve.eigenvectors, &diagonal, options)
-                        .map_err(numerical)?;
+                        .map_err(numerical)?
+                };
             }
             timings.diagonalization += clock.elapsed();
             let clock = Instant::now();
@@ -224,16 +252,19 @@ pub(super) fn evaluate<K: Collective>(
             let weights: Vec<_> = occupations.iter().map(|f| f * weight).collect();
             let op = &mut state.blocks[k].operator;
             let hx = solve.hx.as_ref().expect("HX requested");
+            // USPP-S2c: generalized residual H x - eps S x.
+            let metric = uspp_sx.as_ref().unwrap_or(&solve.eigenvectors);
             let local: Vec<_> = (0..bands)
                 .map(|j| {
                     (0..op.local_rows().len())
-                        .map(|i| {
-                            (hx[(i, j)] - solve.eigenvalues[j] * solve.eigenvectors[(i, j)])
-                                .norm_sqr()
-                        })
+                        .map(|i| (hx[(i, j)] - solve.eigenvalues[j] * metric[(i, j)]).norm_sqr())
                         .sum()
                 })
                 .collect();
+            let becsum = match state.uspp.as_deref_mut() {
+                Some(u) => super::uspp::becsum(&kc, u, k, &solve.eigenvectors, &weights)?,
+                None => Vec::new(),
+            };
             let (rs, r2) = (Vec::new(), local);
             let kinetic: Vec<_> = if band_terms {
                 (0..bands)
@@ -261,7 +292,7 @@ pub(super) fn evaluate<K: Collective>(
             // byte count is rank-independent (grid points / k-solve ranks).
             let pp = op.plane_points();
             let (slab, slab_bands) =
-                kept.slab_sink(k, nk_local, bands, 16 * points.div_ceil(kc.size()), pp);
+                kept.slab_sink(k, nk_local, bands, 16 * op_points.div_ceil(kc.size()), pp);
             op.band_density_sum_keeping(
                 &kc,
                 &solve.eigenvectors,
@@ -276,10 +307,10 @@ pub(super) fn evaluate<K: Collective>(
                 ex.add(pool, 0, k, op.first_axis(), &op_density)?;
             } else {
                 let mut planes = crate::grid_dist::PlaneMap::new(
-                    dims,
+                    op_dims,
                     comm.rank(),
                     comm.size(),
-                    field_axis,
+                    op_axis,
                     op.first_axis(),
                 );
                 let mut local_density = Vec::new();
@@ -301,6 +332,7 @@ pub(super) fn evaluate<K: Collective>(
                 nonlocal,
                 r2,
                 warm,
+                becsum,
             });
             vectors.push(solve.eigenvectors);
             products.push(solve.hx.unwrap());
@@ -330,6 +362,30 @@ pub(super) fn evaluate<K: Collective>(
             (vectors, products, terms)
         }
     };
+    // USPP-S2a: the smooth-grid band density enters the dense field layer.
+    let mut density = if state.dual.is_some() {
+        let clock = Instant::now();
+        let d = state.field_density(comm, density)?;
+        timings.density += clock.elapsed();
+        d
+    } else {
+        density
+    };
+    // USPP-S2c: becsum in global k order, n_aug added on the dense sphere
+    // (USPP-S3: the PAW one-centre ledger at this map's rho_out).
+    let mut paw_ledger = None;
+    if state.uspp.is_some() {
+        let clock = Instant::now();
+        super::uspp::augment(
+            state,
+            comm,
+            0,
+            terms.iter().map(|t| t.becsum.as_slice()),
+            &mut density,
+        )?;
+        paw_ledger = super::uspp::finish_map(state, comm)?;
+        timings.density += clock.elapsed();
+    }
     // Warm start: any k whose solve began from a kept HX (identical without
     // pools; with pools the flags of every rank's k).
     let warm_start = terms.iter().any(|t| t.warm);
@@ -418,8 +474,10 @@ pub(super) fn evaluate<K: Collective>(
             }
             // NaN is an unavailable audit slot (JSON null), never a stop input;
             // `complete_audit` fills every slot before delivery.
-            let energy = EnergyAudit {
+            let mut energy = EnergyAudit {
                 xc_floor: None,
+                hubbard: None,
+                paw: None,
                 nlcc: None,
                 solvation: None,
                 embedding: None,
@@ -436,6 +494,9 @@ pub(super) fn evaluate<K: Collective>(
                 harris_foulkes,
                 functional_difference_bound: f64::NAN,
             };
+            if let Some(p) = &paw_ledger {
+                p.patch(&mut energy);
+            }
             timings.energy = clock.elapsed();
             return Ok(Map {
                 solve: Solution {
@@ -506,8 +567,10 @@ pub(super) fn evaluate<K: Collective>(
                 + (xc - input_fields.xc - (integrals[4] - integrals[5])).abs()
                 + residual_bound
         };
-    let energy = EnergyAudit {
+    let mut energy = EnergyAudit {
         xc_floor: None,
+        hubbard: None,
+        paw: None,
         nlcc,
         solvation: out_solv.map(|s| s.ledger),
         embedding,
@@ -524,6 +587,9 @@ pub(super) fn evaluate<K: Collective>(
         harris_foulkes,
         functional_difference_bound,
     };
+    if let Some(p) = &paw_ledger {
+        p.patch(&mut energy);
+    }
     timings.energy = clock.elapsed();
     Ok(Map {
         solve: Solution {
@@ -652,6 +718,10 @@ pub(super) fn complete_audit<K: Collective>(
         e.solvation = fields.solvation.map(|s| s.ledger);
         e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
+        // USPP-S3: the PAW parts of the deferred band form and bound.
+        if let Some(p) = e.paw.clone() {
+            p.complete_band_form(e);
+        }
     } else if step.energy.hartree.is_nan() {
         let fields = cached_fields(state, comm, cell, functional, &step.density, cache)?;
         let dv = cell.volume_bohr3() / state.grid.dims().iter().product::<usize>() as f64;
@@ -713,6 +783,10 @@ pub(super) fn complete_audit<K: Collective>(
         e.solvation = fields.solvation.map(|s| s.ledger);
         e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
+        // USPP-S3: the PAW parts of the deferred band form and bound.
+        if let Some(p) = e.paw.clone() {
+            p.complete_band_form(e);
+        }
     }
     if !step.energy.total_hartree().is_finite() {
         return Err(ScfError::NonFinite);
@@ -820,7 +894,8 @@ super::checkpoint::record!(KTerms {
     kinetic,
     nonlocal,
     r2,
-    warm
+    warm,
+    becsum
 });
 super::checkpoint::record!(Solution {
     eigenvectors,

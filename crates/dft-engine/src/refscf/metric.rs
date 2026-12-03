@@ -186,6 +186,24 @@ impl Metric {
         }
         Ok(out)
     }
+    /// DFT+U joint mixing (ADR 0066, design 6.3): append the occupation-matrix
+    /// block with per-parameter weights in Ry. The block is replicated on
+    /// every rank; the caller passes the weights on rank 0 and zeros on every
+    /// other rank so the gathered sums count it once. Hubbard runs only.
+    pub(crate) fn append_hubbard_block(&mut self, weights: &[f64]) -> Result<(), Error> {
+        if weights.iter().any(|w| !w.is_finite() || *w < 0.) {
+            return Err(invalid("Hubbard metric weights"));
+        }
+        self.weights.extend_from_slice(weights);
+        self.identity = next_identity();
+        Ok(())
+    }
+    /// PAW joint mixing (USPP-S3, design 7.5): append the occupancy block
+    /// `rho_ij^{I,s}` with per-parameter weights in Ry, replicated on every
+    /// rank and weighted on rank 0 only (the DFT+U block layout).
+    pub(crate) fn append_paw_block(&mut self, weights: &[f64]) -> Result<(), Error> {
+        self.append_hubbard_block(weights)
+    }
     /// Immutable geometry identity for the mixer's exact Gram cache. A new
     /// metric invalidates it even when the vector lengths happen to agree.
     pub(super) fn identity(&self) -> u64 {

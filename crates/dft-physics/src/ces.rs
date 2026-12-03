@@ -711,8 +711,11 @@ pub fn compute_electric_field_and_sq_grids(
 /// `sum_i phi[i] * (-div_FD P)[i] == -sum_{i,alpha} P_alpha[i] * E_FD,alpha[i]`.
 /// Pairing trilinear interpolation of `E_FD` for MM induction (`U_ind = -1/2 * alpha * |E_FD_tri|^2`,
 /// `P_eff = 1/2 * alpha * E_FD_tri`) with CIC deposition and central-FD `rho_bound = -div_FD P_eff`
-/// makes the QM-side and MM-side induction energies match identically to machine precision at
-/// fixed `phi_QM` on every grid and cell geometry.
+/// makes the unsmeared (`charge_smearing_bohr == 0.0`) induction inner product
+/// `int phi_QM * rho_bound dV` match `U_ind` identically to machine precision at fixed `phi_QM` on
+/// every grid and cell geometry. When post-hoc Gaussian smearing (`charge_smearing_bohr > 0.0`) is
+/// applied only to the QM-returned charge density `rho_mm`, exact equality does not hold because
+/// `E_FD` is evaluated on the unsmeared `phi_QM`.
 pub fn compute_electric_field_fd_grids(
     phi_qm_ha_per_e: &[f64],
     dims: [usize; 3],

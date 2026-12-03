@@ -573,7 +573,9 @@ fn run_lammps_md_step(
         if ces_cfg.enable_induction && !species_map.is_empty() {
             // Central-FD electric field `E_FD = -grad_FD(phi_QM)` is the exact discrete adjoint
             // of central-FD `bound_charge_from_polarization` (`-div_FD(P)`), ensuring machine-
-            // precision QM<->MM induction energy consistency at fixed `phi_QM`.
+            // precision equality between `int phi_QM * rho_bound dV` and `U_ind` at fixed `phi_QM`
+            // when `charge_smearing_bohr == 0.0` (post-hoc smearing on `rho_mm` alone introduces a
+            // smearing-dependent difference).
             e_field_fd_qm_grid = Some(compute_electric_field_fd_grids(
                 phi_qm_ha_per_e,
                 dims,
@@ -879,7 +881,8 @@ fn run_lammps_md_step(
                 // 2nd-order induction acts at `frac_elec` (M-site for TIP4P O, atom site otherwise).
                 // Uses trilinearly sampled `E_FD = -grad_FD(phi_QM)` for energy, analytic chain-rule
                 // force `F_k = +alpha * sum_a E_a * dE_a/dr_k`, and CIC polarization `P_eff = 0.5 * alpha * E_FD`
-                // so `int phi_QM * (-div_FD P_eff) dV == -0.5 * alpha * |E_FD|^2` identically.
+                // so the unsmeared (`charge_smearing_bohr == 0.0`) inner product
+                // `int phi_QM * (-div_FD P_eff) dV == -0.5 * alpha * |E_FD|^2` holds identically.
                 if ces_cfg.enable_induction
                     && params.polarizability_alpha_bohr3 > 0.0
                     && let Some(e_fd_grids) = &e_field_fd_qm_grid

@@ -23,6 +23,7 @@ fn identical(a: &EnergyAudit, b: &EnergyAudit) {
     let EnergyAudit {
         xc_floor,
         hubbard: _,
+        paw: _,
         nlcc,
         solvation,
         embedding,

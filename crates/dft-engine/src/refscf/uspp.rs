@@ -24,10 +24,17 @@
 //! counterpart of `int V_eff n_aug` on the same G list).
 //!
 //! Disabled on this path: kept H X (reported `disabled: uspp_paw`), RMM, the
-//! real-Gamma driver (Gamma runs on the complex k path), symmetry, spin,
-//! DFT+U, solvation, embedding, mixed basis, checkpoints, strict oracle,
-//! forces and stress (derivative ledger rows `uspp_overlap`,
-//! `uspp_augmentation` unavailable).
+//! real-Gamma driver (Gamma runs on the complex k path), symmetry, DFT+U,
+//! solvation, embedding, mixed basis, checkpoints, strict oracle, forces and
+//! stress (derivative ledger rows `uspp_overlap`, `uspp_augmentation`,
+//! `paw_one_center` unavailable).
+//!
+//! USPP-S3 additions: collinear spin on the electronic driver (per-channel
+//! `D^eff,s` from `V_eff^s`, per-channel `becsum` and `n_aug^s`; the k
+//! operators are shared by the channels and receive the channel's couplings
+//! before its solves, [`select_channel`]) and PAW datasets
+//! ([`super::paw::PawState`]: `D^eff += D^PAW[rho_in]`, the one-centre ledger
+//! taken at `rho_out` in [`finish_map`]).
 use super::numerical;
 use crate::{
     model::{ScfError, ScfOptions},
@@ -68,31 +75,29 @@ pub struct UsppReport {
     /// `sum rho_ij q_ij` of the delivered map (electrons in the augmentation).
     pub augmentation_charge: f64,
     pub kept_hx: &'static str,
+    /// PAW one-centre record (`None` on ultrasoft-only runs).
+    pub paw: Option<super::paw::PawReport>,
 }
 
-/// Whether the run carries an ultrasoft species. PAW fails closed by name.
+/// Whether the run carries an augmented (ultrasoft or PAW) species.
 pub(crate) fn active(potentials: &[crate::SpeciesPotential<'_>]) -> Result<bool, ScfError> {
-    let mut uspp = false;
-    for s in potentials {
-        match s.potential.class() {
-            PseudopotentialClass::NormConserving => {}
-            PseudopotentialClass::Ultrasoft => uspp = true,
-            PseudopotentialClass::Paw => {
-                return Err(ScfError::InvalidInput(
-                    "PAW pseudopotential: PAW SCF is not supported until stage S3 (ADR 0067)",
-                ));
-            }
-        }
-    }
-    Ok(uspp)
+    Ok(potentials
+        .iter()
+        .any(|s| s.potential.class() != PseudopotentialClass::NormConserving))
+}
+/// Whether the run carries a PAW species.
+pub(crate) fn paw_active(potentials: &[crate::SpeciesPotential<'_>]) -> bool {
+    potentials
+        .iter()
+        .any(|s| s.potential.class() == PseudopotentialClass::Paw)
 }
 
 /// Named rejection of every combination outside the S2 USPP scope.
 pub(crate) fn validate(options: &ScfOptions, channels: usize) -> Result<(), ScfError> {
     let unsupported = [
         (
-            channels != 1,
-            "USPP (S2): collinear spin is not supported with ultrasoft pseudopotentials until stage S3 (ADR 0067)",
+            channels > 2,
+            "USPP/PAW: only unpolarized and collinear spin are supported",
         ),
         (
             options.crystal_density_group,
@@ -105,10 +110,6 @@ pub(crate) fn validate(options: &ScfOptions, channels: usize) -> Result<(), ScfE
         (
             options.hubbard.is_some(),
             "USPP (S2): DFT+U is not supported with ultrasoft pseudopotentials (stage S5)",
-        ),
-        (
-            options.starting_magnetization.is_some(),
-            "USPP (S2): starting magnetization (spin) is not supported with ultrasoft pseudopotentials until stage S3",
         ),
         (
             options.solvation.is_some(),
@@ -154,10 +155,10 @@ pub(crate) fn atom_blocks(
     let mut q = Vec::new();
     for s in species {
         let table = match s.potential.class() {
-            PseudopotentialClass::Ultrasoft => {
+            PseudopotentialClass::Ultrasoft | PseudopotentialClass::Paw => {
                 Some(UsppSpeciesTables::from_pseudopotential(s.potential).map_err(uspp_error)?)
             }
-            _ => None,
+            PseudopotentialClass::NormConserving => None,
         };
         let nc: usize = s.potential.projectors().iter().map(|p| 2 * p.l() + 1).sum();
         for _ in s.positions_bohr {
@@ -228,7 +229,8 @@ pub(crate) fn operator<K: Collective>(
     })
 }
 
-/// Ultrasoft state of a k start (one unpolarized channel).
+/// Ultrasoft / PAW state of a k start (one or two collinear channels; the k
+/// operators are shared by the channels).
 pub struct UsppState {
     pub(crate) ops: Vec<DistributedGeneralizedComplexHamiltonian>,
     tables: AugmentationTables,
@@ -237,12 +239,16 @@ pub struct UsppState {
     channels: Vec<usize>,
     d0: Vec<Vec<f64>>,
     q: Vec<Vec<f64>>,
-    /// Current `D^eff` blocks (Ha).
-    pub deff: Vec<Vec<f64>>,
-    /// `rho_ij^I` of the last map.
-    pub becsum: Vec<Vec<f64>>,
+    /// Current `D^eff` blocks per channel (Ha), `[s][atom]`.
+    pub deff: Vec<Vec<Vec<f64>>>,
+    /// Channel whose couplings are installed on the operators.
+    installed: usize,
+    /// `rho_ij^{I,s}` of the last map, `[s][atom]` (total when unpolarized).
+    pub becsum: Vec<Vec<Vec<f64>>>,
     pub report: UsppReport,
     map_defect: f64,
+    /// PAW one-centre state (`None` without a PAW species).
+    pub paw: Option<super::paw::PawState>,
 }
 
 impl UsppState {
@@ -257,6 +263,7 @@ impl UsppState {
         ops: Vec<DistributedGeneralizedComplexHamiltonian>,
         blocks: AtomBlocks,
         smooth_grid: [usize; 3],
+        spins: usize,
     ) -> Result<Self, ScfError> {
         let sphere = options.density_sphere(cell)?;
         let lookup: std::collections::HashMap<[i32; 3], [f64; 3]> = sphere
@@ -303,7 +310,9 @@ impl UsppState {
         mine[comm.rank()] = local_min;
         comm.tree_sum_f64(&mine, &mut all).map_err(numerical)?;
         let min_overlap_eigenvalue = all.into_iter().fold(1_f64, f64::min);
-        let becsum = channels.iter().map(|n| vec![0.; n * n]).collect();
+        let becsum: Vec<Vec<f64>> = channels.iter().map(|n| vec![0.; n * n]).collect();
+        let paw =
+            super::paw::PawState::new(species, options.functional, spins, &channels, comm.rank())?;
         Ok(Self {
             ops,
             tables,
@@ -316,14 +325,27 @@ impl UsppState {
                 max_s_orthonormality_defect: 0.,
                 augmentation_charge: 0.,
                 kept_hx: KEPT_HX_DISABLED,
+                paw: None,
             },
-            deff: blocks.d0.clone(),
+            deff: vec![blocks.d0.clone(); spins],
+            installed: 0,
             d0: blocks.d0,
             q: blocks.q,
             channels,
-            becsum,
+            becsum: vec![becsum; spins],
             map_defect: 0.,
+            paw,
         })
+    }
+    /// The run record with the PAW part of the delivered map.
+    pub fn full_report(&self) -> UsppReport {
+        let mut r = self.report.clone();
+        r.paw = self.paw.as_ref().map(|p| {
+            let mut report = p.report.clone();
+            report.rho_out = p.rho_out.clone();
+            report
+        });
+        r
     }
     /// Channel count of every atom.
     pub fn channels(&self) -> &[usize] {
@@ -355,34 +377,75 @@ impl UsppState {
     }
 }
 
-/// Step 1: `D^eff = D^0 + int V_eff Q` from the dense input potential planes
-/// (field layout), installed on every k operator. Collective.
+/// Step 1: `D^eff,s = D^0 + int V_eff^s Q (+ D^PAW,s[rho_in])` from the dense
+/// input potential planes of every channel (field layout); channel 0 is
+/// installed on every k operator. Collective.
 pub(super) fn update_couplings<K: Collective>(
     state: &mut KStartState,
     comm: &K,
-    potential: &[f64],
+    potentials: &[&[f64]],
 ) -> Result<(), ScfError> {
-    let coefficients = state.common.fields.forward(comm, potential)?;
-    let uspp = state.uspp.as_deref_mut().expect("USPP state");
-    let local: Vec<C> = uspp.slots.iter().map(|&i| coefficients[i]).collect();
-    let partial = uspp
-        .tables
-        .potential_integrals(&local)
-        .map_err(uspp_error)?;
-    let flat = pack_blocks(&partial);
-    let mut total = vec![0.; flat.len()];
-    comm.tree_sum_f64(&flat, &mut total).map_err(numerical)?;
-    let integrals = unpack_blocks(&uspp.channels, &total).map_err(uspp_error)?;
-    uspp.deff = uspp
-        .d0
-        .iter()
-        .zip(&integrals)
-        .map(|(d, v)| d.iter().zip(v).map(|(a, b)| a + b).collect())
-        .collect();
-    for op in &mut uspp.ops {
-        op.set_couplings(uspp.deff.clone()).map_err(uspp_error)?;
+    let spins = state.uspp.as_deref().expect("USPP state").deff.len();
+    if potentials.len() != spins {
+        return Err(ScfError::InvalidInput("USPP: channel potential count"));
     }
+    let mut deff = Vec::with_capacity(spins);
+    for potential in potentials {
+        let coefficients = state.common.fields.forward(comm, potential)?;
+        let uspp = state.uspp.as_deref().expect("USPP state");
+        let local: Vec<C> = uspp.slots.iter().map(|&i| coefficients[i]).collect();
+        let partial = uspp
+            .tables
+            .potential_integrals(&local)
+            .map_err(uspp_error)?;
+        let flat = pack_blocks(&partial);
+        let mut total = vec![0.; flat.len()];
+        comm.tree_sum_f64(&flat, &mut total).map_err(numerical)?;
+        let integrals = unpack_blocks(&uspp.channels, &total).map_err(uspp_error)?;
+        deff.push(
+            uspp.d0
+                .iter()
+                .zip(&integrals)
+                .map(|(d, v)| d.iter().zip(v).map(|(a, b)| a + b).collect::<Vec<f64>>())
+                .collect::<Vec<_>>(),
+        );
+    }
+    let uspp = state.uspp.as_deref_mut().expect("USPP state");
+    // PAW: the one-centre derivative at this map's input occupancy.
+    if let Some(paw) = uspp.paw.as_mut() {
+        paw.prepare()?;
+        for (s, channel) in deff.iter_mut().enumerate() {
+            for (atom, d) in channel.iter_mut().enumerate() {
+                for (a, b) in d.iter_mut().zip(paw.d_paw(s, atom)) {
+                    *a += b;
+                }
+            }
+        }
+    }
+    uspp.deff = deff;
+    for op in &mut uspp.ops {
+        op.set_couplings(uspp.deff[0].clone()).map_err(uspp_error)?;
+    }
+    uspp.installed = 0;
     uspp.map_defect = 0.;
+    Ok(())
+}
+
+/// Install channel `s`'s couplings on every k operator (no-op when already
+/// installed; never runs on an unpolarized run).
+pub(super) fn select_channel(uspp: &mut UsppState, s: usize) -> Result<(), ScfError> {
+    if uspp.installed == s {
+        return Ok(());
+    }
+    let couplings = uspp
+        .deff
+        .get(s)
+        .ok_or(ScfError::InvalidInput("USPP: channel index"))?
+        .clone();
+    for op in &mut uspp.ops {
+        op.set_couplings(couplings.clone()).map_err(uspp_error)?;
+    }
+    uspp.installed = s;
     Ok(())
 }
 
@@ -396,6 +459,13 @@ pub(super) fn prepare(
     v0: f64,
 ) -> Result<Vec<f64>, ScfError> {
     let op = &mut uspp.ops[k];
+    // USPP-S3: the operators are shared by the collinear channels, whose NC
+    // operators count epochs independently; keep the shared count strictly
+    // increasing (unchanged on unpolarized runs, where it follows the NC one).
+    let epoch = match op.owned_epoch() {
+        Some(old) if old >= epoch => old + 1,
+        _ => epoch,
+    };
     op.set_owned_potential(potential, epoch)
         .map_err(numerical)?;
     Ok(op.diagonal_static().iter().map(|v| v + v0).collect())
@@ -455,12 +525,13 @@ pub(super) fn becsum<K: Collective>(
     Ok(out)
 }
 
-/// Step 3b: the per-k contributions summed in global k order into `becsum`,
-/// `n_aug` on the dense sphere added to the dense density planes (field
-/// layout). Collective.
+/// Step 3b: the per-k contributions of channel `channel` summed in global k
+/// order into its `becsum`, `n_aug` on the dense sphere added to the
+/// channel's dense density planes (field layout). Collective.
 pub(super) fn augment<'a, K: Collective>(
     state: &mut KStartState,
     comm: &K,
+    channel: usize,
     contributions: impl Iterator<Item = &'a [f64]>,
     density: &mut [f64],
 ) -> Result<(), ScfError> {
@@ -476,16 +547,23 @@ pub(super) fn augment<'a, K: Collective>(
     }
     let coefficient_len = state.common.fields.reciprocal_indices().len();
     let uspp = state.uspp.as_deref_mut().expect("USPP state");
-    uspp.becsum = unpack_blocks(&uspp.channels, &total).map_err(uspp_error)?;
+    if channel >= uspp.becsum.len() {
+        return Err(ScfError::InvalidInput("USPP: channel index"));
+    }
+    uspp.becsum[channel] = unpack_blocks(&uspp.channels, &total).map_err(uspp_error)?;
     let mut local = vec![C::default(); uspp.slots.len()];
     uspp.tables
-        .density(&uspp.becsum, &mut local)
+        .density(&uspp.becsum[channel], &mut local)
         .map_err(uspp_error)?;
     let mut coefficients = vec![C::default(); coefficient_len];
     for (&slot, &z) in uspp.slots.iter().zip(&local) {
         coefficients[slot] = z;
     }
-    uspp.report.augmentation_charge = uspp.augmentation_charge(&uspp.becsum);
+    uspp.report.augmentation_charge = uspp
+        .becsum
+        .iter()
+        .map(|b| uspp.augmentation_charge(b))
+        .sum();
     let planes = state.common.fields.inverse(comm, &coefficients)?;
     if planes.len() != density.len() {
         return Err(ScfError::InvalidInput("USPP: augmentation planes layout"));
@@ -497,13 +575,21 @@ pub(super) fn augment<'a, K: Collective>(
 }
 
 /// Close the map's certification record: the global largest S-orthonormality
-/// defect of this map becomes the reported value. Collective.
-pub(super) fn finish_map<K: Collective>(state: &mut KStartState, comm: &K) -> Result<(), ScfError> {
+/// defect of this map becomes the reported value; a PAW run takes the
+/// one-centre ledger at the map's `rho_out` (every channel augmented).
+/// Collective.
+pub(super) fn finish_map<K: Collective>(
+    state: &mut KStartState,
+    comm: &K,
+) -> Result<Option<crate::energy::PawEnergyLedger>, ScfError> {
     let uspp = state.uspp.as_deref_mut().expect("USPP state");
     let mut mine = vec![0.; comm.size()];
     mine[comm.rank()] = uspp.map_defect;
     let mut all = vec![0.; comm.size()];
     comm.tree_sum_f64(&mine, &mut all).map_err(numerical)?;
     uspp.report.max_s_orthonormality_defect = all.into_iter().fold(0., f64::max);
-    Ok(())
+    match uspp.paw.as_mut() {
+        Some(paw) => Ok(Some(paw.output(&uspp.becsum)?)),
+        None => Ok(None),
+    }
 }

@@ -1128,6 +1128,7 @@ impl Wire for EnergyAudit {
             nlcc: None,
             xc_floor: None,
             hubbard: None,
+            paw: None,
             solvation: Wire::decode(w.solvation, bytes, cursor)?,
             embedding: Wire::decode(w.embedding, bytes, cursor)?,
             kinetic: f64::decode(w.kinetic, bytes, cursor)?,

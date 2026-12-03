@@ -20,6 +20,11 @@ pub struct EnergyAudit {
     /// total; band form and Harris-Foulkes carry their Hubbard parts and
     /// `|R_U|` is in the bound. `None` keeps every sum bit-identical.
     pub hubbard: Option<HubbardEnergyLedger>,
+    /// PAW one-centre ledger of the map (USPP-S3, design 7.3 item 4):
+    /// `Delta E_PAW[rho_out]` enters the total; band form and Harris-Foulkes
+    /// carry their PAW parts and the Bregman remainder is in the bound.
+    /// `None` (NC and USPP) keeps every sum bit-identical.
+    pub paw: Option<PawEnergyLedger>,
     pub kinetic: f64,
     pub local: f64,
     pub local_zero_mode: f64,
@@ -51,6 +56,52 @@ pub struct HubbardEnergyLedger {
     /// `R_U = -(U/2) ||n_out - n_in||_F^2` (exact functional difference).
     pub remainder_ha: f64,
     pub max_abs_delta_n: f64,
+}
+/// PAW one-centre energy ledger of one map (Ha; design 7.3 item 4, Lean L4).
+///
+/// `rho_in` is the occupancy the map's `D^PAW` was evaluated at (the mixed
+/// one in joint mode, the previous output when lagged), `rho_out` the map's
+/// own `rho_ij^{I,s}`. `Delta E = sum_I (E_1^I - E~_1^I)` (Hartree + XC).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PawEnergyLedger {
+    /// `sum_I (E_H[n1] - E_H[n~1])` at `rho_out`.
+    pub one_center_hartree_ha: f64,
+    /// `sum_I (E_xc[n1 + n_c] - E_xc[n~1 + n~_c])` at `rho_out`.
+    pub one_center_xc_ha: f64,
+    /// `Delta E[rho_out]` (enters the direct functional and the total).
+    pub one_center_total_ha: f64,
+    /// `sum_I core_energy^I` of the datasets: an additive constant reported
+    /// for all-electron comparisons, NOT part of `total_hartree()`.
+    pub core_energy_ha: f64,
+    /// `sum D^PAW[rho_in] rho_out` (inside the band sum).
+    pub double_counting_ha: f64,
+    /// `Delta E[rho_in]` and `sum D^PAW[rho_in] rho_in` (Harris-Foulkes part).
+    pub input_energy_ha: f64,
+    pub input_double_counting_ha: f64,
+    /// `Delta E[rho_out] - Delta E[rho_in] - sum D^PAW[rho_in] (rho_out -
+    /// rho_in)` (second order in `rho_out - rho_in`).
+    pub bregman_remainder_ha: f64,
+    /// Largest `||rho_out - rho_in||_F` over (spin, atom) blocks.
+    pub max_frobenius_delta_rho: f64,
+}
+impl PawEnergyLedger {
+    /// Add the PAW parts to a map's audit (band form only when finite: lean
+    /// maps fill it later through [`Self::complete_band_form`]).
+    pub fn patch(&self, e: &mut EnergyAudit) {
+        if e.band_form.is_finite() {
+            e.band_form += self.one_center_total_ha - self.double_counting_ha;
+        }
+        e.harris_foulkes += self.input_energy_ha - self.input_double_counting_ha;
+        if e.functional_difference_bound.is_finite() {
+            e.functional_difference_bound += self.bregman_remainder_ha.abs();
+        }
+        e.paw = Some(self.clone());
+    }
+    /// The PAW part of a band form and bound assembled after `patch`.
+    pub fn complete_band_form(&self, e: &mut EnergyAudit) {
+        e.band_form += self.one_center_total_ha - self.double_counting_ha;
+        e.functional_difference_bound += self.bregman_remainder_ha.abs();
+    }
 }
 /// Implicit continuum solvation energy breakdown and inner-solver telemetry (ADR 0061).
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +168,9 @@ impl EnergyAudit {
         }
         if let Some(h) = &self.hubbard {
             total += h.energy_ha;
+        }
+        if let Some(p) = &self.paw {
+            total += p.one_center_total_ha;
         }
         total
     }
@@ -414,6 +468,7 @@ pub(crate) fn evaluate_with_core_xc(
     let audit = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: core_ledger(core, n, x, volume),
         solvation: None,
         embedding: None,
@@ -667,6 +722,7 @@ pub(crate) fn evaluate_shared_with_kinetic(
     let audit = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: shared.nlcc.clone(),
         solvation: None,
         embedding: None,
@@ -711,6 +767,7 @@ pub(crate) fn weighted_audits(audits: &[(f64, EnergyAudit)]) -> EnergyAudit {
     EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: audits.first().and_then(|(_, a)| a.nlcc.clone()),
         solvation: None,
         embedding: None,

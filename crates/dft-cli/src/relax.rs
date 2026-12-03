@@ -1184,6 +1184,14 @@ pub(crate) fn execute_with_external_forces(
         &upfs,
     );
     selection.announce();
+    crate::progress::emit_driver(
+        if selection.reference() {
+            "reference"
+        } else {
+            "strict_oracle"
+        },
+        selection.reference(),
+    );
     let mut opts = crate::run::options_for(&config, selection)?;
     if let Some(mm_grids) = embedding_override {
         let prepared = config.prepare().map_err(|e| error(1, e))?;

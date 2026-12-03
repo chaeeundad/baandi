@@ -172,6 +172,14 @@ impl Context {
             &upfs,
         );
         selection.announce();
+        dft_cli::progress::emit_driver(
+            if selection.reference() {
+                "reference"
+            } else {
+                "strict_oracle"
+            },
+            selection.reference(),
+        );
         let options = dft_cli::run::options_for(&config, selection)?;
         let out = output.map(Path::to_owned).unwrap_or_else(|| {
             PathBuf::from(

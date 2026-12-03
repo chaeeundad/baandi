@@ -291,6 +291,13 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
+    /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
+    Hi(dft_cli::hi::HiArgs),
+    /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
+    Mcp(dft_cli::hi::McpArgs),
+    /// Internal detached background job worker spawned by `baandi mcp` (`start_job`).
+    #[command(name = "_hi-worker", hide = true)]
+    HiWorker(dft_cli::hi::WorkerArgs),
 }
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match &command {
@@ -482,7 +489,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Relax { .. }
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
-        | Command::Convert { .. } => {
+        | Command::Convert { .. }
+        | Command::Hi(_)
+        | Command::Mcp(_)
+        | Command::HiWorker(_) => {
             unreachable!()
         }
     };
@@ -516,7 +526,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Relax { .. }
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
-        | Command::Convert { .. } => {
+        | Command::Convert { .. }
+        | Command::Hi(_)
+        | Command::Mcp(_)
+        | Command::HiWorker(_) => {
             unreachable!()
         }
         Command::Grid { .. } => print!("{}", grid_report(&config, &prepared)),
@@ -645,7 +658,7 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             return Ok(watch(here.to_owned()));
         }
         return Err(format!(
-            "no {} in the working directory: write one, use `baandi -i FILE`, or see `baandi --help`",
+            "no {} in the working directory: run `baandi hi` to start a guided session, write an input, use `baandi -i FILE`, or see `baandi --help`",
             task::DEFAULT_INPUT
         ));
     }
@@ -799,7 +812,10 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
         | Command::Setup { .. }
-        | Command::Pseudo { .. } => None,
+        | Command::Pseudo { .. }
+        | Command::Hi(_)
+        | Command::Mcp(_)
+        | Command::HiWorker(_) => None,
     }
 }
 fn real_main(cli: Resolved) -> ExitCode {
@@ -810,11 +826,16 @@ fn real_main(cli: Resolved) -> ExitCode {
             return ExitCode::from(5);
         }
     };
-    let (code, message) = dispatch(cli.command);
+    let (mut code, mut message) = dispatch(cli.command);
+    if dft_cli::progress::was_cancelled() {
+        code = dft_cli::progress::EXIT_CANCELLED;
+        message = Some("cancelled by steering control at safe point".into());
+    }
     if let Some(session) = session {
         let status = match code {
             0 => "completed",
             3 => "not_converged",
+            dft_cli::progress::EXIT_CANCELLED => "cancelled",
             _ => "failed",
         };
         session.finish(status, code, message.as_deref());
@@ -829,6 +850,27 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         eprintln!("error: {message}");
         (code, Some(message))
     };
+    match &command {
+        Command::Hi(args) => {
+            return match dft_cli::hi::launcher::run_hi(args) {
+                Ok(code) => (code, None),
+                Err(e) => fail(1, e),
+            };
+        }
+        Command::Mcp(args) => {
+            return match dft_cli::hi::launcher::run_mcp(args) {
+                Ok(code) => (code, None),
+                Err(e) => fail(1, e),
+            };
+        }
+        Command::HiWorker(args) => {
+            return match dft_cli::hi::launcher::run_detached_worker(&args.workspace, &args.job_id) {
+                Ok(code) => (code, None),
+                Err(e) => fail(1, e),
+            };
+        }
+        _ => {}
+    }
     let post = match &command {
         Command::RefscfMap(args) => Some(refscf_map::execute(args)),
         Command::Relax {

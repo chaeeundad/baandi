@@ -1921,6 +1921,14 @@ fn execute_mode_inner(
         &upfs,
     );
     selection.announce();
+    crate::progress::emit_driver(
+        if selection.reference() {
+            "reference"
+        } else {
+            "strict_oracle"
+        },
+        selection.reference(),
+    );
     let scf_path = config
         .scf_path_selected(selection)
         .map_err(|e| error(1, e))?;
@@ -3409,6 +3417,10 @@ fn execute_mode_inner(
     if reference && (mode.observe || mode.agent) {
         crate::telemetry::annotate_reference_result(&mut result, &out)?;
     }
+    let steered_policies = crate::progress::take_applied_policies();
+    if reference && !steered_policies.is_empty() {
+        crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
+    }
     let result_path = out.join("results.json");
     let serialize_clock = launch::clock();
     if !reference_symmetry_record.is_null() {
@@ -3973,6 +3985,10 @@ fn reference_electronic_run(
         let report = dft_engine::profile::Report::from_ranks(&ranks);
         profile_table = report.table(Some(wall));
         result["phase_profile"] = profile_json(&report, wall);
+    }
+    let steered_policies = crate::progress::take_applied_policies();
+    if !steered_policies.is_empty() {
+        crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
     }
     let result_path = out.join("results.json");
     let captured_e_qm_emb = result["total_energy"]["ha"]

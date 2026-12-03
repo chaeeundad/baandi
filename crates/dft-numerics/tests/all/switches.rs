@@ -230,9 +230,11 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_OUTPUT_EVALUATION), Value::Choice("energy"));
     // PAW-SPEED 3: one-centre terms distributed over the ranks by atom.
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
-    // PAW-SPEED 4: unpolarized PBE correlation through the polarized path.
+    // PAW-SPEED 4: PAW one-centre unpolarized PBE correlation through the polarized path (PAW default).
     assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 85); // Includes the environment-only CES transport override and the four PAW switches.
+    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, library path by default (distinct switch).
+    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("direct"));
+    assert_eq!(TABLE.len(), 86); // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches and NC_XC_UNPOLARIZED_C.
 }
 
 #[test]

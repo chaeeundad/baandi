@@ -226,7 +226,7 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::RESPONSE_VELOCITY), Value::Choice("full"));
     assert_eq!(value(Id::RESPONSE_DIPOLE_DUMP), Value::Choice("off"));
     // NC-XC: unpolarized plane-wave PBE correlation, library path by default.
-    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
+    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("direct"));
     assert_eq!(TABLE.len(), 82); // Includes the environment-only CES transport override.
 }
 

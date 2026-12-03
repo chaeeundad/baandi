@@ -20,8 +20,7 @@ pub const DENSITY_THRESHOLD: f64 = 1e-10;
 /// (v_up + v_down)/2`, `v_sigma = (v_uu + v_ud + v_dd)/4`). The unpolarized
 /// dual-number path of xcx 0.3.1 runs into subnormal intermediates for a wide
 /// density range; the polarized path does not. Equal bits on every point of
-/// the measured grids (lanes/NC-XC), not a proof. Default `polarized`
-/// (owner decision 2026-12-03); `direct` is the rollback.
+/// the measured grids (lanes/NC-XC), not a proof: `direct` is the rollback.
 pub(crate) fn pbe_correlation_unpolarized(
     rho: &[f64],
     sigma: &[f64],

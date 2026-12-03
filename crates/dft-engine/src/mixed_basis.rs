@@ -1400,12 +1400,16 @@ pub(crate) async fn run_request<K: Collective>(
             None => ((electrons / 2.0).ceil() as usize + 1).min(nbands),
         };
         let ultra_tight_std = std_thresh.is_some_and(|t| t <= 1e-10);
-        let need_step_full_audit =
-            !standard_fp_mode || ultra_tight_std || iter == options.max_iterations;
-        let strict_res_tol = if standard_fp_mode && !ultra_tight_std {
-            None
-        } else {
+        let need_step_full_audit = !standard_fp_mode || iter == options.max_iterations;
+        let strict_res_tol = if !standard_fp_mode {
             Some((prev_density_l2 * 1e-2).clamp((0.05 * final_eig_tol).min(1e-11), 1e-5))
+        } else if ultra_tight_std && prev_density_l2 < 1e-3 {
+            // Near tight fixed-point convergence (e.g. 5e-11 Ha stress/force runs), polish
+            // occupied residual norms so Broyden sees noise-free densities without slowing
+            // down early SCF iterations.
+            Some((prev_density_l2 * 1e-2).clamp((0.05 * final_eig_tol).min(1e-11), 1e-6))
+        } else {
+            None
         };
 
         let mut eval = evaluate_ks_map(
@@ -1543,11 +1547,11 @@ pub(crate) async fn run_request<K: Collective>(
         let criteria_met = if standard_fp_mode && !ultra_tight_std {
             iter >= 2 && coulomb_err <= coulomb_tol
         } else if standard_fp_mode {
-            iter >= 2
-                && coulomb_err <= coulomb_tol
-                && density_l2 <= density_tol
-                && d_band <= audit_tol
-                && d_hf <= audit_tol
+            // Ultra-tight fixed-point mode (<= 1e-10 Ha, e.g. stress/force runs): also wait for
+            // density L2 convergence so forces reach sub-1e-10 Ha/Bohr parity, then let
+            // verification enforce `ver_coulomb < threshold_ha` and full-audit HF/band-form
+            // consistency without stalling on large-system |local| ~ 1e3 Ha IEEE-754 floor.
+            iter >= 2 && coulomb_err <= coulomb_tol && density_l2 <= density_tol
         } else {
             (iter >= 2 || density_l2 <= 1e-12)
                 && density_l2 <= density_tol

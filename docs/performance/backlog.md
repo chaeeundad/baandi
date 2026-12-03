@@ -418,3 +418,15 @@ fp32 kernel, ethr constant sweeps, batched FFT.
 PR #69 follow-up (2026-12-03): close the public stale-band API gap with the
 atomic `crpa_projected` entry; changed-density recomputation and unchanged
 bit identity pass on serial/simulated ranks. Owner-directed H200 measurements are complete: 32 successful launches, matched-rank outputs exact. SrVO3 median wall falls 25.23%/27.92% at one/two ranks; Si shows no improvement, and SrVO3 one-rank median RSS rises 3388 KiB. See `tests/reference/response/crpa/review-2026-12-03/h200/README.md` for ranges and limitations. Shared-host pure-Rust MPI observations do not qualify dev08/MKL adoption or large meshes.
+
+## After NC-XC (2026-12-02; ledger NX0-NX1, records lanes/NC-XC)
+- **NX-K1 default `NC_XC_UNPOLARIZED_C=polarized`** after the dev08 A/B (owner decision; H200: 3-22 % of wall at
+  1 rank on five cases, bit-identical). Merge note: the PAW branch adds `PAW_XC_UNPOLARIZED_C`; one shared helper
+  for both call sites is the natural follow-up once both are on main.
+- **NX-K2 LDA-PW correlation through the polarized path.** PS-lane micro-benchmark: xcx `LdaCPw` unpolarized 0.42
+  us/point, polarized 0.20; same mechanism expected. Applies only to runs with the library PW92 LDA (`spin::unpolarized_pw`);
+  measure the share and the bit identity first (the internal PZ default does not call xcx).
+- **NX-K3 a dual-number-free PBE kernel (closed-form derivatives) or FTZ-safe evaluation.** After NX1 the correlation
+  is still 0.41-0.47 us/point against 0.09-0.13 for exchange; H2O vacuum keeps about 18 % of wall in XC at 1 rank.
+  A hand-written kernel is physics code (needs its own oracle against xcx and the PW92 oracle in `spin_oracles`); FTZ/DAZ
+  changes results for subnormal inputs and is not acceptable as a silent default.

@@ -1,0 +1,4 @@
+LOAD 159.2 114.1 82.2 on 48 cpus; 35 cargo/rustc processes running; tier fast: -p dft-engine -p dft-cli
+PASS build
+rm: cannot remove '/home/work/test/baandi-review-20261203/pr122-integration/tmp/check.5H1nI7': Directory not empty
+Terminated

@@ -1,0 +1,12 @@
+{
+  "command": [
+    "/home/work/test/baandi-review-20261203/pr122/target/debug/deps/reference_runtime-4e07cd1806156e60",
+    "--exact",
+    "cli_plain_observe_and_agent_have_identical_outputs",
+    "--nocapture"
+  ],
+  "exit_code": 0,
+  "executable_sha256": "4c57006da11087fef040ebcb39fb72fe20fdb491b517d99e2b15ad8cfebad48f",
+  "scratch": "/home/work/test/t122",
+  "source_change": false
+}

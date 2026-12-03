@@ -1,0 +1,63 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-units)
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-mpi)
+   Compiling dft-geometry v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-geometry)
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-numerics)
+   Compiling dft-basis v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-basis)
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-solvers)
+   Compiling dft-upf v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-upf)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-engine)
+error[E0061]: this function takes 10 arguments but 6 arguments were supplied
+   --> crates/dft-engine/src/mixed_basis/spin.rs:316:24
+    |
+316 |               packs[s] = solve_all_k_points(
+    |  ________________________^^^^^^^^^^^^^^^^^^-
+317 | |                 comm,
+318 | |                 &self.hams[s],
+319 | |                 self.occupation.bands,
+    | |                 --------------------- argument #3 of type `&[dft_physics::data::ComplexMatrix]` is missing
+...   |
+322 | |                 &warm[s],
+    | |                 -------- argument #6 of type `bool` is missing
+323 | |             )?;
+    | |_____________- two arguments of type `usize` and `Option<f64>` are missing
+    |
+note: function defined here
+   --> crates/dft-engine/src/mixed_basis.rs:586:4
+    |
+586 | fn solve_all_k_points<K: Collective>(
+    |    ^^^^^^^^^^^^^^^^^^
+...
+589 |     start_bases: &[ComplexMatrix],
+    |     -----------------------------
+...
+592 |     first_step: bool,
+    |     ----------------
+593 |     eig_tol: f64,
+594 |     max_iter: usize,
+    |     ---------------
+595 |     strict_residual_tol: Option<f64>,
+    |     --------------------------------
+help: provide the arguments
+    |
+316 ~             packs[s] = solve_all_k_points(
+317 +                 comm,
+318 +                 &self.hams[s],
+319 +                 /* &[ComplexMatrix] */,
+320 +                 self.occupation.bands,
+321 +                 self.options.davidson_max_iterations.max(100),
+322 +                 /* bool */,
+323 +                 eig_tol,
+324 +                 /* usize */,
+325 +                 /* Option<f64> */,
+326 +                 &warm[s],
+327 ~             )?;
+    |
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `dft-engine` (lib test) due to 1 previous error

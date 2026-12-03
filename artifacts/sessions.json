@@ -5539,8 +5539,8 @@
     "ticket": "tickets/PWAO-S1.md",
     "report": "tests/reference/pw-ao-fixed-spin/review-2026-12-03/report.json",
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": "2026-12-03T05:17:14.132637+00:00",
-    "exit_code": 0,
-    "note": "PR122 review complete: main integration audit initializer fixed. H200 engine 445/CLI 319/release spin 5/mixed 7 pass, exits 0. Targeted Lean audit passes; full project timeout preserved. Draft and unsupported paths retained; no public activation."
+    "ended_at": "2026-12-03T08:16:41.806765Z",
+    "exit_code": 1,
+    "note": "Post-#155 integration complete: H200 spin 5/mixed 8/CLI 6 pass; related gate 791 pass/1 socket-path fail/183 ignored, other gates pass. Same executable runtime recheck with short scratch passes. Original timeout and aggregate failure retained. Draft; no public spin/forces/MPI."
   }
 ]

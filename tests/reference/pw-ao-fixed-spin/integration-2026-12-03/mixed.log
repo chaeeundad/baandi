@@ -1,0 +1,20 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 21s
+     Running tests/mixed_basis_scf.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/mixed_basis_scf-4f3d060683afb975)
+
+running 8 tests
+test l3_1_off_path_bit_identity ... ok
+test l3_2_zero_ao_exact_reduction ... ok
+test l3_3_strict_scf_variational_monotonicity ... ok
+test l3_4_electron_conservation_and_bregman_audit ... ok
+test l3_5_full_scf_analytic_forces_vs_central_fd_and_newton3 ... ok
+test l3_6_block_davidson_matches_dense_scf ... ok
+test l3_7_fail_closed_guards ... ok
+test l3_8_multithread_block_decomposed_scf_parity ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.33s
+

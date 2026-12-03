@@ -486,5 +486,13 @@
     "result": "pass",
     "detail": "Author: Codex. H200 engine 445 passed/135 ignored, CLI 319 passed/48 ignored, release spin 5 and mixed SCF 7 passed; all exits 0. Current MixedBasis/MixedBasisSpin targeted Lean build and axiom audit exit 0; full-project Lean timeout 124 remains recorded. Test-only constrained spin; no public activation or MPI/force/free-M qualification. Evidence: tests/reference/pw-ao-fixed-spin/review-2026-12-03/report.json.",
     "date": "2026-12-03"
+  },
+  {
+    "id": "T-PWAO-S1-POST155-20261203",
+    "phase": "PWAO-S1",
+    "check": "Post-#155 test-only constrained-spin integration",
+    "result": "pass",
+    "detail": "H200 targeted release spin 5, mixed SCF 8, CLI 6 pass. Four printed spin diagnostics unchanged. Broad gate historical timeout 124, warm gate exit 1 (791 pass/1 socket-path failure/183 ignored); identical prebuilt runtime test passes with short scratch. Other gates pass; no fresh green aggregate/full-workspace/Lean claim. Evidence: tests/reference/pw-ao-fixed-spin/integration-2026-12-03/report.json",
+    "date": "2026-12-03"
   }
 ]

@@ -1553,8 +1553,8 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             included_in: "audit_only",
             dependencies: Vec::new(),
             force_available: true,
-            stress_available: false,
-            reason: "analytic mixed-basis Pulay force for atom-centered AO complement",
+            stress_available: true,
+            reason: "analytic mixed-basis Pulay force and frozen-Miller strain derivative for atom-centered AO complement",
         });
     }
     require_complete(&ledger).map_err(ScfError::Numerical)?;

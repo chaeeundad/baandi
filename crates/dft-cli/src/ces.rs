@@ -1509,6 +1509,27 @@ fn sync_root_status<T>(
     }
 }
 
+// The current CES control runs QM on root while peers wait in the MD MPI
+// protocol. Neither engine collectives nor MPI-dependent CLI band defaults may
+// leak into that phase. Keep the outer CLI metadata intact for later reporting.
+fn with_serial_qm<T>(work: impl FnOnce() -> T) -> T {
+    struct RestoreCli {
+        rank: usize,
+        size: usize,
+    }
+    impl Drop for RestoreCli {
+        fn drop(&mut self) {
+            crate::parallel::set(self.rank, self.size);
+        }
+    }
+    let _restore = RestoreCli {
+        rank: crate::parallel::rank(),
+        size: crate::parallel::size(),
+    };
+    crate::parallel::set(0, 1);
+    dft_engine::parallel::without_communicator(work)
+}
+
 /// Execute `baandi ces input.toml [--config FILE] [--output-dir DIR]` end-to-end.
 pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::error::Error>> {
     let total_clock = Instant::now();
@@ -1711,7 +1732,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         let mut qm_relaxed = false;
         let mut qm_disp_applied = false;
         let root_qm_res = if mpi.is_root() {
-            let res = (|| -> Result<_, Box<dyn std::error::Error>> {
+            let res = with_serial_qm(|| -> Result<_, Box<dyn std::error::Error>> {
                 fs::create_dir_all(&qm_dir)?;
                 fs::create_dir_all(&mm_dir)?;
 
@@ -1935,7 +1956,7 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
                     qm_forces_ha_bohr,
                     qm_positions_for_md,
                 ))
-            })();
+            });
             Some(res)
         } else {
             None

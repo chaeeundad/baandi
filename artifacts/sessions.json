@@ -5488,5 +5488,23 @@
     "ended_at": "2026-12-02T01:53:19Z",
     "exit_code": 0,
     "note": "Author: Codex. Latest-main integration gate exit 0: 1374 passed, 0 failed, 252 ignored. Release diagnostics 2 passed. CES guard and exact inventory fixes included; PR #139, no merge."
+  },
+  {
+    "run_id": "CES-QM-MPI#1",
+    "task_id": "CES-QM-MPI",
+    "mode": "implementation",
+    "role": "Codex implementer",
+    "status": "running",
+    "codex_pid": null,
+    "wrapper_pid": 0,
+    "session_id": null,
+    "branch": "codex/ces-qm-mpi",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/ces-qm-mpi",
+    "ticket": "tickets/CES-QM-MPI.md",
+    "report": "tests/reference/ces-qm-mpi/report.json",
+    "started_at": "2026-12-03T09:04:11.499002Z",
+    "ended_at": null,
+    "exit_code": null,
+    "note": "Owner requested issue and implementation start; issue #167. Initial communicator/lifetime boundary, followed by qualified collective QM. No MPI QM support claim yet."
   }
 ]

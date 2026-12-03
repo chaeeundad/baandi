@@ -34,7 +34,8 @@ Workflow rules:
 3. Never invent TOML keys or physical assumptions: consult get_schema and list_recipes/get_recipe, and ask the user for physically consequential choices (spin state, smearing, solvation, pseudopotentials).
 4. Always use 2-phase confirmation: call plan_job (or fork_job) first, show the Plan Card + host health + structure preview + preflight status to the user, and call start_job(plan_id) only after user confirmation.
 5. Calculations run in detached background workers. Use get_job_status(include_plot=true) and diagnose_job to inspect live progress and render SCF/relaxation plots directly in chat.
-6. For mid-flight strategy adjustments on running jobs, call plan_policy_change first, confirm with the user, then call apply_policy_change(plan_id). For model/structure changes, use fork_job.";
+6. For mid-flight strategy adjustments on running jobs, call plan_policy_change first, confirm with the user, then call apply_policy_change(plan_id). For model/structure changes, use fork_job.
+7. Structure visualization (VMD/VESTA-grade): When the user asks to inspect or visualize a structure, relaxation trajectory, forces, or volumetric field (charge/spin density, ELF, potential), prefer rendering a self-contained interactive 3D WebGL viewer in your client (Artifact/Canvas or standalone local HTML) using 3Dmol.js or Three.js (single-file WebGL works reliably in Artifacts/Canvas and local file:// without multi-chunk CORS failures). Include VESTA/VMD essentials: CPK/Jmol element colors and covalent radii with shaded 3D spheres and bonds, color-coded a/b/c unit-cell box, 1x1x1-3x3x3 supercell toggle, translucent coordination polyhedra toggle, a/b/c/isometric view snap buttons, click-to-measure bond distances/angles, force arrows and trajectory playback slider when present, dual-sign 3D isosurfaces with an isovalue slider for .cube/.xsf data, and PNG export. Use JSmol only as an optional alternative when serving over local HTTP and Jmol scripting is specifically requested; fall back to BAANDI's offline preview_structure PNG in terminal-only/offline sessions, and surface standard file paths (POSCAR, CIF, XSF/AXSF, .cube) for native desktop VESTA/VMD.";
 
 pub struct McpServer {
     pinned_workspace: Option<PathBuf>,
@@ -544,11 +545,39 @@ impl McpServer {
             (lat_bohr[0][col].powi(2) + lat_bohr[1][col].powi(2) + lat_bohr[2][col].powi(2)).sqrt()
                 * BOHR_TO_ANG
         };
+        let lattice_vectors_angstrom: [[f64; 3]; 3] = [
+            [
+                lat_bohr[0][0] * BOHR_TO_ANG,
+                lat_bohr[1][0] * BOHR_TO_ANG,
+                lat_bohr[2][0] * BOHR_TO_ANG,
+            ],
+            [
+                lat_bohr[0][1] * BOHR_TO_ANG,
+                lat_bohr[1][1] * BOHR_TO_ANG,
+                lat_bohr[2][1] * BOHR_TO_ANG,
+            ],
+            [
+                lat_bohr[0][2] * BOHR_TO_ANG,
+                lat_bohr[1][2] * BOHR_TO_ANG,
+                lat_bohr[2][2] * BOHR_TO_ANG,
+            ],
+        ];
+        let atoms_ang: Vec<Value> = atoms
+            .iter()
+            .map(|(sp, p)| {
+                json!({
+                    "species": sp,
+                    "cartesian_angstrom": [p[0] * BOHR_TO_ANG, p[1] * BOHR_TO_ANG, p[2] * BOHR_TO_ANG],
+                })
+            })
+            .collect();
         let png = plot::render_structure_preview(&title, lat_bohr, &atoms);
         Ok(ToolOutput::text(json!({
             "title": title,
             "atom_count": atoms.len(),
             "cell_lengths_angstrom": [col_norm(0), col_norm(1), col_norm(2)],
+            "lattice_vectors_angstrom": lattice_vectors_angstrom,
+            "atoms": atoms_ang,
         }))
         .with_image(Some(png)))
     }
@@ -1506,7 +1535,7 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "preview_structure",
-            "description": "Render a 3-view orthogonal crystal structure projection PNG (X-Y, Y-Z, X-Z in Angstrom) from a TOML input or POSCAR/extxyz file.",
+            "description": "Return resolved crystal lattice vectors and atomic Cartesian coordinates (Angstrom) for client-side VMD/VESTA-grade 3D rendering (3Dmol.js/Three.js), plus an offline 3-view orthogonal PNG fallback, from a TOML input or POSCAR/extxyz file.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",

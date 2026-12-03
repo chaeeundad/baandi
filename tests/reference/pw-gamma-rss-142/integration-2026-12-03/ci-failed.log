@@ -1,0 +1,135 @@
+Rust and Python regressions	Run repository Rust checks	﻿2026-12-03T06:26:45.9744333Z ##[group]Run rustup show
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9744763Z ^[[36;1mrustup show^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9745149Z ^[[36;1mprintf 'base=%s head=%s tested=%s\n' "$PR_BASE" "$PR_HEAD" "$(git rev-parse HEAD)"^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9745536Z ^[[36;1mif [[ -z "$PR_BASE" ]]; then^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9745800Z ^[[36;1m  bash scripts/check.sh full^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9746044Z ^[[36;1melse^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9746302Z ^[[36;1m  git cat-file -e "$PR_BASE^{commit}"^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9746804Z ^[[36;1m  ci_inputs=(.github/workflows/baandi-pr-checks.yml scripts/check.sh scripts/changed_crates.py scripts/run_test_binaries.py)^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9747384Z ^[[36;1m  if git diff --quiet "$PR_BASE" HEAD -- "${ci_inputs[@]}"; then^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9747771Z ^[[36;1m    # A selector error must not look like a docs-only format check.^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9748164Z ^[[36;1m    CHECK_BASE="$PR_BASE" python3 -I scripts/changed_crates.py --explain^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9748562Z ^[[36;1m    CHECK_BASE="$PR_BASE" bash scripts/check.sh fast^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9749185Z ^[[36;1m  else^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9749433Z ^[[36;1m    rc=$?^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9749679Z ^[[36;1m    if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9749971Z ^[[36;1m    bash scripts/check.sh full^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9750247Z ^[[36;1m  fi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:45.9750447Z ^[[36;1mfi^[[0m
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3397701Z shell: /usr/bin/bash -e {0}
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3398133Z env:
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3398453Z   PR_BASE: e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3398804Z   PR_HEAD: fa65101a4203d08e5c34abdc59e3091a46b37ef4
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3399409Z   BAANDI_TEST_TMP: /home/runner/work/_temp/baandi-tests
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3399748Z   CHECK_SCCACHE: 0
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3400131Z   CHECK_NICE: 0
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3400361Z   CHECK_TEST_JOBS: 2
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.3400594Z ##[endgroup]
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.8735617Z Default host: x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.8736164Z rustup home:  /home/runner/.rustup
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.8736371Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:46.8772613Z info: syncing channel updates for 1.99.1-x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:47.1011241Z info: latest update on 2026-10-15 for version 1.99.1 (58cf8f9c3 2026-10-13)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:47.1016145Z info: downloading 5 components
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5479399Z warn: the missing active toolchain `1.99.1-x86_64-unknown-linux-gnu` has been auto-installed
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5480140Z warn: auto-installation is deprecated for most `rustup` commands
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5480774Z warn: scripts relying on this behavior in `rustup` may stop working in the future
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5481176Z warn: to install the active toolchain, use `rustup install` instead
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5481593Z warn: see <https://github.com/rust-lang/rustup/issues/4836> for more info
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5481954Z installed toolchains
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5482195Z --------------------
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5482556Z stable-x86_64-unknown-linux-gnu (default)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5482771Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5482919Z active toolchain
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5483192Z ----------------
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5483720Z name: 1.99.1-x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5484196Z active because: overridden by '/home/runner/work/baandi/baandi/rust-toolchain.toml'
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5484692Z installed targets:
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5596814Z   x86_64-unknown-linux-gnu
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.5687937Z base=e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f head=fa65101a4203d08e5c34abdc59e3091a46b37ef4 tested=c562355e68c50b06d5e322002f01c187df3ee4c4
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:54.9281493Z base e34a2b56e8c9; 102 changed paths
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2473041Z   baandi-mcp: direct dependent of dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2473910Z   baandi-py: direct dependent of dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2474837Z   dft-basis: direct dependent of dft-numerics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2475460Z   dft-cli: changed (crates/dft-cli/src/bands.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2476191Z   dft-engine: changed (crates/dft-engine/src/refscf/driver.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2477268Z   dft-lammps: reads tests/reference/pw-gamma-rss-142/original-case-c/input.toml (crates/dft-lammps/src/resolve.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2478386Z   dft-mkl: direct dependent of dft-numerics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2479199Z   dft-numerics: reads tests/reference/pw-gamma-rss-142/original-case-c/results.json (crates/dft-numerics/src/gemm_dispatch.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2480135Z   dft-physics: reads tests/reference/pw-gamma-rss-142/original-case-c/results.json (crates/dft-physics/tests/all/pbe_pw92_materials.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2480846Z   dft-response: direct dependent of dft-numerics, dft-physics, dft-solvers
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2481458Z   dft-solvers: reads docs/performance/attempts-ledger.md (crates/dft-solvers/src/lean_davidson.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2481944Z baandi-mcp
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2482191Z baandi-py
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2482439Z dft-basis
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2482686Z dft-cli
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2482925Z dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2483161Z dft-lammps
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2483439Z dft-mkl
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2483713Z dft-numerics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2483965Z dft-physics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2484225Z dft-response
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.2484485Z dft-solvers
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9369215Z   base e34a2b56e8c9; 102 changed paths
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9369712Z     baandi-mcp: direct dependent of dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9370098Z     baandi-py: direct dependent of dft-engine
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9370461Z     dft-basis: direct dependent of dft-numerics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9370754Z     dft-cli: changed (crates/dft-cli/src/bands.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9371158Z     dft-engine: changed (crates/dft-engine/src/refscf/driver.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9371659Z     dft-lammps: reads tests/reference/pw-gamma-rss-142/original-case-c/input.toml (crates/dft-lammps/src/resolve.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9372107Z     dft-mkl: direct dependent of dft-numerics
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9372588Z     dft-numerics: reads tests/reference/pw-gamma-rss-142/original-case-c/results.json (crates/dft-numerics/src/gemm_dispatch.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9373266Z     dft-physics: reads tests/reference/pw-gamma-rss-142/original-case-c/results.json (crates/dft-physics/tests/all/pbe_pw92_materials.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9373843Z     dft-response: direct dependent of dft-numerics, dft-physics, dft-solvers
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9374306Z     dft-solvers: reads docs/performance/attempts-ledger.md (crates/dft-solvers/src/lean_davidson.rs)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:26:55.9615670Z LOAD 0.4 0.1 0.1 on 4 cpus; 0 cargo/rustc processes running; tier fast: -p baandi-mcp -p baandi-py -p dft-basis -p dft-cli -p dft-engine -p dft-lammps -p dft-mkl -p dft-numerics -p dft-physics -p dft-response -p dft-solvers
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:32:24.4679423Z PASS build
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.4982550Z FAIL test
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5007934Z test real_algebra::p32a_product_bits_and_poisoned_output ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5008803Z test real_algebra::panel_alternatives ... ignored, release-only panel timing: cargo test --release -p dft-numerics --test all real_algebra::panel_alternatives -- --ignored --nocapture
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5009722Z test real_algebra::previous_naive_and_threads ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5010048Z test real_algebra::strided_views_and_zero_reduction ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5010454Z test real_gamma_pair::empty_density_block ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5010840Z test real_gamma_pair::fallback_transform_counts_and_zero_weights ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5011240Z test real_gamma_pair::pair_microbenchmark ... ignored
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5011616Z test algebra_stream::narrow_kernels_match_naive_products_and_thread_count ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5012005Z test real_gamma_pair::parity_zero_and_validation ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5012399Z test real_gamma_pair::rejects_unbalanced_nonzero_pair - should panic ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5012775Z test real_gamma_pair::pairs_four_shapes_both_backends ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5013086Z test real_rotate_kernel::timing ... ignored
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5013452Z test real_rotate_pair::paired_rotation_preserves_every_panel_bit ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5013899Z test switches::ces_exchange_keeps_aliases_errors_and_environment_only_scope ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5014601Z test switches::glue_profile_requires_both_switches_and_scopes_its_counters ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5014995Z test switches::init_profile_off_count_only_and_scoped ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5015341Z test switches::legacy_defaults_are_unchanged ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5015831Z test switches::moment_fd_defaults_on_and_off_remains_available ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5016227Z test switches::no_baandi_env_reads_outside_switches_module ... FAILED
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5016643Z test switches::table_defaults_match_accessors_with_environment_unset ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5017066Z test real_rotate_kernel::blocked_matches_legacy_and_is_thread_independent ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5017526Z test pure_gemm::packed_agrees_with_nano_within_rounding_class ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5017989Z test pure_gemm::packed_is_bit_identical_across_thread_budgets has been running for over 60 seconds
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5018472Z test pure_gemm::packed_is_bit_identical_across_thread_budgets ... ok
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5018709Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5018809Z failures:
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5019191Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5019359Z ---- switches::no_baandi_env_reads_outside_switches_module stdout ----
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5019637Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5019901Z thread 'switches::no_baandi_env_reads_outside_switches_module' (19308) panicked at crates/dft-numerics/tests/all/switches.rs:39:5:
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5020788Z read BAANDI_* switches through dft_numerics::switches: ["/home/runner/work/baandi/baandi/crates/dft-cli/src/hi/launcher.rs:632", "/home/runner/work/baandi/baandi/crates/dft-cli/src/hi/launcher.rs:873"]
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5021299Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5021302Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5021413Z failures:
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5021678Z     switches::no_baandi_env_reads_outside_switches_module
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5021889Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5022099Z test result: FAILED. 31 passed; 1 failed; 11 ignored; 0 measured; 0 filtered out; finished in 63.86s
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5022422Z 
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5022811Z 165 binaries, 1345 passed, 1 failed, 252 ignored, 700 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 395 s, dft-engine test solvation_scf 334 s, dft-engine test paw_scf 146 s
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5023446Z failed binaries: dft-numerics test all
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:25.5039861Z   failed binaries: dft-numerics test all
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:28.4581677Z PASS fmt
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:55:28.4582263Z PASS clippy
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:56:34.4617482Z PASS production-check
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:56:42.6896828Z PASS production-clippy
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:56:42.6908355Z PRODUCTION GATE WALL 74 s
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:56:42.6919154Z WALL 1787 s (fast)
+Rust and Python regressions	Run repository Rust checks	2026-12-03T06:56:42.6995947Z ##[error]Process completed with exit code 1.

@@ -431,7 +431,7 @@ impl RadialChannel<'_> {
     }
 }
 
-fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
+pub(crate) fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
     let n = mat.rows();
     if n != mat.cols() {
         return Err(MixedBasisError::Shape(
@@ -475,7 +475,10 @@ fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> 
 /// Assemble the Fourier-space atomic-orbital matrix `(n_g × n_ao_raw)` on an arbitrary
 /// set of Cartesian momenta `momenta` (with precomputed squared norms `q2`) and return
 /// `(phi, ao_atom_index)` in input-atom / channel / `m = -l..=l` order.
-fn assemble_atomic_matrix(
+/// When `comm.size() > 1`, unique `|G|^2` radial Bessel transforms are split evenly across
+/// MPI ranks in deterministic sorted-species order and gathered with `allgatherv_f64`.
+fn assemble_atomic_matrix_distributed<K: Collective>(
+    comm: &K,
     cell: &Cell,
     momenta: &[[f64; 3]],
     q2: &[f64],
@@ -523,24 +526,80 @@ fn assemble_atomic_matrix(
         }
     }
 
+    // Deduplicate unique |q|^2 shells in deterministic first-appearance order.
+    let mut unique_q: Vec<f64> = Vec::new();
+    let mut g_to_shell = vec![0usize; n_g];
+    let mut shell_map: HashMap<u64, usize> = HashMap::new();
+    for (ig, &q2_val) in q2.iter().enumerate() {
+        let bits = q2_val.to_bits();
+        let sid = match shell_map.get(&bits) {
+            Some(&id) => id,
+            None => {
+                let id = unique_q.len();
+                unique_q.push(q2_val.sqrt());
+                shell_map.insert(bits, id);
+                id
+            }
+        };
+        g_to_shell[ig] = sid;
+    }
+
+    let ranks = comm.size();
+    let rank = comm.rank();
+    let shell_counts = dft_mpi::block_counts(unique_q.len(), ranks);
+    let shell_disps = dft_mpi::block_displacements(&shell_counts);
+    let my_s0 = shell_disps[rank];
+    let my_s1 = my_s0 + shell_counts[rank];
+
+    // Deterministic sorted species iteration so every MPI rank executes identical collectives.
+    let mut sorted_labels: Vec<&str> = species_channels.keys().copied().collect();
+    sorted_labels.sort_unstable();
+
     let mut species_radial_y: HashMap<&str, Vec<(usize, Vec<f64>)>> = HashMap::new();
-    for (&label, chans) in species_channels {
+    for label in sorted_labels {
+        let chans = &species_channels[label];
         let mut per_chan = Vec::with_capacity(chans.len());
         for ch in chans {
             let l = ch.l();
             let ms = 2 * l + 1;
-            let mut cache: HashMap<u64, f64> = HashMap::new();
+            let mut my_radial = Vec::with_capacity(my_s1 - my_s0);
+            let mut local_err: Option<MixedBasisError> = None;
+            for &q in &unique_q[my_s0..my_s1] {
+                match ch.eval(q) {
+                    Ok(v) => my_radial.push(v * inv_sqrt_vol),
+                    Err(e) => {
+                        local_err = Some(e);
+                        my_radial.resize(my_s1 - my_s0, 0.0);
+                        break;
+                    }
+                }
+            }
+            let radial_by_shell = if ranks > 1 {
+                let mut err_flag = [0.0_f64];
+                comm.tree_sum_f64(&[f64::from(local_err.is_some())], &mut err_flag)
+                    .map_err(|e| MixedBasisError::Shape(format!("assemble_atomic agree: {e}")))?;
+                if let Some(e) = local_err {
+                    return Err(e);
+                }
+                if err_flag[0] != 0.0 {
+                    return Err(MixedBasisError::NonFinite(
+                        "radial transform failed on another MPI rank".into(),
+                    ));
+                }
+                let mut all_radial = vec![0.0_f64; unique_q.len()];
+                comm.allgatherv_f64(&my_radial, &shell_counts, &mut all_radial)
+                    .map_err(|e| MixedBasisError::Shape(format!("assemble_atomic gather: {e}")))?;
+                all_radial
+            } else {
+                if let Some(e) = local_err {
+                    return Err(e);
+                }
+                my_radial
+            };
+
             let mut ry = vec![0.0_f64; ms * n_g];
             for ig in 0..n_g {
-                let q2_bits = q2[ig].to_bits();
-                let radial = match cache.get(&q2_bits) {
-                    Some(&v) => v,
-                    None => {
-                        let v = ch.eval(q2[ig].sqrt())? * inv_sqrt_vol;
-                        cache.insert(q2_bits, v);
-                        v
-                    }
-                };
+                let radial = radial_by_shell[g_to_shell[ig]];
                 for (mi, m) in (-(l as isize)..=l as isize).enumerate() {
                     let y = if q2[ig] == 0.0 {
                         if l == 0 { 1.0 / (4.0 * PI).sqrt() } else { 0.0 }
@@ -597,6 +656,28 @@ impl MixedBasisSpace {
     /// Construct the orthonormal PW + AO complement subspace at the Bloch wavevector
     /// shared by `basis_pw` and `basis_aug`.
     pub fn new(
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        basis_aug: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        config: &MixedBasisConfig,
+    ) -> Result<Self, MixedBasisError> {
+        Self::new_distributed(
+            &SerialLocal,
+            cell,
+            basis_pw,
+            basis_aug,
+            atoms,
+            species,
+            config,
+        )
+    }
+
+    /// MPI-distributed counterpart of [`Self::new`] that splits radial Bessel transforms
+    /// across `comm` ranks while returning the exact same replicated `MixedBasisSpace`.
+    pub fn new_distributed<K: Collective>(
+        comm: &K,
         cell: &Cell,
         basis_pw: &PlaneWaveBasis,
         basis_aug: &PlaneWaveBasis,
@@ -742,8 +823,14 @@ impl MixedBasisSpace {
         }
 
         // Assemble phi_comp (n_comp × n_ao_raw) in input-atom order.
-        let (phi_comp, ao_atom_index) =
-            assemble_atomic_matrix(cell, &comp_momenta, &comp_q2, atoms, &species_channels)?;
+        let (phi_comp, ao_atom_index) = assemble_atomic_matrix_distributed(
+            comm,
+            cell,
+            &comp_momenta,
+            &comp_q2,
+            atoms,
+            &species_channels,
+        )?;
         let n_ao_raw = phi_comp.cols();
 
         // Zero-AO or empty-complement short-circuit.
@@ -1053,6 +1140,26 @@ impl MixedBasisSpace {
         species: &[MixedBasisSpecies<'_>],
         nbands: usize,
     ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
+        self.build_atomic_start_basis_distributed(
+            &SerialLocal,
+            cell,
+            basis_pw,
+            atoms,
+            species,
+            nbands,
+        )
+    }
+
+    /// MPI-distributed counterpart of [`Self::build_atomic_start_basis`].
+    pub fn build_atomic_start_basis_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        nbands: usize,
+    ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
         let n = self.n_mixed();
         if basis_pw.vectors().len() != self.n_pw {
             return Err(MixedBasisError::Shape(format!(
@@ -1093,8 +1200,14 @@ impl MixedBasisSpace {
 
         let pw_momenta: Vec<[f64; 3]> = basis_pw.momenta().iter().map(|g| g.cartesian).collect();
         let pw_q2: Vec<f64> = basis_pw.momenta().iter().map(|g| g.norm_squared).collect();
-        let (phi_pw, _) =
-            assemble_atomic_matrix(cell, &pw_momenta, &pw_q2, atoms, &species_channels)?;
+        let (phi_pw, _) = assemble_atomic_matrix_distributed(
+            comm,
+            cell,
+            &pw_momenta,
+            &pw_q2,
+            atoms,
+            &species_channels,
+        )?;
         let n_atom = phi_pw.cols();
 
         let mut basis: Option<ComplexMatrix> = None;
@@ -1111,7 +1224,8 @@ impl MixedBasisSpace {
                     .iter()
                     .map(|q| q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
                     .collect();
-                let (phi_comp_start, _) = assemble_atomic_matrix(
+                let (phi_comp_start, _) = assemble_atomic_matrix_distributed(
+                    comm,
                     cell,
                     &self.comp_momenta,
                     &comp_q2,
@@ -1316,15 +1430,15 @@ struct SmoothPwOperator {
 
 /// Maximum memory budget (bytes) for caching real-space complement functions $\Psi_\chi(r)$.
 /// At Gamma, $\Psi_\chi(r)$ is stored as real `f64` (half the memory: 226 MB for C8, 995 MB for paddle).
-const PSI_CHI_REAL_CACHE_BUDGET_BYTES: usize = 1024 * 1024 * 1024;
+pub(crate) const PSI_CHI_REAL_CACHE_BUDGET_BYTES: usize = 1024 * 1024 * 1024;
 /// L2/L3-cache-friendly real-space strip length for tiled Parseval `H_AO,AO` GEMMs.
-const AO_PARSEVAL_TILE: usize = 8192;
+pub(crate) const AO_PARSEVAL_TILE: usize = 8192;
 
-struct AoRealTileScratch {
-    a_tile: RealMatrix,
-    va_tile: RealMatrix,
-    partial: RealMatrix,
-    ws: RealGemmWorkspace,
+pub(crate) struct AoRealTileScratch {
+    pub(crate) a_tile: RealMatrix,
+    pub(crate) va_tile: RealMatrix,
+    pub(crate) partial: RealMatrix,
+    pub(crate) ws: RealGemmWorkspace,
 }
 
 struct AoFftWorker {
@@ -1348,7 +1462,7 @@ enum AoRealValues {
 
 /// Run a fallible range kernel across up to `n_workers` chunks in deterministic worker order,
 /// parallelizing on `pool` when `pool` is present and more than one worker has work.
-fn parallel_chunk_collect<T, F>(
+pub(crate) fn parallel_chunk_collect<T, F>(
     pool: Option<&Arc<WorkerPool>>,
     n_workers: usize,
     n_items: usize,

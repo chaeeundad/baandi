@@ -1064,3 +1064,425 @@ fn l3_8_multithread_block_decomposed_scf_parity() {
         "1-thread vs 4-thread mixed_basis SCF force mismatch: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
     );
 }
+
+#[test]
+fn l3_9_mpi_intra_k_gamma_pbe_nlcc_and_nongamma_parity() {
+    // Part A: Gamma-only (nk = 1) PBE + NLCC + iterative distributed Davidson (dense_solver_max_dim = 0)
+    // across ranks = 1, 2, 3, 4 (testing uneven plane/PW/AO/band partitions, smooth PW-PW,
+    // distributed PBE+NLCC, band-parallel density/audit, and distributed Coulomb-metric Broyden).
+    let cell_pbe =
+        Cell::from_user_rows_bohr([[7.5, 0.2, 0.0], [0.0, 7.6, 0.15], [0.1, 0.0, 7.8]]).unwrap();
+    let atoms_pbe = vec![
+        Atom::new("Xx", [0.15, 0.25, 0.30]),
+        Atom::new("Xx", [0.55, 0.50, 0.58]),
+    ];
+    let pp_pbe = common::potential_with_nlcc(true, "PBE");
+    let species_pbe = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp_pbe,
+    }];
+    let thresh_pbe = 1e-13;
+    let mb_pbe = MixedBasisConfig {
+        ecut_aug_ha: 4.0,
+        enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+        dense_solver_max_dim: 0, // force distributed iterative Davidson + polish_residuals
+        ..MixedBasisConfig::new(4.0)
+    };
+    let mut opts_pbe = make_options(1.8, 5, thresh_pbe, None, Some(mb_pbe));
+    opts_pbe.functional = Functional::Pbe;
+    opts_pbe.threads = 1;
+
+    let (run_pbe_1, f_pbe_1) = run_scalar_with_forces(
+        &cell_pbe,
+        &atoms_pbe,
+        &species_pbe,
+        &opts_pbe,
+        gamma_kpoints(),
+        thresh_pbe,
+    );
+    let e_pbe_1 = run_pbe_1.outcome.result.total_hartree();
+
+    for ranks in [2usize, 3, 4] {
+        let mpi_out = simulate(ranks, |comm| {
+            parallel::set_communicator(Some(Arc::new(comm.clone())));
+            let (run, f) = run_scalar_with_forces(
+                &cell_pbe,
+                &atoms_pbe,
+                &species_pbe,
+                &opts_pbe,
+                gamma_kpoints(),
+                thresh_pbe,
+            );
+            parallel::set_communicator(None);
+            let res = &run.outcome.result;
+            let ver_passed = res
+                .verification
+                .as_ref()
+                .and_then(|v| v.attempts.last())
+                .is_some_and(|a| a.passed);
+            (
+                res.total_hartree(),
+                res.energy.harris_foulkes,
+                res.energy.nlcc.is_some(),
+                ver_passed,
+                f.values,
+            )
+        });
+        for (rank, (e_r, hf_r, has_nlcc, ver_ok, f_r)) in mpi_out.iter().enumerate() {
+            assert!(*has_nlcc, "ranks={ranks} rank={rank}: missing NLCC ledger");
+            assert!(
+                *ver_ok,
+                "ranks={ranks} rank={rank}: verification did not pass"
+            );
+            let de = (e_r - e_pbe_1).abs();
+            assert!(
+                de < 1e-12,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: |dE| = {de:e} Ha >= 1e-12"
+            );
+            let dhf = (e_r - hf_r).abs();
+            assert!(
+                dhf < 1e-9,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: |E - E_HF| = {dhf:e} Ha >= 1e-9"
+            );
+            let max_df = f_r
+                .iter()
+                .zip(&f_pbe_1.values)
+                .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+                .fold(0.0_f64, f64::max);
+            assert!(
+                max_df < 1e-11,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
+            );
+        }
+    }
+
+    // Part B: Non-Gamma multi-k (nk = 2) Fermi-Dirac smearing + complex AO cache + iterative
+    // distributed Davidson across ranks = 1, 2, 4.
+    let fix = HeteroDimer::skewed();
+    let species = fix.species();
+    let k_pts = vec![
+        KPoint {
+            fractional: [0.25, 0.15, 0.10],
+            weight: 0.4,
+        },
+        KPoint {
+            fractional: [-0.20, 0.30, 0.15],
+            weight: 0.6,
+        },
+    ];
+    let thresh_fd = 1e-13;
+    let mb_fd = MixedBasisConfig {
+        ecut_aug_ha: 3.5,
+        enrichment: AoEnrichmentMode::Pswfc,
+        dense_solver_max_dim: 0,
+        ..MixedBasisConfig::new(3.5)
+    };
+    let mut opts_fd = make_options(1.6, 6, thresh_fd, None, Some(mb_fd));
+    opts_fd.threads = 1;
+    let fd_policy = Policy::FermiDirac {
+        theta_ha: 0.02,
+        band_cap: 6,
+    };
+
+    let run_fd_once = || -> (f64, Vec<[f64; 3]>) {
+        let input = StartInput {
+            cell: &fix.cell,
+            atoms: &fix.atoms,
+            potentials: &species,
+            options: &opts_fd,
+        };
+        let mut req = Request::new(scf_profile(thresh_fd), k_pts.clone());
+        req.policy = Some(fd_policy.clone());
+        req.derivatives = Derivatives {
+            forces: true,
+            stress: false,
+            ..Derivatives::default()
+        };
+        let _scope = test_run_config().enter();
+        let delivered = solve(input, req).expect("non-Gamma FD mixed_basis SCF must succeed");
+        let run = delivered.run.into_electronic().unwrap();
+        let force = delivered.derivatives.forces.unwrap();
+        assert!(run.converged, "non-Gamma FD SCF did not converge");
+        (run.thermodynamics.free_energy_ha, force.values)
+    };
+
+    let (e_fd_1, f_fd_1) = run_fd_once();
+    for ranks in [2usize, 4] {
+        let mpi_out = simulate(ranks, |comm| {
+            parallel::set_communicator(Some(Arc::new(comm.clone())));
+            let out = run_fd_once();
+            parallel::set_communicator(None);
+            out
+        });
+        for (rank, (e_r, f_r)) in mpi_out.iter().enumerate() {
+            let de = (e_r - e_fd_1).abs();
+            assert!(
+                de < 1e-12,
+                "Non-Gamma FD MPI ranks={ranks} rank={rank}: |dF_free| = {de:e} Ha >= 1e-12"
+            );
+            let max_df = f_r
+                .iter()
+                .zip(&f_fd_1)
+                .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+                .fold(0.0_f64, f64::max);
+            assert!(
+                max_df < 1e-11,
+                "Non-Gamma FD MPI ranks={ranks} rank={rank}: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
+            );
+        }
+    }
+}
+
+fn local_only_potential() -> Pseudopotential {
+    let points = 201usize;
+    let r0 = 0.02_f64;
+    let end = 12.0_f64;
+    let dx = (1.0 + end / r0).ln() / (points - 1) as f64;
+    let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+    let rab: Vec<f64> = r.iter().map(|rv| dx * (rv + r0)).collect();
+    let z = 2.0_f64;
+    let rc = 0.85_f64;
+    let local: Vec<f64> = r
+        .iter()
+        .map(|&rv| {
+            if rv == 0.0 {
+                -4.0 * z / (rc * std::f64::consts::PI.sqrt())
+            } else {
+                -2.0 * z * dft_physics::data::erf(rv / rc) / rv
+            }
+        })
+        .collect();
+    let rhoatom: Vec<f64> = r
+        .iter()
+        .map(|&rv| rv * rv * (-1.2 * rv * rv).exp())
+        .collect();
+    let fmt = |v: &[f64]| {
+        v.iter()
+            .map(|x| format!("{x:.17e}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let xml = format!(
+        r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC LOCAL ONLY TEST</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="He"
+pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F"
+has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PZ"
+z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="0" l_max_rho="0"
+l_local="-1" mesh_size="{points}" number_of_wfc="0" number_of_proj="0"/>
+<PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH>
+<PP_LOCAL>{}</PP_LOCAL>
+<PP_NONLOCAL></PP_NONLOCAL>
+<PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+        fmt(&r),
+        fmt(&rab),
+        fmt(&local),
+        fmt(&rhoatom),
+    );
+    dft_upf::parse_upf(&xml).unwrap()
+}
+
+fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync + 'static>(
+    comm: &K,
+) {
+    assert!(comm.size() >= 2, "need at least 2 MPI ranks");
+    let rank = comm.rank();
+
+    // Build a 4-atom cell (8 electrons -> 4 occupied bands, so rank 1 owns band 1 on np=4).
+    let cell =
+        Cell::from_user_rows_bohr([[7.4, 0.0, 0.0], [0.0, 7.6, 0.0], [0.0, 0.0, 7.8]]).unwrap();
+    let atoms = vec![
+        Atom::new("Xa", [0.15, 0.20, 0.25]),
+        Atom::new("Xa", [0.65, 0.20, 0.25]),
+        Atom::new("Xa", [0.15, 0.70, 0.75]),
+        Atom::new("Xa", [0.65, 0.70, 0.75]),
+    ];
+
+    // --- Subcase 1: single-rank failure inside `force_terms::nonlocal` (rank 1 only) ---
+    let pp_nc = common::potential_with_atomic_start(2.0, 0.75, true, 201, "SLA PZ");
+    let sp_nc = [SpeciesPotential {
+        label: "Xa",
+        potential: &pp_nc,
+    }];
+    let mb_nc = MixedBasisConfig {
+        ecut_aug_ha: 3.0,
+        enrichment: AoEnrichmentMode::Pswfc,
+        ..MixedBasisConfig::new(3.0)
+    };
+    let mut opts_nc = make_options(1.5, 5, 1e-8, None, Some(mb_nc));
+    opts_nc.threads = 1;
+    let (run_nc, _) =
+        run_scalar_with_forces(&cell, &atoms, &sp_nc, &opts_nc, gamma_kpoints(), 1e-8);
+
+    // Clear stored mixed_basis and inject finite huge value (1e200) ONLY on rank 1's assigned band (band 1):
+    // passes `forces::validate`, then overflows to Inf inside `force_terms::nonlocal` ONLY on rank 1.
+    let mut res_nc = run_nc.outcome.result;
+    let saved_mb = res_nc.mixed_basis.take();
+    let saved_col1 = res_nc.k_points[0].solution.eigenvectors.column(1).to_vec();
+    if rank == 1 {
+        let col = res_nc.k_points[0].solution.eigenvectors.column_mut(1);
+        for v in col.iter_mut() {
+            *v = dft_physics::data::Complex64::new(1e200, 0.0);
+        }
+    }
+    parallel::set_communicator(Some(Arc::new(comm.clone())));
+    let state_nl = dft_engine::ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &sp_nc,
+        options: &opts_nc,
+        electronic: dft_engine::ElectronicState::Fixed(&res_nc),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let out_nl = dft_engine::forces(&state_nl);
+    parallel::set_communicator(None);
+    let err_nl = out_nl
+        .expect_err(
+            "forces() must fail cleanly on all ranks when rank 1 fails in force_terms::nonlocal",
+        )
+        .to_string();
+    println!(
+        "[rank {rank}/{}] forces nonlocal fault -> Err({err_nl})",
+        comm.size()
+    );
+    if rank == 1 {
+        assert!(
+            !err_nl.contains("failed on another MPI rank"),
+            "rank 1 must report its own nonlocal force failure, got: {err_nl}"
+        );
+    } else {
+        assert!(
+            err_nl.contains("failed on another MPI rank"),
+            "rank {rank} must fail via collective agreement after rank-1 nonlocal failure, got: {err_nl}"
+        );
+    }
+    comm.barrier()
+        .expect("communicator must stay synchronized after rank-1 nonlocal force failure");
+
+    // --- Subcase 2: single-rank failure inside `space.project_block` (rank 1 only) ---
+    // Local-only potential (0 projectors -> `force_terms::nonlocal` succeeds on all ranks);
+    // NaN in rank 1's band column (complement rows) fails inside `space.project_block(&psi_mine)` ONLY on rank 1.
+    let pp_loc = local_only_potential();
+    let sp_loc = [SpeciesPotential {
+        label: "Xa",
+        potential: &pp_loc,
+    }];
+    let mb_loc = MixedBasisConfig {
+        ecut_aug_ha: 3.0,
+        enrichment: AoEnrichmentMode::ContractedGaussian(vec![GaussianShellSpec {
+            species: "Xa".into(),
+            l: 0,
+            alpha_bohr_inv2: 1.0,
+        }]),
+        ..MixedBasisConfig::new(3.0)
+    };
+    let mut opts_loc = make_options(1.5, 5, 1e-8, None, Some(mb_loc));
+    opts_loc.threads = 1;
+    let (run_loc, _) =
+        run_scalar_with_forces(&cell, &atoms, &sp_loc, &opts_loc, gamma_kpoints(), 1e-8);
+
+    let mut res_proj = run_loc.outcome.result;
+    res_proj.mixed_basis = None;
+    if rank == 1 {
+        let col = res_proj.k_points[0].solution.eigenvectors.column_mut(1);
+        for v in col.iter_mut() {
+            *v = dft_physics::data::Complex64::new(f64::NAN, 0.0);
+        }
+    }
+    parallel::set_communicator(Some(Arc::new(comm.clone())));
+    let state_proj = dft_engine::ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &sp_loc,
+        options: &opts_loc,
+        electronic: dft_engine::ElectronicState::Fixed(&res_proj),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let out_proj = dft_engine::forces(&state_proj);
+    parallel::set_communicator(None);
+    let err_proj = out_proj
+        .expect_err(
+            "forces() must fail cleanly on all ranks when rank 1 fails in space.project_block",
+        )
+        .to_string();
+    println!(
+        "[rank {rank}/{}] forces project_block fault -> Err({err_proj})",
+        comm.size()
+    );
+    if rank == 1 {
+        assert!(
+            !err_proj.contains("failed on another MPI rank")
+                && !err_proj.contains("operator/preconditioner"),
+            "rank 1 must fail inside space.project_block (not Pulay or peer agreement), got: {err_proj}"
+        );
+    } else {
+        assert!(
+            err_proj.contains("failed on another MPI rank"),
+            "rank {rank} must fail via collective agreement after rank-1 project_block failure, got: {err_proj}"
+        );
+    }
+    comm.barrier()
+        .expect("communicator must stay synchronized after rank-1 project_block failure");
+
+    // --- Subcase 3: single-rank failure inside `pulay_forces_at_k` via rank-1 NaN in `stored_mixed` ---
+    res_nc.k_points[0]
+        .solution
+        .eigenvectors
+        .column_mut(1)
+        .copy_from_slice(&saved_col1);
+    res_nc.mixed_basis = saved_mb;
+    if rank == 1 {
+        let mb = res_nc.mixed_basis.as_mut().expect("mixed_basis stored");
+        mb.orbitals_mixed[0].column_mut(1)[0] = dft_physics::data::Complex64::new(f64::NAN, 0.0);
+    }
+    parallel::set_communicator(Some(Arc::new(comm.clone())));
+    let state_pulay = dft_engine::ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &sp_nc,
+        options: &opts_nc,
+        electronic: dft_engine::ElectronicState::Fixed(&res_nc),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let out_pulay = dft_engine::forces(&state_pulay);
+    parallel::set_communicator(None);
+    let err_pulay = out_pulay
+        .expect_err(
+            "forces() must fail cleanly on all ranks when rank 1 fails in pulay_forces_at_k",
+        )
+        .to_string();
+    println!(
+        "[rank {rank}/{}] forces pulay fault -> Err({err_pulay})",
+        comm.size()
+    );
+    if rank == 1 {
+        assert!(
+            !err_pulay.contains("failed on another MPI rank"),
+            "rank 1 must report its own Pulay failure, got: {err_pulay}"
+        );
+    } else {
+        assert!(
+            err_pulay.contains("failed on another MPI rank"),
+            "rank {rank} must fail via collective agreement after rank-1 Pulay failure, got: {err_pulay}"
+        );
+    }
+    comm.barrier()
+        .expect("communicator must stay synchronized after rank-1 Pulay failure");
+}
+
+#[test]
+fn l3_10_mpi_single_rank_force_failure_agrees_without_deadlock() {
+    simulate(4, |comm| {
+        verify_single_rank_force_faults(comm);
+    });
+}
+
+#[test]
+#[ignore = "run under real Open MPI with: mpirun -np 4 <bin> --ignored --test-threads=1 l3_10_real_openmpi_single_rank_force_failure_exits_cleanly"]
+fn l3_10_real_openmpi_single_rank_force_failure_exits_cleanly() {
+    let universe = dft_mpi::Universe::init().expect("MPI_Init");
+    let world = universe.world();
+    verify_single_rank_force_faults(&world);
+}

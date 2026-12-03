@@ -262,6 +262,10 @@ table! {
     CES_EXCHANGE: Kind::Override { valid: ces_exchange_valid }, "memory",
         "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
         "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange";
+    NO_NOTIFY: Kind::Presence, "off", "any value (presence)",
+        "baandi hi launcher: suppress the desktop notification when a job finishes (tests, headless use)";
+    TEST_HANDOFF_DIR: Kind::Path, "unset", "absolute path",
+        "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -353,8 +357,8 @@ table! {
         "GD2: the unpolarized PBE evaluation of the derivative pass (NLCC core force potential, XC stress) splits its pointwise functional evaluation over the ranks (contiguous point blocks, one allgatherv of the per-point energy density, vrho and vsigma), forms the three density gradients from one forward FFT, and takes the GGA stress metric from the same evaluation instead of a second gradient + functional pass; bit-identical; off restores the replicated evaluation and the separate metric";
     DERIV_JOINT: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "GD2: when a reference delivery requests both forces and stress, one joint pass computes both (shared preconditions, density transform, shell values, core density, XC evaluation, core potential transform, projector tables and one k pass whose nonlocal kernel returns forces and stress together); forces and stress bit-identical to the separate passes; the stress record then reports its stages inside the force record; off restores the separate passes";
-    NC_XC_UNPOLARIZED_C: Kind::Choice { allowed: &["polarized", "direct"], default: "direct" }, "direct", "polarized, direct",
-        "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it";
+    NC_XC_UNPOLARIZED_C: Kind::Choice { allowed: &["polarized", "direct"], default: "polarized" }, "polarized", "polarized, direct",
+        "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it";
     FD_EMPTY_THRESHOLD: Kind::Choice { allowed: &["off", "weighted", "percent"], default: "weighted" }, "weighted", "off, weighted, percent",
         "GF2 (plan GK13): ordinary spin/FD SCF maps after the first solve converge a retained band whose previous-map occupation fraction (occupation / channel capacity) is at or below a cut with the empty-band Ritz threshold max(5 thr, 5e-6 Ha) instead of the occupied threshold thr; weighted: cut = sqrt(thr / empty threshold), so the band's density error, about f sqrt(threshold / gap), stays at or below that of a fully occupied band converged at thr; percent: cut = 0.01; the first map, verification maps and fixed-sector policies are unchanged; SCF trajectory change (accuracy class); off = every retained band at thr";
     FD_EMPTY_VERIFY: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
@@ -426,7 +430,9 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE => Table::EnvOnly,
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR => {
+            Table::EnvOnly
+        }
         _ => Table::Performance,
     }
 }

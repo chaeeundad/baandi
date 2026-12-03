@@ -6,6 +6,30 @@ use super::*;
 use crate::model::SpinSector;
 use dft_physics::spin::{SpinFunctional, SpinXc, SpinXcResponse};
 
+// Preserve the qualified spin path's atom order; the production scalar path
+// groups species for its distributed setup.
+fn per_atom_species<'a>(
+    atoms: &'a [Atom],
+    positions: &'a [[f64; 3]],
+    potentials: &'a [SpeciesPotential<'a>],
+) -> Result<Vec<Species<'a>>, ScfError> {
+    atoms
+        .iter()
+        .zip(positions)
+        .map(|(a, pos)| {
+            let potential = potentials
+                .iter()
+                .find(|p| p.label == a.species)
+                .ok_or(ScfError::InvalidInput("mixed_basis: unknown species"))?
+                .potential;
+            Ok(Species {
+                potential,
+                positions_bohr: std::slice::from_ref(pos),
+            })
+        })
+        .collect()
+}
+
 type ChannelOccupations = Vec<Vec<Vec<f64>>>;
 
 struct Occupations {
@@ -331,6 +355,7 @@ impl<'a> Problem<'a> {
                         evals: solved.eigenvalues,
                         residuals: solved.residuals,
                         u_mixed: solved.eigenvectors,
+                        u_local: None,
                         iters: solved.iterations,
                         h_columns: solved.h_columns,
                         restarts: solved.restarts,
@@ -704,6 +729,7 @@ fn fixed_moment_fd_uses_fractional_constraint_not_integer_initial_sector() {
             evals: vec![-0.4 + s as f64 * 0.02, -0.1, 0.2, 0.5],
             residuals: vec![0.; 4],
             u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
+            u_local: None,
             iters: 0,
             h_columns: 0,
             restarts: 0,
@@ -740,6 +766,7 @@ fn fixed_sector_occupations_have_unit_capacity_and_empty_channel() {
             evals: vec![-1., 0., 1., 2.],
             residuals: vec![0.; 4],
             u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
+            u_local: None,
             iters: 0,
             h_columns: 0,
             restarts: 0,

@@ -1,0 +1,119 @@
+[static-scan] OK (8 .lean files scanned, 105 `#print axioms` entries found)
+[toolchain] leanprover/lean4:v4.36.0 (Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release))
+[lake-build] Running lake build in /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath...
+info: BaandiMath: no previous manifest, creating one from scratch
+info: mathlib: fetching revision 'v4.36.0' from https://github.com/leanprover-community/mathlib4.git
+info: toolchain not updated; already up-to-date
+warning: LeanSearchClient: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath/.lake/packages/LeanSearchClient
+warning: importGraph: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath/.lake/packages/importGraph
+warning: proofwidgets: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath/.lake/packages/proofwidgets
+warning: aesop: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath/.lake/packages/aesop
+warning: Cli: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/src/formal/BaandiMath/.lake/packages/Cli
+info: mathlib: running post-update hooks
+Current branch: HEAD
+Using cache from origin: (some leanprover-community/mathlib4)
+No files to download
+Already decompressed 9117 file(s)
+ℹ [825/18266] Built BaandiMath.KPointTimeReversal (8.1s)
+info: BaandiMath/KPointTimeReversal.lean:113:0: 'BaandiMath.KPointTimeReversal.axisPartner_negates' depends on axioms: [propext, Quot.sound]
+info: BaandiMath/KPointTimeReversal.lean:114:0: 'BaandiMath.KPointTimeReversal.axisPartner_involution' depends on axioms: [propext, Quot.sound]
+info: BaandiMath/KPointTimeReversal.lean:115:0: 'BaandiMath.KPointTimeReversal.partner_involution' depends on axioms: [propext, Quot.sound]
+info: BaandiMath/KPointTimeReversal.lean:116:0: 'BaandiMath.KPointTimeReversal.representative_eq_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/KPointTimeReversal.lean:117:0: 'BaandiMath.KPointTimeReversal.multiplicity_fixed_iff' depends on axioms: [propext]
+info: BaandiMath/KPointTimeReversal.lean:118:0: 'BaandiMath.KPointTimeReversal.multiplicity_pair_iff' depends on axioms: [propext]
+⚠ [16926/18266] Replayed BaandiMath.Solvation
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Basic.Real.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Algebra.BigOperators.Group.Finset.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.ExpDeriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Log.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Log.Deriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Tactic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+info: BaandiMath/Solvation.lean:1373:0: 'BaandiMath.Solvation.wdot_comm' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1374:0: 'BaandiMath.Solvation.wdot_add_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1375:0: 'BaandiMath.Solvation.wdot_add_left' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1376:0: 'BaandiMath.Solvation.wdot_neg_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1377:0: 'BaandiMath.Solvation.wdot_sub_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1378:0: 'BaandiMath.Solvation.wdot_sub_left' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1379:0: 'BaandiMath.Solvation.wdot_smul_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1380:0: 'BaandiMath.Solvation.wdot_smul_left' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1381:0: 'BaandiMath.Solvation.wdot_mul_diag' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1382:0: 'BaandiMath.Solvation.wdot_sum_right' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1383:0: 'BaandiMath.Solvation.wdot_diag_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1384:0: 'BaandiMath.Solvation.wdot_diag_eq_zero_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1385:0: 'BaandiMath.Solvation.wdot_diag_pos_of_exists' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1386:0: 'BaandiMath.Solvation.wdot_diag_pos' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1387:0: 'BaandiMath.Solvation.nyquist_zeroed_multiplier_skew_adjoint' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1388:0: 'BaandiMath.Solvation.nyquist_nonzero_breaks_reality' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1389:0: 'BaandiMath.Solvation.gpOp_add' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1390:0: 'BaandiMath.Solvation.gpOp_quad_form' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1391:0: 'BaandiMath.Solvation.gpOp_symmetric' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1392:0: 'BaandiMath.Solvation.gpOp_psd' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1393:0: 'BaandiMath.Solvation.gpOp_quad_eq_zero_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1394:0: 'BaandiMath.Solvation.gpOp_spd_on_grad_complement' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1395:0: 'BaandiMath.Solvation.gpOp_spd_lpb_cavity_vanishing' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1396:0: 'BaandiMath.Solvation.gpOp_spd_const_mode_lpb' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1397:0: 'BaandiMath.Solvation.gpOp_spd_uniform_screening' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1398:0: 'BaandiMath.Solvation.dualEnergy_on_shell' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1399:0: 'BaandiMath.Solvation.dualEnergy_perturb_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1400:0: 'BaandiMath.Solvation.dualEnergy_global_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1401:0: 'BaandiMath.Solvation.gpOp_vacuum_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1402:0: 'BaandiMath.Solvation.vacuumOp_symmetric' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1403:0: 'BaandiMath.Solvation.gpOp_apply_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1404:0: 'BaandiMath.Solvation.polarization_rhs_vanishes_in_vacuum' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1405:0: 'BaandiMath.Solvation.zero_double_counting_cancellation' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1406:0: 'BaandiMath.Solvation.bg_offset_algebraic_cancellation' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1407:0: 'BaandiMath.Solvation.full_electrostatic_width_invariance' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1408:0: 'BaandiMath.Solvation.harris_foulkes_bregman_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1409:0: 'BaandiMath.Solvation.grand_canonical_bregman_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1410:0: 'BaandiMath.Solvation.vaspsol_deriv_nonpos' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1411:0: 'BaandiMath.Solvation.sccs_deriv_nonpos' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1412:0: 'BaandiMath.Solvation.sccsSwitch_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1413:0: 'BaandiMath.Solvation.sccsSwitch_hasDerivAt_nonpos' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1414:0: 'BaandiMath.Solvation.vaspsolSwitch_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1415:0: 'BaandiMath.Solvation.vaspsolSwitch_hasDerivAt_nonpos' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1416:0: 'BaandiMath.Solvation.diel_and_screening_potentials_nonneg' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1417:0: 'BaandiMath.Solvation.electrostatic_sign_involution' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1418:0: 'BaandiMath.Solvation.spin_polarized_solvation_chain_rule' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/Solvation.lean:1419:0: 'BaandiMath.Solvation.bregman_bound_nonneg_triangle' depends on axioms: [propext, Classical.choice, Quot.sound]
+⚠ [16927/18266] Ran BaandiMath.Solvation:irArts
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Basic.Real.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Algebra.BigOperators.Group.Finset.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.ExpDeriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Log.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Log.Deriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/Solvation.lean: imports `Mathlib.Tactic` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+ℹ [16996/18266] Replayed BaandiMath.GrandCanonical
+info: BaandiMath/GrandCanonical.lean:824:0: 'BaandiMath.GrandCanonical.lpb_counterion_neutrality' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:825:0: 'BaandiMath.GrandCanonical.kappa_zero_charged_no_solution' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:826:0: 'BaandiMath.GrandCanonical.kappa_zero_const_shift_invariant' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:827:0: 'BaandiMath.GrandCanonical.lpb_electrolyte_neutrality_and_kappa_zero_obstruction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/GrandCanonical.lean:828:0: 'BaandiMath.GrandCanonical.fdFrac_eq_rust_branch' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:829:0: 'BaandiMath.GrandCanonical.fraction_entropy_exact_and_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:830:0: 'BaandiMath.GrandCanonical.binaryKL_nonneg_and_strict' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/GrandCanonical.lean:831:0: 'BaandiMath.GrandCanonical.fermi_dirac_grand_potential_stationarity_and_global_min' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/GrandCanonical.lean:832:0: 'BaandiMath.GrandCanonical.grand_potential_maxwell_and_concavity' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/GrandCanonical.lean:833:0: 'BaandiMath.GrandCanonical.legendre_grand_potential_concave_and_maxwell' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/GrandCanonical.lean:834:0: 'BaandiMath.GrandCanonical.charged_cell_potential_bulk_alignment' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/GrandCanonical.lean:835:0: 'BaandiMath.GrandCanonical.capacitance_sloshing_stability_criterion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+Terminated

@@ -1,0 +1,66 @@
+{
+  "task_id": "PWAO-S1A",
+  "status": "DONE",
+  "changed_files": [
+    "crates/dft-engine/src/mixed_basis.rs",
+    "crates/dft-engine/tests/mixed_basis_scf.rs",
+    "docs/roadmap/pw-ao-fixed-spin.md",
+    "tickets/PWAO-S1.md",
+    "tests/reference/pw-ao-fixed-spin/",
+    "artifacts/visual-validation/pw-ao-fixed-spin.html",
+    "artifacts/visual-validation/pw-ao-fixed-spin.json",
+    "artifacts/sessions.json",
+    "artifacts/agents.json",
+    "artifacts/tests.json",
+    "artifacts/task_titles.json"
+  ],
+  "design_choices": [
+    "Author: Codex (OpenAI Codex, implementer/reviewer)",
+    "Explicit private Total versus Up/Down native orbital storage; no implicit spin-to-scalar conversion.",
+    "Reject shape/nonfinite errors and scalar derivative consumption of collinear or wrong-k payloads.",
+    "No physical formula, tolerance, solver, CLI activation or README change."
+  ],
+  "commands": [
+    {
+      "command": "cargo test -p dft-engine --lib mixed_basis::channel_storage_tests",
+      "exit_code": 0
+    },
+    {
+      "command": "../pwao-baseline/target/debug/deps/dft_engine-d6b093fb4d9c8737 mixed_basis::channel_storage_tests --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --release -p dft-engine --test mixed_basis_scf -- --include-ignored --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "bash scripts/check.sh dft-engine",
+      "exit_code": 0
+    },
+    {
+      "command": "bash scripts/check.sh",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "Channel unit tests: 4 passed, 0 failed.",
+    "Release mixed-basis SCF/force suite: 7 passed, 0 failed.",
+    "Engine gate: 421 passed, 0 failed, 130 ignored; exit 0.",
+    "Full gate: 1293 passed, 0 failed, 249 ignored; exit 0.",
+    "Scalar native coefficient bits preserved; restored scalar force components bit-identical in l3_7."
+  ],
+  "reference_comparison": "Existing synthetic off-path, zero-AO, variational SCF, force finite-difference, dense/Davidson and simulated-MPI regressions retained. No new QE or material comparison.",
+  "limitations": [
+    "This completes S1a native-storage preparation, not #103/S1 spin SCF. Spin/Hubbard and other unsupported combinations remain rejected.",
+    "All recorded gates ran locally on Mac before the user directed future heavy work to dev08. Full gate finished normally before attempted cancellation; the kill command found no remaining gate processes.",
+    "Future builds, numerical tests and Lean checks must run on dev08 after #31 coordination.",
+    "No new physical identity or formal proof introduced; Lean qualification remains pending for the spin driver.",
+    "Shape agreement does not prove common spatial embedding or orthonormality.",
+    "Browser rendering not tested; JS syntax and HTML structural checks passed.",
+    "Dashboard JSON is published in git; no external dataset service updated."
+  ],
+  "open_questions": [
+    "Full S1: fixed-sector/fixed-M FD driver, occupation/energy/certificate and derivative/formal qualification remain open."
+  ],
+  "commit": "Containing commit on codex/pwao-fixed-spin; publication SHA is reported in PR and #103."
+}

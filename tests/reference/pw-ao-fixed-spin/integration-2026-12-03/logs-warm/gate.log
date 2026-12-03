@@ -1,0 +1,44 @@
+LOAD 27.5 40.3 62.9 on 48 cpus; 2 cargo/rustc processes running; tier fast: -p dft-engine -p dft-cli
+PASS build
+FAIL test
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Finished `test` profile [optimized + debuginfo] target(s) in 2.21s
+---- dft-cli test reference_runtime (exit 101) ----
+
+running 6 tests
+test cancellation_preserves_partial_record_and_releases_continuation ... ok
+test cli_plain_observe_and_agent_have_identical_outputs ... FAILED
+test complex_k_and_spin_policy_hooks_match_plain_trajectories ... ok
+test observation_and_pause_resume_preserve_bits_on_one_and_three_ranks ... ok
+test output_policy_metadata_matches_applied_controls ... ok
+test policy_changes_are_real_atomic_and_replayable ... ok
+
+failures:
+
+---- cli_plain_observe_and_agent_have_identical_outputs stdout ----
+
+thread 'cli_plain_observe_and_agent_have_identical_outputs' (1058483) panicked at crates/dft-cli/tests/reference_runtime.rs:401:9:
+atomic_start: {"atomic_orbitals_available_per_k":1,"atomic_orbitals_used":null,"fallback_reason":null,"requested":"atomic","supplied_initial_vectors_take_precedence":true}
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"input"}
+error: path must be shorter than SUN_LEN
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cli_plain_observe_and_agent_have_identical_outputs
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+
+104 binaries, 791 passed, 1 failed, 183 ignored, 620 s wall with 3 jobs; slowest: dft-engine test gc_dft_scf 585 s, dft-engine test paw_scf 316 s, dft-engine test solvation_scf 312 s
+failed binaries: dft-cli test reference_runtime
+  failed binaries: dft-cli test reference_runtime
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 282 s
+WALL 1022 s (fast)

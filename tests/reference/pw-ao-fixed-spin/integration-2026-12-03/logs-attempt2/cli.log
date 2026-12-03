@@ -1,0 +1,149 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling bitflags v2.13.2
+   Compiling serde v1.0.229
+   Compiling regex-automata v0.4.19
+   Compiling raw-cpuid v11.6.0
+   Compiling allocator-api2 v0.2.22
+   Compiling foldhash v0.2.0
+   Compiling hashbrown v0.17.1
+   Compiling rayon v1.12.0
+   Compiling regex v1.13.2
+   Compiling pulp v0.22.3
+   Compiling num-rational v0.4.2
+   Compiling serde_json v1.0.154
+   Compiling gemm-common v0.19.0
+   Compiling percent-encoding v2.3.2
+   Compiling anstream v1.0.0
+   Compiling heapless v0.7.17
+   Compiling parking_lot_core v0.9.12
+   Compiling rustversion v1.0.23
+   Compiling postcard v1.1.3
+   Compiling regex-cache v0.2.1
+   Compiling spindle v0.2.6
+   Compiling form_urlencoded v1.2.2
+   Compiling gemm-f32 v0.19.0
+   Compiling gemm-c64 v0.19.0
+   Compiling gemm-c32 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling qd v0.8.0
+   Compiling generic-array v0.14.7
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling faer-traits v0.24.0
+   Compiling card-validate v2.4.0
+   Compiling private-gemm-x86 v0.1.22
+   Compiling gemm v0.19.0
+   Compiling url v2.5.8
+   Compiling env_filter v2.0.0
+   Compiling exmex v0.21.0
+   Compiling indexmap v2.14.2
+   Compiling strum_macros v0.28.0
+   Compiling errno v0.3.15
+   Compiling unicode-segmentation v1.13.3
+   Compiling signal-hook v0.3.18
+   Compiling convert_case v0.10.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling validify v2.0.0
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-units)
+   Compiling env_logger v0.11.11
+   Compiling strum v0.28.0
+   Compiling parking_lot v0.12.5
+   Compiling nalgebra v0.35.0
+   Compiling nalgebra v0.34.2
+   Compiling castaway v0.2.4
+   Compiling faer v0.24.4
+   Compiling quick-xml v0.39.4
+   Compiling itertools v0.14.0
+   Compiling unicode-width v0.2.3
+   Compiling rustix v1.1.6
+   Compiling static_assertions v1.1.0
+   Compiling ryu v1.0.23
+   Compiling unicode-truncate v2.0.1
+   Compiling compact_str v0.9.1
+   Compiling num-dual v0.13.7
+   Compiling dft-geometry v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-geometry)
+   Compiling upf v0.1.1
+   Compiling derive_more-impl v2.1.1
+   Compiling mio v1.2.5
+   Compiling lru v0.18.5
+   Compiling kasuari v0.4.13
+   Compiling linux-raw-sys v0.12.1
+   Compiling litrs v1.1.0
+   Compiling indoc v2.0.8
+   Compiling document-features v0.2.12
+   Compiling instability v0.3.14
+   Compiling ratatui-core v0.1.2
+   Compiling derive_more v2.1.1
+   Compiling signal-hook-mio v0.2.5
+   Compiling dft-upf v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-upf)
+   Compiling xcx v0.3.1
+   Compiling dft-basis v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-basis)
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling winnow v1.0.4
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling digest v0.10.7
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-numerics)
+   Compiling crossterm v0.29.0
+   Compiling line-clipping v0.3.8
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.2
+   Compiling ahash v0.8.15
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-solvers)
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.1
+   Compiling ref-cast v1.0.27
+   Compiling cpufeatures v0.2.17
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling sha2 v0.10.9
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-physics)
+   Compiling clap_builder v4.6.7
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-response)
+   Compiling ratatui-crossterm v0.1.2
+   Compiling ratatui-widgets v0.3.2
+   Compiling clap_derive v4.6.7
+   Compiling num-iter v0.1.46
+   Compiling libloading v0.8.9
+   Compiling ref-cast-impl v1.0.27
+   Compiling dft-cli v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-cli)
+   Compiling clap v4.6.7
+   Compiling num v0.4.3
+   Compiling dft-lammps v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-lammps)
+   Compiling ratatui v0.30.2
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122-integration/src/crates/dft-engine)
+   Compiling jsonschema-value v0.63.2
+   Compiling unicode-general-category v1.1.0
+   Compiling bit-vec v0.8.0
+   Compiling borrow-or-share v0.2.4
+   Compiling fluent-uri v0.4.1
+   Compiling bit-set v0.8.0
+   Compiling fraction v0.17.0
+   Compiling vsimd v0.8.0
+   Compiling outref v0.5.2
+   Compiling num-cmp v0.1.0
+   Compiling bytecount v0.6.9
+   Compiling micromap v0.3.0
+   Compiling uuid-simd v0.8.0
+   Compiling referencing v0.63.2
+   Compiling fancy-regex v0.20.2
+   Compiling email_address v0.2.10
+   Compiling jsonschema-regex v0.63.2
+   Compiling data-encoding v2.11.1
+   Compiling jsonschema v0.63.2
+    Finished `release` profile [optimized] target(s) in 5m 57s
+     Running tests/mixed_basis_cli.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/mixed_basis_cli-f1346bd18788c50c)
+
+running 6 tests
+test contracted_gaussian_mixed_basis_monotonicity_forces_and_json_schema ... ok
+test fail_closed_preflight_guards ... ok
+test fermi_dirac_mixed_basis_reports_consistent_nonzero_iterations ... ok
+test forced_dense_and_davidson_h_columns_telemetry ... ok
+test pswfc_and_radial_deriv_enrichment_via_cli ... ok
+test pure_pw_zero_mixed_basis_keys_and_zero_regression ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.29s
+

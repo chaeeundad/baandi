@@ -1,0 +1,78 @@
+{
+  "schema": "baandi-visual-validation-1",
+  "title": "PW+AO S1a: explicit orbital channels",
+  "scope": "Implementation review: channel-safe native orbitals and scalar force guards. Author: Codex. Original PW+AO implementation: Gemini.",
+  "limits": "Storage and dispatch validation only. No spin SCF feature is enabled. No new physical identity or Lean proof is claimed. Illustrations below show synthetic channel labels, not material densities or measured moments.",
+  "provenance": {
+    "author": "Codex (OpenAI Codex, implementer/reviewer)",
+    "engine_sha": "265f439a0f017ec7f05af63ac62980d9ff7e484b",
+    "source_worktree_dirty": true,
+    "source_identity": "Recorded base commit plus source file hashes; see the containing commit for publication SHA.",
+    "source_sha256": {
+      "crates/dft-engine/src/mixed_basis.rs": "55fa90b77311550046f7687cd36c9becc85b3c66e358b4c377a8f036b699beea",
+      "crates/dft-engine/tests/mixed_basis_scf.rs": "e897f2866b65ffdf2872983bb75f651404de035974093f63de6dec16bc43dc98"
+    },
+    "backend": "Local Mac correctness checks; no performance comparison",
+    "test_counts": {
+      "Native channel unit tests": [
+        [
+          4,
+          0,
+          0
+        ]
+      ],
+      "Mixed-basis SCF and force regressions": [
+        [
+          7,
+          0,
+          0
+        ]
+      ],
+      "Engine gate": [
+        [
+          421,
+          0,
+          130
+        ]
+      ],
+      "Workspace gate": [
+        [
+          1293,
+          0,
+          249
+        ]
+      ]
+    }
+  },
+  "metrics": [
+    {
+      "name": "Native channel unit tests",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code"
+    },
+    {
+      "name": "Mixed-basis SCF and force regressions",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code"
+    },
+    {
+      "name": "Engine gate",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code"
+    },
+    {
+      "name": "Workspace gate",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code"
+    },
+    {
+      "name": "Collinear SCF activation and formal qualification",
+      "status": "NOT RUN",
+      "unit": ""
+    }
+  ]
+}

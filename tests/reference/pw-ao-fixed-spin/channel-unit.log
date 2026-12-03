@@ -1,0 +1,9 @@
+
+running 4 tests
+test mixed_basis::channel_storage_tests::mismatched_spin_spaces_bands_and_k_counts_are_rejected ... ok
+test mixed_basis::channel_storage_tests::scalar_storage_preserves_bits_and_never_exposes_spin_channels ... ok
+test mixed_basis::channel_storage_tests::malformed_or_nonfinite_native_blocks_are_rejected ... ok
+test mixed_basis::channel_storage_tests::spin_channels_and_k_order_remain_distinct ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 79 filtered out; finished in 0.00s
+

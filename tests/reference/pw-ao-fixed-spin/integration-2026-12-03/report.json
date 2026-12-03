@@ -1,0 +1,91 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "status": "scoped integration verification complete; draft retained",
+  "main": "841b22aa4051a68acf7fee81aee167f076edddd4",
+  "main_includes_pr155": true,
+  "merge": "Automatic merge of mixed_basis.rs and mixed_basis_scf.rs; no manual numerical conflict resolution.",
+  "source_archive_sha256": "6f3f69eaeeba546e5d0c512957f5d60d251be03aaa0d59fb194e76cd854b3f44",
+  "scope": "Test-only fixed-spin; draft retained. No public CLI spin, spin forces, or MPI qualification. Existing targeted Lean evidence is historical; no new theorem or fresh Lean claim.",
+  "remote_root": "~/test/baandi-review-20261203/pr122-integration",
+  "initial_integration_candidate": "dfd4f71c0a5d20d2ea738adf2851ad3a04f16328",
+  "candidate": "c63ab7fec28a46d3324a8a9d7d6aa4f4bf4a50f0",
+  "integration_fix": {
+    "problem": "#155 expanded solve_all_k_points from six to ten arguments; test-only spin call failed E0061.",
+    "change": "Preserve the previously qualified serial residual-norm solve_eigenpairs call per channel/k point instead of adopting the scalar reference-Davidson start/convergence policy. Explicitly reject multi-rank input; no public activation.",
+    "source": "crates/dft-engine/src/mixed_basis/spin.rs",
+    "sha256": "1c786d3912496ae371064c296c47826a4adaa66bd7cb52efcc5441022cc16c64",
+    "remote_reconstruction": "Original integration archive plus this exact spin.rs; no other numerical source edits."
+  },
+  "spin_diagnostics_comparison": {
+    "matched": 4,
+    "result": "All four printed energy/free-energy/channel-population/iteration/residual diagnostic lines match the earlier H200 qualification exactly. This compares emitted diagnostics, not every internal array.",
+    "baseline": "../review-2026-12-03/spin.log",
+    "candidate": "spin.log"
+  },
+  "gate_attempts": [
+    {
+      "command": "timeout 1800 nice -n 10 bash scripts/check.sh fast dft-engine dft-cli",
+      "exit_code": 124,
+      "result": "Build passed; test compilation completed after 19m37s; runtime suite still active at the overall 30-minute limit. No aggregate test pass claimed. Warm-cache rerun uses fresh scratch and 3 test-binary workers."
+    }
+  ],
+  "checks": [
+    {
+      "command": "cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture",
+      "exit_code": 0,
+      "passed": 5,
+      "log": "logs-attempt2/spin.log"
+    },
+    {
+      "command": "cargo test --release -p dft-engine --test mixed_basis_scf -- --include-ignored --nocapture",
+      "exit_code": 0,
+      "passed": 8,
+      "log": "logs-attempt2/mixed.log"
+    },
+    {
+      "command": "cargo test --release -p dft-cli --test mixed_basis_cli -- --include-ignored --nocapture",
+      "exit_code": 0,
+      "passed": 6,
+      "log": "logs-attempt2/cli.log"
+    }
+  ],
+  "related_gate": {
+    "command": "timeout 1800 nice -n 10 bash scripts/check.sh fast dft-engine dft-cli (warm cache; 3 binary workers)",
+    "exit_code": 1,
+    "binaries": 104,
+    "passed": 791,
+    "failed": 1,
+    "ignored": 183,
+    "test_wall_seconds": 620,
+    "passing_gates": [
+      "build",
+      "fmt",
+      "clippy",
+      "production-check",
+      "production-clippy"
+    ],
+    "failure": "cli_plain_observe_and_agent_have_identical_outputs: validation scratch exceeds Unix-domain socket SUN_LEN.",
+    "log": "logs-warm/gate.log"
+  },
+  "runtime_short_path_recheck": {
+    "command": [
+      "/home/work/test/baandi-review-20261203/pr122/target/debug/deps/reference_runtime-4e07cd1806156e60",
+      "--exact",
+      "cli_plain_observe_and_agent_have_identical_outputs",
+      "--nocapture"
+    ],
+    "exit_code": 0,
+    "executable_sha256": "4c57006da11087fef040ebcb39fb72fe20fdb491b517d99e2b15ad8cfebad48f",
+    "scratch": "/home/work/test/t122",
+    "source_change": false,
+    "passed": 1,
+    "failed": 0,
+    "log": "logs-warm/runtime-short-path.log",
+    "scope": "Same prebuilt executable, shorter ~/test/t122 scratch, no source changes. Historical aggregate exit 1 is retained; no fresh all-green aggregate or full-workspace pass claimed."
+  },
+  "initial_attempt": {
+    "exit_code": 101,
+    "log": "logs/spin.log",
+    "cause": "Test-only spin caller retained the pre-#155 six-argument scalar solver interface. Fixed by preserving its original serial residual-norm solver rather than adopting the new scalar convergence policy."
+  }
+}

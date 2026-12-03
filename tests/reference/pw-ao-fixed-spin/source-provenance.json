@@ -1,0 +1,12 @@
+{
+  "author": "Codex",
+  "base_commit": "265f439a0f017ec7f05af63ac62980d9ff7e484b",
+  "source_worktree_dirty": true,
+  "recorded_at": "2026-12-01T02:42:46.195931+00:00",
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "source_sha256": {
+    "crates/dft-engine/src/mixed_basis.rs": "55fa90b77311550046f7687cd36c9becc85b3c66e358b4c377a8f036b699beea",
+    "crates/dft-engine/tests/mixed_basis_scf.rs": "e897f2866b65ffdf2872983bb75f651404de035974093f63de6dec16bc43dc98"
+  },
+  "limits": "Checks ran on this base commit with the two source edits identified by SHA-256. Publication SHA is the containing commit; no new dev08 run."
+}

@@ -1,0 +1,169 @@
+{
+  "schema": "baandi-visual-validation-1",
+  "title": "PW+AO S1b: constrained-spin SCF qualification",
+  "scope": "Test-only implementation by Codex. Synthetic dev08 fixtures; public spin dispatch remains rejected.",
+  "limits": "Not a production-support or performance claim. Gamma-only synthetic SCF evidence. No independent QE result, force qualification, MPI qualification or ground-state claim. Engine gate passed (424 tests, 132 ignored, exit 0). Full dev08 Lean audit passed (exit 0); first attempt timed out (124). H200 full workspace retry passed (1296 tests, exit 0) after test-only clock-domain fixture correction; production digest behavior is unchanged. Full Lean build, source scan and axiom audit passed; exact proofs do not replace numerical or material qualification.",
+  "provenance": {
+    "engine_sha": "Base db110222 plus S1b patch; complete tested code hashes are in tests/reference/pw-ao-fixed-spin/s1b/report.json",
+    "author": "Codex (OpenAI Codex, implementer/reviewer)",
+    "command": "cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture",
+    "backend": "dev08, pure Rust, one test thread, cores 36-39",
+    "records": [
+      {
+        "zero_ao": false,
+        "pbe": false,
+        "energy_ha": -0.10803742951266976,
+        "free_energy_ha": -0.10803742951266976,
+        "n_up": 2.000000000000015,
+        "n_down": 0.0,
+        "iterations": 14,
+        "residual": 4.954e-10
+      },
+      {
+        "zero_ao": false,
+        "pbe": false,
+        "energy_ha": -0.10803742951266976,
+        "free_energy_ha": -0.10803742951266976,
+        "n_up": 0.0,
+        "n_down": 2.000000000000015,
+        "iterations": 14,
+        "residual": 4.954e-10
+      },
+      {
+        "zero_ao": true,
+        "pbe": false,
+        "energy_ha": -0.3683961688030577,
+        "free_energy_ha": -0.3683961688030577,
+        "n_up": 1.0000000000000018,
+        "n_down": 1.0000000000000018,
+        "iterations": 11,
+        "residual": 6.075e-10
+      },
+      {
+        "zero_ao": false,
+        "pbe": true,
+        "energy_ha": -0.3155597054864916,
+        "free_energy_ha": -0.31656051033356786,
+        "n_up": 1.1999999999999713,
+        "n_down": 0.8000000000000298,
+        "iterations": 77,
+        "residual": 1.816e-09
+      }
+    ],
+    "log_sha256": "51b35bd3148467ed7300979ae34345a1998a463a85b75f69f9f10622d61c1290",
+    "source_sha256": {
+      "crates/dft-engine/src/mixed_basis.rs": "0147a85119ab8db9739f6081b9d36bbec583eedff20b0cb7c64ac4b577d04ad4",
+      "crates/dft-engine/src/mixed_basis/spin.rs": "d6550e585501f8ec40554d40e01bb530f1e4d0ddfd5ab355d4511ede1b004406",
+      "crates/dft-cli/src/run.rs": "0240da418d4032909bb097d8374107a1299f57fe12a50c9695f9d7f7beaab4c4",
+      "formal/BaandiMath/BaandiMath.lean": "6f85eaa7c27ea89635259fd6bc5b4635a0b0051d98f23813ee4973e9c00af3c4",
+      "formal/BaandiMath/BaandiMath/MixedBasisSpin.lean": "cfdb950c83d2e62c2bc2829aff1ebfb4a22b502f50448943f0bc79d513dcf7cd"
+    },
+    "log_normalization": "Trailing line whitespace removed; exactly one final newline. Original logs remain at the recorded remote work directories; no content or numerical values removed."
+  },
+  "metrics": [
+    {
+      "name": "Release spin qualification failures (5 tests)",
+      "unit": "tests",
+      "error": 0,
+      "tolerance": 0,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Spin-exchange energy difference",
+      "unit": "Ha",
+      "error": 0.0,
+      "tolerance": 1e-10,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Up sector channel residual (rounded log)",
+      "unit": "e / Bohr^(3/2)",
+      "error": 4.954e-10,
+      "tolerance": 1e-08,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Down sector channel residual (rounded log)",
+      "unit": "e / Bohr^(3/2)",
+      "error": 4.954e-10,
+      "tolerance": 1e-08,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Zero AO channel residual (rounded log)",
+      "unit": "e / Bohr^(3/2)",
+      "error": 6.075e-10,
+      "tolerance": 1e-08,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Fractional-M PBE channel residual (rounded log)",
+      "unit": "e / Bohr^(3/2)",
+      "error": 1.816e-09,
+      "tolerance": 1e-08,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "FD N_up constraint",
+      "unit": "electrons",
+      "error": 2.864375403532904e-14,
+      "tolerance": 1e-10,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "FD N_down constraint",
+      "unit": "electrons",
+      "error": 2.9753977059954195e-14,
+      "tolerance": 1e-10,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/spin-pass.log"
+    },
+    {
+      "name": "Historical engine attempt 1 (Clippy failed; fixed)",
+      "unit": "exit code",
+      "error": 1,
+      "tolerance": 0,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/engine-attempt1.log",
+      "status": "N/A"
+    },
+    {
+      "name": "Engine gate after lint fixes",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code",
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/engine-pass.log"
+    },
+    {
+      "name": "Full Lean gate",
+      "error": 0,
+      "tolerance": 0,
+      "unit": "exit code",
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/lean-full-pass.log"
+    },
+    {
+      "name": "Production spin / forces / MPI",
+      "status": "UNSUPPORTED"
+    },
+    {
+      "name": "H200 full workspace gate (1296 passed, 251 ignored)",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/h200-full-pass.log"
+    },
+    {
+      "name": "H200 clock-domain cache fixtures (6 passed)",
+      "unit": "exit code",
+      "error": 0,
+      "tolerance": 0,
+      "evidence": "https://github.com/chaeeundad/baandi/blob/codex/pwao-fixed-spin/tests/reference/pw-ao-fixed-spin/s1b/h200-cache-tests.log"
+    }
+  ],
+  "energy_terms": [
+    {
+      "name": "Spin exchange: up sector vs down sector",
+      "reference": -0.10803742951266976,
+      "candidate": -0.10803742951266976,
+      "unit": "Ha"
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+LOAD 53.0 71.0 63.3 on 80 cpus; 23 cargo/rustc processes running; tier crate: -p dft-engine
+PASS build
+PASS test
+  53 binaries, 424 passed, 0 failed, 132 ignored, 742 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 737 s, dft-engine test solvation_scf 441 s, dft-engine test refscf 29 s
+PASS fmt
+FAIL clippy
+    Checking dft-upf v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-upf)
+    Checking dft-numerics v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-numerics)
+    Checking dft-solvers v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-solvers)
+    Checking dft-physics v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-physics)
+    Checking dft-response v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-response)
+    Checking dft-engine v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-engine)
+error: file is loaded as a module multiple times: `crates/dft-engine/src/oracle/../../tests/common/mod.rs`
+  |
+  = help: replace all but one `mod` item with `use` items
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#duplicate_mod
+  = note: `-D clippy::duplicate-mod` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::duplicate_mod)]`
+
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/dft-engine/src/mixed_basis/spin.rs:74:10
+   |
+74 |     ) -> Result<(Vec<Vec<Vec<f64>>>, Option<Evaluation>), ScfError> {
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+   = note: `-D clippy::type-complexity` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: the loop variable `s` is used to index `warm`
+   --> crates/dft-engine/src/mixed_basis/spin.rs:509:18
+    |
+509 |         for s in 0..2 {
+    |                  ^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
+    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+help: consider using an iterator and enumerate()
+    |
+509 -         for s in 0..2 {
+509 +         for (s, <item>) in warm.iter_mut().enumerate() {
+    |
+
+error: could not compile `dft-engine` (lib test) due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...
+PASS production-check
+FAIL production-clippy
+    Checking dft-basis v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-basis)
+    Checking dft-solvers v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-solvers)
+    Checking dft-upf v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-upf)
+    Checking dft-physics v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-physics)
+    Checking dft-response v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-response)
+    Checking dft-engine v0.1.0 (/scr/mino/rustdft/codex-pwao-s1b-db110222/src/crates/dft-engine)
+error: file is loaded as a module multiple times: `crates/dft-engine/src/mixed_basis/../../tests/common/mod.rs`
+  |
+  = help: replace all but one `mod` item with `use` items
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#duplicate_mod
+  = note: `-D clippy::duplicate-mod` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::duplicate_mod)]`
+
+error: very complex type used. Consider factoring parts into `type` definitions
+  --> crates/dft-engine/src/mixed_basis/spin.rs:74:10
+   |
+74 |     ) -> Result<(Vec<Vec<Vec<f64>>>, Option<Evaluation>), ScfError> {
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+   = note: `-D clippy::type-complexity` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: the loop variable `s` is used to index `warm`
+   --> crates/dft-engine/src/mixed_basis/spin.rs:509:18
+    |
+509 |         for s in 0..2 {
+    |                  ^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_range_loop
+    = note: `-D clippy::needless-range-loop` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::needless_range_loop)]`
+help: consider using an iterator and enumerate()
+    |
+509 -         for s in 0..2 {
+509 +         for (s, <item>) in warm.iter_mut().enumerate() {
+    |
+
+error: could not compile `dft-engine` (lib test) due to 3 previous errors
+warning: build failed, waiting for other jobs to finish...
+PRODUCTION GATE WALL 115 s
+WALL 1771 s (crate)

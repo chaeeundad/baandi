@@ -1,0 +1,12 @@
+{
+  "author": "Codex",
+  "host": "H200 main1",
+  "filesystem": "nfs",
+  "before_ns": 1796104915296205256,
+  "after_ns": 1796104915298577780,
+  "mtime_ns": 1796104843261290000,
+  "ctime_ns": 1796104843261290000,
+  "host_minus_ctime_s": 72.03728778,
+  "probe_path": "~/test/baandi-codex-pwao-s1b-db110222/tmp/clock-probe",
+  "method": "time.time_ns before/after pathlib.Path.write_bytes; Path.stat mtime_ns and ctime_ns; no server clock modification"
+}

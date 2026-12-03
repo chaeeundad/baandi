@@ -1,0 +1,70 @@
+LOAD 233.3 308.6 258.5 on 48 cpus; 62 cargo/rustc processes running; tier crate: -p dft-engine
+PASS build
+FAIL test
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-engine)
+error: could not compile `dft-engine` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+PASS fmt
+FAIL clippy
+    Checking nano-gemm v0.2.2
+    Checking url v2.5.8
+    Checking rand_distr v0.5.1
+    Checking npyz v0.8.4
+    Checking simba v0.10.2
+    Checking simba v0.9.1
+    Checking unic-ucd-common v0.9.0
+    Checking ndarray v0.17.2
+    Checking exmex v0.21.0
+    Checking primal-check v0.3.4
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-mpi)
+    Checking rustfft v6.4.1
+    Checking nalgebra v0.34.2
+    Checking validify v2.0.0
+    Checking nalgebra v0.35.0
+    Checking faer v0.24.4
+    Checking serde_with v3.24.0
+    Checking anyhow v1.0.104
+    Checking env_logger v0.11.11
+    Checking quick-xml v0.39.4
+    Checking upf v0.1.1
+    Checking dft-geometry v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-geometry)
+    Checking num-dual v0.13.7
+    Checking xcx v0.3.1
+    Checking dft-basis v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-basis)
+    Checking dft-upf v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-upf)
+    Checking dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-numerics)
+    Checking dft-solvers v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-solvers)
+    Checking dft-physics v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-physics)
+    Checking dft-response v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-engine)
+error[E0063]: missing field `paw` in initializer of `energy::EnergyAudit`
+   --> crates/dft-engine/src/mixed_basis/spin.rs:403:21
+    |
+403 |         let audit = EnergyAudit {
+    |                     ^^^^^^^^^^^ missing `paw`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `dft-engine` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+PASS production-check
+FAIL production-clippy
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Checking dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-engine)
+error[E0063]: missing field `paw` in initializer of `energy::EnergyAudit`
+   --> crates/dft-engine/src/mixed_basis/spin.rs:403:21
+    |
+403 |         let audit = EnergyAudit {
+    |                     ^^^^^^^^^^^ missing `paw`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `dft-engine` (lib test) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+PRODUCTION GATE WALL 15 s
+WALL 726 s (crate)

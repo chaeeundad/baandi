@@ -1,0 +1,5 @@
+2026-12-01T12:45:33+09:00
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+pid 1869379's current affinity list: 36-39
+bd4dc66ec1ec3b52e2fea16e252bd4f05a768f1cc0887a21e3ccca8d82a56ea3  /scr/mino/rustdft/codex-pwao-s1b-db110222/source.tar.gz
+3c60b219fe378e41db18c0ee257da58f909ebebe9dab6182b62a04e8d5f6aec2  crates/dft-engine/src/mixed_basis/spin.rs

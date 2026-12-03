@@ -3081,9 +3081,9 @@
     "id": "A351",
     "agent": "Codex",
     "role": "Codex implementer",
-    "state": "active",
+    "state": "done",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "codex/ces-qm-mpi; issue #167; H200 verification running",
+    "ref": "Foundation delivered: draft PR #170; collective QM remains active in #167",
     "updated": "2026-12-03"
   }
 ]

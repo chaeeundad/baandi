@@ -30,6 +30,32 @@ packages were installed. Shared-host timings are not performance measurements.
 - `logs/fmt.log`, `logs/clippy.log`: formatting and MPI-feature lint gates.
 - `.exit` files contain the original exit codes.
 
+## Full workspace gate
+
+`logs/full.log` / `full.exit`: `bash scripts/check.sh full` exits 0. Build,
+format, clippy, production-only check and production-only clippy all pass.
+178 test binaries: **1448 passed, 0 failed, 256 ignored**. The ignored cases
+were not exercised. Total gate wall was 1659 s, with two test-binary workers;
+this is a shared-host verification duration, not a performance result.
+
+## Baseline-build provenance
+
+The first baseline invocation reused the candidate binary because archive
+source mtimes predated the shared Cargo target. Its binary SHA-256 was identical
+to the candidate (`e539b39d68300f01dbf913e61071a72767ff728dc04659d86fa34d47c54adca1`).
+`baseline-cache-reuse.log` and `.exit` retain that rejected attempt; it is **not**
+main-baseline evidence. `baseline.sh` now touches the three changed source files
+after extracting main to force their recompilation without changing bytes.
+The rebuilt main binary has digest
+`931af44bf34b0cc7985d67f24cc5be8c2ef3fc072857e44667863fabca9b4c2d`.
+`baseline-mpi.log` shows recompilation of dft-engine and dft-cli and the same two
+failures (exit 101): `mpi_rank1_md_callback_error_terminates_all_ranks_without_deadlock`
+and `mpi_rank1_script_dir_chdir_failure_aborts_before_lammps_init`. The first
+reports `MPI_Allreduce(i64)` error 1; the second unexpectedly exits zero on root.
+The three source digests in `baseline-sources.sha256` were checked against
+`git show a15b733d:<path>`. These are main-common #145 failures, not a green MPI
+mock gate. No broader MPI test-suite or new collective-QM qualification follows.
+
 ## Real MPI root-only control
 
 `real-control-mliap/` contains actual np=1/2/4 results from the existing

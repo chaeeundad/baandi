@@ -3,5 +3,5 @@
   "category": "multiscale",
   "label": "DFT-CES2 collective QM DFT over MPI ranks",
   "status": "active",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/167"
+  "evidence": "https://github.com/chaeeundad/baandi/pull/170"
 }

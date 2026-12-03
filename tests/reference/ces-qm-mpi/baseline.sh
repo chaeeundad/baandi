@@ -19,5 +19,8 @@ run() {
  local rc=$?; echo "$rc" > "$root/logs/$name.exit"
 }
 export CHECK_SCCACHE=0 CHECK_TEST_JOBS=2
+# Force fresh fingerprints: archive mtimes can predate the reused Cargo target.
+touch crates/dft-cli/src/main.rs crates/dft-cli/src/ces.rs crates/dft-engine/src/parallel.rs
 run baseline-mpi cargo test --release -p dft-cli --features mpi --test ces_cli mpi_rank1_ -- --nocapture
 echo done > "$root/logs/baseline.done"
+sha256sum "$CARGO_TARGET_DIR/release/baandi" > "$root/logs/baseline-binary.sha256"

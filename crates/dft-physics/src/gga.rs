@@ -39,8 +39,16 @@ pub(crate) fn pbe_correlation_unpolarized(
         .iter()
         .flat_map(|&s| [0.25 * s, 0.25 * s, 0.25 * s])
         .collect();
-    let mut r = Functional::new(FunctionalId::GgaCPbe, Spin::Polarized)
-        .and_then(|f| f.eval(np, &XcInput::gga(&rho2, &sigma3)))
+    let polarized = Functional::new(FunctionalId::GgaCPbe, Spin::Polarized).map_err(xc)?;
+    // The library floors sigma at dens_threshold^(8/3): on the total in the
+    // unpolarized path but per channel (uu, dd; not ud) in the polarized one,
+    // so the two paths differ wherever sigma/4 is below the floor (sigma = 0
+    // at the `negative_density = "abs"` points, the XC_GGA_SCREEN diagnostic,
+    // or a natural sigma below about 4e-32). Those points are re-evaluated
+    // through the direct path, which keeps every point bit-identical to it.
+    let floor = polarized.info().dens_threshold.powf(4.0 / 3.0).powi(2);
+    let mut r = polarized
+        .eval(np, &XcInput::gga(&rho2, &sigma3))
         .map_err(xc)?;
     r.vrho = (0..np)
         .map(|p| 0.5 * (r.vrho[2 * p] + r.vrho[2 * p + 1]))
@@ -48,6 +56,19 @@ pub(crate) fn pbe_correlation_unpolarized(
     r.vsigma = (0..np)
         .map(|p| 0.25 * (r.vsigma[3 * p] + r.vsigma[3 * p + 1] + r.vsigma[3 * p + 2]))
         .collect();
+    let floored: Vec<usize> = (0..np).filter(|&p| 0.25 * sigma[p] < floor).collect();
+    if !floored.is_empty() {
+        let rf: Vec<f64> = floored.iter().map(|&p| rho[p]).collect();
+        let sf: Vec<f64> = floored.iter().map(|&p| sigma[p]).collect();
+        let d = Functional::new(FunctionalId::GgaCPbe, Spin::Unpolarized)
+            .and_then(|f| f.eval(rf.len(), &XcInput::gga(&rf, &sf)))
+            .map_err(xc)?;
+        for (k, &p) in floored.iter().enumerate() {
+            r.exc[p] = d.exc[k];
+            r.vrho[p] = d.vrho[k];
+            r.vsigma[p] = d.vsigma[k];
+        }
+    }
     Ok(r)
 }
 
@@ -570,4 +591,34 @@ fn correlation_grid(
         c.vsigma.push(point.vsigma);
     }
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use dft_numerics::switches::RunConfig;
+
+    /// NC-XC sigma floor: points with sigma at or below the library floor
+    /// (sigma = 0 as set at `abs` points, 1e-35, 1e-32, 3.99e-32) and above it
+    /// give the bits of the direct path on a log grid of densities 1e-10..10
+    /// (H200 probe 2026-12-03: without the fallback 663 of these points differ
+    /// for rho < 2e-7).
+    #[test]
+    fn polarized_path_matches_direct_at_and_below_the_sigma_floor() {
+        let rho: Vec<f64> = (0..2201)
+            .map(|i| 10f64.powf(-10. + 11. * i as f64 / 2200.))
+            .collect();
+        for s in [0., 1e-35, 1e-32, 3.99e-32, 4.01e-32, 1e-20] {
+            let sigma = vec![s; rho.len()];
+            let run = |mode: &str| {
+                let config = RunConfig::from_pairs(&[("nc_xc_unpolarized_c", mode)]).unwrap();
+                let _s = config.enter();
+                super::pbe_correlation_unpolarized(&rho, &sigma).unwrap()
+            };
+            let (a, b) = (run("direct"), run("polarized"));
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&a.exc), bits(&b.exc), "exc, sigma = {s:e}");
+            assert_eq!(bits(&a.vrho), bits(&b.vrho), "vrho, sigma = {s:e}");
+            assert_eq!(bits(&a.vsigma), bits(&b.vsigma), "vsigma, sigma = {s:e}");
+        }
+    }
 }

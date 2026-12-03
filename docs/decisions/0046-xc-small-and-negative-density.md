@@ -229,3 +229,22 @@ boundary. The follow-up verifies a fixed-moment FD demonstration in the engine;
 its proposed early gap rejection was withdrawn after architect review. The
 rotation probe and observational stall warnings do not modify this ADR's
 screened functional, masks, threshold or charge budget. See the linked continuation.
+
+## Amendment 2026-12-02: `[xc] negative_density`, a named QE-compatibility option (owner decision A)
+
+Status: **Accepted** (owner decision A, relayed by claude-main, 2026-12-02). The screening above stays the engine rule and the default.
+
+Evidence: the USPP Si(001) slab against QE 7.6 (`docs/research/uspp-qij-diag-2026-12-02.md`, section "Si(001) slab"; dev08 record of PR #148). The converged USPP slab density is negative at about 42 000 of 486 000 dense-grid points in the vacuum (minimum −2.1e-5 Bohr^-3, −5.8e-4 e, inside the screened-charge budget). This screening gives those points no XC energy or potential, while QE evaluates them at |n|. On this metallic slab the difference is −1.6e-6 (k 4×4×1) and −1.3e-6 (Γ) Ha/atom against QE, carried mostly by a 3e-4 Ha Hartree / one-electron trade. Evaluating at |n| brings it to −2.0e-7 and −1.7e-7 Ha/atom. The norm-conserving slab of the same geometry keeps a positive density, and QE − BAANDI agree there to −1.38e-7 Ha/atom (dev08, #148). Bulk USPP cases have no negative density.
+
+Contract: `[xc] negative_density = "screen" | "abs"`, default `"screen"`.
+
+- `screen`: this ADR's rule. It is bit-identical to the engine before the option existed.
+- `abs`: at grid points with n < −1e-10 Bohr^-3 the unpolarized PBE evaluators (serial `gga::evaluate`, `gga::evaluate_pw92`, and the distributed SCF evaluator, for both PW92 prefactor conventions) evaluate the LDA part at |n|:
+  - energy density ε_xc^LDA(|n|) multiplied by the signed n;
+  - potential v_xc^LDA(|n|);
+  - no gradient correction at those points (σ and the vσ flux factor set to 0).
+
+  Points with |n| ≤ 1e-10 stay screened. Densities above 1e-10 are unchanged.
+- `abs` requires unpolarized PBE without forces, stress or relaxation. The derivative evaluators do not implement it, so the configuration rejects those combinations by name. Since 2026-12-03 (review of PR #151) the check uses the effective `XC_NEGATIVE` value, whichever layer sets it (`[xc] negative_density`, `[performance] xc_negative` or `BAANDI_XC_NEGATIVE`), and also rejects `[md]` and `[ces]` runs.
+- Plumbing: the key is the input-file layer of the run switch `XC_NEGATIVE` (`BAANDI_XC_NEGATIVE` overrides it; setting both `[xc] negative_density` and `[performance] xc_negative` is an error). The effective value is recorded in `scf.switches`. When `abs` is in effect it is also recorded as `negative_density` in the results.
+- Limit: with `abs` the slab still differs from QE by about −2e-7 Ha/atom, with a 3e-5 Ha Hartree / one-electron trade. The gradient-correction treatment at negative points (off under `abs`) may account for this remainder; it was not studied.

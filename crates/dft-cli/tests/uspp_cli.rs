@@ -345,6 +345,231 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// ADR 0046 amendment (2026-12-02): `[xc] negative_density` reaches the XC
+/// path through the run configuration; `screen` (explicit) gives the default
+/// run's bits; `abs` is recorded and changes the energy when the density has
+/// negative points; unsupported combinations are rejected by name.
+#[test]
+fn negative_density_option_reaches_the_xc_path() {
+    let d = dir("negative-density");
+    std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    // The compact skewed dual-grid cell with PBE. The option's physics (the
+    // |n| branch at negative points) is checked against an independent sum in
+    // dft-physics tests/all/xc_negative_density.rs; this test checks only the
+    // input plumbing, so it must not depend on whether the band-limited
+    // density of a synthetic case happens to ring negative within the
+    // screened-charge budget (that window differs between BLAS builds: a
+    // vacuum cell passed on OpenBLAS and failed the budget on MKL, dev08
+    // 2026-12-02).
+    let pbe = SKEWED.replace(
+        "functional='lda-pz'",
+        "functional='pbe'\nallow_functional_override=true",
+    );
+    let run = |name: &str, extra: &str| -> serde_json::Value {
+        let input = pbe.replace(
+            "allow_functional_override=true",
+            &format!("allow_functional_override=true\n{extra}"),
+        );
+        std::fs::write(d.join(format!("{name}.toml")), input).unwrap();
+        let out = cli(&d, &["run", &format!("{name}.toml"), "--output-dir", name]);
+        assert!(
+            out.status.success(),
+            "{name}: {}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = std::fs::read_to_string(d.join(name).join("results.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let total = |r: &serde_json::Value| r["energies"]["total"]["ha"].as_f64().unwrap();
+    let default = run("default", "");
+    let screen = run("screen", "negative_density='screen'");
+    let abs = run("abs", "negative_density='abs'");
+    assert_eq!(total(&default).to_bits(), total(&screen).to_bits());
+    assert!(default["negative_density"].is_null() && screen["negative_density"].is_null());
+    assert_eq!(abs["negative_density"], "abs");
+    let switch = &abs["scf"]["switches"]["BAANDI_XC_NEGATIVE"];
+    assert_eq!(switch["value"], "abs", "{switch:#}");
+    assert_eq!(switch["source"], "input", "{switch:#}");
+    let negative = default["xc_screening"]["records"]
+        .as_array()
+        .map(|records| {
+            records
+                .iter()
+                .any(|r| r["minimum_density_bohr_minus3"].as_f64().unwrap_or(0.0) < -1e-10)
+        })
+        .unwrap_or(false);
+    println!(
+        "negative points in the default run: {negative}; E(abs) - E(screen) = {:e} Ha",
+        total(&abs) - total(&default)
+    );
+    if !negative {
+        // Without negative points the two rules are the same computation.
+        assert_eq!(total(&abs).to_bits(), total(&default).to_bits());
+    }
+    for (extra, functional) in [
+        ("negative_density='abs'", "lda-pz"),
+        ("negative_density='bad'", "pbe"),
+    ] {
+        let input = SKEWED.replace(
+            "functional='lda-pz'",
+            &format!("functional='{functional}'\nallow_functional_override=true\n{extra}"),
+        );
+        std::fs::write(d.join("bad.toml"), input).unwrap();
+        let out = cli(&d, &["run", "bad.toml", "--output-dir", "bad"]);
+        assert!(!out.status.success());
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("xc.negative_density"), "{text}");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// The `abs` scope (unpolarized PBE, energy only) is checked on the EFFECTIVE
+/// `XC_NEGATIVE` value, whichever layer sets it: `[xc] negative_density`,
+/// `[performance] xc_negative` or the environment `BAANDI_XC_NEGATIVE`. The
+/// environment layer is exercised through an injected lookup (no process
+/// variable is set, so no other test can race it); the CLI subprocess test
+/// below covers the real variable.
+#[test]
+fn negative_density_scope_holds_for_every_entry_point() {
+    let input = |functional: &str, xc_extra: &str, tail: &str| -> String {
+        let mut text = EXAMPLE.replace(
+            "functional = \"lda-pz\"",
+            &format!("functional = \"{functional}\"\n{xc_extra}"),
+        );
+        text.push('\n');
+        text.push_str(tail);
+        text
+    };
+    let env_abs = |name: &str| (name == "BAANDI_XC_NEGATIVE").then(|| "abs".into());
+    let no_env = |_: &str| None;
+    // (functional, extra tables, name of the unsupported feature)
+    let cases = [
+        ("lda-pz", "", "functional lda-pz"),
+        ("lda-pw", "", "functional lda-pw"),
+        (
+            "pbe",
+            "[spin]\nmode = 'collinear'\nn_up = 4\nn_down = 4\n",
+            "collinear spin",
+        ),
+        ("pbe", "[output]\nforces = true\n", "forces"),
+        ("pbe", "[output]\nstress = true\n", "stress"),
+        (
+            "pbe",
+            "[relax]\nmax_steps = 2\nforce_tol_ha_bohr = 1e-3\n",
+            "relaxation",
+        ),
+        ("pbe", "[md]\n", "[md]"),
+    ];
+    for (functional, tail, what) in cases {
+        // Control: without abs the input is valid.
+        let plain = Config::parse(&input(functional, "", tail))
+            .unwrap_or_else(|e| panic!("control {what}: {e}"));
+        let expect = |r: Result<(), String>, layer: &str| {
+            let e = r.expect_err(&format!("{layer} abs with {what} must be rejected"));
+            assert!(
+                e.contains("xc.negative_density=abs") && e.contains(what),
+                "{layer} / {what}: {e}"
+            );
+        };
+        expect(
+            Config::parse(&input(functional, "negative_density = \"abs\"", tail))
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            "[xc]",
+        );
+        expect(
+            Config::parse(&input(
+                functional,
+                "",
+                &format!("{tail}[performance]\nxc_negative = \"abs\"\n"),
+            ))
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+            "[performance]",
+        );
+        expect(
+            plain
+                .check_negative_density(env_abs)
+                .map_err(|e| e.to_string()),
+            "environment",
+        );
+        // The effective value decides: screen in every layer, or an invalid
+        // environment value (falls back to the default), passes.
+        plain.check_negative_density(no_env).unwrap();
+        plain
+            .check_negative_density(|n: &str| (n == "BAANDI_XC_NEGATIVE").then(|| "bogus".into()))
+            .unwrap();
+        plain
+            .check_negative_density(|n: &str| (n == "BAANDI_XC_NEGATIVE").then(|| "screen".into()))
+            .unwrap();
+    }
+    // The supported control: unpolarized PBE, energy only, from every layer.
+    let xc = Config::parse(&input("pbe", "negative_density = \"abs\"", "")).unwrap();
+    xc.check_negative_density(no_env).unwrap();
+    let performance =
+        Config::parse(&input("pbe", "", "[performance]\nxc_negative = \"abs\"\n")).unwrap();
+    performance.check_negative_density(no_env).unwrap();
+    let plain = Config::parse(&input("pbe", "", "")).unwrap();
+    plain.check_negative_density(env_abs).unwrap();
+    // An explicit unpolarized [spin] table is the same scope.
+    Config::parse(&input(
+        "pbe",
+        "negative_density = \"abs\"",
+        "[spin]\nmode = 'unpolarized'\n",
+    ))
+    .unwrap();
+    // The environment overrides an input screen, so the scope check follows
+    // it; an LDA input that says screen is still rejected under env abs.
+    let screen_lda = Config::parse(&input("lda-pz", "negative_density = \"screen\"", "")).unwrap();
+    assert!(screen_lda.check_negative_density(env_abs).is_err());
+    // Setting both input layers stays an error.
+    let both = Config::parse(&input(
+        "pbe",
+        "negative_density = \"abs\"",
+        "[performance]\nxc_negative = \"abs\"\n",
+    ))
+    .unwrap_err();
+    assert!(both.to_string().contains("not both"), "{both}");
+    // Default: screen.
+    assert_eq!(
+        dft_cli::run_config::effective_xc_negative(&plain, no_env).unwrap(),
+        "screen"
+    );
+}
+
+/// The real environment variable: `BAANDI_XC_NEGATIVE=abs` on an LDA input
+/// stops the run before any SCF work, with the scope message. The variable is
+/// set on the child process only.
+#[test]
+fn negative_density_environment_layer_is_checked_by_the_cli() {
+    let d = dir("negative-density-env");
+    std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    std::fs::write(d.join("lda.toml"), SKEWED).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&d)
+        .env("BAANDI_XC_NEGATIVE", "abs")
+        .args(["run", "lda.toml", "--output-dir", "lda"])
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("xc.negative_density=abs") && text.contains("functional lda-pz"),
+        "{text}"
+    );
+    assert!(!d.join("lda").join("results.json").exists());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 #[test]
 fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() {
     // 1. NC dual-grid run with output.forces = true succeeds and writes verified forces.

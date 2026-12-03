@@ -23,4 +23,5 @@ mod spin_oracles;
 mod stress_terms;
 mod symmetry;
 mod volumetric;
+mod xc_negative_density;
 mod xc_prefactor_diag;

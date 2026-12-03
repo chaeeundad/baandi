@@ -238,9 +238,19 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         cell,
         projected_g.as_deref().unwrap_or(density_g),
     )?;
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = density
         .iter()
-        .map(|&n| if n <= DENSITY_THRESHOLD { 0. } else { n })
+        .map(|&n| {
+            if crate::xc::negative_evaluated(n, abs_neg) {
+                -n
+            } else if n <= DENSITY_THRESHOLD {
+                0.
+            } else {
+                n
+            }
+        })
         .collect();
     let mut sigma = vec![0.; density.len()];
     for grad in &gradients {
@@ -251,6 +261,24 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
     for (s, n) in sigma.iter_mut().zip(&rho) {
         if *n == 0. {
             *s = 0.;
+        }
+    }
+    // SLAB-VAC diagnostic (off by default): no gradient correction at or
+    // below the screen density.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(density)
+            .map(|(&r, &d)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(d, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
+                *s = 0.;
+            }
         }
     }
     // Empty slab owners skip only the local library call, never transforms.
@@ -279,12 +307,15 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
             }
         };
         let energy = cell.volume_bohr3() / fields.dims().iter().product::<usize>() as f64
-            * Array1::from_iter(
-                rho.iter()
-                    .zip(&x.exc)
-                    .zip(&c.exc)
-                    .map(|((n, x), c)| n * (x + c)),
-            )
+            * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(density).map(
+                |(((n, x), c), &d)| {
+                    if crate::xc::negative_evaluated(d, abs_neg) {
+                        -n * (x + c)
+                    } else {
+                        n * (x + c)
+                    }
+                },
+            ))
             .sum();
         let potential: Vec<_> = x.vrho.iter().zip(&c.vrho).map(|(x, c)| x + c).collect();
         let flux_factor: Vec<_> = x
@@ -303,7 +334,16 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
         local.is_err(),
         "distributed PBE library evaluation failed on a rank",
     )?;
-    let (mut potential, factor, energy) = local?;
+    let (mut potential, mut factor, energy) = local?;
+    // XC_NEGATIVE=abs: v_LDA(|n|) at the |n| points (see gga::evaluate_pw92).
+    let lda_part = abs_neg.then(|| potential.clone());
+    if let Some(off) = &gc_off {
+        for (f, &o) in factor.iter_mut().zip(off) {
+            if o {
+                *f = 0.;
+            }
+        }
+    }
     let b = cell.reciprocal_columns_inverse_bohr();
     let mut divergence_g = vec![C::default(); density_g.len()];
     for (axis, mut flux) in gradients.into_iter().enumerate() {
@@ -326,8 +366,15 @@ pub fn evaluate_pw92<K: Collective, F: Fields<K>>(
     }
     if screening {
         for (v, &n) in potential.iter_mut().zip(density) {
-            if n <= DENSITY_THRESHOLD {
+            if n <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(n, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    if let Some(lda) = &lda_part {
+        for ((v, &n), &l) in potential.iter_mut().zip(density).zip(lda) {
+            if crate::xc::negative_evaluated(n, true) {
+                *v = l;
             }
         }
     }

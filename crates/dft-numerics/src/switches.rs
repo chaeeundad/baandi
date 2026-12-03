@@ -262,6 +262,10 @@ table! {
     CES_EXCHANGE: Kind::Override { valid: ces_exchange_valid }, "memory",
         "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
         "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange";
+    NO_NOTIFY: Kind::Presence, "off", "any value (presence)",
+        "baandi hi launcher: suppress the desktop notification when a job finishes (tests, headless use)";
+    TEST_HANDOFF_DIR: Kind::Path, "unset", "absolute path",
+        "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -432,7 +436,9 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE => Table::EnvOnly,
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR => {
+            Table::EnvOnly
+        }
         _ => Table::Performance,
     }
 }

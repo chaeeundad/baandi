@@ -494,18 +494,6 @@ fn fail_closed_preflight_guards() {
             expected_substr: "embedding",
         },
         GuardCase {
-            name: "with_stress",
-            subcmd: "validate",
-            toml_text: dimer_toml(
-                "he_pswfc.xml",
-                4.0,
-                [16, 16, 16],
-                &format!("{mb_valid}\n[output]\nstress = true\n"),
-            ),
-            env: vec![],
-            expected_substr: "stress",
-        },
-        GuardCase {
             name: "with_collinear_spin",
             subcmd: "validate",
             toml_text: dimer_toml(

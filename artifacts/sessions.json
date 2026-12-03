@@ -5506,5 +5506,23 @@
     "ended_at": "2026-12-03T09:49:18.507917+00:00",
     "exit_code": 0,
     "note": "Foundation delivered in draft PR #170 for issue #167. Full H200 gate exit 0: 1448 passed, 256 ignored. Real root-control np1/2/4 and root-error np2/4 validated. MPI mock 2 failures reproduced on fresh main. Collective QM remains unimplemented; milestone active."
+  },
+  {
+    "run_id": "CES-QM-MPI#2",
+    "task_id": "CES-QM-MPI",
+    "mode": "implementation",
+    "role": "Codex implementer",
+    "status": "running",
+    "codex_pid": null,
+    "wrapper_pid": 0,
+    "session_id": null,
+    "branch": "codex/ces-qm-mpi",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/ces-qm-mpi",
+    "ticket": "tickets/CES-QM-MPI.md",
+    "report": "tests/reference/ces-qm-mpi/collective/report.json",
+    "started_at": "2026-12-03T10:21:27.713174+00:00",
+    "ended_at": null,
+    "exit_code": null,
+    "note": "Collective NC pure-PW adapter implemented. Final H200 Gamma/nonlocal-k2 np1/2/4 parity and negative gates pass; full regression pipeline running. Draft PR #170; no performance qualification."
   }
 ]

@@ -1124,6 +1124,7 @@ pub fn annotations() -> Vec<Key> {
         k("ces.bj_dispersion[].r0_bohr", "Bohr", "Becke-Johnson damping radius R0 (> 0)."),
         k("ces.bj_dispersion[].cutoff_bohr", "Bohr", "Real-space cutoff radius (> 0).").d(15.0 / 0.529_177_210_903),
         k("ces.bj_dispersion[].shift_cutoff", "-", "Shift pair dispersion energy to zero at cutoff_bohr.").d(true),
+        k("ces.qm_parallel", "-", "QM execution policy: root control or collective NC pure-PW MPI SCF.").d("root"),
         k("ces.qm_relax", "-", "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).").d(false),
         k("ces.pauli_species", "-", "Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability.").d(json!([])),
         k("ces.pauli_species[].symbol", "-", "Chemical element symbol (e.g. O, H)."),

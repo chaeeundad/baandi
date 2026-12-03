@@ -1530,104 +1530,183 @@ fn with_serial_qm<T>(work: impl FnOnce() -> T) -> T {
     dft_engine::parallel::without_communicator(work)
 }
 
+fn agree_ces_phase<T>(
+    phase: &str,
+    local: Result<T, Box<dyn std::error::Error>>,
+) -> Result<T, crate::run::RunError> {
+    crate::run::ces_agree(
+        phase,
+        local.map_err(|e| crate::run::RunError {
+            code: 5,
+            cause: e.to_string(),
+        }),
+    )
+}
+
 /// Execute `baandi ces input.toml [--config FILE] [--output-dir DIR]` end-to-end.
 pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::error::Error>> {
     let total_clock = Instant::now();
-    let exchange_mode = CesGridExchangeMode::resolve(opts.exchange_mode_override)?;
+    let initial = (|| -> Result<_, Box<dyn std::error::Error>> {
+        let exchange_mode = CesGridExchangeMode::resolve(opts.exchange_mode_override)?;
 
-    let init_io_clock = Instant::now();
-    let orig_text = fs::read_to_string(opts.input)?;
-    let mut total_file_io_s = init_io_clock.elapsed().as_secs_f64();
+        let init_io_clock = Instant::now();
+        let orig_text = fs::read_to_string(opts.input)?;
+        let mut total_file_io_s = init_io_clock.elapsed().as_secs_f64();
 
-    let config = Config::parse_at(&orig_text, opts.input)?;
-    let orig_base_dir = base_dir_of(opts.input);
-    let prepared = config.prepare()?;
-    let dims = config.resolved_fft_grid_dims(&prepared)?;
-    let n_total = dims[0] * dims[1] * dims[2];
+        let config = Config::parse_at(&orig_text, opts.input)?;
+        let orig_base_dir = base_dir_of(opts.input);
+        let prepared = config.prepare()?;
+        let dims = config.resolved_fft_grid_dims(&prepared)?;
+        let n_total = dims[0] * dims[1] * dims[2];
 
-    let lmp_cfg = config
-        .md
-        .as_ref()
-        .and_then(|m| m.lammps.clone())
-        .unwrap_or_default();
-    let session_mode =
-        CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode);
-    let ces_cfg = config.ces.clone().unwrap_or_default();
-    let species_map = resolve_pauli_species(&lmp_cfg, &ces_cfg)?;
+        let lmp_cfg = config
+            .md
+            .as_ref()
+            .and_then(|m| m.lammps.clone())
+            .unwrap_or_default();
+        let session_mode =
+            CesLammpsSessionMode::resolve(opts.session_mode_override, lmp_cfg.session_mode);
+        let ces_cfg = config.ces.clone().unwrap_or_default();
+        let species_map = resolve_pauli_species(&lmp_cfg, &ces_cfg)?;
 
-    if ces_cfg.qm_relax && config.relax.is_none() {
-        return Err("ces.qm_relax = true requires a [relax] table in the input file".into());
-    }
+        if ces_cfg.qm_relax && config.relax.is_none() {
+            return Err("ces.qm_relax = true requires a [relax] table in the input file".into());
+        }
 
-    // Read the LAMMPS input script once, record its parent directory, and validate fail-closed
-    // BEFORE running QM SCF when opt-in `reuse_reset` is requested.
-    let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
-        let script_io_clock = Instant::now();
-        let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
-        let text = fs::read_to_string(&script_path).map_err(|e| {
-            format!(
-                "cannot read LAMMPS input script '{}': {e}",
-                script_path.display()
-            )
-        })?;
-        let script_dir = script_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| orig_base_dir.clone());
-        total_file_io_s += script_io_clock.elapsed().as_secs_f64();
-        Some((script_dir, text))
-    } else {
-        None
-    };
+        // Read the LAMMPS input script once, record its parent directory, and validate fail-closed
+        // BEFORE running QM SCF when opt-in `reuse_reset` is requested.
+        let cached_lammps_script = if let Some(script_raw) = &lmp_cfg.input_script {
+            let script_io_clock = Instant::now();
+            let script_path = PathBuf::from(rebase_path_str(script_raw, &orig_base_dir));
+            let text = fs::read_to_string(&script_path).map_err(|e| {
+                format!(
+                    "cannot read LAMMPS input script '{}': {e}",
+                    script_path.display()
+                )
+            })?;
+            let script_dir = script_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| orig_base_dir.clone());
+            total_file_io_s += script_io_clock.elapsed().as_secs_f64();
+            Some((script_dir, text))
+        } else {
+            None
+        };
 
-    if session_mode == CesLammpsSessionMode::ReuseResetInitialState {
-        let (_, script) = cached_lammps_script.as_ref().ok_or(
+        if session_mode == CesLammpsSessionMode::ReuseResetInitialState {
+            let (_, script) = cached_lammps_script.as_ref().ok_or(
             "md.lammps.session_mode = \"reuse_reset\" requires [md.lammps].input_script to replay after LAMMPS `clear`",
         )?;
-        validate_script_safe_for_clear_reuse(script)?;
-    }
+            validate_script_safe_for_clear_reuse(script)?;
+        }
+
+        Ok((
+            exchange_mode,
+            orig_text,
+            orig_base_dir,
+            config,
+            prepared,
+            dims,
+            n_total,
+            lmp_cfg,
+            ces_cfg,
+            species_map,
+            session_mode,
+            cached_lammps_script,
+            total_file_io_s,
+        ))
+    })();
+    let (
+        exchange_mode,
+        orig_text,
+        orig_base_dir,
+        config,
+        prepared,
+        dims,
+        n_total,
+        lmp_cfg,
+        ces_cfg,
+        species_map,
+        session_mode,
+        cached_lammps_script,
+        mut total_file_io_s,
+    ) = agree_ces_phase("initial preparation", initial)?;
+
+    crate::run::ces_agree_bytes("CES configuration", orig_text.as_bytes())?;
+    crate::run::ces_agree_bytes(
+        "CES exchange/session overrides",
+        format!("{exchange_mode:?}/{session_mode:?}").as_bytes(),
+    )?;
+
+    let resolved_geometry = json!({
+        "cell":prepared.cell.lattice_columns_bohr(),"grid":dims,
+        "atoms":config.system.atoms.iter().map(|a| json!({"species":a.species,"fractional":a.fractional})).collect::<Vec<_>>()
+    });
+    crate::run::ces_agree_bytes(
+        "resolved CES geometry",
+        &serde_json::to_vec(&resolved_geometry)?,
+    )?;
 
     // Resolve and open liblammps BEFORE running any QM SCF (strict fail-closed, zero download).
     let lmp_open_clock = Instant::now();
-    let lammps = LoadedLammps::resolve_and_open(&ResolveRequest {
-        input_file: Some(opts.input),
-        input_library_path: lmp_cfg.library_path.as_deref(),
-        external_config_file: opts.external_config,
-        user_config_file: opts.user_config_override,
-        cache_dir: opts.cache_dir_override,
-        platform: None,
-        requested_mpi: lmp_cfg.mpi_mode.to_requested_mpi(),
-    })?;
-    let mut total_session_setup_s = lmp_open_clock.elapsed().as_secs_f64();
-    let lammps_info = lammps.info().clone();
+    let loaded = (|| -> Result<_, Box<dyn std::error::Error>> {
+        let lammps = LoadedLammps::resolve_and_open(&ResolveRequest {
+            input_file: Some(opts.input),
+            input_library_path: lmp_cfg.library_path.as_deref(),
+            external_config_file: opts.external_config,
+            user_config_file: opts.user_config_override,
+            cache_dir: opts.cache_dir_override,
+            platform: None,
+            requested_mpi: lmp_cfg.mpi_mode.to_requested_mpi(),
+        })?;
+        let lammps_info = lammps.info().clone();
 
-    if lammps_info.mpi_mode == LammpsMpiMode::Serial
-        && let Some(world_size) = detect_mpi_launcher_world_size()
-        && world_size > 1
-    {
-        return Err(format!(
+        if lammps_info.mpi_mode == LammpsMpiMode::Serial
+            && let Some(world_size) = detect_mpi_launcher_world_size()
+            && world_size > 1
+        {
+            return Err(format!(
             "detected multi-rank MPI launcher (world_size={world_size}), but loaded liblammps '{}' \
              is a serial build (mpi_mode=serial). Install/configure an MPI-enabled liblammps \
              (`baandi setup lammps --mpi --yes` and `[md.lammps].mpi_mode = \"mpi\"`) before running under mpirun.",
             lammps_info.library_path.display()
         )
         .into());
-    }
-    if session_mode == CesLammpsSessionMode::ReuseResetInitialState
-        && lammps_info.mpi_mode != LammpsMpiMode::Serial
-    {
-        return Err(format!(
-            "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
+        }
+        if session_mode == CesLammpsSessionMode::ReuseResetInitialState
+            && lammps_info.mpi_mode != LammpsMpiMode::Serial
+        {
+            return Err(format!(
+                "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
              liblammps, but loaded library '{}' has mpi_mode={}; MPI session reuse is disabled \
              until multi-rank MPI reuse parity and single-rank failure collective termination \
              are verified (use default session_mode = \"fresh\")",
-            lammps_info.library_path.display(),
-            lammps_info.mpi_mode
-        )
-        .into());
-    }
-    let mpi = lammps.mpi_context()?;
+                lammps_info.library_path.display(),
+                lammps_info.mpi_mode
+            )
+            .into());
+        }
+        let mpi = lammps.mpi_context()?;
+        Ok((lammps, lammps_info, mpi))
+    })();
+    let (lammps, lammps_info, mpi) = agree_ces_phase("LAMMPS initialization", loaded)?;
+    let mut total_session_setup_s = lmp_open_clock.elapsed().as_secs_f64();
+    let collective_qm = ces_cfg.qm_parallel == crate::config::CesQmParallel::Collective;
+    let compatibility = if collective_qm
+        && (dft_mpi::world_identity().is_none()
+            || dft_mpi::world_identity() != mpi.world_identity()
+            || crate::parallel::rank() != mpi.rank() as usize
+            || crate::parallel::size() != mpi.size() as usize
+            || ces_cfg.qm_relax
+            || exchange_mode != CesGridExchangeMode::InMemory)
+    {
+        Err(crate::run::RunError { code: 1, cause: "ces.qm_parallel=collective requires an MPI build, the same Open MPI world as LAMMPS, in-memory exchange and fixed QM geometry".into() })
+    } else {
+        Ok(())
+    };
+    crate::run::ces_agree("runtime compatibility", compatibility)?;
     if session_mode == CesLammpsSessionMode::ReuseResetInitialState && mpi.is_parallel() {
         return Err(format!(
             "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial execution \
@@ -1731,7 +1810,41 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         //    rank 0 fails), and then broadcast QM grids (`phi_qm`, `n_qm`) and QM coordinates.
         let mut qm_relaxed = false;
         let mut qm_disp_applied = false;
-        let root_qm_res = if mpi.is_root() {
+        let root_qm_res = if collective_qm {
+            let qm_toml = iter_dir.join("qm_input.toml");
+            let stage = if mpi.is_root() {
+                Some((|| -> Result<(), Box<dyn std::error::Error>> {
+                    fs::create_dir_all(&qm_dir)?;
+                    fs::create_dir_all(&mm_dir)?;
+                    write_iteration_qm_toml(
+                        &orig_text,
+                        &orig_base_dir,
+                        &qm_toml,
+                        prev_mm_rho_cube.as_deref(),
+                        prev_mm_pauli_cube.as_deref(),
+                        None,
+                    )?;
+                    Ok(())
+                })())
+            } else {
+                None
+            };
+            sync_root_status(mpi, "collective QM input staging", stage)?;
+            let clock = Instant::now();
+            let payload =
+                crate::run::execute_ces_collective(&qm_toml, &qm_dir, mixed_mm_grids.as_ref())?;
+            payload.map(|out| {
+                iter_file_io_s += out.qm_file_io_s;
+                Ok((
+                    out.e_qm_embedded_ha,
+                    out.e_ces_qm_ha,
+                    out.qm_grids,
+                    (clock.elapsed().as_secs_f64() - out.qm_file_io_s).max(0.),
+                    out.qm_forces_ha_bohr,
+                    qm_positions_bohr.clone(),
+                ))
+            })
+        } else if mpi.is_root() {
             let res = with_serial_qm(|| -> Result<_, Box<dyn std::error::Error>> {
                 fs::create_dir_all(&qm_dir)?;
                 fs::create_dir_all(&mm_dir)?;
@@ -2260,6 +2373,8 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
     let payload = json!({
         "schema": "dft-ces-1",
         "mode": ces_cfg.mode.name(),
+        "qm_parallel": {"policy":if collective_qm {"collective"} else {"root"},
+            "ranks":if collective_qm {mpi.size()} else {1}},
         "converged": converged,
         "iterations": iterations,
         "grid_dims": dims,

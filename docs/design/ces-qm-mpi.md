@@ -28,7 +28,7 @@ Use owner-authorized H200, all source/build/log/scratch files under `~/test`, wi
 
 ## Delivery / status
 
-Implementation started in `codex/ces-qm-mpi`; initial work is the communicator/lifetime boundary and its regressions. Full QM MPI is not yet implemented or qualified. Keep the first PR draft until its declared gates pass; only the owner merges. Related: #145, #161, #143, #121, ADRs 0041 and 0068.
+The communicator/lifetime foundation is complete. The opt-in collective NC pure-PW adapter is implemented on `codex/ces-qm-mpi` and undergoing its declared H200 gates. Keep PR #170 draft for review; only the owner merges. Broader physics and performance remain unqualified. Related: #145, #161, #143, #121, ADRs 0041 and 0068.
 
 
 ## First increment and next integration seam
@@ -50,3 +50,32 @@ keep the serial-control route available for an equal-input comparison. Runtime
 Open MPI identity and supported physics checks belong before the first
 collective QM solve. The successful root-control np=1/2/4 run does not validate
 that future collective protocol.
+
+
+## Collective adapter contract (second increment, qualification in progress)
+
+`[ces] qm_parallel = "collective"` is explicit opt-in; `root` remains the
+control/default. The collective adapter initially accepts reference-driver,
+fixed-geometry, unpolarized NC pure-PW with explicit `scf.nbands`. It rejects
+spin/occupations, mixed basis, Hubbard, solvation, QM D3, symmetry, QM forces/
+stress and ionic relaxation. In-memory exchange and the exact same process-local
+Open MPI world identity as the DFT adapter are required; matching rank counts
+alone does not establish ABI/runtime compatibility.
+
+All participants agree after preparation, compare input/species/embedding
+hashes, enter the existing reference engine collectively, agree on convergence
+and fixed-point verification, then collect per-rank RSS. Root alone captures
+exchange data and writes output with engine collectives temporarily disabled;
+all ranks agree on publication errors before the existing CES grid broadcast
+and MD phase. SCF kernels/formulas are unchanged. The canonical QM payload has
+an explicit `ces-qm-collective-1` schema, energy audit, verification, reference
+iteration records, source/UPF digests and MPI provenance; it is not advertised as
+the general-purpose `run` result schema. Standard cube exports remain available.
+
+Qualification compares root vs collective with identical explicit bands and
+physical inputs at np=1/2/4: energy-ledger absolute difference <=5e-9 Ha,
+QM density/phi and MM rho/Pauli cube maximum absolute difference <=5e-9 in their
+recorded atomic units. Fixed nonzero charged MM sites exercise the second QM
+solve's embedding. Separately require bounded non-root input-preparation and
+root publication failures, with every rank reporting failure. Timings from this
+small shared-host functional fixture establish no speedup or scaling claim.

@@ -850,6 +850,28 @@
             "unit": "-"
           }
         },
+        "qm_parallel": {
+          "description": "QM execution policy: root control or collective NC pure-PW MPI SCF.",
+          "enum": [
+            "root",
+            "collective"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "root",
+              "collective"
+            ],
+            "default": "root",
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "QM execution policy: root control or collective NC pure-PW MPI SCF.",
+            "origin": "serde",
+            "path": "ces.qm_parallel",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
         "qm_relax": {
           "description": "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).",
           "type": "boolean",

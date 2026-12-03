@@ -1684,6 +1684,314 @@ pub(crate) fn execute_with_ces_memory(
     Ok((report, ces_out))
 }
 
+/// Agree at an adapter phase boundary before any rank enters the next phase.
+/// The local error is retained; peers identify the failing rank rather than hanging.
+pub(crate) fn ces_agree<T>(phase: &str, local: Result<T, RunError>) -> Result<T, RunError> {
+    use dft_mpi::Collective;
+    if let Some(comm) = dft_engine::parallel::SharedComm::active() {
+        let mut failed = vec![0.; comm.size()];
+        comm.allgatherv_f64(
+            &[f64::from(local.is_err())],
+            &vec![1; comm.size()],
+            &mut failed,
+        )
+        .map_err(|e| error(5, e))?;
+        if let Some(rank) = failed.iter().position(|&v| v != 0.) {
+            return match local {
+                Err(e) => Err(e),
+                Ok(_) => Err(error(
+                    5,
+                    format!("CES collective QM {phase}: rank {rank} failed"),
+                )),
+            };
+        }
+    }
+    local
+}
+
+/// All ranks compare a fixed-length digest before taking input-dependent branches.
+pub(crate) fn ces_agree_bytes(phase: &str, bytes: &[u8]) -> Result<(), RunError> {
+    use dft_mpi::Collective;
+    if let Some(comm) = dft_engine::parallel::SharedComm::active() {
+        let mine: Vec<f64> = Sha256::digest(bytes)
+            .iter()
+            .map(|&x| f64::from(x))
+            .collect();
+        let mut all = vec![0.; mine.len() * comm.size()];
+        comm.allgatherv_f64(&mine, &vec![mine.len(); comm.size()], &mut all)
+            .map_err(|e| error(5, e))?;
+        if all.chunks_exact(mine.len()).any(|v| v != mine) {
+            return Err(error(
+                1,
+                format!("CES collective QM {phase} differs between ranks"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Collective fixed-geometry NC/PW CES adapter. Preparation and publication contain
+/// no engine collectives; each is followed by agreement before the next phase.
+/// Its explicitly versioned CES payload is not the general `run` output schema.
+pub(crate) fn execute_ces_collective(
+    input: &Path,
+    out: &Path,
+    mm: Option<&dft_physics::ces::MmGridExchange>,
+) -> Result<Option<QmScfExchangeOutput>, RunError> {
+    let setup = (|| {
+        let bytes = fs::read(input)?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
+        let mut config = Config::parse_at(text, input).map_err(|e| error(1, e))?;
+        if config.collinear()
+            || config.occupations.is_some()
+            || config.mixed_basis.is_some()
+            || config.hubbard.is_some()
+            || config.starting_magnetization().is_some()
+            || config.solvation.is_some()
+            || config.dispersion.is_some()
+            || config.symmetry.mode != crate::config::SymmetryMode::Off
+            || config.ces.as_ref().is_some_and(|c| c.qm_relax)
+            || config
+                .output
+                .as_ref()
+                .is_some_and(|o| o.forces || o.stress || o.stress_pulay_assessment)
+        {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective currently requires fixed-geometry, unpolarized NC pure-PW SCF without symmetry, solvation, D3, forces or stress",
+            ));
+        }
+        if mm.is_some() {
+            // The CES grids are the authority; diagnostic cube paths are not reread.
+            if let Some(emb) = &mut config.embedding {
+                emb.rho_mm_cube = None;
+                emb.v_pauli_cube = None;
+            }
+            if config
+                .embedding
+                .as_ref()
+                .is_some_and(|e| e.mm_charges.is_empty())
+            {
+                config.embedding = None;
+            }
+        }
+        let mut preflight =
+            crate::config::preflight::check(&config, input).map_err(|e| error(1, e))?;
+        let prepared = match preflight.prepared.take() {
+            Some(p) => p,
+            None => config.prepare().map_err(|e| error(1, e))?,
+        };
+        let mut potentials = Vec::new();
+        let mut species = Vec::new();
+        for (label, path) in &config.pseudopotentials {
+            let path = input.parent().unwrap_or(Path::new(".")).join(path);
+            let bytes = fs::read(&path)?;
+            let p = crate::config::preflight::scf_upf(
+                std::str::from_utf8(&bytes).map_err(|e| error(2, e))?,
+            )
+            .map_err(|e| error(2, e))?;
+            if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+                return Err(error(
+                    1,
+                    "ces.qm_parallel=collective requires norm-conserving pseudopotentials",
+                ));
+            }
+            species.push(json!({"name":label,"sha256":sha256(&bytes),"path":path}));
+            potentials.push((label.clone(), p));
+        }
+        let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
+        let selected = crate::driver_select::select(
+            &config,
+            crate::driver_select::Mode::Classic,
+            crate::driver_select::Command::Run,
+            &upfs,
+        );
+        if !selected.reference() {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective requires the reference driver",
+            ));
+        }
+        let mut options = options_for(&config, selected)?;
+        // Require an explicit shared band count: rank-dependent auto defaults would
+        // otherwise change the physical/numerical comparison with the root control.
+        if config.scf.as_ref().and_then(|s| s.nbands).is_none() {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective requires explicit scf.nbands",
+            ));
+        }
+        let dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        if let Some(mm) = mm {
+            options.embedding = Some(Box::new(
+                build_in_memory_embedding_config(&config, &prepared.cell, dims, mm)
+                    .map_err(|e| error(1, e))?,
+            ));
+        } else if config.embedding.is_some() {
+            options.embedding = config
+                .build_engine_embedding(
+                    &prepared.cell,
+                    dims,
+                    input.parent().unwrap_or(Path::new(".")),
+                )
+                .map_err(|e| error(1, e))?
+                .map(Box::new);
+        }
+        let profile = reference_profile(&config)?;
+        let points = config.resolved_points().map_err(|e| error(1, e))?;
+        let atoms: Vec<_> = config
+            .system
+            .atoms
+            .iter()
+            .map(|a| Atom::new(&a.species, a.fractional))
+            .collect();
+        Ok((
+            config, prepared, potentials, species, options, profile, points, atoms, bytes,
+        ))
+    })();
+    let (config, prepared, potentials, species, options, profile, points, atoms, bytes) =
+        ces_agree("preparation", setup)?;
+    let refs: Vec<_> = potentials
+        .iter()
+        .map(|(label, potential)| SpeciesPotential { label, potential })
+        .collect();
+    // Hash resolved structure as well as input bytes: [structure].file can vary
+    // across rank-local filesystems even when the TOML bytes are identical.
+    let model = json!({
+        "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),
+        "fft_grid":prepared.grid.dims(),
+        "atoms":atoms.iter().map(|a| json!({"species":a.species,"fractional":a.fractional_position})).collect::<Vec<_>>(),
+        "kpoints":points.iter().map(|k| json!({"fractional":k.fractional,"weight":k.weight})).collect::<Vec<_>>()
+    });
+    let mut identity = Sha256::new();
+    identity.update(&bytes);
+    identity.update(serde_json::to_vec(&species).map_err(|e| error(5, e))?);
+    identity.update(serde_json::to_vec(&model).map_err(|e| error(5, e))?);
+    // CesGridInput's compact Debug representation includes a bitwise grid digest
+    // (the checkpoint contract), not a potentially enormous dump of samples.
+    identity.update(format!("{:?}", options.embedding).as_bytes());
+    ces_agree_bytes("input/species/embedding", &identity.finalize())?;
+    let request = dft_engine::refscf::api::Request::new(profile, points);
+    let solved = crate::progress::solve(
+        dft_engine::refstart::StartInput {
+            cell: &prepared.cell,
+            atoms: &atoms,
+            potentials: &refs,
+            options: &options,
+        },
+        request,
+    )
+    .map_err(engine_error)
+    .and_then(|d| d.run.into_scalar().map_err(engine_error));
+    let run = ces_agree("SCF", solved)?;
+    let solve_calls: usize = run.records.iter().map(|r| r.calls.len()).sum();
+    let accepted = if !run.outcome.converged
+        || !run
+            .outcome
+            .result
+            .verification
+            .as_ref()
+            .is_some_and(|v| v.passed())
+    {
+        Err(error(
+            4,
+            "CES collective QM did not converge with passing fixed-point verification",
+        ))
+    } else if solve_calls == 0 {
+        Err(error(
+            1,
+            "CES collective QM returned no reference eigensolve records",
+        ))
+    } else {
+        Ok(())
+    };
+    ces_agree("qualification", accepted)?;
+    let peak_rss = reference_peak_rss()?;
+    // Engine collectives are finished. Root alone computes exchange potential and
+    // publishes the canonical payload; peers wait at the final agreement.
+    let root_output = if crate::parallel::rank() == 0 {
+        dft_engine::parallel::without_communicator(|| {
+            let r = &run.outcome.result;
+            let dims = [
+                r.density.shape()[0],
+                r.density.shape()[1],
+                r.density.shape()[2],
+            ];
+            let phi = volumetric_out::compute_electrostatic_potential(
+                &config, &prepared, &refs, &r.density,
+            )
+            .map_err(|e| error(5, e))?;
+            let make = |name, unit, values| {
+                dft_physics::ces::CesScalarGrid::new_for_cell(
+                    name,
+                    unit,
+                    &prepared.cell,
+                    dims,
+                    values,
+                )
+                .map_err(|e| error(5, e))
+            };
+            let grids = dft_physics::ces::QmGridExchange {
+                phi_qm: make(
+                    "phi_qm",
+                    dft_physics::ces::CesGridUnit::HartreePerE,
+                    phi.iter().copied().collect(),
+                )?,
+                n_qm: make(
+                    "n_qm",
+                    dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+                    r.density.iter().copied().collect(),
+                )?,
+            };
+            let io = Instant::now();
+            fs::create_dir_all(out)?;
+            let mut inputs = vec![fs::canonicalize(input)?];
+            for path in config.pseudopotentials.values() {
+                inputs.push(fs::canonicalize(
+                    input.parent().unwrap_or(Path::new(".")).join(path),
+                )?);
+            }
+            protect_outputs(out, &inputs)?;
+            volumetric_out::preflight(&config, out).map_err(|e| error(5, e))?;
+            volumetric_out::write_outputs(&config, &prepared, &refs, r, out)
+                .map_err(|e| error(5, e))?;
+            let density: Vec<u8> = r.density.iter().flat_map(|v| v.to_le_bytes()).collect();
+            fs::write(out.join("density.bin"), &density)?;
+            write_json(
+                &out.join("density.json"),
+                &json!({"dtype":"f64-le","shape":dims,"order":"C_z_fastest","units":"electrons/Bohr^3","lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"volume_bohr3":prepared.cell.volume_bohr3(),"sha256":sha256(&density)}),
+            )?;
+            write_json(
+                &out.join("results.json"),
+                &json!({
+                    "schema":"ces-qm-collective-1", "converged":true,"verified":true,
+                    "driver":"reference", "input_sha256":sha256(&bytes), "species":species,
+                    "total_energy":{"ha":r.total_hartree()}, "energies":energy_json(&r.energy),
+                    "charge_e":r.charge, "grid_dims":dims, "model":model, "scf":options_json(&options),
+                "bands":r.eigenvalues.len(),
+                    "parallel":{"mode":"collective","ranks":crate::parallel::size(),"reference_solve_calls_rank0":solve_calls,"peak_rss_bytes_per_rank":peak_rss},
+                    "verification":r.verification.as_ref().map(|v| reference_verification_json(v, &run.records)),
+                    "iterations":run.records.iter().map(reference_record_json).collect::<Vec<_>>()
+                }),
+            )?;
+            Ok(Some(QmScfExchangeOutput {
+                e_qm_embedded_ha: r.total_hartree(),
+                e_ces_qm_ha: r.energy.embedding.as_ref().map_or(0., |e| e.total_ha),
+                qm_grids: grids,
+                qm_file_io_s: io.elapsed().as_secs_f64(),
+                qm_forces_ha_bohr: None,
+            }))
+        })
+    } else {
+        Ok(None)
+    };
+    let root_output = ces_agree("output publication", root_output)?;
+    // CES already broadcasts the root payload using its verified runtime context.
+    Ok(root_output)
+}
+
 pub fn execute_mode(
     input: &Path,
     output_override: Option<&Path>,
@@ -5428,6 +5736,36 @@ fn reference_record_json(r: &dft_engine::refscf::record::Record) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ces_phase_agreement_propagates_nonroot_error_and_recovers() {
+        use dft_mpi::Collective;
+        dft_mpi::simulate(3, |rank| {
+            dft_engine::parallel::set_communicator(Some(std::sync::Arc::new(rank.clone())));
+            let local = if rank.rank() == 1 {
+                Err(super::error(5, "missing rank-local input"))
+            } else {
+                Ok(())
+            };
+            let error = super::ces_agree("preparation", local).unwrap_err();
+            if rank.rank() == 1 {
+                assert!(error.cause.contains("missing rank-local input"));
+            } else {
+                assert!(error.cause.contains("rank 1 failed"));
+            }
+            assert_eq!(
+                super::ces_agree("next operation", Ok(rank.rank())).unwrap(),
+                rank.rank()
+            );
+            let bytes: &[u8] = if rank.rank() == 1 {
+                b"collective"
+            } else {
+                b"root"
+            };
+            assert!(super::ces_agree_bytes("policy", bytes).is_err());
+            super::ces_agree_bytes("policy", b"collective").unwrap();
+            dft_engine::parallel::set_communicator(None);
+        });
+    }
 
     #[test]
     fn strict_cli_ladder_off_preserves_oracle() {

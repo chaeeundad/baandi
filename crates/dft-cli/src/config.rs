@@ -1822,9 +1822,18 @@ impl MdConfig {
 }
 
 /// `[ces]` (ADR 0068): DFT-CES / DFT-CES2 outer self-consistent loop settings.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CesQmParallel {
+    #[default]
+    Root,
+    Collective,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CesConfig {
+    pub qm_parallel: CesQmParallel,
     pub mode: CesModeInput,
     pub max_iterations: usize,
     pub energy_tol_ha: f64,
@@ -1880,6 +1889,7 @@ impl Default for CesConfig {
     fn default() -> Self {
         Self {
             mode: CesModeInput::DftCes2,
+            qm_parallel: CesQmParallel::Root,
             max_iterations: 6,
             energy_tol_ha: 1.6e-4,
             density_tol: 1.0e-4,

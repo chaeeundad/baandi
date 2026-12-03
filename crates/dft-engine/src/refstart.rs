@@ -969,13 +969,17 @@ fn start_inner<K: Collective>(
             .collect::<Vec<_>>()
     });
     if let Some(total) = &screened_total {
-        dft_physics::gga::distributed::audit(
+        audit_xc_total(
             &fields,
             comm,
             total,
+            &density,
+            core_density.as_deref(),
+            1.0,
             cell.volume_bohr3() / dims.iter().product::<usize>() as f64,
             "total",
             Some(electrons),
+            Some(2.0 * o.density_cutoff()),
         )?;
     }
     let _local_scope = dft_physics::xc::screening_scope("start", screening, Some(electrons));
@@ -1162,6 +1166,59 @@ fn start_inner<K: Collective>(
         magnetization,
         dual: None,
     })
+}
+
+/// Run the ADR 0046 distributed XC density audit on `total = valence + core_scale * core`.
+/// When the audit fails and NLCC `core_density` itself carries negative Fourier ringing,
+/// appends an actionable diagnostic hint naming the core vs valence negative charges and
+/// recommending raising `[basis] ecutrho_ry` (or `ecutwfc_ry`). Preserves the exact ADR 0046
+/// threshold, screening arithmetic, exit code, and passing-path cost (zero extra work on `Ok`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn audit_xc_total(
+    fields: &StartFields,
+    comm: &impl Collective,
+    total: &[f64],
+    valence: &[f64],
+    core_density: Option<&[f64]>,
+    core_scale: f64,
+    dv: f64,
+    channel: &'static str,
+    electron_budget: Option<f64>,
+    ecutrho_ry: Option<f64>,
+) -> Result<(), ScfError> {
+    match dft_physics::gga::distributed::audit(fields, comm, total, dv, channel, electron_budget) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if let Some(core) = core_density {
+                let core_neg_local: f64 = core
+                    .iter()
+                    .map(|&c| {
+                        let v = core_scale * c;
+                        if v < 0.0 { -v } else { 0.0 }
+                    })
+                    .sum::<f64>()
+                    * dv;
+                let val_neg_local: f64 = valence
+                    .iter()
+                    .map(|&n| if n < 0.0 { -n } else { 0.0 })
+                    .sum::<f64>()
+                    * dv;
+                if let Ok(totals) = sum(comm, &[core_neg_local, val_neg_local])
+                    && totals[0] > 1e-10
+                {
+                    let cutoff_note = match ecutrho_ry {
+                        Some(ry) => format!(" at ecutrho = {ry} Ry"),
+                        None => String::new(),
+                    };
+                    return Err(ScfError::Numerical(format!(
+                        "{err}; hint: NLCC core_density Fourier truncation{cutoff_note} contributes {:.3e} e of negative ringing (valence negative charge: {:.3e} e); raise [basis] ecutrho_ry (or ecutwfc_ry) to reduce vacuum NLCC ringing",
+                        totals[0], totals[1]
+                    )));
+                }
+            }
+            Err(err.into())
+        }
+    }
 }
 
 fn local_xc(functional: Functional, n: &[f64]) -> Result<Vec<f64>, ScfError> {

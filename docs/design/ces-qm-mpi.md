@@ -108,3 +108,9 @@ ranks before a missing UPF could be read or a QM output directory created.
 Real MPI tests also compare rank-local scripts with identical and different
 bodies. The no-script root-failure mock now supplies both FIFO directions for
 the new preflight allgather; its existing QM-failure assertions are unchanged.
+
+Review follow-up evidence on source `7fc0ba79` over main `d74c1c20`: H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass.
+Default-build root np4 preserves five automatic bands and energies exactly. Main
+MPI-feature np4 times out before energy publication; it is not counted as parity.
+The script identity matrix and current mock-failure classification are recorded in
+[the review report](../../tests/reference/ces-qm-mpi/review/README.md).

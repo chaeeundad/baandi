@@ -5584,7 +5584,7 @@
     "task_id": "CES-QM-MPI",
     "mode": "implementation",
     "role": "Codex review follow-up",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5593,8 +5593,8 @@
     "ticket": "tickets/CES-QM-MPI.md",
     "report": "tests/reference/ces-qm-mpi/review/report.json",
     "started_at": "2026-12-03T12:26:55.476237+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "User review: compare omitted-nbands default root at np4 against main d74c1c20; compare current mock failure signatures; agree cached LAMMPS script bodies before QM/session execution, including runtime-only MPI builds."
+    "ended_at": "2026-12-03T13:09:22.281875+00:00",
+    "exit_code": 0,
+    "note": "Review source 7fc0ba79 over main d74c1c20. H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass. Default root np4: five bands and exact energy parity. Main MPI-feature np4 timeout retained. Script guard 12 real cases pass. Two current mock failure blocks match main; draft PR #170."
   }
 ]

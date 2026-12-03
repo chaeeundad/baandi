@@ -2,6 +2,8 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
+Latest root-default/script-identity follow-up: [review report](../review/README.md).
+
 Issue [#167](https://github.com/chaeeundad/baandi/issues/167), draft PR
 [#170](https://github.com/chaeeundad/baandi/pull/170). Tested source:
 `36fec26045be8bc16570f7695c9b7c36e0a04472`, including main `af57bc7e`.

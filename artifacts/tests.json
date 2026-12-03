@@ -486,5 +486,13 @@
     "result": "partial",
     "detail": "Author: Codex. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass. Real Gamma/nonlocal-k2 MPI np1/2/4, same-rank repeats and ten failure gates pass on source 36fec260. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). No speedup or broader physics claim. Evidence: tests/reference/ces-qm-mpi/integrated/report.json; draft PR #170.",
     "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-REVIEW-H200",
+    "phase": "CES-QM-MPI",
+    "check": "Omitted-band root regression and LAMMPS script identity",
+    "result": "partial",
+    "detail": "Author: Codex. H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass. Main d74c1c20 vs candidate 7fc0ba79: default root np4 five bands, QM/ledger delta 0 Ha, exits 0. Main MPI-feature np4 times out (124); candidate exits 0. Script equality/mismatch 12 real cases pass. Main mocks 9/2 vs candidate 10/2 with identical normalized failure signatures. See tests/reference/ces-qm-mpi/review/report.json.",
+    "date": "2026-12-03"
   }
 ]

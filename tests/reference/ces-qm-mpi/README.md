@@ -2,6 +2,8 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
+Latest root-default/script-identity follow-up: [review report](review/README.md).
+
 Current main-integrated source/results: [integrated report](integrated/README.md).
 
 Historical foundation report. The subsequent opt-in collective QM implementation

@@ -1,0 +1,453 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] #59 DFTU-1: DFT+U (Dudarev) slice 1",
+ "scope": "DFT+U (Dudarev, ortho-atomic projectors) on the reference spin/FD driver. Level 1: synthetic Gaussian-ion fixtures on the Mac (tests/reference/hubbard/README.md, pre-registered gates, items 1-14). dev08: full gate on 080690b2, final integration a9747a16, and NiO AFM-II PBE+U (U = 6 eV on Ni 3d) with real MPI np 4 vs np 1 at 9f1a240a, bit-identical at 104063de.",
+ "limits": "Level-1 numbers come from synthetic fixtures, not a real element and not QE evidence; the QE 7.6 comparison is DFTU-2 and not shown. Items 12, 15 and 16 of the level-1 table are qualitative (holds / key named) and are not entered as numbers. Item 11 meets its 1e-6 cap only after the Richardson combination of the pre-registered central differences (raw h = 0.01: 9.9e-6, h = 0.005: 2.5e-6, both above the cap); item 14 uses the revised converged-n bound from the owner review of #59. NiO: no pre-registered np4-vs-np1 tolerance, so those rows are N/A; this is a DFT+U regression, not a QE comparison. Ni moments are site moments (mu_B), shown in the atom labels, not forces; no forces were recorded. Positions from examples/nio_afm_dftu.toml (primitive AFM-II cell, all four sites lie on the cubic [111] diagonal, so the 3D view is a line).",
+ "provenance": {
+  "engine_sha": "level 1: orch/dftu-impl (Mac, 2026-11-30); dev08 full gate 080690b2; final a9747a16; NiO 9f1a240a = 104063de bits",
+  "author": "claude-main (implementation), Codex (integration), dev08 session (gates)",
+  "command": "scripts/check.sh full; cargo test -p dft-engine --test hubbard_scf; mpirun -np 4 baandi run examples/nio_afm_dftu.toml",
+  "backend": "dev08 x86_64, release mpi,mkl; UPF PseudoDojo nc-sr-04 PBE standard (Ni f83c9ee8..., O 2a543889..., not committed)",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md",
+   "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828",
+   "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7278545877",
+   "https://github.com/chaeeundad/baandi/blob/main/examples/nio_afm_dftu.toml"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "L1 item 1: U = 0 bit-identical to no [hubbard] (differing bits)",
+   "unit": "bits",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 2: matrix oracle, occupation n (max abs)",
+   "unit": "abs",
+   "error": 5.6e-17,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 2: matrix oracle, R_U (max abs)",
+   "unit": "Ha",
+   "error": 5.6e-17,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 3: unitary invariance dE",
+   "unit": "Ha",
+   "error": 1.1e-16,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 3: unitary covariance dV",
+   "unit": "Ha",
+   "error": 1.2e-16,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 4: E_U finite difference vs V",
+   "unit": "Ha",
+   "error": 3.2e-13,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 5: orbital FD, best step (unit-norm direction)",
+   "unit": "rel",
+   "error": 9e-10,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 6: operator block vs band",
+   "unit": "rel",
+   "error": 8.9e-16,
+   "tolerance": 1e-13,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 6: operator Hermiticity",
+   "unit": "rel",
+   "error": 1.8e-15,
+   "tolerance": 1e-13,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 6: operator expectation",
+   "unit": "rel",
+   "error": 7.3e-16,
+   "tolerance": 1e-13,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 7: projector orthonormality",
+   "unit": "abs",
+   "error": 2.2e-15,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 7: projector eigenvalue excess above 1",
+   "unit": "abs",
+   "error": 1.8e-15,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 8: gauge",
+   "unit": "abs",
+   "error": 8.9e-16,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 9: unpolarized = zero-moment collinear, dF",
+   "unit": "Ha",
+   "error": 6.5e-13,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 9: n_up - n_down",
+   "unit": "abs",
+   "error": 0,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry cubic 8->4 k, E",
+   "unit": "Ha",
+   "error": 4.3e-14,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry cubic, n",
+   "unit": "abs",
+   "error": 4.9e-11,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry cubic, moments",
+   "unit": "mu_B",
+   "error": 4.9e-11,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry tetragonal 8->6 k, E",
+   "unit": "Ha",
+   "error": 7.1e-15,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry tetragonal, n",
+   "unit": "abs",
+   "error": 2.4e-11,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 10: symmetry tetragonal, moments",
+   "unit": "mu_B",
+   "error": 1.6e-13,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 11: dE/dU_eff, Richardson of the pre-registered central FDs (documented deviation)",
+   "unit": "abs",
+   "error": 4.3e-09,
+   "tolerance": 1e-06,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 11: dE/dU_eff raw central FD h = 0.005 (informational, h^2 trend)",
+   "unit": "abs",
+   "error": 2.5e-06,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 13: joint vs lagged mixing, dE",
+   "unit": "Ha",
+   "error": 0,
+   "tolerance": 1e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 13: joint vs lagged mixing, dn",
+   "unit": "abs",
+   "error": 6e-08,
+   "tolerance": 1e-07,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 14: np 2 vs np 1, E",
+   "unit": "rel",
+   "error": 8.4e-16,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 14: np 3 vs np 1, E",
+   "unit": "rel",
+   "error": 5.6e-16,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 14: np 2 first-map n",
+   "unit": "abs",
+   "error": 8.2e-14,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 14: np 3 first-map n",
+   "unit": "abs",
+   "error": 6e-14,
+   "tolerance": 1e-12,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "L1 item 14: np 3 converged n vs bound = last-map occupation step (revised gate, owner review)",
+   "unit": "abs",
+   "error": 1.7e-10,
+   "tolerance": 2.06e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/hubbard/README.md"
+  },
+  {
+   "name": "dev08 080690b2 scripts/check.sh full: failed tests (1275 passed, 249 ignored)",
+   "unit": "tests",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7278545877"
+  },
+  {
+   "name": "dev08 a9747a16 final integration chain (9 phases): non-zero exit codes",
+   "unit": "phases",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7278545877"
+  },
+  {
+   "name": "NiO np 4: per-site occupation Frobenius, block 1 (tau_n)",
+   "unit": "abs",
+   "error": 4.774e-07,
+   "tolerance": 0.0001,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4: per-site occupation Frobenius, block 2 (tau_n)",
+   "unit": "abs",
+   "error": 7.703e-06,
+   "tolerance": 0.0001,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4: per-site occupation Frobenius, block 3 (tau_n)",
+   "unit": "abs",
+   "error": 1.574e-05,
+   "tolerance": 0.0001,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4: per-site occupation Frobenius, block 4 (tau_n)",
+   "unit": "abs",
+   "error": 2.479e-07,
+   "tolerance": 0.0001,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4: energy budget (binding per_site, budget_utilization 0.0135572)",
+   "unit": "Ha",
+   "error": 3.389e-11,
+   "tolerance": 2.5e-09,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4 vs np 1: |dE_total| (no pre-registered NiO gate)",
+   "unit": "Ha",
+   "error": 1.688249540165998e-11,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4 vs np 1: |dE_U| (no pre-registered NiO gate)",
+   "unit": "Ha",
+   "error": 1.8124200057423323e-10,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  },
+  {
+   "name": "NiO np 4: |m(Ni1) + m(Ni2)| AFM antisymmetry (no gate)",
+   "unit": "mu_B",
+   "error": 2.728199999912917e-06,
+   "status": "N/A",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/59#issuecomment-7271349828"
+  }
+ ],
+ "atoms": [
+  {
+   "label": "Ni1 m=+1.6879045542 muB (np4)",
+   "region": "QM",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "label": "Ni2 m=-1.6879018260 muB (np4)",
+   "region": "QM",
+   "position": [
+    7.8801579397,
+    7.8801579397,
+    7.8801579397
+   ]
+  },
+  {
+   "label": "O",
+   "region": "QM",
+   "position": [
+    3.9400789698,
+    3.9400789698,
+    3.9400789698
+   ]
+  },
+  {
+   "label": "O",
+   "region": "QM",
+   "position": [
+    11.8202369095,
+    11.8202369095,
+    11.8202369095
+   ]
+  }
+ ],
+ "energy_terms": [
+  {
+   "name": "NiO E_total (reference np 1, candidate np 4)",
+   "reference": -368.50085647540794,
+   "candidate": -368.50085647539106,
+   "unit": "Ha"
+  },
+  {
+   "name": "NiO E_U (reference np 1, candidate np 4)",
+   "reference": 0.062196320557375,
+   "candidate": 0.062196320738617,
+   "unit": "Ha"
+  }
+ ],
+ "views": [
+  {
+   "type": "table",
+   "title": "NiO AFM-II, np 4 vs np 1 (dev08, 9f1a240a)",
+   "note": "Copied from the GATE PASS comment of #59. Occupation eigenvalues np 4 (np 1 agrees within 1.3e-9).",
+   "columns": [
+    "Quantity",
+    "np 4",
+    "np 1"
+   ],
+   "rows": [
+    [
+     "E_total (Ha)",
+     "-368.50085647539106",
+     "-368.50085647540794"
+    ],
+    [
+     "E_U (Ha)",
+     "0.062196320738617",
+     "0.062196320557375"
+    ],
+    [
+     "Site moments (mu_B)",
+     "+1.6879045542 / -1.6879018260",
+     "+1.6879045568 / -1.6879018261"
+    ],
+    [
+     "Absolute / total moment (mu_B)",
+     "3.6036239 / 0 (fixed)",
+     "3.6036239 / 0"
+    ],
+    [
+     "per_site_frobenius (tau_n 1e-4)",
+     "4.774e-7, 7.703e-6, 1.574e-5, 2.479e-7",
+     "4.770e-7, 7.703e-6, 1.573e-5, 2.476e-7"
+    ],
+    [
+     "Energy budget (limit 2.5e-9 Ha)",
+     "3.389e-11, binding per_site",
+     "3.384e-11, binding per_site"
+    ],
+    [
+     "per_site_utilization / budget_utilization (104063de)",
+     "0.157415 / 0.0135572",
+     "-"
+    ],
+    [
+     "Ni1 up eigenvalues",
+     "0.99477570, 0.99477570, 0.99871783, 0.99871951, 0.99871951 (trace 4.98571)",
+     "-"
+    ],
+    [
+     "Ni1 down eigenvalues",
+     "0.15314369, 0.15314372, 0.99717164, 0.99717164, 0.99717299 (trace 3.29780)",
+     "-"
+    ],
+    [
+     "SCF iterations",
+     "23",
+     "23"
+    ]
+   ]
+  }
+ ]
+}

@@ -546,6 +546,11 @@ impl ScfProblem {
                 "embedding is not supported by the legacy strict-oracle driver; use the production reference path",
             ));
         }
+        if options.mixed_basis.is_some() {
+            return Err(ScfError::InvalidInput(
+                "mixed_basis is not supported by the legacy strict-oracle driver; use the production reference path",
+            ));
+        }
         if options.preconditioner != dft_solvers::DavidsonPreconditioner::Default
             && (channel.is_some()
                 || !matches!(options.eigensolver, dft_solvers::SolverChoice::Davidson))
@@ -3235,6 +3240,8 @@ mod tests {
         let o = ScfOptions::strict_reference();
         let energy = EnergyAudit {
             xc_floor: None,
+            hubbard: None,
+            paw: None,
             kinetic: 0.0,
             local: 0.0,
             local_zero_mode: 0.0,

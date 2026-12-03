@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-native-ces",
+  "category": "multiscale",
+  "label": "Native serial LAMMPS DFT-CES(2) driver and synchronized sample validation",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/106"
+}

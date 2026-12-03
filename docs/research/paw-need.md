@@ -63,4 +63,30 @@ performance campaign. Only the owner merges the eventual PR.
 
 ## NiO pilot and fixed-total-moment diagnostic (2026-11-30)
 
-Latest-main `24dd1516`: free-M PBE FD selects strict-oracle and rejects per-site seeds before SCF, despite successful validate. QE free-M converges. Owner-corrected BAANDI fixed-M=0 diagnostic selects reference and converges; QE nowf and pp.x preserve/export spin density. Common periodic Ni-sphere integration at 1.5 Bohr gives approximately +/-1.317195 mu_B (BAANDI fixed-M) and +/-1.317198 mu_B (QE free-M). These are different constraints, not a matched benchmark; bulk NiO remains blocked. [Raw evidence and definitions](../../tests/reference/paw-need/dev08-2026-11-30/nio-afm-pilot/README.md) · [Interactive visual aid](../../artifacts/visual-validation/C5-NiO.html).
+Pilot baseline `24dd1516`: free-M PBE FD selects strict-oracle and rejects per-site seeds before SCF, despite successful validate. QE free-M converges. Owner-corrected BAANDI fixed-M=0 diagnostic selects reference and converges; QE nowf and pp.x preserve/export spin density. Common periodic Ni-sphere integration at 1.5 Bohr gives approximately +/-1.317195 mu_B (BAANDI fixed-M) and +/-1.317198 mu_B (QE free-M). These are different constraints, not a matched benchmark; bulk NiO remains blocked. [Raw evidence and definitions](../../tests/reference/paw-need/dev08-2026-11-30/nio-afm-pilot/README.md) · [Interactive visual aid](../../artifacts/visual-validation/C5-NiO.html).
+
+## PR #79 review follow-up (2026-12-03)
+
+Integrated current main `e34a2b56` without rewriting the published branch.
+Removed unrelated C1–C4 and DFT+U report additions; the shared template and
+existing index entries follow main. This PR remains a draft evidence/harness
+increment, not a completed family benchmark.
+
+Explicit exclusions from qualification:
+
+- **NiO free-moment paired pilot: unsupported at the recorded `24dd1516`
+  baseline.** BAANDI rejected the per-site seeds before SCF. Input validation
+  alone is insufficient. No claim about current-main free-moment support is
+  inferred from this historical rejection.
+- **NiO fixed-M BAANDI / free-M QE pair: ineligible.** Different magnetic
+  constraints; do not use its energies or timings to qualify either engine.
+  No matched-constraint pair has been executed in this PR.
+- **CeO2 NC/GBRV: unavailable in the specified dataset families.** No substituted
+  pseudopotential or imputed timing is admitted.
+- **All eight systems: equal-accuracy timing unqualified.** Cutoff/reference,
+  force/pressure and EOS gates remain incomplete; the draft carries no speed
+  ratio or fastest-family result.
+
+The next NiO qualification must use the same moment constraint on both
+engines and verify opposite nonzero local moments with the same integration
+convention. The existing successful diagnostics are retained unchanged.

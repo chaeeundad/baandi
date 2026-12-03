@@ -23,6 +23,9 @@ FENCE = re.compile(r"^```.*?^```[ \t]*$", re.S | re.M)
 NUM = re.compile(r"[-+]?\d[\d.,]*(?:e[-+]?\d+)?")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 IMG_SRC = re.compile(r"<img [^>]*src=\"([^\"]+)\"")
+ROADMAP_IMAGE = re.compile(
+    r"https://raw\.githubusercontent\.com/chaeeundad/baandi/roadmap-progress/progress-(?:en|ko|ja|zh|es|pt)\.svg"
+)
 SPAN = re.compile(r"`[^`\n]+`")
 GENERATOR_MARKERS = ("<!-- status:begin -->", "<!-- validation:begin -->")
 TRANSLATED_MARKERS = ("<!-- translated-status:begin -->", "<!-- translated-status:end -->",
@@ -54,7 +57,10 @@ def profile(text):
         "table rows": sum(1 for l in lines if l.lstrip().startswith("|")),
         "code blocks": Counter(fences),
         "numbers": Counter(n.rstrip(".,") for n in NUM.findall(prose)),
-        "link targets": Counter(LINK.findall(prose)) + Counter(IMG_SRC.findall(prose)),
+        "link targets": Counter(
+            ROADMAP_IMAGE.sub("https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress.svg", url)
+            for url in LINK.findall(prose) + IMG_SRC.findall(prose)
+        ),
         "inline code": Counter(SPAN.findall(prose)),
     }
 

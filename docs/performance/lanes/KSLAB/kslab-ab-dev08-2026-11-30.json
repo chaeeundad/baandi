@@ -1,0 +1,310 @@
+{
+ "schema": "dev08-kslab-ab-1",
+ "date": "2026-11-30",
+ "host": "dev08",
+ "commit": "231a434ff5c30be52fd45232ce8a12379ebc8f6d",
+ "build": "cargo build --release -p dft-cli --features mpi,mkl",
+ "binary_sha256": "ea854719d6467006b241e59bd80439c6247d76998e4a52b5768fedad2589e83a",
+ "mpi": "Open MPI 5.0.8, -np 8, pe-list 0-7 ordered, bind-to core, 1 thread/rank",
+ "arms": {
+  "off": "defaults (K_KEPT_SLABS off)",
+  "on": "BAANDI_K_KEPT_SLABS=on (default K_KEPT_SLAB_MB)"
+ },
+ "protocol": "one run per arm, plain run, profile off, energy-only noverify inputs (si64: its own reference input), VmHWM sampled every 0.5 s",
+ "systems": [
+  {
+   "system": "B12",
+   "source": "kprof 17-mp-aaaaaage",
+   "kmesh": "k 7^3",
+   "input_sha256": "dbb10146e674334c10414b7a29d8fcfa13957af9b18f5ebebeee24a2f85582a7",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 14.344,
+     "peak_rss_kb_per_rank": [
+      471764,
+      474560,
+      477780,
+      482672,
+      542992,
+      547708,
+      551436,
+      562632
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -35.28898459244663,
+     "energy_hex": "c041a4fd7276cd97",
+     "density_sha256": "482d9d0e8bc9ac359ad90dce4964d6eb1c7523a35ca14c76f48ffe222ce28231",
+     "verification_attempts": null
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 14.399,
+     "peak_rss_kb_per_rank": [
+      740960,
+      744664,
+      746904,
+      753980,
+      868780,
+      874296,
+      874496,
+      875636
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -35.28898459244663,
+     "energy_hex": "c041a4fd7276cd97",
+     "density_sha256": "482d9d0e8bc9ac359ad90dce4964d6eb1c7523a35ca14c76f48ffe222ce28231",
+     "verification_attempts": null
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 1.0038,
+   "peak_rss_ratio_on_off": 1.5563
+  },
+  {
+   "system": "GeTe",
+   "source": "kprof 21-mp-aaaaabkc",
+   "kmesh": "k 8^3",
+   "input_sha256": "d298dcadb0899514084e7a85a960e68b518630c079833297f6c842420ea07983",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 8.247,
+     "peak_rss_kb_per_rank": [
+      313348,
+      313440,
+      313548,
+      314652,
+      317592,
+      320656,
+      322844,
+      342880
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -194.18658803449733,
+     "energy_hex": "c06845f887783fb6",
+     "density_sha256": "6d7f2ed0f21fda2b88ca93b33307d52034c746325feb5bb4b9008081bcb8662e",
+     "verification_attempts": null
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 8.244,
+     "peak_rss_kb_per_rank": [
+      578784,
+      579996,
+      581048,
+      581356,
+      581364,
+      583100,
+      584276,
+      638696
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -194.18658803449733,
+     "energy_hex": "c06845f887783fb6",
+     "density_sha256": "6d7f2ed0f21fda2b88ca93b33307d52034c746325feb5bb4b9008081bcb8662e",
+     "verification_attempts": null
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 0.9996,
+   "peak_rss_ratio_on_off": 1.8627
+  },
+  {
+   "system": "IrI3",
+   "source": "kprof 25-mp-aaacgiyc",
+   "kmesh": "k 5x5x4",
+   "input_sha256": "e6eacce3b01da37095933603d2ac6fb486267c42433c8943764ea5bede1fb2d2",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 93.803,
+     "peak_rss_kb_per_rank": [
+      1847932,
+      1853888,
+      1856612,
+      1870108,
+      1932024,
+      2079944,
+      2142692,
+      2180452
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -307.97733709205346,
+     "energy_hex": "c0733fa32c37f899",
+     "density_sha256": "9009d826d4743fd44059b5b742e2548547f527deedb40740acf8a7acd5113edb",
+     "verification_attempts": null
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 96.497,
+     "peak_rss_kb_per_rank": [
+      2838776,
+      2864292,
+      2870672,
+      2911404,
+      2928920,
+      3088640,
+      3135580,
+      3199572
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -307.97733709205346,
+     "energy_hex": "c0733fa32c37f899",
+     "density_sha256": "9009d826d4743fd44059b5b742e2548547f527deedb40740acf8a7acd5113edb",
+     "verification_attempts": null
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 1.0287,
+   "peak_rss_ratio_on_off": 1.4674
+  },
+  {
+   "system": "Au",
+   "source": "fdab 02-mp-aaaaaadd (tol7 input)",
+   "kmesh": "k 11^3, FD",
+   "input_sha256": "549b2f3bb1a09711be405c9bf805cd8d15dcfae817aaaa71a9c0887d6e68d5c6",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 7.661,
+     "peak_rss_kb_per_rank": [
+      416580,
+      424160,
+      425016,
+      425640,
+      426572,
+      427588,
+      428156,
+      431860
+     ],
+     "energy_quantity": "free_energy_ha",
+     "energy_ha": -148.20007240144935,
+     "energy_hex": "c0628666fe3ca1d4",
+     "density_sha256": "cbe35e1ccebf563061ed9368c92e6a51674be655047f8cd49c7f5b5e41afd34f",
+     "verification_attempts": null
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 8.043,
+     "peak_rss_kb_per_rank": [
+      739776,
+      747272,
+      754884,
+      755032,
+      755644,
+      756340,
+      756740,
+      761268
+     ],
+     "energy_quantity": "free_energy_ha",
+     "energy_ha": -148.20007240144935,
+     "energy_hex": "c0628666fe3ca1d4",
+     "density_sha256": "cbe35e1ccebf563061ed9368c92e6a51674be655047f8cd49c7f5b5e41afd34f",
+     "verification_attempts": null
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 1.0499,
+   "peak_rss_ratio_on_off": 1.7628
+  },
+  {
+   "system": "Hg",
+   "source": "fdab 05-mp-aaacfxxd",
+   "kmesh": "k 6x6x7, FD",
+   "input_sha256": "140b7b5cc9f0952c04c61adb688a89a3d4655d500e456a6e68fa7fa4daae53ae",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 43.24,
+     "peak_rss_kb_per_rank": [
+      1180560,
+      1195068,
+      1228404,
+      1236768,
+      1302020,
+      1324748,
+      1326396,
+      1328560
+     ],
+     "energy_quantity": "free_energy_ha",
+     "energy_ha": -666.4815914677962,
+     "energy_hex": "c084d3da4ca0a1bd",
+     "density_sha256": "11c69564198a6c7033aef2d69a47353c8abceea39d7f0daa2a54773c15137667",
+     "verification_attempts": null
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 44.601,
+     "peak_rss_kb_per_rank": [
+      2251788,
+      2253384,
+      2262112,
+      2282324,
+      2346020,
+      2363044,
+      2364092,
+      2379492
+     ],
+     "energy_quantity": "free_energy_ha",
+     "energy_ha": -666.4815914677962,
+     "energy_hex": "c084d3da4ca0a1bd",
+     "density_sha256": "11c69564198a6c7033aef2d69a47353c8abceea39d7f0daa2a54773c15137667",
+     "verification_attempts": null
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 1.0315,
+   "peak_rss_ratio_on_off": 1.791
+  },
+  {
+   "system": "si64",
+   "source": "precise-2026-11-26 si64",
+   "kmesh": "Gamma control",
+   "input_sha256": "af97b69b01486a28dc6bd62a2c4899f62dfd7130f16cee40872bed5cc58c1823",
+   "arms": {
+    "off": {
+     "rc": 0,
+     "wall_s": 6.138,
+     "peak_rss_kb_per_rank": [
+      256472,
+      258372,
+      261920,
+      261972,
+      262864,
+      263604,
+      264936,
+      265796
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -253.37816772114869,
+     "energy_hex": "c06fac19f3315791",
+     "density_sha256": "1c3fe5d2a510ff76b391afedc8586a9a37babe9cc0103f205dba6698b4cea840",
+     "verification_attempts": 2
+    },
+    "on": {
+     "rc": 0,
+     "wall_s": 6.144,
+     "peak_rss_kb_per_rank": [
+      256580,
+      258816,
+      259284,
+      259540,
+      261216,
+      261308,
+      261436,
+      263800
+     ],
+     "energy_quantity": "total_energy_ha",
+     "energy_ha": -253.37816772114869,
+     "energy_hex": "c06fac19f3315791",
+     "density_sha256": "1c3fe5d2a510ff76b391afedc8586a9a37babe9cc0103f205dba6698b4cea840",
+     "verification_attempts": 2
+    }
+   },
+   "bit_identical": true,
+   "wall_ratio_on_off": 1.001,
+   "peak_rss_ratio_on_off": 0.9925
+  }
+ ]
+}

@@ -215,6 +215,15 @@ pub fn encode(checkpoint: &Checkpoint) -> Result<Vec<u8>, Error> {
             "checkpoint v1 cannot preserve electrostatic embedding configuration",
         ));
     }
+    if checkpoint
+        .continuation
+        .as_ref()
+        .is_some_and(|c| c.options.mixed_basis.is_some())
+    {
+        return Err(invalid(
+            "checkpoint v1 cannot preserve mixed_basis configuration",
+        ));
+    }
     if checkpoint.continuation.as_ref().is_some_and(|c| {
         c.options.spectral_guard == dft_engine::SpectralGuard::Final
             || c.options.locking != dft_engine::Locking::Off
@@ -769,7 +778,7 @@ wire_struct!(ScfOptions, WScfOptions {
     seed: u64,
     divergence_factor: f64,
     divergence_patience: usize,
-} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, });
+} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, mixed_basis: None, density_cutoff_hartree: None, smooth_grid_override: None, });
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum WSolverChoice {
@@ -1092,6 +1101,11 @@ impl Wire for EnergyAudit {
         if self.nlcc.is_some() || self.xc_floor.is_some() {
             return Err(invalid("checkpoint v1 does not carry NLCC ledger"));
         }
+        if self.hubbard.is_some() {
+            return Err(invalid(
+                "checkpoint of a DFT+U ([hubbard]) run is unsupported in DFTU-1",
+            ));
+        }
         Ok(WEnergyAudit {
             solvation: self.solvation.encode(bytes)?,
             embedding: self.embedding.encode(bytes)?,
@@ -1113,6 +1127,8 @@ impl Wire for EnergyAudit {
         Ok(Self {
             nlcc: None,
             xc_floor: None,
+            hubbard: None,
+            paw: None,
             solvation: Wire::decode(w.solvation, bytes, cursor)?,
             embedding: Wire::decode(w.embedding, bytes, cursor)?,
             kinetic: f64::decode(w.kinetic, bytes, cursor)?,
@@ -1916,6 +1932,11 @@ fn context(
     use dft_engine::{OccupationPolicy, ScfProblem, SpeciesPotential};
     let config = Config::parse_at(&fs::read_to_string(input)?, input)?;
     config.validate()?;
+    if config.dual_density_grid() {
+        return Err(invalid(
+            "checkpoint.basis: checkpoints cannot encode a dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a; use a run without checkpoint/restart",
+        ));
+    }
     if config.symmetry.mode == crate::config::SymmetryMode::Auto {
         return Err(invalid(
             "checkpoint.symmetry: v1 cannot encode symmetry operations or density_group; use Classic run without checkpoint/restart",
@@ -1929,6 +1950,11 @@ fn context(
     if config.embedding.is_some() {
         return Err(invalid(
             "checkpoint.embedding: v1 cannot preserve or resume electrostatic embedding configuration; use Classic run or v2 checkpoint",
+        ));
+    }
+    if config.mixed_basis.is_some() {
+        return Err(invalid(
+            "checkpoint.mixed_basis: checkpoint save/resume is not supported with [mixed_basis] in Phase 1 (ADR 0065)",
         ));
     }
     let cell = config.cell()?;
@@ -2666,6 +2692,11 @@ impl ReferenceContext {
         config.validate()?;
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
+        if config.mixed_basis.is_some() {
+            return Err(invalid(
+                "checkpoint.mixed_basis: checkpoint save/resume is not supported with [mixed_basis] in Phase 1 (ADR 0065)",
+            ));
+        }
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {

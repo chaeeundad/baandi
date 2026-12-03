@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-spin-fixed",
+  "category": "mixed-basis",
+  "label": "PW+AO fixed-sector and fixed-total-moment collinear spin",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+}

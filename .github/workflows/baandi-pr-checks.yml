@@ -1,0 +1,121 @@
+name: BAANDI PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baandi-pr-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PR_BASE: ${{ github.event.pull_request.base.sha }}
+  PR_HEAD: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  fast:
+    name: Rust and Python regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run repository Rust checks
+        env:
+          BAANDI_TEST_TMP: ${{ runner.temp }}/baandi-tests
+          CHECK_SCCACHE: "0"
+          CHECK_NICE: "0"
+          CHECK_TEST_JOBS: "2"
+        run: |
+          rustup show
+          printf 'base=%s head=%s tested=%s\n' "$PR_BASE" "$PR_HEAD" "$(git rev-parse HEAD)"
+          if [[ -z "$PR_BASE" ]]; then
+            bash scripts/check.sh full
+          else
+            git cat-file -e "$PR_BASE^{commit}"
+            ci_inputs=(.github/workflows/baandi-pr-checks.yml scripts/check.sh scripts/changed_crates.py scripts/run_test_binaries.py)
+            if git diff --quiet "$PR_BASE" HEAD -- "${ci_inputs[@]}"; then
+              # A selector error must not look like a docs-only format check.
+              CHECK_BASE="$PR_BASE" python3 -I scripts/changed_crates.py --explain
+              CHECK_BASE="$PR_BASE" bash scripts/check.sh fast
+            else
+              rc=$?
+              if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi
+              bash scripts/check.sh full
+            fi
+          fi
+      - name: Run Python QM/MM regressions
+        run: python3 -I -m unittest discover -s python/baandi/tests -p test_qmmm_oracles.py -v
+      - name: Verify README translations and source evidence
+        run: |
+          python3 -I scripts/check_readme_translations.py
+          python3 -I scripts/tests/test_readme_translations.py
+          python3 -I scripts/tests/test_readme_figures.py ReadmeEvidence
+      - name: Verify freshness when publishing a README snapshot
+        run: |
+          # Feature PRs may change evidence without editing the published snapshot.
+          snapshot_paths=(':(top,glob)README*.md'
+            docs/img/cutoff-scan.svg docs/img/kpoint-comparison.svg
+            docs/img/relaxation-forces.svg docs/img/mpqe-wall-ratio.svg
+            docs/img/rpa-q0-convergence.svg docs/img/qmmm-validation.svg
+            docs/img/performance.svg docs/img/thread-scaling.svg)
+          if [[ -n "$PR_BASE" ]]; then
+            git cat-file -e "$PR_BASE^{commit}"
+            if git diff --quiet "$PR_BASE" HEAD -- "${snapshot_paths[@]}"; then
+              echo "README snapshot not changed; source evidence was checked separately." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              rc=$?
+              if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi
+            fi
+          fi
+          python3 -I scripts/tests/test_readme_figures.py ReadmeIsCurrent
+          python3 -I scripts/make_readme_figures.py
+          git diff --exit-code -- "${snapshot_paths[@]}"
+
+  lean:
+    name: Lean proof and axiom audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine whether the Lean inputs changed
+        id: scope
+        run: |
+          needed=true
+          if [[ -n "$PR_BASE" ]]; then
+            if git diff --quiet "$PR_BASE" HEAD -- formal/ scripts/check_lean.sh .github/workflows/baandi-pr-checks.yml; then
+              needed=false
+            else
+              rc=$?
+              if [[ "$rc" -ne 1 ]]; then exit "$rc"; fi
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [[ "$needed" = false ]]; then
+            echo "Lean inputs unchanged; no Lean audit was run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install Elan
+        if: steps.scope.outputs.needed == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+      - name: Prepare pinned Lean and Mathlib
+        if: steps.scope.outputs.needed == 'true'
+        working-directory: formal/BaandiMath
+        run: |
+          lean --version
+          MATHLIB_NO_CACHE_ON_UPDATE=1 lake update
+          lake exe cache get
+      - name: Build and audit proofs
+        if: steps.scope.outputs.needed == 'true'
+        run: bash scripts/check_lean.sh

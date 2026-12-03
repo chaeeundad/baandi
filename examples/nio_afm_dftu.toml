@@ -1,0 +1,55 @@
+# DFT+U (Dudarev) AFM-II NiO input sketch (DFTU-1, ADR 0066). No UPF files are
+# shipped: point the [pseudopotentials] entries at NC scalar-relativistic
+# datasets that carry PP_PSWFC atomic orbitals (Ni 3D and O 2S/2P channels).
+# Two Ni labels carry the two AFM sublattices.
+[system]
+name = "NiO AFM-II DFT+U sketch"
+lattice_unit = "angstrom"
+lattice_vectors = [[2.085, 2.085, 4.170], [2.085, 4.170, 2.085], [4.170, 2.085, 2.085]]
+
+[[system.atoms]]
+species = "Ni1"
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = "Ni2"
+fractional = [0.5, 0.5, 0.5]
+[[system.atoms]]
+species = "O"
+fractional = [0.25, 0.25, 0.25]
+[[system.atoms]]
+species = "O"
+fractional = [0.75, 0.75, 0.75]
+
+[pseudopotentials]
+Ni1 = { path = "Ni.upf", element = "Ni" }
+Ni2 = { path = "Ni.upf", element = "Ni" }
+O = { path = "O.upf", element = "O" }
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+total_moment = 0.0
+starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.01
+
+[hubbard]
+projector = "ortho-atomic"
+
+[[hubbard.site]]
+species = "Ni1"
+shell = "3D"
+u_ev = 6.0
+
+[[hubbard.site]]
+species = "Ni2"
+shell = "3D"
+u_ev = 6.0

@@ -1,0 +1,7 @@
+{
+  "id": "dft-nc-scf",
+  "category": "dft",
+  "label": "Norm-conserving plane-wave SCF; LDA/PBE",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/README.md"
+}

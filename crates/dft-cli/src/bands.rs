@@ -132,6 +132,12 @@ impl Context {
                 "embedding: bands/DOS/subspace/cRPA post-processing is not supported with [embedding] (ADR 0064)",
             ));
         }
+        if config.mixed_basis.is_some() {
+            return Err(err(
+                1,
+                "mixed_basis: bands/DOS/NSCF/subspace/cRPA post-processing is not supported with [mixed_basis] (ADR 0065)",
+            ));
+        }
         let smearing_ha = config.finite_temperature().map_err(|e| err(1, e))?;
         if smearing_ha.is_some() && !allow_finite {
             return Err(err(

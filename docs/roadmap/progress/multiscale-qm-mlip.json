@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-qm-mlip",
+  "category": "multiscale",
+  "label": "Subtractive QM/MLIP coupling seam, not a native MLIP-MD driver",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/39"
+}

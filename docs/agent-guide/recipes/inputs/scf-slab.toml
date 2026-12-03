@@ -1,0 +1,30 @@
+# Surface slab: vacuum along c, one k point along the normal, smearing for a metal surface.
+[structure]
+name = "Al(001) 4-layer slab"
+lattice_unit = "angstrom"
+lattice = [[2.857, 0.0, 0.0], [0.0, 2.857, 0.0], [0.0, 0.0, 21.06]]
+coordinates = "cartesian"
+atoms = """
+Al 0.0000 0.0000 0.00
+Al 1.4285 1.4285 2.02
+Al 0.0000 0.0000 4.04
+Al 1.4285 1.4285 6.06
+"""
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[basis]
+cutoff = "20 Ha"
+kgrid = [12, 12, 1]    # in-plane spacing <= 0.20 Bohr^-1; 1 along the vacuum direction
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[preflight]
+slab_axis = 2                    # zero-based lattice axis normal to the surface
+minimum_vacuum_bohr = 18.9       # 10 Angstrom

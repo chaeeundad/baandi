@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>BAANDI Extensible-DFT Development &amp; Verification Report</title>
+<style>
+  :root {
+    --bg: #f4f9f8;
+    --panel: #ffffff;
+    --card-alt: #f3f5f8;
+    --fg: #102c38;
+    --muted: #586272;
+    --line: #d1e2e0;
+    --line-strong: #c3cbd8;
+    --grid: #e7ebf2;
+    --ok: #137a47;
+    --ok-bg: #eaf7f0;
+    --warn: #a65d00;
+    --warn-bg: #fef4e6;
+    --bad: #c02a2a;
+    --c-b1: #1d6fa5;
+    --c-b1-bg: #edf5fb;
+    --c-b2: #6d4bc3;
+    --c-b2-bg: #f3effb;
+    --c-c: #0d8578;
+    --c-c-bg: #eaf7f5;
+    --c-a: #c2571a;
+    --c-a-bg: #fdf2eb;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", Helvetica, Arial, sans-serif;
+  }
+  [data-theme="dark"] {
+    --bg: #0f131a;
+    --panel: #161b24;
+    --card-alt: #1b222e;
+    --fg: #e8edf5;
+    --muted: #9aa5b6;
+    --line: #283244;
+    --line-strong: #3c4a62;
+    --grid: #242d3d;
+    --ok: #3cd086;
+    --ok-bg: #112a1e;
+    --warn: #f0ad4e;
+    --warn-bg: #2c2111;
+    --bad: #f26c6c;
+    --c-b1: #57a9e2;
+    --c-b1-bg: #122433;
+    --c-b2: #a58cf0;
+    --c-b2-bg: #1f1933;
+    --c-c: #3ec9b8;
+    --c-c-bg: #102826;
+    --c-a: #f08e54;
+    --c-a-bg: #2d1c12;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 24px clamp(16px, 3vw, 32px) 64px; }
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1160px; margin: 0 auto;
+    padding: 10px clamp(16px, 3vw, 32px);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { font-weight: 700; font-size: 0.95rem; letter-spacing: -0.01em; }
+  .brand span { color: var(--muted); font-weight: 500; margin-left: 6px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  nav a, .btn {
+    font-size: 0.82rem; font-weight: 600; color: var(--muted);
+    text-decoration: none; padding: 5px 10px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; cursor: pointer;
+    font-family: inherit;
+  }
+  nav a:hover, .btn:hover { color: var(--fg); background: var(--panel); border-color: var(--line); }
+  .btn-active { color: var(--fg); background: var(--panel); border-color: var(--line-strong); }
+
+  header.hero { padding: 24px 0 18px; }
+  header.hero h1 { margin: 0; font: 500 clamp(1.65rem, 3.3vw, 3rem)/1.1 Georgia,serif; letter-spacing: -0.02em; line-height: 1.2; }
+  .subtitle { margin: 8px 0 14px; color: var(--muted); font-size: 0.98rem; max-width: 82ch; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+  }
+  .chip strong { color: var(--fg); }
+  .chip-ok { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 40%, transparent); color: var(--ok); font-weight: 600; }
+
+  .tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin: 18px 0 24px; }
+  .tile {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .tile .k { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .tile .v { font-size: 1.65rem; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .tile .s { font-size: 0.8rem; color: var(--muted); }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px 22px; margin-bottom: 20px;
+  }
+  .card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .card h2 { margin: 0; font-size: 1.25rem; letter-spacing: -0.015em; }
+  .card h3 { margin: 18px 0 8px; font-size: 0.98rem; color: var(--fg); }
+  .badge {
+    display: inline-block; font-size: 0.75rem; font-weight: 700; padding: 3px 9px;
+    border-radius: 6px; letter-spacing: 0.02em;
+  }
+  .b-b1 { background: var(--c-b1-bg); color: var(--c-b1); }
+  .b-b2 { background: var(--c-b2-bg); color: var(--c-b2); }
+  .b-c { background: var(--c-c-bg); color: var(--c-c); }
+  .b-a { background: var(--c-a-bg); color: var(--c-a); }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-warn { background: var(--warn-bg); color: var(--warn); }
+
+  .chart-svg { width: 100%; height: auto; display: block; margin: 12px 0 14px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  th {
+    text-align: left; font-weight: 600; color: var(--muted);
+    padding: 8px 10px; border-bottom: 2px solid var(--line); white-space: nowrap;
+  }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  code {
+    font-family: var(--mono); font-size: 0.82em;
+    background: var(--card-alt); padding: 1px 5px; border-radius: 4px;
+  }
+  .pass { color: var(--ok); font-weight: 700; white-space: nowrap; }
+  .callout {
+    background: var(--card-alt); border-left: 3.5px solid var(--warn);
+    padding: 11px 14px; border-radius: 0 8px 8px 0; font-size: 0.87rem; margin-top: 12px;
+  }
+  .callout strong { color: var(--fg); }
+  .two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; align-items: center; }
+  .filter-bar span { font-size: 0.82rem; color: var(--muted); font-weight: 600; margin-right: 4px; }
+  .hidden { display: none !important; }
+  a.ext { color: var(--c-b1); text-decoration: none; }
+  a.ext:hover { text-decoration: underline; }
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+  @media print {
+    .topbar, .filter-bar { display: none !important; }
+    .card { break-inside: avoid; }
+  }
+</style>
+<link rel="stylesheet" href="notebook-report.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">BAANDI <span>Extensible-DFT Report</span></div>
+    <nav aria-label="Sections">
+      <a href="./">← Verification notebook</a><a href="#overview">Overview</a>
+      <a href="#track-b1">Track B1</a>
+      <a href="#track-b2">Track B2</a>
+      <a href="#track-c">Track C</a>
+      <a href="#track-a">Track A</a>
+      <a href="#formal">Lean 4 &amp; Boundaries</a>
+      <button type="button" class="btn" id="theme-toggle" aria-label="Toggle theme">Dark / Light</button>
+    </nav>
+  </div>
+</div>
+
+<div class="wrap">
+  <header class="hero" id="overview">
+    <h1>BAANDI Extensible-DFT: Development &amp; Verification Report</h1>
+    <p class="subtitle">
+      Consolidated engineering, physics verification (L1&ndash;L5), and Lean 4 formal-audit ledger for the
+      <strong>Track B1 &rarr; Track B2 &rarr; Track C &rarr; Track A</strong> program &mdash; all four tracks
+      implemented with strict opt-in isolation, zero pure-PW hot-path edits, and merged into <code>main</code>.
+    </p>
+    <div class="meta-row">
+      <span class="chip chip-ok">All 4 Tracks Merged to main</span>
+      <span class="chip"><strong>Date:</strong> 2026-11-30</span>
+      <span class="chip"><strong>ADRs:</strong> 0061, 0062, 0064, 0065</span>
+      <span class="chip"><strong>Lean 4:</strong> v4.36.0 &middot; 96 audited axioms &middot; 0 sorry</span>
+      <span class="chip"><strong>Workspace Gate:</strong> 156 binaries &middot; 1,245 passed &middot; 0 failed</span>
+    </div>
+  </header>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Program overview · scope varies by track</p>
+<h2 class="nb-question" id="study-question">Which parts of extensible DFT have evidence, and what does each check actually establish?</h2>
+<p class="nb-result">The report brings together implicit solvation, grand-canonical DFT, QM/MM embedding, and PW+AO mixed-basis checks. Treat each track as its own experiment.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>The cases and operating conditions differ by track. Refer to the individual panels for PBE, system, grid, cutoff, and runner details.</dd></div>
+<div><dt>Method</dt><dd>Compare the numerical tests and named reference runs with separate Lean statements about idealized mathematics. Use the track filter to inspect one component.</dd></div>
+<div><dt>Limits</dt><dd>An exact-real Lean proof does not certify floating-point behavior. A component result does not certify all combined features.</dd></div></dl></details>
+<div class="nb-links"><a href="#track-b1">Solvation</a><a href="#track-b2">Grand-canonical DFT</a><a href="#track-c">QM/MM</a><a href="#track-a">Mixed basis</a><a href="#formal">Lean evidence</a></div>
+</section>
+
+  <section class="tiles" aria-label="Key Metrics">
+    <div class="tile">
+      <div class="k">Program Completion</div>
+      <div class="v">4 / 4 Tracks</div>
+      <div class="s">B1, B2, C, A merged (PRs #39, #45, #46, #60, #64)</div>
+    </div>
+    <div class="tile">
+      <div class="k">Off-Path Pure-PW Delta</div>
+      <div class="v">0.00e+00</div>
+      <div class="s">Bit-identical E &amp; F; 0.981&times;&ndash;1.000&times; wall ratio</div>
+    </div>
+    <div class="tile">
+      <div class="k">Real-UPF Force FD Accuracy</div>
+      <div class="v">5.7e-9 &ndash; 7.0e-7</div>
+      <div class="s">Ha/Bohr across all 4 tracks (15&times;&ndash;180&times; inside gates)</div>
+    </div>
+    <div class="tile">
+      <div class="k">Formal + Full Workspace Gate</div>
+      <div class="v">1,245 PASS</div>
+      <div class="s">0 failed &middot; mpi+mkl &middot; Lean 96 axioms &middot; 0 custom</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Program Architecture &amp; Delivery Map</h2>
+      <span class="badge b-ok">Zero Frozen-File Edits</span>
+    </div>
+    <svg viewBox="0 0 920 310" role="img" aria-label="BAANDI Extensible-DFT Layered Architecture" class="chart-svg">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="904" height="294" rx="14" fill="var(--card-alt)" stroke="var(--line)"/>
+  <text x="28" y="34" font-size="13" font-weight="600" fill="var(--fg)">Extensible-DFT Layered Architecture (Zero Edits to Pure-PW Hot Paths or Frozen Files)</text>
+
+  <!-- Track cards row -->
+  <g transform="translate(26, 52)">
+    <rect width="204" height="106" rx="10" fill="var(--c-b1-bg)" stroke="var(--c-b1)" stroke-width="1.5"/>
+    <text x="12" y="22" font-size="11" font-weight="700" fill="var(--c-b1)">TRACK B1 · ADR 0061</text>
+    <text x="12" y="40" font-size="13" font-weight="600" fill="var(--fg)">Implicit Solvation</text>
+    <text x="12" y="58" font-size="11" fill="var(--muted)">GP / LPB DirectPcg &amp; Fisicaro</text>
+    <text x="12" y="73" font-size="11" fill="var(--muted)">Typed phi / U_el boundary</text>
+    <text x="12" y="92" font-size="10.5" font-weight="600" fill="var(--ok)">MERGED · ec1d5b82 · 47 Lean</text>
+  </g>
+
+  <g transform="translate(246, 52)">
+    <rect width="204" height="106" rx="10" fill="var(--c-b2-bg)" stroke="var(--c-b2)" stroke-width="1.5"/>
+    <text x="12" y="22" font-size="11" font-weight="700" fill="var(--c-b2)">TRACK B2 · ADR 0062</text>
+    <text x="12" y="40" font-size="13" font-weight="600" fill="var(--fg)">Grand Canonical DFT</text>
+    <text x="12" y="58" font-size="11" fill="var(--muted)">Fixed-mu inner-SCF Omega(mu)</text>
+    <text x="12" y="73" font-size="11" fill="var(--muted)">Triple G=0 release &amp; spin-GC</text>
+    <text x="12" y="92" font-size="10.5" font-weight="600" fill="var(--ok)">MERGED · c48696dc · 12 Lean</text>
+  </g>
+
+  <g transform="translate(466, 52)">
+    <rect width="204" height="106" rx="10" fill="var(--c-c-bg)" stroke="var(--c-c)" stroke-width="1.5"/>
+    <text x="12" y="22" font-size="11" font-weight="700" fill="var(--c-c)">TRACK C · ADR 0064</text>
+    <text x="12" y="40" font-size="13" font-weight="600" fill="var(--fg)">QM/MM &amp; DFT-CES(2)</text>
+    <text x="12" y="58" font-size="11" fill="var(--muted)">Ewald MM + 3D Cube + Pauli</text>
+    <text x="12" y="73" font-size="11" fill="var(--muted)">ASE SubtractiveQMMM link-atom</text>
+    <text x="12" y="92" font-size="10" font-weight="600" fill="var(--ok)">MERGED · PR #39/#45/#46/#64</text>
+  </g>
+
+  <g transform="translate(686, 52)">
+    <rect width="208" height="106" rx="10" fill="var(--c-a-bg)" stroke="var(--c-a)" stroke-width="1.5"/>
+    <text x="12" y="22" font-size="11" font-weight="700" fill="var(--c-a)">TRACK A · ADR 0065</text>
+    <text x="12" y="40" font-size="13" font-weight="600" fill="var(--fg)">PW + AO Mixed-Basis</text>
+    <text x="12" y="58" font-size="11" fill="var(--muted)">Isometric Q^H Q = I (kappa=1)</text>
+    <text x="12" y="73" font-size="11" fill="var(--muted)">Exact Pulay &amp; Daleckii-Krein</text>
+    <text x="12" y="92" font-size="10" font-weight="600" fill="var(--ok)">MERGED · PR #60 (c8861bb1)</text>
+  </g>
+
+  <!-- Dependency arrows between tracks -->
+  <line x1="230" y1="105" x2="244" y2="105" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="450" y1="105" x2="464" y2="105" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="128" y1="158" x2="128" y2="184" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="348" y1="158" x2="348" y2="184" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="568" y1="158" x2="568" y2="184" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arr)"/>
+  <line x1="790" y1="158" x2="790" y2="184" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- Opt-in seam bar -->
+  <rect x="26" y="186" width="868" height="36" rx="8" fill="var(--panel)" stroke="var(--line-strong)" stroke-dasharray="5 3"/>
+  <text x="460" y="209" text-anchor="middle" font-size="12" font-weight="600" fill="var(--fg)">Strict Opt-In Dispatch Seams: ScfOptions::Option&lt;Box&lt;...&gt;&gt; · Fail-Closed Preflight · Additive results.json &amp; derivative_ledger</text>
+
+  <!-- Untouched Core & Formal Verification bar -->
+  <rect x="26" y="236" width="560" height="50" rx="8" fill="var(--panel)" stroke="var(--line)"/>
+  <text x="40" y="257" font-size="12" font-weight="700" fill="var(--fg)">Untouched BAANDI Pure-PW Hot Paths (Bit-Identical Off-Path: |dE|=0, |dF|=0)</text>
+  <text x="40" y="274" font-size="10.5" fill="var(--muted)">Distributed*Hamiltonian::apply_block · ref_davidson* · kept_hx · hartree · ewald · oracle/</text>
+
+  <rect x="600" y="236" width="294" height="50" rx="8" fill="var(--ok-bg)" stroke="var(--ok)"/>
+  <text x="614" y="257" font-size="12" font-weight="700" fill="var(--ok)">Lean 4 + Mathlib (formal/BaandiMath)</text>
+  <text x="614" y="274" font-size="11" fill="var(--fg)">v4.36.0 · 96 audited axioms · 0 sorry · 0 custom</text>
+</svg>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Track</th><th>Capability</th><th>ADR</th><th>Merge / PRs</th><th>Primary Scope</th><th>Lean 4 Module</th><th>Real-UPF Headline Check (PBE)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge b-b1">B1</span></td>
+            <td>Typed Electrostatics &amp; Implicit Solvation</td>
+            <td><code>0061</code></td>
+            <td><code>ec1d5b82</code></td>
+            <td><code>dft-units</code>, <code>dft-physics::solvation</code>, <code>refscf</code>, <code>dft-cli</code></td>
+            <td><code>Solvation.lean</code> (47)</td>
+            <td>H<sub>2</sub>O &Delta;E<sub>solv</sub> = &minus;7.065 kcal/mol; FD force <code>2.79e-8</code> Ha/Bohr</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-b2">B2</span></td>
+            <td>Grand Canonical DFT (Fixed &mu;<sub>e</sub>)</td>
+            <td><code>0062</code></td>
+            <td><code>c48696dc</code></td>
+            <td><code>occupations</code>, <code>refscf/electronic*</code>, <code>broyden</code>, <code>metric</code></td>
+            <td><code>GrandCanonical.lean</code> (12)</td>
+            <td>O<sub>2</sub> ORR Maxwell <code>1.38e-9 e</code>; fixed-&mu; FD <code>3.19e-7</code> Ha/Bohr</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-c">C</span></td>
+            <td>QM/MM, DFT-CES(2) &amp; Subtractive QM/MLIP</td>
+            <td><code>0064</code></td>
+            <td>PR <code>#39</code>, <code>#45</code>, <code>#46</code>, <code>#64</code></td>
+            <td><code>dft-physics::embedding</code>, <code>cube</code>, <code>python/baandi/qmmm.py</code></td>
+            <td><code>Embedding.lean</code> (21)</td>
+            <td>QM/MM &amp; CES FD <code>5.72e-9</code>&ndash;<code>7.04e-7</code> Ha/Bohr; MPI <code>&le;6.64e-13</code> Ha</td>
+          </tr>
+          <tr>
+            <td><span class="badge b-a">A</span></td>
+            <td>Joint Variational PW + AO Mixed-Basis &amp; Pulay Forces</td>
+            <td><code>0065</code></td>
+            <td>PR <code>#60</code> (<code>c8861bb1</code>)</td>
+            <td><code>dft-physics::mixed_basis</code>, <code>dft-engine::mixed_basis</code>, <code>dft-cli</code></td>
+            <td><code>MixedBasis.lean</code> (16)</td>
+            <td>MgO 40/80 Ry 99.96%&ndash;99.997% recovery; Pulay FD <code>1.36e-7</code>&ndash;<code>2.48e-7</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="filter-bar" role="group" aria-label="Filter tracks">
+    <span>View:</span>
+    <button type="button" class="btn btn-active" data-filter="all">All Tracks</button>
+    <button type="button" class="btn" data-filter="b1">Track B1 (Solvation)</button>
+    <button type="button" class="btn" data-filter="b2">Track B2 (GC-DFT)</button>
+    <button type="button" class="btn" data-filter="c">Track C (QM/MM &amp; CES)</button>
+    <button type="button" class="btn" data-filter="a">Track A (Mixed-Basis)</button>
+  </div>
+
+  <!-- TRACK B1 -->
+  <section class="card track-section" id="track-b1" data-track="b1">
+    <div class="card-head">
+      <h2>1. Track B1 &mdash; Typed Electrostatics &amp; Density-Dependent Implicit Solvation</h2>
+      <span class="badge b-b1">ADR 0061 Accepted &middot; Merged ec1d5b82</span>
+    </div>
+    <p>
+      Introduces compile-time electrostatic sign types (<code>ElectrostaticPotentialHaPerE</code> vs
+      <code>ElectronPotentialEnergyHa</code>) and variationally exact, MPI-native Generalized Poisson / Linearized
+      Poisson&ndash;Boltzmann (GP/LPB) implicit solvation using BAANDI&rsquo;s skew-adjoint Nyquist-zeroed spectral
+      derivative, polarization-potential split &Delta;&phi;<sub>pol</sub> = &phi;<sub>solv</sub> &minus; &phi;<sub>vac</sub>,
+      and exact G=0 background correction. Keeps <code>hartree.rs</code>, <code>ewald.rs</code>, and pure-PW hot paths untouched.
+    </p>
+    <svg viewBox="0 0 920 262" role="img" aria-label="Track B1 H2O Solvation Convergence and Scaling" class="chart-svg">
+  <rect x="6" y="6" width="908" height="250" rx="12" fill="var(--card-alt)" stroke="var(--line)"/>
+  <text x="26" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">A. H2O Hydration Energy vs Box Size (PBE 80 Ry, kappa=0.15)</text>
+  <line x1="66" y1="48" x2="66" y2="218" stroke="var(--line-strong)"/>
+  <line x1="66" y1="218" x2="406" y2="218" stroke="var(--line-strong)"/>
+  <line x1="66" y1="58.6" x2="406" y2="58.6" stroke="var(--grid)" stroke-width="1"/><text x="58" y="62.6" text-anchor="end" font-size="10.5" fill="var(--muted)">-7.05</text><line x1="66" y1="111.7" x2="406" y2="111.7" stroke="var(--grid)" stroke-width="1"/><text x="58" y="115.7" text-anchor="end" font-size="10.5" fill="var(--muted)">-7.10</text><line x1="66" y1="164.9" x2="406" y2="164.9" stroke="var(--grid)" stroke-width="1"/><text x="58" y="168.9" text-anchor="end" font-size="10.5" fill="var(--muted)">-7.15</text><line x1="66" y1="218.0" x2="406" y2="218.0" stroke="var(--grid)" stroke-width="1"/><text x="58" y="222.0" text-anchor="end" font-size="10.5" fill="var(--muted)">-7.20</text>
+  <polyline points="105.2,83.1 236.0,141.0 366.8,177.6" fill="none" stroke="var(--c-b1)" stroke-width="2.5"/>
+  <circle cx="105.2" cy="83.1" r="5.5" fill="var(--c-b1)" stroke="var(--panel)" stroke-width="2"/><text x="105.2" y="72.1" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--fg)">-7.073</text><text x="105.2" y="235" text-anchor="middle" font-size="10.5" fill="var(--muted)">L=14 Bohr</text><circle cx="236.0" cy="141.0" r="5.5" fill="var(--c-b1)" stroke="var(--panel)" stroke-width="2"/><text x="236.0" y="130.0" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--fg)">-7.128</text><text x="236.0" y="235" text-anchor="middle" font-size="10.5" fill="var(--muted)">L=16 Bohr</text><circle cx="366.8" cy="177.6" r="5.5" fill="var(--c-b1)" stroke="var(--panel)" stroke-width="2"/><text x="366.8" y="166.6" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--fg)">-7.162</text><text x="366.8" y="235" text-anchor="middle" font-size="10.5" fill="var(--muted)">L=18 Bohr</text>
+  <text x="20" y="133.0" transform="rotate(-90 20 133.0)" text-anchor="middle" font-size="10.5" fill="var(--muted)">dE_solv (kcal/mol)</text>
+
+  <text x="454" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">B. H2O SCF Wall Time: Warm-Start &amp; MPI Scaling (80^3, kappa=0)</text>
+  <line x1="516" y1="48" x2="516" y2="218" stroke="var(--line-strong)"/>
+  <text x="508" y="72" text-anchor="end" font-size="11" fill="var(--fg)">Cold P=1</text><rect x="516" y="58" width="260.9" height="20" rx="4" fill="var(--muted)" opacity="0.88"/><text x="783.9" y="72" font-size="11" font-weight="600" fill="var(--fg)">139.46 s</text><text x="508" y="104" text-anchor="end" font-size="11" fill="var(--fg)">Warm P=1</text><rect x="516" y="90" width="154.5" height="20" rx="4" fill="var(--c-b1)" opacity="0.88"/><text x="677.5" y="104" font-size="11" font-weight="600" fill="var(--fg)">82.60 s</text><text x="508" y="136" text-anchor="end" font-size="11" fill="var(--fg)">Cold P=4</text><rect x="516" y="122" width="81.1" height="20" rx="4" fill="var(--muted)" opacity="0.88"/><text x="604.1" y="136" font-size="11" font-weight="600" fill="var(--fg)">43.34 s</text><text x="508" y="168" text-anchor="end" font-size="11" fill="var(--fg)">Warm P=4</text><rect x="516" y="154" width="48.3" height="20" rx="4" fill="var(--ok)" opacity="0.88"/><text x="571.3" y="168" font-size="11" font-weight="600" fill="var(--fg)">25.83 s</text><text x="508" y="200" text-anchor="end" font-size="11" fill="var(--fg)">Vac P=4</text><rect x="516" y="186" width="10.8" height="20" rx="4" fill="var(--c-a)" opacity="0.88"/><text x="533.8" y="200" font-size="11" font-weight="600" fill="var(--fg)">5.77 s</text>
+  <text x="690" y="239" text-anchor="middle" font-size="10.5" fill="var(--muted)">Warm-start: 1.69x faster · MPI P=1-&gt;4: 3.20x speedup (80% efficiency)</text>
+</svg>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Verification Suite</th><th>Scope &amp; System</th><th>Measured Result</th><th>Acceptance Gate</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Suite A (Off-Path)</td>
+            <td><code>Si8</code> PBE 2&times;2&times;2 (forces+stress) &amp; vac H<sub>2</sub>O 80 Ry, P &isin; {1,4}</td>
+            <td><code>|dE|=0</code>, <code>max|dF|=0</code>, wall ratio <code>0.9935&times;&ndash;1.0004&times;</code>, 8/8 ledger</td>
+            <td><code>&le; 1.01&times;</code>, bit-identical</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B1 (Hydration)</td>
+            <td>H<sub>2</sub>O PseudoDojo PBE 80 Ry, L=14&ndash;18 Bohr, VASPsol &epsilon;<sub>b</sub>=78.4</td>
+            <td>&Delta;E<sub>solv</sub> = <code>&minus;7.065</code> (&kappa;=0), <code>&minus;7.073 &rarr; &minus;7.162 kcal/mol</code> (&kappa;=0.15)</td>
+            <td>Matches VASPsol literature</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B3 (Force FD)</td>
+            <td>Full-SCF H<sub>2</sub>O (80 Ry, &kappa;=0.15, h=5&times;10<sup>&minus;4</sup> Bohr, P=4)</td>
+            <td><code>|F_ana &minus; F_fd| = 2.788e-8 Ha/Bohr</code> (on <code>+1.471e-2</code> solv term)</td>
+            <td><code>&lt; 5.0e-6 Ha/Bohr</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B1b (Fisicaro 120 Ry)</td>
+            <td>H<sub>2</sub>O 100<sup>3</sup> (dx=0.140 Bohr, P=4, &kappa;=0.15)</td>
+            <td><code>2.17&times;</code> full-SCF speedup (<code>2.87&times;</code> solv-only), <code>|dE|=1.76e-5 Ha</code></td>
+            <td>Opt-in fast solver</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>L2/L3/CLI Suites</td>
+            <td><code>dft-units</code> (10), <code>solvation_gate2</code> (9), <code>solvation_scf</code> (10), CLI (2)</td>
+            <td>31 / 31 passed; fail-closed stress &amp; symmetry invariance verified</td>
+            <td>Zero tolerance relaxation</td>
+            <td class="pass">PASS</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>Transparent Engineering Findings &amp; Negative Results:</strong>
+      (1) Raising <code>cavity_grad_reg</code> from <code>1e-14</code> to <code>1e-4 Bohr<sup>&minus;1</sup></code> eliminated FP64 FFT noise amplification in V<sub>cav</sub> by &gt;10<sup>8</sup>&times;.
+      (2) Syncing <code>solv.current_tolerance</code> before <code>energy_correction</code> restored 100% cache hits (4.6&times; faster <code>potential_s</code>).
+      (3) At 80 Ry (dx=0.175 Bohr), <code>FisicaroPcg</code> suffered discrete product-rule aliasing on sharp &epsilon;<sub>b</sub>=78.4 cavities and stalled Broyden near <code>1e-6</code>; therefore strictly SPD <code>DirectPcg</code> remains default and <code>FisicaroPcg</code> is opt-in with a preflight grid-spacing warning. Suite C Flexible-PCG variants were also rejected.
+    </div>
+  </section>
+
+  <!-- TRACK B2 -->
+  <section class="card track-section" id="track-b2" data-track="b2">
+    <div class="card-head">
+      <h2>2. Track B2 &mdash; Grand Canonical DFT at Controlled Chemical Potential (&mu;<sub>e</sub>)</h2>
+      <span class="badge b-b2">ADR 0062 Accepted &middot; Merged c48696dc</span>
+    </div>
+    <p>
+      Implements direct inner-SCF fixed-&mu;<sub>e</sub> minimization of the grand potential
+      &Omega; = E<sub>tot</sub> &minus; TS &minus; &mu;<sub>e</sub>N<sub>e</sub> inside <code>refscf/electronic.rs</code>
+      with variable electron count N<sub>e</sub> &ne; Q<sub>ion</sub>, triple G=0 release/stabilization
+      (unpinned n(0), electrolyte-screened <code>Metric</code> weight, uniform real-space-local <code>Broyden</code> screening + MPI trust-region cap),
+      neutral-canonical cavity pre-conditioning, dynamic band growth, collinear free-moment <code>SpinGrandCanonical</code>,
+      and fail-closed &kappa; &gt; 0 electrolyte enforcement.
+    </p>
+    <svg viewBox="0 0 920 264" role="img" aria-label="Track B2 O2 ORR Potential Sweep and Grand Potential" class="chart-svg">
+  <rect x="6" y="6" width="908" height="252" rx="12" fill="var(--card-alt)" stroke="var(--line)"/>
+  <text x="26" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">A. O2 in LPB Water: Net Charge Q_net vs U_SHE (PBE 80 Ry)</text>
+  <line x1="68" y1="48" x2="68" y2="220" stroke="var(--line-strong)"/>
+  <line x1="68" y1="220" x2="416" y2="220" stroke="var(--line-strong)"/>
+  <line x1="68" y1="210.8" x2="416" y2="210.8" stroke="var(--grid)"/><text x="61" y="214.3" text-anchor="end" font-size="10" fill="var(--muted)">-0.25</text><line x1="68" y1="172.4" x2="416" y2="172.4" stroke="var(--grid)"/><text x="61" y="175.9" text-anchor="end" font-size="10" fill="var(--muted)">-0.12</text><line x1="68" y1="134.0" x2="416" y2="134.0" stroke="var(--line-strong)" stroke-dasharray="4 3"/><text x="61" y="137.5" text-anchor="end" font-size="10" fill="var(--muted)">+0.00</text><line x1="68" y1="95.6" x2="416" y2="95.6" stroke="var(--grid)"/><text x="61" y="99.1" text-anchor="end" font-size="10" fill="var(--muted)">+0.12</text><line x1="68" y1="57.2" x2="416" y2="57.2" stroke="var(--grid)"/><text x="61" y="60.7" text-anchor="end" font-size="10" fill="var(--muted)">+0.25</text><text x="116.1" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">0.5 V</text><text x="184.9" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">1.0 V</text><text x="253.7" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">1.5 V</text><text x="322.5" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">2.0 V</text><text x="391.2" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">2.5 V</text>
+  <polyline points="392.1,57.8 242.3,134.0 92.6,210.5" fill="none" stroke="var(--c-c)" stroke-width="2" stroke-dasharray="5 3"/>
+  <polyline points="392.1,59.3 317.2,96.7 242.3,134.0 167.4,171.4 92.6,208.9" fill="none" stroke="var(--c-b2)" stroke-width="2.5"/>
+  <rect x="388.1" y="53.8" width="8" height="8" rx="1.5" fill="var(--c-c)" stroke="var(--panel)" stroke-width="1.5"/><rect x="238.3" y="130.0" width="8" height="8" rx="1.5" fill="var(--c-c)" stroke="var(--panel)" stroke-width="1.5"/><rect x="88.6" y="206.5" width="8" height="8" rx="1.5" fill="var(--c-c)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="392.1" cy="59.3" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="317.2" cy="96.7" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="242.3" cy="134.0" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="167.4" cy="171.4" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="92.6" cy="208.9" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/>
+  <circle cx="88" cy="64" r="4.5" fill="var(--c-b2)"/><text x="98" y="68" font-size="10.5" fill="var(--fg)">kappa=0.15 (C=6.083 e/Ha)</text>
+  <rect x="84" y="78" width="8" height="8" rx="1.5" fill="var(--c-c)"/><text x="98" y="86" font-size="10.5" fill="var(--fg)">kappa=0.25 (C=6.207 e/Ha, 1.0204x)</text>
+  <text x="20" y="134.0" transform="rotate(-90 20 134.0)" text-anchor="middle" font-size="10.5" fill="var(--muted)">Q_net (e)</text>
+
+  <text x="468" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">B. Grand Potential dOmega(dmu_e) &amp; Maxwell Verification</text>
+  <line x1="524" y1="48" x2="524" y2="220" stroke="var(--line-strong)"/>
+  <line x1="524" y1="220" x2="880" y2="220" stroke="var(--line-strong)"/>
+  <line x1="524" y1="213.6" x2="880" y2="213.6" stroke="var(--grid)"/><text x="517" y="217.1" text-anchor="end" font-size="10" fill="var(--muted)">-0.50</text><line x1="524" y1="173.8" x2="880" y2="173.8" stroke="var(--grid)"/><text x="517" y="177.3" text-anchor="end" font-size="10" fill="var(--muted)">-0.25</text><line x1="524" y1="134.0" x2="880" y2="134.0" stroke="var(--grid)"/><text x="517" y="137.5" text-anchor="end" font-size="10" fill="var(--muted)">+0.00</text><line x1="524" y1="94.2" x2="880" y2="94.2" stroke="var(--grid)"/><text x="517" y="97.7" text-anchor="end" font-size="10" fill="var(--muted)">+0.25</text><line x1="524" y1="54.4" x2="880" y2="54.4" stroke="var(--grid)"/><text x="517" y="57.9" text-anchor="end" font-size="10" fill="var(--muted)">+0.50</text><text x="547.2" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">-0.04</text><text x="624.6" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">-0.02</text><text x="702.0" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">+0.00</text><text x="779.4" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">+0.02</text><text x="856.8" y="236" text-anchor="middle" font-size="10" fill="var(--muted)">+0.04</text>
+  <polyline points="547.2,58.3 624.6,96.0 702.0,134.0 779.4,172.4 856.8,211.2" fill="none" stroke="var(--c-b2)" stroke-width="2.5"/>
+  <circle cx="547.2" cy="58.3" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="624.6" cy="96.0" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="702.0" cy="134.0" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="779.4" cy="172.4" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/><circle cx="856.8" cy="211.2" r="4.5" fill="var(--c-b2)" stroke="var(--panel)" stroke-width="1.5"/>
+  <text x="702" y="248" text-anchor="middle" font-size="10.5" fill="var(--muted)">dmu_e relative to PZC (-0.2153 Ha) · |dOmega/dmu + N_e| = 1.38e-9 e</text>
+  <text x="476" y="134.0" transform="rotate(-90 476 134.0)" text-anchor="middle" font-size="10.5" fill="var(--muted)">Omega - Omega_PZC (Ha)</text>
+</svg>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Verification Suite</th><th>Scope &amp; System</th><th>Measured Result</th><th>Acceptance Gate</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Suite A (Off-Path)</td>
+            <td><code>Si8</code> Pure-PW &amp; H<sub>2</sub>O Phase B1 Solvated (<code>mpi+mkl</code> release)</td>
+            <td><code>|dE|=0</code>, <code>|dF|=0</code>, wall ratio <code>0.9809&times;</code> / <code>0.9940&times;</code>, zero GC keys</td>
+            <td>Bit-identical off-path</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B0&ndash;B1 (Sweep)</td>
+            <td>O<sub>2</sub> ORR in LPB water (PseudoDojo PBE 80 Ry, U<sub>SHE</sub> +0.33 to +2.51 V)</td>
+            <td>Monotonic N<sub>e</sub>(11.75&ndash;12.25 e), C(0.25)/C(0.15) = <code>1.0204</code>, 11&ndash;19 iters</td>
+            <td>Monotonic &amp; Debye scaling</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B2 (Maxwell)</td>
+            <td>O<sub>2</sub> at &mu;<sub>e</sub>=&minus;0.1853 Ha (Q<sub>net</sub>=&minus;0.1825 e, &delta;&mu;=10<sup>&minus;4</sup> Ha)</td>
+            <td><code>|d&Omega;/d&mu; + N_e| = 1.378e-9 e</code>; C<sub>1</sub> vs C<sub>2</sub> rel <code>1.085e-5</code></td>
+            <td><code>&lt; 1e-4</code> rel capacitance</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B3 (Fixed-&mu; Force)</td>
+            <td>Charged O<sub>2</sub> central FD &minus;&Delta;&Omega;/(2h) (h=10<sup>&minus;3</sup> Bohr, |&Delta;N<sub>e</sub>|=1.86e-3 e)</td>
+            <td><code>|F_ana &minus; F_fd| = 3.188e-7 Ha/Bohr</code> (variable-N Pulay cancels)</td>
+            <td><code>&lt; 5.0e-6 Ha/Bohr</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B4&ndash;B5 (MPI &amp; Spin)</td>
+            <td>MPI P=4 vs P=1 &amp; Collinear free-moment Spin-GC (&mu;=&minus;0.1553 Ha)</td>
+            <td>MPI <code>|d&Omega;|=1.13e-12 Ha</code>, <code>|dN|=1.78e-14 e</code>; Spin M=<code>1.477 &mu;<sub>B</sub></code> (29 iters)</td>
+            <td><code>&lt; 1e-11</code> MPI parity</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>L2/L3/CLI Suites</td>
+            <td><code>occupations</code> (6), <code>gc_dft_scf</code> (7), CLI <code>grand_canonical</code> + checkpoint</td>
+            <td>14 / 14 passed; exact 10-entry <code>derivative_ledger</code></td>
+            <td>Zero tolerance relaxation</td>
+            <td class="pass">PASS</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TRACK C -->
+  <section class="card track-section" id="track-c" data-track="c">
+    <div class="card-head">
+      <h2>3. Track C &mdash; Electrostatic QM/MM, DFT-CES(2) 3D Grid Coupling &amp; Subtractive QM/MLIP</h2>
+      <span class="badge b-c">ADR 0064 Accepted &middot; PRs #39, #45, #46, #64</span>
+    </div>
+    <p>
+      Adds static electrostatic QM/MM (Ewald cross-interaction for point and Gaussian-smeared MM charges with exact
+      &sigma;<sub>a</sub>-invariance and reaction forces), DFT-CES(2) 3D Gaussian-cube coupling
+      (<code>rho_mm.cube</code> + <code>v_pauli.cube</code> &rarr; zero-mean <code>electrostatic_potential.cube</code>),
+      and Python ASE <code>SubtractiveQMMM</code> (<code>E<sub>tot</sub> = E<sub>low</sub>(full) + E<sub>high</sub>(core) &minus; E<sub>low</sub>(core)</code>)
+      with affine link-atom force projection and exact momentum &amp; torque conservation. Validated by both internal L1&ndash;L5
+      suites and 3 independent Claude Code physics/cube/link-atom oracle suites (PR #46).
+    </p>
+    <svg viewBox="0 0 920 292" role="img" aria-label="Track C Measured Errors vs Pre-Declared Gates" class="chart-svg">
+  <rect x="6" y="6" width="908" height="280" rx="12" fill="var(--card-alt)" stroke="var(--line)"/>
+  <text x="26" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">Track C (H2O PBE 80 Ry, 72^3 &amp; QM/MLIP): Measured Errors vs Gates (Log10)</text>
+  <line x1="225" y1="48" x2="225" y2="260" stroke="var(--line-strong)"/>
+  <line x1="249.3" y1="48" x2="249.3" y2="260" stroke="var(--grid)"/><text x="249.3" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-16</text><line x1="346.7" y1="48" x2="346.7" y2="260" stroke="var(--grid)"/><text x="346.7" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-14</text><line x1="444.1" y1="48" x2="444.1" y2="260" stroke="var(--grid)"/><text x="444.1" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-12</text><line x1="541.5" y1="48" x2="541.5" y2="260" stroke="var(--grid)"/><text x="541.5" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-10</text><line x1="638.9" y1="48" x2="638.9" y2="260" stroke="var(--grid)"/><text x="638.9" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-8</text><line x1="736.3" y1="48" x2="736.3" y2="260" stroke="var(--grid)"/><text x="736.3" y="276" text-anchor="middle" font-size="10" fill="var(--muted)">1e-6</text>
+  <text x="215" y="67" text-anchor="end" font-size="11" fill="var(--fg)">QM/MM FD: QM O_x</text><rect x="225" y="56" width="503.9" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="736.3" y1="53" x2="736.3" y2="73" stroke="var(--bad)" stroke-width="2"/><text x="797" y="67" font-size="10.5" font-weight="600" fill="var(--ok)">7.04e-07 Ha/Bohr</text><text x="215" y="93" text-anchor="end" font-size="11" fill="var(--fg)">QM/MM FD: MM O (smeared)</text><rect x="225" y="82" width="407.0" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="736.3" y1="79" x2="736.3" y2="99" stroke="var(--bad)" stroke-width="2"/><text x="797" y="93" font-size="10.5" font-weight="600" fill="var(--ok)">7.22e-09 Ha/Bohr</text><text x="215" y="119" text-anchor="end" font-size="11" fill="var(--fg)">QM/MM FD: MM H (point)</text><rect x="225" y="108" width="402.1" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="736.3" y1="105" x2="736.3" y2="125" stroke="var(--bad)" stroke-width="2"/><text x="797" y="119" font-size="10.5" font-weight="600" fill="var(--ok)">5.72e-09 Ha/Bohr</text><text x="215" y="145" text-anchor="end" font-size="11" fill="var(--fg)">DFT-CES(2) FD: QM O_x</text><rect x="225" y="134" width="501.6" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="736.3" y1="131" x2="736.3" y2="151" stroke="var(--bad)" stroke-width="2"/><text x="797" y="145" font-size="10.5" font-weight="600" fill="var(--ok)">6.33e-07 Ha/Bohr</text><text x="215" y="171" text-anchor="end" font-size="11" fill="var(--fg)">QM/MM MPI |dE| (P=1 vs 4)</text><rect x="225" y="160" width="209.0" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="492.8" y1="157" x2="492.8" y2="177" stroke="var(--bad)" stroke-width="2"/><text x="797" y="171" font-size="10.5" font-weight="600" fill="var(--ok)">6.18e-13 Ha</text><text x="215" y="197" text-anchor="end" font-size="11" fill="var(--fg)">DFT-CES(2) MPI |dPhi_cube|</text><rect x="225" y="186" width="194.9" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="492.8" y1="183" x2="492.8" y2="203" stroke="var(--bad)" stroke-width="2"/><text x="797" y="197" font-size="10.5" font-weight="600" fill="var(--ok)">3.18e-13 Ha/e</text><text x="215" y="223" text-anchor="end" font-size="11" fill="var(--fg)">DFT-CES(2) |mean(Phi_QM)|</text><rect x="225" y="212" width="91.7" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="492.8" y1="209" x2="492.8" y2="229" stroke="var(--bad)" stroke-width="2"/><text x="797" y="223" font-size="10.5" font-weight="600" fill="var(--ok)">2.42e-15 Ha/e</text><text x="215" y="249" text-anchor="end" font-size="11" fill="var(--fg)">QM/MLIP Link-Atom |sum F|</text><rect x="225" y="238" width="41.2" height="14" rx="3" fill="var(--c-c)" opacity="0.88"/><line x1="444.1" y1="235" x2="444.1" y2="255" stroke="var(--bad)" stroke-width="2"/><text x="797" y="249" font-size="10.5" font-weight="600" fill="var(--ok)">2.22e-16 Ha/Bohr</text>
+  <line x1="636" y1="21" x2="636" y2="33" stroke="var(--bad)" stroke-width="2.5"/>
+  <text x="644" y="30" font-size="10.5" fill="var(--muted)">Red tick = Acceptance gate (all PASS)</text>
+</svg>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Suite / Check (H<sub>2</sub>O PBE 80 Ry, 72<sup>3</sup>)</th><th>Measured Value</th><th>Gate</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Suite A &mdash; Off-path zero regression vs <code>main</code></td>
+            <td><code>|dE| = 0.00e+00 Ha</code>, <code>max|dF| = 0.00e+00 Ha/Bohr</code>, zero stray keys</td>
+            <td>Bit-identical</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B &mdash; QM/MM energy ledger (TIP3P-like MM water)</td>
+            <td>E<sub>emb</sub> = <code>-0.012325 Ha</code> (E<sub>el</sub>=+0.135185, E<sub>ion</sub>=-0.147509)</td>
+            <td>Exact sum</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B &mdash; QM/MM central FD forces (QM O, MM O<sub>sm</sub>, MM H<sub>pt</sub>)</td>
+            <td><code>7.037e-07</code> / <code>7.224e-09</code> / <code>5.715e-09 Ha/Bohr</code></td>
+            <td><code>&lt; 1.0e-6 Ha/Bohr</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B &mdash; QM/MM MPI parity (P=1 vs P=4) &amp; Newton 3rd law</td>
+            <td><code>|dE|=6.182e-13 Ha</code>, <code>|dF_MM|=3.247e-15</code>, <code>|&sum;F|=3.60e-05</code></td>
+            <td><code>&lt; 1e-11</code> / egg-box <code>3.36e-5</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite C &mdash; DFT-CES(2) Pauli energy, FD force, MPI &amp; cube mean</td>
+            <td>E<sub>Pauli</sub>=<code>+0.004488 Ha</code>, FD <code>6.332e-07</code>, MPI <code>3.180e-13</code>, |mean &phi;| <code>2.417e-15</code></td>
+            <td><code>&lt; 1e-6</code> / <code>&lt; 1e-11</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Subtractive QM/MLIP &amp; Independent Oracles (PR #46)</td>
+            <td>Link-atom <code>|&sum;F| = 2.22e-16 Ha/Bohr</code>; 26 automated + 3 independent oracle suites + examples <code>16&ndash;19</code></td>
+            <td>Exact conservation</td>
+            <td class="pass">PASS</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>Scope Boundary:</strong> All Track C validation is internal numerical/formal verification (central FD, MPI rank parity, Lean 4 proofs, independent oracles, and runnable examples <code>16&ndash;19</code>). No direct energy benchmark against an external QM/MM or DFT-CES code or experiment has been run yet.
+    </div>
+  </section>
+
+  <!-- TRACK A -->
+  <section class="card track-section" id="track-a" data-track="a">
+    <div class="card-head">
+      <h2>4. Track A &mdash; Joint Variational PW + AO Mixed-Basis Solver &amp; Exact Pulay Forces</h2>
+      <span class="badge b-a">ADR 0065 &middot; PR #60 Merged c8861bb1</span>
+    </div>
+    <p>
+      Constructs an exact isometric PW + PW-orthogonalized AO complement embedding
+      <code>Q(k) = [&iota;<sub>PW</sub>, &iota;<sub>comp</sub>&chi;(k)]</code> satisfying <code>Q<sup>&dagger;</sup>Q = I</code>
+      (&kappa;<sub>2</sub>(S<sub>mixed</sub>) = 1 identically) with three typed enrichment modes
+      (<code>pswfc</code>, <code>pswfc_radial_deriv</code> via exact j<sub>l+1</sub> dilation, and <code>contracted_gaussian</code>).
+      Wraps BAANDI&rsquo;s existing augmentation-cutoff <code>Hamiltonian</code> with zero operator duplication, computes exact
+      raw-coordinate Pulay forces (plus opt-in Kato/Daleckii&ndash;Krein correction on rank truncation), preserves full Fermi&ndash;Dirac
+      SCF history, and records exact Hamiltonian column-application counts (<code>h_columns</code>) in both dense and block Davidson solvers.
+    </p>
+    <svg viewBox="0 0 920 250" role="img" aria-label="Track A Variational Cutoff Error Recovery and Basis Dimension" class="chart-svg">
+  <rect x="6" y="6" width="908" height="238" rx="12" fill="var(--card-alt)" stroke="var(--line)"/>
+  <text x="26" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">A. MgO (2x2x2 k-mesh) Error vs Full 80 Ry PW (mHa, Log10)</text>
+  <line x1="140" y1="56" x2="140" y2="192" stroke="var(--line-strong)"/>
+  <line x1="147.5" y1="56" x2="147.5" y2="192" stroke="var(--grid)"/><text x="147.5" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">0.01</text><line x1="185.3" y1="56" x2="185.3" y2="192" stroke="var(--grid)"/><text x="185.3" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">0.1</text><line x1="223.0" y1="56" x2="223.0" y2="192" stroke="var(--grid)"/><text x="223.0" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">1</text><line x1="260.8" y1="56" x2="260.8" y2="192" stroke="var(--grid)"/><text x="260.8" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">10</text><line x1="298.5" y1="56" x2="298.5" y2="192" stroke="var(--grid)"/><text x="298.5" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">100</text><line x1="336.2" y1="56" x2="336.2" y2="192" stroke="var(--grid)"/><text x="336.2" y="208" text-anchor="middle" font-size="10" fill="var(--muted)">1000</text>
+  <text x="132" y="82" text-anchor="end" font-size="10.5" fill="var(--fg)">Pure PW 40 Ry</text><rect x="140" y="68" width="189.5" height="22" rx="4" fill="var(--bad)" opacity="0.9"/><text x="335.5" y="83" font-size="10" font-weight="600" fill="var(--fg)">+664.060 mHa (0%)</text><text x="132" y="124" text-anchor="end" font-size="10.5" fill="var(--fg)">+ pswfc (560 dim)</text><rect x="140" y="110" width="61.4" height="22" rx="4" fill="var(--c-a)" opacity="0.9"/><text x="207.4" y="125" font-size="10" font-weight="600" fill="var(--fg)">+0.267 mHa (99.96% recovery)</text><text x="132" y="166" text-anchor="end" font-size="10.5" fill="var(--fg)">+ pswfc_radial_deriv</text><rect x="140" y="152" width="18.1" height="22" rx="4" fill="var(--ok)" opacity="0.9"/><text x="164.1" y="167" font-size="10" font-weight="600" fill="var(--fg)">+0.019 mHa (99.997% recovery)</text>
+  <text x="240.0" y="226" text-anchor="middle" font-size="10.5" fill="var(--muted)">Remaining variational cutoff error vs E_pw80 (mHa)</text>
+
+  <text x="500" y="30" font-size="12.5" font-weight="600" fill="var(--fg)">B. Variational Basis Dimension (Not a Wall-Time Claim)</text>
+  <text x="595" y="54" font-size="11.5" font-weight="600" fill="var(--fg)">H2O (35/80 Ry) — 3.45x smaller</text><text x="587" y="73" text-anchor="end" font-size="10.5" fill="var(--muted)">Full 80 Ry PW</text><rect x="595" y="61" width="245.0" height="17" rx="3" fill="var(--muted)" opacity="0.45"/><text x="846.0" y="73" font-size="10.5" fill="var(--fg)">20,815</text><text x="587" y="96" text-anchor="end" font-size="10.5" fill="var(--c-a)">PW + AO</text><rect x="595" y="84" width="71.1" height="17" rx="3" fill="var(--c-a)" opacity="0.9"/><text x="672.1" y="96" font-size="10.5" font-weight="600" fill="var(--c-a)">6,043</text><text x="595" y="128" font-size="11.5" font-weight="600" fill="var(--fg)">MgO (40/80 Ry) — 2.75x smaller</text><text x="587" y="147" text-anchor="end" font-size="10.5" fill="var(--muted)">Full 80 Ry PW</text><rect x="595" y="135" width="245.0" height="17" rx="3" fill="var(--muted)" opacity="0.45"/><text x="846.0" y="147" font-size="10.5" fill="var(--fg)">1,527</text><text x="587" y="170" text-anchor="end" font-size="10.5" fill="var(--c-a)">PW + AO</text><rect x="595" y="158" width="89.8" height="17" rx="3" fill="var(--c-a)" opacity="0.9"/><text x="690.8" y="170" font-size="10.5" font-weight="600" fill="var(--c-a)">560</text>
+  <text x="698" y="226" text-anchor="middle" font-size="10" fill="var(--muted)">Note: lifted local V_eff still uses the augmentation FFT grid</text>
+</svg>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Verification Suite</th><th>System &amp; Settings</th><th>Measured Result</th><th>Gate / Reference</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Suite A (Off-Path)</td>
+            <td>H<sub>2</sub>O PBE 80 Ry, 72<sup>3</sup> (<code>main</code> vs branch)</td>
+            <td><code>|dE| = 0.000e+00 Ha</code>, <code>max|dF| = 0.000e+00</code>, zero mixed-basis keys</td>
+            <td>Bit-identical</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B (H<sub>2</sub>O Molecule)</td>
+            <td>PseudoDojo PBE 35/80 Ry, 72<sup>3</sup> (dim 20,815 &rarr; 6,037 / 6,043)</td>
+            <td>Error vs 80 Ry: <code>+0.330 mHa</code> (<code>pswfc</code>), <code>+0.293 mHa</code> (<code>deriv</code>); MPI P=1 vs 4: <code>0.000e+00</code></td>
+            <td>Strict E<sub>aug</sub> &le; E<sub>mb</sub> &le; E<sub>pw</sub></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite B (H<sub>2</sub>O Pulay FD)</td>
+            <td>Central FD O<sub>x</sub> (h=2e-3 Bohr; max|F<sub>Pulay</sub>|=2.52e-2 Ha/Bohr)</td>
+            <td><code>|err| = 1.40e-7</code> (<code>pswfc</code>) / <code>1.36e-7 Ha/Bohr</code> (<code>deriv</code>); |&sum;F| <code>3.44e-5</code> vs egg-box <code>3.36e-5</code></td>
+            <td><code>&lt; 1.0e-6 Ha/Bohr</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Suite C (MgO Solid)</td>
+            <td>PseudoDojo PBE 2&times;2&times;2 k-mesh, 40/80 Ry (dim 1,527 &rarr; 560)</td>
+            <td>40 Ry error <code>+664.060 mHa</code> &rarr; <code>+0.267 mHa</code> (<strong>99.96%</strong>) / <code>+0.019 mHa</code> (<strong>99.997%</strong>); Mg FD <code>2.48e-7</code></td>
+            <td><code>&lt; 1.0e-6 Ha/Bohr</code></td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Telemetry &amp; FD History</td>
+            <td>PR #60 review fixes (<code>f6a56199</code>, <code>612489f0</code>)</td>
+            <td>FD SCF history preserved; exact <code>h_columns == n_mixed + nbands</code> (dense) &amp; Davidson counts verified</td>
+            <td>CLI regressions (6/6)</td>
+            <td class="pass">PASS</td>
+          </tr>
+          <tr>
+            <td>Full <code>dev08</code> Gate</td>
+            <td><code>612489f0</code> + merge checks (<code>db4da111</code> &amp; <code>e115dd76</code>)</td>
+            <td><code>check.sh full</code>: <strong>156 binaries, 1,245 passed, 0 failed</strong>; <code>mpi,mkl</code> PASS; Lean 96 axioms PASS</td>
+            <td>All workspace gates</td>
+            <td class="pass">PASS</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>Scope &amp; Performance Clarification:</strong>
+      The 2.75&times;&ndash;3.45&times; basis-dimension reduction is strictly a variational basis-size and high-G cutoff-error recovery metric, <strong>not</strong> a wall-time speedup claim, because the exact lifted local potential still evaluates on the augmentation FFT grid. Phase 1 fails closed on stress, symmetry &ne; off, collinear spin, solvation/embedding/GC-DFT combinations, checkpoints, and post-SCF response commands.
+    </div>
+  </section>
+
+  <!-- FORMAL VERIFICATION & BOUNDARIES -->
+  <section class="card" id="formal">
+    <div class="card-head">
+      <h2>5. Lean 4 Formal Verification (<code>BaandiMath</code>) &amp; Fail-Closed Matrix</h2>
+      <span class="badge b-ok">LEAN_CHECK_PASS &middot; v4.36.0 &middot; 96 Axioms Audited</span>
+    </div>
+    <p>
+      Audited via <code>bash scripts/check_lean.sh formal/BaandiMath</code>: zero <code>sorry</code>, zero <code>admit</code>,
+      zero custom <code>axiom</code> declarations, and every <code>#print axioms</code> strictly within
+      <code>{propext, Classical.choice, Quot.sound}</code>. Per project policy (<code>D-014</code>), formal proofs are
+      evaluated by the mathematical guarantees they establish and their explicit hypothesis-to-Rust mapping in
+      <code>docs/research/extensible-dft/formal-verification-map.md</code>.
+    </p>
+    <div class="two">
+      <div class="scroll">
+        <h3>Lean 4 Modules &amp; Certified Guarantees</h3>
+        <table>
+          <thead><tr><th>Module</th><th>Core Physical / Algorithmic Guarantees</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><code>Solvation.lean</code></td>
+              <td>Nyquist-zeroed skew-adjointness, pure-GP &amp; cavity-vanishing LPB SPD, dual envelope stationarity, PDE-level Gaussian width invariance, VASPsol/SCCS analytic derivatives, Harris&ndash;Foulkes Bregman exactness, spin chain rule.</td>
+            </tr>
+            <tr>
+              <td><code>GrandCanonical.lean</code></td>
+              <td>LPB counterion neutrality &amp; &kappa;=0 charged-cell obstruction, overflow-safe FD entropy, KL-divergence grand-potential global minimality, Maxwell relation &amp; concavity, bulk alignment, capacitance sloshing stability criterion.</td>
+            </tr>
+            <tr>
+              <td><code>Embedding.lean</code></td>
+              <td>Pairwise QM&ndash;MM Newton 3rd law &amp; reciprocal force signs, zero-embedding reduction, &sigma;<sub>a</sub>-invariance (neutral &amp; charged), zero linear Bregman remainder, DFT-CES neutral zero-mode invariance &amp; spectral force derivative, subtractive link-atom chain rule + linear/angular momentum conservation.</td>
+            </tr>
+            <tr>
+              <td><code>MixedBasis.lean</code></td>
+              <td>Exact PW&ndash;AO orthogonal decomposition, canonical orthonormalization isometry (Q<sup>H</sup>Q=I), raw generalized eigenproblem equivalence, zero-AO &amp; complete-complement limits, nested variational monotonicity, full-rank Pulay derivative cancellation, Daleckii&ndash;Krein truncation correction, real-Gamma equivalence, Newton 3rd law.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="scroll">
+        <h3>Cross-Feature Fail-Closed Boundaries (Verified by Preflight &amp; Engine Tests)</h3>
+        <table>
+          <thead><tr><th>Combination / Capability</th><th>Current Status</th></tr></thead>
+          <tbody>
+            <tr><td>Pure-PW hot paths when extensions omitted</td><td class="pass">Bit-identical (0 regression)</td></tr>
+            <tr><td><code>[solvation]</code> + <code>stress = true</code></td><td><span class="badge b-warn">Fail-closed</span> (analytical stress deferred)</td></tr>
+            <tr><td>GC-DFT without <code>[solvation]</code> or <code>kappa &le; 0</code></td><td><span class="badge b-warn">Fail-closed</span> (electrolyte required)</td></tr>
+            <tr><td>GC-DFT + fixed spin moment (<code>FixedMoment</code>)</td><td><span class="badge b-warn">Fail-closed</span> (use free-moment spin-GC)</td></tr>
+            <tr><td><code>[embedding]</code> + solvation / GC-DFT / symmetry &ne; off / stress</td><td><span class="badge b-warn">Fail-closed</span> (Phase 1 boundary)</td></tr>
+            <tr><td><code>[mixed_basis]</code> + solvation / embedding / GC / spin / stress / symmetry &ne; off / checkpoints</td><td><span class="badge b-warn">Fail-closed</span> (Phase 1 boundary)</td></tr>
+            <tr><td><code>[mixed_basis]</code> non-null truncation + forces</td><td><span class="badge b-warn">Fail-closed</span> default (<code>exact_daleckii_krein</code> opt-in)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3>Primary Artifacts &amp; Reproducible Entry Points in This Repository</h3>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Category</th><th>Repository Path</th><th>Contents</th></tr></thead>
+        <tbody>
+          <tr><td>ADRs</td><td><code>docs/decisions/0061</code>, <code>0062</code>, <code>0064</code>, <code>0065</code></td><td>Architectural contracts, equations, sign conventions, fail-closed rules</td></tr>
+          <tr><td>Research Reports</td><td><code>docs/research/extensible-dft/</code></td><td>Theory derivations, Gate 4 reports, <code>formal-verification-map.md</code>, <code>decision-log.md</code></td></tr>
+          <tr><td>Runnable Examples</td><td><code>examples/16-implicit-solvation</code> &hellip; <code>19-dft-ces-and-qmmlip</code></td><td>Verified end-to-end inputs &amp; Python QM/MLIP / DFT-CES(2) workflow script</td></tr>
+          <tr><td>Reference JSON</td><td><code>tests/reference/embedding/validation.json</code></td><td>Machine-checked Track C measurements driving README SVG &amp; threshold gates</td></tr>
+          <tr><td>Formal Audit Script</td><td><code>scripts/check_lean.sh formal/BaandiMath</code></td><td>Reproducible Lean 4 build, static <code>sorry</code>/<code>axiom</code> scan, and axiom allowlist check</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span>Generated from verified BAANDI repository records &middot; Zero external dependencies &middot; Works offline</span>
+    <span>Track B1 (<code>ec1d5b82</code>) &middot; Track B2 (<code>c48696dc</code>) &middot; Track C (PR <code>#39/#45/#46/#64</code>) &middot; Track A (PR <code>#60</code> / <code>c8861bb1</code>)</span>
+  </footer>
+</div>
+
+<script>
+(function() {
+  const root = document.documentElement;
+  const saved = localStorage.getItem('baandi-report-theme');
+  if (saved) root.setAttribute('data-theme', saved);
+  document.getElementById('theme-toggle').addEventListener('click', function() {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('baandi-report-theme', next);
+  });
+  const buttons = document.querySelectorAll('[data-filter]');
+  const sections = document.querySelectorAll('.track-section');
+  buttons.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      const target = btn.getAttribute('data-filter');
+      buttons.forEach(function(b) { b.classList.toggle('btn-active', b === btn); });
+      sections.forEach(function(sec) {
+        const show = target === 'all' || sec.getAttribute('data-track') === target;
+        sec.classList.toggle('hidden', !show);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

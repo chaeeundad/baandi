@@ -1,0 +1,7 @@
+{
+  "id": "validation-formal-audit",
+  "category": "validation",
+  "label": "Lean build and axiom gates for covered models",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/formal/BaandiMath/README.md"
+}

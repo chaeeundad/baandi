@@ -1,0 +1,7 @@
+{
+  "id": "dft-forces-stress",
+  "category": "dft",
+  "label": "NC forces, stress and fixed-/variable-cell relaxation",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

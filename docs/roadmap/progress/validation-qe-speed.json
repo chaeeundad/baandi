@@ -1,0 +1,7 @@
+{
+  "id": "validation-qe-speed",
+  "category": "validation",
+  "label": "Reach the same-accuracy, same-parallel-model wall-time target",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/performance/comparison-rules.md"
+}

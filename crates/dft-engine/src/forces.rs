@@ -77,6 +77,90 @@ pub fn derivative_ledger() -> Vec<DerivativeEntry> {
     })
     .collect()
 }
+/// The DFT+U term (ADR 0066): active with a Hubbard model; forces and stress
+/// are not available in DFTU-1, so a force, stress or relaxation request on
+/// an active model fails closed through [`require_complete`].
+pub fn hubbard_entry(active: bool) -> DerivativeEntry {
+    DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id: "hubbard",
+        owner: "physics::hubbard",
+        force_available: false,
+        stress_available: false,
+        reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0066 section 7)",
+    }
+}
+/// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
+/// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
+/// ultrasoft run. Active with an ultrasoft species; forces and stress are
+/// stage S4, so a force, stress or relaxation request fails closed through
+/// [`require_complete`].
+pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
+    [
+        (
+            "uspp_overlap",
+            "physics::uspp",
+            "generalized nonlocal force/stress with D^eff - eps q is USPP-S4 (ADR 0067 decision 9)",
+        ),
+        (
+            "uspp_augmentation",
+            "physics::uspp",
+            "augmentation force/stress int V_eff dQ is USPP-S4 (ADR 0067 decision 9)",
+        ),
+    ]
+    .into_iter()
+    .map(|(term_id, owner, reason)| DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id,
+        owner,
+        reason,
+        force_available: false,
+        stress_available: false,
+    })
+    .collect()
+}
+/// [`derivative_ledger`] with the USPP entries appended (active when an
+/// ultrasoft species is present).
+pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger();
+    ledger.extend(uspp_entries(active));
+    ledger
+}
+/// USPP-S3 (design 8.1, 8.3): the PAW one-centre derivative row (`d Delta
+/// E_PAW / dR` through `rho_ij`, `D^PAW` in the generalized nonlocal force).
+/// Active with a PAW species; unavailable until stage S4.
+pub fn paw_entry(active: bool) -> DerivativeEntry {
+    DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id: "paw_one_center",
+        owner: "physics::paw",
+        reason: "PAW one-centre force/stress (D^PAW in the generalized nonlocal derivative) is USPP-S4 (ADR 0067 decision 9)",
+        force_available: false,
+        stress_available: false,
+    }
+}
+/// [`derivative_ledger_with_uspp`] with the PAW row appended (active when a
+/// PAW species is present).
+pub fn derivative_ledger_with_paw(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger_with_uspp(true);
+    ledger.push(paw_entry(active));
+    ledger
+}
+/// [`derivative_ledger`] with the Hubbard entry appended.
+pub fn derivative_ledger_with_hubbard(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger();
+    ledger.push(hubbard_entry(active));
+    ledger
+}
 /// Check the complete active ledger before calculating any derivative. Hosts
 /// adding a physical term must append its capability here, never omit it.
 pub fn require_complete(ledger: &[DerivativeEntry]) -> Result<(), String> {
@@ -109,6 +193,7 @@ pub struct ForceResult {
     pub solvation: Option<Vec<[f64; 3]>>,
     pub embedding: Option<Vec<[f64; 3]>>,
     pub mm_forces: Option<Vec<[f64; 3]>>,
+    pub pulay: Option<Vec<[f64; 3]>>,
     pub net_force: [f64; 3],
     pub maximum_absolute_component: f64,
     pub elapsed: std::time::Duration,
@@ -290,6 +375,9 @@ pub(crate) struct Validated {
 }
 
 pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
+    if state.options.mixed_basis.is_some() {
+        return crate::mixed_basis::forces(state);
+    }
     let start = std::time::Instant::now();
     let validated = validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];
@@ -598,6 +686,37 @@ pub(crate) fn assemble(
     timings: Vec<(&'static str, f64)>,
     start: std::time::Instant,
 ) -> Result<ForceResult, ScfError> {
+    assemble_with_pulay(
+        validated,
+        ewald,
+        local,
+        nonlocal,
+        core,
+        solvation,
+        embedding,
+        mm_forces,
+        None,
+        band_passes,
+        timings,
+        start,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assemble_with_pulay(
+    validated: Validated,
+    ewald: Vec<[f64; 3]>,
+    local: Vec<[f64; 3]>,
+    nonlocal: Vec<[f64; 3]>,
+    core: Vec<[f64; 3]>,
+    solvation: Option<Vec<[f64; 3]>>,
+    embedding: Option<Vec<[f64; 3]>>,
+    mm_forces: Option<Vec<[f64; 3]>>,
+    pulay: Option<Vec<[f64; 3]>>,
+    band_passes: usize,
+    timings: Vec<(&'static str, f64)>,
+    start: std::time::Instant,
+) -> Result<ForceResult, ScfError> {
     let Validated {
         verification,
         ledger,
@@ -613,6 +732,11 @@ pub(crate) fn assemble(
     {
         return Err(ScfError::InvalidInput("forces.embedding: atom count"));
     }
+    if let Some(p) = &pulay
+        && p.len() != ewald.len()
+    {
+        return Err(ScfError::InvalidInput("forces.pulay: atom count"));
+    }
     if let Some(mm) = &mm_forces
         && mm.iter().flatten().any(|f| !f.is_finite())
     {
@@ -627,6 +751,9 @@ pub(crate) fn assemble(
                 }
                 if let Some(emb) = &embedding {
                     total += emb[i][a];
+                }
+                if let Some(p) = &pulay {
+                    total += p[i][a];
                 }
                 total
             })
@@ -653,6 +780,7 @@ pub(crate) fn assemble(
         solvation,
         embedding,
         mm_forces,
+        pulay,
         net_force,
         maximum_absolute_component,
         elapsed: start.elapsed(),
@@ -1040,6 +1168,23 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
+    // USPP-S2c: the ultrasoft derivative rows are unavailable (stage S4).
+    if crate::refscf::uspp::active(state.potentials)? {
+        let ledger = if crate::refscf::uspp::paw_active(state.potentials) {
+            derivative_ledger_with_paw(true)
+        } else {
+            derivative_ledger_with_uspp(true)
+        };
+        let message = require_complete(&ledger).expect_err("USPP rows are unavailable");
+        return Err(ScfError::Numerical(message));
+    }
+    // USPP-S2a: the force and stress kernels assume one density grid; a dual
+    // (smooth/dense) grid run fails closed until its derivatives exist.
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "forces and stress are not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {
@@ -1291,6 +1436,8 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     // force-coverage review instead of silently retaining a partial total.
     let crate::energy::EnergyAudit {
         xc_floor: _,
+        hubbard: _,
+        paw,
         nlcc,
         solvation,
         embedding,
@@ -1307,6 +1454,13 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
         harris_foulkes: _,
         functional_difference_bound: _,
     } = energy;
+    // USPP-S3: the PAW one-centre term has no force/stress kernel yet (the
+    // derivative ledger row `paw_one_center`, stage S4).
+    if paw.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: the PAW one-centre energy has no force term (paw_one_center, stage S4)",
+        ));
+    }
     if state.options.solvation.is_some() != solvation.is_some() {
         return Err(ScfError::InvalidInput(
             "observables.forces: solvation energy audit does not match model configuration",
@@ -1391,6 +1545,19 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             force_available: true,
             stress_available: false,
             reason: "stationary grand potential at fixed mu_e, T",
+        });
+    }
+    if state.options.mixed_basis.is_some() {
+        ledger.push(DerivativeEntry {
+            term_id: "pulay",
+            owner: "physics::mixed_basis",
+            active: true,
+            energy_ha: None,
+            included_in: "audit_only",
+            dependencies: Vec::new(),
+            force_available: true,
+            stress_available: false,
+            reason: "analytic mixed-basis Pulay force for atom-centered AO complement",
         });
     }
     require_complete(&ledger).map_err(ScfError::Numerical)?;

@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-phase1",
+  "category": "mixed-basis",
+  "label": "Nonmagnetic NC PW+AO Γ and general k, fixed/FD, Pulay and fixed-cell relax",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/60"
+}

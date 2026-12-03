@@ -1,5 +1,5 @@
 TASK_ID: DFTU-1
-STATUS: design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0066 (Proposed).
+STATUS: implemented 2026-11-30 on orch/dftu-impl (PR, needs gate; see ADR 0066 implementation amendment for the parts left out); design written 2026-11-30 (task DFTU-DESIGN); implementation waits for the owner's review of ADR 0066 (Proposed).
 DESIGN: `docs/roadmap/dftu-design.md` sections 1-7, 9, 11.1, 12; ADR `docs/decisions/0066-dft-plus-u.md`.
 
 GOAL: First DFT+U slice: Dudarev `U_eff` functional with `ortho-atomic` (default) and `atomic` projectors built from UPF `PP_CHI`, occupation matrices recomputed from the orbitals of every SCF map, Hubbard energy and potential, the Hubbard operator in `H|psi>`, joint density/occupation mixing, energy and free-energy accounting, symmetrization, site-resolved starting magnetization, `[hubbard]` input, outputs and level-1 tests. Unpolarized and collinear, fixed and Fermi-Dirac occupations, k points and Gamma (complex path), symmetry. NO forces or stress (requests reject through the derivative ledger).
@@ -69,7 +69,7 @@ CONTRACTS:
 - Every out-of-scope combination rejects with the key named; never a silent fallback.
 - Default numerical choices switchable by environment variable (adoption rule).
 
-GATES (pre-registered, design 11.1): items 1-16 with their numbers; in particular U = 0 bit identity; matrix oracle <= 1e-12 Ha; invariance <= 1e-12; E_U central FD <= 1e-10 Ha; orbital FD h^2 trend and best <= 1e-9 rel.; operator Hermiticity <= 1e-13 rel.; ortho-atomic orthonormality <= 1e-12 and n eigenvalues in [-1e-12, 1 + 1e-12]; gauge <= 1e-12; unpolarized vs zero-moment collinear <= 1e-10 Ha; full vs reduced mesh E <= 1e-10 Ha, n <= 1e-9; dE/dU_eff vs FD <= 1e-6; R_U identity <= 1e-14 rel.; threads bit-identical, np 2/4 <= 1e-12 rel.; `scripts/check.sh` PASS (slow tests `#[ignore]` with release commands); dev08 full gate through the master session (`gate/<name>` branch).
+GATES (pre-registered, design 11.1): items 1-16 with their numbers; in particular U = 0 bit identity; matrix oracle <= 1e-12 Ha; invariance <= 1e-12; E_U central FD <= 1e-10 Ha; orbital FD h^2 trend and best <= 1e-9 rel.; operator Hermiticity <= 1e-13 rel.; ortho-atomic orthonormality <= 1e-12 and n eigenvalues in [-1e-12, 1 + 1e-12]; gauge <= 1e-12; unpolarized vs zero-moment collinear <= 1e-10 Ha; full vs reduced mesh E <= 1e-10 Ha, n <= 1e-9; dE/dU_eff vs FD <= 1e-6; R_U identity <= 1e-14 rel.; threads bit-identical, np 2/4 <= 1e-12 rel. (one map; converged n bounded by the last-map occupation step, see design 4.2); `scripts/check.sh` PASS (slow tests `#[ignore]` with release commands); dev08 full gate through the master session (`gate/<name>` branch).
 
 RISKS:
 - Joint mixing weight may need tuning; decide only on the generality set (design 12), keep `lagged` for A/B.

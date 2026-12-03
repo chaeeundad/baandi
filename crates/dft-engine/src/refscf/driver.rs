@@ -254,6 +254,18 @@ pub(super) async fn run_inner<K: Collective>(
     owned_comm: Option<crate::parallel::SharedComm>,
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
+    if input.options.hubbard.is_some() || input.options.starting_magnetization.is_some() {
+        return Err(ScfError::InvalidInput(
+            "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the real-Gamma scalar driver rejects them",
+        ));
+    }
+    // USPP-S2c (ADR 0067 decision 3): ultrasoft Gamma runs take the complex k
+    // path (`k_driver` routes them there); the real-Gamma driver rejects them.
+    if super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): the real-Gamma driver does not support ultrasoft pseudopotentials; Gamma runs on the complex k path (gamma_real off, ADR 0067 decision 3)",
+        ));
+    }
     let start = Instant::now();
     use super::ladder::{FRACTION, MAX_COARSE_MAPS, THRESHOLD_RATIO};
     let ladder = dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_LADDER);
@@ -1325,6 +1337,7 @@ async fn run_stage<K: Collective>(
                 ewald_breakdown: state.ewald,
                 setup_time: start_time,
                 total_time: start.elapsed(),
+                mixed_basis: None,
             };
             observe(
                 Mem::Delivered,

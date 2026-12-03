@@ -1,0 +1,175 @@
+{
+ "schema": "baandi-visual-validation-1",
+ "title": "[claude-main] #48 Solvation FD test: split-energy Richardson ladder",
+ "scope": "cargo test -p dft-physics --test solvation_gate2: the variational solvation potential against central finite differences of the split energy terms (VASPsol, SCCS log/linear, cavitation only, dielectric and screening limits), with total_ha = sum of terms asserted at every sampled perturbation. dev08 x86_64, head 5f4df197.",
+ "limits": "Per-case maximum absolute errors over the sampled points; the per-point gate is 1.0e-10 Ha (1.5e-10 Ha for the sccs_log es part at idx 497, where abs_err was 5.354e-12). max_err_est is the test's own error estimate, shown for context, not gated. Synthetic test fields; not a reference-code comparison.",
+ "provenance": {
+  "engine_sha": "5f4df19714d645cb264afbc263a6919d65138f37",
+  "author": "claude-main; gate by dev08 session",
+  "command": "cargo test -p dft-physics --test solvation_gate2 -- --nocapture (debug and --release)",
+  "backend": "dev08 x86_64, separate clone, socket 1",
+  "evidence": [
+   "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320"
+  ],
+  "written_by": "claude-subagent (for claude-main)"
+ },
+ "metrics": [
+  {
+   "name": "vaspsol_water: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 8.008e-12,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 5.86e-11,
+   "evals": 400
+  },
+  {
+   "name": "sccs_log: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 8.876e-12,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 5.656e-11,
+   "evals": 400
+  },
+  {
+   "name": "sccs_linear: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 1.089e-11,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 5.452e-11,
+   "evals": 400
+  },
+  {
+   "name": "cavitation_only: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 1.67e-12,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 2.151e-12,
+   "evals": 260
+  },
+  {
+   "name": "diel_and_es_kappa0: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 1.466e-12,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 7.898e-12,
+   "evals": 140
+  },
+  {
+   "name": "scr_and_es_eps1: max abs error, variational potential vs central FD",
+   "unit": "Ha",
+   "error": 1.665e-12,
+   "tolerance": 1e-10,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320",
+   "max_err_est": 2.242e-12,
+   "evals": 140
+  },
+  {
+   "name": "dev08 scripts/check.sh full: failed tests (1225 passed, 249 ignored)",
+   "unit": "tests",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320"
+  },
+  {
+   "name": "solvation_gate2 debug vs release per-case numbers (differing cases)",
+   "unit": "cases",
+   "error": 0,
+   "tolerance": 0,
+   "status": "PASS",
+   "evidence": "https://github.com/chaeeundad/baandi/pull/48#issuecomment-7269025320"
+  }
+ ],
+ "views": [
+  {
+   "type": "bars",
+   "title": "Max abs error and the test's own error estimate per case (log scale)",
+   "note": "Dashed line: the 1e-10 Ha per-point gate.",
+   "unit": "Ha",
+   "scale": "log",
+   "threshold": {
+    "value": 1e-10,
+    "label": "gate 1e-10 Ha"
+   },
+   "series": [
+    "max_abs_err",
+    "max_err_est"
+   ],
+   "groups": {
+    "all cases": [
+     {
+      "label": "vaspsol_water",
+      "value": 8.008e-12,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "vaspsol_water",
+      "value": 5.86e-11,
+      "series": "max_err_est"
+     },
+     {
+      "label": "sccs_log",
+      "value": 8.876e-12,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "sccs_log",
+      "value": 5.656e-11,
+      "series": "max_err_est"
+     },
+     {
+      "label": "sccs_linear",
+      "value": 1.089e-11,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "sccs_linear",
+      "value": 5.452e-11,
+      "series": "max_err_est"
+     },
+     {
+      "label": "cavitation_only",
+      "value": 1.67e-12,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "cavitation_only",
+      "value": 2.151e-12,
+      "series": "max_err_est"
+     },
+     {
+      "label": "diel_and_es_kappa0",
+      "value": 1.466e-12,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "diel_and_es_kappa0",
+      "value": 7.898e-12,
+      "series": "max_err_est"
+     },
+     {
+      "label": "scr_and_es_eps1",
+      "value": 1.665e-12,
+      "series": "max_abs_err"
+     },
+     {
+      "label": "scr_and_es_eps1",
+      "value": 2.242e-12,
+      "series": "max_err_est"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "response-bands-dos",
+  "category": "response",
+  "label": "Many-band fixed-density NSCF, bands and DOS",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

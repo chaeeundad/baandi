@@ -1,0 +1,33 @@
+# Fixed electron chemical potential (electrode potential) in electrolyte: grand-canonical DFT.
+[structure]
+name = "O2 at fixed potential in LPB water"
+lattice_unit = "bohr"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "fractional"
+atoms = """
+O 0.40 0.50 0.50
+O 0.60 0.50 0.50
+"""
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.25
+chemical_potential_ha = -0.1853   # relative to the bulk electrolyte potential (0)
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.15             # electrolyte (linearized Poisson-Boltzmann) supplies the counter charge
+
+[output]
+forces = true

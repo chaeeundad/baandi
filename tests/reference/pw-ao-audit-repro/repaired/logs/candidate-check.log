@@ -1,0 +1,109 @@
+LOAD 9.7 8.3 6.8 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+iteration 4 (ordinary): energy=-0.7207988450282761 Ha; estimator=0.00028820373409104837 Ha; dr2=0.0005764074681820967 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 4 (ordinary): energy=-0.7207988450282761 Ha; estimator=0.00028820373409104837 Ha; dr2=0.0005764074681820967 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 5 (ordinary): energy=-0.7208017192514993 Ha; estimator=3.879164498601144e-7 Ha; dr2=7.758328997202288e-7 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 5 (ordinary): energy=-0.7208017192514993 Ha; estimator=3.879164498601144e-7 Ha; dr2=7.758328997202288e-7 Ry; ethr=0.000014590833384978722 Ry; H columns=35
+iteration 6 (ordinary): energy=-0.7208017308354386 Ha; estimator=2.8813930302013316e-8 Ha; dr2=5.762786060402663e-8 Ry; ethr=3.879164498601144e-8 Ry; H columns=35
+iteration 6 (ordinary): energy=-0.7208017308354386 Ha; estimator=2.8813930302013316e-8 Ha; dr2=5.762786060402663e-8 Ry; ethr=3.879164498601144e-8 Ry; H columns=35
+iteration 7 (ordinary): energy=-0.7208017295431997 Ha; estimator=8.347215019993701e-11 Ha; dr2=1.6694430039987402e-10 Ry; ethr=2.881393030201332e-9 Ry; H columns=35
+iteration 7 (ordinary): energy=-0.7208017295431997 Ha; estimator=8.347215019993701e-11 Ha; dr2=1.6694430039987402e-10 Ry; ethr=2.881393030201332e-9 Ry; H columns=35
+iteration 7: converged {"completed_maps":7,"driver":"reference","policy_revision":0,"safe_point":true,"state":"Converged"}
+iteration 7: converged {"completed_maps":7,"driver":"reference","policy_revision":0,"safe_point":true,"state":"Converged"}
+test run::tests::energy_only_pooled_run_delivers_orbitals_lazily ... ok
+test run::finite_run::finite_cli_and_fixed_rejection ... ok
+test run::tests::reference_k_mesh_records_and_unsupported_combinations ... ok
+
+failures:
+
+---- run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime stdout ----
+
+thread 'run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime' (3777412) panicked at crates/dft-cli/src/run.rs:1063:13:
+assertion `left == right` failed
+  left: "hit"
+ right: "miss"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record stdout ----
+
+thread 'run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record' (3777416) panicked at crates/dft-cli/src/run.rs:1202:13:
+assertion `left == right` failed
+  left: "hit"
+ right: "miss"
+
+
+failures:
+    run::binary_hash_cache::tests::cold_hit_and_same_length_rewrite_with_restored_mtime
+    run::binary_hash_cache::tests::concurrent_cold_writers_publish_one_complete_record
+
+test result: FAILED. 91 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 8.42s
+
+168 binaries, 1330 passed, 2 failed, 252 ignored, 250 s wall with 12 jobs; slowest: dft-engine test gc_dft_scf 250 s, dft-engine test solvation_scf 124 s, dft-numerics test all 33 s
+failed binaries: dft-cli lib dft_cli
+  failed binaries: dft-cli lib dft_cli
+PASS fmt
+FAIL clippy
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-mpi)
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-units)
+    Checking libloading v0.8.9
+   Compiling dft-cli v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-cli)
+    Checking dft-geometry v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-geometry)
+   Compiling dft-mkl v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-mkl)
+   Compiling baandi-py v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/baandi-py)
+    Checking dft-dispersion v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-dispersion)
+    Checking dft-numerics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-numerics)
+    Checking dft-lammps v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-lammps)
+    Checking dft-upf v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-upf)
+    Checking dft-basis v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-basis)
+    Checking dft-solvers v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-solvers)
+    Checking dft-physics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-physics)
+    Checking dft-response v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-engine)
+    Checking baandi-mcp v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/baandi-mcp)
+error: using `chunks_exact` with a constant chunk size
+  --> crates/dft-engine/tests/pwao_hartree_diagnostic.rs:25:10
+   |
+25 |         .chunks_exact(8)
+   |          ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<8>().0.iter()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+   = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+
+error: could not compile `dft-engine` (test "pwao_hartree_diagnostic") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+PASS production-check
+FAIL production-clippy
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-units)
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-mpi)
+    Checking dft-geometry v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-geometry)
+    Checking dft-numerics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-numerics)
+    Checking dft-upf v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-upf)
+    Checking dft-basis v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-basis)
+    Checking dft-solvers v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-solvers)
+    Checking dft-physics v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-physics)
+    Checking dft-response v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-engine)
+error: using `chunks_exact` with a constant chunk size
+  --> crates/dft-engine/tests/pwao_hartree_diagnostic.rs:25:10
+   |
+25 |         .chunks_exact(8)
+   |          ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<8>().0.iter()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+   = note: `-D clippy::chunks-exact-to-as-chunks` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::chunks_exact_to_as_chunks)]`
+
+error: could not compile `dft-engine` (test "pwao_hartree_diagnostic") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+PRODUCTION GATE WALL 22 s
+WALL 730 s (full)

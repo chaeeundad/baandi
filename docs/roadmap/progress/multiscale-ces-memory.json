@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-ces-memory",
+  "category": "multiscale",
+  "label": "Persistent LAMMPS session and in-memory QM/MM grid exchange",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md"
+}

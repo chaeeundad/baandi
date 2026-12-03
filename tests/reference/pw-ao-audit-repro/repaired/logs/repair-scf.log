@@ -1,0 +1,6 @@
+atomic_start: {"atomic_orbitals_available_per_k":72,"atomic_orbitals_used":null,"fallback_reason":null,"requested":"atomic","supplied_initial_vectors_take_precedence":true}
+Valid: paddle-L20-40-80. Will compute spin-unpolarized finite-T pbe SCF for UPF composition C:4, Cu:2, H:4, O:8 (labels C:4, Cu:2, H:4, O:8; 18 atoms, 106 electrons), k mesh Gamma only (1 resolved points), cutoff 40 Ry, 70 bands, 1 threads.
+Plane waves per k: [34265]; FFT grid: [81, 81, 81]; estimated array payload: 51131384 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+SCF driver: {"driver":"reference","driver_reason":null,"driver_source":"default"}
+XC: pbe; allow_functional_override=false; override_applied=false
+Reference spin/FD: E=-5.3780189527090488e2 Ha; -TS=-3.5910403262415427e-3 Ha; F=-5.3780548631123111e2 Ha; M=0.000000000000e0 mu_B; iterations=25; converged=true

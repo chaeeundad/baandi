@@ -18,7 +18,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A3",
+    "id": "A345",
     "agent": "Codex",
     "role": "implementer",
     "state": "active",
@@ -27,7 +27,16 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A4",
+    "id": "A348",
+    "agent": "Codex",
+    "role": "Codex implementer",
+    "state": "done",
+    "task": "PAW-MEASURE: 의사퍼텐셜 비교 하네스와 미지원 범위 정리",
+    "ref": "pid not recorded, session no sessi, codex/paw-need",
+    "updated": "2026-12-03"
+  },
+  {
+    "id": "A3",
     "agent": "Codex",
     "role": "implementer (wrapper smoke test)",
     "state": "done",
@@ -36,7 +45,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A5",
+    "id": "A4",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -45,7 +54,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A6",
+    "id": "A5",
     "agent": "Codex",
     "role": "wrapper-test",
     "state": "done",
@@ -54,7 +63,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A7",
+    "id": "A6",
     "agent": "Codex",
     "role": "implementer (backend spike)",
     "state": "done",
@@ -63,7 +72,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A8",
+    "id": "A7",
     "agent": "Codex",
     "role": "implementer",
     "state": "killed",
@@ -72,7 +81,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A9",
+    "id": "A8",
     "agent": "Codex",
     "role": "implementer (P1A fix 1)",
     "state": "done",
@@ -81,7 +90,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A10",
+    "id": "A9",
     "agent": "Codex",
     "role": "implementer (P1B unblock)",
     "state": "done",
@@ -90,7 +99,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A11",
+    "id": "A10",
     "agent": "Codex",
     "role": "implementer (P4A eigensolver)",
     "state": "done",
@@ -99,7 +108,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A12",
+    "id": "A11",
     "agent": "Codex",
     "role": "implementer (P3A functionals)",
     "state": "done",
@@ -108,7 +117,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A13",
+    "id": "A12",
     "agent": "Codex",
     "role": "implementer (P2A UPF and radial)",
     "state": "done",
@@ -117,7 +126,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A14",
+    "id": "A13",
     "agent": "Codex",
     "role": "implementer (P2B fix 1)",
     "state": "done",
@@ -126,7 +135,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A15",
+    "id": "A14",
     "agent": "Codex",
     "role": "implementer (P5A retry 1)",
     "state": "done",
@@ -135,7 +144,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A16",
+    "id": "A15",
     "agent": "Codex",
     "role": "implementer (P5B CLI run)",
     "state": "done",
@@ -144,7 +153,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A17",
+    "id": "A16",
     "agent": "Codex",
     "role": "implementer (P2C real-world UPF)",
     "state": "done",
@@ -153,7 +162,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A18",
+    "id": "A17",
     "agent": "Codex",
     "role": "implementer (P5C functional string)",
     "state": "done",
@@ -162,7 +171,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A19",
+    "id": "A18",
     "agent": "Codex",
     "role": "implementer (P6A QE tooling)",
     "state": "done",
@@ -171,7 +180,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A20",
+    "id": "A19",
     "agent": "Codex",
     "role": "implementer (P6B verifier real format)",
     "state": "done",
@@ -180,7 +189,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A21",
+    "id": "A20",
     "agent": "Codex",
     "role": "implementer (P6D density compare)",
     "state": "done",
@@ -189,7 +198,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A22",
+    "id": "A21",
     "agent": "Codex",
     "role": "implementer (P6E docs refresh)",
     "state": "done",
@@ -198,7 +207,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A23",
+    "id": "A22",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -207,7 +216,7 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A24",
+    "id": "A23",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -216,7 +225,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A25",
+    "id": "A24",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -225,7 +234,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A26",
+    "id": "A25",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -234,7 +243,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A27",
+    "id": "A26",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -243,7 +252,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A28",
+    "id": "A27",
     "agent": "Codex",
     "role": "reviewer",
     "state": "done",
@@ -252,7 +261,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A29",
+    "id": "A28",
     "agent": "Codex",
     "role": "reviewer",
     "state": "done",
@@ -261,7 +270,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A30",
+    "id": "A29",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -270,7 +279,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A31",
+    "id": "A30",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -279,7 +288,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A32",
+    "id": "A31",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -288,7 +297,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A33",
+    "id": "A32",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -297,7 +306,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A34",
+    "id": "A33",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -306,7 +315,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A35",
+    "id": "A34",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -315,7 +324,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A36",
+    "id": "A35",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -324,7 +333,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A37",
+    "id": "A36",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -333,7 +342,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A38",
+    "id": "A37",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -342,7 +351,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A39",
+    "id": "A38",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -351,7 +360,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A40",
+    "id": "A39",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -360,7 +369,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A41",
+    "id": "A40",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -369,7 +378,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A42",
+    "id": "A41",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -378,7 +387,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A43",
+    "id": "A42",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -387,7 +396,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A44",
+    "id": "A43",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -396,7 +405,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A45",
+    "id": "A44",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -405,7 +414,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A46",
+    "id": "A45",
     "agent": "Codex",
     "role": "reviewer",
     "state": "done",
@@ -414,7 +423,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A47",
+    "id": "A46",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -423,7 +432,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A48",
+    "id": "A47",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -432,7 +441,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A49",
+    "id": "A48",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -441,7 +450,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A50",
+    "id": "A49",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -450,7 +459,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A51",
+    "id": "A50",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -459,7 +468,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A52",
+    "id": "A51",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -468,7 +477,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A53",
+    "id": "A52",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -477,7 +486,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A54",
+    "id": "A53",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -486,7 +495,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A55",
+    "id": "A54",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -495,7 +504,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A56",
+    "id": "A55",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -504,7 +513,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A57",
+    "id": "A56",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -513,7 +522,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A58",
+    "id": "A57",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -522,7 +531,7 @@
     "updated": "2026-11-03"
   },
   {
-    "id": "A59",
+    "id": "A58",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -531,7 +540,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A60",
+    "id": "A59",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -540,7 +549,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A61",
+    "id": "A60",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -549,7 +558,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A62",
+    "id": "A61",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -558,7 +567,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A63",
+    "id": "A62",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -567,7 +576,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A64",
+    "id": "A63",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -576,7 +585,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A65",
+    "id": "A64",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -585,7 +594,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A66",
+    "id": "A65",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -594,7 +603,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A67",
+    "id": "A66",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -603,7 +612,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A68",
+    "id": "A67",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -612,7 +621,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A69",
+    "id": "A68",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -621,7 +630,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A70",
+    "id": "A69",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -630,7 +639,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A71",
+    "id": "A70",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -639,7 +648,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A72",
+    "id": "A71",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -648,7 +657,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A73",
+    "id": "A72",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -657,7 +666,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A74",
+    "id": "A73",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -666,7 +675,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A75",
+    "id": "A74",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -675,7 +684,7 @@
     "updated": "2026-11-04"
   },
   {
-    "id": "A76",
+    "id": "A75",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -684,7 +693,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A77",
+    "id": "A76",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -693,7 +702,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A78",
+    "id": "A77",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -702,7 +711,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A79",
+    "id": "A78",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -711,7 +720,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A80",
+    "id": "A79",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -720,7 +729,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A81",
+    "id": "A80",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -729,7 +738,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A82",
+    "id": "A81",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -738,7 +747,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A83",
+    "id": "A82",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -747,7 +756,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A84",
+    "id": "A83",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -756,7 +765,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A85",
+    "id": "A84",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -765,7 +774,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A86",
+    "id": "A85",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -774,7 +783,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A87",
+    "id": "A86",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -783,7 +792,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A88",
+    "id": "A87",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -792,7 +801,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A89",
+    "id": "A88",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -801,7 +810,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A90",
+    "id": "A89",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -810,7 +819,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A91",
+    "id": "A90",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -819,7 +828,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A92",
+    "id": "A91",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -828,7 +837,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A93",
+    "id": "A92",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -837,7 +846,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A94",
+    "id": "A93",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -846,7 +855,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A95",
+    "id": "A94",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -855,7 +864,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A96",
+    "id": "A95",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -864,7 +873,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A97",
+    "id": "A96",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -873,7 +882,7 @@
     "updated": "2026-11-05"
   },
   {
-    "id": "A98",
+    "id": "A97",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -882,7 +891,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A99",
+    "id": "A98",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -891,7 +900,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A100",
+    "id": "A99",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -900,7 +909,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A101",
+    "id": "A100",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -909,7 +918,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A102",
+    "id": "A101",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -918,7 +927,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A103",
+    "id": "A102",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -927,7 +936,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A104",
+    "id": "A103",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -936,7 +945,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A105",
+    "id": "A104",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -945,7 +954,7 @@
     "updated": "2026-11-06"
   },
   {
-    "id": "A106",
+    "id": "A105",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -954,7 +963,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A107",
+    "id": "A106",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -963,7 +972,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A108",
+    "id": "A107",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -972,7 +981,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A109",
+    "id": "A108",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -981,7 +990,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A110",
+    "id": "A109",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -990,7 +999,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A111",
+    "id": "A110",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -999,7 +1008,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A112",
+    "id": "A111",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1008,7 +1017,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A113",
+    "id": "A112",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1017,7 +1026,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A114",
+    "id": "A113",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1026,7 +1035,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A115",
+    "id": "A114",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1035,7 +1044,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A116",
+    "id": "A115",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1044,7 +1053,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A117",
+    "id": "A116",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1053,7 +1062,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A118",
+    "id": "A117",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1062,7 +1071,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A119",
+    "id": "A118",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1071,7 +1080,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A120",
+    "id": "A119",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1080,7 +1089,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A121",
+    "id": "A120",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1089,7 +1098,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A122",
+    "id": "A121",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1098,7 +1107,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A123",
+    "id": "A122",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1107,7 +1116,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A124",
+    "id": "A123",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1116,7 +1125,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A125",
+    "id": "A124",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1125,7 +1134,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A126",
+    "id": "A125",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1134,7 +1143,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A127",
+    "id": "A126",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1143,7 +1152,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A128",
+    "id": "A127",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1152,7 +1161,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A129",
+    "id": "A128",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1161,7 +1170,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A130",
+    "id": "A129",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1170,7 +1179,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A131",
+    "id": "A130",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1179,7 +1188,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A132",
+    "id": "A131",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1188,7 +1197,7 @@
     "updated": "2026-11-07"
   },
   {
-    "id": "A133",
+    "id": "A132",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -1197,7 +1206,7 @@
     "updated": "2026-11-08"
   },
   {
-    "id": "A134",
+    "id": "A133",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -1206,7 +1215,7 @@
     "updated": "2026-11-08"
   },
   {
-    "id": "A135",
+    "id": "A134",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1215,7 +1224,7 @@
     "updated": "2026-11-17"
   },
   {
-    "id": "A136",
+    "id": "A135",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1224,7 +1233,7 @@
     "updated": "2026-11-17"
   },
   {
-    "id": "A137",
+    "id": "A136",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1233,7 +1242,7 @@
     "updated": "2026-11-17"
   },
   {
-    "id": "A138",
+    "id": "A137",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1242,7 +1251,7 @@
     "updated": "2026-11-17"
   },
   {
-    "id": "A139",
+    "id": "A138",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1251,7 +1260,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A140",
+    "id": "A139",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1260,7 +1269,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A141",
+    "id": "A140",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1269,7 +1278,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A142",
+    "id": "A141",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1278,7 +1287,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A143",
+    "id": "A142",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1287,7 +1296,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A144",
+    "id": "A143",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1296,7 +1305,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A145",
+    "id": "A144",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1305,7 +1314,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A146",
+    "id": "A145",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1314,7 +1323,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A147",
+    "id": "A146",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1323,7 +1332,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A148",
+    "id": "A147",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1332,7 +1341,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A149",
+    "id": "A148",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -1341,7 +1350,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A150",
+    "id": "A149",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1350,7 +1359,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A151",
+    "id": "A150",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1359,7 +1368,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A152",
+    "id": "A151",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1368,7 +1377,7 @@
     "updated": "2026-11-19"
   },
   {
-    "id": "A153",
+    "id": "A152",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1377,7 +1386,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A154",
+    "id": "A153",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1386,7 +1395,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A155",
+    "id": "A154",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1395,7 +1404,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A156",
+    "id": "A155",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1404,7 +1413,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A157",
+    "id": "A156",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1413,7 +1422,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A158",
+    "id": "A157",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1422,7 +1431,7 @@
     "updated": "2026-11-20"
   },
   {
-    "id": "A159",
+    "id": "A158",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1431,7 +1440,7 @@
     "updated": "2026-11-22"
   },
   {
-    "id": "A160",
+    "id": "A159",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1440,7 +1449,7 @@
     "updated": "2026-11-22"
   },
   {
-    "id": "A161",
+    "id": "A160",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1449,7 +1458,7 @@
     "updated": "2026-11-22"
   },
   {
-    "id": "A162",
+    "id": "A161",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1458,7 +1467,7 @@
     "updated": "2026-11-22"
   },
   {
-    "id": "A163",
+    "id": "A162",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1467,7 +1476,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A164",
+    "id": "A163",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1476,7 +1485,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A165",
+    "id": "A164",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1485,7 +1494,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A166",
+    "id": "A165",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1494,7 +1503,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A167",
+    "id": "A166",
     "agent": "Codex",
     "role": "implementer",
     "state": "failed",
@@ -1503,7 +1512,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A168",
+    "id": "A167",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1512,7 +1521,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A169",
+    "id": "A168",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1521,7 +1530,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A170",
+    "id": "A169",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1530,7 +1539,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A171",
+    "id": "A170",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1539,7 +1548,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A172",
+    "id": "A171",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1548,7 +1557,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A173",
+    "id": "A172",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1557,7 +1566,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A174",
+    "id": "A173",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1566,7 +1575,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A175",
+    "id": "A174",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1575,7 +1584,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A176",
+    "id": "A175",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1584,7 +1593,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A177",
+    "id": "A176",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1593,7 +1602,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A178",
+    "id": "A177",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1602,7 +1611,7 @@
     "updated": "2026-11-23"
   },
   {
-    "id": "A179",
+    "id": "A178",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1611,7 +1620,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A180",
+    "id": "A179",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1620,7 +1629,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A181",
+    "id": "A180",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1629,7 +1638,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A182",
+    "id": "A181",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1638,7 +1647,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A183",
+    "id": "A182",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1647,7 +1656,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A184",
+    "id": "A183",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1656,7 +1665,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A185",
+    "id": "A184",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1665,7 +1674,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A186",
+    "id": "A185",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1674,7 +1683,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A187",
+    "id": "A186",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1683,7 +1692,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A188",
+    "id": "A187",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1692,7 +1701,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A189",
+    "id": "A188",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1701,7 +1710,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A190",
+    "id": "A189",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1710,7 +1719,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A191",
+    "id": "A190",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1719,7 +1728,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A192",
+    "id": "A191",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1728,7 +1737,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A193",
+    "id": "A192",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1737,7 +1746,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A194",
+    "id": "A193",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1746,7 +1755,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A195",
+    "id": "A194",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1755,7 +1764,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A196",
+    "id": "A195",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1764,7 +1773,7 @@
     "updated": "2026-11-24"
   },
   {
-    "id": "A197",
+    "id": "A196",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1773,7 +1782,7 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A198",
+    "id": "A197",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1782,7 +1791,7 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A199",
+    "id": "A198",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1791,7 +1800,7 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A200",
+    "id": "A199",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
@@ -1800,7 +1809,16 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A201",
+    "id": "A200",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "done",
+    "task": "DFTU-MAIN-INTEGRATION: DFT+U와 최신 main의 PW+AO 기능 통합 검증",
+    "ref": "pid not recorded, session no sessi, codex/dftu-main-integration",
+    "updated": "2026-11-30"
+  },
+  {
+    "id": "A346",
     "agent": "Codex",
     "role": "implementer",
     "state": "done",
@@ -1809,13 +1827,31 @@
     "updated": "2026-11-30"
   },
   {
-    "id": "A202",
+    "id": "A347",
     "agent": "Codex",
     "role": "implementer",
     "state": "blocked",
     "task": "C5-NIO-PILOT: NiO 반강자성 상태 확인 파일럿: BAANDI NC와 QE NC",
     "ref": "pid not recorded, session no sessi, codex/nio-afm-pilot",
     "updated": "2026-11-30"
+  },
+  {
+    "id": "A201",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "done",
+    "task": "PWAO-S0: PW+AO 확장 전 기준선 검증 도구와 증거 정리",
+    "ref": "pid not recorded, session no sessi, codex/pwao-baseline",
+    "updated": "2026-12-01"
+  },
+  {
+    "id": "A202",
+    "agent": "Codex",
+    "role": "Codex integration verification",
+    "state": "done",
+    "task": "PWAO-AUDIT-REPRO: Cu₂ 패들휠 PW+AO 수렴 문제 H200 재현",
+    "ref": "pid not recorded, session no sessi, codex/pwao-audit-repro",
+    "updated": "2026-12-02"
   },
   {
     "id": "A205",
@@ -2119,7 +2155,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ISSUE18-SNAPSHOT-IDENTITY: ISSUE18-SNAPSHOT-IDENTITY",
+    "task": "INTENT-I1: INTENT-I1",
     "ref": "not started",
     "updated": ""
   },
@@ -2128,7 +2164,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-data: LANE-DAVIDSON-msg-data",
+    "task": "ISSUE18-SNAPSHOT-IDENTITY: ISSUE18-SNAPSHOT-IDENTITY",
     "ref": "not started",
     "updated": ""
   },
@@ -2137,7 +2173,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-neutral: LANE-DAVIDSON-msg-neutral",
+    "task": "LANE-DAVIDSON-msg-data: LANE-DAVIDSON-msg-data",
     "ref": "not started",
     "updated": ""
   },
@@ -2146,7 +2182,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-phase2: LANE-DAVIDSON-msg-phase2",
+    "task": "LANE-DAVIDSON-msg-neutral: LANE-DAVIDSON-msg-neutral",
     "ref": "not started",
     "updated": ""
   },
@@ -2155,7 +2191,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-reject1: LANE-DAVIDSON-msg-reject1",
+    "task": "LANE-DAVIDSON-msg-phase2: LANE-DAVIDSON-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2164,7 +2200,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-reject2: LANE-DAVIDSON-msg-reject2",
+    "task": "LANE-DAVIDSON-msg-reject1: LANE-DAVIDSON-msg-reject1",
     "ref": "not started",
     "updated": ""
   },
@@ -2173,7 +2209,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-DAVIDSON-msg-reopen: LANE-DAVIDSON-msg-reopen",
+    "task": "LANE-DAVIDSON-msg-reject2: LANE-DAVIDSON-msg-reject2",
     "ref": "not started",
     "updated": ""
   },
@@ -2182,7 +2218,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-approve: LANE-FFT-msg-approve",
+    "task": "LANE-DAVIDSON-msg-reopen: LANE-DAVIDSON-msg-reopen",
     "ref": "not started",
     "updated": ""
   },
@@ -2191,7 +2227,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-approve2: LANE-FFT-msg-approve2",
+    "task": "LANE-FFT-msg-approve: LANE-FFT-msg-approve",
     "ref": "not started",
     "updated": ""
   },
@@ -2200,7 +2236,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-arrival: LANE-FFT-msg-arrival",
+    "task": "LANE-FFT-msg-approve2: LANE-FFT-msg-approve2",
     "ref": "not started",
     "updated": ""
   },
@@ -2209,7 +2245,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-closefuse: LANE-FFT-msg-closefuse",
+    "task": "LANE-FFT-msg-arrival: LANE-FFT-msg-arrival",
     "ref": "not started",
     "updated": ""
   },
@@ -2218,7 +2254,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-fivepoints: LANE-FFT-msg-fivepoints",
+    "task": "LANE-FFT-msg-closefuse: LANE-FFT-msg-closefuse",
     "ref": "not started",
     "updated": ""
   },
@@ -2227,7 +2263,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-FFT-msg-phase2: LANE-FFT-msg-phase2",
+    "task": "LANE-FFT-msg-fivepoints: LANE-FFT-msg-fivepoints",
     "ref": "not started",
     "updated": ""
   },
@@ -2236,7 +2272,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-GLUE-msg-phase2: LANE-GLUE-msg-phase2",
+    "task": "LANE-FFT-msg-phase2: LANE-FFT-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2245,7 +2281,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-GLUE-msg-serial: LANE-GLUE-msg-serial",
+    "task": "LANE-GLUE-msg-phase2: LANE-GLUE-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2254,7 +2290,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-INIT-msg-phase2: LANE-INIT-msg-phase2",
+    "task": "LANE-GLUE-msg-serial: LANE-GLUE-msg-serial",
     "ref": "not started",
     "updated": ""
   },
@@ -2263,7 +2299,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-LADDERMAPS: LANE-LADDERMAPS",
+    "task": "LANE-INIT-msg-phase2: LANE-INIT-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2272,7 +2308,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-LAUNCHIO-msg-phase2: LANE-LAUNCHIO-msg-phase2",
+    "task": "LANE-LADDERMAPS: LANE-LADDERMAPS",
     "ref": "not started",
     "updated": ""
   },
@@ -2281,7 +2317,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-NONLOCAL-msg-approve: LANE-NONLOCAL-msg-approve",
+    "task": "LANE-LAUNCHIO-msg-phase2: LANE-LAUNCHIO-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2290,7 +2326,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-NONLOCAL-msg-phase2: LANE-NONLOCAL-msg-phase2",
+    "task": "LANE-NONLOCAL-msg-approve: LANE-NONLOCAL-msg-approve",
     "ref": "not started",
     "updated": ""
   },
@@ -2299,7 +2335,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-PHASE0-msg: LANE-PHASE0-msg",
+    "task": "LANE-NONLOCAL-msg-phase2: LANE-NONLOCAL-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2308,7 +2344,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-VERIFY-msg-phase2: LANE-VERIFY-msg-phase2",
+    "task": "LANE-PHASE0-msg: LANE-PHASE0-msg",
     "ref": "not started",
     "updated": ""
   },
@@ -2317,7 +2353,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "LANE-VERIFY-msg-reopen: LANE-VERIFY-msg-reopen",
+    "task": "LANE-VERIFY-msg-phase2: LANE-VERIFY-msg-phase2",
     "ref": "not started",
     "updated": ""
   },
@@ -2326,7 +2362,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "MPI-DERIV: 힘·응력 계산을 여러 프로세스로 나눔(MPI), 힘 계산 전에 에너지 결과 먼저 기록",
+    "task": "LANE-VERIFY-msg-reopen: LANE-VERIFY-msg-reopen",
     "ref": "not started",
     "updated": ""
   },
@@ -2335,7 +2371,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-1-FORCES-RELAX: 힘 계산과 구조 최적화를 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
+    "task": "MPI-DERIV: 힘·응력 계산을 여러 프로세스로 나눔(MPI), 힘 계산 전에 에너지 결과 먼저 기록",
     "ref": "not started",
     "updated": ""
   },
@@ -2344,7 +2380,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-2-STRESS: 응력 계산과 격자까지 바꾸는 구조 최적화를 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
+    "task": "ONEPATH-1-FORCES-RELAX: 힘 계산과 구조 최적화를 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
     "ref": "not started",
     "updated": ""
   },
@@ -2353,7 +2389,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-2B-CELL-RELAX-GRID: 격자가 늘어나는 구조 최적화에서 기본 경로만 3단계에서 실패하던 버그(수렴 판정용 계산이 고정된 격자 대신 현재 격자 크기를 써서 범위 초과) 고치기",
+    "task": "ONEPATH-2-STRESS: 응력 계산과 격자까지 바꾸는 구조 최적화를 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
     "ref": "not started",
     "updated": ""
   },
@@ -2362,7 +2398,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-3-SPIN-METALS: 스핀(자성) 계산과 금속(페르미-디랙 스미어링) 계산을 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
+    "task": "ONEPATH-2B-CELL-RELAX-GRID: 격자가 늘어나는 구조 최적화에서 기본 경로만 3단계에서 실패하던 버그(수렴 판정용 계산이 고정된 격자 대신 현재 격자 크기를 써서 범위 초과) 고치기",
     "ref": "not started",
     "updated": ""
   },
@@ -2371,7 +2407,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-3B-SPIN-COST: 자성이 0인 스핀 계산이 일반 계산보다 반복을 두 배 넘게 하던 원인(스핀 계산만 원자 궤도 출발값을 안 씀)을 고쳐 같은 반복 수로 맞추기",
+    "task": "ONEPATH-3-SPIN-METALS: 스핀(자성) 계산과 금속(페르미-디랙 스미어링) 계산을 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조용으로만",
     "ref": "not started",
     "updated": ""
   },
@@ -2380,7 +2416,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "ONEPATH-4-LAST-FALLBACKS: 남은 예외(잠금 옵션, 관찰·에이전트 실행, 밴드·체크포인트·재시작 명령)와 엔진·파이썬 기본값까지 모두 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조 옵션으로만",
+    "task": "ONEPATH-3B-SPIN-COST: 자성이 0인 스핀 계산이 일반 계산보다 반복을 두 배 넘게 하던 원인(스핀 계산만 원자 궤도 출발값을 안 씀)을 고쳐 같은 반복 수로 맞추기",
     "ref": "not started",
     "updated": ""
   },
@@ -2389,7 +2425,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-ADDV.resume1: P3-ADDV.resume1",
+    "task": "ONEPATH-4-LAST-FALLBACKS: 남은 예외(잠금 옵션, 관찰·에이전트 실행, 밴드·체크포인트·재시작 명령)와 엔진·파이썬 기본값까지 모두 기본 계산 경로(표준 경로+수렴 검증)로 옮기기, 엄격 경로는 참조 옵션으로만",
     "ref": "not started",
     "updated": ""
   },
@@ -2398,7 +2434,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-HAPPLY.resume1: P3-HAPPLY.resume1",
+    "task": "P3-ADDV.resume1: P3-ADDV.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2407,7 +2443,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-KEPTHX: 이전 맵의 H 곱 재사용(H_old X + ΔV X)으로 시작 열의 H 적용 줄이기 (작업 지시서 H)",
+    "task": "P3-HAPPLY.resume1: P3-HAPPLY.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2416,7 +2452,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-KEPTHX2: H 곱 재사용 시 밀도 단계 추가 비용(+0.48초) 없애기",
+    "task": "P3-KEPTHX: 이전 맵의 H 곱 재사용(H_old X + ΔV X)으로 시작 열의 H 적용 줄이기 (작업 지시서 H)",
     "ref": "not started",
     "updated": ""
   },
@@ -2425,7 +2461,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-LADDER: 낮은 컷오프 사다리를 새 SCF 경로에 연결: 거친 단계 후 정확한 연장, 고정밀 맵 수 줄이기",
+    "task": "P3-KEPTHX2: H 곱 재사용 시 밀도 단계 추가 비용(+0.48초) 없애기",
     "ref": "not started",
     "updated": ""
   },
@@ -2434,7 +2470,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-MKLLANE: MKL FFT 커널 사용 시 주변 단계가 느려지는 원인 찾기(스레드·레이아웃) 및 제거",
+    "task": "P3-LADDER: 낮은 컷오프 사다리를 새 SCF 경로에 연결: 거친 단계 후 정확한 연장, 고정밀 맵 수 줄이기",
     "ref": "not started",
     "updated": ""
   },
@@ -2443,7 +2479,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-PERMAP.resume1: P3-PERMAP.resume1",
+    "task": "P3-MKLLANE: MKL FFT 커널 사용 시 주변 단계가 느려지는 원인 찾기(스레드·레이아웃) 및 제거",
     "ref": "not started",
     "updated": ""
   },
@@ -2452,7 +2488,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P3-VERWARM: 검증 맵과 실패 후 복구 맵에도 H 재사용 시작 적용(검증 기준은 그대로), 검증 비용 줄이기",
+    "task": "P3-PERMAP.resume1: P3-PERMAP.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2461,7 +2497,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P4-DAVREM: Davidson의 H 외 계산 줄이기: 대칭 경계는 dgemmt, 두 GEMM을 하나로, 남은 데이터 통과 융합 (si216 25.7 vs QE 19.2초)",
+    "task": "P3-VERWARM: 검증 맵과 실패 후 복구 맵에도 H 재사용 시작 적용(검증 기준은 그대로), 검증 비용 줄이기",
     "ref": "not started",
     "updated": ""
   },
@@ -2470,7 +2506,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P4-DENSKEEP: H 재사용 보관 때문에 늘어난 밀도 시간과 메모리 줄이기 (si128 밀도 2.33 vs QE 1.78초, 보관 185 MB/랭크)",
+    "task": "P4-DAVREM: Davidson의 H 외 계산 줄이기: 대칭 경계는 dgemmt, 두 GEMM을 하나로, 남은 데이터 통과 융합 (si216 25.7 vs QE 19.2초)",
     "ref": "not started",
     "updated": ""
   },
@@ -2479,7 +2515,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P4-MEM: 메모리 사용량 내역 측정과 축소 (QE의 2~4배)",
+    "task": "P4-DENSKEEP: H 재사용 보관 때문에 늘어난 밀도 시간과 메모리 줄이기 (si128 밀도 2.33 vs QE 1.78초, 보관 185 MB/랭크)",
     "ref": "not started",
     "updated": ""
   },
@@ -2488,7 +2524,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P4-START: 준비 단계를 QE init_run 이하로: 원자 블록 H 적용, 겹침 역행렬, 국소 표, FFT 계획 공유 (si216 5.8초 vs QE 2.9초)",
+    "task": "P4-MEM: 메모리 사용량 내역 측정과 축소 (QE의 2~4배)",
     "ref": "not started",
     "updated": ""
   },
@@ -2497,7 +2533,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48A-SCALING-PROFILE: 원자 수(8~64)에 따른 단계별 시간·GEMM 효율 측정과 스케일링 지수 분석",
+    "task": "P4-START: 준비 단계를 QE init_run 이하로: 원자 블록 H 적용, 겹침 역행렬, 국소 표, FFT 계획 공유 (si216 5.8초 vs QE 2.9초)",
     "ref": "not started",
     "updated": ""
   },
@@ -2506,7 +2542,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48B-PACKED-GEMM: 순수 Rust 빌드 행렬곱을 패킹·캐시 블로킹 BLAS-3 커널로 교체",
+    "task": "P48A-SCALING-PROFILE: 원자 수(8~64)에 따른 단계별 시간·GEMM 효율 측정과 스케일링 지수 분석",
     "ref": "not started",
     "updated": ""
   },
@@ -2515,7 +2551,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48C-COMPLEX-NONLOCAL-GEMM: k-point 경로 비국소 연산자를 밴드 블록 GEMM으로 변환",
+    "task": "P48B-PACKED-GEMM: 순수 Rust 빌드 행렬곱을 패킹·캐시 블로킹 BLAS-3 커널로 교체",
     "ref": "not started",
     "updated": ""
   },
@@ -2524,7 +2560,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48D-BLOCKED-ORTHO: Davidson 보정 블록 내부 직교화를 블록화(GEMM)하되 rank 판정은 유지",
+    "task": "P48C-COMPLEX-NONLOCAL-GEMM: k-point 경로 비국소 연산자를 밴드 블록 GEMM으로 변환",
     "ref": "not started",
     "updated": ""
   },
@@ -2533,7 +2569,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48E-WIDTH-FLOOR: Davidson 1열 스텝 제거(최소 보정 폭), 수렴 판정은 그대로",
+    "task": "P48D-BLOCKED-ORTHO: Davidson 보정 블록 내부 직교화를 블록화(GEMM)하되 rank 판정은 유지",
     "ref": "not started",
     "updated": ""
   },
@@ -2542,7 +2578,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "P48F-THREAD-PHASES: 8스레드에서 직렬로 남은 단계(퍼텐셜·혼합·에너지 등) 결정적 병렬화",
+    "task": "P48E-WIDTH-FLOOR: Davidson 1열 스텝 제거(최소 보정 폭), 수렴 판정은 그대로",
     "ref": "not started",
     "updated": ""
   },
@@ -2551,16 +2587,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "PRELAX-P2: 이온 이완 가속 2단계: 결합 기반 전처리 L-BFGS를 Rust로 직접 구현 (선택 옵션, 기본값 아님)",
-    "ref": "not started",
-    "updated": ""
-  },
-  {
-    "id": "A287",
-    "agent": "Codex",
-    "role": "implementer",
-    "state": "planned",
-    "task": "PRELAX-PRECON: PRELAX-PRECON",
+    "task": "P48F-THREAD-PHASES: 8스레드에서 직렬로 남은 단계(퍼텐셜·혼합·에너지 등) 결정적 병렬화",
     "ref": "not started",
     "updated": ""
   },
@@ -2569,7 +2596,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R-SCF-1-msg-data: R-SCF-1-msg-data",
+    "task": "PRELAX-P2: 이온 이완 가속 2단계: 결합 기반 전처리 L-BFGS를 Rust로 직접 구현 (선택 옵션, 기본값 아님)",
     "ref": "not started",
     "updated": ""
   },
@@ -2578,7 +2605,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R-SCF-DAV-msg-precond: R-SCF-DAV-msg-precond",
+    "task": "PRELAX-PRECON: PRELAX-PRECON",
     "ref": "not started",
     "updated": ""
   },
@@ -2587,7 +2614,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R0-BASELINES: 리팩토링 R0: 바꾸기 전 기준값(비트 동일 확인용)과 경로 선택 시험 입력 모음 고정",
+    "task": "R-SCF-1-msg-data: R-SCF-1-msg-data",
     "ref": "not started",
     "updated": ""
   },
@@ -2596,7 +2623,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R1-DRIVER-SELECT: 리팩토링 R1: 계산 경로 선택을 한 곳으로, 엄격 기준 우선, 선택 이유 기록",
+    "task": "R-SCF-DAV-msg-precond: R-SCF-DAV-msg-precond",
     "ref": "not started",
     "updated": ""
   },
@@ -2605,7 +2632,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R1-DRIVER-SELECT.resume1: R1-DRIVER-SELECT.resume1",
+    "task": "R0-BASELINES: 리팩토링 R0: 바꾸기 전 기준값(비트 동일 확인용)과 경로 선택 시험 입력 모음 고정",
     "ref": "not started",
     "updated": ""
   },
@@ -2614,7 +2641,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10A-DELETE-EXPERIMENTS: 리팩토링 R10a: 기존 경로의 실험용 코드·테스트·스위치 삭제",
+    "task": "R1-DRIVER-SELECT: 리팩토링 R1: 계산 경로 선택을 한 곳으로, 엄격 기준 우선, 선택 이유 기록",
     "ref": "not started",
     "updated": ""
   },
@@ -2623,7 +2650,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10A-DELETE-EXPERIMENTS.resume1: R10A-DELETE-EXPERIMENTS.resume1",
+    "task": "R1-DRIVER-SELECT.resume1: R1-DRIVER-SELECT.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2632,7 +2659,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10A-DELETE-EXPERIMENTS.resume2: R10A-DELETE-EXPERIMENTS.resume2",
+    "task": "R10A-DELETE-EXPERIMENTS: 리팩토링 R10a: 기존 경로의 실험용 코드·테스트·스위치 삭제",
     "ref": "not started",
     "updated": ""
   },
@@ -2641,7 +2668,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10A-ORACLE-FIX: R10a 후속: 엄격 기준 감마 결과가 1e-13 바뀐 원인 찾아 복원",
+    "task": "R10A-DELETE-EXPERIMENTS.resume1: R10A-DELETE-EXPERIMENTS.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2650,7 +2677,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10A-ORACLE-FIX.resume1: R10A-ORACLE-FIX.resume1",
+    "task": "R10A-DELETE-EXPERIMENTS.resume2: R10A-DELETE-EXPERIMENTS.resume2",
     "ref": "not started",
     "updated": ""
   },
@@ -2659,7 +2686,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10BC-LEGACY-STANDARD: 리팩토링 R10b·c: 기존 표준 경로·전용 입력 키 삭제(엄격 기준만 남김)",
+    "task": "R10A-ORACLE-FIX: R10a 후속: 엄격 기준 감마 결과가 1e-13 바뀐 원인 찾아 복원",
     "ref": "not started",
     "updated": ""
   },
@@ -2668,7 +2695,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10BC-LEGACY-STANDARD.resume1: R10BC-LEGACY-STANDARD.resume1",
+    "task": "R10A-ORACLE-FIX.resume1: R10A-ORACLE-FIX.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2677,7 +2704,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R10BC-LEGACY-STANDARD.resume2: R10BC-LEGACY-STANDARD.resume2",
+    "task": "R10BC-LEGACY-STANDARD: 리팩토링 R10b·c: 기존 표준 경로·전용 입력 키 삭제(엄격 기준만 남김)",
     "ref": "not started",
     "updated": ""
   },
@@ -2686,7 +2713,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R11A-REF-SWITCHES: 리팩토링 R11a: 새 경로 되돌리기 스위치·기각된 실험 스위치와 그 코드 제거",
+    "task": "R10BC-LEGACY-STANDARD.resume1: R10BC-LEGACY-STANDARD.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2695,7 +2722,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R11B-ORACLE-SWITCHES: 리팩토링 R11b: 엄격 기준 내부 스위치를 기본값으로 고정하고 삭제",
+    "task": "R10BC-LEGACY-STANDARD.resume2: R10BC-LEGACY-STANDARD.resume2",
     "ref": "not started",
     "updated": ""
   },
@@ -2704,7 +2731,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R11B-ORACLE-SWITCHES.resume1: R11B-ORACLE-SWITCHES.resume1",
+    "task": "R11A-REF-SWITCHES: 리팩토링 R11a: 새 경로 되돌리기 스위치·기각된 실험 스위치와 그 코드 제거",
     "ref": "not started",
     "updated": ""
   },
@@ -2713,7 +2740,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R12-DOCS: 리팩토링 R12: 문서 정리, ADR 0047, README 수정 목록(승인용)",
+    "task": "R11B-ORACLE-SWITCHES: 리팩토링 R11b: 엄격 기준 내부 스위치를 기본값으로 고정하고 삭제",
     "ref": "not started",
     "updated": ""
   },
@@ -2722,7 +2749,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R12B-README: R12B-README",
+    "task": "R11B-ORACLE-SWITCHES.resume1: R11B-ORACLE-SWITCHES.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2731,7 +2758,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R1B-ROUTING-AND-SCREEN: R1B: 새 경로를 명시했는데 기존 전용 키가 있으면 명확한 오류, 음수 밀도 처리 규칙을 기본으로",
+    "task": "R12-DOCS: 리팩토링 R12: 문서 정리, ADR 0047, README 수정 목록(승인용)",
     "ref": "not started",
     "updated": ""
   },
@@ -2740,7 +2767,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R1B-ROUTING-AND-SCREEN.resume1: R1B-ROUTING-AND-SCREEN.resume1",
+    "task": "R12B-README: R12B-README",
     "ref": "not started",
     "updated": ""
   },
@@ -2749,7 +2776,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R2-DEFAULT-FLIP: 리팩토링 R2: 기본 계산 경로를 새 경로로 전환",
+    "task": "R1B-ROUTING-AND-SCREEN: R1B: 새 경로를 명시했는데 기존 전용 키가 있으면 명확한 오류, 음수 밀도 처리 규칙을 기본으로",
     "ref": "not started",
     "updated": ""
   },
@@ -2758,7 +2785,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R3-ENGINE-API: 리팩토링 R3: 새 경로 엔진 진입점을 하나로(명령줄·파이썬·MCP 공용)",
+    "task": "R1B-ROUTING-AND-SCREEN.resume1: R1B-ROUTING-AND-SCREEN.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2767,7 +2794,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4A-PROJECTORS: RPA 4단계 A: 국소 오비탈(원자 투영·Wannier) 마무리 — 금속·스핀 지원, 퍼짐 크기, 게이지 일치 검사, cRPA로 넘길 형식",
+    "task": "R2-DEFAULT-FLIP: 리팩토링 R2: 기본 계산 경로를 새 경로로 전환",
     "ref": "not started",
     "updated": ""
   },
@@ -2776,7 +2803,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4A-REF-NSCF: 리팩토링 R4a: 밴드 구조·상태밀도용 비자기일관 계산을 새 경로로",
+    "task": "R3-ENGINE-API: 리팩토링 R3: 새 경로 엔진 진입점을 하나로(명령줄·파이썬·MCP 공용)",
     "ref": "not started",
     "updated": ""
   },
@@ -2785,7 +2812,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4A-REF-NSCF.resume1: R4A-REF-NSCF.resume1",
+    "task": "R4A-PROJECTORS: RPA 4단계 A: 국소 오비탈(원자 투영·Wannier) 마무리 — 금속·스핀 지원, 퍼짐 크기, 게이지 일치 검사, cRPA로 넘길 형식",
     "ref": "not started",
     "updated": ""
   },
@@ -2794,7 +2821,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4B-CLI-BANDS: 리팩토링 R4b: 명령줄 밴드·상태밀도 명령을 새 경로로",
+    "task": "R4A-REF-NSCF: 리팩토링 R4a: 밴드 구조·상태밀도용 비자기일관 계산을 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2803,7 +2830,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4B-CRPA: RPA 4단계 B: cRPA 계산 — 국소 오비탈 안의 전이를 뺀 가림으로 U·U'·J 구하기",
+    "task": "R4A-REF-NSCF.resume1: R4A-REF-NSCF.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2812,7 +2839,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R4C-ORACLE: RPA 4단계 C: cRPA 검증 — 해석해 시험, 극한 시험, RESPACK 실제 계산과 비교",
+    "task": "R4B-CLI-BANDS: 리팩토링 R4b: 명령줄 밴드·상태밀도 명령을 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2821,7 +2848,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R5-PYTHON-RUN: 리팩토링 R5: 파이썬 실행·힘·응력을 새 경로로",
+    "task": "R4B-CRPA: RPA 4단계 B: cRPA 계산 — 국소 오비탈 안의 전이를 뺀 가림으로 U·U'·J 구하기",
     "ref": "not started",
     "updated": ""
   },
@@ -2830,7 +2857,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R5-PYTHON-RUN.resume1: R5-PYTHON-RUN.resume1",
+    "task": "R4C-ORACLE: RPA 4단계 C: cRPA 검증 — 해석해 시험, 극한 시험, RESPACK 실제 계산과 비교",
     "ref": "not started",
     "updated": ""
   },
@@ -2839,7 +2866,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R6A-G4B-DEFAULT: 리팩토링 R6a: 자기 모멘트 스핀 금속 계산을 기본으로 새 경로에서",
+    "task": "R5-PYTHON-RUN: 리팩토링 R5: 파이썬 실행·힘·응력을 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2848,7 +2875,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R6A-G4B-DEFAULT.resume1: R6A-G4B-DEFAULT.resume1",
+    "task": "R5-PYTHON-RUN.resume1: R5-PYTHON-RUN.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2857,7 +2884,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R6B-COMPAT-MODE: 리팩토링 R6b: QE 호환 모드를 새 경로로",
+    "task": "R6A-G4B-DEFAULT: 리팩토링 R6a: 자기 모멘트 스핀 금속 계산을 기본으로 새 경로에서",
     "ref": "not started",
     "updated": ""
   },
@@ -2866,7 +2893,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R6C-NO-ATOMIC-START: 리팩토링 R6c: 원자 데이터 없는 의사퍼텐셜도 새 경로에서 시작",
+    "task": "R6A-G4B-DEFAULT.resume1: R6A-G4B-DEFAULT.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2875,7 +2902,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R6C-NO-ATOMIC-START.resume1: R6C-NO-ATOMIC-START.resume1",
+    "task": "R6B-COMPAT-MODE: 리팩토링 R6b: QE 호환 모드를 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2884,7 +2911,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R7A-FROZEN-STRAIN: 리팩토링 R7a: 셀 변형(고정 기저) 계산을 새 경로로(셀 모양 이완 준비)",
+    "task": "R6C-NO-ATOMIC-START: 리팩토링 R6c: 원자 데이터 없는 의사퍼텐셜도 새 경로에서 시작",
     "ref": "not started",
     "updated": ""
   },
@@ -2893,7 +2920,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R7B-CELL-RELAX: 리팩토링 R7b: 셀 모양까지 바꾸는 구조 이완을 새 경로로",
+    "task": "R6C-NO-ATOMIC-START.resume1: R6C-NO-ATOMIC-START.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2902,7 +2929,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R7B-CELL-RELAX.resume1: R7B-CELL-RELAX.resume1",
+    "task": "R7A-FROZEN-STRAIN: 리팩토링 R7a: 셀 변형(고정 기저) 계산을 새 경로로(셀 모양 이완 준비)",
     "ref": "not started",
     "updated": ""
   },
@@ -2911,7 +2938,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R7B-CELL-RELAX.resume2: R7B-CELL-RELAX.resume2",
+    "task": "R7B-CELL-RELAX: 리팩토링 R7b: 셀 모양까지 바꾸는 구조 이완을 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2920,7 +2947,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8A-STEPPER: 리팩토링 R8a: 새 경로 SCF를 한 단계씩 실행할 수 있게 분리(체크포인트·실행 제어 준비)",
+    "task": "R7B-CELL-RELAX.resume1: R7B-CELL-RELAX.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2929,7 +2956,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8B-CHECKPOINT: 리팩토링 R8b: 새 경로 체크포인트·재시작(비트 동일 재개)",
+    "task": "R7B-CELL-RELAX.resume2: R7B-CELL-RELAX.resume2",
     "ref": "not started",
     "updated": ""
   },
@@ -2938,7 +2965,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8B-CHECKPOINT.resume1: R8B-CHECKPOINT.resume1",
+    "task": "R8A-STEPPER: 리팩토링 R8a: 새 경로 SCF를 한 단계씩 실행할 수 있게 분리(체크포인트·실행 제어 준비)",
     "ref": "not started",
     "updated": ""
   },
@@ -2947,7 +2974,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8C-RUNTIME: 리팩토링 R8c: 실행 중 관찰·제어·자가 복구를 새 경로 스테퍼로",
+    "task": "R8B-CHECKPOINT: 리팩토링 R8b: 새 경로 체크포인트·재시작(비트 동일 재개)",
     "ref": "not started",
     "updated": ""
   },
@@ -2956,7 +2983,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8C-RUNTIME.resume1: R8C-RUNTIME.resume1",
+    "task": "R8B-CHECKPOINT.resume1: R8B-CHECKPOINT.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2965,7 +2992,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R8D-PY-MCP-STEP: 리팩토링 R8d: 파이썬 단계 실행·MCP 도구를 새 경로로",
+    "task": "R8C-RUNTIME: 리팩토링 R8c: 실행 중 관찰·제어·자가 복구를 새 경로 스테퍼로",
     "ref": "not started",
     "updated": ""
   },
@@ -2974,7 +3001,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R9A-MODEL-EXTRACT: 리팩토링 R9a: 공용 자료형을 model 모듈로 분리(엄격 기준 도구 분리 준비)",
+    "task": "R8C-RUNTIME.resume1: R8C-RUNTIME.resume1",
     "ref": "not started",
     "updated": ""
   },
@@ -2983,7 +3010,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R9B-DENEST: 리팩토링 R9b: 새 경로 모듈을 기존 SCF 모듈에서 독립",
+    "task": "R8D-PY-MCP-STEP: 리팩토링 R8d: 파이썬 단계 실행·MCP 도구를 새 경로로",
     "ref": "not started",
     "updated": ""
   },
@@ -2992,7 +3019,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "R9C-ORACLE-FEATURE: 리팩토링 R9c: 엄격 기준 도구(기존 경로)를 기능 플래그 뒤로 분리",
+    "task": "R9A-MODEL-EXTRACT: 리팩토링 R9a: 공용 자료형을 model 모듈로 분리(엄격 기준 도구 분리 준비)",
     "ref": "not started",
     "updated": ""
   },
@@ -3001,7 +3028,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "RELAX-STOP-RULE: 이완 종료 조건을 원자별 힘 크기 기준으로 변경, 에너지 조건 선택화, FIRE 단위 수정 (사용자 결정 A)",
+    "task": "R9B-DENEST: 리팩토링 R9b: 새 경로 모듈을 기존 SCF 모듈에서 독립",
     "ref": "not started",
     "updated": ""
   },
@@ -3010,7 +3037,7 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
-    "task": "RPA-R4A-ATOMIC-PROJECTION: RPA 4a단계: UPF 원자 오비탈 투영·Löwdin 직교화·실공간 호핑 H(R)·Wannier 보간 구현",
+    "task": "R9C-ORACLE-FEATURE: 리팩토링 R9c: 엄격 기준 도구(기존 경로)를 기능 플래그 뒤로 분리",
     "ref": "not started",
     "updated": ""
   },
@@ -3019,7 +3046,61 @@
     "agent": "Codex",
     "role": "implementer",
     "state": "planned",
+    "task": "RELAX-STOP-RULE: 이완 종료 조건을 원자별 힘 크기 기준으로 변경, 에너지 조건 선택화, FIRE 단위 수정 (사용자 결정 A)",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A339",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
+    "task": "RPA-R4A-ATOMIC-PROJECTION: RPA 4a단계: UPF 원자 오비탈 투영·Löwdin 직교화·실공간 호핑 H(R)·Wannier 보간 구현",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A340",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
     "task": "RPA-R4B-WANNIER90: RPA 4b단계: Wannier90(.win/.eig/.amn/.mmn) 내보내기·.nnkp 연동·_u.mat 게이지 가져오기·MV spread 구현",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A341",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
+    "task": "USPP-S1: USPP-S1",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A342",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
+    "task": "USPP-S2: USPP-S2",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A343",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
+    "task": "USPP-S3: USPP-S3",
+    "ref": "not started",
+    "updated": ""
+  },
+  {
+    "id": "A344",
+    "agent": "Codex",
+    "role": "implementer",
+    "state": "planned",
+    "task": "USPP-S4: USPP-S4",
     "ref": "not started",
     "updated": ""
   }

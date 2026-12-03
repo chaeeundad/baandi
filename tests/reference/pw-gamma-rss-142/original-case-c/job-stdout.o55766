@@ -1,0 +1,9 @@
+baandi rc 0
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 11:42.47
+	Maximum resident set size (kbytes): 5645652
+qe rc 0
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:24.52
+	Maximum resident set size (kbytes): 502156
+!    total energy              =    -184.60417781 Ry
+     Total force =     0.016736     Total SCF correction =     0.000011
+   JOB DONE.

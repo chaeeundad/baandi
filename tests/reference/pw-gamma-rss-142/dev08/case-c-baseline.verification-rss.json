@@ -1,0 +1,41 @@
+{
+  "author": "Codex",
+  "label": "case-c-baseline",
+  "effective_memory_trim": {
+    "allowed": "on, off",
+    "consulted": true,
+    "default": "off",
+    "fallback_reason": null,
+    "meaning": "P4-MEM: release dead start/map/delivery arrays and return band-sized Davidson storage; identical arithmetic; pending dev08",
+    "path": null,
+    "requested": null,
+    "source": "default",
+    "value": "off"
+  },
+  "binary_sha256": "54c60b350bcc9789ec5639a8f96c290b249c93820a041e48653931602ff38b9f",
+  "input_sha256": "d9f4612574a877f359d14a5c33becf49cfc7609db191f59156bf90f2c9506d42",
+  "process_exit_code": 0,
+  "process_peak_rss_kib": 5613376,
+  "wall_s": 442.9228178188205,
+  "verification_intervals_process_s": [
+    [
+      386.0930961989252,
+      406.35873538092517
+    ]
+  ],
+  "verification_sampled_peak": {
+    "elapsed_s": 404.7683003991842,
+    "VmSize": 6027556,
+    "VmHWM": 5613816,
+    "VmRSS": 5613816,
+    "RssAnon": 5595612,
+    "RssFile": 18204,
+    "Threads": 1
+  },
+  "verified": true,
+  "total_energy_ha": -92.30207760368467,
+  "limitations": [
+    "Verification alignment uses driver start_s and the first SCF progress event; includes small boundary/progress timing uncertainty. RSS sampling interval 0.1 s, so transient peaks may be missed.",
+    "Process wait4 high-water and sampled phase maximum use separate Linux accounting; neither is substituted for the other."
+  ]
+}

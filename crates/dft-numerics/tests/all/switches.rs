@@ -232,8 +232,8 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
     // PAW-SPEED 4: PAW one-centre unpolarized PBE correlation through the polarized path (PAW default).
     assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, library path by default (distinct switch).
-    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("direct"));
+    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (distinct switch).
+    assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
     assert_eq!(TABLE.len(), 88); // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches and NC_XC_UNPOLARIZED_C, NO_NOTIFY and TEST_HANDOFF_DIR.
 }
 

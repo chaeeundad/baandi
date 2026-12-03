@@ -91,6 +91,27 @@ pub fn write_worker_state(run_dir: &Path, state: &WorkerState) {
     }
 }
 
+/// Atomically publish an initial `<run_dir>/worker-state.json` ONLY if the file does not yet exist
+/// (`write(tmp) + sync_data + hard_link(tmp, dst)`), so `start_job_from_plan` can never overwrite a
+/// fresher state already written by `_hi-worker`.
+pub fn write_worker_state_if_absent(run_dir: &Path, state: &WorkerState) {
+    let dst = run_dir.join(WORKER_STATE_FILE);
+    let Ok(bytes) = serde_json::to_vec_pretty(state) else {
+        return;
+    };
+    let tmp = unique_tmp_path(&dst);
+    let wrote = (|| -> io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_data()
+    })()
+    .is_ok();
+    if wrote {
+        let _ = fs::hard_link(&tmp, &dst);
+    }
+    let _ = fs::remove_file(&tmp);
+}
+
 /// Exclusive handoff record written atomically via `O_CREAT | O_EXCL` (`create_new(true)`)
 /// to make queued cancellation and solver launch strictly mutually exclusive.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1133,7 +1154,7 @@ impl Workspace {
             .try_clone()
             .map_err(|e| format!("clone worker.log: {e}"))?;
 
-        let child = Command::new(&exe)
+        let mut child = Command::new(&exe)
             .arg("_hi-worker")
             .arg("--workspace")
             .arg(&self.root)
@@ -1148,30 +1169,34 @@ impl Workspace {
 
         let pid = child.id();
         record.worker_pid = Some(pid);
+        // Reap exited detached workers in a background waiter thread so long-lived `baandi mcp`
+        // processes never accumulate `<defunct>` zombie workers on Linux/macOS (if `baandi mcp`
+        // exits first, the worker stays detached and is reparented to init/PID 1).
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
 
-        // Write initial worker state atomically ONLY if the worker hasn't already written its own state.
+        // Atomically create initial worker state ONLY if the worker hasn't already published its own.
         let init_status = if depends_on.is_empty() {
             "running"
         } else {
             "queued"
         };
-        if !run_dir_abs.join(WORKER_STATE_FILE).exists() {
-            let ws = WorkerState {
-                status: init_status.into(),
-                pid,
-                solver_pid: None,
-                updated_unix: unix_now(),
-                detail: if depends_on.is_empty() {
-                    None
-                } else {
-                    Some(format!(
-                        "waiting for dependencies: {}",
-                        depends_on.join(", ")
-                    ))
-                },
-            };
-            write_worker_state(&run_dir_abs, &ws);
-        }
+        let ws = WorkerState {
+            status: init_status.into(),
+            pid,
+            solver_pid: None,
+            updated_unix: unix_now(),
+            detail: if depends_on.is_empty() {
+                None
+            } else {
+                Some(format!(
+                    "waiting for dependencies: {}",
+                    depends_on.join(", ")
+                ))
+            },
+        };
+        write_worker_state_if_absent(&run_dir_abs, &ws);
 
         // Atomically update worker_pid in jobs.json (rename never truncates visible file for concurrent readers).
         if let Some(slot) = jobs.iter_mut().find(|j| j.id == job_id) {

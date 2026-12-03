@@ -1,0 +1,62 @@
+{
+  "author": "Codex",
+  "task": "PW-GAMMA-RSS-142",
+  "status": "complete; PR open for owner review",
+  "base_sha": "63d53caf08cd15f4631060bf2aa63994b20ca38d",
+  "driver_sha256": "9c7a4f20fe81af519d3588a7d685ea257024c7020793c6d17c25e2b35131cdb7",
+  "commands": [
+    {
+      "command": "scripts/check.sh dft-engine",
+      "host": "H200",
+      "exit_code": 0,
+      "passed": 429,
+      "failed": 0,
+      "ignored": 132,
+      "wall_s": 637
+    },
+    {
+      "command": "scripts/check.sh full",
+      "host": "H200",
+      "exit_code": 0,
+      "passed": 1401,
+      "failed": 0,
+      "ignored": 255,
+      "wall_s": 917
+    },
+    {
+      "command": "git diff --check",
+      "host": "Mac",
+      "exit_code": 0
+    },
+    {
+      "command": "Python compile() of measurement scripts and JSON parse",
+      "host": "Mac",
+      "exit_code": 0
+    }
+  ],
+  "evidence": [
+    "dev08/qe-comparison.json",
+    "dev08/trim-comparison.json",
+    "dev08/hx-comparison.json",
+    "h200/case-c-detail.analysis.json"
+  ],
+  "visualizer": {
+    "path": "artifacts/visual-validation/pw-gamma-rss-142.html",
+    "data_and_links": "pass",
+    "script_and_controls": "pass in Node REPL DOM mock; four runs, five gate rows, arm/unit changes and pointer inspection",
+    "rendered_browser": "not verified: browser access host unavailable"
+  },
+  "limitations": [
+    "One run per arm; no timing median, no combined trim+HX arm, no global default change.",
+    "Partial allocation census; independent maxima are not additive RSS.",
+    "QE teardown floating-point warning retained despite converged finite outputs and exit 0."
+  ],
+  "production_changed_files": [
+    "crates/dft-engine/src/refscf/driver.rs"
+  ],
+  "readme_changed": false,
+  "pwao_changed": false,
+  "pr": "https://github.com/chaeeundad/baandi/pull/153",
+  "implementation_commit": "44b7f160a6002193ba732ee7d060541f1e61dd09",
+  "completed_at": "2026-12-02T08:25:07.321763+00:00"
+}

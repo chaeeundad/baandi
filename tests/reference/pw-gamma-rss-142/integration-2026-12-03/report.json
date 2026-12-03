@@ -1,0 +1,77 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "status": "validation complete; upstream environment-rule failure remains, not a green full gate",
+  "main": "841b22aa4051a68acf7fee81aee167f076edddd4",
+  "candidate": "83dd17395824029dad5e9330c30d03de7a5a3b3f",
+  "ci_failure": "https://github.com/chaeeundad/baandi/actions/runs/47050053639/job/144059431035",
+  "main_reproduction": "Confirmed same source-scan failure on main and candidate at hi/launcher.rs:632 and :873. This is an upstream/main-common failure, not proof of a green candidate gate.",
+  "source_archives": {
+    "main": "9968d89bc65a8eddd150dd88e1a6d0f57e3107b64de51e03813e460fcf7e1eff",
+    "candidate": "2433840b6a2e96b9a08cf50482f2155eda825dbc0fb29564c8043f122d243f0f"
+  },
+  "scope": "HX lifetime change only. No new memory/timing campaign. Historical 151 MiB (2.75%) peak RSS saving and exact scientific outputs remain tied to original measured binaries; no speedup claim.",
+  "remote_root": "~/test/baandi-review-20261203/pr153-main-integration",
+  "isolated_checks": [
+    {
+      "arm": "main",
+      "command": "cargo test --release -p dft-numerics --test all switches::no_baandi_env_reads_outside_switches_module -- --exact --nocapture",
+      "exit_code": 101,
+      "passed": 0,
+      "failed": 1,
+      "log": "main-env.log"
+    },
+    {
+      "arm": "candidate",
+      "command": "cargo test --release -p dft-numerics --test all switches::no_baandi_env_reads_outside_switches_module -- --exact --nocapture",
+      "exit_code": 101,
+      "passed": 0,
+      "failed": 1,
+      "log": "candidate-env.log"
+    }
+  ],
+  "source_sha256": "9c7a4f20fe81af519d3588a7d685ea257024c7020793c6d17c25e2b35131cdb7",
+  "full_gate": {
+    "command": "timeout 3600 nice -n 10 bash scripts/check.sh full",
+    "exit_code": 1,
+    "binaries": 178,
+    "passed": 1445,
+    "failed": 2,
+    "ignored": 256,
+    "wall_seconds": 2610,
+    "test_wall_seconds": 590,
+    "passing_gates": [
+      "build",
+      "fmt",
+      "clippy",
+      "production-check",
+      "production-clippy"
+    ],
+    "failures": [
+      {
+        "test": "switches::no_baandi_env_reads_outside_switches_module",
+        "cause": "Same hi/launcher.rs:632 and :873 source-rule violation reproduced on main alone. No UI source changes in this PR."
+      },
+      {
+        "test": "cli_plain_observe_and_agent_have_identical_outputs",
+        "cause": "Validation scratch path exceeded Unix socket SUN_LEN; same prebuilt test passes with shorter ~/test/t153 scratch, without source changes."
+      }
+    ],
+    "log": "candidate-full.log"
+  },
+  "runtime_short_path_recheck": {
+    "command": [
+      "/home/work/test/baandi-142-63d53caf/target/debug/deps/reference_runtime-c9bb50539a3554bd",
+      "--exact",
+      "cli_plain_observe_and_agent_have_identical_outputs",
+      "--nocapture"
+    ],
+    "exit_code": 0,
+    "executable_sha256": "d44f9e4135fcaf2f383457875de1034a9fc667436ccc620b26903935de64392e",
+    "scratch": "/home/work/test/t153",
+    "source_change": false,
+    "passed": 1,
+    "failed": 0,
+    "log": "runtime-short-path.log",
+    "limitation": "Resolves the isolated environment setup failure; original aggregate exit 1 and two failures remain historical, not relabeled as a fresh full-suite pass."
+  }
+}

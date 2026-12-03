@@ -3452,56 +3452,66 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         Vec<(KPoint, &'a ComplexMatrix, &'a [f64])>,
         Option<&'a [ComplexMatrix]>,
     );
-    let (density, k_evals, blocks, stored_mixed): ForceStateParts<'_> = match &state.electronic {
-        ElectronicState::Fixed(r) => (
-            &r.density,
-            r.k_points
-                .iter()
-                .map(|k| k.solution.eigenvalues.as_slice())
-                .collect(),
-            r.k_points
-                .iter()
-                .map(|k| (k.point, &k.solution.eigenvectors, r.occupations.as_slice()))
-                .collect(),
-            r.mixed_basis
-                .as_deref()
-                .map(|m| m.orbitals_mixed.unpolarized())
-                .transpose()?,
-        ),
-        ElectronicState::Reference(r) => {
-            if r.density.len() != 1 || r.blocks.len() != 1 {
-                return Err(ScfError::InvalidInput(
-                    "mixed_basis forces require unpolarized electronic state",
-                ));
-            }
-            (
-                &r.density[0],
-                r.blocks[0]
+    let active_comm = crate::parallel::SharedComm::active();
+    let local_state = (|| -> Result<ForceStateParts<'_>, ScfError> {
+        let parts: ForceStateParts<'_> = match &state.electronic {
+            ElectronicState::Fixed(r) => (
+                &r.density,
+                r.k_points
                     .iter()
-                    .map(|b| b.eigenvalues_ha.as_slice())
+                    .map(|k| k.solution.eigenvalues.as_slice())
                     .collect(),
-                r.blocks[0]
+                r.k_points
                     .iter()
-                    .map(|b| (b.point, &b.orbitals, b.occupations.as_slice()))
+                    .map(|k| (k.point, &k.solution.eigenvectors, r.occupations.as_slice()))
                     .collect(),
                 r.mixed_basis
                     .as_deref()
                     .map(|m| m.orbitals_mixed.unpolarized())
                     .transpose()?,
-            )
-        }
-        ElectronicState::Collinear(_) | ElectronicState::FiniteTemperature(_) => {
+            ),
+            ElectronicState::Reference(r) => {
+                if r.density.len() != 1 || r.blocks.len() != 1 {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis forces require unpolarized electronic state",
+                    ));
+                }
+                (
+                    &r.density[0],
+                    r.blocks[0]
+                        .iter()
+                        .map(|b| b.eigenvalues_ha.as_slice())
+                        .collect(),
+                    r.blocks[0]
+                        .iter()
+                        .map(|b| (b.point, &b.orbitals, b.occupations.as_slice()))
+                        .collect(),
+                    r.mixed_basis
+                        .as_deref()
+                        .map(|m| m.orbitals_mixed.unpolarized())
+                        .transpose()?,
+                )
+            }
+            ElectronicState::Collinear(_) | ElectronicState::FiniteTemperature(_) => {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis forces support Fixed and Reference FermiDirac states only",
+                ));
+            }
+        };
+
+        if parts.3.is_some_and(|blocks| blocks.len() != parts.1.len()) {
             return Err(ScfError::InvalidInput(
-                "mixed_basis forces support Fixed and Reference FermiDirac states only",
+                "mixed_basis forces: native orbital k-point count does not match delivered state",
             ));
         }
+        Ok(parts)
+    })();
+    // Carry a rank-local channel or k-count error to peers before field collectives.
+    let (density, k_evals, blocks, stored_mixed) = if let Some(comm) = active_comm.as_ref() {
+        agree_local_result(comm, local_state, "mixed_basis force state")?
+    } else {
+        local_state?
     };
-
-    if stored_mixed.is_some_and(|blocks| blocks.len() != k_evals.len()) {
-        return Err(ScfError::InvalidInput(
-            "mixed_basis forces: native orbital k-point count does not match delivered state",
-        ));
-    }
 
     let cell = state.cell;
     let volume = cell.volume_bohr3();
@@ -3519,7 +3529,6 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let grouped_data = grouped_species_and_map(state.atoms, &positions, state.potentials)?;
     let species = grouped_data.as_species();
     let natoms = state.atoms.len();
-    let active_comm = crate::parallel::SharedComm::active();
 
     let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
     let dg = FftGridSpec::new(&density_basis_aug, &density_basis_aug, Some(dims))?;

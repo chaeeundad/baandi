@@ -478,5 +478,13 @@
     "result": "partial",
     "detail": "Author: Codex. Source 08629c73. Full H200 workspace gate exit 1: 178 binaries, 1448 passed, 1 failed, 256 ignored; hi_mcp queued-job health recheck failed. Build/fmt/clippy/production-check/production-clippy pass. This same queued-job test passed in the earlier full run; retained as an unresolved intermittent failure, not a green gate. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). Real Gamma/nonlocal-k2 root/collective np1/2/4 and four repeats pass; ten expected-failure launches terminate all ranks. Max energy difference 7.85e-11 Ha. No speedup/live-MD/broader physics claim. Evidence: tests/reference/ces-qm-mpi/collective/report.json; draft PR #170.",
     "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-INTEGRATED-H200",
+    "check": "Collective CES QM integrated with main af57bc7e",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "Author: Codex. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass. Real Gamma/nonlocal-k2 MPI np1/2/4, same-rank repeats and ten failure gates pass on source 36fec260. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). No speedup or broader physics claim. Evidence: tests/reference/ces-qm-mpi/integrated/report.json; draft PR #170.",
+    "date": "2026-12-03"
   }
 ]

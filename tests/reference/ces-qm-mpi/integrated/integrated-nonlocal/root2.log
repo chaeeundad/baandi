@@ -1,0 +1,41 @@
+--------------------------------------------------------------------------
+WARNING: Open MPI will create a shared memory backing file in a
+directory that appears to be mounted on a network filesystem.
+Creating the shared memory backup file on a network file system, such
+as NFS or Lustre is not recommended -- it may cause excessive network
+traffic to your file servers and/or cause shared memory traffic in
+Open MPI to be much slower than expected.
+
+You may want to check what the typical temporary directory is on your
+node.  Possible sources of the location of this temporary directory
+include the $TEMPDIR, $TEMP, and $TMP environment variables.
+
+Note, too, that system administrators can set a list of filesystems
+where Open MPI is disallowed from creating temporary files by setting
+the MCA parameter "orte_no_session_dir".
+
+  Local host: main1
+  Filename:   /home/work/test/t167/ompi.main1.1100/pid.2289491/1/shared_mem_cuda_pool.main1
+
+You can set the MCA paramter shmem_mmap_enable_nfs_warning to 0 to
+disable this message.
+--------------------------------------------------------------------------
+[1,0]<stdout>:DFT-CES (dft-ces2) using liblammps '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so.0' (version 2025-07-22, mpi_mode=mpi, mpi_ranks=2, source=input file [md.lammps].library_path in 'root.toml' (declared as '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so'), exchange=in_memory, session=fresh_per_iteration)
+[1,0]<stderr>:atomic_start: {"atomic_orbitals_available_per_k":0,"atomic_orbitals_used":0,"fallback_reason":[1,0]<stderr>:"missing or unsupported PP_PSWFC atomic orbitals","requested":"atomic","supplied_initial_vectors_take_precedence":true}[1,0]<stderr>:
+[1,0]<stdout>:Valid: ces_he_smoke. Will compute spin-unpolarized lda-pz SCF for UPF composition He:1 (labels He:1; 1 atoms, 2 electrons), k mesh explicit Some([[0.125, 0.0, 0.0, 0.5], [-0.125, 0.0, 0.0, 0.5]]) (2 resolved points), cutoff 8 Ry, 5 bands, 1 threads.
+[1,0]<stdout>:Plane waves per k: [81, 81]; FFT grid: [12, 12, 12]; estimated array payload: 54432 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+[1,0]<stderr>:SCF driver: {"driver":"reference","driver_reason"[1,0]<stderr>::null,"driver_source":"default"}
+[1,0]<stdout>:XC: lda-pz; allow_functional_override=false; override_applied=false
+[1,0]<stdout>:convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000001
+[1,0]<stdout>:verification: fixed_point; passed: true; attempts: 1; verification_s: 0.000579
+[1,0]<stderr>:atomic_start: {"atomic_orbitals_available_per_k":0,"atomic_orbitals_used":0,"fallback_reason":"missing or unsupported PP_PSWFC atomic orbitals"[1,0]<stderr>:,"requested":"atomic","supplied_initial_vectors_take_precedence":true}
+[1,0]<stdout>:Valid: ces_he_smoke. Will compute spin-unpolarized lda-pz SCF for UPF composition He:1 (labels He:1; 1 atoms, 2 electrons), k mesh explicit Some([[0.125, 0.0, 0.0, 0.5], [-0.125, 0.0, 0.0, 0.5]]) (2 resolved points), cutoff 8 Ry, 5 bands, 1 threads.
+[1,0]<stdout>:Plane waves per k: [81, 81]; FFT grid: [12, 12, 12]; estimated array payload: 54432 bytes (orbital plus one real and one complex grid payload only; excludes scratch, projectors, allocator overhead; not peak RSS)
+[1,0]<stderr>:SCF driver: {"driver":"reference","driver_reason":null,[1,0]<stderr>:"driver_source":"default"}
+[1,0]<stdout>:XC: lda-pz; allow_functional_override=false; override_applied=false
+[1,0]<stdout>:convergence_profile: standard; certified: false; standard_threshold_ha: 0.00000001
+[1,0]<stdout>:verification: fixed_point; passed: true; attempts: 1; verification_s: 0.000543
+[1,0]<stdout>:DFT-CES (dft-ces2) finished: converged=false iterations=2 mpi_ranks=2 E_total=-0.92885179 Ha output=/home/work/test/cq167/integrated-nonlocal/root2
+[main1:2289491] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237
+[main1:2289491] 1 more process has sent help message help-opal-shmem-mmap.txt / mmap on nfs
+[main1:2289491] Set MCA parameter "orte_base_help_aggregate" to 0 to see all help / error messages

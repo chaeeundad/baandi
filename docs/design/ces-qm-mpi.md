@@ -28,7 +28,7 @@ Use owner-authorized H200, all source/build/log/scratch files under `~/test`, wi
 
 ## Delivery / status
 
-The communicator/lifetime foundation is complete. The opt-in collective NC pure-PW adapter is implemented on `codex/ces-qm-mpi` and has passed the scoped H200 correctness/failure gates. The full workspace run retains one intermittent hi_mcp queue-test failure. Keep PR #170 draft for review; only the owner merges. Broader physics and performance remain unqualified. Related: #145, #161, #143, #121, ADRs 0041 and 0068.
+The communicator/lifetime foundation is complete. The opt-in collective NC pure-PW adapter is implemented on `codex/ces-qm-mpi` and has passed the scoped H200 correctness/failure gates. The initial-source full run retained an intermittent hi_mcp queue-test failure; subsequent main integration is recorded separately below. Keep PR #170 draft for review; only the owner merges. Broader physics and performance remain unqualified. Related: #145, #161, #143, #121, ADRs 0041 and 0068.
 
 
 ## First increment and next integration seam
@@ -84,3 +84,10 @@ The initial Gamma and nonlocal/two-k-point np1/2/4 matrix, same-rank repeats,
 ten negative launches are complete. The full workspace gate retains the hi_mcp queued-job failure. Detailed evidence:
 [collective H200 report](../../tests/reference/ces-qm-mpi/collective/README.md).
 The two main-common MPI mock failures remain tracked by #145.
+
+## Main integration evidence
+
+Source `36fec260` integrates main `af57bc7e`. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass.
+The Gamma/nonlocal-k2 np1/2/4 matrix, four same-rank repeats and ten negative
+launches pass on that exact merged source. MPI mock failures #145 remain. See
+[the integrated H200 report](../../tests/reference/ces-qm-mpi/integrated/README.md).

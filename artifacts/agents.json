@@ -3090,9 +3090,9 @@
     "id": "A351",
     "agent": "Codex",
     "role": "Codex integration verification",
-    "state": "active",
+    "state": "done",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "PR #170: latest-main af57bc7e integration verification",
+    "ref": "PR #170: main af57bc7e integration verified; draft, no merge",
     "updated": "2026-12-03"
   }
 ]

@@ -2,6 +2,8 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
+Current main-integrated source/results: [integrated report](../integrated/README.md).
+
 Issue [#167](https://github.com/chaeeundad/baandi/issues/167), draft PR
 [#170](https://github.com/chaeeundad/baandi/pull/170). Numerical source:
 `08629c73d66cca991416f0a3b519d221ed9e20a1`. This increment implements collective

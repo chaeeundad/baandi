@@ -2,6 +2,8 @@
 
 Written by: Codex (OpenAI Codex, implementer)
 
+Current main-integrated source/results: [integrated report](integrated/README.md).
+
 Historical foundation report. The subsequent opt-in collective QM implementation
 and its validation are documented in [collective/README.md](collective/README.md).
 

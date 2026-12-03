@@ -5566,7 +5566,7 @@
     "task_id": "CES-QM-MPI",
     "mode": "implementation",
     "role": "Codex integration verification",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5575,8 +5575,8 @@
     "ticket": "tickets/CES-QM-MPI.md",
     "report": "tests/reference/ces-qm-mpi/integrated/report.json",
     "started_at": "2026-12-03T11:34:04.619453+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Integrating latest main af57bc7e after preserving collective correctness evidence and intermittent hi_mcp regression. Re-run H200 real MPI matrix, failure/repeat gates and full workspace checks."
+    "ended_at": "2026-12-03T12:06:19.240813+00:00",
+    "exit_code": 0,
+    "note": "Source 36fec260 integrates main af57bc7e. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass. Real MPI matrix/repeats/ten negative gates pass. MPI mock 9 pass/2 main-common failures retained; draft PR #170, no merge, no speedup/broader physics claim."
   }
 ]

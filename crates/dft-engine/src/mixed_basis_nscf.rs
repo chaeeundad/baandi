@@ -183,22 +183,32 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         .collect();
 
     // Augmentation density grid and fixed effective potential v_eff(r).
-    let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
-    let density_grid_aug = FftGridSpec::new(
-        &density_basis_aug,
-        &density_basis_aug,
-        options.grid_override,
-    )?;
-    let dims = density_grid_aug.dims();
+    // Accept the supplied density's actual grid (for example a larger 4 * ecut_aug grid
+    // promoted by `symmetry.mode = "auto"`), while verifying it is non-empty, matches any
+    // explicit `options.grid_override`, and satisfies the 4 * ecut_aug FFT aliasing bound
+    // (mirroring pure-PW `refstart::start_kpoints_from_density`).
     let supplied_density = &density[0];
-    if supplied_density.shape() != dims {
+    let dims: [usize; 3] = supplied_density
+        .shape()
+        .try_into()
+        .map_err(|_| ScfError::InvalidInput("mixed_basis NSCF: invalid supplied density rank"))?;
+    if dims.contains(&0) {
         return Err(ScfError::InvalidInput(
-            "mixed_basis NSCF: supplied density grid does not match 4 * ecut_aug grid",
+            "mixed_basis NSCF: supplied density grid must be non-empty",
+        ));
+    }
+    if let Some(expected) = options.grid_override
+        && dims != expected
+    {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis NSCF: supplied density grid does not match explicit fft_grid",
         ));
     }
     if supplied_density.iter().any(|v| !v.is_finite()) {
         return Err(ScfError::NonFinite);
     }
+    let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
+    let density_grid_aug = FftGridSpec::new(&density_basis_aug, &density_basis_aug, Some(dims))?;
     let volume = cell.volume_bohr3();
 
     // Smooth 4 * ecut_pw density sphere for alias-free exact H_{PW,PW} evaluation.

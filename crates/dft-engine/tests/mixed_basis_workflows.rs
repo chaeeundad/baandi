@@ -339,7 +339,7 @@ fn pwao_nscf_rejects_chebyshev_spin_and_excess_bands() {
             potentials: &species,
             options: &opts,
         },
-        &[dummy_density.clone(), dummy_density],
+        &[dummy_density.clone(), dummy_density.clone()],
         &points,
         BandOptions::new(4, 1e-8, BandSolver::Dense),
         &Serial,
@@ -348,4 +348,96 @@ fn pwao_nscf_rejects_chebyshev_spin_and_excess_bands() {
     .unwrap_err()
     .to_string();
     assert!(err_spin.contains("spin-unpolarized"), "{err_spin}");
+
+    // Undersized density grid must still be rejected by FftGridSpec::new.
+    let err_small = nscf_bands_with(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts,
+        },
+        std::slice::from_ref(&dummy_density),
+        &points,
+        BandOptions::new(4, 1e-8, BandSolver::Dense),
+        &Serial,
+        &mut NoStore,
+    );
+    assert!(
+        err_small.is_err(),
+        "undersized [1,1,1] density grid must fail closed"
+    );
+}
+
+#[test]
+fn pwao_nscf_accepts_promoted_larger_density_grid_without_grid_override() {
+    let pp = common::potential_with_nlcc(true, "SLA PW PBX PBC");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let cell = skewed_cell();
+    let atoms = two_atoms();
+    let base_opts = mb_options();
+    let mb_cfg = base_opts.mixed_basis.as_ref().unwrap();
+
+    // Compute default unpromoted 4 * ecut_aug grid, then promote every axis by +3
+    // (as `symmetry.mode = "auto"` does when enforcing space-group grid compatibility).
+    let density_basis_aug =
+        dft_basis::PlaneWaveBasis::new(&cell, dft_physics::data::Hartree(4.0 * mb_cfg.ecut_aug_ha))
+            .unwrap();
+    let raw_dims = dft_basis::FftGridSpec::new(&density_basis_aug, &density_basis_aug, None)
+        .unwrap()
+        .dims();
+    let promoted_dims = [raw_dims[0] + 3, raw_dims[1] + 3, raw_dims[2] + 3];
+
+    let mut scf_opts = base_opts.clone();
+    scf_opts.grid_override = Some(promoted_dims);
+    let points = vec![KPoint {
+        fractional: [0.0, 0.0, 0.0],
+        weight: 1.0,
+    }];
+    let profile = Profile::from_standard_ha(5e-11).unwrap();
+    let delivered = solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &scf_opts,
+        },
+        Request::new(profile, points.clone()),
+    )
+    .unwrap();
+    let scf_res = delivered.run.into_scalar().unwrap().outcome.result;
+    assert_eq!(scf_res.density.shape(), &promoted_dims);
+
+    // Call NSCF with `grid_override = None` (matching `symmetry.mode = "auto"` where
+    // `basis.fft_grid` is omitted) and verify exact parity on the promoted grid.
+    assert!(base_opts.grid_override.is_none());
+    let nscf = nscf_bands_with(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &base_opts,
+        },
+        std::slice::from_ref(&scf_res.density),
+        &points,
+        BandOptions::new(6, 1e-10, BandSolver::Davidson),
+        &Serial,
+        &mut NoStore,
+    )
+    .expect("mixed_basis NSCF must accept a symmetry-promoted larger 4 * ecut_aug density grid");
+    assert_eq!(nscf.grid_dims, promoted_dims);
+    let scf_evals = &scf_res.k_points[0].solution.eigenvalues;
+    let nscf_evals = &nscf.channels[0][0].eigenvalues;
+    let max_diff = scf_evals
+        .iter()
+        .zip(nscf_evals)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        max_diff < 1e-8,
+        "promoted-grid NSCF eigenvalues must match SCF: max_diff={max_diff:.3e}"
+    );
 }

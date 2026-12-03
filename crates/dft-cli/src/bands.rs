@@ -308,7 +308,7 @@ impl Context {
         Ok(Scf::scalar(result, &self.options))
     }
     fn reference_scf(&self) -> Result<Scf, RunError> {
-        let points = self.config.basis.resolve_kpoints().map_err(|e| err(1, e))?;
+        let points = self.config.resolved_points().map_err(|e| err(1, e))?;
         let potentials = self.refs();
         let electrons = self
             .atoms

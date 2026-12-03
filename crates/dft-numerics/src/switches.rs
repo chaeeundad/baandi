@@ -239,6 +239,12 @@ table! {
 
     NONLOCAL_BLOCK: Kind::Choice { allowed: &["auto", "on", "off"], default: "auto" }, "auto", "auto, on, off",
         "complex (k-point) nonlocal of a band block by two GEMMs (P48C; auto: when n_pw x n_projectors x 16 B >= 256 KiB)";
+    XC_GGA_SCREEN: Kind::Number { default: Some(0.), valid: |v| v.is_finite() && (0. ..1.).contains(&v) }, "0", "density in [0, 1) Bohr^-3",
+        "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting";
+    XC_NEGATIVE: Kind::Choice { allowed: &["screen", "abs"], default: "screen" }, "screen", "screen, abs",
+        "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch";
+    USPP_QIJ_SOURCE: Kind::Choice { allowed: &["integral", "stored"], default: "integral" }, "integral", "integral, stored",
+        "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch";
     // Numerics (dft-numerics).
     ROTATE_KERNEL: Kind::Choice { allowed: &["legacy", "blocked"], default: "legacy" }, "legacy",
         "legacy, blocked", "rotation kernel of the tiled workspace";

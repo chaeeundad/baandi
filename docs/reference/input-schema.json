@@ -324,7 +324,7 @@
             "default_rule": "absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry",
             "doc": "docs/cli.md#k-point-sampling-p7a2",
             "meaning": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
-            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path",
+            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no stress/relax/bands/dos/nscf/response/checkpoints (forces available for NC), complex k path",
             "origin": "serde",
             "path": "basis.ecutrho_ry",
             "required": false,
@@ -4158,6 +4158,24 @@
             "unit": "-"
           }
         },
+        "uspp_qij_source": {
+          "description": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "integral",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+            "origin": "switch",
+            "path": "performance.uspp_qij_source",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "verify_feed": {
           "description": "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class) (environment BAANDI_VERIFY_FEED; allowed: off, feed, half)",
           "type": [
@@ -4207,6 +4225,42 @@
             "meaning": "GV1: the verification predictor of the reference drivers (after an attempt with Coulomb error e at stop residual r0, a later stop at r < r0 is predicted at e r / r0). one = a stop whose prediction is at or above the threshold is skipped (an ordinary map instead), never twice in a row (I25 V2 gate, GB2); run = consecutive stops may be skipped while the prediction stays at or above the threshold and each skipped stop's residual is below the previous skipped stop's (a stop whose residual did not fall is attempted). The pass criterion is unchanged; runs with at most one failed attempt and no later skip candidate are unchanged (environment BAANDI_VERIFY_SKIPS; allowed: one, run)",
             "origin": "switch",
             "path": "performance.verify_skips",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "xc_gga_screen": {
+          "description": "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting (environment BAANDI_XC_GGA_SCREEN; allowed: density in [0, 1) Bohr^-3)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "0",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting (environment BAANDI_XC_GGA_SCREEN; allowed: density in [0, 1) Bohr^-3)",
+            "origin": "switch",
+            "path": "performance.xc_gga_screen",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "xc_negative": {
+          "description": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "screen",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+            "origin": "switch",
+            "path": "performance.xc_negative",
             "required": false,
             "type": "string, boolean or number",
             "unit": "-"
@@ -7614,6 +7668,29 @@
             "path": "xc.functional",
             "required": true,
             "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "negative_density": {
+          "description": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+          "enum": [
+            "screen",
+            "abs"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "screen",
+              "abs"
+            ],
+            "default": "screen",
+            "doc": "docs/cli.md#pbe-selection-and-explicit-pseudopotential-override-p7b",
+            "meaning": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+            "notes": "abs requires unpolarized PBE without forces, stress, relaxation, [md] or [ces]; the scope is checked on the effective value, whichever layer sets it (the environment variable BAANDI_XC_NEGATIVE overrides [xc] negative_density or [performance] xc_negative); matters where the density goes negative, e.g. USPP slabs in vacuum",
+            "origin": "serde",
+            "path": "xc.negative_density",
+            "required": false,
+            "type": "string",
             "unit": "-"
           }
         },

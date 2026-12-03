@@ -232,9 +232,16 @@ fn legacy_defaults_are_unchanged() {
     assert_eq!(value(Id::PAW_ONE_CENTRE_RANKS), Value::Choice("distribute"));
     // PAW-SPEED 4: PAW one-centre unpolarized PBE correlation through the polarized path (PAW default).
     assert_eq!(value(Id::PAW_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (distinct switch).
+    // USPP-QIJ diagnostic: the engine's integral rule by default.
+    assert_eq!(value(Id::USPP_QIJ_SOURCE), Value::Choice("integral"));
+    assert_eq!(value(Id::XC_GGA_SCREEN), Value::Number(Some(0.)));
+    // Negative-density rule (ADR 0046): screen by default; abs only by request.
+    assert_eq!(value(Id::XC_NEGATIVE), Value::Choice("screen"));
+    // NC-XC: plane-wave (NC/USPP) unpolarized PBE correlation, polarized path by default (#158; distinct switch).
     assert_eq!(value(Id::NC_XC_UNPOLARIZED_C), Value::Choice("polarized"));
-    assert_eq!(TABLE.len(), 88); // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches and NC_XC_UNPOLARIZED_C, NO_NOTIFY and TEST_HANDOFF_DIR.
+    // CES transport override, PAW_MIX_MODE, three PAW-SPEED switches, NC_XC_UNPOLARIZED_C,
+    // three USPP-QIJ/SLAB-VAC switches, NO_NOTIFY and TEST_HANDOFF_DIR.
+    assert_eq!(TABLE.len(), 91);
 }
 
 #[test]

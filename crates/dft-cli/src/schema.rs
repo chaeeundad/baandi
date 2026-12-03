@@ -762,7 +762,7 @@ pub fn annotations() -> Vec<Key> {
         k("basis.fft_grid", "count", "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).").expr().rule("automatic from the density cutoff (and symmetry when symmetry.mode = auto)"),
         k("basis.ecutrho_ry", "Ry", "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.")
             .rule("absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry")
-            .note("USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no forces/stress/relax/bands/dos/nscf/response/checkpoints, complex k path"),
+            .note("USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no stress/relax/bands/dos/nscf/response/checkpoints (forces available for NC), complex k path"),
         k("basis.smooth_fft_grid", "count", "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.")
             .rule("automatic from the 4 * ecutwfc_ry sphere"),
         // [xc]
@@ -771,6 +771,9 @@ pub fn annotations() -> Vec<Key> {
         k("xc.pw92_prefactor", "-", "PW92 correlation prefactor convention (ADR 0036); original requires unpolarized PBE.")
             .allowed(&["modified", "original"]).d("modified")
             .note("compat.mode = \"reference\" sets original"),
+        k("xc.negative_density", "-", "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).")
+            .allowed(&["screen", "abs"]).d("screen")
+            .note("abs requires unpolarized PBE without forces, stress, relaxation, [md] or [ces]; the scope is checked on the effective value, whichever layer sets it (the environment variable BAANDI_XC_NEGATIVE overrides [xc] negative_density or [performance] xc_negative); matters where the density goes negative, e.g. USPP slabs in vacuum"),
         k("xc.allow_functional_override", "-", "Run a functional different from the one recorded in the UPF files.").d(false),
         // [compat], [pseudo]
         k("compat", "-", "Compatibility mode for reference comparisons (ADR 0038)."),

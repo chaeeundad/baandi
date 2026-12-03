@@ -133,6 +133,8 @@ impl AugmentationTables {
                     }
                     let key_index: HashMap<(usize, usize, usize), usize> =
                         keys.iter().enumerate().map(|(k, &v)| (v, k)).collect();
+                    // 1 everywhere unless the USPP_QIJ_SOURCE=stored diagnostic.
+                    let scales = super::qij_monopole_scales(pp)?;
                     let mut shells: HashMap<u64, usize> = HashMap::new();
                     let mut radial: Vec<f64> = Vec::new();
                     let mut shell_of = Vec::with_capacity(len);
@@ -141,9 +143,13 @@ impl AugmentationTables {
                         let next = shells.len();
                         let slot = *shells.entry(key).or_insert_with(|| {
                             for &(i, j, l) in &keys {
-                                radial.push(
-                                    pp.augmentation_transform(i, j, l, q).unwrap_or(f64::NAN),
-                                );
+                                let value =
+                                    pp.augmentation_transform(i, j, l, q).unwrap_or(f64::NAN);
+                                radial.push(if l == 0 {
+                                    value * scales[i * np + j]
+                                } else {
+                                    value
+                                });
                             }
                             next
                         });

@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Complete reproduction and comparison tables for BAANDI DFT-CES2 against Jang et al., JACS Au 2025 (doi:10.1021/jacsau.5c00176), including PR #178 and PR #177 bug-fix verification.">
+<title>BAANDI | DFT-CES2 JACS Au 2025 Validation Report</title>
+<link rel="stylesheet" href="notebook-report.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--nb-ink);font:0.97rem/1.6 system-ui,sans-serif;background:var(--nb-paper)}
+.wrap{width:min(1160px,calc(100% - 2.2rem));margin-inline:auto;padding-block:1.5rem 3.2rem}
+.mast{background:#fff;border-bottom:1px solid var(--nb-line)}
+.mast .wrap{display:flex;justify-content:space-between;align-items:center;gap:.75rem 1.25rem;padding-block:.8rem;flex-wrap:wrap}
+.wordmark{font-weight:850;letter-spacing:.12em;color:var(--nb-ink);text-decoration:none}
+.mast nav{display:flex;gap:.5rem 1.1rem;flex-wrap:wrap;font-size:.92rem;font-weight:650}
+.mast nav a{color:var(--nb-accent);text-decoration:none}
+.mast nav a:hover{text-decoration:underline}
+.toc{display:flex;gap:.45rem .65rem;flex-wrap:wrap;margin:0 0 1.4rem}
+.toc a{background:#fff;border:1px solid var(--nb-line);color:var(--nb-accent);text-decoration:none;font-size:.86rem;font-weight:700;padding:.35rem .72rem;border-radius:999px}
+.toc a:hover{background:#e9f6f1}
+.panel{background:#fff;border:1px solid var(--nb-line);border-radius:.95rem;padding:clamp(1rem,2.6vw,1.65rem);margin-bottom:1.35rem}
+.section-title{margin-bottom:.85rem}
+.section-title .eyebrow{color:var(--nb-accent);font-size:.77rem;font-weight:800;letter-spacing:.11em;text-transform:uppercase;margin:0 0 .2rem}
+.section-title h2{margin:0 0 .35rem;font-size:clamp(1.35rem,2.4vw,1.9rem);line-height:1.18}
+.section-title p{margin:0;color:var(--nb-muted);font-size:.93rem}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem;margin:1rem 0 1.2rem}
+.kpi{background:var(--nb-paper);border:1px solid var(--nb-line);border-radius:.75rem;padding:.85rem 1rem}
+.kpi .k-lbl{font-size:.78rem;font-weight:760;color:var(--nb-muted);text-transform:uppercase;letter-spacing:.06em}
+.kpi .k-val{font-size:clamp(1.2rem,2.1vw,1.6rem);font-weight:800;color:var(--nb-accent);margin:.2rem 0 .1rem;font-variant-numeric:tabular-nums}
+.kpi .k-sub{font-size:.82rem;color:var(--nb-muted)}
+table{width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}
+th,td{padding:.48rem .6rem;border-bottom:1px solid #e1ecea;text-align:left;vertical-align:top}
+th{font-weight:760;color:var(--nb-ink);white-space:nowrap}
+td.num,th.num{text-align:right;white-space:nowrap}
+td.muted{color:#6b828a}
+tr.hl-tip td{background:#eff8f4}
+tr.hl-warn td{background:#fff7eb}
+.nb-table{overflow-x:auto;border:1px solid var(--nb-line);border-radius:.65rem;margin:.75rem 0}
+.pill{display:inline-block;padding:.12rem .5rem;border-radius:999px;font-size:.77rem;font-weight:760;white-space:nowrap}
+.pill.ok{background:#e4f5ee;color:#0b5b49}
+.pill.warn{background:#fff1dd;color:#84460d}
+.pill.block{background:#fdeae8;color:#992720}
+.tabs{display:flex;gap:.45rem;flex-wrap:wrap;margin:.6rem 0 .85rem}
+.tabs button{font:inherit;font-size:.86rem;font-weight:730;padding:.38rem .78rem;border-radius:.5rem;border:1px solid #9ab4b2;background:#fff;color:var(--nb-ink);cursor:pointer}
+.tabs button:hover{background:#eff7f4}
+.chart-box{background:#fff;border:1px solid var(--nb-line);border-radius:.75rem;padding:.75rem;margin:.85rem 0}
+.chart-svg{width:100%;height:auto;display:block;max-width:760px;margin-inline:auto}
+.filter-bar{display:flex;gap:.65rem;flex-wrap:wrap;align-items:center;margin:.75rem 0}
+.filter-bar input,.filter-bar select{font:inherit;font-size:.88rem;padding:.38rem .62rem;border:1px solid #8fa9a8;border-radius:.45rem;background:#fff;color:var(--nb-ink)}
+.filter-bar input{flex:1 1 15rem}
+.filter-bar label{display:inline-flex;align-items:center;gap:.35rem;font-size:.86rem;font-weight:680;color:var(--nb-ink)}
+.filter-count{font-size:.84rem;color:var(--nb-muted);margin-left:auto}
+.split-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:1.1rem;align-items:start}
+.callout{background:#eef7f4;border-left:4px solid var(--nb-accent);padding:.78rem 1rem;border-radius:.25rem .6rem .6rem .25rem;font-size:.9rem;margin:.85rem 0}
+.callout.warn{background:#fff6e8;border-left-color:#af4e16}
+footer{border-top:1px solid var(--nb-line);padding:1.3rem 0;color:var(--nb-muted);font-size:.86rem;margin-top:1rem}
+@media(max-width:860px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.split-grid{grid-template-columns:1fr}}
+@media(max-width:520px){.kpis{grid-template-columns:1fr}}
+</style>
+</head>
+<body class="nb-feature">
+<header class="mast"><div class="wrap">
+  <a class="wordmark" href="index.html">BAANDI · VERIFICATION NOTEBOOK</a>
+  <nav aria-label="Site navigation">
+    <a href="index.html">← All studies</a>
+    <a href="dft-ces-surface-reaction-visualizer.html">MgO–H₂O pilot</a>
+    <a href="https://github.com/chaeeundad/baandi/pull/178">PR #178 (merged)</a>
+    <a href="https://github.com/chaeeundad/baandi/pull/177">PR #177</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <section class="nb-context" aria-labelledby="study-q">
+    <p class="nb-label">Solvent &amp; embedding · Literature reproduction · dev08</p>
+    <h1 class="nb-question" id="study-q">Does BAANDI&rsquo;s native DFT-CES2 engine reproduce the published JACS Au 2025 benchmarks from molecular pairs to solid&ndash;liquid contact angles?</h1>
+    <p class="nb-result">Across all accessible suites in Jang et al. (<em>JACS Au</em> 2025, 5(4), 2047&ndash;2058), BAANDI matches all 20 Table 1 parameters identically, reproduces Figs. 2&ndash;3 rare-gas curves, reaches 0.921 kcal/mol MAE on the Fig. 4a benchmark once periodic-box ESP bias is controlled (paper: 0.922 kcal/mol; dispersion/mixed 0.585 kcal/mol), reproduces Graphene&ndash;H₂O binding (-98.3 meV post-fix vs -80.4 to -100 meV), and yields a Graphene&ndash;Water contact angle of 93.4° ± 0.3° (Stage 1: 90.9° vs paper 89.7°). Validation also uncovered four physics/discretization bugs fixed in PR #178 (merged) and PR #177 (open).</p>
+    <details>
+      <summary>Conditions, method, and what this does not show</summary>
+      <dl>
+        <div>
+          <dt>Conditions</dt>
+          <dd>Executed on <code>dev08</code> (Dual Xeon Gold 6230, MKL 2026.1, upstream <code>liblammps 2026-09-30</code> serial &amp; Open MPI 5.0.8, <code>s-dftd3 1.7.0</code>, PseudoDojo NC-SR-04 PBE UPFs). Initial suites ran on pre-fix <code>main</code> with explicit workarounds; PR #178 (merged @ <code>0c6a720d</code>) and PR #177 re-verified all four fixes plus 3-grid pure-induction convergence at <code>&sigma; = 0.0</code> and <code>0.4 Bohr</code>.</dd>
+        </div>
+        <div>
+          <dt>Method</dt>
+          <dd>Six reproduction suites: Table 1 &amp; Eqs. 4&ndash;21 code audit; 45 Ar&ndash;molecule curve points; 89 unique (101 weighted) A24/S22/S66/X40 pairs + 12 native TIP4P-Ew controls; 30 Graphene&ndash;H₂O points; 1.28 ns 2-stage FDTI contact angles on Graphene, TiO₂(101), and ZrO₂(111); and 1,000-water Graphene&ndash;Water MPI scaling (<code>np=1</code> vs <code>np=4</code>).</dd>
+        </div>
+        <div>
+          <dt>What this does not show</dt>
+          <dd>The publisher Supporting Information PDF (Tables S2&ndash;S7, Fig. S7 oxide SCS/FI parameters) was gated behind an anti-bot challenge and not bypassed. CeO₂(111) was blocked by PAW UPF rejection in the validated NC build. Bare TiO₂(101) chemisorbed 1 ML water (&theta;<sub>c</sub> = 0°) instead of matching the SI slab protocol. Exact machine-precision induction adjointness in PR #177 holds strictly at fixed &phi;<sub>QM</sub> and <code>charge_smearing_bohr == 0.0</code>, not for full SCF equality or <code>&sigma; &gt; 0</code>.</dd>
+        </div>
+      </dl>
+    </details>
+    <div class="nb-links">
+      <a href="https://doi.org/10.1021/jacsau.5c00176">Target paper (JACS Au 2025)</a>
+      <a href="https://github.com/dft-ces/dft-ces2">Upstream dft-ces2 repo</a>
+      <a href="https://github.com/chaeeundad/baandi/pull/178">PR #178 (BJ R₀ &amp; finite-T, merged)</a>
+      <a href="https://github.com/chaeeundad/baandi/pull/177">PR #177 (adjoint induction &amp; slab dipole)</a>
+    </div>
+  </section>
+
+  <nav class="toc" aria-label="Jump to section">
+    <a href="#scorecard">1. Master Scorecard</a>
+    <a href="#table1">2. Table 1 (20 species)</a>
+    <a href="#suite2">3. Figs. 2&ndash;3 (45 pts)</a>
+    <a href="#suite3">4. Fig. 4a (89 pairs)</a>
+    <a href="#suite4">5. Fig. 4b (30 pts)</a>
+    <a href="#suite5">6. Fig. 5 Interfaces</a>
+    <a href="#suite6">7. 1,000-H₂O MPI</a>
+    <a href="#bugfixes">8. PR #178 / #177 &amp; 3-Grid / &sigma; Checks</a>
+  </nav>
+
+  <!-- SECTION 1: SCORECARD -->
+  <section class="panel" id="scorecard">
+    <div class="section-title">
+      <p class="eyebrow">Section 1 · Overview</p>
+      <h2>Master Reproduction Scorecard</h2>
+      <p>Summary of all six validation suites against Jang et al. (<em>JACS Au</em> 2025) plus post-patch verification from PR #178 and PR #177.</p>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="k-lbl">Table 1 Parameters</div><div class="k-val">20 / 20</div><div class="k-sub">Exact digit-for-digit parity</div></div>
+      <div class="kpi"><div class="k-lbl">Fig. 4a Molecular MAE</div><div class="k-val">0.921 kcal/mol</div><div class="k-sub">w/ TIP4P-Ew &amp; excl. S22-3 ESP (paper 0.922)</div></div>
+      <div class="kpi"><div class="k-lbl">Fig. 5a Graphene &theta;<sub>c</sub></div><div class="k-val">93.4° ± 0.3°</div><div class="k-sub">Stage 1: 90.9° · Paper: 89.7° (Exp 84&ndash;127°)</div></div>
+      <div class="kpi"><div class="k-lbl">PR #177 Adjoint (&sigma;=0)</div><div class="k-val">&le; 2.2&times;10<sup>&minus;16</sup></div><div class="k-sub">Fixed-&phi;<sub>QM</sub> |&int;&phi;&rho; &minus; E<sub>MM</sub>| (kcal/mol)</div></div>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th>Suite</th><th>Paper Target</th><th>Scope Executed</th><th>BAANDI Initial Reproduction</th><th>After PR #178 / #177 Fixes</th><th>Paper Reference</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Suite 1</strong></td><td>Table 1 &amp; Eqs. 4&ndash;21</td><td>20 species + <code>ces.rs</code> audit</td>
+            <td>20/20 exact Table 1 match; 4 bugs found</td><td>All 4 bugs patched (#178 merged, #177 open)</td>
+            <td>Table 1 (<em>a<sub>b</sub></em>, &alpha;<sub><em>b</em></sub><sup>iso</sup>)</td><td><span class="pill ok">PASS</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 2</strong></td><td>Figs. 2 &amp; 3</td><td>5 Ar&ndash;molecule curves (45 pts)</td>
+            <td><code>PairBjdisp</code>: Ar&ndash;N₂ &minus;0.261, Ar&ndash;H₂O &minus;0.278, Ar&ndash;C₆H₆ &minus;0.945 kcal/mol</td>
+            <td>Bug #1 &amp; #3 fixed; no workarounds needed</td>
+            <td>CCSD(T): &minus;0.286, &minus;0.30, &minus;1.11 kcal/mol</td><td><span class="pill ok">PASS</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 3</strong></td><td>Fig. 4a</td><td>89 unique / 101 weighted pairs (A24, S22, S66, X40) + 12 TIP4P-Ew</td>
+            <td>Periodic ESP 1.321 &rarr; 12 TIP4P-Ew 1.030 &rarr; excl. S22-3 <strong>0.921</strong> (Disp/Mixed <strong>0.585</strong>)</td>
+            <td>(Same <code>PairBjdisp</code> &amp; &sigma;=0.25 conditions)</td>
+            <td>MAE = <strong>0.922 kcal/mol</strong></td><td><span class="pill ok">PASS</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 4</strong></td><td>Fig. 4b</td><td>Graphene&ndash;H₂O (3 orientations &times; 10 heights = 30 pts)</td>
+            <td>Raw polluted by Bug #4 (&plusmn;2.9 kcal/mol); offset-corr: <strong>&minus;98.2 / &minus;80.8 / &minus;81.1 meV</strong></td>
+            <td>z=5.5 &Aring; offset &minus;0.025 / &minus;0.021 kcal/mol; raw finite-T <code>2-leg</code> @ 3.2 &Aring;: <strong>&minus;98.3 meV</strong></td>
+            <td>vdW-DF2-C09x / QMC: <strong>&minus;80.4 to &minus;100 meV</strong></td><td><span class="pill ok">PASS</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 5a</strong></td><td>Fig. 5a</td><td>Graphene&ndash;Water (224 H₂O, 1.28 ns FDTI)</td>
+            <td><em>W</em><sub>ad</sub> = <strong>61.36 &plusmn; 0.40</strong> mJ/m² (S1: 64.12), &theta;<sub>c</sub> = <strong>93.4° &plusmn; 0.3°</strong> (S1: 90.9°)</td>
+            <td>&mdash;</td>
+            <td><em>W</em><sub>ad</sub> = <strong>65.54</strong> mJ/m², &theta;<sub>c</sub> = <strong>89.7°</strong></td><td><span class="pill ok">PASS</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 5b</strong></td><td>Fig. 5b</td><td>Anatase TiO₂(101)&ndash;Water (196 H₂O, 1.28 ns FDTI)</td>
+            <td>Bare Ti<sub>5c</sub> chemisorbs 1.00 ML (&minus;19.3 kcal/mol/site, 99.1% A&harr;B parity): 414.1 mJ/m² (0°)</td>
+            <td>&mdash;</td>
+            <td><em>W</em><sub>ad</sub> = 70.88 mJ/m², &theta;<sub>c</sub> = 85.0°</td><td><span class="pill warn">SI slab diff</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 5c</strong></td><td>Fig. 5c</td><td>Fluorite ZrO₂(111)&ndash;Water (168 H₂O, 2&times;1.28 ns FDTI)</td>
+            <td>Neutral D3 C₆: 218.2 mJ/m² (0°); consistent Zr⁴⁺: <strong>55.6 &plusmn; 0.9</strong> mJ/m² (<strong>98.4°</strong>)</td>
+            <td>&mdash;</td>
+            <td><em>W</em><sub>ad</sub> = 93.68 mJ/m², &theta;<sub>c</sub> = 64.1° (SCS/FI)</td><td><span class="pill warn">Bracketed</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 5d</strong></td><td>Fig. 5d</td><td>CeO₂(111)&ndash;Water preflight</td>
+            <td><code>baandi inspect-upf</code> rejected PAW UPF (<code>PP_HEADER.is_paw</code>)</td>
+            <td>&mdash;</td>
+            <td><em>W</em><sub>ad</sub> = 88.45 mJ/m², &theta;<sub>c</sub> = 69.1°</td><td><span class="pill block">BLOCKED</span></td>
+          </tr>
+          <tr>
+            <td><strong>Suite 6</strong></td><td>Detailed Guide</td><td>4&times;4&times;1 Graphene + 1,000 TIP4P-Ew H₂O, Open MPI <code>np=4</code> vs <code>np=1</code></td>
+            <td>MD <strong>2.88&times;</strong> faster (367.0 &rarr; 127.5 s); Total 1.03&times; (1300 &rarr; 1264 s, Rank-0 QM)</td>
+            <td>&mdash;</td>
+            <td>1,000 H₂O upstream <code>data.lammps</code></td><td><span class="pill ok">PASS (MD)</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 2: TABLE 1 -->
+  <section class="panel" id="table1">
+    <div class="section-title">
+      <p class="eyebrow">Section 2 · Suite 1</p>
+      <h2>Table 1 Parameters — Pauli Repulsion (<em>a<sub>b</sub></em>) &amp; Polarizability (&alpha;<sub><em>b</em></sub><sup>iso</sup>)</h2>
+      <p>Comparison of <code>PauliSpeciesParams::published_ces2_defaults()</code> in <code>crates/dft-physics/src/ces.rs</code> against Jang et al. Table 1 (all 20 species; Pauli width &sigma;<sub><em>b</em></sub> = (&radic;(2/&pi;) &alpha;<sub><em>b</em></sub><sup>iso</sup> / 3)<sup>1/3</sup>).</p>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>#</th><th>Species</th><th>Class</th><th class="num">BAANDI <em>a<sub>b</sub></em> (Ha&middot;Bohr³)</th><th class="num">Paper <em>a<sub>b</sub></em></th><th class="num">BAANDI &alpha;<sub><em>b</em></sub><sup>iso</sup> (Bohr³)</th><th class="num">Paper &alpha;<sub><em>b</em></sub><sup>iso</sup></th><th class="num">Derived &sigma;<sub><em>b</em></sub> (Bohr)</th><th>Match</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td><strong>H</strong></td><td>Covalent nonmetal</td><td class='num'>1.381</td><td class='num'>1.381</td><td class='num'>1.693</td><td class='num'>1.693</td><td class='num'>0.7665</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>2</td><td><strong>O</strong></td><td>Covalent nonmetal</td><td class='num'>15.56</td><td class='num'>15.56</td><td class='num'>5.2</td><td class='num'>5.2</td><td class='num'>1.1141</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>3</td><td><strong>N</strong></td><td>Covalent nonmetal</td><td class='num'>10.51</td><td class='num'>10.51</td><td class='num'>7.25</td><td class='num'>7.25</td><td class='num'>1.2447</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>4</td><td><strong>S</strong></td><td>Covalent nonmetal</td><td class='num'>3.39</td><td class='num'>3.39</td><td class='num'>19.5</td><td class='num'>19.5</td><td class='num'>1.7309</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>5</td><td><strong>C</strong></td><td>Covalent nonmetal</td><td class='num'>5.15</td><td class='num'>5.15</td><td class='num'>11.7</td><td class='num'>11.7</td><td class='num'>1.4599</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>6</td><td><strong>P</strong></td><td>Covalent nonmetal</td><td class='num'>4.374</td><td class='num'>4.374</td><td class='num'>24.8</td><td class='num'>24.8</td><td class='num'>1.8754</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>7</td><td><strong>Li⁺</strong></td><td>Alkali cation</td><td class='num'>11.3</td><td class='num'>11.3</td><td class='num'>0.193</td><td class='num'>0.193</td><td class='num'>0.3716</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>8</td><td><strong>Na⁺</strong></td><td>Alkali cation</td><td class='num'>24.82</td><td class='num'>24.82</td><td class='num'>0.93</td><td class='num'>0.93</td><td class='num'>0.6277</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>9</td><td><strong>K⁺</strong></td><td>Alkali cation</td><td class='num'>23.51</td><td class='num'>23.51</td><td class='num'>5.05</td><td class='num'>5.05</td><td class='num'>1.1033</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>10</td><td><strong>Rb⁺</strong></td><td>Alkali cation</td><td class='num'>19.26</td><td class='num'>19.26</td><td class='num'>8.32</td><td class='num'>8.32</td><td class='num'>1.3031</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>11</td><td><strong>Cs⁺</strong></td><td>Alkali cation</td><td class='num'>11.23</td><td class='num'>11.23</td><td class='num'>15</td><td class='num'>15</td><td class='num'>1.5860</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>12</td><td><strong>He</strong></td><td>Noble gas</td><td class='num'>23.78</td><td class='num'>23.78</td><td class='num'>1.38</td><td class='num'>1.38</td><td class='num'>0.7160</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>13</td><td><strong>Ne</strong></td><td>Noble gas</td><td class='num'>22.01</td><td class='num'>22.01</td><td class='num'>2.67</td><td class='num'>2.67</td><td class='num'>0.8922</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>14</td><td><strong>Ar</strong></td><td>Noble gas</td><td class='num'>11.08</td><td class='num'>11.08</td><td class='num'>11.1</td><td class='num'>11.1</td><td class='num'>1.4345</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>15</td><td><strong>Kr</strong></td><td>Noble gas</td><td class='num'>7.617</td><td class='num'>7.617</td><td class='num'>16.8</td><td class='num'>16.8</td><td class='num'>1.6471</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>16</td><td><strong>Xe</strong></td><td>Noble gas</td><td class='num'>4.532</td><td class='num'>4.532</td><td class='num'>27.2</td><td class='num'>27.2</td><td class='num'>1.9340</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>17</td><td><strong>F⁻</strong></td><td>Halide anion</td><td class='num'>2.6</td><td class='num'>2.6</td><td class='num'>15</td><td class='num'>15</td><td class='num'>1.5860</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>18</td><td><strong>Cl⁻</strong></td><td>Halide anion</td><td class='num'>2.694</td><td class='num'>2.694</td><td class='num'>30.3</td><td class='num'>30.3</td><td class='num'>2.0049</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>19</td><td><strong>Br⁻</strong></td><td>Halide anion</td><td class='num'>2.175</td><td class='num'>2.175</td><td class='num'>42.8</td><td class='num'>42.8</td><td class='num'>2.2495</td><td><span class='pill ok'>Exact</span></td></tr><tr><td>20</td><td><strong>I⁻</strong></td><td>Halide anion</td><td class='num'>1.938</td><td class='num'>1.938</td><td class='num'>61.7</td><td class='num'>61.7</td><td class='num'>2.5412</td><td><span class='pill ok'>Exact</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 3: SUITE 2 -->
+  <section class="panel" id="suite2">
+    <div class="section-title">
+      <p class="eyebrow">Section 3 · Suite 2 (Figs. 2 &amp; 3)</p>
+      <h2>Rare-Gas (Ar) + Small Molecule Interaction Curves (45 Points)</h2>
+      <p><code>ecutwfc_ry = 50.0</code>, <code>charge_smearing_bohr = 0.25</code>, 9 separations (2.80&ndash;5.50 &Aring;) per system (all 45/45 converged; energies in kcal/mol).</p>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>System</th><th class="num">noDisp @ 2.80 &Aring;</th><th class="num">PairBjdisp Min (Paper R₀)</th><th class="num">sumSigma Min</th><th class="num">Pre-fix Buggy r0_bohr Min</th><th class="num">Paper Fig. 3 CCSD(T)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Ar&ndash;O₂</strong></td><td class="num">+4.916</td><td class="num"><strong>&minus;0.207</strong> @ 3.80 &Aring;</td><td class="num">&minus;0.193 @ 3.80 &Aring;</td><td class="num">&minus;0.244 @ 3.60 &Aring;</td><td class="num">~&minus;0.23 @ 3.7 &Aring;</td></tr>
+          <tr><td><strong>Ar&ndash;N₂</strong></td><td class="num">+5.866</td><td class="num"><strong>&minus;0.261</strong> @ 3.80 &Aring;</td><td class="num">&minus;0.240 @ 3.80 &Aring;</td><td class="num">&minus;0.329 @ 3.60 &Aring;</td><td class="num">&minus;0.286 @ 3.70 &Aring;</td></tr>
+          <tr><td><strong>Ar&ndash;S₂</strong></td><td class="num">+5.537</td><td class="num"><strong>&minus;0.408</strong> @ 4.00 &Aring;</td><td class="num">&minus;0.358 @ 4.00 &Aring;</td><td class="num"><strong>&minus;0.711</strong> @ 3.60 &Aring; (&minus;0.230 @ 3.0 &Aring;)</td><td class="num">~&minus;0.42 @ 3.9 &Aring;</td></tr>
+          <tr><td><strong>Ar&ndash;H₂O</strong></td><td class="num">+2.089</td><td class="num"><strong>&minus;0.278</strong> @ 3.60 &Aring;</td><td class="num">&minus;0.265 @ 3.60 &Aring;</td><td class="num">&minus;0.324 @ 3.40 &Aring;</td><td class="num">&minus;0.30 @ 3.60 &Aring;</td></tr>
+          <tr><td><strong>Ar&ndash;benzene</strong></td><td class="num">+6.518</td><td class="num"><strong>&minus;0.945</strong> @ 3.60 &Aring;</td><td class="num">&minus;0.859 @ 3.60 &Aring;</td><td class="num"><strong>&minus;1.290</strong> @ 3.40 &Aring;</td><td class="num">&minus;1.11 @ 3.55 &Aring;</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tabs" id="s2-tabs" role="tablist" aria-label="Select Ar-molecule system">
+      <button type="button" class="active" data-sys="Ar-O2">Ar&ndash;O₂</button>
+      <button type="button" data-sys="Ar-N2">Ar&ndash;N₂</button>
+      <button type="button" data-sys="Ar-S2">Ar&ndash;S₂</button>
+      <button type="button" data-sys="Ar-H2O">Ar&ndash;H₂O</button>
+      <button type="button" data-sys="Ar-benzene">Ar&ndash;benzene</button>
+    </div>
+    <div class="split-grid">
+      <div class="chart-box" id="s2-chart"></div>
+      <div class="nb-table" tabindex="0">
+        <table>
+          <thead>
+            <tr><th class="num">d (&Aring;)</th><th class="num">noDisp</th><th class="num">PairBjdisp</th><th class="num">sumSigma</th><th class="num">Buggy R₀</th><th class="num">|QM&minus;MM|</th></tr>
+          </thead>
+          <tbody id="s2-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: SUITE 3 -->
+  <section class="panel" id="suite3">
+    <div class="section-title">
+      <p class="eyebrow">Section 4 · Suite 3 (Fig. 4a)</p>
+      <h2>Noncovalent Molecular Pairs Benchmark (89 Unique / 101 Weighted Pairs)</h2>
+      <p>A24 + S22 + S66-water + X40-water with <code>s-dftd3</code> C₆, paper 0.443 au donor-H adjustment, and a 12-pair native <code>[md.lammps.tip4p]</code> control study separating BAANDI&rsquo;s engine accuracy from periodic-box 1/r ESP dipole underestimation.</p>
+    </div>
+    <div class="split-grid">
+      <div class="chart-box">
+        <svg viewBox="0 0 640 420" role="img" aria-label="Parity plot of BAANDI DFT-CES2 vs CCSD(T)/CBS interaction energies across 89 unique molecular pairs" class="chart-svg">
+<rect x="62" y="24" width="554" height="344" fill="#fbfdfd" stroke="#c7dad7"/>
+<polygon points="62.0,353.7 592.9,24.0 616.0,24.0 616.0,38.3 85.1,368.0 62.0,368.0" fill="#e2f3ed" opacity="0.7"/>
+<line x1="108.2" y1="24" x2="108.2" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="339.3" x2="616" y2="339.3" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="108.2" y="386" text-anchor="middle" font-size="11" fill="#415965">-20</text>
+<text x="54" y="343.3" text-anchor="end" font-size="11" fill="#415965">-20</text>
+<line x1="200.5" y1="24" x2="200.5" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="282.0" x2="616" y2="282.0" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="200.5" y="386" text-anchor="middle" font-size="11" fill="#415965">-16</text>
+<text x="54" y="286.0" text-anchor="end" font-size="11" fill="#415965">-16</text>
+<line x1="292.8" y1="24" x2="292.8" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="224.7" x2="616" y2="224.7" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="292.8" y="386" text-anchor="middle" font-size="11" fill="#415965">-12</text>
+<text x="54" y="228.7" text-anchor="end" font-size="11" fill="#415965">-12</text>
+<line x1="385.2" y1="24" x2="385.2" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="167.3" x2="616" y2="167.3" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="385.2" y="386" text-anchor="middle" font-size="11" fill="#415965">-8</text>
+<text x="54" y="171.3" text-anchor="end" font-size="11" fill="#415965">-8</text>
+<line x1="477.5" y1="24" x2="477.5" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="110.0" x2="616" y2="110.0" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="477.5" y="386" text-anchor="middle" font-size="11" fill="#415965">-4</text>
+<text x="54" y="114.0" text-anchor="end" font-size="11" fill="#415965">-4</text>
+<line x1="569.8" y1="24" x2="569.8" y2="368" stroke="#e6efee" stroke-dasharray="3,3"/>
+<line x1="62" y1="52.7" x2="616" y2="52.7" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="569.8" y="386" text-anchor="middle" font-size="11" fill="#415965">0</text>
+<text x="54" y="56.7" text-anchor="end" font-size="11" fill="#415965">0</text>
+<line x1="62.0" y1="368.0" x2="616.0" y2="24.0" stroke="#075d54" stroke-width="1.5" stroke-dasharray="5,4"/>
+<circle cx="419.2" cy="123.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-1_AB: Ref=-6.52, BAANDI=-4.97</title></circle>
+<circle cx="419.2" cy="99.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-1_BA: Ref=-6.52, BAANDI=-3.28</title></circle>
+<line x1="454.1" y1="96.5" x2="454.1" y2="124.9" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="454.1" cy="96.5" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>A24-2_AB (Periodic ESP): Ref=-5.01, BAANDI=-3.06</title></circle>
+<polygon points="454.1,120.1 458.9,124.9 454.1,129.7 449.3,124.9" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>A24-2_AB (TIP4P-Ew): Ref=-5.01, BAANDI=-5.04</title></polygon>
+<line x1="454.1" y1="86.8" x2="454.1" y2="119.2" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="454.1" cy="86.8" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>A24-2_BA (Periodic ESP): Ref=-5.01, BAANDI=-2.38</title></circle>
+<polygon points="454.1,114.4 458.9,119.2 454.1,124.0 449.3,119.2" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>A24-2_BA (TIP4P-Ew): Ref=-5.01, BAANDI=-4.64</title></polygon>
+<circle cx="460.2" cy="123.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-3_AB: Ref=-4.75, BAANDI=-4.93</title></circle>
+<circle cx="460.2" cy="115.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-3_BA: Ref=-4.75, BAANDI=-4.39</title></circle>
+<circle cx="464.3" cy="63.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-4_AB: Ref=-4.57, BAANDI=-0.75</title></circle>
+<circle cx="464.3" cy="123.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-4_BA: Ref=-4.57, BAANDI=-4.92</title></circle>
+<circle cx="497.0" cy="101.7" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-5_AB: Ref=-3.16, BAANDI=-3.42</title></circle>
+<circle cx="531.1" cy="65.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-6_AB: Ref=-1.68, BAANDI=-0.88</title></circle>
+<circle cx="531.1" cy="88.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-6_BA: Ref=-1.68, BAANDI=-2.51</title></circle>
+<circle cx="551.9" cy="66.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-7_AB: Ref=-0.78, BAANDI=-0.99</title></circle>
+<circle cx="551.9" cy="65.1" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-7_BA: Ref=-0.78, BAANDI=-0.87</title></circle>
+<circle cx="554.3" cy="61.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-8_AB: Ref=-0.67, BAANDI=-0.62</title></circle>
+<circle cx="554.3" cy="63.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-8_BA: Ref=-0.67, BAANDI=-0.76</title></circle>
+<circle cx="466.6" cy="79.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-9_AB: Ref=-4.47, BAANDI=-1.85</title></circle>
+<circle cx="466.6" cy="71.7" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-9_BA: Ref=-4.47, BAANDI=-1.33</title></circle>
+<circle cx="510.3" cy="75.1" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-10_AB: Ref=-2.58, BAANDI=-1.57</title></circle>
+<circle cx="510.3" cy="90.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-10_BA: Ref=-2.58, BAANDI=-2.67</title></circle>
+<circle cx="532.2" cy="73.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-11_AB: Ref=-1.63, BAANDI=-1.48</title></circle>
+<circle cx="532.2" cy="79.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-11_BA: Ref=-1.63, BAANDI=-1.85</title></circle>
+<circle cx="534.4" cy="84.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-12_AB: Ref=-1.54, BAANDI=-2.24</title></circle>
+<circle cx="534.4" cy="85.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-12_BA: Ref=-1.54, BAANDI=-2.29</title></circle>
+<circle cx="537.8" cy="76.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-13_AB: Ref=-1.39, BAANDI=-1.68</title></circle>
+<circle cx="537.8" cy="81.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-13_BA: Ref=-1.39, BAANDI=-2.02</title></circle>
+<circle cx="544.2" cy="73.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-14_AB: Ref=-1.11, BAANDI=-1.44</title></circle>
+<circle cx="544.2" cy="75.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-14_BA: Ref=-1.11, BAANDI=-1.59</title></circle>
+<circle cx="558.0" cy="64.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-15_AB: Ref=-0.51, BAANDI=-0.81</title></circle>
+<circle cx="558.0" cy="64.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-15_BA: Ref=-0.51, BAANDI=-0.80</title></circle>
+<circle cx="534.8" cy="80.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-16_BA: Ref=-1.52, BAANDI=-1.97</title></circle>
+<circle cx="550.5" cy="73.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-17_AB: Ref=-0.84, BAANDI=-1.47</title></circle>
+<circle cx="550.5" cy="73.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-17_BA: Ref=-0.84, BAANDI=-1.45</title></circle>
+<circle cx="555.6" cy="67.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-18_AB: Ref=-0.61, BAANDI=-1.06</title></circle>
+<circle cx="555.6" cy="67.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-18_BA: Ref=-0.61, BAANDI=-1.03</title></circle>
+<circle cx="557.4" cy="65.7" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-19_AB: Ref=-0.54, BAANDI=-0.91</title></circle>
+<circle cx="560.4" cy="57.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-20_AB: Ref=-0.41, BAANDI=-0.33</title></circle>
+<circle cx="560.4" cy="59.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-20_BA: Ref=-0.41, BAANDI=-0.47</title></circle>
+<circle cx="561.3" cy="57.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-21_AB: Ref=-0.37, BAANDI=-0.31</title></circle>
+<circle cx="561.3" cy="59.0" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-21_BA: Ref=-0.37, BAANDI=-0.44</title></circle>
+<circle cx="587.9" cy="52.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-22_AB: Ref=+0.78, BAANDI=-0.01</title></circle>
+<circle cx="587.9" cy="53.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-22_BA: Ref=+0.78, BAANDI=-0.08</title></circle>
+<circle cx="590.5" cy="56.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-23_AB: Ref=+0.90, BAANDI=-0.28</title></circle>
+<circle cx="594.6" cy="45.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>A24-24_AB: Ref=+1.07, BAANDI=+0.52</title></circle>
+<circle cx="497.5" cy="102.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-1_AB: Ref=-3.13, BAANDI=-3.48</title></circle>
+<circle cx="454.7" cy="94.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-2_AB: Ref=-4.99, BAANDI=-2.91</title></circle>
+<circle cx="454.7" cy="86.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-2_BA: Ref=-4.99, BAANDI=-2.34</title></circle>
+<circle cx="137.0" cy="169.9" r="3.6" fill="#c25e18" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-3_AB: Ref=-18.75, BAANDI=-8.18</title></circle>
+<text x="144.0" y="163.9" font-size="10.5" font-weight="700" fill="#98450b">S22-3 (formic ESP)</text>
+<circle cx="199.1" cy="237.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-4_AB: Ref=-16.06, BAANDI=-12.88</title></circle>
+<circle cx="93.4" cy="270.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-5_AB: Ref=-20.64, BAANDI=-15.18</title></circle>
+<circle cx="178.9" cy="282.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-6_AB: Ref=-16.93, BAANDI=-16.03</title></circle>
+<circle cx="178.9" cy="258.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-6_BA: Ref=-16.93, BAANDI=-14.34</title></circle>
+<circle cx="185.3" cy="285.1" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-7_AB: Ref=-16.66, BAANDI=-16.22</title></circle>
+<circle cx="185.3" cy="302.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-7_BA: Ref=-16.66, BAANDI=-17.41</title></circle>
+<circle cx="557.7" cy="64.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-8_AB: Ref=-0.53, BAANDI=-0.82</title></circle>
+<circle cx="535.9" cy="90.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-9_AB: Ref=-1.47, BAANDI=-2.65</title></circle>
+<circle cx="536.4" cy="85.1" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-10_AB: Ref=-1.45, BAANDI=-2.27</title></circle>
+<circle cx="536.4" cy="81.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-10_BA: Ref=-1.45, BAANDI=-2.00</title></circle>
+<circle cx="508.6" cy="97.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-11_AB: Ref=-2.65, BAANDI=-3.13</title></circle>
+<circle cx="471.6" cy="116.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-12_AB: Ref=-4.25, BAANDI=-4.43</title></circle>
+<circle cx="471.6" cy="115.0" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-12_BA: Ref=-4.25, BAANDI=-4.35</title></circle>
+<circle cx="343.5" cy="170.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-13_AB: Ref=-9.80, BAANDI=-8.20</title></circle>
+<circle cx="465.4" cy="110.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-14_AB: Ref=-4.52, BAANDI=-4.01</title></circle>
+<circle cx="465.4" cy="117.7" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-14_BA: Ref=-4.52, BAANDI=-4.53</title></circle>
+<circle cx="299.1" cy="180.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-15_AB: Ref=-11.73, BAANDI=-8.92</title></circle>
+<circle cx="299.1" cy="183.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-15_BA: Ref=-11.73, BAANDI=-9.15</title></circle>
+<circle cx="535.3" cy="85.0" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-16_AB: Ref=-1.50, BAANDI=-2.25</title></circle>
+<circle cx="535.3" cy="85.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-16_BA: Ref=-1.50, BAANDI=-2.30</title></circle>
+<circle cx="494.2" cy="85.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-17_AB: Ref=-3.27, BAANDI=-2.28</title></circle>
+<circle cx="494.2" cy="101.9" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-17_BA: Ref=-3.27, BAANDI=-3.43</title></circle>
+<circle cx="516.5" cy="94.7" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-18_AB: Ref=-2.31, BAANDI=-2.93</title></circle>
+<circle cx="516.5" cy="101.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-18_BA: Ref=-2.31, BAANDI=-3.40</title></circle>
+<circle cx="465.0" cy="123.5" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-19_AB: Ref=-4.54, BAANDI=-4.94</title></circle>
+<circle cx="465.0" cy="156.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-19_BA: Ref=-4.54, BAANDI=-7.25</title></circle>
+<circle cx="507.1" cy="105.6" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-20_AB: Ref=-2.72, BAANDI=-3.69</title></circle>
+<circle cx="507.1" cy="108.3" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-20_BA: Ref=-2.72, BAANDI=-3.88</title></circle>
+<circle cx="439.9" cy="149.2" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-21_AB: Ref=-5.63, BAANDI=-6.74</title></circle>
+<circle cx="439.9" cy="180.4" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-21_BA: Ref=-5.63, BAANDI=-8.91</title></circle>
+<circle cx="406.0" cy="139.8" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-22_AB: Ref=-7.10, BAANDI=-6.08</title></circle>
+<circle cx="406.0" cy="133.1" r="3.6" fill="#2a6f86" opacity="0.82" stroke="#fff" stroke-width="0.6"><title>S22-22_BA: Ref=-7.10, BAANDI=-5.61</title></circle>
+<line x1="440.8" y1="89.6" x2="440.8" y2="125.1" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="440.8" cy="89.6" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-2_wMM (Periodic ESP): Ref=-5.59, BAANDI=-2.58</title></circle>
+<polygon points="440.8,120.3 445.6,125.1 440.8,129.9 436.0,125.1" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-2_wMM (TIP4P-Ew): Ref=-5.59, BAANDI=-5.05</title></polygon>
+<line x1="410.4" y1="99.8" x2="410.4" y2="148.7" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="410.4" cy="99.8" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-3_wMM (Periodic ESP): Ref=-6.91, BAANDI=-3.29</title></circle>
+<polygon points="410.4,143.9 415.2,148.7 410.4,153.5 405.6,148.7" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-3_wMM (TIP4P-Ew): Ref=-6.91, BAANDI=-6.70</title></polygon>
+<line x1="382.8" y1="112.4" x2="382.8" y2="163.4" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="382.8" cy="112.4" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-4_wMM (Periodic ESP): Ref=-8.10, BAANDI=-4.17</title></circle>
+<polygon points="382.8,158.6 387.6,163.4 382.8,168.2 378.0,163.4" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-4_wMM (TIP4P-Ew): Ref=-8.10, BAANDI=-7.73</title></polygon>
+<line x1="454.2" y1="100.1" x2="454.2" y2="127.7" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="454.2" cy="100.1" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-8_wMM (Periodic ESP): Ref=-5.01, BAANDI=-3.31</title></circle>
+<polygon points="454.2,122.9 459.0,127.7 454.2,132.5 449.4,127.7" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-8_wMM (TIP4P-Ew): Ref=-5.01, BAANDI=-5.23</title></polygon>
+<line x1="402.1" y1="101.8" x2="402.1" y2="151.0" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="402.1" cy="101.8" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-12_wMM (Periodic ESP): Ref=-7.27, BAANDI=-3.43</title></circle>
+<polygon points="402.1,146.2 406.9,151.0 402.1,155.8 397.3,151.0" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-12_wMM (TIP4P-Ew): Ref=-7.27, BAANDI=-6.86</title></polygon>
+<line x1="451.6" y1="123.3" x2="451.6" y2="149.8" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="451.6" cy="123.3" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-16_wMM (Periodic ESP): Ref=-5.12, BAANDI=-4.93</title></circle>
+<polygon points="451.6,145.0 456.4,149.8 451.6,154.6 446.8,149.8" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-16_wMM (TIP4P-Ew): Ref=-5.12, BAANDI=-6.78</title></polygon>
+<line x1="411.6" y1="100.8" x2="411.6" y2="147.8" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="411.6" cy="100.8" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-18_wMM (Periodic ESP): Ref=-6.86, BAANDI=-3.36</title></circle>
+<polygon points="411.6,143.0 416.4,147.8 411.6,152.6 406.8,147.8" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-18_wMM (TIP4P-Ew): Ref=-6.86, BAANDI=-6.63</title></polygon>
+<line x1="504.0" y1="93.6" x2="504.0" y2="109.1" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="504.0" cy="93.6" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>S66-59_wMM (Periodic ESP): Ref=-2.85, BAANDI=-2.86</title></circle>
+<polygon points="504.0,104.3 508.8,109.1 504.0,113.9 499.2,109.1" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>S66-59_wMM (TIP4P-Ew): Ref=-2.85, BAANDI=-3.94</title></polygon>
+<line x1="346.6" y1="146.6" x2="346.6" y2="195.9" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="346.6" cy="146.6" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>X40-31_wMM (Periodic ESP): Ref=-9.67, BAANDI=-6.55</title></circle>
+<polygon points="346.6,191.1 351.4,195.9 346.6,200.7 341.8,195.9" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>X40-31_wMM (TIP4P-Ew): Ref=-9.67, BAANDI=-10.00</title></polygon>
+<line x1="329.7" y1="144.6" x2="329.7" y2="200.1" stroke="#c25e18" stroke-width="1.2" opacity="0.65"/>
+<circle cx="329.7" cy="144.6" r="3.2" fill="#9fb6bd" stroke="#537079" stroke-width="0.8"><title>X40-32_wMM (Periodic ESP): Ref=-10.40, BAANDI=-6.42</title></circle>
+<polygon points="329.7,195.3 334.5,200.1 329.7,204.9 324.9,200.1" fill="#075d54" stroke="#ffffff" stroke-width="0.9"><title>X40-32_wMM (TIP4P-Ew): Ref=-10.40, BAANDI=-10.29</title></polygon>
+<text x="339.0" y="410" text-anchor="middle" font-size="12" font-weight="700" fill="#102c38">CCSD(T)/CBS Reference Energy (kcal/mol)</text>
+<text x="17" y="196.0" text-anchor="middle" font-size="12" font-weight="700" fill="#102c38" transform="rotate(-90 17 196.0)">BAANDI DFT-CES2 Energy (kcal/mol)</text>
+<rect x="70" y="30" width="232" height="66" rx="6" fill="#ffffffeb" stroke="#d1e2e0"/>
+<circle cx="82" cy="42" r="3.8" fill="#2a6f86"/><text x="92" y="46" font-size="11" fill="#102c38">Periodic 1/r ESP (77 pairs)</text>
+<polygon points="82,56 87,61 82,66 77,61" fill="#075d54"/><text x="92" y="65" font-size="11" fill="#102c38">TIP4P-Ew control (12 water pairs)</text>
+<rect x="77" y="76" width="10" height="8" fill="#e2f3ed" stroke="#075d54" stroke-dasharray="2,2"/><text x="92" y="84" font-size="11" fill="#102c38">±1.0 kcal/mol chemical accuracy band</text>
+</svg>
+      </div>
+      <div>
+        <div class="nb-table" tabindex="0">
+          <table>
+            <thead>
+              <tr><th>Dataset</th><th class="num">Unique</th><th class="num">Weighted</th><th class="num">MAE (Periodic ESP)</th><th class="num">ME (ESP)</th><th class="num">MAE (w/ 12 TIP4P-Ew)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>A24</strong></td><td class="num">43</td><td class="num">47</td><td class="num">0.791</td><td class="num">+0.208</td><td class="num"><strong>0.694</strong></td></tr>
+              <tr><td><strong>S22</strong></td><td class="num">36</td><td class="num">44</td><td class="num">1.574</td><td class="num">+0.586</td><td class="num">1.574 (excl. S22-3: 1.317)</td></tr>
+              <tr><td><strong>S66 (water)</strong></td><td class="num">8</td><td class="num">8</td><td class="num">2.476</td><td class="num">+2.474</td><td class="num"><strong>0.590</strong></td></tr>
+              <tr><td><strong>X40 (water)</strong></td><td class="num">2</td><td class="num">2</td><td class="num">3.552</td><td class="num">+3.552</td><td class="num"><strong>0.222</strong></td></tr>
+              <tr><td><strong>Disp / Mixed</strong> (Ref &gt; &minus;4.5)</td><td class="num">52</td><td class="num">&mdash;</td><td class="num"><strong>0.585</strong></td><td class="num">&minus;0.243</td><td class="num"><strong>0.585</strong></td></tr>
+              <tr class="hl-tip"><td><strong>Overall</strong></td><td class="num"><strong>89</strong></td><td class="num"><strong>101</strong></td><td class="num">1.321 (wMAE 1.417)</td><td class="num">+0.640</td><td class="num"><strong>1.030</strong> (excl. S22-3: <strong>0.921</strong> vs <strong>0.922</strong>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout">
+          <strong>TIP4P-Ew Control Finding:</strong> Substituting native BAANDI TIP4P-Ew charges for the 12 water-as-MM pairs reduces S66 water H-bond MAE from <code>2.476 &rarr; 0.590 kcal/mol</code>, X40 from <code>3.552 &rarr; 0.222 kcal/mol</code>, and A24-2 water dimer from <code>2.293 &rarr; 0.197 kcal/mol</code>.
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <input id="s3-search" type="search" placeholder="Filter 89 pairs (e.g. water, benzene, S22-3, X40, formic)">
+      <select id="s3-ds" aria-label="Filter by dataset">
+        <option value="">All datasets (89)</option>
+        <option value="A24">A24 (43)</option>
+        <option value="S22">S22 (36)</option>
+        <option value="S66">S66 water (8)</option>
+        <option value="X40">X40 water (2)</option>
+      </select>
+      <label><input type="checkbox" id="s3-tip-only"> TIP4P-Ew control only (12)</label>
+      <span class="filter-count" id="s3-count">89 of 89 pairs</span>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th class="num">#</th><th>ID</th><th>Set</th><th>Complex</th><th class="num">Wt</th><th class="num">CCSD(T)/CBS Ref</th><th class="num">BAANDI (ESP)</th><th class="num">Err (ESP)</th><th class="num">BAANDI (TIP4P-Ew)</th><th class="num">Err (TIP4P-Ew)</th></tr>
+        </thead>
+        <tbody id="s3-tbody">
+          <tr data-set='A24' data-tip='0'><td class='num'>1</td><td><code>A24-1_AB</code></td><td>A24</td><td>water_ammonia_Cs</td><td class='num'>1</td><td class='num'>-6.524</td><td class='num'>-4.965</td><td class='num'>+1.559</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>2</td><td><code>A24-1_BA</code></td><td>A24</td><td>water_ammonia_Cs</td><td class='num'>1</td><td class='num'>-6.524</td><td class='num'>-3.277</td><td class='num'>+3.247</td><td class='num'>—</td><td class='num'>—</td></tr><tr class='hl-tip' data-set='A24' data-tip='1'><td class='num'>3</td><td><code>A24-2_AB</code></td><td>A24</td><td>water_water_Cs</td><td class='num'>1</td><td class='num'>-5.014</td><td class='num'>-3.060</td><td class='num'>+1.954</td><td class='num'>-5.037</td><td class='num'>-0.023</td></tr><tr class='hl-tip' data-set='A24' data-tip='1'><td class='num'>4</td><td><code>A24-2_BA</code></td><td>A24</td><td>water_water_Cs</td><td class='num'>1</td><td class='num'>-5.014</td><td class='num'>-2.382</td><td class='num'>+2.632</td><td class='num'>-4.642</td><td class='num'>+0.372</td></tr><tr data-set='A24' data-tip='0'><td class='num'>5</td><td><code>A24-3_AB</code></td><td>A24</td><td>HCN_HCN_Cxv</td><td class='num'>1</td><td class='num'>-4.749</td><td class='num'>-4.931</td><td class='num'>-0.182</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>6</td><td><code>A24-3_BA</code></td><td>A24</td><td>HCN_HCN_Cxv</td><td class='num'>1</td><td class='num'>-4.749</td><td class='num'>-4.392</td><td class='num'>+0.357</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>7</td><td><code>A24-4_AB</code></td><td>A24</td><td>HF_HF_Cs</td><td class='num'>1</td><td class='num'>-4.572</td><td class='num'>-0.750</td><td class='num'>+3.822</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>8</td><td><code>A24-4_BA</code></td><td>A24</td><td>HF_HF_Cs</td><td class='num'>1</td><td class='num'>-4.572</td><td class='num'>-4.920</td><td class='num'>-0.348</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>9</td><td><code>A24-5_AB</code></td><td>A24</td><td>ammonia_ammonia_C2h</td><td class='num'>2</td><td class='num'>-3.157</td><td class='num'>-3.420</td><td class='num'>-0.263</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>10</td><td><code>A24-6_AB</code></td><td>A24</td><td>methane_HF_C3v</td><td class='num'>1</td><td class='num'>-1.679</td><td class='num'>-0.884</td><td class='num'>+0.795</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>11</td><td><code>A24-6_BA</code></td><td>A24</td><td>methane_HF_C3v</td><td class='num'>1</td><td class='num'>-1.679</td><td class='num'>-2.505</td><td class='num'>-0.826</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>12</td><td><code>A24-7_AB</code></td><td>A24</td><td>ammmonia_methane_C3v</td><td class='num'>1</td><td class='num'>-0.779</td><td class='num'>-0.994</td><td class='num'>-0.215</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>13</td><td><code>A24-7_BA</code></td><td>A24</td><td>ammmonia_methane_C3v</td><td class='num'>1</td><td class='num'>-0.779</td><td class='num'>-0.867</td><td class='num'>-0.088</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>14</td><td><code>A24-8_AB</code></td><td>A24</td><td>methane_water_Cs</td><td class='num'>1</td><td class='num'>-0.672</td><td class='num'>-0.619</td><td class='num'>+0.053</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>15</td><td><code>A24-8_BA</code></td><td>A24</td><td>methane_water_Cs</td><td class='num'>1</td><td class='num'>-0.672</td><td class='num'>-0.756</td><td class='num'>-0.084</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>16</td><td><code>A24-9_AB</code></td><td>A24</td><td>formaldehyde_formaldehyde_Cs</td><td class='num'>1</td><td class='num'>-4.474</td><td class='num'>-1.852</td><td class='num'>+2.622</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>17</td><td><code>A24-9_BA</code></td><td>A24</td><td>formaldehyde_formaldehyde_Cs</td><td class='num'>1</td><td class='num'>-4.474</td><td class='num'>-1.328</td><td class='num'>+3.146</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>18</td><td><code>A24-10_AB</code></td><td>A24</td><td>ethene_wat_Cs</td><td class='num'>1</td><td class='num'>-2.578</td><td class='num'>-1.566</td><td class='num'>+1.012</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>19</td><td><code>A24-10_BA</code></td><td>A24</td><td>ethene_wat_Cs</td><td class='num'>1</td><td class='num'>-2.578</td><td class='num'>-2.670</td><td class='num'>-0.092</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>20</td><td><code>A24-11_AB</code></td><td>A24</td><td>ethene_formaldehyde_Cs</td><td class='num'>1</td><td class='num'>-1.629</td><td class='num'>-1.483</td><td class='num'>+0.146</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>21</td><td><code>A24-11_BA</code></td><td>A24</td><td>ethene_formaldehyde_Cs</td><td class='num'>1</td><td class='num'>-1.629</td><td class='num'>-1.853</td><td class='num'>-0.224</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>22</td><td><code>A24-12_AB</code></td><td>A24</td><td>ethyne_ethyne_C2v</td><td class='num'>1</td><td class='num'>-1.537</td><td class='num'>-2.244</td><td class='num'>-0.707</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>23</td><td><code>A24-12_BA</code></td><td>A24</td><td>ethyne_ethyne_C2v</td><td class='num'>1</td><td class='num'>-1.537</td><td class='num'>-2.286</td><td class='num'>-0.749</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>24</td><td><code>A24-13_AB</code></td><td>A24</td><td>ethene_ammonia_Cs</td><td class='num'>1</td><td class='num'>-1.389</td><td class='num'>-1.682</td><td class='num'>-0.293</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>25</td><td><code>A24-13_BA</code></td><td>A24</td><td>ethene_ammonia_Cs</td><td class='num'>1</td><td class='num'>-1.389</td><td class='num'>-2.015</td><td class='num'>-0.626</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>26</td><td><code>A24-14_AB</code></td><td>A24</td><td>ethene_ethene_C2v</td><td class='num'>1</td><td class='num'>-1.110</td><td class='num'>-1.442</td><td class='num'>-0.332</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>27</td><td><code>A24-14_BA</code></td><td>A24</td><td>ethene_ethene_C2v</td><td class='num'>1</td><td class='num'>-1.110</td><td class='num'>-1.593</td><td class='num'>-0.483</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>28</td><td><code>A24-15_AB</code></td><td>A24</td><td>methane_ethene_Cs</td><td class='num'>1</td><td class='num'>-0.514</td><td class='num'>-0.809</td><td class='num'>-0.295</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>29</td><td><code>A24-15_BA</code></td><td>A24</td><td>methane_ethene_Cs</td><td class='num'>1</td><td class='num'>-0.514</td><td class='num'>-0.802</td><td class='num'>-0.288</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>30</td><td><code>A24-16_BA</code></td><td>A24</td><td>borane_methane_Cs</td><td class='num'>1</td><td class='num'>-1.518</td><td class='num'>-1.972</td><td class='num'>-0.454</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>31</td><td><code>A24-17_AB</code></td><td>A24</td><td>methane_ethane_Cs</td><td class='num'>1</td><td class='num'>-0.837</td><td class='num'>-1.471</td><td class='num'>-0.634</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>32</td><td><code>A24-17_BA</code></td><td>A24</td><td>methane_ethane_Cs</td><td class='num'>1</td><td class='num'>-0.837</td><td class='num'>-1.453</td><td class='num'>-0.616</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>33</td><td><code>A24-18_AB</code></td><td>A24</td><td>methane_ethane_C3</td><td class='num'>1</td><td class='num'>-0.615</td><td class='num'>-1.060</td><td class='num'>-0.445</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>34</td><td><code>A24-18_BA</code></td><td>A24</td><td>methane_ethane_C3</td><td class='num'>1</td><td class='num'>-0.615</td><td class='num'>-1.028</td><td class='num'>-0.413</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>35</td><td><code>A24-19_AB</code></td><td>A24</td><td>methane_methane_D3d</td><td class='num'>2</td><td class='num'>-0.538</td><td class='num'>-0.913</td><td class='num'>-0.375</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>36</td><td><code>A24-20_AB</code></td><td>A24</td><td>methane_Ar_C3v</td><td class='num'>1</td><td class='num'>-0.408</td><td class='num'>-0.327</td><td class='num'>+0.081</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>37</td><td><code>A24-20_BA</code></td><td>A24</td><td>methane_Ar_C3v</td><td class='num'>1</td><td class='num'>-0.408</td><td class='num'>-0.470</td><td class='num'>-0.062</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>38</td><td><code>A24-21_AB</code></td><td>A24</td><td>ethene_Ar_C2v</td><td class='num'>1</td><td class='num'>-0.370</td><td class='num'>-0.313</td><td class='num'>+0.057</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>39</td><td><code>A24-21_BA</code></td><td>A24</td><td>ethene_Ar_C2v</td><td class='num'>1</td><td class='num'>-0.370</td><td class='num'>-0.440</td><td class='num'>-0.070</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>40</td><td><code>A24-22_AB</code></td><td>A24</td><td>ethene_ethyne_C2v</td><td class='num'>1</td><td class='num'>+0.784</td><td class='num'>-0.010</td><td class='num'>-0.794</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>41</td><td><code>A24-22_BA</code></td><td>A24</td><td>ethene_ethyne_C2v</td><td class='num'>1</td><td class='num'>+0.784</td><td class='num'>-0.077</td><td class='num'>-0.861</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>42</td><td><code>A24-23_AB</code></td><td>A24</td><td>ethene_ethene_D2h</td><td class='num'>2</td><td class='num'>+0.897</td><td class='num'>-0.276</td><td class='num'>-1.173</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='A24' data-tip='0'><td class='num'>43</td><td><code>A24-24_AB</code></td><td>A24</td><td>ethyne_ethyne_D2h</td><td class='num'>2</td><td class='num'>+1.075</td><td class='num'>+0.523</td><td class='num'>-0.552</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>44</td><td><code>S22-1_AB</code></td><td>S22</td><td>HB-1 Ammonia Dimer, C2H</td><td class='num'>2</td><td class='num'>-3.133</td><td class='num'>-3.481</td><td class='num'>-0.348</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>45</td><td><code>S22-2_AB</code></td><td>S22</td><td>HB-2 Water Dimer, CS</td><td class='num'>1</td><td class='num'>-4.989</td><td class='num'>-2.911</td><td class='num'>+2.078</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>46</td><td><code>S22-2_BA</code></td><td>S22</td><td>HB-2 Water Dimer, CS</td><td class='num'>1</td><td class='num'>-4.989</td><td class='num'>-2.342</td><td class='num'>+2.647</td><td class='num'>—</td><td class='num'>—</td></tr><tr class='hl-warn' data-set='S22' data-tip='0'><td class='num'>47</td><td><code>S22-3_AB</code></td><td>S22</td><td>HB-3 Formic Acid Dimer, C2H</td><td class='num'>2</td><td class='num'>-18.753</td><td class='num'>-8.178</td><td class='num'>+10.575</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>48</td><td><code>S22-4_AB</code></td><td>S22</td><td>HB-4 Formamide Dimer, C2H</td><td class='num'>2</td><td class='num'>-16.062</td><td class='num'>-12.881</td><td class='num'>+3.181</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>49</td><td><code>S22-5_AB</code></td><td>S22</td><td>HB-5 Uracil Dimer HB, C2H</td><td class='num'>2</td><td class='num'>-20.641</td><td class='num'>-15.183</td><td class='num'>+5.458</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>50</td><td><code>S22-6_AB</code></td><td>S22</td><td>HB-6 2-Pyridone-2-Aminopyridine Complex, C1</td><td class='num'>1</td><td class='num'>-16.934</td><td class='num'>-16.034</td><td class='num'>+0.900</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>51</td><td><code>S22-6_BA</code></td><td>S22</td><td>HB-6 2-Pyridone-2-Aminopyridine Complex, C1</td><td class='num'>1</td><td class='num'>-16.934</td><td class='num'>-14.340</td><td class='num'>+2.594</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>52</td><td><code>S22-7_AB</code></td><td>S22</td><td>HB-7 Adenine-Thymine Complex WC, C1</td><td class='num'>1</td><td class='num'>-16.660</td><td class='num'>-16.218</td><td class='num'>+0.442</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>53</td><td><code>S22-7_BA</code></td><td>S22</td><td>HB-7 Adenine-Thymine Complex WC, C1</td><td class='num'>1</td><td class='num'>-16.660</td><td class='num'>-17.412</td><td class='num'>-0.752</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>54</td><td><code>S22-8_AB</code></td><td>S22</td><td>DD-1 Methane Dimer, D3D</td><td class='num'>2</td><td class='num'>-0.527</td><td class='num'>-0.820</td><td class='num'>-0.293</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>55</td><td><code>S22-9_AB</code></td><td>S22</td><td>DD-2 Ethene Dimer, D2D</td><td class='num'>2</td><td class='num'>-1.472</td><td class='num'>-2.650</td><td class='num'>-1.178</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>56</td><td><code>S22-10_AB</code></td><td>S22</td><td>DD-3 Benzene-Methane Complex, C3</td><td class='num'>1</td><td class='num'>-1.448</td><td class='num'>-2.265</td><td class='num'>-0.817</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>57</td><td><code>S22-10_BA</code></td><td>S22</td><td>DD-3 Benzene-Methane Complex, C3</td><td class='num'>1</td><td class='num'>-1.448</td><td class='num'>-2.002</td><td class='num'>-0.554</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>58</td><td><code>S22-11_AB</code></td><td>S22</td><td>DD-4 Benzene Dimer Parallel-Disp, C2H</td><td class='num'>2</td><td class='num'>-2.654</td><td class='num'>-3.132</td><td class='num'>-0.478</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>59</td><td><code>S22-12_AB</code></td><td>S22</td><td>DD-6 Pyrazine Dimer, CS</td><td class='num'>1</td><td class='num'>-4.255</td><td class='num'>-4.434</td><td class='num'>-0.179</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>60</td><td><code>S22-12_BA</code></td><td>S22</td><td>DD-6 Pyrazine Dimer, CS</td><td class='num'>1</td><td class='num'>-4.255</td><td class='num'>-4.346</td><td class='num'>-0.091</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>61</td><td><code>S22-13_AB</code></td><td>S22</td><td>MX-5 Uracil Dimer Stack, C2</td><td class='num'>2</td><td class='num'>-9.805</td><td class='num'>-8.199</td><td class='num'>+1.606</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>62</td><td><code>S22-14_AB</code></td><td>S22</td><td>DD-7 Indole-Benzene Complex Stack, C1</td><td class='num'>1</td><td class='num'>-4.524</td><td class='num'>-4.013</td><td class='num'>+0.511</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>63</td><td><code>S22-14_BA</code></td><td>S22</td><td>DD-7 Indole-Benzene Complex Stack, C1</td><td class='num'>1</td><td class='num'>-4.524</td><td class='num'>-4.535</td><td class='num'>-0.011</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>64</td><td><code>S22-15_AB</code></td><td>S22</td><td>MX-8 Adenine-Thymine Complex Stack, C1</td><td class='num'>1</td><td class='num'>-11.730</td><td class='num'>-8.917</td><td class='num'>+2.813</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>65</td><td><code>S22-15_BA</code></td><td>S22</td><td>MX-8 Adenine-Thymine Complex Stack, C1</td><td class='num'>1</td><td class='num'>-11.730</td><td class='num'>-9.148</td><td class='num'>+2.582</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>66</td><td><code>S22-16_AB</code></td><td>S22</td><td>MX-1 Ethene-Ethine Complex, C2V</td><td class='num'>1</td><td class='num'>-1.496</td><td class='num'>-2.255</td><td class='num'>-0.759</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>67</td><td><code>S22-16_BA</code></td><td>S22</td><td>MX-1 Ethene-Ethine Complex, C2V</td><td class='num'>1</td><td class='num'>-1.496</td><td class='num'>-2.300</td><td class='num'>-0.804</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>68</td><td><code>S22-17_AB</code></td><td>S22</td><td>MX-2 Benzene-Water Complex, CS</td><td class='num'>1</td><td class='num'>-3.275</td><td class='num'>-2.284</td><td class='num'>+0.991</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>69</td><td><code>S22-17_BA</code></td><td>S22</td><td>MX-2 Benzene-Water Complex, CS</td><td class='num'>1</td><td class='num'>-3.275</td><td class='num'>-3.435</td><td class='num'>-0.160</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>70</td><td><code>S22-18_AB</code></td><td>S22</td><td>MX-3 Benzene-Ammonia Complex, CS</td><td class='num'>1</td><td class='num'>-2.312</td><td class='num'>-2.935</td><td class='num'>-0.623</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>71</td><td><code>S22-18_BA</code></td><td>S22</td><td>MX-3 Benzene-Ammonia Complex, CS</td><td class='num'>1</td><td class='num'>-2.312</td><td class='num'>-3.397</td><td class='num'>-1.085</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>72</td><td><code>S22-19_AB</code></td><td>S22</td><td>MX-4 Benzene-HCN Complex, CS</td><td class='num'>1</td><td class='num'>-4.541</td><td class='num'>-4.943</td><td class='num'>-0.402</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>73</td><td><code>S22-19_BA</code></td><td>S22</td><td>MX-4 Benzene-HCN Complex, CS</td><td class='num'>1</td><td class='num'>-4.541</td><td class='num'>-7.252</td><td class='num'>-2.711</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>74</td><td><code>S22-20_AB</code></td><td>S22</td><td>DD-5 Benzene Dimer T-Shape, C2V</td><td class='num'>1</td><td class='num'>-2.717</td><td class='num'>-3.690</td><td class='num'>-0.973</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>75</td><td><code>S22-20_BA</code></td><td>S22</td><td>DD-5 Benzene Dimer T-Shape, C2V</td><td class='num'>1</td><td class='num'>-2.717</td><td class='num'>-3.881</td><td class='num'>-1.164</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>76</td><td><code>S22-21_AB</code></td><td>S22</td><td>MX-6 Indole-Benzene Complex T-Shape, C1</td><td class='num'>1</td><td class='num'>-5.627</td><td class='num'>-6.738</td><td class='num'>-1.111</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>77</td><td><code>S22-21_BA</code></td><td>S22</td><td>MX-6 Indole-Benzene Complex T-Shape, C1</td><td class='num'>1</td><td class='num'>-5.627</td><td class='num'>-8.911</td><td class='num'>-3.284</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>78</td><td><code>S22-22_AB</code></td><td>S22</td><td>MX-7 Phenol Dimer, C1</td><td class='num'>1</td><td class='num'>-7.097</td><td class='num'>-6.081</td><td class='num'>+1.016</td><td class='num'>—</td><td class='num'>—</td></tr><tr data-set='S22' data-tip='0'><td class='num'>79</td><td><code>S22-22_BA</code></td><td>S22</td><td>MX-7 Phenol Dimer, C1</td><td class='num'>1</td><td class='num'>-7.097</td><td class='num'>-5.614</td><td class='num'>+1.483</td><td class='num'>—</td><td class='num'>—</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>80</td><td><code>S66-2_wMM</code></td><td>S66</td><td>Water-Methanol</td><td class='num'>1</td><td class='num'>-5.592</td><td class='num'>-2.578</td><td class='num'>+3.014</td><td class='num'>-5.055</td><td class='num'>+0.537</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>81</td><td><code>S66-3_wMM</code></td><td>S66</td><td>Water-Methylamine</td><td class='num'>1</td><td class='num'>-6.908</td><td class='num'>-3.290</td><td class='num'>+3.618</td><td class='num'>-6.701</td><td class='num'>+0.207</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>82</td><td><code>S66-4_wMM</code></td><td>S66</td><td>Water-N-methylacetamide</td><td class='num'>1</td><td class='num'>-8.103</td><td class='num'>-4.168</td><td class='num'>+3.935</td><td class='num'>-7.727</td><td class='num'>+0.376</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>83</td><td><code>S66-8_wMM</code></td><td>S66</td><td>Methanol-Water</td><td class='num'>1</td><td class='num'>-5.009</td><td class='num'>-3.312</td><td class='num'>+1.697</td><td class='num'>-5.233</td><td class='num'>-0.224</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>84</td><td><code>S66-12_wMM</code></td><td>S66</td><td>Methylamine-Water</td><td class='num'>1</td><td class='num'>-7.266</td><td class='num'>-3.429</td><td class='num'>+3.837</td><td class='num'>-6.860</td><td class='num'>+0.406</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>85</td><td><code>S66-16_wMM</code></td><td>S66</td><td>N-methylacetamide-Water</td><td class='num'>1</td><td class='num'>-5.124</td><td class='num'>-4.925</td><td class='num'>+0.199</td><td class='num'>-6.778</td><td class='num'>-1.654</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>86</td><td><code>S66-18_wMM</code></td><td>S66</td><td>Water-Pyridine</td><td class='num'>1</td><td class='num'>-6.857</td><td class='num'>-3.355</td><td class='num'>+3.502</td><td class='num'>-6.634</td><td class='num'>+0.223</td></tr><tr class='hl-tip' data-set='S66' data-tip='1'><td class='num'>87</td><td><code>S66-59_wMM</code></td><td>S66</td><td>Ethyne-Water, CH-O</td><td class='num'>1</td><td class='num'>-2.850</td><td class='num'>-2.858</td><td class='num'>-0.008</td><td class='num'>-3.940</td><td class='num'>-1.090</td></tr><tr class='hl-tip' data-set='X40' data-tip='1'><td class='num'>88</td><td><code>X40-31_wMM</code></td><td>X40</td><td>31trifluoromethanolwater</td><td class='num'>1</td><td class='num'>-9.669</td><td class='num'>-6.554</td><td class='num'>+3.115</td><td class='num'>-9.995</td><td class='num'>-0.326</td></tr><tr class='hl-tip' data-set='X40' data-tip='1'><td class='num'>89</td><td><code>X40-32_wMM</code></td><td>X40</td><td>32trichloromethanolwater</td><td class='num'>1</td><td class='num'>-10.405</td><td class='num'>-6.416</td><td class='num'>+3.989</td><td class='num'>-10.288</td><td class='num'>+0.117</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 5: SUITE 4 -->
+  <section class="panel" id="suite4">
+    <div class="section-title">
+      <p class="eyebrow">Section 5 · Suite 4 (Fig. 4b)</p>
+      <h2>Single H₂O Molecule on Graphene (3 Orientations &times; 10 Heights = 30 Points)</h2>
+      <p>24-C graphene unit cell (7.4064 &times; 8.5522 &times; 24.0 &Aring;), <code>kgrid=[2,2,1]</code>, exact upstream <code>base.in.lammps</code> BJ parameters (C&ndash;O: C₆=22.256 au, R₀=4.7656 Bohr; C&ndash;H: C₆=4.600 au, R₀=4.0134 Bohr). Energies in meV.</p>
+    </div>
+    <div class="split-grid">
+      <div class="chart-box">
+        <svg viewBox="0 0 640 360" role="img" aria-label="Graphene-H2O binding energy curves for 2-leg, 1-leg, and 0-leg orientations after offset correction" class="chart-svg">
+<rect x="62" y="24" width="554" height="288" fill="#fbfdfd" stroke="#c7dad7"/>
+<rect x="151.4" y="264.5" width="89.4" height="23.5" fill="#e2f3ed" stroke="#075d54" stroke-dasharray="3,2"/>
+<text x="249.6" y="277.2" font-size="10.5" font-weight="700" fill="#075d54">Paper vdW-DF2-C09x / QMC (-80.4 to -100 meV)</text>
+<line x1="62" y1="288.0" x2="616" y2="288.0" stroke="#e6efee" stroke-width="1"/>
+<text x="54" y="292.0" text-anchor="end" font-size="11" fill="#415965">-100</text>
+<line x1="62" y1="228.0" x2="616" y2="228.0" stroke="#e6efee" stroke-width="1"/>
+<text x="54" y="232.0" text-anchor="end" font-size="11" fill="#415965">-50</text>
+<line x1="62" y1="168.0" x2="616" y2="168.0" stroke="#8ba6a3" stroke-width="1.2"/>
+<text x="54" y="172.0" text-anchor="end" font-size="11" fill="#415965">0</text>
+<line x1="62" y1="108.0" x2="616" y2="108.0" stroke="#e6efee" stroke-width="1"/>
+<text x="54" y="112.0" text-anchor="end" font-size="11" fill="#415965">50</text>
+<line x1="62" y1="48.0" x2="616" y2="48.0" stroke="#e6efee" stroke-width="1"/>
+<text x="54" y="52.0" text-anchor="end" font-size="11" fill="#415965">100</text>
+<line x1="79.9" y1="24" x2="79.9" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="79.9" y="330" text-anchor="middle" font-size="11" fill="#415965">2.6</text>
+<line x1="151.4" y1="24" x2="151.4" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="151.4" y="330" text-anchor="middle" font-size="11" fill="#415965">3.0</text>
+<line x1="240.7" y1="24" x2="240.7" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="240.7" y="330" text-anchor="middle" font-size="11" fill="#415965">3.5</text>
+<line x1="330.1" y1="24" x2="330.1" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="330.1" y="330" text-anchor="middle" font-size="11" fill="#415965">4.0</text>
+<line x1="419.4" y1="24" x2="419.4" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="419.4" y="330" text-anchor="middle" font-size="11" fill="#415965">4.5</text>
+<line x1="508.8" y1="24" x2="508.8" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="508.8" y="330" text-anchor="middle" font-size="11" fill="#415965">5.0</text>
+<line x1="598.1" y1="24" x2="598.1" y2="312" stroke="#e6efee" stroke-dasharray="3,3"/>
+<text x="598.1" y="330" text-anchor="middle" font-size="11" fill="#415965">5.5</text>
+<polyline fill="none" stroke="#075d54" stroke-width="2.2" points="79.9,56.4 115.6,216.3 151.4,274.9 187.1,285.9 213.9,281.5 240.7,271.3 276.5,256.1 330.1,234.6 419.4,208.6 598.1,184.0"/>
+<circle cx="79.9" cy="56.4" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=2.60 Å: +93.0 meV</title></circle>
+<circle cx="115.6" cy="216.3" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=2.80 Å: -40.3 meV</title></circle>
+<circle cx="151.4" cy="274.9" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=3.00 Å: -89.1 meV</title></circle>
+<circle cx="187.1" cy="285.9" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=3.20 Å: -98.2 meV</title></circle>
+<circle cx="213.9" cy="281.5" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=3.35 Å: -94.5 meV</title></circle>
+<circle cx="240.7" cy="271.3" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=3.50 Å: -86.1 meV</title></circle>
+<circle cx="276.5" cy="256.1" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=3.70 Å: -73.4 meV</title></circle>
+<circle cx="330.1" cy="234.6" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=4.00 Å: -55.5 meV</title></circle>
+<circle cx="419.4" cy="208.6" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=4.50 Å: -33.8 meV</title></circle>
+<circle cx="598.1" cy="184.0" r="3.4" fill="#075d54" stroke="#fff" stroke-width="0.8"><title>2-leg @ z=5.50 Å: -13.3 meV</title></circle>
+<polyline fill="none" stroke="#2a6f86" stroke-width="2.2" points="79.9,24.0 115.6,140.8 151.4,230.0 187.1,260.7 213.9,265.0 240.7,261.3 276.5,250.6 330.1,232.3 419.4,207.8 598.1,183.7"/>
+<circle cx="115.6" cy="140.8" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=2.80 Å: +22.7 meV</title></circle>
+<circle cx="151.4" cy="230.0" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=3.00 Å: -51.7 meV</title></circle>
+<circle cx="187.1" cy="260.7" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=3.20 Å: -77.3 meV</title></circle>
+<circle cx="213.9" cy="265.0" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=3.35 Å: -80.8 meV</title></circle>
+<circle cx="240.7" cy="261.3" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=3.50 Å: -77.7 meV</title></circle>
+<circle cx="276.5" cy="250.6" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=3.70 Å: -68.8 meV</title></circle>
+<circle cx="330.1" cy="232.3" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=4.00 Å: -53.6 meV</title></circle>
+<circle cx="419.4" cy="207.8" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=4.50 Å: -33.2 meV</title></circle>
+<circle cx="598.1" cy="183.7" r="3.4" fill="#2a6f86" stroke="#fff" stroke-width="0.8"><title>1-leg @ z=5.50 Å: -13.0 meV</title></circle>
+<polyline fill="none" stroke="#c25e18" stroke-width="2.2" points="79.9,194.1 115.6,250.7 151.4,265.3 187.1,260.3 213.9,252.5 240.7,243.1 276.5,231.1 330.1,215.5 419.4,197.6 598.1,180.4"/>
+<circle cx="79.9" cy="194.1" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=2.60 Å: -21.7 meV</title></circle>
+<circle cx="115.6" cy="250.7" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=2.80 Å: -68.9 meV</title></circle>
+<circle cx="151.4" cy="265.3" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=3.00 Å: -81.1 meV</title></circle>
+<circle cx="187.1" cy="260.3" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=3.20 Å: -76.9 meV</title></circle>
+<circle cx="213.9" cy="252.5" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=3.35 Å: -70.4 meV</title></circle>
+<circle cx="240.7" cy="243.1" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=3.50 Å: -62.6 meV</title></circle>
+<circle cx="276.5" cy="231.1" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=3.70 Å: -52.6 meV</title></circle>
+<circle cx="330.1" cy="215.5" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=4.00 Å: -39.6 meV</title></circle>
+<circle cx="419.4" cy="197.6" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=4.50 Å: -24.7 meV</title></circle>
+<circle cx="598.1" cy="180.4" r="3.4" fill="#c25e18" stroke="#fff" stroke-width="0.8"><title>0-leg @ z=5.50 Å: -10.4 meV</title></circle>
+<polygon points="187.1,280.0 193.1,286.0 187.1,292.0 181.1,286.0" fill="#af4e16" stroke="#fff" stroke-width="1.2"><title>Post-fix PR #177/#178 (fermi_dirac, unshifted k): 2-leg @ 3.20 Å = -98.3 meV (raw, no offset subtraction)</title></polygon>
+<text x="339.0" y="350" text-anchor="middle" font-size="12" font-weight="700" fill="#102c38">Water O height above Graphene z (Å)</text>
+<text x="17" y="168.0" text-anchor="middle" font-size="12" font-weight="700" fill="#102c38" transform="rotate(-90 17 168.0)">Interaction Energy (meV)</text>
+<rect x="336" y="28" width="268" height="82" rx="6" fill="#ffffffeb" stroke="#d1e2e0"/>
+<line x1="344" y1="38" x2="360" y2="38" stroke="#075d54" stroke-width="2.4"/><text x="366" y="42" font-size="11" fill="#102c38">2-leg (offset-corr, min -98.2 meV)</text>
+<line x1="344" y1="56" x2="360" y2="56" stroke="#2a6f86" stroke-width="2.4"/><text x="366" y="60" font-size="11" fill="#102c38">1-leg (offset-corr, min -80.8 meV)</text>
+<line x1="344" y1="74" x2="360" y2="74" stroke="#c25e18" stroke-width="2.4"/><text x="366" y="78" font-size="11" fill="#102c38">0-leg (offset-corr, min -81.1 meV)</text>
+<polygon points="352,87 357,92 352,97 347,92" fill="#af4e16"/><text x="366" y="96" font-size="11" fill="#102c38">PR #177/#178 raw finite-T @ 3.20 Å (-98.3)</text>
+</svg>
+      </div>
+      <div>
+        <div class="nb-table" tabindex="0">
+          <table>
+            <thead>
+              <tr><th>Orientation</th><th class="num">Pre-fix z=5.5 &Aring; Offset</th><th class="num">Offset-Corr Min</th><th>Post-fix PR #177/#178</th><th>Paper vdW-DF2-C09x / QMC</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>2-leg</strong> (&mu;<sub>z</sub> &lt; 0)</td><td class="num">&minus;127.1 meV</td><td class="num"><strong>&minus;98.2 meV</strong> @ 3.20 &Aring;</td><td>z=5.5 &Aring;: <strong>&minus;0.025 kcal/mol</strong>; 3.20 &Aring; finite-T: <strong>&minus;98.3 meV</strong></td><td><strong>&minus;80.4 to &minus;100 meV</strong> @ 3.2&ndash;3.35 &Aring;</td></tr>
+              <tr><td><strong>1-leg</strong></td><td class="num">&minus;78.2 meV</td><td class="num"><strong>&minus;80.8 meV</strong> @ 3.35 &Aring;</td><td>&mdash;</td><td>~&minus;80 to &minus;90 meV @ 3.3&ndash;3.4 &Aring;</td></tr>
+              <tr><td><strong>0-leg</strong> (&mu;<sub>z</sub> &gt; 0)</td><td class="num">+125.0 meV</td><td class="num"><strong>&minus;81.1 meV</strong> @ 3.00 &Aring;</td><td>z=5.5 &Aring;: <strong>&minus;0.021 kcal/mol</strong> (offset gone)</td><td>~&minus;70 to &minus;80 meV @ 3.0&ndash;3.2 &Aring;</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout">
+          <strong>Bug #4 Root Cause &amp; Fix (PR #177):</strong> The original 2-plane <code>[+c, &minus;c]</code> slab dipole sheet injected maximal Nyquist amplitude along <em>z</em>, which <code>embedding.rs</code> zeroed, leaving a global (&minus;1)<sup>iz</sup> checkerboard ripple (&plusmn;127 meV phantom offset). Replacing it with a Nyquist-free 4-plane <code>[+c, +c, &minus;c, &minus;c]</code> sheet eliminated the offset completely.
+        </div>
+      </div>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th class="num">z (&Aring;)</th><th class="num">2-leg Raw (pre-fix)</th><th class="num">2-leg Offset-Corr</th><th class="num">1-leg Raw (pre-fix)</th><th class="num">1-leg Offset-Corr</th><th class="num">0-leg Raw (pre-fix)</th><th class="num">0-leg Offset-Corr</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class='num'><strong>2.60</strong></td><td class='num muted'>-34.1</td><td class='num'>+93.0</td><td class='num muted'>+108.9</td><td class='num'>+187.1</td><td class='num muted'>+103.3</td><td class='num'>-21.7</td></tr><tr><td class='num'><strong>2.80</strong></td><td class='num muted'>-167.3</td><td class='num'>-40.3</td><td class='num muted'>-55.5</td><td class='num'>+22.7</td><td class='num muted'>+56.1</td><td class='num'>-68.9</td></tr><tr><td class='num'><strong>3.00</strong></td><td class='num muted'>-216.2</td><td class='num'>-89.1</td><td class='num muted'>-129.9</td><td class='num'>-51.7</td><td class='num muted'>+43.9</td><td class='num'><strong>-81.1</strong></td></tr><tr><td class='num'><strong>3.20</strong></td><td class='num muted'>-225.3</td><td class='num'><strong>-98.2</strong></td><td class='num muted'>-155.5</td><td class='num'>-77.3</td><td class='num muted'>+48.1</td><td class='num'>-76.9</td></tr><tr><td class='num'><strong>3.35</strong></td><td class='num muted'>-221.6</td><td class='num'>-94.5</td><td class='num muted'>-159.1</td><td class='num'><strong>-80.8</strong></td><td class='num muted'>+54.6</td><td class='num'>-70.4</td></tr><tr><td class='num'><strong>3.50</strong></td><td class='num muted'>-213.2</td><td class='num'>-86.1</td><td class='num muted'>-156.0</td><td class='num'>-77.7</td><td class='num muted'>+62.4</td><td class='num'>-62.6</td></tr><tr><td class='num'><strong>3.70</strong></td><td class='num muted'>-200.5</td><td class='num'>-73.4</td><td class='num muted'>-147.1</td><td class='num'>-68.8</td><td class='num muted'>+72.4</td><td class='num'>-52.6</td></tr><tr><td class='num'><strong>4.00</strong></td><td class='num muted'>-182.6</td><td class='num'>-55.5</td><td class='num muted'>-131.8</td><td class='num'>-53.6</td><td class='num muted'>+85.4</td><td class='num'>-39.6</td></tr><tr><td class='num'><strong>4.50</strong></td><td class='num muted'>-160.9</td><td class='num'>-33.8</td><td class='num muted'>-111.4</td><td class='num'>-33.2</td><td class='num muted'>+100.3</td><td class='num'>-24.7</td></tr><tr><td class='num'><strong>5.50</strong></td><td class='num muted'>-140.4</td><td class='num'>-13.3</td><td class='num muted'>-91.3</td><td class='num'>-13.0</td><td class='num muted'>+114.7</td><td class='num'>-10.4</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: SUITE 5 -->
+  <section class="panel" id="suite5">
+    <div class="section-title">
+      <p class="eyebrow">Section 6 · Suite 5 (Fig. 5a&ndash;5d)</p>
+      <h2>Solid&ndash;Liquid Interfaces: Work of Adhesion (<em>W</em><sub>ad</sub>) &amp; Contact Angles (&theta;<sub>c</sub>)</h2>
+      <p>Phase A self-consistent <code>baandi ces</code> followed by Phase B 2-stage alchemical FDTI (16 &lambda;-windows &times; 80 ps = 1.28 ns per surface); Young&ndash;Dupr&eacute; conversion with &gamma;<sub>TIP4P-Ew</sub> = 65.2 mJ/m².</p>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>Interface</th><th>QM / MM Supercell (Area)</th><th>Phase A (<code>baandi ces</code>)</th><th class="num">A&harr;B Parity</th><th class="num">&Delta;A<sub>att</sub> (kcal/mol)</th><th class="num">&Delta;A<sub>Pauli</sub> (kcal/mol)</th><th class="num">BAANDI <em>W</em><sub>ad</sub> (mJ/m²)</th><th class="num">BAANDI &theta;<sub>c</sub></th><th class="num">Paper <em>W</em><sub>ad</sub> / &theta;<sub>c</sub></th></tr>
+        </thead>
+        <tbody>
+          <tr class="hl-tip">
+            <td><strong>5a. Graphene</strong></td><td>24 C / 3&times;3 (224 H₂O, 570.1 &Aring;²)</td><td>3 iters (conv), 965 s</td>
+            <td class="num"><strong>99.6%</strong></td><td class="num">&minus;52.61 &plusmn; 0.30</td><td class="num">+2.26 &plusmn; 0.13</td>
+            <td class="num"><strong>61.36 &plusmn; 0.40</strong> (S1: 64.12)</td><td class="num"><strong>93.4° &plusmn; 0.3°</strong> (S1: 90.9°)</td><td class="num"><strong>65.54</strong> / <strong>89.7°</strong></td>
+          </tr>
+          <tr>
+            <td><strong>5b. Anatase TiO₂(101)</strong></td><td>12 at / 2&times;6 (196 H₂O, 465.1 &Aring;²)</td><td>5 iters, 1396 s</td>
+            <td class="num"><strong>99.1%</strong></td><td class="num">&minus;281.75 &plusmn; 0.99</td><td class="num">+4.56 &plusmn; 0.15</td>
+            <td class="num">414.10 &plusmn; 1.49 (bare Ti<sub>5c</sub> 1 ML)</td><td class="num">0.0°</td><td class="num">70.88 / 85.0°</td>
+          </tr>
+          <tr>
+            <td><strong>5c. ZrO₂(111)</strong> <em>(neutral D3 C₆)</em></td><td>12 at / 6&times;3 (168 H₂O, 410.2 &Aring;²)</td><td>5 iters, 3049 s</td>
+            <td class="num"><strong>98.5%</strong></td><td class="num">&minus;130.58 &plusmn; 0.89</td><td class="num">+1.77 &plusmn; 0.12</td>
+            <td class="num">218.15 &plusmn; 1.51 (upper)</td><td class="num">0.0°</td><td class="num">93.68 / 64.1° (SCS/FI)</td>
+          </tr>
+          <tr>
+            <td><strong>5c. ZrO₂(111)</strong> <em>(consistent Zr⁴⁺)</em></td><td><em>(Phase A grids reused)</em></td><td><em>(reused)</em></td>
+            <td class="num">&mdash;</td><td class="num">&minus;34.74 &plusmn; 0.52</td><td class="num">+1.89 &plusmn; 0.18</td>
+            <td class="num"><strong>55.64 &plusmn; 0.93</strong> (lower)</td><td class="num"><strong>98.4°</strong> (S1: 95.6°)</td><td class="num">93.68 / 64.1° (SCS/FI)</td>
+          </tr>
+          <tr class="hl-warn">
+            <td><strong>5d. CeO₂(111)</strong></td><td>&mdash;</td><td><span class="pill block">BLOCKED</span> PAW UPF rejected</td>
+            <td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">&mdash;</td><td class="num">88.45 / 69.1°</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 7: SUITE 6 -->
+  <section class="panel" id="suite6">
+    <div class="section-title">
+      <p class="eyebrow">Section 7 · Suite 6 (Detailed Guide)</p>
+      <h2>1,000-Water Graphene&ndash;Water Open MPI Parity &amp; Scaling</h2>
+      <p>Exact 3,000 solvent atoms + 24 QM C from upstream <code>dft-ces/dft-ces2/example/ini_preparation/data.lammps</code> (4&times;4&times;1, 29.63 &times; 34.21 &times; 30.0 &Aring;), Open MPI 5.0.8.</p>
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>Metric</th><th class="num"><code>mpirun -np 1</code></th><th class="num"><code>mpirun -np 4</code></th><th>Ratio / Difference</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Converged / Iterations</td><td class="num"><code>true</code> / 3</td><td class="num"><code>true</code> / 3</td><td>Exact match</td></tr>
+          <tr><td><code>E_ces_total</code> (Ha)</td><td class="num">-145.51586672</td><td class="num">-145.51664548</td><td>|&Delta;E| = 7.79&times;10<sup>&minus;4</sup> Ha (0.49 kcal/mol, finite-T MD chaos)</td></tr>
+          <tr><td><code>E_qm_embedded</code> (Ha)</td><td class="num">-144.427931</td><td class="num">-144.427171</td><td>|&Delta;E| = 7.6&times;10<sup>&minus;4</sup> Ha</td></tr>
+          <tr><td><code>E_qm_internal</code> (Ha)</td><td class="num">-144.431640</td><td class="num">-144.431636</td><td>|&Delta;E| = 3.7&times;10<sup>&minus;6</sup> Ha</td></tr>
+          <tr class="hl-tip"><td><strong>LAMMPS MD Walltime (<code>md_s</code>)</strong></td><td class="num">366.97 s</td><td class="num"><strong>127.48 s</strong></td><td><strong>2.88&times; speedup</strong></td></tr>
+          <tr><td><strong>QM SCF Walltime (<code>qm_s</code>)</strong></td><td class="num">915.67 s</td><td class="num">1115.89 s</td><td>0.82&times; (Rank-0-only QM SCF bottleneck)</td></tr>
+          <tr><td>File I/O (<code>file_io_s</code>)</td><td class="num">15.06 s</td><td class="num">17.80 s</td><td>~1.4% of total walltime</td></tr>
+          <tr><td><strong>Total Walltime</strong></td><td class="num">1300.32 s</td><td class="num">1264.17 s</td><td><strong>1.03&times;</strong> overall</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 8: BUG FIXES & 3-GRID / SIGMA CHECKS -->
+  <section class="panel" id="bugfixes">
+    <div class="section-title">
+      <p class="eyebrow">Section 8 · Bug-Fix Verification (PR #178 &amp; PR #177)</p>
+      <h2>Four Confirmed Bugs, 3-Grid Induction Adjointness (&sigma; = 0), &amp; Positive-&sigma; Scope</h2>
+      <p>PR <a href="https://github.com/chaeeundad/baandi/pull/178">#178</a> (merged into <code>main @ 0c6a720d</code>) fixes Bugs #2 and #3; PR <a href="https://github.com/chaeeundad/baandi/pull/177">#177</a> fixes Bugs #1 and #4 with exact discrete-adjoint central-FD induction and Nyquist-free 4-plane slab dipole correction.</p>
+    </div>
+
+    <h3>8.1 Real-System Before-vs-After Verification (<code>dev08</code>)</h3>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>Bug / PR</th><th>Real-System Benchmark</th><th>Before Patch</th><th>After Patch</th><th>Outcome</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Bug #1</strong> (<a href="https://github.com/chaeeundad/baandi/pull/177">#177</a>)</td><td>Ar&ndash;O₂ @ 3.0 &Aring;, default <code>&sigma; = 0.0</code></td><td>|E<sub>ces_qm</sub> &minus; E<sub>mm</sub>| = 2.088 kcal/mol</td><td>E<sub>ces_qm</sub> = +2.0750 vs E<sub>mm</sub> = +2.0765 (&Delta; = 0.0015 kcal/mol)</td><td><strong>1,400&times; reduction</strong></td></tr>
+          <tr><td><strong>Bug #2</strong> (<a href="https://github.com/chaeeundad/baandi/pull/178">#178</a>, merged)</td><td>Graphene&ndash;H₂O 2-leg @ 3.20 &Aring; (<code>fermi_dirac</code> 0.05 eV, unshifted Dirac <em>k</em>)</td><td>Preflight crash (<code>occupations.outputs</code>)</td><td>Converged (4 iters); raw binding <strong>&minus;98.3 meV</strong> (99.4% QM&harr;MM parity)</td><td><strong>Metallic/smeared CES unblocked</strong></td></tr>
+          <tr><td><strong>Bug #3</strong> (<a href="https://github.com/chaeeundad/baandi/pull/178">#178</a>, merged)</td><td><code>BjDispersionPair::r0_from_polarizability</code> (C&ndash;O, C&ndash;H)</td><td>2.5219 / 2.1238 Bohr (1.89&times; too small)</td><td><strong>4.7656 / 4.0134 Bohr</strong></td><td><strong>Exact match to upstream <code>base.in.lammps</code></strong></td></tr>
+          <tr><td><strong>Bug #4</strong> (<a href="https://github.com/chaeeundad/baandi/pull/177">#177</a>)</td><td>Graphene&ndash;H₂O @ 5.50 &Aring; (2-leg / 0-leg, <code>dipole_correction</code>)</td><td>&minus;2.929 / +2.884 kcal/mol (&plusmn;127 meV ripple)</td><td><strong>&minus;0.025 / &minus;0.021 kcal/mol</strong> (98.8% / 99.3% parity)</td><td><strong>Phantom offset eliminated</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>8.2 Fixed-Geometry 3-Grid Pure-Induction Convergence at <code>charge_smearing_bohr == 0.0</code></h3>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>System (<code>a_Pauli=0, q=0, &sigma;=0</code>)</th><th class="num">Grid N³</th><th class="num">Mixed (<code>E_FFT² + E_tri &minus; div_FD</code>): |&int;&phi;&rho; &minus; E<sub>MM</sub>|</th><th class="num">PR #177 Adjoint (<code>E_FD &minus; div_FD</code>): |&int;&phi;&rho; &minus; E<sub>MM</sub>|</th><th class="num">Converged |E<sub>ces_qm</sub> &minus; E<sub>MM</sub>| (Mixed &rarr; Adjoint)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Ar&ndash;O₂ (50 Ry, 14 &Aring;, d = 3.0 &Aring;)</td><td class="num">120³</td><td class="num">2.302&times;10<sup>&minus;4</sup> (101.85%, wrong sign)</td><td class="num"><strong>6.78&times;10<sup>&minus;21</sup></strong></td><td class="num">1.26&times;10<sup>&minus;4</sup> &rarr; 1.49&times;10<sup>&minus;4</sup></td></tr>
+          <tr><td>Ar&ndash;O₂ (50 Ry, 14 &Aring;, d = 3.0 &Aring;)</td><td class="num">144³</td><td class="num">1.480&times;10<sup>&minus;4</sup> (70.13%)</td><td class="num"><strong>2.37&times;10<sup>&minus;19</sup></strong></td><td class="num">1.17&times;10<sup>&minus;4</sup> &rarr; <strong>1.80&times;10<sup>&minus;5</sup></strong></td></tr>
+          <tr><td>Ar&ndash;O₂ (50 Ry, 14 &Aring;, d = 3.0 &Aring;)</td><td class="num">180³</td><td class="num">4.135&times;10<sup>&minus;5</sup> (31.36%)</td><td class="num"><strong>9.49&times;10<sup>&minus;20</sup></strong></td><td class="num">1.20&times;10<sup>&minus;6</sup> &rarr; 1.91&times;10<sup>&minus;5</sup></td></tr>
+          <tr><td>H₂O&ndash;O₂ (85 Ry, 12 &Aring;, d = 2.6 &Aring;)</td><td class="num">144³</td><td class="num">1.123&times;10<sup>&minus;3</sup> (0.293%)</td><td class="num"><strong>1.11&times;10<sup>&minus;16</sup></strong></td><td class="num">5.53&times;10<sup>&minus;3</sup> (1.44%) &rarr; 5.86&times;10<sup>&minus;3</sup> (1.51%)</td></tr>
+          <tr><td>H₂O&ndash;O₂ (85 Ry, 12 &Aring;, d = 2.6 &Aring;)</td><td class="num">160³</td><td class="num">6.904&times;10<sup>&minus;3</sup> (1.819%)</td><td class="num"><strong>1.11&times;10<sup>&minus;16</sup></strong></td><td class="num">3.28&times;10<sup>&minus;3</sup> (0.86%) &rarr; 6.60&times;10<sup>&minus;3</sup> (1.71%)</td></tr>
+          <tr class="hl-tip"><td>H₂O&ndash;O₂ (85 Ry, 12 &Aring;, d = 2.6 &Aring;)</td><td class="num">192³</td><td class="num">1.409&times;10<sup>&minus;2</sup> (3.778%)</td><td class="num"><strong>2.22&times;10<sup>&minus;16</sup></strong></td><td class="num">1.56&times;10<sup>&minus;2</sup> (4.19%) &rarr; <strong>5.93&times;10<sup>&minus;4</sup> (0.155%)</strong></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>8.3 Scope Limit: Positive Gaussian Smearing (<code>charge_smearing_bohr = 0.4 Bohr</code>, 144³)</h3>
+    <div class="callout warn">
+      <strong>Exact-adjoint scope:</strong> Machine-precision equality between <code>&int;&phi;<sub>QM</sub>&middot;&rho;<sub>bound</sub> dV</code> and <code>E<sub>MM,ind</sub></code> holds strictly at <strong>fixed &phi;<sub>QM</sub> and <code>charge_smearing_bohr == 0.0</code></strong>. When <code>charge_smearing_bohr &gt; 0.0</code>, post-hoc Gaussian convolution is applied only to the QM-returned <code>&rho;<sub>mm</sub></code> while <code>E<sub>FD</sub></code> is evaluated on unsmeared &phi;<sub>QM</sub>, introducing the measured one-sided smearing difference below.
+    </div>
+    <div class="nb-table" tabindex="0">
+      <table>
+        <thead>
+          <tr><th>System (144³, pure induction)</th><th class="num">&sigma; (Bohr)</th><th class="num">Fixed-&phi;<sub>QM</sub>: |&int;&phi;<sub>QM</sub>&middot;&rho;<sub>mm</sub> dV &minus; E<sub>MM</sub>|</th><th class="num">Converged |E<sub>ces_qm</sub> &minus; E<sub>MM</sub>|</th><th class="num">|E<sub>ces_qm</sub> &minus; &int;&phi;<sub>QM</sub>&middot;&rho;<sub>mm</sub> dV|</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>H₂O&ndash;O₂ (85 Ry, 12 &Aring;, d = 2.6 &Aring;)</td><td class="num">0.0</td><td class="num">1.110&times;10<sup>&minus;16</sup> kcal/mol (0.0000%)</td><td class="num">5.857&times;10<sup>&minus;3</sup> kcal/mol (1.509%)</td><td class="num">5.861&times;10<sup>&minus;3</sup> kcal/mol</td></tr>
+          <tr class="hl-warn"><td>H₂O&ndash;O₂ (85 Ry, 12 &Aring;, d = 2.6 &Aring;)</td><td class="num">0.4</td><td class="num"><strong>7.297&times;10<sup>&minus;3</sup> kcal/mol (1.884%)</strong></td><td class="num">7.271&times;10<sup>&minus;3</sup> kcal/mol (1.877%)</td><td class="num">2.319&times;10<sup>&minus;5</sup> kcal/mol</td></tr>
+          <tr><td>Ar&ndash;O₂ (50 Ry, 14 &Aring;, d = 3.0 &Aring;)</td><td class="num">0.0</td><td class="num">2.372&times;10<sup>&minus;19</sup> kcal/mol (0.0000%)</td><td class="num">1.796&times;10<sup>&minus;5</sup> kcal/mol (54.34%)</td><td class="num">1.830&times;10<sup>&minus;5</sup> kcal/mol</td></tr>
+          <tr class="hl-warn"><td>Ar&ndash;O₂ (50 Ry, 14 &Aring;, d = 3.0 &Aring;)</td><td class="num">0.4</td><td class="num"><strong>9.652&times;10<sup>&minus;6</sup> kcal/mol (29.81%)</strong></td><td class="num">9.105&times;10<sup>&minus;6</sup> kcal/mol (27.56%)</td><td class="num">2.108&times;10<sup>&minus;7</sup> kcal/mol</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    BAANDI DFT-CES2 Literature Validation · Jang et al., <em>JACS Au</em> 2025, 5(4), 2047&ndash;2058 · Measured on <code>dev08</code> (2026-12-03) · <a href="index.html">Back to verification notebook</a> · Written by Antigravity (Gemini DFT-CES2 validation and bug-fix agent).
+  </footer>
+</main>
+
+<script>
+(() => {
+  // Suite 2 interactive curves & table
+  const S2 = {"Ar-O2": {"ref_e": -0.23, "ref_d": 3.7, "ref_label": "~-0.23 @ 3.7 \u00c5", "pts": [{"d": 2.8, "nodisp": 4.9156, "eq11": 5.9252, "pairbj": 3.6854, "sumsig": 3.8765, "buggy": 2.933, "qm_mm": 0.000889}, {"d": 3.0, "nodisp": 2.2759, "eq11": 2.7496, "pairbj": 1.3281, "sumsig": 1.4457, "buggy": 0.9365, "qm_mm": 0.000595}, {"d": 3.2, "nodisp": 1.0292, "eq11": 1.2476, "pairbj": 0.3095, "sumsig": 0.3794, "buggy": 0.1041, "qm_mm": 0.000467}, {"d": 3.4, "nodisp": 0.4851, "eq11": 0.5874, "pairbj": -0.0576, "sumsig": -0.0169, "buggy": -0.1668, "qm_mm": 9.3e-05}, {"d": 3.6, "nodisp": 0.224, "eq11": 0.2715, "pairbj": -0.1848, "sumsig": -0.1613, "buggy": -0.2438, "qm_mm": 0.000131}, {"d": 3.8, "nodisp": 0.1021, "eq11": 0.1239, "pairbj": -0.2068, "sumsig": -0.1931, "buggy": -0.2393, "qm_mm": 0.000158}, {"d": 4.0, "nodisp": 0.0475, "eq11": 0.0576, "pairbj": -0.1871, "sumsig": -0.1792, "buggy": -0.2054, "qm_mm": 9.8e-05}, {"d": 4.5, "nodisp": 0.0071, "eq11": 0.0085, "pairbj": -0.1148, "sumsig": -0.1126, "buggy": -0.1196, "qm_mm": 5.5e-05}, {"d": 5.5, "nodisp": 0.0002, "eq11": 0.0002, "pairbj": -0.0381, "sumsig": -0.0378, "buggy": -0.0385, "qm_mm": 3.9e-05}]}, "Ar-N2": {"ref_e": -0.286, "ref_d": 3.7, "ref_label": "-0.286 @ 3.70 \u00c5", "pts": [{"d": 2.8, "nodisp": 5.8661, "eq11": 6.4803, "pairbj": 4.4461, "sumsig": 4.6855, "buggy": 3.2141, "qm_mm": 0.000719}, {"d": 3.0, "nodisp": 2.83, "eq11": 3.124, "pairbj": 1.7012, "sumsig": 1.8578, "buggy": 1.0401, "qm_mm": 0.000765}, {"d": 3.2, "nodisp": 1.3187, "eq11": 1.456, "pairbj": 0.4392, "sumsig": 0.5373, "buggy": 0.084, "qm_mm": 0.000619}, {"d": 3.4, "nodisp": 0.6305, "eq11": 0.6952, "pairbj": -0.0461, "sumsig": 0.0135, "buggy": -0.2385, "qm_mm": 0.000113}, {"d": 3.6, "nodisp": 0.2935, "eq11": 0.3236, "pairbj": -0.224, "sumsig": -0.1884, "buggy": -0.3295, "qm_mm": 0.000211}, {"d": 3.8, "nodisp": 0.134, "eq11": 0.1478, "pairbj": -0.2613, "sumsig": -0.2402, "buggy": -0.3201, "qm_mm": 0.000229}, {"d": 4.0, "nodisp": 0.0622, "eq11": 0.0686, "pairbj": -0.2406, "sumsig": -0.2281, "buggy": -0.2739, "qm_mm": 0.000132}, {"d": 4.5, "nodisp": 0.0091, "eq11": 0.01, "pairbj": -0.1501, "sumsig": -0.1465, "buggy": -0.1588, "qm_mm": 6.8e-05}, {"d": 5.5, "nodisp": 0.0002, "eq11": 0.0002, "pairbj": -0.0501, "sumsig": -0.0497, "buggy": -0.0509, "qm_mm": 4.5e-05}]}, "Ar-S2": {"ref_e": -0.42, "ref_d": 3.9, "ref_label": "~-0.42 @ 3.9 \u00c5", "pts": [{"d": 2.8, "nodisp": 5.5371, "eq11": 5.5857, "pairbj": 3.7433, "sumsig": 4.1508, "buggy": 0.4268, "qm_mm": 0.001336}, {"d": 3.0, "nodisp": 3.331, "eq11": 3.3585, "pairbj": 1.7748, "sumsig": 2.0911, "buggy": -0.2302, "qm_mm": 0.001618}, {"d": 3.2, "nodisp": 1.9283, "eq11": 1.9431, "pairbj": 0.61, "sumsig": 0.8442, "buggy": -0.5923, "qm_mm": 0.000862}, {"d": 3.4, "nodisp": 1.1048, "eq11": 1.1124, "pairbj": 0.0105, "sumsig": 0.1769, "buggy": -0.7067, "qm_mm": 0.000511}, {"d": 3.6, "nodisp": 0.6104, "eq11": 0.6142, "pairbj": -0.2836, "sumsig": -0.1694, "buggy": -0.7109, "qm_mm": 0.000203}, {"d": 3.8, "nodisp": 0.3252, "eq11": 0.3271, "pairbj": -0.3967, "sumsig": -0.3203, "buggy": -0.6519, "qm_mm": 9.1e-05}, {"d": 4.0, "nodisp": 0.1706, "eq11": 0.1716, "pairbj": -0.4082, "sumsig": -0.358, "buggy": -0.5615, "qm_mm": 3.5e-05}, {"d": 4.5, "nodisp": 0.031, "eq11": 0.031, "pairbj": -0.2988, "sumsig": -0.2819, "buggy": -0.3435, "qm_mm": 0.000113}, {"d": 5.5, "nodisp": 0.0008, "eq11": 0.0008, "pairbj": -0.1118, "sumsig": -0.1098, "buggy": -0.1166, "qm_mm": 4.3e-05}]}, "Ar-H2O": {"ref_e": -0.3, "ref_d": 3.6, "ref_label": "-0.30 @ 3.60 \u00c5", "pts": [{"d": 2.8, "nodisp": 2.0891, "eq11": 4.5788, "pairbj": 1.3765, "sumsig": 1.4822, "buggy": 0.9486, "qm_mm": 0.002915}, {"d": 3.0, "nodisp": 0.8086, "eq11": 2.2407, "pairbj": 0.2634, "sumsig": 0.3284, "buggy": 0.0441, "qm_mm": 0.016262}, {"d": 3.2, "nodisp": 0.2663, "eq11": 1.1061, "pairbj": -0.1455, "sumsig": -0.1071, "buggy": -0.2588, "qm_mm": 0.031275}, {"d": 3.4, "nodisp": 0.0443, "eq11": 0.592, "pairbj": -0.265, "sumsig": -0.2427, "buggy": -0.3244, "qm_mm": 0.01012}, {"d": 3.6, "nodisp": -0.046, "eq11": 0.3258, "pairbj": -0.2782, "sumsig": -0.2655, "buggy": -0.3099, "qm_mm": 0.003289}, {"d": 3.8, "nodisp": -0.0776, "eq11": 0.1824, "pairbj": -0.2527, "sumsig": -0.2453, "buggy": -0.2699, "qm_mm": 0.00675}, {"d": 4.0, "nodisp": -0.0741, "eq11": 0.1142, "pairbj": -0.2069, "sumsig": -0.2026, "buggy": -0.2165, "qm_mm": 0.007146}, {"d": 4.5, "nodisp": -0.0504, "eq11": 0.0537, "pairbj": -0.1193, "sumsig": -0.1182, "buggy": -0.1218, "qm_mm": 0.013353}, {"d": 5.5, "nodisp": -0.0168, "eq11": 0.0194, "pairbj": -0.0385, "sumsig": -0.0384, "buggy": -0.0387, "qm_mm": 0.000425}]}, "Ar-benzene": {"ref_e": -1.11, "ref_d": 3.55, "ref_label": "-1.11 @ 3.55 \u00c5", "pts": [{"d": 2.8, "nodisp": 6.5183, "eq11": 7.996, "pairbj": 3.2318, "sumsig": 3.6751, "buggy": 1.0215, "qm_mm": 0.002509}, {"d": 3.0, "nodisp": 3.4686, "eq11": 4.3589, "pairbj": 0.784, "sumsig": 1.0907, "buggy": -0.5217, "qm_mm": 0.002784}, {"d": 3.2, "nodisp": 1.7608, "eq11": 2.3072, "pairbj": -0.4031, "sumsig": -0.198, "buggy": -1.1713, "qm_mm": 0.003796}, {"d": 3.4, "nodisp": 0.89, "eq11": 1.2321, "pairbj": -0.8379, "sumsig": -0.7042, "buggy": -1.2903, "qm_mm": 0.003035}, {"d": 3.6, "nodisp": 0.4271, "eq11": 0.6401, "pairbj": -0.9451, "sumsig": -0.8594, "buggy": -1.2127, "qm_mm": 0.001865}, {"d": 3.8, "nodisp": 0.1929, "eq11": 0.3275, "pairbj": -0.8944, "sumsig": -0.84, "buggy": -1.054, "qm_mm": 0.004308}, {"d": 4.0, "nodisp": 0.0836, "eq11": 0.172, "pairbj": -0.7781, "sumsig": -0.7437, "buggy": -0.8743, "qm_mm": 0.001631}, {"d": 4.5, "nodisp": 0.0036, "eq11": 0.0352, "pairbj": -0.4841, "sumsig": -0.473, "buggy": -0.5127, "qm_mm": 0.002635}, {"d": 5.5, "nodisp": -0.0025, "eq11": 0.0045, "pairbj": -0.1734, "sumsig": -0.1721, "buggy": -0.1766, "qm_mm": 0.001075}]}};
+  const chartEl = document.getElementById('s2-chart');
+  const tbodyEl = document.getElementById('s2-tbody');
+  const tabs = [...document.querySelectorAll('#s2-tabs button')];
+
+  function renderS2(name) {
+    const entry = S2[name];
+    const pts = entry.pts;
+    tabs.forEach(b => b.classList.toggle('active', b.dataset.sys === name));
+    // Build SVG curve
+    const W = 540, H = 310, pL = 54, pR = 18, pT = 20, pB = 44;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const xlo = 2.75, xhi = 5.6;
+    const yvals = pts.flatMap(p => [p.pairbj, p.sumsig, p.buggy]);
+    const ymin = Math.min(...yvals, entry.ref_e) - 0.15;
+    const ylo = Math.floor(ymin * 4) / 4;
+    const yhi = 1.6;
+    const sx = x => pL + (x - xlo) / (xhi - xlo) * pw;
+    const sy = y => pT + (yhi - Math.max(ylo, Math.min(yhi, y))) / (yhi - ylo) * ph;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="${name} interaction energy curves">`;
+    svg += `<rect x="${pL}" y="${pT}" width="${pw}" height="${ph}" fill="#fbfdfd" stroke="#c7dad7"/>`;
+    const step = (yhi - ylo) > 2.2 ? 0.5 : 0.25;
+    for (let y = Math.ceil(ylo / step) * step; y <= yhi + 1e-6; y += step) {
+      const yy = sy(y);
+      const is0 = Math.abs(y) < 1e-6;
+      svg += `<line x1="${pL}" y1="${yy.toFixed(1)}" x2="${pL+pw}" y2="${yy.toFixed(1)}" stroke="${is0 ? '#8ba6a3' : '#e6efee'}" stroke-width="${is0 ? 1.2 : 1}"/>`;
+      svg += `<text x="${pL-7}" y="${(yy+4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#415965">${y.toFixed(2)}</text>`;
+    }
+    for (const x of [2.8, 3.2, 3.6, 4.0, 4.5, 5.0, 5.5]) {
+      const xx = sx(x);
+      svg += `<line x1="${xx.toFixed(1)}" y1="${pT}" x2="${xx.toFixed(1)}" y2="${pT+ph}" stroke="#e6efee" stroke-dasharray="3,3"/>`;
+      svg += `<text x="${xx.toFixed(1)}" y="${pT+ph+16}" text-anchor="middle" font-size="10.5" fill="#415965">${x.toFixed(1)}</text>`;
+    }
+    const series = [
+      ['buggy', '#c25e18', '5,3', 'Pre-fix buggy R₀ (Bohr)'],
+      ['sumsig', '#6b828a', '2,2', 'sumSigma'],
+      ['pairbj', '#075d54', '', 'PairBjdisp (Paper R₀)'],
+    ];
+    for (const [key, col, dash] of series) {
+      const dpts = pts.filter(p => p[key] <= yhi + 0.05).map(p => `${sx(p.d).toFixed(1)},${sy(p[key]).toFixed(1)}`).join(' ');
+      svg += `<polyline fill="none" stroke="${col}" stroke-width="${key === 'pairbj' ? 2.4 : 1.7}" ${dash ? `stroke-dasharray="${dash}"` : ''} points="${dpts}"/>`;
+      for (const p of pts) {
+        if (p[key] <= yhi) {
+          svg += `<circle cx="${sx(p.d).toFixed(1)}" cy="${sy(p[key]).toFixed(1)}" r="3" fill="${col}" stroke="#fff" stroke-width="0.7"><title>${name} d=${p.d.toFixed(2)} Å (${key}): ${p[key].toFixed(3)} kcal/mol</title></circle>`;
+        }
+      }
+    }
+    // CCSD(T) reference well marker
+    const rx = sx(entry.ref_d), ry = sy(entry.ref_e);
+    svg += `<polygon points="${rx.toFixed(1)},${(ry-6).toFixed(1)} ${(rx+6).toFixed(1)},${ry.toFixed(1)} ${rx.toFixed(1)},${(ry+6).toFixed(1)} ${(rx-6).toFixed(1)},${ry.toFixed(1)}" fill="#102c38" stroke="#fff" stroke-width="1.2"><title>Paper CCSD(T) ref: ${entry.ref_label}</title></polygon>`;
+    svg += `<text x="${(pL+pw/2).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#102c38">${name} Separation d (Å)</text>`;
+    svg += `<text x="15" y="${(pT+ph/2).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#102c38" transform="rotate(-90 15 ${(pT+ph/2).toFixed(1)})">Energy (kcal/mol)</text>`;
+    // Legend
+    const lx = pL + pw - 196, ly = pT + 12;
+    svg += `<rect x="${lx-6}" y="${ly-9}" width="192" height="72" rx="5" fill="#ffffffeb" stroke="#d1e2e0"/>`;
+    svg += `<line x1="${lx}" y1="${ly}" x2="${lx+16}" y2="${ly}" stroke="#075d54" stroke-width="2.4"/><text x="${lx+22}" y="${ly+3.5}" font-size="10.2" fill="#102c38">PairBjdisp (Paper R₀)</text>`;
+    svg += `<line x1="${lx}" y1="${ly+16}" x2="${lx+16}" y2="${ly+16}" stroke="#6b828a" stroke-width="1.7" stroke-dasharray="2,2"/><text x="${lx+22}" y="${ly+19.5}" font-size="10.2" fill="#102c38">sumSigma</text>`;
+    svg += `<line x1="${lx}" y1="${ly+32}" x2="${lx+16}" y2="${ly+32}" stroke="#c25e18" stroke-width="1.7" stroke-dasharray="5,3"/><text x="${lx+22}" y="${ly+35.5}" font-size="10.2" fill="#102c38">Pre-fix buggy r0_bohr</text>`;
+    svg += `<polygon points="${lx+8},${ly+44} ${lx+13},${ly+49} ${lx+8},${ly+54} ${lx+3},${ly+49}" fill="#102c38"/><text x="${lx+22}" y="${ly+52}" font-size="10.2" fill="#102c38">CCSD(T): ${entry.ref_label}</text>`;
+    svg += `</svg>`;
+    chartEl.innerHTML = svg;
+
+    // Populate table
+    const minPair = Math.min(...pts.map(p => p.pairbj));
+    tbodyEl.innerHTML = pts.map(p => {
+      const isMin = Math.abs(p.pairbj - minPair) < 1e-6;
+      return `<tr>
+        <td class="num"><strong>${p.d.toFixed(2)}</strong></td>
+        <td class="num">${p.nodisp >= 0 ? '+' : ''}${p.nodisp.toFixed(3)}</td>
+        <td class="num">${isMin ? '<strong>' : ''}${p.pairbj >= 0 ? '+' : ''}${p.pairbj.toFixed(3)}${isMin ? '</strong>' : ''}</td>
+        <td class="num">${p.sumsig >= 0 ? '+' : ''}${p.sumsig.toFixed(3)}</td>
+        <td class="num muted">${p.buggy >= 0 ? '+' : ''}${p.buggy.toFixed(3)}</td>
+        <td class="num muted">${p.qm_mm.toFixed(5)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  tabs.forEach(b => b.addEventListener('click', () => renderS2(b.dataset.sys)));
+  renderS2('Ar-O2');
+
+  // Suite 3 search & filter
+  const s3Search = document.getElementById('s3-search');
+  const s3Ds = document.getElementById('s3-ds');
+  const s3Tip = document.getElementById('s3-tip-only');
+  const s3Count = document.getElementById('s3-count');
+  const s3Rows = [...document.querySelectorAll('#s3-tbody tr')];
+  const s3Text = new Map(s3Rows.map(tr => [tr, tr.textContent.toLowerCase()]));
+
+  function filterS3() {
+    const q = s3Search.value.trim().toLowerCase();
+    const ds = s3Ds.value;
+    const tipOnly = s3Tip.checked;
+    let shown = 0;
+    for (const tr of s3Rows) {
+      const ok = (!ds || tr.dataset.set === ds)
+        && (!tipOnly || tr.dataset.tip === '1')
+        && (!q || s3Text.get(tr).includes(q));
+      tr.hidden = !ok;
+      if (ok) shown++;
+    }
+    s3Count.textContent = `${shown} of ${s3Rows.length} pairs`;
+  }
+  s3Search.addEventListener('input', filterS3);
+  s3Ds.addEventListener('change', filterS3);
+  s3Tip.addEventListener('change', filterS3);
+})();
+</script>
+</body>
+</html>

@@ -896,11 +896,16 @@ fn evaluate_ks_map<K: Collective>(
     for ik in 0..nk {
         let w_k = points[ik].weight;
         let occ = &occupations_per_k[ik];
-        for b in 0..nbands {
-            band_sum += w_k * occ[b] * packs[ik].evals[b];
-            eig_bound += w_k * occ[b] * packs[ik].residuals[b];
-            if occ[b] > 1e-10 {
-                max_eig_res = max_eig_res.max(packs[ik].residuals[b]);
+        for ((&occ_b, &eval_b), &res_b) in occ
+            .iter()
+            .zip(&packs[ik].evals)
+            .zip(&packs[ik].residuals)
+            .take(nbands)
+        {
+            band_sum += w_k * occ_b * eval_b;
+            eig_bound += w_k * occ_b * res_b;
+            if occ_b > 1e-10 {
+                max_eig_res = max_eig_res.max(res_b);
             }
         }
     }
@@ -926,8 +931,8 @@ fn evaluate_ks_map<K: Collective>(
                 psi_cols_list[ik].iter().map(Vec::as_slice).collect();
             let mut nl_vals = vec![0.0_f64; nbands];
             nl.expectation_values(&band_slices, &mut nl_vals)?;
-            for b in 0..nbands {
-                nonlocal_sum += w_k * occ[b] * nl_vals[b];
+            for (&occ_b, &nl_b) in occ.iter().zip(&nl_vals).take(nbands) {
+                nonlocal_sum += w_k * occ_b * nl_b;
             }
         }
 

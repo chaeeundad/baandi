@@ -114,6 +114,13 @@ fn ladder_ratio_valid(v: f64) -> bool {
     v.is_finite() && (1.0..=1e6).contains(&v)
 }
 
+fn ces_exchange_valid(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "memory" | "in_memory" | "in-memory" | "cube" | "cube_file" | "cube-file" | "file"
+    )
+}
+
 fn relax_extrapolation_valid(v: &str) -> bool {
     matches!(v, "none" | "first_order" | "second_order")
 }
@@ -252,6 +259,9 @@ table! {
     }, if crate::MKL_BACKEND { "pruned" } else { "grid" }, "grid, pruned",
         "pair FFT plan of MKL builds (pruned: stick lanes)";
     // CLI (dft-cli).
+    CES_EXCHANGE: Kind::Override { valid: ces_exchange_valid }, "memory",
+        "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
+        "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -365,6 +375,8 @@ table! {
         "GM1: eigensolver accuracy of the spin/FD reference SCF maps relative to the SCF residual. redo = the first-map rule (a map whose dr2 is below its own diagonalization-error estimate ethr x max(1, N) is solved again from its orbitals at ethr = 0.1 dr2 / max(1, N) before mixing; the mixing history is untouched) applies to every ordinary map, not only the first; forecast = the next threshold follows min(dr2, |F~|^2) with F~ = F - sum gamma_i dF_i the Broyden history-reduced residual (Coulomb metric, Ry); both = the two; off = QE's rule (redo on the first map only, threshold from the previous dr2)";
     HUBBARD_MIX_WEIGHT: Kind::Number { default: Some(1.), valid: |v| v.is_finite() && v > 0. && v <= 1e6 }, "1", "positive factor 0..1e6",
         "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only";
+    PAW_MIX_MODE: Kind::Choice { allowed: &["joint", "lagged"], default: "joint" }, "joint", "joint, lagged",
+        "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only";
     VERIFY_FEED: Kind::Choice { allowed: &["off", "feed", "half"], default: "off" }, "off", "off, feed, half",
         "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class)";
     VERIFY_SKIPS: Kind::Choice { allowed: &["one", "run"], default: "one" }, "one", "one, run",
@@ -412,7 +424,7 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR => Table::EnvOnly,
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE => Table::EnvOnly,
         _ => Table::Performance,
     }
 }

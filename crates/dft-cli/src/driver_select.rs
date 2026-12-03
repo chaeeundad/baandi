@@ -118,8 +118,16 @@ pub fn requested(config: &Config) -> Selection {
 fn spin_fd(c: &Config) -> bool {
     c.collinear() && matches!(c.finite_temperature(), Ok(Some(_)))
 }
-fn l1(c: &Config, _: Mode, _: Command, _: &[&Pseudopotential]) -> bool {
+fn l1(c: &Config, _: Mode, _: Command, upfs: &[&Pseudopotential]) -> bool {
+    // USPP-S3: ultrasoft/PAW datasets and dual density grids run only on the
+    // reference spin/FD driver (the strict oracle supports neither), so the
+    // G4D fallback never applies to them; the input-only decision (empty
+    // `upfs`) already keeps a dual grid on the reference driver.
     spin_fd(c)
+        && !c.dual_density_grid()
+        && !upfs
+            .iter()
+            .any(|p| p.class() != dft_upf::PseudopotentialClass::NormConserving)
         && c.xc.functional.engine() == dft_engine::Functional::Pbe
         && matches!(
             c.finite_constraint(),

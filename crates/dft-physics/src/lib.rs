@@ -10,12 +10,15 @@ pub mod hamiltonian;
 pub mod hartree;
 pub mod hubbard;
 pub mod kinetic;
+pub mod paw;
 pub mod radial_shells;
 pub mod real_gamma;
 pub use real_gamma::{RealGammaError, RealHamiltonian, RealNonlocal};
 pub mod spin;
 pub mod stress;
 pub mod symmetry;
+/// USPP-S2b overlap operator and generalized Hamiltonian (ADR 0067).
+pub mod uspp;
 pub mod volumetric;
 pub mod xc;
 
@@ -78,6 +81,7 @@ fn orbitals(
 #[cfg(test)]
 mod tests;
 
+pub mod ces;
 pub mod embedding;
 pub mod mixed_basis;
 pub mod occupations;

@@ -1,0 +1,7 @@
+{
+  "id": "response-rpa",
+  "category": "response",
+  "label": "Dielectric response and ACFDT–RPA correlation energy in supported cases",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/rpa-crpa-plan.md"
+}

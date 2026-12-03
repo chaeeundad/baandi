@@ -1,0 +1,42 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-ni-gamma'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 1
+  ntyp = 1
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 15
+  nosym = .true.
+  noinv = .true.
+  nr1 = 27, nr2 = 27, nr3 = 27
+  nr1s = 20, nr2s = 20, nr3s = 20
+  occupations = 'smearing'
+  smearing = 'fd'
+  degauss = 0.01
+  nspin = 2
+  starting_magnetization(1) = 0.4
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 600
+  mixing_beta = 0.3
+  mixing_mode = 'local-TF'
+  mixing_ndim = 12
+/
+ATOMIC_SPECIES
+  Ni 1.0 ni_pbe_v1.4.uspp.F.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 3.325917979341 3.325917979341
+  3.325917979341 0.000000000000 3.325917979341
+  3.325917979341 3.325917979341 0.000000000000
+ATOMIC_POSITIONS crystal
+  Ni 0.000000000000 0.000000000000 0.000000000000
+K_POINTS automatic
+  1 1 1 0 0 0

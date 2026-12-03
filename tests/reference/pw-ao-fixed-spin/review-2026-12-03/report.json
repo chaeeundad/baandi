@@ -1,0 +1,38 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+  "reviewed_head": "a6b410203d548ca88f57d30db72814e0f80166ae",
+  "status": "validation running; draft remains held",
+  "source_sha256": {
+    "crates/dft-engine/src/mixed_basis.rs": "01995b200e9cfd49733d8962eb00dfd6318cbfe93e6319f2f7a204de1347c268",
+    "crates/dft-engine/src/mixed_basis/spin.rs": "d6550e585501f8ec40554d40e01bb530f1e4d0ddfd5ab355d4511ede1b004406",
+    "crates/dft-engine/tests/mixed_basis_scf.rs": "e897f2866b65ffdf2872983bb75f651404de035974093f63de6dec16bc43dc98",
+    "formal/BaandiMath/BaandiMath.lean": "3b071c8828c5da6001f99b6edbb56110ba6aa31834f958ded66f0b33d08739dc",
+    "formal/BaandiMath/BaandiMath/MixedBasisSpin.lean": "cfdb950c83d2e62c2bc2829aff1ebfb4a22b502f50448943f0bc79d513dcf7cd"
+  },
+  "scope": [
+    "test-only constrained-spin PW+AO",
+    "channel-safe mixing and non-cancelling certificate regressions preserved",
+    "no public spin, free-moment, forces or MPI qualification"
+  ],
+  "planned_checks": [
+    "scripts/check.sh dft-engine on H200",
+    "release mixed_basis::spin tests on H200",
+    "release mixed_basis_scf suite on H200",
+    "scripts/check.sh dft-cli on H200",
+    "scripts/check_lean.sh on dev08; one CPU, bounded run"
+  ],
+  "attempts": [
+    {
+      "command": "scripts/check_lean.sh locally",
+      "exit_code": 127,
+      "result": "Static scan passed; local lake unavailable"
+    },
+    {
+      "result": "First remote scan encountered macOS archive metadata; only extracted ._ files removed, proof sources unchanged"
+    },
+    {
+      "result": "Missing untracked lake-manifest caused dependency post-update hook; cancelled and reused existing pinned manifest before retry"
+    }
+  ]
+}

@@ -778,7 +778,7 @@ wire_struct!(ScfOptions, WScfOptions {
     seed: u64,
     divergence_factor: f64,
     divergence_patience: usize,
-} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, mixed_basis: None, });
+} defaults { locking: dft_engine::Locking::Off, spectral_guard: dft_engine::SpectralGuard::Off, strain_reference: None, solvation: None, embedding: None, hubbard: None, starting_magnetization: None, mixed_basis: None, density_cutoff_hartree: None, smooth_grid_override: None, });
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum WSolverChoice {
@@ -1128,6 +1128,7 @@ impl Wire for EnergyAudit {
             nlcc: None,
             xc_floor: None,
             hubbard: None,
+            paw: None,
             solvation: Wire::decode(w.solvation, bytes, cursor)?,
             embedding: Wire::decode(w.embedding, bytes, cursor)?,
             kinetic: f64::decode(w.kinetic, bytes, cursor)?,
@@ -1931,6 +1932,11 @@ fn context(
     use dft_engine::{OccupationPolicy, ScfProblem, SpeciesPotential};
     let config = Config::parse_at(&fs::read_to_string(input)?, input)?;
     config.validate()?;
+    if config.dual_density_grid() {
+        return Err(invalid(
+            "checkpoint.basis: checkpoints cannot encode a dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a; use a run without checkpoint/restart",
+        ));
+    }
     if config.symmetry.mode == crate::config::SymmetryMode::Auto {
         return Err(invalid(
             "checkpoint.symmetry: v1 cannot encode symmetry operations or density_group; use Classic run without checkpoint/restart",

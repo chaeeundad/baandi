@@ -1,0 +1,62 @@
+{
+ "schema": "dev08-paw-s3-fe-1",
+ "note": "Fe PAW runs on #136 head fd5abac0 (free-moment collinear FD now on the reference driver); inputs identical to inputs/<case>.toml",
+ "runs": [
+  {
+   "case": "paw-fe-gamma",
+   "baandi_commit": "fd5abac03732f7ce9f7d896899ca2f789be8876c",
+   "binary_sha256": "915e6f2b2fa47cb1aee841534f6f913bd5ae9aceaab2e30d65cbf5854141ce42",
+   "input": "inputs/paw-fe-gamma.toml",
+   "input_sha256": "5c518b503b999c7b185bca357865d870f14b8cab5029423a6624e0033c84e55d",
+   "driver": "reference",
+   "rc": 1,
+   "error": "InvalidInput(\"spin mixing has no feasible common step\")",
+   "maps": 323,
+   "wall_s": 707.06,
+   "first_map": {
+    "energy_ha": -164.91610446602024,
+    "dr2_ry": 6.403662236948589
+   },
+   "last_map": {
+    "iteration": 323,
+    "energy_ha": -164.91838999074497,
+    "dr2_ry": 2.0962017095348457
+   },
+   "min_dr2_ry": 2.096191239265619,
+   "dr2_constant_from_map": 26,
+   "qe": {
+    "etot_ha": -164.9303588343136,
+    "total_magnetization_bohr_mag": 4.0,
+    "iterations": 116
+   }
+  },
+  {
+   "case": "paw-fe-k888",
+   "baandi_commit": "fd5abac03732f7ce9f7d896899ca2f789be8876c",
+   "binary_sha256": "915e6f2b2fa47cb1aee841534f6f913bd5ae9aceaab2e30d65cbf5854141ce42",
+   "input": "inputs/paw-fe-k888.toml",
+   "input_sha256": "fc1868222ab0587ecb075b0b70e5226abb7c2532907d01f538c8577f90f8df24",
+   "driver": "reference",
+   "rc": 1,
+   "error": "InvalidInput(\"spin mixing has no feasible common step\")",
+   "maps": 335,
+   "wall_s": 1171.5,
+   "first_map": {
+    "energy_ha": -164.59957887672317,
+    "dr2_ry": 6.303397486559269
+   },
+   "last_map": {
+    "iteration": 335,
+    "energy_ha": -164.62941405801095,
+    "dr2_ry": 0.02094065934680503
+   },
+   "min_dr2_ry": 0.02092291434344999,
+   "dr2_constant_from_map": 70,
+   "qe": {
+    "etot_ha": -164.6338341626179,
+    "total_magnetization_bohr_mag": 2.12,
+    "iterations": 19
+   }
+  }
+ ]
+}

@@ -1,0 +1,1984 @@
+{
+ "schema": "dev08-qe76-uspp-paw-1",
+ "runs": [
+  {
+   "name": "uspp-si-gamma",
+   "cls": "uspp",
+   "system": "si",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 12,
+   "pwscf_wall": "1.18s",
+   "time_v_wall_s": 1.39,
+   "dense_grid": {
+    "g_vectors": 26229,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 9257,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -17.94277055,
+    "one-electron contribution": 6.06388522,
+    "hartree contribution": 1.70829078,
+    "xc contribution": -8.91600282,
+    "ewald contribution": -16.79894373
+   },
+   "xml_total_energy_ha": {
+    "etot": -8.9713852750878,
+    "eband": 1.220940664048398,
+    "ehart": 0.8541453914914514,
+    "vtxc": -3.519292620367512,
+    "etxc": -4.458001408632265,
+    "ewald": -8.399471866525554
+   },
+   "xml_fermi_energy_ha": 0.2642265050237143,
+   "xml_highestOccupiedLevel_ha": 0.2642265050237143,
+   "xml_lowestUnoccupiedLevel_ha": 0.3486713543264923,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "12",
+    "scf_error": "1.190137982987626E-014"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "61252863ebfc453104bd65d9ad561be11da4f45ac2efc623e6539b1578acf8b2",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-k444",
+   "cls": "uspp",
+   "system": "si",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    4,
+    4,
+    4
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 9,
+   "pwscf_wall": "3.15s",
+   "time_v_wall_s": 3.31,
+   "dense_grid": {
+    "g_vectors": 26229,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 9257,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -19.17933514,
+    "one-electron contribution": 5.11290449,
+    "hartree contribution": 1.13962909,
+    "xc contribution": -8.63292498,
+    "ewald contribution": -16.79894373
+   },
+   "xml_total_energy_ha": {
+    "etot": -9.589667568113509,
+    "eband": 0.3503348876824958,
+    "ehart": 0.569814544424347,
+    "vtxc": -3.34574657888201,
+    "etxc": -4.316462491439781,
+    "ewald": -8.399471866525543
+   },
+   "xml_fermi_energy_ha": 0.2292872747472584,
+   "xml_highestOccupiedLevel_ha": 0.2292872747472584,
+   "xml_lowestUnoccupiedLevel_ha": 0.2549811164653393,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 64,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "9",
+    "scf_error": "4.608234906567945E-013"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "9285caf9b28d91ad0d461184a0a2fd277a5d0676e3f5b9c707e113f0f9d177de",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-mgo-gamma",
+   "cls": "uspp",
+   "system": "mgo",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 12,
+   "nelec": 16,
+   "pseudos": {
+    "Mg": "mg_pbe_v1.4.uspp.F.UPF",
+    "O": "o_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 10,
+   "pwscf_wall": "0.85s",
+   "time_v_wall_s": 1.05,
+   "dense_grid": {
+    "g_vectors": 12051,
+    "nr": [
+     36,
+     36,
+     36
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 4285,
+    "nr": [
+     24,
+     24,
+     24
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -157.07075049,
+    "one-electron contribution": -86.9034647,
+    "hartree contribution": 49.52731066,
+    "xc contribution": -24.92649759,
+    "ewald contribution": -94.76809886
+   },
+   "xml_total_energy_ha": {
+    "etot": -78.53537524595558,
+    "eband": -9.980810498563887,
+    "ehart": 24.76365532932886,
+    "vtxc": -16.05638939442997,
+    "etxc": -12.46324879277833,
+    "ewald": -47.38404943050668
+   },
+   "xml_fermi_energy_ha": 0.4007700122137417,
+   "xml_highestOccupiedLevel_ha": 0.4007700122137417,
+   "xml_lowestUnoccupiedLevel_ha": 0.5264043421733062,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 12,
+   "alat_bohr": 5.62823511858256,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "10",
+    "scf_error": "2.491614422985442E-013"
+   },
+   "upf_sha256": {
+    "mg_pbe_v1.4.uspp.F.UPF": "84a2ce998da82ed0d4e82253bbad1ee281cae4c3001fceba688e54f450c096bf",
+    "o_pbe_v1.2.uspp.F.UPF": "0640f61fa934269f2500e1cb91f01e48c1d0c3c4ce924f62c2ab35567cfdea41"
+   },
+   "input_sha256": "fd3bc11dade4f53c040376cefc906850608c03922cf7c48ff62d176988d2ccbd",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-mgo-k444",
+   "cls": "uspp",
+   "system": "mgo",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    4,
+    4,
+    4
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 12,
+   "nelec": 16,
+   "pseudos": {
+    "Mg": "mg_pbe_v1.4.uspp.F.UPF",
+    "O": "o_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 10,
+   "pwscf_wall": "2.57s",
+   "time_v_wall_s": 2.73,
+   "dense_grid": {
+    "g_vectors": 12051,
+    "nr": [
+     36,
+     36,
+     36
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 4285,
+    "nr": [
+     24,
+     24,
+     24
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -157.87187787,
+    "one-electron contribution": -86.9110965,
+    "hartree contribution": 48.30185023,
+    "xc contribution": -24.49453273,
+    "ewald contribution": -94.76809886
+   },
+   "xml_total_energy_ha": {
+    "etot": -78.93593893351391,
+    "eband": -10.93704859904449,
+    "ehart": 24.15092511276767,
+    "vtxc": -15.78335222899499,
+    "etxc": -12.24726636628353,
+    "ewald": -47.38404943050679
+   },
+   "xml_fermi_energy_ha": 0.2881220299373329,
+   "xml_highestOccupiedLevel_ha": 0.2881220299373329,
+   "xml_lowestUnoccupiedLevel_ha": 0.4630813865860017,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 12,
+   "alat_bohr": 5.62823511858256,
+   "nks": 64,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "10",
+    "scf_error": "9.711834143537810E-014"
+   },
+   "upf_sha256": {
+    "mg_pbe_v1.4.uspp.F.UPF": "84a2ce998da82ed0d4e82253bbad1ee281cae4c3001fceba688e54f450c096bf",
+    "o_pbe_v1.2.uspp.F.UPF": "0640f61fa934269f2500e1cb91f01e48c1d0c3c4ce924f62c2ab35567cfdea41"
+   },
+   "input_sha256": "cd4651343e24adf6933eae8305bf76a83e25bb60c88ec59741642bc27697a32d",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-gan-gamma",
+   "cls": "uspp",
+   "system": "gan",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 28,
+   "nelec": 48,
+   "pseudos": {
+    "Ga": "ga_pbe_v1.4.uspp.F.UPF",
+    "N": "n_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 4,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 16,
+   "pwscf_wall": "4.42s",
+   "time_v_wall_s": 4.59,
+   "dense_grid": {
+    "g_vectors": 29779,
+    "nr": [
+     36,
+     36,
+     60
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 10515,
+    "nr": [
+     25,
+     25,
+     40
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -869.85521737,
+    "one-electron contribution": -673.96774575,
+    "hartree contribution": 364.18308063,
+    "xc contribution": -108.72650776,
+    "ewald contribution": -451.34404449
+   },
+   "xml_total_energy_ha": {
+    "etot": -434.9276086858582,
+    "eband": -33.67265111583519,
+    "ehart": 182.0915403141299,
+    "vtxc": -60.87185606403047,
+    "etxc": -54.36325388129559,
+    "ewald": -225.672022245729
+   },
+   "xml_fermi_energy_ha": 0.4676959159015998,
+   "xml_highestOccupiedLevel_ha": 0.4676959159015998,
+   "xml_lowestUnoccupiedLevel_ha": 0.5104274285103647,
+   "xml_nelec": 48.0,
+   "xml_nbnd": 28,
+   "alat_bohr": 6.026336611432,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "16",
+    "scf_error": "2.298149367410618E-013"
+   },
+   "upf_sha256": {
+    "ga_pbe_v1.4.uspp.F.UPF": "fad177bcfecf1afc8eed2c76d4b865882da32e895874cf2156aea4ce100d33d1",
+    "n_pbe_v1.2.uspp.F.UPF": "bde5d9cfd69e3781e3eda659500d1a25f6194179d404abd13dd93da27e909d32"
+   },
+   "input_sha256": "53bd74c336b779ce6d0566fedce2629ff4ddb214bac815c4c0f1d5a6be751c1f",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-gan-k443",
+   "cls": "uspp",
+   "system": "gan",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    4,
+    4,
+    3
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 28,
+   "nelec": 48,
+   "pseudos": {
+    "Ga": "ga_pbe_v1.4.uspp.F.UPF",
+    "N": "n_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 4,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 14,
+   "pwscf_wall": "43.45s",
+   "time_v_wall_s": 43.61,
+   "dense_grid": {
+    "g_vectors": 29779,
+    "nr": [
+     36,
+     36,
+     60
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 10515,
+    "nr": [
+     25,
+     25,
+     40
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -871.08992705,
+    "one-electron contribution": -674.59170111,
+    "hartree contribution": 363.03099096,
+    "xc contribution": -108.18517241,
+    "ewald contribution": -451.34404449
+   },
+   "xml_total_energy_ha": {
+    "etot": -435.5449635263764,
+    "eband": -34.80392561818601,
+    "ehart": 181.5154954804484,
+    "vtxc": -60.53905762423943,
+    "etxc": -54.09258620372491,
+    "ewald": -225.6720222457285
+   },
+   "xml_fermi_energy_ha": 0.4009095680881657,
+   "xml_highestOccupiedLevel_ha": 0.4009095680881657,
+   "xml_lowestUnoccupiedLevel_ha": 0.4716961381662191,
+   "xml_nelec": 48.0,
+   "xml_nbnd": 28,
+   "alat_bohr": 6.026336611432,
+   "nks": 48,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "14",
+    "scf_error": "3.179834389369020E-013"
+   },
+   "upf_sha256": {
+    "ga_pbe_v1.4.uspp.F.UPF": "fad177bcfecf1afc8eed2c76d4b865882da32e895874cf2156aea4ce100d33d1",
+    "n_pbe_v1.2.uspp.F.UPF": "bde5d9cfd69e3781e3eda659500d1a25f6194179d404abd13dd93da27e909d32"
+   },
+   "input_sha256": "d03e84aca691c09b2b1924252e00f811b9b495496be2428519fbb08e822715f4",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-al-gamma",
+   "cls": "uspp",
+   "system": "al",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 6,
+   "nelec": 3,
+   "pseudos": {
+    "Al": "al_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 25,
+   "pwscf_wall": "0.61s",
+   "time_v_wall_s": 0.77,
+   "dense_grid": {
+    "g_vectors": 10849,
+    "nr": [
+     32,
+     32,
+     32
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 3839,
+    "nr": [
+     24,
+     24,
+     24
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -6.47370831,
+    "smearing contrib. (-TS)": -0.02703611,
+    "one-electron contribution": 3.23018501,
+    "hartree contribution": 0.01557306,
+    "xc contribution": -4.28751921,
+    "ewald contribution": -5.40491107
+   },
+   "xml_total_energy_ha": {
+    "etot": -3.236854155269914,
+    "eband": 0.5169186408605038,
+    "ehart": 0.007786531600864932,
+    "vtxc": -1.113746934877338,
+    "etxc": -2.143759603894478,
+    "ewald": -2.702455534999152,
+    "demet": -0.01351805539863373
+   },
+   "xml_fermi_energy_ha": 0.7448788257380095,
+   "xml_nelec": 3.0,
+   "xml_nbnd": 6,
+   "alat_bohr": 5.39840215552528,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "25",
+    "scf_error": "7.135192391092650E-014"
+   },
+   "upf_sha256": {
+    "al_pbe_v1.uspp.F.UPF": "0fdd0d7cf85ffb2b872041de4a9626c1f70646c4b81181b7dba92beb61f5811d"
+   },
+   "input_sha256": "d678d66f29923b04e0ad24598dfabdfe4ffab1fbe722faa0806d0d0722924253",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-al-k888",
+   "cls": "uspp",
+   "system": "al",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    8,
+    8,
+    8
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 6,
+   "nelec": 3,
+   "pseudos": {
+    "Al": "al_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 8,
+   "pwscf_wall": "6.95s",
+   "time_v_wall_s": 7.12,
+   "dense_grid": {
+    "g_vectors": 10849,
+    "nr": [
+     32,
+     32,
+     32
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 3839,
+    "nr": [
+     24,
+     24,
+     24
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -6.7081902,
+    "smearing contrib. (-TS)": -0.00173535,
+    "one-electron contribution": 2.98398514,
+    "hartree contribution": 0.0086021,
+    "xc contribution": -4.29413102,
+    "ewald contribution": -5.40491107
+   },
+   "xml_total_energy_ha": {
+    "etot": -3.354095100770642,
+    "eband": 0.3838673876613569,
+    "ehart": 0.004301047943879801,
+    "vtxc": -1.116727080547328,
+    "etxc": -2.147065509740147,
+    "ewald": -2.702455534999149,
+    "demet": -0.0008676743633062598
+   },
+   "xml_fermi_energy_ha": 0.2888410566103163,
+   "xml_nelec": 3.0,
+   "xml_nbnd": 6,
+   "alat_bohr": 5.39840215552528,
+   "nks": 512,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "8",
+    "scf_error": "1.691604604488304E-013"
+   },
+   "upf_sha256": {
+    "al_pbe_v1.uspp.F.UPF": "0fdd0d7cf85ffb2b872041de4a9626c1f70646c4b81181b7dba92beb61f5811d"
+   },
+   "input_sha256": "25b3e01086d40dc1263bc584388c96bdf753fb316551d25eb21ab5e0981d7254",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-cu-gamma",
+   "cls": "uspp",
+   "system": "cu",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 16,
+   "nelec": 19,
+   "pseudos": {
+    "Cu": "cu_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 15,
+   "pwscf_wall": "0.65s",
+   "time_v_wall_s": 0.84,
+   "dense_grid": {
+    "g_vectors": 7727,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 2733,
+    "nr": [
+     20,
+     20,
+     20
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -404.51984764,
+    "smearing contrib. (-TS)": -0.02305861,
+    "one-electron contribution": -266.81905042,
+    "hartree contribution": 143.56735373,
+    "xc contribution": -38.62463987,
+    "ewald contribution": -242.62045248
+   },
+   "xml_total_energy_ha": {
+    "etot": -202.259923821447,
+    "eband": -14.88730607377133,
+    "ehart": 71.78367686610292,
+    "vtxc": -25.04513965438391,
+    "etxc": -19.31231993659642,
+    "ewald": -121.3102262377187,
+    "demet": -0.01152930431573732
+   },
+   "xml_fermi_energy_ha": 0.4703122197943583,
+   "xml_nelec": 19.0,
+   "xml_nbnd": 16,
+   "alat_bohr": 4.823819747883493,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "15",
+    "scf_error": "1.487273028307482E-013"
+   },
+   "upf_sha256": {
+    "cu_pbe_v1.2.uspp.F.UPF": "9dede247b34c656925badd5241675d0ad77e199249917cd4a927bf0a2e2ab004"
+   },
+   "input_sha256": "66115fa74bdd64f2292468bf018e137cd4c04688294e7994537c6f68682b9977",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-cu-k888",
+   "cls": "uspp",
+   "system": "cu",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    8,
+    8,
+    8
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 16,
+   "nelec": 19,
+   "pseudos": {
+    "Cu": "cu_pbe_v1.2.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 18,
+   "pwscf_wall": "1m56.35s",
+   "time_v_wall_s": 116.75,
+   "dense_grid": {
+    "g_vectors": 7727,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 2733,
+    "nr": [
+     20,
+     20,
+     20
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -403.78110451,
+    "smearing contrib. (-TS)": -0.00243951,
+    "one-electron contribution": -267.75464753,
+    "hartree contribution": 145.41274331,
+    "xc contribution": -38.81630831,
+    "ewald contribution": -242.62045248
+   },
+   "xml_total_energy_ha": {
+    "etot": -201.8905522562682,
+    "eband": -13.6352486291211,
+    "ehart": 72.70637165502778,
+    "vtxc": -25.17067642524377,
+    "etxc": -19.40815415509917,
+    "ewald": -121.3102262377186,
+    "demet": -0.001219755717207837
+   },
+   "xml_fermi_energy_ha": 0.5932968347383345,
+   "xml_nelec": 19.0,
+   "xml_nbnd": 16,
+   "alat_bohr": 4.823819747883493,
+   "nks": 512,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "18",
+    "scf_error": "4.167862286608153E-013"
+   },
+   "upf_sha256": {
+    "cu_pbe_v1.2.uspp.F.UPF": "9dede247b34c656925badd5241675d0ad77e199249917cd4a927bf0a2e2ab004"
+   },
+   "input_sha256": "433c6c500919cebd480e27cb98684dc2b84225174a6f29d8832859717deec1c7",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-skew-gamma",
+   "cls": "uspp",
+   "system": "si-skew",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 12,
+   "pwscf_wall": "1.27s",
+   "time_v_wall_s": 1.48,
+   "dense_grid": {
+    "g_vectors": 24591,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 8735,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -17.88966264,
+    "one-electron contribution": 6.56354507,
+    "hartree contribution": 1.66064164,
+    "xc contribution": -8.99002266,
+    "ewald contribution": -17.12382668
+   },
+   "xml_total_energy_ha": {
+    "etot": -8.944831318156485,
+    "eband": 1.376961714896383,
+    "ehart": 0.8303208176495931,
+    "vtxc": -3.565452433268,
+    "etxc": -4.495011329674059,
+    "ewald": -8.561913341098126
+   },
+   "xml_fermi_energy_ha": 0.3096081331014367,
+   "xml_highestOccupiedLevel_ha": 0.3096081331014367,
+   "xml_lowestUnoccupiedLevel_ha": 0.3389307744613837,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "12",
+    "scf_error": "7.039969655070462E-014"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "2b06f8d7baaa863ace406251d94c15b348cb12155995eee791dfc6d97c89d670",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-skew-k333",
+   "cls": "uspp",
+   "system": "si-skew",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    3,
+    3,
+    3
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 10,
+   "pwscf_wall": "1.95s",
+   "time_v_wall_s": 2.12,
+   "dense_grid": {
+    "g_vectors": 24591,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 8735,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -19.13021235,
+    "one-electron contribution": 5.58291992,
+    "hartree contribution": 1.13273761,
+    "xc contribution": -8.72204319,
+    "ewald contribution": -17.12382668
+   },
+   "xml_total_energy_ha": {
+    "etot": -9.565106174524368,
+    "eband": 0.5220144243461263,
+    "ehart": 0.5663688036469768,
+    "vtxc": -3.402183148149545,
+    "etxc": -4.361021596454984,
+    "ewald": -8.561913341098114
+   },
+   "xml_fermi_energy_ha": 0.2723176238017282,
+   "xml_highestOccupiedLevel_ha": 0.2723176238017282,
+   "xml_lowestUnoccupiedLevel_ha": 0.2673478476958027,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 27,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "10",
+    "scf_error": "2.937019179935445E-014"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "8d5095bda0f1a1add3828d746cea9b7817643ced3202efe12c6ba816e8ec883f",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-slab-gamma",
+   "cls": "uspp",
+   "system": "si-slab",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 24,
+   "nelec": 32,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 8,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 22,
+   "pwscf_wall": "16.75s",
+   "time_v_wall_s": 17.0,
+   "dense_grid": {
+    "g_vectors": 209089,
+    "nr": [
+     45,
+     45,
+     240
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 74005,
+    "nr": [
+     30,
+     30,
+     180
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -75.14370317,
+    "smearing contrib. (-TS)": -0.02262278,
+    "one-electron contribution": -390.33647393,
+    "hartree contribution": 203.67763338,
+    "xc contribution": -34.33240665,
+    "ewald contribution": 145.87016679
+   },
+   "xml_total_energy_ha": {
+    "etot": -37.57185158732092,
+    "eband": -4.723313278582159,
+    "ehart": 101.8388166906774,
+    "vtxc": -13.23271214713461,
+    "etxc": -17.16620332314009,
+    "ewald": 72.93508339747827,
+    "demet": -0.01131138781216788
+   },
+   "xml_fermi_energy_ha": 0.02444470007616302,
+   "xml_nelec": 32.0,
+   "xml_nbnd": 24,
+   "alat_bohr": 7.255773194171,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "22",
+    "scf_error": "1.406768871527477E-013"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "e2fe559b0cdaed0ef8bc3f19c7ac6b1bf629d785fdf7c25779fe577d956e5f53",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-slab-k441",
+   "cls": "uspp",
+   "system": "si-slab",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    4,
+    4,
+    1
+   ],
+   "metal": true,
+   "nspin": 1,
+   "nbnd": 24,
+   "nelec": 32,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 8,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 20,
+   "pwscf_wall": "1m16.52s",
+   "time_v_wall_s": 76.63,
+   "dense_grid": {
+    "g_vectors": 209089,
+    "nr": [
+     45,
+     45,
+     240
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 74005,
+    "nr": [
+     30,
+     30,
+     180
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -76.47534523,
+    "smearing contrib. (-TS)": -0.01724698,
+    "one-electron contribution": -392.76990648,
+    "hartree contribution": 204.47109604,
+    "xc contribution": -34.0294546,
+    "ewald contribution": 145.87016679
+   },
+   "xml_total_energy_ha": {
+    "etot": -38.23767261380888,
+    "eband": -4.964888030288628,
+    "ehart": 102.2355480183386,
+    "vtxc": -13.0510382339223,
+    "etxc": -17.01472729977572,
+    "ewald": 72.93508339747879,
+    "demet": -0.008623489000539622
+   },
+   "xml_fermi_energy_ha": 0.01270737090644366,
+   "xml_nelec": 32.0,
+   "xml_nbnd": 24,
+   "alat_bohr": 7.255773194171,
+   "nks": 16,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "20",
+    "scf_error": "4.276063211699416E-013"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "f148877aa101f7bb32aaa94d8c4d7a524fc2deeca503c0ff270819db297c0ac9",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-4x-gamma",
+   "cls": "uspp",
+   "system": "si",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 160,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 12,
+   "pwscf_wall": "0.90s",
+   "time_v_wall_s": 1.07,
+   "dense_grid": {
+    "g_vectors": 9257,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -17.94272268,
+    "one-electron contribution": 6.06389351,
+    "hartree contribution": 1.70825275,
+    "xc contribution": -8.91592517,
+    "ewald contribution": -16.79894377
+   },
+   "xml_total_energy_ha": {
+    "etot": -8.971361339657586,
+    "eband": 1.220970050450308,
+    "ehart": 0.8541263731765947,
+    "vtxc": -3.519229341208169,
+    "etxc": -4.457962585394696,
+    "ewald": -8.399471882834998
+   },
+   "xml_fermi_energy_ha": 0.2642307571055868,
+   "xml_highestOccupiedLevel_ha": 0.2642307571055868,
+   "xml_lowestUnoccupiedLevel_ha": 0.3486778219413842,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "12",
+    "scf_error": "1.178170145878598E-014"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "89a645e5ab25d4bf3f568b74f22209a00f099c649186543853c235dea440ccd5",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-si-4x-k444",
+   "cls": "uspp",
+   "system": "si",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 160,
+   "kmesh": [
+    4,
+    4,
+    4
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "si_pbe_v1.uspp.F.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 9,
+   "pwscf_wall": "2.85s",
+   "time_v_wall_s": 3.05,
+   "dense_grid": {
+    "g_vectors": 9257,
+    "nr": [
+     30,
+     30,
+     30
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -19.1793005,
+    "one-electron contribution": 5.11291631,
+    "hartree contribution": 1.13958357,
+    "xc contribution": -8.63285661,
+    "ewald contribution": -16.79894377
+   },
+   "xml_total_energy_ha": {
+    "etot": -9.589650249897167,
+    "eband": 0.3503605872168783,
+    "ehart": 0.569791782506978,
+    "vtxc": -3.345681261608587,
+    "etxc": -4.316428302524953,
+    "ewald": -8.399471882835002
+   },
+   "xml_fermi_energy_ha": 0.2292923987774,
+   "xml_highestOccupiedLevel_ha": 0.2292923987774,
+   "xml_lowestUnoccupiedLevel_ha": 0.2549774242347228,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 64,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "9",
+    "scf_error": "4.914701677254110E-013"
+   },
+   "upf_sha256": {
+    "si_pbe_v1.uspp.F.UPF": "2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316"
+   },
+   "input_sha256": "2b52c3b75983ada30325b8f4b23ee7151dc33db18c7fe0b715be89d9cb25604b",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-ni-gamma",
+   "cls": "uspp",
+   "system": "ni",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": true,
+   "nspin": 2,
+   "nbnd": 15,
+   "nelec": 18,
+   "pseudos": {
+    "Ni": "ni_pbe_v1.4.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 17,
+   "pwscf_wall": "1.53s",
+   "time_v_wall_s": 1.73,
+   "dense_grid": {
+    "g_vectors": 7119,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 2565,
+    "nr": [
+     20,
+     20,
+     20
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -344.04915756,
+    "smearing contrib. (-TS)": -0.00017529,
+    "one-electron contribution": -191.48895431,
+    "hartree contribution": 106.32136553,
+    "xc contribution": -35.56029518,
+    "ewald contribution": -223.3210983
+   },
+   "total_magnetization_bohr_mag": 2.0,
+   "absolute_magnetization_bohr_mag": 2.02,
+   "xml_total_energy_ha": {
+    "etot": -172.0245787791999,
+    "eband": -11.70143995251748,
+    "ehart": 53.16068276348592,
+    "vtxc": -22.27831983123318,
+    "etxc": -17.7801475909725,
+    "ewald": -111.6605491506566,
+    "demet": -8.764696669923606e-05
+   },
+   "xml_fermi_energy_ha": 0.6150609174298569,
+   "xml_nelec": 18.0,
+   "xml_nbnd": 15,
+   "alat_bohr": 4.703558313724561,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "17",
+    "scf_error": "4.035062857694904E-013"
+   },
+   "upf_sha256": {
+    "ni_pbe_v1.4.uspp.F.UPF": "f76b86ce60cde3d83dfcc8df79ba05478db573d158289f1b226919442d977d25"
+   },
+   "input_sha256": "2738dc462d464c4a754bff0cc9b574cadf2734e207cef09f47a7f5f35ede29d7",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "uspp-ni-k888",
+   "cls": "uspp",
+   "system": "ni",
+   "ecutwfc_ry": 40,
+   "ecutrho_ry": 320,
+   "kmesh": [
+    8,
+    8,
+    8
+   ],
+   "metal": true,
+   "nspin": 2,
+   "nbnd": 15,
+   "nelec": 18,
+   "pseudos": {
+    "Ni": "ni_pbe_v1.4.uspp.F.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 19,
+   "pwscf_wall": "50.97s",
+   "time_v_wall_s": 51.12,
+   "dense_grid": {
+    "g_vectors": 7119,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 2565,
+    "nr": [
+     20,
+     20,
+     20
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -343.28162483,
+    "smearing contrib. (-TS)": -0.00698077,
+    "one-electron contribution": -191.94011907,
+    "hartree contribution": 107.5471122,
+    "xc contribution": -35.56053889,
+    "ewald contribution": -223.3210983
+   },
+   "total_magnetization_bohr_mag": 0.68,
+   "absolute_magnetization_bohr_mag": 0.78,
+   "xml_total_energy_ha": {
+    "etot": -171.6408124143296,
+    "eband": -10.70418916511666,
+    "ehart": 53.77355610165676,
+    "vtxc": -22.28124084518032,
+    "etxc": -17.78026944519225,
+    "ewald": -111.6605491506569,
+    "demet": -0.003490383544392151
+   },
+   "xml_fermi_energy_ha": 0.6551803961680258,
+   "xml_nelec": 18.0,
+   "xml_nbnd": 15,
+   "alat_bohr": 4.703558313724561,
+   "nks": 512,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "19",
+    "scf_error": "1.233743050078844E-013"
+   },
+   "upf_sha256": {
+    "ni_pbe_v1.4.uspp.F.UPF": "f76b86ce60cde3d83dfcc8df79ba05478db573d158289f1b226919442d977d25"
+   },
+   "input_sha256": "c66e89c12c280a417f2ffe5bb8cb2a8061010cabc7748bf97d09f5853f841b49",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-si-gamma",
+   "cls": "paw",
+   "system": "si",
+   "ecutwfc_ry": 45,
+   "ecutrho_ry": 360,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 12,
+   "pwscf_wall": "3.50s",
+   "time_v_wall_s": 3.66,
+   "dense_grid": {
+    "g_vectors": 30923,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 11017,
+    "nr": [
+     32,
+     32,
+     32
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -92.20095518,
+    "total all-electron energy": -1158.892685,
+    "one-electron contribution": 6.69964539,
+    "hartree contribution": 1.69323779,
+    "xc contribution": -12.61194561,
+    "ewald contribution": -16.79894373,
+    "one-center paw contrib.": -71.18294902,
+    "-> PAW hartree energy AE": 3.55999615,
+    "-> PAW hartree energy PS": -3.54777259,
+    "-> PAW xc energy AE": -41.11946523,
+    "-> PAW xc energy PS": 5.51576725,
+    "-> total E_H with PAW": 1.70546135,
+    "-> total E_XC with PAW": -48.21564359
+   },
+   "xml_total_energy_ha": {
+    "etot": -46.10047758805888,
+    "eband": 1.223217229007381,
+    "ehart": 0.8466188965483903,
+    "vtxc": -3.53568512369105,
+    "etxc": -6.305972804935821,
+    "ewald": -8.399471866524493
+   },
+   "xml_fermi_energy_ha": 0.2646148785997444,
+   "xml_highestOccupiedLevel_ha": 0.2646148785997444,
+   "xml_lowestUnoccupiedLevel_ha": 0.3485742463936066,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "12",
+    "scf_error": "1.814028607805463E-013"
+   },
+   "upf_sha256": {
+    "Si.pbe-n-kjpaw_psl.1.0.0.UPF": "8f630aadb55097e3b456a4a7c49b0aabafb5c4b8ef586ff15fe247f98361d39e"
+   },
+   "input_sha256": "a16fef30647b9dd48966883055cd4b9cfa976e0f97dd06b1da3e6ff6e8c1a702",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-si-k444",
+   "cls": "paw",
+   "system": "si",
+   "ecutwfc_ry": 45,
+   "ecutrho_ry": 360,
+   "kmesh": [
+    4,
+    4,
+    4
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 8,
+   "nelec": 8,
+   "pseudos": {
+    "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 9,
+   "pwscf_wall": "10.96s",
+   "time_v_wall_s": 11.12,
+   "dense_grid": {
+    "g_vectors": 30923,
+    "nr": [
+     45,
+     45,
+     45
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 11017,
+    "nr": [
+     32,
+     32,
+     32
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -93.43937526,
+    "total all-electron energy": -1160.131105,
+    "one-electron contribution": 5.74372981,
+    "hartree contribution": 1.12405914,
+    "xc contribution": -12.32089251,
+    "ewald contribution": -16.79894373,
+    "one-center paw contrib.": -71.18732797,
+    "-> PAW hartree energy AE": 2.99547744,
+    "-> PAW hartree energy PS": -2.98402767,
+    "-> PAW xc energy AE": -40.88307448,
+    "-> PAW xc energy PS": 5.27796061,
+    "-> total E_H with PAW": 1.13550891,
+    "-> total E_XC with PAW": -47.92600638
+   },
+   "xml_total_energy_ha": {
+    "etot": -46.71968762956043,
+    "eband": 0.3525408575252714,
+    "ehart": 0.562029570153216,
+    "vtxc": -3.356496475853076,
+    "etxc": -6.160446253582615,
+    "ewald": -8.399471866524525
+   },
+   "xml_fermi_energy_ha": 0.2296777660779123,
+   "xml_highestOccupiedLevel_ha": 0.2296777660779123,
+   "xml_lowestUnoccupiedLevel_ha": 0.2551647701313244,
+   "xml_nelec": 8.0,
+   "xml_nbnd": 8,
+   "alat_bohr": 7.255773194171155,
+   "nks": 64,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "9",
+    "scf_error": "2.373399098982600E-013"
+   },
+   "upf_sha256": {
+    "Si.pbe-n-kjpaw_psl.1.0.0.UPF": "8f630aadb55097e3b456a4a7c49b0aabafb5c4b8ef586ff15fe247f98361d39e"
+   },
+   "input_sha256": "173c46ed79db76e8f6e013c01c0d4613b09c56f7ab0b76e5b30dd73afb8862a8",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-mgo-gamma",
+   "cls": "paw",
+   "system": "mgo",
+   "ecutwfc_ry": 60,
+   "ecutrho_ry": 480,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 12,
+   "nelec": 16,
+   "pseudos": {
+    "Mg": "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF",
+    "O": "O.pbe-n-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 27,
+   "pwscf_wall": "2.46s",
+   "time_v_wall_s": 2.83,
+   "dense_grid": {
+    "g_vectors": 22227,
+    "nr": [
+     40,
+     40,
+     40
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 7823,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -182.51054919,
+    "total all-electron energy": -550.627708,
+    "one-electron contribution": -88.10841566,
+    "hartree contribution": 50.60804538,
+    "xc contribution": -25.75321447,
+    "ewald contribution": -94.76809886,
+    "one-center paw contrib.": -24.48886558,
+    "-> PAW hartree energy AE": 87.30649649,
+    "-> PAW hartree energy PS": -86.91061881,
+    "-> PAW xc energy AE": -32.05021029,
+    "-> PAW xc energy PS": 16.7041986,
+    "-> total E_H with PAW": 51.00392306,
+    "-> total E_XC with PAW": -41.09922616
+   },
+   "xml_total_energy_ha": {
+    "etot": -91.25527459521754,
+    "eband": -9.985811258280433,
+    "ehart": 25.30402269219713,
+    "vtxc": -16.27811914402161,
+    "etxc": -12.87660723723288,
+    "ewald": -47.38404943050095
+   },
+   "xml_fermi_energy_ha": 0.3998028915433234,
+   "xml_highestOccupiedLevel_ha": 0.3998028915433234,
+   "xml_lowestUnoccupiedLevel_ha": 0.5246607455343446,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 12,
+   "alat_bohr": 5.62823511858256,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "27",
+    "scf_error": "1.629682311642125E-013"
+   },
+   "upf_sha256": {
+    "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF": "c6420b82107b1fe96a798a0232093dacb0e0917dbb49bccbff5f845525b2810a",
+    "O.pbe-n-kjpaw_psl.1.0.0.UPF": "6d4f573d1f5d8fab1d334ed76fefbac21fdbb2c406af7f85ab8c6aab0e84ccc0"
+   },
+   "input_sha256": "1386be5f091a72b183eea0dab594eb31ab9c1e9331e39f4998bafcfd74b97ba5",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-mgo-k444",
+   "cls": "paw",
+   "system": "mgo",
+   "ecutwfc_ry": 60,
+   "ecutrho_ry": 480,
+   "kmesh": [
+    4,
+    4,
+    4
+   ],
+   "metal": false,
+   "nspin": 1,
+   "nbnd": 12,
+   "nelec": 16,
+   "pseudos": {
+    "Mg": "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF",
+    "O": "O.pbe-n-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 2,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 22,
+   "pwscf_wall": "15.58s",
+   "time_v_wall_s": 15.96,
+   "dense_grid": {
+    "g_vectors": 22227,
+    "nr": [
+     40,
+     40,
+     40
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 7823,
+    "nr": [
+     27,
+     27,
+     27
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -183.31252943,
+    "total all-electron energy": -551.429688,
+    "one-electron contribution": -88.07148649,
+    "hartree contribution": 49.38200484,
+    "xc contribution": -25.31751209,
+    "ewald contribution": -94.76809886,
+    "one-center paw contrib.": -24.53743683,
+    "-> PAW hartree energy AE": 87.56683922,
+    "-> PAW hartree energy PS": -87.17424461,
+    "-> PAW xc energy AE": -32.06821734,
+    "-> PAW xc energy PS": 16.72161931,
+    "-> total E_H with PAW": 49.77459945,
+    "-> total E_XC with PAW": -40.66411012
+   },
+   "xml_total_energy_ha": {
+    "etot": -91.6562647149809,
+    "eband": -10.94636201318199,
+    "ehart": 24.69100242010388,
+    "vtxc": -16.00351578024463,
+    "etxc": -12.65875604469836,
+    "ewald": -47.38404943050069
+   },
+   "xml_fermi_energy_ha": 0.287028082398376,
+   "xml_highestOccupiedLevel_ha": 0.287028082398376,
+   "xml_lowestUnoccupiedLevel_ha": 0.4609391053448577,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 12,
+   "alat_bohr": 5.62823511858256,
+   "nks": 64,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "22",
+    "scf_error": "3.570958741148189E-013"
+   },
+   "upf_sha256": {
+    "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF": "c6420b82107b1fe96a798a0232093dacb0e0917dbb49bccbff5f845525b2810a",
+    "O.pbe-n-kjpaw_psl.1.0.0.UPF": "6d4f573d1f5d8fab1d334ed76fefbac21fdbb2c406af7f85ab8c6aab0e84ccc0"
+   },
+   "input_sha256": "206dff44b3d9804838285fc38a7a307e05dc67e868a61e70b579b2127e5d745d",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-fe-gamma",
+   "cls": "paw",
+   "system": "fe",
+   "ecutwfc_ry": 75,
+   "ecutrho_ry": 600,
+   "kmesh": [
+    1,
+    1,
+    1
+   ],
+   "metal": true,
+   "nspin": 2,
+   "nbnd": 14,
+   "nelec": 16,
+   "pseudos": {
+    "Fe": "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 116,
+   "pwscf_wall": "17.55s",
+   "time_v_wall_s": 17.71,
+   "dense_grid": {
+    "g_vectors": 19069,
+    "nr": [
+     40,
+     40,
+     40
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 6699,
+    "nr": [
+     25,
+     25,
+     25
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -329.86071767,
+    "total all-electron energy": -2546.157251,
+    "smearing contrib. (-TS)": -0.01906816,
+    "one-electron contribution": -110.14997698,
+    "hartree contribution": 65.32687971,
+    "xc contribution": -28.00802148,
+    "ewald contribution": -174.20658943,
+    "one-center paw contrib.": -82.80394131,
+    "-> PAW hartree energy AE": 185.16888127,
+    "-> PAW hartree energy PS": -183.85884298,
+    "-> PAW xc energy AE": -110.50948337,
+    "-> PAW xc energy PS": 26.39550378,
+    "-> total E_H with PAW": 66.63691799,
+    "-> total E_XC with PAW": -112.12200108
+   },
+   "total_magnetization_bohr_mag": 4.0,
+   "absolute_magnetization_bohr_mag": 4.0,
+   "xml_total_energy_ha": {
+    "etot": -164.9303588343136,
+    "eband": -7.996732213534784,
+    "ehart": 32.66343985333683,
+    "vtxc": -17.58097882399559,
+    "etxc": -14.00401074082481,
+    "ewald": -87.10329471711516,
+    "demet": -0.009534082099490483
+   },
+   "xml_fermi_energy_ha": 0.696612491363698,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 14,
+   "alat_bohr": 4.631438849241724,
+   "nks": 1,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "116",
+    "scf_error": "2.471985293598305E-013"
+   },
+   "upf_sha256": {
+    "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF": "a8c4ca198bc91c217b6b05670605b6d0c7865e8d36eb0d2154e9c33ba58e279a"
+   },
+   "input_sha256": "6b1948f214a3bf3e83650a718c6fd912ff7ac0c3025f81ac87991fd4b485c028",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  },
+  {
+   "name": "paw-fe-k888",
+   "cls": "paw",
+   "system": "fe",
+   "ecutwfc_ry": 75,
+   "ecutrho_ry": 600,
+   "kmesh": [
+    8,
+    8,
+    8
+   ],
+   "metal": true,
+   "nspin": 2,
+   "nbnd": 14,
+   "nelec": 16,
+   "pseudos": {
+    "Fe": "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF"
+   },
+   "natoms": 1,
+   "qe_version": "v.7.6",
+   "converged": true,
+   "iterations": 19,
+   "pwscf_wall": "6m21.52s",
+   "time_v_wall_s": 381.64,
+   "dense_grid": {
+    "g_vectors": 19069,
+    "nr": [
+     40,
+     40,
+     40
+    ]
+   },
+   "smooth_grid": {
+    "g_vectors": 6699,
+    "nr": [
+     25,
+     25,
+     25
+    ]
+   },
+   "printed_energy_terms_ry": {
+    "total energy": -329.26766833,
+    "total all-electron energy": -2545.564201,
+    "smearing contrib. (-TS)": -0.00478553,
+    "one-electron contribution": -109.39577117,
+    "hartree contribution": 64.88475523,
+    "xc contribution": -27.75373607,
+    "ewald contribution": -174.20658943,
+    "one-center paw contrib.": -82.79154135,
+    "-> PAW hartree energy AE": 183.1272784,
+    "-> PAW hartree energy PS": -181.82897439,
+    "-> PAW xc energy AE": -110.15747584,
+    "-> PAW xc energy PS": 26.06763047,
+    "-> total E_H with PAW": 66.18305925,
+    "-> total E_XC with PAW": -111.84358144
+   },
+   "total_magnetization_bohr_mag": 2.12,
+   "absolute_magnetization_bohr_mag": 2.24,
+   "xml_total_energy_ha": {
+    "etot": -164.6338341626179,
+    "eband": -7.888897161836629,
+    "ehart": 32.4423776173224,
+    "vtxc": -17.40685402688833,
+    "etxc": -13.87686803539586,
+    "ewald": -87.10329471711562,
+    "demet": -0.002392764052648168
+   },
+   "xml_fermi_energy_ha": 0.675985597504403,
+   "xml_nelec": 16.0,
+   "xml_nbnd": 14,
+   "alat_bohr": 4.631438849241724,
+   "nks": 512,
+   "xml_scf": {
+    "convergence_achieved": "true",
+    "n_scf_steps": "19",
+    "scf_error": "1.174398880464348E-013"
+   },
+   "upf_sha256": {
+    "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF": "a8c4ca198bc91c217b6b05670605b6d0c7865e8d36eb0d2154e9c33ba58e279a"
+   },
+   "input_sha256": "f864c950d425ea353099ea8da02d5d75ef3bb05356e41fec700f668653d93dba",
+   "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core pw.x -in <name>.in (OMP_NUM_THREADS=1)"
+  }
+ ],
+ "excluded": [
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-gamma",
+   "kmesh": "1 1 1",
+   "nspin": 2,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.3 plain",
+   "max_steps": 300,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.3184,
+   "min_scf_accuracy_ry": 0.01754,
+   "note": "fixed grid 40^3 / 25^3, 8 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-gamma",
+   "kmesh": "1 1 1",
+   "nspin": 2,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.1 plain",
+   "max_steps": 300,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.008816,
+   "min_scf_accuracy_ry": 0.008816,
+   "note": "fixed grid 40^3 / 25^3, 8 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-gamma",
+   "kmesh": "1 1 1",
+   "nspin": 2,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.3 local-TF, mixing_ndim 12",
+   "max_steps": 600,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.01616,
+   "min_scf_accuracy_ry": 0.005258,
+   "note": "fixed grid 40^3 / 25^3, 8 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-k888",
+   "kmesh": "8 8 8",
+   "nspin": 2,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.1 plain",
+   "max_steps": 300,
+   "converged": false,
+   "last_scf_accuracy_ry": 5.2125,
+   "min_scf_accuracy_ry": 0.1344,
+   "note": "fixed grid 40^3 / 25^3, 8 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-k888",
+   "kmesh": "8 8 8",
+   "nspin": 2,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.3 local-TF, mixing_ndim 12",
+   "max_steps": 600,
+   "converged": false,
+   "last_scf_accuracy_ry": 3.2033,
+   "min_scf_accuracy_ry": 0.03079,
+   "note": "fixed grid 40^3 / 25^3, 8 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-k888 diagnostic",
+   "kmesh": "8 8 8",
+   "nspin": 2,
+   "ecutrho_ry": 900,
+   "degauss_ry": 0.01,
+   "mixing": "0.3 local-TF, mixing_ndim 12",
+   "max_steps": 600,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.00055,
+   "min_scf_accuracy_ry": 0.00055,
+   "note": "automatic grid 45^3, 4 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-k888 diagnostic",
+   "kmesh": "8 8 8",
+   "nspin": 2,
+   "ecutrho_ry": 900,
+   "degauss_ry": 0.02,
+   "mixing": "0.3 local-TF, mixing_ndim 12",
+   "max_steps": 600,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.07511,
+   "min_scf_accuracy_ry": 0.05417,
+   "note": "automatic grid 45^3, 4 ranks"
+  },
+  {
+   "system": "fcc Ni, a = 3.52 Angstrom, 1 atom",
+   "pseudo": "Ni.pbe-spn-kjpaw_psl.1.0.0.UPF",
+   "upf_sha256": "f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a",
+   "ecutwfc_ry": 75,
+   "smearing": "fd",
+   "nosym": true,
+   "qe_version": "v.7.6",
+   "nbnd": 15,
+   "name": "paw-ni-k888 diagnostic",
+   "kmesh": "8 8 8",
+   "nspin": 1,
+   "ecutrho_ry": 600,
+   "degauss_ry": 0.01,
+   "mixing": "0.3 plain",
+   "max_steps": 300,
+   "converged": false,
+   "last_scf_accuracy_ry": 0.003432,
+   "min_scf_accuracy_ry": 0.002584,
+   "note": "automatic grid, 4 ranks, non-spin"
+  },
+  {
+   "name": "paw-ni (all)",
+   "converged": false,
+   "reason": "PSlibrary 1.0.0 Ni spn PAW did not reach SCF convergence (conv_thr 1e-12 Ry) in any setting above; negative valence density of 1e-2..7e-2 throughout, also non-spin. Control: GBRV ni_pbe_v1.4 USPP with the same spin and mixing settings converges in 19 iterations (uspp-ni-k888). PAW Ni is left out of this record; dataset-suggested minimum cutoffs are 75 / 476 Ry (PP_INFO)."
+  }
+ ]
+}

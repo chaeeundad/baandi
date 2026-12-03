@@ -1,0 +1,50 @@
+LOAD 7.0 6.3 11.1 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+test algebra_stream::fused_ritz_residual_is_bit_identical_to_pair_rotation ... ok
+test real_algebra::initialized_storage_and_evd_reuse ... ok
+test pure_gemm::simd_entries_are_one_ascending_fma_chain ... ok
+test real_algebra::panel_alternatives ... ignored, release-only panel timing: cargo test --release -p dft-numerics --test all real_algebra::panel_alternatives -- --ignored --nocapture
+test real_algebra::p32a_product_bits_and_poisoned_output ... ok
+test real_algebra::strided_views_and_zero_reduction ... ok
+test real_gamma_pair::empty_density_block ... ok
+test real_gamma_pair::fallback_transform_counts_and_zero_weights ... ok
+test real_gamma_pair::pair_microbenchmark ... ignored
+test real_algebra::previous_naive_and_threads ... ok
+test real_gamma_pair::parity_zero_and_validation ... ok
+test real_gamma_pair::rejects_unbalanced_nonzero_pair - should panic ... ok
+test real_gamma_pair::pairs_four_shapes_both_backends ... ok
+test real_rotate_kernel::timing ... ignored
+test real_rotate_pair::paired_rotation_preserves_every_panel_bit ... ok
+test switches::glue_profile_requires_both_switches_and_scopes_its_counters ... ok
+test switches::init_profile_off_count_only_and_scoped ... ok
+test switches::legacy_defaults_are_unchanged ... ok
+test switches::moment_fd_defaults_on_and_off_remains_available ... ok
+test real_rotate_kernel::blocked_matches_legacy_and_is_thread_independent ... ok
+test switches::table_defaults_match_accessors_with_environment_unset ... ok
+test switches::no_baandi_env_reads_outside_switches_module ... FAILED
+test pure_gemm::packed_agrees_with_nano_within_rounding_class ... ok
+test pure_gemm::packed_is_bit_identical_across_thread_budgets ... ok
+
+failures:
+
+---- switches::no_baandi_env_reads_outside_switches_module stdout ----
+
+thread 'switches::no_baandi_env_reads_outside_switches_module' (4045033) panicked at crates/dft-numerics/tests/all/switches.rs:39:5:
+read BAANDI_* switches through dft_numerics::switches: ["/home/work/test/baandi-pwao-audit-45f5b1b6/candidate/crates/dft-cli/src/ces.rs:74"]
+
+
+failures:
+    switches::no_baandi_env_reads_outside_switches_module
+
+test result: FAILED. 30 passed; 1 failed; 11 ignored; 0 measured; 0 filtered out; finished in 33.08s
+
+174 binaries, 1372 passed, 1 failed, 252 ignored, 245 s wall with 12 jobs; slowest: dft-engine test gc_dft_scf 245 s, dft-engine test solvation_scf 123 s, dft-numerics test all 33 s
+failed binaries: dft-numerics test all
+  failed binaries: dft-numerics test all
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 33 s
+WALL 792 s (full)

@@ -1,0 +1,36 @@
+[system]
+name = 'mgo8'
+lattice_unit = 'bohr'
+lattice_vectors = [[7.9595264368151994, 0, 0], [0, 7.9595264368151994, 0], [0, 0, 7.9595264368151994]]
+[[system.atoms]]
+species = 'Mg'
+fractional = [0, 0, 0]
+[[system.atoms]]
+species = 'Mg'
+fractional = [0, 0.5, 0.5]
+[[system.atoms]]
+species = 'Mg'
+fractional = [0.5, 0, 0.5]
+[[system.atoms]]
+species = 'Mg'
+fractional = [0.5, 0.5, 0]
+[[system.atoms]]
+species = 'O'
+fractional = [0.5, 0.5, 0.5]
+[[system.atoms]]
+species = 'O'
+fractional = [0.5, 0, 0]
+[[system.atoms]]
+species = 'O'
+fractional = [0, 0.5, 0]
+[[system.atoms]]
+species = 'O'
+fractional = [0, 0, 0.5]
+[pseudopotentials]
+Mg = '<pseudodojo-dir>/Mg.upf'
+O = '<pseudodojo-dir>/O.upf'
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [2, 2, 2]
+[xc]
+functional = 'pbe'

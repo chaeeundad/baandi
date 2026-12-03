@@ -1,0 +1,38 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-al-gamma'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 1
+  ntyp = 1
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 6
+  nosym = .true.
+  noinv = .true.
+  nr1 = 32, nr2 = 32, nr3 = 32
+  nr1s = 24, nr2s = 24, nr3s = 24
+  occupations = 'smearing'
+  smearing = 'fd'
+  degauss = 0.01
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.3
+/
+ATOMIC_SPECIES
+  Al 1.0 al_pbe_v1.uspp.F.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 3.817246771744 3.817246771744
+  3.817246771744 0.000000000000 3.817246771744
+  3.817246771744 3.817246771744 0.000000000000
+ATOMIC_POSITIONS crystal
+  Al 0.000000000000 0.000000000000 0.000000000000
+K_POINTS automatic
+  1 1 1 0 0 0

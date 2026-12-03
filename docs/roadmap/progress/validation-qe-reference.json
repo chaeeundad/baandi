@@ -1,0 +1,7 @@
+{
+  "id": "validation-qe-reference",
+  "category": "validation",
+  "label": "Stored same-UPF QE reference evidence for documented cases",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/tests/reference/README.md"
+}

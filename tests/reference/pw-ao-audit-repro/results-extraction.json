@@ -1,0 +1,36 @@
+{
+  "author": "Codex",
+  "reason": "Omit bulk density arrays from repository; complete original results.json and density.bin retained on H200 under the recorded remote root. Numerical audit, convergence and provenance retained.",
+  "files": {
+    "mixed-results.json": {
+      "remote_original_sha256": "266b09104dd77df96753c5af3df54544fee98eea298a4bb06b05dc2efb614200",
+      "repository_extract_sha256": "b5b76c9cb51cb9ec30d79188d1ded6607329098c9d500445931a50de961bae85",
+      "omitted": {
+        "density.channel_values": {
+          "outer_length": 1,
+          "inner_length": 1728000
+        }
+      }
+    },
+    "repaired/results/paddle-40-80-repaired/results.json": {
+      "remote_original_sha256": "389b6a0cbac3675c11af9e4623023cac6dba4803fc376a3bdca334c986ee624a",
+      "repository_extract_sha256": "ef8d746a156909676801818bc58a5a19cb567b6ffce79a849188759791c4f58d",
+      "omitted": {
+        "density.channel_values": {
+          "outer_length": 1,
+          "inner_length": 1728000
+        }
+      }
+    },
+    "baseline/results/paddle-80-0/results.json": {
+      "remote_original_sha256": "5016757e039ab3c0bd42bf545871c572d016ab8364377094bfb13c7f7b433d0e",
+      "repository_extract_sha256": "4c1127cda0bb30a87543bd2113a44f20db11190e07b01011f9e479348c15dc6d",
+      "omitted": {
+        "density.channel_values": {
+          "outer_length": 1,
+          "inner_length": 1728000
+        }
+      }
+    }
+  }
+}

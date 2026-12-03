@@ -575,6 +575,7 @@ fn audit<K: Collective>(
         return Ok(EnergyAudit {
             xc_floor: None,
             hubbard: None,
+            paw: None,
             nlcc: None,
             solvation: None,
             embedding: None,
@@ -690,6 +691,7 @@ fn audit<K: Collective>(
     let energy = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: output_fields.nlcc.clone(),
         solvation: output_fields.solvation.as_ref().map(|s| s.ledger.clone()),
         embedding,

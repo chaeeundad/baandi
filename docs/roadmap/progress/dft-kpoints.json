@@ -1,0 +1,7 @@
+{
+  "id": "dft-kpoints",
+  "category": "dft",
+  "label": "Gamma, explicit k-points, Monkhorst–Pack and supported symmetry reduction",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

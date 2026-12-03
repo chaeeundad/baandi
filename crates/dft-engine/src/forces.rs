@@ -93,6 +93,68 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
         reason: "DFT+U Hellmann-Feynman projector derivatives are DFTU-2 (ADR 0066 section 7)",
     }
 }
+/// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
+/// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
+/// ultrasoft run. Active with an ultrasoft species; forces and stress are
+/// stage S4, so a force, stress or relaxation request fails closed through
+/// [`require_complete`].
+pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
+    [
+        (
+            "uspp_overlap",
+            "physics::uspp",
+            "generalized nonlocal force/stress with D^eff - eps q is USPP-S4 (ADR 0067 decision 9)",
+        ),
+        (
+            "uspp_augmentation",
+            "physics::uspp",
+            "augmentation force/stress int V_eff dQ is USPP-S4 (ADR 0067 decision 9)",
+        ),
+    ]
+    .into_iter()
+    .map(|(term_id, owner, reason)| DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id,
+        owner,
+        reason,
+        force_available: false,
+        stress_available: false,
+    })
+    .collect()
+}
+/// [`derivative_ledger`] with the USPP entries appended (active when an
+/// ultrasoft species is present).
+pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger();
+    ledger.extend(uspp_entries(active));
+    ledger
+}
+/// USPP-S3 (design 8.1, 8.3): the PAW one-centre derivative row (`d Delta
+/// E_PAW / dR` through `rho_ij`, `D^PAW` in the generalized nonlocal force).
+/// Active with a PAW species; unavailable until stage S4.
+pub fn paw_entry(active: bool) -> DerivativeEntry {
+    DerivativeEntry {
+        active,
+        energy_ha: None,
+        included_in: "E",
+        dependencies: Vec::new(),
+        term_id: "paw_one_center",
+        owner: "physics::paw",
+        reason: "PAW one-centre force/stress (D^PAW in the generalized nonlocal derivative) is USPP-S4 (ADR 0067 decision 9)",
+        force_available: false,
+        stress_available: false,
+    }
+}
+/// [`derivative_ledger_with_uspp`] with the PAW row appended (active when a
+/// PAW species is present).
+pub fn derivative_ledger_with_paw(active: bool) -> Vec<DerivativeEntry> {
+    let mut ledger = derivative_ledger_with_uspp(true);
+    ledger.push(paw_entry(active));
+    ledger
+}
 /// [`derivative_ledger`] with the Hubbard entry appended.
 pub fn derivative_ledger_with_hubbard(active: bool) -> Vec<DerivativeEntry> {
     let mut ledger = derivative_ledger();
@@ -1106,6 +1168,23 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
+    // USPP-S2c: the ultrasoft derivative rows are unavailable (stage S4).
+    if crate::refscf::uspp::active(state.potentials)? {
+        let ledger = if crate::refscf::uspp::paw_active(state.potentials) {
+            derivative_ledger_with_paw(true)
+        } else {
+            derivative_ledger_with_uspp(true)
+        };
+        let message = require_complete(&ledger).expect_err("USPP rows are unavailable");
+        return Err(ScfError::Numerical(message));
+    }
+    // USPP-S2a: the force and stress kernels assume one density grid; a dual
+    // (smooth/dense) grid run fails closed until its derivatives exist.
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "forces and stress are not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {
@@ -1358,6 +1437,7 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     let crate::energy::EnergyAudit {
         xc_floor: _,
         hubbard: _,
+        paw,
         nlcc,
         solvation,
         embedding,
@@ -1374,6 +1454,13 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
         harris_foulkes: _,
         functional_difference_bound: _,
     } = energy;
+    // USPP-S3: the PAW one-centre term has no force/stress kernel yet (the
+    // derivative ledger row `paw_one_center`, stage S4).
+    if paw.is_some() {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: the PAW one-centre energy has no force term (paw_one_center, stage S4)",
+        ));
+    }
     if state.options.solvation.is_some() != solvation.is_some() {
         return Err(ScfError::InvalidInput(
             "observables.forces: solvation energy audit does not match model configuration",

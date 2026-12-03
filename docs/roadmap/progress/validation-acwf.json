@@ -1,0 +1,7 @@
+{
+  "id": "validation-acwf",
+  "category": "validation",
+  "label": "ACWF all-electron qualification beyond smoke tests",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/101"
+}

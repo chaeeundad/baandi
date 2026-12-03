@@ -38,3 +38,5 @@ EXECUTION_POLICY: User directive 2026-12-01: heavy builds/tests/Lean checks run 
 H200_TEST_PORTABILITY: Owner requested clock correction on 2026-12-01. Align two existing CLI hash-cache fixtures to an injected filesystem-domain clock through digest_at; no production cache or SCF changes. Validate on H200, all files under ~/test.
 
 S1B_DELIVERY: Test-only constrained-spin SCF, per-channel charge-preserving mixing, non-cancelling certificate, Lean contracts and interactive report complete. dev08 spin 5 / engine 424 and full Lean passed; H200 cache fixtures 6 / CLI 296 / full 1296 passed, all exits 0. Full S1 remains open.
+
+REVIEW_FOLLOWUP_2026_12_03: Integrated main e34a2b56 without rewriting the published branch, resolved dashboard and Lean import conflicts, preserved channel mixing/certificate tests. Current Rust and Lean revalidation is running; see review-2026-12-03/report.json. Keep draft and all unsupported paths explicitly rejected.

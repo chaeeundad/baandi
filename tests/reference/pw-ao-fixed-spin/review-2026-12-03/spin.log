@@ -1,0 +1,25 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-review-20261203/pr122/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-numerics)
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-review-20261203/pr122/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 39s
+     Running unittests src/lib.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/dft_engine-c9d2d5a48f23b8ad)
+
+running 5 tests
+test mixed_basis::spin::channel_certificate_detects_cancelling_spin_errors ... ok
+test mixed_basis::spin::constrained_spin_scf_exchange_and_zero_ao_reference ... spin_qualification zero_ao=false pbe=false energy_ha=-1.0803742951267009e-1 free_energy_ha=-1.0803742951267009e-1 n_up=2.0000000000000173e0 n_down=0.0000000000000000e0 iterations=14 residual=4.954e-10
+spin_qualification zero_ao=false pbe=false energy_ha=-1.0803742951267009e-1 free_energy_ha=-1.0803742951267009e-1 n_up=0.0000000000000000e0 n_down=2.0000000000000173e0 iterations=14 residual=4.954e-10
+spin_qualification zero_ao=true pbe=false energy_ha=-3.6839616880305887e-1 free_energy_ha=-3.6839616880305887e-1 n_up=1.0000000000000047e0 n_down=1.0000000000000047e0 iterations=11 residual=6.075e-10
+ok
+test mixed_basis::spin::fixed_moment_fd_uses_fractional_constraint_not_integer_initial_sector ... ok
+test mixed_basis::spin::fixed_sector_occupations_have_unit_capacity_and_empty_channel ... ok
+test mixed_basis::spin::fractional_fixed_moment_pbe_fd_scf ... spin_qualification zero_ao=false pbe=true energy_ha=-3.1555970548646722e-1 free_energy_ha=-3.1656051033354360e-1 n_up=1.2000000000000670e0 n_down=8.0000000000004357e-1 iterations=77 residual=2.774e-9
+ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 85 filtered out; finished in 1.41s
+

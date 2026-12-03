@@ -1,0 +1,10 @@
+LOAD 16.9 53.8 140.7 on 48 cpus; 0 cargo/rustc processes running; tier crate: -p dft-engine
+PASS build
+PASS test
+  57 binaries, 445 passed, 0 failed, 135 ignored, 677 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 537 s, dft-engine test solvation_scf 316 s, dft-engine test paw_scf 241 s
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 6 s
+WALL 1143 s (crate)

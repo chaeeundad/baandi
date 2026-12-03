@@ -5530,17 +5530,17 @@
     "task_id": "PWAO-S1",
     "mode": "review-followup",
     "role": "Codex implementer",
-    "status": "running",
+    "status": "done",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
     "branch": "codex/pwao-fixed-spin",
     "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/pwao-fixed-spin",
     "ticket": "tickets/PWAO-S1.md",
-    "report": null,
+    "report": "tests/reference/pw-ao-fixed-spin/review-2026-12-03/report.json",
     "started_at": "2026-12-03T04:19:50Z",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "PR review follow-up; direct session, no delegated process"
+    "ended_at": "2026-12-03T05:17:14.132637+00:00",
+    "exit_code": 0,
+    "note": "PR122 review complete: main integration audit initializer fixed. H200 engine 445/CLI 319/release spin 5/mixed 7 pass, exits 0. Targeted Lean audit passes; full project timeout preserved. Draft and unsupported paths retained; no public activation."
   }
 ]

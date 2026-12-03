@@ -478,5 +478,13 @@
     "result": "pass",
     "detail": "Author: Codex. dev08 full Lean exit 0. H200 cache tests 6, CLI gate 296/full workspace 1296 passed; all exits 0, full gate 251 ignored. Public spin support remains rejected; see tests/reference/pw-ao-fixed-spin/s1b/report.json.",
     "date": "2026-12-01"
+  },
+  {
+    "id": "PWAO-S1-REVIEW-20261203",
+    "check": "Current-main constrained-spin integration revalidation",
+    "phase": "PWAO-S1",
+    "result": "pass",
+    "detail": "Author: Codex. H200 engine 445 passed/135 ignored, CLI 319 passed/48 ignored, release spin 5 and mixed SCF 7 passed; all exits 0. Current MixedBasis/MixedBasisSpin targeted Lean build and axiom audit exit 0; full-project Lean timeout 124 remains recorded. Test-only constrained spin; no public activation or MPI/force/free-M qualification. Evidence: tests/reference/pw-ao-fixed-spin/review-2026-12-03/report.json.",
+    "date": "2026-12-03"
   }
 ]

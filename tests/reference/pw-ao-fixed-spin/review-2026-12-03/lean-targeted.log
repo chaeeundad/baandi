@@ -1,0 +1,55 @@
+[static-scan] OK (3 .lean files scanned, 19 `#print axioms` entries found)
+[toolchain] leanprover/lean4:v4.36.0 (Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release))
+[lake-build] Running lake build in /scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203/targeted/formal/BaandiMath...
+warning: LeanSearchClient: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203/targeted/formal/BaandiMath/.lake/packages/LeanSearchClient
+warning: proofwidgets: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203/targeted/formal/BaandiMath/.lake/packages/proofwidgets
+warning: aesop: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203/targeted/formal/BaandiMath/.lake/packages/aesop
+warning: Cli: repository has local changes:
+  /scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203/targeted/formal/BaandiMath/.lake/packages/Cli
+⚠ [18250/18256] Replayed BaandiMath.MixedBasis
+warning: BaandiMath/MixedBasis.lean: imports `Mathlib` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+warning: BaandiMath/MixedBasis.lean:1796:39: This simp argument is unused:
+  Matrix.one_mul
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [Matrix.mul_one, Matrix.mul_assoc]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+info: BaandiMath/MixedBasis.lean:1864:0: 'BaandiMath.MixedBasis.complement_projector_idempotent_and_orthogonal' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/MixedBasis.lean:1865:0: 'BaandiMath.MixedBasis.mixed_span_orthogonal_decomposition' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1866:0: 'BaandiMath.MixedBasis.gram_hermitian_posSemidef' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1867:0: 'BaandiMath.MixedBasis.canonical_orthonormalization_isometry' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1868:0: 'BaandiMath.MixedBasis.mixed_embedding_isometry_and_hermiticity' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/MixedBasis.lean:1869:0: 'BaandiMath.MixedBasis.orthonormal_vs_raw_generalized_eigenproblem_equiv' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/MixedBasis.lean:1870:0: 'BaandiMath.MixedBasis.rayleigh_quotient_nested_monotonicity' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1871:0: 'BaandiMath.MixedBasis.band_sum_variational_monotonicity' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1872:0: 'BaandiMath.MixedBasis.ao_enrichment_monotonicity' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1873:0: 'BaandiMath.MixedBasis.zero_ao_exact_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1874:0: 'BaandiMath.MixedBasis.complete_complement_exact_aug_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1875:0: 'BaandiMath.MixedBasis.generalized_hf_pulay_hasDerivAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1876:0: 'BaandiMath.MixedBasis.full_rank_pulay_orth_derivative_cancellation' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/MixedBasis.lean:1877:0: 'BaandiMath.MixedBasis.truncated_pulay_daleckii_krein_correction' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: BaandiMath/MixedBasis.lean:1878:0: 'BaandiMath.MixedBasis.gamma_orc_pulay_exact_equivalence' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasis.lean:1879:0: 'BaandiMath.MixedBasis.mixed_basis_translational_invariance_and_newton_third_law' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+⚠ [18251/18256] Ran BaandiMath.MixedBasis:irArts
+warning: BaandiMath/MixedBasis.lean: imports `Mathlib` from package `mathlib`, which is designed for use with the module system; consider adding `module` to the start of this file
+ℹ [18252/18256] Replayed BaandiMath.MixedBasisSpin
+info: BaandiMath/MixedBasisSpin.lean:60:0: 'BaandiMath.MixedBasisSpin.shared_embedding_channel_contract' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasisSpin.lean:61:0: 'BaandiMath.MixedBasisSpin.channel_residual_zero_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: BaandiMath/MixedBasisSpin.lean:62:0: 'BaandiMath.MixedBasisSpin.cancelling_errors_remain_visible' depends on axioms: [propext, Classical.choice, Quot.sound]
+Terminated

@@ -18,10 +18,10 @@
     "updated": "2026-11-02"
   },
   {
-    "id": "A345",
+    "id": "A350",
     "agent": "Codex",
     "role": "Codex implementer",
-    "state": "active",
+    "state": "done",
     "task": "PWAO-S1: PW+AO 고정 총자화 스핀 확장 설계와 구현",
     "ref": "pid not recorded, session no sessi, codex/pwao-fixed-spin",
     "updated": "2026-12-03"

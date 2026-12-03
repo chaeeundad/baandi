@@ -1,0 +1,10 @@
+LOAD 21.0 20.5 49.8 on 48 cpus; 0 cargo/rustc processes running; tier crate: -p dft-cli
+PASS build
+PASS test
+  46 binaries, 319 passed, 0 failed, 48 ignored, 87 s wall with 2 jobs; slowest: dft-cli test all 44 s, dft-cli test spin 17 s, dft-cli test paw_cli 13 s
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 2 s
+WALL 924 s (crate)

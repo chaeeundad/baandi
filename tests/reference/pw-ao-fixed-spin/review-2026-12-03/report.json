@@ -2,13 +2,14 @@
   "author": "Codex (OpenAI Codex, implementer)",
   "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
   "reviewed_head": "a6b410203d548ca88f57d30db72814e0f80166ae",
-  "status": "validation running; draft remains held",
+  "status": "review integration and scoped revalidation complete; draft remains held",
   "source_sha256": {
     "crates/dft-engine/src/mixed_basis.rs": "01995b200e9cfd49733d8962eb00dfd6318cbfe93e6319f2f7a204de1347c268",
-    "crates/dft-engine/src/mixed_basis/spin.rs": "d6550e585501f8ec40554d40e01bb530f1e4d0ddfd5ab355d4511ede1b004406",
+    "crates/dft-engine/src/mixed_basis/spin.rs": "80f735154e1d2ce577ce6fa6a0fe239e24833ca1a05ac961f31ad8dc98f66a29",
     "crates/dft-engine/tests/mixed_basis_scf.rs": "e897f2866b65ffdf2872983bb75f651404de035974093f63de6dec16bc43dc98",
     "formal/BaandiMath/BaandiMath.lean": "3b071c8828c5da6001f99b6edbb56110ba6aa31834f958ded66f0b33d08739dc",
-    "formal/BaandiMath/BaandiMath/MixedBasisSpin.lean": "cfdb950c83d2e62c2bc2829aff1ebfb4a22b502f50448943f0bc79d513dcf7cd"
+    "formal/BaandiMath/BaandiMath/MixedBasisSpin.lean": "cfdb950c83d2e62c2bc2829aff1ebfb4a22b502f50448943f0bc79d513dcf7cd",
+    "formal/BaandiMath/BaandiMath/MixedBasis.lean": "a67858e5f49cac6e0398c3c5e225b12f896b22156b0b89dc83e9b2b4451a19a2"
   },
   "scope": [
     "test-only constrained-spin PW+AO",
@@ -33,6 +34,130 @@
     },
     {
       "result": "Missing untracked lake-manifest caused dependency post-update hook; cancelled and reused existing pinned manifest before retry"
+    },
+    {
+      "command": "scripts/check.sh dft-engine on H200 before fix",
+      "exit_code": 1,
+      "result": "Build passed; test compilation failed E0063 due to missing EnergyAudit.paw. Preserved in engine-attempt1-missing-paw.log."
+    },
+    {
+      "command": "timeout 600 nice -n 15 taskset -c 71 bash scripts/check_lean.sh on dev08 (full project)",
+      "exit_code": 124,
+      "result": "Full project revalidation timed out under remote I/O load. No full-project pass claimed."
+    },
+    {
+      "command": "timeout 600 nice -n 15 taskset -c 71 bash scripts/check_lean.sh targeted/formal/BaandiMath",
+      "exit_code": 124,
+      "result": "MixedBasis and MixedBasisSpin axiom output appeared, but project build did not finish. Retrying the prepared cache; no passing gate inferred from partial output.",
+      "log": "lean-targeted.log"
+    },
+    {
+      "command": "cargo test --release -p dft-engine --lib mixed_basis::spin --no-run (overlapped precompile)",
+      "exit_code": 101,
+      "result": "The extra precompile failed because a dft_physics rlib was absent while the primary runner compiled in the same NFS target. This scheduling attempt was unnecessary; no additional concurrent Cargo jobs will be launched into that target. The primary release build and all 5 spin tests subsequently passed without source changes.",
+      "log": "release-compile.log"
     }
+  ],
+  "integration_fix": {
+    "commit": "c96f39bb",
+    "problem": "Current main added EnergyAudit.paw; the test-only spin initializer failed to compile (E0063).",
+    "fix": "Set paw to None for the norm-conserving test-only path; no physical formula or tolerance changed."
+  },
+  "execution": {
+    "rust_host": "H200 main1",
+    "rust_root": "~/test/baandi-review-20261203/pr122",
+    "rust_runner": "rerun-h200.sh",
+    "rust_build_jobs": 2,
+    "rust_test_binary_workers": 2,
+    "lean_host": "dev08",
+    "lean_root": "/scr/mino/rustdft/codex-pwao-s1b-db110222/review-20261203",
+    "lean_runner": "lean-warm.sh",
+    "lean_cpu": "71",
+    "lean_timeout_seconds": 600,
+    "lean_toolchain": "leanprover/lean4:v4.36.0",
+    "mathlib": "v4.36.0; existing pinned manifest/cache, no install",
+    "release_precompile": "release-compile.sh overlaps no-run release compilation with the end of the debug regression run; same source snapshot and 2 build jobs.",
+    "lean_manifest_sha256": "0849a1ba4196e2181c28da8d3ee3b1b3cd1852a782fad762834365ca2861207d"
+  },
+  "checks": [
+    {
+      "command": "timeout 600 nice -n 15 taskset -c 71 bash scripts/check_lean.sh targeted/formal/BaandiMath",
+      "exit_code": 0,
+      "host": "dev08",
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "mathlib": "v4.36.0",
+      "scope": "Current MixedBasis and MixedBasisSpin modules in a targeted project; same sources and pinned dependency manifest, root imports only MixedBasisSpin. Static scan, lake build and complete axiom audit passed. This is not a full-project rerun pass.",
+      "allowed_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "log": "lean-targeted-warm.log"
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CHECK_TEST_JOBS=2 bash scripts/check.sh dft-engine",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 445,
+      "failed": 0,
+      "ignored": 135,
+      "binaries": 57,
+      "gates": [
+        "build",
+        "test",
+        "fmt",
+        "clippy",
+        "production-check",
+        "production-clippy"
+      ],
+      "log": "engine.log"
+    },
+    {
+      "command": "cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "log": "spin.log"
+    },
+    {
+      "command": "cargo test --release -p dft-engine --test mixed_basis_scf -- --include-ignored --nocapture",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "log": "mixed.log"
+    },
+    {
+      "command": "CHECK_SCCACHE=0 CHECK_TEST_JOBS=2 bash scripts/check.sh dft-cli",
+      "host": "H200 main1",
+      "exit_code": 0,
+      "passed": 319,
+      "failed": 0,
+      "ignored": 48,
+      "binaries": 46,
+      "gates": [
+        "build",
+        "test",
+        "fmt",
+        "clippy",
+        "production-check",
+        "production-clippy"
+      ],
+      "log": "cli.log"
+    }
+  ],
+  "remote_source_match": "H200 SHA-256 verified for all five initially recorded files after the paw-field fix; targeted Lean module hashes checked against local sources.",
+  "tested_code_commit": "c96f39bb4c66f4489f01c37b991db172ccb1b3bb",
+  "limitations": [
+    "No public spin activation, free-moment, forces or MPI qualification.",
+    "Full-project Lean rerun timed out (124); current MixedBasis/MixedBasisSpin targeted build and axiom audit passed (0).",
+    "No fresh full-workspace gate claimed; engine and CLI gates and targeted release tests passed.",
+    "No performance comparison.",
+    "PR body update unavailable through connected GitHub integration (403); commits and this record contain current results."
   ]
 }

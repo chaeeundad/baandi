@@ -40,11 +40,11 @@ use dft_physics::{
     hartree, kinetic,
     mixed_basis::{
         MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
-        MixedBasisSpace, MixedBasisSpecies, pulay_forces_at_k,
+        MixedBasisSpace, MixedBasisSpecies,
     },
     mixed_basis_distributed::{
-        DistributedMixedBasisHamiltonian, nonlocal_expectation_distributed, owned_aug_rows_range,
-        owned_pw_rows_for_grid,
+        DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
+        nonlocal_expectation_distributed, owned_aug_rows_range, owned_pw_rows_for_grid,
     },
     occupations::{Constraint, Evaluation, FermiDirac, Layout},
     symmetry::DensitySymmetrizer,
@@ -3711,136 +3711,89 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             .map_err(mb_err)?
         };
 
-        let nl_aug = NonlocalOperator::new(&basis_aug, volume, &species)?;
-        let active: Vec<usize> = occupations
-            .iter()
-            .enumerate()
-            .filter_map(|(b, &f)| (f > 0.0).then_some(b))
-            .collect();
-
-        if let Some(comm) = active_comm.as_ref() {
-            let counts = dft_mpi::block_counts(active.len(), comm.size());
-            let disps = dft_mpi::block_displacements(&counts);
-            let r = comm.rank();
-            let mine = &active[disps[r]..disps[r] + counts[r]];
-
-            type LocalForcePair = (Vec<[f64; 3]>, Vec<[f64; 3]>);
-            let local_force_res = (|| -> Result<LocalForcePair, ScfError> {
-                if !mine.is_empty() {
-                    let mut psi_mine = ComplexMatrix::zeros(psi_aug.rows(), mine.len())
-                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                    let mut w_mine = Vec::with_capacity(mine.len());
-                    let mut occ_mine = Vec::with_capacity(mine.len());
-                    let mut eval_mine = Vec::with_capacity(mine.len());
-                    for (loc, &b) in mine.iter().enumerate() {
-                        psi_mine.column_mut(loc).copy_from_slice(psi_aug.column(b));
-                        occ_mine.push(occupations[b]);
-                        w_mine.push(occupations[b] * point.weight);
-                        eval_mine.push(k_evals[ik][b]);
-                    }
-                    let nl_grouped =
-                        force_terms::nonlocal(&nl_aug, &basis_aug, &psi_mine, &w_mine)?;
-                    let local_nl =
-                        unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
-
-                    let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
-                            .with_band_pool(threads, pool.clone())?;
-                    let u_mine = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
-                        let mut u = ComplexMatrix::zeros(stored.rows(), mine.len())
-                            .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                        for (loc, &b) in mine.iter().enumerate() {
-                            u.column_mut(loc).copy_from_slice(stored.column(b));
-                        }
-                        u
-                    } else {
-                        space.project_block(&psi_mine).map_err(mb_err)?
-                    };
-                    let local_pulay = pulay_forces_at_k(
-                        &space,
-                        &ham_aug,
-                        &u_mine,
-                        &eval_mine,
-                        &occ_mine,
-                        point.weight,
-                        mb_cfg.truncation_force_policy,
-                    )
-                    .map_err(mb_err)?;
-                    Ok((local_nl, local_pulay))
-                } else if !active.is_empty() {
-                    // Still validate TruncationForcePolicy on empty-band ranks so all ranks agree.
-                    let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
-                    let u_zero = ComplexMatrix::zeros(space.n_mixed(), 1)
-                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                    let local_pulay = pulay_forces_at_k(
-                        &space,
-                        &ham_aug,
-                        &u_zero,
-                        &[0.0],
-                        &[0.0],
-                        point.weight,
-                        mb_cfg.truncation_force_policy,
-                    )
-                    .map_err(mb_err)?;
-                    Ok((vec![[0.0; 3]; natoms], local_pulay))
-                } else {
-                    Ok((vec![[0.0; 3]; natoms], vec![[0.0; 3]; natoms]))
-                }
-            })();
-
-            let (local_nl, local_pulay) =
-                agree_local_result(comm, local_force_res, "mixed_basis forces")?;
-
-            let mut send_f = Vec::with_capacity(6 * natoms);
-            for f in &local_nl {
-                send_f.extend_from_slice(f);
-            }
-            for f in &local_pulay {
-                send_f.extend_from_slice(f);
-            }
-            let mut recv_f = vec![0.0_f64; 6 * natoms];
-            comm.tree_sum_f64(&send_f, &mut recv_f)
-                .map_err(|e| ScfError::Numerical(format!("mixed_basis force sum: {e}")))?;
-            for i in 0..natoms {
-                for a in 0..3 {
-                    nonlocal[i][a] += recv_f[3 * i + a];
-                    pulay[i][a] += recv_f[3 * natoms + 3 * i + a];
-                }
-            }
-        } else {
-            let w_occ: Vec<f64> = occupations.iter().map(|&f| f * point.weight).collect();
-            let nl_grouped = force_terms::nonlocal(&nl_aug, &basis_aug, psi_aug, &w_occ)?;
-            let nl_k = unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
-            for (acc, f) in nonlocal.iter_mut().zip(nl_k) {
-                for a in 0..3 {
-                    acc[a] += f[a];
-                }
-            }
-
-            let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
-                .with_band_pool(threads, pool.clone())?;
-            let u_mixed_owned;
-            let u_mixed = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
-                stored
-            } else {
-                u_mixed_owned = space.project_block(psi_aug).map_err(mb_err)?;
-                &u_mixed_owned
-            };
-            let pulay_k = pulay_forces_at_k(
+        let u_k = stored_mixed.and_then(|s| s.get(ik));
+        let psi_matches_u = u_k.is_some();
+        // Match the pre-existing `NonlocalOperator::new` default quadrature (`Simpson3_8`);
+        // `crate::forces::validate` above already fails closed on non-default radial conventions,
+        // and `local_or_core` / `MixedBasisSpace` likewise use the default convention.
+        let force_radial_rule = dft_upf::radial::RadialEvenRule::Simpson3_8;
+        let (nl_grouped, pulay_k) = if let Some(comm) = active_comm.as_ref() {
+            let (nl_aug, aug_range) = agree_local_result(
+                comm,
+                (|| -> Result<_, ScfError> {
+                    let aug_range =
+                        owned_aug_rows_range(basis_aug.vectors().len(), comm.rank(), comm.size());
+                    let my_aug_rows: Vec<usize> = aug_range.clone().collect();
+                    let nl_aug = NonlocalOperator::new_owned_rows_only_with_rule(
+                        &basis_aug,
+                        volume,
+                        &species,
+                        force_radial_rule,
+                        &my_aug_rows,
+                    )?;
+                    Ok((nl_aug, aug_range))
+                })(),
+                "mixed_basis forces owned nonlocal setup",
+            )?;
+            nonlocal_and_pulay_forces_at_k_distributed(
+                comm,
                 &space,
-                &ham_aug,
-                u_mixed,
+                &basis_aug,
+                grid_aug,
+                v_eff.clone(),
+                &nl_aug,
+                aug_range,
+                psi_aug,
+                u_k,
+                psi_matches_u,
                 k_evals[ik],
                 occupations,
                 point.weight,
                 mb_cfg.truncation_force_policy,
+                threads,
+                pool.clone(),
             )
-            .map_err(mb_err)?;
-            for (acc, f) in pulay.iter_mut().zip(pulay_k) {
-                for a in 0..3 {
-                    acc[a] += f[a];
-                }
+            .map_err(mb_err)?
+        } else {
+            let n_aug = basis_aug.vectors().len();
+            let aug_range = 0..n_aug;
+            let my_aug_rows: Vec<usize> = aug_range.clone().collect();
+            let nl_aug = NonlocalOperator::new_owned_rows_only_with_rule(
+                &basis_aug,
+                volume,
+                &species,
+                force_radial_rule,
+                &my_aug_rows,
+            )?;
+            nonlocal_and_pulay_forces_at_k_distributed(
+                &crate::refscf::metric::Serial,
+                &space,
+                &basis_aug,
+                grid_aug,
+                v_eff.clone(),
+                &nl_aug,
+                aug_range,
+                psi_aug,
+                u_k,
+                psi_matches_u,
+                k_evals[ik],
+                occupations,
+                point.weight,
+                mb_cfg.truncation_force_policy,
+                threads,
+                pool.clone(),
+            )
+            .map_err(mb_err)?
+        };
+        let nl_k = unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
+        for (acc, f) in nonlocal.iter_mut().zip(nl_k) {
+            for a in 0..3 {
+                acc[a] += f[a];
+            }
+        }
+        for (acc, f) in pulay.iter_mut().zip(pulay_k) {
+            for a in 0..3 {
+                acc[a] += f[a];
             }
         }
         band_passes += occupations.len();

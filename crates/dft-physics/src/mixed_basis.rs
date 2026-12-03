@@ -1030,6 +1030,14 @@ impl MixedBasisSpace {
         &self.eigs_all
     }
 
+    pub(crate) fn comp_momenta(&self) -> &[[f64; 3]] {
+        &self.comp_momenta
+    }
+
+    pub(crate) fn v_all(&self) -> &ComplexMatrix {
+        &self.v_all
+    }
+
     /// Build per-k telemetry summary.
     pub fn report(&self) -> MixedBasisKReport {
         let min_kept_schur_eig = self
@@ -3028,61 +3036,11 @@ fn hcat_matrices(a: &ComplexMatrix, b: &ComplexMatrix) -> Result<ComplexMatrix, 
     Ok(out)
 }
 
-/// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
-/// (ADR 0065 §3).
-///
-/// Full-rank complement ($\lambda_b \le 10^{-24}$ for all dropped modes):
-/// $$F_{I,\alpha}^{\mathrm{Pulay}} = +2 w_{\mathbf{k}} \sum_n f_n \sum_{\mu \in I}
-///   \operatorname{Im}\!\left[ d_{\mathrm{raw},\mu n}^*
-///   \sum_{\mathbf{G} \in \mathcal{G}_{\mathrm{comp}}} (k_\alpha + G_\alpha)\,
-///   \tilde{\phi}_{\mu}(\mathbf{k}+\mathbf{G})^*\, r_{\mathrm{comp}}(\mathbf{k}+\mathbf{G}, n) \right].$$
-///
-/// When non-null modes ($\lambda_b > 10^{-24}$) are truncated:
-/// - `TruncationForcePolicy::FailClosed` returns `Err(MixedBasisError::TruncatedBasisForcesRejected)`.
-/// - `TruncationForcePolicy::ExactDaleckiiKrein` verifies the spectral gap ratio $> 10^{-6}$
-///   and adds the exact Kato / Daleckii–Krein projector-derivative correction $\Delta F^{\mathrm{Pulay,trunc}}$.
-pub fn pulay_forces_at_k(
+/// Validate truncation policy for Pulay forces and return the active dropped eigenmode indices.
+pub(crate) fn validate_pulay_truncation(
     space: &MixedBasisSpace,
-    ham_aug: &Hamiltonian,
-    u_mixed: &ComplexMatrix,
-    eigenvalues: &[f64],
-    occupations: &[f64],
-    weight_k: f64,
     policy: TruncationForcePolicy,
-) -> Result<Vec<[f64; 3]>, MixedBasisError> {
-    let nb = u_mixed.cols();
-    if u_mixed.rows() != space.n_mixed()
-        || eigenvalues.len() != nb
-        || occupations.len() != nb
-        || ham_aug.dimension() != space.n_aug()
-    {
-        return Err(MixedBasisError::Shape(format!(
-            "pulay_forces_at_k shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}",
-            u_mixed.rows(),
-            nb,
-            space.n_mixed(),
-            eigenvalues.len(),
-            occupations.len(),
-            ham_aug.dimension(),
-            space.n_aug()
-        )));
-    }
-    if !weight_k.is_finite()
-        || weight_k < 0.0
-        || eigenvalues.iter().any(|x| !x.is_finite())
-        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
-    {
-        return Err(MixedBasisError::NonFinite(
-            "pulay_forces_at_k received invalid weight, eigenvalue, or occupation".into(),
-        ));
-    }
-
-    let mut forces = vec![[0.0_f64; 3]; space.n_atoms];
-    if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
-        return Ok(forces);
-    }
-
-    // Check non-null truncated modes.
+) -> Result<Vec<usize>, MixedBasisError> {
     let dropped_active: Vec<usize> = space
         .dropped_indices
         .iter()
@@ -3121,29 +3079,26 @@ pub fn pulay_forces_at_k(
             }
         }
     }
+    Ok(dropped_active)
+}
 
-    if space.n_ao_kept == 0 {
+/// Evaluate exact raw Pulay + Daleckii-Krein forces from pre-contracted complement residual projections:
+/// - `proj_axes[alpha]` (`n_ao_raw × nb`): $\tilde{\Phi}^\dagger \mathrm{diag}(k_\alpha + G_\alpha)\, r_{\mathrm{comp}}$
+/// - `drop_overlaps` (`n_drop × nb`, required iff `!dropped_active.is_empty()`):
+///   $(\tilde{\Phi} V_{\mathrm{drop}})^\dagger r_{\mathrm{comp}}$.
+pub(crate) fn pulay_forces_from_contractions(
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+    dropped_active: &[usize],
+    proj_axes: &[ComplexMatrix; 3],
+    drop_overlaps: Option<&ComplexMatrix>,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    let mut forces = vec![[0.0_f64; 3]; space.n_atoms];
+    if space.n_ao_kept == 0 || nb == 0 {
         return Ok(forces);
-    }
-
-    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
-    let psi_aug = space.lift_block(u_mixed)?;
-    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
-    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
-
-    let n_comp = space.comp_to_aug.len();
-    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
-    for n in 0..nb {
-        if occupations[n] == 0.0 {
-            continue;
-        }
-        let eps = eigenvalues[n];
-        let psi_col = psi_aug.column(n);
-        let h_col = h_psi_aug.column(n);
-        let r_col = r_comp.column_mut(n);
-        for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
-            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
-        }
     }
 
     // Extract AO coordinates u_ao (n_ao_kept × nb) and raw AO coordinates d_raw = x_orth * u_ao.
@@ -3154,27 +3109,8 @@ pub fn pulay_forces_at_k(
     }
     let d_raw = gemm(&space.x_orth, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
 
-    // Raw Pulay force: +2 w_k sum_n f_n sum_{mu in I} Im[ d_raw[mu,n]^* sum_{ic} (k+G)_a phi_comp[ic,mu]^* r_comp[ic,n] ].
-    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
-    for axis in [0usize, 1, 2] {
-        for (n, &f_n) in occupations.iter().enumerate() {
-            if f_n == 0.0 {
-                q_r_comp.column_mut(n).fill(Complex64::default());
-                continue;
-            }
-            let r_col = r_comp.column(n);
-            let dst = q_r_comp.column_mut(n);
-            for ic in 0..n_comp {
-                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
-            }
-        }
-        // proj[mu, n] = sum_{ic} phi_comp[ic, mu]^* * (k+G)_axis * r_comp[ic, n].
-        let proj = gemm(
-            &space.phi_comp,
-            MatrixOp::Adjoint,
-            &q_r_comp,
-            MatrixOp::Identity,
-        )?;
+    // Raw Pulay force: +2 w_k sum_n f_n sum_{mu in I} Im[ d_raw[mu,n]^* * proj_axes[axis][mu,n] ].
+    for (axis, proj) in proj_axes.iter().enumerate() {
         for (n, &f_n) in occupations.iter().enumerate() {
             if f_n == 0.0 {
                 continue;
@@ -3191,22 +3127,20 @@ pub fn pulay_forces_at_k(
 
     // Exact Daleckii-Krein projector-derivative correction when non-null modes were truncated.
     if !dropped_active.is_empty() {
+        let drop_overlaps = drop_overlaps.ok_or_else(|| {
+            MixedBasisError::Shape(
+                "pulay_forces_from_contractions missing drop_overlaps for truncated basis".into(),
+            )
+        })?;
         // d_can = W_chi * u_ao (n_ao_kept × nb), corresponding to canonical basis V_+ Λ_+^{-1/2}.
         let d_can = gemm(&space.w_chi, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
         let n_drop = dropped_active.len();
+        let n_comp = space.comp_to_aug.len();
 
-        // Form dropped-eigenvector matrix V_drop (n_ao_raw × n_drop) and overlaps <phi_comp v_b | r_comp[:, n]>.
         let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
         for (jb, &b) in dropped_active.iter().enumerate() {
             v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
         }
-        let psi_drop = gemm(
-            &space.phi_comp,
-            MatrixOp::Identity,
-            &v_drop,
-            MatrixOp::Identity,
-        )?;
-        let drop_overlaps = gemm(&psi_drop, MatrixOp::Adjoint, &r_comp, MatrixOp::Identity)?;
 
         // Form kept-eigenvector matrix V_kept (n_ao_raw × n_ao_kept).
         let mut v_kept = ComplexMatrix::zeros(space.n_ao_raw, space.n_ao_kept)?;
@@ -3282,6 +3216,143 @@ pub fn pulay_forces_at_k(
         ));
     }
     Ok(forces)
+}
+
+/// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
+/// (ADR 0065 §3).
+///
+/// Full-rank complement ($\lambda_b \le 10^{-24}$ for all dropped modes):
+/// $$F_{I,\alpha}^{\mathrm{Pulay}} = +2 w_{\mathbf{k}} \sum_n f_n \sum_{\mu \in I}
+///   \operatorname{Im}\!\left[ d_{\mathrm{raw},\mu n}^*
+///   \sum_{\mathbf{G} \in \mathcal{G}_{\mathrm{comp}}} (k_\alpha + G_\alpha)\,
+///   \tilde{\phi}_{\mu}(\mathbf{k}+\mathbf{G})^*\, r_{\mathrm{comp}}(\mathbf{k}+\mathbf{G}, n) \right].$$
+///
+/// When non-null modes ($\lambda_b > 10^{-24}$) are truncated:
+/// - `TruncationForcePolicy::FailClosed` returns `Err(MixedBasisError::TruncatedBasisForcesRejected)`.
+/// - `TruncationForcePolicy::ExactDaleckiiKrein` verifies the spectral gap ratio $> 10^{-6}$
+///   and adds the exact Kato / Daleckii–Krein projector-derivative correction $\Delta F^{\mathrm{Pulay,trunc}}$.
+pub fn pulay_forces_at_k(
+    space: &MixedBasisSpace,
+    ham_aug: &Hamiltonian,
+    u_mixed: &ComplexMatrix,
+    eigenvalues: &[f64],
+    occupations: &[f64],
+    weight_k: f64,
+    policy: TruncationForcePolicy,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    if u_mixed.rows() != space.n_mixed()
+        || eigenvalues.len() != nb
+        || occupations.len() != nb
+        || ham_aug.dimension() != space.n_aug()
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_forces_at_k shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}",
+            u_mixed.rows(),
+            nb,
+            space.n_mixed(),
+            eigenvalues.len(),
+            occupations.len(),
+            ham_aug.dimension(),
+            space.n_aug()
+        )));
+    }
+    if !weight_k.is_finite()
+        || weight_k < 0.0
+        || eigenvalues.iter().any(|x| !x.is_finite())
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_forces_at_k received invalid weight, eigenvalue, or occupation".into(),
+        ));
+    }
+
+    if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    let dropped_active = validate_pulay_truncation(space, policy)?;
+
+    if space.n_ao_kept == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
+    let psi_aug = space.lift_block(u_mixed)?;
+    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
+    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
+
+    let n_comp = space.comp_to_aug.len();
+    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    for n in 0..nb {
+        if occupations[n] == 0.0 {
+            continue;
+        }
+        let eps = eigenvalues[n];
+        let psi_col = psi_aug.column(n);
+        let h_col = h_psi_aug.column(n);
+        let r_col = r_comp.column_mut(n);
+        for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
+            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+        }
+    }
+
+    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    let mut proj_axes_vec = Vec::with_capacity(3);
+    for axis in [0usize, 1, 2] {
+        for (n, &f_n) in occupations.iter().enumerate() {
+            if f_n == 0.0 {
+                q_r_comp.column_mut(n).fill(Complex64::default());
+                continue;
+            }
+            let r_col = r_comp.column(n);
+            let dst = q_r_comp.column_mut(n);
+            for ic in 0..n_comp {
+                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
+            }
+        }
+        proj_axes_vec.push(gemm(
+            &space.phi_comp,
+            MatrixOp::Adjoint,
+            &q_r_comp,
+            MatrixOp::Identity,
+        )?);
+    }
+    let proj_axes: [ComplexMatrix; 3] = proj_axes_vec.try_into().map_err(|_| {
+        MixedBasisError::Shape("pulay_forces_at_k internal axis count mismatch".into())
+    })?;
+
+    let drop_overlaps = if !dropped_active.is_empty() {
+        let n_drop = dropped_active.len();
+        let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
+        for (jb, &b) in dropped_active.iter().enumerate() {
+            v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
+        }
+        let psi_drop = gemm(
+            &space.phi_comp,
+            MatrixOp::Identity,
+            &v_drop,
+            MatrixOp::Identity,
+        )?;
+        Some(gemm(
+            &psi_drop,
+            MatrixOp::Adjoint,
+            &r_comp,
+            MatrixOp::Identity,
+        )?)
+    } else {
+        None
+    };
+
+    pulay_forces_from_contractions(
+        space,
+        u_mixed,
+        occupations,
+        weight_k,
+        &dropped_active,
+        &proj_axes,
+        drop_overlaps.as_ref(),
+    )
 }
 
 #[cfg(test)]

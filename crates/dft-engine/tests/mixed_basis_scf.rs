@@ -938,6 +938,32 @@ fn l3_7_fail_closed_guards() {
         "expected truncated modes to be active"
     );
     assert!(f_dk.pulay.is_some());
+
+    // 8. Non-default radial_even_rule fails closed in both SCF and forces (preserves Simpson3_8 default)
+    let mut opts_quad = opts_base.clone();
+    opts_quad.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
+    run_expect_err(
+        &opts_quad,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "non-default radial_even_rule in SCF",
+    );
+    let mut opts_quad_force = opts_trunc_dk.clone();
+    opts_quad_force.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
+    let state_quad = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_quad_force,
+        electronic: dft_engine::ElectronicState::Fixed(&run_dk.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let err_quad = dft_engine::forces(&state_quad)
+        .expect_err("mixed_basis forces must reject non-default radial_even_rule fail-closed");
+    assert!(
+        err_quad.to_string().contains("research pseudo conventions"),
+        "unexpected error for non-default radial_even_rule in forces: {err_quad}"
+    );
 }
 
 #[test]
@@ -1241,15 +1267,16 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     let (run_nc, _) =
         run_scalar_with_forces(&cell, &atoms, &sp_nc, &opts_nc, gamma_kpoints(), 1e-8);
 
-    // Clear stored mixed_basis and inject finite huge value (1e200) ONLY on rank 1's assigned band (band 1):
-    // passes `forces::validate`, then overflows to Inf inside `force_terms::nonlocal` ONLY on rank 1.
+    // Clear stored mixed_basis and inject finite f64::MAX ONLY on rank 1's band 1:
+    // passes `forces::validate`, then overflows i * q_alpha * psi to Inf inside rank-1's local
+    // nonlocal projection before the collective reduction, exercising single-rank error agreement.
     let mut res_nc = run_nc.outcome.result;
     let saved_mb = res_nc.mixed_basis.take();
     let saved_col1 = res_nc.k_points[0].solution.eigenvectors.column(1).to_vec();
     if rank == 1 {
         let col = res_nc.k_points[0].solution.eigenvectors.column_mut(1);
         for v in col.iter_mut() {
-            *v = dft_physics::data::Complex64::new(1e200, 0.0);
+            *v = dft_physics::data::Complex64::new(f64::MAX, 0.0);
         }
     }
     parallel::set_communicator(Some(Arc::new(comm.clone())));

@@ -2519,16 +2519,8 @@ impl Config {
                 "xc.pw92_prefactor=original requires unpolarized PBE".into(),
             ));
         }
-        if self.xc.negative_density()? == "abs"
-            && (self.xc.functional.engine() != dft_engine::Functional::Pbe
-                || self.collinear()
-                || self.relax.is_some()
-                || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
-        {
-            return Err(ConfigError::Invalid(
-                "xc.negative_density=abs requires unpolarized PBE without forces, stress or relaxation".into(),
-            ));
-        }
+        self.xc.negative_density()?;
+        self.check_negative_density(|name| std::env::var_os(name))?;
         if self.finite_temperature()?.is_some() {
             // Validation of scf.nbands against band_cap only; the default cap
             // (which needs the electron count) is resolved at preflight.
@@ -2594,6 +2586,53 @@ impl Config {
         }
         self.validate_hubbard()?;
         Ok(())
+    }
+    /// ADR 0046 amendment 2026-12-02: the `abs` negative-density rule is
+    /// implemented only by the unpolarized PBE energy evaluators. The check
+    /// uses the EFFECTIVE value of the `XC_NEGATIVE` switch (environment
+    /// `BAANDI_XC_NEGATIVE` > `[performance] xc_negative` or `[xc]
+    /// negative_density` > default `screen`), so every entry point is held
+    /// to the same scope: LDA, collinear spin, forces, stress, relaxation
+    /// and force-driven runs (`[md]`, `[ces]`) are rejected by name. `env`
+    /// is the environment lookup (tests pass their own).
+    pub fn check_negative_density(
+        &self,
+        env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<(), ConfigError> {
+        let effective =
+            crate::run_config::effective_xc_negative(self, env).map_err(ConfigError::Invalid)?;
+        if effective != "abs" {
+            return Ok(());
+        }
+        let mut unsupported = Vec::new();
+        if self.xc.functional.engine() != dft_engine::Functional::Pbe {
+            unsupported.push(format!("functional {}", self.xc.functional.engine().name()));
+        }
+        if self.collinear() {
+            unsupported.push("collinear spin".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) {
+            unsupported.push("forces".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.stress) {
+            unsupported.push("stress".to_string());
+        }
+        if self.relax.is_some() {
+            unsupported.push("relaxation".to_string());
+        }
+        if self.md.is_some() {
+            unsupported.push("[md]".to_string());
+        }
+        if self.ces.is_some() {
+            unsupported.push("[ces]".to_string());
+        }
+        if unsupported.is_empty() {
+            return Ok(());
+        }
+        Err(ConfigError::Invalid(format!(
+            "xc.negative_density=abs (effective XC_NEGATIVE, from [xc] negative_density, [performance] xc_negative or BAANDI_XC_NEGATIVE) requires unpolarized PBE without forces, stress or relaxation; unsupported here: {}",
+            unsupported.join(", ")
+        )))
     }
     /// See [`Basis::dual_density_grid`].
     pub fn dual_density_grid(&self) -> bool {

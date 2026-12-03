@@ -67,6 +67,40 @@ fn add_negative_density(
     Ok(())
 }
 
+/// The effective value of the `XC_NEGATIVE` switch for `config`, resolved
+/// with the run's rule (environment > input > default; an environment value
+/// outside the allowed set falls back to the default, as in
+/// [`RunConfig::resolve_with`]). The input layer is `[performance]
+/// xc_negative` or `[xc] negative_density`. `env` is the environment lookup
+/// (`std::env::var_os` in production; tests pass their own map so that they
+/// need not set process variables). Resolves this one switch only, without
+/// building (and leaking) a whole `RunConfig`.
+pub fn effective_xc_negative(
+    config: &crate::config::Config,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<&'static str, String> {
+    let switch = switches::switch(switches::Id::XC_NEGATIVE);
+    if let Some(raw) = env(switch.name) {
+        return match switches::resolve(switch, Some(&raw)).0 {
+            switches::Value::Choice(v) => Ok(v),
+            other => Err(format!("{}: unexpected value {other:?}", switch.name)),
+        };
+    }
+    let mut input = input_values(&config.performance, &config.profile)?;
+    add_negative_density(&mut input, config.xc.negative_density.as_deref())?;
+    let key = switches::input_key(switches::Id::XC_NEGATIVE);
+    match input.iter().find(|(_, k, _)| *k == key) {
+        None => Ok(switch.default),
+        Some((_, _, text)) => match text.as_str() {
+            "screen" => Ok("screen"),
+            "abs" => Ok("abs"),
+            other => Err(format!(
+                "[performance] xc_negative must be screen or abs, found \"{other}\""
+            )),
+        },
+    }
+}
+
 fn tables_of(doc: &toml::Table) -> Result<(SwitchTable, SwitchTable), String> {
     let table = |name: &str| -> Result<SwitchTable, String> {
         match doc.get(name) {

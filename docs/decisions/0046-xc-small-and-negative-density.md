@@ -245,6 +245,6 @@ Contract: `[xc] negative_density = "screen" | "abs"`, default `"screen"`.
   - no gradient correction at those points (σ and the vσ flux factor set to 0).
 
   Points with |n| ≤ 1e-10 stay screened. Densities above 1e-10 are unchanged.
-- `abs` requires unpolarized PBE without forces, stress or relaxation. The derivative evaluators do not implement it, so the configuration rejects those combinations by name.
+- `abs` requires unpolarized PBE without forces, stress or relaxation. The derivative evaluators do not implement it, so the configuration rejects those combinations by name. Since 2026-12-03 (review of PR #151) the check uses the effective `XC_NEGATIVE` value, whichever layer sets it (`[xc] negative_density`, `[performance] xc_negative` or `BAANDI_XC_NEGATIVE`), and also rejects `[md]` and `[ces]` runs.
 - Plumbing: the key is the input-file layer of the run switch `XC_NEGATIVE` (`BAANDI_XC_NEGATIVE` overrides it; setting both `[xc] negative_density` and `[performance] xc_negative` is an error). The effective value is recorded in `scf.switches`. When `abs` is in effect it is also recorded as `negative_density` in the results.
 - Limit: with `abs` the slab still differs from QE by about −2e-7 Ha/atom, with a 3e-5 Ha Hartree / one-electron trade. The gradient-correction treatment at negative points (off under `abs`) may account for this remainder; it was not studied.

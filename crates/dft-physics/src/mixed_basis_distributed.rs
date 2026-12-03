@@ -42,6 +42,133 @@ use std::sync::{Arc, Mutex};
 
 const DIST_AO_FFT_BATCH: usize = 8;
 
+/// Sorted unique PW row indices owned by `rank` in `DistributedComplexHamiltonian` for `grid_pw`.
+/// Callers can pass these directly to `NonlocalOperator::new_owned_rows_only_with_rule` so
+/// `nl_pw` setup work and memory scale as `1 / ranks`.
+pub fn owned_pw_rows_for_grid(
+    grid_pw: &FftGridSpec,
+    rank: usize,
+    ranks: usize,
+) -> Result<Vec<usize>, MixedBasisError> {
+    let fft = DistributedPairFft::new_direct(grid_pw.dims(), grid_pw.g_to_fft(), rank, ranks)
+        .map_err(|e| mpi_err(format!("owned_pw_rows_for_grid: {e}")))?;
+    let mut rows = fft.local_positions().to_vec();
+    rows.sort_unstable();
+    rows.dedup();
+    Ok(rows)
+}
+
+/// Contiguous augmentation-sphere row range owned by `rank` for distributed `nl_aug` setup/audit.
+pub fn owned_aug_rows_range(n_aug: usize, rank: usize, ranks: usize) -> std::ops::Range<usize> {
+    let counts = dft_mpi::block_counts(n_aug, ranks);
+    let disps = dft_mpi::block_displacements(&counts);
+    disps[rank]..disps[rank] + counts[rank]
+}
+
+/// Distributed nonlocal energy $\sum_{(b, w) \in \mathrm{active}} w \langle \psi_b | V_{\mathrm{nl,aug}} | \psi_b \rangle$
+/// evaluated strictly on this rank's owned augmentation rows `aug_range` (`1 / ranks` work & RAM).
+pub fn nonlocal_expectation_distributed<K: Collective>(
+    comm: &K,
+    nl_aug: &NonlocalOperator,
+    aug_range: std::ops::Range<usize>,
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    active: &[(usize, f64)],
+) -> Result<f64, MixedBasisError> {
+    let p = nl_aug.projector_count();
+    let m = active.len();
+    if p == 0 || m == 0 {
+        return Ok(0.0);
+    }
+    let local_n_aug = aug_range.len();
+    let mut proj_local = ComplexMatrix::zeros(p, m)?;
+    if local_n_aug > 0 {
+        let my_rows: Vec<usize> = aug_range.clone().collect();
+        let beta_data = nl_aug.projector_rows(&my_rows)?;
+        let beta = ComplexMatrix::new(local_n_aug, p, beta_data)?;
+
+        // Lift ONLY this rank's owned augmentation rows of the active bands!
+        let mut psi_owned = ComplexMatrix::zeros(local_n_aug, m)?;
+        let n_pw = space.n_pw();
+        let n_ao = space.n_ao_kept();
+        let start = aug_range.start;
+        let end = aug_range.end;
+
+        // PW rows falling in aug_range.
+        for (ipw, &iaug) in space.pw_to_aug().iter().enumerate() {
+            if iaug >= start && iaug < end {
+                let loc_r = iaug - start;
+                for (j, &(b, _)) in active.iter().enumerate() {
+                    psi_owned[(loc_r, j)] = u_mixed[(ipw, b)];
+                }
+            }
+        }
+        // Complement rows falling in aug_range: chi_owned * u_ao_active.
+        if n_ao > 0 {
+            let mut comp_hits: Vec<(usize, usize)> = Vec::new();
+            for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                if iaug >= start && iaug < end {
+                    comp_hits.push((ic, iaug - start));
+                }
+            }
+            if !comp_hits.is_empty() {
+                let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
+                for a in 0..n_ao {
+                    let src = space.chi().column(a);
+                    let dst = chi_sub.column_mut(a);
+                    for (r, &(ic, _)) in comp_hits.iter().enumerate() {
+                        dst[r] = src[ic];
+                    }
+                }
+                let mut u_ao = ComplexMatrix::zeros(n_ao, m)?;
+                for (j, &(b, _)) in active.iter().enumerate() {
+                    u_ao.column_mut(j)
+                        .copy_from_slice(&u_mixed.column(b)[n_pw..]);
+                }
+                let comp_vals = gemm(&chi_sub, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
+                for j in 0..m {
+                    let src = comp_vals.column(j);
+                    let dst = psi_owned.column_mut(j);
+                    for (r, &(_, loc_r)) in comp_hits.iter().enumerate() {
+                        dst[loc_r] = src[r];
+                    }
+                }
+            }
+        }
+        proj_local = gemm(&beta, MatrixOp::Adjoint, &psi_owned, MatrixOp::Identity)?;
+    }
+
+    let send_f: Vec<f64> = proj_local
+        .as_slice()
+        .iter()
+        .flat_map(|z| [z.re, z.im])
+        .collect();
+    let mut recv_f = vec![0.0_f64; 2 * p * m];
+    comm.tree_sum_f64(&send_f, &mut recv_f)
+        .map_err(|e| mpi_err(format!("nonlocal_expectation tree_sum: {e}")))?;
+    let proj_global: Vec<Complex64> = recv_f
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| Complex64::new(pair[0], pair[1]))
+        .collect();
+    let mut coupled = vec![Complex64::default(); p * m];
+    nl_aug.couple_projections(&proj_global, &mut coupled)?;
+
+    let mut total = 0.0_f64;
+    for (j, &(_, w)) in active.iter().enumerate() {
+        let p_col = &proj_global[j * p..(j + 1) * p];
+        let d_col = &coupled[j * p..(j + 1) * p];
+        let band_e: f64 = p_col
+            .iter()
+            .zip(d_col)
+            .map(|(x, y)| (x.conj() * y).re)
+            .sum();
+        total += w * band_e;
+    }
+    Ok(total)
+}
+
 fn mpi_err(msg: impl std::fmt::Display) -> MixedBasisError {
     MixedBasisError::Shape(format!("distributed mixed_basis: {msg}"))
 }
@@ -476,7 +603,6 @@ impl DistributedMixedBasisHamiltonian {
         let n_pw = space.n_pw();
         let n_aug = space.n_aug();
         let n_ao = space.n_ao_kept();
-        let n_comp = space.n_comp();
 
         if basis_aug.vectors().len() != n_aug {
             return Err(MixedBasisError::Shape(format!(
@@ -569,97 +695,118 @@ impl DistributedMixedBasisHamiltonian {
         let gemm_ws = GemmWorkspace::with_pool(gemm_rows, gemm_cols, threads.max(1), pool.clone())?;
 
         let ao_cache = if n_ao > 0 {
-            // 1) Precompute constant (T + V_nl_aug) * psi_chi in parallel across MPI ranks
-            //    (each rank processes only ao_row_start..ao_row_end).
-            let aug_kin: Vec<f64> = aug_mom.iter().map(|m| 0.5 * m.norm_squared).collect();
-            let mut h0_pw_mine = ComplexMatrix::zeros(n_pw, local_n_ao)?;
-            let mut h0_comp_mine = ComplexMatrix::zeros(n_comp, local_n_ao)?;
-            if local_n_ao > 0 {
-                let mut psi_col = vec![Complex64::default(); n_aug];
-                let mut nl_out = vec![Complex64::default(); n_aug];
-                let mut nl_scratch = vec![Complex64::default(); nl_aug.scratch_len()];
-                for (loc_a, a) in (ao_row_start..ao_row_end).enumerate() {
-                    psi_col.fill(Complex64::default());
-                    let chi_col = space.chi().column(a);
-                    for (&iaug, &val) in space.comp_to_aug().iter().zip(chi_col) {
-                        psi_col[iaug] = val;
-                    }
-                    nl_out.fill(Complex64::default());
-                    nl_aug.apply_into(&psi_col, &mut nl_out, &mut nl_scratch)?;
-                    let dst_pw = h0_pw_mine.column_mut(loc_a);
-                    for (ipw, &iaug) in space.pw_to_aug().iter().enumerate() {
-                        dst_pw[ipw] = nl_out[iaug];
-                    }
-                    let dst_comp = h0_comp_mine.column_mut(loc_a);
-                    for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
-                        dst_comp[ic] = nl_out[iaug] + aug_kin[iaug] * chi_col[ic];
-                    }
+            // 1) Precompute constant H0_PW,AO = (V_nl_aug Psi_chi)_PW and
+            //    H0_AO,AO = Psi_chi^† (T + V_nl_aug) Psi_chi using ONLY this rank's
+            //    owned rows of nl_aug (aug_range) and nl_pw (dist_pw.local_rows())!
+            //    Mathematically exact because basis_pw[ipw] == basis_aug[pw_to_aug[ipw]],
+            //    so B_pw_owned == B_aug[pw_to_aug[dist_pw.local_rows()]].
+            let aug_range = owned_aug_rows_range(n_aug, rank, ranks);
+            let local_n_aug = aug_range.len();
+            let aug_start = aug_range.start;
+            let aug_end = aug_range.end;
+            let p_nl = nl_aug.projector_count();
+            let max_ao_cols = ao_counts.iter().copied().max().unwrap_or(0);
+
+            // Identify complement rows falling inside aug_range once.
+            let mut comp_hits: Vec<(usize, usize)> = Vec::new();
+            for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                if iaug >= aug_start && iaug < aug_end {
+                    comp_hits.push((ic, iaug - aug_start));
                 }
             }
 
-            // Assemble full h0_ao_ao (n_ao × n_ao) via allgatherv of local columns.
-            let h0_ao_mine = if local_n_ao > 0 {
-                gemm(
-                    space.chi(),
-                    MatrixOp::Adjoint,
-                    &h0_comp_mine,
-                    MatrixOp::Identity,
-                )?
+            // 1a) Kinetic part of H0_AO,AO: sum_{ic in owned} chi[ic]^† T[ic] chi[ic].
+            let t_local = if !comp_hits.is_empty() {
+                let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
+                let mut t_chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
+                for a in 0..n_ao {
+                    let src = space.chi().column(a);
+                    let dst_c = chi_sub.column_mut(a);
+                    let dst_t = t_chi_sub.column_mut(a);
+                    for (r, &(ic, _)) in comp_hits.iter().enumerate() {
+                        let iaug = space.comp_to_aug()[ic];
+                        let tk = 0.5 * aug_mom[iaug].norm_squared;
+                        dst_c[r] = src[ic];
+                        dst_t[r] = src[ic] * tk;
+                    }
+                }
+                gemm(&chi_sub, MatrixOp::Adjoint, &t_chi_sub, MatrixOp::Identity)?
             } else {
-                ComplexMatrix::zeros(n_ao, 0)?
+                ComplexMatrix::zeros(n_ao, n_ao)?
             };
-            let send_ao_f: Vec<f64> = h0_ao_mine
+            let send_t: Vec<f64> = t_local
                 .as_slice()
                 .iter()
                 .flat_map(|z| [z.re, z.im])
                 .collect();
-            let recv_ao_counts: Vec<usize> = ao_counts.iter().map(|&c| 2 * n_ao * c).collect();
-            let mut all_ao_f = vec![0.0_f64; 2 * n_ao * n_ao];
-            comm.allgatherv_f64(&send_ao_f, &recv_ao_counts, &mut all_ao_f)
-                .map_err(|e| mpi_err(format!("h0_ao_ao gather: {e}")))?;
-            let h0_ao_data: Vec<Complex64> = all_ao_f
+            let mut recv_t = vec![0.0_f64; 2 * n_ao * n_ao];
+            comm.tree_sum_f64(&send_t, &mut recv_t)
+                .map_err(|e| mpi_err(format!("h0_ao_ao kinetic tree_sum: {e}")))?;
+            let h0_t_data: Vec<Complex64> = recv_t
                 .as_chunks::<2>()
                 .0
                 .iter()
-                .map(|p| Complex64::new(p[0], p[1]))
+                .map(|pair| Complex64::new(pair[0], pair[1]))
                 .collect();
-            let mut h0_ao_ao = ComplexMatrix::new(n_ao, n_ao, h0_ao_data)?;
-            symmetrize_hermitian(&mut h0_ao_ao)?;
+            let mut h0_ao_ao = ComplexMatrix::new(n_ao, n_ao, h0_t_data)?;
 
-            // Redistribute h0_pw_mine (n_pw × local_n_ao) -> h0_pw_ao_owned (local_n_pw × n_ao).
-            let max_pw_rows = pw_rows_by_rank.iter().map(Vec::len).max().unwrap_or(0);
-            let max_ao_cols = ao_counts.iter().copied().max().unwrap_or(0);
-            let h0_block = max_pw_rows * max_ao_cols * 2;
+            // 1b) Nonlocal part: P_chi = B_aug^† Psi_chi (1/P rows), W_chi = D P_chi,
+            //     h0_ao_ao += P_chi^† W_chi, h0_pw_ao_owned = B_pw_owned * W_chi!
             let mut h0_pw_ao_owned = ComplexMatrix::zeros(local_n_pw, n_ao)?;
-            if h0_block > 0 {
-                let mut send_h0 = vec![0.0_f64; ranks * h0_block];
-                for (q, q_rows) in pw_rows_by_rank.iter().enumerate() {
-                    let base = q * h0_block;
-                    for loc_a in 0..local_n_ao {
-                        let col = h0_pw_mine.column(loc_a);
-                        for (dst_r, &ipw) in q_rows.iter().enumerate() {
-                            let off = base + (loc_a * max_pw_rows + dst_r) * 2;
-                            send_h0[off] = col[ipw].re;
-                            send_h0[off + 1] = col[ipw].im;
+            if p_nl > 0 {
+                let p_chi_local = if local_n_aug > 0 && !comp_hits.is_empty() {
+                    let my_aug_rows: Vec<usize> = aug_range.collect();
+                    let beta_aug = ComplexMatrix::new(
+                        local_n_aug,
+                        p_nl,
+                        nl_aug.projector_rows(&my_aug_rows)?,
+                    )?;
+                    let mut psi_owned = ComplexMatrix::zeros(local_n_aug, n_ao)?;
+                    for a in 0..n_ao {
+                        let src = space.chi().column(a);
+                        let dst = psi_owned.column_mut(a);
+                        for &(ic, loc_r) in &comp_hits {
+                            dst[loc_r] = src[ic];
                         }
                     }
+                    gemm(&beta_aug, MatrixOp::Adjoint, &psi_owned, MatrixOp::Identity)?
+                } else {
+                    ComplexMatrix::zeros(p_nl, n_ao)?
+                };
+                let send_p: Vec<f64> = p_chi_local
+                    .as_slice()
+                    .iter()
+                    .flat_map(|z| [z.re, z.im])
+                    .collect();
+                let mut recv_p = vec![0.0_f64; 2 * p_nl * n_ao];
+                comm.tree_sum_f64(&send_p, &mut recv_p)
+                    .map_err(|e| mpi_err(format!("h0 P_chi tree_sum: {e}")))?;
+                let p_chi_vec: Vec<Complex64> = recv_p
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| Complex64::new(pair[0], pair[1]))
+                    .collect();
+                let mut w_chi_vec = vec![Complex64::default(); p_nl * n_ao];
+                nl_aug.couple_projections(&p_chi_vec, &mut w_chi_vec)?;
+
+                let p_chi = ComplexMatrix::new(p_nl, n_ao, p_chi_vec)?;
+                let w_chi = ComplexMatrix::new(p_nl, n_ao, w_chi_vec)?;
+                let h0_nl_ao = gemm(&p_chi, MatrixOp::Adjoint, &w_chi, MatrixOp::Identity)?;
+                for (dst, &v) in h0_ao_ao.as_mut_slice().iter_mut().zip(h0_nl_ao.as_slice()) {
+                    *dst += v;
                 }
-                let mut recv_h0 = vec![0.0_f64; ranks * h0_block];
-                comm.alltoall_f64(&send_h0, h0_block, &mut recv_h0)
-                    .map_err(|e| mpi_err(format!("h0_pw_ao alltoall: {e}")))?;
-                for src in 0..ranks {
-                    let base = src * h0_block;
-                    let c_src = ao_counts[src];
-                    let a_base = ao_disps[src];
-                    for loc_a in 0..c_src {
-                        let dst_col = h0_pw_ao_owned.column_mut(a_base + loc_a);
-                        for (dst_r, slot) in dst_col.iter_mut().enumerate() {
-                            let off = base + (loc_a * max_pw_rows + dst_r) * 2;
-                            *slot = Complex64::new(recv_h0[off], recv_h0[off + 1]);
-                        }
-                    }
+                if local_n_pw > 0 {
+                    let beta_pw = ComplexMatrix::new(
+                        local_n_pw,
+                        p_nl,
+                        nl_pw.projector_rows(dist_pw.local_rows())?,
+                    )?;
+                    h0_pw_ao_owned =
+                        gemm(&beta_pw, MatrixOp::Identity, &w_chi, MatrixOp::Identity)?;
                 }
             }
+            symmetrize_hermitian(&mut h0_ao_ao)?;
 
             // 2) Build distributed owned-x-plane AoRealSpaceCache when within per-rank 1 GB budget.
             let aug_g_to_fft = grid_aug.g_to_fft();

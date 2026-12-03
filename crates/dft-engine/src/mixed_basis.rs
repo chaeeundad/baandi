@@ -641,6 +641,7 @@ fn evaluate_ks_map<K: Collective>(
     let audit = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: core_ledger(core_density, &n_out, &xc_out, volume),
         solvation: None,
         embedding: None,

@@ -691,9 +691,10 @@ pub(super) fn evaluate<K: Collective>(
         raw.push((potential, v0));
     }
     // USPP-S2c: D^eff = D^0 + int V_eff Q from the dense input potential
-    // (unpolarized only: one channel).
+    // (USPP-S3: one coupling set per channel, plus D^PAW[rho_in]).
     if states[0].uspp.is_some() {
-        super::uspp::update_couplings(&mut states[0], comm, &raw[0].0)?;
+        let channel_potentials: Vec<&[f64]> = raw.iter().map(|(p, _)| p.as_slice()).collect();
+        super::uspp::update_couplings(&mut states[0], comm, &channel_potentials)?;
     }
     for (state, (potential, v0)) in states.iter_mut().zip(raw) {
         let potential = state.operator_potential(comm, potential)?;
@@ -706,12 +707,18 @@ pub(super) fn evaluate<K: Collective>(
         };
         potentials.push((potential, v0, full));
     }
+    // USPP-S3: the generalized operators (held by channel 0's state) serve
+    // every channel; they are taken out for the solves and put back below.
+    let mut uspp_box = states[0].uspp.take();
     let solved = (|| -> Result<Vec<Vec<Block>>, ScfError> {
         let mut blocks = Vec::with_capacity(ns);
         for (s, (state, (potential, v0, full))) in
             states.iter_mut().zip(potentials.iter_mut()).enumerate()
         {
             let v0 = *v0;
+            if let Some(u) = uspp_box.as_deref_mut() {
+                super::uspp::select_channel(u, s)?;
+            }
             let mut channel = Vec::with_capacity(nk);
             for k in 0..nk {
                 let mut op_potential = Vec::new();
@@ -740,7 +747,7 @@ pub(super) fn evaluate<K: Collective>(
                 op.set_owned_potential(&op_potential, epoch)
                     .map_err(numerical)?;
                 // USPP-S2c: the generalized operator's preconditioner diagonal.
-                let diagonal: Vec<_> = match state.uspp.as_deref_mut() {
+                let diagonal: Vec<_> = match uspp_box.as_deref_mut() {
                     Some(u) => super::uspp::prepare(u, k, &op_potential, epoch, v0)?,
                     None => op.diagonal_static().iter().map(|d| d + v0).collect(),
                 };
@@ -777,7 +784,7 @@ pub(super) fn evaluate<K: Collective>(
                 };
                 let op = &mut op;
                 let mut uspp_sx = None;
-                let mut solution = if let Some(u) = state.uspp.as_deref_mut() {
+                let mut solution = if let Some(u) = uspp_box.as_deref_mut() {
                     let (solution, sx) =
                         super::uspp::solve(&kc, u, k, &state.orbitals.0[k], &diagonal, options)?;
                     uspp_sx = Some(sx);
@@ -819,7 +826,7 @@ pub(super) fn evaluate<K: Collective>(
                         ));
                     }
                     options.first_step = false;
-                    solution = if let Some(u) = state.uspp.as_deref_mut() {
+                    solution = if let Some(u) = uspp_box.as_deref_mut() {
                         let (solution, sx) = super::uspp::solve(
                             &kc,
                             u,
@@ -879,6 +886,7 @@ pub(super) fn evaluate<K: Collective>(
         }
         Ok(blocks)
     })();
+    states[0].uspp = uspp_box;
     let mut blocks = match &pool {
         None => solved?,
         Some(pool) => share_blocks(comm, pool, solved, ns, bands)?,
@@ -961,6 +969,7 @@ pub(super) fn evaluate<K: Collective>(
     let first = pool.as_ref().map_or(0, |p| p.local().start);
     // Per (channel, k): band kinetic terms, nonlocal term, USPP becsum.
     type Terms = (Vec<f64>, f64, Vec<f64>);
+    let mut uspp_box = states[0].uspp.take();
     let terms = (|| -> Result<Vec<Terms>, ScfError> {
         let mut terms = Vec::with_capacity(ns * nk);
         for (s, channel) in blocks.iter().enumerate() {
@@ -995,7 +1004,7 @@ pub(super) fn evaluate<K: Collective>(
                 op.nonlocal_band_energies(&kc, &block.orbitals, &mut nl)
                     .map_err(numerical)?;
                 // USPP-S2c: this (channel, k)'s becsum contribution.
-                let becsum = match state.uspp.as_deref_mut() {
+                let becsum = match uspp_box.as_deref_mut() {
                     Some(u) => super::uspp::becsum(&kc, u, k, &block.orbitals, &f)?,
                     None => Vec::new(),
                 };
@@ -1043,6 +1052,7 @@ pub(super) fn evaluate<K: Collective>(
         }
         Ok(terms)
     })();
+    states[0].uspp = uspp_box;
     let terms = match &pool {
         None => terms?,
         Some(pool) => {
@@ -1065,15 +1075,23 @@ pub(super) fn evaluate<K: Collective>(
             *d = states[s].field_density(comm, std::mem::take(d))?;
         }
     }
-    // USPP-S2c: becsum in global k order, n_aug on the dense sphere.
+    // USPP-S2c: becsum in global k order, n_aug on the dense sphere (per
+    // channel; USPP-S3: the PAW one-centre ledger at this map's rho_out).
+    let mut paw_ledger = None;
     if states[0].uspp.is_some() {
-        super::uspp::augment(
-            &mut states[0],
-            comm,
-            terms.iter().map(|t| t.2.as_slice()),
-            &mut density[0],
-        )?;
-        super::uspp::finish_map(&mut states[0], comm)?;
+        let global_k = weights.len();
+        for (s, d) in density.iter_mut().enumerate() {
+            super::uspp::augment(
+                &mut states[0],
+                comm,
+                s,
+                terms[s * global_k..(s + 1) * global_k]
+                    .iter()
+                    .map(|t| t.2.as_slice()),
+                d,
+            )?;
+        }
+        paw_ledger = super::uspp::finish_map(&mut states[0], comm)?;
     }
     // The one-rank loop's accumulation in global (channel, k) order.
     let global_k = weights.len();
@@ -1311,6 +1329,7 @@ pub(super) fn evaluate<K: Collective>(
     let mut energy = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: output.nlcc,
         solvation: output.solvation.map(|s| s.ledger),
         embedding,
@@ -1337,6 +1356,9 @@ pub(super) fn evaluate<K: Collective>(
         && h.active
     {
         super::hubbard::Hubbard::patch_energy(&out.ledger, &mut energy);
+    }
+    if let Some(p) = &paw_ledger {
+        p.patch(&mut energy);
     }
     if !energy.total_hartree().is_finite() {
         return Err(ScfError::NonFinite);

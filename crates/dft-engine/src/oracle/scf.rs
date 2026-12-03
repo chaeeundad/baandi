@@ -3241,6 +3241,7 @@ mod tests {
         let energy = EnergyAudit {
             xc_floor: None,
             hubbard: None,
+            paw: None,
             kinetic: 0.0,
             local: 0.0,
             local_zero_mode: 0.0,

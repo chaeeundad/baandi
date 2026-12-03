@@ -52,19 +52,15 @@ pub fn augmented_scf_blocker(class: dft_upf::PseudopotentialClass) -> String {
         class.name()
     )
 }
-/// USPP-S2c: read a UPF for SCF. Norm-conserving files go through the NC
-/// reader exactly as before; an ultrasoft file is read by the augmented
-/// reader (S2 scope: [`Config::validate_uspp_scope`]); PAW and every other
-/// augmented class fail closed with the named blocker (stage S3).
+/// USPP-S2c/S3: read a UPF for SCF. Norm-conserving files go through the NC
+/// reader exactly as before; ultrasoft and PAW files are read by the
+/// augmented reader (scope: [`Config::validate_uspp_scope`]).
 pub fn scf_upf(text: &str) -> Result<dft_upf::Pseudopotential, String> {
     match dft_upf::parse_upf(text) {
         Ok(p) => Ok(p),
         Err(e) => match dft_upf::pseudopotential_class(text) {
-            Ok(dft_upf::PseudopotentialClass::Ultrasoft) => {
+            Ok(dft_upf::PseudopotentialClass::Ultrasoft | dft_upf::PseudopotentialClass::Paw) => {
                 dft_upf::parse_upf_any_class(text).map_err(|e| e.to_string())
-            }
-            Ok(c) if c != dft_upf::PseudopotentialClass::NormConserving => {
-                Err(augmented_scf_blocker(c))
             }
             _ => Err(e.to_string()),
         },
@@ -624,7 +620,10 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
                 .as_deref()
                 .and_then(|t| dft_upf::pseudopotential_class(t).ok())
                 .filter(|c| *c != dft_upf::PseudopotentialClass::NormConserving);
-            if class == Some(dft_upf::PseudopotentialClass::Ultrasoft) {
+            if matches!(
+                class,
+                Some(dft_upf::PseudopotentialClass::Ultrasoft | dft_upf::PseudopotentialClass::Paw)
+            ) {
                 return dft_upf::parse_upf_any_class(text.as_deref().unwrap_or_default())
                     .map_err(|any| {
                         fail(
@@ -652,7 +651,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
             })
         })?;
         drop(span);
-        if p.class() == dft_upf::PseudopotentialClass::Ultrasoft {
+        if p.class() != dft_upf::PseudopotentialClass::NormConserving {
             config.validate_uspp_scope()?;
         }
         let identity = config.species_identity.get(label);

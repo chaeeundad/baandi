@@ -16,3 +16,5 @@ COORDINATION: #31 comment 7336461888; no duplicate task found in 53 comments.
 PLAN: One rank/thread same-node BAANDI and QE; exact input/UPF/source/binary hashes, sampled phase RSS plus high-water mark, live-buffer census and one fix candidate. Separate synthetic fixture is never labeled an original case.
 
 RESULT: See tests/reference/pw-gamma-rss-142/diagnosis.md and report.json. Existing trim tested before HX-only. Full gate exit 0; PR #153 open; not merged. No further DFT run scheduled.
+
+REVIEW_FOLLOWUP_2026_12_03: Integrated main e34a2b56; restored all existing dashboard IDs. Full local gate exit 1: 1414 passed / 1 failed / 256 ignored; the sole CLI liveness test is blocked by sandbox denial of ps. Build/fmt/clippy/production gates pass. See review-2026-12-03/report.json; no new performance campaign.

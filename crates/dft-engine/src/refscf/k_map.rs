@@ -109,7 +109,7 @@ pub(super) fn evaluate<K: Collective>(
     let v0 = sum(comm, &[potential.iter().sum::<f64>()])?[0] / points as f64;
     // USPP-S2c: D^eff = D^0 + int V_eff Q from the dense input potential.
     if state.uspp.is_some() {
-        super::uspp::update_couplings(state, comm, &potential)?;
+        super::uspp::update_couplings(state, comm, &[&potential])?;
     }
     // USPP-S2a: the operators' field layout (smooth grid with a dual grid;
     // otherwise the field layer itself and `potential` is moved unchanged).
@@ -371,16 +371,19 @@ pub(super) fn evaluate<K: Collective>(
     } else {
         density
     };
-    // USPP-S2c: becsum in global k order, n_aug added on the dense sphere.
+    // USPP-S2c: becsum in global k order, n_aug added on the dense sphere
+    // (USPP-S3: the PAW one-centre ledger at this map's rho_out).
+    let mut paw_ledger = None;
     if state.uspp.is_some() {
         let clock = Instant::now();
         super::uspp::augment(
             state,
             comm,
+            0,
             terms.iter().map(|t| t.becsum.as_slice()),
             &mut density,
         )?;
-        super::uspp::finish_map(state, comm)?;
+        paw_ledger = super::uspp::finish_map(state, comm)?;
         timings.density += clock.elapsed();
     }
     // Warm start: any k whose solve began from a kept HX (identical without
@@ -471,9 +474,10 @@ pub(super) fn evaluate<K: Collective>(
             }
             // NaN is an unavailable audit slot (JSON null), never a stop input;
             // `complete_audit` fills every slot before delivery.
-            let energy = EnergyAudit {
+            let mut energy = EnergyAudit {
                 xc_floor: None,
                 hubbard: None,
+                paw: None,
                 nlcc: None,
                 solvation: None,
                 embedding: None,
@@ -490,6 +494,9 @@ pub(super) fn evaluate<K: Collective>(
                 harris_foulkes,
                 functional_difference_bound: f64::NAN,
             };
+            if let Some(p) = &paw_ledger {
+                p.patch(&mut energy);
+            }
             timings.energy = clock.elapsed();
             return Ok(Map {
                 solve: Solution {
@@ -560,9 +567,10 @@ pub(super) fn evaluate<K: Collective>(
                 + (xc - input_fields.xc - (integrals[4] - integrals[5])).abs()
                 + residual_bound
         };
-    let energy = EnergyAudit {
+    let mut energy = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc,
         solvation: out_solv.map(|s| s.ledger),
         embedding,
@@ -579,6 +587,9 @@ pub(super) fn evaluate<K: Collective>(
         harris_foulkes,
         functional_difference_bound,
     };
+    if let Some(p) = &paw_ledger {
+        p.patch(&mut energy);
+    }
     timings.energy = clock.elapsed();
     Ok(Map {
         solve: Solution {
@@ -707,6 +718,10 @@ pub(super) fn complete_audit<K: Collective>(
         e.solvation = fields.solvation.map(|s| s.ledger);
         e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
+        // USPP-S3: the PAW parts of the deferred band form and bound.
+        if let Some(p) = e.paw.clone() {
+            p.complete_band_form(e);
+        }
     } else if step.energy.hartree.is_nan() {
         let fields = cached_fields(state, comm, cell, functional, &step.density, cache)?;
         let dv = cell.volume_bohr3() / state.grid.dims().iter().product::<usize>() as f64;
@@ -768,6 +783,10 @@ pub(super) fn complete_audit<K: Collective>(
         e.solvation = fields.solvation.map(|s| s.ledger);
         e.embedding = embedding;
         e.functional_difference_bound = functional_difference_bound;
+        // USPP-S3: the PAW parts of the deferred band form and bound.
+        if let Some(p) = e.paw.clone() {
+            p.complete_band_form(e);
+        }
     }
     if !step.energy.total_hartree().is_finite() {
         return Err(ScfError::NonFinite);

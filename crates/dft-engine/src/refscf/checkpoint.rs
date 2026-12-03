@@ -442,6 +442,7 @@ impl Codec for crate::energy::EnergyAudit {
             solvation: Codec::get(input)?,
             embedding: Codec::get(input)?,
             hubbard: None,
+            paw: None,
             kinetic: Codec::get(input)?,
             local: Codec::get(input)?,
             local_zero_mode: Codec::get(input)?,

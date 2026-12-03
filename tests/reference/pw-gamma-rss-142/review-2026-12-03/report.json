@@ -1,0 +1,39 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "reviewed_head": "ad754d2064363ec6f5a96b4c4359dcdb23691b1c",
+  "integrated_main": "e34a2b56e8c9d38ca1d74b8e9fa532cf5d34a01f",
+  "changes": [
+    "Restore 141 pre-existing agent IDs; only the new task receives a new ID",
+    "Integrate main without rewriting published history"
+  ],
+  "source_sha256": "9c7a4f20fe81af519d3588a7d685ea257024c7020793c6d17c25e2b35131cdb7",
+  "full_gate": {
+    "command": "CARGO_BUILD_JOBS=3 CHECK_TEST_JOBS=2 CHECK_SCCACHE=0 bash scripts/check.sh full",
+    "exit_code": 1,
+    "passed": 1414,
+    "failed": 1,
+    "ignored": 256,
+    "binaries": 177,
+    "passing_gates": [
+      "build",
+      "fmt",
+      "clippy",
+      "production-check",
+      "production-clippy"
+    ],
+    "failure": "single_entry::bare_entry_rejects_ambiguous_input_and_watches_a_running_job",
+    "cause": "Sandbox denies ps, so unchanged main pid_alive implementation treats a live sleep child as dead. The attempted DOS job then fails for insufficient bands instead of rejecting the live lock.",
+    "limitation": "Not a green full gate; rerun outside this process-inspection restriction."
+  },
+  "independent_process_probe": {
+    "error": "[Errno 1] Operation not permitted: 'ps'",
+    "child_still_running": true
+  },
+  "no_new_measurement": true,
+  "scientific_limits": [
+    "HX-only RSS saving remains 158265344 B (~2.75%) for the recorded Case C",
+    "Do not add trim and HX-only savings; no combined run",
+    "Single wall observations are not speedup medians",
+    "Issue #142 remains open"
+  ]
+}

@@ -311,6 +311,66 @@ impl PawOneCenter {
         Ok(result)
     }
 
+    /// Diagnostic: statistics of the total (spin-summed, core included)
+    /// one-centre density on the radial x angular grid at `rho`, for the AE
+    /// and the PS kind: `(min n, max n, points with r_s in [rs_lo, rs_hi],
+    /// points)`. Not used by the energy.
+    pub fn density_statistics(
+        &self,
+        rho: &[Vec<f64>],
+        rs_lo: f64,
+        rs_hi: f64,
+    ) -> Result<[(f64, f64, usize, usize); 2], PawError> {
+        let nb = self.channels.len();
+        if rho.is_empty() || rho.len() > 2 || rho.iter().any(|m| m.len() != nb * nb) {
+            return Err(PawError::Argument("rho shape"));
+        }
+        let nf = self.funcs.len();
+        let coeff: Vec<Vec<f64>> = rho
+            .iter()
+            .map(|m| {
+                let mut c = vec![0.0; nf * self.nlm];
+                for cp in &self.couplings {
+                    c[cp.func * self.nlm + cp.lm] += m[cp.i * nb + cp.j] * cp.gaunt;
+                }
+                c
+            })
+            .collect();
+        let mut out = [(f64::MAX, f64::MIN, 0, 0); 2];
+        for (slot, kind) in [Kind::Ae, Kind::Ps].into_iter().enumerate() {
+            let dens = self.components(kind, &coeff);
+            let core = if kind == Kind::Ae {
+                &self.ae_core
+            } else {
+                &self.ps_core
+            };
+            for k in 0..self.ops.len() {
+                for q in 0..self.angular.len() {
+                    let y = &self.ylm[q * self.nlm..(q + 1) * self.nlm];
+                    let mut v = core[k];
+                    for d in &dens {
+                        for (lm, c) in d.iter().enumerate() {
+                            if !c.is_empty() {
+                                v += c[k] * y[lm];
+                            }
+                        }
+                    }
+                    let o = &mut out[slot];
+                    o.0 = o.0.min(v);
+                    o.1 = o.1.max(v);
+                    o.3 += 1;
+                    if v > 0.0 {
+                        let rs = (3.0 / (4.0 * PI * v)).cbrt();
+                        if (rs_lo..=rs_hi).contains(&rs) {
+                            o.2 += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Valence radial components `n^s_LM(r)` of one kind (`[s][lm]`; an
     /// empty vector marks an identically zero component).
     fn components(&self, kind: Kind, coeff: &[Vec<f64>]) -> Vec<Vec<Vec<f64>>> {

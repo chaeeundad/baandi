@@ -1,0 +1,26 @@
+[system]
+name = 'paw-mgo-gamma'
+lattice_unit = 'bohr'
+lattice_vectors = [[0.0, 3.979763218462, 3.979763218462], [3.979763218462, 0.0, 3.979763218462], [3.979763218462, 3.979763218462, 0.0]]
+[[system.atoms]]
+species = 'Mg'
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = 'O'
+fractional = [0.5, 0.5, 0.5]
+[pseudopotentials]
+Mg = '<pseudo-dir>/Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF'
+O = '<pseudo-dir>/O.pbe-n-kjpaw_psl.1.0.0.UPF'
+[basis]
+ecutwfc_ry = 60.0
+ecutrho_ry = 480.0
+fft_grid = [40, 40, 40]
+smooth_fft_grid = [27, 27, 27]
+kpoints = [[0.0, 0.0, 0.0]]
+[symmetry]
+mode = 'off'
+[xc]
+functional = 'pbe'
+[scf]
+nbands = 12
+max_iterations = 300

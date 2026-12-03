@@ -1,0 +1,1061 @@
+{
+ "schema": "dev08-uspp-s2d-1",
+ "baandi": {
+  "pr": 133,
+  "commit": "dfd9465c45d042a8bd02836f967a902d7795486c",
+  "binary_sha256": "00dd038e01a36cbfa71372f8c8f80cba4fee2ef3b703554f82367b615350f05b",
+  "build": "cargo build --release -p dft-cli --features mpi,mkl (rustc 1.99.1, Open MPI 5.0.8, MKL 2026.1)",
+  "command": "mpirun -np 8 --map-by pe-list=<8 cores>:ordered --bind-to core baandi run input.toml --output-dir output (OMP/MKL threads 1, no BAANDI_* environment)"
+ },
+ "qe_record": "tests/reference/uspp-paw/qe76-2026-12-01 (PR #132)",
+ "runs": [
+  {
+   "case": "uspp-si-gamma",
+   "input": "inputs/uspp-si-gamma.toml",
+   "input_sha256": "6d4e84d11393112b93aaac4a18b548b3c968149902c4715c5e46e29da753daa3",
+   "rc": 0,
+   "converged": true,
+   "iterations": 9,
+   "qe_iterations": 12,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -8.971383852528586,
+   "e_qe_ha": -8.9713852750878,
+   "de_cell_ha": 1.422559213537511e-06,
+   "de_per_atom_ha": 7.112796067687555e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.2642267723585236,
+   "ref_qe_ha": 0.2642265050237143,
+   "dref_ha": 2.6733480928964326e-07,
+   "eig_max_abs_diff_raw_ha": 2.7440632605069126e-07,
+   "eig_max_abs_diff_aligned_all_ha": 1.0527706506557877e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 4.019866939319883e-08,
+   "eig_max_abs_diff_aligned_occupied_ha": 4.019866939319883e-08,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": -2.5579538487363607e-13,
+   "augmentation_charge_e": 0.04343812985250833,
+   "s_defect": 2.664659613075403e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 1.63
+  },
+  {
+   "case": "uspp-si-k444",
+   "input": "inputs/uspp-si-k444.toml",
+   "input_sha256": "0fd90c4941aca26ea34d000b8de434d91e0f342342b0867789e4bcc615bac248",
+   "rc": 0,
+   "converged": true,
+   "iterations": 7,
+   "qe_iterations": 9,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -9.589666168456588,
+   "e_qe_ha": -9.589667568113509,
+   "de_cell_ha": 1.3996569201424336e-06,
+   "de_per_atom_ha": 6.998284600712168e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.22928753360839468,
+   "ref_qe_ha": 0.2292872747472584,
+   "dref_ha": 2.588611362763782e-07,
+   "eig_max_abs_diff_raw_ha": 6.612691075824628e-07,
+   "eig_max_abs_diff_aligned_all_ha": 9.20130243858841e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.2836193824528053e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.2836193824528053e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.5,
+     0.75,
+     0.25
+    ],
+    3
+   ],
+   "buffer_band_entries": 256,
+   "nk_matched": 64,
+   "charge_error_e": 8.526512829121202e-14,
+   "augmentation_charge_e": 0.018476812141401813,
+   "s_defect": 5.77317051764196e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 2.65
+  },
+  {
+   "case": "uspp-si-4x-gamma",
+   "input": "inputs/uspp-si-4x-gamma.toml",
+   "input_sha256": "dc8616d7969b8a16e81986abef52e8735ef642c2f602cc3dc87bc75078e4c068",
+   "rc": 0,
+   "converged": true,
+   "iterations": 9,
+   "qe_iterations": 12,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -8.971359900801433,
+   "e_qe_ha": -8.971361339657586,
+   "de_cell_ha": 1.4388561524469878e-06,
+   "de_per_atom_ha": 7.194280762234939e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.26423099839437886,
+   "ref_qe_ha": 0.2642307571055868,
+   "dref_ha": 2.412887920577589e-07,
+   "eig_max_abs_diff_raw_ha": 2.5487462396167615e-07,
+   "eig_max_abs_diff_aligned_all_ha": 6.757668541412798e-08,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 2.0192991834200313e-08,
+   "eig_max_abs_diff_aligned_occupied_ha": 2.0192991834200313e-08,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": -1.4210854715202004e-14,
+   "augmentation_charge_e": 0.043451451741325364,
+   "s_defect": 8.881893074240539e-16,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 0.68
+  },
+  {
+   "case": "uspp-si-4x-k444",
+   "input": "inputs/uspp-si-4x-k444.toml",
+   "input_sha256": "683957965ba15443e20dd8efc67620d89aee3de8c4c61f828ea358006b1947b4",
+   "rc": 0,
+   "converged": true,
+   "iterations": 7,
+   "qe_iterations": 9,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -9.589648833931404,
+   "e_qe_ha": -9.589650249897167,
+   "de_cell_ha": 1.4159657624190913e-06,
+   "de_per_atom_ha": 7.079828812095457e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.22929265808176605,
+   "ref_qe_ha": 0.2292923987774,
+   "dref_ha": 2.593043660348293e-07,
+   "eig_max_abs_diff_raw_ha": 6.613281584022523e-07,
+   "eig_max_abs_diff_aligned_all_ha": 9.206325244370817e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.30124236719098e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.30124236719098e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.25,
+     0.75,
+     0.5
+    ],
+    3
+   ],
+   "buffer_band_entries": 256,
+   "nk_matched": 64,
+   "charge_error_e": 7.105427357601002e-14,
+   "augmentation_charge_e": 0.01848909228947828,
+   "s_defect": 6.2172718400352296e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     30,
+     30,
+     30
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 2.0
+  },
+  {
+   "case": "uspp-si-skew-gamma",
+   "input": "inputs/uspp-si-skew-gamma.toml",
+   "input_sha256": "1a110f42b654d23a47fa052d2faeda83d1bfae6fdb1b3de74fec8344e86b7173",
+   "rc": 0,
+   "converged": true,
+   "iterations": 10,
+   "qe_iterations": 12,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -8.944829880808015,
+   "e_qe_ha": -8.944831318156485,
+   "de_cell_ha": 1.4373484695795469e-06,
+   "de_per_atom_ha": 7.186742347897734e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.3096083628006771,
+   "ref_qe_ha": 0.3096081331014367,
+   "dref_ha": 2.2969924040605605e-07,
+   "eig_max_abs_diff_raw_ha": 2.2969924040605605e-07,
+   "eig_max_abs_diff_aligned_all_ha": 1.2886158712310802e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 8.574977095054948e-08,
+   "eig_max_abs_diff_aligned_occupied_ha": 8.574977095054948e-08,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    1
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": 1.4210854715202004e-14,
+   "augmentation_charge_e": 0.04629407996329701,
+   "s_defect": 1.776358943369398e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 2.28
+  },
+  {
+   "case": "uspp-si-skew-k333",
+   "input": "inputs/uspp-si-skew-k333.toml",
+   "input_sha256": "c492a2d6adfb0ef67e832506575437fd2da021c06325e4a55f3354b7d5ced2f9",
+   "rc": 0,
+   "converged": true,
+   "iterations": 7,
+   "qe_iterations": 10,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -9.565104758258213,
+   "e_qe_ha": -9.565106174524368,
+   "de_cell_ha": 1.416266155018775e-06,
+   "de_per_atom_ha": 7.081330775093875e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.2723176376191176,
+   "ref_qe_ha": 0.2723176238017282,
+   "dref_ha": 1.3817389399317648e-08,
+   "eig_max_abs_diff_raw_ha": 1.0611202262866826e-05,
+   "eig_max_abs_diff_aligned_all_ha": 1.0625019652266143e-05,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.497256043314632e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.497256043314632e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.33333333,
+     0.66666667,
+     0.33333333
+    ],
+    2
+   ],
+   "buffer_band_entries": 108,
+   "nk_matched": 27,
+   "charge_error_e": -7.105427357601002e-14,
+   "augmentation_charge_e": 0.022370219181568618,
+   "s_defect": 6.218015724942216e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     45
+    ],
+    [
+     30,
+     30,
+     30
+    ]
+   ],
+   "wall_s": 2.78
+  },
+  {
+   "case": "uspp-si-slab-gamma",
+   "input": "inputs/uspp-si-slab-gamma.toml",
+   "input_sha256": "b82110aac106e5b8b30fb04423e271202449e0da151015a1060474cae6aa515c",
+   "rc": 1,
+   "status": "rejected by BAANDI (exit 1)",
+   "error": [
+    "error: InvalidInput(\"occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study\")"
+   ],
+   "coverage": [
+    "fd coverage: delivered map at 24 bands: top-band occupation fraction 1.050e-8 (limit 1e-8), edge electrons 2.100e-8 (limit 1e-10 N)"
+   ]
+  },
+  {
+   "case": "uspp-si-slab-k441",
+   "input": "inputs/uspp-si-slab-k441.toml",
+   "input_sha256": "213a0d08a730ca07f68fbef8591bc2bd61dc15c674a8f30ca542493b2aa4abff",
+   "rc": 0,
+   "converged": true,
+   "iterations": 18,
+   "qe_iterations": 20,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -38.23767990798428,
+   "e_qe_ha": -38.23767261380888,
+   "de_cell_ha": -7.294175397021263e-06,
+   "de_per_atom_ha": -9.117719246276579e-07,
+   "nat": 8,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.012716815074024659,
+   "ref_qe_ha": 0.01270737090644366,
+   "dref_ha": 9.444167580998503e-06,
+   "eig_max_abs_diff_raw_ha": 4.5691344220388785e-05,
+   "eig_max_abs_diff_aligned_all_ha": 3.624717663938681e-05,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 3.624717663938681e-05,
+   "eig_max_abs_diff_aligned_occupied_ha": 4.07123076294133e-06,
+   "worst_aligned_nonbuffer": [
+    [
+     0.75,
+     0.0,
+     0.0
+    ],
+    21
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 16,
+   "charge_error_e": -1.879385536085465e-12,
+   "augmentation_charge_e": 0.05209810988660968,
+   "s_defect": 6.661350846703704e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     240
+    ],
+    [
+     30,
+     30,
+     180
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     240
+    ],
+    [
+     30,
+     30,
+     180
+    ]
+   ],
+   "wall_s": 35.25,
+   "ts_baandi_ha": -0.008623247399432361,
+   "ts_qe_demet_ha": -0.008623489000539622,
+   "internal_energy_baandi_ha": -38.229056660584845,
+   "edge_max_fraction": 5.853184670966135e-11
+  },
+  {
+   "case": "uspp-mgo-gamma",
+   "input": "inputs/uspp-mgo-gamma.toml",
+   "input_sha256": "d30b80620e8339c2ea508a7b059f443a3200e4c5a8446fa2cd98220657895f3a",
+   "rc": 0,
+   "converged": true,
+   "iterations": 9,
+   "qe_iterations": 10,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -78.5353748931469,
+   "e_qe_ha": -78.53537524595558,
+   "de_cell_ha": 3.5280868360132445e-07,
+   "de_per_atom_ha": 1.7640434180066222e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.4007699001068805,
+   "ref_qe_ha": 0.4007700122137417,
+   "dref_ha": -1.1210686118312552e-07,
+   "eig_max_abs_diff_raw_ha": 0.1497040203501676,
+   "eig_max_abs_diff_aligned_all_ha": 0.1497041324570288,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 7.632094778387e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 7.632094778387e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": 6.821210263296962e-13,
+   "augmentation_charge_e": 5.587484468575172,
+   "s_defect": 3.55271367880051e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     36,
+     36,
+     36
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "grids_qe": [
+    [
+     36,
+     36,
+     36
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "wall_s": 1.12
+  },
+  {
+   "case": "uspp-mgo-k444",
+   "input": "inputs/uspp-mgo-k444.toml",
+   "input_sha256": "cb142b09d4369c28bbd1cea120084f58571d9f0f5c1f3bdb96195337fbdd56cb",
+   "rc": 0,
+   "converged": true,
+   "iterations": 9,
+   "qe_iterations": 10,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -78.9359386424015,
+   "e_qe_ha": -78.93593893351391,
+   "de_cell_ha": 2.911124141746768e-07,
+   "de_per_atom_ha": 1.455562070873384e-07,
+   "nat": 2,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.2881218499504777,
+   "ref_qe_ha": 0.2881220299373329,
+   "dref_ha": -1.799868551977113e-07,
+   "eig_max_abs_diff_raw_ha": 0.16705060005072192,
+   "eig_max_abs_diff_aligned_all_ha": 0.16705078003757712,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 4.3557988593789787e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 4.3557988593789787e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.5,
+     0.25,
+     0.75
+    ],
+    0
+   ],
+   "buffer_band_entries": 256,
+   "nk_matched": 64,
+   "charge_error_e": 5.684341886080802e-14,
+   "augmentation_charge_e": 5.392261746755966,
+   "s_defect": 7.327471962526033e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     36,
+     36,
+     36
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "grids_qe": [
+    [
+     36,
+     36,
+     36
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "wall_s": 1.89
+  },
+  {
+   "case": "uspp-gan-gamma",
+   "input": "inputs/uspp-gan-gamma.toml",
+   "input_sha256": "570705cc0be37c2d4b3c34e6f60cacea43717f907e99d123af4f7365354f8b41",
+   "rc": 0,
+   "converged": true,
+   "iterations": 14,
+   "qe_iterations": 16,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -434.9275947056433,
+   "e_qe_ha": -434.9276086858582,
+   "de_cell_ha": 1.3980214930597867e-05,
+   "de_per_atom_ha": 3.495053732649467e-06,
+   "nat": 4,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.46769607155929377,
+   "ref_qe_ha": 0.4676959159015998,
+   "dref_ha": 1.5565769395653462e-07,
+   "eig_max_abs_diff_raw_ha": 0.02002581839141282,
+   "eig_max_abs_diff_aligned_all_ha": 0.020025662733718863,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 2.3708146290601917e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 2.3708146290601917e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    1
+   ],
+   "buffer_band_entries": 4,
+   "nk_matched": 1,
+   "charge_error_e": 4.092726157978177e-12,
+   "augmentation_charge_e": 25.839859191270836,
+   "s_defect": 4.662936817182685e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     36,
+     36,
+     60
+    ],
+    [
+     25,
+     25,
+     40
+    ]
+   ],
+   "grids_qe": [
+    [
+     36,
+     36,
+     60
+    ],
+    [
+     25,
+     25,
+     40
+    ]
+   ],
+   "wall_s": 3.15
+  },
+  {
+   "case": "uspp-gan-k443",
+   "input": "inputs/uspp-gan-k443.toml",
+   "input_sha256": "7fae6331f3f0494d66e7cd049fdeca709d5920b6059a8becc80e05f2badf679a",
+   "rc": 0,
+   "converged": true,
+   "iterations": 12,
+   "qe_iterations": 14,
+   "energy_kind": "total energy",
+   "e_baandi_ha": -435.5449495738137,
+   "e_qe_ha": -435.5449635263764,
+   "de_cell_ha": 1.3952562710528582e-05,
+   "de_per_atom_ha": 3.4881406776321455e-06,
+   "nat": 4,
+   "ref_level": "HOMO",
+   "ref_baandi_ha": 0.400909927867993,
+   "ref_qe_ha": 0.4009095680881657,
+   "dref_ha": 3.5977982731916214e-07,
+   "eig_max_abs_diff_raw_ha": 6.174987353668726e-07,
+   "eig_max_abs_diff_aligned_all_ha": 8.484074821013543e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.2103685048669988e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.2103685048669988e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.25,
+     0.75,
+     0.66666667
+    ],
+    10
+   ],
+   "buffer_band_entries": 192,
+   "nk_matched": 48,
+   "charge_error_e": 4.092726157978177e-12,
+   "augmentation_charge_e": 25.521358684951803,
+   "s_defect": 1.6209257591199656e-14,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     36,
+     36,
+     60
+    ],
+    [
+     25,
+     25,
+     40
+    ]
+   ],
+   "grids_qe": [
+    [
+     36,
+     36,
+     60
+    ],
+    [
+     25,
+     25,
+     40
+    ]
+   ],
+   "wall_s": 8.21
+  },
+  {
+   "case": "uspp-al-gamma",
+   "input": "inputs/uspp-al-gamma.toml",
+   "input_sha256": "b10f4c1a247153a04c6b7a0732a4c46cf618cf444cae502d340bed4c124b8ffd",
+   "rc": 1,
+   "status": "rejected by BAANDI (exit 1)",
+   "error": [
+    "error: InvalidInput(\"occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study\")"
+   ],
+   "coverage": [
+    "fd coverage: delivered map at 6 bands: top-band occupation fraction 5.281e-6 (limit 1e-8), edge electrons 1.056e-5 (limit 1e-10 N)"
+   ]
+  },
+  {
+   "case": "uspp-al-k888",
+   "input": "inputs/uspp-al-k888.toml",
+   "input_sha256": "387b47f2231ea67548df69b9f1f6a6677380c0d96a26466aab0341d222d27060",
+   "rc": 0,
+   "converged": true,
+   "iterations": 6,
+   "qe_iterations": 8,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -3.3540944272915523,
+   "e_qe_ha": -3.354095100770642,
+   "de_cell_ha": 6.734790898299536e-07,
+   "de_per_atom_ha": 6.734790898299536e-07,
+   "nat": 1,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.2888412893716386,
+   "ref_qe_ha": 0.2888410566103163,
+   "dref_ha": 2.3276132232741276e-07,
+   "eig_max_abs_diff_raw_ha": 0.04761407657652883,
+   "eig_max_abs_diff_aligned_all_ha": 0.0476143093378511,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 0.0476143093378511,
+   "eig_max_abs_diff_aligned_occupied_ha": 9.431030606465995e-08,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    3
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 512,
+   "charge_error_e": 2.353672812205332e-13,
+   "augmentation_charge_e": 0.034005146756329444,
+   "s_defect": 6.217248937900877e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     32,
+     32,
+     32
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "grids_qe": [
+    [
+     32,
+     32,
+     32
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "wall_s": 3.55,
+   "ts_baandi_ha": -0.000867674688476936,
+   "ts_qe_demet_ha": -0.0008676743633062598,
+   "internal_energy_baandi_ha": -3.3532267526030752,
+   "edge_max_fraction": 1.657495060075865e-29
+  },
+  {
+   "case": "uspp-cu-gamma",
+   "input": "inputs/uspp-cu-gamma.toml",
+   "input_sha256": "eed5dad9b873e74795cd0fac72b2fc89653d6733f9358565b072782ebe9e64de",
+   "rc": 0,
+   "converged": true,
+   "iterations": 16,
+   "qe_iterations": 15,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -202.25991856822003,
+   "e_qe_ha": -202.259923821447,
+   "de_cell_ha": 5.253226959212043e-06,
+   "de_per_atom_ha": 5.253226959212043e-06,
+   "nat": 1,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.4703126454210448,
+   "ref_qe_ha": 0.4703122197943583,
+   "dref_ha": 4.256266865065861e-07,
+   "eig_max_abs_diff_raw_ha": 4.2867480071207e-07,
+   "eig_max_abs_diff_aligned_all_ha": 3.991845602957511e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 3.991845602957511e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 3.248599717009526e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    15
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 1,
+   "charge_error_e": -1.2789769243681803e-13,
+   "augmentation_charge_e": 9.909369812682392,
+   "s_defect": 3.3306690738754696e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     27,
+     27,
+     27
+    ],
+    [
+     20,
+     20,
+     20
+    ]
+   ],
+   "grids_qe": [
+    [
+     27,
+     27,
+     27
+    ],
+    [
+     20,
+     20,
+     20
+    ]
+   ],
+   "wall_s": 0.85,
+   "ts_baandi_ha": -0.0115292988447437,
+   "ts_qe_demet_ha": -0.01152930431573732,
+   "internal_energy_baandi_ha": -202.24838926937528,
+   "edge_max_fraction": 4.787967033122502e-99
+  },
+  {
+   "case": "uspp-cu-k888",
+   "input": "inputs/uspp-cu-k888.toml",
+   "input_sha256": "0814f3f4de1a353d92311f557b8af60bb61e046c9b2a7a530cd9718c10091d93",
+   "rc": 0,
+   "converged": true,
+   "iterations": 19,
+   "qe_iterations": 18,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -201.89054697066857,
+   "e_qe_ha": -201.8905522562682,
+   "de_cell_ha": 5.285599627313786e-06,
+   "de_per_atom_ha": 5.285599627313786e-06,
+   "nat": 1,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.593296973568203,
+   "ref_qe_ha": 0.5932968347383345,
+   "dref_ha": 1.3882986849012013e-07,
+   "eig_max_abs_diff_raw_ha": 8.984075517237677e-05,
+   "eig_max_abs_diff_aligned_all_ha": 8.99795850408669e-05,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 8.99795850408669e-05,
+   "eig_max_abs_diff_aligned_occupied_ha": 2.4059998771086555e-08,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.875
+    ],
+    14
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 512,
+   "charge_error_e": -1.0516032489249483e-12,
+   "augmentation_charge_e": 9.97935460267641,
+   "s_defect": 9.103828801926284e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     27,
+     27,
+     27
+    ],
+    [
+     20,
+     20,
+     20
+    ]
+   ],
+   "grids_qe": [
+    [
+     27,
+     27,
+     27
+    ],
+    [
+     20,
+     20,
+     20
+    ]
+   ],
+   "wall_s": 13.48,
+   "ts_baandi_ha": -0.0012197559680428708,
+   "ts_qe_demet_ha": -0.001219755717207837,
+   "internal_energy_baandi_ha": -201.88932721470053,
+   "edge_max_fraction": 3.9148418958357473e-81
+  }
+ ],
+ "supplementary": [
+  {
+   "run": "uspp-al-gamma-nb10",
+   "qe_record": "uspp-al-gamma",
+   "change": "nbands 10 instead of QE nbnd 6",
+   "input": "inputs/uspp-al-gamma-nb10.toml",
+   "input_sha256": "7baf7a9dd231e6c74cad8c5abc9206b2972a177c36b85279fbf82396ed98a635",
+   "case": "uspp-al-gamma",
+   "converged": true,
+   "iterations": 6,
+   "qe_iterations": 25,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -3.236853533273859,
+   "e_qe_ha": -3.236854155269914,
+   "de_cell_ha": 6.219960551057113e-07,
+   "de_per_atom_ha": 6.219960551057113e-07,
+   "nat": 1,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.7448789923076928,
+   "ref_qe_ha": 0.7448788257380095,
+   "dref_ha": 1.6656968337969147e-07,
+   "eig_max_abs_diff_raw_ha": 3.36390664545938e-07,
+   "eig_max_abs_diff_aligned_all_ha": 2.6577711564890194e-07,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 2.6577711564890194e-07,
+   "eig_max_abs_diff_aligned_occupied_ha": 2.6577711564890194e-07,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    0
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 1,
+   "charge_error_e": -2.1316282072803006e-14,
+   "augmentation_charge_e": 0.038471621968568855,
+   "s_defect": 1.5543122344752192e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     32,
+     32,
+     32
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "grids_qe": [
+    [
+     32,
+     32,
+     32
+    ],
+    [
+     24,
+     24,
+     24
+    ]
+   ],
+   "wall_s": 0.5,
+   "ts_baandi_ha": -0.013518665028212345,
+   "ts_qe_demet_ha": -0.01351805539863373,
+   "internal_energy_baandi_ha": -3.2233348682456464,
+   "edge_max_fraction": 3.5313159543043704e-31
+  },
+  {
+   "run": "uspp-si-slab-gamma-nb32",
+   "qe_record": "uspp-si-slab-gamma",
+   "change": "nbands 32 instead of QE nbnd 24",
+   "input": "inputs/uspp-si-slab-gamma-nb32.toml",
+   "input_sha256": "16e96339639a8d2751f3c49dc182607829ddc1c20cfbc271df4f0307464e1f33",
+   "case": "uspp-si-slab-gamma",
+   "converged": true,
+   "iterations": 22,
+   "qe_iterations": 22,
+   "energy_kind": "free energy F",
+   "e_baandi_ha": -37.57185659780565,
+   "e_qe_ha": -37.57185158732092,
+   "de_cell_ha": -5.01048472756338e-06,
+   "de_per_atom_ha": -6.263105909454225e-07,
+   "nat": 8,
+   "ref_level": "Fermi",
+   "ref_baandi_ha": 0.02445649027083785,
+   "ref_qe_ha": 0.02444470007616302,
+   "dref_ha": 1.1790194674829446e-05,
+   "eig_max_abs_diff_raw_ha": 1.360399912476995e-05,
+   "eig_max_abs_diff_aligned_all_ha": 1.8138044499405037e-06,
+   "eig_max_abs_diff_aligned_nonbuffer_ha": 1.8138044499405037e-06,
+   "eig_max_abs_diff_aligned_occupied_ha": 1.8138044499405037e-06,
+   "worst_aligned_nonbuffer": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    23
+   ],
+   "buffer_band_entries": 0,
+   "nk_matched": 1,
+   "charge_error_e": 8.455458555545192e-13,
+   "augmentation_charge_e": 0.07301666994224676,
+   "s_defect": 6.662789877868623e-15,
+   "upf_sha_match": true,
+   "grids_baandi": [
+    [
+     45,
+     45,
+     240
+    ],
+    [
+     30,
+     30,
+     180
+    ]
+   ],
+   "grids_qe": [
+    [
+     45,
+     45,
+     240
+    ],
+    [
+     30,
+     30,
+     180
+    ]
+   ],
+   "wall_s": 19.48,
+   "ts_baandi_ha": -0.011311184655710595,
+   "ts_qe_demet_ha": -0.01131138781216788,
+   "internal_energy_baandi_ha": -37.56054541314994,
+   "edge_max_fraction": 4.608926293537026e-20
+  }
+ ]
+}

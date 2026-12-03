@@ -15,8 +15,11 @@ use crate::{
     },
     refscf::{
         api::{Request, Run},
-        broyden::{ConditioningDiagnostics, Diagnostics as BroydenDiagnostics},
+        broyden::{Broyden, ConditioningDiagnostics, Diagnostics as BroydenDiagnostics},
+        density::DensityPlan,
         driver, electronic, kept_hx, memory,
+        metric::{Metric, Serial},
+        profile::{Preconditioning, Profile, next_ethr_ry},
         record::{SetupTimings, SolveRecord},
     },
     refstart::{DensityStartKind, OrbitalStartKind, StartInput, StartReport},
@@ -24,7 +27,7 @@ use crate::{
 use dft_basis::{FftGridSpec, PlaneWaveBasis};
 use dft_geometry::{Atom, Cell, kpoints::KPoint};
 use dft_mpi::Collective;
-use dft_numerics::linalg::ComplexMatrix;
+use dft_numerics::{SpherePattern, linalg::ComplexMatrix, pool::WorkerPool};
 use dft_physics::{
     data::{Array3, Complex64, Fft3d, FftPlan3d, Hartree},
     density,
@@ -41,6 +44,7 @@ use dft_physics::{
 use dft_solvers::{
     EigenSolution,
     mixing::{DensityMixer, LinearMixer, PulayMixer},
+    ref_davidson::{Options as RefDavidsonOptions, ReducedPlacement},
 };
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
@@ -348,29 +352,168 @@ fn build_solve_record(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn solve_single_k(
+    mb: &MixedBasisHamiltonian,
+    start_basis: &ComplexMatrix,
+    warm: Option<&ComplexMatrix>,
+    nbands: usize,
+    occupied: usize,
+    first_step: bool,
+    ethr_ha: f64,
+    max_iter: usize,
+    strict_residual_tol: Option<f64>,
+) -> Result<KSolvePack, ScfError> {
+    let n_m = mb.space().n_mixed();
+    if mb.uses_dense_solver() {
+        let solved = mb
+            .solve_eigenpairs(nbands, ethr_ha.min(1e-12), max_iter, warm)
+            .map_err(mb_err)?;
+        return Ok(KSolvePack {
+            evals: solved.eigenvalues,
+            residuals: solved.residuals,
+            u_mixed: solved.eigenvectors,
+            iters: solved.iterations,
+            h_columns: solved.h_columns,
+            restarts: solved.restarts,
+        });
+    }
+
+    let mut total_iters = 0usize;
+    let mut total_h_cols = 0usize;
+    let mut total_restarts = 0usize;
+
+    let (mut cur_u, mut cur_hx): (ComplexMatrix, Option<ComplexMatrix>) = if let Some(prev) = warm
+        && prev.rows() == n_m
+        && prev.cols() == nbands
+    {
+        (prev.clone(), None)
+    } else {
+        let (u0, hu0, rr_cols) = mb
+            .rayleigh_ritz_start(start_basis, nbands)
+            .map_err(mb_err)?;
+        total_h_cols += rr_cols;
+        (u0, Some(hu0))
+    };
+
+    let req_bands = if first_step {
+        nbands
+    } else {
+        occupied.clamp(1, nbands)
+    };
+    let dav_iter_budget = max_iter.clamp(20, 40);
+    let mut opts = RefDavidsonOptions::new(nbands, ethr_ha.max(5e-14), occupied.min(nbands));
+    opts.first_step = first_step;
+    opts.capacity = (4 * nbands).min(n_m);
+    opts.max_iterations = dav_iter_budget;
+    opts.placement = ReducedPlacement::Replicated;
+    opts.return_hx = true;
+
+    let mut last_evals = Vec::new();
+    let mut last_residuals = Vec::new();
+    const MAX_RETRIES: usize = 5;
+    for attempt in 0..=MAX_RETRIES {
+        let sol = mb
+            .solve_reference_davidson(&cur_u, cur_hx.as_ref(), opts)
+            .map_err(mb_err)?;
+        total_iters += sol.iterations;
+        total_h_cols += sol.h_columns;
+        total_restarts += sol.restarts;
+        cur_u = sol.eigenvectors;
+        cur_hx = Some(sol.hx);
+        last_evals = sol.eigenvalues;
+        last_residuals = sol.residuals;
+
+        let req_converged = sol.converged.iter().take(req_bands).all(|&c| c);
+        if req_converged || attempt == MAX_RETRIES {
+            break;
+        }
+    }
+
+    // Strict residual certification polish when explicitly requested (strict SCF or verification).
+    if let Some(res_tol) = strict_residual_tol {
+        let max_req_res = last_residuals
+            .iter()
+            .take(req_bands)
+            .copied()
+            .fold(0.0_f64, f64::max);
+        if max_req_res > res_tol {
+            // Try one tight ref_davidson pass reusing cur_hx first (zero wasted H-applies).
+            let mut polish_opts = RefDavidsonOptions::new(
+                nbands,
+                (res_tol * res_tol * 0.1).clamp(1e-15, 5e-14),
+                req_bands,
+            );
+            polish_opts.first_step = req_bands == nbands;
+            polish_opts.capacity = (4 * nbands).min(n_m);
+            polish_opts.max_iterations = dav_iter_budget;
+            polish_opts.placement = ReducedPlacement::Replicated;
+            polish_opts.return_hx = true;
+            if let Ok(sol) = mb.solve_reference_davidson(&cur_u, cur_hx.as_ref(), polish_opts) {
+                total_iters += sol.iterations;
+                total_h_cols += sol.h_columns;
+                total_restarts += sol.restarts;
+                cur_u = sol.eigenvectors;
+                last_evals = sol.eigenvalues;
+                last_residuals = sol.residuals;
+            }
+            let after_res = last_residuals
+                .iter()
+                .take(req_bands)
+                .copied()
+                .fold(0.0_f64, f64::max);
+            if after_res > res_tol {
+                // Exact residual-norm Davidson fallback when Ritz change already hit machine precision.
+                let solved = mb
+                    .solve_eigenpairs(nbands, res_tol, max_iter.max(80), Some(&cur_u))
+                    .map_err(mb_err)?;
+                total_iters += solved.iterations;
+                total_h_cols += solved.h_columns;
+                total_restarts += solved.restarts;
+                cur_u = solved.eigenvectors;
+                last_evals = solved.eigenvalues;
+                last_residuals = solved.residuals;
+            }
+        }
+    }
+
+    Ok(KSolvePack {
+        evals: last_evals,
+        residuals: last_residuals,
+        u_mixed: cur_u,
+        iters: total_iters,
+        h_columns: total_h_cols,
+        restarts: total_restarts,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 fn solve_all_k_points<K: Collective>(
     comm: &K,
     mb_hams: &[MixedBasisHamiltonian],
+    start_bases: &[ComplexMatrix],
     nbands: usize,
+    occupied: usize,
+    first_step: bool,
     eig_tol: f64,
     max_iter: usize,
+    strict_residual_tol: Option<f64>,
     warm: &[Option<ComplexMatrix>],
 ) -> Result<Vec<KSolvePack>, ScfError> {
     let nk = mb_hams.len();
     if comm.size() <= 1 || nk <= 1 {
         let mut out = Vec::with_capacity(nk);
         for (ik, mb) in mb_hams.iter().enumerate() {
-            let solved = mb
-                .solve_eigenpairs(nbands, eig_tol, max_iter, warm[ik].as_ref())
-                .map_err(mb_err)?;
-            out.push(KSolvePack {
-                evals: solved.eigenvalues,
-                residuals: solved.residuals,
-                u_mixed: solved.eigenvectors,
-                iters: solved.iterations,
-                h_columns: solved.h_columns,
-                restarts: solved.restarts,
-            });
+            out.push(solve_single_k(
+                mb,
+                &start_bases[ik],
+                warm[ik].as_ref(),
+                nbands,
+                occupied,
+                first_step,
+                eig_tol,
+                max_iter,
+                strict_residual_tol,
+            )?);
         }
         return Ok(out);
     }
@@ -398,17 +541,27 @@ fn solve_all_k_points<K: Collective>(
     let mut cursor = 1usize;
 
     for ik in my_start..my_end {
-        match mb_hams[ik].solve_eigenpairs(nbands, eig_tol, max_iter, warm[ik].as_ref()) {
+        match solve_single_k(
+            &mb_hams[ik],
+            &start_bases[ik],
+            warm[ik].as_ref(),
+            nbands,
+            occupied,
+            first_step,
+            eig_tol,
+            max_iter,
+            strict_residual_tol,
+        ) {
             Ok(solved) => {
-                local_buf[cursor] = solved.iterations as f64;
+                local_buf[cursor] = solved.iters as f64;
                 local_buf[cursor + 1] = solved.h_columns as f64;
                 local_buf[cursor + 2] = solved.restarts as f64;
                 cursor += 3;
-                local_buf[cursor..cursor + nbands].copy_from_slice(&solved.eigenvalues);
+                local_buf[cursor..cursor + nbands].copy_from_slice(&solved.evals);
                 cursor += nbands;
                 local_buf[cursor..cursor + nbands].copy_from_slice(&solved.residuals);
                 cursor += nbands;
-                for z in solved.eigenvectors.as_slice() {
+                for z in solved.u_mixed.as_slice() {
                     local_buf[cursor] = z.re;
                     local_buf[cursor + 1] = z.im;
                     cursor += 2;
@@ -416,7 +569,7 @@ fn solve_all_k_points<K: Collective>(
             }
             Err(e) => {
                 local_buf[0] = 1.0;
-                failure = Some(mb_err(e));
+                failure = Some(e);
                 break;
             }
         }
@@ -482,6 +635,122 @@ struct MapEval {
     timings: PhaseTimings,
 }
 
+type DensitySlot = std::sync::Mutex<Option<Result<Vec<f64>, ScfError>>>;
+
+/// Exact orbital-density accumulation $\rho(\mathbf{r}) = \frac{1}{\Omega} \sum_b w_b |\psi_b(\mathbf{r})|^2$
+/// using pruned augmentation-sphere inverse FFTs parallelized across `pool`.
+/// Mathematically identical to `density::from_orbitals` to machine precision (~1e-15).
+#[allow(clippy::too_many_arguments)]
+fn accumulate_orbital_density_parallel(
+    psi_aug: &ComplexMatrix,
+    weights: &[f64],
+    grid: &FftGridSpec,
+    volume: f64,
+    pool: &WorkerPool,
+    threads: usize,
+    fft_serial: &mut FftPlan3d,
+    n_out: &mut Array3<f64>,
+) -> Result<(), ScfError> {
+    let dims = grid.dims();
+    let n_grid = dims[0] * dims[1] * dims[2];
+    let g_to_fft = grid.g_to_fft();
+    let active: Vec<(usize, f64)> = weights
+        .iter()
+        .enumerate()
+        .filter_map(|(b, &w)| (w > 0.0).then_some((b, w)))
+        .collect();
+    if active.is_empty() {
+        return Ok(());
+    }
+    let pattern = SpherePattern::from_indices(dims, g_to_fft)
+        .map_err(|e| ScfError::Numerical(format!("density sphere pattern: {e}")))?;
+    let inv_vol = 1.0 / volume;
+    let w_count = threads.min(active.len()).max(1);
+
+    if w_count <= 1 {
+        let mut rec = Array3::zeros(dims);
+        let mut real = Array3::zeros(dims);
+        let out_slice = n_out
+            .as_slice_mut()
+            .ok_or(ScfError::InvalidInput("noncontiguous density"))?;
+        for &(b, w) in &active {
+            rec.fill(Complex64::default());
+            let col = psi_aug.column(b);
+            for (&idx, &c) in g_to_fft.iter().zip(col) {
+                rec[idx] = c;
+            }
+            fft_serial
+                .to_real_pruned(&rec, &pattern, &mut real)
+                .map_err(|e| ScfError::Numerical(format!("density fft: {e}")))?;
+            let pref = w * inv_vol;
+            for (dst, z) in out_slice
+                .iter_mut()
+                .zip(real.as_slice().expect("contiguous"))
+            {
+                *dst += pref * z.norm_sqr();
+            }
+        }
+        return Ok(());
+    }
+
+    let chunk = active.len().div_ceil(w_count);
+    let partials: Vec<DensitySlot> = (0..w_count).map(|_| std::sync::Mutex::new(None)).collect();
+    let run_chunk = |idx: usize| -> Result<Vec<f64>, ScfError> {
+        let s = idx * chunk;
+        let e = (s + chunk).min(active.len());
+        let mut local = vec![0.0_f64; n_grid];
+        if s >= e {
+            return Ok(local);
+        }
+        let mut fft = FftPlan3d::new(dims)
+            .map_err(|er| ScfError::Numerical(format!("density fft plan: {er}")))?;
+        let mut rec = Array3::zeros(dims);
+        let mut real = Array3::zeros(dims);
+        for &(b, w) in &active[s..e] {
+            rec.fill(Complex64::default());
+            let col = psi_aug.column(b);
+            for (&idx_g, &c) in g_to_fft.iter().zip(col) {
+                rec[idx_g] = c;
+            }
+            fft.to_real_pruned(&rec, &pattern, &mut real)
+                .map_err(|er| ScfError::Numerical(format!("density fft: {er}")))?;
+            let pref = w * inv_vol;
+            for (dst, z) in local.iter_mut().zip(real.as_slice().expect("contiguous")) {
+                *dst += pref * z.norm_sqr();
+            }
+        }
+        Ok(local)
+    };
+    pool.install(|| {
+        fn run_range<F>(first: usize, last: usize, partials: &[DensitySlot], f: &F)
+        where
+            F: Fn(usize) -> Result<Vec<f64>, ScfError> + Sync,
+        {
+            if last - first == 1 {
+                *partials[first].lock().expect("lock") = Some(f(first));
+            } else {
+                let mid = first + (last - first) / 2;
+                WorkerPool::join(
+                    || run_range(first, mid, partials, f),
+                    || run_range(mid, last, partials, f),
+                );
+            }
+        }
+        run_range(0, w_count, &partials, &run_chunk);
+    });
+
+    let out_slice = n_out
+        .as_slice_mut()
+        .ok_or(ScfError::InvalidInput("noncontiguous density"))?;
+    for slot in partials {
+        let local = slot.into_inner().expect("unlock").expect("filled")?;
+        for (dst, &val) in out_slice.iter_mut().zip(&local) {
+            *dst += val;
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn evaluate_ks_map<K: Collective>(
     comm: &K,
@@ -491,17 +760,25 @@ fn evaluate_ks_map<K: Collective>(
     bases_aug: &[PlaneWaveBasis],
     grids_aug: &[FftGridSpec],
     mb_hams: &mut [MixedBasisHamiltonian],
+    start_bases: &[ComplexMatrix],
     ionic_real: &Array3<f64>,
     ionic_g: &Array3<Complex64>,
+    g2_aug: &Array3<f64>,
     core_density: Option<&Array3<f64>>,
     ewald_total: f64,
     n_in: &Array3<f64>,
     nbands: usize,
+    occupied: usize,
+    first_step: bool,
     electrons: f64,
     fixed_occ: Option<&[f64]>,
     fd_theta: Option<f64>,
     eig_tol: f64,
+    strict_residual_tol: Option<f64>,
+    full_audit: bool,
     warm: &[Option<ComplexMatrix>],
+    pool: &WorkerPool,
+    threads: usize,
     fft: &mut FftPlan3d,
     xc_scratch: &mut Array3<f64>,
 ) -> Result<MapEval, ScfError> {
@@ -511,7 +788,11 @@ fn evaluate_ks_map<K: Collective>(
     let mut timings = PhaseTimings::default();
 
     let t0 = Instant::now();
-    let h_in = hartree::evaluate_compensated(n_in, cell, fft)?;
+    let h_in = if dft_numerics::switches::on(dft_numerics::switches::Id::XC_SCREEN_NEGATIVE) {
+        hartree::evaluate_signed_compensated_with_g2(n_in, g2_aug, volume, fft)?
+    } else {
+        hartree::evaluate_compensated(n_in, cell, fft)?
+    };
     let xc_in = options.evaluate_xc(n_in, core_density, xc_scratch, cell, fft, None)?;
     let mut v_eff = Array3::zeros(dims);
     for (((dst, &v_ion), &v_h), &v_xc) in v_eff
@@ -522,8 +803,23 @@ fn evaluate_ks_map<K: Collective>(
     {
         *dst = v_ion + v_h.re + v_xc;
     }
-    for mb in mb_hams.iter_mut() {
-        mb.set_local_potential(v_eff.clone()).map_err(mb_err)?;
+    let nk = points.len();
+    if comm.size() <= 1 || nk <= 1 {
+        if nk == 1 {
+            mb_hams[0].set_local_potential(v_eff).map_err(mb_err)?;
+        } else {
+            for mb in mb_hams.iter_mut() {
+                mb.set_local_potential(v_eff.clone()).map_err(mb_err)?;
+            }
+        }
+    } else {
+        let counts_k = dft_mpi::block_counts(nk, comm.size());
+        let disps_k = dft_mpi::block_displacements(&counts_k);
+        let my_start = disps_k[comm.rank()];
+        let my_end = my_start + counts_k[comm.rank()];
+        for mb in mb_hams.iter_mut().take(my_end).skip(my_start) {
+            mb.set_local_potential(v_eff.clone()).map_err(mb_err)?;
+        }
     }
     timings.potential = t0.elapsed();
 
@@ -531,14 +827,17 @@ fn evaluate_ks_map<K: Collective>(
     let packs = solve_all_k_points(
         comm,
         mb_hams,
+        start_bases,
         nbands,
+        occupied,
+        first_step,
         eig_tol,
-        options.davidson_max_iterations.max(100),
+        options.davidson_max_iterations.max(20),
+        strict_residual_tol,
         warm,
     )?;
     timings.diagonalization = t1.elapsed();
 
-    let nk = points.len();
     let k_weights: Vec<f64> = points.iter().map(|p| p.weight).collect();
     let (occupations_per_k, fd_eval) = if let Some(theta) = fd_theta {
         let mut flat_e = Vec::with_capacity(nk * nbands);
@@ -567,96 +866,153 @@ fn evaluate_ks_map<K: Collective>(
     let mut psi_cols_list: Vec<Vec<Vec<Complex64>>> = Vec::with_capacity(nk);
     for ik in 0..nk {
         let psi_aug = mb_hams[ik].lift_block(&packs[ik].u_mixed).map_err(mb_err)?;
-        let cols: Vec<Vec<Complex64>> = (0..nbands).map(|b| psi_aug.column(b).to_vec()).collect();
-        let w_occ: Vec<f64> = occupations_per_k[ik]
+        let weights: Vec<f64> = occupations_per_k[ik]
             .iter()
             .map(|&f| f * points[ik].weight)
             .collect();
-        let n_k = density::from_orbitals(&cols, &w_occ, &grids_aug[ik], volume, fft)?;
-        n_out += &n_k;
+        accumulate_orbital_density_parallel(
+            &psi_aug,
+            &weights,
+            &grids_aug[ik],
+            volume,
+            pool,
+            threads,
+            fft,
+            &mut n_out,
+        )?;
+        if full_audit {
+            let all_cols: Vec<Vec<Complex64>> =
+                (0..nbands).map(|b| psi_aug.column(b).to_vec()).collect();
+            psi_cols_list.push(all_cols);
+        }
         psi_aug_list.push(psi_aug);
-        psi_cols_list.push(cols);
     }
     timings.density = t2.elapsed();
 
     let t3 = Instant::now();
-    let h_out = hartree::evaluate_compensated(&n_out, cell, fft)?;
-    let xc_out = options.evaluate_xc(&n_out, core_density, xc_scratch, cell, fft, None)?;
-    let local = local_energy(&n_out, ionic_g, volume, fft)?;
-    let charge = n_out.sum() * dv;
-
-    let mut kinetic_sum = 0.0_f64;
-    let mut nonlocal_sum = 0.0_f64;
     let mut band_sum = 0.0_f64;
     let mut eig_bound = 0.0_f64;
     let mut max_eig_res = 0.0_f64;
-
     for ik in 0..nk {
         let w_k = points[ik].weight;
         let occ = &occupations_per_k[ik];
-        kinetic_sum += w_k * kinetic::energy(&bases_aug[ik], &psi_cols_list[ik], occ)?.0;
-
-        let nl = mb_hams[ik].ham_aug().nonlocal();
-        let band_slices: Vec<&[Complex64]> = psi_cols_list[ik].iter().map(Vec::as_slice).collect();
-        let mut nl_vals = vec![0.0_f64; nbands];
-        nl.expectation_values(&band_slices, &mut nl_vals)?;
-        for b in 0..nbands {
-            nonlocal_sum += w_k * occ[b] * nl_vals[b];
-            band_sum += w_k * occ[b] * packs[ik].evals[b];
-            eig_bound += w_k * occ[b] * packs[ik].residuals[b];
-            if occ[b] > 0.0 || fd_theta.is_some() {
-                max_eig_res = max_eig_res.max(packs[ik].residuals[b]);
+        for ((&occ_b, &eval_b), &res_b) in occ
+            .iter()
+            .zip(&packs[ik].evals)
+            .zip(&packs[ik].residuals)
+            .take(nbands)
+        {
+            band_sum += w_k * occ_b * eval_b;
+            eig_bound += w_k * occ_b * res_b;
+            if occ_b > 1e-10 {
+                max_eig_res = max_eig_res.max(res_b);
             }
         }
     }
 
-    let double_counting = dv
-        * n_out
-            .iter()
-            .zip(&h_in.potential)
-            .zip(&xc_in.potential)
-            .map(|((&n, h), &x)| n * (h.re + x))
-            .sum::<f64>();
     let harris_foulkes =
         band_sum - h_in.energy.0 + xc_in.energy.0 - xc_in.potential_integral.0 + ewald_total;
-    let band_form = band_sum - double_counting + h_out.energy.0 + xc_out.energy.0 + ewald_total;
 
-    let linear_h = dv
-        * n_out
-            .iter()
-            .zip(n_in)
-            .zip(&h_in.potential)
-            .map(|((&o, &i), h)| (o - i) * h.re)
-            .sum::<f64>();
-    let linear_x = dv
-        * n_out
-            .iter()
-            .zip(n_in)
-            .zip(&xc_in.potential)
-            .map(|((&o, &i), &x)| (o - i) * x)
-            .sum::<f64>();
-    let rh = h_out.energy.0 - h_in.energy.0 - linear_h;
-    let rx = xc_out.energy.0 - xc_in.energy.0 - linear_x;
+    let audit = if full_audit {
+        let h_out = hartree::evaluate_compensated(&n_out, cell, fft)?;
+        let xc_out = options.evaluate_xc(&n_out, core_density, xc_scratch, cell, fft, None)?;
+        let local = local_energy(&n_out, ionic_g, volume, fft)?;
+        let charge = n_out.sum() * dv;
 
-    let audit = EnergyAudit {
-        xc_floor: None,
-        hubbard: None,
-        paw: None,
-        nlcc: core_ledger(core_density, &n_out, &xc_out, volume),
-        solvation: None,
-        embedding: None,
-        kinetic: kinetic_sum,
-        local,
-        local_zero_mode: charge * ionic_g[[0, 0, 0]].re,
-        nonlocal: nonlocal_sum,
-        hartree: h_out.energy.0,
-        xc: xc_out.energy.0,
-        ewald: ewald_total,
-        band_sum,
-        double_counting,
-        band_form,
-        harris_foulkes,
-        functional_difference_bound: rh.abs() + rx.abs() + eig_bound,
+        let mut kinetic_sum = 0.0_f64;
+        let mut nonlocal_sum = 0.0_f64;
+        for ik in 0..nk {
+            let w_k = points[ik].weight;
+            let occ = &occupations_per_k[ik];
+            kinetic_sum += w_k * kinetic::energy(&bases_aug[ik], &psi_cols_list[ik], occ)?.0;
+
+            let nl = mb_hams[ik].ham_aug().nonlocal();
+            let band_slices: Vec<&[Complex64]> =
+                psi_cols_list[ik].iter().map(Vec::as_slice).collect();
+            let mut nl_vals = vec![0.0_f64; nbands];
+            nl.expectation_values(&band_slices, &mut nl_vals)?;
+            for (&occ_b, &nl_b) in occ.iter().zip(&nl_vals).take(nbands) {
+                nonlocal_sum += w_k * occ_b * nl_b;
+            }
+        }
+
+        let double_counting = dv
+            * n_out
+                .iter()
+                .zip(&h_in.potential)
+                .zip(&xc_in.potential)
+                .map(|((&n, h), &x)| n * (h.re + x))
+                .sum::<f64>();
+        let band_form = band_sum - double_counting + h_out.energy.0 + xc_out.energy.0 + ewald_total;
+
+        let linear_h = dv
+            * n_out
+                .iter()
+                .zip(n_in)
+                .zip(&h_in.potential)
+                .map(|((&o, &i), h)| (o - i) * h.re)
+                .sum::<f64>();
+        let linear_x = dv
+            * n_out
+                .iter()
+                .zip(n_in)
+                .zip(&xc_in.potential)
+                .map(|((&o, &i), &x)| (o - i) * x)
+                .sum::<f64>();
+        let rh = h_out.energy.0 - h_in.energy.0 - linear_h;
+        let rx = xc_out.energy.0 - xc_in.energy.0 - linear_x;
+
+        EnergyAudit {
+            xc_floor: None,
+            hubbard: None,
+            paw: None,
+            nlcc: core_ledger(core_density, &n_out, &xc_out, volume),
+            solvation: None,
+            embedding: None,
+            kinetic: kinetic_sum,
+            local,
+            local_zero_mode: charge * ionic_g[[0, 0, 0]].re,
+            nonlocal: nonlocal_sum,
+            hartree: h_out.energy.0,
+            xc: xc_out.energy.0,
+            ewald: ewald_total,
+            band_sum,
+            double_counting,
+            band_form,
+            harris_foulkes,
+            functional_difference_bound: rh.abs() + rx.abs() + eig_bound,
+        }
+    } else {
+        // Lightweight intermediate-step audit (standard mode): reuses h_in / xc_in without
+        // redundant n_out Hartree, PBE XC, or augmentation-sphere nonlocal expectation passes.
+        // The verification map and final delivered state always run with `full_audit = true`.
+        let double_counting = dv
+            * n_out
+                .iter()
+                .zip(&h_in.potential)
+                .zip(&xc_in.potential)
+                .map(|((&n, h), &x)| n * (h.re + x))
+                .sum::<f64>();
+        EnergyAudit {
+            xc_floor: None,
+            hubbard: None,
+            paw: None,
+            nlcc: None,
+            solvation: None,
+            embedding: None,
+            kinetic: 0.0,
+            local: harris_foulkes - ewald_total - h_in.energy.0 - xc_in.energy.0,
+            local_zero_mode: (n_out.sum() * dv) * ionic_g[[0, 0, 0]].re,
+            nonlocal: 0.0,
+            hartree: h_in.energy.0,
+            xc: xc_in.energy.0,
+            ewald: ewald_total,
+            band_sum,
+            double_counting,
+            band_form: harris_foulkes,
+            harris_foulkes,
+            functional_difference_bound: eig_bound,
+        }
     };
     if ![
         audit.total_hartree(),
@@ -728,7 +1084,7 @@ pub(crate) async fn run_request<K: Collective>(
 
     // Determine occupation policy & band count.
     let policy = request.policy.take();
-    let (fd_theta, nbands, fixed_occ) = match &policy {
+    let (fd_theta, mut nbands, fd_band_cap, fixed_occ) = match &policy {
         None => {
             let n_int = electrons.round();
             if (electrons - n_int).abs() > 1e-10 || !(n_int as usize).is_multiple_of(2) {
@@ -747,19 +1103,27 @@ pub(crate) async fn run_request<K: Collective>(
             for v in occ.iter_mut().take(occupied) {
                 *v = 2.0;
             }
-            (None, nb, Some(occ))
+            (None, nb, nb, Some(occ))
         }
         Some(electronic::Policy::FermiDirac { theta_ha, band_cap }) => {
-            let nb = options.bands.unwrap_or(*band_cap).min(*band_cap);
+            let nb = if let Some(explicit) = options.bands {
+                explicit.min(*band_cap)
+            } else {
+                electronic::BandGrowth::automatic_initial(electrons / 2.0).min(*band_cap)
+            };
             if 2.0 * (nb as f64) <= electrons {
                 return Err(ScfError::InvalidInput(
                     "mixed_basis Fermi-Dirac: 2 * bands must strictly exceed electron count",
                 ));
             }
-            (Some(*theta_ha), nb, None)
+            (Some(*theta_ha), nb, *band_cap, None)
         }
         Some(_) => unreachable!("validated above"),
     };
+
+    let threads = options.threads.max(1);
+    let pool = WorkerPool::new(threads)
+        .map_err(|e| ScfError::Numerical(format!("mixed_basis worker pool: {e}")))?;
 
     // Build augmentation density sphere, FFT grid, ionic local potential, NLCC core, and Ewald.
     let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
@@ -773,7 +1137,21 @@ pub(crate) async fn run_request<K: Collective>(
     let volume = cell.volume_bohr3();
     let dv = volume / n_grid as f64;
 
+    // Smooth 4 * ecut_pw density sphere for alias-free exact H_{PW,PW} evaluation.
+    // A 1 + 1e-10 margin absorbs floating-point cutoff tolerance on boundary G1 - G2 differences.
+    let density_basis_smooth =
+        PlaneWaveBasis::new(cell, Hartree(4.0 * options.cutoff_hartree * (1.0 + 1e-10)))?;
+    let smooth_dims = if options.grid_override.is_none() {
+        match FftGridSpec::new(&density_basis_smooth, &density_basis_smooth, None) {
+            Ok(g) if (0..3).all(|a| g.dims()[a] <= dims[a]) => g.dims(),
+            _ => dims,
+        }
+    } else {
+        dims
+    };
+
     let mut fft = FftPlan3d::new(dims)?;
+    let g2_aug = hartree::squared_frequencies(cell, dims)?;
     let ionic_g_vec = ionic_local(&density_basis_aug, volume, &species)?;
     let ionic_g = density_grid_aug.scatter(&ionic_g_vec)?;
     let mut ionic_real_c = Array3::zeros(dims);
@@ -789,11 +1167,14 @@ pub(crate) async fn run_request<K: Collective>(
     )?;
     let ewald_energy = ewald::energy(cell, &ions, EwaldOptions::default())?;
 
-    // Build per-k mixed-basis spaces and augmentation Hamiltonians.
+    // Build per-k mixed-basis spaces, exact block-decomposed Hamiltonians, and atomic start bases.
+    let mut bases_pw = Vec::with_capacity(points.len());
     let mut bases_aug = Vec::with_capacity(points.len());
     let mut grids_aug = Vec::with_capacity(points.len());
     let mut mb_hams = Vec::with_capacity(points.len());
+    let mut start_bases = Vec::with_capacity(points.len());
     let mut k_reports: Vec<MixedBasisKReport> = Vec::with_capacity(points.len());
+    let mut used_atomic_start = true;
 
     for point in &points {
         let basis_pw =
@@ -807,16 +1188,64 @@ pub(crate) async fn run_request<K: Collective>(
                 "mixed_basis: requested bands exceed mixed-basis dimension",
             ));
         }
+        let start_cols = fd_band_cap.min(space.n_mixed()).max(nbands);
+        let (start_basis, atomic_ok) = space
+            .build_atomic_start_basis(cell, &basis_pw, atoms, &mb_species, start_cols)
+            .map_err(mb_err)?;
+        used_atomic_start &= atomic_ok;
+
         k_reports.push(space.report());
         let nl_aug = NonlocalOperator::new(&basis_aug, volume, &species)?;
         let ham_aug =
-            Hamiltonian::new_with_grid(&basis_aug, grid_aug.clone(), Array3::zeros(dims), nl_aug)?;
-        let mb_ham = MixedBasisHamiltonian::new(ham_aug, space, mb_cfg.dense_solver_max_dim)
-            .map_err(mb_err)?;
+            Hamiltonian::new_with_grid(&basis_aug, grid_aug.clone(), Array3::zeros(dims), nl_aug)?
+                .with_band_pool(threads, pool.clone())?;
+
+        // Build exact block-decomposed operator (H_{PW,PW} on smooth 4*ecut_pw grid,
+        // H_{PW,AO}/H_{AO,AO} cached once per SCF step). Fall back to aug grid if
+        // smooth_dims fails alias-free validation on a skewed k-point.
+        let use_smooth = smooth_dims != dims
+            && FftGridSpec::new(&basis_pw, &density_basis_smooth, Some(smooth_dims)).is_ok()
+            && dft_basis::GridTransfer::new(&density_basis_smooth, smooth_dims, dims).is_ok()
+            && {
+                let mut min_m = [i32::MAX; 3];
+                let mut max_m = [i32::MIN; 3];
+                for g in basis_pw.momenta() {
+                    for a in 0..3 {
+                        min_m[a] = min_m[a].min(g.miller[a]);
+                        max_m[a] = max_m[a].max(g.miller[a]);
+                    }
+                }
+                basis_pw.momenta().is_empty()
+                    || (0..3).all(|a| {
+                        let span = (i64::from(max_m[a]) - i64::from(min_m[a])) as usize;
+                        2 * span < smooth_dims[a]
+                    })
+            };
+        let (pw_dims, pw_density_basis) = if use_smooth {
+            (smooth_dims, &density_basis_smooth)
+        } else {
+            (dims, &density_basis_aug)
+        };
+        let grid_pw = FftGridSpec::new(&basis_pw, pw_density_basis, Some(pw_dims))?;
+        let nl_pw = NonlocalOperator::new(&basis_pw, volume, &species)?;
+        let ham_pw = Hamiltonian::new_with_grid(&basis_pw, grid_pw, Array3::zeros(pw_dims), nl_pw)?
+            .with_band_pool(threads, pool.clone())?;
+        let mb_ham = MixedBasisHamiltonian::new_block_decomposed(
+            ham_aug,
+            ham_pw,
+            pw_density_basis,
+            space,
+            mb_cfg.dense_solver_max_dim,
+        )
+        .map_err(mb_err)?;
+
+        bases_pw.push(basis_pw);
         bases_aug.push(basis_aug);
         grids_aug.push(grid_aug);
         mb_hams.push(mb_ham);
+        start_bases.push(start_basis);
     }
+    let _ = &bases_pw;
 
     let mb_report = MixedBasisReport::from_k_reports(
         &k_reports,
@@ -836,17 +1265,84 @@ pub(crate) async fn run_request<K: Collective>(
     )?;
     let setup_time = total_start.elapsed();
 
-    // Build density mixer.
-    let (mut pulay_mixer, mut linear_mixer) = match options.mixing {
-        crate::model::Mixing::Linear { beta } => (None, Some(LinearMixer { beta })),
+    // Build reference Coulomb-metric Broyden mixer (with Thomas-Fermi/Kerker preconditioning
+    // when requested), keeping LinearMixer for explicit linear mixing and PulayMixer fallback
+    // only if DensityPlan rejects a non-standard overridden grid.
+    struct RefBroydenState {
+        plan: DensityPlan,
+        metric: Metric,
+        broyden: Broyden,
+        in_planes: Vec<f64>,
+        out_planes: Vec<f64>,
+        x_g: Vec<Complex64>,
+        y_g: Vec<Complex64>,
+        f_g: Vec<Complex64>,
+        next_g: Vec<Complex64>,
+        next_planes: Vec<f64>,
+        x_g_cached: bool,
+        last_diag: BroydenDiagnostics,
+        last_cond: ConditioningDiagnostics,
+    }
+    enum ActiveMixer {
+        Broyden(Box<RefBroydenState>),
+        Pulay(Box<PulayMixer>),
+        Linear(LinearMixer),
+    }
+
+    let mut mixer = match options.mixing {
+        crate::model::Mixing::Linear { beta } => ActiveMixer::Linear(LinearMixer { beta }),
         crate::model::Mixing::Pulay { beta, history }
         | crate::model::Mixing::KerkerPulay { beta, history, .. } => {
-            let b = beta.min(request.profile.beta.max(0.2));
-            let h = history.max(request.profile.history);
-            (
-                Some(PulayMixer::new(b, h).map_err(|e| ScfError::Numerical(e.to_string()))?),
-                None,
-            )
+            let preconditioning = match options.mixing {
+                crate::model::Mixing::KerkerPulay { .. } => Preconditioning::ThomasFermi,
+                _ => request.profile.preconditioning,
+            };
+            let mix_profile = Profile {
+                beta: request.profile.beta.min(beta).clamp(0.05, 1.0),
+                history: request.profile.history.max(history).clamp(1, 25),
+                threshold_ry: request.profile.threshold_ry,
+                preconditioning,
+            };
+            let try_broyden = (|| -> Result<RefBroydenState, ScfError> {
+                let plan = DensityPlan::new(
+                    &Serial,
+                    cell,
+                    dims,
+                    4.0 * mb_cfg.ecut_aug_ha,
+                    4.0 * mb_cfg.ecut_aug_ha,
+                )?;
+                let ng = plan.g2.len();
+                let nplanes = plan.plane_len();
+                let metric = Metric::new(volume, &plan.g2, &plan.smooth, 1, 25 * 26 / 2 + 25)?;
+                let mut broyden =
+                    Broyden::new(mix_profile, &plan.g2, &plan.smooth, volume, electrons)?;
+                broyden.condition_history();
+                Ok(RefBroydenState {
+                    plan,
+                    metric,
+                    broyden,
+                    in_planes: vec![0.0; nplanes],
+                    out_planes: vec![0.0; nplanes],
+                    x_g: vec![Complex64::default(); ng],
+                    y_g: vec![Complex64::default(); ng],
+                    f_g: vec![Complex64::default(); ng],
+                    next_g: vec![Complex64::default(); ng],
+                    next_planes: vec![0.0; nplanes],
+                    x_g_cached: false,
+                    last_diag: BroydenDiagnostics::default(),
+                    last_cond: ConditioningDiagnostics::default(),
+                })
+            })();
+            match try_broyden {
+                Ok(state) => ActiveMixer::Broyden(Box::new(state)),
+                Err(_) => {
+                    let b = beta.min(request.profile.beta.max(0.2));
+                    let h = history.max(request.profile.history);
+                    ActiveMixer::Pulay(Box::new(
+                        PulayMixer::new(b, h).map_err(|e| ScfError::Numerical(e.to_string()))?,
+                    ))
+                }
+            }
         }
     };
     let linear_beta = match options.mixing {
@@ -854,9 +1350,12 @@ pub(crate) async fn run_request<K: Collective>(
         | crate::model::Mixing::Pulay { beta, .. }
         | crate::model::Mixing::KerkerPulay { beta, .. } => beta.min(0.4),
     };
+    let xc_screens_negative =
+        dft_numerics::switches::on(dft_numerics::switches::Id::XC_SCREEN_NEGATIVE);
 
     // Convergence tolerances.
     let std_thresh = options.standard.map(|p| p.threshold_ha);
+    let standard_fp_mode = std_thresh.is_some() && options.verification == Verification::FixedPoint;
     let profile_thresh_ha = 0.5 * request.profile.threshold_ry;
     let raw_energy_tol = options
         .energy_tolerance
@@ -878,19 +1377,39 @@ pub(crate) async fn run_request<K: Collective>(
     let mut warm: Vec<Option<ComplexMatrix>> = vec![None; points.len()];
     let mut history: Vec<IterationRecord> = Vec::new();
     let mut electronic_history: Vec<electronic::Iteration> = Vec::new();
+    let mut verification_attempts: Vec<VerificationAttempt> = Vec::new();
+    let mut verification_calls: Vec<(usize, usize, SolveRecord)> = Vec::new();
     let mut prev_energy: Option<f64> = None;
     let mut prev_density_l2 = 1.0_f64;
     let mut mixing_resets = 0usize;
     let mut converged = false;
+    let mut verified_in_loop = false;
     let mut final_eval: Option<MapEval> = None;
 
     let mean_density = electrons / volume;
+    let mut ethr_ry = if used_atomic_start {
+        1e-2_f64
+    } else {
+        1e-4_f64
+    };
 
     for iter in 1..=options.max_iterations.max(1) {
-        let eig_tol = if iter == 1 {
-            options.initial_eigen_tolerance.min(1e-5)
+        let eig_tol = (0.5 * ethr_ry).max(5e-14);
+        let occupied = match &fixed_occ {
+            Some(occ) => occ.iter().filter(|&&f| f > 0.0).count().min(nbands),
+            None => ((electrons / 2.0).ceil() as usize + 1).min(nbands),
+        };
+        let ultra_tight_std = std_thresh.is_some_and(|t| t <= 1e-10);
+        let need_step_full_audit = !standard_fp_mode || iter == options.max_iterations;
+        let strict_res_tol = if !standard_fp_mode {
+            Some((prev_density_l2 * 1e-2).clamp((0.05 * final_eig_tol).min(1e-11), 1e-5))
+        } else if ultra_tight_std && prev_density_l2 < 1e-3 {
+            // Near tight fixed-point convergence (e.g. 5e-11 Ha stress/force runs), polish
+            // occupied residual norms so Broyden sees noise-free densities without slowing
+            // down early SCF iterations.
+            Some((prev_density_l2 * 1e-2).clamp((0.05 * final_eig_tol).min(1e-11), 1e-6))
         } else {
-            (prev_density_l2 * 1e-2).clamp((0.05 * final_eig_tol).min(1e-11), 1e-5)
+            None
         };
 
         let mut eval = evaluate_ks_map(
@@ -901,20 +1420,75 @@ pub(crate) async fn run_request<K: Collective>(
             &bases_aug,
             &grids_aug,
             &mut mb_hams,
+            &start_bases,
             &ionic_real,
             &ionic_g,
+            &g2_aug,
             core_density.as_ref(),
             ewald_energy.energy.0,
             &n_in,
             nbands,
+            occupied,
+            iter == 1,
             electrons,
             fixed_occ.as_deref(),
             fd_theta,
             eig_tol,
+            strict_res_tol,
+            need_step_full_audit,
             &warm,
+            &pool,
+            threads,
             &mut fft,
             &mut xc_scratch,
         )?;
+
+        // Automatic Fermi-Dirac band growth if highest retained band carries non-negligible occupation.
+        if fd_theta.is_some() && nbands < fd_band_cap {
+            let max_edge_frac = eval
+                .occupations_per_k
+                .iter()
+                .map(|occ| occ.last().copied().unwrap_or(0.0) / 2.0)
+                .fold(0.0_f64, f64::max);
+            if max_edge_frac > 1e-6 {
+                let next_nb = electronic::BandGrowth::next(nbands, fd_band_cap);
+                if next_nb > nbands && mb_hams.iter().all(|h| next_nb <= h.space().n_mixed()) {
+                    nbands = next_nb;
+                    warm.fill(None);
+                    let new_occ = ((electrons / 2.0).ceil() as usize + 1).min(nbands);
+                    eval = evaluate_ks_map(
+                        comm,
+                        cell,
+                        options,
+                        &points,
+                        &bases_aug,
+                        &grids_aug,
+                        &mut mb_hams,
+                        &start_bases,
+                        &ionic_real,
+                        &ionic_g,
+                        &g2_aug,
+                        core_density.as_ref(),
+                        ewald_energy.energy.0,
+                        &n_in,
+                        nbands,
+                        new_occ,
+                        true,
+                        electrons,
+                        fixed_occ.as_deref(),
+                        fd_theta,
+                        eig_tol,
+                        strict_res_tol,
+                        need_step_full_audit,
+                        &warm,
+                        &pool,
+                        threads,
+                        &mut fft,
+                        &mut xc_scratch,
+                    )?;
+                }
+            }
+        }
 
         for (slot, pack) in warm.iter_mut().zip(&eval.packs) {
             *slot = Some(pack.u_mixed.clone());
@@ -928,14 +1502,31 @@ pub(crate) async fn run_request<K: Collective>(
                 .map(|(&o, &i)| (o - i) * (o - i))
                 .sum::<f64>())
         .sqrt();
-        let coulomb_err = hartree_difference_energy(
-            &eval.n_out,
-            &n_in,
-            &density_basis_aug,
-            &density_grid_aug,
-            volume,
-            &mut fft,
-        )?;
+
+        // Compute Coulomb error dr2 = E_H[n_out - n_in] reusing DensityPlan FFT (and cached x_g from previous Broyden step).
+        let coulomb_err = match &mut mixer {
+            ActiveMixer::Broyden(st) => {
+                if !st.x_g_cached {
+                    st.plan.planes_from_full(&n_in, &mut st.in_planes)?;
+                    st.plan.forward(&Serial, &st.in_planes, &mut st.x_g)?;
+                }
+                st.plan.planes_from_full(&eval.n_out, &mut st.out_planes)?;
+                st.plan.forward(&Serial, &st.out_planes, &mut st.y_g)?;
+                for ((f, &y), &x) in st.f_g.iter_mut().zip(&st.y_g).zip(&st.x_g) {
+                    *f = y - x;
+                }
+                0.5 * st.metric.norm(&Serial, &st.f_g)?
+            }
+            _ => hartree_difference_energy(
+                &eval.n_out,
+                &n_in,
+                &density_basis_aug,
+                &density_grid_aug,
+                volume,
+                &mut fft,
+            )?,
+        };
+        let dr2_ry = 2.0 * coulomb_err;
 
         let var_energy = match &eval.fd_eval {
             Some(fd) => eval.audit.total_hartree() - fd.entropy_term_ha,
@@ -953,20 +1544,171 @@ pub(crate) async fn run_request<K: Collective>(
         let charge_in = n_in.sum() * dv;
         let min_density = eval.n_out.iter().copied().fold(f64::INFINITY, f64::min);
 
-        let criteria_met = (iter >= 2 || density_l2 <= 1e-12)
-            && density_l2 <= density_tol
-            && coulomb_err <= coulomb_tol
-            && energy_change.is_none_or(|de| de <= energy_tol)
-            && d_band <= audit_tol
-            && d_hf <= audit_tol
-            && eval.audit.functional_difference_bound <= audit_tol.max(1e-9)
-            && eval.max_eig_res <= final_eig_tol;
+        let criteria_met = if standard_fp_mode && !ultra_tight_std {
+            iter >= 2 && coulomb_err <= coulomb_tol
+        } else if standard_fp_mode {
+            // Ultra-tight fixed-point mode (<= 1e-10 Ha, e.g. stress/force runs): also wait for
+            // density L2 convergence so forces reach sub-1e-10 Ha/Bohr parity, then let
+            // verification enforce `ver_coulomb < threshold_ha` and full-audit HF/band-form
+            // consistency without stalling on large-system |local| ~ 1e3 Ha IEEE-754 floor.
+            iter >= 2 && coulomb_err <= coulomb_tol && density_l2 <= density_tol
+        } else {
+            (iter >= 2 || density_l2 <= 1e-12)
+                && density_l2 <= density_tol
+                && coulomb_err <= coulomb_tol
+                && energy_change.is_none_or(|de| de <= energy_tol)
+                && d_band <= audit_tol
+                && d_hf <= audit_tol
+                && eval.audit.functional_difference_bound <= audit_tol.max(1e-9)
+                && eval.max_eig_res <= final_eig_tol
+        };
+
+        let mut stop_now = false;
+        let mut verified_eval: Option<MapEval> = None;
+
+        if criteria_met && standard_fp_mode {
+            let threshold_ha = std_thresh.expect("standard threshold");
+            let verify_ethr_ha =
+                (0.5 * next_ethr_ry(ethr_ry, dr2_ry, electrons)).clamp(5e-14, 1e-12);
+            // For tight thresholds (e.g. FD force tests at 1e-10..1e-14 Ha), polish
+            // occupied residual norms so analytic Pulay forces stay exact.
+            let verify_res_tol = if threshold_ha <= 1e-10 {
+                Some((0.05 * final_eig_tol).clamp(1e-12, 1e-11))
+            } else if threshold_ha <= 1e-9 {
+                Some(1e-9)
+            } else {
+                Some(1e-6)
+            };
+            let ver_occupied = match &fixed_occ {
+                Some(occ) => occ.iter().filter(|&&f| f > 0.0).count().min(nbands),
+                None => eval
+                    .occupations_per_k
+                    .iter()
+                    .map(|occ| {
+                        occ.iter()
+                            .rposition(|&f| f > 1e-10)
+                            .map_or(1, |idx| idx + 1)
+                    })
+                    .max()
+                    .unwrap_or(1)
+                    .min(nbands),
+            };
+            let t_ver = Instant::now();
+            let ver_eval = evaluate_ks_map(
+                comm,
+                cell,
+                options,
+                &points,
+                &bases_aug,
+                &grids_aug,
+                &mut mb_hams,
+                &start_bases,
+                &ionic_real,
+                &ionic_g,
+                &g2_aug,
+                core_density.as_ref(),
+                ewald_energy.energy.0,
+                &eval.n_out,
+                nbands,
+                ver_occupied,
+                false,
+                electrons,
+                fixed_occ.as_deref(),
+                fd_theta,
+                verify_ethr_ha,
+                verify_res_tol,
+                true,
+                &warm,
+                &pool,
+                threads,
+                &mut fft,
+                &mut xc_scratch,
+            )?;
+            let ver_wall = t_ver.elapsed();
+            let ver_coulomb = hartree_difference_energy(
+                &ver_eval.n_out,
+                &eval.n_out,
+                &density_basis_aug,
+                &density_grid_aug,
+                volume,
+                &mut fft,
+            )?;
+            let ver_density_res = (dv
+                * ver_eval
+                    .n_out
+                    .iter()
+                    .zip(&eval.n_out)
+                    .map(|(&a, &b)| (a - b) * (a - b))
+                    .sum::<f64>())
+            .sqrt();
+            let mut max_eig_delta = 0.0_f64;
+            for ik in 0..points.len() {
+                for b in 0..nbands {
+                    if eval.occupations_per_k[ik][b] > 1e-10 {
+                        max_eig_delta = max_eig_delta
+                            .max((ver_eval.packs[ik].evals[b] - eval.packs[ik].evals[b]).abs());
+                    }
+                }
+            }
+            let ver_dav: usize = ver_eval.packs.iter().map(|p| p.iters).sum();
+            let ver_h_cols: usize = ver_eval.packs.iter().map(|p| p.h_columns).sum();
+            let ver_d_hf = (ver_eval.audit.total_hartree() - ver_eval.audit.harris_foulkes).abs();
+            let ver_d_band = (ver_eval.audit.total_hartree() - ver_eval.audit.band_form).abs();
+            let hf_gate = (10.0 * threshold_ha).max(1e-9);
+            let passed = ver_coulomb.is_finite()
+                && ver_coulomb < threshold_ha
+                && ver_d_hf.is_finite()
+                && ver_d_hf <= hf_gate
+                && ver_d_band.is_finite()
+                && ver_d_band <= hf_gate;
+
+            if policy.is_some() {
+                verification_calls.extend(ver_eval.packs.iter().enumerate().map(|(ik, pack)| {
+                    (
+                        0usize,
+                        ik,
+                        build_solve_record(verify_ethr_ha, false, nbands, pack),
+                    )
+                }));
+            }
+            verification_attempts.push(VerificationAttempt {
+                iteration: iter,
+                passed,
+                coulomb_error_ha: ver_coulomb,
+                threshold_ha,
+                eigen_tolerance_ha: verify_ethr_ha,
+                residual_bound_ha: None,
+                density_residual: ver_density_res,
+                occupied_eigenvalue_change_ha: max_eig_delta,
+                strict_criteria_met: ver_density_res <= options.density_tolerance
+                    && ver_eval.max_eig_res <= options.eigen_tolerance,
+                davidson_iterations: ver_dav,
+                operator_applications: ver_h_cols,
+                wall: ver_wall,
+                spin_density_residual: None,
+                occupation_change_electrons: None,
+                chemical_potential_change_ha: None,
+                moment_change: None,
+            });
+            for (slot, pack) in warm.iter_mut().zip(&ver_eval.packs) {
+                *slot = Some(pack.u_mixed.clone());
+            }
+            if passed {
+                stop_now = true;
+                verified_in_loop = true;
+                verified_eval = Some(ver_eval);
+            } else {
+                ethr_ry = (0.1 * ethr_ry).max(1e-13);
+            }
+        } else if criteria_met {
+            stop_now = true;
+        }
 
         let mut mix_time = Duration::ZERO;
         let mut mixer_reset = false;
         let mut mixing_fraction = 1.0_f64;
 
-        if !criteria_met && iter < options.max_iterations {
+        if !stop_now && iter < options.max_iterations {
             let t_mix = Instant::now();
             let in_slice = n_in
                 .as_slice()
@@ -976,67 +1718,135 @@ pub(crate) async fn run_request<K: Collective>(
                 .as_slice()
                 .ok_or(ScfError::InvalidInput("mixed_basis: noncontiguous density"))?;
 
-            let proposed = if let Some(pm) = &mut pulay_mixer {
-                pm.mix(in_slice, out_slice, mean_density)
-            } else {
-                linear_mixer
-                    .as_mut()
-                    .expect("linear mixer")
-                    .mix(in_slice, out_slice, mean_density)
-            };
-
-            let mut next_vec = match proposed {
-                Ok(v) => v,
-                Err(_) => {
-                    if let Some(pm) = &mut pulay_mixer {
+            match &mut mixer {
+                ActiveMixer::Broyden(st) => {
+                    match st.broyden.update(
+                        &Serial,
+                        &mut st.metric,
+                        &st.x_g,
+                        &st.f_g,
+                        &mut st.next_g,
+                    ) {
+                        Ok(diag) => {
+                            st.last_diag = diag;
+                            st.last_cond = st.broyden.conditioning_diagnostics();
+                            st.plan.inverse(&Serial, &st.next_g, &mut st.next_planes)?;
+                            let min_prop =
+                                st.next_planes.iter().copied().fold(f64::INFINITY, f64::min);
+                            let bad_neg = if xc_screens_negative {
+                                min_prop < -0.05
+                            } else {
+                                min_prop < -1e-14
+                            };
+                            if bad_neg {
+                                st.x_g_cached = false;
+                                mixing_fraction = linear_beta;
+                                let next_vec: Vec<f64> = in_slice
+                                    .iter()
+                                    .zip(out_slice)
+                                    .map(|(&a, &b)| a + linear_beta * (b - a))
+                                    .collect();
+                                n_in = Array3::from_shape_vec(dims, next_vec)
+                                    .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                            } else {
+                                st.plan.write_serial_full(&st.next_planes, &mut n_in)?;
+                                st.x_g.copy_from_slice(&st.next_g);
+                                st.x_g_cached = true;
+                            }
+                        }
+                        Err(_) => {
+                            st.x_g_cached = false;
+                            mixer_reset = true;
+                            mixing_resets += 1;
+                            mixing_fraction = linear_beta;
+                            let next_vec: Vec<f64> = in_slice
+                                .iter()
+                                .zip(out_slice)
+                                .map(|(&a, &b)| a + linear_beta * (b - a))
+                                .collect();
+                            n_in = Array3::from_shape_vec(dims, next_vec)
+                                .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                        }
+                    }
+                }
+                ActiveMixer::Pulay(pm) => {
+                    let mut next_vec = match pm.mix(in_slice, out_slice, mean_density) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            pm.reset();
+                            mixer_reset = true;
+                            mixing_resets += 1;
+                            in_slice
+                                .iter()
+                                .zip(out_slice)
+                                .map(|(&a, &b)| a + linear_beta * (b - a))
+                                .collect()
+                        }
+                    };
+                    let min_prop = next_vec.iter().copied().fold(f64::INFINITY, f64::min);
+                    if (!xc_screens_negative && min_prop < -1e-14) || min_prop < -0.05 {
                         pm.reset();
                         mixer_reset = true;
                         mixing_resets += 1;
+                        mixing_fraction = linear_beta;
+                        next_vec = in_slice
+                            .iter()
+                            .zip(out_slice)
+                            .map(|(&a, &b)| a + linear_beta * (b - a))
+                            .collect();
                     }
-                    in_slice
-                        .iter()
-                        .zip(out_slice)
-                        .map(|(&a, &b)| a + linear_beta * (b - a))
-                        .collect()
+                    n_in = Array3::from_shape_vec(dims, next_vec)
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
                 }
-            };
-
-            // Positivity feasibility check so LDA/PBE never see large negative density.
-            let min_prop = next_vec.iter().copied().fold(f64::INFINITY, f64::min);
-            if min_prop < -1e-14 {
-                if let Some(pm) = &mut pulay_mixer {
-                    pm.reset();
-                    mixer_reset = true;
-                    mixing_resets += 1;
+                ActiveMixer::Linear(lm) => {
+                    let next_vec = lm
+                        .mix(in_slice, out_slice, mean_density)
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    n_in = Array3::from_shape_vec(dims, next_vec)
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
                 }
-                mixing_fraction = linear_beta;
-                next_vec = in_slice
-                    .iter()
-                    .zip(out_slice)
-                    .map(|(&a, &b)| a + linear_beta * (b - a))
-                    .collect();
             }
-            n_in = Array3::from_shape_vec(dims, next_vec)
-                .map_err(|e| ScfError::Numerical(e.to_string()))?;
             mix_time = t_mix.elapsed();
         }
 
         eval.timings.mixing = mix_time;
+        let (mixing_diag, history_cond, mix_hist_used, pulay_last) = match &mixer {
+            ActiveMixer::Broyden(st) => (
+                st.last_diag,
+                st.last_cond,
+                Some(st.last_diag.occupancy),
+                None,
+            ),
+            ActiveMixer::Pulay(pm) => {
+                let pulay_step = pm.last_step();
+                (
+                    BroydenDiagnostics {
+                        iteration: iter,
+                        occupancy: pm.history_len(),
+                        inserted_slot: None,
+                        gamma_l2: pulay_step.map_or(0.0, |p| p.step_norm),
+                        gamma_max: pulay_step.map_or(0.0, |p| p.residual_norm),
+                        condition: pulay_step
+                            .map(|p| p.gram_condition)
+                            .filter(|c| c.is_finite()),
+                    },
+                    ConditioningDiagnostics::default(),
+                    Some(pm.history_len()),
+                    pulay_step.cloned(),
+                )
+            }
+            ActiveMixer::Linear(_) => (
+                BroydenDiagnostics::default(),
+                ConditioningDiagnostics::default(),
+                None,
+                None,
+            ),
+        };
+
         if policy.is_some() {
             let entropy_ha = eval.fd_eval.map_or(0.0, |fd| fd.entropy_term_ha);
             let el_count = eval.fd_eval.map_or(charge_out, |fd| fd.electron_count);
             let total_ha = eval.audit.total_hartree();
-            let pulay_step = pulay_mixer.as_ref().and_then(|pm| pm.last_step());
-            let mixing_diag = BroydenDiagnostics {
-                iteration: iter,
-                occupancy: pulay_mixer.as_ref().map_or(0, |pm| pm.history_len()),
-                inserted_slot: None,
-                gamma_l2: pulay_step.map_or(0.0, |p| p.step_norm),
-                gamma_max: pulay_step.map_or(0.0, |p| p.residual_norm),
-                condition: pulay_step
-                    .map(|p| p.gram_condition)
-                    .filter(|c| c.is_finite()),
-            };
             let calls: Vec<(usize, usize, SolveRecord)> = eval
                 .packs
                 .iter()
@@ -1051,7 +1861,7 @@ pub(crate) async fn run_request<K: Collective>(
                 .collect();
             electronic_history.push(electronic::Iteration {
                 iteration: iter,
-                dr2_ry: 2.0 * coulomb_err,
+                dr2_ry,
                 ethr_ry: 2.0 * eig_tol,
                 first_iteration_redo: false,
                 energy_ha: total_ha,
@@ -1062,7 +1872,7 @@ pub(crate) async fn run_request<K: Collective>(
                 moment_mu_b: 0.0,
                 residual_guard_ha: eval.max_eig_res,
                 mixing: mixing_diag,
-                history_conditioning: ConditioningDiagnostics::default(),
+                history_conditioning: history_cond,
                 mixing_fraction,
                 calls,
             });
@@ -1087,20 +1897,21 @@ pub(crate) async fn run_request<K: Collective>(
             mixer_reset,
             density_contraction: (iter > 1 && prev_density_l2 > 0.0)
                 .then_some(density_l2 / prev_density_l2),
-            mixing_history_used: pulay_mixer.as_ref().map(|pm| pm.history_len()),
+            mixing_history_used: mix_hist_used,
             mixing_resets,
             mixing_raw_recovery: false,
             fixed_point_certificate: None,
             timings: eval.timings.clone(),
-            pulay: pulay_mixer.as_ref().and_then(|pm| pm.last_step().cloned()),
+            pulay: pulay_last,
         });
 
         prev_energy = Some(var_energy);
         prev_density_l2 = density_l2;
+        ethr_ry = next_ethr_ry(ethr_ry, dr2_ry, electrons);
 
-        if criteria_met {
+        if stop_now {
             converged = true;
-            final_eval = Some(eval);
+            final_eval = Some(verified_eval.unwrap_or(eval));
             break;
         }
         if iter == options.max_iterations {
@@ -1110,11 +1921,22 @@ pub(crate) async fn run_request<K: Collective>(
 
     let mut delivered = final_eval.expect("at least one SCF iteration ran");
 
-    // Fixed-point verification / strict certificate evaluation on delivered output density.
-    let mut verification: Option<VerificationReport> = None;
-    let mut verification_calls: Vec<(usize, usize, SolveRecord)> = Vec::new();
-    if converged {
+    // Fixed-point verification report (standard mode) or strict certificate evaluation.
+    let mut verification: Option<VerificationReport> = if !verification_attempts.is_empty() {
+        Some(VerificationReport {
+            attempts: verification_attempts,
+            schedule: None,
+        })
+    } else {
+        None
+    };
+
+    if converged && !verified_in_loop {
         let verify_tol = (0.05 * final_eig_tol).min(1e-12);
+        let ver_occupied = match &fixed_occ {
+            Some(occ) => occ.iter().filter(|&&f| f > 0.0).count().min(nbands),
+            None => nbands,
+        };
         let t_ver = Instant::now();
         let ver_eval = evaluate_ks_map(
             comm,
@@ -1124,17 +1946,25 @@ pub(crate) async fn run_request<K: Collective>(
             &bases_aug,
             &grids_aug,
             &mut mb_hams,
+            &start_bases,
             &ionic_real,
             &ionic_g,
+            &g2_aug,
             core_density.as_ref(),
             ewald_energy.energy.0,
             &delivered.n_out,
             nbands,
+            ver_occupied,
+            false,
             electrons,
             fixed_occ.as_deref(),
             fd_theta,
             verify_tol,
+            Some(verify_tol),
+            true,
             &warm,
+            &pool,
+            threads,
             &mut fft,
             &mut xc_scratch,
         )?;
@@ -1158,7 +1988,7 @@ pub(crate) async fn run_request<K: Collective>(
         let mut max_eig_delta = 0.0_f64;
         for ik in 0..points.len() {
             for b in 0..nbands {
-                if delivered.occupations_per_k[ik][b] > 0.0 {
+                if delivered.occupations_per_k[ik][b] > 1e-10 {
                     max_eig_delta = max_eig_delta
                         .max((ver_eval.packs[ik].evals[b] - delivered.packs[ik].evals[b]).abs());
                 }
@@ -1184,8 +2014,6 @@ pub(crate) async fn run_request<K: Collective>(
                 .collect();
         }
 
-        // Adopt the polished high-precision eigenpairs and density from the verification map
-        // so that residual norms ||(H - eps) psi|| <= 1e-11 for exact analytic Pulay forces.
         delivered = ver_eval;
 
         if let Some(std_prof) = options.standard
@@ -1249,7 +2077,11 @@ pub(crate) async fn run_request<K: Collective>(
     let identity = ModelDescription::new(cell, atoms, potentials, options, dims, points.clone());
     let start_report = StartReport {
         density: density_start_kind,
-        orbitals: OrbitalStartKind::Kinetic,
+        orbitals: if used_atomic_start {
+            OrbitalStartKind::Atomic
+        } else {
+            OrbitalStartKind::Kinetic
+        },
     };
 
     // Assemble Run::Electronic for FermiDirac or Run::Scalar for fixed occupations.
@@ -1580,6 +2412,9 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     lap("ewald", &mut timings);
 
     // 4. Augmentation-basis nonlocal force + exact analytic Pulay force per k-point.
+    let threads = state.options.threads.max(1);
+    let pool = WorkerPool::new(threads)
+        .map_err(|e| ScfError::Numerical(format!("mixed_basis forces worker pool: {e}")))?;
     let natoms = state.atoms.len();
     let mut nonlocal = vec![[0.0; 3]; natoms];
     let mut pulay = vec![[0.0; 3]; natoms];
@@ -1612,7 +2447,8 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             }
         }
 
-        let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
+        let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
+            .with_band_pool(threads, pool.clone())?;
         let u_mixed_owned;
         let u_mixed = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
             stored

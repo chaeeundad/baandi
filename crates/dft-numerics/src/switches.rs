@@ -272,6 +272,8 @@ table! {
         "baandi hi launcher: suppress the desktop notification when a job finishes (tests, headless use)";
     TEST_HANDOFF_DIR: Kind::Path, "unset", "absolute path",
         "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier";
+    TEST_SAFE_POINT_DIR: Kind::Path, "unset", "absolute path",
+        "baandi hi steerable SCF, integration tests only: directory of the first-safe-point hold (the solver waits before its first map until a steering command is queued or <run>.first_safe_point.go exists); unset = no hold";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -442,9 +444,8 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR => {
-            Table::EnvOnly
-        }
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR
+        | TEST_SAFE_POINT_DIR => Table::EnvOnly,
         _ => Table::Performance,
     }
 }

@@ -2424,6 +2424,15 @@ fn mpi_rank0_qm_failure_terminates_all_ranks_without_deadlock() {
         .status()
         .expect("invoke mkfifo");
     assert!(mkfifo_st.success(), "mkfifo failed");
+    // Script identity agreement needs both directions, even when no script is set.
+    let fifo10 = root.join("mpi_10.fifo");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo10)
+            .status()
+            .unwrap()
+            .success()
+    );
 
     // Deliberately point the pseudopotential to a missing UPF so rank 0's QM step fails inside
     // `execute_with_ces_memory` AFTER `config.prepare()` succeeds on all ranks. Without rank-0
@@ -2457,6 +2466,7 @@ max_iterations = 2"#,
             .env("MOCK_MPI_RANK", rank.to_string())
             .env("MOCK_MPI_SIZE", "2")
             .env("MOCK_MPI_FIFO_01", &fifo)
+            .env("MOCK_MPI_FIFO_10", &fifo10)
             .env("MOCK_MPI_FIN_DIR", &root)
             .env("BAANDI_XC_SCREEN_NEGATIVE", "off")
             .stdout(std::process::Stdio::piped())
@@ -2523,6 +2533,92 @@ max_iterations = 2"#,
     );
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn mpi_script_body_mismatch_fails_on_all_ranks_before_qm() {
+    let root = temp_dir("mpi_script_identity");
+    let lib = root.join(format!("libmock_script_identity.{}", shared_lib_ext()));
+    compile_mock_openmpi_lammps(&lib);
+    let fifo01 = root.join("mpi_01.fifo");
+    let fifo10 = root.join("mpi_10.fifo");
+    for fifo in [&fifo01, &fifo10] {
+        assert!(Command::new("mkfifo").arg(fifo).status().unwrap().success());
+    }
+    // Identical TOML and relative script names, but different rank-local bodies.
+    // No UPF exists: the script identity error must precede even QM preparation.
+    let input = ces_input_toml(
+        &format!(
+            "[md.lammps]\nlibrary_path = \"{}\"\ninput_script = \"script.in\"\nworking_dir = \"script_dir\"\nmpi_mode = \"mpi\"\nunits = \"real\"\nfix_id = \"ces_ext\"\naverage_steps = 2\n",
+            lib.display()
+        ),
+        "[ces]\nmode = \"dft-ces2\"\nmax_iterations = 1\n",
+    );
+    let out_dir = root.join("out");
+    let mut children = Vec::new();
+    for rank in 0..2 {
+        let dir = root.join(format!("rank{rank}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("input.toml"), &input).unwrap();
+        fs::write(dir.join("script.in"), format!("print \"rank {rank}\"\n")).unwrap();
+        children.push(
+            Command::new(env!("CARGO_BIN_EXE_baandi"))
+                .current_dir(&dir)
+                .args(["ces", "input.toml", "--output-dir"])
+                .arg(&out_dir)
+                .env("MOCK_MPI_RANK", rank.to_string())
+                .env("MOCK_MPI_SIZE", "2")
+                .env("MOCK_MPI_FIFO_01", &fifo01)
+                .env("MOCK_MPI_FIFO_10", &fifo10)
+                .env("MOCK_MPI_FIN_DIR", &root)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        if children
+            .iter_mut()
+            .all(|child| child.try_wait().unwrap().is_some())
+        {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            for child in &mut children {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            panic!("script mismatch did not terminate both ranks within 20 seconds");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let message = "CES LAMMPS input script differs between ranks; refusing to execute";
+    let mut errors = Vec::new();
+    for child in children {
+        let result = child.wait_with_output().unwrap();
+        assert!(!result.status.success());
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        errors.push(
+            stderr
+                .lines()
+                .find(|line| line.contains(message))
+                .expect(&stderr)
+                .to_string(),
+        );
+    }
+    assert_eq!(
+        errors[0], errors[1],
+        "every rank must report the same mismatch"
+    );
+    assert!(
+        !out_dir.exists(),
+        "must fail before staging a QM output directory"
+    );
+    assert!(root.join("finalized_rank_0").exists() && root.join("finalized_rank_1").exists());
+    let _ = fs::remove_dir_all(root);
 }
 
 #[cfg(unix)]

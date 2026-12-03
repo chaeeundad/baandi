@@ -91,3 +91,20 @@ Source `36fec260` integrates main `af57bc7e`. Integrated H200 full gate exit 0: 
 The Gamma/nonlocal-k2 np1/2/4 matrix, four same-rank repeats and ten negative
 launches pass on that exact merged source. MPI mock failures #145 remain. See
 [the integrated H200 report](../../tests/reference/ces-qm-mpi/integrated/README.md).
+
+## LAMMPS script identity review follow-up
+
+Before QM staging or a LAMMPS session is opened, compare SHA-256 of the exact
+cached input-script body plus its presence marker using the runtime LAMMPS
+communicator. Every rank receives all digests and reports the same error on
+mismatch. This also covers root-only CES in builds without the DFT MPI feature.
+The script is read only once, so the agreed bytes are the bytes passed to
+`commands_string`. Different rank-local directories with identical bodies are
+allowed. External files read by commands (`include`, `read_data`, etc.) are not
+recursively hashed; script-body agreement does not establish their identity.
+
+A bounded two-rank mock regression requires the same identity error on both
+ranks before a missing UPF could be read or a QM output directory created.
+Real MPI tests also compare rank-local scripts with identical and different
+bodies. The no-script root-failure mock now supplies both FIFO directions for
+the new preflight allgather; its existing QM-failure assertions are unchanged.

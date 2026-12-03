@@ -1707,6 +1707,27 @@ pub fn execute(opts: &CesRunOptions<'_>) -> Result<CesRunSummary, Box<dyn std::e
         Ok(())
     };
     crate::run::ces_agree("runtime compatibility", compatibility)?;
+    // Compare the exact cached body that will be executed, before QM or any LAMMPS
+    // session command. Use the runtime communicator so root-only CES is covered
+    // even without the CLI's compile-time DFT MPI feature. Include presence to
+    // distinguish an absent script from an explicitly empty one.
+    let mut script_hash = Sha256::new();
+    script_hash.update([u8::from(cached_lammps_script.is_some())]);
+    if let Some((_, script)) = &cached_lammps_script {
+        script_hash.update(script.as_bytes());
+    }
+    let script_digest: Vec<i64> = script_hash
+        .finalize()
+        .iter()
+        .map(|&b| i64::from(b))
+        .collect();
+    let script_digests = mpi.allgatherv_i64(&script_digest)?;
+    if script_digests
+        .chunks_exact(script_digest.len())
+        .any(|digest| digest != script_digest)
+    {
+        return Err("CES LAMMPS input script differs between ranks; refusing to execute".into());
+    }
     if session_mode == CesLammpsSessionMode::ReuseResetInitialState && mpi.is_parallel() {
         return Err(format!(
             "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial execution \

@@ -30,15 +30,14 @@ git -C $GATE checkout --force --detach $HASH
 git -C $GATE clean -fdx -e target
 test "$(git -C $GATE rev-parse HEAD)" = "$HASH"
 
-# 2. pinned toolchain (rust-toolchain.toml: 1.99.1, rustfmt, clippy); rustup installs it once
+# 2. pinned toolchain (rust-toolchain.toml: 1.99.1, rustfmt, clippy)
+#    dev08 has no system cargo. The toolchain is a user-scoped rustup install (2026-11-03);
+#    every gate script sources its env file (sets RUSTUP_HOME, CARGO_HOME and PATH):
+source $HOME/rustdft_p6/toolchain/env.sh    # cargo = $HOME/rustdft_p6/toolchain/cargo/bin/cargo
+export CARGO_HOME=/scr/mino/gate/cargo-home  # gate builds: registry cache only (no vendor config)
 cd $GATE && rustup show active-toolchain && cargo --version
-#    no network on the build step? vendor once on the Mac and sync it:
-#      (Mac) cargo vendor --locked ../rust-dft-vendor && rsync -a ../rust-dft-vendor dev08:baandi-vendor
-#      (dev08) export CARGO_HOME=$HOME/baandi-gate-cargo; mkdir -p $CARGO_HOME
-#              printf '[source.crates-io]\nreplace-with="v"\n[source.v]\ndirectory="%s"\n' \
-#                     $HOME/baandi-vendor > $CARGO_HOME/config.toml
-#      check.sh calls cargo plainly; the config in CARGO_HOME redirects crates.io to the
-#      vendor directory, so the build needs no network.
+#    (verified by claude-dev08 2026-12-03; the earlier vendor recipe with $HOME/baandi-gate-cargo
+#    was never set up on dev08)
 
 # 3. the gate itself (same script as the Mac; a persistent target keeps it warm)
 export CARGO_TARGET_DIR=$CACHE TMPDIR_990=$HOME/baandi-gate-tmp

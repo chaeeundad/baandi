@@ -431,7 +431,7 @@ impl RadialChannel<'_> {
     }
 }
 
-fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
+pub(crate) fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
     let n = mat.rows();
     if n != mat.cols() {
         return Err(MixedBasisError::Shape(
@@ -1316,15 +1316,15 @@ struct SmoothPwOperator {
 
 /// Maximum memory budget (bytes) for caching real-space complement functions $\Psi_\chi(r)$.
 /// At Gamma, $\Psi_\chi(r)$ is stored as real `f64` (half the memory: 226 MB for C8, 995 MB for paddle).
-const PSI_CHI_REAL_CACHE_BUDGET_BYTES: usize = 1024 * 1024 * 1024;
+pub(crate) const PSI_CHI_REAL_CACHE_BUDGET_BYTES: usize = 1024 * 1024 * 1024;
 /// L2/L3-cache-friendly real-space strip length for tiled Parseval `H_AO,AO` GEMMs.
-const AO_PARSEVAL_TILE: usize = 8192;
+pub(crate) const AO_PARSEVAL_TILE: usize = 8192;
 
-struct AoRealTileScratch {
-    a_tile: RealMatrix,
-    va_tile: RealMatrix,
-    partial: RealMatrix,
-    ws: RealGemmWorkspace,
+pub(crate) struct AoRealTileScratch {
+    pub(crate) a_tile: RealMatrix,
+    pub(crate) va_tile: RealMatrix,
+    pub(crate) partial: RealMatrix,
+    pub(crate) ws: RealGemmWorkspace,
 }
 
 struct AoFftWorker {
@@ -1348,7 +1348,7 @@ enum AoRealValues {
 
 /// Run a fallible range kernel across up to `n_workers` chunks in deterministic worker order,
 /// parallelizing on `pool` when `pool` is present and more than one worker has work.
-fn parallel_chunk_collect<T, F>(
+pub(crate) fn parallel_chunk_collect<T, F>(
     pool: Option<&Arc<WorkerPool>>,
     n_workers: usize,
     n_items: usize,

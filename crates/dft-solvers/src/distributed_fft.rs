@@ -805,6 +805,12 @@ impl DistributedPairFft {
         }
     }
 
+    /// Reserve transpose buffers for a standalone forward-only batch of `np` vectors
+    /// (`to_reciprocal_plane_in` followed by `finish_to_reciprocal_batch`).
+    pub fn prepare_forward_batch(&mut self, np: usize) {
+        self.reserve_batch(np);
+    }
+
     /// Complex offset of vector t's block for rank q in a batch of `np`.
     fn base(&self, q: usize, t: usize, np: usize) -> usize {
         (q * np + t) * self.block

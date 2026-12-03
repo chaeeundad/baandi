@@ -984,3 +984,171 @@ fn l3_8_multithread_block_decomposed_scf_parity() {
         "1-thread vs 4-thread mixed_basis SCF force mismatch: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
     );
 }
+
+#[test]
+fn l3_9_mpi_intra_k_gamma_pbe_nlcc_and_nongamma_parity() {
+    // Part A: Gamma-only (nk = 1) PBE + NLCC + iterative distributed Davidson (dense_solver_max_dim = 0)
+    // across ranks = 1, 2, 3, 4 (testing uneven plane/PW/AO/band partitions, smooth PW-PW,
+    // distributed PBE+NLCC, band-parallel density/audit, and distributed Coulomb-metric Broyden).
+    let cell_pbe =
+        Cell::from_user_rows_bohr([[7.5, 0.2, 0.0], [0.0, 7.6, 0.15], [0.1, 0.0, 7.8]]).unwrap();
+    let atoms_pbe = vec![
+        Atom::new("Xx", [0.15, 0.25, 0.30]),
+        Atom::new("Xx", [0.55, 0.50, 0.58]),
+    ];
+    let pp_pbe = common::potential_with_nlcc(true, "PBE");
+    let species_pbe = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp_pbe,
+    }];
+    let thresh_pbe = 1e-13;
+    let mb_pbe = MixedBasisConfig {
+        ecut_aug_ha: 4.0,
+        enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+        dense_solver_max_dim: 0, // force distributed iterative Davidson + polish_residuals
+        ..MixedBasisConfig::new(4.0)
+    };
+    let mut opts_pbe = make_options(1.8, 5, thresh_pbe, None, Some(mb_pbe));
+    opts_pbe.functional = Functional::Pbe;
+    opts_pbe.threads = 1;
+
+    let (run_pbe_1, f_pbe_1) = run_scalar_with_forces(
+        &cell_pbe,
+        &atoms_pbe,
+        &species_pbe,
+        &opts_pbe,
+        gamma_kpoints(),
+        thresh_pbe,
+    );
+    let e_pbe_1 = run_pbe_1.outcome.result.total_hartree();
+
+    for ranks in [2usize, 3, 4] {
+        let mpi_out = simulate(ranks, |comm| {
+            parallel::set_communicator(Some(Arc::new(comm.clone())));
+            let (run, f) = run_scalar_with_forces(
+                &cell_pbe,
+                &atoms_pbe,
+                &species_pbe,
+                &opts_pbe,
+                gamma_kpoints(),
+                thresh_pbe,
+            );
+            parallel::set_communicator(None);
+            let res = &run.outcome.result;
+            let ver_passed = res
+                .verification
+                .as_ref()
+                .and_then(|v| v.attempts.last())
+                .is_some_and(|a| a.passed);
+            (
+                res.total_hartree(),
+                res.energy.harris_foulkes,
+                res.energy.nlcc.is_some(),
+                ver_passed,
+                f.values,
+            )
+        });
+        for (rank, (e_r, hf_r, has_nlcc, ver_ok, f_r)) in mpi_out.iter().enumerate() {
+            assert!(*has_nlcc, "ranks={ranks} rank={rank}: missing NLCC ledger");
+            assert!(
+                *ver_ok,
+                "ranks={ranks} rank={rank}: verification did not pass"
+            );
+            let de = (e_r - e_pbe_1).abs();
+            assert!(
+                de < 1e-12,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: |dE| = {de:e} Ha >= 1e-12"
+            );
+            let dhf = (e_r - hf_r).abs();
+            assert!(
+                dhf < 1e-9,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: |E - E_HF| = {dhf:e} Ha >= 1e-9"
+            );
+            let max_df = f_r
+                .iter()
+                .zip(&f_pbe_1.values)
+                .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+                .fold(0.0_f64, f64::max);
+            assert!(
+                max_df < 1e-11,
+                "Gamma PBE+NLCC MPI ranks={ranks} rank={rank}: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
+            );
+        }
+    }
+
+    // Part B: Non-Gamma multi-k (nk = 2) Fermi-Dirac smearing + complex AO cache + iterative
+    // distributed Davidson across ranks = 1, 2, 4.
+    let fix = HeteroDimer::skewed();
+    let species = fix.species();
+    let k_pts = vec![
+        KPoint {
+            fractional: [0.25, 0.15, 0.10],
+            weight: 0.4,
+        },
+        KPoint {
+            fractional: [-0.20, 0.30, 0.15],
+            weight: 0.6,
+        },
+    ];
+    let thresh_fd = 1e-13;
+    let mb_fd = MixedBasisConfig {
+        ecut_aug_ha: 3.5,
+        enrichment: AoEnrichmentMode::Pswfc,
+        dense_solver_max_dim: 0,
+        ..MixedBasisConfig::new(3.5)
+    };
+    let mut opts_fd = make_options(1.6, 6, thresh_fd, None, Some(mb_fd));
+    opts_fd.threads = 1;
+    let fd_policy = Policy::FermiDirac {
+        theta_ha: 0.02,
+        band_cap: 6,
+    };
+
+    let run_fd_once = || -> (f64, Vec<[f64; 3]>) {
+        let input = StartInput {
+            cell: &fix.cell,
+            atoms: &fix.atoms,
+            potentials: &species,
+            options: &opts_fd,
+        };
+        let mut req = Request::new(scf_profile(thresh_fd), k_pts.clone());
+        req.policy = Some(fd_policy.clone());
+        req.derivatives = Derivatives {
+            forces: true,
+            stress: false,
+            ..Derivatives::default()
+        };
+        let _scope = test_run_config().enter();
+        let delivered = solve(input, req).expect("non-Gamma FD mixed_basis SCF must succeed");
+        let run = delivered.run.into_electronic().unwrap();
+        let force = delivered.derivatives.forces.unwrap();
+        assert!(run.converged, "non-Gamma FD SCF did not converge");
+        (run.thermodynamics.free_energy_ha, force.values)
+    };
+
+    let (e_fd_1, f_fd_1) = run_fd_once();
+    for ranks in [2usize, 4] {
+        let mpi_out = simulate(ranks, |comm| {
+            parallel::set_communicator(Some(Arc::new(comm.clone())));
+            let out = run_fd_once();
+            parallel::set_communicator(None);
+            out
+        });
+        for (rank, (e_r, f_r)) in mpi_out.iter().enumerate() {
+            let de = (e_r - e_fd_1).abs();
+            assert!(
+                de < 1e-12,
+                "Non-Gamma FD MPI ranks={ranks} rank={rank}: |dF_free| = {de:e} Ha >= 1e-12"
+            );
+            let max_df = f_r
+                .iter()
+                .zip(&f_fd_1)
+                .flat_map(|(a, b)| (0..3).map(move |i| (a[i] - b[i]).abs()))
+                .fold(0.0_f64, f64::max);
+            assert!(
+                max_df < 1e-11,
+                "Non-Gamma FD MPI ranks={ranks} rank={rank}: max|dF| = {max_df:e} Ha/Bohr >= 1e-11"
+            );
+        }
+    }
+}

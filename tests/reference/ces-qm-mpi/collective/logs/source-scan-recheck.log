@@ -1,0 +1,14 @@
+Executable: /home/work/test/baandi-review-20261203/pr122/target/debug/deps/all-f9d1a78f275fe2b4 test: switches::no_baandi_env_reads_outside_switches_module
+
+running 1 test
+test switches::no_baandi_env_reads_outside_switches_module ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.13s
+
+Executable: /home/work/test/baandi-review-20261203/pr122/target/debug/deps/driver_routing-1b2cdd61770331f4 test: switch_reads_are_owned_by_selector
+
+running 1 test
+test switch_reads_are_owned_by_selector ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.03s
+

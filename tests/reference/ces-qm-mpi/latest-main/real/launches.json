@@ -1,0 +1,44 @@
+[
+  {
+    "mode": "root",
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq170-latest/baandi",
+      "ces",
+      "root.toml",
+      "--output-dir",
+      "root4"
+    ],
+    "exit_code": 0,
+    "elapsed_s": 4.514814641326666
+  },
+  {
+    "mode": "collective",
+    "command": [
+      "timeout",
+      "--kill-after=5",
+      "120",
+      "/usr/local/mpi/bin/mpirun",
+      "--bind-to",
+      "none",
+      "--tag-output",
+      "-np",
+      "4",
+      "/home/work/test/cq170-latest/baandi",
+      "ces",
+      "collective.toml",
+      "--output-dir",
+      "collective4"
+    ],
+    "exit_code": 0,
+    "elapsed_s": 4.031160214915872
+  }
+]

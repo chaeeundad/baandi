@@ -1,0 +1,640 @@
+{
+  "launches": [
+    {
+      "source": "main",
+      "build": "mpi",
+      "ranks": 1,
+      "exit_code": 0,
+      "elapsed_s": 1.8287119967862964,
+      "binary_sha256": "c6612449bc6011edd1dc2679f61a700093d2f2a8873598089902ad7320568797",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "1",
+        "/home/work/test/cq167/review/main-mpi-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "main-mpi-np1"
+      ],
+      "name": "main-mpi-np1",
+      "schema_has_qm_parallel": false,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "010af83b5e65304203778e014aff883805a49bef4544fdd36b33b124f3e25056",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "main",
+      "build": "mpi",
+      "ranks": 4,
+      "exit_code": 124,
+      "elapsed_s": 91.37957867793739,
+      "binary_sha256": "c6612449bc6011edd1dc2679f61a700093d2f2a8873598089902ad7320568797",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "4",
+        "/home/work/test/cq167/review/main-mpi-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "main-mpi-np4"
+      ],
+      "name": "main-mpi-np4",
+      "schema_has_qm_parallel": false,
+      "qm": [],
+      "announced_bands": [
+        5
+      ],
+      "partial_files": [
+        "iter_00/qm_input.toml"
+      ]
+    },
+    {
+      "source": "main",
+      "build": "default",
+      "ranks": 1,
+      "exit_code": 0,
+      "elapsed_s": 1.7504958091303706,
+      "binary_sha256": "51e75e45a8ac40c51ed91f607febf4c2c9269c714f2cce13c4ece68355539e4b",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "1",
+        "/home/work/test/cq167/review/main-default-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "main-default-np1"
+      ],
+      "name": "main-default-np1",
+      "schema_has_qm_parallel": false,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "132bc3a4ac108787cc5dd1331b90079226672246c3cbdf3a750573581d3cb18a",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "main",
+      "build": "default",
+      "ranks": 4,
+      "exit_code": 0,
+      "elapsed_s": 2.8895507073029876,
+      "binary_sha256": "51e75e45a8ac40c51ed91f607febf4c2c9269c714f2cce13c4ece68355539e4b",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "4",
+        "/home/work/test/cq167/review/main-default-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "main-default-np4"
+      ],
+      "name": "main-default-np4",
+      "schema_has_qm_parallel": false,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "2bfe067a2e954505fbb18fa40a72fd79ec889dcbae2e67c1ae5fc19ffc8fefd8",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "candidate",
+      "build": "mpi",
+      "ranks": 1,
+      "exit_code": 0,
+      "elapsed_s": 1.969140806235373,
+      "binary_sha256": "4884e7c4482fb30cadf14205b7309f5f3d6b25c55631a804e2f5262b161edd56",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "1",
+        "/home/work/test/cq167/review/candidate-mpi-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "candidate-mpi-np1"
+      ],
+      "name": "candidate-mpi-np1",
+      "schema_has_qm_parallel": true,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "710b1dd19dac0496701876bbee78430c2cbd350ff7146f6406ffa315e85486a8",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "candidate",
+      "build": "mpi",
+      "ranks": 4,
+      "exit_code": 0,
+      "elapsed_s": 2.975595712661743,
+      "binary_sha256": "4884e7c4482fb30cadf14205b7309f5f3d6b25c55631a804e2f5262b161edd56",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "4",
+        "/home/work/test/cq167/review/candidate-mpi-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "candidate-mpi-np4"
+      ],
+      "name": "candidate-mpi-np4",
+      "schema_has_qm_parallel": true,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "3b992f1c4e8f5c8a8045e3af079c48c98964ae288fd3e56d165fe71c4b30177a",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "candidate",
+      "build": "default",
+      "ranks": 1,
+      "exit_code": 0,
+      "elapsed_s": 1.9456359604373574,
+      "binary_sha256": "7a54e6a8658c6c2194e28f273c73e1e28a9e9ebe49786a7ce24a2faa5f45972b",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "1",
+        "/home/work/test/cq167/review/candidate-default-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "candidate-default-np1"
+      ],
+      "name": "candidate-default-np1",
+      "schema_has_qm_parallel": true,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "9f21f890e12c5a6246e15e803cbc6bc929b486f4434ef62effd28cd6832bbd62",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    },
+    {
+      "source": "candidate",
+      "build": "default",
+      "ranks": 4,
+      "exit_code": 0,
+      "elapsed_s": 2.969282374717295,
+      "binary_sha256": "7a54e6a8658c6c2194e28f273c73e1e28a9e9ebe49786a7ce24a2faa5f45972b",
+      "command": [
+        "timeout",
+        "--kill-after=5",
+        "90",
+        "/usr/local/mpi/bin/mpirun",
+        "--bind-to",
+        "none",
+        "--tag-output",
+        "-np",
+        "4",
+        "/home/work/test/cq167/review/candidate-default-baandi",
+        "ces",
+        "input.toml",
+        "--output-dir",
+        "candidate-default-np4"
+      ],
+      "name": "candidate-default-np4",
+      "schema_has_qm_parallel": true,
+      "qm": [
+        {
+          "iteration": 0,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.541116167934795,
+          "verified": true,
+          "input_sha256": "e0332b528bea7ae36ca517b8c623e49fb3df42e9e6e291264e39413bae0953de",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        },
+        {
+          "iteration": 1,
+          "bands": 5,
+          "reported_scf_nbands": null,
+          "energy_ha": -1.5362201578526198,
+          "verified": true,
+          "input_sha256": "e5e8ed3fc80b8cd8ab361adb9140e1d9852d3717286029b5033e897c28eb6c84",
+          "species": [
+            {
+              "functional": "SLA PZ",
+              "n_projectors": 0,
+              "name": "He",
+              "path": "/home/work/test/cq167/review/root-control/He.xml",
+              "sha256": "d3a5680bf41f2c5c7d79aaa2d41af1c4f97824fd3978fb21d82f5bb7945c0420",
+              "z_valence": 2.0
+            }
+          ]
+        }
+      ],
+      "announced_bands": [
+        5,
+        5
+      ],
+      "final_energies": {
+        "e_ces_qm_ha": 0.003652577467098102,
+        "e_ces_total_ha": -1.5362201578526198,
+        "e_disp_qm_mm_ha": 0.0,
+        "e_mm_grid_ha": 0.0025050066481688933,
+        "e_mm_pure_ha": 0.0,
+        "e_mm_total_ha": 0.0025050066481688933,
+        "e_qm_embedded_ha": -1.5362201578526198,
+        "e_qm_internal_ha": -1.539872735319718
+      },
+      "outer_converged": false
+    }
+  ],
+  "matched_build_comparisons": [
+    {
+      "build": "default",
+      "ranks": 1,
+      "main_exit": 0,
+      "candidate_exit": 0,
+      "numerical_comparison_available": true,
+      "bands_equal": true,
+      "max_qm_energy_delta_ha": 0.0,
+      "max_ledger_delta_ha": 0.0,
+      "pass_gate": true
+    },
+    {
+      "build": "default",
+      "ranks": 4,
+      "main_exit": 0,
+      "candidate_exit": 0,
+      "numerical_comparison_available": true,
+      "bands_equal": true,
+      "max_qm_energy_delta_ha": 0.0,
+      "max_ledger_delta_ha": 0.0,
+      "pass_gate": true
+    },
+    {
+      "build": "mpi",
+      "ranks": 1,
+      "main_exit": 0,
+      "candidate_exit": 0,
+      "numerical_comparison_available": true,
+      "bands_equal": true,
+      "max_qm_energy_delta_ha": 0.0,
+      "max_ledger_delta_ha": 0.0,
+      "pass_gate": true
+    },
+    {
+      "build": "mpi",
+      "ranks": 4,
+      "main_exit": 124,
+      "candidate_exit": 0,
+      "numerical_comparison_available": false,
+      "pass_gate": null
+    }
+  ],
+  "mpi_serial_control": {
+    "description": "Numerical root-QM rank invariance only; not a performance comparison or substitute for unavailable main np4 energy.",
+    "bands_equal": true,
+    "max_qm_energy_delta_ha": 0.0,
+    "max_ledger_delta_ha": 0.0
+  },
+  "energy_gate_ha": 5e-09
+}

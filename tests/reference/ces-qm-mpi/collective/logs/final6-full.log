@@ -1,0 +1,50 @@
+LOAD 18.7 23.8 25.7 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+k1 [0.0, 0.0, 0.0]; weight 1.000000000000
+band 1: -0.123707007062 Ha = -3.366239150503 eV; occupation 2
+band 2: 0.396045892949 Ha = 10.776957764172 eV; occupation 2
+band 3: 0.498265756756 Ha = 13.558501960237 eV; occupation 0 (buffer; less accurate)
+band 4: 0.498321768828 Ha = 13.560026126357 eV; occupation 0 (buffer; less accurate)
+band 5: 0.498339560495 Ha = 13.560510262291 eV; occupation 0 (buffer; less accurate)
+band 6: 0.592773387235 Ha = 16.130185596397 eV; occupation 0 (buffer; less accurate)
+HOMO/LUMO gap: direct 0.102219863807 Ha = 2.781544196066 eV at k1; indirect 0.102219863807 Ha = 2.781544196066 eV (HOMO k1, LUMO k1)
+converged
+Total wall: 0.008891 s; setup: 0.004885 s; phases: {"density_s":0.000092492,"diagonalization_s":0.000953986,"mixing_s":0.000076316,"potential_s":0.000126114,"total_energy_s":0.000155129}
+FFT/H psi included in enclosing phases; not separately measured.
+--- 003-queued-forced-c/results/progress.jsonl (last 16 of 16 lines) ---
+{"elapsed_s":0.000012346,"event":"start","host":"main1","input":"/home/work/test/t167/check.NskmnI/baandi-hi-it-reg-queued-overload-2182621/runs/003-queued-forced-c/input.toml","output_dir":"results","pid":2183356,"schema":"baandi-progress-1","seq":1,"system":{"atoms":1,"ecutwfc_ry":4.0,"formula":"Si","kpoints":1,"name":"si-synthetic","nbands":null,"ranks":1,"relax":null,"spin":false,"symmetry":"off","threads":1,"volume_bohr3":216.0},"t":1796297119.4461157,"task":"scf","v":1,"version":"0.1.0"}
+{"elapsed_s":0.000038752,"event":"phase","phase":"setup","seq":2,"t":1796297119.4461424,"v":1}
+{"driver":"reference","elapsed_s":0.002435359,"event":"driver","seq":3,"steerable":true,"t":1796297119.4485388,"v":1}
+{"cycle":1,"elapsed_s":0.004966734,"event":"scf_start","seq":4,"t":1796297119.4510703,"threshold_ha":5e-9,"threshold_ry":1e-8,"v":1}
+{"driver":"reference","elapsed_s":0.004974659,"event":"driver","seq":5,"steerable":true,"t":1796297119.4510784,"v":1}
+{"elapsed_s":0.006557759,"event":"phase","phase":"scf","seq":6,"t":1796297119.4526613,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":0.6185174271547298,"elapsed_s":0.007134414,"energy_ha":null,"estimator_ha":0.3092587135773649,"ethr_ry":0.01,"event":"scf_map","h_columns":19,"iteration":1,"kind":"ordinary","reused":false,"seconds":0.002164281,"seq":7,"stage":"fine","t":1796297119.453238,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":0.03482275187652979,"elapsed_s":0.007394353,"energy_ha":null,"estimator_ha":0.017411375938264896,"ethr_ry":0.01,"event":"scf_map","h_columns":6,"iteration":2,"kind":"ordinary","reused":false,"seconds":0.000261365,"seq":8,"stage":"fine","t":1796297119.453498,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":0.000508795979283977,"elapsed_s":0.007645299,"energy_ha":null,"estimator_ha":0.0002543979896419885,"ethr_ry":0.0008705687969132449,"event":"scf_map","h_columns":7,"iteration":3,"kind":"ordinary","reused":false,"seconds":0.000251662,"seq":9,"stage":"fine","t":1796297119.453749,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":0.000019229138681344517,"elapsed_s":0.007872875,"energy_ha":null,"estimator_ha":9.614569340672258e-6,"ethr_ry":0.000012719899482099424,"event":"scf_map","h_columns":6,"iteration":4,"kind":"ordinary","reused":false,"seconds":0.000227668,"seq":10,"stage":"fine","t":1796297119.4539764,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":6.66671403486583e-8,"elapsed_s":0.008122131,"energy_ha":null,"estimator_ha":3.333357017432915e-8,"ethr_ry":4.80728467033613e-7,"event":"scf_map","h_columns":7,"iteration":5,"kind":"ordinary","reused":false,"seconds":0.000249317,"seq":11,"stage":"fine","t":1796297119.4542258,"v":1}
+{"cycle":1,"de_ha":null,"dr2_ry":6.217184288331813e-9,"elapsed_s":0.008341244,"energy_ha":-3.1619528398415917,"estimator_ha":3.1085921441659065e-9,"ethr_ry":1.6666785087164575e-9,"event":"scf_map","h_columns":6,"iteration":6,"kind":"ordinary","reused":false,"seconds":0.00021901,"seq":12,"stage":"fine","t":1796297119.454445,"v":1}
+{"cycle":1,"de_ha":-4.505098516460748e-10,"dr2_ry":4.005702216677697e-10,"elapsed_s":0.008635037,"energy_ha":-3.1619528402921016,"estimator_ha":2.0028511083388486e-10,"ethr_ry":1.5542960720829533e-10,"event":"scf_map","h_columns":7,"iteration":6,"kind":"verification","reused":false,"seconds":0.000293553,"seq":13,"stage":"fine","t":1796297119.4547386,"v":1}
+{"elapsed_s":0.008647759,"event":"phase","phase":"post-scf","seq":14,"t":1796297119.4547515,"v":1}
+{"converged":true,"cycle":1,"elapsed_s":0.008652973,"error":null,"event":"scf_end","maps":7,"seq":15,"t":1796297119.4547565,"v":1}
+{"elapsed_s":0.018438883,"event":"end","exit_code":0,"message":null,"seq":16,"status":"completed","t":1796297119.4645379,"v":1}
+--- 003-queued-forced-c/results/results.json exists=true ---
+=== END DIAGNOSTICS ===
+
+
+
+failures:
+    regression_pr149_queued_job_rechecks_host_health_at_dependency_release
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.49s
+
+178 binaries, 1448 passed, 1 failed, 256 ignored, 537 s wall with 4 jobs; slowest: dft-engine test gc_dft_scf 537 s, dft-engine test solvation_scf 312 s, dft-engine test paw_scf 308 s
+failed binaries: dft-cli test hi_mcp
+  failed binaries: dft-cli test hi_mcp
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 3 s
+WALL 556 s (full)

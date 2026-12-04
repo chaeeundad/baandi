@@ -1,0 +1,90 @@
+{
+  "task_id": "CES-QM-MPI",
+  "status": "DONE",
+  "changed_files": [
+    "crates/dft-cli/src/ces.rs",
+    "crates/dft-cli/tests/ces_cli.rs",
+    "docs/design/ces-qm-mpi.md",
+    "tickets/CES-QM-MPI.md",
+    "artifacts/{agents,sessions,tests}.json",
+    "tests/reference/ces-qm-mpi/review/"
+  ],
+  "design_choices": [
+    "Use runtime LAMMPS communicator to agree cached script body SHA-256 plus presence before QM staging or session commands in both build configurations.",
+    "Retain the existing default root route and compare the unchanged historical no-nbands/no-qm_parallel input against fresh main d74c1c20.",
+    "Preserve baseline MPI-feature np4 timeout and distinguish unavailable energy from parity. Compare exact mock failure blocks on current source, not historical names alone."
+  ],
+  "commands": [
+    {
+      "command": "H200 main cargo build --release -p dft-cli --features mpi",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 main cargo build --release -p dft-cli",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 main cargo test --release -p dft-cli --features mpi --test ces_cli -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 main cargo test --release -p dft-cli --test ces_cli -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 candidate cargo build --release -p dft-cli --features mpi",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 candidate cargo build --release -p dft-cli",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 candidate cargo test --release -p dft-cli --features mpi --test ces_cli -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 candidate cargo test --release -p dft-cli --test ces_cli -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 candidate cargo clippy -p dft-cli --features mpi --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 candidate CHECK_SCCACHE=0 CHECK_TEST_JOBS=4 bash scripts/check.sh full",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 python3 -I analyze.py",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 python3 -I classify-mocks.py",
+      "exit_code": 0
+    },
+    {
+      "command": "Offline extracted evidence: python3 -I check-evidence.py EVIDENCE_DIR",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass.",
+    "Default build np4 main/candidate: five bands, scf.nbands null, verified QM states, exit 0/0; maximum QM-energy and final-ledger delta 0 Ha.",
+    "QM energies: -1.541116167934795 Ha and -1.5362201578526198 Ha; final CES total -1.5362201578526198 Ha.",
+    "MPI-feature main np4 announces five bands then times out at 90 s (124), no completed energy; candidate np4 exits 0 and exactly matches main MPI np1 energies/ledger.",
+    "Script identity: 6 matching-body controls exit 0; 6 differing-body cases exit 1, every rank same error, no QM output directory.",
+    "Main MPI mocks 9 pass/2 fail; candidate 10 pass/2 fail, added script test passes. Normalized failure blocks match. Default mocks: main 11 pass/candidate 12 pass."
+  ],
+  "reference_comparison": "One unchanged historical synthetic fixed-MM-frame input, identical physical/numerical settings; default and MPI-feature build lanes reported separately. No performance comparison.",
+  "limitations": [
+    "Main MPI-feature np4 has no completed energy; no same-rank numerical parity claim for that lane.",
+    "Current mock MPI failures remain #145; identical diagnostics do not make that suite green.",
+    "Only cached script bodies/presence are hashed; external files and rank-dependent command semantics are not validated.",
+    "Single-node H200 tests; synthetic fixed-frame outer CES not converged after two iterations. No new physics, live-MD, speedup or broader physics qualification."
+  ],
+  "open_questions": [
+    "Broader collective QM qualification remains #167; mock MPI failures remain #145."
+  ],
+  "commit": "7fc0ba793dacd40b81cb9605b568f472336a17d0"
+}

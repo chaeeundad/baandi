@@ -197,6 +197,11 @@ pub struct MpiContext {
 }
 
 impl MpiContext {
+    /// Process-local identity, for comparison with the DFT adapter before collectives.
+    pub fn world_identity(self) -> Option<usize> {
+        self.runtime.map(|r| r.ompi.comm_world as usize)
+    }
+
     /// Serial single-rank context (zero MPI calls).
     pub const fn serial() -> Self {
         Self {

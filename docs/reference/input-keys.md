@@ -75,6 +75,7 @@ DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 006
 | `ces.pauli_species[].polarizability_alpha_bohr3` | number | Bohr^3 | required |  |  | Isotropic atomic polarizability alpha_b (>= 0). |
 | `ces.pauli_species[].repulsion_a_au` | number | Ha*Bohr^3 | required |  |  | Pauli repulsion amplitude a_b in atomic units (>= 0). |
 | `ces.pauli_species[].symbol` | string | - | required |  |  | Chemical element symbol (e.g. O, H). |
+| `ces.qm_parallel` | string (choice) | - | `"root"` | `root`, `collective` |  | QM execution policy: root control or collective NC pure-PW MPI SCF. |
 | `ces.qm_relax` | boolean | - | `false` |  |  | Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1). |
 
 ## [compat]

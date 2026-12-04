@@ -1,0 +1,114 @@
+{
+  "task_id": "CES-QM-MPI",
+  "changed_files": [
+    "artifacts/agents.json",
+    "artifacts/sessions.json",
+    "crates/dft-cli/src/ces.rs",
+    "crates/dft-cli/src/config.rs",
+    "crates/dft-cli/src/run.rs",
+    "crates/dft-cli/src/schema.rs",
+    "crates/dft-lammps/src/mpi.rs",
+    "crates/dft-mpi/src/ffi.rs",
+    "crates/dft-mpi/src/lib.rs",
+    "docs/decisions/0070-ces-collective-qm.md",
+    "docs/design/ces-qm-mpi.md",
+    "docs/reference/input-keys.md",
+    "docs/reference/input-schema.json",
+    "tickets/CES-QM-MPI.md",
+    "tests/reference/ces-qm-mpi/collective/",
+    "tests/reference/ces-qm-mpi/integrated/"
+  ],
+  "design_choices": [
+    "Opt-in collective fixed-geometry unpolarized NC pure-PW QM; existing distributed reference engine; root control remains default.",
+    "Agree readiness and identity before collective reference solve; require convergence and verification; agree root-only publication before MD.",
+    "Same Open MPI world identity; explicit versioned QM output schema. Default root-only control retained."
+  ],
+  "reference_comparison": "Matched-rank internal root-QM controls with identical inputs, explicit bands and tolerances. Synthetic fixed-MM frames; no QE or independent physical oracle.",
+  "limitations": [
+    "Synthetic ion and fixed charged MM frame only; no real-material or independent physics oracle.",
+    "Both QM iterations converge and verify, but outer CES deliberately does not converge after two iterations.",
+    "No speedup or scaling claim; shared H200 CPU host, no GPU computation.",
+    "Spin/occupation, mixed-basis, Hubbard, symmetry, solvation, QM D3, forces/stress/relaxation unsupported by this route.",
+    "No live-MD, multi-node, MPI reuse, or broader physics qualification.",
+    "QM payload has explicit ces-qm-collective-1 schema; not ordinary run schema.",
+    "Kernel-internal failure propagation remains the existing MPI engine contract; tested failure boundaries do not prove arbitrary rank failure recovery.",
+    "No new formula or Lean proof claim; no packages installed; no binary or pseudopotential files committed."
+  ],
+  "open_questions": [
+    "Broader supported-route and performance qualification remains in #167; main-common mock MPI failures tracked by #145."
+  ],
+  "status": "DONE",
+  "commit": "36fec26045be8bc16570f7695c9b7c36e0a04472",
+  "commands": [
+    {
+      "command": "H200 cargo build --release -p dft-cli --features mpi",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --features mpi --lib ces_phase_agreement_propagates_nonroot_error_and_recovers -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --features mpi --test ces_cli -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --test ces_cli -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo clippy -p dft-cli -p dft-mpi -p dft-lammps --features dft-cli/mpi --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 CHECK_SCCACHE=0 CHECK_TEST_JOBS=4 bash scripts/check.sh full",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 sha256sum --quiet -c ../integrated-source-tree.sha256",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 python3 -I validate-failures.py integrated-gamma",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 python3 -I integrated-repeat.py",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cmp logs/integrated-generated-schema.json integrated/docs/reference/input-schema.json",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cmp logs/integrated-generated-keys.md integrated/docs/reference/input-keys.md",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 and local archive: python3 -I compare-collective.py integrated-gamma",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 and local archive: python3 -I compare-collective.py integrated-nonlocal",
+      "exit_code": 0
+    },
+    {
+      "command": "Local archive: python3 -I validate-failures.py integrated-gamma",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I scripts/tests/test_roadmap_progress.py",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check (excluding verbatim *.log files)",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass.",
+    "Real MPI matched root/collective np1/2/4: 12 launches exit 0, both Gamma/nonlocal-k2 cases pass. Max energy-ledger difference 7.849076250066034e-11 Ha; max grid difference 6.333855107065745e-10 in its field units.",
+    "Ten negative launches exit 1 with every rank reporting; no timeout. Four same-rank repeats have identical energy terms and cube hashes.",
+    "Default CES 11 passed; MPI CES 9 passed/2 main-common failures (#145). Agreement/recovery unit 1 passed."
+  ]
+}

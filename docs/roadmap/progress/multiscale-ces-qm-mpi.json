@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-ces-qm-mpi",
+  "category": "multiscale",
+  "label": "DFT-CES2 collective QM DFT over MPI ranks",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/170"
+}

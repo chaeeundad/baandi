@@ -1,0 +1,64 @@
+{
+  "ranks": 4,
+  "qm_iterations": [
+    {
+      "iteration": 0,
+      "bands": 5,
+      "root_converged": true,
+      "collective_converged": true,
+      "root_verified": true,
+      "collective_verified": true
+    },
+    {
+      "iteration": 1,
+      "bands": 5,
+      "root_converged": true,
+      "collective_converged": true,
+      "root_verified": true,
+      "collective_verified": true
+    }
+  ],
+  "outer_converged": false,
+  "outer_iterations": 2,
+  "energy_gate_ha": 5e-09,
+  "grid_gate_atomic_units": 5e-09,
+  "energy_max_abs_ha": 1.3322676295501878e-15,
+  "energy_differences": {
+    "final/e_disp_qm_mm_ha": 0.0,
+    "final/e_qm_embedded_ha": 8.881784197001252e-16,
+    "final/e_mm_total_ha": 1.5612511283791264e-17,
+    "final/e_ces_total_ha": 8.881784197001252e-16,
+    "final/e_mm_grid_ha": 1.5612511283791264e-17,
+    "final/e_ces_qm_ha": 2.0816681711721685e-17,
+    "final/e_qm_internal_ha": 8.881784197001252e-16,
+    "final/e_mm_pure_ha": 0.0,
+    "0/e_disp_qm_mm_ha": 0.0,
+    "0/e_qm_embedded_ha": 1.3322676295501878e-15,
+    "0/e_mm_total_ha": 7.806255641895632e-18,
+    "0/e_ces_total_ha": 1.3322676295501878e-15,
+    "0/e_mm_grid_ha": 7.806255641895632e-18,
+    "0/e_ces_qm_ha": 0.0,
+    "0/e_qm_internal_ha": 1.3322676295501878e-15,
+    "0/e_mm_pure_ha": 0.0,
+    "1/e_disp_qm_mm_ha": 0.0,
+    "1/e_qm_embedded_ha": 8.881784197001252e-16,
+    "1/e_mm_total_ha": 1.5612511283791264e-17,
+    "1/e_ces_total_ha": 8.881784197001252e-16,
+    "1/e_mm_grid_ha": 1.5612511283791264e-17,
+    "1/e_ces_qm_ha": 2.0816681711721685e-17,
+    "1/e_qm_internal_ha": 8.881784197001252e-16,
+    "1/e_mm_pure_ha": 0.0
+  },
+  "grid_max_abs": {
+    "0/qm/density.cube": 2.0816681711721685e-16,
+    "0/qm/electrostatic_potential.cube": 1.1102230246251565e-15,
+    "0/mm/rho_mm.cube": 1.249000902703301e-16,
+    "0/mm/v_pauli.cube": 0.0,
+    "1/qm/density.cube": 1.5265566588595902e-16,
+    "1/qm/electrostatic_potential.cube": 6.661338147750939e-16,
+    "1/mm/rho_mm.cube": 1.249000902703301e-16,
+    "1/mm/v_pauli.cube": 0.0
+  },
+  "grid_overall_max_abs": 1.1102230246251565e-15,
+  "pass_gate": true
+}

@@ -1,0 +1,15 @@
+TASK_ID: CES-QM-MPI
+AUTHOR: Codex (OpenAI Codex, implementer)
+ISSUE: #167
+PR: #170 (draft; root-control foundation and opt-in collective NC QM)
+BASE: a15b733d1a4450e7e002818ae64a9ea7a0c80a4a
+GOAL: Distribute the DFT-CES2 QM phase using the existing DFT MPI engine, with explicit communicator ownership, phase agreement, supported-route qualification and root output ownership.
+OWNED_FILES: crates/dft-cli/src/{ces,main,parallel,run,config,schema}.rs; crates/dft-mpi/src/{lib,ffi}.rs; docs/reference/{input-keys.md,input-schema.json}; crates/dft-cli/tests/ces_cli.rs; crates/dft-engine/src/parallel.rs; crates/dft-lammps/src/{ffi,mpi}.rs; tests/reference/ces-qm-mpi/**; docs/design/ces-qm-mpi.md; docs/decisions/0070-ces-collective-qm.md; docs/roadmap/progress/multiscale-ces-qm-mpi.json; artifacts/{sessions,agents,tests,task_titles}.json; this ticket.
+SCOPE: First increment establishes serial-QM communicator/CLI-metadata scoping and one MPI finalization owner. Subsequent collective QM entry must agree on preparation failures, preserve identical embedding inputs, use qualified distributed pure-PW routes, and synchronize capture/output failures before MD. Keep root-only control; do not infer full QM MPI support from the first increment.
+NON_GOALS: New physics/eigensolver, GPU, automatic installs, MPI session reuse, mixed-basis intra-k MPI (#161), public spin/PAW/USPP/relax qualification without separate evidence, root README changes, owner merges.
+GATES: Thread-local communicator restoration on normal/error/unwind paths and nested scopes; default/MPI-build CES regressions; bounded H200 real Open MPI np=1/2/4 QM and failure-injection gates before collective enablement; actual timing/RSS qualification after correctness. Use short scratch under ~/test, preserve baseline failures #145/#165.
+STATUS: Latest-main source c11f956c over57eac0df: CI47218414199 FAILED hi_mcp queued-job health-state assertion, Rust1434pass1fail263ignored. CI Python skipped; separate H200 Python5pass. Lean audit skipped by scope. Both real np4 routes pass, five bands and inner QM convergence/verification; energy/grid gates pass. Mocks10/2 retained #145. PR #170 stays draft; no merge. Evidence: tests/reference/ces-qm-mpi/latest-main/REPORT.md.
+
+INTEGRATION: main af57bc7e merged; only JSON state-record conflicts required resolution. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass. Initial-source failures and rechecks remain separately recorded in collective/.
+
+REVIEW FOLLOW-UP: User requests omitted-nbands default-root np4 comparison against main d74c1c20, exact current MPI mock failure classification, and pre-execution agreement of cached LAMMPS script bodies. Compare both default/runtime-only MPI and DFT-MPI feature builds; bound launches and preserve timeouts instead of treating missing results as equivalence. Add runtime-communicator SHA-256 body agreement (including presence), before QM staging/session commands. External files referenced by LAMMPS commands are not covered by this body hash.

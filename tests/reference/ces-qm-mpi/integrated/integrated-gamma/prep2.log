@@ -1,0 +1,40 @@
+--------------------------------------------------------------------------
+WARNING: Open MPI will create a shared memory backing file in a
+directory that appears to be mounted on a network filesystem.
+Creating the shared memory backup file on a network file system, such
+as NFS or Lustre is not recommended -- it may cause excessive network
+traffic to your file servers and/or cause shared memory traffic in
+Open MPI to be much slower than expected.
+
+You may want to check what the typical temporary directory is on your
+node.  Possible sources of the location of this temporary directory
+include the $TEMPDIR, $TEMP, and $TMP environment variables.
+
+Note, too, that system administrators can set a list of filesystems
+where Open MPI is disallowed from creating temporary files by setting
+the MCA parameter "orte_no_session_dir".
+
+  Local host: main1
+  Filename:   /home/work/test/t167/ompi.main1.1100/pid.2290004/1/shared_mem_cuda_pool.main1
+
+You can set the MCA paramter shmem_mmap_enable_nfs_warning to 0 to
+disable this message.
+--------------------------------------------------------------------------
+[1,0]<stdout>:DFT-CES (dft-ces2) using liblammps '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so.0' (version 2025-07-22, mpi_mode=mpi, mpi_ranks=2, source=input file [md.lammps].library_path in 'collective.toml' (declared as '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so'), exchange=in_memory, session=fresh_per_iteration)
+[1,0]<stderr>:error: CES collective QM preparation: rank 1 failed
+[1,1]<stderr>:error: No such file or directory (os error 2)
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[38367,1],1]
+  Exit code:    1
+--------------------------------------------------------------------------
+[main1:2290004] 1 more process has sent help message help-opal-shmem-mmap.txt / mmap on nfs
+[main1:2290004] Set MCA parameter "orte_base_help_aggregate" to 0 to see all help / error messages
+[main1:2290004] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237
+[main1:2290004] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 246

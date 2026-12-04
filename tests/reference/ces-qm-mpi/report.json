@@ -1,0 +1,78 @@
+{
+  "task_id": "CES-QM-MPI",
+  "status": "DONE",
+  "changed_files": [
+    "crates/dft-engine/src/parallel.rs",
+    "crates/dft-cli/src/ces.rs",
+    "crates/dft-cli/src/main.rs",
+    "docs/design/ces-qm-mpi.md",
+    "tickets/CES-QM-MPI.md",
+    "docs/roadmap/progress/multiscale-ces-qm-mpi.json",
+    "artifacts/{agents,sessions,tests,task_titles}.json",
+    "tests/reference/ces-qm-mpi/"
+  ],
+  "design_choices": [
+    "First increment only: scope root-only QM communicator and CLI rank metadata with RAII.",
+    "Finalize CLI universe after communicator teardown, then guarded runtime LAMMPS fallback.",
+    "Draft PR #170; feature issue #167 and roadmap remain active."
+  ],
+  "commands": [
+    {
+      "command": "H200 cargo test --release -p dft-engine --lib root_only_scope_restores_exact_communicator_after_error_and_unwind -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --test ces_cli -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --features mpi --test ces_cli -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 bash scripts/check.sh full",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo clippy -p dft-engine -p dft-cli --features dft-cli/mpi --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 main a15b733d rebuilt: cargo test --release -p dft-cli --features mpi --test ces_cli mpi_rank1_ -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 real-control-mliap.sh: mpirun --bind-to none -np 1,2,4 baandi ces",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 real-failure.sh: root output failure np2/4 (expected error, every rank reports)",
+      "exit_code": 1
+    },
+    {
+      "command": "python3 -I scripts/tests/test_roadmap_progress.py",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "Full gate: 178 binaries, 1448 passed, 0 failed, 256 ignored; all build/lint/production gates pass.",
+    "Default CES: 11 passed. MPI CES: 9 passed, 2 main-common failures.",
+    "Real root-only QM + MPI MD: np1/2/4 final energy-ledger maximum difference 0 Ha; four grid digests identical in both iterations.",
+    "Final synthetic CES energy -1.5362201578526198 Ha; outer CES not converged after two iterations."
+  ],
+  "reference_comparison": "Internal synthetic root-control rank comparison only; no QE or independent physical oracle.",
+  "limitations": [
+    "Collective QM is not implemented; issue #167 remains active.",
+    "MPI mock gate fails with the same two signatures on freshly rebuilt main (#145).",
+    "No performance, live trajectory, full CES convergence, spin/PAW/USPP/relax/mixed MPI or reuse qualification.",
+    "Initial binding and serial-library probes failed; logs retained. PMIX shutdown warnings remain visible.",
+    "First main-baseline attempt reused candidate binary; rejected and replaced by verified rebuild.",
+    "No new physical formulation or Lean verification claim."
+  ],
+  "open_questions": [],
+  "commit": "c64f3d76d53649a87afe2b85b047b90a258c8dcb (numerical source; later commits are evidence/metadata)"
+}

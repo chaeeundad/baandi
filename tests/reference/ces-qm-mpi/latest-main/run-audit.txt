@@ -1,0 +1,2 @@
+Main reference_electronic_run preserved byte-for-byte. PR agreement and collective adapter block preserved byte-for-byte. No merge conflicts.
+CI merge tree 7d5213e4900e43447d3974d69dc14fc2b04985ed equals the H200 source head tree. CI merge parents: 57eac0df06995973f9101c6c3ab6b8523ae7990e, c11f956c3ad0f189c38312c345652eac5113550c

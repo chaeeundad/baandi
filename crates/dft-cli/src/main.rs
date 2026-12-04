@@ -387,7 +387,6 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                 exchange_mode_override: None,
                 session_mode_override: None,
             });
-            dft_lammps::finalize_mpi_if_initialized();
             let summary = result?;
             if summary.mpi_rank == 0 {
                 println!(
@@ -606,7 +605,13 @@ fn main() -> ExitCode {
     });
     // The feature-off Universe is a zero-sized stand-in without a Drop impl.
     #[allow(clippy::drop_non_drop)]
-    launch::timed("mpi_finalize", || drop(universe));
+    launch::timed("mpi_finalize", || {
+        drop(universe);
+        // If the CLI owns MPI, its Universe finalized it and the runtime-loaded
+        // adapter observes MPI_Finalized and does nothing. Otherwise LAMMPS owns
+        // initialization and finalizes here, after engine communicator teardown.
+        dft_lammps::finalize_mpi_if_initialized();
+    });
     if let Err(e) = launch::finish() {
         eprintln!("error: launch profile output: {e}");
         return ExitCode::from(5);

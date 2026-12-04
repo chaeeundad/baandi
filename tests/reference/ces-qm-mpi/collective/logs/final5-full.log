@@ -1,0 +1,50 @@
+LOAD 25.7 25.5 19.4 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+---- switches::no_baandi_env_reads_outside_switches_module stdout ----
+
+thread 'switches::no_baandi_env_reads_outside_switches_module' (2070725) panicked at crates/dft-numerics/tests/all/switches.rs:29:59:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }
+
+
+failures:
+    switches::no_baandi_env_reads_outside_switches_module
+
+test result: FAILED. 31 passed; 1 failed; 11 ignored; 0 measured; 0 filtered out; finished in 45.93s
+
+---- dft-cli test driver_routing (exit 101) ----
+
+running 9 tests
+test checkpoint_restart_and_explain_record_selection ... ok
+test cli_records_executed_driver_and_strict_precedence ... ok
+test command_boundaries_and_input_switch_provenance ... ok
+test corpus_precedence_and_fallback_matrix ... ok
+test explain_prints_selection_before_validation_errors ... ok
+test explicit_reference_legacy_keys_reject_before_mixer_validation ... ok
+test moment_fd_reference_and_g4d_fallback_mixer_defaults ... ok
+test optional_atomic_data_runs_on_reference ... ok
+test switch_reads_are_owned_by_selector ... FAILED
+
+failures:
+
+---- switch_reads_are_owned_by_selector stdout ----
+
+thread 'switch_reads_are_owned_by_selector' (2161697) panicked at crates/dft-cli/tests/driver_routing.rs:122:54:
+called `Result::unwrap()` on an `Err` value: Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    switch_reads_are_owned_by_selector
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.51s
+
+178 binaries, 1447 passed, 2 failed, 256 ignored, 537 s wall with 4 jobs; slowest: dft-engine test gc_dft_scf 537 s, dft-engine test solvation_scf 314 s, dft-engine test paw_scf 311 s
+failed binaries: dft-numerics test all, dft-cli test driver_routing
+  failed binaries: dft-numerics test all, dft-cli test driver_routing
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 27 s
+WALL 1339 s (full)

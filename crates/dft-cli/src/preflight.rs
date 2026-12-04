@@ -161,13 +161,6 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
             "remove either [mixed_basis] or occupations.chemical_potential_ha/ev",
         ));
     }
-    if config.symmetry.mode != crate::config::SymmetryMode::Off {
-        return Err(fail(
-            "symmetry.mode",
-            "[mixed_basis] requires symmetry.mode = \"off\" in Phase 1 (ADR 0065)",
-            "set symmetry.mode = \"off\" (or remove [symmetry])",
-        ));
-    }
     if config.wants_stress() {
         return Err(fail(
             "output.stress",

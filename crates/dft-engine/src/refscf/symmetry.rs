@@ -100,7 +100,7 @@ impl Prepared {
             &self.mesh_operations
         }
     }
-    pub(super) fn validate(
+    pub(crate) fn validate(
         &self,
         input: &StartInput<'_>,
         points: &[KPoint],

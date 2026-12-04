@@ -139,6 +139,20 @@ pub fn set_communicator(comm: Option<Shared>) {
     COMM.with(|c| *c.borrow_mut() = comm);
 }
 
+/// Run a root-only phase without entering the calling thread's MPI collectives.
+/// Restore the exact communicator on return or unwind, including nested scopes.
+/// This does not initialize/finalize MPI or change another thread's registration.
+pub fn without_communicator<T>(work: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Shared>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            COMM.with(|c| *c.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(COMM.with(|c| c.borrow_mut().take()));
+    work()
+}
+
 /// Number of eigensolves that ran on the distributed path in this process.
 pub fn distributed_solves() -> usize {
     DISTRIBUTED_SOLVES.load(Ordering::Relaxed)
@@ -206,6 +220,39 @@ mod arrival_tests {
     use super::*;
     use dft_numerics::stage_clock::arrival;
     use dft_numerics::switches::RunConfig;
+
+    #[test]
+    fn root_only_scope_restores_exact_communicator_after_error_and_unwind() {
+        dft_mpi::simulate(3, |rank| {
+            let registered: Shared = Arc::new(rank.clone());
+            set_communicator(Some(registered.clone()));
+            let result = without_communicator(|| {
+                assert!(SharedComm::active().is_none());
+                without_communicator(|| {
+                    assert!(SharedComm::active().is_none());
+                });
+                assert!(SharedComm::active().is_none());
+                Err::<(), _>("root preparation failed")
+            });
+            assert_eq!(result, Err("root preparation failed"));
+            COMM.with(|c| assert!(Arc::ptr_eq(c.borrow().as_ref().unwrap(), &registered)));
+
+            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                without_communicator(|| panic!("root-only unwind fixture"));
+            }));
+            assert!(panic.is_err());
+            COMM.with(|c| assert!(Arc::ptr_eq(c.borrow().as_ref().unwrap(), &registered)));
+            let comm = SharedComm::active().unwrap();
+            let mut sum = [0.];
+            comm.tree_sum_f64(&[comm.rank() as f64 + 1.], &mut sum)
+                .unwrap();
+            assert_eq!(sum, [6.]);
+            set_communicator(None);
+            without_communicator(|| assert!(SharedComm::active().is_none()));
+            assert!(SharedComm::active().is_none());
+        });
+    }
+
     #[test]
     fn arrival_trace_preserves_collectives_and_rank_wire_bits() {
         for (on, clocks) in [("off", "off"), ("on", "off"), ("on", "on")] {

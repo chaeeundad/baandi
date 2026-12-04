@@ -1,0 +1,198 @@
+[
+  {
+    "case": "final5-gamma",
+    "ranks": 2,
+    "exit_code": 0,
+    "energies_exactly_equal": true,
+    "grids": {
+      "iter_00/qm/density.cube": {
+        "original_sha256": "cb7085546bcb8610b275922522cdb182f79ebaa81d9020518534ba03ba321992",
+        "repeat_sha256": "cb7085546bcb8610b275922522cdb182f79ebaa81d9020518534ba03ba321992",
+        "equal": true
+      },
+      "iter_00/qm/electrostatic_potential.cube": {
+        "original_sha256": "fe9683602c57016e1c6624e03615ecd571203ea287b2dd847e2c8f80e2860fca",
+        "repeat_sha256": "fe9683602c57016e1c6624e03615ecd571203ea287b2dd847e2c8f80e2860fca",
+        "equal": true
+      },
+      "iter_00/mm/rho_mm.cube": {
+        "original_sha256": "03cf8277582760c6ab9f348aeae25b4ea580b8340458b2c603521a4507c79810",
+        "repeat_sha256": "03cf8277582760c6ab9f348aeae25b4ea580b8340458b2c603521a4507c79810",
+        "equal": true
+      },
+      "iter_00/mm/v_pauli.cube": {
+        "original_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "repeat_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "equal": true
+      },
+      "iter_01/qm/density.cube": {
+        "original_sha256": "6942b0e578f228ad3b00db73aa52e7ea3c948063261e5b0d8beacf650009f524",
+        "repeat_sha256": "6942b0e578f228ad3b00db73aa52e7ea3c948063261e5b0d8beacf650009f524",
+        "equal": true
+      },
+      "iter_01/qm/electrostatic_potential.cube": {
+        "original_sha256": "3606d321820d52b82ee4366a045effc6d9a2dd063c60656b44cac924ca4040b0",
+        "repeat_sha256": "3606d321820d52b82ee4366a045effc6d9a2dd063c60656b44cac924ca4040b0",
+        "equal": true
+      },
+      "iter_01/mm/rho_mm.cube": {
+        "original_sha256": "b379e91a22aaa3ea27c46666cbe7838c86537aa586b7f5daed6ad9a9dc0b2c53",
+        "repeat_sha256": "b379e91a22aaa3ea27c46666cbe7838c86537aa586b7f5daed6ad9a9dc0b2c53",
+        "equal": true
+      },
+      "iter_01/mm/v_pauli.cube": {
+        "original_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "repeat_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "equal": true
+      }
+    },
+    "pass_gate": true
+  },
+  {
+    "case": "final5-gamma",
+    "ranks": 4,
+    "exit_code": 0,
+    "energies_exactly_equal": true,
+    "grids": {
+      "iter_00/qm/density.cube": {
+        "original_sha256": "4336249b66054a0649af682cdea9548945548b90bdefc5f6395b6c674ed2d98c",
+        "repeat_sha256": "4336249b66054a0649af682cdea9548945548b90bdefc5f6395b6c674ed2d98c",
+        "equal": true
+      },
+      "iter_00/qm/electrostatic_potential.cube": {
+        "original_sha256": "6dca43d14888fce7d68614603e87861fcbbb15a9e5467565bd0f814c3dfc5bb7",
+        "repeat_sha256": "6dca43d14888fce7d68614603e87861fcbbb15a9e5467565bd0f814c3dfc5bb7",
+        "equal": true
+      },
+      "iter_00/mm/rho_mm.cube": {
+        "original_sha256": "c4b76624341ef6597729b4613aa8ee688163bab2b1f28715158b95c147369a6e",
+        "repeat_sha256": "c4b76624341ef6597729b4613aa8ee688163bab2b1f28715158b95c147369a6e",
+        "equal": true
+      },
+      "iter_00/mm/v_pauli.cube": {
+        "original_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "repeat_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "equal": true
+      },
+      "iter_01/qm/density.cube": {
+        "original_sha256": "0f2aa77de370c1fc47484898a792b11e169834f6961bd7a4fe1aa856d2177763",
+        "repeat_sha256": "0f2aa77de370c1fc47484898a792b11e169834f6961bd7a4fe1aa856d2177763",
+        "equal": true
+      },
+      "iter_01/qm/electrostatic_potential.cube": {
+        "original_sha256": "5c13b54ac14f4a55b84cd26f2188b32ff4fa1d754918fdbb421d669995565401",
+        "repeat_sha256": "5c13b54ac14f4a55b84cd26f2188b32ff4fa1d754918fdbb421d669995565401",
+        "equal": true
+      },
+      "iter_01/mm/rho_mm.cube": {
+        "original_sha256": "8dff019589b3ad4dad2dd0424b4aee47125badb7abbbead7c0f5f9342dc51d12",
+        "repeat_sha256": "8dff019589b3ad4dad2dd0424b4aee47125badb7abbbead7c0f5f9342dc51d12",
+        "equal": true
+      },
+      "iter_01/mm/v_pauli.cube": {
+        "original_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "repeat_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "equal": true
+      }
+    },
+    "pass_gate": true
+  },
+  {
+    "case": "final5-nonlocal",
+    "ranks": 2,
+    "exit_code": 0,
+    "energies_exactly_equal": true,
+    "grids": {
+      "iter_00/qm/density.cube": {
+        "original_sha256": "a83df9223df368a56818e9732dbd09f85243e191006d49ea5f0df80dc70b842b",
+        "repeat_sha256": "a83df9223df368a56818e9732dbd09f85243e191006d49ea5f0df80dc70b842b",
+        "equal": true
+      },
+      "iter_00/qm/electrostatic_potential.cube": {
+        "original_sha256": "c4ea750ec7b074ed828ef06232670df42056d5fb804ebf425417fc72c0c3e128",
+        "repeat_sha256": "c4ea750ec7b074ed828ef06232670df42056d5fb804ebf425417fc72c0c3e128",
+        "equal": true
+      },
+      "iter_00/mm/rho_mm.cube": {
+        "original_sha256": "ac0276ab9d69df3a7110d9b422b873bfee05b1f3533482b9007ca64f9447b100",
+        "repeat_sha256": "ac0276ab9d69df3a7110d9b422b873bfee05b1f3533482b9007ca64f9447b100",
+        "equal": true
+      },
+      "iter_00/mm/v_pauli.cube": {
+        "original_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "repeat_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "equal": true
+      },
+      "iter_01/qm/density.cube": {
+        "original_sha256": "056888d6fe79d47838196ed8592a285019189f2e5b0a6390f443e87badf3b58f",
+        "repeat_sha256": "056888d6fe79d47838196ed8592a285019189f2e5b0a6390f443e87badf3b58f",
+        "equal": true
+      },
+      "iter_01/qm/electrostatic_potential.cube": {
+        "original_sha256": "3602a885ddbb7524bb518022129398e6756bb6ede0005bc2b8302aa3dd6ebc86",
+        "repeat_sha256": "3602a885ddbb7524bb518022129398e6756bb6ede0005bc2b8302aa3dd6ebc86",
+        "equal": true
+      },
+      "iter_01/mm/rho_mm.cube": {
+        "original_sha256": "718eebefacf6725c586b96ae85a7194201cc9ed71a42f0f6dc4afb46113f317e",
+        "repeat_sha256": "718eebefacf6725c586b96ae85a7194201cc9ed71a42f0f6dc4afb46113f317e",
+        "equal": true
+      },
+      "iter_01/mm/v_pauli.cube": {
+        "original_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "repeat_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "equal": true
+      }
+    },
+    "pass_gate": true
+  },
+  {
+    "case": "final5-nonlocal",
+    "ranks": 4,
+    "exit_code": 0,
+    "energies_exactly_equal": true,
+    "grids": {
+      "iter_00/qm/density.cube": {
+        "original_sha256": "ab298620b97cacd4b3209a0d177e7ab7e3b401cabbbadf8dcaab63d75e2747bf",
+        "repeat_sha256": "ab298620b97cacd4b3209a0d177e7ab7e3b401cabbbadf8dcaab63d75e2747bf",
+        "equal": true
+      },
+      "iter_00/qm/electrostatic_potential.cube": {
+        "original_sha256": "e8078c60de66cc2ff22b4bc4c793c2dbcb98bfbeaf949fc13bb9047bc1c0a1e6",
+        "repeat_sha256": "e8078c60de66cc2ff22b4bc4c793c2dbcb98bfbeaf949fc13bb9047bc1c0a1e6",
+        "equal": true
+      },
+      "iter_00/mm/rho_mm.cube": {
+        "original_sha256": "a252bdba69cac1606b1e06d1e8d6e0b669d1fe6c200efad539c6df0ba77cd6f1",
+        "repeat_sha256": "a252bdba69cac1606b1e06d1e8d6e0b669d1fe6c200efad539c6df0ba77cd6f1",
+        "equal": true
+      },
+      "iter_00/mm/v_pauli.cube": {
+        "original_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "repeat_sha256": "1afb198b5f8d3c0a0c854dc845913ba9799f8aba12b983e5cbfb557511cb263e",
+        "equal": true
+      },
+      "iter_01/qm/density.cube": {
+        "original_sha256": "91527f4458b27c9d58b75e75075ee268edb6577de255c36dcf3ac62118180f07",
+        "repeat_sha256": "91527f4458b27c9d58b75e75075ee268edb6577de255c36dcf3ac62118180f07",
+        "equal": true
+      },
+      "iter_01/qm/electrostatic_potential.cube": {
+        "original_sha256": "8f6b90e407b65cb32f20a2f277fcebaa8456d0c3a7f1377be2d5dce0e70c60ef",
+        "repeat_sha256": "8f6b90e407b65cb32f20a2f277fcebaa8456d0c3a7f1377be2d5dce0e70c60ef",
+        "equal": true
+      },
+      "iter_01/mm/rho_mm.cube": {
+        "original_sha256": "e93aca8daeae890c569f19f384b49fc969ff99945824fe5ca6388d58ccc5d495",
+        "repeat_sha256": "e93aca8daeae890c569f19f384b49fc969ff99945824fe5ca6388d58ccc5d495",
+        "equal": true
+      },
+      "iter_01/mm/v_pauli.cube": {
+        "original_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "repeat_sha256": "b72d9b89a82ea7895006ba0a960ce0cf0cfc7afa167d23346074f95a427ff036",
+        "equal": true
+      }
+    },
+    "pass_gate": true
+  }
+]

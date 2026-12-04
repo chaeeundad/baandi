@@ -1,0 +1,20 @@
+{
+  "base_sha": "57eac0df06995973f9101c6c3ab6b8523ae7990e",
+  "head_sha": "c11f956c3ad0f189c38312c345652eac5113550c",
+  "checkout_sha": "fdc3b73bb9d85a6f248b2a068395c2009c832105",
+  "ci_run": 47218414199,
+  "ci_conclusion": "failure",
+  "rust_exit_code": 1,
+  "rust_counts": {
+    "binaries": 173,
+    "passed": 1434,
+    "failed": 1,
+    "ignored": 263
+  },
+  "python_ci": "skipped",
+  "python_h200": {
+    "passed": 5,
+    "exit_code": 0
+  },
+  "lean_proof_audit": "skipped: unchanged inputs versus base"
+}

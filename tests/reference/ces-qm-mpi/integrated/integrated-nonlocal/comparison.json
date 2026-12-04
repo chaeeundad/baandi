@@ -1,0 +1,75 @@
+[
+  {
+    "ranks": 1,
+    "energy_max_abs_ha": 0.0,
+    "grid_max_abs": {
+      "0/qm/density.cube": 0.0,
+      "0/qm/electrostatic_potential.cube": 0.0,
+      "0/mm/rho_mm.cube": 0.0,
+      "0/mm/v_pauli.cube": 0.0,
+      "1/qm/density.cube": 0.0,
+      "1/qm/electrostatic_potential.cube": 0.0,
+      "1/mm/rho_mm.cube": 0.0,
+      "1/mm/v_pauli.cube": 0.0
+    },
+    "pass_gate": true,
+    "qm_parallel": {
+      "mode": "collective",
+      "peak_rss_bytes_per_rank": [
+        1025167360
+      ],
+      "ranks": 1,
+      "reference_solve_calls_rank0": 12
+    }
+  },
+  {
+    "ranks": 2,
+    "energy_max_abs_ha": 4.14687936767244e-11,
+    "grid_max_abs": {
+      "0/qm/density.cube": 9.401399450603698e-11,
+      "0/qm/electrostatic_potential.cube": 6.333855107065745e-10,
+      "0/mm/rho_mm.cube": 1.0784959036946873e-10,
+      "0/mm/v_pauli.cube": 0.0,
+      "1/qm/density.cube": 1.726578949257096e-12,
+      "1/qm/electrostatic_potential.cube": 1.101660429547735e-11,
+      "1/mm/rho_mm.cube": 3.519916649818988e-11,
+      "1/mm/v_pauli.cube": 0.0
+    },
+    "pass_gate": true,
+    "qm_parallel": {
+      "mode": "collective",
+      "peak_rss_bytes_per_rank": [
+        1614684160,
+        1614217216
+      ],
+      "ranks": 2,
+      "reference_solve_calls_rank0": 12
+    }
+  },
+  {
+    "ranks": 4,
+    "energy_max_abs_ha": 7.849076250066034e-11,
+    "grid_max_abs": {
+      "0/qm/density.cube": 8.234930098938165e-11,
+      "0/qm/electrostatic_potential.cube": 5.126478269668056e-10,
+      "0/mm/rho_mm.cube": 1.608395638896809e-10,
+      "0/mm/v_pauli.cube": 0.0,
+      "1/qm/density.cube": 2.5641867101855453e-12,
+      "1/qm/electrostatic_potential.cube": 2.0838386571853107e-11,
+      "1/mm/rho_mm.cube": 5.454953155847875e-11,
+      "1/mm/v_pauli.cube": 0.0
+    },
+    "pass_gate": true,
+    "qm_parallel": {
+      "mode": "collective",
+      "peak_rss_bytes_per_rank": [
+        1618792448,
+        1618034688,
+        1618083840,
+        1617620992
+      ],
+      "ranks": 4,
+      "reference_solve_calls_rank0": 12
+    }
+  }
+]

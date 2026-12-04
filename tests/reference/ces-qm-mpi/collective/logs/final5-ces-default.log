@@ -1,0 +1,28 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq167/collective/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-mpi v0.1.0 (/home/work/test/cq167/collective/crates/dft-mpi)
+   Compiling dft-solvers v0.1.0 (/home/work/test/cq167/collective/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/work/test/cq167/collective/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/cq167/collective/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/cq167/collective/crates/dft-engine)
+   Compiling dft-cli v0.1.0 (/home/work/test/cq167/collective/crates/dft-cli)
+    Finished `release` profile [optimized] target(s) in 1m 35s
+     Running tests/ces_cli.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/ces_cli-745ac61826505b2d)
+
+running 11 tests
+test baandi_ces_external_config_flag_resolves_relative_path_and_fails_closed ... ok
+test baandi_ces_in_memory_matches_cube_control_bit_for_bit ... ok
+test baandi_ces_isolates_stateful_lammps_variables_and_honors_working_dir_policy ... ok
+test baandi_ces_opt_in_reuse_reset_matches_fresh_bit_exact_and_rejects_nested_if_variables ... ok
+test baandi_ces_runs_dft_ces2_loop_and_records_loaded_lammps_metadata ... ok
+test baandi_ces_samples_by_md_timestep_and_averages_frame_matched_pe ... ok
+test baandi_ces_supports_tip4p_dipole_correction_bj_dispersion_and_qm_relax ... ok
+test baandi_ces_unconfigured_guides_to_setup_without_downloading_and_setup_verify_works ... ok
+test mpi_rank0_qm_failure_terminates_all_ranks_without_deadlock ... ok
+test mpi_rank1_md_callback_error_terminates_all_ranks_without_deadlock ... ok
+test mpi_rank1_script_dir_chdir_failure_aborts_before_lammps_init ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.08s
+

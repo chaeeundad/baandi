@@ -21,7 +21,6 @@ use dft_engine::{
         api::{Derivatives, Request, solve},
         electronic::Policy,
         profile::{Preconditioning, Profile},
-        symmetry,
     },
     refstart::StartInput,
 };
@@ -817,7 +816,21 @@ fn l3_7_fail_closed_guards() {
         "embedding",
     );
 
-    // 4. Symmetry
+    // 4. crystal_density_group without symmetry must still fail closed.
+    let mut opts_crystal = make_options(
+        ecut_pw,
+        5,
+        thresh,
+        None,
+        Some(MixedBasisConfig::new(ecut_aug)),
+    );
+    opts_crystal.crystal_density_group = true;
+    run_expect_err(
+        &opts_crystal,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "crystal_density_group without symmetry",
+    );
+
     let opts_base = make_options(
         ecut_pw,
         5,
@@ -825,11 +838,6 @@ fn l3_7_fail_closed_guards() {
         None,
         Some(MixedBasisConfig::new(ecut_aug)),
     );
-    let mut req_sym = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_sym.symmetry = Some(
-        symmetry::Prepared::new(&fix.cell, &fix.atoms, &gamma_kpoints(), 1e-6, false).unwrap(),
-    );
-    run_expect_err(&opts_base, req_sym, "symmetry");
 
     // 5. Stress (both via Request.derivatives.stress AND direct dft_engine::stress())
     let mut req_stress = Request::new(scf_profile(thresh), gamma_kpoints());

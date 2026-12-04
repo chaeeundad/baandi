@@ -21,6 +21,7 @@ use crate::{
         metric::Metric,
         profile::{Preconditioning, Profile, next_ethr_ry},
         record::{SetupTimings, SolveRecord},
+        symmetry::{Report as SymmetryReport, Residual as SymmetryResidual},
     },
     refstart::{DensityStartKind, OrbitalStartKind, PbeCore, StartFields, StartInput, StartReport},
 };
@@ -39,13 +40,14 @@ use dft_physics::{
     hartree, kinetic,
     mixed_basis::{
         MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
-        MixedBasisSpace, MixedBasisSpecies, pulay_forces_at_k,
+        MixedBasisSpace, MixedBasisSpecies,
     },
     mixed_basis_distributed::{
-        DistributedMixedBasisHamiltonian, nonlocal_expectation_distributed, owned_aug_rows_range,
-        owned_pw_rows_for_grid,
+        DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
+        nonlocal_expectation_distributed, owned_aug_rows_range, owned_pw_rows_for_grid,
     },
     occupations::{Constraint, Evaluation, FermiDirac, Layout},
+    symmetry::DensitySymmetrizer,
 };
 use dft_solvers::{
     EigenSolution,
@@ -62,6 +64,84 @@ pub struct MixedBasisResult {
     pub report: MixedBasisReport,
     /// Converged orthonormal eigenvectors in the mixed basis (`n_mixed × nbands`) per k-point.
     pub orbitals_mixed: Vec<ComplexMatrix>,
+}
+
+/// Space-group density projector and per-map invariance report for PW+AO SCF (`symmetry.mode = "auto"`).
+struct MixedBasisSymmetry {
+    projector: DensitySymmetrizer,
+    report: SymmetryReport,
+    volume: f64,
+}
+
+impl MixedBasisSymmetry {
+    fn new(
+        density_basis_aug: &PlaneWaveBasis,
+        density_grid_aug: &FftGridSpec,
+        ops: &[dft_geometry::symmetry::SymmetryOperation],
+        irreducible_k_count: usize,
+        volume: f64,
+        max_iterations: usize,
+    ) -> Result<Self, ScfError> {
+        let projector = DensitySymmetrizer::new(density_basis_aug, density_grid_aug, ops)?;
+        Ok(Self {
+            projector,
+            report: SymmetryReport {
+                group_order: ops.len(),
+                irreducible_k_count,
+                channels: 1,
+                maps: Vec::with_capacity(max_iterations * 2),
+            },
+            volume,
+        })
+    }
+
+    fn check_start(&mut self, density: &Array3<f64>, fft: &mut FftPlan3d) -> Result<(), ScfError> {
+        if !self.projector.check_invariant(density, fft)? {
+            return Err(ScfError::InvalidInput(
+                "symmetry.density: input breaks the selected symmetry; use full mesh",
+            ));
+        }
+        Ok(())
+    }
+
+    fn apply(
+        &mut self,
+        density: &mut Array3<f64>,
+        fft: &mut FftPlan3d,
+        iteration: usize,
+        verification: bool,
+    ) -> Result<(), ScfError> {
+        let dv = self.volume / density.len() as f64;
+        let before = density.clone();
+        self.projector.apply(density, fft)?;
+        let diff2: f64 = dv
+            * before
+                .iter()
+                .zip(density.iter())
+                .map(|(&a, &b)| (a - b) * (a - b))
+                .sum::<f64>();
+        let rho2: f64 = dv * before.iter().map(|&a| a * a).sum::<f64>();
+        let mut again = density.clone();
+        self.projector.apply(&mut again, fft)?;
+        let post2: f64 = dv
+            * again
+                .iter()
+                .zip(density.iter())
+                .map(|(&a, &b)| (a - b) * (a - b))
+                .sum::<f64>();
+        self.report.maps.push(SymmetryResidual {
+            iteration,
+            verification,
+            norm: diff2.sqrt(),
+            pre_projection_relative_norm: if rho2 == 0.0 {
+                0.0
+            } else {
+                (diff2 / rho2).sqrt()
+            },
+            post_projection_invariance_norm: post2.sqrt(),
+        });
+        Ok(())
+    }
 }
 
 fn mb_err(e: MixedBasisError) -> ScfError {
@@ -116,9 +196,9 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
             "mixed_basis cannot be combined with electrostatic or CES embedding in Phase 1",
         ));
     }
-    if request.symmetry.is_some() || input.options.crystal_density_group {
+    if input.options.crystal_density_group && request.symmetry.is_none() {
         return Err(ScfError::InvalidInput(
-            "mixed_basis requires symmetry.mode = \"off\" in Phase 1",
+            "symmetry.density_group=crystal requires symmetry.mode=auto",
         ));
     }
     if request.derivatives.stress {
@@ -1478,6 +1558,9 @@ fn evaluate_ks_map<K: Collective>(
     fft: &mut FftPlan3d,
     xc_scratch: &mut Array3<f64>,
     mut dist_fields: Option<&mut DistFieldState>,
+    symmetry: Option<&mut MixedBasisSymmetry>,
+    iteration: usize,
+    is_verification: bool,
 ) -> Result<MapEval, ScfError> {
     let dims = grids_aug[0].dims();
     let volume = cell.volume_bohr3();
@@ -1687,7 +1770,7 @@ fn evaluate_ks_map<K: Collective>(
         agree_local_result(comm, local_k_res, "mixed_basis orbital density")?;
     }
 
-    let n_out = if ranks > 1 {
+    let mut n_out = if ranks > 1 {
         let local_slice = local_n_out
             .as_slice()
             .ok_or(ScfError::InvalidInput("noncontiguous density"))?;
@@ -1698,6 +1781,9 @@ fn evaluate_ks_map<K: Collective>(
     } else {
         local_n_out
     };
+    if let Some(sym) = symmetry {
+        sym.apply(&mut n_out, fft, iteration, is_verification)?;
+    }
     timings.density = t2.elapsed();
 
     let t3 = Instant::now();
@@ -1984,9 +2070,12 @@ pub(crate) async fn run_request<K: Collective>(
     let atoms = input.atoms;
     let potentials = input.potentials;
 
-    // Validate k-points.
+    // Validate k-points and optional prepared symmetry.
     let points: Vec<KPoint> = request.points.clone();
     dft_geometry::kpoints::validate(&points).map_err(|e| ScfError::Numerical(e.to_string()))?;
+    if let Some(sym) = request.symmetry.as_ref() {
+        sym.validate(&input, &points)?;
+    }
 
     // Check UPF functional compatibility unless overridden.
     if !options.allow_functional_override {
@@ -2052,14 +2141,46 @@ pub(crate) async fn run_request<K: Collective>(
         .map_err(|e| ScfError::Numerical(format!("mixed_basis worker pool: {e}")))?;
     let use_distributed = comm.size() > 1;
 
-    // Build augmentation density sphere, FFT grid, ionic local potential, NLCC core, and Ewald.
+    // Build augmentation density sphere, FFT grid (symmetry-compatible when symmetry is active),
+    // ionic local potential, NLCC core, and Ewald.
     let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
-    let density_grid_aug = FftGridSpec::new(
+    let mut base_dims = FftGridSpec::new(
         &density_basis_aug,
         &density_basis_aug,
         options.grid_override,
-    )?;
-    let dims = density_grid_aug.dims();
+    )?
+    .dims();
+    if options.grid_override.is_none() {
+        for point in &points {
+            let b_aug = PlaneWaveBasis::at_k(cell, Hartree(mb_cfg.ecut_aug_ha), point.fractional)?;
+            let d = FftGridSpec::new(&b_aug, &density_basis_aug, None)?.dims();
+            for a in 0..3 {
+                base_dims[a] = base_dims[a].max(d[a]);
+            }
+        }
+    }
+    let dims = if let Some(sym) = request.symmetry.as_ref() {
+        let ops = sym.operations(options.crystal_density_group);
+        if options.grid_override.is_some() {
+            if !crate::model::grid_supports(base_dims, ops) {
+                return Err(ScfError::InvalidInput(
+                    "reference symmetry: incompatible explicit FFT grid",
+                ));
+            }
+            if crate::model::needs_potential_projection(base_dims, ops) {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis symmetry requires a grid-permuting FFT grid (omit basis.fft_grid or use GRID_INCOMPATIBLE_OPS=drop)",
+                ));
+            }
+            base_dims
+        } else {
+            dft_geometry::symmetry::compatible_fft_grid(base_dims, ops)
+                .map_err(|e| ScfError::Numerical(e.to_string()))?
+        }
+    } else {
+        base_dims
+    };
+    let density_grid_aug = FftGridSpec::new(&density_basis_aug, &density_basis_aug, Some(dims))?;
     let n_grid = dims[0] * dims[1] * dims[2];
     let volume = cell.volume_bohr3();
     let dv = volume / n_grid as f64;
@@ -2129,6 +2250,22 @@ pub(crate) async fn run_request<K: Collective>(
             n0,
             kind,
         )
+    };
+
+    let mut mb_sym = if let Some(sym) = request.symmetry.as_ref() {
+        let ops = sym.operations(options.crystal_density_group);
+        let mut s = MixedBasisSymmetry::new(
+            &density_basis_aug,
+            &density_grid_aug,
+            ops,
+            points.len(),
+            volume,
+            options.max_iterations.max(1),
+        )?;
+        s.check_start(&n_in, &mut fft)?;
+        Some(s)
+    } else {
+        None
     };
 
     // Build per-k mixed-basis spaces, exact block-decomposed Hamiltonians, and atomic start bases.
@@ -2484,6 +2621,9 @@ pub(crate) async fn run_request<K: Collective>(
             &mut fft,
             &mut xc_scratch,
             dist_fields.as_mut(),
+            mb_sym.as_mut(),
+            iter,
+            false,
         )?;
 
         // Automatic Fermi-Dirac band growth if highest retained band carries non-negligible occupation.
@@ -2526,6 +2666,9 @@ pub(crate) async fn run_request<K: Collective>(
                         &mut fft,
                         &mut xc_scratch,
                         dist_fields.as_mut(),
+                        mb_sym.as_mut(),
+                        iter,
+                        false,
                     )?;
                 }
             }
@@ -2668,6 +2811,9 @@ pub(crate) async fn run_request<K: Collective>(
                 &mut fft,
                 &mut xc_scratch,
                 dist_fields.as_mut(),
+                mb_sym.as_mut(),
+                iter,
+                true,
             )?;
             let ver_wall = t_ver.elapsed();
             let ver_coulomb = if let Some(df) = dist_fields.as_mut() {
@@ -3025,6 +3171,9 @@ pub(crate) async fn run_request<K: Collective>(
             &mut fft,
             &mut xc_scratch,
             dist_fields.as_mut(),
+            mb_sym.as_mut(),
+            history.len(),
+            true,
         )?;
         let ver_wall = t_ver.elapsed();
         let ver_coulomb = if let Some(df) = dist_fields.as_mut() {
@@ -3140,7 +3289,12 @@ pub(crate) async fn run_request<K: Collective>(
         orbitals_mixed,
     };
 
-    let identity = ModelDescription::new(cell, atoms, potentials, options, dims, points.clone());
+    let mut identity =
+        ModelDescription::new(cell, atoms, potentials, options, dims, points.clone());
+    if let Some(sym) = request.symmetry.as_ref() {
+        identity.symmetry = sym.operations(options.crystal_density_group).to_vec();
+    }
+    let symmetry_report = mb_sym.map(|s| s.report);
     let start_report = StartReport {
         density: density_start_kind,
         orbitals: if used_atomic_start {
@@ -3187,7 +3341,7 @@ pub(crate) async fn run_request<K: Collective>(
             map_diagnostics: Vec::new(),
             stalls: Vec::new(),
             start_report,
-            symmetry: None,
+            symmetry: symmetry_report,
             converged,
             density: vec![delivered.n_out],
             blocks: vec![blocks],
@@ -3258,7 +3412,7 @@ pub(crate) async fn run_request<K: Collective>(
     let scf_result = ScfResult {
         atomic_start: AtomicStartReport::default(),
         compat_mode: options.compat_mode,
-        crystal_density_group: false,
+        crystal_density_group: options.crystal_density_group,
         standard_stall_guard: false,
         standard_density_forcing: false,
         pw92_prefactor: options.pw92_prefactor,
@@ -3291,7 +3445,7 @@ pub(crate) async fn run_request<K: Collective>(
         map_diagnostics: Vec::new(),
         stalls: Vec::new(),
         start_report,
-        symmetry: None,
+        symmetry: symmetry_report,
         verification_k_call_indices: Vec::new(),
         memory_breakdown: memory::Breakdown {
             components_per_rank: Vec::new(),
@@ -3336,11 +3490,6 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         clock = Instant::now();
     };
 
-    if !state.symmetry.is_empty() {
-        return Err(ScfError::InvalidInput(
-            "mixed_basis forces require symmetry.mode = \"off\" in Phase 1",
-        ));
-    }
     let mb_cfg = state
         .options
         .mixed_basis
@@ -3429,11 +3578,11 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     // 1. Local ionic force on augmentation density sphere (grouped species -> unpermuted).
     let local_grouped =
         force_terms::local_or_core(&density_basis_aug, volume, &species, &density_g, false)?;
-    let local = unpermute_forces(&local_grouped, &grouped_data.grouped_to_atom, natoms);
+    let mut local = unpermute_forces(&local_grouped, &grouped_data.grouped_to_atom, natoms);
     lap("local", &mut timings);
 
     // 2. Effective local potential (needed for both NLCC core forces and Pulay residual).
-    let (v_eff, core) = if let Some(comm) = active_comm.as_ref() {
+    let (v_eff, mut core) = if let Some(comm) = active_comm.as_ref() {
         let (mut df, _) = DistFieldState::new_distributed_initial(
             comm,
             cell,
@@ -3520,7 +3669,7 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     lap("core", &mut timings);
 
     // 3. Ewald ionic force.
-    let ewald = ewald::forces(cell, &ions, EwaldOptions::default())?;
+    let mut ewald = ewald::forces(cell, &ions, EwaldOptions::default())?;
     lap("ewald", &mut timings);
 
     // 4. Augmentation-basis nonlocal force + exact analytic Pulay force per k-point.
@@ -3562,143 +3711,100 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             .map_err(mb_err)?
         };
 
-        let nl_aug = NonlocalOperator::new(&basis_aug, volume, &species)?;
-        let active: Vec<usize> = occupations
-            .iter()
-            .enumerate()
-            .filter_map(|(b, &f)| (f > 0.0).then_some(b))
-            .collect();
-
-        if let Some(comm) = active_comm.as_ref() {
-            let counts = dft_mpi::block_counts(active.len(), comm.size());
-            let disps = dft_mpi::block_displacements(&counts);
-            let r = comm.rank();
-            let mine = &active[disps[r]..disps[r] + counts[r]];
-
-            type LocalForcePair = (Vec<[f64; 3]>, Vec<[f64; 3]>);
-            let local_force_res = (|| -> Result<LocalForcePair, ScfError> {
-                if !mine.is_empty() {
-                    let mut psi_mine = ComplexMatrix::zeros(psi_aug.rows(), mine.len())
-                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                    let mut w_mine = Vec::with_capacity(mine.len());
-                    let mut occ_mine = Vec::with_capacity(mine.len());
-                    let mut eval_mine = Vec::with_capacity(mine.len());
-                    for (loc, &b) in mine.iter().enumerate() {
-                        psi_mine.column_mut(loc).copy_from_slice(psi_aug.column(b));
-                        occ_mine.push(occupations[b]);
-                        w_mine.push(occupations[b] * point.weight);
-                        eval_mine.push(k_evals[ik][b]);
-                    }
-                    let nl_grouped =
-                        force_terms::nonlocal(&nl_aug, &basis_aug, &psi_mine, &w_mine)?;
-                    let local_nl =
-                        unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
-
-                    let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
-                            .with_band_pool(threads, pool.clone())?;
-                    let u_mine = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
-                        let mut u = ComplexMatrix::zeros(stored.rows(), mine.len())
-                            .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                        for (loc, &b) in mine.iter().enumerate() {
-                            u.column_mut(loc).copy_from_slice(stored.column(b));
-                        }
-                        u
-                    } else {
-                        space.project_block(&psi_mine).map_err(mb_err)?
-                    };
-                    let local_pulay = pulay_forces_at_k(
-                        &space,
-                        &ham_aug,
-                        &u_mine,
-                        &eval_mine,
-                        &occ_mine,
-                        point.weight,
-                        mb_cfg.truncation_force_policy,
-                    )
-                    .map_err(mb_err)?;
-                    Ok((local_nl, local_pulay))
-                } else if !active.is_empty() {
-                    // Still validate TruncationForcePolicy on empty-band ranks so all ranks agree.
-                    let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
-                    let u_zero = ComplexMatrix::zeros(space.n_mixed(), 1)
-                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                    let local_pulay = pulay_forces_at_k(
-                        &space,
-                        &ham_aug,
-                        &u_zero,
-                        &[0.0],
-                        &[0.0],
-                        point.weight,
-                        mb_cfg.truncation_force_policy,
-                    )
-                    .map_err(mb_err)?;
-                    Ok((vec![[0.0; 3]; natoms], local_pulay))
-                } else {
-                    Ok((vec![[0.0; 3]; natoms], vec![[0.0; 3]; natoms]))
-                }
-            })();
-
-            let (local_nl, local_pulay) =
-                agree_local_result(comm, local_force_res, "mixed_basis forces")?;
-
-            let mut send_f = Vec::with_capacity(6 * natoms);
-            for f in &local_nl {
-                send_f.extend_from_slice(f);
-            }
-            for f in &local_pulay {
-                send_f.extend_from_slice(f);
-            }
-            let mut recv_f = vec![0.0_f64; 6 * natoms];
-            comm.tree_sum_f64(&send_f, &mut recv_f)
-                .map_err(|e| ScfError::Numerical(format!("mixed_basis force sum: {e}")))?;
-            for i in 0..natoms {
-                for a in 0..3 {
-                    nonlocal[i][a] += recv_f[3 * i + a];
-                    pulay[i][a] += recv_f[3 * natoms + 3 * i + a];
-                }
-            }
-        } else {
-            let w_occ: Vec<f64> = occupations.iter().map(|&f| f * point.weight).collect();
-            let nl_grouped = force_terms::nonlocal(&nl_aug, &basis_aug, psi_aug, &w_occ)?;
-            let nl_k = unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
-            for (acc, f) in nonlocal.iter_mut().zip(nl_k) {
-                for a in 0..3 {
-                    acc[a] += f[a];
-                }
-            }
-
-            let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
-                .with_band_pool(threads, pool.clone())?;
-            let u_mixed_owned;
-            let u_mixed = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
-                stored
-            } else {
-                u_mixed_owned = space.project_block(psi_aug).map_err(mb_err)?;
-                &u_mixed_owned
-            };
-            let pulay_k = pulay_forces_at_k(
+        let u_k = stored_mixed.and_then(|s| s.get(ik));
+        let psi_matches_u = u_k.is_some();
+        // Match the pre-existing `NonlocalOperator::new` default quadrature (`Simpson3_8`);
+        // `crate::forces::validate` above already fails closed on non-default radial conventions,
+        // and `local_or_core` / `MixedBasisSpace` likewise use the default convention.
+        let force_radial_rule = dft_upf::radial::RadialEvenRule::Simpson3_8;
+        let (nl_grouped, pulay_k) = if let Some(comm) = active_comm.as_ref() {
+            let (nl_aug, aug_range) = agree_local_result(
+                comm,
+                (|| -> Result<_, ScfError> {
+                    let aug_range =
+                        owned_aug_rows_range(basis_aug.vectors().len(), comm.rank(), comm.size());
+                    let my_aug_rows: Vec<usize> = aug_range.clone().collect();
+                    let nl_aug = NonlocalOperator::new_owned_rows_only_with_rule(
+                        &basis_aug,
+                        volume,
+                        &species,
+                        force_radial_rule,
+                        &my_aug_rows,
+                    )?;
+                    Ok((nl_aug, aug_range))
+                })(),
+                "mixed_basis forces owned nonlocal setup",
+            )?;
+            nonlocal_and_pulay_forces_at_k_distributed(
+                comm,
                 &space,
-                &ham_aug,
-                u_mixed,
+                &basis_aug,
+                grid_aug,
+                v_eff.clone(),
+                &nl_aug,
+                aug_range,
+                psi_aug,
+                u_k,
+                psi_matches_u,
                 k_evals[ik],
                 occupations,
                 point.weight,
                 mb_cfg.truncation_force_policy,
+                threads,
+                pool.clone(),
             )
-            .map_err(mb_err)?;
-            for (acc, f) in pulay.iter_mut().zip(pulay_k) {
-                for a in 0..3 {
-                    acc[a] += f[a];
-                }
+            .map_err(mb_err)?
+        } else {
+            let n_aug = basis_aug.vectors().len();
+            let aug_range = 0..n_aug;
+            let my_aug_rows: Vec<usize> = aug_range.clone().collect();
+            let nl_aug = NonlocalOperator::new_owned_rows_only_with_rule(
+                &basis_aug,
+                volume,
+                &species,
+                force_radial_rule,
+                &my_aug_rows,
+            )?;
+            nonlocal_and_pulay_forces_at_k_distributed(
+                &crate::refscf::metric::Serial,
+                &space,
+                &basis_aug,
+                grid_aug,
+                v_eff.clone(),
+                &nl_aug,
+                aug_range,
+                psi_aug,
+                u_k,
+                psi_matches_u,
+                k_evals[ik],
+                occupations,
+                point.weight,
+                mb_cfg.truncation_force_policy,
+                threads,
+                pool.clone(),
+            )
+            .map_err(mb_err)?
+        };
+        let nl_k = unpermute_forces(&nl_grouped, &grouped_data.grouped_to_atom, natoms);
+        for (acc, f) in nonlocal.iter_mut().zip(nl_k) {
+            for a in 0..3 {
+                acc[a] += f[a];
+            }
+        }
+        for (acc, f) in pulay.iter_mut().zip(pulay_k) {
+            for a in 0..3 {
+                acc[a] += f[a];
             }
         }
         band_passes += occupations.len();
     }
     lap("nonlocal_and_pulay", &mut timings);
 
-    crate::forces::assemble_with_pulay(
+    let symmetrize_clock = Instant::now();
+    for term in [&mut ewald, &mut local, &mut nonlocal, &mut core, &mut pulay] {
+        crate::forces::symmetrize(state.cell, term, state.symmetry)?;
+    }
+    let mut result = crate::forces::assemble_with_pulay(
         validated,
         ewald,
         local,
@@ -3711,7 +3817,11 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         band_passes,
         timings,
         start,
-    )
+    )?;
+    result
+        .timings
+        .push(("symmetrize", symmetrize_clock.elapsed().as_secs_f64()));
+    Ok(result)
 }
 
 #[cfg(test)]

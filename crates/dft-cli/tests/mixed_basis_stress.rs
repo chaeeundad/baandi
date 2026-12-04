@@ -308,4 +308,97 @@ stress_tol_ha_bohr3 = 1e-4
         relax["rebuilt_final"]["frame"]["stress_ha_bohr3"].is_array(),
         "rebuilt_final must include stress tensor"
     );
+    eprintln!(
+        "PR175-VCRELAX-CLI converged steps={accepted} e0={e0:.10} e_last={e_last:.10} s_frozen={s_frozen:.3e} rebuilt=nominal_cutoff_rebuilt"
+    );
+}
+
+#[test]
+fn cli_mixed_basis_active_hubbard_stress_and_vc_relax_rejected() {
+    let dir = temp_dir("hubbard-stress-reject");
+    let upf_path = write_synthetic_upf(&dir, "he.xml");
+    let upf_sha = dft_cli::run::sha256(&fs::read(&upf_path).unwrap());
+
+    let hubbard_base = r#"[system]
+name = "hubbard_mb_stress_reject"
+lattice_unit = "bohr"
+lattice_vectors = [[6.5, 0.0, 0.0], [0.0, 6.5, 0.0], [0.0, 0.0, 6.5]]
+[[system.atoms]]
+species = "He"
+fractional = [0.0, 0.0, 0.0]
+
+[pseudopotentials]
+He = "he.xml"
+
+[basis]
+ecutwfc_ry = 4.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.01
+band_cap = 6
+
+[scf]
+nbands = 6
+max_iterations = 40
+
+[mixed_basis]
+ecutaug_ry = 8.0
+
+[hubbard]
+[[hubbard.site]]
+species = "He"
+shell = "1s"
+u_ha = 0.05
+"#;
+
+    // 1. Active Hubbard + [mixed_basis] + output.stress = true must be rejected.
+    let stress_in = dir.join("u_stress.toml");
+    fs::write(
+        &stress_in,
+        format!("{hubbard_base}\n[output]\nstress = true\n"),
+    )
+    .unwrap();
+    let out_stress = run_baandi("run", &stress_in, Some(&dir.join("out_u_stress")));
+    assert!(
+        !out_stress.status.success(),
+        "active Hubbard + mixed_basis + stress must fail closed"
+    );
+    let err_stress = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out_stress.stdout),
+        String::from_utf8_lossy(&out_stress.stderr)
+    );
+    assert!(
+        err_stress.contains("hubbard") || err_stress.contains("stress"),
+        "unexpected error for active Hubbard + stress: {err_stress}"
+    );
+
+    // 2. Active Hubbard + [mixed_basis] + vc-relax (`mode = "cell"`) must be rejected.
+    let vcrelax_in = dir.join("u_vcrelax.toml");
+    fs::write(
+        &vcrelax_in,
+        format!("{hubbard_base}\n[relax]\nmode = \"cell\"\nmax_steps = 2\n"),
+    )
+    .unwrap();
+    let out_vcrelax = run_baandi("relax", &vcrelax_in, Some(&dir.join("out_u_vcrelax")));
+    assert!(
+        !out_vcrelax.status.success(),
+        "active Hubbard + mixed_basis + vc-relax must fail closed"
+    );
+    let err_vcrelax = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out_vcrelax.stdout),
+        String::from_utf8_lossy(&out_vcrelax.stderr)
+    );
+    assert!(
+        err_vcrelax.contains("hubbard") || err_vcrelax.contains("stress"),
+        "unexpected error for active Hubbard + vc-relax: {err_vcrelax}"
+    );
+
+    eprintln!("PR175-HUBBARD-REJECT upf_sha256={upf_sha} rejected=stress,vc-relax:PASS");
 }

@@ -259,13 +259,21 @@ fn vc_relax_grid(ctx: &Context) -> Result<[usize; 3], RunError> {
             dft_physics::data::Hartree(4.0 * mb.ecut_aug_ha),
         )
         .map_err(|e| error(4, e))?;
-        let grid = dft_basis::FftGridSpec::new(
+        let mut dims = dft_basis::FftGridSpec::new(
             &density_basis_aug,
             &density_basis_aug,
             ctx.opts.grid_override,
         )
-        .map_err(|e| error(4, e))?;
-        return Ok(grid.dims());
+        .map_err(|e| error(4, e))?
+        .dims();
+        if ctx.config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && let Some(prep) = ctx.config.prepared_symmetry().map_err(|e| error(1, e))?
+        {
+            let ops = prep.density_operations(ctx.opts.crystal_density_group);
+            dims =
+                dft_geometry::symmetry::compatible_fft_grid(dims, &ops).map_err(|e| error(4, e))?;
+        }
+        return Ok(dims);
     }
     Ok(ctx.problem()?.grid_dimensions())
 }

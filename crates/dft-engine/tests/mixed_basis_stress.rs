@@ -307,6 +307,7 @@ fn s5_1_full_scf_analytic_stress_vs_central_fd_all_enrichments_pbe_nlcc() {
         );
 
         // Verify all 6 independent strain components (3 diagonal + 3 shear) via frozen-Miller FD.
+        let mut max_err = 0.0_f64;
         for (a, b) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)] {
             let cp = strain_cell(&fix.cell, a, b, eps);
             let cm = strain_cell(&fix.cell, a, b, -eps);
@@ -339,6 +340,7 @@ fn s5_1_full_scf_analytic_stress_vs_central_fd_all_enrichments_pbe_nlcc() {
             );
             let fd = (ep - em) / (2.0 * eps * vol);
             let err = (stress.values[a][b] - fd).abs();
+            max_err = max_err.max(err);
             assert!(
                 err < 1e-7,
                 "{label} ({a},{b}): analytic={:.10e} fd={:.10e} err={err:e} (pulay={:.6e})",
@@ -347,6 +349,10 @@ fn s5_1_full_scf_analytic_stress_vs_central_fd_all_enrichments_pbe_nlcc() {
                 pulay_tensor[a][b]
             );
         }
+        eprintln!(
+            "PR175-S5_1 {label} (non-Gamma k=[0.1,-0.2,0.15]): max_fd_err={max_err:.3e} Ha/Bohr^3, pulay_norm={pulay_norm:.3e}, antisym={:.3e}",
+            stress.antisymmetric_norm
+        );
     }
 }
 
@@ -406,6 +412,7 @@ fn s5_2_fermi_dirac_free_energy_stress_vs_central_fd() {
         Some(&fix.cell),
         Some(mb_cfg),
     );
+    let mut max_fd_err = 0.0_f64;
     for (a, b) in [(0, 0), (1, 2)] {
         let cp = strain_cell(&fix.cell, a, b, eps);
         let cm = strain_cell(&fix.cell, a, b, -eps);
@@ -429,6 +436,7 @@ fn s5_2_fermi_dirac_free_energy_stress_vs_central_fd() {
         );
         let fd = (fp - fm) / (2.0 * eps * vol);
         let err = (stress.values[a][b] - fd).abs();
+        max_fd_err = max_fd_err.max(err);
         assert!(
             err < 1e-7,
             "Fermi-Dirac stress ({a},{b}): analytic={:.10e} fd={:.10e} err={err:e}",
@@ -436,6 +444,10 @@ fn s5_2_fermi_dirac_free_energy_stress_vs_central_fd() {
             fd
         );
     }
+    eprintln!(
+        "PR175-S5_2 Fermi-Dirac (non-Gamma k=[0.1,0.2,-0.15]): max_fd_err={max_fd_err:.3e} Ha/Bohr^3, antisym={:.3e}",
+        stress.antisymmetric_norm
+    );
 }
 
 #[test]
@@ -754,4 +766,243 @@ fn s5_4_zero_ao_matches_pure_pw_and_mpi_parity() {
             }
         }
     }
+}
+
+#[test]
+fn s5_5_auto_symmetry_hydrostatic_strain_fd_and_ibz_parity() {
+    // Diamond-FCC primitive cell (Fd-3m, 48 ops): symmetry=auto promotes 15^3 -> 16^3
+    // and reduces 2x2x2 Gamma-centered mesh 8 -> 3 IBZ k-points.
+    let half_a = 5.13;
+    let cell = Cell::from_user_rows_bohr([
+        [0.0, half_a, half_a],
+        [half_a, 0.0, half_a],
+        [half_a, half_a, 0.0],
+    ])
+    .unwrap();
+    let atoms = vec![
+        Atom::new("He", [0.0, 0.0, 0.0]),
+        Atom::new("He", [0.25, 0.25, 0.25]),
+    ];
+    let pp = {
+        let fmt_arr = |v: &[f64]| {
+            v.iter()
+                .map(|x| format!("{x:.17e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let points = 161usize;
+        let z = 2.0_f64;
+        let rc = 0.75_f64;
+        let end = 12.0_f64;
+        let r0 = 0.02_f64;
+        let dx = (1.0_f64 + end / r0).ln() / (points - 1) as f64;
+        let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+        let rab: Vec<f64> = r.iter().map(|rv| dx * (rv + r0)).collect();
+        let local: Vec<f64> = r
+            .iter()
+            .map(|&rv| {
+                if rv == 0.0 {
+                    -4.0 * z / (rc * std::f64::consts::PI.sqrt())
+                } else {
+                    -2.0 * z * dft_physics::data::erf(rv / rc) / rv
+                }
+            })
+            .collect();
+        let beta_s: Vec<f64> = r.iter().map(|&rv| rv * (-1.4 * rv * rv).exp()).collect();
+        let beta_p: Vec<f64> = r
+            .iter()
+            .map(|&rv| rv * rv * (-1.1 * rv * rv).exp())
+            .collect();
+        let chi_s: Vec<f64> = r.iter().map(|&rv| rv * (-1.2 * rv * rv).exp()).collect();
+        let chi_p: Vec<f64> = r
+            .iter()
+            .map(|&rv| rv * rv * (-0.9 * rv * rv).exp())
+            .collect();
+        let rhoatom: Vec<f64> = r
+            .iter()
+            .map(|&rv| 4.0 * std::f64::consts::PI * rv * rv * 0.25 * (-1.1 * rv * rv).exp())
+            .collect();
+        let nlcc: Vec<f64> = r.iter().map(|&rv| 0.08 * (-1.6 * rv * rv).exp()).collect();
+        let xml = format!(
+            r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC S5 SYMMETRY STRESS TEST ONLY</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="He"
+pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F"
+has_so="F" has_wfc="F" has_gipaw="F" core_correction="T" functional="PBE"
+z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="0"
+l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="2" />
+<PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH>
+<PP_NLCC>{}</PP_NLCC>
+<PP_LOCAL>{}</PP_LOCAL>
+<PP_NONLOCAL>
+<PP_BETA.1 index="1" angular_momentum="0" cutoff_radius="12" cutoff_radius_index="{points}">{}</PP_BETA.1>
+<PP_BETA.2 index="2" angular_momentum="1" cutoff_radius="12" cutoff_radius_index="{points}">{}</PP_BETA.2>
+<PP_DIJ>1.8 0.0 0.0 2.4</PP_DIJ>
+</PP_NONLOCAL>
+<PP_RHOATOM>{}</PP_RHOATOM>
+<PP_PSWFC>
+<PP_CHI.1 l="0" label="1s" occupation="2">{}</PP_CHI.1>
+<PP_CHI.2 l="1" label="2p" occupation="0">{}</PP_CHI.2>
+</PP_PSWFC>
+</UPF>"#,
+            fmt_arr(&r),
+            fmt_arr(&rab),
+            fmt_arr(&nlcc),
+            fmt_arr(&local),
+            fmt_arr(&beta_s),
+            fmt_arr(&beta_p),
+            fmt_arr(&rhoatom),
+            fmt_arr(&chi_s),
+            fmt_arr(&chi_p),
+        );
+        dft_upf::parse_upf(&xml).unwrap()
+    };
+    let species = [SpeciesPotential {
+        label: "He",
+        potential: &pp,
+    }];
+    let full_k = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.0, 0.0, 0.0]).unwrap();
+    assert_eq!(full_k.len(), 8);
+
+    let ecut_pw = 2.0;
+    let ecut_aug = 4.5;
+    let thresh = 1e-11;
+    let mb_cfg = MixedBasisConfig {
+        enrichment: AoEnrichmentMode::Pswfc,
+        dense_solver_max_dim: 0,
+        ..MixedBasisConfig::new(ecut_aug)
+    };
+    let prepared =
+        dft_engine::refscf::symmetry::Prepared::new(&cell, &atoms, &full_k, 1e-6, true).unwrap();
+    assert_eq!(prepared.points().len(), 3);
+    assert_eq!(prepared.operations(false).len(), 48);
+
+    // 1. Auto-symmetry SCF + stress (automatic 15^3 -> 16^3 promotion).
+    let mut opts_auto = make_options(
+        ecut_pw,
+        6,
+        thresh,
+        Functional::Pbe,
+        None,
+        None,
+        Some(mb_cfg.clone()),
+    );
+    opts_auto.start_density = StartDensity::Uniform;
+    let (e_auto, dims_auto, s_auto) = {
+        let _guard = test_run_config().enter();
+        let input = StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_auto,
+        };
+        let mut req = Request::new(scf_profile(thresh), prepared.points().to_vec());
+        req.symmetry = Some(prepared);
+        req.derivatives = Derivatives {
+            forces: false,
+            stress: true,
+            pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
+            ..Derivatives::default()
+        };
+        let delivered = solve(input, req).expect("diamond-FCC auto-sym stress must succeed");
+        let stress = delivered.derivatives.stress.expect("stress missing");
+        let run = delivered.run.into_scalar().unwrap();
+        assert!(run.outcome.converged);
+        let dims: [usize; 3] = run.outcome.result.density.shape().try_into().unwrap();
+        (run.outcome.result.total_hartree(), dims, stress)
+    };
+    assert_eq!(dims_auto, [16, 16, 16]);
+    assert!(s_auto.antisymmetric_norm < 1e-11);
+
+    // 2. Full-BZ control on matched 16^3 grid -> verify all 9 stress components agree.
+    let mut opts_off16 = make_options(
+        ecut_pw,
+        6,
+        thresh,
+        Functional::Pbe,
+        Some(dims_auto),
+        None,
+        Some(mb_cfg.clone()),
+    );
+    opts_off16.start_density = StartDensity::Uniform;
+    let (e_off16, s_off16) = run_with_stress(
+        &cell,
+        &atoms,
+        &species,
+        &opts_off16,
+        full_k.clone(),
+        None,
+        thresh,
+    );
+    assert!(
+        (e_auto - e_off16).abs() < 1e-10,
+        "e_auto={e_auto:.15e} e_off16={e_off16:.15e} diff={:e}",
+        e_auto - e_off16
+    );
+    let mut max_sym_stress_diff = 0.0_f64;
+    for a in 0..3 {
+        for b in 0..3 {
+            max_sym_stress_diff =
+                max_sym_stress_diff.max((s_auto.values[a][b] - s_off16.values[a][b]).abs());
+        }
+    }
+    assert!(
+        max_sym_stress_diff < 1e-9,
+        "diamond-FCC auto-sym vs full-BZ(16^3) stress mismatch: {max_sym_stress_diff:e}"
+    );
+    // Cubic isotropy check.
+    assert!((s_auto.values[0][0] - s_auto.values[1][1]).abs() < 1e-12);
+    assert!((s_auto.values[0][0] - s_auto.values[2][2]).abs() < 1e-12);
+    assert!(s_auto.values[0][1].abs() < 1e-12);
+
+    // 3. Symmetry-preserving hydrostatic strain A(eps) = (1 + eps) A frozen-Miller FD check:
+    // dE/deps / Omega = tr(sigma) = sigma_xx + sigma_yy + sigma_zz.
+    let eps = 1e-4;
+    let scale_cell = |factor: f64| -> Cell {
+        let a = cell.lattice_columns_bohr();
+        let scaled = std::array::from_fn(|r| std::array::from_fn(|c| a[r][c] * factor));
+        Cell::from_matrix_columns_bohr(scaled).unwrap()
+    };
+    let cp = scale_cell(1.0 + eps);
+    let cm = scale_cell(1.0 - eps);
+    let run_sym_energy = |c_strained: &Cell| -> f64 {
+        let _guard = test_run_config().enter();
+        let prep_s =
+            dft_engine::refscf::symmetry::Prepared::new(c_strained, &atoms, &full_k, 1e-6, true)
+                .unwrap();
+        let mut opts_s = make_options(
+            ecut_pw,
+            6,
+            thresh,
+            Functional::Pbe,
+            Some(dims_auto),
+            Some(&cell),
+            Some(mb_cfg.clone()),
+        );
+        opts_s.start_density = StartDensity::Uniform;
+        let input = StartInput {
+            cell: c_strained,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_s,
+        };
+        let mut req = Request::new(scf_profile(thresh), prep_s.points().to_vec());
+        req.symmetry = Some(prep_s);
+        let del = solve(input, req).expect("strained symmetry SCF must converge");
+        let run = del.run.into_scalar().unwrap();
+        assert!(run.outcome.converged);
+        run.outcome.result.total_hartree()
+    };
+    let ep = run_sym_energy(&cp);
+    let em = run_sym_energy(&cm);
+    let fd_trace = (ep - em) / (2.0 * eps * cell.volume_bohr3());
+    let analytic_trace = s_auto.values[0][0] + s_auto.values[1][1] + s_auto.values[2][2];
+    let trace_err = (analytic_trace - fd_trace).abs();
+    assert!(
+        trace_err < 1e-7,
+        "diamond-FCC auto-sym hydrostatic stress trace mismatch: analytic={analytic_trace:.10e} fd={fd_trace:.10e} err={trace_err:e}"
+    );
+    eprintln!(
+        "PR175-SYM-STRESS diamond-FCC 16^3 (3 IBZ k, 48 ops): max|S_auto-S_off16|={max_sym_stress_diff:.3e} Ha/Bohr^3, \
+         hydrostatic_trace_analytic={analytic_trace:.10e} fd={fd_trace:.10e} |err|={trace_err:.3e} Ha/Bohr^3"
+    );
 }

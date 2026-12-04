@@ -1,0 +1,107 @@
+{
+  "task_id": "CES-QM-MPI",
+  "status": "DONE",
+  "changed_files": [
+    "artifacts/agents.json",
+    "artifacts/sessions.json",
+    "crates/dft-cli/src/ces.rs",
+    "crates/dft-cli/src/config.rs",
+    "crates/dft-cli/src/run.rs",
+    "crates/dft-cli/src/schema.rs",
+    "crates/dft-lammps/src/mpi.rs",
+    "crates/dft-mpi/src/ffi.rs",
+    "crates/dft-mpi/src/lib.rs",
+    "docs/decisions/0070-ces-collective-qm.md",
+    "docs/design/ces-qm-mpi.md",
+    "docs/reference/input-keys.md",
+    "docs/reference/input-schema.json",
+    "tickets/CES-QM-MPI.md",
+    "tests/reference/ces-qm-mpi/collective/"
+  ],
+  "design_choices": [
+    "Opt-in collective fixed-geometry unpolarized NC pure-PW QM; existing distributed reference engine; root control remains default.",
+    "Agree readiness and identity before collective reference solve; require convergence and verification; agree root-only publication before MD.",
+    "Same Open MPI world identity; explicit versioned QM output schema. Default root-only control retained."
+  ],
+  "commands": [
+    {
+      "command": "H200 cargo build --release -p dft-cli --features mpi",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --features mpi --lib ces_phase_agreement_propagates_nonroot_error_and_recovers -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --test ces_cli -- --nocapture",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 cargo test --release -p dft-cli --features mpi --test ces_cli -- --nocapture",
+      "exit_code": 101
+    },
+    {
+      "command": "H200 cargo clippy -p dft-cli -p dft-mpi -p dft-lammps --features dft-cli/mpi --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 sha256sum --quiet -c ../source-tree.sha256",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I compare-collective.py CASE (two cases, H200 and locally extracted raw grids)",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I validate-failures.py final5-gamma (H200 and local archive)",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I scripts/tests/test_roadmap_progress.py",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 first full gate, archive-carried AppleDouble sidecars present (logs/final5-full.log)",
+      "exit_code": 1
+    },
+    {
+      "command": "H200 recheck.sh: confirmed untracked AppleDouble quarantine and full source manifest recheck",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 source-scan-recheck: both previously failed UTF-8 source-policy scanners",
+      "exit_code": 0
+    },
+    {
+      "command": "H200 CHECK_SCCACHE=0 CHECK_TEST_JOBS=4 bash scripts/check.sh full",
+      "exit_code": 1
+    },
+    {
+      "command": "H200 isolated hi_mcp queued-job regression rerun (hi-recheck.py)",
+      "exit_code": 0
+    }
+  ],
+  "numerical_outputs": [
+    "Full H200 workspace gate exit 1: 178 binaries, 1448 passed, 1 failed, 256 ignored; hi_mcp queued-job health recheck failed. Build/fmt/clippy/production-check/production-clippy pass. This same queued-job test passed in the earlier full run; retained as an unresolved intermittent failure, not a green gate.",
+    "Gamma max energy difference 1.5543122344752192e-15 Ha; nonlocal two-k-point 7.849076250066034e-11 Ha. Energy gate 5e-9 Ha.",
+    "Twelve matched root/collective launches at np1/2/4 exit 0; all QM states converge and verify. Outer CES intentionally not converged.",
+    "Ten negative launches exit 1, every rank reports; no timeout. Four same-rank repeats have identical energy terms and grid SHA-256 values.",
+    "Default CES 11 passed; MPI CES 9 passed/2 main-common failures; agreement unit 1 passed."
+  ],
+  "reference_comparison": "Matched-rank internal root-QM controls with identical inputs, explicit bands and tolerances. Synthetic fixed-MM frames; no QE or independent physical oracle.",
+  "limitations": [
+    "Synthetic ion and fixed charged MM frame only; no real-material or independent physics oracle.",
+    "Both QM iterations converge and verify, but outer CES deliberately does not converge after two iterations.",
+    "No speedup or scaling claim; shared H200 CPU host, no GPU computation.",
+    "Spin/occupation, mixed-basis, Hubbard, symmetry, solvation, QM D3, forces/stress/relaxation unsupported by this route.",
+    "No live-MD, multi-node, MPI reuse, or broader physics qualification.",
+    "QM payload has explicit ces-qm-collective-1 schema; not ordinary run schema.",
+    "Kernel-internal failure propagation remains the existing MPI engine contract; tested failure boundaries do not prove arbitrary rank failure recovery.",
+    "No new formula or Lean proof claim; no packages installed; no binary or pseudopotential files committed.",
+    "Full workspace gate retains one intermittent hi_mcp queue-test failure; isolated rerun passes. Latest-main integration is separate evidence."
+  ],
+  "open_questions": [
+    "Broader supported-route and performance qualification remains in #167; main-common mock MPI failures tracked by #145."
+  ],
+  "commit": "08629c73d66cca991416f0a3b519d221ed9e20a1"
+}

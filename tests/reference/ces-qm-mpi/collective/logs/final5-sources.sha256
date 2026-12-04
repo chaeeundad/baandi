@@ -1,0 +1,7 @@
+46bd90ffe7f4e5020edced8c1adffff76608f193ecd017d6319388c9836d173f  crates/dft-cli/src/ces.rs
+4201273baf0a3322091b08824d210cec6c8355bbdd0a12852201db7c627c6dc6  crates/dft-cli/src/config.rs
+22ef99e1ee3de5d4482d3d0885f31bfbacb4e9f0d9fbc5a06365f323ece792b5  crates/dft-cli/src/run.rs
+39678ad58d31e88a7b72b35f958f290657abcb9ca8791242a1d714d5e88570ec  crates/dft-cli/src/schema.rs
+9a3dd5c10b76fa2476264889ad2136a87ed182d45fe35ee862aaa05b9b4100da  crates/dft-mpi/src/ffi.rs
+84053ab81cfd3b5e042280a7dc0c72f28f6b8e46de299f4c40fca2a175fbf300  crates/dft-mpi/src/lib.rs
+cbbf9fea1b71c245db9d88257d0b2e29747d909b6d71c5fe712c3895b03aefd6  crates/dft-lammps/src/mpi.rs

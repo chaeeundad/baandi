@@ -1,0 +1,21 @@
+test_handwritten_gaussian_cube (test_qmmm_oracles.CubeReaderOracle.test_handwritten_gaussian_cube) ... ok
+test_fd_and_momentum_under_pbc_with_cluster_core (test_qmmm_oracles.SubtractiveLinkAtomOracles.test_fd_and_momentum_under_pbc_with_cluster_core) ... ok
+test_fd_and_momentum_under_pbc_with_periodic_core (test_qmmm_oracles.SubtractiveLinkAtomOracles.test_fd_and_momentum_under_pbc_with_periodic_core) ... ok
+test_open_bc_full_momentum_rotation_and_translation (test_qmmm_oracles.SubtractiveLinkAtomOracles.test_open_bc_full_momentum_rotation_and_translation) ... ok
+test_pbc_translation_invariance (test_qmmm_oracles.SubtractiveLinkAtomOracles.test_pbc_translation_invariance) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 14.915s
+
+OK
+seed 11 PBC/cluster-core: max|F - F_FD| = 3.40e-09, |sum F| = 6.01e-13, max|F| = 1.03e+03
+seed 23 PBC/cluster-core: max|F - F_FD| = 7.35e-12, |sum F| = 3.36e-16, max|F| = 1.91e-01
+seed 37 PBC/cluster-core: max|F - F_FD| = 6.35e-12, |sum F| = 7.05e-16, max|F| = 5.20e-01
+seed 41 PBC/cluster-core: max|F - F_FD| = 8.08e-12, |sum F| = 1.48e-15, max|F| = 1.10e+00
+seed 59 PBC/cluster-core: max|F - F_FD| = 6.41e-12, |sum F| = 4.01e-16, max|F| = 2.44e-01
+seed 11 PBC/periodic-core: max|F - F_FD| = 3.40e-09, |sum F| = 6.01e-13, max|F| = 1.03e+03
+seed 23 PBC/periodic-core: max|F - F_FD| = 7.35e-12, |sum F| = 3.36e-16, max|F| = 1.91e-01
+seed 37 PBC/periodic-core: max|F - F_FD| = 6.35e-12, |sum F| = 7.05e-16, max|F| = 5.20e-01
+seed 11 open: max|F - F_FD| = 6.38e-09, |sum F| = 4.29e-13, max|F| = 1.03e+03
+seed 23 open: max|F - F_FD| = 5.86e-12, |sum F| = 2.74e-16, max|F| = 1.91e-01
+seed 37 open: max|F - F_FD| = 6.69e-12, |sum F| = 6.90e-16, max|F| = 5.20e-01

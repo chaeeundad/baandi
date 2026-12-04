@@ -1,0 +1,92 @@
+[
+  {
+    "case": "prep2",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "preparation",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "prep4",
+    "ranks": 4,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "preparation",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "publish2",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "output publication",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "publish4",
+    "ranks": 4,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "output publication",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "mismatch2",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "differs between ranks",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "mismatch4",
+    "ranks": 4,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "differs between ranks",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "no-bands",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "explicit scf.nbands",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "forces",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "requires fixed-geometry",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "nonconverged",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "converge",
+    "reason_seen": true,
+    "pass_gate": true
+  },
+  {
+    "case": "policy",
+    "ranks": 2,
+    "exit_code": 1,
+    "all_ranks_reported": true,
+    "expected_reason": "CES configuration",
+    "reason_seen": true,
+    "pass_gate": true
+  }
+]

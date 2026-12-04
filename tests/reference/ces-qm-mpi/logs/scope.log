@@ -1,0 +1,32 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq167/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-units v0.1.0 (/home/work/test/cq167/src/crates/dft-units)
+   Compiling dft-mpi v0.1.0 (/home/work/test/cq167/src/crates/dft-mpi)
+   Compiling dft-numerics v0.1.0 (/home/work/test/cq167/src/crates/dft-numerics)
+   Compiling dft-geometry v0.1.0 (/home/work/test/cq167/src/crates/dft-geometry)
+   Compiling dft-basis v0.1.0 (/home/work/test/cq167/src/crates/dft-basis)
+   Compiling dft-solvers v0.1.0 (/home/work/test/cq167/src/crates/dft-solvers)
+   Compiling dft-upf v0.1.0 (/home/work/test/cq167/src/crates/dft-upf)
+   Compiling dft-physics v0.1.0 (/home/work/test/cq167/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/cq167/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/cq167/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 03s
+     Running unittests src/lib.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/dft_engine-c9d2d5a48f23b8ad)
+
+running 1 test
+test parallel::arrival_tests::root_only_scope_restores_exact_communicator_after_error_and_unwind ... 
+thread '<unnamed>' (1832187) panicked at crates/dft-engine/src/parallel.rs:241:41:
+root-only unwind fixture
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' (1832185) panicked at crates/dft-engine/src/parallel.rs:241:41:
+root-only unwind fixture
+
+thread '<unnamed>' (1832188) panicked at crates/dft-engine/src/parallel.rs:241:41:
+root-only unwind fixture
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 81 filtered out; finished in 0.04s
+

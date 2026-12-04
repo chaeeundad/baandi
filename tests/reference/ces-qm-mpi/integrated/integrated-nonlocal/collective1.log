@@ -1,0 +1,3 @@
+[1,0]<stdout>:DFT-CES (dft-ces2) using liblammps '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so.0' (version 2025-07-22, mpi_mode=mpi, mpi_ranks=1, source=input file [md.lammps].library_path in 'collective.toml' (declared as '/home/work/test/build_lammps/lammps-mliap/build/liblammps.so'), exchange=in_memory, session=fresh_per_iteration)
+[1,0]<stdout>:DFT-CES (dft-ces2) finished: converged=false iterations=2 mpi_ranks=1 E_total=-0.92885179 Ha output=/home/work/test/cq167/integrated-nonlocal/collective1
+[main1:2289745] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237

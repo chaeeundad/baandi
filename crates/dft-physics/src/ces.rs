@@ -702,11 +702,79 @@ pub fn compute_electric_field_and_sq_grids(
     Ok((e_comps, e_sq))
 }
 
+/// Compute the real-space central finite-difference QM electric field `E_FD(r) = -grad_FD phi_QM(r)`
+/// (`Ha / (e * Bohr)`) on arbitrary orthorhombic or triclinic cells:
+/// `E_FD,alpha(i) = -sum_j (B_{alpha,j} / (2*pi)) * (N_j / 2) * (phi(i + e_j) - phi(i - e_j))`.
+///
+/// This operator is the exact discrete transpose (adjoint) of [`bound_charge_from_polarization`]:
+/// for any polarization field `P` on the same grid,
+/// `sum_i phi[i] * (-div_FD P)[i] == -sum_{i,alpha} P_alpha[i] * E_FD,alpha[i]`.
+/// Pairing trilinear interpolation of `E_FD` for MM induction (`U_ind = -1/2 * alpha * |E_FD_tri|^2`,
+/// `P_eff = 1/2 * alpha * E_FD_tri`) with CIC deposition and central-FD `rho_bound = -div_FD P_eff`
+/// makes the unsmeared (`charge_smearing_bohr == 0.0`) induction inner product
+/// `int phi_QM * rho_bound dV` match `U_ind` identically to machine precision at fixed `phi_QM` on
+/// every grid and cell geometry. When post-hoc Gaussian smearing (`charge_smearing_bohr > 0.0`) is
+/// applied only to the QM-returned charge density `rho_mm`, exact equality does not hold because
+/// `E_FD` is evaluated on the unsmeared `phi_QM`.
+pub fn compute_electric_field_fd_grids(
+    phi_qm_ha_per_e: &[f64],
+    dims: [usize; 3],
+    cell: &Cell,
+) -> Result<[Vec<f64>; 3], EmbeddingError> {
+    validate_grid_slice(phi_qm_ha_per_e, dims, "phi_qm_fd_efield")?;
+    let [nx, ny, nz] = dims;
+    let n_total = nx * ny * nz;
+    let b = cell.reciprocal_columns_inverse_bohr();
+    let inv_tau = 1.0 / TAU;
+    // c[j][alpha] = -0.5 * N_j * (B[alpha][j] / (2*pi))
+    let c: [[f64; 3]; 3] = std::array::from_fn(|j| {
+        let half_nj = -0.5 * (dims[j] as f64) * inv_tau;
+        std::array::from_fn(|alpha| half_nj * b[alpha][j])
+    });
+
+    let mut ex = vec![0.0_f64; n_total];
+    let mut ey = vec![0.0_f64; n_total];
+    let mut ez = vec![0.0_f64; n_total];
+
+    for ix in 0..nx {
+        let ixp = (ix + 1) % nx;
+        let ixm = (ix + nx - 1) % nx;
+        for iy in 0..ny {
+            let iyp = (iy + 1) % ny;
+            let iym = (iy + ny - 1) % ny;
+            for iz in 0..nz {
+                let izp = (iz + 1) % nz;
+                let izm = (iz + nz - 1) % nz;
+
+                let idx = grid_idx(ix, iy, iz, ny, nz);
+                let dphi0 = phi_qm_ha_per_e[grid_idx(ixp, iy, iz, ny, nz)]
+                    - phi_qm_ha_per_e[grid_idx(ixm, iy, iz, ny, nz)];
+                let dphi1 = phi_qm_ha_per_e[grid_idx(ix, iyp, iz, ny, nz)]
+                    - phi_qm_ha_per_e[grid_idx(ix, iym, iz, ny, nz)];
+                let dphi2 = phi_qm_ha_per_e[grid_idx(ix, iy, izp, ny, nz)]
+                    - phi_qm_ha_per_e[grid_idx(ix, iy, izm, ny, nz)];
+
+                ex[idx] = c[0][0] * dphi0 + c[1][0] * dphi1 + c[2][0] * dphi2;
+                ey[idx] = c[0][1] * dphi0 + c[1][1] * dphi1 + c[2][1] * dphi2;
+                ez[idx] = c[0][2] * dphi0 + c[1][2] * dphi1 + c[2][2] * dphi2;
+            }
+        }
+    }
+    Ok([ex, ey, ez])
+}
+
 /// Compute the DFT-CES2 bound charge density `rho_bound(r) = -div P(r)` (`e / Bohr^3`)
 /// from the time-averaged induced polarization density vector field `P = (Px, Py, Pz)`
-/// (`e / Bohr^2`) via exact spectral divergence `-i G . P(G)`.
+/// (`e / Bohr^2`) via real-space first-order central finite differences (Jang et al.,
+/// *JACS Au* 2025, Eqs. 17–18):
+/// `rho_bound(i) = -sum_{alpha,j} (B_{alpha,j} / (2*pi)) * (N_j / 2) * (P_alpha(i + e_j) - P_alpha(i - e_j))`.
 ///
-/// The `G = 0` component is identically zero, preserving global charge neutrality.
+/// Compared to spectral `-i G . P(G)` differentiation, real-space central differencing
+/// keeps strictly compact support around CIC-deposited induced dipoles (eliminating global
+/// `(-1)^n / n` Gibbs ringing onto QM nuclei even at `charge_smearing_bohr = 0.0`), while
+/// conserving exact global charge neutrality (`sum(rho_bound) == 0`) and exact local dipole
+/// moment when evaluated in continuous (minimum-image unwrapped) coordinates relative to a
+/// localized dipole center on arbitrary orthorhombic or triclinic cells.
 pub fn bound_charge_from_polarization(
     polarization_e_per_bohr2: &[Vec<f64>; 3],
     dims: [usize; 3],
@@ -721,44 +789,51 @@ pub fn bound_charge_from_polarization(
         validate_grid_slice(comp, dims, name)?;
     }
 
-    let n_total = dims[0] * dims[1] * dims[2];
-    let mut plan = FftPlan3d::new(dims)?;
-    let mut div_g = Array3::<Complex64>::zeros(dims);
-    let div_g_slice = div_g.as_slice_mut().expect("standard C layout");
+    let [nx, ny, nz] = dims;
+    let n_total = nx * ny * nz;
     let b = cell.reciprocal_columns_inverse_bohr();
+    let inv_tau = 1.0 / TAU;
+    // c[j][alpha] = -0.5 * N_j * (B[alpha][j] / (2*pi))
+    let c: [[f64; 3]; 3] = std::array::from_fn(|j| {
+        let half_nj = -0.5 * (dims[j] as f64) * inv_tau;
+        std::array::from_fn(|alpha| half_nj * b[alpha][j])
+    });
 
-    for alpha in 0..3 {
-        let pr = Array3::from_shape_vec(
-            dims,
-            polarization_e_per_bohr2[alpha]
-                .iter()
-                .map(|&v| Complex64::new(v, 0.0))
-                .collect(),
-        )
-        .map_err(|_| EmbeddingError::Unrepresentable)?;
-        let mut pg = Array3::<Complex64>::zeros(dims);
-        plan.to_reciprocal(&pr, &mut pg)?;
-        let pg_slice = pg.as_slice().expect("standard C layout");
-        for flat_idx in 1..n_total {
-            if is_even_nyquist(dims, flat_idx) {
-                continue;
+    let px = &polarization_e_per_bohr2[0];
+    let py = &polarization_e_per_bohr2[1];
+    let pz = &polarization_e_per_bohr2[2];
+    let mut out = vec![0.0_f64; n_total];
+
+    for ix in 0..nx {
+        let ixp = (ix + 1) % nx;
+        let ixm = (ix + nx - 1) % nx;
+        for iy in 0..ny {
+            let iyp = (iy + 1) % ny;
+            let iym = (iy + ny - 1) % ny;
+            for iz in 0..nz {
+                let izp = (iz + 1) % nz;
+                let izm = (iz + nz - 1) % nz;
+
+                let idx = grid_idx(ix, iy, iz, ny, nz);
+                let xp = grid_idx(ixp, iy, iz, ny, nz);
+                let xm = grid_idx(ixm, iy, iz, ny, nz);
+                let yp = grid_idx(ix, iyp, iz, ny, nz);
+                let ym = grid_idx(ix, iym, iz, ny, nz);
+                let zp = grid_idx(ix, iy, izp, ny, nz);
+                let zm = grid_idx(ix, iy, izm, ny, nz);
+
+                let d0 = c[0][0] * (px[xp] - px[xm])
+                    + c[0][1] * (py[xp] - py[xm])
+                    + c[0][2] * (pz[xp] - pz[xm]);
+                let d1 = c[1][0] * (px[yp] - px[ym])
+                    + c[1][1] * (py[yp] - py[ym])
+                    + c[1][2] * (pz[yp] - pz[ym]);
+                let d2 = c[2][0] * (px[zp] - px[zm])
+                    + c[2][1] * (py[zp] - py[zm])
+                    + c[2][2] * (pz[zp] - pz[zm]);
+                out[idx] = d0 + d1 + d2;
             }
-            let g = skew_adjoint_g_cart(dims, flat_idx, b);
-            // rho_bound = -div P -> rho_bound(G) = -i * G_alpha * P_alpha(G).
-            div_g_slice[flat_idx] += Complex64::new(0.0, -g[alpha]) * pg_slice[flat_idx];
         }
-    }
-
-    let mut div_r = Array3::<Complex64>::zeros(dims);
-    plan.to_real(&div_g, &mut div_r)?;
-    let mut out = Vec::with_capacity(n_total);
-    let mut max_imag = 0.0_f64;
-    for c in &div_r {
-        out.push(c.re);
-        max_imag = max_imag.max(c.im.abs());
-    }
-    if max_imag > 1.0e-9 {
-        return Err(EmbeddingError::ImaginaryField { max_imag });
     }
     Ok(out)
 }
@@ -898,14 +973,19 @@ pub fn apply_slab_dipole_correction(
         ));
     }
     let pos = ((position_frac * (n_axis as f64)).floor() as usize).min(n_axis - 1);
-    let pos_next = (pos + 1) % n_axis;
 
     // Compute raw discrete dipole moment D = sum rho * s_shifted where s_shifted = m (m < pos)
-    // or m - N (m >= pos). Note: inserting +c at plane `pos` (weight pos - N) and -c at plane
-    // `pos_next` (weight pos + 1 - N, or 0 if wrapped) changes D by:
-    //   delta_D = N_perp * c * ((pos - N) - (pos + 1 - N)) = -N_perp * c  (for pos < N - 1)
-    //   or if pos == N - 1: pos_next == 0 -> (N - 1 - N) - 0 = -1 -> delta_D = -N_perp * c!
-    // Hence c = +D / N_perp cancels D identically for every pos in 0..N!
+    // or m - N (m >= pos). Notice s_shifted increments by exactly +1 for every step
+    // (pos + k) % N (k = 0..N-1), only jumping across the cut between (pos - 1) and pos.
+    //
+    // For N >= 4 we insert a Nyquist-free 4-plane box dipole sheet [+c, +c, -c, -c] at
+    // (pos, pos+1, pos+2, pos+3) mod N with c = D / (4 * N_perp):
+    //   - Total charge change: (+c + c - c - c) * N_perp = 0.
+    //   - Dipole change: N_perp * c * ((s0) + (s0+1) - (s0+2) - (s0+3)) = -4 * N_perp * c = -D.
+    //   - Nyquist mode (-1)^m: (+1 - 1 - 1 + 1) * (-1)^pos = 0 identically (double zero at
+    //     k = N/2), preventing the global (-1)^m checkerboard potential error that a 2-plane
+    //     [+1, -1] sheet injects when the FFT Poisson solver zeroes the even-axis Nyquist mode.
+    // For degenerate N in {2, 3}, fall back to the 2-plane sheet [+D/N_perp, -D/N_perp].
     let mut dipole = 0.0_f64;
     for ix in 0..nx {
         for iy in 0..ny {
@@ -926,30 +1006,40 @@ pub fn apply_slab_dipole_correction(
     }
 
     let n_perp = ((nx * ny * nz) / n_axis) as f64;
-    let sheet_density = dipole / n_perp;
+    let stencil: &[(usize, f64)] = if n_axis >= 4 {
+        let c = dipole / (4.0 * n_perp);
+        &[
+            (pos, c),
+            ((pos + 1) % n_axis, c),
+            ((pos + 2) % n_axis, -c),
+            ((pos + 3) % n_axis, -c),
+        ]
+    } else {
+        let c = dipole / n_perp;
+        &[(pos, c), ((pos + 1) % n_axis, -c)]
+    };
 
-    match axis {
-        0 => {
-            for iy in 0..ny {
-                for iz in 0..nz {
-                    rho_mm[grid_idx(pos, iy, iz, ny, nz)] += sheet_density;
-                    rho_mm[grid_idx(pos_next, iy, iz, ny, nz)] -= sheet_density;
-                }
-            }
-        }
-        1 => {
-            for ix in 0..nx {
-                for iz in 0..nz {
-                    rho_mm[grid_idx(ix, pos, iz, ny, nz)] += sheet_density;
-                    rho_mm[grid_idx(ix, pos_next, iz, ny, nz)] -= sheet_density;
-                }
-            }
-        }
-        _ => {
-            for ix in 0..nx {
+    for &(plane, delta) in stencil {
+        match axis {
+            0 => {
                 for iy in 0..ny {
-                    rho_mm[grid_idx(ix, iy, pos, ny, nz)] += sheet_density;
-                    rho_mm[grid_idx(ix, iy, pos_next, ny, nz)] -= sheet_density;
+                    for iz in 0..nz {
+                        rho_mm[grid_idx(plane, iy, iz, ny, nz)] += delta;
+                    }
+                }
+            }
+            1 => {
+                for ix in 0..nx {
+                    for iz in 0..nz {
+                        rho_mm[grid_idx(ix, plane, iz, ny, nz)] += delta;
+                    }
+                }
+            }
+            _ => {
+                for ix in 0..nx {
+                    for iy in 0..ny {
+                        rho_mm[grid_idx(ix, iy, plane, ny, nz)] += delta;
+                    }
                 }
             }
         }
@@ -1370,16 +1460,290 @@ mod tests {
         let net_bound: f64 = rho_bound.iter().sum();
         assert!(net_bound.abs() < 1e-12);
 
+        let efield_fd = compute_electric_field_fd_grids(&phi, dims, &cell).unwrap();
+        let h = a / (dims[0] as f64);
+        let fd_scale = (k * h).sin() / (k * h);
         for ix in 0..dims[0] {
             let x = (ix as f64 / dims[0] as f64) * a;
             let idx = grid_idx(ix, 0, 0, dims[1], dims[2]);
             let ex_exp = -k * (k * x).cos();
             assert!((efield[0][idx] - ex_exp).abs() < 1e-12);
             assert!((esq[idx] - ex_exp * ex_exp).abs() < 1e-12);
-            // P_x = cos(k x) -> -dP_x/dx = +k sin(k x).
-            let rb_exp = k * (k * x).sin();
+            assert!((efield_fd[0][idx] - fd_scale * ex_exp).abs() < 1e-12);
+            // Central FD of P_x = cos(k x) gives -(cos(k(x+h)) - cos(k(x-h)))/(2h)
+            // = k * (sin(kh)/(kh)) * sin(kx).
+            let rb_exp = k * fd_scale * (k * x).sin();
             assert!((rho_bound[idx] - rb_exp).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn bound_charge_central_fd_has_strict_compact_support_and_exact_dipole_conservation() {
+        struct DipoleCase {
+            label: &'static str,
+            cell: Cell,
+            dims: [usize; 3],
+            pos_frac: [f64; 3],
+            far_ijk: [usize; 3],
+        }
+        let cases = [
+            DipoleCase {
+                label: "cubic_interior",
+                cell: cubic_cell(12.0),
+                dims: [24, 24, 24],
+                pos_frac: [0.5, 0.5, 0.5],
+                far_ijk: [2, 2, 2],
+            },
+            DipoleCase {
+                label: "cubic_boundary_origin",
+                cell: cubic_cell(12.0),
+                dims: [24, 24, 24],
+                pos_frac: [0.0, 0.0, 0.0],
+                far_ijk: [12, 12, 12],
+            },
+            DipoleCase {
+                label: "cubic_boundary_straddle",
+                cell: cubic_cell(12.0),
+                dims: [24, 24, 24],
+                pos_frac: [0.99, 0.01, 0.5],
+                far_ijk: [12, 12, 12],
+            },
+            DipoleCase {
+                label: "triclinic_interior",
+                cell: triclinic_cell(),
+                dims: [20, 20, 20],
+                pos_frac: [0.43, 0.57, 0.31],
+                far_ijk: [0, 0, 0],
+            },
+            DipoleCase {
+                label: "triclinic_boundary_straddle",
+                cell: triclinic_cell(),
+                dims: [20, 20, 20],
+                pos_frac: [0.98, 0.02, 0.99],
+                far_ijk: [10, 10, 10],
+            },
+        ];
+        let dipole = [0.37_f64, -0.52, 0.81];
+
+        for case in &cases {
+            let label = case.label;
+            let cell = &case.cell;
+            let dims = case.dims;
+            let pos_frac = case.pos_frac;
+            let far_ijk = case.far_ijk;
+            let n_total = dims[0] * dims[1] * dims[2];
+            let dv = cell.volume_bohr3() / (n_total as f64);
+
+            let pol: [Vec<f64>; 3] = std::array::from_fn(|a| {
+                deposit_charges_cic(&[pos_frac], &[dipole[a]], dims, cell, 1).unwrap()
+            });
+            let rho_bound = bound_charge_from_polarization(&pol, dims, cell).unwrap();
+
+            // 1. Exact global charge neutrality.
+            let net_q: f64 = rho_bound.iter().sum::<f64>() * dv;
+            assert!(
+                net_q.abs() < 1e-13,
+                "{label}: net bound charge not zero: {net_q}"
+            );
+
+            // 2. Strict compact support: identically zero away from the CIC dipole.
+            let far_idx = grid_idx(far_ijk[0], far_ijk[1], far_ijk[2], dims[1], dims[2]);
+            assert_eq!(
+                rho_bound[far_idx], 0.0,
+                "{label}: bound charge must be identically zero away from CIC dipole"
+            );
+
+            // 3. Exact local dipole conservation in continuous minimum-image unwrapped
+            //    coordinates relative to the dipole center `pos_frac` (works across periodic
+            //    boundaries and on non-orthogonal triclinic cells).
+            let mut meas = [0.0_f64; 3];
+            for ix in 0..dims[0] {
+                for iy in 0..dims[1] {
+                    for iz in 0..dims[2] {
+                        let df = [
+                            (ix as f64 / dims[0] as f64 - pos_frac[0] + 0.5).rem_euclid(1.0) - 0.5,
+                            (iy as f64 / dims[1] as f64 - pos_frac[1] + 0.5).rem_euclid(1.0) - 0.5,
+                            (iz as f64 / dims[2] as f64 - pos_frac[2] + 0.5).rem_euclid(1.0) - 0.5,
+                        ];
+                        let dr = cell.fractional_to_cartesian_bohr(df);
+                        let q = rho_bound[grid_idx(ix, iy, iz, dims[1], dims[2])] * dv;
+                        for a in 0..3 {
+                            meas[a] += dr[a] * q;
+                        }
+                    }
+                }
+            }
+            for a in 0..3 {
+                assert!(
+                    (meas[a] - dipole[a]).abs() < 1e-12,
+                    "{label} dipole axis {a}: measured={} expected={}",
+                    meas[a],
+                    dipole[a]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn induction_central_fd_field_and_bound_charge_are_exact_discrete_adjoints_on_triclinic_cell() {
+        let cell = triclinic_cell();
+        let dims = [16, 18, 20];
+        let n_total = dims[0] * dims[1] * dims[2];
+        let dv = cell.volume_bohr3() / (n_total as f64);
+
+        // Smooth multi-harmonic periodic potential phi(r) with all 3 axes coupled.
+        let mut phi = vec![0.0_f64; n_total];
+        for ix in 0..dims[0] {
+            let fx = ix as f64 / dims[0] as f64;
+            for iy in 0..dims[1] {
+                let fy = iy as f64 / dims[1] as f64;
+                for iz in 0..dims[2] {
+                    let fz = iz as f64 / dims[2] as f64;
+                    phi[grid_idx(ix, iy, iz, dims[1], dims[2])] = (TAU * fx + 0.3).sin()
+                        + 0.6 * (TAU * (fy - 2.0 * fz)).cos()
+                        + 0.4 * (TAU * (2.0 * fx + fy + fz)).sin();
+                }
+            }
+        }
+
+        let e_fd = compute_electric_field_fd_grids(&phi, dims, &cell).unwrap();
+        let alpha = 5.20_f64;
+
+        // Test both an interior off-grid atom and a boundary-straddling atom.
+        for frac in [[0.37, 0.61, 0.29], [0.99, 0.02, 0.97]] {
+            let mut e_at = [0.0_f64; 3];
+            let mut grad_e = [[0.0_f64; 3]; 3];
+            for a in 0..3 {
+                let (v, g) =
+                    sample_grid_trilinear_and_gradient(&e_fd[a], dims, &cell, frac).unwrap();
+                e_at[a] = v;
+                grad_e[a] = g;
+            }
+            let u_mm = -0.5 * alpha * (e_at[0] * e_at[0] + e_at[1] * e_at[1] + e_at[2] * e_at[2]);
+
+            // Deposit P_eff = 0.5 * alpha * E_FD_tri via CIC and evaluate QM induction energy
+            // U_qm = int phi * (-div_FD P_eff) dV.
+            let pol: [Vec<f64>; 3] = std::array::from_fn(|a| {
+                deposit_charges_cic(&[frac], &[0.5 * alpha * e_at[a]], dims, &cell, 1).unwrap()
+            });
+            let rho_bound = bound_charge_from_polarization(&pol, dims, &cell).unwrap();
+            let u_qm: f64 = phi
+                .iter()
+                .zip(rho_bound.iter())
+                .map(|(&p, &rb)| p * rb)
+                .sum::<f64>()
+                * dv;
+
+            assert!(
+                (u_qm - u_mm).abs() < 1e-13,
+                "frac={frac:?}: discrete adjoint mismatch U_qm={u_qm:.16e} vs U_mm={u_mm:.16e}"
+            );
+
+            // Verify analytic chain-rule MM force F_k = +alpha * sum_a E_a * dE_a/dr_k against
+            // central finite differences of U_mm(r).
+            let r0 = cell.fractional_to_cartesian_bohr(frac);
+            let h = 1.0e-5;
+            for k in 0..3 {
+                let f_analytic = alpha
+                    * (e_at[0] * grad_e[0][k] + e_at[1] * grad_e[1][k] + e_at[2] * grad_e[2][k]);
+                let mut rp = r0;
+                let mut rm = r0;
+                rp[k] += h;
+                rm[k] -= h;
+                let eval_u = |r: [f64; 3]| -> f64 {
+                    let f = cell.cartesian_bohr_to_fractional(r);
+                    let mut esq = 0.0;
+                    for grid in &e_fd {
+                        let (v, _) =
+                            sample_grid_trilinear_and_gradient(grid, dims, &cell, f).unwrap();
+                        esq += v * v;
+                    }
+                    -0.5 * alpha * esq
+                };
+                let f_fd = -(eval_u(rp) - eval_u(rm)) / (2.0 * h);
+                assert!(
+                    (f_analytic - f_fd).abs() < 1e-9,
+                    "frac={frac:?} axis {k}: F_analytic={f_analytic} vs F_fd={f_fd}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn slab_dipole_correction_eliminates_nyquist_mode_and_checkerboard_potential_ripple() {
+        // Reproduce a dipolar water layer in a slab box and verify that the 4-plane dipole
+        // sheet injects zero Nyquist mode so the FFT Poisson potential has no (-1)^iz ripple.
+        let dims = [4, 4, 64];
+        let n_total = dims[0] * dims[1] * dims[2];
+        let cell =
+            Cell::from_matrix_columns_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 40.0]])
+                .unwrap();
+        let dv = cell.volume_bohr3() / (n_total as f64);
+        let mut rho = vec![0.0_f64; n_total];
+        // Place a neutral dipolar layer centered at iz=24..27 (away from slab plane iz=10)
+        for ix in 0..dims[0] {
+            for iy in 0..dims[1] {
+                let norm = (dims[0] * dims[1]) as f64 * dv;
+                rho[grid_idx(ix, iy, 24, dims[1], dims[2])] += 0.5 / norm;
+                rho[grid_idx(ix, iy, 25, dims[1], dims[2])] += 0.5 / norm;
+                rho[grid_idx(ix, iy, 26, dims[1], dims[2])] -= 0.5 / norm;
+                rho[grid_idx(ix, iy, 27, dims[1], dims[2])] -= 0.5 / norm;
+            }
+        }
+        let nyq_before: f64 = (0..dims[2])
+            .map(|iz| {
+                let s = if iz % 2 == 0 { 1.0 } else { -1.0 };
+                s * rho[grid_idx(0, 0, iz, dims[1], dims[2])]
+            })
+            .sum();
+        assert!(nyq_before.abs() < 1e-12);
+
+        apply_slab_dipole_correction(&mut rho, dims, 2, 0.88).unwrap();
+
+        // Nyquist mode must remain identically zero after inserting the 4-plane dipole sheet.
+        let nyq_after: f64 = (0..dims[2])
+            .map(|iz| {
+                let s = if iz % 2 == 0 { 1.0 } else { -1.0 };
+                s * rho[grid_idx(0, 0, iz, dims[1], dims[2])]
+            })
+            .sum();
+        assert!(
+            nyq_after.abs() < 1e-12,
+            "dipole sheet injected nonzero Nyquist mode: {nyq_after}"
+        );
+
+        // Solve periodic FFT Poisson with Nyquist zeroed (identical to embedding.rs) and verify
+        // that phi(z) at the QM slab plane iz=10 has negligible even-odd checkerboard ripple.
+        let mut plan = FftPlan3d::new(dims).unwrap();
+        let rho_c =
+            Array3::from_shape_vec(dims, rho.iter().map(|&v| Complex64::new(v, 0.0)).collect())
+                .unwrap();
+        let mut rho_g = Array3::<Complex64>::zeros(dims);
+        plan.to_reciprocal(&rho_c, &mut rho_g).unwrap();
+        let b = cell.reciprocal_columns_inverse_bohr();
+        let mut phi_g = Array3::<Complex64>::zeros(dims);
+        let rg = rho_g.as_slice().unwrap();
+        let pg = phi_g.as_slice_mut().unwrap();
+        for flat_idx in 1..n_total {
+            if is_even_nyquist(dims, flat_idx) {
+                continue;
+            }
+            let g = skew_adjoint_g_cart(dims, flat_idx, b);
+            let g2 = g[0] * g[0] + g[1] * g[1] + g[2] * g[2];
+            if g2 > 0.0 {
+                pg[flat_idx] = rg[flat_idx] * (4.0 * PI / g2);
+            }
+        }
+        let mut phi_r = Array3::<Complex64>::zeros(dims);
+        plan.to_real(&phi_g, &mut phi_r).unwrap();
+        let p9 = phi_r[[0, 0, 9]].re;
+        let p10 = phi_r[[0, 0, 10]].re;
+        let p11 = phi_r[[0, 0, 11]].re;
+        let ripple = (p10 - 0.5 * (p9 + p11)).abs();
+        assert!(
+            ripple < 1e-6,
+            "even-odd checkerboard ripple at slab plane too large: {ripple:.3e} Ha/e"
+        );
     }
 
     #[test]

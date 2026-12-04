@@ -5614,5 +5614,23 @@
     "ended_at": "2026-12-03T23:07:18.253372+00:00",
     "exit_code": 1,
     "note": "Latest main57eac0df/sourcec11f956c. Fresh CI47218414199 fails hi_mcp queued-job health-state assertion (1434pass1fail263ignored); CI Python skipped, separate H200 Python5pass. Lean audit skipped by scope. Two real np4 routes pass; MPI mocks10/2 #145. Draft retained, no merge."
+  },
+  {
+    "run_id": "CES-QM-MPI#6",
+    "task_id": "CES-QM-MPI",
+    "mode": "implementation",
+    "role": "Codex PR177 integration validation",
+    "status": "running",
+    "codex_pid": null,
+    "wrapper_pid": 0,
+    "session_id": null,
+    "branch": "codex/ces-qm-mpi",
+    "worktree": "/Volumes/990-2TB/Develop/rust-dft-codex/target/ces-qm-mpi",
+    "ticket": "tickets/CES-QM-MPI.md",
+    "report": "tests/reference/ces-qm-mpi/pr177/report.json",
+    "started_at": "2026-12-04T04:05:05.322723+00:00",
+    "ended_at": null,
+    "exit_code": null,
+    "note": "Validation branch only: main96d06ba4 + PR1777b1a0f56. Compare root/collective real MPI np2/4, sigma0/0.4; distinguish fixed-phi adjoint from positive-smearing residual. No separate implementation; #180 deferred."
   }
 ]

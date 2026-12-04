@@ -2693,6 +2693,11 @@ impl ReferenceContext {
         crate::config::preflight::embedding_check(&config)?;
         crate::config::preflight::grand_canonical_check(&config)?;
         crate::config::preflight::mixed_basis_check(&config)?;
+        if config.hubbard.is_some() {
+            return Err(invalid(
+                "checkpoint.hubbard: checkpoint save/resume is not supported with [hubbard] (DFTU-1)",
+            ));
+        }
         let mut potentials = Vec::new();
         let mut upf_sha256 = Vec::new();
         for (label, path) in &config.pseudopotentials {

@@ -218,3 +218,175 @@ fn cli_mixed_basis_v2_checkpoint_and_restart_match_direct_bit_for_bit() {
 
     fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn cli_mixed_basis_v2_checkpoint_diamond_fcc_symmetry_promoted_grid() {
+    let d = dir("cli-sym-promoted");
+    let upf_text = synthetic_nc_nlcc_upf();
+    let upf_sha = dft_cli::run::sha256(upf_text.as_bytes());
+    fs::write(d.join("synthetic.upf"), &upf_text).unwrap();
+
+    // Diamond-FCC primitive cell (a/2 = 5.13 Bohr) where symmetry=auto promotes
+    // the 4 * ecutaug augmentation FFT grid from 15^3 -> 16^3 and reduces 8 -> 3 IBZ k-points.
+    let sym_auto_toml = "\
+[system]
+name = \"pwao-s4b-diamond-sym-promoted\"
+lattice_unit = \"bohr\"
+lattice_vectors = [[0.0, 5.13, 5.13], [5.13, 0.0, 5.13], [5.13, 5.13, 0.0]]
+
+[[system.atoms]]
+species = \"He\"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = \"He\"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+He = \"synthetic.upf\"
+
+[basis]
+ecutwfc_ry = 4.0
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[symmetry]
+mode = \"auto\"
+
+[xc]
+functional = \"pbe\"
+
+[scf]
+nbands = 6
+mixing_beta = 0.3
+standard_threshold_ha = 1e-10
+
+[mixed_basis]
+ecutaug_ry = 9.0
+enrichment = \"pswfc\"
+dense_solver_max_dim = 0
+";
+    let in_sha = dft_cli::run::sha256(sym_auto_toml.as_bytes());
+    fs::write(d.join("sym_auto.toml"), sym_auto_toml).unwrap();
+
+    // Verify via `baandi run` that this input actually promotes 15^3 -> 16^3 and reduces 8 -> 3 k-points.
+    let run_out = baandi(&d, &["run", "sym_auto.toml", "--output-dir", "run_auto"]);
+    assert!(
+        run_out.status.success(),
+        "sym_auto run failed:\n{}\n{}",
+        String::from_utf8_lossy(&run_out.stdout),
+        String::from_utf8_lossy(&run_out.stderr)
+    );
+    let run_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(d.join("run_auto/results.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        run_json["basis"]["fft_grid"],
+        serde_json::json!([16, 16, 16])
+    );
+    assert_eq!(
+        run_json["reference_scf"]["symmetry"]["irreducible_k_count"],
+        serde_json::json!(3)
+    );
+    assert_eq!(
+        run_json["reference_scf"]["symmetry"]["group_order"],
+        serde_json::json!(48)
+    );
+
+    // 1. Direct v2 result export on symmetry-promoted 16^3 grid.
+    let direct = baandi(
+        &d,
+        &[
+            "checkpoint",
+            "sym_auto.toml",
+            "direct_sym.ckpt",
+            "--kind",
+            "result",
+        ],
+    );
+    assert!(
+        direct.status.success(),
+        "direct sym checkpoint failed:\n{}\n{}",
+        String::from_utf8_lossy(&direct.stdout),
+        String::from_utf8_lossy(&direct.stderr)
+    );
+
+    // 2. Mid-SCF exact checkpoint at iteration 3 -> separate process `baandi restart` to convergence.
+    let mid = baandi(
+        &d,
+        &[
+            "checkpoint",
+            "sym_auto.toml",
+            "mid_sym.ckpt",
+            "--kind",
+            "exact",
+            "--iteration",
+            "3",
+        ],
+    );
+    assert!(
+        mid.status.success(),
+        "mid sym checkpoint failed:\n{}\n{}",
+        String::from_utf8_lossy(&mid.stdout),
+        String::from_utf8_lossy(&mid.stderr)
+    );
+    let resumed = baandi(
+        &d,
+        &[
+            "restart",
+            "sym_auto.toml",
+            "mid_sym.ckpt",
+            "resumed_sym.ckpt",
+        ],
+    );
+    assert!(
+        resumed.status.success(),
+        "sym restart failed:\n{}\n{}",
+        String::from_utf8_lossy(&resumed.stdout),
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+
+    let df = dft_cli::checkpoint_io::read_reference(&d.join("direct_sym.ckpt")).unwrap();
+    let rf = dft_cli::checkpoint_io::read_reference(&d.join("resumed_sym.ckpt")).unwrap();
+    let rd = df.result.as_ref().expect("direct sym result");
+    let rr = rf.result.as_ref().expect("resumed sym result");
+    assert!(rd.converged && rr.converged);
+    assert_eq!(rd.energy_ha_bits, rr.energy_ha_bits);
+    assert_eq!(rd.density_sha256, rr.density_sha256);
+    assert_eq!(rd.orbitals_sha256, rr.orbitals_sha256);
+    assert_eq!(rd.iterations, rr.iterations);
+
+    // 3. Mismatched symmetry mode (off on explicit 16^3) must fail closed when restarting the auto checkpoint.
+    let sym_off_toml = sym_auto_toml
+        .replace("mode = \"auto\"", "mode = \"off\"")
+        .replace(
+            "kshift = [0.0, 0.0, 0.0]",
+            "kshift = [0.0, 0.0, 0.0]\nfft_grid = [16, 16, 16]",
+        );
+    fs::write(d.join("sym_off16.toml"), sym_off_toml).unwrap();
+    let bad_restart = baandi(
+        &d,
+        &[
+            "restart",
+            "sym_off16.toml",
+            "mid_sym.ckpt",
+            "bad_resumed.ckpt",
+        ],
+    );
+    assert!(
+        !bad_restart.status.success(),
+        "restarting a symmetry=auto checkpoint under symmetry=off must fail closed"
+    );
+
+    eprintln!(
+        "PR172-SYM-VERIFY diamond-FCC 16^3 (3 IBZ k, 48 ops): upf_sha256={upf_sha} in_sha256={in_sha} \
+         energy_ha_bits={:#018x} energy_ha={:.15} iters={} density_sha256={} orbitals_sha256={}",
+        rd.energy_ha_bits,
+        f64::from_bits(rd.energy_ha_bits),
+        rd.iterations,
+        rd.density_sha256,
+        rd.orbitals_sha256
+    );
+
+    fs::remove_dir_all(d).unwrap();
+}

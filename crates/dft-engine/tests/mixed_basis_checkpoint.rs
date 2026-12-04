@@ -283,11 +283,128 @@ fn pwao_simulated_mpi_two_rank_checkpoint_restart_is_bit_identical() {
             "rank {rank}: energy bits must match"
         );
         assert_eq!(direct.history.len(), resumed.history.len());
+        for (i, (hd, hr)) in direct.history.iter().zip(&resumed.history).enumerate() {
+            assert_eq!(
+                hd.energy.total_hartree().to_bits(),
+                hr.energy.total_hartree().to_bits(),
+                "rank {rank} iter {i}: history energy bits mismatch"
+            );
+            assert_eq!(
+                hd.density_residual.to_bits(),
+                hr.density_residual.to_bits(),
+                "rank {rank} iter {i}: history density residual bits mismatch"
+            );
+        }
         assert_eq!(
             direct.density.as_slice().unwrap(),
             resumed.density.as_slice().unwrap()
         );
+        for (ik, (kd, kr)) in direct.k_points.iter().zip(&resumed.k_points).enumerate() {
+            assert_eq!(
+                kd.solution.eigenvectors.as_slice(),
+                kr.solution.eigenvectors.as_slice(),
+                "rank {rank} k={ik}: orbital bits mismatch"
+            );
+        }
         direct.total_hartree().to_bits()
     });
     assert_eq!(results[0], results[1]);
+}
+
+#[test]
+#[ignore = "run under real Open MPI with: mpirun -np 2 <bin> --ignored --test-threads=1 pwao_real_openmpi_two_rank_checkpoint_restart_history_and_hashes -- --nocapture"]
+fn pwao_real_openmpi_two_rank_checkpoint_restart_history_and_hashes() {
+    let universe = dft_mpi::Universe::init().expect("MPI_Init");
+    let world = universe.world();
+    let rank = world.rank();
+    let size = world.size();
+    assert_eq!(size, 2, "this real Open MPI test requires exactly 2 ranks");
+
+    let pp = common::potential_with_nlcc(true, "SLA PW PBX PBC");
+    let cell = skewed_cell();
+    let atoms = two_atoms();
+    let opts = mb_options();
+    let points = vec![KPoint {
+        fractional: [0.0, 0.0, 0.0],
+        weight: 1.0,
+    }];
+    let profile = Profile::from_standard_ha(5e-9).unwrap();
+
+    dft_engine::parallel::set_communicator(Some(Arc::new(world)));
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let mk_input = || StartInput {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts,
+    };
+
+    let direct = solve(mk_input(), Request::new(profile, points.clone()))
+        .unwrap()
+        .run
+        .into_scalar()
+        .unwrap()
+        .outcome
+        .result;
+
+    let id = test_identity(size);
+    let mut s1 = stepper(mk_input(), Request::new(profile, points.clone()));
+    s1.initialize().unwrap();
+    for _ in 0..3 {
+        let rep = s1.step().unwrap();
+        assert!(!s1.is_done() && rep.safe_point);
+    }
+    let cp = s1.checkpoint(id.clone(), rank).unwrap();
+    drop(s1);
+
+    let mut s2 = stepper(mk_input(), Request::new(profile, points.clone()));
+    s2.restore(&cp, &id, rank).unwrap();
+    let resumed = s2
+        .run_to_end()
+        .unwrap()
+        .run
+        .into_scalar()
+        .unwrap()
+        .outcome
+        .result;
+    dft_engine::parallel::set_communicator(None);
+
+    assert_eq!(
+        direct.total_hartree().to_bits(),
+        resumed.total_hartree().to_bits()
+    );
+    assert_eq!(direct.history.len(), resumed.history.len());
+    for (i, (hd, hr)) in direct.history.iter().zip(&resumed.history).enumerate() {
+        assert_eq!(
+            hd.energy.total_hartree().to_bits(),
+            hr.energy.total_hartree().to_bits(),
+            "rank {rank} iter {i}: energy bits mismatch"
+        );
+        assert_eq!(
+            hd.density_residual.to_bits(),
+            hr.density_residual.to_bits(),
+            "rank {rank} iter {i}: density residual bits mismatch"
+        );
+    }
+    assert_eq!(
+        direct.density.as_slice().unwrap(),
+        resumed.density.as_slice().unwrap()
+    );
+    for (ik, (kd, kr)) in direct.k_points.iter().zip(&resumed.k_points).enumerate() {
+        assert_eq!(
+            kd.solution.eigenvectors.as_slice(),
+            kr.solution.eigenvectors.as_slice(),
+            "rank {rank} k={ik}: orbitals mismatch"
+        );
+    }
+    if rank == 0 {
+        eprintln!(
+            "PR172-OPENMPI-ENGINE np=2: energy_ha_bits={:#018x} iters={} exact_history_and_orbitals=PASS",
+            direct.total_hartree().to_bits(),
+            direct.history.len()
+        );
+    }
 }

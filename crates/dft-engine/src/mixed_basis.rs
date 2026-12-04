@@ -2072,7 +2072,13 @@ pub(crate) async fn run_request<K: Collective>(
     let potentials = input.potentials;
 
     // Validate k-points and optional prepared symmetry.
-    let points: Vec<KPoint> = request.points.clone();
+    // Match `refscf::api::run_request`: when prepared symmetry is supplied (for
+    // example from `checkpoint_io::ReferenceContext`, which populates `request.points`
+    // with the full mesh), solve on the IBZ points owned by `sym`.
+    let points: Vec<KPoint> = request
+        .symmetry
+        .as_ref()
+        .map_or_else(|| request.points.clone(), |sym| sym.points().to_vec());
     dft_geometry::kpoints::validate(&points).map_err(|e| ScfError::Numerical(e.to_string()))?;
     if let Some(sym) = request.symmetry.as_ref() {
         sym.validate(&input, &points)?;
@@ -2602,6 +2608,12 @@ pub(crate) async fn run_request<K: Collective>(
                 io.same(&mb_cfg.dense_solver_max_dim)?;
                 io.same(&mb_cfg.enrichment.label().to_owned())?;
                 io.same(&policy.is_some())?;
+                io.same(&request.symmetry.is_some())?;
+                let sym_ops = request.symmetry.as_ref().map_or(0usize, |s| {
+                    s.operations(options.crystal_density_group).len()
+                });
+                io.same(&sym_ops)?;
+                io.same(&options.crystal_density_group)?;
                 io.same(&points.len())?;
                 for p in &points {
                     io.same(&p.fractional)?;

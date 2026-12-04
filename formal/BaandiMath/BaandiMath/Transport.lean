@@ -75,6 +75,7 @@ theorem minusDfDe_eq_logistic {kT de : ℝ} (hkT : 0 < kT) :
   have hkT_ne : kT ≠ 0 := ne_of_gt hkT
   split_ifs
   · field_simp [hden, hkT_ne]
+    ring
   · field_simp [hden, hkT_ne]
     ring
 
@@ -189,7 +190,7 @@ theorem moment_even_psd {ι : Type*} [Fintype ι] {d : ℕ}
   intro i _
   have hpow : 0 ≤ (delta i) ^ (2 * k) := by
     rw [mul_comm, pow_mul]
-    exact pow_nonneg (sq_nonneg (delta i)) k
+    exact sq_nonneg (delta i ^ k)
   exact mul_nonneg (mul_nonneg (mul_nonneg (hw i) (htherm i)) hpow) (sq_nonneg _)
 
 /-- `L_0` is positive semidefinite under `Ω > 0`, `w_i ≥ 0`, and `(-∂f/∂ε)_i ≥ 0`. -/

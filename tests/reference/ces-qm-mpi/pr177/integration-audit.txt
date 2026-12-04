@@ -1,0 +1,1 @@
+No merge conflicts. ces.rs execute and following tests remain byte-identical to main; run.rs is unchanged from main. PR177 changes existing MD induction callbacks/operators only. No independent production implementation or force support.

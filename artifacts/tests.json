@@ -502,5 +502,13 @@
     "result": "partial",
     "detail": "Author: Codex. Main57eac0df/sourcec11f956c. CI47218414199 fails hi_mcp (1434pass1fail263ignored); separate H200 Python5pass. Lean audit skipped. Two real np4 routes pass, five bands, inner QM convergence/verification. Energy delta1.33e-15 Ha/grid1.11e-15 vs5e-9 gates. Mocks10pass2 #145fail. Draft retained. See tests/reference/ces-qm-mpi/latest-main/REPORT.md.",
     "date": "2026-12-04"
+  },
+  {
+    "id": "CES-QM-MPI-PR177",
+    "phase": "CES-QM-MPI",
+    "check": "PR177 integration induction/collective np2/4 and sigma0/0.4",
+    "result": "partial",
+    "detail": "Author: Codex(validation), Antigravity(existing PR177 implementation). CI47263975468 cancelled; source dc78d4d4. Eight real routes agree in energy/induction/MM forces/rho_mm; sigma0 fixed-phi adjoint1.73e-18Ha; sigma0.4 residual2.85e-4Ha not equality. QMforce unsupported exit1, #145 mocks10/2. Evidence tests/reference/ces-qm-mpi/pr177/REPORT.md.",
+    "date": "2026-12-04"
   }
 ]

@@ -5620,7 +5620,7 @@
     "task_id": "CES-QM-MPI",
     "mode": "implementation",
     "role": "Codex PR177 integration validation",
-    "status": "running",
+    "status": "failed",
     "codex_pid": null,
     "wrapper_pid": 0,
     "session_id": null,
@@ -5629,8 +5629,8 @@
     "ticket": "tickets/CES-QM-MPI.md",
     "report": "tests/reference/ces-qm-mpi/pr177/report.json",
     "started_at": "2026-12-04T04:05:05.322723+00:00",
-    "ended_at": null,
-    "exit_code": null,
-    "note": "Validation branch only: main96d06ba4 + PR1777b1a0f56. Compare root/collective real MPI np2/4, sigma0/0.4; distinguish fixed-phi adjoint from positive-smearing residual. No separate implementation; #180 deferred."
+    "ended_at": "2026-12-04T04:48:31.711230+00:00",
+    "exit_code": 1,
+    "note": "Validation-only main96d06ba4+PR1777b1a0f56 on dc78d4d4. CI47263975468 cancelled. Eight real np2/4 routes pass supported observables; sigma0 adjoint1.73e-18 Ha, sigma0.4 residual2.85e-4 Ha retained. QM force unavailable (negative exit1); #145 mocks10/2. No separate production implementation; #180 deferred."
   }
 ]

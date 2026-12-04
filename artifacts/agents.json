@@ -3090,9 +3090,9 @@
     "id": "A351",
     "agent": "Codex",
     "role": "Codex PR177 integration validation",
-    "state": "active",
+    "state": "failed",
     "task": "CES-QM-MPI: DFT-CES2 QM 계산 MPI 분산 및 통신기 수명 검증",
-    "ref": "PR #177 on latest main: induction/collective validation only",
+    "ref": "PR177 integration CI cancelled; partial coverage: QM forces unsupported",
     "updated": "2026-12-04"
   }
 ]

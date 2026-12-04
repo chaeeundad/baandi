@@ -9,6 +9,36 @@ pub use expr::{
 include!(concat!(env!("OUT_DIR"), "/factors.rs"));
 /// Exact definition of the Rydberg energy unit.
 pub const RYDBERG_PER_HARTREE: f64 = 2.0;
+/// Exact SI 2019 elementary charge `e` (C).
+pub const ELEMENTARY_CHARGE_C: f64 = 1.602_176_634e-19;
+/// Exact SI 2019 Boltzmann constant `k_B` (J/K).
+pub const BOLTZMANN_J_PER_K: f64 = 1.380_649e-23;
+/// Exact SI 2019 Planck constant `h` (J*s).
+pub const PLANCK_J_S: f64 = 6.626_070_15e-34;
+/// Reduced Planck constant `hbar = h / (2*pi)` (J*s).
+pub const HBAR_J_S: f64 = PLANCK_J_S / (2.0 * std::f64::consts::PI);
+/// Boltzmann constant in Hartree per Kelvin (`k_B / E_h`).
+pub const BOLTZMANN_HA_PER_K: f64 = BOLTZMANN_J_PER_K / HARTREE_IN_JOULE;
+/// Boltzmann constant in eV per Kelvin (`k_B / e`).
+pub const BOLTZMANN_EV_PER_K: f64 = BOLTZMANN_J_PER_K / ELEMENTARY_CHARGE_C;
+/// Atomic unit of velocity `E_h * a_0 / hbar` in m/s.
+pub const VELOCITY_AU_IN_M_PER_S: f64 = (HARTREE_IN_JOULE * BOHR_IN_METER) / HBAR_J_S;
+/// Conversion factor from `L_0` in Hartree atomic units (`Bohr^-1 Ha`) to
+/// `sigma / tau = e^2 L_0` in SI (`S / (m * s)`): `e^2 E_h / (hbar^2 a_0)`.
+pub const SIGMA_OVER_TAU_AU_TO_SI: f64 =
+    (ELEMENTARY_CHARGE_C * ELEMENTARY_CHARGE_C * HARTREE_IN_JOULE)
+        / (HBAR_J_S * HBAR_J_S * BOHR_IN_METER);
+/// Conversion factor from `L_2 - L_1 L_0^-1 L_1` in Hartree atomic units
+/// (`Bohr^-1 Ha^3`) to `T * kappa_e / tau` in SI (`W / (m * s)`):
+/// `E_h^3 / (hbar^2 a_0)`. Divide by `T [K]` to obtain `kappa_e / tau` in
+/// `W / (m * K * s)`.
+pub const T_KAPPA_OVER_TAU_AU_TO_SI: f64 = (HARTREE_IN_JOULE * HARTREE_IN_JOULE * HARTREE_IN_JOULE)
+    / (HBAR_J_S * HBAR_J_S * BOHR_IN_METER);
+
+/// Convert temperature in Kelvin (`T > 0`) to thermal energy `k_B T` in Hartree.
+pub const fn kelvin_to_hartree(temperature_k: f64) -> f64 {
+    temperature_k * BOLTZMANN_HA_PER_K
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bohr(pub f64);

@@ -601,7 +601,25 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  |  | relax / cell-relax: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need a [relax] table; [relax] without one of them is an error | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `transport` | relax / cell-relax need a [relax] table; [relax] without one of them is an error | Job to run. |
+
+## [transport]
+
+3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071). See [docs/decisions/0071-transport-crta-t1.md](../../docs/decisions/0071-transport-crta-t1.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `transport.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | NSCF eigensolver. |
+| `transport.bands` | integer >= 0 | count | ceil(electrons / 2) + 8, clamped to smallest k basis |  |  | NSCF bands per k point. |
+| `transport.degeneracy_tolerance_ha` | number | Ha | `0.00001` |  |  | Eigenvalue spacing below which adjacent bands form a degenerate cluster. |
+| `transport.eigen_tolerance_ha` | number | Ha | `1e-10` |  |  | Fresh NSCF residual certificate per band. |
+| `transport.k_mesh` | array[3] | count | [nscf].k_mesh or [basis].kgrid when absent |  |  | Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction). |
+| `transport.k_shift` | array[3] | dimensionless | `[0.0,0.0,0.0]` |  |  | Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5). |
+| `transport.mu_ev` | array | eV | `[0.0]` |  |  | Chemical potentials relative to mu_reference. |
+| `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev. |
+| `transport.singular_rcond` | number | dimensionless | `1e-12` |  |  | Minimum reciprocal condition number lambda_min / lambda_max of L_0. |
+| `transport.temperatures_k` | array | K | `[300.0]` |  |  | Evaluation temperatures (positive finite values). |
+| `transport.thermal_window_kt` | number | dimensionless | `20.0` |  |  | Required headroom (e_top - mu) / (k_B T) above mu. |
 
 ## [xc]
 

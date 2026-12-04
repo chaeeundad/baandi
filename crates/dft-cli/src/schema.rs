@@ -567,6 +567,11 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     ("crpa", "docs/decisions/0063-crpa-conventions.md", None),
+    (
+        "transport",
+        "docs/decisions/0071-transport-crta-t1.md",
+        None,
+    ),
     ("relax", "docs/user/relaxation.md", None),
     (
         "dispersion",
@@ -973,6 +978,19 @@ pub fn annotations() -> Vec<Key> {
         k("crpa.band_block", "count", "Right bands per transition unit.").d(32),
         k("crpa.occupation_floor", "dimensionless", "Occupation floor of the left band list, as a fraction of the channel maximum (0 = every f > 0).")
             .d(1e-12),
+        // [transport]
+        k("transport", "-", "3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071)."),
+        k("transport.temperatures_k", "K", "Evaluation temperatures (positive finite values).").d(json!([300.0])),
+        k("transport.mu_ev", "eV", "Chemical potentials relative to mu_reference.").d(json!([0.0])),
+        k("transport.mu_reference", "-", "Energy reference for mu_ev.").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
+        k("transport.k_mesh", "count", "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction).").rule("[nscf].k_mesh or [basis].kgrid when absent"),
+        k("transport.k_shift", "dimensionless", "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).").d(json!([0.0, 0.0, 0.0])),
+        k("transport.bands", "count", "NSCF bands per k point.").rule("ceil(electrons / 2) + 8, clamped to smallest k basis"),
+        k("transport.band_solver", "-", "NSCF eigensolver.").allowed(&["dense", "davidson", "chebyshev"]).d("dense"),
+        k("transport.eigen_tolerance_ha", "Ha", "Fresh NSCF residual certificate per band.").d(1e-10),
+        k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster.").d(1e-5),
+        k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
+        k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),
         k("relax.method", "-", "Optimizer (precon_lbfgs: ions mode only).").d(r("method")),

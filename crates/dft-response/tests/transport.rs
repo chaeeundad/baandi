@@ -1,0 +1,371 @@
+//! Transport T1 numerical core verification tests:
+//! 1. Independent analytic 3D parabolic band oracle (m* = 0.5 m_e, mu - E_c = 0.2 eV,
+//!    T = 300 K): checks S ≈ -53.25 uV/K, sigma/tau ≈ 8.264e18 S/(m*s),
+//!    kappa_e/tau, and sigma/tau = n e^2 / m*.
+//! 2. Exact anisotropic 5-pair matrix test catching multiplication order and
+//!    transpose bugs in S = -L_0^-1 L_1 / (e T) and kappa_e/tau = (L_2 - L_1 L_0^-1 L_1) / T.
+//! 3. Fail-closed guards: uniform full-BZ k-mesh validation (rejects k-paths,
+//!    symmetry-reduced meshes, unnormalized weights), insufficient bands,
+//!    transport-significant vs thermally inactive degeneracies, and singular L_0.
+
+use dft_geometry::kpoints::{monkhorst_pack, reduce_time_reversal};
+use dft_response::transport::{
+    PointStatus, TransportPointConfig, accumulate_moments_from_pairs, evaluate_transport_point_au,
+    from_band_data, solve_onsager_moments, validate_uniform_full_bz_mesh,
+};
+use dft_units::{
+    BOHR_IN_METER, BOLTZMANN_J_PER_K, ELEMENTARY_CHARGE_C, HARTREE_IN_EV, HARTREE_IN_JOULE,
+    HBAR_J_S, SIGMA_OVER_TAU_AU_TO_SI, T_KAPPA_OVER_TAU_AU_TO_SI, kelvin_to_hartree,
+};
+use std::f64::consts::PI;
+
+/// Independent trapezoidal quadrature for the unnormalized Fermi-Dirac integral
+/// `F_j(eta) = int_0^inf x^j / (exp(x - eta) + 1) dx`.
+fn fermi_dirac_integral(j: f64, eta: f64) -> f64 {
+    let steps = 40_000usize;
+    let x_max = eta.max(0.0) + 60.0;
+    let dx = x_max / steps as f64;
+    let mut sum = 0.0;
+    for i in 1..steps {
+        let x = i as f64 * dx;
+        let arg = x - eta;
+        let f = if arg > 500.0 {
+            0.0
+        } else if arg < -500.0 {
+            1.0
+        } else {
+            1.0 / (arg.exp() + 1.0)
+        };
+        sum += x.powf(j) * f;
+    }
+    sum * dx
+}
+
+#[test]
+fn anisotropic_five_pair_matrix_test_catches_order_and_transpose() {
+    // Common prefactor = 1, weights = 1, five (v, e - mu) pairs from the T1 spec.
+    let pairs = [
+        ([1.0, 0.0, 0.0], -1.0, 1.0),
+        ([1.0, 1.0, 0.0], 1.0, 1.0),
+        ([0.0, 1.0, 0.0], 2.0, 1.0),
+        ([0.0, 0.0, 1.0], -1.0, 1.0),
+        ([0.0, 0.0, 1.0], 1.0, 1.0),
+    ];
+    let moments = accumulate_moments_from_pairs(&pairs, 1.0).unwrap();
+    let expected_l0 = [[2.0, 1.0, 0.0], [1.0, 2.0, 0.0], [0.0, 0.0, 2.0]];
+    let expected_l1 = [[0.0, 1.0, 0.0], [1.0, 3.0, 0.0], [0.0, 0.0, 0.0]];
+    let expected_l2 = [[2.0, 1.0, 0.0], [1.0, 5.0, 0.0], [0.0, 0.0, 2.0]];
+    for i in 0..3 {
+        for j in 0..3 {
+            assert!((moments.l0[i][j] - expected_l0[i][j]).abs() < 1e-15);
+            assert!((moments.l1[i][j] - expected_l1[i][j]).abs() < 1e-15);
+            assert!((moments.l2[i][j] - expected_l2[i][j]).abs() < 1e-15);
+        }
+    }
+
+    let sol = solve_onsager_moments(moments, 1e-12)
+        .unwrap()
+        .expect("L_0 is SPD");
+
+    // -e T S = L_0^{-1} L_1 = [[-1, -1, 0], [2, 5, 0], [0, 0, 0]] / 3.
+    let expected_neg_ets = [
+        [-1.0 / 3.0, -1.0 / 3.0, 0.0],
+        [2.0 / 3.0, 5.0 / 3.0, 0.0],
+        [0.0, 0.0, 0.0],
+    ];
+    // T kappa_e / tau = L_2 - L_1 L_0^{-1} L_1 = [[4, -2, 0], [-2, 1, 0], [0, 0, 6]] / 3.
+    let expected_tkappa = [
+        [4.0 / 3.0, -2.0 / 3.0, 0.0],
+        [-2.0 / 3.0, 1.0 / 3.0, 0.0],
+        [0.0, 0.0, 2.0],
+    ];
+    for i in 0..3 {
+        for j in 0..3 {
+            assert!(
+                (sol.x_ha[i][j] - expected_neg_ets[i][j]).abs() < 1e-14,
+                "-eTS[{i}][{j}] = {} != {}",
+                sol.x_ha[i][j],
+                expected_neg_ets[i][j]
+            );
+            assert!(
+                (sol.schur_k_au[i][j] - expected_tkappa[i][j]).abs() < 1e-14,
+                "T*kappa_e/tau[{i}][{j}] = {} != {}",
+                sol.schur_k_au[i][j],
+                expected_tkappa[i][j]
+            );
+        }
+    }
+    // Explicitly verify non-symmetry of S (catches transposed L_1 L_0^-1).
+    assert!((sol.x_ha[0][1] - sol.x_ha[1][0]).abs() > 0.99);
+    assert!(sol.l0_solve_rel_residual < 1e-14);
+    assert!(sol.schur_max_asymmetry_au < 1e-14);
+}
+
+#[test]
+fn analytic_3d_parabolic_band_matches_fermi_dirac_integrals_and_drude_identity() {
+    // 3D isotropic parabolic electron band: m* = 0.5 m_e, mu - E_c = 0.2 eV, T = 300 K.
+    let m_star_au = 0.5_f64;
+    let temp_k = 300.0_f64;
+    let kbt_ha = kelvin_to_hartree(temp_k);
+    let e_c_ha = 0.123_f64; // arbitrary energy offset to confirm shift invariance
+    let mu_minus_ec_ev = 0.2_f64;
+    let mu_ha = e_c_ha + mu_minus_ec_ev / HARTREE_IN_EV;
+
+    // Cubic box a = 15.0 Bohr: BZ face |k_alpha| = pi / a = 0.2094 Bohr^-1,
+    // where E_face - E_c = k^2 / (2 m*) = 0.0439 Ha ~ 1.19 eV (38.5 kBT above
+    // mu, so boundary aliasing is < 2e-17), while the Fermi sphere
+    // (k_F = 0.0857 Bohr^-1) and thermal shell are smoothly resolved.
+    let a_bohr = 15.0_f64;
+    let volume_bohr3 = a_bohr.powi(3);
+    let b_inv_bohr = 2.0 * PI / a_bohr;
+    let n_grid = 48usize;
+    let mesh = monkhorst_pack([n_grid; 3], [0.0; 3]).unwrap();
+
+    let pts_check: Vec<([f64; 3], f64)> = mesh.iter().map(|p| (p.fractional, p.weight)).collect();
+    assert_eq!(
+        validate_uniform_full_bz_mesh(&pts_check, Some([n_grid; 3]), Some([0.0; 3])).unwrap(),
+        [n_grid; 3]
+    );
+
+    let config = TransportPointConfig::default();
+    let mut k_data = Vec::with_capacity(mesh.len());
+    for p in &mesh {
+        let k_cart = p.fractional.map(|f| f * b_inv_bohr);
+        let k2 = k_cart[0] * k_cart[0] + k_cart[1] * k_cart[1] + k_cart[2] * k_cart[2];
+        let e0 = e_c_ha + k2 / (2.0 * m_star_au);
+        let v0 = k_cart.map(|kc| kc / m_star_au);
+        // Include a high-energy upper band well above mu + 20 kBT to satisfy the
+        // finite-band truncation guard without contributing to the thermal integrals.
+        let e1 = e_c_ha + 5.0;
+        let v1 = [0.0, 0.0, 0.0];
+        k_data.push(
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![e0, e1],
+                vec![v0, v1],
+                config.degeneracy_tolerance_ha,
+            )
+            .unwrap(),
+        );
+    }
+
+    let status = evaluate_transport_point_au(&k_data, volume_bohr3, mu_ha, kbt_ha, config).unwrap();
+    let PointStatus::Ok(eval) = status else {
+        panic!("expected Ok evaluation, got {status:?}");
+    };
+    let sol = eval.solution;
+
+    // Convert to SI units.
+    let sigma_over_tau_si = sol
+        .moments
+        .l0
+        .map(|r| r.map(|v| v * SIGMA_OVER_TAU_AU_TO_SI));
+    let seebeck_v_per_k = sol.x_ha.map(|r| r.map(|v| -(HARTREE_IN_EV / temp_k) * v));
+    let kappa_over_tau_si = sol
+        .schur_k_au
+        .map(|r| r.map(|v| (T_KAPPA_OVER_TAU_AU_TO_SI / temp_k) * v));
+
+    // Independent analytic oracle from Fermi-Dirac integrals.
+    let kbt_j = BOLTZMANN_J_PER_K * temp_k;
+    let eta = (mu_minus_ec_ev * ELEMENTARY_CHARGE_C) / kbt_j;
+    let f12 = fermi_dirac_integral(0.5, eta);
+    let f32 = fermi_dirac_integral(1.5, eta);
+    let f52 = fermi_dirac_integral(2.5, eta);
+    let me_kg = HBAR_J_S.powi(2) / (HARTREE_IN_JOULE * BOHR_IN_METER.powi(2));
+    let m_star_kg = m_star_au * me_kg;
+    let pref = (1.0 / (2.0 * PI * PI)) * (2.0 * m_star_kg * kbt_j / HBAR_J_S.powi(2)).powf(1.5);
+    let n_analytic = pref * f12;
+    let sigma_analytic = n_analytic * ELEMENTARY_CHARGE_C.powi(2) / m_star_kg;
+    let seebeck_analytic_uv =
+        -(BOLTZMANN_J_PER_K / ELEMENTARY_CHARGE_C) * ((5.0 / 3.0) * f32 / f12 - eta) * 1e6;
+    let l0_a = n_analytic / m_star_kg;
+    let l1_a = l0_a * kbt_j * ((5.0 / 3.0) * f32 / f12 - eta);
+    let l2_a = l0_a
+        * kbt_j.powi(2)
+        * ((7.0 / 3.0) * f52 / f12 - (10.0 / 3.0) * eta * f32 / f12 + eta * eta);
+    let kappa_analytic = (l2_a - l1_a * l1_a / l0_a) / temp_k;
+
+    // Carrier density from BAANDI's own discrete sum -> Drude check sigma/tau = n e^2 / m*.
+    let n_discrete_m3 = eval.electron_count / (volume_bohr3 * BOHR_IN_METER.powi(3));
+    let sigma_drude_from_n = n_discrete_m3 * ELEMENTARY_CHARGE_C.powi(2) / m_star_kg;
+
+    let sigma_xx = sigma_over_tau_si[0][0];
+    let seebeck_xx_uv = seebeck_v_per_k[0][0] * 1e6;
+    let kappa_xx = kappa_over_tau_si[0][0];
+
+    println!(
+        "3D parabolic band (N={n_grid}^3): sigma/tau={sigma_xx:.6e} S/(m*s) (analytic {sigma_analytic:.6e}, ne^2/m* {sigma_drude_from_n:.6e}); S={seebeck_xx_uv:.6} uV/K (analytic {seebeck_analytic_uv:.6}); kappa_e/tau={kappa_xx:.6e} W/(m*K*s) (analytic {kappa_analytic:.6e})"
+    );
+
+    // Check against target numbers in T1 spec and independent analytic oracle.
+    assert!(
+        ((sigma_xx - sigma_analytic) / sigma_analytic).abs() < 1e-4,
+        "sigma/tau {sigma_xx:.6e} vs analytic {sigma_analytic:.6e}"
+    );
+    assert!(
+        ((sigma_xx - sigma_drude_from_n) / sigma_drude_from_n).abs() < 1e-4,
+        "sigma/tau {sigma_xx:.6e} vs n e^2 / m* {sigma_drude_from_n:.6e}"
+    );
+    assert!(
+        (seebeck_xx_uv - (-53.248_258)).abs() < 0.01,
+        "S = {seebeck_xx_uv:.6} uV/K"
+    );
+    assert!(
+        ((seebeck_xx_uv - seebeck_analytic_uv) / seebeck_analytic_uv).abs() < 1e-4,
+        "S {seebeck_xx_uv:.6} vs analytic {seebeck_analytic_uv:.6}"
+    );
+    assert!(
+        ((kappa_xx - kappa_analytic) / kappa_analytic).abs() < 1e-4,
+        "kappa_e/tau {kappa_xx:.6e} vs analytic {kappa_analytic:.6e}"
+    );
+
+    // Isotropy check: diagonal entries equal, off-diagonals ~ 0.
+    for i in 0..3 {
+        assert!(((sigma_over_tau_si[i][i] - sigma_xx) / sigma_xx).abs() < 1e-13);
+        assert!(
+            ((seebeck_v_per_k[i][i] - seebeck_v_per_k[0][0]) / seebeck_v_per_k[0][0]).abs() < 1e-13
+        );
+        assert!(((kappa_over_tau_si[i][i] - kappa_xx) / kappa_xx).abs() < 1e-13);
+        for j in 0..3 {
+            if i != j {
+                assert!(sigma_over_tau_si[i][j].abs() / sigma_xx < 1e-13);
+                assert!(seebeck_v_per_k[i][j].abs() / seebeck_v_per_k[0][0].abs() < 1e-13);
+                assert!(kappa_over_tau_si[i][j].abs() / kappa_xx < 1e-13);
+            }
+        }
+    }
+}
+
+#[test]
+fn guards_reject_kpath_reduced_mesh_insufficient_bands_degeneracy_and_singular_l0() {
+    // 1. Reject band-plot k-path (zero weights).
+    let kpath_zero = [
+        ([0.0, 0.0, 0.0], 0.0),
+        ([0.25, 0.0, 0.0], 0.0),
+        ([0.5, 0.0, 0.0], 0.0),
+    ];
+    assert!(validate_uniform_full_bz_mesh(&kpath_zero, None, None).is_err());
+
+    // 2. Reject 1D k-path even if given artificial equal weights summing to 1.
+    let kpath_1d = [
+        ([0.0, 0.0, 0.0], 0.25),
+        ([0.1, 0.0, 0.0], 0.25),
+        ([0.2, 0.0, 0.0], 0.25),
+        ([0.3, 0.0, 0.0], 0.25),
+    ];
+    assert!(validate_uniform_full_bz_mesh(&kpath_1d, None, None).is_err());
+
+    // 3. Reject multi-segment k-path Gamma -> X -> M with equal weights.
+    let kpath_seg = [
+        ([0.0, 0.0, 0.0], 0.25),
+        ([0.25, 0.0, 0.0], 0.25),
+        ([0.5, 0.0, 0.0], 0.25),
+        ([0.5, 0.25, 0.0], 0.25),
+    ];
+    assert!(validate_uniform_full_bz_mesh(&kpath_seg, None, None).is_err());
+
+    // 4. Reject time-reversal symmetry-reduced k-mesh.
+    let full = monkhorst_pack([4, 4, 4], [0.0; 3]).unwrap();
+    let reduced = reduce_time_reversal(&full).unwrap();
+    let reduced_pts: Vec<([f64; 3], f64)> =
+        reduced.iter().map(|p| (p.fractional, p.weight)).collect();
+    assert!(validate_uniform_full_bz_mesh(&reduced_pts, None, None).is_err());
+
+    // 5. Reject unnormalized weights.
+    let mut bad_w: Vec<([f64; 3], f64)> = full.iter().map(|p| (p.fractional, p.weight)).collect();
+    bad_w[0].1 *= 1.01;
+    assert!(validate_uniform_full_bz_mesh(&bad_w, None, None).is_err());
+
+    // Helper for small 2x2x2 mesh checks.
+    let mesh2 = monkhorst_pack([2, 2, 2], [0.0; 3]).unwrap();
+    let kbt_ha = kelvin_to_hartree(300.0);
+    let cfg = TransportPointConfig::default();
+
+    // 6. Insufficient bands above mu.
+    let low_top: Vec<_> = mesh2
+        .iter()
+        .map(|p| {
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![-0.1, 0.005],
+                vec![[0.5, 0.0, 0.0], [0.5, 0.5, 0.5]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let st = evaluate_transport_point_au(&low_top, 100.0, 0.0, kbt_ha, cfg).unwrap();
+    assert!(matches!(st, PointStatus::InsufficientBands(_)), "{st:?}");
+
+    // 7. Transport-significant degeneracy near mu is rejected with diagnostic.
+    let deg_active: Vec<_> = mesh2
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = match i % 3 {
+                0 => [1.0, 0.0, 0.0],
+                1 => [0.0, 1.0, 0.0],
+                _ => [0.0, 0.0, 1.0],
+            };
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![-0.5, 0.0, 1e-6, 1.0],
+                vec![[0.0; 3], v, [0.2, 0.3, 0.4], [0.0; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let st = evaluate_transport_point_au(&deg_active, 100.0, 0.0, kbt_ha, cfg).unwrap();
+    assert!(matches!(st, PointStatus::DegenerateStates(_)), "{st:?}");
+
+    // 8. Thermally inactive deep-core / high-empty degeneracy (like Na 2p at -25 eV)
+    //    does NOT trigger a false positive when active conduction band is non-degenerate.
+    let deg_inactive: Vec<_> = mesh2
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = match i % 3 {
+                0 => [1.0, 0.0, 0.0],
+                1 => [0.0, 1.0, 0.0],
+                _ => [0.0, 0.0, 1.0],
+            };
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![-1.0, -1.0, 0.0, 1.0, 1.0],
+                vec![[0.1; 3], [0.2; 3], v, [0.3; 3], [0.4; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let st = evaluate_transport_point_au(&deg_inactive, 100.0, 0.0, kbt_ha, cfg).unwrap();
+    assert!(matches!(st, PointStatus::Ok(_)), "{st:?}");
+
+    // 9. Singular L_0 (zero velocity along z => rank 2) returns SingularL0.
+    let rank2: Vec<_> = mesh2
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = if i % 2 == 0 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![0.0, 1.0],
+                vec![v, [0.0; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let st = evaluate_transport_point_au(&rank2, 100.0, 0.0, kbt_ha, cfg).unwrap();
+    assert!(matches!(st, PointStatus::SingularL0(_)), "{st:?}");
+}

@@ -3031,6 +3031,11 @@ pub(crate) async fn run_request<K: Collective>(
                         ));
                     }
                 };
+                if options.hubbard.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis + hubbard does not support checkpoint save/resume (DFTU-1)",
+                    ));
+                }
                 crate::refscf::checkpoint::header(
                     io,
                     &input,

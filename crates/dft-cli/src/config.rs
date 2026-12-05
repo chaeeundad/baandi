@@ -79,6 +79,8 @@ pub struct Config {
     pub subspace: Option<Subspace>,
     /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0063; uses `[subspace]`).
     pub crpa: Option<Crpa>,
+    /// Transport T1: 3D bulk linearized Boltzmann CRTA transport (`baandi transport`, ADR 0071).
+    pub transport: Option<Transport>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
     /// D3-DISPERSION (ADR 0048): Grimme D3 correction evaluated once per
@@ -2684,6 +2686,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
             (self.hubbard.is_some(), "hubbard"),
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
@@ -2734,6 +2737,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
             (self.hubbard.is_some(), "hubbard"),
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
@@ -2826,6 +2830,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
         ] {
             if present {
                 return invalid(format!(
@@ -3618,6 +3623,40 @@ pub struct Crpa {
     /// maximum occupation; default 1e-12, 0 = exhaustive f > 0; inactive for
     /// fixed occupations; ADR 0063 amendment item 7).
     pub occupation_floor: Option<f64>,
+}
+/// `[transport]` (Transport T1, ADR 0071): 3D bulk linearized Boltzmann
+/// electronic transport in the constant relaxation time approximation (CRTA)
+/// from verified serial NC pure-PW NSCF bands on a uniform full-BZ k-mesh.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Transport {
+    /// Temperatures in Kelvin (positive finite values; default `[300.0]`).
+    pub temperatures_k: Option<Vec<f64>>,
+    /// Chemical potentials in eV relative to `mu_reference` (default `[0.0]`).
+    pub mu_ev: Option<Vec<f64>>,
+    /// Energy reference for `mu_ev`: "fermi" (default), "absolute", or "vbm".
+    pub mu_reference: Option<String>,
+    /// Uniform full-BZ k-mesh `[nx, ny, nz]` (no symmetry reduction).
+    /// Falls back to `[nscf].k_mesh` or `[basis].kgrid` when absent.
+    pub k_mesh: Option<[usize; 3]>,
+    /// Optional Monkhorst-Pack shift `[sx, sy, sz]` (`0.0` or `0.5`; default `[0.0, 0.0, 0.0]`).
+    pub k_shift: Option<[f64; 3]>,
+    /// NSCF bands per k point (default `ceil(electrons / 2) + 8`, clamped to k basis).
+    pub bands: Option<usize>,
+    /// NSCF eigensolver: "dense" (default), "davidson", or "chebyshev".
+    pub band_solver: Option<String>,
+    /// Fresh NSCF residual certificate in Ha (default `1e-10`).
+    pub eigen_tolerance_ha: Option<f64>,
+    /// Eigenvalue gap (Ha) below which adjacent bands form a degenerate cluster (default `1e-5`).
+    pub degeneracy_tolerance_ha: Option<f64>,
+    /// Required headroom `(e_top - mu) / (k_B T)` above `mu` (default `20.0`).
+    pub thermal_window_kt: Option<f64>,
+    /// Minimum reciprocal condition number `lambda_min / lambda_max` of `L_0` (default `1e-12`).
+    pub singular_rcond: Option<f64>,
+    /// Brillouin-zone k-space quadrature: "direct" (default) or "tricubic_hermite".
+    pub quadrature: Option<String>,
+    /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"` (default `8`).
+    pub subgrid: Option<usize>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

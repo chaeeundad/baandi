@@ -405,9 +405,7 @@ fn execute_validated(
         other => {
             return Err(err(
                 1,
-                format!(
-                    "transport.quadrature = {other:?}: use \"direct\" or \"tricubic_hermite\""
-                ),
+                format!("transport.quadrature = {other:?}: use \"direct\" or \"tricubic_hermite\""),
             ));
         }
     };

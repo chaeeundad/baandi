@@ -28,13 +28,13 @@ use dft_physics::{
     hamiltonian::Species,
     occupations::{Constraint, FermiDirac, Layout},
 };
-pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_response::transport::{
     DEFAULT_DEGENERACY_TOLERANCE_HA, DEFAULT_SINGULAR_RCOND, DEFAULT_THERMAL_ACTIVITY_REL_TOL,
     DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, InsufficientBandsInfo, KBandVelocities,
     OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig, TricubicHermiteGrid,
     evaluate_transport_point_au, extract_band_velocities, validate_uniform_full_bz_mesh,
 };
+pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_units::{
     HARTREE_IN_EV, SIGMA_OVER_TAU_AU_TO_SI, T_KAPPA_OVER_TAU_AU_TO_SI, kelvin_to_hartree,
 };
@@ -416,8 +416,11 @@ pub fn transport(
         ));
     }
 
-    let (atoms, potentials, lattice_columns_bohr) =
-        (input.atoms, input.potentials, input.cell.lattice_columns_bohr());
+    let (atoms, potentials, lattice_columns_bohr) = (
+        input.atoms,
+        input.potentials,
+        input.cell.lattice_columns_bohr(),
+    );
 
     // 4. Run high-precision certified serial NSCF on the full-BZ mesh.
     let band_options = BandOptions::new(bands, options.eigen_tolerance_ha, options.solver);

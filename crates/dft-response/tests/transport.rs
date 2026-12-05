@@ -20,26 +20,36 @@ use dft_units::{
 };
 use std::f64::consts::PI;
 
-/// Independent trapezoidal quadrature for the unnormalized Fermi-Dirac integral
-/// `F_j(eta) = int_0^inf x^j / (exp(x - eta) + 1) dx`.
+/// High-precision composite Simpson quadrature for the unnormalized Fermi-Dirac
+/// integral `F_j(eta) = int_0^inf x^j / (exp(x - eta) + 1) dx`.
+///
+/// Substituting `x = u^2` (`dx = 2 u du`) transforms the integrand to
+/// `2 u^(2j + 1) / (exp(u^2 - eta) + 1)`, removing the `x^(1/2)` derivative
+/// singularity at `x = 0` for half-integer `j in {1/2, 3/2, 5/2}` so the
+/// integrand is C^inf smooth and matches `scipy.integrate.quad` to `< 1e-14`.
 fn fermi_dirac_integral(j: f64, eta: f64) -> f64 {
-    let steps = 40_000usize;
-    let x_max = eta.max(0.0) + 60.0;
-    let dx = x_max / steps as f64;
-    let mut sum = 0.0;
-    for i in 1..steps {
-        let x = i as f64 * dx;
+    let n = 20_000usize; // even for composite Simpson's rule
+    let u_max = (eta.max(0.0) + 80.0).sqrt();
+    let h = u_max / n as f64;
+    let power = 2.0 * j + 1.0;
+    let eval = |u: f64| -> f64 {
+        let x = u * u;
         let arg = x - eta;
-        let f = if arg > 500.0 {
+        let f = if arg > 700.0 {
             0.0
-        } else if arg < -500.0 {
+        } else if arg < -700.0 {
             1.0
         } else {
             1.0 / (arg.exp() + 1.0)
         };
-        sum += x.powf(j) * f;
+        2.0 * u.powf(power) * f
+    };
+    let mut sum = eval(0.0) + eval(u_max);
+    for i in 1..n {
+        let coeff = if i % 2 == 1 { 4.0 } else { 2.0 };
+        sum += coeff * eval(i as f64 * h);
     }
-    sum * dx
+    sum * (h / 3.0)
 }
 
 #[test]
@@ -106,9 +116,9 @@ fn anisotropic_five_pair_matrix_test_catches_order_and_transpose() {
         .unwrap()
         .expect("L_0 is SPD");
     assert_eq!(sol_sq.x_ha, sol.x_ha);
-    for i in 0..3 {
-        for j in 0..3 {
-            assert!((sol_sq.schur_k_au[i][j] - expected_tkappa[i][j]).abs() < 1e-14);
+    for (got_row, exp_row) in sol_sq.schur_k_au.iter().zip(expected_tkappa.iter()) {
+        for (&got, &exp) in got_row.iter().zip(exp_row.iter()) {
+            assert!((got - exp).abs() < 1e-14);
         }
     }
     assert!(sol_sq.schur_max_asymmetry_au < 1e-15);
@@ -159,7 +169,11 @@ fn squared_sum_schur_survives_severe_cancellation_and_exact_zero_shell() {
         .map(|v| v * v)
         .sum::<f64>()
         .sqrt();
-    assert!(k_norm / l2_norm < 1e-28, "k_norm/l2_norm = {}", k_norm / l2_norm);
+    assert!(
+        k_norm / l2_norm < 1e-28,
+        "k_norm/l2_norm = {}",
+        k_norm / l2_norm
+    );
     assert!(sol_zero.schur_min_eigenvalue_au >= 0.0);
 }
 
@@ -573,8 +587,8 @@ fn tricubic_hermite_exact_nodal_and_heldout_nonorthogonal_lattice() {
     for kp in &kd8 {
         let (ep, vp) = g8.eval_at_fractional(kp.fractional, 0).unwrap();
         assert!((ep - kp.eigenvalues_ha[0]).abs() < 1e-14);
-        for c in 0..3 {
-            assert!((vp[c] - kp.velocities_au[0][c]).abs() < 1e-13);
+        for (&v_got, &v_exp) in vp.iter().zip(kp.velocities_au[0].iter()) {
+            assert!((v_got - v_exp).abs() < 1e-13);
         }
     }
 
@@ -606,4 +620,45 @@ fn tricubic_hermite_exact_nodal_and_heldout_nonorthogonal_lattice() {
             .is_err()
     );
     assert!(TricubicHermiteGrid::from_uniform_mesh([1, 2, 2], lattice_cols, &kd8).is_err());
+}
+
+#[test]
+fn deep_insulator_gap_reports_singular_l0_rather_than_degenerate_abort() {
+    // Insulator with 3-fold degenerate VBM at 0.0 Ha and wide gap (CBM at 0.20 Ha ~ 5.4 eV):
+    // - Deep mid-gap mu = 0.09 Ha (~95 k_B T from VBM, ~116 k_B T from CBM at 300 K):
+    //   physically zero carriers => point-level SingularL0 (not whole-run DegenerateStates).
+    // - Near-VBM p-type mu = 0.005 Ha (~5.3 k_B T from VBM):
+    //   thermally active degenerate VBM => DegenerateStates abort.
+    let mesh2 = monkhorst_pack([2, 2, 2], [0.0; 3]).unwrap();
+    let kbt_ha = kelvin_to_hartree(300.0);
+    let cfg = TransportPointConfig::default();
+    let insulator: Vec<_> = mesh2
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = match i % 3 {
+                0 => [0.4, 0.0, 0.0],
+                1 => [0.0, 0.4, 0.0],
+                _ => [0.0, 0.0, 0.4],
+            };
+            from_band_data(
+                p.fractional,
+                p.weight,
+                vec![0.0, 0.0, 0.0, 0.20, 0.80],
+                vec![v, [0.1, 0.2, 0.3], [0.3, 0.2, 0.1], v, [0.0; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let deep_gap = evaluate_transport_point_au(&insulator, 100.0, 0.09, kbt_ha, cfg).unwrap();
+    assert!(
+        matches!(deep_gap, PointStatus::SingularL0(_)),
+        "expected deep-gap SingularL0, got {deep_gap:?}"
+    );
+    let near_vbm = evaluate_transport_point_au(&insulator, 100.0, 0.005, kbt_ha, cfg).unwrap();
+    assert!(
+        matches!(near_vbm, PointStatus::DegenerateStates(_)),
+        "expected near-VBM DegenerateStates, got {near_vbm:?}"
+    );
 }

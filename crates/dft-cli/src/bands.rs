@@ -584,12 +584,8 @@ pub(crate) fn resolve_destination_canonical(path: &Path) -> Result<PathBuf, RunE
     }
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut cur = norm.as_path();
-    loop {
-        if let Some(name) = cur.file_name() {
-            tail.push(name.to_os_string());
-        } else {
-            break;
-        }
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_os_string());
         let Some(parent) = cur.parent() else {
             break;
         };

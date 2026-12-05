@@ -46,6 +46,12 @@ pub const DEFAULT_SINGULAR_RCOND: f64 = 1e-12;
 /// transport-significant (`(1 + x^2) sech^2(x/2) >= tol * max_activity`).
 pub const DEFAULT_THERMAL_ACTIVITY_REL_TOL: f64 = 1e-10;
 
+/// Absolute thermal-activity floor below which a `(mu, T)` point sits deep
+/// inside an insulating band gap (`|e - mu| > ~70 k_B T` from every band in
+/// the BZ, carrier density `< 1e-30` per cell) and is reported as point-level
+/// `SingularL0` rather than triggering a whole-run degeneracy abort.
+pub const DEEP_GAP_ACTIVITY_FLOOR: f64 = 1e-30;
+
 /// Maximum permitted imaginary part on diagonal velocity elements
 /// `<u_n | dH_k/dk_a | u_n>` (Ha * Bohr) for a Hermitian velocity operator.
 pub const MAX_VELOCITY_IMAG_DIAG_AU: f64 = 1e-9;
@@ -905,12 +911,24 @@ fn check_point_guards(
 
     // 2. Check for transport-significant degeneracies or near-degeneracies.
     //    Use relative thermal activity so both metals (max ~ 1) and doped
-    //    semiconductors with mu inside a gap are audited reliably.
+    //    semiconductors with mu near a band edge are audited reliably.
+    //    If max_activity < DEEP_GAP_ACTIVITY_FLOOR (~70 k_B T from every band),
+    //    mu lies deep inside an insulating gap with physically zero carriers;
+    //    report point-level SingularL0 rather than a whole-run degeneracy abort.
     let mut max_activity = 0.0_f64;
     for kd in k_data {
         for &e in &kd.eigenvalues_ha {
             max_activity = max_activity.max(thermal_activity(e - mu_ha, kbt_ha));
         }
+    }
+    if max_activity < DEEP_GAP_ACTIVITY_FLOOR {
+        return Ok(Err(PointStatus::SingularL0(SingularL0Info {
+            l0_min_eigenvalue_au: 0.0,
+            l0_max_eigenvalue_au: 0.0,
+            rcond: 0.0,
+            required_rcond: config.singular_rcond,
+            reason: "no thermally active carriers near mu (max thermal activity < 1e-30, deep inside band gap)",
+        })));
     }
     if max_activity > 0.0 {
         let mut worst: Option<DegenerateStateInfo> = None;
@@ -1102,7 +1120,11 @@ impl TricubicHermiteGrid {
 
         // Reciprocal lattice columns b_j satisfying b_j . a_k = 2*pi*delta_jk.
         let [a0, a1, a2] = lattice_columns_bohr;
-        if lattice_columns_bohr.iter().flatten().any(|v| !v.is_finite()) {
+        if lattice_columns_bohr
+            .iter()
+            .flatten()
+            .any(|v| !v.is_finite())
+        {
             return Err(input(
                 "transport tricubic_hermite: non-finite lattice columns",
             ));
@@ -1149,8 +1171,8 @@ impl TricubicHermiteGrid {
         // and shifted Monkhorst-Pack meshes map cleanly onto 0..n_a.
         let mut origin_frac = [f64::INFINITY; 3];
         for kd in k_data {
-            for a in 0..3 {
-                origin_frac[a] = origin_frac[a].min(wrap_unit(kd.fractional[a]));
+            for (orig, &frac) in origin_frac.iter_mut().zip(&kd.fractional) {
+                *orig = orig.min(wrap_unit(frac));
             }
         }
 
@@ -1267,7 +1289,13 @@ impl TricubicHermiteGrid {
     }
 
     #[inline]
-    fn cell_corner_tensor(&self, band: usize, ix: usize, iy: usize, iz: usize) -> [[[f64; 4]; 4]; 4] {
+    fn cell_corner_tensor(
+        &self,
+        band: usize,
+        ix: usize,
+        iy: usize,
+        iz: usize,
+    ) -> [[[f64; 4]; 4]; 4] {
         let [nx, ny, nz] = self.k_mesh;
         let xs = [ix, (ix + 1) % nx];
         let ys = [iy, (iy + 1) % ny];
@@ -1390,11 +1418,11 @@ impl TricubicHermiteGrid {
                 "transport tricubic_hermite: subdivisions must be >= 1",
             ));
         }
-        let min_headroom_kt =
-            match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
-                Ok(h) => h,
-                Err(status) => return Ok(status),
-            };
+        let min_headroom_kt = match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)?
+        {
+            Ok(h) => h,
+            Err(status) => return Ok(status),
+        };
 
         let [nx, ny, nz] = self.k_mesh;
         let n_cells = (nx * ny * nz) as f64;

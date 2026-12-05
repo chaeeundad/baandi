@@ -386,7 +386,11 @@ mu_ev = [0.0]
         // Symlinked directory pointing to input dir -> alias to input TOML.
         let dir_sym = case.0.join("dir_alias");
         std::os::unix::fs::symlink(&case.0, &dir_sym).unwrap();
-        assert_refused_before_scf("dir_symlink_to_input", "out_dirsym", &dir_sym.join("metal.toml"));
+        assert_refused_before_scf(
+            "dir_symlink_to_input",
+            "out_dirsym",
+            &dir_sym.join("metal.toml"),
+        );
     }
 
     // 5. Normal non-colliding path succeeds and writes valid `baandi_transport_bands_v1` schema.
@@ -402,13 +406,15 @@ mu_ev = [0.0]
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    let band_doc: Value = serde_json::from_str(&fs::read_to_string(&valid_export).unwrap()).unwrap();
+    let band_doc: Value =
+        serde_json::from_str(&fs::read_to_string(&valid_export).unwrap()).unwrap();
     assert_eq!(band_doc["kind"], "baandi_transport_bands_v1");
     assert_eq!(band_doc["k_mesh"], serde_json::json!([2, 2, 2]));
     assert_eq!(band_doc["kpoints"].as_array().unwrap().len(), 8);
-    let tr_doc: Value =
-        serde_json::from_str(&fs::read_to_string(case.0.join("out_valid_exp/transport.json")).unwrap())
-            .unwrap();
+    let tr_doc: Value = serde_json::from_str(
+        &fs::read_to_string(case.0.join("out_valid_exp/transport.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(tr_doc["kind"], "baandi_transport_crta_t1");
     assert_eq!(band_doc["run_id"], tr_doc["run_id"]);
 }
@@ -443,13 +449,17 @@ mu_ev = [0.0]
     let json_500 = fs::read(out_dir.join("transport.json")).unwrap();
     let res_500 = fs::read(out_dir.join("results.json")).unwrap();
     let tr_500: Value = serde_json::from_slice(&json_500).unwrap();
-    let st_500: Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap())
-            .unwrap();
+    let st_500: Value = serde_json::from_str(
+        &fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(tr_500["run_status"], "completed");
     assert_eq!(st_500["status"], "completed");
     assert_eq!(st_500["run_id"], tr_500["run_id"]);
-    assert_eq!(tr_500["applied_options"]["temperatures_k"], serde_json::json!([500.0]));
+    assert_eq!(
+        tr_500["applied_options"]["temperatures_k"],
+        serde_json::json!([500.0])
+    );
 
     // 2. Fail on the SAME TOML into the SAME `out_shared` with only a CLI override (`--temp 0.0`).
     let fail = case.run(&input, "out_shared", &["--temperature", "0.0"]);
@@ -466,13 +476,17 @@ mu_ev = [0.0]
 
     // Even though input_sha256 is identical, run status receipt distinguishes the failed run
     // via run_id, status == "failed", and applied_options.
-    let st_fail: Value =
-        serde_json::from_str(&fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap())
-            .unwrap();
+    let st_fail: Value = serde_json::from_str(
+        &fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(st_fail["input_sha256"], tr_500["input_sha256"]);
     assert_eq!(st_fail["status"], "failed");
     assert_ne!(st_fail["run_id"], tr_500["run_id"]);
-    assert_eq!(st_fail["applied_options"]["temperatures_k"], serde_json::json!([0.0]));
+    assert_eq!(
+        st_fail["applied_options"]["temperatures_k"],
+        serde_json::json!([0.0])
+    );
     assert_eq!(st_fail["previous_results_preserved"], true);
 
     // 3. Reject non-default `pseudo.radial_even_rule = "simpson_quadratic_end"` early before SCF.
@@ -525,8 +539,14 @@ mu_ev = [0.0]
     // 1. Invalid quadrature / invalid subgrid fail before SCF.
     for (name, args) in [
         ("bad_quad", &["--quadrature", "tetrahedron"][..]),
-        ("subgrid_with_direct", &["--quadrature", "direct", "--subgrid", "4"][..]),
-        ("zero_subgrid", &["--quadrature", "tricubic_hermite", "--subgrid", "0"][..]),
+        (
+            "subgrid_with_direct",
+            &["--quadrature", "direct", "--subgrid", "4"][..],
+        ),
+        (
+            "zero_subgrid",
+            &["--quadrature", "tricubic_hermite", "--subgrid", "0"][..],
+        ),
     ] {
         let out = case.run(&input, name, args);
         assert!(!out.status.success(), "{name} should fail");
@@ -549,15 +569,21 @@ mu_ev = [0.0]
         String::from_utf8_lossy(&ok.stdout),
         String::from_utf8_lossy(&ok.stderr)
     );
-    let doc: Value =
-        serde_json::from_str(&fs::read_to_string(case.0.join("out_hermite/transport.json")).unwrap())
-            .unwrap();
+    let doc: Value = serde_json::from_str(
+        &fs::read_to_string(case.0.join("out_hermite/transport.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(doc["sampling"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["sampling"]["subgrid"], 4);
     assert_eq!(doc["applied_options"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["applied_options"]["subgrid"], 4);
     assert_eq!(doc["points"][0]["status"], "ok");
-    assert!(doc["points"][0]["diagnostics"]["schur_min_eigenvalue_au"].as_f64().unwrap() >= 0.0);
+    assert!(
+        doc["points"][0]["diagnostics"]["schur_min_eigenvalue_au"]
+            .as_f64()
+            .unwrap()
+            >= 0.0
+    );
     let csv = fs::read_to_string(case.0.join("out_hermite/transport.csv")).unwrap();
     assert!(csv.contains("quadrature: tricubic_hermite, subgrid: Some(4)"));
 }

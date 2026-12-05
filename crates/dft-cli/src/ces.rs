@@ -36,7 +36,7 @@ use dft_physics::{
         BjDispersionPair, CesEnergyLedger, CesGridUnit, CesMode, CesScalarGrid, MmGridExchange,
         PauliSpeciesParams, QmGridExchange, Tip4pGeometry, accumulate_cic_in_place,
         apply_slab_dipole_correction, bound_charge_from_polarization,
-        build_ces2_mm_pauli_potential, compute_electric_field_and_sq_grids,
+        build_ces2_mm_pauli_potential, compute_electric_field_fd_grids,
         evaluate_bj_dispersion_qm_mm, gaussian_convolve_grid, mix_grid_linear,
         sample_grid_trilinear_and_gradient,
     },
@@ -563,7 +563,7 @@ fn run_lammps_md_step(
 
     // Precompute DFT-CES2 QM grids once before launching MD steps.
     let mut blurred_qm_by_type: BTreeMap<i32, (PauliSpeciesParams, Vec<f64>)> = BTreeMap::new();
-    let mut e_sq_qm_grid: Option<Vec<f64>> = None;
+    let mut e_field_fd_qm_grid: Option<[Vec<f64>; 3]> = None;
     if mode == CesMode::DftCes2 {
         for (&type_id, params) in species_map {
             let blurred =
@@ -571,8 +571,16 @@ fn run_lammps_md_step(
             blurred_qm_by_type.insert(type_id, (params.clone(), blurred));
         }
         if ces_cfg.enable_induction && !species_map.is_empty() {
-            let (_, esq) = compute_electric_field_and_sq_grids(phi_qm_ha_per_e, dims, cell)?;
-            e_sq_qm_grid = Some(esq);
+            // Central-FD electric field `E_FD = -grad_FD(phi_QM)` is the exact discrete adjoint
+            // of central-FD `bound_charge_from_polarization` (`-div_FD(P)`), ensuring machine-
+            // precision equality between `int phi_QM * rho_bound dV` and `U_ind` at fixed `phi_QM`
+            // when `charge_smearing_bohr == 0.0` (post-hoc smearing on `rho_mm` alone introduces a
+            // smearing-dependent difference).
+            e_field_fd_qm_grid = Some(compute_electric_field_fd_grids(
+                phi_qm_ha_per_e,
+                dims,
+                cell,
+            )?);
         }
     }
     let mut md_s = md_pre_clock.elapsed().as_secs_f64();
@@ -846,14 +854,12 @@ fn run_lammps_md_step(
 
             let mut f_elec_ind = [0.0_f64; 3];
             let mut f_pauli = [0.0_f64; 3];
-            let mut e_field = [0.0_f64; 3];
 
             if let Ok((phi_val, grad_phi)) =
                 sample_grid_trilinear_and_gradient(phi_qm_ha_per_e, dims, cell, frac_elec)
             {
                 total_u_ha += q * phi_val;
                 for a in 0..3 {
-                    e_field[a] = -grad_phi[a];
                     f_elec_ind[a] += -q * grad_phi[a];
                 }
             }
@@ -873,23 +879,33 @@ fn run_lammps_md_step(
                     }
                 }
                 // 2nd-order induction acts at `frac_elec` (M-site for TIP4P O, atom site otherwise).
+                // Uses trilinearly sampled `E_FD = -grad_FD(phi_QM)` for energy, analytic chain-rule
+                // force `F_k = +alpha * sum_a E_a * dE_a/dr_k`, and CIC polarization `P_eff = 0.5 * alpha * E_FD`
+                // so the unsmeared (`charge_smearing_bohr == 0.0`) inner product
+                // `int phi_QM * (-div_FD P_eff) dV == -0.5 * alpha * |E_FD|^2` holds identically.
                 if ces_cfg.enable_induction
                     && params.polarizability_alpha_bohr3 > 0.0
-                    && let Some(esq_grid) = &e_sq_qm_grid
-                    && let Ok((esq_val, grad_esq)) =
-                        sample_grid_trilinear_and_gradient(esq_grid, dims, cell, frac_elec)
+                    && let Some(e_fd_grids) = &e_field_fd_qm_grid
+                    && let (Ok((ex, gex)), Ok((ey, gey)), Ok((ez, gez))) = (
+                        sample_grid_trilinear_and_gradient(&e_fd_grids[0], dims, cell, frac_elec),
+                        sample_grid_trilinear_and_gradient(&e_fd_grids[1], dims, cell, frac_elec),
+                        sample_grid_trilinear_and_gradient(&e_fd_grids[2], dims, cell, frac_elec),
+                    )
                 {
-                    let half_alpha = 0.5 * params.polarizability_alpha_bohr3;
+                    let e_fd = [ex, ey, ez];
+                    let alpha = params.polarizability_alpha_bohr3;
+                    let half_alpha = 0.5 * alpha;
+                    let esq_val = ex * ex + ey * ey + ez * ez;
                     total_u_ha += -half_alpha * esq_val;
-                    for a in 0..3 {
-                        f_elec_ind[a] += half_alpha * grad_esq[a];
+                    for k in 0..3 {
+                        f_elec_ind[k] += alpha * (ex * gex[k] + ey * gey[k] + ez * gez[k]);
                     }
                     if do_sample {
                         // Scale by 1/2 (effective linear-response polarization P_eff = 0.5 * alpha * E_QM,
                         // matching DFT-CES2 `Polar2 = Polar / 2` in `fix_gridforce.cpp`) so the QM
                         // embedding energy int(phi_QM * rho_bound) = -0.5 * alpha * |E_QM|^2 includes
                         // the MM solvent self-polarization energy cost.
-                        for (a, &ef) in e_field.iter().enumerate() {
+                        for (a, &ef) in e_fd.iter().enumerate() {
                             let p_a = half_alpha * ef;
                             accumulate_cic_in_place(
                                 &mut acc.pol[a],

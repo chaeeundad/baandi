@@ -218,6 +218,47 @@ impl SteerReceiver {
         out
     }
 
+    /// True when `steer.jsonl` holds at least one complete (newline-terminated) line
+    /// that `poll_commands` has not consumed yet. Read-only: nothing is consumed.
+    fn has_unconsumed_line(&self) -> bool {
+        fs::read(&self.steer_path)
+            .is_ok_and(|bytes| bytes.iter().filter(|&&b| b == b'\n').count() > self.consumed_lines)
+    }
+
+    /// Integration-test hold at the first safe point of a steerable SCF.
+    ///
+    /// Only active when `BAANDI_TEST_SAFE_POINT_DIR` is set (tests); a no-op otherwise, so
+    /// production runs are unchanged. The solver writes `<dir>/<run>.first_safe_point.ready`
+    /// (`<run>` is the job's run directory name, the parent of the output directory) and waits
+    /// until a steering command is queued in `steer.jsonl` or `<dir>/<run>.first_safe_point.go`
+    /// exists. A control sent by a test therefore always lands while the SCF is running,
+    /// independent of how fast the fixture converges. A generous deadline keeps a forgotten
+    /// release from hanging a test run forever.
+    pub fn test_first_safe_point_hold(&self) {
+        let Some(dir) = dft_numerics::switches::os(dft_numerics::switches::Id::TEST_SAFE_POINT_DIR)
+            .filter(|d| !d.is_empty())
+        else {
+            return;
+        };
+        let Some(run) = self
+            .steer_path
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+        else {
+            return;
+        };
+        let dir = Path::new(dir);
+        let ready = dir.join(format!("{run}.first_safe_point.ready"));
+        let go = dir.join(format!("{run}.first_safe_point.go"));
+        let _ = crate::hi::workspace::atomic_write(&ready, b"ready\n");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while std::time::Instant::now() < deadline && !go.exists() && !self.has_unconsumed_line() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// Apply all queued commands to `runtime` at a safe point, emitting audit records and progress events.
     pub fn apply_pending<T: dft_engine::refscf::runtime::Completion>(
         &mut self,

@@ -620,6 +620,61 @@ fn spawn_stdio_mcp(
     spawn_stdio_mcp_with_env(root, &[])
 }
 
+/// Stdio MCP whose steerable solvers hold at their first safe point
+/// (`BAANDI_TEST_SAFE_POINT_DIR`) until a steering command is queued in `steer.jsonl` or the
+/// test releases them with [`release_first_safe_point`]. A control sent by the test therefore
+/// always lands while the SCF is running, however fast the tiny fixture converges (issue #176).
+/// Every steerable job started through this server must either receive a control or be
+/// released explicitly.
+fn spawn_stdio_mcp_held(
+    root: &Path,
+) -> (
+    std::process::Child,
+    std::process::ChildStdin,
+    BufReader<std::process::ChildStdout>,
+    PathBuf,
+) {
+    let hold_dir = root.join(".baandi/test-safe-point");
+    fs::create_dir_all(&hold_dir).unwrap();
+    let hold_env = hold_dir.display().to_string();
+    let (child, stdin, stdout) =
+        spawn_stdio_mcp_with_env(root, &[("BAANDI_TEST_SAFE_POINT_DIR", &hold_env)]);
+    (child, stdin, stdout, hold_dir)
+}
+
+/// Run directory name (`NNN-slug`) of a started job: the key of its first-safe-point hold files.
+fn hold_key(started: &Value) -> String {
+    Path::new(started["run_dir"].as_str().unwrap())
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Wait until the job's solver is running and parked at its first safe point.
+fn wait_first_safe_point(hold_dir: &Path, started: &Value, root: &Path) {
+    let ready = hold_dir.join(format!("{}.first_safe_point.ready", hold_key(started)));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        if ready.exists() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!(
+        "timed out waiting for {}\n{}",
+        ready.display(),
+        dump_workspace_diagnostics(root)
+    );
+}
+
+/// Let a held job run on without a control (it may also be written before the solver starts).
+fn release_first_safe_point(hold_dir: &Path, started: &Value) {
+    let go = hold_dir.join(format!("{}.first_safe_point.go", hold_key(started)));
+    fs::write(go, b"go\n").unwrap();
+}
+
 fn plan_and_start(
     stdin: &mut impl Write,
     stdout: &mut BufReader<impl Read>,
@@ -692,14 +747,16 @@ fn regression_pr149_cancel_running_reference_scf_reports_cancelled() {
     )
     .unwrap();
 
-    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let (mut child, mut stdin, mut stdout, hold_dir) = spawn_stdio_mcp_held(&root);
     let toml = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
     let started = plan_and_start(&mut stdin, &mut stdout, 10, "cancel-ref", &toml, &[]);
     let job_id = started["job_id"].as_str().unwrap().to_string();
     let worker_pid = started["pid"].as_u64().unwrap() as u32;
     let out_dir = root.join(started["output_dir"].as_str().unwrap());
 
-    // Pause first (or cancel immediately while SCF is running) so cancellation is guaranteed mid-run.
+    // The solver is parked at its first safe point until the cancel is queued, so the
+    // cancellation is guaranteed to land mid-run (no race with the fast fixture SCF).
+    wait_first_safe_point(&hold_dir, &started, &root);
     let ctrl = rpc_call(
         &mut stdin,
         &mut stdout,
@@ -785,12 +842,15 @@ fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
     )
     .unwrap();
 
-    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let (mut child, mut stdin, mut stdout, hold_dir) = spawn_stdio_mcp_held(&root);
 
     // 2a. Strict oracle job via `[performance] reference_strict = true`
     let strict_toml = multi_map_si_toml(&upf, "\n[performance]\nreference_strict = true\n");
     let strict_started =
         plan_and_start(&mut stdin, &mut stdout, 30, "strict-run", &strict_toml, &[]);
+    // The strict oracle is not steerable and never parks; release it anyway so the test does
+    // not depend on which driver honours the hold.
+    release_first_safe_point(&hold_dir, &strict_started);
     let strict_id = strict_started["job_id"].as_str().unwrap().to_string();
     let strict_out = root.join(strict_started["output_dir"].as_str().unwrap());
 
@@ -846,6 +906,7 @@ fn regression_pr149_strict_oracle_terminal_and_stale_plan_rejected() {
     let ref_out = root.join(ref_started["output_dir"].as_str().unwrap());
 
     // Pause while running so we can deterministically create a pending policy plan.
+    wait_first_safe_point(&hold_dir, &ref_started, &root);
     let pause = rpc_call(
         &mut stdin,
         &mut stdout,
@@ -948,7 +1009,7 @@ fn regression_pr149_cancel_queued_dependency_chain_persists_and_blocks_downstrea
     )
     .unwrap();
 
-    let (mut child1, mut stdin1, mut stdout1) = spawn_stdio_mcp(&root);
+    let (mut child1, mut stdin1, mut stdout1, hold_dir) = spawn_stdio_mcp_held(&root);
     let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.2\n");
     let toml_bc = synthetic_scf_toml(&upf);
 
@@ -956,7 +1017,9 @@ fn regression_pr149_cancel_queued_dependency_chain_persists_and_blocks_downstrea
     let id_a = job_a["job_id"].as_str().unwrap().to_string();
     let out_a = root.join(job_a["output_dir"].as_str().unwrap());
 
-    // Pause A so B and C deterministically stay queued waiting on A.
+    // Pause A so B and C deterministically stay queued waiting on A (A is parked at its
+    // first safe point until the pause is queued, so it cannot finish first).
+    wait_first_safe_point(&hold_dir, &job_a, &root);
     let pause_a = rpc_call(
         &mut stdin1,
         &mut stdout1,
@@ -1101,13 +1164,15 @@ fn regression_pr149_mid_run_verification_off_updates_effective_policy_provenance
     )
     .unwrap();
 
-    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let (mut child, mut stdin, mut stdout, hold_dir) = spawn_stdio_mcp_held(&root);
     let toml = multi_map_si_toml(&upf, "mixing_beta = 0.2\n");
     let started = plan_and_start(&mut stdin, &mut stdout, 10, "verify-off", &toml, &[]);
     let job_id = started["job_id"].as_str().unwrap().to_string();
     let out_dir = root.join(started["output_dir"].as_str().unwrap());
 
-    // Pause deterministically mid-run so verification=false applies before convergence.
+    // Pause deterministically mid-run so verification=false applies before convergence
+    // (the solver is parked at its first safe point until the pause is queued).
+    wait_first_safe_point(&hold_dir, &started, &root);
     let pause = rpc_call(
         &mut stdin,
         &mut stdout,
@@ -1679,7 +1744,7 @@ fn regression_pr149_cancel_at_queued_to_running_handoff() {
     )
     .unwrap();
 
-    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let (mut child, mut stdin, mut stdout, hold_dir) = spawn_stdio_mcp_held(&root);
     let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
     let toml_b = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
 
@@ -1697,7 +1762,9 @@ fn regression_pr149_cancel_at_queued_to_running_handoff() {
         let id_a = job_a["job_id"].as_str().unwrap().to_string();
         let out_a = root.join(job_a["output_dir"].as_str().unwrap());
 
-        // Pause A so B deterministically starts queued.
+        // Pause A so B deterministically starts queued (A is parked at its first safe point
+        // until the pause is queued).
+        wait_first_safe_point(&hold_dir, &job_a, &root);
         let pause_a = rpc_call(
             &mut stdin,
             &mut stdout,
@@ -1890,6 +1957,8 @@ fn regression_pr149_cancel_at_queued_to_running_handoff() {
         &[],
     );
     id_counter += 10;
+    // A receives no control: let it run to completion.
+    release_first_safe_point(&hold_dir, &fast_a);
     let id_fast_a = fast_a["job_id"].as_str().unwrap().to_string();
     let upf_escaped = upf.display().to_string().replace('\\', "\\\\");
     let slow_toml_b = format!(
@@ -1958,6 +2027,8 @@ threads = 1
         "expected B to transition from queued to running with a live solver\n{}",
         dump_workspace_diagnostics(&root)
     );
+    // B's solver is parked at its first safe point until the cancel is queued.
+    wait_first_safe_point(&hold_dir, &slow_b, &root);
 
     let cancel_live = rpc_call(
         &mut stdin,
@@ -2192,14 +2263,16 @@ fn regression_pr149_queued_job_rechecks_host_health_at_dependency_release() {
     )
     .unwrap();
 
-    let (mut child, mut stdin, mut stdout) = spawn_stdio_mcp(&root);
+    let (mut child, mut stdin, mut stdout, hold_dir) = spawn_stdio_mcp_held(&root);
     let toml_a = multi_map_si_toml(&upf, "mixing_beta = 0.05\n");
     let toml_bc = synthetic_scf_toml(&upf);
 
-    // 1. Host is healthy at submission: start A and pause A deterministically.
+    // 1. Host is healthy at submission: start A and pause A deterministically (A is parked at
+    // its first safe point until the pause is queued).
     let job_a = plan_and_start(&mut stdin, &mut stdout, 10, "health-dep-a", &toml_a, &[]);
     let id_a = job_a["job_id"].as_str().unwrap().to_string();
     let out_a = root.join(job_a["output_dir"].as_str().unwrap());
+    wait_first_safe_point(&hold_dir, &job_a, &root);
 
     let pause_a = rpc_call(
         &mut stdin,
@@ -2270,6 +2343,8 @@ fn regression_pr149_queued_job_rechecks_host_health_at_dependency_release() {
         serde_json::from_str(start_c["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     let id_c = job_c["job_id"].as_str().unwrap().to_string();
     let out_c = root.join(job_c["output_dir"].as_str().unwrap());
+    // C receives no control: let it run to completion once it launches.
+    release_first_safe_point(&hold_dir, &job_c);
 
     assert_eq!(
         poll_job_status(&mut stdin, &mut stdout, &id_b)["job"]["status"],

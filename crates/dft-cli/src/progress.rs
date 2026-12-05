@@ -275,6 +275,8 @@ pub fn solve(
             let mut runtime = Runtime::new(api::stepper(input, request));
             runtime.initialize()?;
             phase("scf");
+            // Test-only (BAANDI_TEST_SAFE_POINT_DIR); returns at once when unset.
+            steer.test_first_safe_point_hold();
             loop {
                 steer.apply_pending(&mut runtime, emit);
                 match runtime.snapshot().state {

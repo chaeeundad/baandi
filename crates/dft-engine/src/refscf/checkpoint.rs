@@ -66,7 +66,7 @@ impl Checkpoint {
     }
 }
 
-pub(super) struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     data: &'a [u8],
     cursor: usize,
 }
@@ -89,7 +89,7 @@ impl<'a> Reader<'a> {
         Ok(out)
     }
 }
-pub(super) trait Codec: Sized {
+pub(crate) trait Codec: Sized {
     fn put(&self, out: &mut Vec<u8>) -> Result<(), ScfError>;
     fn get(input: &mut Reader<'_>) -> Result<Self, ScfError>;
 }
@@ -302,7 +302,7 @@ impl Codec for crate::refstart::KOrbitals {
 }
 /// An exchange is constructed only on explicit capture/restore. Drivers visit
 /// it from a suspended boundary; normal map polling never constructs one.
-pub(super) enum Exchange<'a> {
+pub(crate) enum Exchange<'a> {
     Save(Vec<u8>),
     Load(Reader<'a>),
 }
@@ -702,7 +702,7 @@ impl Codec for crate::model::VerificationReport {
     }
 }
 
-pub(super) fn header<K: dft_mpi::Collective>(
+pub(crate) fn header<K: dft_mpi::Collective>(
     io: &mut Exchange<'_>,
     input: &crate::refstart::StartInput<'_>,
     profile: super::profile::Profile,
@@ -787,7 +787,7 @@ pub(super) fn k_state(
     }
     Ok(())
 }
-pub(super) fn counters(
+pub(crate) fn counters(
     iteration: usize,
     budget: usize,
     history: usize,

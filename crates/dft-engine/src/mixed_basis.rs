@@ -2057,6 +2057,7 @@ pub(crate) async fn run_request<K: Collective>(
     input: StartInput<'_>,
     request: &mut Request,
     comm: &K,
+    boundary: &crate::refscf::stepper::Boundary,
 ) -> Result<Run, ScfError> {
     let total_start = Instant::now();
     validate_request(&input, request)?;
@@ -2071,7 +2072,13 @@ pub(crate) async fn run_request<K: Collective>(
     let potentials = input.potentials;
 
     // Validate k-points and optional prepared symmetry.
-    let points: Vec<KPoint> = request.points.clone();
+    // Match `refscf::api::run_request`: when prepared symmetry is supplied (for
+    // example from `checkpoint_io::ReferenceContext`, which populates `request.points`
+    // with the full mesh), solve on the IBZ points owned by `sym`.
+    let points: Vec<KPoint> = request
+        .symmetry
+        .as_ref()
+        .map_or_else(|| request.points.clone(), |sym| sym.points().to_vec());
     dft_geometry::kpoints::validate(&points).map_err(|e| ScfError::Numerical(e.to_string()))?;
     if let Some(sym) = request.symmetry.as_ref() {
         sym.validate(&input, &points)?;
@@ -2575,7 +2582,141 @@ pub(crate) async fn run_request<K: Collective>(
         1e-4_f64
     };
 
-    for iter in 1..=options.max_iterations.max(1) {
+    let mut completed = 0usize;
+    let max_iters = options.max_iterations.max(1);
+    macro_rules! checkpoint_state {
+        () => {
+            |visit: crate::refscf::stepper::Visit<'_, '_>| -> Result<usize, ScfError> {
+                let io = match visit {
+                    crate::refscf::stepper::Visit::Checkpoint(io) => io,
+                    crate::refscf::stepper::Visit::Policy(_) => {
+                        return Err(ScfError::InvalidInput(
+                            "mixed_basis: live policy control is not supported yet",
+                        ));
+                    }
+                };
+                crate::refscf::checkpoint::header(
+                    io,
+                    &input,
+                    request.profile,
+                    comm,
+                    "mixed-basis",
+                    dims,
+                )?;
+                io.same(&mb_cfg.ecut_aug_ha)?;
+                io.same(&mb_cfg.overlap_threshold)?;
+                io.same(&mb_cfg.dense_solver_max_dim)?;
+                io.same(&mb_cfg.enrichment.label().to_owned())?;
+                io.same(&policy.is_some())?;
+                io.same(&request.symmetry.is_some())?;
+                let sym_ops = request.symmetry.as_ref().map_or(0usize, |s| {
+                    s.operations(options.crystal_density_group).len()
+                });
+                io.same(&sym_ops)?;
+                io.same(&options.crystal_density_group)?;
+                io.same(&points.len())?;
+                for p in &points {
+                    io.same(&p.fractional)?;
+                    io.same(&p.weight)?;
+                }
+                io.value(&mut completed)?;
+                io.value(&mut nbands)?;
+                if nbands == 0 || mb_hams.iter().any(|h| nbands > h.space().n_mixed()) {
+                    return Err(crate::refscf::checkpoint::invalid(
+                        "mixed_basis nbands out of range",
+                    ));
+                }
+                let mut n_flat: Vec<f64> = n_in.iter().copied().collect();
+                io.planes(&mut n_flat)?;
+                if io.loading() {
+                    n_in = Array3::from_shape_vec(dims, n_flat).map_err(|_| {
+                        crate::refscf::checkpoint::invalid("mixed_basis density shape")
+                    })?;
+                }
+                match &mut mixer {
+                    ActiveMixer::Broyden(st) => {
+                        io.same(&0u64)?;
+                        io.same(&st.plan.g2)?;
+                        st.broyden.checkpoint(io, &st.metric)?;
+                        io.value(&mut st.x_g_cached)?;
+                        if st.x_g_cached {
+                            io.reciprocal(&mut st.x_g)?;
+                        }
+                        io.value(&mut st.last_diag)?;
+                        io.value(&mut st.last_cond)?;
+                    }
+                    ActiveMixer::Linear(_) => {
+                        io.same(&1u64)?;
+                    }
+                    ActiveMixer::Pulay(_) => {
+                        return Err(crate::refscf::checkpoint::invalid(
+                            "mixed_basis fallback Pulay mixer checkpoint is unsupported",
+                        ));
+                    }
+                }
+                for (ik, slot) in warm.iter_mut().enumerate() {
+                    let mut present = slot.is_some();
+                    io.value(&mut present)?;
+                    if present {
+                        let expected_rows = match &mb_hams[ik] {
+                            ActiveMbHam::Serial(h) => h.space().n_mixed(),
+                            ActiveMbHam::Distributed { ham, .. } => ham.local_rows().len(),
+                        };
+                        let mut mat = if io.loading() {
+                            ComplexMatrix::zeros(expected_rows, nbands)
+                                .map_err(|e| ScfError::Numerical(e.to_string()))?
+                        } else {
+                            slot.clone().unwrap()
+                        };
+                        io.complex(&mut mat)?;
+                        if mat.rows() != expected_rows || mat.cols() != nbands {
+                            return Err(crate::refscf::checkpoint::invalid(
+                                "mixed_basis warm eigenvector shape mismatch",
+                            ));
+                        }
+                        if io.loading() {
+                            *slot = Some(mat);
+                        }
+                    } else if io.loading() {
+                        *slot = None;
+                    }
+                }
+                io.value(&mut ethr_ry)?;
+                io.value(&mut prev_energy)?;
+                io.value(&mut prev_density_l2)?;
+                io.value(&mut mixing_resets)?;
+                io.value(&mut history)?;
+                io.value(&mut electronic_history)?;
+                io.value(&mut verification_attempts)?;
+                io.value(&mut verification_calls)?;
+                crate::refscf::checkpoint::counters(
+                    completed,
+                    max_iters,
+                    history.len(),
+                    ethr_ry,
+                    prev_density_l2,
+                )?;
+                if policy.is_some() && electronic_history.len() != completed {
+                    return Err(crate::refscf::checkpoint::invalid(
+                        "mixed_basis electronic history length",
+                    ));
+                }
+                if verification_attempts
+                    .iter()
+                    .any(|a| a.passed || a.iteration > completed)
+                {
+                    return Err(crate::refscf::checkpoint::invalid(
+                        "mixed_basis verification history",
+                    ));
+                }
+                Ok(completed)
+            }
+        };
+    }
+
+    boundary.ready_state(checkpoint_state!()).await;
+
+    for iter in completed + 1..=max_iters {
         let eig_tol = (0.5 * ethr_ry).max(5e-14);
         let occupied = match &fixed_occ {
             Some(occ) => occ.iter().filter(|&&f| f > 0.0).count().min(nbands),
@@ -3114,15 +3255,30 @@ pub(crate) async fn run_request<K: Collective>(
         prev_energy = Some(var_energy);
         prev_density_l2 = density_l2;
         ethr_ry = next_ethr_ry(ethr_ry, dr2_ry, electrons);
+        completed = iter;
+
+        let mut step_report = crate::refscf::stepper::StepReport::new(
+            iter,
+            crate::refscf::stepper::StepKind::Ordinary,
+            dr2_ry,
+            var_energy,
+            ethr_ry,
+            h_cols_total,
+        );
+        step_report.safe_point = true;
 
         if stop_now {
+            boundary.publish(step_report);
             converged = true;
             final_eval = Some(verified_eval.unwrap_or(eval));
             break;
         }
-        if iter == options.max_iterations {
+        if iter == max_iters {
+            boundary.publish(step_report);
             final_eval = Some(eval);
+            break;
         }
+        boundary.emit_state(step_report, checkpoint_state!()).await;
     }
 
     let mut delivered = final_eval.expect("at least one SCF iteration ran");

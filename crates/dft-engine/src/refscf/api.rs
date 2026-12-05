@@ -458,7 +458,7 @@ async fn run_request<K: dft_mpi::Collective>(
     boundary: &super::stepper::Boundary,
 ) -> Result<Run, ScfError> {
     if input.options.mixed_basis.is_some() {
-        return crate::mixed_basis::run_request(input, request, comm).await;
+        return crate::mixed_basis::run_request(input, request, comm, boundary).await;
     }
     let points = request
         .symmetry

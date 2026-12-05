@@ -3653,6 +3653,10 @@ pub struct Transport {
     pub thermal_window_kt: Option<f64>,
     /// Minimum reciprocal condition number `lambda_min / lambda_max` of `L_0` (default `1e-12`).
     pub singular_rcond: Option<f64>,
+    /// Brillouin-zone k-space quadrature: "direct" (default) or "tricubic_hermite".
+    pub quadrature: Option<String>,
+    /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"` (default `8`).
+    pub subgrid: Option<usize>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

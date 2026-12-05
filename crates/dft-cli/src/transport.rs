@@ -17,7 +17,10 @@ use dft_engine::{
     parallel::SharedComm,
     refscf::nscf::BandSolver,
     refstart::StartInput,
-    transport::{MuReference, TransportOptions, TransportPointOutcome, transport},
+    transport::{
+        DEFAULT_TRICUBIC_SUBDIVISIONS, MuReference, TransportOptions, TransportPointOutcome,
+        TransportQuadrature, transport,
+    },
 };
 use dft_geometry::kpoints::monkhorst_pack;
 use dft_units::HARTREE_IN_EV;
@@ -55,6 +58,10 @@ pub struct CliOverrides {
     /// Optional path to write per-k NSCF eigenvalues and velocities as JSON
     /// (for independent external comparisons such as BoltzTraP2).
     pub export_bands: Option<std::path::PathBuf>,
+    /// Optional quadrature override: "direct" or "tricubic_hermite".
+    pub quadrature: Option<String>,
+    /// Optional per-axis subgrid subdivisions for `tricubic_hermite`.
+    pub subgrid: Option<usize>,
 }
 
 fn mat3_json(m: &[[f64; 3]; 3]) -> Value {
@@ -140,10 +147,19 @@ pub fn execute(
         })
         .unwrap_or("dense")
         .to_owned();
+    let effective_quadrature_name = overrides
+        .quadrature
+        .as_deref()
+        .or(section.quadrature.as_deref())
+        .unwrap_or("direct")
+        .to_owned();
+    let effective_subgrid = overrides.subgrid.or(section.subgrid);
     let applied_options = json!({
         "temperatures_k": effective_temperatures_k,
         "mu_ev": effective_mu_ev,
         "mu_reference": effective_mu_ref_name,
+        "quadrature": effective_quadrature_name,
+        "subgrid": effective_subgrid,
         "k_mesh": section
             .k_mesh
             .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.k_mesh))
@@ -182,6 +198,8 @@ pub fn execute(
         effective_mu_ev,
         &effective_mu_ref_name,
         &effective_solver_name,
+        &effective_quadrature_name,
+        effective_subgrid,
     );
     match run_outcome {
         Ok(()) => {
@@ -230,6 +248,8 @@ fn execute_validated(
     mu_offsets_ev: Vec<f64>,
     mu_ref_name: &str,
     solver_name: &str,
+    quadrature_name: &str,
+    subgrid: Option<usize>,
 ) -> Result<(), RunError> {
     // Fail-closed T1 scope guards at the CLI boundary (all before SCF).
     if !ctx.selection.reference() {
@@ -354,6 +374,43 @@ fn execute_validated(
             format!("transport.band_solver = {solver_name:?}: use dense, davidson, or chebyshev"),
         )
     })?;
+    let quadrature = match quadrature_name {
+        "direct" => {
+            if subgrid.is_some() {
+                return Err(err(
+                    1,
+                    "transport: subgrid is only supported with quadrature = \"tricubic_hermite\"",
+                ));
+            }
+            TransportQuadrature::Direct
+        }
+        "tricubic_hermite" => {
+            let sub = subgrid.unwrap_or(DEFAULT_TRICUBIC_SUBDIVISIONS);
+            if sub == 0 {
+                return Err(err(
+                    1,
+                    "transport: subgrid must be >= 1 for quadrature = \"tricubic_hermite\"",
+                ));
+            }
+            if k_mesh.iter().any(|&n| n < 2) {
+                return Err(err(
+                    1,
+                    format!(
+                        "transport: quadrature = \"tricubic_hermite\" requires k_mesh dimensions >= 2 (got {k_mesh:?})"
+                    ),
+                ));
+            }
+            TransportQuadrature::TricubicHermite { subdivisions: sub }
+        }
+        other => {
+            return Err(err(
+                1,
+                format!(
+                    "transport.quadrature = {other:?}: use \"direct\" or \"tricubic_hermite\""
+                ),
+            ));
+        }
+    };
 
     let defaults = TransportOptions::default();
     let eigen_tolerance_ha = section
@@ -406,6 +463,7 @@ fn execute_validated(
         thermal_window_kt,
         singular_rcond,
         thermal_activity_rel_tol: defaults.thermal_activity_rel_tol,
+        quadrature,
     };
 
     let scf = ctx.scf()?;
@@ -530,8 +588,13 @@ fn execute_validated(
     .unwrap();
     writeln!(
         csv,
-        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, sampling: uniform full-BZ mesh (no symmetry reduction)",
-        result.k_mesh, k_shift, result.k_points, result.k_weight_sum
+        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, quadrature: {}, subgrid: {:?}, sampling: uniform full-BZ mesh (no symmetry reduction)",
+        result.k_mesh,
+        k_shift,
+        result.k_points,
+        result.k_weight_sum,
+        result.quadrature.name(),
+        result.quadrature.subdivisions()
     )
     .unwrap();
     writeln!(
@@ -741,6 +804,8 @@ fn execute_validated(
             "k_shift": k_shift,
             "k_points": result.k_points,
             "k_weight_sum": result.k_weight_sum,
+            "quadrature": result.quadrature.name(),
+            "subgrid": result.quadrature.subdivisions(),
             "k_sampling": "uniform full-BZ mesh, no symmetry reduction",
             "bands": result.bands,
             "electrons": result.electrons,

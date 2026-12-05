@@ -7811,6 +7811,28 @@
             "unit": "-"
           }
         },
+        "quadrature": {
+          "description": "Brillouin-zone k-space quadrature scheme.",
+          "enum": [
+            "direct",
+            "tricubic_hermite"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "direct",
+              "tricubic_hermite"
+            ],
+            "default": "direct",
+            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "meaning": "Brillouin-zone k-space quadrature scheme.",
+            "origin": "serde",
+            "path": "transport.quadrature",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
         "singular_rcond": {
           "description": "Minimum reciprocal condition number lambda_min / lambda_max of L_0.",
           "type": "number",
@@ -7823,6 +7845,21 @@
             "required": false,
             "type": "number",
             "unit": "dimensionless"
+          }
+        },
+        "subgrid": {
+          "description": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default_rule": "default 8 for tricubic_hermite; disallowed with direct",
+            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "meaning": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
+            "origin": "serde",
+            "path": "transport.subgrid",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
           }
         },
         "temperatures_k": {

@@ -50,6 +50,37 @@ pub const DEFAULT_THERMAL_ACTIVITY_REL_TOL: f64 = 1e-10;
 /// `<u_n | dH_k/dk_a | u_n>` (Ha * Bohr) for a Hermitian velocity operator.
 pub const MAX_VELOCITY_IMAG_DIAG_AU: f64 = 1e-9;
 
+/// Default per-axis sub-cell subdivisions for [`TransportQuadrature::TricubicHermite`].
+pub const DEFAULT_TRICUBIC_SUBDIVISIONS: usize = 8;
+
+/// Brillouin-zone k-space quadrature scheme for CRTA transport moments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TransportQuadrature {
+    /// Direct uniform sum over the NSCF full-BZ k-mesh points.
+    #[default]
+    Direct,
+    /// Periodic 3D tricubic Hermite interpolation using exact NSCF eigenvalues
+    /// `e_{nk}` and Hellmann-Feynman velocities `v_{nk} = d e_{nk} / dk`,
+    /// evaluated on a midpoint-centered `subdivisions^3` sub-grid per k-cell.
+    TricubicHermite { subdivisions: usize },
+}
+
+impl TransportQuadrature {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::TricubicHermite { .. } => "tricubic_hermite",
+        }
+    }
+
+    pub fn subdivisions(self) -> Option<usize> {
+        match self {
+            Self::Direct => None,
+            Self::TricubicHermite { subdivisions } => Some(subdivisions),
+        }
+    }
+}
+
 /// Evaluation parameters for a CRTA transport point (Hartree atomic units).
 #[derive(Clone, Copy, Debug)]
 pub struct TransportPointConfig {
@@ -820,19 +851,15 @@ pub fn solve_onsager_from_pairs(
     }
 }
 
-/// Evaluate CRTA Boltzmann transport moments and linear-system solution at one
-/// `(mu_ha, kbt_ha)` point in Hartree atomic units.
-///
-/// Precondition: `k_data` comes from a validated uniform full-BZ mesh whose
-/// weights sum to 1 (`validate_uniform_full_bz_mesh`), non-magnetic spin factor
-/// `2.0 / volume_bohr3` is applied once.
-pub fn evaluate_transport_point_au(
+/// Shared point-level validation + band headroom + degeneracy guards for both
+/// direct summation and periodic tricubic Hermite quadrature.
+fn check_point_guards(
     k_data: &[KBandVelocities],
     volume_bohr3: f64,
     mu_ha: f64,
     kbt_ha: f64,
     config: TransportPointConfig,
-) -> Result<PointStatus, ResponseError> {
+) -> Result<Result<f64, PointStatus>, ResponseError> {
     if k_data.is_empty() {
         return Err(input("transport: empty k-point data"));
     }
@@ -865,14 +892,14 @@ pub fn evaluate_transport_point_au(
         let headroom_kt = (top - mu_ha) / kbt_ha;
         min_headroom_kt = min_headroom_kt.min(headroom_kt);
         if top < required_top_ha {
-            return Ok(PointStatus::InsufficientBands(InsufficientBandsInfo {
+            return Ok(Err(PointStatus::InsufficientBands(InsufficientBandsInfo {
                 k_index: k_idx,
                 k_fractional: kd.fractional,
                 top_energy_ha: top,
                 required_energy_ha: required_top_ha,
                 headroom_kt,
                 required_window_kt: config.thermal_window_kt,
-            }));
+            })));
         }
     }
 
@@ -919,9 +946,30 @@ pub fn evaluate_transport_point_au(
             }
         }
         if let Some(info) = worst {
-            return Ok(PointStatus::DegenerateStates(info));
+            return Ok(Err(PointStatus::DegenerateStates(info)));
         }
     }
+
+    Ok(Ok(min_headroom_kt))
+}
+
+/// Evaluate CRTA Boltzmann transport moments and linear-system solution at one
+/// `(mu_ha, kbt_ha)` point in Hartree atomic units.
+///
+/// Precondition: `k_data` comes from a validated uniform full-BZ mesh whose
+/// weights sum to 1 (`validate_uniform_full_bz_mesh`), non-magnetic spin factor
+/// `2.0 / volume_bohr3` is applied once.
+pub fn evaluate_transport_point_au(
+    k_data: &[KBandVelocities],
+    volume_bohr3: f64,
+    mu_ha: f64,
+    kbt_ha: f64,
+    config: TransportPointConfig,
+) -> Result<PointStatus, ResponseError> {
+    let min_headroom_kt = match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
+        Ok(h) => h,
+        Err(status) => return Ok(status),
+    };
 
     // 3. Accumulate L_0, L_1, L_2 with spin factor 2 applied exactly once,
     //    and integrate electron count N(mu, T).
@@ -946,5 +994,567 @@ pub fn evaluate_transport_point_au(
             min_top_headroom_kt: min_headroom_kt,
         })),
         Err(singular) => Ok(PointStatus::SingularL0(singular)),
+    }
+}
+
+#[inline]
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[inline]
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline]
+fn hermite_basis(t: f64) -> [f64; 4] {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    [
+        2.0 * t3 - 3.0 * t2 + 1.0,
+        -2.0 * t3 + 3.0 * t2,
+        t3 - 2.0 * t2 + t,
+        t3 - t2,
+    ]
+}
+
+#[inline]
+fn hermite_dbasis(t: f64) -> [f64; 4] {
+    let t2 = t * t;
+    [
+        6.0 * t2 - 6.0 * t,
+        -6.0 * t2 + 6.0 * t,
+        3.0 * t2 - 4.0 * t + 1.0,
+        3.0 * t2 - 2.0 * t,
+    ]
+}
+
+/// Precomputed periodic 3D tricubic Hermite band/velocity grid built from exact
+/// BAANDI NSCF eigenvalues `e_{nk}` and Hellmann-Feynman velocities
+/// `v_{nk} = d e_{nk} / dk` on a uniform full-BZ k-mesh.
+///
+/// Exact for all quadratic and separable cubic band dispersions (including
+/// quadratic band extrema such as parabolic conduction-band minima), strictly
+/// local (`C^1`) without global Fourier ringing, and reusable across multiple
+/// `(T, mu)` evaluations.
+#[derive(Clone, Debug)]
+pub struct TricubicHermiteGrid {
+    k_mesh: [usize; 3],
+    origin_frac: [f64; 3],
+    bands: usize,
+    /// `v_cart = M_grad_to_v * [df/du, df/dv, df/dw]`, stored column-wise
+    /// (`m_cols[j] = (n_j / (2*pi)) * a_j`).
+    m_cols: [[f64; 3]; 3],
+    /// Nodal fields stored as `[band][((ix * ny + iy) * nz + iz)]`.
+    e_val: Vec<Vec<f64>>,
+    fx: Vec<Vec<f64>>,
+    fy: Vec<Vec<f64>>,
+    fz: Vec<Vec<f64>>,
+    fxy: Vec<Vec<f64>>,
+    fxz: Vec<Vec<f64>>,
+    fyz: Vec<Vec<f64>>,
+    fxyz: Vec<Vec<f64>>,
+}
+
+impl TricubicHermiteGrid {
+    /// Build a periodic 3D tricubic Hermite grid from uniform full-BZ NSCF
+    /// `k_data` (`nx * ny * nz` points) and direct lattice columns
+    /// `lattice_columns_bohr = [a0, a1, a2]`.
+    pub fn from_uniform_mesh(
+        k_mesh: [usize; 3],
+        lattice_columns_bohr: [[f64; 3]; 3],
+        k_data: &[KBandVelocities],
+    ) -> Result<Self, ResponseError> {
+        let [nx, ny, nz] = k_mesh;
+        if nx < 2 || ny < 2 || nz < 2 {
+            return Err(input(format!(
+                "transport tricubic_hermite: each k_mesh dimension must be >= 2 (got {k_mesh:?})"
+            )));
+        }
+        let n_tot = nx
+            .checked_mul(ny)
+            .and_then(|v| v.checked_mul(nz))
+            .ok_or_else(|| input("transport tricubic_hermite: k_mesh size overflow"))?;
+        if k_data.len() != n_tot {
+            return Err(input(format!(
+                "transport tricubic_hermite: k_data length {} disagrees with k_mesh {:?} ({n_tot})",
+                k_data.len(),
+                k_mesh
+            )));
+        }
+        let bands = k_data[0].eigenvalues_ha.len();
+        if bands == 0 {
+            return Err(input("transport tricubic_hermite: zero bands in k_data"));
+        }
+        if k_data
+            .iter()
+            .any(|kd| kd.eigenvalues_ha.len() != bands || kd.velocities_au.len() != bands)
+        {
+            return Err(input(
+                "transport tricubic_hermite: inconsistent band counts across k points",
+            ));
+        }
+
+        // Reciprocal lattice columns b_j satisfying b_j . a_k = 2*pi*delta_jk.
+        let [a0, a1, a2] = lattice_columns_bohr;
+        if lattice_columns_bohr.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(input(
+                "transport tricubic_hermite: non-finite lattice columns",
+            ));
+        }
+        let c12 = cross3(a1, a2);
+        let det = dot3(a0, c12);
+        if !det.is_finite() || det.abs() < 1e-12 {
+            return Err(input(
+                "transport tricubic_hermite: singular direct lattice matrix",
+            ));
+        }
+        let scale = (2.0 * std::f64::consts::PI) / det;
+        let b_cols = [
+            [c12[0] * scale, c12[1] * scale, c12[2] * scale],
+            {
+                let c = cross3(a2, a0);
+                [c[0] * scale, c[1] * scale, c[2] * scale]
+            },
+            {
+                let c = cross3(a0, a1);
+                [c[0] * scale, c[1] * scale, c[2] * scale]
+            },
+        ];
+        let inv_2pi = 1.0 / (2.0 * std::f64::consts::PI);
+        let m_cols = [
+            [
+                a0[0] * (nx as f64) * inv_2pi,
+                a0[1] * (nx as f64) * inv_2pi,
+                a0[2] * (nx as f64) * inv_2pi,
+            ],
+            [
+                a1[0] * (ny as f64) * inv_2pi,
+                a1[1] * (ny as f64) * inv_2pi,
+                a1[2] * (ny as f64) * inv_2pi,
+            ],
+            [
+                a2[0] * (nz as f64) * inv_2pi,
+                a2[1] * (nz as f64) * inv_2pi,
+                a2[2] * (nz as f64) * inv_2pi,
+            ],
+        ];
+
+        // Detect uniform grid origin along each fractional axis so both Gamma-centered
+        // and shifted Monkhorst-Pack meshes map cleanly onto 0..n_a.
+        let mut origin_frac = [f64::INFINITY; 3];
+        for kd in k_data {
+            for a in 0..3 {
+                origin_frac[a] = origin_frac[a].min(wrap_unit(kd.fractional[a]));
+            }
+        }
+
+        let mut filled = vec![false; n_tot];
+        let mut e_val = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fx = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fy = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fz = vec![vec![0.0_f64; n_tot]; bands];
+
+        for kd in k_data {
+            let mut idx = [0usize; 3];
+            for a in 0..3 {
+                let n_f = k_mesh[a] as f64;
+                let u = wrap_unit(kd.fractional[a] - origin_frac[a]) * n_f;
+                let rounded = u.round();
+                if (u - rounded).abs() > 1e-6 {
+                    return Err(input(format!(
+                        "transport tricubic_hermite: k point {:?} does not lie on uniform mesh {:?} (origin {:?})",
+                        kd.fractional, k_mesh, origin_frac
+                    )));
+                }
+                idx[a] = (rounded as isize).rem_euclid(k_mesh[a] as isize) as usize;
+            }
+            let flat = (idx[0] * ny + idx[1]) * nz + idx[2];
+            if filled[flat] {
+                return Err(input(format!(
+                    "transport tricubic_hermite: duplicate k-mesh cell {idx:?}"
+                )));
+            }
+            filled[flat] = true;
+            for b in 0..bands {
+                let e = kd.eigenvalues_ha[b];
+                let v = kd.velocities_au[b];
+                if !e.is_finite() || v.iter().any(|x| !x.is_finite()) {
+                    return Err(input(
+                        "transport tricubic_hermite: non-finite eigenvalue or velocity",
+                    ));
+                }
+                e_val[b][flat] = e;
+                fx[b][flat] = dot3(b_cols[0], v) / (nx as f64);
+                fy[b][flat] = dot3(b_cols[1], v) / (ny as f64);
+                fz[b][flat] = dot3(b_cols[2], v) / (nz as f64);
+            }
+        }
+        if filled.iter().any(|&ok| !ok) {
+            return Err(input(
+                "transport tricubic_hermite: incomplete uniform full-BZ k-mesh",
+            ));
+        }
+
+        // Symmetric periodic centered finite differences for mixed nodal derivatives.
+        let idx_of = |ix: usize, iy: usize, iz: usize| (ix * ny + iy) * nz + iz;
+        let mut fxy = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fxz = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fyz = vec![vec![0.0_f64; n_tot]; bands];
+        let mut fxyz = vec![vec![0.0_f64; n_tot]; bands];
+
+        for b in 0..bands {
+            for ix in 0..nx {
+                let ixp = (ix + 1) % nx;
+                let ixm = (ix + nx - 1) % nx;
+                for iy in 0..ny {
+                    let iyp = (iy + 1) % ny;
+                    let iym = (iy + ny - 1) % ny;
+                    for iz in 0..nz {
+                        let izp = (iz + 1) % nz;
+                        let izm = (iz + nz - 1) % nz;
+                        let flat = idx_of(ix, iy, iz);
+                        fxy[b][flat] = 0.25
+                            * ((fx[b][idx_of(ix, iyp, iz)] - fx[b][idx_of(ix, iym, iz)])
+                                + (fy[b][idx_of(ixp, iy, iz)] - fy[b][idx_of(ixm, iy, iz)]));
+                        fxz[b][flat] = 0.25
+                            * ((fx[b][idx_of(ix, iy, izp)] - fx[b][idx_of(ix, iy, izm)])
+                                + (fz[b][idx_of(ixp, iy, iz)] - fz[b][idx_of(ixm, iy, iz)]));
+                        fyz[b][flat] = 0.25
+                            * ((fy[b][idx_of(ix, iy, izp)] - fy[b][idx_of(ix, iy, izm)])
+                                + (fz[b][idx_of(ix, iyp, iz)] - fz[b][idx_of(ix, iym, iz)]));
+                    }
+                }
+            }
+            for ix in 0..nx {
+                let ixp = (ix + 1) % nx;
+                let ixm = (ix + nx - 1) % nx;
+                for iy in 0..ny {
+                    let iyp = (iy + 1) % ny;
+                    let iym = (iy + ny - 1) % ny;
+                    for iz in 0..nz {
+                        let izp = (iz + 1) % nz;
+                        let izm = (iz + nz - 1) % nz;
+                        let flat = idx_of(ix, iy, iz);
+                        fxyz[b][flat] = (1.0 / 6.0)
+                            * ((fxy[b][idx_of(ix, iy, izp)] - fxy[b][idx_of(ix, iy, izm)])
+                                + (fxz[b][idx_of(ix, iyp, iz)] - fxz[b][idx_of(ix, iym, iz)])
+                                + (fyz[b][idx_of(ixp, iy, iz)] - fyz[b][idx_of(ixm, iy, iz)]));
+                    }
+                }
+            }
+        }
+
+        Ok(Self {
+            k_mesh,
+            origin_frac,
+            bands,
+            m_cols,
+            e_val,
+            fx,
+            fy,
+            fz,
+            fxy,
+            fxz,
+            fyz,
+            fxyz,
+        })
+    }
+
+    #[inline]
+    fn cell_corner_tensor(&self, band: usize, ix: usize, iy: usize, iz: usize) -> [[[f64; 4]; 4]; 4] {
+        let [nx, ny, nz] = self.k_mesh;
+        let xs = [ix, (ix + 1) % nx];
+        let ys = [iy, (iy + 1) % ny];
+        let zs = [iz, (iz + 1) % nz];
+        let mut c = [[[0.0_f64; 4]; 4]; 4];
+        let e_b = &self.e_val[band];
+        let fx_b = &self.fx[band];
+        let fy_b = &self.fy[band];
+        let fz_b = &self.fz[band];
+        let fxy_b = &self.fxy[band];
+        let fxz_b = &self.fxz[band];
+        let fyz_b = &self.fyz[band];
+        let fxyz_b = &self.fxyz[band];
+        for dx in 0..2 {
+            let x_off = xs[dx] * ny;
+            for dy in 0..2 {
+                let xy_off = (x_off + ys[dy]) * nz;
+                for dz in 0..2 {
+                    let flat = xy_off + zs[dz];
+                    c[dx][dy][dz] = e_b[flat];
+                    c[dx + 2][dy][dz] = fx_b[flat];
+                    c[dx][dy + 2][dz] = fy_b[flat];
+                    c[dx][dy][dz + 2] = fz_b[flat];
+                    c[dx + 2][dy + 2][dz] = fxy_b[flat];
+                    c[dx + 2][dy][dz + 2] = fxz_b[flat];
+                    c[dx][dy + 2][dz + 2] = fyz_b[flat];
+                    c[dx + 2][dy + 2][dz + 2] = fxyz_b[flat];
+                }
+            }
+        }
+        c
+    }
+
+    #[inline]
+    fn grad_to_velocity(&self, du: f64, dv: f64, dw: f64) -> [f64; 3] {
+        [
+            self.m_cols[0][0] * du + self.m_cols[1][0] * dv + self.m_cols[2][0] * dw,
+            self.m_cols[0][1] * du + self.m_cols[1][1] * dv + self.m_cols[2][1] * dw,
+            self.m_cols[0][2] * du + self.m_cols[1][2] * dv + self.m_cols[2][2] * dw,
+        ]
+    }
+
+    /// Evaluate interpolated `(energy_ha, velocity_au)` for one band at an
+    /// arbitrary fractional k-point (useful for held-out `(e, v)` validation).
+    pub fn eval_at_fractional(
+        &self,
+        fractional: [f64; 3],
+        band: usize,
+    ) -> Result<(f64, [f64; 3]), ResponseError> {
+        if band >= self.bands {
+            return Err(input(format!(
+                "transport tricubic_hermite: band index {band} out of range (bands={})",
+                self.bands
+            )));
+        }
+        if fractional.iter().any(|v| !v.is_finite()) {
+            return Err(input(
+                "transport tricubic_hermite: non-finite fractional k coordinate",
+            ));
+        }
+        let mut cell = [0usize; 3];
+        let mut t = [0.0_f64; 3];
+        for a in 0..3 {
+            let u = wrap_unit(fractional[a] - self.origin_frac[a]) * (self.k_mesh[a] as f64);
+            let fl = u.floor();
+            cell[a] = (fl as usize) % self.k_mesh[a];
+            t[a] = u - fl;
+        }
+        let c = self.cell_corner_tensor(band, cell[0], cell[1], cell[2]);
+        let hx = hermite_basis(t[0]);
+        let dhx = hermite_dbasis(t[0]);
+        let hy = hermite_basis(t[1]);
+        let dhy = hermite_dbasis(t[1]);
+        let hz = hermite_basis(t[2]);
+        let dhz = hermite_dbasis(t[2]);
+
+        let mut e = 0.0_f64;
+        let mut du = 0.0_f64;
+        let mut dv = 0.0_f64;
+        let mut dw = 0.0_f64;
+        for i in 0..4 {
+            let mut yz_e = 0.0_f64;
+            let mut yz_dv = 0.0_f64;
+            let mut yz_dw = 0.0_f64;
+            for j in 0..4 {
+                let mut z_e = 0.0_f64;
+                let mut z_dw = 0.0_f64;
+                for k in 0..4 {
+                    let cij = c[i][j][k];
+                    z_e += cij * hz[k];
+                    z_dw += cij * dhz[k];
+                }
+                yz_e += z_e * hy[j];
+                yz_dv += z_e * dhy[j];
+                yz_dw += z_dw * hy[j];
+            }
+            e += yz_e * hx[i];
+            du += yz_e * dhx[i];
+            dv += yz_dv * hx[i];
+            dw += yz_dw * hx[i];
+        }
+        Ok((e, self.grad_to_velocity(du, dv, dw)))
+    }
+
+    /// Evaluate CRTA Boltzmann transport tensors at one `(mu_ha, kbt_ha)` point
+    /// using midpoint-centered `subdivisions^3` quadrature per uniform k-cell
+    /// and the same Lean-verified squared-sum `kappa_e / tau` kernel as direct
+    /// summation.
+    pub fn evaluate_point_au(
+        &self,
+        k_data: &[KBandVelocities],
+        volume_bohr3: f64,
+        mu_ha: f64,
+        kbt_ha: f64,
+        subdivisions: usize,
+        config: TransportPointConfig,
+    ) -> Result<PointStatus, ResponseError> {
+        if subdivisions == 0 {
+            return Err(input(
+                "transport tricubic_hermite: subdivisions must be >= 1",
+            ));
+        }
+        let min_headroom_kt =
+            match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
+                Ok(h) => h,
+                Err(status) => return Ok(status),
+            };
+
+        let [nx, ny, nz] = self.k_mesh;
+        let n_cells = (nx * ny * nz) as f64;
+        let cell_weight = 1.0 / n_cells;
+        let sub_f = subdivisions as f64;
+        let w_sub = cell_weight / (sub_f * sub_f * sub_f);
+
+        let h_tab: Vec<[f64; 4]> = (0..subdivisions)
+            .map(|m| hermite_basis((m as f64 + 0.5) / sub_f))
+            .collect();
+        let dh_tab: Vec<[f64; 4]> = (0..subdivisions)
+            .map(|m| hermite_dbasis((m as f64 + 0.5) / sub_f))
+            .collect();
+
+        let mut pairs: Vec<([f64; 3], f64, f64)> = Vec::new();
+        let mut electron_count = 0.0_f64;
+
+        for b in 0..self.bands {
+            // Fast band-level skip when the entire band lies far outside the thermal window.
+            let e_b = &self.e_val[b];
+            let mut b_min = f64::INFINITY;
+            let mut b_max = f64::NEG_INFINITY;
+            for &val in e_b {
+                b_min = b_min.min(val);
+                b_max = b_max.max(val);
+            }
+            let band_margin = (60.0 * kbt_ha).max(0.5 * (b_max - b_min));
+            if b_max + band_margin < mu_ha {
+                electron_count += 2.0;
+                continue;
+            }
+            if b_min - band_margin > mu_ha {
+                continue;
+            }
+
+            // Stack-sized per-cell contraction buffers along z and y.
+            let mut tz = vec![[[0.0_f64; 4]; 4]; subdivisions];
+            let mut dtz = vec![[[0.0_f64; 4]; 4]; subdivisions];
+
+            for ix in 0..nx {
+                let ixp = (ix + 1) % nx;
+                for iy in 0..ny {
+                    let iyp = (iy + 1) % ny;
+                    for iz in 0..nz {
+                        let izp = (iz + 1) % nz;
+                        // Corner min/max energy check for cell pre-filtering.
+                        let corners = [
+                            e_b[(ix * ny + iy) * nz + iz],
+                            e_b[(ix * ny + iy) * nz + izp],
+                            e_b[(ix * ny + iyp) * nz + iz],
+                            e_b[(ix * ny + iyp) * nz + izp],
+                            e_b[(ixp * ny + iy) * nz + iz],
+                            e_b[(ixp * ny + iy) * nz + izp],
+                            e_b[(ixp * ny + iyp) * nz + iz],
+                            e_b[(ixp * ny + iyp) * nz + izp],
+                        ];
+                        let mut c_min = f64::INFINITY;
+                        let mut c_max = f64::NEG_INFINITY;
+                        for v in corners {
+                            c_min = c_min.min(v);
+                            c_max = c_max.max(v);
+                        }
+                        let cell_margin = (45.0 * kbt_ha).max(0.5 * (c_max - c_min));
+                        if c_max + cell_margin < mu_ha {
+                            electron_count += 2.0 * cell_weight;
+                            continue;
+                        }
+                        if c_min - cell_margin > mu_ha {
+                            continue;
+                        }
+
+                        let c = self.cell_corner_tensor(b, ix, iy, iz);
+                        // 1. Contract z for each s in 0..subdivisions
+                        for s in 0..subdivisions {
+                            let hz = h_tab[s];
+                            let dhz = dh_tab[s];
+                            for i in 0..4 {
+                                for j in 0..4 {
+                                    let row = c[i][j];
+                                    tz[s][i][j] = row[0] * hz[0]
+                                        + row[1] * hz[1]
+                                        + row[2] * hz[2]
+                                        + row[3] * hz[3];
+                                    dtz[s][i][j] = row[0] * dhz[0]
+                                        + row[1] * dhz[1]
+                                        + row[2] * dhz[2]
+                                        + row[3] * dhz[3];
+                                }
+                            }
+                        }
+                        // 2. Contract y and x
+                        for s in 0..subdivisions {
+                            let tzs = &tz[s];
+                            let dtzs = &dtz[s];
+                            for r in 0..subdivisions {
+                                let hy = h_tab[r];
+                                let dhy = dh_tab[r];
+                                let mut yz_e = [0.0_f64; 4];
+                                let mut yz_dv = [0.0_f64; 4];
+                                let mut yz_dw = [0.0_f64; 4];
+                                for i in 0..4 {
+                                    let r_e = tzs[i];
+                                    let r_dw = dtzs[i];
+                                    yz_e[i] = r_e[0] * hy[0]
+                                        + r_e[1] * hy[1]
+                                        + r_e[2] * hy[2]
+                                        + r_e[3] * hy[3];
+                                    yz_dv[i] = r_e[0] * dhy[0]
+                                        + r_e[1] * dhy[1]
+                                        + r_e[2] * dhy[2]
+                                        + r_e[3] * dhy[3];
+                                    yz_dw[i] = r_dw[0] * hy[0]
+                                        + r_dw[1] * hy[1]
+                                        + r_dw[2] * hy[2]
+                                        + r_dw[3] * hy[3];
+                                }
+                                for q in 0..subdivisions {
+                                    let hx = h_tab[q];
+                                    let dhx = dh_tab[q];
+                                    let e_sub = yz_e[0] * hx[0]
+                                        + yz_e[1] * hx[1]
+                                        + yz_e[2] * hx[2]
+                                        + yz_e[3] * hx[3];
+                                    let de = e_sub - mu_ha;
+                                    electron_count += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
+                                    let df = minus_df_de_au(de, kbt_ha);
+                                    if df > 0.0 {
+                                        let du = yz_e[0] * dhx[0]
+                                            + yz_e[1] * dhx[1]
+                                            + yz_e[2] * dhx[2]
+                                            + yz_e[3] * dhx[3];
+                                        let dv = yz_dv[0] * hx[0]
+                                            + yz_dv[1] * hx[1]
+                                            + yz_dv[2] * hx[2]
+                                            + yz_dv[3] * hx[3];
+                                        let dw = yz_dw[0] * hx[0]
+                                            + yz_dw[1] * hx[1]
+                                            + yz_dw[2] * hx[2]
+                                            + yz_dw[3] * hx[3];
+                                        pairs.push((
+                                            self.grad_to_velocity(du, dv, dw),
+                                            de,
+                                            w_sub * df,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        match solve_onsager_from_pairs(&pairs, 2.0 / volume_bohr3, config.singular_rcond)? {
+            Ok(solution) => Ok(PointStatus::Ok(TransportEvaluationAu {
+                solution,
+                electron_count,
+                min_top_headroom_kt: min_headroom_kt,
+            })),
+            Err(singular) => Ok(PointStatus::SingularL0(singular)),
+        }
     }
 }

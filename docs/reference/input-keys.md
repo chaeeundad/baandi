@@ -617,7 +617,9 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 | `transport.k_shift` | array[3] | dimensionless | `[0.0,0.0,0.0]` |  |  | Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5). |
 | `transport.mu_ev` | array | eV | `[0.0]` |  |  | Chemical potentials relative to mu_reference. |
 | `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev. |
+| `transport.quadrature` | string | - | `"direct"` | `direct`, `tricubic_hermite` |  | Brillouin-zone k-space quadrature scheme. |
 | `transport.singular_rcond` | number | dimensionless | `1e-12` |  |  | Minimum reciprocal condition number lambda_min / lambda_max of L_0. |
+| `transport.subgrid` | integer >= 0 | count | default 8 for tricubic_hermite; disallowed with direct |  |  | Per-axis sub-cell subdivisions for tricubic_hermite quadrature. |
 | `transport.temperatures_k` | array | K | `[300.0]` |  |  | Evaluation temperatures (positive finite values). |
 | `transport.thermal_window_kt` | number | dimensionless | `20.0` |  |  | Required headroom (e_top - mu) / (k_B T) above mu. |
 

@@ -10,8 +10,9 @@
 
 use dft_geometry::kpoints::{monkhorst_pack, reduce_time_reversal};
 use dft_response::transport::{
-    PointStatus, TransportPointConfig, accumulate_moments_from_pairs, evaluate_transport_point_au,
-    from_band_data, solve_onsager_from_pairs, solve_onsager_moments, validate_uniform_full_bz_mesh,
+    PointStatus, TransportPointConfig, TricubicHermiteGrid, accumulate_moments_from_pairs,
+    evaluate_transport_point_au, from_band_data, solve_onsager_from_pairs, solve_onsager_moments,
+    validate_uniform_full_bz_mesh,
 };
 use dft_units::{
     BOHR_IN_METER, BOLTZMANN_J_PER_K, ELEMENTARY_CHARGE_C, HARTREE_IN_EV, HARTREE_IN_JOULE,
@@ -429,4 +430,180 @@ fn guards_reject_kpath_reduced_mesh_insufficient_bands_degeneracy_and_singular_l
         .collect();
     let st = evaluate_transport_point_au(&rank2, 100.0, 0.0, kbt_ha, cfg).unwrap();
     assert!(matches!(st, PointStatus::SingularL0(_)), "{st:?}");
+}
+
+#[test]
+fn tricubic_hermite_recovers_3d_parabolic_continuum_from_coarse_mesh() {
+    // Same 300 K parabolic conduction band (m* = 0.5 m_e, mu - E_c = 0.2 eV) on
+    // a coarse 12^3 mesh where direct summation has large discretization error,
+    // while periodic tricubic Hermite (sub=6) recovers the analytic continuum
+    // to < 1e-3 relative accuracy!
+    let temp_k = 300.0;
+    let kbt_ha = kelvin_to_hartree(temp_k);
+    let m_star_au = 0.5;
+    let mu_minus_ec_ev = 0.2;
+    let ec_ha = 0.10;
+    let mu_ha = ec_ha + mu_minus_ec_ev / HARTREE_IN_EV;
+    let a_bohr = 15.0_f64;
+    let volume_bohr3 = a_bohr.powi(3);
+    let lattice_cols = [[a_bohr, 0.0, 0.0], [0.0, a_bohr, 0.0], [0.0, 0.0, a_bohr]];
+    let b_len = 2.0 * PI / a_bohr;
+
+    let n_grid = 8usize;
+    let mesh = monkhorst_pack([n_grid, n_grid, n_grid], [0.0, 0.0, 0.0]).unwrap();
+    let cfg = TransportPointConfig::default();
+    let mut k_data = Vec::with_capacity(mesh.len());
+    for kp in &mesh {
+        let mut kc = [0.0; 3];
+        for (a, &f) in kp.fractional.iter().enumerate() {
+            let mut fs = f.rem_euclid(1.0);
+            if fs >= 0.5 {
+                fs -= 1.0;
+            }
+            kc[a] = fs * b_len;
+        }
+        let k2 = kc[0] * kc[0] + kc[1] * kc[1] + kc[2] * kc[2];
+        let e0 = ec_ha + k2 / (2.0 * m_star_au);
+        let v0 = [kc[0] / m_star_au, kc[1] / m_star_au, kc[2] / m_star_au];
+        k_data.push(
+            from_band_data(
+                kp.fractional,
+                kp.weight,
+                vec![e0, e0.max(mu_ha) + 40.0 * kbt_ha],
+                vec![v0, [0.0; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap(),
+        );
+    }
+
+    let grid = TricubicHermiteGrid::from_uniform_mesh([n_grid; 3], lattice_cols, &k_data).unwrap();
+    let PointStatus::Ok(eval) = grid
+        .evaluate_point_au(&k_data, volume_bohr3, mu_ha, kbt_ha, 6, cfg)
+        .unwrap()
+    else {
+        panic!("expected Ok from tricubic Hermite parabolic evaluation");
+    };
+    let sol = eval.solution;
+    let sigma_xx = sol.moments.l0[0][0] * SIGMA_OVER_TAU_AU_TO_SI;
+    let seebeck_xx_uv = -(HARTREE_IN_EV / temp_k) * sol.x_ha[0][0] * 1e6;
+    let kappa_xx = sol.schur_k_au[0][0] * (T_KAPPA_OVER_TAU_AU_TO_SI / temp_k);
+
+    let kbt_j = BOLTZMANN_J_PER_K * temp_k;
+    let eta = (mu_minus_ec_ev * ELEMENTARY_CHARGE_C) / kbt_j;
+    let f12 = fermi_dirac_integral(0.5, eta);
+    let f32 = fermi_dirac_integral(1.5, eta);
+    let f52 = fermi_dirac_integral(2.5, eta);
+    let me_kg = HBAR_J_S.powi(2) / (HARTREE_IN_JOULE * BOHR_IN_METER.powi(2));
+    let m_star_kg = m_star_au * me_kg;
+    let pref = (1.0 / (2.0 * PI * PI)) * (2.0 * m_star_kg * kbt_j / HBAR_J_S.powi(2)).powf(1.5);
+    let n_a = pref * f12;
+    let sigma_a = n_a * ELEMENTARY_CHARGE_C.powi(2) / m_star_kg;
+    let seebeck_a_uv =
+        -(BOLTZMANN_J_PER_K / ELEMENTARY_CHARGE_C) * ((5.0 / 3.0) * f32 / f12 - eta) * 1e6;
+    let l0_a = n_a / m_star_kg;
+    let l1_a = l0_a * kbt_j * ((5.0 / 3.0) * f32 / f12 - eta);
+    let l2_a = l0_a
+        * kbt_j.powi(2)
+        * ((7.0 / 3.0) * f52 / f12 - (10.0 / 3.0) * eta * f32 / f12 + eta * eta);
+    let kappa_a = (l2_a - l1_a * l1_a / l0_a) / temp_k;
+
+    assert!(
+        ((sigma_xx - sigma_a) / sigma_a).abs() < 1e-3,
+        "Hermite 12^3 sigma {sigma_xx:.6e} vs analytic {sigma_a:.6e}"
+    );
+    assert!(
+        (seebeck_xx_uv - seebeck_a_uv).abs() < 0.05,
+        "Hermite 12^3 S {seebeck_xx_uv:.6} vs analytic {seebeck_a_uv:.6}"
+    );
+    assert!(
+        ((kappa_xx - kappa_a) / kappa_a).abs() < 1e-3,
+        "Hermite 12^3 kappa {kappa_xx:.6e} vs analytic {kappa_a:.6e}"
+    );
+    assert!(sol.schur_min_eigenvalue_au > 0.0);
+}
+
+#[test]
+fn tricubic_hermite_exact_nodal_and_heldout_nonorthogonal_lattice() {
+    // Non-orthogonal BCC primitive lattice (matches Na geometry) with smooth
+    // periodic band E(k_frac) = -0.2*(cos 2pi u + cos 2pi v + cos 2pi w)
+    //                           -0.06*cos(2pi(u - v)) + 0.04*sin(2pi(v + w)).
+    let a = 3.992_f64;
+    let lattice_cols = [[-a, a, a], [a, -a, a], [a, a, -a]];
+    let exact_ev = |f: [f64; 3]| -> (f64, [f64; 3]) {
+        let [u, v, w] = [2.0 * PI * f[0], 2.0 * PI * f[1], 2.0 * PI * f[2]];
+        let e = -0.2 * (u.cos() + v.cos() + w.cos()) - 0.06 * (u - v).cos() + 0.04 * (v + w).sin();
+        // Fractional gradient dE / d(f_0, f_1, f_2)
+        let gf = [
+            2.0 * PI * (0.2 * u.sin() + 0.06 * (u - v).sin()),
+            2.0 * PI * (0.2 * v.sin() - 0.06 * (u - v).sin() + 0.04 * (v + w).cos()),
+            2.0 * PI * (0.2 * w.sin() + 0.04 * (v + w).cos()),
+        ];
+        // v_cart = (A / 2pi) * g_frac
+        let inv_2pi = 1.0 / (2.0 * PI);
+        let mut vc = [0.0; 3];
+        for c in 0..3 {
+            vc[c] = (lattice_cols[0][c] * gf[0]
+                + lattice_cols[1][c] * gf[1]
+                + lattice_cols[2][c] * gf[2])
+                * inv_2pi;
+        }
+        (e, vc)
+    };
+
+    let build_grid = |n: usize| {
+        let mesh = monkhorst_pack([n, n, n], [0.0, 0.0, 0.0]).unwrap();
+        let kd: Vec<_> = mesh
+            .iter()
+            .map(|kp| {
+                let (e, v) = exact_ev(kp.fractional);
+                from_band_data(kp.fractional, kp.weight, vec![e], vec![v], 1e-5).unwrap()
+            })
+            .collect();
+        (
+            TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice_cols, &kd).unwrap(),
+            kd,
+        )
+    };
+
+    let (g8, kd8) = build_grid(8);
+    let (g16, _) = build_grid(16);
+
+    // 1. Exact nodal reproduction on 8^3.
+    for kp in &kd8 {
+        let (ep, vp) = g8.eval_at_fractional(kp.fractional, 0).unwrap();
+        assert!((ep - kp.eigenvalues_ha[0]).abs() < 1e-14);
+        for c in 0..3 {
+            assert!((vp[c] - kp.velocities_au[0][c]).abs() < 1e-13);
+        }
+    }
+
+    // 2. Held-out midpoint accuracy shrinks sharply from 8^3 to 16^3.
+    let probe = [0.1875, 0.3125, 0.4375];
+    let (e_ref, v_ref) = exact_ev(probe);
+    let (e8, v8) = g8.eval_at_fractional(probe, 0).unwrap();
+    let (e16, v16) = g16.eval_at_fractional(probe, 0).unwrap();
+    let err_e8 = (e8 - e_ref).abs();
+    let err_e16 = (e16 - e_ref).abs();
+    let err_v8 = (0..3)
+        .map(|c| (v8[c] - v_ref[c]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let err_v16 = (0..3)
+        .map(|c| (v16[c] - v_ref[c]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    assert!(err_e16 < 1e-5, "16^3 held-out E err = {err_e16:.3e}");
+    assert!(err_v16 < 5e-4, "16^3 held-out v err = {err_v16:.3e}");
+    assert!(
+        err_e16 < err_e8 / 8.0 && err_v16 < err_v8 / 4.0,
+        "expected rapid refinement: E {err_e8:.3e} -> {err_e16:.3e}, v {err_v8:.3e} -> {err_v16:.3e}"
+    );
+
+    // 3. Invalid inputs fail closed.
+    assert!(
+        g8.evaluate_point_au(&kd8, 100.0, 0.0, 1e-3, 0, TransportPointConfig::default())
+            .is_err()
+    );
+    assert!(TricubicHermiteGrid::from_uniform_mesh([1, 2, 2], lattice_cols, &kd8).is_err());
 }

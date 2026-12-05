@@ -991,6 +991,8 @@ pub fn annotations() -> Vec<Key> {
         k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster.").d(1e-5),
         k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
         k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
+        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme.").allowed(&["direct", "tricubic_hermite"]).d("direct"),
+        k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 8 for tricubic_hermite; disallowed with direct"),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),
         k("relax.method", "-", "Optimizer (precon_lbfgs: ions mode only).").d(r("method")),

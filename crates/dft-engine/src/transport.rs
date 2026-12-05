@@ -28,10 +28,11 @@ use dft_physics::{
     hamiltonian::Species,
     occupations::{Constraint, FermiDirac, Layout},
 };
+pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_response::transport::{
     DEFAULT_DEGENERACY_TOLERANCE_HA, DEFAULT_SINGULAR_RCOND, DEFAULT_THERMAL_ACTIVITY_REL_TOL,
     DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, InsufficientBandsInfo, KBandVelocities,
-    OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig,
+    OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig, TricubicHermiteGrid,
     evaluate_transport_point_au, extract_band_velocities, validate_uniform_full_bz_mesh,
 };
 use dft_units::{
@@ -113,6 +114,8 @@ pub struct TransportOptions {
     /// Relative thermal activity floor for declaring a degeneracy significant
     /// (default `1e-10`).
     pub thermal_activity_rel_tol: f64,
+    /// Brillouin-zone quadrature method (`Direct` default, or `TricubicHermite`).
+    pub quadrature: TransportQuadrature,
 }
 
 impl Default for TransportOptions {
@@ -130,6 +133,7 @@ impl Default for TransportOptions {
             thermal_window_kt: DEFAULT_THERMAL_WINDOW_KT,
             singular_rcond: DEFAULT_SINGULAR_RCOND,
             thermal_activity_rel_tol: DEFAULT_THERMAL_ACTIVITY_REL_TOL,
+            quadrature: TransportQuadrature::Direct,
         }
     }
 }
@@ -204,6 +208,7 @@ pub struct TransportResult {
     pub basis_sizes: (usize, usize),
     pub max_velocity_imag_diag_au: f64,
     pub mu_reference: MuReference,
+    pub quadrature: TransportQuadrature,
     pub degeneracy_tolerance_ha: f64,
     pub thermal_window_kt: f64,
     pub singular_rcond: f64,
@@ -325,6 +330,13 @@ pub fn transport(
             "transport T1 supports default radial_even_rule = \"simpson_3_8\" only (nonlocal velocity uses default radial quadrature)",
         ));
     }
+    if let TransportQuadrature::TricubicHermite { subdivisions } = options.quadrature
+        && subdivisions == 0
+    {
+        return Err(invalid(
+            "transport: tricubic_hermite subgrid subdivisions must be >= 1",
+        ));
+    }
     if options.temperatures_k.is_empty()
         || options
             .temperatures_k
@@ -404,7 +416,8 @@ pub fn transport(
         ));
     }
 
-    let (atoms, potentials) = (input.atoms, input.potentials);
+    let (atoms, potentials, lattice_columns_bohr) =
+        (input.atoms, input.potentials, input.cell.lattice_columns_bohr());
 
     // 4. Run high-precision certified serial NSCF on the full-BZ mesh.
     let band_options = BandOptions::new(bands, options.eigen_tolerance_ha, options.solver);
@@ -537,6 +550,13 @@ pub fn transport(
     };
 
     // 7. Evaluate CRTA tensors across all requested (T, mu) points.
+    let hermite_grid = match options.quadrature {
+        TransportQuadrature::Direct => None,
+        TransportQuadrature::TricubicHermite { .. } => Some(
+            TricubicHermiteGrid::from_uniform_mesh(k_mesh, lattice_columns_bohr, &k_band_data)
+                .map_err(numerical)?,
+        ),
+    };
     let pt_cfg = TransportPointConfig {
         degeneracy_tolerance_ha: options.degeneracy_tolerance_ha,
         thermal_window_kt: options.thermal_window_kt,
@@ -578,9 +598,24 @@ pub fn transport(
         for &mu_rel_ev in &options.mu_offsets_ev {
             let mu_abs_ha = ref_ha + mu_rel_ev / HARTREE_IN_EV;
             let mu_abs_ev = mu_abs_ha * HARTREE_IN_EV;
-            let status =
-                evaluate_transport_point_au(&k_band_data, volume, mu_abs_ha, kbt_ha, pt_cfg)
-                    .map_err(numerical)?;
+            let status = match options.quadrature {
+                TransportQuadrature::Direct => {
+                    evaluate_transport_point_au(&k_band_data, volume, mu_abs_ha, kbt_ha, pt_cfg)
+                        .map_err(numerical)?
+                }
+                TransportQuadrature::TricubicHermite { subdivisions } => hermite_grid
+                    .as_ref()
+                    .expect("built above")
+                    .evaluate_point_au(
+                        &k_band_data,
+                        volume,
+                        mu_abs_ha,
+                        kbt_ha,
+                        subdivisions,
+                        pt_cfg,
+                    )
+                    .map_err(numerical)?,
+            };
             let outcome = match status {
                 PointStatus::Ok(eval) => {
                     let sol = eval.solution;
@@ -647,6 +682,7 @@ pub fn transport(
         basis_sizes,
         max_velocity_imag_diag_au,
         mu_reference: options.mu_reference,
+        quadrature: options.quadrature,
         degeneracy_tolerance_ha: options.degeneracy_tolerance_ha,
         thermal_window_kt: options.thermal_window_kt,
         singular_rcond: options.singular_rcond,

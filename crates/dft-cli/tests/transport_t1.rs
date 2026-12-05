@@ -503,3 +503,61 @@ bands = 6
     );
     assert!(!case.0.join("out_radial/transport.json").exists());
 }
+
+#[test]
+fn cli_transport_tricubic_hermite_quadrature_and_guard() {
+    let case = Case::new("tricubic-hermite");
+    let input = case.write_input(
+        "metal_h",
+        &format!(
+            "{BASE_METAL}
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+band_solver = \"dense\"
+temperatures_k = [300.0]
+mu_ev = [0.0]
+"
+        ),
+    );
+
+    // 1. Invalid quadrature / invalid subgrid fail before SCF.
+    for (name, args) in [
+        ("bad_quad", &["--quadrature", "tetrahedron"][..]),
+        ("subgrid_with_direct", &["--quadrature", "direct", "--subgrid", "4"][..]),
+        ("zero_subgrid", &["--quadrature", "tricubic_hermite", "--subgrid", "0"][..]),
+    ] {
+        let out = case.run(&input, name, args);
+        assert!(!out.status.success(), "{name} should fail");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            !stdout.contains("SCF converged:"),
+            "{name} must fail before SCF!\nstdout:\n{stdout}"
+        );
+    }
+
+    // 2. Valid tricubic_hermite CLI run succeeds and records quadrature/subgrid provenance.
+    let ok = case.run(
+        &input,
+        "out_hermite",
+        &["--quadrature", "tricubic_hermite", "--subgrid", "4"],
+    );
+    assert!(
+        ok.status.success(),
+        "tricubic_hermite CLI failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&ok.stdout),
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let doc: Value =
+        serde_json::from_str(&fs::read_to_string(case.0.join("out_hermite/transport.json")).unwrap())
+            .unwrap();
+    assert_eq!(doc["sampling"]["quadrature"], "tricubic_hermite");
+    assert_eq!(doc["sampling"]["subgrid"], 4);
+    assert_eq!(doc["applied_options"]["quadrature"], "tricubic_hermite");
+    assert_eq!(doc["applied_options"]["subgrid"], 4);
+    assert_eq!(doc["points"][0]["status"], "ok");
+    assert!(doc["points"][0]["diagnostics"]["schur_min_eigenvalue_au"].as_f64().unwrap() >= 0.0);
+    let csv = fs::read_to_string(case.0.join("out_hermite/transport.csv")).unwrap();
+    assert!(csv.contains("quadrature: tricubic_hermite, subgrid: Some(4)"));
+}

@@ -227,6 +227,12 @@ enum Command {
         /// Optional JSON export of per-k NSCF eigenvalues and group velocities.
         #[arg(long)]
         export_bands: Option<PathBuf>,
+        /// Brillouin-zone quadrature: "direct" (default) or "tricubic_hermite".
+        #[arg(long)]
+        quadrature: Option<String>,
+        /// Per-axis sub-cell subdivisions for tricubic_hermite quadrature (default 8).
+        #[arg(long)]
+        subgrid: Option<usize>,
     },
     /// Describe every input key (type, unit, default, allowed values, rules):
     /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
@@ -757,6 +763,8 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             mu_ev: Vec::new(),
             mu_reference: None,
             export_bands: None,
+            quadrature: None,
+            subgrid: None,
         },
     };
     Ok(Resolved {
@@ -964,6 +972,8 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
             mu_ev,
             mu_reference,
             export_bands,
+            quadrature,
+            subgrid,
         } => Some(transport::execute(
             input,
             output_dir.as_deref(),
@@ -972,6 +982,8 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
                 mu_ev: mu_ev.clone(),
                 mu_reference: mu_reference.clone(),
                 export_bands: export_bands.clone(),
+                quadrature: quadrature.clone(),
+                subgrid: *subgrid,
             },
         )),
         _ => None,

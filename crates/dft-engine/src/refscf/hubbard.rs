@@ -814,7 +814,7 @@ impl Hubbard {
 }
 
 /// Canonical text of the projector fingerprint (design 3.5); the host hashes it.
-fn fingerprint(
+pub(crate) fn fingerprint(
     model: &HubbardModel,
     ao_labels: &[String],
     records: &[SiteRecord],

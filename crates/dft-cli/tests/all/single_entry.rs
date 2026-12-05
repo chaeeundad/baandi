@@ -7,8 +7,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
 };
 
 const SCF: &str = "[system]\nname='synthetic small'\nlattice_unit='bohr'\nlattice_vectors=[[4.0,0.0,0.0],[0.0,4.0,0.0],[0.0,0.0,4.0]]\n[[system.atoms]]\nspecies='Si'\nfractional=[0.13,0.21,0.32]\n[pseudopotentials]\nSi='synthetic.xml'\n[basis]\necutwfc_ry=3.0\nkpoints=[[0.0,0.0,0.0]]\n[xc]\nfunctional='lda-pz'\n";
@@ -23,6 +24,15 @@ fn scratch(name: &str) -> PathBuf {
     )
     .unwrap();
     dir
+}
+/// A lock-holder process that is killed and reaped when dropped, also when
+/// an assertion fails first.
+struct Sleeper(Child);
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 fn baandi(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_baandi"));
@@ -161,14 +171,17 @@ fn bare_entry_rejects_ambiguous_input_and_watches_a_running_job() {
 
     // A live lock (a running `sleep`) refuses a second job in the directory and
     // turns a bare `baandi -i` into the monitor, which returns once the
-    // process is gone.
-    let mut sleeper = Command::new("sleep").arg("3").spawn().unwrap();
+    // process is gone. The lock holder lives until the test ends it, after the
+    // monitor has shown it running: no step depends on how fast `baandi`
+    // starts (an MPI build pays about a second for singleton MPI_Init, more on
+    // a loaded machine; issue #165).
+    let sleeper = Sleeper(Command::new("sleep").arg("600").spawn().unwrap());
     let busy = dir.join("busy");
     fs::create_dir_all(&busy).unwrap();
     let host = String::from_utf8(Command::new("hostname").output().unwrap().stdout).unwrap();
     fs::write(
         busy.join("baandi.lock"),
-        serde_json::json!({"schema":"baandi-lock-1","pid":sleeper.id(),"host":host.trim(),
+        serde_json::json!({"schema":"baandi-lock-1","pid":sleeper.0.id(),"host":host.trim(),
             "started_unix":0.0,"task":"dos","input":"job.toml"})
         .to_string(),
     )
@@ -181,12 +194,36 @@ fn bare_entry_rejects_ambiguous_input_and_watches_a_running_job() {
     let refused = baandi(&dir).args(["dos", "job.toml"]).output().unwrap();
     ok(&refused, 5);
     assert!(String::from_utf8_lossy(&refused.stderr).contains("is running"));
-    let reaper = std::thread::spawn(move || sleeper.wait().unwrap());
-    let watched = baandi(&dir).args(["-i", "job.toml"]).output().unwrap();
-    reaper.join().unwrap();
+    let mut watch = baandi(&dir)
+        .args(["-i", "job.toml"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(watch.stdout.take().unwrap());
+    let mut text = String::new();
+    while !text.contains("RUNNING pid") {
+        if stdout.read_line(&mut text).unwrap() == 0 {
+            break;
+        }
+    }
+    assert!(text.contains("RUNNING pid"), "{text}");
+    drop(sleeper);
+    stdout.read_to_string(&mut text).unwrap();
+    let mut stderr = Vec::new();
+    watch
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_end(&mut stderr)
+        .unwrap();
+    let watched = Output {
+        status: watch.wait().unwrap(),
+        stdout: text.into_bytes(),
+        stderr,
+    };
     ok(&watched, 0);
     let text = String::from_utf8_lossy(&watched.stdout);
-    assert!(text.contains("RUNNING pid"), "{text}");
     assert!(
         text.contains("STOPPED"),
         "a stopped job is reported: {text}"

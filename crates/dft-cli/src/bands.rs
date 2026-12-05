@@ -84,6 +84,8 @@ pub(crate) struct Context {
     pub options: ScfOptions,
     pub selection: dft_cli::driver_select::Selection,
     pub out: PathBuf,
+    /// Canonical paths of all read input files (input TOML + pseudopotentials).
+    pub inputs: Vec<PathBuf>,
     pub input_hash: String,
     pub pp_metadata: Value,
     /// Fermi-Dirac smearing (Ha) of a finite-temperature context (only
@@ -202,27 +204,13 @@ impl Context {
         });
         fs::create_dir_all(&out)?;
         // Refuse symlinks and multiply linked outputs, including output/output
-        // aliases. Check every destination before any computation or writing.
+        // aliases and input collisions. Check every destination before any
+        // computation or writing.
+        let mut reserved_outputs = Vec::with_capacity(names.len());
         for name in names {
             let path = out.join(name);
-            if let Ok(meta) = fs::symlink_metadata(&path) {
-                if !meta.file_type().is_file() {
-                    return Err(err(
-                        5,
-                        format!("refusing nonregular output {}", path.display()),
-                    ));
-                }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::MetadataExt;
-                    if meta.nlink() > 1 {
-                        return Err(err(5, "refusing hard-linked output"));
-                    }
-                }
-                if inputs.contains(&fs::canonicalize(&path)?) {
-                    return Err(err(5, "refusing to overwrite an input"));
-                }
-            }
+            let canon = check_output_destination(&path, &inputs, &reserved_outputs)?;
+            reserved_outputs.push(canon);
         }
         Ok(Self {
             config,
@@ -232,10 +220,26 @@ impl Context {
             options,
             selection,
             out,
+            inputs,
             input_hash: sha256(&bytes),
             pp_metadata: json!(pp),
             smearing_ha,
         })
+    }
+    /// Validate an extra output path (e.g. `--export-bands`) before running
+    /// SCF or writing any files: rejects symlinks, hardlinks, directories,
+    /// input-file collisions (TOML + read UPFs), and collisions with any
+    /// planned output file in `self.out`.
+    pub fn check_extra_output(
+        &self,
+        path: &Path,
+        output_names: &[&str],
+    ) -> Result<PathBuf, RunError> {
+        let mut reserved = Vec::with_capacity(output_names.len());
+        for name in output_names {
+            reserved.push(resolve_destination_canonical(&self.out.join(name))?);
+        }
+        check_output_destination(path, &self.inputs, &reserved)
     }
     fn refs(&self) -> Vec<SpeciesPotential<'_>> {
         self.potentials
@@ -547,6 +551,159 @@ impl Context {
             "{n} {n} {flags}\n{volume:.16e} {:.16e} {:.16e} {:.16e} 0.0\n0.0\nCAR\nrust-dft VBM-referenced export (not VASP)\n",
             lengths[0], lengths[1], lengths[2]
         )
+    }
+}
+
+/// Normalize a path lexically (resolving `.` and `..` without touching disk)
+/// anchored at the current working directory when relative.
+fn normalize_lexical(path: &Path) -> Result<PathBuf, RunError> {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut out = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    Ok(out)
+}
+
+/// Resolve a planned output file destination to a canonical path even if the
+/// target file (or trailing subdirectories) do not yet exist.
+pub(crate) fn resolve_destination_canonical(path: &Path) -> Result<PathBuf, RunError> {
+    let norm = normalize_lexical(path)?;
+    if let Ok(canon) = fs::canonicalize(&norm) {
+        return Ok(canon);
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = norm.as_path();
+    loop {
+        if let Some(name) = cur.file_name() {
+            tail.push(name.to_os_string());
+        } else {
+            break;
+        }
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        if let Ok(canon_parent) = fs::canonicalize(parent) {
+            let mut full = canon_parent;
+            for seg in tail.into_iter().rev() {
+                full.push(seg);
+            }
+            return Ok(full);
+        }
+        cur = parent;
+    }
+    Ok(norm)
+}
+
+#[cfg(unix)]
+fn same_file_inode(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_file_inode(_a: &Path, _b: &Path) -> bool {
+    false
+}
+
+/// Common pre-flight output destination guard shared by `Context::load_with`
+/// and extra output flags such as `baandi transport --export-bands`.
+/// Refuses symlinks (including dangling), directories/nonregular files,
+/// hard-linked files, input-file overwrites, and output-path collisions.
+pub(crate) fn check_output_destination(
+    path: &Path,
+    inputs: &[PathBuf],
+    reserved_outputs: &[PathBuf],
+) -> Result<PathBuf, RunError> {
+    if path.as_os_str().is_empty() {
+        return Err(err(5, "refusing empty output path"));
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err(err(
+                    5,
+                    format!("refusing nonregular output {}", path.display()),
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() > 1 {
+                    return Err(err(
+                        5,
+                        format!("refusing hard-linked output {}", path.display()),
+                    ));
+                }
+            }
+            let canon = fs::canonicalize(path)?;
+            if inputs
+                .iter()
+                .any(|inp| inp == &canon || same_file_inode(path, inp))
+            {
+                return Err(err(
+                    5,
+                    format!("refusing to overwrite an input {}", path.display()),
+                ));
+            }
+            if reserved_outputs
+                .iter()
+                .any(|out| out == &canon || same_file_inode(path, out))
+            {
+                return Err(err(
+                    5,
+                    format!("refusing output path collision {}", path.display()),
+                ));
+            }
+            Ok(canon)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Also check parent chain does not contain a regular file blocking creation.
+            let canon = resolve_destination_canonical(path)?;
+            if let Some(parent) = canon.parent() {
+                for anc in parent.ancestors() {
+                    if let Ok(m) = fs::symlink_metadata(anc) {
+                        if !m.file_type().is_dir() {
+                            return Err(err(
+                                5,
+                                format!(
+                                    "refusing output under non-directory path {}",
+                                    anc.display()
+                                ),
+                            ));
+                        }
+                        break;
+                    }
+                }
+            }
+            if inputs.iter().any(|inp| inp == &canon) {
+                return Err(err(
+                    5,
+                    format!("refusing to overwrite an input {}", path.display()),
+                ));
+            }
+            if reserved_outputs.iter().any(|out| out == &canon) {
+                return Err(err(
+                    5,
+                    format!("refusing output path collision {}", path.display()),
+                ));
+            }
+            Ok(canon)
+        }
+        Err(e) => Err(e.into()),
     }
 }
 /// SCF path of the density the spectrum was computed at (ADR 0043): profile,

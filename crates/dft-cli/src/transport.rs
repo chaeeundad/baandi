@@ -22,9 +22,29 @@ use dft_engine::{
 use dft_geometry::kpoints::monkhorst_pack;
 use dft_units::HARTREE_IN_EV;
 use serde_json::{Value, json};
-use std::{fmt::Write as _, path::Path};
+use std::{
+    fmt::Write as _,
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-const OUTPUTS: [&str; 3] = ["transport.csv", "transport.json", "results.json"];
+const OUTPUTS: [&str; 4] = [
+    "transport.csv",
+    "transport.json",
+    "results.json",
+    "transport_run_status.json",
+];
+
+fn next_run_id() -> String {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0u128, |d| d.as_nanos());
+    let pid = std::process::id();
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("t1-{nanos:016x}-{pid:08x}-{seq:04x}")
+}
 
 /// CLI overrides for `baandi transport`.
 #[derive(Clone, Debug, Default)]
@@ -79,7 +99,139 @@ pub fn execute(
         &OUTPUTS,
     )?;
 
-    // Fail-closed T1 scope guards at the CLI boundary.
+    // Validate `--export-bands` destination BEFORE any SCF work or file writes,
+    // refusing symlinks, hardlinks, input-file overwrites (TOML + read UPFs),
+    // and collisions with `OUTPUTS` (`transport.csv`, `transport.json`,
+    // `results.json`, `transport_run_status.json`).
+    if let Some(export_path) = &overrides.export_bands {
+        ctx.check_extra_output(export_path, &OUTPUTS)?;
+    }
+
+    let run_id = next_run_id();
+    let default_section = dft_cli::config::Transport::default();
+    let section = ctx.config.transport.as_ref().unwrap_or(&default_section);
+    let effective_temperatures_k = if !overrides.temperatures_k.is_empty() {
+        overrides.temperatures_k.clone()
+    } else {
+        section
+            .temperatures_k
+            .clone()
+            .unwrap_or_else(|| vec![300.0])
+    };
+    let effective_mu_ev = if !overrides.mu_ev.is_empty() {
+        overrides.mu_ev.clone()
+    } else {
+        section.mu_ev.clone().unwrap_or_else(|| vec![0.0])
+    };
+    let effective_mu_ref_name = overrides
+        .mu_reference
+        .as_deref()
+        .or(section.mu_reference.as_deref())
+        .unwrap_or("fermi")
+        .to_owned();
+    let effective_solver_name = section
+        .band_solver
+        .as_deref()
+        .or_else(|| {
+            ctx.config
+                .nscf
+                .as_ref()
+                .and_then(|n| n.band_solver.as_deref())
+        })
+        .unwrap_or("dense")
+        .to_owned();
+    let applied_options = json!({
+        "temperatures_k": effective_temperatures_k,
+        "mu_ev": effective_mu_ev,
+        "mu_reference": effective_mu_ref_name,
+        "k_mesh": section
+            .k_mesh
+            .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.k_mesh))
+            .or(ctx.config.basis.kgrid),
+        "k_shift": section.k_shift.unwrap_or([0.0, 0.0, 0.0]),
+        "bands": section
+            .bands
+            .or_else(|| ctx.config.nscf.as_ref().map(|n| n.bands)),
+        "band_solver": effective_solver_name,
+        "eigen_tolerance_ha": section
+            .eigen_tolerance_ha
+            .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.eigen_tolerance_ha))
+            .unwrap_or(TransportOptions::default().eigen_tolerance_ha),
+        "degeneracy_tolerance_ha": section
+            .degeneracy_tolerance_ha
+            .unwrap_or(TransportOptions::default().degeneracy_tolerance_ha),
+        "thermal_window_kt": section
+            .thermal_window_kt
+            .unwrap_or(TransportOptions::default().thermal_window_kt),
+        "singular_rcond": section
+            .singular_rcond
+            .unwrap_or(TransportOptions::default().singular_rcond),
+        "export_bands": overrides
+            .export_bands
+            .as_ref()
+            .map(|p| p.display().to_string()),
+        "radial_even_rule": ctx.options.radial_even_rule.name(),
+    });
+
+    let run_outcome = execute_validated(
+        &ctx,
+        overrides,
+        &run_id,
+        &applied_options,
+        effective_temperatures_k,
+        effective_mu_ev,
+        &effective_mu_ref_name,
+        &effective_solver_name,
+    );
+    match run_outcome {
+        Ok(()) => {
+            let status_doc = json!({
+                "schema_version": 1,
+                "kind": "baandi_transport_run_status_v1",
+                "run_id": run_id,
+                "status": "completed",
+                "exit_code": 0,
+                "error": Value::Null,
+                "input_sha256": ctx.input_hash,
+                "applied_options": applied_options,
+                "output_files": ["transport.csv", "transport.json", "results.json"],
+            });
+            ctx.json("transport_run_status.json", &status_doc)?;
+            Ok(())
+        }
+        Err(run_err) => {
+            // Never delete or overwrite prior successful transport outputs on
+            // failure; record the failed run receipt so consumers distinguish
+            // stale files in a reused directory by (run_id, applied_options, status).
+            let status_doc = json!({
+                "schema_version": 1,
+                "kind": "baandi_transport_run_status_v1",
+                "run_id": run_id,
+                "status": "failed",
+                "exit_code": run_err.code,
+                "error": run_err.cause,
+                "input_sha256": ctx.input_hash,
+                "applied_options": applied_options,
+                "previous_results_preserved": true,
+            });
+            let _ = ctx.json("transport_run_status.json", &status_doc);
+            Err(run_err)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_validated(
+    ctx: &Context,
+    overrides: &CliOverrides,
+    run_id: &str,
+    applied_options: &Value,
+    temperatures_k: Vec<f64>,
+    mu_offsets_ev: Vec<f64>,
+    mu_ref_name: &str,
+    solver_name: &str,
+) -> Result<(), RunError> {
+    // Fail-closed T1 scope guards at the CLI boundary (all before SCF).
     if !ctx.selection.reference() {
         return Err(err(1, "transport requires the reference driver"));
     }
@@ -121,6 +273,15 @@ pub fn execute(
         return Err(err(
             1,
             "transport T1 does not support [hubbard] (DFT+U out of scope)",
+        ));
+    }
+    if ctx.options.radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
+        return Err(err(
+            1,
+            format!(
+                "transport T1 supports default pseudo.radial_even_rule = \"simpson_3_8\" only (got {:?}; nonlocal velocity uses default radial quadrature)",
+                ctx.options.radial_even_rule.name()
+            ),
         ));
     }
     if ctx
@@ -166,24 +327,18 @@ pub fn execute(
         )
     })?;
 
-    let temperatures_k = if !overrides.temperatures_k.is_empty() {
-        overrides.temperatures_k.clone()
-    } else {
-        section
-            .temperatures_k
-            .clone()
-            .unwrap_or_else(|| vec![300.0])
-    };
-    let mu_offsets_ev = if !overrides.mu_ev.is_empty() {
-        overrides.mu_ev.clone()
-    } else {
-        section.mu_ev.clone().unwrap_or_else(|| vec![0.0])
-    };
-    let mu_ref_name = overrides
-        .mu_reference
-        .as_deref()
-        .or(section.mu_reference.as_deref())
-        .unwrap_or("fermi");
+    if temperatures_k.is_empty() || temperatures_k.iter().any(|t| !t.is_finite() || *t <= 0.0) {
+        return Err(err(
+            1,
+            "transport: temperatures_k must be non-empty, finite, and strictly positive (K)",
+        ));
+    }
+    if mu_offsets_ev.is_empty() || mu_offsets_ev.iter().any(|m| !m.is_finite()) {
+        return Err(err(
+            1,
+            "transport: mu_offsets_ev must be non-empty and finite (eV)",
+        ));
+    }
     let mu_reference = MuReference::parse(mu_ref_name).ok_or_else(|| {
         err(
             1,
@@ -193,16 +348,6 @@ pub fn execute(
         )
     })?;
 
-    let solver_name = section
-        .band_solver
-        .as_deref()
-        .or_else(|| {
-            ctx.config
-                .nscf
-                .as_ref()
-                .and_then(|n| n.band_solver.as_deref())
-        })
-        .unwrap_or("dense");
     let solver = BandSolver::parse(solver_name).ok_or_else(|| {
         err(
             1,
@@ -211,27 +356,55 @@ pub fn execute(
     })?;
 
     let defaults = TransportOptions::default();
+    let eigen_tolerance_ha = section
+        .eigen_tolerance_ha
+        .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.eigen_tolerance_ha))
+        .unwrap_or(defaults.eigen_tolerance_ha);
+    let degeneracy_tolerance_ha = section
+        .degeneracy_tolerance_ha
+        .unwrap_or(defaults.degeneracy_tolerance_ha);
+    let thermal_window_kt = section
+        .thermal_window_kt
+        .unwrap_or(defaults.thermal_window_kt);
+    let singular_rcond = section.singular_rcond.unwrap_or(defaults.singular_rcond);
+    if !eigen_tolerance_ha.is_finite() || eigen_tolerance_ha <= 0.0 {
+        return Err(err(
+            1,
+            "transport: eigen_tolerance_ha must be finite and positive",
+        ));
+    }
+    if !degeneracy_tolerance_ha.is_finite() || degeneracy_tolerance_ha < 0.0 {
+        return Err(err(
+            1,
+            "transport: degeneracy_tolerance_ha must be finite and non-negative",
+        ));
+    }
+    if !thermal_window_kt.is_finite() || thermal_window_kt <= 0.0 {
+        return Err(err(
+            1,
+            "transport: thermal_window_kt must be finite and positive",
+        ));
+    }
+    if !singular_rcond.is_finite() || singular_rcond <= 0.0 || singular_rcond >= 1.0 {
+        return Err(err(
+            1,
+            "transport: singular_rcond must lie strictly in (0, 1)",
+        ));
+    }
     let options = TransportOptions {
         bands: section
             .bands
             .or_else(|| ctx.config.nscf.as_ref().map(|n| n.bands)),
         solver,
-        eigen_tolerance_ha: section
-            .eigen_tolerance_ha
-            .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.eigen_tolerance_ha))
-            .unwrap_or(defaults.eigen_tolerance_ha),
+        eigen_tolerance_ha,
         expected_k_mesh: Some(k_mesh),
         expected_k_shift: Some(k_shift),
         temperatures_k,
         mu_offsets_ev,
         mu_reference,
-        degeneracy_tolerance_ha: section
-            .degeneracy_tolerance_ha
-            .unwrap_or(defaults.degeneracy_tolerance_ha),
-        thermal_window_kt: section
-            .thermal_window_kt
-            .unwrap_or(defaults.thermal_window_kt),
-        singular_rcond: section.singular_rcond.unwrap_or(defaults.singular_rcond),
+        degeneracy_tolerance_ha,
+        thermal_window_kt,
+        singular_rcond,
         thermal_activity_rel_tol: defaults.thermal_activity_rel_tol,
     };
 
@@ -285,8 +458,16 @@ pub fn execute(
 
     // Optional band/velocity dump for independent verification (e.g. BoltzTraP2).
     if let Some(export_path) = &overrides.export_bands {
+        // Re-verify path safety right before writing in case of external changes.
+        ctx.check_extra_output(export_path, &OUTPUTS)?;
+        if let Some(parent) = export_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
         let band_export = json!({
             "kind": "baandi_transport_bands_v1",
+            "run_id": run_id,
             "k_mesh": result.k_mesh,
             "k_shift": k_shift,
             "bands": result.bands,
@@ -362,6 +543,7 @@ pub fn execute(
         result.rms_residual_ha
     )
     .unwrap();
+    writeln!(csv, "# run_id: {run_id}").unwrap();
     writeln!(
         csv,
         "# input_sha256: {}, upf_sha256: {}, scf_density_sha256: {}",
@@ -509,6 +691,9 @@ pub fn execute(
     let mut meta = json!({
         "schema_version": 1,
         "kind": "baandi_transport_crta_t1",
+        "run_id": run_id,
+        "run_status": "completed",
+        "applied_options": applied_options,
         "code": "rust-dft",
         "code_version": env!("CARGO_PKG_VERSION"),
         "title": ctx.config.system.name,

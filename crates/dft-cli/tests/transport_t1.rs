@@ -299,3 +299,207 @@ degeneracy_tolerance_ha = 10.0
     );
     assert!(!case.0.join("out_deg/transport.json").exists());
 }
+
+#[test]
+fn cli_transport_export_bands_protects_inputs_outputs_links_and_valid_export() {
+    let case = Case::new("export-guards");
+    let input = case.write_input(
+        "metal",
+        &format!(
+            "{BASE_METAL}
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+band_solver = \"dense\"
+temperatures_k = [300.0]
+mu_ev = [0.0]
+"
+        ),
+    );
+    let upf_path = case.0.join("metal.upf");
+    let input_orig = fs::read(&input).unwrap();
+    let upf_orig = fs::read(&upf_path).unwrap();
+
+    let assert_refused_before_scf = |label: &str, out_name: &str, export_arg: &Path| {
+        let export_str = export_arg.to_str().unwrap();
+        let out = case.run(&input, out_name, &["--export-bands", export_str]);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "{label}: expected failure, got success\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(
+            !stdout.contains("SCF converged:"),
+            "{label}: SCF must not be entered on path collision!\nstdout:\n{stdout}"
+        );
+        assert_eq!(
+            fs::read(&input).unwrap(),
+            input_orig,
+            "{label}: input TOML modified!"
+        );
+        assert_eq!(
+            fs::read(&upf_path).unwrap(),
+            upf_orig,
+            "{label}: UPF modified!"
+        );
+    };
+
+    // 1. Direct collision with input TOML (absolute & relative-with-dotdot).
+    assert_refused_before_scf("input_toml_abs", "out_c1", &input);
+    let rel_input = case.0.join("out_c2/../metal.toml");
+    assert_refused_before_scf("input_toml_dotdot", "out_c2", &rel_input);
+
+    // 2. Collision with read UPF.
+    assert_refused_before_scf("upf_collision", "out_c3", &upf_path);
+
+    // 3. Collision with planned outputs (transport.json, transport.csv, results.json, transport_run_status.json).
+    for name in [
+        "transport.json",
+        "transport.csv",
+        "results.json",
+        "transport_run_status.json",
+    ] {
+        let out_name = format!("out_alias_{name}");
+        let dest = case.0.join(&out_name).join(name);
+        assert_refused_before_scf(name, &out_name, &dest);
+    }
+
+    // 4. Symlink and hardlink collisions (Unix).
+    #[cfg(unix)]
+    {
+        let sym_target = case.0.join("sym_target.txt");
+        fs::write(&sym_target, b"keep-sym").unwrap();
+        let sym_path = case.0.join("bands_sym.json");
+        std::os::unix::fs::symlink(&sym_target, &sym_path).unwrap();
+        assert_refused_before_scf("symlink_export", "out_sym", &sym_path);
+        assert_eq!(fs::read(&sym_target).unwrap(), b"keep-sym");
+
+        let hl_a = case.0.join("hl_a.json");
+        let hl_b = case.0.join("hl_b.json");
+        fs::write(&hl_a, b"keep-hl").unwrap();
+        fs::hard_link(&hl_a, &hl_b).unwrap();
+        assert_refused_before_scf("hardlink_export", "out_hl", &hl_b);
+        assert_eq!(fs::read(&hl_a).unwrap(), b"keep-hl");
+
+        // Symlinked directory pointing to input dir -> alias to input TOML.
+        let dir_sym = case.0.join("dir_alias");
+        std::os::unix::fs::symlink(&case.0, &dir_sym).unwrap();
+        assert_refused_before_scf("dir_symlink_to_input", "out_dirsym", &dir_sym.join("metal.toml"));
+    }
+
+    // 5. Normal non-colliding path succeeds and writes valid `baandi_transport_bands_v1` schema.
+    let valid_export = case.0.join("exports/bands_ok.json");
+    let out = case.run(
+        &input,
+        "out_valid_exp",
+        &["--export-bands", valid_export.to_str().unwrap()],
+    );
+    assert!(
+        out.status.success(),
+        "valid export failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let band_doc: Value = serde_json::from_str(&fs::read_to_string(&valid_export).unwrap()).unwrap();
+    assert_eq!(band_doc["kind"], "baandi_transport_bands_v1");
+    assert_eq!(band_doc["k_mesh"], serde_json::json!([2, 2, 2]));
+    assert_eq!(band_doc["kpoints"].as_array().unwrap().len(), 8);
+    let tr_doc: Value =
+        serde_json::from_str(&fs::read_to_string(case.0.join("out_valid_exp/transport.json")).unwrap())
+            .unwrap();
+    assert_eq!(tr_doc["kind"], "baandi_transport_crta_t1");
+    assert_eq!(band_doc["run_id"], tr_doc["run_id"]);
+}
+
+#[test]
+fn cli_transport_stale_output_distinguished_after_cli_override_failure_and_radial_guard() {
+    let case = Case::new("stale-and-radial");
+    let input = case.write_input(
+        "metal",
+        &format!(
+            "{BASE_METAL}
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+band_solver = \"dense\"
+temperatures_k = [300.0]
+mu_ev = [0.0]
+"
+        ),
+    );
+
+    // 1. Succeed at 500 K via CLI override into `out_shared`.
+    let ok = case.run(&input, "out_shared", &["--temperature", "500.0"]);
+    assert!(
+        ok.status.success(),
+        "500 K run failed:\n{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let out_dir = case.0.join("out_shared");
+    let csv_500 = fs::read(out_dir.join("transport.csv")).unwrap();
+    let json_500 = fs::read(out_dir.join("transport.json")).unwrap();
+    let res_500 = fs::read(out_dir.join("results.json")).unwrap();
+    let tr_500: Value = serde_json::from_slice(&json_500).unwrap();
+    let st_500: Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap())
+            .unwrap();
+    assert_eq!(tr_500["run_status"], "completed");
+    assert_eq!(st_500["status"], "completed");
+    assert_eq!(st_500["run_id"], tr_500["run_id"]);
+    assert_eq!(tr_500["applied_options"]["temperatures_k"], serde_json::json!([500.0]));
+
+    // 2. Fail on the SAME TOML into the SAME `out_shared` with only a CLI override (`--temp 0.0`).
+    let fail = case.run(&input, "out_shared", &["--temperature", "0.0"]);
+    assert!(!fail.status.success());
+    let fail_stdout = String::from_utf8_lossy(&fail.stdout);
+    assert!(
+        !fail_stdout.contains("SCF converged:"),
+        "T=0 must fail before SCF!\nstdout:\n{fail_stdout}"
+    );
+    // Previous 500 K success outputs must NOT be deleted or modified.
+    assert_eq!(fs::read(out_dir.join("transport.csv")).unwrap(), csv_500);
+    assert_eq!(fs::read(out_dir.join("transport.json")).unwrap(), json_500);
+    assert_eq!(fs::read(out_dir.join("results.json")).unwrap(), res_500);
+
+    // Even though input_sha256 is identical, run status receipt distinguishes the failed run
+    // via run_id, status == "failed", and applied_options.
+    let st_fail: Value =
+        serde_json::from_str(&fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap())
+            .unwrap();
+    assert_eq!(st_fail["input_sha256"], tr_500["input_sha256"]);
+    assert_eq!(st_fail["status"], "failed");
+    assert_ne!(st_fail["run_id"], tr_500["run_id"]);
+    assert_eq!(st_fail["applied_options"]["temperatures_k"], serde_json::json!([0.0]));
+    assert_eq!(st_fail["previous_results_preserved"], true);
+
+    // 3. Reject non-default `pseudo.radial_even_rule = "simpson_quadratic_end"` early before SCF.
+    let rad_in = case.write_input(
+        "radial_nondefault",
+        &format!(
+            "{BASE_METAL}
+[pseudo]
+radial_even_rule = \"simpson_quadratic_end\"
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+"
+        ),
+    );
+    let rad_out = case.run(&rad_in, "out_radial", &[]);
+    assert!(!rad_out.status.success());
+    let rad_stdout = String::from_utf8_lossy(&rad_out.stdout);
+    let rad_stderr = String::from_utf8_lossy(&rad_out.stderr);
+    assert!(
+        !rad_stdout.contains("SCF converged:"),
+        "non-default radial_even_rule must fail before SCF!\nstdout:\n{rad_stdout}"
+    );
+    assert!(
+        rad_stderr.contains("radial_even_rule"),
+        "stderr:\n{rad_stderr}"
+    );
+    assert!(!case.0.join("out_radial/transport.json").exists());
+}

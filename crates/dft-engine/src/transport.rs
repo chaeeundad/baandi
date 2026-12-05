@@ -319,6 +319,11 @@ pub fn transport(
             "transport T1 does not support DFT+U [hubbard] (out of scope for T1)",
         ));
     }
+    if input.options.radial_even_rule != crate::RadialEvenRule::Simpson3_8 {
+        return Err(invalid(
+            "transport T1 supports default radial_even_rule = \"simpson_3_8\" only (nonlocal velocity uses default radial quadrature)",
+        ));
+    }
     if options.temperatures_k.is_empty()
         || options
             .temperatures_k

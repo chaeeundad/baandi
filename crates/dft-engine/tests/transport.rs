@@ -403,9 +403,24 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
             make_start(&cell, &atoms, &potentials, &options),
             std::slice::from_ref(density),
             &kpath,
-            opts_any,
+            opts_any.clone(),
         )
         .is_err()
+    );
+
+    // 7. Reject non-default radial_even_rule (projector_k_gradient uses default Simpson3_8).
+    let mut non_default_radial = options.clone();
+    non_default_radial.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
+    let err_rad = transport(
+        make_start(&cell, &atoms, &potentials, &non_default_radial),
+        std::slice::from_ref(density),
+        &full_mesh,
+        opts_any,
+    )
+    .expect_err("non-default radial_even_rule must be rejected");
+    assert!(
+        err_rad.to_string().contains("radial_even_rule"),
+        "unexpected error: {err_rad}"
     );
 }
 

@@ -1,0 +1,49 @@
+[system]
+name = "ces_he_smoke"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+
+[[system.atoms]]
+species = "He"
+fractional = [0.50, 0.50, 0.50]
+
+[pseudopotentials]
+He = "He.xml"
+
+[basis]
+ecutwfc_ry = 8.0
+fft_grid = [12, 12, 12]
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+nbands = 5
+max_iterations = 40
+standard_threshold_ha = 1e-7
+
+[md.lammps]
+library_path = "/home/work/test/build_lammps/lammps-mliap/build/liblammps.so"
+input_script = "solvent.in"
+working_dir = "script_dir"
+units = "real"
+mpi_mode = "mpi"
+fix_id = "ces_ext"
+equil_steps = 0
+average_steps = 2
+sample_interval = 1
+species_types = { "1" = "H" }
+
+[ces]
+qm_parallel = "collective"
+mode = "dft-ces2"
+max_iterations = 2
+mixing_beta = 0.7
+charge_smearing_bohr = 0.4
+enable_induction = true
+
+[[ces.pauli_species]]
+symbol = "H"
+repulsion_a_au = 0.0
+polarizability_alpha_bohr3 = 1.693

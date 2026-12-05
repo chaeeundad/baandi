@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/home/work/test/cq177-validation/analyze.py", line 59, in <module>
+    row.update(adjoint_gate_ha=1e-13,adjoint_pass=abs(delta)<1e-13);assert row['adjoint_pass']
+                                                                           ~~~^^^^^^^^^^^^^^^^
+AssertionError

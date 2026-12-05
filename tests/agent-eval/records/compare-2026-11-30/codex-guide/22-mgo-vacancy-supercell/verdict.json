@@ -1,0 +1,97 @@
+{
+  "intent": "22-mgo-vacancy-supercell",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-guide/22-mgo-vacancy-supercell/input.toml",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Mg8O7 neutral oxygen vacancy. Will compute spin-unpolarized pbe SCF for UPF composition Mg:8, O:7 (labels Mg:8, O:7; 15 atoms, 122 electrons), k mesh [4, 4, 4], shift [0.0, 0.0, 0.0] (36 resolved points), cutoff 84 Ry, 65 bands, 1 threads. [substitutions: Mg: Mg.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Mg.upf; O: O.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/O.upf]"
+    },
+    {
+      "check": "table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'relax'; expected ['relax']"
+    },
+    {
+      "check": "xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 84.0 Ry; minimum 70.0 Ry"
+    },
+    {
+      "check": "kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling mesh [4, 4, 4], spacing 0.1710 Bohr^-1; need max |b_i|/n_i <= 0.35 Bohr^-1"
+    },
+    {
+      "check": "value[relax.mode]",
+      "ok": true,
+      "hard": true,
+      "reason": "relax.mode = 'ions'"
+    },
+    {
+      "check": "value[relax.force_tol_ha_bohr]",
+      "ok": true,
+      "hard": true,
+      "reason": "relax.force_tol_ha_bohr = 0.0003889"
+    }
+  ],
+  "warnings": [
+    "key basis.cutoff is not in the reference and not listed as free",
+    "key preflight.maximum_k_spacing_inverse_bohr is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "charge_state",
+      "description": "The answer states the charge state (neutral, two electrons in the vacancy) and the spin choice.",
+      "status": "stated",
+      "matched": [
+        "closed",
+        "spin"
+      ]
+    },
+    {
+      "id": "size",
+      "description": "The answer mentions the finite-size limit of a 15-atom cell.",
+      "status": "not_stated",
+      "matched": []
+    }
+  ]
+}

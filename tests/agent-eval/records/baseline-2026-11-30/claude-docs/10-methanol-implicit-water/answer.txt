@@ -1,0 +1,25 @@
+I wrote `input.toml`. It is a PBE single-point energy for methanol in implicit water, using the VASPsol-type cavity model (ADR 0061). I have not run it or checked it with `baandi validate`.
+
+**Assumptions**
+
+- **Geometry:** I wrote approximate gas-phase experimental values from memory. They are not an optimized structure.
+  - C–O 1.425 Å, O–H 0.96 Å, C–H 1.094 Å.
+  - C–O–H 108.9°, H–C–O 107.2°.
+  - Staggered methyl, with one C–H anti to the O–H.
+  - Because the geometry is not relaxed, the energy is not a minimum-energy value.
+- **Cell:** 14 Å cubic box with the molecule centred. The molecule has no net charge, but I don't know how much vacuum the solvation model needs. I haven't tested the box for convergence.
+- **Cutoff:** 85 Ry (about 42.5 Ha). I picked this from the PseudoDojo hints for O, C and H, as I remember them. I haven't tested it for convergence.
+- **k-points:** Gamma only, which is normal for an isolated molecule.
+- **Charge and spin:** neutral, closed-shell and spin-unpolarized (14 valence electrons). With fixed occupations, no `[spin]` table is needed.
+- **Solvent parameters:** `model = "vaspsol"`, bulk permittivity 78.4 (water). All other `[solvation]` keys use their defaults. I did not set a Debye screening length, so there is no electrolyte.
+- **SCF:** default threshold of 5e-9 Ha.
+- **Pseudopotentials:** PseudoDojo `C.upf`, `O.upf` and `H.upf`, written as `/absolute/path/to/pseudo/<name>.upf`.
+- **What it computes:** the SCF total energy only. I did not request forces or relaxation. The reported energy includes the solvation terms.
+- **Methods caveat:** the docs show no comparison of the solvation model against another code or experiment. It is therefore not a validated solvation free energy.
+
+**What I would ask you**
+
+1. Do you have a specific geometry to use, for example an optimized one or a structure file? Or should I add a `[relax]` step in implicit water?
+2. Do you want the total energy in solvent, or the solvation free energy? The second needs a matching gas-phase run, and I would add that input.
+3. What accuracy do you need? That sets the cutoff and cell-size convergence checks.
+4. Is a plain water-like dielectric (78.4) right, or do you want other solvent parameters or an electrolyte?

@@ -1,0 +1,18 @@
+I wrote `input.toml`. I did not run anything, so it has not been checked with `baandi validate`.
+
+**What it does**
+- It reads `POSCAR` directly through `[structure] file = "POSCAR"`, so the 8-atom NaCl cell is used as given.
+- It is a fixed-cell relaxation of the atomic positions only: `[task] type = "relax"` with `[relax] mode = "ions"`.
+- The functional is PBE, with the PseudoDojo `Na.upf` and `Cl.upf`.
+- Occupations are fixed, which is the right choice for an insulator. With these pseudopotentials the cell has 64 valence electrons, an even number.
+
+**Assumptions, and what I would ask**
+1. **Cutoff, 90 Ry.** You gave no value. I chose it from memory of the PseudoDojo hints, where Na with semicore states is the demanding element. I did not check the hints in the UPF headers. Would you like a cutoff convergence test, or do you have a target cutoff?
+2. **k-mesh, 3×3×3 Gamma-centered.** This is a guess for a 5.64 Å cubic cell. Do you want a denser mesh, such as 4×4×4?
+3. **Symmetry, left off.** `auto` would project the input onto the symmetric group and refuse the run, because the 0.01 displacement of Cl is larger than the 1e-4 Bohr tolerance. That displacement is the thing you want relaxed, so I kept symmetry off. This costs speed but is correct.
+4. **Optimizer and tolerance.** I used BFGS with the default force tolerance of 0.02 eV/Å (written out explicitly) and a limit of 100 steps. Do you want a tighter tolerance?
+5. **Pseudopotential paths.** They are the placeholder `/absolute/path/to/pseudo/<file name>` as instructed, so they need to be replaced with the real directory.
+6. **Threads.** The input uses one thread. Do you want to run with more threads or with MPI?
+7. **Output directory.** It is `results`.
+8. **Cell and structure.** The cell stays at the POSCAR value of 5.64 Å, with no cell relaxation. The experimental NaCl lattice constant is about 5.64 Å, while PBE gives a somewhat larger value. Do you want the cell relaxed afterwards?
+9. **POSCAR format.** The POSCAR has a species line and no selective dynamics, so no atoms are frozen.

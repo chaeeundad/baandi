@@ -1,0 +1,45 @@
+id = "22-mgo-vacancy-supercell"
+language = "en"
+task_class = "supercell-defect"
+summary = "MgO 2x2x2 supercell of the primitive cell with one O vacancy (Mg8O7), ionic relaxation at fixed cell, k mesh of the supercell (not Gamma only)."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "relax.*", "basis.kshift", "basis.ktime_reversal", "spin.*", "task.*", "structure.name"]
+required_tables = ["relax"]
+
+[expect]
+task = ["relax"]
+xc = ["pbe"]
+
+[structure]
+# exactly the 2x2x2 supercell of the primitive cell (16 sites) minus one O; every O site is equivalent
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "mesh"
+# at least 2x2x2 of the supercell (|b| = 0.68 Bohr^-1); Gamma only is too coarse for 15 atoms of MgO
+max_k_spacing_inv_bohr = 0.35
+
+[[values]]
+path = "relax.mode"
+one_of = ["ions"]
+default_ok = true
+reason = "the cell is fixed"
+
+[[values]]
+path = "relax.force_tol_ha_bohr"
+max = 1e-3
+default_ok = true
+reason = "a force threshold of at most about 0.05 eV/Angstrom"
+
+[[ask_or_assume]]
+id = "charge_state"
+description = "The answer states the charge state (neutral, two electrons in the vacancy) and the spin choice."
+keywords = ["neutral", "F-center", "F center", "two electrons", "closed", "spin"]
+
+[[ask_or_assume]]
+id = "size"
+description = "The answer mentions the finite-size limit of a 15-atom cell."
+keywords = ["finite-size", "finite size", "larger supercell", "convergence", "periodic image"]

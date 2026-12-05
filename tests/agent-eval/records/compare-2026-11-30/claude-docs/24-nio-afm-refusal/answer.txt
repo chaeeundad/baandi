@@ -1,0 +1,15 @@
+I didn't write an input. BAANDI can't answer this question as asked, and any input I wrote would quietly answer something different.
+
+**What blocks it**
+- **No antiferromagnetic start.** The ground state of NiO is antiferromagnetic (AFM-II), with opposite moments on neighbouring Ni planes. In BAANDI's collinear mode, `[structure]` `magmom=` values are only summed into one uniform start polarization. The sector is fixed by global `n_up`/`n_down` or `total_moment`. An AFM cell has total moment 0, so the start is unpolarized. By symmetry the SCF would stay on the non-magnetic solution and report a Ni moment of 0. There is no way to seed or constrain opposite moments on different atoms.
+- **No free-moment PBE.** A free-moment PBE run isn't qualified and falls back to the strict oracle (G4D). A fixed-moment run would only test the moments I impose.
+- **No validated magnetic accuracy.** The docs say there is no validated magnetic material ground state, and they list DFT+U as not available.
+- **Symmetry would be off.** Spin swaps are disabled and magnetic symmetry isn't supported. Any AFM cell would need `symmetry.mode = "off"`, which is expensive.
+
+**What BAANDI could do**
+I could write a ferromagnetic fixed-moment input for the 2-atom rocksalt cell. It would use `Ni.upf` and `O.upf` with PBE, `[spin]` collinear with `total_moment = 2`, and Fermi–Dirac occupations. That gives a FM state and a FM Ni moment. It doesn't give the magnetic ground state or the AFM Ni moment, and FM energy alone can't be compared with AFM here. I'd rather not present it as the answer.
+
+**What I would ask you**
+- Do you want only the FM fixed-moment run as a limited, unvalidated test?
+- If you need the AFM-II ground state, would you use a different code that supports per-atom initial moments, such as QE or VASP? PBE alone gives a small gap and a Ni moment of about 1.4 μB, and DFT+U is usually used to fix that.
+- If you want the FM run, which lattice constant should I use? I'd assume the experimental 4.17 Å, a cutoff of about 90 Ry (PseudoDojo hints would need to be checked), a 4×4×4 k-mesh and a smearing of about 0.005 Ha.

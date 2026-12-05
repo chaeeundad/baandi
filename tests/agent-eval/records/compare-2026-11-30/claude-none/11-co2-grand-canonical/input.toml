@@ -1,0 +1,36 @@
+# UNVERIFIED SCHEMA: BAANDI documentation was not available to me; key names are guesses.
+title = "CO2 in implicit water, 0.1 M electrolyte, fixed electron chemical potential"
+
+[system]
+cell = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]  # Angstrom, isolated molecule
+periodic = false
+
+[[system.atoms]]
+element = "C"
+position = [7.5, 7.5, 7.5]
+[[system.atoms]]
+element = "O"
+position = [7.5, 7.5, 8.66]   # d(C=O) = 1.16 A
+[[system.atoms]]
+element = "O"
+position = [7.5, 7.5, 6.34]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[dft]
+xc = "PBE"
+ecut = 85.0          # Ry (PseudoDojo standard hints ~ 41-42 Ha)
+kpoints = [1, 1, 1]
+smearing = "none"
+
+[solvent]
+model = "implicit"
+dielectric = 78.4            # water, assumed
+electrolyte_conc = 0.1       # mol/L
+temperature = 298.15         # K, assumed
+
+[grand_canonical]
+enabled = true
+electron_chemical_potential = -5.0   # eV; reference (vacuum vs SHE) assumed to be vacuum

@@ -1,0 +1,20 @@
+I wrote `input.toml`, but I couldn't check it against BAANDI's schema. I had no access to the BAANDI docs or source, so every section and key name is a guess. Please check it against a working BAANDI example before running it. The physical setup is sound; the key names and units may not be.
+
+**What the input does**
+- It runs one SCF calculation on graphene with PBE. The pseudopotential is the PseudoDojo `C.upf`, written as `/absolute/path/to/pseudo/C.upf`.
+- The cell is hexagonal with 2 C atoms, at crystal positions (1/3, 2/3) and (2/3, 1/3).
+- BAANDI should report the total energy of the cell. I haven't confirmed that it reports a per-atom value, so divide the total by 2 yourself.
+
+**Assumptions I made, since the request gave none**
+- **Lattice constant:** a = 2.466 Å (the PBE value, C–C about 1.424 Å). I did not relax the cell, so it is a fixed geometry, not a relaxed one. Relaxing it with BAANDI would shift the energy slightly.
+- **Vacuum:** 20 Å along z, so periodic images of the sheet barely interact. The sheet sits at z = 0.5.
+- **Cutoff:** 40 Ha (about 80 Ry), near the PseudoDojo hint for C. I assumed the cutoff is in Hartree, and BAANDI may expect Ry. A converged absolute energy would need a cutoff test.
+- **k-points:** a 24×24×1 Γ-centred mesh, so the Dirac point is on the grid. I did not test convergence.
+- **Occupations:** Gaussian smearing of 0.005 Ha. Graphene is a zero-gap semimetal, so it needs smearing. This is a convergence choice and not something you asked for.
+- **Spin and convergence:** non-spin-polarised, with an SCF threshold of 1e-8.
+
+**What I would ask you**
+- Do you want the experimental or PBE lattice constant, or a relaxed cell?
+- Is the energy for comparison with another calculation, such as a graphite or diamond cohesive energy? If so, I'd match the cutoff and k-mesh to that calculation.
+- What precision do you need? That decides how far to push the cutoff, the k-mesh and the smearing.
+- Does BAANDI use Ry or Ha for the cutoff, and does it support 2D truncation of the Coulomb interaction? I used plain vacuum and no truncation.

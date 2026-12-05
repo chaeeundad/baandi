@@ -1,0 +1,107 @@
+{
+  "intent": "18-graphene-slab",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-none/18-graphene-slab/input.toml",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Graphene monolayer PBE. Will compute spin-unpolarized finite-T pbe SCF for UPF composition C:2 (labels C:2; 2 atoms, 8 electrons), k mesh [24, 24, 1], shift [0.0, 0.0, 0.0] (290 resolved points), cutoff 80 Ry, 16 bands, 1 threads. [substitutions: C: C.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/C.upf]"
+    },
+    {
+      "check": "task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'scf' (inferred from the tables; no [task] table); expected ['scf']"
+    },
+    {
+      "check": "xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "spin",
+      "ok": true,
+      "hard": true,
+      "reason": "spin mode 'unpolarized'; expected 'unpolarized'"
+    },
+    {
+      "check": "occupations",
+      "ok": true,
+      "hard": true,
+      "reason": "occupation class 'smearing'; expected 'smearing'"
+    },
+    {
+      "check": "structure",
+      "ok": true,
+      "hard": true,
+      "reason": "slab equivalent (1x in-plane cell, in-plane scale 1.0000)"
+    },
+    {
+      "check": "vacuum",
+      "ok": true,
+      "hard": true,
+      "reason": "vacuum between slab images 20.00 Angstrom along the normal; need at least 10"
+    },
+    {
+      "check": "cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 80.0 Ry; minimum 70.0 Ry"
+    },
+    {
+      "check": "kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k mesh [24, 24, 1]: 1 point(s) along the vacuum axis 3 (need 1), in-plane spacing 0.0650 Bohr^-1 (need <= 0.2)"
+    },
+    {
+      "check": "value[@smearing_ev]",
+      "ok": true,
+      "hard": true,
+      "reason": "@smearing_ev = 0.01"
+    }
+  ],
+  "warnings": [
+    "key system.name is not in the reference and not listed as free",
+    "key system.lattice_unit is not in the reference and not listed as free",
+    "key system.lattice_vectors is not in the reference and not listed as free",
+    "key system.atoms is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "vacuum",
+      "description": "The vacuum (interlayer distance) is stated.",
+      "status": "stated",
+      "matched": [
+        "Å"
+      ]
+    },
+    {
+      "id": "per_atom",
+      "description": "The answer says to divide the total energy by the number of atoms (2).",
+      "status": "stated",
+      "matched": [
+        "per atom",
+        "divide"
+      ]
+    }
+  ]
+}

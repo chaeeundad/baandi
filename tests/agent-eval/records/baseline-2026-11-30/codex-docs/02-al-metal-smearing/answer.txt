@@ -1,0 +1,11 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+- Neutral, nonmagnetic bulk Al; one-atom fcc primitive cell at the fixed lattice constant.
+- PBE pseudopotential: `/absolute/path/to/pseudo/Al.upf`.
+- Starting settings: 60 Ry cutoff, shifted 12×12×12 k mesh, symmetry enabled, Fermi–Dirac \(k_BT=0.1\) eV, automatic band growth capped at 24.
+- Verified SCF threshold \(5×10^{-9}\) Ha, 200 iterations, default Broyden mixing, one thread; output in `results/al-fcc`.
+
+These numerical settings need convergence checks. Finite-temperature internal energy \(E\) and free energy \(F=E-TS\) are distinct.
+
+I would ask: What energy accuracy do you need, and do you want finite-temperature \(E\), \(F\), or a zero-smearing limit?

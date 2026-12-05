@@ -1,0 +1,44 @@
+# CH3 radical: single-point PBE total energy, neutral doublet.
+# Assumed planar geometry: C-H = 1.08 angstrom, H-C-H = 120 degrees.
+# Periodic 20 angstrom cubic vacuum cell approximates isolation.
+# Cell size and cutoff require convergence checks for a target accuracy.
+[structure]
+name = "CH3 neutral doublet"
+lattice_unit = "angstrom"
+lattice = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "cartesian"
+atoms = """
+C  10.0000000000  10.0000000000  10.0000000000
+H  11.0800000000  10.0000000000  10.0000000000
+H   9.4600000000  10.9353074361  10.0000000000
+H   9.4600000000   9.0646925639  10.0000000000
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+n_up = 4
+n_down = 3
+axis = "z"
+initial_moment_seed = 1.0
+
+[occupations]
+mode = "fixed"
+
+[scf]
+nbands = 8
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.3
+standard_threshold_ha = 5e-9
+verify = "fixed_point"

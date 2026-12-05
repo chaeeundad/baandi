@@ -1,0 +1,7 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions: pristine, neutral, nonmagnetic graphene; fixed two-atom cell; lattice constant 2.46 Å; 20 Å periodic sheet separation; PBE C.upf pseudopotential; 80 Ry cutoff; unshifted 24×24×1 k-mesh; 0.01 eV Fermi–Dirac smearing; 16-band cap; 200 SCF iterations maximum, 10⁻⁹ Ha threshold, and Pulay mixing with β = 0.3.
+
+Energy per atom is the cell internal energy divided by two. These settings need convergence checks, including the zero-smearing limit.
+
+I would ask: What accuracy is required, and should the lattice constant be fixed or optimized?

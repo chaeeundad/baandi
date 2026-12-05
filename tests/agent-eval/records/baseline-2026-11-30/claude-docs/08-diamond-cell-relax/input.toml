@@ -1,0 +1,45 @@
+[task]
+type = "cell-relax"
+
+[system]
+name = "diamond"
+lattice_unit = "angstrom"
+# fcc primitive cell, conventional a = 3.57 Angstrom (start value)
+lattice_vectors = [
+  ["0", "3.57/2", "3.57/2"],
+  ["3.57/2", "0", "3.57/2"],
+  ["3.57/2", "3.57/2", "0"],
+]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "C"
+fractional = ["1/4", "1/4", "1/4"]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[xc]
+functional = "pbe"
+
+[basis]
+cutoff = "90 Ry"            # 45 Ha, above the PseudoDojo C "normal" hint (~41 Ha)
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+
+[scf]
+threads = 1
+
+[relax]
+mode = "cell"
+cell_dofs = "isotropic"     # cubic symmetry: only the lattice constant varies
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-6
+max_steps = 50
+rebuild_every = 3           # periodic basis rebuild, reduces Pulay-stress bias
+
+[output]
+directory = "results"

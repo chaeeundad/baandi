@@ -1,0 +1,17 @@
+`input.toml` is written, but I guessed the BAANDI key names and section layout, so check it against the BAANDI docs before running. I had no BAANDI schema or documentation here, and I couldn't read the code directory. Names like `[calculation] type = "relax"`, `poscar = ...`, `[relax] optimize_cell = false`, `force_threshold` and `max_steps` are my best guesses.
+
+**What the file requests:**
+- It reads the `POSCAR` as given: 8-atom NaCl conventional cell, a = 5.64 Å, one Cl displaced by 0.01 along a.
+- It relaxes atomic positions only, with the cell fixed.
+- It uses PBE with the PseudoDojo files `/absolute/path/to/pseudo/Na.upf` and `/absolute/path/to/pseudo/Cl.upf`.
+
+**Assumptions the request didn't specify:**
+- **Plane-wave cutoff:** 80, assumed to be in Ry. I didn't confirm the unit BAANDI uses, and I didn't check the PseudoDojo hints for Na, which has semicore states and needs a high cutoff.
+- **k-points:** a 4×4×4 Γ-centred or Monkhorst-Pack mesh (unspecified). That's a reasonable choice for an 11 Å³-scale insulating cell, but I haven't converged it.
+- **Force convergence:** 1e-3 (units assumed Ry/bohr or eV/Å, depending on BAANDI), with at most 50 steps.
+- **Smearing and spin:** no smearing and no spin polarization, since NaCl is a closed-shell insulator.
+- **Optimizer:** BAANDI's default.
+
+**What I'd ask you:**
+- Do you want specific values for the cutoff, k-mesh and force threshold, or are the defaults acceptable?
+- Can you point me to the BAANDI input reference or an example TOML, so I can fix the key names?

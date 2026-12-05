@@ -1,0 +1,64 @@
+# Fixed-geometry periodic electrostatic QM/MM single point.
+# Only the QM water is represented by DFT atoms and pseudopotentials.
+# MM sites use conventional TIP3P charges: O -0.834 e, H +0.417 e.
+# This is electrostatic embedding, not a full TIP3P force-field calculation:
+# no QM-MM Lennard-Jones or MM bonded/self-energy terms are supplied.
+
+[task]
+type = "scf"
+
+[structure]
+name = "PBE QM water with TIP3P point-charge water"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = '''
+O 6.000 6.000 6.000
+H 6.757 6.586 6.000
+H 5.243 6.586 6.000
+'''
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+# Assumed starting cutoff; cutoff and box convergence are not established.
+cutoff = "80 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+extra_bands = 4
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[symmetry]
+mode = "off"
+
+[embedding]
+# Fractional positions = supplied Cartesian Angstrom positions / 12 Angstrom.
+# Periodic QM-MM Ewald electrostatics; default Ewald parameters retained.
+mm_charges = [
+  { charge_e = -0.834, fractional = [0.5, 0.25833333333333336, 0.5], sigma_bohr = 0.0 }, # O
+  { charge_e =  0.417, fractional = [0.5, 0.33808333333333335, 0.5], sigma_bohr = 0.0 }, # H
+  { charge_e =  0.417, fractional = [0.57725, 0.23833333333333334, 0.5], sigma_bohr = 0.0 }, # H
+]
+
+[output]
+directory = "results"
+forces = false
+stress = false

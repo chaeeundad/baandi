@@ -1,0 +1,29 @@
+I wrote `input.toml` in the working directory. I haven't run it or validated it.
+
+**What it sets up**
+- GaAs in the fcc primitive cell with a = 5.65 Å. Ga is at (0,0,0) and As at (¼,¼,¼).
+- PBE, using the PseudoDojo `Ga.upf` and `As.upf`.
+- The band structure uses the `fcc` preset path (Γ–X–W–K–Γ–L–U–W–L–K), with 20 intervals per segment.
+- The DOS uses a 12×12×12 k-grid, 0.1 eV Gaussian broadening and 0.01 eV spacing.
+
+**One input, two runs.** BAANDI picks one job per `[task]`, so the band structure and the DOS are separate runs of the same file:
+- `baandi bands input.toml`, which is also what a bare `baandi` does because `[task]` is set to bands.
+- `baandi dos input.toml`
+
+Each run does its own SCF first.
+
+**Assumptions** (the request didn't specify these)
+1. **Cutoff:** 80 Ry. The Ga PseudoDojo file includes 3d semicore states, so it needs a high cutoff. I did not check the file's hint, and the value is not converged.
+2. **SCF k-mesh:** 6×6×6, shifted by half a step. I did not test convergence.
+3. **Symmetry:** `symmetry.mode = "auto"`, to reduce the k-points.
+4. **Occupations:** fixed. PBE GaAs has a small gap (about 0.5 eV, if I recall correctly). The sampled gap must be positive for a fixed-occupation run, and I expect it to be.
+5. **Bands:** 16 per k-point (9 occupied plus 7 empty), for both bands and DOS.
+6. **Output:** `results/gaas`, a threads setting of 1, and no spin-orbit coupling (the code doesn't support it). Without spin-orbit, the Γ-point valence-band splitting will be missing.
+7. **Lattice orientation:** I used the same fcc lattice-vector convention as the Si examples, since the `fcc` path preset requires it. I could not check it against the documented convention, so `baandi validate` will tell you if it is rejected.
+8. **Pseudopotential paths:** I wrote the `/absolute/path/to/pseudo/` placeholder as instructed. Replace it with the real directory.
+
+**What I would ask you**
+- What cutoff and k-mesh do you want, or should I run a convergence scan first? PBE at 5.65 Å also underestimates the GaAs gap, so is that acceptable?
+- Do you need the DOS projected onto Ga and As? BAANDI can't produce that from `[dos]`. It would need the `subspace` workflow.
+- Do you want the energy zero at the valence-band maximum? That is the BAANDI default, and the output has no Fermi energy.
+- How many bands above the gap do you want?

@@ -1,0 +1,33 @@
+# Electrostatic QM/MM: one PBE water in the field of a TIP3P water (point charges).
+[structure]
+name = "QM water + TIP3P MM water"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+O 6.000 6.000 6.000
+H 6.757 6.586 6.000
+H 5.243 6.586 6.000
+"""
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"       # max(O 42, H 36)
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+# TIP3P charges: O -0.834, H +0.417. Positions converted from Angstrom to Bohr (x 1.8897259886).
+[embedding]
+mm_charges = [
+  { charge_e = -0.834, cartesian_bohr = [11.33836, 5.85815, 11.33836], sigma_bohr = 0.5 },
+  { charge_e = 0.417, cartesian_bohr = [11.33836, 7.66662, 11.33836], sigma_bohr = 0.0 },
+  { charge_e = 0.417, cartesian_bohr = [13.09013, 5.40462, 11.33836], sigma_bohr = 0.0 },
+]
+
+[output]
+forces = true

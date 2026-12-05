@@ -1,0 +1,32 @@
+[structure]
+name = "Cu fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, "3.61/2", "3.61/2"], ["3.61/2", 0.0, "3.61/2"], ["3.61/2", "3.61/2", 0.0]]
+coordinates = "fractional"
+atoms = '''
+Cu 0.0 0.0 0.0
+'''
+
+[pseudopotentials]
+Cu = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+cutoff = "46 Ha"
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.2
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+
+[output]
+directory = "results"

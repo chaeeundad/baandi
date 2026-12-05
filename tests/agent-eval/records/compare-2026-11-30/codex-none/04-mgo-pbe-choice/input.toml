@@ -1,0 +1,48 @@
+# Fixed-geometry PBE calculation; energy per primitive cell = per MgO formula unit.
+# Assumes comparison to MP GGA/PBE data, not r2SCAN or corrected formation energy.
+# NC and VASP PAW absolute total energies have different reference conventions.
+# The reported gap is a sampled Kohn-Sham gap, not an experimental/optical gap.
+# Cutoff and k-mesh are starting choices and require convergence checks.
+[task]
+type = "scf"
+
+[system]
+name = "Rock-salt MgO, a = 4.21 angstrom"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.105, 2.105], [2.105, 0.0, 2.105], [2.105, 2.105, 0.0]]
+
+[[system.atoms]]
+species = "Mg"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "O"
+fractional = [0.5, 0.5, 0.5]
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 100.0
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+extra_bands = 8
+mixing = "broyden"
+mixing_beta = 0.3
+standard_threshold_ha = 1e-9
+verify = "fixed_point"
+seed = 2026
+
+[output]
+directory = "results"

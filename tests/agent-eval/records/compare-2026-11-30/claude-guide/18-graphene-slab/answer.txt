@@ -1,0 +1,24 @@
+I wrote `input.toml` for a single graphene sheet with PBE. I did not run anything, and I did not run `baandi validate` either, so the input is unchecked.
+
+**Setup**
+- **Cell:** the 2-atom hexagonal primitive cell with a = 2.46 Å, γ = 120°. Fractional C positions are (1/3, 2/3, 0.5) and (2/3, 1/3, 0.5).
+- **Vacuum:** c = 20 Å. This is a single flat layer, so about 20 Å of vacuum separates the periodic images. A `[preflight]` check (`slab_axis = 2`, minimum vacuum 18.9 Bohr) will flag it if that is ever too thin.
+- **Pseudopotential:** `/absolute/path/to/pseudo/C.upf`, PseudoDojo NC-SR PBE standard.
+- **Cutoff:** 41 Ha, which is my recollection of the PseudoDojo "normal" hint for C. I did not check it against the hints file.
+- **Occupations:** Fermi-Dirac with kT = 0.1 eV. Graphene is a zero-gap semimetal, so fixed occupations could stall.
+- **k mesh:** 18×18×1 Gamma-centred, with a spacing of about 0.087 Bohr⁻¹. I chose a multiple of 3 so the mesh contains the Dirac point K. The vacuum axis has one k point.
+- **Symmetry:** `mode = "auto"`.
+
+**Reading the result:** divide the energy by 2. Because this is a Fermi-Dirac run, use `thermodynamics.free_energy_ha` (F = E − TS), not the plain total energy. Check that `verified` is true and the exit code is 0. Energy differences are only meaningful between runs with the same cutoff, k mesh, smearing, functional and pseudopotential.
+
+**Assumptions**
+1. The lattice constant is 2.46 Å, the experimental value. The PBE-relaxed value is about 2.467 Å. BAANDI's `cell-relax` can't be used here, because the guide says metals (Fermi-Dirac systems) can't be relaxed.
+2. "Standard" accuracy, with a 20 Å vacuum.
+3. A 0.1 eV smearing, which sets a small entropy term. For a smearing-free energy you would need a lower smearing and a denser mesh.
+4. I did not set the `[output]` keys for forces or stress.
+
+**What I would ask you**
+- Should the lattice constant be the experimental one, or do you want it relaxed? A relaxed value would need an external fit, such as a scan of lattice constants.
+- Is the energy per atom for a comparison, such as a cohesive energy or an energy relative to graphite? If so, I need the matching reference calculations, run with identical settings.
+- What accuracy level do you want (fast, standard or precise)?
+- Where are the pseudopotentials installed? I used the placeholder path you gave.

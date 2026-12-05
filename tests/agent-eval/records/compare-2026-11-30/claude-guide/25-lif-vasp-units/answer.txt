@@ -1,0 +1,27 @@
+`input.toml` is written. I did not run `baandi validate` or the calculation. Two of your VASP settings changed on the way into BAANDI, and the cutoff needs your decision.
+
+**What the input contains**
+- **Structure:** the rock-salt primitive fcc cell with a = 4.03 Å. The lattice vectors are (0, 2.015, 2.015) and its cyclic permutations. Li is at (0, 0, 0) and F is at (½, ½, ½).
+- **Functional and pseudopotentials:** PBE, with the PseudoDojo `Li.upf` and `F.upf`.
+- **Occupations and spin:** the electron count is 10 (even), so it runs unpolarized with fixed occupations and no `[spin]` table. LiF is a wide-gap insulator.
+- **Symmetry:** `[symmetry] mode = "auto"`.
+
+**Differences from your VASP settings**
+- **ENCUT = 500 eV is not carried over.** 500 eV is 18.4 Ha, and the VASP value assumes PAW potentials. The PseudoDojo norm-conserving "normal" hints are about 37 Ha for Li and 42 Ha for F, so I used the larger, `cutoff = "42 Ha"` (about 1143 eV). At 18.4 Ha the total energy would be badly unconverged. If you really want 500 eV, set `cutoff = "500 eV"`, and expect a validate warning (`PF_CUTOFF_BELOW_SUGGESTED`) that I would not suppress.
+- **KSPACING = 0.2 Å⁻¹ is carried over as a 14×14×14 Gamma-centred mesh.**
+  - VASP's KSPACING includes the 2π factor, as BAANDI's spacing does.
+  - For the fcc primitive cell, |b| = 2π√3/a = 2.700 Å⁻¹, so n = ceil(2.700/0.2) = ceil(13.5) = 14.
+  - The resulting spacing is about 0.102 Bohr⁻¹. `[preflight] maximum_k_spacing_inverse_bohr = 0.1058` (0.2 Å⁻¹) makes validate check this.
+  - That is as dense as BAANDI's metal setting and denser than the usual insulator setting (0.20 Bohr⁻¹), so the mesh is more than enough for LiF.
+
+**Assumptions**
+- The Li and F UPF files are in `/absolute/path/to/pseudo/`.
+- The PBE total energy at the experimental lattice constant is wanted, with no relaxation.
+- The cell is neutral, and the primitive cell is acceptable.
+
+**What I would ask you**
+- Do you want a converged result, which needs the 42 Ha cutoff, or a literal 500 eV to reproduce VASP's setup?
+- Do you want a cell relaxation to find the PBE lattice constant? PBE usually gives a slightly larger one than 4.03 Å.
+- Do you want forces and stress? Stress would need a higher cutoff.
+
+Total energies from BAANDI and VASP cannot be compared directly, because the pseudopotentials differ. Only energy differences between runs with identical settings are meaningful.

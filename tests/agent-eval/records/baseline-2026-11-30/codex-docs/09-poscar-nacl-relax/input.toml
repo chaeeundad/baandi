@@ -1,0 +1,55 @@
+# Fixed-cell ionic relaxation; read the supplied POSCAR unchanged.
+[task]
+type = "relax"
+
+[structure]
+file = "POSCAR"
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+# Provisional settings: establish cutoff and k-mesh convergence separately.
+cutoff = "80 Ry"
+kgrid = [4, 4, 4]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+# Preserve the supplied displacement without symmetry projection.
+mode = "off"
+
+[scf]
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+extra_bands = 4
+threads = 1
+verify = "fixed_point"
+# Omit standard_threshold_ha to use the force-tied relaxation default.
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 200
+force_criterion = "norm"
+force_tol_ha_bohr = 0.00038893807622977696 # 0.02 eV/Angstrom
+max_displacement_bohr = 0.2
+trust_radius_bohr = 0.2
+warm_start = true
+start_extrapolation = "none"
+# All atoms are free; no additional energy-change stopping test.
+
+[output]
+directory = "results"

@@ -1,0 +1,34 @@
+# Run 1/3: SCF ground state, zinc-blende GaAs, PBE
+[calculation]
+type = "scf"
+prefix = "gaas"
+
+[system]
+functional = "PBE"
+
+[cell]
+units = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]  # fcc primitive, a = 5.65
+
+[[atoms]]
+element = "Ga"
+pseudo = "/absolute/path/to/pseudo/Ga.upf"
+position = [0.0, 0.0, 0.0]
+coords = "crystal"
+
+[[atoms]]
+element = "As"
+pseudo = "/absolute/path/to/pseudo/As.upf"
+position = [0.25, 0.25, 0.25]
+coords = "crystal"
+
+[basis]
+ecut = 90.0   # Ry
+
+[kpoints]
+mesh = [8, 8, 8]
+shift = [0, 0, 0]
+
+[scf]
+conv_thr = 1e-9
+max_iter = 100

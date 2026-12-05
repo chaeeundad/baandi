@@ -1,0 +1,49 @@
+# NaCl rock-salt, variable-cell relaxation at 5 GPa, PBE
+# NOTE: key names are guessed (BAANDI schema not available when written) - verify.
+
+[calculation]
+type = "vc-relax"            # relax ions + cell
+xc = "PBE"
+pressure = 5.0
+pressure_unit = "GPa"        # explicit: 5 GPa hydrostatic
+force_tolerance = 0.01
+force_tolerance_unit = "eV/Angstrom"
+# stress/pressure convergence: keep it tight so the cell is converged too
+pressure_tolerance = 0.05
+pressure_tolerance_unit = "GPa"
+max_steps = 100
+
+[system]
+lattice_unit = "Angstrom"
+# primitive fcc cell, a = 5.64 Angstrom (a/2 * fcc vectors)
+lattice = [
+  [0.0,  2.82, 2.82],
+  [2.82, 0.0,  2.82],
+  [2.82, 2.82, 0.0 ],
+]
+coordinate_type = "fractional"
+
+[[system.atoms]]
+element = "Na"
+position = [0.0, 0.0, 0.0]
+pseudo = "/absolute/path/to/pseudo/Na.upf"
+
+[[system.atoms]]
+element = "Cl"
+position = [0.5, 0.5, 0.5]
+pseudo = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+ecut = 90.0                  # Ry (~45 Ha); Na semicore needs a high cutoff
+ecut_unit = "Ry"
+
+[kpoints]
+mesh = [8, 8, 8]
+shift = [0, 0, 0]            # Gamma-centred
+
+[scf]
+convergence = 1.0e-10        # Ha total-energy, tight for reliable stress
+max_iterations = 100
+
+[occupations]
+type = "fixed"               # wide-gap insulator

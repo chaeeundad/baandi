@@ -1,0 +1,33 @@
+# Methanol in implicit water (VASPsol-type continuum), PBE, single-point energy.
+[structure]
+name = "CH3OH in a 14 A box"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = """
+C 7.000 7.000 7.000
+O 8.430 7.000 7.000
+H 8.734 7.910 7.000
+H 6.636 5.972 7.000
+H 6.636 7.514 7.890
+H 6.636 7.514 6.110
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"       # max(C 41, O 42, H 36) PseudoDojo 'normal' hints
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4    # water, room temperature
+
+[output]
+forces = true

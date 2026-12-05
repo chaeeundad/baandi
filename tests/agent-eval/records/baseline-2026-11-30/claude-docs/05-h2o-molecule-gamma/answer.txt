@@ -1,0 +1,24 @@
+`input.toml` is written. I did not run anything.
+
+**Setup**
+- **Task:** a single SCF total energy (`[task] type = "scf"`) with `xc.functional = "pbe"`.
+- **Pseudopotentials:** PseudoDojo `O.upf` and `H.upf` at `/absolute/path/to/pseudo/`.
+- **Box:** 12 Å cubic. The molecule sits at the centre, so there is about 6 Å of vacuum on each side, plus a molecule of roughly 1.5 Å.
+- **k points:** Gamma only (`kgrid = [1,1,1]`), because a molecule in a large box has no dispersion.
+- **Occupations:** fixed. H2O has 8 valence electrons, which is even, and a large HOMO–LUMO gap.
+- **Cutoff:** 90 Ry (45 Ha).
+- **Bands:** 4 empty bands (`extra_bands = 4`).
+
+**Assumptions**
+1. **Geometry.** I used the experimental gas-phase geometry: O–H = 0.9572 Å and H–O–H = 104.52°. The molecule lies in the xy-plane. You gave no structure, so this is my choice. The result is a single-point energy at that geometry, not a relaxed one.
+2. **Cutoff.** PseudoDojo standard O needs about 42–45 Ha, so 90 Ry is my own choice. I did not run a convergence test.
+3. **Vacuum.** 12 Å is my guess at "enough". Total energy converges quickly with box size for a neutral molecule. The dipole interaction between periodic images is small but not zero.
+4. **Charge and spin.** The molecule is neutral and closed-shell, so no `[spin]` table is needed.
+5. **Symmetry and output.** I left symmetry off, which is the default. I did not request forces, stress or volumetric files. The output goes to `results/`.
+6. **Pseudopotential path.** I used the placeholder path exactly as you specified.
+
+**What I would ask you**
+- Do you want the experimental geometry, or a PBE-relaxed one? A `relax` task would give the relaxed structure.
+- What accuracy do you need, and should I scan the cutoff and box size?
+- Do you want forces or density files (cube) as output?
+- If you compare against another code, which pseudopotentials and cutoff does it use?

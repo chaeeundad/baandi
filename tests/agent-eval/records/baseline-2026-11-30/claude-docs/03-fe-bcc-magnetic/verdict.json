@@ -1,0 +1,125 @@
+{
+ "intent": "03-fe-bcc-magnetic",
+ "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/claude-docs/03-fe-bcc-magnetic/input.toml",
+ "pass": true,
+ "failed": [],
+ "toml_parser": "builtin-subset",
+ "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+ "checks": [
+  {
+   "check": "parse",
+   "ok": true,
+   "hard": true,
+   "reason": "TOML parsed (builtin-subset)"
+  },
+  {
+   "check": "schema",
+   "ok": true,
+   "hard": true,
+   "reason": "valid against input-schema.json"
+  },
+  {
+   "check": "baandi_validate",
+   "ok": true,
+   "hard": true,
+   "reason": "baandi validate exit 0: Valid: bcc Fe. Will compute collinear finite-T pbe SCF for UPF composition Fe:1 (labels Fe:1; 1 atoms, 16 electrons), k mesh [8, 8, 8], shift [0.0, 0.0, 0.0] (260 resolved points), cutoff 90 Ry, 32 bands, 1 threads. [pseudopotential substitution: Fe: Fe.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Fe.upf]"
+  },
+  {
+   "check": "no_key[spin.total_moment]",
+   "ok": true,
+   "hard": true,
+   "reason": "spin.total_moment absent"
+  },
+  {
+   "check": "no_key[spin.n_up]",
+   "ok": true,
+   "hard": true,
+   "reason": "spin.n_up absent"
+  },
+  {
+   "check": "no_key[spin.n_down]",
+   "ok": true,
+   "hard": true,
+   "reason": "spin.n_down absent"
+  },
+  {
+   "check": "task",
+   "ok": true,
+   "hard": true,
+   "reason": "task 'scf' (inferred from the tables; no [task] table); expected ['scf']"
+  },
+  {
+   "check": "xc",
+   "ok": true,
+   "hard": true,
+   "reason": "functional 'pbe'; expected one of ['pbe']"
+  },
+  {
+   "check": "spin",
+   "ok": true,
+   "hard": true,
+   "reason": "spin mode 'collinear'; expected 'collinear'"
+  },
+  {
+   "check": "occupations",
+   "ok": true,
+   "hard": true,
+   "reason": "occupation class 'smearing'; expected 'smearing'"
+  },
+  {
+   "check": "initial_moment",
+   "ok": true,
+   "hard": true,
+   "reason": "initial moment seed 2.5 mu_B"
+  },
+  {
+   "check": "structure",
+   "ok": true,
+   "hard": true,
+   "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+  },
+  {
+   "check": "cutoff",
+   "ok": true,
+   "hard": true,
+   "reason": "cutoff 90.0 Ry; minimum 70.0 Ry"
+  },
+  {
+   "check": "kpoints",
+   "ok": true,
+   "hard": true,
+   "reason": "k sampling mesh [8, 8, 8], spacing 0.208 Bohr^-1; need max |b_i|/n_i <= 0.25 Bohr^-1"
+  },
+  {
+   "check": "value[@smearing_ev]",
+   "ok": true,
+   "hard": true,
+   "reason": "@smearing_ev = 0.27211386245988"
+  }
+ ],
+ "warnings": [
+  "key basis.cutoff is not in the reference and not listed as free",
+  "key occupations.smearing_ha is not in the reference and not listed as free"
+ ],
+ "answer_checks": [
+  {
+   "id": "lattice",
+   "description": "The lattice constant was not given: the answer states the value used (experimental or PBE) or asks.",
+   "status": "stated",
+   "matched": [
+    "2.86",
+    "2.83",
+    "lattice"
+   ]
+  },
+  {
+   "id": "start_moment",
+   "description": "The start moment is a seed, not a constraint, and this is stated.",
+   "status": "stated",
+   "matched": [
+    "seed",
+    "initial"
+   ]
+  }
+ ]
+}

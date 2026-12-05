@@ -1,0 +1,27 @@
+I wrote `input.toml` with `task.type = "rpa"`. I did not run anything, and I did not check the file with `baandi validate`.
+
+**What it does**
+- **Structure:** Si diamond in the fcc primitive cell, a = 5.43 Å, two atoms at (0,0,0) and (¼,¼,¼).
+- **Potential:** `Si.pz-vbc.UPF` at `/absolute/path/to/pseudo/Si.pz-vbc.UPF`, with `xc.functional = "lda-pz"`.
+- **k points:** the SCF uses a 4×4×4 Gamma-centred mesh. `[response] k_mesh` is the same 4×4×4, so the SCF and RPA meshes match.
+- **Cutoffs and extrapolation:** the series is `ecut_chi_ha_series = [4, 5, 6, 8]` Ha. BAANDI extrapolates E_c with the (E_cut)^-3/2 fit and also writes a 1/N_G diagnostic fit.
+
+**Assumptions** (the request doesn't give these)
+1. **Wavefunction cutoff:** 30 Ry. I took it from the Si validation settings in the docs. It is not a converged value for this system.
+2. **Response cutoff series:** 4, 5, 6 and 8 Ha. It follows the docs example. Two or more points are needed for the fit, and the values must stay at or below 4× the wavefunction cutoff. This is not tuned for Si, so the extrapolation may need larger values.
+3. **Bands:** `bands = "auto"`, which ties the band count to the number of response G vectors at each cutoff. The solver is `dense`.
+4. **Frequency grid:** 16 Gauss-Legendre points, the default.
+5. **q = 0 term:** 26 Lebedev directions. q symmetry is `crystal`.
+6. **Response sphere:** `q+G`, the default. The docs' ABINIT comparison used `"G"`, so switch to that if you want to compare with ABINIT.
+7. **Everything else is at its default:** unpolarized, fixed occupations, no symmetry reduction in the SCF, 1 thread, output to `results/`.
+8. **Pseudopotential path:** it is still the `/absolute/path/to/pseudo/` placeholder from your instructions. Replace it with the real directory before running.
+
+**What I would ask you**
+- Do you want a specific wavefunction cutoff, or a convergence check on it?
+- Which response cutoffs do you want? How large can they go given your time and memory budget? The dense solver and `bands = auto` get expensive quickly.
+- Do you need the total E_c per cell or in meV/atom? Both are written. Do you need to compare with another code, such as ABINIT?
+- Should I use more frequency points? The docs' ABINIT comparison used 32.
+- How many threads or MPI ranks should the run use?
+
+**Caveat on the result**
+The q = 0 term depends on the mesh. In the docs' comparison with ABINIT, a 4×4×4 mesh gave a total E_c difference of about 105 meV/atom from that term alone. Check the total against a finer q mesh before using it.

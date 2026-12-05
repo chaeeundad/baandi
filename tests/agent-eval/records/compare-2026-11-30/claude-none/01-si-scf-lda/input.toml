@@ -1,0 +1,41 @@
+# Si diamond, LDA (Perdew-Zunger), SCF total energy
+# NOTE: key names are a best guess; BAANDI schema was not available to check.
+
+[calculation]
+type = "scf"
+
+[system]
+lattice_constant = 5.43        # Angstrom
+units = "angstrom"
+
+[system.lattice]               # fcc primitive vectors, in units of the lattice constant
+vectors = [
+  [0.0, 0.5, 0.5],
+  [0.5, 0.0, 0.5],
+  [0.5, 0.5, 0.0],
+]
+
+[[system.atoms]]
+element = "Si"
+position = [0.00, 0.00, 0.00]  # fractional
+
+[[system.atoms]]
+element = "Si"
+position = [0.25, 0.25, 0.25]  # fractional
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+ecut = 30.0                    # Ry (assumed unit)
+
+[kpoints]
+grid = [4, 4, 4]
+shift = [0, 0, 0]              # Gamma-centered (assumed)
+
+[xc]
+functional = "lda"             # Perdew-Zunger, matches the pz-vbc pseudopotential
+
+[scf]
+max_iterations = 100
+convergence = 1.0e-8

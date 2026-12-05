@@ -1,0 +1,36 @@
+# I6 reference: diamond, PBE, variable-cell relaxation (isotropic), 8x8x8 mesh.
+[structure]
+name = "C diamond"
+lattice_unit = "angstrom"
+lattice = [[0.0, 1.785, 1.785], [1.785, 0.0, 1.785], [1.785, 1.785, 0.0]]
+coordinates = "fractional"
+atoms = """
+C  0.00  0.00  0.00
+C  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+ecutwfc_ry = 90.0
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+[output]
+forces = true
+stress = true
+
+[relax]
+mode = "cell"
+method = "bfgs"
+cell_dofs = "isotropic"
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-6
+max_steps = 60
+rebuild_every = 5
+
+[task]
+type = "cell-relax"

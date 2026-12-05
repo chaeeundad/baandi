@@ -1,0 +1,13 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+- Neutral, nonmagnetic, zero-temperature NaCl with fixed occupations.
+- Two-atom primitive cell; isotropic relaxation preserves cubic rock-salt symmetry.
+- Numerical choices: 160 Ry cutoff, Γ-centered 12³ k-mesh, automatic FFT grid, verified SCF threshold of 10⁻¹² Ha, pressure tolerance ≈0.00294 GPa, and enthalpy tolerance 10⁻⁹ Ha.
+- BFGS optimization with periodic basis rebuilds and a 300-step limit.
+
+The input converts **5 GPa to 1.69946546×10⁻⁴ Ha/Bohr³** and enforces maximum atomic force below **0.01 eV/Å**.
+
+These are conservative starting settings, not proven publication-quality convergence. Cutoff/grid convergence, final rebuilt-pressure checks, and independent validation remain necessary.
+
+I would ask: Must cubic symmetry be retained, what accuracy is required for the reported lattice constant and pressure, and are convergence benchmarks already available?

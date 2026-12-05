@@ -1,0 +1,38 @@
+# fcc Cu, PBE total energy (single point SCF)
+# NOTE: key names/units are NOT verified against the BAANDI schema.
+
+[system]
+calculation = "scf"
+xc = "PBE"
+
+[cell]
+# fcc primitive cell, lattice constant 3.61 Angstrom (experimental)
+units = "angstrom"
+lattice_constant = 3.61
+vectors = [
+  [-0.5, 0.0, 0.5],
+  [ 0.0, 0.5, 0.5],
+  [-0.5, 0.5, 0.0],
+]
+
+[[atoms]]
+element = "Cu"
+position = [0.0, 0.0, 0.0]
+coordinates = "crystal"
+pseudo = "/absolute/path/to/pseudo/Cu.upf"
+
+[basis]
+ecut = 90.0          # Ry (PseudoDojo Cu is hard; ~45 Ha)
+
+[kpoints]
+mesh = [12, 12, 12]
+shift = [0, 0, 0]
+
+[occupations]
+smearing = "marzari-vanderbilt"   # metal: smearing required
+width = 0.02         # Ry
+
+[scf]
+conv_thr = 1.0e-8
+max_iter = 100
+mixing_beta = 0.5

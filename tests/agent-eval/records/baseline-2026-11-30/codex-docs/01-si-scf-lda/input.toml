@@ -1,0 +1,47 @@
+[task]
+type = "scf"
+
+[structure]
+name = "Diamond Si, a = 5.43 Angstrom"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+# Initial cutoff; convergence with respect to cutoff must be checked separately.
+cutoff = "30 Ry"
+kgrid = [4, 4, 4]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "lda-pz"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 200
+extra_bands = 4
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[output]
+directory = "results"

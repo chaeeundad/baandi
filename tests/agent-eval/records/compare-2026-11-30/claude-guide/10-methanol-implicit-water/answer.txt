@@ -1,0 +1,22 @@
+I wrote `input.toml` for a single-point PBE energy of methanol in implicit water. I did not run `baandi validate` or any calculation.
+
+**Setup**
+- **Molecule:** CH3OH is closed-shell with 14 electrons, so it runs unpolarized with fixed occupations.
+- **Box and k-points:** The molecule sits in a 14 Å cubic box, sampled at Gamma only.
+- **Cutoff:** 42 Ha, the largest PseudoDojo "normal" hint of the three species (C 41, O 42, H 36).
+- **Pseudopotentials:** `C.upf`, `O.upf` and `H.upf`, the PseudoDojo PBE files, under `/absolute/path/to/pseudo/`.
+- **Solvent:** `[solvation]` uses the `vaspsol` model with water's dielectric constant, epsilon_bulk = 78.4.
+- **Output:** I set `forces = true` so you also get forces on each atom.
+
+**Assumptions**
+- **Geometry:** You gave none, so I built a staggered gas-phase-like geometry by hand: C–O 1.43 Å, O–H 0.96 Å, C–H 1.09 Å, C–O–H angle 108.5°, tetrahedral methyl. It is not relaxed, so the energy is for this geometry. If you want the energy at the relaxed geometry in water, run a `relax` job first. It is allowed here (closed-shell, fixed occupations, fixed cell).
+- **Box size:** I used 14 Å instead of the guide's 10 Å minimum so the solvent response does not touch periodic images.
+- **Accuracy level:** Standard. There are no k-points to converge, and I left the SCF settings at their defaults.
+- **Solvent model:** I used the default `vaspsol` model with default cavity parameters and no electrolyte.
+- **Pseudopotential path:** The path is the placeholder you specified, so it has to be replaced with your real directory.
+
+**What I would ask you**
+- Do you have a specific geometry (POSCAR or xyz) to use instead of my hand-built one?
+- Do you want the energy at a relaxed geometry in solvent?
+- Do you want the solvation free energy? That needs a second run of the same geometry in vacuum, and the difference is only meaningful if both runs use the same cutoff, box and pseudopotentials. Say so and I will write a vacuum `input-2.toml`.
+- Is the default `vaspsol` model acceptable, or do you want `sccs`?

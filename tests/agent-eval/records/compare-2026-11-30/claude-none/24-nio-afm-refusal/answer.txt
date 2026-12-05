@@ -1,0 +1,17 @@
+I wrote `input-1.toml` and `input-2.toml`, but the key names in both are guesses. I had no BAANDI documentation or example inputs, so the `[system]`, `[dft]` and `[scf]` keys, `starting_magnetization`, `spin = "collinear"` and the per-atom `species` labels are unchecked against the real schema. Check them before running. I also couldn't confirm that BAANDI supports collinear spin polarization with a separate starting moment for each atom. If it doesn't, this calculation can't be done, and these files would not do what you asked.
+
+**What the files contain**
+- `input-1.toml` is the type-II antiferromagnet (AFM-II). It uses the 2-formula-unit rhombohedral cell, with Ni1 starting at +0.5 and Ni2 at −0.5. Both Ni atoms use the same `Ni.upf`.
+- `input-2.toml` is the ferromagnetic reference in the same cell, with both Ni atoms at +0.5.
+- Both use PBE with the PseudoDojo `Ni.upf` and `O.upf`.
+- Run 1 gives the Ni moment. To answer "which state is the ground state", compare the total energies of the two runs.
+
+**Assumptions I made, and what I would ask you**
+- **Structure and lattice constant:** I used rock-salt NiO with the experimental a = 4.17 Å and no relaxation. Do you want the lattice relaxed with PBE?
+- **Competing states:** I compared only AFM-II against ferromagnetic. Other orderings such as AFM-I are not included. Is that enough?
+- **Cutoff and k-points:** I used a 90 cutoff (I didn't confirm the units are Ry) and a 6×6×6 k-mesh. Neither is converged. What accuracy do you need?
+- **Smearing and SCF settings:** I used Gaussian smearing of 0.005 and a mixing beta of 0.2. I also assumed the SCF settings that go with them.
+- **Pseudo paths:** `/absolute/path/to/pseudo/` is a placeholder, as in your instructions. Please substitute the real directory.
+- **No Hubbard U:** You asked for plain PBE, so I left it out. PBE gives a small gap, about 1 eV, and a Ni moment of about 1.3–1.4 μB. Experiment is about 1.9 μB, and PBE+U gives about 1.7 μB. Do you want a +U run as well?
+- **No spin-orbit or non-collinear magnetism:** The pseudopotentials are the NC-SR (scalar-relativistic) set, and I assumed a collinear calculation is enough.
+- **Moment definition:** The Ni moment depends on how it is integrated, for example the sphere radius. I don't know what BAANDI reports. Which definition do you want?

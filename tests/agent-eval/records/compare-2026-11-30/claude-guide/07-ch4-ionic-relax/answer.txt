@@ -1,0 +1,27 @@
+`input.toml` is written. I did not run `baandi validate` or the calculation, as instructed.
+
+**What the input does**
+- It relaxes CH4 with `[task] type = "relax"` and `[relax] mode = "ions"` (BFGS). The cell stays fixed and only the atoms move.
+- It uses PBE with the PseudoDojo `C.upf` and `H.upf`.
+- The molecule sits in a 12 Å cubic box, so periodic images are about 10 Å apart. It uses Gamma only.
+- The system is closed-shell with 8 electrons, so I used fixed occupations and no spin. Relaxation does not work with spin or Fermi-Dirac.
+- The force tolerance is the default, 3.889e-4 Ha/Bohr (0.02 eV/Å). The step limit is 100.
+- Output goes to the new directory `results-ch4-relax`, because relaxation fails if the output directory already has relaxation files.
+
+**Assumptions**
+- **Starting geometry:** a tetrahedral molecule with C–H = 1.12 Å. I stretched it slightly from the usual ~1.09 Å so the relaxation has forces to work on. A perfect tetrahedron would have zero forces and stop immediately. The relaxed PBE bond length should come out near 1.09–1.10 Å.
+- **Cutoff:** 42 Ha, which is the larger of the PseudoDojo "normal" hints. I recalled C as ~41 Ha and H as 36 Ha rather than looking them up in the hints file. Check them against that file; `baandi validate` will warn if a UPF asks for more.
+- **Accuracy:** standard level. I left the SCF settings at their defaults.
+- **Box size:** 12 Å, which satisfies the ≥10 Å vacuum rule.
+- **Symmetry:** I left `[symmetry]` unset. The molecule is Gamma-only, so there is nothing to reduce.
+
+**What I would ask you**
+- Do you have a starting geometry you want to use instead of my 1.12 Å tetrahedron?
+- Do you want a tighter force tolerance or a higher accuracy level?
+
+**Before running:**
+1. Run `baandi validate input.toml --json` and fix any errors it reports.
+2. Run `baandi explain input.toml` to check the cutoff and electron count.
+3. Run `baandi -i input.toml`.
+
+Afterwards, check that the exit code is 0 and that `results.json` has `relaxation.status = "converged"`. `final.toml` and `POSCAR` hold the relaxed geometry.

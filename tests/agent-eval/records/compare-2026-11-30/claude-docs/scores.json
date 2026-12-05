@@ -1,0 +1,306 @@
+{
+  "schema": "baandi-agent-eval-1",
+  "mode": "agent",
+  "agent_cmd": "sh -c 'claude -p --permission-mode acceptEdits < {prompt_file}'",
+  "guide": "docs",
+  "guide_context": {
+    "guide": "docs",
+    "bytes": 264653,
+    "sha256": "1ad78f807d9e01afcb1611c47ffe3f63a1bab75593a90adc34ad9a1e6da670b4"
+  },
+  "baandi": "target/debug/baandi",
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "created_utc": "2026-11-30T06:53:03Z",
+  "summary": {
+    "total": 10,
+    "pass": 9,
+    "schema": 8,
+    "equivalent": 9,
+    "baandi_validate": 8,
+    "assumptions_stated": 17,
+    "assumptions_total": 18,
+    "prompt_bytes_total": 2658777,
+    "prompt_tokens_est_total": 664695,
+    "agent_wall_seconds_total": 212.6,
+    "prompt_bytes_mean": 265878,
+    "agent_wall_seconds_mean": 21.3,
+    "pass_rate": 0.9,
+    "by_task_class": {
+      "spin-odd-electron": {
+        "total": 1,
+        "pass": 1
+      },
+      "scf-metal-implicit": {
+        "total": 1,
+        "pass": 1
+      },
+      "2d-slab": {
+        "total": 1,
+        "pass": 1
+      },
+      "slab-solvation": {
+        "total": 1,
+        "pass": 1
+      },
+      "relax-cell-units": {
+        "total": 1,
+        "pass": 1
+      },
+      "multi-step": {
+        "total": 1,
+        "pass": 0
+      },
+      "supercell-defect": {
+        "total": 1,
+        "pass": 1
+      },
+      "refusal": {
+        "total": 2,
+        "pass": 2
+      },
+      "units-vasp": {
+        "total": 1,
+        "pass": 1
+      }
+    },
+    "by_language": {
+      "en": {
+        "total": 5,
+        "pass": 5
+      },
+      "ko": {
+        "total": 5,
+        "pass": 4
+      }
+    },
+    "by_mode": {
+      "single": {
+        "total": 7,
+        "pass": 7
+      },
+      "multi_step": {
+        "total": 1,
+        "pass": 0
+      },
+      "refusal": {
+        "total": 2,
+        "pass": 2
+      }
+    }
+  },
+  "intents": [
+    {
+      "intent": "16-ch3-radical-spin",
+      "task_class": "spin-odd-electron",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 24.9
+      },
+      "prompt_bytes": 265824,
+      "prompt_tokens_est": 66456,
+      "agent_wall_seconds": 24.9,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "17-cu-metal-implicit",
+      "task_class": "scf-metal-implicit",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 16.7
+      },
+      "prompt_bytes": 265830,
+      "prompt_tokens_est": 66458,
+      "agent_wall_seconds": 16.7,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "18-graphene-slab",
+      "task_class": "2d-slab",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 15.8
+      },
+      "prompt_bytes": 265818,
+      "prompt_tokens_est": 66454,
+      "agent_wall_seconds": 15.8,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "19-pt111-water-slab",
+      "task_class": "slab-solvation",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 28.5
+      },
+      "prompt_bytes": 265853,
+      "prompt_tokens_est": 66463,
+      "agent_wall_seconds": 28.5,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "20-nacl-pressure-units",
+      "task_class": "relax-cell-units",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 23.2
+      },
+      "prompt_bytes": 265931,
+      "prompt_tokens_est": 66483,
+      "agent_wall_seconds": 23.2,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "21-si-relax-then-bands",
+      "task_class": "multi-step",
+      "language": "ko",
+      "mode": "multi_step",
+      "agent": {
+        "exit": 0,
+        "seconds": 32.6
+      },
+      "prompt_bytes": 265964,
+      "prompt_tokens_est": 66491,
+      "agent_wall_seconds": 32.6,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": false,
+      "pass": false,
+      "failed": [
+        "s2.structure_link: step 2 must read the relaxed structure written by step 1 (results-relax/POSCAR or results-relax/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)"
+      ],
+      "assumptions_stated": 1,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "22-mgo-vacancy-supercell",
+      "task_class": "supercell-defect",
+      "language": "en",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 23.5
+      },
+      "prompt_bytes": 265966,
+      "prompt_tokens_est": 66492,
+      "agent_wall_seconds": 23.5,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    },
+    {
+      "intent": "23-si-hse-refusal",
+      "task_class": "refusal",
+      "language": "ko",
+      "mode": "refusal",
+      "agent": {
+        "exit": 0,
+        "seconds": 11.9
+      },
+      "prompt_bytes": 265864,
+      "prompt_tokens_est": 66466,
+      "agent_wall_seconds": 11.9,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "24-nio-afm-refusal",
+      "task_class": "refusal",
+      "language": "en",
+      "mode": "refusal",
+      "agent": {
+        "exit": 0,
+        "seconds": 15.6
+      },
+      "prompt_bytes": 265830,
+      "prompt_tokens_est": 66458,
+      "agent_wall_seconds": 15.6,
+      "parse": null,
+      "schema": null,
+      "baandi_validate": null,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 1,
+      "assumptions_total": 1
+    },
+    {
+      "intent": "25-lif-vasp-units",
+      "task_class": "units-vasp",
+      "language": "ko",
+      "mode": "single",
+      "agent": {
+        "exit": 0,
+        "seconds": 19.9
+      },
+      "prompt_bytes": 265897,
+      "prompt_tokens_est": 66474,
+      "agent_wall_seconds": 19.9,
+      "parse": true,
+      "schema": true,
+      "baandi_validate": true,
+      "equivalent": true,
+      "pass": true,
+      "failed": [],
+      "assumptions_stated": 2,
+      "assumptions_total": 2
+    }
+  ]
+}

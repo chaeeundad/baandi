@@ -1,0 +1,26 @@
+`input.toml`을 작성했습니다. 실행과 `baandi validate`는 하지 않았습니다.
+
+**입력 요약**
+- fcc Cu 원시 셀 1원자, a = 3.61 Å
+- PBE, `Cu.upf` (PseudoDojo NC-SR v0.4 PBE standard)
+- 금속이므로 `fermi_dirac` 점유, `smearing_ev = 0.1`
+- cutoff 46 Ha
+- k 격자 16×16×16, 대칭성 `auto`
+- k 간격 확인을 위해 `[preflight] maximum_k_spacing_inverse_bohr = 0.10` 설정
+
+**가정**
+1. **격자상수**: 요청에 없어서 실험값 3.61 Å를 썼습니다. 구조 최적화(cell-relax)는 하지 않았습니다. Cu는 점유 방식이 Fermi-Dirac이라 BAANDI에서 cell-relax가 불가능합니다. 이 때문에 PBE 평형 격자상수(약 3.63 Å)와는 약간 다릅니다.
+2. **cutoff**: PseudoDojo Cu의 `normal` hint를 46 Ha로 기억해서 썼습니다. hints JSON 파일은 열어 보지 않았으므로 확인이 필요합니다. 정밀 계산이나 응력 계산이면 `high` 값으로 올리세요.
+3. **정확도 수준**: 표준(standard)으로 잡았습니다. k 간격 0.10 Bohr⁻¹ 기준이며, |b| ≈ 1.595 Bohr⁻¹이므로 n = 16입니다.
+4. **스미어링**: Fermi-Dirac 0.1 eV로 했습니다. BAANDI의 유일한 스미어링 방식입니다.
+5. **스핀**: Cu는 비자성이라 `[spin]`을 넣지 않았습니다.
+6. **유사퍼텐셜 경로**: 실제 경로로 바꿔야 합니다. 지금은 안내된 `/absolute/path/to/pseudo/Cu.upf`로 적어 두었습니다.
+
+**결과 해석 시 주의**
+- 금속이므로 에너지는 `thermodynamics.free_energy_ha`(F = E − TS)를 기준으로 비교하세요. 같은 cutoff, k 간격, 스미어링일 때만 비교할 수 있습니다.
+- 실행 후 `verified`도 확인하세요.
+
+**사용자에게 물어볼 것**
+- 격자상수는 실험값 3.61 Å로 충분한가, 아니면 다른 값(예: PBE 평형값, 특정 구조 파일)을 쓸까요?
+- 정확도는 표준이면 되나요, 정밀(precise)이 필요한가요?
+- 에너지 차이(예: 상태방정식, 표면 에너지)를 계산할 계획이라면, 비교 대상 계산과 같은 설정을 써야 합니다.

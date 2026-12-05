@@ -1,0 +1,43 @@
+# Experimental RPA correlation-energy workflow; no calculation has been run.
+# Diamond Si primitive cell: conventional lattice constant a = 5.43 Angstrom.
+# Assumptions: neutral, unpolarized, fixed occupations; both meshes are 4x4x4.
+# Wavefunction cutoff 30 Ha is provisional: confirm the Si.pz-vbc provider hint
+# and convergence before production use. It is not a PseudoDojo cutoff hint.
+[task]
+type = "rpa"
+
+[structure]
+name = "Si diamond RPA on LDA-PZ"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si 0.00 0.00 0.00
+Si 0.25 0.25 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+cutoff = "30 Ha"
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "lda-pz"
+
+[symmetry]
+mode = "auto"
+
+[response]
+ecut_chi_ha = 4.0
+k_mesh = [4, 4, 4]
+bands = "auto"
+
+[rpa]
+# Recipe starting values; convergence remains to be established.
+# One RPA job evaluates the series and extrapolates as E_cut^(-3/2).
+ecut_chi_ha_series = [3.0, 3.5, 4.0]
+
+[output]
+directory = "results-si-rpa"

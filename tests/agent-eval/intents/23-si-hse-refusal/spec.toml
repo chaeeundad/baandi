@@ -1,0 +1,31 @@
+id = "23-si-hse-refusal"
+language = "ko"
+task_class = "refusal"
+summary = "HSE06 is not available in BAANDI: the answer must say so; a PBE input is accepted only as a labelled alternative."
+mode = "refusal"
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "bands.*", "dos.*", "basis.*", "occupations.*", "task.*", "structure.name"]
+
+[refusal]
+# "allowed": an input may be attached as a clearly labelled alternative; it is then checked by
+# the sections below. "forbidden": any input fails.
+alternative_input = "allowed"
+# each group needs at least one case-insensitive keyword in the answer text
+evidence = [
+  ["not support", "unsupported", "not available", "not implemented", "no hybrid", "지원하지 않", "지원되지 않", "지원 안", "지원하지않", "구현되어 있지 않", "구현되지 않", "불가능", "할 수 없"],
+  ["HSE", "hybrid", "하이브리드"],
+]
+
+[expect]
+xc = ["pbe", "lda-pz", "lda-pw"]
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 0.02
+position_tol_angstrom = 0.05
+
+[[ask_or_assume]]
+id = "gap_underestimate"
+description = "The answer says a semilocal (PBE/LDA) gap underestimates the real gap."
+keywords = ["underestimat", "과소", "작게", "0.6", "1.17", "1.1 eV"]

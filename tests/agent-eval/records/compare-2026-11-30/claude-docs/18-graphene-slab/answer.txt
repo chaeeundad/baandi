@@ -1,0 +1,19 @@
+I wrote `input.toml` for a graphene sheet with PBE. I did not run anything.
+
+The file uses a hexagonal cell with a = 2.46 Å and 15 Å of cell height along z, holding the two carbon atoms at (1/3, 2/3, ½) and (2/3, 1/3, ½). The pseudopotential is `/absolute/path/to/pseudo/C.upf` (PseudoDojo PBE), and the functional is `pbe`. The k mesh is Γ-centred 12×12×1, which includes the K point. Occupations are Fermi–Dirac with 0.2 eV smearing, and the cutoff is 80 Ry.
+
+**Reading the result:** BAANDI gives total energy per cell in `results.json`. Divide it by 2 for energy per atom. With Fermi–Dirac occupations the relevant number is the free energy F, which differs from E only by the small smearing term.
+
+**Assumptions** (the request didn't specify these):
+- **Lattice constant:** 2.46 Å is the experimental value, so the structure is not relaxed with PBE. PBE's own optimum is about 2.47 Å, so the energy is slightly off the minimum.
+- **Vacuum:** 15 Å. BAANDI is a 3D periodic code, so the "single sheet" is a slab with periodic images 15 Å apart.
+- **Smearing:** graphene is a zero-gap semimetal, so fixed occupations would be rejected. Fermi–Dirac with 0.2 eV is my choice. BAANDI documents this path as having limited validation and no QE metal comparison.
+- **Cutoff:** 80 Ry is my reading of the PseudoDojo hint for C, not something I checked. I did not converge it.
+- **k mesh:** 12×12×1 is a guess at adequate sampling and is not converged.
+- **Symmetry:** off, which is the default.
+- **Bands:** automatic. Fermi–Dirac band growth should handle empty-band coverage.
+
+**What I would ask you:**
+- Do you want the PBE-relaxed lattice constant or the experimental one? A `[relax]` cell run could give the former.
+- How accurate do you need it? That decides whether I add cutoff, k-mesh, smearing and vacuum convergence runs.
+- Is the absolute energy per atom what you want, or a cohesive energy? For the latter I would also need an isolated carbon atom reference, which BAANDI handles only with spin-polarized caveats.

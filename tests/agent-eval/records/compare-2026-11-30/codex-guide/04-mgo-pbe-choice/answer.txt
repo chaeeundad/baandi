@@ -1,0 +1,9 @@
+Wrote [input.toml](input.toml) using **PBE**, appropriate for comparison with MP’s PBE electronic structure data. PBE generally underestimates experimental gaps. [MP documentation](https://docs.materialsproject.org/methodology/materials-methodology/electronic-structure)
+
+Assumptions: neutral, nonmagnetic MgO; two-atom primitive cell at the supplied lattice constant; fixed occupations; standard accuracy with 42 Ha cutoff, Γ-centred 7×7×7 mesh, and default computing resources.
+
+The input yields energy per MgO formula unit and an **SCF-mesh gap**. Absolute energies from different pseudopotentials are not directly comparable; this is not a reproduction of MP’s calculation.
+
+I would ask for the exact MP entry/task and whether “energy” means raw total energy or formation energy, and confirm its functional and geometry.
+
+No calculation was run. BAANDI validation remains pending.

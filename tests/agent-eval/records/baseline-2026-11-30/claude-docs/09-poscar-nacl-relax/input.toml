@@ -1,0 +1,32 @@
+[task]
+type = "relax"
+
+[structure]
+file = "POSCAR"
+name = "NaCl 8-atom cell"
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+cutoff = "90 Ry"
+kgrid = [3, 3, 3]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+threads = 1
+
+[relax]
+mode = "ions"          # fixed cell, atomic positions only
+method = "bfgs"
+force_tol_ha_bohr = 0.00038893807622977696   # 0.02 eV/Angstrom
+max_steps = 100
+
+[output]
+directory = "results"

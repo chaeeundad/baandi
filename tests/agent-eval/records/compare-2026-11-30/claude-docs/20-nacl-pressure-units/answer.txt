@@ -1,0 +1,24 @@
+I wrote `input.toml` (a variable-cell relaxation, `task.type = "cell-relax"`). I did not run it or check it with `baandi validate`.
+
+**What it does**
+- **Structure:** rock-salt NaCl as a 2-atom fcc primitive cell with a = 5.64 Å. Na is at (0,0,0) and Cl at (½,½,½).
+- **Functional and pseudopotentials:** PBE with the PseudoDojo `Na.upf` and `Cl.upf`.
+- **Pressure:** `relax.pressure_ha_bohr3` takes a plain Ha/Bohr³ number, with no unit strings. I converted by hand: 5 GPa / 29421.026 = 1.69946e-4 Ha/Bohr³.
+- **Hydrostatic relaxation:** `mode = "ions_cell"` with `cell_dofs = "isotropic"`, so the cell stays cubic and only the lattice constant relaxes.
+- **Force criterion:** `force_tol_ha_bohr = 1.94469e-4`, which is 0.01 eV/Å, using the atomic force norm.
+
+**Settings I chose for publication quality**
+- **Cutoff:** 60 Ha (120 Ry). The PseudoDojo hints for Na are about 44–48 Ha, so this is above the "high" hint.
+- **k-points:** Gamma-centred 8×8×8 mesh with `symmetry.mode = "auto"`.
+- **Stress tolerance:** `stress_tol_ha_bohr3 = 5e-7` (about 0.015 GPa), tighter than the 1e-6 default.
+- **Basis rebuild:** `rebuild_every = 3`, so the basis is rebuilt at the nominal cutoff to limit Pulay-stress error.
+- **SCF threshold:** left at the cell-relaxation default of 5e-11 Ha.
+- **Output:** forces, stress and the Pulay assessment are enabled in `[output]`.
+
+**Assumptions, and what I would ask you**
+1. **Pressure:** I took "5 GPa" to be external pressure with 1 GPa = 1e9 Pa. Is that right?
+2. **Cutoff and k-mesh convergence:** I did not test them. For a paper, I would converge the final lattice constant and enthalpy against cutoff and k mesh. What tolerance do you need? BAANDI documents that cutoff convergence is not established for its cell relaxation.
+3. **Dispersion:** none is included. Do you want DFT-D3? It needs a build with the `dftd3` feature.
+4. **Validation:** BAANDI is experimental, and comparison with QE for stress and forces is still pending. Plan an independent cross-check of the equilibrium lattice constant before publishing.
+5. **Fixed occupations:** NaCl has a large gap, so I assumed it is an insulator.
+6. **Symmetry:** I kept the rock-salt symmetry, so by symmetry the forces on the atoms stay zero. If you want to allow symmetry-breaking, tell me.

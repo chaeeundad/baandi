@@ -1,0 +1,67 @@
+# Assumed ideal, clean, unrelaxed Pt(111): 1x1, four layers, ABC stacking.
+# Assumed bulk lattice constant 3.92 Angstrom; 20 Angstrom inter-slab gap.
+# Initial numerical settings only; cutoff/k-mesh/slab/solvent-gap convergence untested.
+[task]
+type = "scf"
+
+[structure]
+name = "Pt(111) in implicit water, ideal four-layer slab"
+lattice_unit = "angstrom"
+coordinates = "fractional"
+lattice = [[2.771858582251266, 0.0, 0.0], [1.385929291125633, 2.400499947927514, 0.0], [0.0, 0.0, 26.789639165670000]]
+atoms = '''
+Pt 0.000000000000000 0.000000000000000 0.373278637243261
+Pt 0.333333333333333 0.333333333333333 0.457759545747754
+Pt 0.666666666666667 0.666666666666667 0.542240454252246
+Pt 0.000000000000000 0.000000000000000 0.626721362756739
+'''
+
+[pseudopotentials]
+Pt = "/absolute/path/to/pseudo/Pt.upf"
+
+[basis]
+cutoff = "80 Ry"
+kgrid = [12, 12, 1]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+# Neutral fixed electron count; automatic band growth with the default cap.
+
+[scf]
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.3
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[symmetry]
+mode = "off"
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.0
+nc_bohr3 = 0.00037046177868040693
+sigma = 0.6
+ionic_width_bohr = 0.6
+tau_ha_bohr2 = 0.0
+beta_ha_bohr3 = 0.0
+solver = "direct_pcg"
+tolerance = 1e-10
+max_iterations = 300
+adaptive_tolerance = true
+warm_start = true
+
+[output]
+directory = "results/pt111-water"

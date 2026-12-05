@@ -1,0 +1,42 @@
+# Run 2/3: non-SCF band structure along L-Gamma-X-U|K-Gamma (reads run 1 density)
+[calculation]
+type = "bands"
+prefix = "gaas"
+restart_from = "scf"
+
+[system]
+functional = "PBE"
+nbands = 16
+
+[cell]
+units = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+
+[[atoms]]
+element = "Ga"
+pseudo = "/absolute/path/to/pseudo/Ga.upf"
+position = [0.0, 0.0, 0.0]
+coords = "crystal"
+
+[[atoms]]
+element = "As"
+pseudo = "/absolute/path/to/pseudo/As.upf"
+position = [0.25, 0.25, 0.25]
+coords = "crystal"
+
+[basis]
+ecut = 90.0
+
+[kpoints]
+mode = "path"
+coords = "cartesian_2pi_over_a"   # k in units of 2*pi/a
+points_per_segment = 40
+path = [
+  { label = "L",     k = [0.5,   0.5,   0.5  ] },
+  { label = "Gamma", k = [0.0,   0.0,   0.0  ] },
+  { label = "X",     k = [0.0,   1.0,   0.0  ] },
+  { label = "U",     k = [0.25,  1.0,   0.25 ] },
+  { label = "K",     k = [0.75,  0.75,  0.0  ] },
+  { label = "Gamma", k = [0.0,   0.0,   0.0  ] },
+]
+# U and K are equivalent points: the X-U-K step is a jump, the connected segments are X-U and K-Gamma.

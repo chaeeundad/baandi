@@ -1,0 +1,7 @@
+Created [input.toml](input.toml) for fcc Al at a = 4.05 Å with PBE.
+
+Assumptions: neutral, nonmagnetic one-atom primitive cell; standard accuracy with 20 Ha cutoff, 15×15×15 k mesh, 0.1 eV Fermi–Dirac smearing, and default resources.
+
+I would ask whether you require a particular smearing width or energy convergence tolerance. Metallic results should distinguish internal energy E from free energy F = E − TS.
+
+No calculation or BAANDI validation was run.

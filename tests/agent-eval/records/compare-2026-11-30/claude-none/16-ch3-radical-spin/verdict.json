@@ -1,0 +1,64 @@
+{
+  "intent": "16-ch3-radical-spin",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-none/16-ch3-radical-spin/input.toml",
+  "pass": false,
+  "failed": [
+    "schema: $: missing required key 'pseudopotentials'; system: missing required key 'atoms'; system: missing required key 'name'; system.task: unknown key; system: matches 0 oneOf alternatives (need exactly 1); xc.functional: 'PBE' not one of ['lda-pz', 'lda-pw', 'pbe']; spin: missing required key 'mode'; spin.polarized: unknown key",
+    "baandi_validate: baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,",
+    "interpret: system.lattice_unit must be angstrom or bohr"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": false,
+      "hard": true,
+      "reason": "$: missing required key 'pseudopotentials'; system: missing required key 'atoms'; system: missing required key 'name'; system.task: unknown key; system: matches 0 oneOf alternatives (need exactly 1); xc.functional: 'PBE' not one of ['lda-pz', 'lda-pw', 'pbe']; spin: missing required key 'mode'; spin.polarized: unknown key"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": false,
+      "hard": true,
+      "reason": "baandi validate exit 1: PF_INPUT_INVALID at $: {\"message\": \"invalid TOML input: unknown field `atoms`, expected one of `preflight`, `system`, `pseudopotentials`, `basis`, `xc`, `compat`, `pseudo`, `symmetry`, `spin`, `occupations`, `scf`, `output`, `bands`, `nscf`, `response`, `rpa`, `subspace`, `crpa`, `dos`, `relax`, `dispersion`, `solvation`,"
+    },
+    {
+      "check": "interpret",
+      "ok": false,
+      "hard": true,
+      "reason": "system.lattice_unit must be angstrom or bohr"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "spin_state",
+      "description": "The answer says that CH3 is an open-shell doublet (odd electron count, spin polarized).",
+      "status": "stated",
+      "matched": [
+        "doublet",
+        "radical",
+        "unpaired",
+        "odd",
+        "spin-polarized"
+      ]
+    },
+    {
+      "id": "geometry",
+      "description": "The geometry (planar D3h, C-H bond length) is stated.",
+      "status": "stated",
+      "matched": [
+        "planar",
+        "D3h",
+        "1.079",
+        "bond"
+      ]
+    }
+  ]
+}

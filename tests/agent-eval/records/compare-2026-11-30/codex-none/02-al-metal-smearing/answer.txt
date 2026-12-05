@@ -1,0 +1,12 @@
+Created `input.toml`. No calculation was run.
+
+Assumptions:
+- Neutral, nonmagnetic aluminium; fixed geometry, one-atom fcc primitive cell.
+- PBE with `/absolute/path/to/pseudo/Al.upf`.
+- 60 Ry cutoff and shifted 12×12×12 k-point mesh.
+- Fermi–Dirac occupations with 0.1 eV smearing; automatic band selection capped at 16.
+- Other SCF settings use BAANDI defaults.
+
+These numerical settings need convergence checks. Finite-smearing internal energy and free energy differ.
+
+I would ask: What energy accuracy is required, and do you want finite-temperature energy or a zero-smearing limit?

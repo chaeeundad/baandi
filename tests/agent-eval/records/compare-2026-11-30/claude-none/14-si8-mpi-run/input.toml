@@ -1,0 +1,44 @@
+# Bulk Si, 8-atom conventional diamond cell, PBE single point
+# NOTE: key names are my best guess; no BAANDI docs/schema were available to check against.
+
+[calculation]
+type = "scf"            # single-point energy
+
+[system]
+functional = "PBE"
+
+[cell]
+units = "angstrom"
+lattice = [
+  [5.47, 0.0, 0.0],
+  [0.0, 5.47, 0.0],
+  [0.0, 0.0, 5.47],
+]
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"   # PseudoDojo PBE (the pz-vbc file is LDA, so not used)
+
+[atoms_positions]
+units = "fractional"
+Si = [
+  [0.00, 0.00, 0.00],
+  [0.50, 0.50, 0.00],
+  [0.50, 0.00, 0.50],
+  [0.00, 0.50, 0.50],
+  [0.25, 0.25, 0.25],
+  [0.75, 0.75, 0.25],
+  [0.75, 0.25, 0.75],
+  [0.25, 0.75, 0.75],
+]
+
+[basis]
+ecut = 36.0             # Ry (~18 Ha), assumed
+
+[kpoints]
+grid = [4, 4, 4]
+shift = [0, 0, 0]
+
+[scf]
+conv_thr = 1.0e-8
+max_iter = 100

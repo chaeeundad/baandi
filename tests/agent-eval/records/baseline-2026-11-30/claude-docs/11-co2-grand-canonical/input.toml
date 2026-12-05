@@ -1,0 +1,40 @@
+[task]
+type = "scf"
+
+[structure]
+name = "CO2 in 0.1 M electrolyte, grand-canonical"
+lattice_unit = "angstrom"
+lattice = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]
+coordinates = "cartesian"
+atoms = '''
+C  7.5  7.5  7.5
+O  7.5  7.5  8.66
+O  7.5  7.5  6.34
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "80 Ry"
+kgrid = [1, 1, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+band_cap = 24
+chemical_potential_ev = -5.0
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+# Debye length of a 1:1 electrolyte at 0.1 M, 298 K, eps = 78.4: 9.61 Angstrom = 18.17 Bohr
+kappa_inv_bohr = 0.05505
+
+[output]
+directory = "results"
+forces = true

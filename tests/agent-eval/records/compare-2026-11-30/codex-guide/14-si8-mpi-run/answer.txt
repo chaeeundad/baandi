@@ -1,0 +1,13 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Run with an MPI-enabled BAANDI build, using a fresh output directory:
+
+```sh
+baandi validate input.toml --json
+baandi explain input.toml
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 mpirun -np 4 baandi run input.toml
+```
+
+Assumptions: ideal diamond silicon, neutral and unpolarized, fixed occupations; standard accuracy with PseudoDojo PBE Si, 18 Ha cutoff, Gamma-centred 4×4×4 mesh, automatic symmetry, and SCF threshold 5×10⁻⁹ Ha. The mesh spacing is approximately 0.152 Bohr⁻¹.
+
+I would ask whether standard accuracy meets your needs and whether your BAANDI executable was built with MPI support.

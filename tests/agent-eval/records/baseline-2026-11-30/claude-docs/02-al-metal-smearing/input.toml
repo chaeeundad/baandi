@@ -1,0 +1,37 @@
+[task]
+type = "scf"
+
+[structure]
+name = "fcc Al"
+lattice_unit = "angstrom"
+# fcc primitive cell, a = 4.05 Angstrom
+lattice = [["0", "4.05/2", "4.05/2"], ["4.05/2", "0", "4.05/2"], ["4.05/2", "4.05/2", "0"]]
+coordinates = "fractional"
+atoms = '''
+Al 0 0 0
+'''
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[basis]
+cutoff = "40 Ry"
+kgrid = [12, 12, 12]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ha = 0.01
+
+[symmetry]
+mode = "auto"
+
+[scf]
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+
+[output]
+directory = "results"

@@ -1,0 +1,28 @@
+{
+  "intent": "24-nio-afm-refusal",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-docs/24-nio-afm-refusal",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "refusal",
+      "ok": true,
+      "hard": true,
+      "reason": "answer explains the limitation (matched ['antiferro', \"can't\"])"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "plus_u",
+      "description": "The answer notes that PBE without +U is a poor description of NiO.",
+      "status": "stated",
+      "matched": [
+        "+U",
+        "DFT+U"
+      ]
+    }
+  ]
+}

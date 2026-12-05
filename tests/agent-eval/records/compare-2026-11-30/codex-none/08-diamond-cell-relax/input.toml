@@ -1,0 +1,51 @@
+# Cubic diamond carbon: conventional lattice constant a = 3.57 Angstrom.
+# Run with: baandi relax input.toml --output-dir diamond-relaxed
+# Numerical settings are provisional; establish cutoff/k-mesh convergence.
+# Check the final rebuilt pressure; further fresh-basis polish may be needed.
+[system]
+name = "Diamond C PBE isotropic cell relaxation"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 1.785, 1.785], [1.785, 0.0, 1.785], [1.785, 1.785, 0.0]]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "C"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+standard_threshold_ha = 5e-11
+max_iterations = 200
+
+[output]
+forces = true
+stress = true
+
+[relax]
+mode = "cell"
+method = "bfgs"
+cell_dofs = "isotropic"
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-7
+energy_tol_ha = 1e-8
+max_steps = 100
+rebuild_every = 3

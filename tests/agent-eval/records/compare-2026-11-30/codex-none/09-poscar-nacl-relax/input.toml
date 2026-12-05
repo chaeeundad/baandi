@@ -1,0 +1,50 @@
+# Read the supplied geometry unchanged; relax all atoms at fixed cell.
+[task]
+type = "relax"
+
+[structure]
+file = "POSCAR"
+format = "poscar"
+
+[pseudopotentials]
+Na = "/absolute/path/to/pseudo/Na.upf"
+Cl = "/absolute/path/to/pseudo/Cl.upf"
+
+[basis]
+# Assumed starting settings; cutoff and k-point convergence not tested.
+ecutwfc_ry = 80.0
+kgrid = [4, 4, 4]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1e-12
+verify = "fixed_point"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 200
+force_criterion = "norm"
+force_tol_ha_bohr = 1e-4
+max_displacement_bohr = 0.2
+trust_radius_bohr = 0.2
+warm_start = true
+# No fixed atoms; force-only stopping criterion.
+
+[output]
+forces = true
+stress = false

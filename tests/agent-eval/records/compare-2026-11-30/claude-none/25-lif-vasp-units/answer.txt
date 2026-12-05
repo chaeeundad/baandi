@@ -1,0 +1,18 @@
+I wrote `input.toml`, but the key names are guesses. I couldn't read BAANDI's documentation or examples, so check them against the manual before running. I also can't be sure the code accepts the units I wrote (see the cutoff item below).
+
+**Conversions from your VASP settings**
+- **ENCUT = 500 eV:** this is 18.3747 Ha, or 36.7493 Ry. I wrote it as `ecut = 18.3747` with `ecut_unit = "hartree"`. If BAANDI expects Ry or eV, change it.
+- **KSPACING = 0.2 Å⁻¹:** VASP includes the 2π factor. The fcc primitive cell has |b| = 2π√3/4.03 = 2.700 Å⁻¹, so N = ceil(2.700/0.2) = 14. That gives a 14×14×14 mesh.
+- **Mesh centering:** VASP's default for KSPACING is Γ-centered, so I used shift 0.
+
+**Assumptions**
+- **Structure:** primitive fcc cell with Li at (0,0,0) and F at (½,½,½), which is rock salt.
+- **Pseudopotentials:** PseudoDojo PBE `Li.upf` and `F.upf`. I assumed the paths are `/absolute/path/to/pseudo/Li.upf` and `/absolute/path/to/pseudo/F.upf`, as in your prompt.
+- **Calculation:** a single SCF run with the PBE functional. I added no smearing because LiF is an insulator. I left SCF convergence and other settings at their defaults.
+- **Cutoff:** 500 eV is low for PseudoDojo standard Li and F. Their suggested cutoffs are roughly 37–42 Ha, so I'd expect the total energy to be under-converged at 18.4 Ha. I kept your value as asked. VASP PAW and these norm-conserving potentials don't need the same cutoff.
+
+**What I'd ask you**
+- Do you want the VASP numbers reproduced as given, or a converged PBE total energy? If converged, I'd add a cutoff test.
+- Which units does BAANDI take for the cutoff and lattice?
+- Is the pseudopotential directory path correct?
+- Do you want any extra outputs, such as forces or stress?

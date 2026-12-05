@@ -1,0 +1,49 @@
+# Run 1: baandi bands input-1.toml --output-dir results/bands
+# This command performs SCF followed by fixed-density band-path NSCF.
+# Zinc-blende GaAs, fixed experimental lattice parameter a = 5.65 angstrom.
+# Starting numerical settings: convergence has not been tested.
+# Neutral, nonmagnetic, fixed occupations; scalar relativistic, no SOC.
+[system]
+name = "GaAs zinc-blende PBE"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+
+[[system.atoms]]
+species = "Ga"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "As"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1e-9
+nbands = 24
+
+[bands]
+# Gamma-X-W-K-Gamma-L-U-W-L-K / U-X, in this primitive fcc basis.
+preset = "fcc"
+points_per_segment = 40
+nbands = 24
+eigen_tolerance_ha = 1e-8
+max_iterations = 1200

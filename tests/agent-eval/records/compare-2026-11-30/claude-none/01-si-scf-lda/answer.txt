@@ -1,0 +1,20 @@
+`input.toml` is written, but I couldn't check it against BAANDI's schema, so treat the key names as unverified. I had no BAANDI documentation or example inputs, and the source directory was blocked. I guessed the section names (`[calculation]`, `[system]`, `[basis]`, `[kpoints]`, `[xc]`, `[scf]`) and keys from convention. Please compare them with the BAANDI manual before running. Nothing was run.
+
+**Physics, as you asked**
+- This is silicon in the diamond structure with a = 5.43 Å and two atoms in the fcc primitive cell, at (0,0,0) and (¼,¼,¼).
+- The functional is LDA (Perdew-Zunger), using `Si.pz-vbc.UPF`. I chose that file, not the PseudoDojo PBE one, because the PBE one wouldn't be a consistent LDA calculation.
+- The k-grid is 4×4×4.
+- It is a single SCF run, so there is only one input file.
+
+**Assumptions**
+- **Cutoff:** I set 30 (written as Ry), which is probably well converged for this soft pseudopotential. I don't know BAANDI's energy unit or its default.
+- **k-grid shift:** I used an unshifted, Gamma-centered grid. A Monkhorst-Pack shifted grid would give a slightly different energy.
+- **SCF settings:** I set at most 100 iterations and a tolerance of 1e-8. I also guessed the unit and meaning of that tolerance.
+- **Lattice vectors:** I wrote the lattice as fcc vectors in units of the lattice constant, with fractional atom positions. BAANDI may expect a different convention, such as Bohr or Å vectors or a built-in structure keyword.
+- **Defaults:** I did not set smearing, because Si is a semiconductor. I did not set mixing parameters or the number of bands. I assumed BAANDI's defaults for these are fine.
+
+**What I'd ask you**
+1. Can you share a BAANDI example input or the manual's key reference? That would let me fix the key names.
+2. What cutoff do you want, and in which units? Do you want a cutoff convergence test? Total energies depend on it.
+3. Do you want a Gamma-centered or a shifted k-grid?
+4. Do you want only the total energy, or also forces, stress, or band structure?

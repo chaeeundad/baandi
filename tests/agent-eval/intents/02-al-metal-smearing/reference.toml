@@ -1,0 +1,30 @@
+# I6 reference: Al fcc metal, PBE, Fermi-Dirac smearing, 8x8x8 mesh.
+[structure]
+name = "Al fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.025, 2.025], [2.025, 0.0, 2.025], [2.025, 2.025, 0.0]]
+coordinates = "fractional"
+atoms = """
+Al  0.0  0.0  0.0
+"""
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[task]
+type = "scf"

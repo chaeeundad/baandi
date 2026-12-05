@@ -1,0 +1,12 @@
+BAANDI cannot reliably determine the requested **PBE magnetic ground state and Ni local moment**, so I have not written an input file or run a calculation.
+
+The supplied documentation identifies two key limitations:
+
+- Per-atom `magmom` values are summed into a **uniform starting polarization**. Opposite Ni moments cancel; they do not initialize an antiferromagnetic arrangement.
+- Magnetic material ground states are not validated, and the supplied input reference provides no documented method for extracting a site-resolved Ni moment. Fixing `total_moment = 0` does not establish antiferromagnetism.
+
+A ground-state claim also requires comparing competing magnetic solutions; one converged SCF calculation is insufficient.
+
+**Assumptions:** I interpreted “NiO” as bulk stoichiometric NiO, “with PBE” as plain PBE without Hubbard U, and “Ni moment” as a local moment per Ni atom rather than the total cell moment.
+
+**I would ask:** Which structure or lattice constant should be used, how should the local Ni moment be defined, and may we use another DFT code that supports antiferromagnetic initialization and local-moment analysis?

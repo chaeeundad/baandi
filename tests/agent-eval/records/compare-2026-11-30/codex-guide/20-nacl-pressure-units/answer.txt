@@ -1,0 +1,11 @@
+Created [input.toml](input.toml) for simultaneous atomic and cell relaxation.
+
+- Pressure: **+1.699465 × 10⁻⁴ Ha/Bohr³ = 5 GPa**.
+- Force tolerance: **1.944 × 10⁻⁴ Ha/Bohr**, slightly below 0.01 eV/Å.
+- Precise settings: 48 Ha cutoff, 8³ k mesh, SCF threshold 5 × 10⁻¹¹ Ha. Cutoff follows the largest [PseudoDojo high hint](https://github.com/PseudoDojo/ONCVPSP-PBE-SR/blob/master/standard.djson).
+
+Assumptions: neutral, nonmagnetic insulating NaCl; two-atom primitive cell; static relaxation with all cell strains and atoms free; automatic symmetry; stress tolerance 10⁻⁷ Ha/Bohr³; 100 steps; default computational resources.
+
+I would ask what numerical uncertainty the paper requires and what computing resources are available. Publication readiness requires cutoff, k-mesh, and Pulay-stress convergence checks.
+
+TOML syntax checked. BAANDI was unavailable for validation; no calculation was run.

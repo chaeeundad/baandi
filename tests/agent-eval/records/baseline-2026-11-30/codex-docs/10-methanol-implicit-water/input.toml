@@ -1,0 +1,72 @@
+# Neutral, closed-shell CH3OH: single-point energy at a trial geometry.
+# Geometry, box and cutoff are starting assumptions, not converged settings.
+[task]
+type = "scf"
+
+[structure]
+name = "Methanol in implicit water"
+lattice_unit = "angstrom"
+lattice = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]
+coordinates = "cartesian"
+# Approximate C-O 1.43 A, C-H 1.09 A, O-H 0.96 A geometry.
+atoms = '''
+C  7.000000  7.500000  7.500000
+O  8.430000  7.500000  7.500000
+H  6.636667  8.527662  7.500000
+H  6.636667  6.986169  8.389981
+H  6.636667  6.986169  6.610019
+H  8.750000  8.405097  7.500000
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "80 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+extra_bands = 4
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+threads = 1
+
+[symmetry]
+mode = "off"
+
+# VASPsol-type density cavity; dielectric water without electrolyte.
+# Zero surface/volume coefficients: no added non-electrostatic cavity energy.
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.0
+nc_bohr3 = 0.00037046177868040693
+sigma = 0.6
+ionic_width_bohr = 0.6
+tau_ha_bohr2 = 0.0
+beta_ha_bohr3 = 0.0
+solver = "direct_pcg"
+tolerance = 1e-10
+max_iterations = 300
+adaptive_tolerance = true
+warm_start = true
+
+[output]
+directory = "results"
+forces = false
+stress = false

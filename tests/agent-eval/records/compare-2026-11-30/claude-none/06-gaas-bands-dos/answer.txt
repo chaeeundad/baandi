@@ -1,0 +1,26 @@
+I wrote three inputs, `input-1.toml`, `input-2.toml` and `input-3.toml`, but none of them has been checked against BAANDI's real schema. I had no BAANDI documentation or example inputs in this environment. The directory held only the prompt, and I couldn't list the source repository. Every section and key name (`[calculation]`, `type`, `restart_from`, `[kpoints] mode/path`, `[dos]`, and so on) is a guess from common plane-wave conventions. Please check them against the BAANDI manual before running. The physics settings below are my own choices and are not affected by that.
+
+**Runs, in order**
+1. `input-1.toml` is the SCF run with an 8×8×8 Γ-centred k-mesh.
+2. `input-2.toml` is a non-SCF band run along L–Γ–X–U|K–Γ. It uses 40 points per segment and 16 bands.
+3. `input-3.toml` is a non-SCF run on a 16×16×16 mesh with Gaussian-broadened DOS output. DOS needs a denser mesh than the SCF run, so it is a separate run.
+
+**Assumptions**
+- **Structure:**
+  - The lattice is the fcc primitive cell with a = 5.65 Å.
+  - Ga is at (0,0,0) and As at (¼,¼,¼) in crystal coordinates.
+  - Which atom sits at the origin doesn't matter for the energies.
+- **Pseudopotentials:** I used the PseudoDojo PBE `Ga.upf` and `As.upf`, not `Si.pz-vbc.UPF`, which is LDA and has no Ga or As. I'm assuming BAANDI reads PseudoDojo's Ga 3d semicore states without trouble.
+- **Cutoff and k-mesh:** I set `ecut` = 90 Ry as a conservative value for the Ga and As PseudoDojo hints, and I haven't converged it. The 8×8×8 SCF mesh and 16×16×16 DOS mesh are likewise not converged.
+- **Bands:** `nbands` = 16 gives the 8 valence bands plus 8 conduction bands, and plus the Ga 3d semicore bands. I haven't checked that this count is enough for the 3d states you'd get from these pseudopotentials.
+- **k-path:** The path is the usual fcc one, with points in units of 2π/a. The U–K step is a jump between equivalent points, so only X–U and K–Γ are continuous segments. Please make sure BAANDI treats it as a break rather than drawing a line.
+- **DOS broadening:** Gaussian with 0.01 Ry width. This is arbitrary, and I didn't set an energy window.
+- **Convergence and spin:** `conv_thr` is 1e-9 and `max_iter` is 100. I assumed no spin polarization and no spin–orbit coupling, since GaAs is non-magnetic and the "SR" files are scalar-relativistic.
+- **Output:** The `prefix` and `restart_from` keys are assumed to be how runs 2 and 3 pick up run 1's density.
+
+**Questions I'd ask you**
+- Can you send the BAANDI input reference or an example TOML?
+- Do you need the band gap to be accurate? PBE underestimates it, and GaAs may come out nearly zero or metallic at this level.
+- Do you want spin–orbit effects? These pseudopotentials don't include them, and they split the valence band top.
+- Do you want DOS projected onto atoms or orbitals, or only the total DOS?
+- Do you want an energy range or smearing width set for the DOS?

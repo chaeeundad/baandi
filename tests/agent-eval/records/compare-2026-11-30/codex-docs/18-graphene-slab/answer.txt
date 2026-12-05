@@ -1,0 +1,7 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions: neutral, unpolarized, pristine graphene; fixed two-atom primitive cell; lattice constant 2.46 Å; 20 Å sheet separation; 60 Ry cutoff; 24×24×1 unshifted k mesh; 0.05 eV Fermi–Dirac smearing.
+
+Divide the reported internal energy **E by 2** for energy per atom; **F** includes the electronic entropy contribution. These starting settings require convergence checks, including decreasing smearing for a zero-temperature result.
+
+I would ask: What energy accuracy do you need, and should the lattice constant be prescribed or optimized?

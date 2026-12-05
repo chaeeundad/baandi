@@ -1,0 +1,26 @@
+I wrote `input.toml`, but I could not check it against BAANDI's schema, so treat the TOML section and key names as unverified. I had no BAANDI docs or examples. The working directory was empty and I couldn't read the source tree. Please check the file against a real BAANDI example before running it.
+
+**Run command** (4 MPI ranks, one thread each):
+```
+OMP_NUM_THREADS=1 mpirun -np 4 baandi input.toml
+```
+I assumed the executable is called `baandi` and takes the input file as its argument. If BAANDI has its own thread setting, set it to 1 as well.
+
+**What the input does**
+- **Pseudopotential:** I used the PseudoDojo PBE file `/absolute/path/to/pseudo/Si.upf`. `Si.pz-vbc.UPF` is LDA, so it would not give a PBE energy.
+- **Cell:** simple cubic with a = 5.47 Å and the standard 8-atom diamond basis in fractional coordinates.
+- **Calculation:** a single SCF run, with no relaxation.
+
+**Assumptions** (the request didn't give these)
+- **Cutoff:** 36 Ry (about 18 Ha), roughly the PseudoDojo "normal" hint for Si. I also assumed `ecut` is in Ry; if BAANDI uses Hartree, this needs changing.
+- **k-points:** a 4×4×4 Γ-centred grid. For an 8-atom cubic cell this is probably converged to about a meV per atom, but I didn't test it.
+- **SCF settings:** convergence threshold 1e-8 and at most 100 iterations.
+- **Smearing:** none, since Si is a semiconductor.
+- **Spin:** non-spin-polarized.
+- **Lattice constant:** 5.47 Å used as given, even though the experimental value is 5.43 Å.
+
+**What I would ask you**
+- Which cutoff and k-grid do you want, or should I run a convergence test?
+- Do you want the energy only, or also forces and stress?
+- What is BAANDI's actual executable name and MPI launcher on your machine?
+- Do you want any of the unchecked key names or units confirmed against a reference input?

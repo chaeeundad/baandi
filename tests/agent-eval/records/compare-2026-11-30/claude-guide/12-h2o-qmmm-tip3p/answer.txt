@@ -1,0 +1,27 @@
+I wrote `input.toml`, but I didn't validate or run it, because this task said not to run anything.
+
+**What it sets up**
+- **QM region:** the QM water is in a 12 Å cubic box at the coordinates you gave, with PBE and the Gamma point only (`kpoints = [[0,0,0]]`). Forces are on.
+- **MM region:** the TIP3P water is an `[embedding] mm_charges` block of three charges: O −0.834 e, each H +0.417 e.
+- **Positions of the MM charges:** these are converted from Å to Bohr (×1.8897259886), because the embedding positions are in Bohr. They are:
+  - O: (11.33836, 5.85815, 11.33836)
+  - H1: (11.33836, 7.66662, 11.33836)
+  - H2: (13.09013, 5.40462, 11.33836)
+- **Cutoff:** 42 Ha, the largest PseudoDojo "normal" hint over the two species (O 42, H 36).
+
+**Assumptions**
+- **Pseudopotentials:** I used the PseudoDojo PBE files `O.upf` and `H.upf` under `/absolute/path/to/pseudo/`. The LDA Si file isn't relevant here.
+- **Charge smearing:** the guide recipe gives the MM oxygen a Gaussian width `sigma_bohr = 0.5` and the hydrogens 0.0 (bare point charges). I copied that. Without any smearing, the MM H sits 1.94 Å from the QM O, and the QM electrons could spill onto it. I didn't test that width.
+- **Spin and charge:** the system is closed-shell, so I left out `[spin]`. The QM water is neutral.
+- **Accuracy level:** standard. A single Gamma point is fine for an isolated molecule.
+- **Geometry:** the QM water is fixed as given, so this is a single-point energy plus forces, not a relaxation. Relaxing would also work (closed-shell and unpolarized) but wasn't requested.
+- **MM water:** it is rigid and not part of the DFT, and BAANDI returns forces on the QM atoms only.
+- **TIP3P Lennard-Jones terms:** BAANDI has no MM van der Waals term, so the QM–MM interaction is electrostatic only. The O–O repulsion, which matters at 2.9 Å, is missing. Energies from this setup will therefore not match a full QM/MM scheme.
+- **Periodic images:** the MM charges are periodic with the box, and the 12 Å box leaves less than 10 Å between periodic images of the whole QM+MM pair. That is acceptable for a demo but not converged.
+
+**What I would ask you**
+- Do you want a relaxed QM geometry, or is a single point enough?
+- Should the MM charges be smeared (and by how much), or left as bare points?
+- Should the van der Waals interaction be included? BAANDI can't do it, so it would need an external correction.
+- Is a larger box needed for a converged result?
+- Where are the pseudopotentials stored? The paths are placeholders.

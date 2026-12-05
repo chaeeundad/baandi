@@ -1,0 +1,98 @@
+{
+  "intent": "09-poscar-nacl-relax",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-none/09-poscar-nacl-relax/input.toml",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Na4Cl4. Will compute spin-unpolarized pbe SCF for UPF composition Cl:4, Na:4 (labels Cl:4, Na:4; 8 atoms, 64 electrons), k mesh [4, 4, 4], shift [0.0, 0.0, 0.0] (36 resolved points), cutoff 80 Ry, 36 bands, 1 threads. [substitutions: Na: Na.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Na.upf; Cl: Cl.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Cl.upf]"
+    },
+    {
+      "check": "table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'relax'; expected ['relax']"
+    },
+    {
+      "check": "xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "spin",
+      "ok": true,
+      "hard": true,
+      "reason": "spin mode 'unpolarized'; expected 'unpolarized'"
+    },
+    {
+      "check": "occupations",
+      "ok": true,
+      "hard": true,
+      "reason": "occupation class 'fixed'; expected 'fixed'"
+    },
+    {
+      "check": "structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 80.0 Ry; minimum 70.0 Ry"
+    },
+    {
+      "check": "kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling mesh [4, 4, 4], spacing 0.1474 Bohr^-1; need max |b_i|/n_i <= 0.3 Bohr^-1"
+    },
+    {
+      "check": "value[relax.mode]",
+      "ok": true,
+      "hard": true,
+      "reason": "relax.mode = 'ions'"
+    }
+  ],
+  "warnings": [
+    "key spin.mode is not in the reference and not listed as free",
+    "key occupations.mode is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "kmesh_cutoff",
+      "description": "k mesh and cutoff were not given: the answer states the values used.",
+      "status": "stated",
+      "matched": [
+        "k",
+        "컷오프",
+        "Ry"
+      ]
+    }
+  ]
+}

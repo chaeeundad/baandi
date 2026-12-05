@@ -1,0 +1,53 @@
+[task]
+type = "relax"
+
+[structure]
+name = "MgO 2x2x2 supercell, one neutral O vacancy"
+lattice_unit = "angstrom"
+# 2x2x2 of the fcc primitive cell (a = 4.21 Angstrom): rows are the doubled primitive vectors
+lattice = [[0.0, 4.21, 4.21], [4.21, 0.0, 4.21], [4.21, 4.21, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Mg 0.0 0.0 0.0
+Mg 0.0 0.0 0.5
+Mg 0.0 0.5 0.0
+Mg 0.0 0.5 0.5
+Mg 0.5 0.0 0.0
+Mg 0.5 0.0 0.5
+Mg 0.5 0.5 0.0
+Mg 0.5 0.5 0.5
+# O (0.25 0.25 0.25) removed: the vacancy
+O 0.25 0.25 0.75
+O 0.25 0.75 0.25
+O 0.25 0.75 0.75
+O 0.75 0.25 0.25
+O 0.75 0.25 0.75
+O 0.75 0.75 0.25
+O 0.75 0.75 0.75
+'''
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "90 Ry"
+kgrid = [2, 2, 2]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+threads = 4
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 0.00038893807622977696   # 0.02 eV/Angstrom
+max_steps = 200
+
+[output]
+directory = "results"

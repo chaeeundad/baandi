@@ -1,0 +1,42 @@
+[task]
+type = "relax"
+
+[structure]
+name = "CH4"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+# Tetrahedral start, C-H = 1.09 Angstrom -> 1.09/sqrt(3) = 0.62932 per axis, centred in the box
+atoms = '''
+C  6.0      6.0      6.0
+H  6.62932  6.62932  6.62932
+H  5.37068  5.37068  6.62932
+H  5.37068  6.62932  5.37068
+H  6.62932  5.37068  5.37068
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[xc]
+functional = "pbe"
+
+[basis]
+cutoff = "90 Ry"
+kpoints = [[0.0, 0.0, 0.0]]   # Gamma only (isolated molecule)
+
+[occupations]
+mode = "fixed"
+
+[scf]
+verify = "fixed_point"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+force_tol_ha_bohr = 3.889e-4   # 0.02 eV/Angstrom
+max_steps = 100
+
+[output]
+directory = "results"

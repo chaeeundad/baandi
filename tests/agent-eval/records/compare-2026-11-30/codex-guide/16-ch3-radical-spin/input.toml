@@ -1,0 +1,40 @@
+# Neutral methyl radical: single-point energy at an assumed planar geometry.
+# Assumptions: C-H = 1.08 Angstrom, H-C-H = 120 degrees, doublet.
+# 14 Angstrom box gives more than 10 Angstrom between periodic images.
+# 42 Ha is an assumed conservative cutoff; check provider hints and convergence.
+[task]
+type = "scf"
+
+[structure]
+name = "CH3 radical, planar doublet"
+lattice_unit = "angstrom"
+lattice = [[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]
+coordinates = "cartesian"
+atoms = """
+C 7.000000 7.000000 7.000000
+H 8.080000 7.000000 7.000000
+H 6.460000 7.935307 7.000000
+H 6.460000 6.064693 7.000000
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+# Seven valence electrons: fixed occupations give four up and three down.
+[spin]
+mode = "collinear"
+total_moment = 1
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[output]
+directory = "results-ch3"

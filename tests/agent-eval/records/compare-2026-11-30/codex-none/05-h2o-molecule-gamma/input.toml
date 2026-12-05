@@ -1,0 +1,43 @@
+# H2O: fixed-geometry PBE total-energy SCF; no relaxation.
+# Assumptions: neutral closed-shell molecule (8 valence electrons),
+# O-H = 0.9572 angstrom, H-O-H = 104.52 degrees.
+# Periodic 20 angstrom cubic box; Gamma only.
+# Box size and 80 Ry cutoff are starting choices, not convergence-tested.
+[system]
+name = "H2O molecule PBE Gamma"
+lattice_unit = "angstrom"
+lattice_vectors = [[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]
+
+[[system.atoms]]
+species = "O"
+fractional = [0.5, 0.5, 0.5]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.537847516363, 0.5, 0.529294113831]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.462152483637, 0.5, 0.529294113831]
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+nbands = 8
+mixing = "broyden"
+mixing_beta = 0.7
+standard_threshold_ha = 5e-9
+verify = "fixed_point"

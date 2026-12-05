@@ -1,0 +1,34 @@
+[task]
+type = "scf"
+
+[structure]
+name = "LiF rocksalt"
+lattice_unit = "angstrom"
+# fcc primitive cell, a = 4.03 Angstrom
+lattice = [[0.0, "4.03/2", "4.03/2"], ["4.03/2", 0.0, "4.03/2"], ["4.03/2", "4.03/2", 0.0]]
+coordinates = "fractional"
+atoms = '''
+Li 0.0 0.0 0.0
+F  0.5 0.5 0.5
+'''
+
+[pseudopotentials]
+Li = "/absolute/path/to/pseudo/Li.upf"
+F = "/absolute/path/to/pseudo/F.upf"
+
+[basis]
+cutoff = "500 eV"          # VASP ENCUT = 500 eV (= 36.75 Ry)
+kgrid = [14, 14, 14]       # VASP KSPACING = 0.2 A^-1 -> ceil(2.700/0.2) = 14 per axis, Gamma-centred
+kshift = [0.0, 0.0, 0.0]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1
+
+[output]
+directory = "results"

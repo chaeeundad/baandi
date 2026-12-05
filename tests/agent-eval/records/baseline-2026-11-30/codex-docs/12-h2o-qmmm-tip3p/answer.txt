@@ -1,0 +1,12 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+
+- Fixed-geometry SCF with neutral, unpolarized QM water and fixed occupations.
+- Conventional TIP3P charges: O −0.834 e; each H +0.417 e, unsmeared.
+- Periodic electrostatic embedding, including periodic images; no Lennard-Jones or full MM force-field energy.
+- Gamma-only sampling, 80 Ry starting cutoff, automatic FFT grid, four extra bands.
+- Default reference SCF settings: 200 iterations, Broyden mixing, 5×10⁻⁹ Ha threshold, fixed-point verification, one thread.
+- Default Ewald parameters; symmetry off; no solvent, dispersion, forces, or stress; output to `results`.
+
+I would ask whether you want forces or relaxation, full QM/MM force-field terms, and what cutoff and periodic-image convergence accuracy you require.

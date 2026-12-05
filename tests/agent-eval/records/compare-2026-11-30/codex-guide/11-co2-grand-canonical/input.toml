@@ -1,0 +1,47 @@
+# Grand-canonical CO2 in implicit aqueous electrolyte; fixed geometry.
+# Assumptions: linear CO2; cubic 15 Angstrom box; unpolarized PBE.
+# Electrolyte: fully dissociated 1:1 salt, 0.1 mol/L (I = 0.1 M), 298.15 K.
+# Debye screening: kappa^2 = 2 e^2 N_A (100 mol/m^3) / (epsilon_0 epsilon_r k_B T).
+# Electron chemical potential is referenced to bulk electrolyte potential = 0.
+# Standard accuracy; no geometry optimization or cell stress.
+[task]
+type = "scf"
+
+[structure]
+name = "CO2 at fixed electron chemical potential in 0.1 M aqueous electrolyte"
+lattice_unit = "angstrom"
+lattice = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]
+coordinates = "cartesian"
+atoms = """
+O 6.34 7.50 7.50
+C 7.50 7.50 7.50
+O 8.66 7.50 7.50
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "42 Ha"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+chemical_potential_ev = -5.0
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+kappa_inv_bohr = 0.055044069
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[output]
+directory = "results-co2-grand-canonical"
+forces = true

@@ -1,0 +1,36 @@
+# Fixed-geometry, neutral, non-spin-polarized Si ground-state SCF.
+# Diamond primitive cell: conventional cubic lattice constant a = 5.43 Angstrom.
+[system]
+name = "Si diamond LDA"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+# Initial cutoff choice; cutoff and k-mesh convergence are not established.
+ecutwfc_ry = 30.0
+kgrid = [4, 4, 4]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "lda-pz"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+standard_threshold_ha = 5e-9
+max_iterations = 200
+verify = "fixed_point"
+# Other numerical controls use BAANDI defaults.

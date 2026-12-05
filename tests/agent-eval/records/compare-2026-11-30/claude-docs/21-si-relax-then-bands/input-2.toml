@@ -1,0 +1,38 @@
+# Run 2: Si band structure (PBE) at the relaxed lattice constant.
+# !! EDIT BEFORE RUNNING: replace A_RELAXED below (4 places) with the relaxed
+# !! conventional lattice constant in Angstrom from results-relax/results.json
+# !! (relaxed primitive-vector entry in Bohr x 2 x 0.529177). 5.43 is only the start value.
+[task]
+type = "bands"
+
+[structure]
+name = "Si2 fcc primitive, relaxed"
+lattice_unit = "angstrom"
+lattice = [["0", "5.43/2", "5.43/2"], ["5.43/2", "0", "5.43/2"], ["5.43/2", "5.43/2", "0"]]  # <- replace 5.43
+coordinates = "fractional"
+atoms = '''
+Si 0    0    0
+Si 1/4  1/4  1/4
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "30 Ha"
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "pbe"
+
+[scf]
+threads = 4
+
+[bands]
+preset = "fcc"            # L-Gamma-X-U|K-Gamma path
+points_per_segment = 30
+nbands = 12
+
+[output]
+directory = "results-bands"

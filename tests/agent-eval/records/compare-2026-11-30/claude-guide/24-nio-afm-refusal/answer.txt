@@ -1,0 +1,24 @@
+BAANDI can't compute the magnetic ground state of NiO, so I wrote a ferromagnetic input instead. It is not a solution to your question, and I haven't run it or validated it.
+
+**Why not**
+- NiO's ground state is type-II antiferromagnetic (AFM-II). It has opposite Ni moments on alternating (111) planes.
+- BAANDI can't prepare or hold per-site moments, and `magmom=` only sets the summed starting moment.
+- It also has no DFT+U. Plain PBE on NiO gives a badly underestimated gap and a reduced Ni moment even in the AFM state.
+- So the ground state can't be found, and neither can the Ni moment in it.
+
+**What `input.toml` does**
+It is a ferromagnetic PBE calculation on the 2-atom rocksalt cell, with a fixed total moment. It is not the AFM ground state, so don't report it as one. I used `total_moment = 2.0` and Fermi-Dirac smearing because it is a metallic/half-metallic FM state in PBE. If you want to find the FM moment, run two or three `total_moment` values and compare `thermodynamics.free_energy_ha`. A free-moment run is possible but takes the slow route.
+
+The result tells you the FM state's energy and moment and nothing about the AFM–FM energy difference. Its `spin.moment_mu_b` is a cell moment, not a per-Ni moment.
+
+**Assumptions**
+- Lattice constant is 4.177 Å (experimental), with no cell relaxation.
+- The Ni and O pseudopotentials are the PseudoDojo `Ni.upf` and `O.upf`.
+- Cutoff is 45 Ha, the largest `normal` hint over Ni (45 Ha) and O (42 Ha). I took the Ni value from memory, not from the hints file.
+- The k mesh is 14×14×14, from the 0.10 Bohr⁻¹ metal spacing rule.
+- Smearing is 0.1 eV and symmetry is auto.
+
+**What I'd ask**
+- Is a ferromagnetic or non-magnetic PBE calculation useful to you?
+- If you need AFM-II, do you want a code that supports it? That means per-site moments, plus usually DFT+U, for example with a 2-formula-unit rhombohedral cell.
+- Do you want a cell relaxation (`cell-relax`)? It isn't available for this spin/Fermi-Dirac setup.

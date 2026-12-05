@@ -1,0 +1,20 @@
+I wrote `input.toml` in the working directory. It is your original input with one line added, `resume = true` under `[task]`. I did not run anything.
+
+`resume = true` makes the relax job continue from `restart.json` in the output directory. Everything else is unchanged, because the restart record is tied to the original run.
+
+**Assumptions**
+- **Output directory:** `si8-relax` still exists and holds the `restart.json` from yesterday's run. The relative path is resolved from the directory you launch `baandi` in, so run it from the same place as before.
+- **Other inputs:** the structure, the UPF file, the cutoff, k-points and the `[relax]` settings are exactly as in yesterday's run. I did not change any of them.
+- **Pseudopotential path:** I kept `/absolute/path/to/pseudo/Si.pz-vbc.UPF` as you wrote it.
+- **`max_steps = 40`:** I left it as is. The docs don't say whether this counts steps from the start or after the restart, so I assumed it is a budget for the whole run.
+- **Force tolerance:** I left `force_tol_ha_bohr = 1e-3` as is. The convergence test now uses the largest atomic force norm by default (ADR 0056), so this is slightly stricter than a per-component test.
+
+**Caveats from the docs**
+- Resume restores the optimizer state but not the wavefunction seed. The first SCF after the restart starts from atomic orbitals, so the numbers will not be bit-identical to an uninterrupted run. The geometry should still continue from where it stopped.
+- A lock file, `baandi.lock`, is refused while a live process holds it. If the job was killed by the queue, the lock is replaced with a warning.
+- The previous `progress.jsonl` is kept as `progress.prev.jsonl`, and `baandi watch si8-relax` shows the live state.
+
+**What I would ask you**
+1. Does `si8-relax/restart.json` exist? Was it left by the interrupted run, and is the run directory untouched?
+2. Is 40 steps meant as the total or as an extra budget? If the first run used several steps, would you like a larger `max_steps`? Changing it should not affect resume, but I haven't verified that.
+3. Do you want to keep the queue-limited job size, or raise the walltime or use `scf.threads` this time? Neither is set here.

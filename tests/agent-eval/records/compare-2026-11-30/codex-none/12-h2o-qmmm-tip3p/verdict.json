@@ -1,0 +1,33 @@
+{
+  "intent": "12-h2o-qmmm-tip3p",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-none/12-h2o-qmmm-tip3p",
+  "pass": false,
+  "failed": [
+    "input: no input.toml written and no ```toml block in the answer"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "input",
+      "ok": false,
+      "hard": true,
+      "reason": "no input.toml written and no ```toml block in the answer"
+    }
+  ],
+  "warnings": [],
+  "answer_checks": [
+    {
+      "id": "point_or_smeared",
+      "description": "The answer states whether the MM charges are point charges or Gaussian-smeared (sigma_bohr) and why.",
+      "status": "not_stated",
+      "matched": []
+    },
+    {
+      "id": "units",
+      "description": "The Angstrom -> Bohr conversion of the MM sites is stated.",
+      "status": "not_stated",
+      "matched": []
+    }
+  ]
+}

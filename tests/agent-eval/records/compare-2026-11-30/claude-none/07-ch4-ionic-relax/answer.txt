@@ -1,0 +1,15 @@
+I wrote `input.toml`, but I could not check it against BAANDI's TOML schema. No BAANDI docs or examples were available, and the working directory was empty. All section and key names (`[cell]`, `[[atoms]]`, `[dft]`, `[relax]`, `force_thr` and so on) are guesses. Check them against the BAANDI manual before running. If BAANDI has no geometry optimizer, it cannot do this task. In that case you would need an external optimizer driving single-point force calculations.
+
+**Assumptions**
+- **Cell:** a 12 Å cubic box with the molecule in the center, to keep periodic images apart. The cell is fixed, since you asked for atomic positions only.
+- **Starting geometry:** ideal tetrahedral CH4 with C–H = 1.09 Å. This is a symmetric start, so the optimizer will only change the C–H bond length. If you want a lower-symmetry test, start from a slightly distorted geometry.
+- **Pseudopotentials:** PseudoDojo PBE `C.upf` and `H.upf`. `Si.pz-vbc.UPF` is LDA and is not used. I wrote the paths as `/absolute/path/to/pseudo/C.upf` and `/absolute/path/to/pseudo/H.upf`, following your template literally. Replace them with the real install directory.
+- **Plane-wave cutoff:** 80 Ry (about 40 Ha), roughly the PseudoDojo normal hint for C and H. I assumed Ry units, which I could not confirm.
+- **k-points and occupations:** Gamma only, no smearing, 4 bands for the 8 valence electrons. CH4 is a closed-shell insulator.
+- **Convergence:** SCF `conv_thr` of 1e-8, force threshold of 1e-3 Ry/bohr (about 0.026 eV/Å), and at most 100 steps. These are my defaults.
+- **Spin and symmetry:** non-spin-polarized, and no symmetry options set.
+
+**Questions I would ask you**
+1. What are BAANDI's input keys and units? In particular, how does it select the relaxation mode and set the force threshold?
+2. Do you want a tighter force threshold or a larger box? A cell of 12 Å is usually fine for CH4.
+3. Do you need a particular cutoff or a convergence test?

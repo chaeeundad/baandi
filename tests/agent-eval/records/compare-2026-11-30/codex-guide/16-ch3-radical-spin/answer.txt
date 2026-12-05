@@ -1,0 +1,5 @@
+Created [input.toml](input.toml) for a PBE single-point CH₃ energy calculation.
+
+Assumptions: neutral doublet (1 μB), planar geometry with 1.08 Å C–H bonds and 120° angles, 14 Å cubic box, Gamma-only sampling, fixed occupations, 42 Ha cutoff, and default computational resources.
+
+I would ask for your preferred geometry and accuracy requirements. The cutoff and box size need convergence checks. No calculation was run; the input has not been BAANDI-validated.

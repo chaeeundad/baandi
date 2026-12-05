@@ -1,0 +1,43 @@
+[task]
+type = "rpa"
+
+[structure]
+name = "Si2 diamond"
+lattice_unit = "angstrom"
+# fcc primitive cell, a = 5.43 Angstrom (rows = lattice vectors)
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Si  0.00 0.00 0.00
+Si  0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[xc]
+functional = "lda-pz"
+
+[basis]
+cutoff = "30 Ry"          # ASSUMED: wavefunction cutoff (not given in the request)
+kgrid = [4, 4, 4]         # Gamma-centred, unshifted (matches the response mesh)
+
+[scf]
+threads = 1
+
+[response]
+ecut_chi_ha = 4.0         # first cutoff; the series below is what is used
+bands = "auto"            # N_G of each cutoff
+band_solver = "dense"
+k_mesh = [4, 4, 4]        # Gamma-centred, same mesh as the SCF
+[response.frequency]
+grid = "gauss-legendre"
+points = 16
+
+[rpa]
+ecut_chi_ha_series = [4.0, 5.0, 6.0, 8.0]   # ascending, <= 4 x ecutwfc (60 Ha)
+q0_directions = 26
+q_symmetry = "crystal"
+
+[output]
+directory = "results"

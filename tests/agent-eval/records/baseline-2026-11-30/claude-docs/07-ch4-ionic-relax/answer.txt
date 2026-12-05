@@ -1,0 +1,18 @@
+`input.toml` is written. I did not run anything, so the pseudopotential paths and the file itself are untested.
+
+**What it does:** relaxes the CH4 atom positions only, with the cell fixed (`[task] type = "relax"`, `[relax] mode = "ions"`). It uses PBE, the PseudoDojo `C.upf` and `H.upf`, and BFGS with the force tolerance set to 0.02 eV/Å.
+
+**Assumptions I made, since the request didn't give them:**
+- **Box:** a 12 Å cubic periodic cell with the molecule at the center. The code is periodic, so this vacuum keeps periodic images from interacting. The box is cheap to change, but a smaller one costs less and a larger one is safer.
+- **Start geometry:** ideal tetrahedral CH4 with C–H = 1.09 Å. The start is symmetric, so BFGS keeps the Td symmetry and only the bond length changes. The PBE C–H length should come out around 1.09–1.10 Å. If the start already meets the force tolerance, the relaxation stops at step 0.
+- **Cutoff:** 90 Ry (45 Ha), set from my memory of the PseudoDojo "normal/high" hints for C and H (about 41–45 Ha). I did not check this against the UPF headers. It is not a convergence-tested value.
+- **k-points:** Gamma only, as is usual for an isolated molecule in a large box.
+- **Occupations and spin:** fixed occupations and no `[spin]` table, so the run is unpolarized and closed-shell. CH4 has 8 valence electrons and a large gap, so this is fine.
+- **Convergence settings:** SCF and relaxation use the BAANDI defaults. The SCF threshold is tied to the force tolerance, and fixed-point verification is on. I set `max_steps = 100`.
+- **Symmetry and pseudopotential paths:** symmetry is left off (the default). The pseudopotential paths use the placeholder `/absolute/path/to/pseudo/` as instructed.
+
+**What I would ask you:**
+1. Do you need a converged result or just a quick relaxation? I would check the cutoff (for example 80, 90 and 100 Ry) and the box size (10 versus 12 Å).
+2. Is a force tolerance of 0.02 eV/Å enough, or do you need something tighter, such as 0.01 eV/Å?
+3. Do you also want vibrational frequencies or a specific property afterwards? BAANDI doesn't offer phonons yet, so that would need another tool.
+4. Is your target geometry the ideal Td structure, or do you want to see whether a distorted start relaxes back to it? If the latter, I'd add a small displacement to the start.

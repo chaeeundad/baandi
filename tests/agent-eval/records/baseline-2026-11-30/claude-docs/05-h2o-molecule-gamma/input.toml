@@ -1,0 +1,33 @@
+[task]
+type = "scf"
+
+[structure]
+name = "H2O"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = '''
+O  6.00000 6.00000 6.0
+H  6.75696 6.58585 6.0
+H  5.24304 6.58585 6.0
+'''
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "90 Ry"
+kgrid = [1, 1, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+extra_bands = 4
+
+[output]
+directory = "results"

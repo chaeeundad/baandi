@@ -1,0 +1,52 @@
+# Isolated methyl radical CH3, PBE, spin-polarized (doublet), supercell with vacuum
+# NOTE: key names are a best guess; BAANDI's schema was not available to check.
+
+[system]
+task = "scf"
+
+[xc]
+functional = "PBE"
+
+[spin]
+polarized = true
+total_magnetization = 1.0   # one unpaired electron (doublet, 2S = 1)
+
+[cell]
+units = "angstrom"
+# cubic box, 15 A: ~13 A vacuum between periodic images of the planar molecule
+lattice = [
+  [15.0, 0.0, 0.0],
+  [0.0, 15.0, 0.0],
+  [0.0, 0.0, 15.0],
+]
+
+[[atoms]]
+element = "C"
+position = [7.5, 7.5, 7.5]
+pseudo = "/absolute/path/to/pseudo/C.upf"
+
+[[atoms]]
+element = "H"
+position = [8.579, 7.5, 7.5]
+pseudo = "/absolute/path/to/pseudo/H.upf"
+
+[[atoms]]
+element = "H"
+position = [6.9605, 8.4344, 7.5]
+pseudo = "/absolute/path/to/pseudo/H.upf"
+
+[[atoms]]
+element = "H"
+position = [6.9605, 6.5656, 7.5]
+pseudo = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecut = 45.0                 # Hartree (~90 Ry), above PseudoDojo "normal" hints for C and H
+
+[kpoints]
+mode = "gamma"              # isolated molecule
+
+[scf]
+occupations = "fixed"
+conv_thr = 1.0e-8
+max_iter = 100

@@ -1,0 +1,7 @@
+Created [input.toml](input.toml).
+
+Assumptions: ideal neutral, nonmagnetic graphene; two-atom primitive cell; lattice constant 2.46 Å; 20 Å vacuum; fixed geometry; standard accuracy with a 16×16×1 mesh, 0.1 eV Fermi–Dirac smearing, and the [PseudoDojo normal cutoff](https://github.com/PseudoDojo/ONCVPSP-PBE-PDv0.4/blob/master/standard.djson) of 41 Ha. Resource settings use defaults.
+
+After convergence, divide `thermodynamics.internal_energy_ha` by two for energy per atom; report `free_energy_ha / 2` separately.
+
+I would ask whether you have a preferred lattice constant and target energy accuracy. No calculation was run; BAANDI was unavailable for validation.

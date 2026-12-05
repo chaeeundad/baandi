@@ -1,0 +1,35 @@
+# NiO rocksalt, FERROMAGNETIC (not the AFM-II ground state; BAANDI cannot do AFM). PBE, no +U.
+[structure]
+name = "NiO rocksalt, FM, primitive cell"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.0885, 2.0885], [2.0885, 0.0, 2.0885], [2.0885, 2.0885, 0.0]]
+coordinates = "fractional"
+atoms = """
+Ni 0.0 0.0 0.0 magmom=2.0
+O  0.5 0.5 0.5
+"""
+
+[pseudopotentials]
+Ni = "/absolute/path/to/pseudo/Ni.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+cutoff = "45 Ha"
+kgrid = [14, 14, 14]   # |b|=1.38 Bohr^-1, spacing <= 0.10 (metal rule)
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+total_moment = 2.0     # assumption: Ni2+ d8, 2 mu_B per formula unit
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10

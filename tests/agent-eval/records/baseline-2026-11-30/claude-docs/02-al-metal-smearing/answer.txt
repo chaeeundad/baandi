@@ -1,0 +1,18 @@
+I wrote `input.toml`. It's a single SCF run of fcc Al with PBE and Fermi–Dirac smearing. I didn't run anything, and I haven't validated the file with `baandi validate`.
+
+**What I set**
+- **Cell:** fcc primitive cell with one Al atom, lattice rows `[0, a/2, a/2]` and permutations, a = 4.05 Å.
+- **Pseudopotential:** `/absolute/path/to/pseudo/Al.upf` (PseudoDojo PBE).
+- **Functional:** PBE.
+- **Occupations:** Fermi–Dirac, `smearing_ha = 0.01`. This is the only smearing BAANDI supports. Band count is left on automatic, so BAANDI adds bands as needed.
+- **Sampling and cutoff:** 40 Ry cutoff, 12×12×12 shifted k mesh, `symmetry.mode = "auto"`.
+- **SCF:** default settings, written out explicitly.
+
+**Assumptions the request didn't cover**
+1. **Smearing width:** 0.01 Ha (about 0.27 eV). This is the value used in BAANDI's own Al example, not something I converged. I'd ask whether you want a specific width.
+2. **k mesh:** 12×12×12 shifted. This is my guess at a reasonable density for a metal and hasn't been converged.
+3. **Cutoff:** 40 Ry (20 Ha). I took this from my memory of PseudoDojo's "normal" hint for Al, not from the file. I'd ask whether you need a converged value or just a baseline, and recommend checking the hint in the UPF.
+4. **Cell and spin:** one-atom primitive cell instead of the 4-atom conventional cell, and non-spin-polarized, since Al is nonmagnetic.
+5. **Energy to report:** with smearing, the quantity to compare is the free energy F = E − TS in `results.json`, not the bare energy E. I'd ask which one you want, and whether you intend to compare against another code, since the smearing and k mesh would then have to match.
+6. **Output directory:** `results`. The docs say metallic accuracy is only lightly validated. BAANDI has an Al smoke run but no Quantum ESPRESSO comparison for metals, so treat the energy as unvalidated.
+7. **Symmetry:** `auto` is opt-in in the docs and supports Fermi–Dirac. If you want a symmetry-free reference, set it to `off`.

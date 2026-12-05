@@ -1,0 +1,32 @@
+# fcc Al, PBE, metallic smearing, single-point total energy
+[system]
+lattice_type = "fcc"
+lattice_constant = 4.05      # Angstrom
+units = "angstrom"
+
+[[system.atoms]]
+element = "Al"
+position = [0.0, 0.0, 0.0]   # fractional, 1-atom primitive cell
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[dft]
+functional = "PBE"
+ecut = 40.0                  # Ry (~20 Ha, PseudoDojo "normal" hint for Al)
+
+[kpoints]
+mesh = [12, 12, 12]
+shift = [0, 0, 0]            # Gamma-centred
+
+[occupations]
+type = "smearing"
+smearing = "marzari-vanderbilt"
+width = 0.02                 # Ry
+
+[scf]
+conv_thr = 1.0e-8
+max_iter = 100
+
+[task]
+calculation = "scf"

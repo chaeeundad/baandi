@@ -1,0 +1,62 @@
+# Run from the directory containing these inputs, in numeric order.
+[task]
+type = "cell-relax"
+
+[system]
+name = "Si diamond: initial conventional lattice constant 5.43 angstrom"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "Si"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+nbands = 12
+mixing = "broyden"
+mixing_beta = 0.7
+standard_threshold_ha = 5e-11
+verify = "fixed_point"
+seed = 2026
+
+[output]
+directory = "relax-1"
+forces = true
+stress = true
+
+[relax]
+mode = "cell"
+method = "bfgs"
+cell_dofs = "isotropic"
+pressure_ha_bohr3 = 0.0
+stress_tol_ha_bohr3 = 1e-7
+energy_tol_ha = 1e-8
+max_steps = 100
+rebuild_every = 3
+pulay_warning_ha_bohr3 = 5e-6

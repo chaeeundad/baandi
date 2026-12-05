@@ -1,0 +1,10 @@
+Created [input.toml](input.toml). No calculation was run.
+
+Assumptions:
+- Neutral, closed-shell methanol with fixed occupations.
+- Single-point energy at an approximate, unoptimized geometry.
+- A 15 Å cubic periodic cell, Gamma-only sampling, and an initial 80 Ry cutoff; convergence remains unchecked.
+- VASPsol-type implicit water with dielectric constant 78.4, no electrolyte screening, default cavity parameters, and zero surface/volume energy coefficients.
+- No dispersion correction; standard verified SCF settings, one thread, and output in `results`.
+
+I would ask: Do you have a molecular geometry, or should it be optimized first? Do you want a solvated total energy or a solvation-energy difference? What accuracy, water temperature, and cavity/non-electrostatic model do you require?

@@ -1,0 +1,51 @@
+# Run from the directory containing these inputs, in numeric order.
+# Requires successful completion of the preceding relaxation.
+# Proceed only after checking relaxation convergence and rebuilt pressure.
+# Require abs(final rebuilt pressure) < 1e-7 Ha/Bohr^3.
+# If this fails, perform another fresh-basis polish and reassess first.
+[task]
+type = "bands"
+
+[structure]
+file = "relax-3/POSCAR"
+format = "poscar"
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [6, 6, 6]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+nbands = 12
+mixing = "broyden"
+mixing_beta = 0.7
+standard_threshold_ha = 5e-11
+verify = "fixed_point"
+seed = 2026
+
+[output]
+directory = "bands"
+
+[bands]
+preset = "fcc"
+points_per_segment = 40
+nbands = 12
+eigen_tolerance_ha = 1e-8
+max_iterations = 400

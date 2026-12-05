@@ -1,0 +1,41 @@
+# Diamond, PBE, variable-cell relaxation of the lattice constant
+# NOTE: key names are a best guess; BAANDI docs/examples were not available to me.
+
+[system]
+calculation = "vc-relax"        # optimise cell (isotropic by symmetry in cubic diamond)
+xc = "PBE"
+
+[cell]
+units = "angstrom"
+# fcc primitive vectors, a = 3.57 Å
+lattice = [
+  [0.0,    1.785, 1.785],
+  [1.785,  0.0,   1.785],
+  [1.785,  1.785, 0.0  ],
+]
+
+[[atoms]]
+element = "C"
+coords = "crystal"
+positions = [
+  [0.00, 0.00, 0.00],
+  [0.25, 0.25, 0.25],
+]
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+ecut = 90.0                     # Ry; PseudoDojo C standard needs ~80+ Ry, extra margin for stress
+
+[kpoints]
+mesh = [8, 8, 8]
+shift = [0, 0, 0]
+
+[scf]
+conv_thr = 1.0e-9
+occupations = "fixed"           # diamond is a wide-gap insulator
+
+[relax]
+force_tol = 1.0e-4
+stress_tol = 0.1                # kbar-scale target

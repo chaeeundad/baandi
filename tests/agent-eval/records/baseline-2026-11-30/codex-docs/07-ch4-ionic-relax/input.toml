@@ -1,0 +1,58 @@
+# Neutral, closed-shell CH4 in a periodic vacuum box.
+# Initial tetrahedral C-H distance: 1.10 Angstrom.
+# Cell size and cutoff are starting choices, not convergence-tested values.
+[task]
+type = "relax"
+
+[structure]
+name = "CH4 PBE ionic relaxation"
+lattice_unit = "angstrom"
+lattice = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]
+coordinates = "cartesian"
+atoms = '''
+C  7.500000000000000  7.500000000000000  7.500000000000000
+H  8.135085296108588  8.135085296108588  8.135085296108588
+H  8.135085296108588  6.864914703891412  6.864914703891412
+H  6.864914703891412  8.135085296108588  6.864914703891412
+H  6.864914703891412  6.864914703891412  8.135085296108588
+'''
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "60 Ry"
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "unpolarized"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+verify = "fixed_point"
+# Omit standard_threshold_ha to use the force-tied relaxation default.
+
+[symmetry]
+mode = "off"
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 200
+force_criterion = "norm"
+force_tol_ha_bohr = 0.00038893807622977696
+max_displacement_bohr = 0.2
+trust_radius_bohr = 0.2
+warm_start = true
+# All atoms are free; no additional energy-change stopping test.
+
+[output]
+directory = "results"
+forces = true

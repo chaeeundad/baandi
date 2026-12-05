@@ -1,0 +1,47 @@
+[task]
+type = "scf"
+
+[structure]
+name = "QM water in TIP3P MM water field"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = '''
+O  6.000 6.000 6.000
+H  6.757 6.586 6.000
+H  5.243 6.586 6.000
+'''
+
+[pseudopotentials]
+O = "/absolute/path/to/pseudo/O.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+cutoff = "90 Ry"
+kgrid = [1, 1, 1]
+
+[xc]
+functional = "pbe"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[output]
+directory = "results"
+forces = true
+
+# MM water (TIP3P: O -0.834 e, H +0.417 e), point charges (sigma_bohr = 0).
+# Positions are fractional in the 12 A cell (Angstrom / 12).
+[embedding]
+
+[[embedding.mm_charges]]
+charge_e = -0.834
+fractional = [0.5, 0.258333333333333, 0.5]
+
+[[embedding.mm_charges]]
+charge_e = 0.417
+fractional = [0.5, 0.338083333333333, 0.5]
+
+[[embedding.mm_charges]]
+charge_e = 0.417
+fractional = [0.57725, 0.238333333333333, 0.5]

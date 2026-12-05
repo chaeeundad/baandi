@@ -1,0 +1,39 @@
+# fcc aluminium, a = 4.05 Angstrom; one-atom primitive cell.
+# Standard guide accuracy; nonmagnetic, neutral, fixed geometry.
+[task]
+type = "scf"
+
+[structure]
+name = "Al fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.025, 2.025], [2.025, 0.0, 2.025], [2.025, 2.025, 0.0]]
+coordinates = "fractional"
+atoms = """
+Al 0.0 0.0 0.0
+"""
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[basis]
+cutoff = "20 Ha"
+kgrid = [15, 15, 15]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10
+
+[output]
+directory = "results-al-scf"

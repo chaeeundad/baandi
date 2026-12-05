@@ -1,0 +1,5 @@
+Created [input.toml](input.toml). No calculation was run; BAANDI is unavailable here for validation.
+
+Assumptions: diamond means carbon; 3.57 Å is the conventional cubic lattice constant; zero external pressure; nonmagnetic, fixed occupations; isotropic cell relaxation with ideal fractional positions retained. Numerical choices: 44 Ha cutoff, 9×9×9 mesh, SCF threshold 5×10⁻¹¹ Ha, stress tolerance 10⁻⁶ Ha/Bohr³, and 100 steps.
+
+I would ask about desired accuracy, external pressure, and available threads, and confirm the installed carbon potential’s high-cutoff hint before running.

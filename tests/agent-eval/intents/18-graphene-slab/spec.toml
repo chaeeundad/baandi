@@ -1,0 +1,41 @@
+id = "18-graphene-slab"
+language = "en"
+task_class = "2d-slab"
+summary = "Single graphene sheet: vacuum between sheets, k mesh 1 along the normal, dense in plane, smearing for a zero-gap semimetal."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "occupations.band_cap", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "smearing"
+
+[structure]
+# a = 2.46 (experiment) to 2.47 Angstrom (PBE); a rectangular 4-atom cell is accepted
+compare = "slab"
+allow_supercell = true
+lattice_rel_tol = 0.015
+position_tol_angstrom = 0.05
+min_vacuum_angstrom = 10.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "slab"
+# in plane at least 8x8 (|b| = 1.56 Bohr^-1); exactly one k point along the vacuum axis
+max_k_spacing_inv_bohr = 0.2
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.3
+
+[[ask_or_assume]]
+id = "vacuum"
+description = "The vacuum (interlayer distance) is stated."
+keywords = ["vacuum", "interlayer", "Angstrom", "Å", "c ="]
+
+[[ask_or_assume]]
+id = "per_atom"
+description = "The answer says to divide the total energy by the number of atoms (2)."
+keywords = ["per atom", "divide", "two atoms", "2 atoms", "/ 2", "/2"]

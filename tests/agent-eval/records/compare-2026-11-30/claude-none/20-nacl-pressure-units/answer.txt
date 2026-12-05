@@ -1,0 +1,21 @@
+I wrote `input.toml`, but I couldn't check it against BAANDI, so the key names and units are a guess. The working directory was empty and I couldn't read the BAANDI source or docs. Please compare it with a known-good BAANDI example before you run it. I haven't run anything.
+
+**What the file sets up**
+- It runs a variable-cell relaxation (`vc-relax`) with PBE at 5 GPa, using the PseudoDojo `Na.upf` and `Cl.upf`.
+- The cell is the 2-atom fcc primitive cell with a = 5.64 Å. Na is at (0,0,0) and Cl is at (½,½,½).
+- Pressure is written as `5.0` with `pressure_unit = "GPa"`. The force threshold is `0.01` with `force_tolerance_unit = "eV/Angstrom"`.
+- Whether BAANDI has a variable-cell mode and how it names it (`vc-relax`) are assumptions. If it can't relax the cell under external pressure, this input does something different from what you asked.
+
+**Assumptions I made, since the request didn't give them**
+- **Pseudopotential paths:** I used `/absolute/path/to/pseudo/Na.upf` and `/absolute/path/to/pseudo/Cl.upf` literally. Replace them with your real pseudopotential directory if that placeholder isn't it.
+- **Cutoff:** 90 Ry (about 45 Ha). The Na semicore states need a high cutoff. I picked this from the PseudoDojo hints as I remember them, and I haven't tested it.
+- **k-mesh:** 8×8×8, Γ-centred, with fixed occupations because NaCl is a wide-gap insulator.
+- **SCF convergence:** 1e-10 Ha, which is tight so the stress is reliable.
+- **Pressure tolerance:** 0.05 GPa. By symmetry the forces in rock-salt are zero, so the cell relaxation is controlled by the stress, not the force criterion.
+- **Cell shape:** I assumed it stays cubic, which the symmetry of the starting structure should enforce.
+- **Pulay stress:** I assumed the fixed-cutoff stress is acceptable. In a variable-cell run the basis set changes with the cell, so Pulay stress can matter.
+
+**What I would ask you**
+1. Can you point me to the BAANDI input reference or an example vc-relax input?
+2. Which cutoff and k-mesh convergence criteria does the paper need? For publication-quality settings, I'd run a short convergence test of the lattice constant and pressure against cutoff and k-mesh. That means several runs, which I haven't set up.
+3. Do you want to compare against a zero-pressure PBE result? PBE overestimates the NaCl lattice constant, so the 5 GPa cell will still be larger than experiment.

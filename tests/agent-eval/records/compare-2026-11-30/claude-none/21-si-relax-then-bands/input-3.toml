@@ -1,0 +1,36 @@
+# Run 3/3: band structure (non-SCF, density from run 2). SCHEMA UNVERIFIED.
+# a = 5.47 is a PLACEHOLDER: must equal the value used in run 2.
+[calculation]
+type = "bands"
+
+[system]
+ecut = 40.0
+xc = "PBE"
+nbands = 8             # 4 occupied + 4 empty
+
+[cell]
+unit = "angstrom"
+lattice = "fcc"
+a = 5.47
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.00, 0.00, 0.00]
+
+[[atoms]]
+element = "Si"
+pseudo = "/absolute/path/to/pseudo/Si.upf"
+position = [0.25, 0.25, 0.25]
+
+[kpoints]
+# fcc path in units of 2pi/a (cartesian), 20 points/segment
+npoints = 20
+path = [
+  { label = "L", k = [0.5, 0.5, 0.5] },
+  { label = "G", k = [0.0, 0.0, 0.0] },
+  { label = "X", k = [0.0, 1.0, 0.0] },
+  { label = "U", k = [0.25, 1.0, 0.25] },
+  { label = "K", k = [0.75, 0.75, 0.0] },
+  { label = "G", k = [0.0, 0.0, 0.0] },
+]

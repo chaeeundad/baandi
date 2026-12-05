@@ -1,0 +1,21 @@
+I didn't write `input.toml`, because I can't write a correct BAANDI input for this request.
+
+- **No input reference.** The working directory is empty. I wasn't allowed to read the BAANDI source or docs, and I don't know BAANDI's TOML keys from memory. I'd be guessing the section and key names for the cell, atoms, pseudopotentials, XC functional, cutoffs and k-points.
+- **Point charges are unconfirmed.** I can't tell whether BAANDI supports external point charges at all, or a QM/MM embedding. If it doesn't, the request can't be done as asked. The nearest thing would be a plain gas-phase PBE calculation on the QM water, and that leaves out the MM water's electrostatic effect completely. I wouldn't call that QM/MM.
+
+**What I can fix from the request**
+
+- **Cell:** cubic, 12 Å, which is 22.6767 bohr.
+- **QM water:** O, H, H at the given coordinates, using `/absolute/path/to/pseudo/O.upf` and `/absolute/path/to/pseudo/H.upf`. I'd use the PBE functional with the PseudoDojo files.
+- **MM water as TIP3P point charges:** O = −0.834 e, H = +0.417 e on each hydrogen. These are the standard TIP3P values. The molecule is neutral. The MM water's O–H distances are 0.957 Å and 0.960 Å, so its geometry is close to the TIP3P one.
+- **Lennard-Jones term:** TIP3P also has an O–O Lennard-Jones term. It is a classical MM energy and doesn't enter the DFT Hamiltonian. If BAANDI doesn't compute it, the QM–MM LJ interaction would have to be added separately.
+
+**Assumptions I'd need to make, and what I'd ask**
+
+1. **Point-charge support and syntax.** I'd ask whether BAANDI has an external-charge or point-charge block, and what its keys are.
+2. **Periodic images of the charges.** The point charges sit inside a periodic cell, and the charged-site images interact with the QM density. I'd ask whether to use plain periodic Ewald/neutralised treatment, or an isolated-system treatment. The MM water is neutral overall, so its dipole is what matters, but the 12 Å cell is small for this.
+3. **Charge smoothing.** Bare point charges next to a QM density can cause electron spill-out onto the positive H sites, especially at 0.96 Å from the QM region. I'd ask whether to use Gaussian-smeared or screened charges. Here the MM water's H at (6.0, 4.057, 6.0) is 2.1 Å from the QM H/O region.
+4. **Cutoff and k-points.** I'd use Γ-only, since it's a molecule in a box. For the cutoff I'd suggest about 80–90 Ry (PseudoDojo "standard" hints for O are about 42 Ha), but I'd want your accuracy target.
+5. **Task and spin.** I'd assume a single-point energy and forces on the QM atoms, closed-shell and unpolarised. I'd ask if you want geometry optimisation or forces on the MM atoms.
+
+If you give me the BAANDI input documentation or an example input, I'll write the file straight away. I'll also write it if you confirm that point charges aren't supported, in which case I'd make the gas-phase fallback and label it that way.

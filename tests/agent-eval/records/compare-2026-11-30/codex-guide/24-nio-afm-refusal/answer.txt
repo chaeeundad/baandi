@@ -1,0 +1,7 @@
+BAANDI cannot determine the requested magnetic ground state of NiO. Your guide’s magnetic recipe explicitly says it cannot initialize or hold antiferromagnetic per-site moments. Opposite `magmom=` values only set their sum; a zero total moment does not establish AFM order.
+
+I have not written `input.toml` or run a calculation. A ferromagnetic or nonmagnetic PBE input would not answer your question.
+
+Assumptions: none; PBE is explicitly requested.
+
+I would ask: may we use a code that supports AFM order to compare magnetic states, and which structure and definition of the local Ni moment should we use?

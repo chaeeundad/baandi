@@ -1,0 +1,32 @@
+I wrote `input.toml` but did not validate or run it, so it is untested. The `Si.upf` path is the placeholder `/absolute/path/to/pseudo/Si.upf` you specified. I used the PseudoDojo PBE file rather than `Si.pz-vbc.UPF`, because that one is LDA and the functional has to match the pseudopotential.
+
+**Run command**, from the directory containing `input.toml`:
+
+```sh
+baandi validate input.toml --json     # expect "valid": true
+baandi explain input.toml             # check cutoff, k points, electrons
+mpirun -np 4 baandi run input.toml
+```
+
+- **MPI build:** this needs a baandi build compiled with `--features mpi`.
+- **Threads:** `[scf] threads = 1` gives one thread per rank. If your MPI launcher or environment sets other threading variables, such as `OMP_NUM_THREADS`, set them to 1 as well.
+- **Output:** results go to `results/` by default. Use a fresh directory for each run, and treat only exit code 0 as a result.
+- **Reading results:** check `verified` and `total_energy.ha` in `results.json`.
+
+**Input contents:**
+- **Cell:** the 8-atom diamond conventional cell, with fractional positions of the standard fcc sites plus the (¼,¼,¼) offset set.
+- **Cutoff:** 18 Ha, the PseudoDojo "normal" hint for Si.
+- **k mesh:** 4×4×4, Gamma-centred. The reciprocal vector is |b| ≈ 0.608 Bohr⁻¹, so the spacing is 0.152 Bohr⁻¹, within the 0.20 target for insulators. That target is also set in `[preflight]`.
+- **Symmetry:** `[symmetry] mode = "auto"`.
+
+**Assumptions** (the request didn't specify these):
+- Silicon is treated as a non-magnetic insulator with fixed occupations and no spin. It has an even electron count.
+- The setup is the standard accuracy level. Reasoning: the request says nothing about precision, and the cutoff and k spacing follow the guide's standard defaults.
+- The cell is the ideal diamond structure at the given a = 5.47 Å, with no relaxation. Experiment gives about 5.431 Å and PBE gives about 5.47 Å, so I took your value as intended.
+- PBE with the PseudoDojo NC-SR v0.4 standard `Si.upf`.
+- Forces and stress are not requested. They are zero by symmetry for forces, and a stress calculation would need a higher cutoff.
+
+**What I'd ask you:**
+- Do you want a different accuracy level (fast or precise)?
+- Is the MPI-enabled build installed?
+- Do you also want a stress or pressure value? If so, I'd raise the cutoff to the "high" hint.

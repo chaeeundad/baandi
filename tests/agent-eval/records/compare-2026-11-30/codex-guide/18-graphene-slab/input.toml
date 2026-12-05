@@ -1,0 +1,48 @@
+# Neutral, nonmagnetic, ideal graphene: two carbon atoms per primitive cell.
+# Assumed a = 2.46 Angstrom; fixed geometry, 20 Angstrom sheet separation.
+# Energy per atom: thermodynamics.internal_energy_ha / 2.
+# Also report thermodynamics.free_energy_ha / 2 at the specified smearing.
+[task]
+type = "scf"
+
+[structure]
+name = "Graphene monolayer"
+lattice_unit = "angstrom"
+lattice = [[2.46, 0.0, 0.0], [-1.23, 2.1304224933, 0.0], [0.0, 0.0, 20.0]]
+coordinates = "fractional"
+atoms = """
+C 0.0 0.0 0.5
+C 0.3333333333333333 0.6666666666666667 0.5
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+
+[basis]
+# PseudoDojo NC-SR v0.4 PBE standard C: normal hint = 41 Ha.
+cutoff = "41 Ha"
+# In-plane reciprocal spacing about 0.0975 Bohr^-1; vacuum axis Gamma only.
+kgrid = [16, 16, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"
+
+[scf]
+standard_threshold_ha = 5e-9
+
+[preflight]
+slab_axis = 2
+minimum_vacuum_bohr = 18.9
+maximum_k_spacing_inverse_bohr = 0.10
+# If spacing checking includes the vacuum axis, keep its grid at 1:
+# the 0.10 Bohr^-1 sampling target applies to the periodic in-plane axes.
+
+[output]
+directory = "results-graphene"

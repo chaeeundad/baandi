@@ -1,0 +1,69 @@
+# Zinc-blende GaAs, conventional cubic lattice constant a = 5.65 Angstrom.
+# Primitive fcc cell; lattice vectors are rows.
+# Each spectral command performs its own verified SCF and fixed-density solve.
+# Run separately (not executed during input preparation):
+# baandi bands input.toml --output-dir results/gaas-bands
+# baandi dos input.toml --output-dir results/gaas-dos
+# Bare baandi selects bands only; there is no combined bands+dos task.
+
+[task]
+type = "bands"
+
+[structure]
+name = "Zinc-blende GaAs"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+coordinates = "fractional"
+atoms = '''
+Ga 0.0 0.0 0.0
+As 0.25 0.25 0.25
+'''
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+# Starting settings, not a demonstrated cutoff or k-mesh convergence result.
+cutoff = "80 Ry"
+kgrid = [6, 6, 6]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+max_iterations = 200
+mixing = "broyden"
+mixing_beta = 0.7
+mixing_history = 8
+standard_threshold_ha = 5e-9
+verify = "fixed_point"
+# Derive occupied count from the UPFs, including any semicore valence states.
+extra_bands = 8
+threads = 1
+
+[bands]
+# BAANDI's standard path for the ordered primitive fcc lattice above.
+preset = "fcc"
+points_per_segment = 40
+eigen_tolerance_ha = 1e-8
+max_iterations = 400
+
+[dos]
+dos_kgrid = [12, 12, 12]
+sigma_ev = 0.1
+spacing_ev = 0.01
+eigen_tolerance_ha = 1e-8
+max_iterations = 400
+# Default window spans computed eigenvalues with Gaussian tails.
+
+[output]
+directory = "results/gaas-bands"

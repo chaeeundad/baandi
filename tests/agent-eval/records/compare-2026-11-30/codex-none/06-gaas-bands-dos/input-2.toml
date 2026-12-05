@@ -1,0 +1,50 @@
+# Run 2: baandi dos input-2.toml --output-dir results/dos
+# This command performs its own SCF followed by fixed-density DOS-grid NSCF.
+# Zinc-blende GaAs, fixed experimental lattice parameter a = 5.65 angstrom.
+# Starting numerical settings: convergence has not been tested.
+# Neutral, nonmagnetic, fixed occupations; scalar relativistic, no SOC.
+[system]
+name = "GaAs zinc-blende PBE"
+lattice_unit = "angstrom"
+lattice_vectors = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+
+[[system.atoms]]
+species = "Ga"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "As"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [8, 8, 8]
+kshift = [0.0, 0.0, 0.0]
+ktime_reversal = true
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 200
+standard_threshold_ha = 1e-9
+nbands = 24
+
+[dos]
+# Total DOS including both spins; default window covers the computed spectrum.
+dos_kgrid = [16, 16, 16]
+nbands = 24
+sigma_ev = 0.1
+spacing_ev = 0.01
+eigen_tolerance_ha = 1e-8
+max_iterations = 1200

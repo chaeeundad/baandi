@@ -1,0 +1,41 @@
+[task]
+type = "scf"
+
+[structure]
+name = "Si8 diamond conventional cell"
+lattice_unit = "angstrom"
+lattice = [[5.47, 0.0, 0.0], [0.0, 5.47, 0.0], [0.0, 0.0, 5.47]]
+coordinates = "fractional"
+atoms = """
+Si 0.00 0.00 0.00
+Si 0.00 0.50 0.50
+Si 0.50 0.00 0.50
+Si 0.50 0.50 0.00
+Si 0.25 0.25 0.25
+Si 0.25 0.75 0.75
+Si 0.75 0.25 0.75
+Si 0.75 0.75 0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+cutoff = "18 Ha"
+kgrid = [4, 4, 4]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[scf]
+threads = 1
+standard_threshold_ha = 5e-9
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.20
+
+[output]
+directory = "results-si8-mpi"

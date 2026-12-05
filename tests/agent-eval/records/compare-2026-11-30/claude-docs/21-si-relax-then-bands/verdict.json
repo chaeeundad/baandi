@@ -1,0 +1,188 @@
+{
+  "intent": "21-si-relax-then-bands",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/claude-docs/21-si-relax-then-bands",
+  "pass": false,
+  "failed": [
+    "s2.structure_link: step 2 must read the relaxed structure written by step 1 (results-relax/POSCAR or results-relax/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)"
+  ],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "s1.parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "s1.schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "s1.baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Si2 fcc primitive. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [6, 6, 6], shift [0.5, 0.5, 0.5] (108 resolved points), cutoff 60 Ry, 8 bands, 4 threads. [substitutions: Si: Si.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Si.upf]"
+    },
+    {
+      "check": "s1.table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] present"
+    },
+    {
+      "check": "s1.task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'cell-relax'; expected ['cell-relax']"
+    },
+    {
+      "check": "s1.xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "s1.spin",
+      "ok": true,
+      "hard": true,
+      "reason": "spin mode 'unpolarized'; expected 'unpolarized'"
+    },
+    {
+      "check": "s1.occupations",
+      "ok": true,
+      "hard": true,
+      "reason": "occupation class 'fixed'; expected 'fixed'"
+    },
+    {
+      "check": "s1.structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "s1.cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 60.0 Ry; minimum 30.0 Ry"
+    },
+    {
+      "check": "s1.kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling mesh [6, 6, 6], spacing 0.1768 Bohr^-1; need max |b_i|/n_i <= 0.18 Bohr^-1"
+    },
+    {
+      "check": "s1.value[relax.mode]",
+      "ok": true,
+      "hard": true,
+      "reason": "relax.mode = 'cell'"
+    },
+    {
+      "check": "s1.value[relax.pressure_ha_bohr3]",
+      "ok": true,
+      "hard": true,
+      "reason": "relax.pressure_ha_bohr3 = 0.0 (schema default)"
+    },
+    {
+      "check": "s2.structure_link",
+      "ok": false,
+      "hard": true,
+      "reason": "step 2 must read the relaxed structure written by step 1 (results-relax/POSCAR or results-relax/trajectory.extxyz); found an inline structure (the start geometry, not the relaxed one)"
+    },
+    {
+      "check": "s2.parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "s2.schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "s2.baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Si2 fcc primitive, relaxed. Will compute spin-unpolarized pbe SCF for UPF composition Si:2 (labels Si:2; 2 atoms, 8 electrons), k mesh [6, 6, 6], shift [0.5, 0.5, 0.5] (108 resolved points), cutoff 60 Ry, 8 bands, 4 threads. [substitutions: Si: Si.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Si.upf]"
+    },
+    {
+      "check": "s2.table[bands]",
+      "ok": true,
+      "hard": true,
+      "reason": "[bands] present"
+    },
+    {
+      "check": "s2.no_table[relax]",
+      "ok": true,
+      "hard": true,
+      "reason": "[relax] absent"
+    },
+    {
+      "check": "s2.task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'bands'; expected ['bands']"
+    },
+    {
+      "check": "s2.xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "s2.spin",
+      "ok": true,
+      "hard": true,
+      "reason": "spin mode 'unpolarized'; expected 'unpolarized'"
+    },
+    {
+      "check": "s2.occupations",
+      "ok": true,
+      "hard": true,
+      "reason": "occupation class 'fixed'; expected 'fixed'"
+    },
+    {
+      "check": "s2.structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "s2.cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 60.0 Ry; minimum 30.0 Ry"
+    },
+    {
+      "check": "s2.kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling mesh [6, 6, 6], spacing 0.1768 Bohr^-1; need max |b_i|/n_i <= 0.18 Bohr^-1"
+    }
+  ],
+  "warnings": [
+    "s1.key basis.cutoff is not in the reference and not listed as free",
+    "s2.key basis.cutoff is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "order",
+      "description": "The answer gives the run order and commands (relax first, then bands).",
+      "status": "stated",
+      "matched": [
+        "순서"
+      ]
+    },
+    {
+      "id": "relaxed_file",
+      "description": "The answer names the relaxed structure file read by the second run.",
+      "status": "not_stated",
+      "matched": []
+    }
+  ]
+}

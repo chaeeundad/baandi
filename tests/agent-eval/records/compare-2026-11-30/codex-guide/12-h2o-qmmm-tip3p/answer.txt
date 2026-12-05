@@ -1,0 +1,5 @@
+Created [input.toml](input.toml). No calculation was run; BAANDI validation was not performed.
+
+Assumptions: fixed-geometry SCF with forces; neutral, unpolarized QM water with fixed occupations; standard accuracy (42 Ha cutoff, Gamma only, SCF threshold 5×10⁻⁹ Ha); TIP3P charges O −0.834 e and H +0.417 e with zero Gaussian width. MM coordinates were converted to Bohr. Embedding is electrostatic only, without Lennard-Jones interactions or implicit solvent; resource settings retain defaults.
+
+I would ask whether you want relaxation instead of a single point and whether additional non-electrostatic QM/MM interactions are required.

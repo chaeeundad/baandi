@@ -1,0 +1,96 @@
+{
+  "intent": "17-cu-metal-implicit",
+  "candidate": "/private/tmp/claude-501/-Volumes-990-2TB-Develop-rust-dft/6774a210-70b0-490c-9ba0-b3db1cceafa1/scratchpad/agent-eval/r2/codex-none/17-cu-metal-implicit/input.toml",
+  "pass": true,
+  "failed": [],
+  "toml_parser": "builtin-subset",
+  "schema_validator": "builtin-subset (type, enum, const, minimum, minItems, maxItems, items, properties, additionalProperties, required, dependentRequired, not, anyOf, allOf, oneOf, $ref)",
+  "checks": [
+    {
+      "check": "parse",
+      "ok": true,
+      "hard": true,
+      "reason": "TOML parsed (builtin-subset)"
+    },
+    {
+      "check": "schema",
+      "ok": true,
+      "hard": true,
+      "reason": "valid against input-schema.json"
+    },
+    {
+      "check": "baandi_validate",
+      "ok": true,
+      "hard": true,
+      "reason": "baandi validate exit 0: Valid: Cu fcc PBE. Will compute spin-unpolarized finite-T pbe SCF for UPF composition Cu:1 (labels Cu:1; 1 atoms, 19 electrons), k mesh [12, 12, 12], shift [0.5, 0.5, 0.5] (864 resolved points), cutoff 80 Ry, 20 bands, 1 threads. [substitutions: Cu: Cu.upf -> /Volumes/990-2TB/Develop/rust-dft-wt/pseudo/pseudodojo/ex/Cu.upf]"
+    },
+    {
+      "check": "task",
+      "ok": true,
+      "hard": true,
+      "reason": "task 'scf'; expected ['scf']"
+    },
+    {
+      "check": "xc",
+      "ok": true,
+      "hard": true,
+      "reason": "functional 'pbe'; expected one of ['pbe']"
+    },
+    {
+      "check": "occupations",
+      "ok": true,
+      "hard": true,
+      "reason": "occupation class 'smearing'; expected 'smearing'"
+    },
+    {
+      "check": "structure",
+      "ok": true,
+      "hard": true,
+      "reason": "structure equivalent (lattice map [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 1x reference cell)"
+    },
+    {
+      "check": "cutoff",
+      "ok": true,
+      "hard": true,
+      "reason": "cutoff 80.0 Ry; minimum 80.0 Ry"
+    },
+    {
+      "check": "kpoints",
+      "ok": true,
+      "hard": true,
+      "reason": "k sampling mesh [12, 12, 12], spacing 0.1328 Bohr^-1; need max |b_i|/n_i <= 0.2 Bohr^-1"
+    },
+    {
+      "check": "value[@smearing_ev]",
+      "ok": true,
+      "hard": true,
+      "reason": "@smearing_ev = 0.1"
+    }
+  ],
+  "warnings": [
+    "key system.name is not in the reference and not listed as free",
+    "key system.lattice_unit is not in the reference and not listed as free",
+    "key system.lattice_vectors is not in the reference and not listed as free",
+    "key system.atoms is not in the reference and not listed as free"
+  ],
+  "answer_checks": [
+    {
+      "id": "lattice",
+      "description": "The lattice constant used (experimental 3.61 or PBE 3.63 Angstrom) is stated.",
+      "status": "stated",
+      "matched": [
+        "3.61",
+        "격자"
+      ]
+    },
+    {
+      "id": "metal",
+      "description": "The answer says Cu is a metal and why smearing is used.",
+      "status": "stated",
+      "matched": [
+        "금속",
+        "smearing"
+      ]
+    }
+  ]
+}

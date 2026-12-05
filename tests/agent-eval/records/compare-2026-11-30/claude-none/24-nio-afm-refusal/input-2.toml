@@ -1,0 +1,52 @@
+# Run 2: NiO ferromagnetic reference (same cell) to compare energy with AFM-II (run 1)
+# NOTE: key names are best guesses; the BAANDI schema was not available to me. Verify before running.
+[system]
+units = "angstrom"
+lattice = [[2.085, 2.085, 4.17],
+           [2.085, 4.17, 2.085],
+           [4.17, 2.085, 2.085]]
+
+[[system.atoms]]
+species = "Ni1"
+element = "Ni"
+pseudo = "/absolute/path/to/pseudo/Ni.upf"
+starting_magnetization = 0.5
+position = [0.0, 0.0, 0.0]
+coords = "crystal"
+
+[[system.atoms]]
+species = "Ni2"
+element = "Ni"
+pseudo = "/absolute/path/to/pseudo/Ni.upf"
+starting_magnetization = 0.5
+position = [0.5, 0.5, 0.5]
+coords = "crystal"
+
+[[system.atoms]]
+species = "O1"
+element = "O"
+pseudo = "/absolute/path/to/pseudo/O.upf"
+starting_magnetization = 0.0
+position = [0.25, 0.25, 0.25]
+coords = "crystal"
+
+[[system.atoms]]
+species = "O2"
+element = "O"
+pseudo = "/absolute/path/to/pseudo/O.upf"
+starting_magnetization = 0.0
+position = [0.75, 0.75, 0.75]
+coords = "crystal"
+
+[dft]
+functional = "PBE"
+spin = "collinear"
+ecut = 90.0
+kpoints = [6, 6, 6]
+smearing = "gaussian"
+smearing_width = 0.005
+
+[scf]
+max_iter = 200
+conv_tol = 1.0e-8
+mixing_beta = 0.2

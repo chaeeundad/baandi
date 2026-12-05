@@ -1,0 +1,10 @@
+Created `input-1.toml` (bands) and `input-2.toml` (DOS), each with its own SCF and output directory. No calculations were run; BAANDI is unavailable here for validation.
+
+Assumptions:
+- Ideal two-atom primitive cell, fixed at a = 5.65 Å; neutral, nonmagnetic, fixed occupations, no spin–orbit coupling.
+- Standard accuracy: 42 Ha cutoff from the [PseudoDojo hints](https://raw.githubusercontent.com/PseudoDojo/ONCVPSP-PBE-SR/master/standard.djson), Γ-centred 6×6×6 SCF mesh, automatic symmetry.
+- BAANDI’s usual `fcc` path, 20 points per segment, 20 bands.
+- DOS: 12×12×12 mesh, 0.1 eV Gaussian broadening, default band count and energy window.
+- Default SCF convergence and resource settings.
+
+I would ask whether you need a particular DOS energy window, finer sampling, or spin–orbit splitting—the latter is unsupported by BAANDI.

@@ -1,0 +1,14 @@
+I wrote `input.toml`, but I couldn't check it against BAANDI's input format, so treat every key name as unverified. The working directory was empty and I wasn't allowed to read the BAANDI source or docs. Section and key names such as `[system]`, `calculation = "vc-relax"`, `[basis] ecut` and `[relax]` are guesses. I also don't know whether BAANDI can do a variable-cell relaxation at all. If it can't, the fallback is a series of fixed-cell runs at several lattice constants (`input-1.toml`, `input-2.toml`, …). You would then fit E(a) to find the minimum.
+
+**Assumptions the request didn't give:**
+- **Functional and pseudopotential:** PBE, with the PseudoDojo `C.upf` at `/absolute/path/to/pseudo/C.upf`. I used that placeholder path literally, as you instructed. `Si.pz-vbc.UPF` is LDA, so I didn't use it.
+- **Structure:** a 2-atom fcc primitive cell with a = 3.57 Å and atoms at (0,0,0) and (¼,¼,¼).
+- **Cutoff:** 90, with the unit assumed to be Ry. PseudoDojo suggests roughly 80 Ry or more for carbon, and stress needs extra margin. If the code uses Hartree, this value is wrong.
+- **k-points:** an 8×8×8 Γ-centred mesh.
+- **Occupations and convergence:** fixed occupations (diamond is a wide-gap insulator), SCF threshold 1e-9, force tolerance 1e-4 and stress tolerance 0.1 kbar. The units on these are guesses.
+- **Cell relaxation:** I assumed the cubic symmetry keeps the relaxation isotropic, so only the lattice constant changes.
+
+**What I would ask you:**
+- What are BAANDI's TOML keys, and does it support `vc-relax` with stress? Can you point me to an example input?
+- Which units does the cutoff use, Ry or Ha?
+- Do you want a converged cutoff and k-mesh? Pulay stress at a fixed cutoff can bias the relaxed lattice constant, so a final run at a higher cutoff would confirm it.

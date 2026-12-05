@@ -1,0 +1,25 @@
+I wrote `input.toml`. I haven't run `baandi validate` or any calculation.
+
+**Setup**
+- **Task and method:** Single SCF with PBE (`pbe`). It uses `C.upf` and `O.upf`, written as `/absolute/path/to/pseudo/<file>`.
+- **Geometry:** A linear O=C=O molecule along z with C=O = 1.16 Å. The cell is a 15 Å cubic periodic box with the molecule at the centre.
+- **Solvent:** `[solvation]` is implicit water, with `model = "vaspsol"` and bulk ε = 78.4.
+- **0.1 M electrolyte:** `kappa_inv_bohr = 0.05505`, which is 1/κ ≈ 9.61 Å. I got this from the Debye length of a 1:1 electrolyte at 298 K, 0.304 nm/√I.
+- **Grand-canonical:** `[occupations]` has `mode = "fermi_dirac"` and `chemical_potential_ev = -5.0`. The docs require a Fermi–Dirac mode and κ > 0 for this.
+- **Output:** Forces are on.
+
+**Assumptions the request did not give**
+1. **Reference of μ.** The code defines the chemical potential relative to the bulk electrolyte potential, so I used −5.0 eV as given. If you meant an absolute scale such as vacuum or SHE (SHE is about −4.44 eV on the absolute scale), the value or its meaning would change.
+2. **Electrolyte.** I assumed a 1:1 salt (such as NaCl) at 298 K and ε = 78.4. A different ion charge, temperature or permittivity changes κ.
+3. **Cell.** I chose 15 Å, a Γ-only k mesh (`kgrid = [1,1,1]`), and a cutoff of 80 Ry (about 40 Ha). A converged cell size and cutoff, especially in a charged cell, would need a test.
+4. **Smearing and bands.** I used a 0.1 eV Fermi–Dirac width and `band_cap = 24`. CO2 has 16 valence electrons, so 8 occupied bands.
+5. **Spin and symmetry.** There is no `[spin]` table, so the run is unpolarized, and I left symmetry off. At −5.0 eV I expect little or no charge on CO2, but I haven't checked that.
+6. **Solvation parameters.** Everything else in the solvation model uses code defaults: `vaspsol` cavity, no surface tension (τ) or volume (β) terms, the default Poisson solver and tolerance.
+7. **Orientation.** I took a linear gas-phase geometry and did not relax it. Under a charged state CO2 would bend, so you may want a relaxation.
+
+**What I would ask you**
+- Which scale is −5.0 eV on (relative to the electrolyte potential, vacuum, or SHE)?
+- Which salt and temperature? Do you need a single point at the fixed 1.16 Å, or a relaxation?
+- Do you want the cell size and cutoff checked for convergence?
+
+The docs say grand-canonical DFT is not yet validated against experiment or another code, so treat the results with caution.

@@ -154,6 +154,7 @@ pub struct TransportPointTensors {
     pub l0_condition_number: f64,
     pub l0_solve_rel_residual: f64,
     pub schur_max_asymmetry_au: f64,
+    pub schur_min_eigenvalue_au: f64,
 }
 
 /// Outcome for one `(T, mu)` point.
@@ -604,6 +605,7 @@ pub fn transport(
                         l0_condition_number: sol.l0_condition_number,
                         l0_solve_rel_residual: sol.l0_solve_rel_residual,
                         schur_max_asymmetry_au: sol.schur_max_asymmetry_au,
+                        schur_min_eigenvalue_au: sol.schur_min_eigenvalue_au,
                     })
                 }
                 PointStatus::InsufficientBands(info) => TransportPointOutcome::InsufficientBands {

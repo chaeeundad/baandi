@@ -609,6 +609,7 @@ fn execute_validated(
                         "l0_condition_number": t.l0_condition_number,
                         "l0_solve_rel_residual": t.l0_solve_rel_residual,
                         "schur_max_asymmetry_au": t.schur_max_asymmetry_au,
+                        "schur_min_eigenvalue_au": t.schur_min_eigenvalue_au,
                     },
                 }));
             }
@@ -713,7 +714,7 @@ fn execute_validated(
             "spin_factor": 2,
             "spin_polarized": false,
             "formula_moments": "L_m = (2 / Omega) sum_{k, n} w_k (v_nk outer v_nk) (e_nk - mu)^m (-df/de)",
-            "sign_convention": "e > 0, open-circuit E = S grad(T); sigma/tau = e^2 L_0; L_0 X = L_1 -> S = -X/(e T); kappa_e/tau = (L_2 - L_1 X)/T",
+            "sign_convention": "e > 0, open-circuit E = S grad(T); sigma/tau = e^2 L_0; L_0 X = L_1 -> S = -X/(e T); kappa_e/tau = (2/(Omega T)) sum w (-df/de) r outer r, r = (e-mu)v - X^T v (mathematically equal to (L_2 - L_1 X)/T)",
             "velocity_operator": "dft_response::velocity (kinetic k+G plus NC nonlocal commutator i[V_NL, r] via projector_k_gradient); non-degenerate diagonal elements only",
         },
         "mu_reference": {

@@ -11,7 +11,7 @@
 use dft_geometry::kpoints::{monkhorst_pack, reduce_time_reversal};
 use dft_response::transport::{
     PointStatus, TransportPointConfig, accumulate_moments_from_pairs, evaluate_transport_point_au,
-    from_band_data, solve_onsager_moments, validate_uniform_full_bz_mesh,
+    from_band_data, solve_onsager_from_pairs, solve_onsager_moments, validate_uniform_full_bz_mesh,
 };
 use dft_units::{
     BOHR_IN_METER, BOLTZMANN_J_PER_K, ELEMENTARY_CHARGE_C, HARTREE_IN_EV, HARTREE_IN_JOULE,
@@ -99,6 +99,67 @@ fn anisotropic_five_pair_matrix_test_catches_order_and_transpose() {
     assert!((sol.x_ha[0][1] - sol.x_ha[1][0]).abs() > 0.99);
     assert!(sol.l0_solve_rel_residual < 1e-14);
     assert!(sol.schur_max_asymmetry_au < 1e-14);
+
+    // Squared-sum kernel from pairs matches exact analytic K and preserves X bit-for-bit.
+    let sol_sq = solve_onsager_from_pairs(&pairs, 1.0, 1e-12)
+        .unwrap()
+        .expect("L_0 is SPD");
+    assert_eq!(sol_sq.x_ha, sol.x_ha);
+    for i in 0..3 {
+        for j in 0..3 {
+            assert!((sol_sq.schur_k_au[i][j] - expected_tkappa[i][j]).abs() < 1e-14);
+        }
+    }
+    assert!(sol_sq.schur_max_asymmetry_au < 1e-15);
+    assert!(sol_sq.schur_min_eigenvalue_au >= -1e-15);
+}
+
+#[test]
+fn squared_sum_schur_survives_severe_cancellation_and_exact_zero_shell() {
+    // 1. 18-digit cancellation: delta_i = 8.0 + eps_i * 1e-8 (L_2 - L_1 X loses all 16 f64 digits).
+    let base_vs = [
+        [1.2, 0.3, -0.2],
+        [0.4, 1.5, 0.6],
+        [-0.3, 0.8, 1.3],
+        [1.1, -0.9, 0.5],
+        [0.2, 1.0, -1.4],
+        [-0.7, -0.4, 0.9],
+    ];
+    let offs = [-1.5, 0.8, 2.1, -0.6, 1.2, -2.0];
+    let ws = [0.18, 0.17, 0.16, 0.19, 0.15, 0.15];
+    let pairs_18: Vec<_> = (0..6)
+        .map(|i| (base_vs[i], 8.0 + offs[i] * 1e-8, ws[i]))
+        .collect();
+    let sol_sq = solve_onsager_from_pairs(&pairs_18, 1.0, 1e-12)
+        .unwrap()
+        .expect("L_0 is SPD");
+    // True K scales as (1e-8)^2 ~ 1e-16 while L_2 ~ 1e2; squared-sum stays PSD & accurate!
+    assert!(sol_sq.schur_min_eigenvalue_au > 0.0);
+    assert!(sol_sq.schur_max_asymmetry_au < 1e-30);
+    assert!(sol_sq.l0_solve_rel_residual < 1e-14);
+
+    // 2. Exact single-energy shell (delta_i = const -> exact K = 0): stays PSD with ||K|| / ||L_2|| <= 1e-28.
+    let pairs_zero: Vec<_> = (0..6).map(|i| (base_vs[i], 5.25, ws[i])).collect();
+    let sol_zero = solve_onsager_from_pairs(&pairs_zero, 1.0, 1e-12)
+        .unwrap()
+        .expect("L_0 is SPD");
+    let l2_norm = sol_zero
+        .moments
+        .l2
+        .iter()
+        .flatten()
+        .map(|v| v * v)
+        .sum::<f64>()
+        .sqrt();
+    let k_norm = sol_zero
+        .schur_k_au
+        .iter()
+        .flatten()
+        .map(|v| v * v)
+        .sum::<f64>()
+        .sqrt();
+    assert!(k_norm / l2_norm < 1e-28, "k_norm/l2_norm = {}", k_norm / l2_norm);
+    assert!(sol_zero.schur_min_eigenvalue_au >= 0.0);
 }
 
 #[test]

@@ -119,14 +119,20 @@ pub struct OnsagerSolutionAu {
     /// Solution `X` of `L_0 X = L_1` (`-e T S = X`, Ha in atomic units).
     /// Note that `X` is NOT symmetric in general anisotropic crystals.
     pub x_ha: [[f64; 3]; 3],
-    /// Schur complement `K = L_2 - L_1 X` (`T * kappa_e / tau` in
-    /// `Bohr^-1 Ha^3`), symmetric positive semidefinite.
+    /// Schur complement `K = T * kappa_e / tau` (`Bohr^-1 Ha^3`), symmetric
+    /// positive semidefinite (in `evaluate_transport_point_au` and
+    /// `solve_onsager_from_pairs`, accumulated directly via the Lean-verified
+    /// squared-sum identity `K = (2/Omega) sum_i w_i (-df/de)_i r_i outer r_i`
+    /// with `r_i = (e_i - mu) v_i - X^T v_i`).
     pub schur_k_au: [[f64; 3]; 3],
     pub l0_min_eigenvalue_au: f64,
     pub l0_max_eigenvalue_au: f64,
     pub l0_condition_number: f64,
     pub l0_solve_rel_residual: f64,
     pub schur_max_asymmetry_au: f64,
+    /// Unclamped minimum eigenvalue of `schur_k_au` (`Bohr^-1 Ha^3`) from
+    /// `symmetric_eigh`, reported directly without clamping negative values.
+    pub schur_min_eigenvalue_au: f64,
 }
 
 /// Successful evaluation of CRTA transport at one `(mu, T)` point in atomic units.
@@ -704,6 +710,10 @@ pub fn solve_onsager_moments(
         }
     }
 
+    let k_mat = mat3_to_real_matrix(&schur_k_au)?;
+    let (k_evals, _) = symmetric_eigh(&k_mat).map_err(numerical)?;
+    let schur_min_eigenvalue_au = k_evals[0];
+
     Ok(Ok(OnsagerSolutionAu {
         moments,
         x_ha,
@@ -713,7 +723,101 @@ pub fn solve_onsager_moments(
         l0_condition_number: l0_max / l0_min,
         l0_solve_rel_residual,
         schur_max_asymmetry_au,
+        schur_min_eigenvalue_au,
     }))
+}
+
+/// Accumulate `K = T * kappa_e / tau` directly via the Lean-verified squared-sum
+/// identity (`BaandiMath.Transport.schur_complement_quad_form`):
+/// `K = prefactor * sum_i weight_i * (r_i outer r_i)` where
+/// `r_i = delta_i * v_i - X^T * v_i`, reusing the existing solution `X` of
+/// `L_0 X = L_1` without forming the cancellation-prone subtraction `L_2 - L_1 X`.
+///
+/// Returns `(schur_k_au, schur_max_asymmetry_au, schur_min_eigenvalue_au)` with
+/// no eigenvalue clamping.
+pub fn accumulate_schur_squared_sum_from_pairs(
+    pairs: &[([f64; 3], f64, f64)],
+    prefactor: f64,
+    x_ha: &[[f64; 3]; 3],
+) -> Result<([[f64; 3]; 3], f64, f64), ResponseError> {
+    if !prefactor.is_finite() || prefactor <= 0.0 {
+        return Err(input(
+            "transport: Schur squared-sum prefactor must be finite and positive",
+        ));
+    }
+    if x_ha.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(numerical("transport: non-finite X in Schur squared-sum"));
+    }
+    let mut raw_k = [[0.0_f64; 3]; 3];
+    for &(v, delta, weight) in pairs {
+        if v.iter().any(|x| !x.is_finite())
+            || !delta.is_finite()
+            || !weight.is_finite()
+            || weight < 0.0
+        {
+            return Err(input(
+                "transport: non-finite velocity/energy or negative thermal weight",
+            ));
+        }
+        if weight == 0.0 {
+            continue;
+        }
+        // r_a = delta * v_a - (X^T v)_a = delta * v_a - sum_k X[k][a] * v[k]
+        let mut r = [0.0_f64; 3];
+        for (a, ra) in r.iter_mut().enumerate() {
+            let xtv = x_ha[0][a] * v[0] + x_ha[1][a] * v[1] + x_ha[2][a] * v[2];
+            *ra = delta * v[a] - xtv;
+        }
+        for a in 0..3 {
+            let wr_a = weight * r[a];
+            for b in 0..3 {
+                raw_k[a][b] += wr_a * r[b];
+            }
+        }
+    }
+    for row in &mut raw_k {
+        for val in row {
+            *val *= prefactor;
+        }
+    }
+    let mut max_asym = 0.0_f64;
+    let mut schur_k_au = raw_k;
+    for i in 0..3 {
+        for j in (i + 1)..3 {
+            max_asym = max_asym.max((raw_k[i][j] - raw_k[j][i]).abs());
+            let avg = 0.5 * (raw_k[i][j] + raw_k[j][i]);
+            schur_k_au[i][j] = avg;
+            schur_k_au[j][i] = avg;
+        }
+    }
+    if schur_k_au.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(numerical("transport: non-finite Schur squared-sum tensor"));
+    }
+    let k_mat = mat3_to_real_matrix(&schur_k_au)?;
+    let (k_evals, _) = symmetric_eigh(&k_mat).map_err(numerical)?;
+    Ok((schur_k_au, max_asym, k_evals[0]))
+}
+
+/// Accumulate `L_0, L_1, L_2` from `(v, delta, weight)` pairs, solve `L_0 X = L_1`,
+/// and accumulate `K = T * kappa_e / tau` via the squared-sum identity
+/// `accumulate_schur_squared_sum_from_pairs` reusing `X`.
+pub fn solve_onsager_from_pairs(
+    pairs: &[([f64; 3], f64, f64)],
+    prefactor: f64,
+    singular_rcond: f64,
+) -> Result<Result<OnsagerSolutionAu, SingularL0Info>, ResponseError> {
+    let moments = accumulate_moments_from_pairs(pairs, prefactor)?;
+    match solve_onsager_moments(moments, singular_rcond)? {
+        Ok(mut sol) => {
+            let (schur_k_au, schur_max_asymmetry_au, schur_min_eigenvalue_au) =
+                accumulate_schur_squared_sum_from_pairs(pairs, prefactor, &sol.x_ha)?;
+            sol.schur_k_au = schur_k_au;
+            sol.schur_max_asymmetry_au = schur_max_asymmetry_au;
+            sol.schur_min_eigenvalue_au = schur_min_eigenvalue_au;
+            Ok(Ok(sol))
+        }
+        Err(singular) => Ok(Err(singular)),
+    }
 }
 
 /// Evaluate CRTA Boltzmann transport moments and linear-system solution at one
@@ -833,10 +937,9 @@ pub fn evaluate_transport_point_au(
             }
         }
     }
-    let moments = accumulate_moments_from_pairs(&pairs, 2.0 / volume_bohr3)?;
-
-    // 4. Solve L_0 X = L_1 and form Schur complement K = L_2 - L_1 X.
-    match solve_onsager_moments(moments, config.singular_rcond)? {
+    // 4. Accumulate moments, solve L_0 X = L_1, and accumulate K = T * kappa_e / tau
+    //    via the Lean-verified squared-sum identity reusing X (no subtraction cancellation).
+    match solve_onsager_from_pairs(&pairs, 2.0 / volume_bohr3, config.singular_rcond)? {
         Ok(solution) => Ok(PointStatus::Ok(TransportEvaluationAu {
             solution,
             electron_count,

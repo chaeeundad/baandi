@@ -48,6 +48,11 @@ guarantees in `docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md` and
    - `mixed_basis_translational_invariance_and_newton_third_law`: rigid translation unitary
      invariance ($H_{\mathrm{mixed}}(\mathbf{R}+\mathbf{a}) = W H_{\mathrm{mixed}}(\mathbf{R}) W^\dagger$,
      Gram invariance) and exact Newton's 3rd law $\sum_I (F_I^{\mathrm{HF}} + F_I^{\mathrm{Pulay}}) = 0$.
+   - `volume_scaling_pulay_stress_cancellation`: under frozen-Miller strain
+     $\partial\tilde{\Phi}/\partial\varepsilon_{\alpha\beta} = -\frac{1}{2}\delta_{\alpha\beta}\tilde{\Phi}
+     - \operatorname{diag}(q_\alpha) D^\beta$, the uniform $-\frac{1}{2}\delta_{\alpha\beta}\tilde{\Phi}$
+     volume-prefactor derivative cancels identically in both the raw Pulay stress
+     ($\chi^\dagger r = 0$) and the Daleckii–Krein off-diagonal Gram derivative ($v_a \perp v_b$).
 
 All theorems are proved with zero `sorry` and zero custom `axiom` declarations.
 -/
@@ -1857,6 +1862,44 @@ theorem mixed_basis_translational_invariance_and_newton_third_law
               exact absurd (Finset.mem_univ (atomOf μ)) hmem
   exact ⟨hUaug_l, hW_l, hGram, hQ_cov, hH_eq, hspec, hnewton, hpulay_sum⟩
 
+private theorem smul_mulVec_eq {α β : Type*} [Fintype β]
+    (c : ℂ) (M : Matrix α β ℂ) (v : β → ℂ) :
+    (c • M) *ᵥ v = c • (M *ᵥ v) := by
+  funext i
+  simp only [Pi.smul_apply, smul_eq_mul, Matrix.mulVec, dotProduct, Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro j _
+  change (c * M i j) * v j = c * (M i j * v j)
+  ring
+
+/-- Uniform volume-prefactor derivative cancellation in frozen-Miller Pulay stress (S5):
+under strain `A(ε) = (I + ε) A`, the raw AO complement derivative splits as
+`∂Φ̃/∂ε_{αβ} = (-1/2 δ_{αβ}) Φ̃ - diag(q_α) D^β`. For any uniform scalar factor `c : ℂ`:
+1. In the raw Pulay inner product, if `χ = Φ̃ X` satisfies the Ritz residual orthogonality
+   `χᴴ r = 0`, then `⟨(c • Φ̃)(X d), r⟩ = 0`.
+2. In the Daleckii–Krein truncation correction, for any orthogonal Gram eigenvectors
+   `v_a, v_b` (`⟨v_a, v_b⟩ = 0`) with `S v_b = λ_b v_b`, the uniform Gram scaling
+   `((c + star c) • S)` has zero off-diagonal matrix element `⟨v_a, ((c + star c) • S) v_b⟩ = 0`. -/
+theorem volume_scaling_pulay_stress_cancellation
+    {n_comp n_ao n_eff : ℕ}
+    (Phi_tilde : Matrix (Fin n_comp) (Fin n_ao) ℂ)
+    (X : Matrix (Fin n_ao) (Fin n_eff) ℂ)
+    (d : Fin n_eff → ℂ)
+    (r : Fin n_comp → ℂ)
+    (c : ℂ)
+    (h_res : (Phi_tilde * X)ᴴ *ᵥ r = 0)
+    (v_a v_b : Fin n_ao → ℂ)
+    (lam_b : ℂ)
+    (h_eig_b : (Phi_tildeᴴ * Phi_tilde) *ᵥ v_b = lam_b • v_b)
+    (h_orth : cInner v_a v_b = 0) :
+    cInner ((c • Phi_tilde) *ᵥ (X *ᵥ d)) r = 0 ∧
+    cInner v_a (((c + star c) • (Phi_tildeᴴ * Phi_tilde)) *ᵥ v_b) = 0 := by
+  constructor
+  · rw [smul_mulVec_eq, cInner_smul_left, Matrix.mulVec_mulVec, cInner_mulVec_left,
+      h_res, cInner_zero_right, mul_zero]
+  · rw [smul_mulVec_eq, h_eig_b, cInner_smul_right, cInner_smul_right, h_orth,
+      mul_zero, mul_zero]
+
 /-!
 ## Proof Axiom Cleanliness Audit
 -/
@@ -1877,5 +1920,6 @@ theorem mixed_basis_translational_invariance_and_newton_third_law
 #print axioms truncated_pulay_daleckii_krein_correction
 #print axioms gamma_orc_pulay_exact_equivalence
 #print axioms mixed_basis_translational_invariance_and_newton_third_law
+#print axioms volume_scaling_pulay_stress_cancellation
 
 end BaandiMath.MixedBasis

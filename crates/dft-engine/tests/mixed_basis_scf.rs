@@ -490,7 +490,7 @@ fn l3_4_electron_conservation_and_bregman_audit() {
         force
             .ledger
             .iter()
-            .any(|e| e.term_id == "pulay" && e.active && e.force_available && !e.stress_available),
+            .any(|e| e.term_id == "pulay" && e.active && e.force_available && e.stress_available),
         "force ledger must include active pulay entry"
     );
 }
@@ -840,9 +840,15 @@ fn l3_7_fail_closed_guards() {
     );
 
     // 5. Stress (both via Request.derivatives.stress AND direct dft_engine::stress())
-    let mut req_stress = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_stress.derivatives.stress = true;
-    run_expect_err(&opts_base, req_stress, "request.derivatives.stress");
+    // 5. strain_reference without grid_override must fail closed; frozen_stress succeeds on valid state.
+    let mut opts_bad_strain = opts_base.clone();
+    opts_bad_strain.strain_reference = Some(Box::new(fix.cell.clone()));
+    opts_bad_strain.grid_override = None;
+    run_expect_err(
+        &opts_bad_strain,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "strain_reference without grid_override",
+    );
 
     let (run_ok, _) = run_scalar_with_forces(
         &fix.cell,
@@ -861,9 +867,14 @@ fn l3_7_fail_closed_guards() {
         density_floor: None,
         symmetry: &[],
     };
+    let s_res =
+        dft_engine::stress::frozen_stress(&state).expect("mixed_basis frozen_stress must succeed");
     assert!(
-        dft_engine::stress(&state).is_err(),
-        "direct dft_engine::stress must reject mixed_basis"
+        s_res
+            .ledger
+            .iter()
+            .any(|e| e.term_id == "pulay" && e.active && e.stress_available),
+        "stress ledger must report pulay available"
     );
 
     // 6. Spin & Grand-Canonical policies

@@ -161,13 +161,6 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
             "remove either [mixed_basis] or occupations.chemical_potential_ha/ev",
         ));
     }
-    if config.wants_stress() {
-        return Err(fail(
-            "output.stress",
-            "mixed_basis analytic stress is unavailable in Phase 1 (ADR 0065)",
-            "disable output.stress and variable-cell relaxation",
-        ));
-    }
     if crate::driver_select::requested(config).driver == crate::driver_select::Driver::StrictOracle
     {
         return Err(fail(

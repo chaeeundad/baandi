@@ -252,6 +252,32 @@ fn project_ions(v: &mut [f64], basis: &[Vec<f64>], enabled: bool) {
     }
     v[..n].copy_from_slice(&p);
 }
+fn vc_relax_grid(ctx: &Context) -> Result<[usize; 3], RunError> {
+    if let Some(mb) = ctx.opts.mixed_basis.as_deref() {
+        let density_basis_aug = dft_basis::PlaneWaveBasis::new(
+            &ctx.cell,
+            dft_physics::data::Hartree(4.0 * mb.ecut_aug_ha),
+        )
+        .map_err(|e| error(4, e))?;
+        let mut dims = dft_basis::FftGridSpec::new(
+            &density_basis_aug,
+            &density_basis_aug,
+            ctx.opts.grid_override,
+        )
+        .map_err(|e| error(4, e))?
+        .dims();
+        if ctx.config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && let Some(prep) = ctx.config.prepared_symmetry().map_err(|e| error(1, e))?
+        {
+            let ops = prep.density_operations(ctx.opts.crystal_density_group);
+            dims =
+                dft_geometry::symmetry::compatible_fft_grid(dims, &ops).map_err(|e| error(4, e))?;
+        }
+        return Ok(dims);
+    }
+    Ok(ctx.problem()?.grid_dimensions())
+}
+
 pub(super) fn execute(
     mut ctx: Context,
     settings: Settings,
@@ -311,7 +337,7 @@ pub(super) fn execute(
             return Err(error(1, "cell constraints break auto symmetry"));
         }
     }
-    let grid = ctx.problem()?.grid_dimensions();
+    let grid = vc_relax_grid(&ctx)?;
     ctx.opts.grid_override = Some(grid);
     ctx.opts.strain_reference = Some(Box::new(ctx.cell.clone()));
     let path = out.join("restart.json");
@@ -500,7 +526,7 @@ pub(super) fn execute(
                 let rebuild = (|| {
                     ctx.opts.strain_reference = None;
                     ctx.opts.grid_override = crate::run::options(&ctx.config)?.grid_override;
-                    let grid = ctx.problem()?.grid_dimensions();
+                    let grid = vc_relax_grid(&ctx)?;
                     ctx.opts.grid_override = Some(grid);
                     ctx.opts.strain_reference = Some(Box::new(ctx.cell.clone()));
                     let x = place(&mut ctx, &s.q, a0, l)?;
@@ -537,7 +563,9 @@ pub(super) fn execute(
     }
     if s.rebuilt.is_none() {
         ctx.opts.strain_reference = None;
-        ctx.opts.grid_override = if ctx.config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        ctx.opts.grid_override = if ctx.config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && ctx.config.mixed_basis.is_none()
+        {
             Some(ctx.config.prepare().map_err(|e| error(4, e))?.grid.dims())
         } else {
             ctx.config.basis.fft_grid

@@ -63,7 +63,7 @@ impl MuReference {
     pub fn description(self) -> &'static str {
         match self {
             Self::Fermi => {
-                "relative to intrinsic Fermi-Dirac chemical potential mu_0(T) solved on the NSCF full-BZ mesh for N_e"
+                "relative to intrinsic Fermi-Dirac chemical potential mu_0(T) solved for charge neutrality N(mu_0, T) = N_e under the selected quadrature (direct NSCF mesh or tricubic_hermite subgrid)"
             }
             Self::Absolute => {
                 "absolute Kohn-Sham eigenvalue scale (BAANDI G=0 convention; reference_energy = 0)"
@@ -573,29 +573,36 @@ pub fn transport(
         let ref_ha = match options.mu_reference {
             MuReference::Absolute => 0.0,
             MuReference::Vbm => vbm_ha.expect("validated above"),
-            MuReference::Fermi => {
-                let layout = Layout {
-                    capacities: &[2.0],
-                    weights: &weights,
-                    bands,
-                };
-                let eval = FermiDirac::new(kbt_ha)
-                    .evaluate(
-                        layout,
-                        &flat_energies,
-                        nscf.electrons,
-                        Constraint::Total,
-                        &mut occ_buf,
-                    )
-                    .map_err(|e| {
-                        numerical(format!(
-                            "failed to solve intrinsic Fermi level at T={temp_k} K: {e}"
-                        ))
-                    })?;
-                eval.roots[0]
-                    .ok_or_else(|| numerical("missing chemical potential root"))?
-                    .mu_ha
-            }
+            MuReference::Fermi => match options.quadrature {
+                TransportQuadrature::Direct => {
+                    let layout = Layout {
+                        capacities: &[2.0],
+                        weights: &weights,
+                        bands,
+                    };
+                    let eval = FermiDirac::new(kbt_ha)
+                        .evaluate(
+                            layout,
+                            &flat_energies,
+                            nscf.electrons,
+                            Constraint::Total,
+                            &mut occ_buf,
+                        )
+                        .map_err(|e| {
+                            numerical(format!(
+                                "failed to solve intrinsic Fermi level at T={temp_k} K: {e}"
+                            ))
+                        })?;
+                    eval.roots[0]
+                        .ok_or_else(|| numerical("missing chemical potential root"))?
+                        .mu_ha
+                }
+                TransportQuadrature::TricubicHermite { subdivisions } => hermite_grid
+                    .as_ref()
+                    .expect("built above")
+                    .solve_fermi_level_ha(nscf.electrons, kbt_ha, subdivisions)
+                    .map_err(numerical)?,
+            },
         };
         let ref_ev = ref_ha * HARTREE_IN_EV;
         for &mu_rel_ev in &options.mu_offsets_ev {

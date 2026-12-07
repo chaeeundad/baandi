@@ -1416,6 +1416,213 @@ impl TricubicHermiteGrid {
         Ok((e, self.grad_to_velocity(du, dv, dw)))
     }
 
+    /// Evaluate unpruned Hermite sub-grid electron count `N(mu, T)` and its
+    /// exact derivative `dN/dmu = 2 * sum w_sub * (-df/de) >= 0` in O(1) memory.
+    pub fn electron_count_and_dn_dmu(
+        &self,
+        mu_ha: f64,
+        kbt_ha: f64,
+        subdivisions: usize,
+    ) -> Result<(f64, f64), ResponseError> {
+        if subdivisions == 0 {
+            return Err(input(
+                "transport tricubic_hermite: subdivisions must be >= 1",
+            ));
+        }
+        if !mu_ha.is_finite() || !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: chemical potential must be finite and k_B T > 0",
+            ));
+        }
+        let [nx, ny, nz] = self.k_mesh;
+        let sub_f = subdivisions as f64;
+        let w_sub = 1.0 / ((nx * ny * nz) as f64 * sub_f * sub_f * sub_f);
+        let h_tab: Vec<[f64; 4]> = (0..subdivisions)
+            .map(|m| hermite_basis((m as f64 + 0.5) / sub_f))
+            .collect();
+        let mut tz = vec![[[0.0_f64; 4]; 4]; subdivisions];
+        let mut n_e = 0.0_f64;
+        let mut dn_dmu = 0.0_f64;
+
+        for b in 0..self.bands {
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    for iz in 0..nz {
+                        let c = self.cell_corner_tensor(b, ix, iy, iz);
+                        for (s, hz) in h_tab.iter().enumerate() {
+                            for i in 0..4 {
+                                for j in 0..4 {
+                                    let row = c[i][j];
+                                    tz[s][i][j] = row[0] * hz[0]
+                                        + row[1] * hz[1]
+                                        + row[2] * hz[2]
+                                        + row[3] * hz[3];
+                                }
+                            }
+                        }
+                        for tzs in &tz {
+                            for hy in &h_tab {
+                                let mut yz_e = [0.0_f64; 4];
+                                for i in 0..4 {
+                                    let r_e = tzs[i];
+                                    yz_e[i] = r_e[0] * hy[0]
+                                        + r_e[1] * hy[1]
+                                        + r_e[2] * hy[2]
+                                        + r_e[3] * hy[3];
+                                }
+                                for hx in &h_tab {
+                                    let e_sub = yz_e[0] * hx[0]
+                                        + yz_e[1] * hx[1]
+                                        + yz_e[2] * hx[2]
+                                        + yz_e[3] * hx[3];
+                                    let de = e_sub - mu_ha;
+                                    n_e += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
+                                    dn_dmu += 2.0 * w_sub * minus_df_de_au(de, kbt_ha);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok((n_e, dn_dmu))
+    }
+
+    /// Solve for the intrinsic chemical potential `mu_0(T)` (Ha) satisfying
+    /// exact charge neutrality `N_hermite(mu_0, T) = target_electrons` under
+    /// the unpruned periodic tricubic Hermite quadrature.
+    pub fn solve_fermi_level_ha(
+        &self,
+        target_electrons: f64,
+        kbt_ha: f64,
+        subdivisions: usize,
+    ) -> Result<f64, ResponseError> {
+        if subdivisions == 0 {
+            return Err(input(
+                "transport tricubic_hermite: subdivisions must be >= 1",
+            ));
+        }
+        if !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: temperature k_B T must be finite and positive",
+            ));
+        }
+        let max_capacity = 2.0 * self.bands as f64;
+        if !target_electrons.is_finite()
+            || target_electrons <= 0.0
+            || target_electrons >= max_capacity
+        {
+            return Err(input(format!(
+                "transport tricubic_hermite: target_electrons {target_electrons} must lie strictly in (0, {max_capacity})"
+            )));
+        }
+
+        // Scan unpruned sub-grid min/max energy so the bracket is guaranteed
+        // even when derivative overshoot extends outside nodal energies.
+        let [nx, ny, nz] = self.k_mesh;
+        let sub_f = subdivisions as f64;
+        let h_tab: Vec<[f64; 4]> = (0..subdivisions)
+            .map(|m| hermite_basis((m as f64 + 0.5) / sub_f))
+            .collect();
+        let mut tz = vec![[[0.0_f64; 4]; 4]; subdivisions];
+        let mut e_min = f64::INFINITY;
+        let mut e_max = f64::NEG_INFINITY;
+        for b in 0..self.bands {
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    for iz in 0..nz {
+                        let c = self.cell_corner_tensor(b, ix, iy, iz);
+                        for (s, hz) in h_tab.iter().enumerate() {
+                            for i in 0..4 {
+                                for j in 0..4 {
+                                    let row = c[i][j];
+                                    tz[s][i][j] = row[0] * hz[0]
+                                        + row[1] * hz[1]
+                                        + row[2] * hz[2]
+                                        + row[3] * hz[3];
+                                }
+                            }
+                        }
+                        for tzs in &tz {
+                            for hy in &h_tab {
+                                let mut yz_e = [0.0_f64; 4];
+                                for i in 0..4 {
+                                    let r_e = tzs[i];
+                                    yz_e[i] = r_e[0] * hy[0]
+                                        + r_e[1] * hy[1]
+                                        + r_e[2] * hy[2]
+                                        + r_e[3] * hy[3];
+                                }
+                                for hx in &h_tab {
+                                    let e_sub = yz_e[0] * hx[0]
+                                        + yz_e[1] * hx[1]
+                                        + yz_e[2] * hx[2]
+                                        + yz_e[3] * hx[3];
+                                    e_min = e_min.min(e_sub);
+                                    e_max = e_max.max(e_sub);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !e_min.is_finite() || !e_max.is_finite() {
+            return Err(numerical(
+                "transport tricubic_hermite: non-finite interpolated energy during Fermi root bracket",
+            ));
+        }
+
+        let mut lo = e_min - 40.0 * kbt_ha;
+        let mut hi = e_max + 40.0 * kbt_ha;
+        let mut step = 40.0 * kbt_ha;
+        for _ in 0..16 {
+            let (n_lo, _) = self.electron_count_and_dn_dmu(lo, kbt_ha, subdivisions)?;
+            if n_lo <= target_electrons {
+                break;
+            }
+            lo -= step;
+            step *= 2.0;
+        }
+        step = 40.0 * kbt_ha;
+        for _ in 0..16 {
+            let (n_hi, _) = self.electron_count_and_dn_dmu(hi, kbt_ha, subdivisions)?;
+            if n_hi >= target_electrons {
+                break;
+            }
+            hi += step;
+            step *= 2.0;
+        }
+
+        let tol_n = 1e-12 * target_electrons.max(1.0);
+        let mut mu = 0.5 * (lo + hi);
+        for _ in 0..120 {
+            let (n_cur, dn_dmu) = self.electron_count_and_dn_dmu(mu, kbt_ha, subdivisions)?;
+            let err = n_cur - target_electrons;
+            if err.abs() <= tol_n || (hi - lo) <= 1e-14 * (1.0 + mu.abs()) {
+                return Ok(mu);
+            }
+            if err < 0.0 {
+                lo = mu;
+            } else {
+                hi = mu;
+            }
+            let mid = 0.5 * (lo + hi);
+            let next = if dn_dmu > 1e-30 {
+                let newton = mu - err / dn_dmu;
+                if newton > lo && newton < hi {
+                    newton
+                } else {
+                    mid
+                }
+            } else {
+                mid
+            };
+            mu = next;
+        }
+        Ok(0.5 * (lo + hi))
+    }
+
     /// Evaluate CRTA Boltzmann transport tensors at one `(mu_ha, kbt_ha)` point
     /// using midpoint-centered `subdivisions^3` quadrature per uniform k-cell
     /// and the same Lean-verified squared-sum `kappa_e / tau` kernel as direct

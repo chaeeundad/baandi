@@ -221,7 +221,7 @@ enum Command {
         /// Chemical potential(s) in eV relative to mu_reference (repeatable; overrides [transport].mu_ev).
         #[arg(long = "mu", value_delimiter = ',', allow_hyphen_values = true)]
         mu_ev: Vec<f64>,
-        /// Energy reference for --mu / [transport].mu_ev: "fermi", "absolute", or "vbm".
+        /// Energy reference for --mu / [transport].mu_ev: "fermi" (charge-neutral mu_0(T) solved under the selected quadrature), "absolute", or "vbm".
         #[arg(long)]
         mu_reference: Option<String>,
         /// Optional JSON export of per-k NSCF eigenvalues and group velocities.

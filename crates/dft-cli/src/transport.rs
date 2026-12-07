@@ -780,6 +780,7 @@ fn execute_validated(
         },
         "mu_reference": {
             "mode": result.mu_reference.name(),
+            "quadrature": result.quadrature.name(),
             "description": result.mu_reference.description(),
         },
         "units": {

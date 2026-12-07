@@ -575,9 +575,17 @@ mu_ev = [0.0]
     .unwrap();
     assert_eq!(doc["sampling"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["sampling"]["subgrid"], 4);
+    assert_eq!(doc["mu_reference"]["mode"], "fermi");
+    assert_eq!(doc["mu_reference"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["applied_options"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["applied_options"]["subgrid"], 4);
     assert_eq!(doc["points"][0]["status"], "ok");
+    let target_ne = doc["sampling"]["electrons"].as_f64().unwrap();
+    let got_ne = doc["points"][0]["electron_count"].as_f64().unwrap();
+    assert!(
+        (got_ne - target_ne).abs() <= 1e-10,
+        "Hermite mu_reference=fermi at offset 0 must close charge neutrality: got {got_ne}, target {target_ne}"
+    );
     assert!(
         doc["points"][0]["diagnostics"]["schur_min_eigenvalue_au"]
             .as_f64()

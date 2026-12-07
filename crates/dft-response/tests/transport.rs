@@ -980,3 +980,84 @@ fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_si
         "expected genuine deep-gap SingularL0 in Hermite mode, got {deep_st:?}"
     );
 }
+
+#[test]
+fn tricubic_hermite_fermi_root_achieves_charge_neutrality_at_zero_offset() {
+    use dft_response::transport::fermi_dirac;
+
+    // Coarse 4^3 periodic 3D tight-binding band at 300 K with target N_e = 0.8 e-/cell:
+    // Nodal Fermi root differs substantially from the Hermite subgrid root (> 5 meV,
+    // leaving a large carrier-count residual if the nodal root is fed into Hermite).
+    // Solving with `TricubicHermiteGrid::solve_fermi_level_ha` closes charge neutrality
+    // under Hermite quadrature to <= 1e-11 at zero mu offset.
+    let kbt = kelvin_to_hartree(300.0);
+    let a = 6.0_f64;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let vol = a.powi(3);
+    let n = 4usize;
+    let sub = 8usize;
+    let target_ne = 0.8_f64;
+
+    let mesh = monkhorst_pack([n, n, n], [0.0, 0.0, 0.0]).unwrap();
+    let kd: Vec<_> = mesh
+        .iter()
+        .map(|kp| {
+            let [u, v, w] = kp.fractional.map(|f| 2.0 * PI * f);
+            let e0 = -0.05 * (u.cos() + v.cos() + w.cos());
+            // v_cart = (a / 2pi) * dE/dk_frac = a * 0.05 * sin(2pi f)
+            let v0 = [a * 0.05 * u.sin(), a * 0.05 * v.sin(), a * 0.05 * w.sin()];
+            from_band_data(
+                kp.fractional,
+                kp.weight,
+                vec![e0, 0.5],
+                vec![v0, [0.0; 3]],
+                1e-5,
+            )
+            .unwrap()
+        })
+        .collect();
+
+    // 1. Solve nodal Fermi root by bisection for comparison.
+    let mut lo = -0.5_f64;
+    let mut hi = 0.5_f64;
+    for _ in 0..100 {
+        let mid = 0.5 * (lo + hi);
+        let ne_nodal: f64 = kd
+            .iter()
+            .flat_map(|p| {
+                p.eigenvalues_ha
+                    .iter()
+                    .map(move |&e| 2.0 * p.weight * fermi_dirac(e - mid, kbt))
+            })
+            .sum();
+        if ne_nodal < target_ne {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let mu_nodal = 0.5 * (lo + hi);
+
+    let grid = TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd).unwrap();
+    let (ne_hermite_at_nodal, _) = grid.electron_count_and_dn_dmu(mu_nodal, kbt, sub).unwrap();
+    assert!(
+        (ne_hermite_at_nodal - target_ne).abs() > 1e-3,
+        "fixture should separate nodal and Hermite roots (got {ne_hermite_at_nodal})"
+    );
+
+    // 2. Solve Hermite Fermi root and verify zero-offset charge neutrality <= 1e-11.
+    let mu_hermite = grid.solve_fermi_level_ha(target_ne, kbt, sub).unwrap();
+    let PointStatus::Ok(eval) = grid
+        .evaluate_point_au(&kd, vol, mu_hermite, kbt, sub, TransportPointConfig::default())
+        .unwrap()
+    else {
+        panic!("expected Ok at Hermite Fermi root");
+    };
+    assert!(
+        (eval.electron_count - target_ne).abs() <= 1e-11,
+        "charge-neutrality residual too large: got {}, target {}, diff {:.3e}",
+        eval.electron_count,
+        target_ne,
+        (eval.electron_count - target_ne).abs()
+    );
+}

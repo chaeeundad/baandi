@@ -1080,3 +1080,377 @@ fn augmented_stress_pass_is_rank_count_independent() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// USPP-S4b real-dataset gate (design 11.4 item 3; `<= 1e-5 Ha/Bohr^3`): the
+// S4a systems (Si, skewed Si, MgO, GaN, Fe collinear Fermi-Dirac, Cu
+// Fermi-Dirac) with GBRV ultrasoft and PSlibrary 1.0.0 PAW datasets (PBE),
+// frozen-Miller strain differences of the converged E (F for Fermi-Dirac)
+// at h = 5e-4 (and 1e-3 on xx for the h^2 estimate). The datasets are read
+// from the directories `S4B_PSEUDO_GBRV` and `S4B_PSEUDO_PSL` (never part of
+// the repository); `S4B_CASES` selects cases (comma list, default all),
+// `S4B_THREADS` the worker threads. Release command (one case per process):
+// `S4B_PSEUDO_GBRV=<dir> S4B_PSEUDO_PSL=<dir> S4B_CASES=uspp-si cargo test
+// --release -p dft-engine --test uspp_paw_derivatives real_dataset -- --ignored --nocapture`.
+
+struct RealSystem {
+    lattice_rows: [[f64; 3]; 3],
+    atoms: Vec<(&'static str, [f64; 3])>,
+    kgrid: [usize; 3],
+    fermi_dirac: bool,
+    collinear: bool,
+}
+
+fn real_system(name: &str) -> RealSystem {
+    let ang = 1. / 0.529177210903;
+    let fcc = |a: f64| {
+        [
+            [0., a / 2., a / 2.],
+            [a / 2., 0., a / 2.],
+            [a / 2., a / 2., 0.],
+        ]
+    };
+    let asi = 10.2612128567;
+    let u = 0.377;
+    match name {
+        "si" => RealSystem {
+            lattice_rows: fcc(asi),
+            atoms: vec![("Si", [0., 0., 0.]), ("Si", [0.26, 0.245, 0.255])],
+            kgrid: [2, 2, 2],
+            fermi_dirac: false,
+            collinear: false,
+        },
+        "si-skew" => RealSystem {
+            lattice_rows: [
+                [0., 0.5 * asi, 0.5 * asi],
+                [0.52 * asi, 0.03 * asi, 0.49 * asi],
+                [0.47 * asi, 0.53 * asi, 0.04 * asi],
+            ],
+            atoms: vec![("Si", [0., 0., 0.]), ("Si", [0.25, 0.26, 0.24])],
+            kgrid: [2, 2, 2],
+            fermi_dirac: false,
+            collinear: false,
+        },
+        "mgo" => RealSystem {
+            lattice_rows: fcc(4.212 * ang),
+            atoms: vec![("Mg", [0., 0., 0.]), ("O", [0.51, 0.495, 0.505])],
+            kgrid: [2, 2, 2],
+            fermi_dirac: false,
+            collinear: false,
+        },
+        "gan" => {
+            let (a, c) = (3.189 * ang, 5.185 * ang);
+            RealSystem {
+                lattice_rows: [
+                    [a, 0., 0.],
+                    [-a / 2., a * 3f64.sqrt() / 2., 0.],
+                    [0., 0., c],
+                ],
+                atoms: vec![
+                    ("Ga", [1. / 3., 2. / 3., 0.]),
+                    ("Ga", [2. / 3., 1. / 3., 0.5]),
+                    ("N", [1. / 3. + 0.01, 2. / 3., u]),
+                    ("N", [2. / 3., 1. / 3., 0.5 + u]),
+                ],
+                kgrid: [2, 2, 2],
+                fermi_dirac: false,
+                collinear: false,
+            }
+        }
+        "fe" => {
+            let a = 2.83 * ang;
+            RealSystem {
+                lattice_rows: [[a, 0., 0.], [0., a, 0.], [0., 0., a]],
+                atoms: vec![("Fe", [0., 0., 0.]), ("Fe", [0.51, 0.495, 0.505])],
+                kgrid: [3, 3, 3],
+                fermi_dirac: true,
+                collinear: true,
+            }
+        }
+        "cu" => {
+            let a = 3.61 * ang;
+            RealSystem {
+                lattice_rows: [
+                    [a / 2f64.sqrt(), 0., 0.],
+                    [0., a / 2f64.sqrt(), 0.],
+                    [0., 0., a],
+                ],
+                atoms: vec![("Cu", [0., 0., 0.]), ("Cu", [0.51, 0.495, 0.505])],
+                kgrid: [3, 3, 2],
+                fermi_dirac: true,
+                collinear: false,
+            }
+        }
+        _ => panic!("unknown system {name}"),
+    }
+}
+
+/// (case, system, PAW, ecutwfc Ry, ecutrho factor): the S4a FD cases.
+const REAL_CASES: [(&str, &str, bool, f64, f64); 12] = [
+    ("uspp-si", "si", false, 40., 8.),
+    ("uspp-si-skew", "si-skew", false, 40., 8.),
+    ("uspp-mgo", "mgo", false, 40., 10.),
+    ("uspp-gan", "gan", false, 40., 8.),
+    ("uspp-fe", "fe", false, 40., 8.),
+    ("uspp-cu", "cu", false, 40., 12.),
+    ("paw-si", "si", true, 45., 8.),
+    ("paw-si-skew", "si-skew", true, 45., 8.),
+    ("paw-mgo", "mgo", true, 60., 10.),
+    ("paw-gan", "gan", true, 50., 8.),
+    ("paw-fe", "fe", true, 60., 8.),
+    ("paw-cu", "cu", true, 50., 12.),
+];
+
+fn real_file(element: &str, paw: bool) -> String {
+    if paw {
+        let s = match element {
+            "Si" | "O" | "N" => "n",
+            "Mg" => "spnl",
+            "Fe" | "Cu" => "spn",
+            "Ga" => "dn",
+            _ => panic!("{element}"),
+        };
+        format!("{element}.pbe-{s}-kjpaw_psl.1.0.0.UPF")
+    } else {
+        match element {
+            "Si" => "si_pbe_v1.uspp.F.UPF",
+            "Mg" => "mg_pbe_v1.4.uspp.F.UPF",
+            "O" => "o_pbe_v1.2.uspp.F.UPF",
+            "Ga" => "ga_pbe_v1.4.uspp.F.UPF",
+            "N" => "n_pbe_v1.2.uspp.F.UPF",
+            "Cu" => "cu_pbe_v1.2.uspp.F.UPF",
+            "Fe" => "fe_pbe_v1.5.uspp.F.UPF",
+            _ => panic!("{element}"),
+        }
+        .into()
+    }
+}
+
+#[test]
+#[ignore = "real GBRV/PSL datasets from S4B_PSEUDO_GBRV / S4B_PSEUDO_PSL (dev08); release: see the section comment"]
+fn real_dataset_stress_matches_strain_differences() {
+    use dft_basis::{FftGridSpec, PlaneWaveBasis};
+    use dft_units::Hartree;
+    let (Ok(gbrv), Ok(psl)) = (
+        std::env::var("S4B_PSEUDO_GBRV"),
+        std::env::var("S4B_PSEUDO_PSL"),
+    ) else {
+        println!("S4B_PSEUDO_GBRV / S4B_PSEUDO_PSL unset: skipped");
+        return;
+    };
+    let selected: Option<Vec<String>> = std::env::var("S4B_CASES")
+        .ok()
+        .map(|s| s.split(',').map(str::to_owned).collect());
+    let threads: usize = std::env::var("S4B_THREADS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let h = 5e-4;
+    let mut worst_all = 0_f64;
+    for (case, system, paw, ecutwfc_ry, factor) in REAL_CASES {
+        if selected
+            .as_ref()
+            .is_some_and(|s| !s.iter().any(|c| c == case))
+        {
+            continue;
+        }
+        let clock = std::time::Instant::now();
+        let sys = real_system(system);
+        let cell = Cell::from_user_rows_bohr(sys.lattice_rows).unwrap();
+        let atoms: Vec<Atom> = sys.atoms.iter().map(|(e, f)| Atom::new(*e, *f)).collect();
+        let mut elements: Vec<&str> = sys.atoms.iter().map(|a| a.0).collect();
+        elements.sort();
+        elements.dedup();
+        let datasets: Vec<(String, Pseudopotential)> = elements
+            .iter()
+            .map(|e| {
+                let path =
+                    std::path::Path::new(if paw { &psl } else { &gbrv }).join(real_file(e, paw));
+                let text = std::fs::read_to_string(&path).unwrap();
+                (
+                    (*e).to_owned(),
+                    dft_upf::parse_upf_any_class(&text).unwrap(),
+                )
+            })
+            .collect();
+        let potentials: Vec<SpeciesPotential<'_>> = datasets
+            .iter()
+            .map(|(label, potential)| SpeciesPotential { label, potential })
+            .collect();
+        let electrons: f64 = sys
+            .atoms
+            .iter()
+            .map(|(e, _)| datasets.iter().find(|d| d.0 == *e).unwrap().1.z_valence())
+            .sum();
+        let [n1, n2, n3] = sys.kgrid;
+        let count = (n1 * n2 * n3) as f64;
+        let mut points = Vec::new();
+        for i in 0..n1 {
+            for j in 0..n2 {
+                for k in 0..n3 {
+                    points.push(KPoint {
+                        fractional: [
+                            i as f64 / n1 as f64,
+                            j as f64 / n2 as f64,
+                            k as f64 / n3 as f64,
+                        ],
+                        weight: 1. / count,
+                    });
+                }
+            }
+        }
+        let half = (electrons / 2.).ceil() as usize;
+        let cap = half + half / 5 + 8;
+        let mut options = ScfOptions {
+            cutoff_hartree: ecutwfc_ry / 2.,
+            density_cutoff_hartree: Some(ecutwfc_ry * factor / 2.),
+            bands: Some(if sys.fermi_dirac { cap } else { half + 4 }),
+            max_iterations: 400,
+            functional: Functional::Pbe,
+            gamma_real: GammaReal::Off,
+            standard: Some(StandardProfile {
+                threshold_ha: 1e-11,
+            }),
+            verification: Verification::FixedPoint,
+            threads,
+            ..Default::default()
+        };
+        if sys.collinear {
+            options.starting_magnetization = Some(Box::new(
+                elements.iter().map(|e| ((*e).to_owned(), 0.4)).collect(),
+            ));
+        }
+        // Frozen Miller sets and grids of the reference cell.
+        let dense =
+            PlaneWaveBasis::new(&cell, Hartree(options.density_cutoff_hartree.unwrap())).unwrap();
+        let smooth = PlaneWaveBasis::new(&cell, Hartree(4. * options.cutoff_hartree)).unwrap();
+        let (mut dims, mut sdims) = ([0; 3], [0; 3]);
+        for k in std::iter::once([0.; 3]).chain(points.iter().map(|p| p.fractional)) {
+            let b = PlaneWaveBasis::at_k(&cell, Hartree(options.cutoff_hartree), k).unwrap();
+            for (d, n) in dims
+                .iter_mut()
+                .zip(FftGridSpec::new(&b, &dense, None).unwrap().dims())
+            {
+                *d = (*d).max(n);
+            }
+            for (d, n) in sdims
+                .iter_mut()
+                .zip(FftGridSpec::new(&b, &smooth, None).unwrap().dims())
+            {
+                *d = (*d).max(n);
+            }
+        }
+        options.grid_override = Some(dims);
+        options.smooth_grid_override = Some(sdims);
+        options.strain_reference = Some(Box::new(cell.clone()));
+        let profile = Profile::from_standard_ha(1e-11).unwrap();
+        let policy = match (sys.fermi_dirac, sys.collinear) {
+            (false, false) => None,
+            (true, false) => Some(electronic::Policy::FermiDirac {
+                theta_ha: 0.005,
+                band_cap: cap,
+            }),
+            (true, true) => {
+                let n = electrons.round() as usize;
+                let n_up = n / 2 + 1;
+                Some(electronic::Policy::SpinFermiDirac {
+                    sector: dft_engine::collinear::SpinSector {
+                        n_up,
+                        n_down: n - n_up,
+                        axis_cartesian: [0., 0., 1.],
+                        initial_moment_seed: Some(0.4),
+                    },
+                    theta_ha: 0.005,
+                    constraint: dft_physics::occupations::Constraint::Total,
+                    band_cap: cap,
+                })
+            }
+            (false, true) => unreachable!(),
+        };
+        let solve = |c: &Cell, stress: bool| -> (f64, Option<dft_engine::stress::StressResult>) {
+            let input = || StartInput {
+                cell: c,
+                atoms: &atoms,
+                potentials: &potentials,
+                options: &options,
+            };
+            match &policy {
+                None => {
+                    let run = k_driver::run_with(
+                        input(),
+                        profile,
+                        &points,
+                        &dft_engine::refscf::metric::Serial,
+                    )
+                    .unwrap();
+                    assert!(run.outcome.converged, "{case}: {}", run.exit_reason);
+                    let mut outcome = run.outcome;
+                    let energy = outcome.result.total_hartree();
+                    let s = stress.then(|| {
+                        let view = delivered::force_state(input(), &mut outcome).unwrap();
+                        dft_engine::stress::frozen_stress(&view).unwrap()
+                    });
+                    (energy, s)
+                }
+                Some(policy) => {
+                    let mut run = electronic::run_with(
+                        input(),
+                        profile,
+                        &points,
+                        policy.clone(),
+                        &dft_engine::refscf::metric::Serial,
+                    )
+                    .unwrap();
+                    assert!(run.converged, "{case}");
+                    assert!(run.verification.as_ref().is_some_and(|v| v.passed()));
+                    let energy = run.thermodynamics.free_energy_ha;
+                    let s = stress.then(|| {
+                        let view = delivered::electronic_state(input(), &mut run, &[]).unwrap();
+                        dft_engine::stress::frozen_stress(&view).unwrap()
+                    });
+                    (energy, s)
+                }
+            }
+        };
+        let (energy, s) = solve(&cell, true);
+        let s = s.unwrap();
+        let volume = cell.volume_bohr3();
+        let mut worst = 0_f64;
+        let mut truncation = 0_f64;
+        for (a, b) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)] {
+            let e = |x: f64| solve(&strain_cell(&cell, a, b, x), false).0;
+            let scale = 2. * volume * if a == b { 1. } else { 2. };
+            let fd = (e(h) - e(-h)) / (h * scale);
+            let analytic = s.values[a][b];
+            let err = (analytic - fd).abs();
+            worst = worst.max(err);
+            let mut line = format!(
+                "S4b real {case} ({a},{b}): analytic {analytic:+.10e} fd {fd:+.10e} |diff| {err:.2e} Ha/Bohr^3"
+            );
+            if (a, b) == (0, 0) {
+                let fd2 = (e(2. * h) - e(-2. * h)) / (2. * h * scale);
+                truncation = (fd2 - fd).abs();
+                line += &format!(
+                    "; fd(2h) {fd2:+.10e}, h^2 estimate {truncation:.2e}, Richardson |diff| {:.2e}",
+                    (analytic - (4. * fd - fd2) / 3.).abs()
+                );
+            }
+            println!("{line}");
+        }
+        println!(
+            "S4b real {case}: ecut {ecutwfc_ry}/{} Ry, k {:?}, electrons {electrons}, E {energy:.10} Ha, pressure {:+.6e} Ha/Bohr^3, max |sigma - sigma_fd| {worst:.2e} Ha/Bohr^3 (gate 1e-5), h^2 estimate {truncation:.2e}, antisymmetric {:.2e}, augmentation trace/3 {:+.3e}, wall {:.0} s",
+            ecutwfc_ry * factor,
+            sys.kgrid,
+            s.pressure,
+            s.antisymmetric_norm,
+            s.terms
+                .iter()
+                .find(|t| t.0 == "augmentation")
+                .map_or(0., |t| (t.1[0][0] + t.1[1][1] + t.1[2][2]) / 3.),
+            clock.elapsed().as_secs_f64()
+        );
+        assert!(worst <= 1e-5, "{case}: {worst:e}");
+        worst_all = worst_all.max(worst);
+    }
+    println!("S4b real: max |sigma - sigma_fd| {worst_all:.2e} Ha/Bohr^3");
+}

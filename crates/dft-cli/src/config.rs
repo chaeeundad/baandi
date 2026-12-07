@@ -2701,13 +2701,10 @@ impl Config {
                 "symmetry.mode: {WHAT} is not supported with symmetry.mode = \"auto\" in USPP-S2a; set symmetry.mode = \"off\""
             ));
         }
-        if self.wants_stress() {
-            return invalid(format!(
-                "output: stress is not available with a {WHAT} in USPP-S2a"
-            ));
-        }
+        // USPP-S4b: stress and relaxation with a dual grid are available for
+        // ultrasoft / PAW runs; the norm-conserving case is rejected after the
+        // pseudopotentials are read (`validate_nc_dual_grid_derivatives`).
         for (present, key) in [
-            (self.relax.is_some(), "relax"),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),
@@ -2737,6 +2734,27 @@ impl Config {
         }
         Ok(())
     }
+    /// USPP-S4b: a dual density grid supports stress and relaxation only
+    /// with an ultrasoft or PAW species (validated in USPP-S4b); call when no
+    /// augmented species is present.
+    pub fn validate_nc_dual_grid_derivatives(&self) -> Result<(), ConfigError> {
+        if !self.dual_density_grid() {
+            return Ok(());
+        }
+        const WHAT: &str =
+            "dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or basis.smooth_fft_grid)";
+        if self.wants_stress() {
+            return Err(ConfigError::Invalid(format!(
+                "output: stress is not available with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
+            )));
+        }
+        if self.relax.is_some() {
+            return Err(ConfigError::Invalid(format!(
+                "relax: [relax] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
+            )));
+        }
+        Ok(())
+    }
     /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
     /// Unpolarized, `symmetry.mode = "off"`, fixed or Fermi-Dirac
     /// occupations, Gamma and k meshes (Gamma on the complex k path), serial
@@ -2751,18 +2769,9 @@ impl Config {
         }
         // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
         // reference spin/FD driver with per-channel D^eff and becsum.
-        // USPP-S4a: forces are available; stress (and with it variable-cell
-        // relaxation) is stage S4b.
-        if self.wants_stress() {
-            return invalid(format!(
-                "output: stress with {WHAT} is not available yet (derivative ledger rows uspp_overlap, uspp_augmentation stress; stage S4b); forces are available"
-            ));
-        }
-        if self.relax.is_some() {
-            return invalid(format!(
-                "relax: [relax] is not supported with {WHAT} yet (fixed- and variable-cell relaxation are stage S4b; single-point forces are available)"
-            ));
-        }
+        // USPP-S4a/S4b: forces, stress and fixed-/variable-cell relaxation
+        // are available (relaxation itself requires unpolarized fixed
+        // occupations, as for norm-conserving runs).
         for (present, key) in [
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),

@@ -118,14 +118,14 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "augmentation_charge_e": u.augmentation_charge,
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
-        "derivatives": "forces available (uspp_overlap, uspp_augmentation; USPP-S4a); stress and relaxation unavailable (stage S4b)",
+        "derivatives": "forces and stress available (uspp_overlap, uspp_augmentation; USPP-S4a/S4b); relaxation with unpolarized fixed occupations",
     });
     // USPP-S3: additive PAW record (present only when a PAW species is).
     if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
         m.insert("stage".into(), json!("USPP-S3"));
         m.insert(
             "derivatives".into(),
-            json!("forces available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a); stress and relaxation unavailable (stage S4b)"),
+            json!("forces and stress available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a/S4b); relaxation with unpolarized fixed occupations"),
         );
         m.insert(
             "paw".into(),
@@ -2255,6 +2255,11 @@ fn execute_mode_inner(
     let uspp = potentials
         .iter()
         .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !uspp {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
+    }
     if uspp {
         if !reference {
             return Err(error(

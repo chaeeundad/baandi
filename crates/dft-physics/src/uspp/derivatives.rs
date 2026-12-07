@@ -75,13 +75,14 @@ pub fn record_len(channels: &[usize]) -> usize {
     channels.iter().map(|n| RECORD_MATRICES * n * n).sum()
 }
 
+/// Per-atom row-major `n x n` blocks, one `Vec` per atom.
+pub type AtomBlocks = Vec<Vec<f64>>;
+
 /// Bare couplings `D^0` (Ha, channel space, symmetrized `(a + a^T)/2`) and
 /// overlap blocks `q` (from the file's `Q(r)`, zero for norm-conserving
 /// species) of every atom, in the channel order of
 /// `NonlocalOperator::new` (the blocks of the SCF's generalized operator).
-pub fn atom_couplings(
-    species: &[Species<'_>],
-) -> Result<(Vec<Vec<f64>>, Vec<Vec<f64>>), UsppError> {
+pub fn atom_couplings(species: &[Species<'_>]) -> Result<(AtomBlocks, AtomBlocks), UsppError> {
     let mut d0 = Vec::new();
     let mut q = Vec::new();
     for s in species {

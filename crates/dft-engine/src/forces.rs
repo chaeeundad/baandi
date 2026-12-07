@@ -742,6 +742,9 @@ fn uspp_error(e: impl std::fmt::Display) -> ScfError {
     ScfError::Numerical(format!("USPP forces: {e}"))
 }
 
+/// One Cartesian vector per atom (Ha/Bohr).
+type AtomVectors = Vec<[f64; 3]>;
+
 /// USPP-S4a (ADR 0067 decision 9, design 8.1): the generalized nonlocal +
 /// overlap force and the augmentation force of an ultrasoft / PAW state,
 /// `(nonlocal, augmentation)` in input atom order.
@@ -775,7 +778,7 @@ fn augmented_forces(
     density: &Array3<f64>,
     core_density: Option<&Array3<f64>>,
     fft: &mut FftPlan3d,
-) -> Result<(Vec<[f64; 3]>, Vec<[f64; 3]>), ScfError> {
+) -> Result<(AtomVectors, AtomVectors), ScfError> {
     use dft_physics::uspp::{AugmentationTables, derivatives as d};
     if !matches!(
         state.electronic,

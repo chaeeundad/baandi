@@ -295,7 +295,7 @@ fn generalized_nonlocal_force_matches_frozen_orbital_differences() {
         let forces = d::nonlocal_forces(
             &channels,
             std::slice::from_ref(&record),
-            &[couplings.clone()],
+            std::slice::from_ref(&couplings),
             &q,
         )
         .unwrap();

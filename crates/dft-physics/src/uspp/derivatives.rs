@@ -690,8 +690,8 @@ pub fn nonlocal_stress(
             for i in 0..nn {
                 trace += d[i] * block[i] - qq[i] * block[nn + i];
             }
-            for a in 0..3 {
-                for b in 0..3 {
+            for (a, row) in out.iter_mut().enumerate() {
+                for (b, value) in row.iter_mut().enumerate() {
                     let ab = 3 * a + b;
                     let m = &block[(2 + ab) * nn..(3 + ab) * nn];
                     let e = &block[(11 + ab) * nn..(12 + ab) * nn];
@@ -699,9 +699,9 @@ pub fn nonlocal_stress(
                     for i in 0..nn {
                         sum += d[i] * m[i] - qq[i] * e[i];
                     }
-                    out[a][b] -= 2. * sum / volume;
+                    *value -= 2. * sum / volume;
                     if a == b {
-                        out[a][b] -= trace / volume;
+                        *value -= trace / volume;
                     }
                 }
             }

@@ -594,8 +594,8 @@ fn frozen_pass(
         forces,
     ))
 }
-/// USPP-S4b (ADR 0067 decision 9, design 8.2): kinetic, generalized nonlocal
-/// + overlap and augmentation stress of an ultrasoft / PAW state
+/// USPP-S4b (ADR 0067 decision 9, design 8.2): kinetic, generalized
+/// nonlocal-plus-overlap and augmentation stress of an ultrasoft / PAW state
 /// (`(kinetic, nonlocal, augmentation)`, unsymmetrized, Ha/Bohr^3).
 ///
 /// One pass over the k blocks (MPI-DERIV, global block order) forms the

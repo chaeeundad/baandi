@@ -62,9 +62,11 @@ fn ecutrho_key_contract() {
 
 #[test]
 fn dual_grid_fails_closed_where_unsupported() {
+    // USPP-S4b: stress and relaxation on a dual grid are released for USPP/PAW;
+    // the norm-conserving-only rejection needs the species classes and is
+    // checked at preflight (`nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected`).
     for (extra, needle) in [
         ("[symmetry]\nmode = \"auto\"\n", "symmetry.mode"),
-        ("[output]\nstress = true\n", "stress is not available"),
         ("[dos]\n", "dos"),
     ] {
         let text = format!("{}\n{extra}", with_basis("ecutrho_ry = 240.0"));
@@ -571,7 +573,7 @@ fn negative_density_environment_layer_is_checked_by_the_cli() {
 }
 
 #[test]
-fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_uspp_stress_stays_rejected() {
+fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected() {
     // 1. NC dual-grid run with output.forces = true succeeds and writes verified forces.
     let d_nc = dir("dual-nc-forces");
     std::fs::write(d_nc.join("synthetic.upf"), synthetic_upf(false)).unwrap();

@@ -411,11 +411,11 @@ fn stress_gate(
 ) {
     let scale = volume * tensor.iter().flatten().fold(0., |m: f64, v| m.max(v.abs()));
     assert!(scale > 1e-4, "{label}: inactive term {scale:e}");
-    for a in 0..3 {
-        for b in 0..3 {
+    for (a, row) in tensor.iter().enumerate() {
+        for (b, &value) in row.iter().enumerate() {
             gate(
                 &format!("{label} sigma_{a}{b}"),
-                -volume * tensor[a][b],
+                -volume * value,
                 scale,
                 |h| energy(&strained(cell, a, b, h)),
             );

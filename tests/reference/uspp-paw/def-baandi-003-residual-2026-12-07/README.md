@@ -157,6 +157,24 @@ This is rule (b). The amended BAANDI shows the same pattern: the same equalities
 
 Limitation: when the dataset is cut through large projector values (B1, C0), BAANDI and QE differ by 3e-3 to 6e-3 Ha. The difference shrinks as the cut moves outward (C0, C0_841, C0_842: −6.2e-3, −4.4e-3, −2.9e-3). These are artificial truncations with a jump of up to 7.5 Bohr^-1/2 at the endpoint. The way the two codes treat such a jump was not studied. It does not affect which samples each code uses. With the real files, where the samples at the endpoint are at most 4.6e-3, the two codes agree to 3e-8 to 4e-8.
 
+### Second owner review: no trimming of trailing zeros
+
+The head `7cc354be` kept samples up to the common endpoint but still dropped exact zeros at its end, so one projector could be integrated over fewer points than the others. A shorter interval changes the Simpson weight of the last nonzero sample and can switch the odd/even end rule. The amended code keeps exactly the samples up to the common endpoint, and pads with zeros where a projector is stored only up to its own index. NC files are unchanged.
+
+- **Test.** `augmented_projector_transform_runs_to_the_common_endpoint_through_trailing_zeros` (dft-upf) uses a projector with samples nonzero up to index 300 and exactly 0 after, with a common endpoint of 303 and of 304.
+  - It checks BAANDI's β(q) at q = 0, 1, 3, 6 against an independent Python Simpson evaluation over the full endpoint.
+  - On `7cc354be` it fails at endpoint 303, q = 0: BAANDI 4.37126350453 against Python 4.38125922494.
+  - It passes after the fix.
+- **Real files.** `tools/compare_dumps.py` compares `beta_transform_dump` from the two builds at q = 0, 0.5, 1, 2, 3, 4.5, 6, 8, 10, 14 for all 20 files; the table is `endpoint/compare_7cc354be_vs_notrim.md`.
+  - 19 files are unchanged: identical supports and Δβ(q) = 0 exactly.
+  - Ga PSL 1.0.0 (PAW, declared indices 897 and 909, `cutoff_r_index` 917) is the only exception. Its last stored sample at index 917 is exactly 0 for four projectors, so their support went from 916 to 917. The largest change is |Δβ(q)| = 4.15e-4 (3.4e-4 relative).
+- **Energy check, one cheap run.** Ga FCC (a/2 = 2.12 Å), 2×2×2 k, 40/320 Ry, PBE, same file on both codes.
+  - `7cc354be` (`8a0a64fe…`): F = −138.9676327319 Ha.
+  - Fixed code (`cb3328fa…`): F = −138.9676327071 Ha.
+  - The fix therefore moves F by +2.5e-8 Ha, which is negligible.
+  - QE 7.6 gives −138.9691447250 Ha. The remaining BAANDI − QE of +1.51e-3 Ha is the PBE one-centre offset class of PR #189, not a projector effect.
+  - Runs: `endpoint/runs_ga.json`.
+
 ## Status of issue #190
 
 - The ecutwfc-dependent residual (−4.3e-5 Ha for Ni PAW, up to −3.7e-4 Ha for the USPP twin at 40 Ry) is a BAANDI input-reading defect, fixed in the projector-support PR; after it LDA PAW agrees to 1.1e-6 Ha and the USPP twin to 3e-8 Ha.

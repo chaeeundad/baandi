@@ -1550,3 +1550,103 @@ fn augmented_projectors_share_the_species_common_endpoint() {
         }
     }
 }
+
+/// Independent Python evaluation (stdlib only) of
+/// 4 pi sum_i w_i r_i u_i j_l(q r_i) rab_i over the first `n` mesh points:
+/// composite Simpson in the index, a final 3/8 panel for an even count.
+const SIMPSON_ORACLE: &str = r#"
+import math, re, sys
+t = open(sys.argv[1]).read(); n = int(sys.argv[2]); qs = [float(x) for x in sys.argv[3].split(",")]
+num = lambda s: [float(x) for x in s.split()]
+r = num(re.search(r"<PP_R\b[^>]*>(.*?)</PP_R>", t, re.S).group(1))
+rab = num(re.search(r"<PP_RAB\b[^>]*>(.*?)</PP_RAB>", t, re.S).group(1))
+u = num(re.search(r"<PP_BETA\.1\b[^>]*>(.*?)</PP_BETA\.1>", t, re.S).group(1))
+def j0(x): return 1.0 - x * x / 6.0 if abs(x) < 1e-4 else math.sin(x) / x
+def simpson(f):
+    m = len(f); last = m - 4 if m % 2 == 0 else m - 1
+    s = math.fsum((f[i] + 4 * f[i + 1] + f[i + 2]) / 3 for i in range(0, last, 2))
+    if m % 2 == 0:
+        s += 3 * (f[last] + 3 * f[last + 1] + 3 * f[last + 2] + f[last + 3]) / 8
+    return s
+print(" ".join("%.17e" % (4 * math.pi * simpson([r[i] * u[i] * j0(q * r[i]) * rab[i] for i in range(n)])) for q in qs))
+"#;
+
+#[test]
+fn augmented_projector_transform_runs_to_the_common_endpoint_through_trailing_zeros() {
+    // DEF-BAANDI-003 (owner review of #192): an augmented projector whose
+    // stored samples are exactly zero beyond its own declared index (300)
+    // must still be integrated over the full species-common endpoint (303 or
+    // 304, set by the other projectors). Dropping the trailing zeros shortens
+    // the Simpson interval and changes the weight of the last nonzero sample.
+    let declared = 300;
+    let qs = [0.0, 1.0, 3.0, 6.0];
+    for common in [303, 304] {
+        let mut text = fixture(Kind::UsppT);
+        for (k, l) in LS.iter().enumerate() {
+            let k = k + 1;
+            let idx = if k == 1 { declared } else { common };
+            let from =
+                format!("index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius_index=\"{N}\"");
+            let to =
+                format!("index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius_index=\"{idx}\"");
+            assert!(text.contains(&from), "fixture layout changed");
+            text = text.replace(&from, &to);
+        }
+        // Projector 1 (l = 0): stored samples exactly zero from index 300 on.
+        let open = text.find("<PP_BETA.1 ").unwrap();
+        let body = open + text[open..].find('>').unwrap() + 1;
+        let close = body + text[body..].find("</PP_BETA.1>").unwrap();
+        let values: Vec<String> = text[body..close]
+            .split_whitespace()
+            .enumerate()
+            .map(|(i, v)| {
+                if i < declared {
+                    v.to_string()
+                } else {
+                    "0.0".into()
+                }
+            })
+            .collect();
+        assert_ne!(values[declared - 1], "0.0");
+        text.replace_range(body..close, &values.join(" "));
+
+        let p = parse_upf_any_class(&text).unwrap();
+        let b = &p.projectors()[0];
+
+        let dir = scratch(&format!("trailing-zeros-{common}"));
+        let path = dir.join("fixture.upf");
+        std::fs::write(&path, &text).unwrap();
+        let q_list = qs.map(|q| q.to_string()).join(",");
+        let out = Command::new("python3")
+            .arg("-I")
+            .arg("-c")
+            .arg(SIMPSON_ORACLE)
+            .arg(&path)
+            .arg(common.to_string())
+            .arg(&q_list)
+            .output()
+            .expect("python3 is required for the Simpson oracle");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let expected: Vec<f64> = String::from_utf8(out.stdout)
+            .unwrap()
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        for (q, want) in qs.iter().zip(&expected) {
+            let got = p.projector_transform(0, *q).unwrap();
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+                "common {common}, q {q}: BAANDI {got:.17e}, Python {want:.17e}"
+            );
+        }
+        // The kept samples are exactly the stored ones up to the endpoint.
+        assert_eq!(b.declared_cutoff_index(), declared);
+        assert_eq!(b.effective_support_index(), common);
+        assert_eq!(b.radial_times_r().len(), common);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

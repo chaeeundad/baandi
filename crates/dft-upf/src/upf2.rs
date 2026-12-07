@@ -996,16 +996,19 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     // projectors, and for PAW also the augmentation index cutoff_r_index
     // when that is larger. Every projector keeps its stored samples up to
     // that common endpoint, including samples beyond its own declared
-    // index; samples a generator writes beyond the common endpoint (ld1
-    // leaves nonzero values there) are excluded. `largest_tail_magnitude`
-    // still reports the largest sample beyond each projector's own declared
-    // index. The NC reader keeps its full-stored-support rule
-    // (G7B-UPF-FULL-SUPPORT) unchanged.
+    // index, and trailing exact zeros are kept so that all projectors are
+    // integrated over the same interval (a shorter interval would change the
+    // quadrature weights near its end). Samples a generator writes beyond
+    // the common endpoint (ld1 leaves nonzero values there) are excluded.
+    // `largest_tail_magnitude` still reports the largest sample beyond each
+    // projector's own declared index. The NC reader keeps its
+    // full-stored-support rule (G7B-UPF-FULL-SUPPORT) unchanged.
     let common_endpoint = beta_inputs.iter().map(|b| b.2).max().unwrap_or(0);
     let common_endpoint = match &paw {
         Some(w) => common_endpoint.max(w.iraug),
         None => common_endpoint,
-    };
+    }
+    .min(n);
     let projectors: Vec<Projector> = beta_inputs
         .iter()
         .map(|(l, values, declared)| {

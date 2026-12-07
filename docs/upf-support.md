@@ -372,8 +372,9 @@ What is read and how (units: Ry -> Ha once for `PP_LOCAL`, `PP_DIJ`,
   files only): all projectors of a species share one endpoint, the largest
   `cutoff_radius_index` over the species' projectors, and for PAW also
   `PP_AUGMENTATION/@cutoff_r_index` when that is larger. Each projector keeps
-  its stored samples up to that common endpoint, also beyond its own declared
-  index. Stored samples beyond the common endpoint are excluded (ld1 writes
+  exactly its stored samples up to that common endpoint, also beyond its own
+  declared index, trailing exact zeros included (all projectors of the species
+  are integrated over the same interval). Stored samples beyond the common endpoint are excluded (ld1 writes
   nonzero values there: up to 5.2e-2 Bohr^-1/2 in the PSlibrary 1.0.0 files on
   dev08); the largest sample beyond each projector's own declared index stays
   in `largest_tail_magnitude()`. NC files keep the G7B rule.

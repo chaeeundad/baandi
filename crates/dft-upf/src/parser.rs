@@ -125,10 +125,9 @@ impl Projector {
         self.declared_cutoff
     }
     /// One-based end of the integrated samples. NC: max(declared cutoff index,
-    /// last nonzero sample index). USPP/PAW: at most the species-common
+    /// last nonzero sample index). USPP/PAW: exactly the species-common
     /// endpoint (largest declared index over the species' projectors; PAW: or
-    /// PP_AUGMENTATION cutoff_r_index when larger), never less than this
-    /// projector's declared index.
+    /// PP_AUGMENTATION cutoff_r_index when larger), trailing zeros included.
     pub fn effective_support_index(&self) -> usize {
         self.cutoff
     }
@@ -138,11 +137,13 @@ impl Projector {
         self.largest_tail
     }
 
-    /// Augmented reader: the projector is the stored samples up to the
-    /// one-based index `limit` (the species-common endpoint); samples beyond
-    /// `limit` are excluded, and the largest sample beyond this projector's
-    /// declared index is recorded. Exact zeros beyond the declared index at
-    /// the end of the kept samples are dropped (they add nothing).
+    /// Augmented reader: the projector is exactly the stored samples up to
+    /// the one-based index `limit` (the species-common endpoint), trailing
+    /// zeros included, so every projector of the species is integrated over
+    /// the same interval; a projector stored only up to its own declared
+    /// index is padded with zeros to `limit`. Samples beyond `limit` are
+    /// excluded, and the largest sample beyond this projector's declared
+    /// index is recorded.
     pub(crate) fn from_samples_within(
         l: usize,
         values: &[f64],
@@ -153,14 +154,12 @@ impl Projector {
             .iter()
             .map(|x| x.abs())
             .fold(0.0, f64::max);
-        let kept = &values[..limit.min(values.len())];
-        let support =
-            declared_cutoff.max(kept.iter().rposition(|&x| x != 0.0).map_or(0, |i| i + 1));
-        let support = support.min(kept.len());
+        let mut kept = values[..limit.min(values.len())].to_vec();
+        kept.resize(limit, 0.0);
         Self {
             l,
-            radial_times_r: kept[..support].to_vec(),
-            cutoff: support,
+            radial_times_r: kept,
+            cutoff: limit,
             declared_cutoff,
             largest_tail,
         }

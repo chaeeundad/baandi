@@ -308,6 +308,13 @@ pub(super) fn execute(
     if let Some(report) = spin_share {
         result["spin"]["spin_share"] = report;
     }
+    if let Some(m) = &opts.starting_magnetization {
+        result["spin"]["starting_magnetization"] = json!(
+            m.iter()
+                .map(|(k, v)| (k.clone(), json!(v)))
+                .collect::<serde_json::Map<_, _>>()
+        );
+    }
     result["time_reversal"] = crate::config::time_reversal_json(config);
     result["gamma_real_used"] = json!(false);
     result["gamma_real_fallback_reason"] = json!(gamma_real_fallback_reason);

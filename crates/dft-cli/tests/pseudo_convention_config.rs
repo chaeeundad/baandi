@@ -157,6 +157,61 @@ lattice_vectors=[[5.0,0.0,0.0],[0.0,5.0,0.0],[0.0,0.0,5.0]]\n\
         assert!(!out_dir.join("results.json").exists());
     }
 
+    // `[relax]` combined with a research pseudo option must also be rejected
+    // early before SCF starts when invoked via `baandi relax`.
+    let relax_input = dir.join("local_mesh_relax.toml");
+    let relax_out = dir.join("out_local_mesh_relax");
+    fs::write(
+        &relax_input,
+        format!(
+            "{base}[pseudo]\nlocal_mesh='qe_like'\n[relax]\nmax_steps=2\nforce_tol_ha_bohr=1e-3\n"
+        ),
+    )
+    .unwrap();
+    let relax_val = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args(["validate", relax_input.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        relax_val.status.code(),
+        Some(1),
+        "validate relax: {relax_val:?}"
+    );
+    let relax_val_err = String::from_utf8_lossy(&relax_val.stderr);
+    assert!(
+        relax_val_err.contains("research pseudo conventions")
+            && relax_val_err.contains("pseudo.local_mesh=qe_like")
+            && relax_val_err.contains("analytic derivatives (relax)"),
+        "validate relax stderr missing specifics: {relax_val_err}"
+    );
+    let relax_run = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "relax",
+            relax_input.to_str().unwrap(),
+            "--output-dir",
+            relax_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(relax_run.status.code(), Some(1), "relax: {relax_run:?}");
+    let relax_out_stdout = String::from_utf8_lossy(&relax_run.stdout);
+    let relax_out_stderr = String::from_utf8_lossy(&relax_run.stderr);
+    assert!(
+        !relax_out_stdout.contains("SCF converged:") && !relax_out_stderr.contains("SCF driver:"),
+        "relax must fail before SCF starts:\nstdout={relax_out_stdout}\nstderr={relax_out_stderr}"
+    );
+    assert!(
+        relax_out_stderr.contains("research pseudo conventions")
+            && relax_out_stderr.contains("pseudo.local_mesh=qe_like")
+            && relax_out_stderr.contains("analytic derivatives (relax)"),
+        "relax stderr missing specifics: {relax_out_stderr}"
+    );
+    assert!(!relax_out.join("results.json").exists());
+    assert!(!relax_out.join("relax.json").exists());
+
     // Valid control 1: default pseudo conventions with both forces and stress enabled.
     let ctrl_deriv = dir.join("control_default_forces_stress.toml");
     let out_ctrl_deriv = dir.join("out_control_default_forces_stress");

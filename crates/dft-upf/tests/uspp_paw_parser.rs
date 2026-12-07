@@ -1525,8 +1525,14 @@ fn augmented_projector_support_ends_at_the_declared_index_or_the_paw_sphere() {
         assert!(b.largest_tail_magnitude() > 0.0);
         // The kept samples are the stored ones, unmodified.
         let q = parse_upf_any_class(&full).unwrap();
-        assert_eq!(b.radial_times_r(), &q.projectors()[0].radial_times_r()[..expected]);
+        assert_eq!(
+            b.radial_times_r(),
+            &q.projectors()[0].radial_times_r()[..expected]
+        );
         // Projectors whose declared index covers the mesh are unchanged.
-        assert_eq!(p.projectors()[1].radial_times_r(), q.projectors()[1].radial_times_r());
+        assert_eq!(
+            p.projectors()[1].radial_times_r(),
+            q.projectors()[1].radial_times_r()
+        );
     }
 }

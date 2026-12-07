@@ -15,6 +15,12 @@ All numbers are in `summary.json` (`runs` = every run with its command, input sh
 
 No engine defect was proven, so there is no engine-fix PR.
 
+## Classification (owner decision 2026-12-07, relayed by claude-main)
+
+- The −1276.75 meV/atom Ni-FCC difference is a reference-oracle problem: QE 7.6 with β 0.7 and `nosym` converged to a state that breaks the cubic symmetry (DEF-ORACLE-001).
+- The PBE one-centre offset (+34.7 meV/atom for Ni, +7.6 to +36.9 meV/atom for the other systems) cancels in relative energies. It falls roughly as dx² when the dataset mesh is refined (see below).
+- The residual of about −4.3e-5 Ha (−1.2 meV/atom, BAANDI lower, depends on ecutwfc) stays **OPEN as a BAANDI-side item**. It is tracked in its own GitHub issue.
+
 ## Condition cross-check (Ni-FCC, V0)
 
 | item | BAANDI | QE 7.6 |

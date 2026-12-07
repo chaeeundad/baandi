@@ -1,0 +1,11 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq167/collective/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Checking dft-mpi v0.1.0 (/home/work/test/cq167/collective/crates/dft-mpi)
+    Checking dft-solvers v0.1.0 (/home/work/test/cq167/collective/crates/dft-solvers)
+    Checking dft-physics v0.1.0 (/home/work/test/cq167/collective/crates/dft-physics)
+    Checking dft-response v0.1.0 (/home/work/test/cq167/collective/crates/dft-response)
+    Checking dft-engine v0.1.0 (/home/work/test/cq167/collective/crates/dft-engine)
+    Checking dft-cli v0.1.0 (/home/work/test/cq167/collective/crates/dft-cli)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 27.30s

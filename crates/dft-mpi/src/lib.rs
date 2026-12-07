@@ -222,6 +222,18 @@ pub fn block_displacements(counts: &[usize]) -> Vec<usize> {
         .collect()
 }
 
+/// Identity of this build's Open MPI world, absent when MPI is not linked.
+pub fn world_identity() -> Option<usize> {
+    #[cfg(feature = "mpi")]
+    {
+        Some(ffi::world_identity())
+    }
+    #[cfg(not(feature = "mpi"))]
+    {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

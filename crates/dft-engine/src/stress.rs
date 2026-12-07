@@ -73,6 +73,9 @@ pub struct StressResult {
 /// cutoff convergence; `stress` additionally estimates the cutoff correction.
 pub fn frozen_stress(state: &StressState<'_>) -> Result<StressResult, ScfError> {
     preconditions(state)?;
+    if state.options.mixed_basis.is_some() {
+        return crate::mixed_basis::stress(state);
+    }
 
     // ADR 0043 (ONEPATH-2): a standard state is accepted exactly when forces
     // accept it, i.e. with a passed fixed-point verification; the shared force
@@ -99,7 +102,7 @@ pub fn forces_and_frozen_stress(
     state: &StressState<'_>,
 ) -> Result<Option<(crate::forces::ForceResult, StressResult)>, ScfError> {
     use dft_numerics::switches::{Id, on};
-    if !on(Id::DERIV_JOINT) {
+    if !on(Id::DERIV_JOINT) || state.options.mixed_basis.is_some() {
         return Ok(None);
     }
     let start = std::time::Instant::now();
@@ -112,6 +115,18 @@ pub fn forces_and_frozen_stress(
 }
 
 fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
+    // USPP-S2c: stress of an ultrasoft run is stage S4 (derivative ledger rows
+    // `uspp_overlap`, `uspp_augmentation` unavailable).
+    if crate::refscf::uspp::active(state.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: incomplete derivative coverage: uspp_overlap, uspp_augmentation (USPP-S4)",
+        ));
+    }
+    if state.options.dual_grid_active() {
+        return Err(ScfError::InvalidInput(
+            "stress is not available with a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) in USPP-S2a",
+        ));
+    }
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {
@@ -141,11 +156,6 @@ fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
     if state.options.embedding.is_some() {
         return Err(ScfError::InvalidInput(
             "observables.stress: incomplete derivative coverage: embedding",
-        ));
-    }
-    if state.options.mixed_basis.is_some() {
-        return Err(ScfError::InvalidInput(
-            "observables.stress: incomplete derivative coverage: pulay (mixed_basis stress is unsupported in Phase 1)",
         ));
     }
     if let ElectronicState::Reference(r) = &state.electronic
@@ -539,7 +549,7 @@ fn add(a: &mut Tensor, b: &Tensor) {
 fn norm(a: &Tensor) -> f64 {
     a.iter().flatten().map(|v| v * v).sum::<f64>().sqrt()
 }
-fn symmetrize(
+pub(crate) fn symmetrize(
     cell: &dft_geometry::Cell,
     t: &Tensor,
     ops: &[dft_geometry::symmetry::SymmetryOperation],
@@ -661,7 +671,14 @@ fn pulay_scan(
     let mut high = state.options.clone();
     high.strain_reference = None;
     high.cutoff_hartree = c + steps[1];
-    let db = high.basis(state.cell, [0.; 3], 4.)?;
+    if let Some(mb) = high.mixed_basis.as_deref_mut() {
+        mb.ecut_aug_ha *= (c + steps[1]) / c;
+    }
+    let db = if let Some(mb) = high.mixed_basis.as_deref() {
+        dft_basis::PlaneWaveBasis::new(state.cell, Hartree(4.0 * mb.ecut_aug_ha))?
+    } else {
+        high.basis(state.cell, [0.; 3], 4.)?
+    };
     let required = FftGridSpec::new(&db, &db, None)?.dims();
     let mut scan_dims = std::array::from_fn(|i| original_dims[i].max(required[i]));
     if let Some(prepared) = prepared {
@@ -701,6 +718,9 @@ fn pulay_scan(
         options.strain_reference = None;
         options.grid_override = Some(scan_dims);
         options.cutoff_hartree = c + delta;
+        if let Some(mb) = options.mixed_basis.as_deref_mut() {
+            mb.ecut_aug_ha *= (c + delta) / c;
+        }
         options.threads = per_scan;
         let mut fast = options.clone();
         fast.standard = Some(crate::StandardProfile {

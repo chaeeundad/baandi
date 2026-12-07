@@ -1,0 +1,10 @@
+LOAD 21.3 21.4 81.8 on 48 cpus; 2 cargo/rustc processes running; tier full: --workspace
+PASS build
+PASS test
+  178 binaries, 1448 passed, 0 failed, 256 ignored, 839 s wall with 2 jobs; slowest: dft-engine test gc_dft_scf 535 s, dft-engine test solvation_scf 310 s, dft-engine test paw_scf 307 s
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 25 s
+WALL 1659 s (full)

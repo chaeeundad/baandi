@@ -112,13 +112,17 @@ pub(super) fn fields_with_budget<K: Collective>(
             .collect::<Vec<_>>()
     });
     if let Some(total) = &total {
-        dft_physics::gga::distributed::audit(
+        crate::refstart::audit_xc_total(
             &state.fields,
             comm,
             total,
+            density,
+            state.core_density.as_deref(),
+            1.0,
             dv,
             "total",
             electron_budget,
+            None,
         )?;
     }
     let _scope = screening.then(|| {
@@ -575,6 +579,7 @@ fn audit<K: Collective>(
         return Ok(EnergyAudit {
             xc_floor: None,
             hubbard: None,
+            paw: None,
             nlcc: None,
             solvation: None,
             embedding: None,
@@ -690,6 +695,7 @@ fn audit<K: Collective>(
     let energy = EnergyAudit {
         xc_floor: None,
         hubbard: None,
+        paw: None,
         nlcc: output_fields.nlcc.clone(),
         solvation: output_fields.solvation.as_ref().map(|s| s.ledger.clone()),
         embedding,

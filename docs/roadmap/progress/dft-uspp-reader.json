@@ -1,0 +1,7 @@
+{
+  "id": "dft-uspp-reader",
+  "category": "dft",
+  "label": "Augmented UPF reader and transforms, including named rejection cases",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/107"
+}

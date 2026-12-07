@@ -1,0 +1,8 @@
+LOAD 56.0 47.1 38.2 on 48 cpus; 13 cargo/rustc processes running; tier fast: -p dft-physics -p dft-numerics -p dft-cli
+PASS build
+PASS test
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+CHECK_RC=0

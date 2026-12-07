@@ -1,0 +1,21 @@
+--------------------------------------------------------------------------
+Open MPI tried to bind a new process, but something went wrong.  The
+process was killed without launching the target application.  Your job
+will now abort.
+
+  Local host:        main1
+  Application name:  ./baandi
+  Error message:     hwloc_set_cpubind returned "Error" for bitmap "0,112"
+  Location:          rtc_hwloc.c:382
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun was unable to start the specified application as it encountered an
+error:
+
+Error code: -125
+Error name: The specified application failed to start
+Node: main1
+
+when attempting to start process rank 0.
+--------------------------------------------------------------------------
+[main1:1892926] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237

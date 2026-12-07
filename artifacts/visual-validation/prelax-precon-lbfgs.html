@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>[claude-main] PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058), dev08 stages 2-3</title>
 <!-- Written by: claude-subagent (for claude-main), 2026-11-30. Per-item copy of
      artifacts/visual-validation-template.html with this item's report embedded (id embedded-report),
@@ -28,17 +28,35 @@
      Field previews never supply the gate numbers.
 -->
 <style>
-:root{font:16px/1.5 system-ui;color:#eaf0fd;background:#0a1020;--muted:#aab8d0;--line:#2e3d58;--panel:#111b30;--cyan:#78dbec}
-*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:auto;padding:clamp(18px,4vw,48px)}h1{font-size:clamp(1.7rem,5vw,3rem);line-height:1.13;margin:.25em 0}h2{font-size:1.15rem;margin:0 0 .55em}p{margin:.5em 0 1em}.eyebrow,label{color:var(--cyan);font-weight:650}.eyebrow{letter-spacing:.13em;font-size:.75rem}.muted,small{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0;min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}.grid>.panel{margin:0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:.45rem .6rem;border-bottom:1px solid var(--line)}th{white-space:nowrap;color:var(--muted)}td{font-variant-numeric:tabular-nums}canvas{width:100%;display:block;background:#080e1f;border-radius:8px;margin:.5em 0}#structure{touch-action:none}input,select{color:inherit;background:#17253e;border:1px solid var(--line);border-radius:6px;padding:.28em}label{display:inline-block;margin:.3em .45em .3em 0}a{color:var(--cyan)}code,pre{font-size:.83rem;overflow-wrap:anywhere}pre{white-space:pre-wrap}.PASS{color:#8debc0}.FAIL{color:#ffab9d}.warn{color:#ffcf8c}@media print{:root,.panel{background:white;color:black}canvas,input,select{display:none}a,.muted,small,th{color:#333}}
-.bars{display:grid;gap:4px;margin:.5em 0}.bar{display:grid;grid-template-columns:minmax(90px,36%) 1fr minmax(70px,auto);gap:8px;align-items:center;font-size:.85rem}.bar>span:first-child{overflow-wrap:anywhere;color:var(--muted)}.track{position:relative;height:18px;background:#0c1528;border-radius:4px}.fill{position:absolute;left:0;top:2px;bottom:2px;border-radius:3px}.track b{position:absolute;left:4px;top:0;font-weight:500;font-size:.75rem;line-height:18px;color:#eaf0fd;text-shadow:0 0 3px #000}.mark{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #ffcf8c}.band{position:absolute;top:0;bottom:0;background:rgba(141,235,192,.22);border:1px solid rgba(141,235,192,.6)}.legend span{display:inline-block;margin-right:1em;font-size:.8rem}.legend i{display:inline-block;width:.8em;height:.8em;border-radius:2px;margin-right:.3em;vertical-align:-.05em}
+:root{color-scheme:light;font:16px/1.6 system-ui;color:#102c38;background:#f4f9f8;--muted:#415965;--line:#d1e2e0;--panel:#fff;--cyan:#075d54}
+*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:auto;padding:clamp(18px,4vw,48px)}h1{font-size:clamp(1.7rem,5vw,3rem);line-height:1.13;margin:.25em 0}h2{font-size:1.15rem;margin:0 0 .55em}p{margin:.5em 0 1em}.eyebrow,label{color:var(--cyan);font-weight:650}.eyebrow{letter-spacing:.13em;font-size:.75rem}.muted,small{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0;min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:14px}.grid>.panel{margin:0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:.45rem .6rem;border-bottom:1px solid var(--line)}th{white-space:nowrap;color:var(--muted)}td{font-variant-numeric:tabular-nums}canvas{width:100%;display:block;background:#080e1f;border-radius:8px;margin:.5em 0}#structure{touch-action:none}input,select{color:inherit;background:#fff;border:1px solid var(--line);border-radius:6px;padding:.28em}label{display:inline-block;margin:.3em .45em .3em 0}a{color:var(--cyan)}code,pre{font-size:.83rem;overflow-wrap:anywhere}pre{white-space:pre-wrap}.PASS{color:#116248;font-weight:750}.FAIL{color:#a22c22;font-weight:750}.warn{color:#834709;font-weight:680}@media print{:root,.panel{background:white;color:black}canvas,input,select{display:none}a,.muted,small,th{color:#333}}
+header{background:linear-gradient(115deg,#e9f8f0,#e1f2f7);border:1px solid var(--line);border-radius:1rem;padding:clamp(1rem,3vw,2rem)}
+h1{font-family:Georgia,serif;font-weight:500;letter-spacing:-.025em;overflow-wrap:anywhere}
+nav{display:flex;flex-wrap:wrap;gap:.55rem 1rem;margin:.25rem 0 1.1rem}
+label{max-width:100%}input{max-width:100%}a{text-underline-offset:.2em}:focus-visible{outline:3px solid #af4e16;outline-offset:3px}
+#loader{margin:1rem 0}#loader summary{cursor:pointer;color:var(--cyan);font-weight:750}
+.bars{display:grid;gap:4px;margin:.5em 0}.bar{display:grid;grid-template-columns:minmax(90px,36%) 1fr minmax(70px,auto);gap:8px;align-items:center;font-size:.85rem}.bar>span:first-child{overflow-wrap:anywhere;color:var(--muted)}.track{position:relative;height:18px;background:#e5efed;border-radius:4px}.fill{position:absolute;left:0;top:2px;bottom:2px;border-radius:3px}.track b{position:absolute;left:4px;top:0;font-weight:500;font-size:.75rem;line-height:18px;color:#eaf0fd;text-shadow:0 0 3px #000}.mark{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #914510}.band{position:absolute;top:0;bottom:0;background:rgba(141,235,192,.22);border:1px solid rgba(141,235,192,.6)}.legend span{display:inline-block;margin-right:1em;font-size:.8rem}.legend i{display:inline-block;width:.8em;height:.8em;border-radius:2px;margin-right:.3em;vertical-align:-.05em}
 </style>
+<link rel="stylesheet" href="../notebook-report.css">
 </head>
 <body><main>
+<nav aria-label="Report navigation"><a href="../">← Verification notebook</a><a href="#verdicts">Verdicts &amp; gates</a><a href="#provenance-section">Provenance</a></nav>
 <header><div class="eyebrow">BAANDI / VERIFICATION</div><h1 id="title">[claude-main] PRELAX: preconditioned L-BFGS ionic optimizer (ADR 0058), dev08 stages 2-3</h1>
 <p id="scope" class="muted">Loading the embedded report.</p>
-<label>Open local report JSON <input type="file" id="input" accept=".json,application/json"></label>
+<details id="loader"><summary>Open a report file</summary>
+<label>Open local report JSON <input type="file" id="input" accept=".json,application/json"></label></details>
 <p id="status" role="status">No report loaded. No tests evaluated.</p></header>
-<section class="panel"><h2>1 · Verdicts and gates</h2>
+<section class="nb-context" id="published-study" aria-labelledby="study-question">
+<p class="nb-label">Exploratory · no gate</p>
+<h2 class="nb-question" id="study-question">Can preconditioning reduce the number of force evaluations for relaxation?</h2>
+<p class="nb-result">Performance depended on the case. One MgO case reached the final force threshold in eight evaluations with either native optimizer.</p>
+<details><summary>Conditions, method, and limits</summary>
+<dl><div><dt>Conditions</dt><dd>dev08 molecular and solid cases; native warm-start L-BFGS and BFGS, plus a cold-start Python comparator.</dd></div>
+<div><dt>Method</dt><dd>Count evaluations to reach the same force thresholds and flag starts that reach different endpoints.</dd></div>
+<div><dt>Limits</dt><dd>Counts are not wall time. Some cases have few starts, and one nearly degenerate case may settle in different minima.</dd></div></dl></details>
+<div class="nb-links"><a href="#verdicts">Inspect the gates</a><a href="prelax-precon-lbfgs.json">Open evidence JSON</a></div>
+</section>
+<section class="panel" id="verdicts"><h2>1 · Verdicts and gates</h2>
 <p class="muted" id="worst">Load a report to compare its measured errors with its declared gates.</p>
 <div class="scroll"><table><thead><tr><th>Check</th><th>Error</th><th>Tolerance</th><th>Verdict</th><th>Evidence</th></tr></thead><tbody id="gates"></tbody></table></div></section>
 <section class="panel"><h2>1b · Error relative to its gate</h2><p class="muted" id="ratioNote">Each evaluated gate as error / tolerance on a log axis; the dashed line is 1 (at the gate).</p><div class="bars" id="ratios"></div></section>
@@ -58,7 +76,7 @@
 <section class="panel"><h2>4 · Energy decomposition</h2><p class="muted">Terms are optional. Missing values are not zero.</p>
 <div class="scroll"><table><thead><tr><th>Term</th><th>Reference</th><th>Candidate</th><th>Unit</th></tr></thead><tbody id="energy"></tbody></table></div></section>
 <div id="views"></div>
-<section class="panel"><h2>5 · Scope, limits and provenance</h2><p id="limits" class="muted">No scope or evidence loaded.</p><pre id="provenance"></pre>
+<section class="panel" id="provenance-section"><h2>5 · Scope, limits and provenance</h2><p id="limits" class="muted">No scope or evidence loaded.</p><pre id="provenance"></pre>
 <details><summary>Input format</summary>
 <p>Set <code>schema</code> to <code>baandi-visual-validation-1</code>. Supply <code>title</code>, <code>scope</code>, <code>limits</code>, a <code>provenance</code> object (engine SHA, author, command, backend), and a <code>metrics</code> array. Each metric has a name, unit, error and tolerance, plus an optional HTTPS evidence link. Missing/invalid gate inputs are not a pass.</p>
 <p>Optional <code>atoms</code> contain label, region, position in Bohr and force in Ha/Bohr; <code>energy_terms</code> contain name, reference, candidate and unit; <code>field</code> contains name, unit, shape, origin, spacing, values and processing. Orthogonal axes; x-major order with z fastest. Origin is the position of the first sample. Display data are not used to evaluate gates.</p>
@@ -962,7 +980,7 @@ function render(d){
  note('sample','No field supplied.');note('fieldNote','');by('index').value=0;renderStructure();drawField();renderExtras(d);
 }
 by('input').addEventListener('change',async()=>{const f=by('input').files[0];if(!f)return;
- try{if(f.size>40_000_000)throw Error('Report exceeds the 40 MB preview limit.');render(validate(JSON.parse(await f.text())));}
+ try{if(f.size>40_000_000)throw Error('Report exceeds the 40 MB preview limit.');render(validate(JSON.parse(await f.text())));const context=by('published-study');if(context)context.hidden=true;}
  catch(e){note('status','Report not loaded: '+e.message+(report?' · Previous report unchanged.':''));}});
 by('plane').addEventListener('change',()=>{by('index').value=0;drawField()});
 by('index').addEventListener('input',drawField);

@@ -1,14 +1,24 @@
 <meta name="dash-one-writer">
 <style>
   #dash-root { --dash-gutter: clamp(16px, 3vw, 32px); }
-  .rd { display: grid; gap: var(--cds-gap-lg); max-width: 1180px; margin-inline: auto; font-family: var(--font-anthropic-sans); }
-  .rd h1 { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 1.75rem; }
+  .rd { color-scheme: light; color: #102c38; background: #f4f9f8; padding: clamp(12px,3vw,30px);
+    --cds-gap-md: .8rem; --cds-gap-lg: 1.25rem; --cds-radius: .85rem; --cds-pad-lg: 1rem;
+    --cds-font-size-body: .95rem; --cds-font-size-heading: 1.2rem; --cds-font-size-caption: .85rem;
+    --cds-font-weight-medium: 690; --cds-chart-grid: #e5efed; --cds-dur-slow: .3s;
+    --color-panel: #fff; --color-border-line: #d1e2e0; --color-fg: #102c38;
+    --color-fg-muted: #415965; --color-ok: #116248; --color-bad: #a22c22; --color-warn: #824208; }
+  .rd header { background: linear-gradient(115deg,#e9f8f0,#e1f2f7); padding: clamp(1rem,3vw,2rem);
+    border-radius: .85rem; border: 1px solid var(--color-border-line); }
+  .rd header a { color: #075d54; text-underline-offset: .2em; }
+  .rd .reading-note { max-width: 72ch; }
+  .rd { display: grid; gap: var(--cds-gap-lg); max-width: 1180px; margin-inline: auto; font-family: system-ui,sans-serif; }
+  .rd h1 { margin: 0; font-family: Georgia,serif; font-weight: 400; font-size: 1.75rem; }
   .rd .take { margin: 0.25rem 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-body); }
   .rd .take b { color: var(--color-fg); font-variant-numeric: tabular-nums; }
   .rd .tiles { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
   .rd .tile, .rd .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
   .rd .tile .k { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
-  .rd .tile .v { font-family: var(--font-anthropic-serif); font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .rd .tile .v { font-family: Georgia,serif; font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .rd .tile .s { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
   .rd .card h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
   .rd .card .note { margin: 0.125rem 0 var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
@@ -36,7 +46,9 @@
 </style>
 <div class="rd">
   <header>
-    <h1>rust-dft status</h1>
+    <a href="https://chaeeundad.github.io/baandi/artifacts/">← Verification notebook</a>
+    <h1>BAANDI project status</h1>
+    <p class="reading-note">Use this dashboard to see what is being tracked. The counters describe tickets and logged checks; follow the verification notebook for individual hypotheses, measurements, and scope.</p>
     <p class="take"><b data-draw="done" data-source="summary" data-field="done">—</b> of <b data-draw="total" data-source="summary" data-field="total">—</b> work items (all tickets, not only the MVP) are done, <b data-draw="open" data-source="summary" data-field="open">—</b> issues are unresolved and <b data-draw="decide" data-source="summary" data-field="decide">—</b> of them wait for your decision.</p>
   </header>
 

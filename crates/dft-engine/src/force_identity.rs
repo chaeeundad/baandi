@@ -10,6 +10,8 @@ use std::sync::Arc;
 fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|x| x.to_bits()).collect()
 }
+/// `(i, j, L, Q_ij^L(r) bits)` of one augmentation channel.
+type AugmentationIdentity = (usize, usize, usize, Vec<u64>);
 #[derive(Clone, PartialEq)]
 struct PseudoIdentity {
     label: String,
@@ -19,6 +21,10 @@ struct PseudoIdentity {
     radial: Vec<Vec<u64>>,
     core: Option<Vec<u64>>,
     projectors: Vec<(usize, usize, Vec<u64>)>,
+    /// USPP-S2c: pseudopotential class and every augmentation function
+    /// `(i, j, L, Q_ij^L(r))` (`None` for norm-conserving data).
+    class: &'static str,
+    augmentation: Option<Vec<AugmentationIdentity>>,
 }
 fn species(potentials: &[SpeciesPotential<'_>]) -> Arc<[PseudoIdentity]> {
     let mut result: Vec<_> = potentials
@@ -42,6 +48,13 @@ fn species(potentials: &[SpeciesPotential<'_>]) -> Arc<[PseudoIdentity]> {
                     .iter()
                     .map(|p| (p.l(), p.cutoff_index(), bits(p.radial_times_r())))
                     .collect(),
+                class: p.class().name(),
+                augmentation: p.augmentation().map(|a| {
+                    a.qfuncl
+                        .iter()
+                        .map(|c| (c.i, c.j, c.l, bits(&c.values)))
+                        .collect()
+                }),
             }
         })
         .collect();
@@ -186,6 +199,9 @@ pub(crate) struct ModelDescription {
     solvation: Option<SolvationIdentity>,
     embedding: Option<EmbeddingIdentity>,
     mixed_basis: Option<MixedBasisIdentity>,
+    /// USPP-S2a/S2c: explicit density cutoff (bits) and smooth grid override.
+    density_cutoff: Option<u64>,
+    smooth_grid: Option<[usize; 3]>,
     pub(crate) grid: [usize; 3],
     pub(crate) floor: Option<f64>,
     pub(crate) symmetry: Vec<SymmetryOperation>,
@@ -255,6 +271,8 @@ impl ModelDescription {
                 .mixed_basis
                 .as_deref()
                 .map(MixedBasisIdentity::from_config),
+            density_cutoff: options.density_cutoff_hartree.map(f64::to_bits),
+            smooth_grid: options.smooth_grid_override,
             grid,
             floor: None,
             symmetry: Vec::new(),
@@ -267,6 +285,7 @@ impl ModelDescription {
             policy,
             unverified_delivery: false,
             reference_delivery: false,
+            uspp: None,
         }
     }
 }
@@ -324,6 +343,8 @@ pub(crate) struct ForceIdentity {
     pub(crate) reference_delivery: bool,
     model: ModelDescription,
     policy: OccupationIdentity,
+    /// USPP-S2c run record (not part of the identity comparison).
+    uspp: Option<crate::refscf::uspp::UsppReport>,
 }
 impl std::fmt::Debug for ForceIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -331,7 +352,22 @@ impl std::fmt::Debug for ForceIdentity {
     }
 }
 impl ForceIdentity {
+    /// Attach the USPP run record (additive; `None` keeps NC results unchanged).
+    pub(crate) fn with_uspp(mut self, report: Option<crate::refscf::uspp::UsppReport>) -> Self {
+        self.uspp = report;
+        self
+    }
+    pub(crate) fn uspp(&self) -> Option<&crate::refscf::uspp::UsppReport> {
+        self.uspp.as_ref()
+    }
     pub(crate) fn matches(&self, model: &ModelDescription, policy: &OccupationIdentity) -> bool {
         self.model == *model && self.policy == *policy
+    }
+}
+
+impl crate::model::ScfResult {
+    /// USPP-S2c: the ultrasoft run record (`None` for norm-conserving runs).
+    pub fn uspp_report(&self) -> Option<&crate::refscf::uspp::UsppReport> {
+        self.force_identity.uspp.as_ref()
     }
 }

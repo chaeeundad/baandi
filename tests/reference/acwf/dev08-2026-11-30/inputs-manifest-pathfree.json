@@ -1,0 +1,326 @@
+{
+ "schema": "baandi-acwf-inputs-1",
+ "generator": "tests/reference/acwf/make_inputs.py v1",
+ "protocol": {
+  "functional": "pbe",
+  "spin": "unpolarized",
+  "relativistic": "scalar (pseudopotentials)",
+  "occupations": "fermi_dirac",
+  "smearing_ry": 0.0045,
+  "smearing_ha": 0.00225,
+  "kmesh_rule": "Gamma-including MP, n_i = max(1, ceil(round(|b_i|/spacing, 5))), |b_i| with 2 pi, on the 0.94 x V_central cell, same mesh for all 7 volumes",
+  "kspacing_inv_angstrom": 0.06,
+  "volume_scales": [
+   0.94,
+   0.96,
+   0.98,
+   1.0,
+   1.02,
+   1.04,
+   1.06
+  ],
+  "volume_reference": "cell volume of the ACWF XSF (central volume)",
+  "cutoff_rule": "max over species of the PseudoDojo 'high' hint (Ha) x 2 = ecutwfc_ry; ecutrho BAANDI default (4 x ecutwfc)",
+  "symmetry": "auto (BAANDI ADR 0049/0051): k-point reduction with the crystal group",
+  "scf": "BAANDI defaults: standard stop rule 5e-9 Ha with fixed-point verification",
+  "fitted_quantity": "free energy F = E - TS (thermodynamics.free_energy_ha)"
+ },
+ "subset": {
+  "pilot": false,
+  "smoke": true,
+  "elements": "all",
+  "configurations": "all"
+ },
+ "pseudopotentials": {
+  "dir": "<pseudo-dir>",
+  "hints_file": "pseudodojo-nc-sr-04-pbe-standard-hints.json",
+  "hints_sha256": "9c2b1f7be8193d98d2890e926f223a59871179a8d6dabc8e46ea4467f9560fc2",
+  "archive": {
+   "archive": "http://www.pseudo-dojo.org/pseudos/nc-sr-04_pbe_standard_upf.tgz",
+   "sha256": "603d7f07d364b60b321aa5c8eb0ae809aab339c3e884e4b62f31c35370991067",
+   "license": "CC-BY-4.0",
+   "elements": 72
+  },
+  "files": {
+   "Al": {
+    "path": "<pseudo-dir>/Al.upf",
+    "sha256": "b02eaa07c5d98f5eeae1bec4155854a7a94ea3635ca6b42e914f3f7ebd6912fb"
+   },
+   "Si": {
+    "path": "<pseudo-dir>/Si.upf",
+    "sha256": "39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282"
+   },
+   "O": {
+    "path": "<pseudo-dir>/O.upf",
+    "sha256": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+   },
+   "Mg": {
+    "path": "<pseudo-dir>/Mg.upf",
+    "sha256": "15cdd9380687a47a1f4bc4ab5fe1f0c6d9c50891350fd8534c8f292b3ce0be14"
+   }
+  }
+ },
+ "skipped": [],
+ "systems": [
+  {
+   "set": "unaries",
+   "system": "Al-FCC",
+   "element": "Al",
+   "configuration": "FCC",
+   "acwf_key": "Al-X/FCC",
+   "natoms": 1,
+   "species": [
+    "Al"
+   ],
+   "xsf": "Al-FCC.xsf",
+   "xsf_sha256": "c4446a6d46475e4cca8067169330284c17c031b97477010b2a433bbf85be25ac",
+   "xsf_manifest_match": true,
+   "central_volume_angstrom3": 16.48998312608165,
+   "ecutwfc_ry": 52.0,
+   "cutoff_source": {
+    "level": "high",
+    "hint_ha": {
+     "Al": 26.0
+    }
+   },
+   "kgrid": [
+    46,
+    46,
+    46
+   ],
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 15.500584138516752,
+     "input": "unaries/Al-FCC/v0_s0.94/input.toml",
+     "input_sha256": "c2cbfe1065b533aeebd1bc90963cd5a33bbc7fcfb13b79198a3e8606252b3bfe"
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 15.830383801038382,
+     "input": "unaries/Al-FCC/v1_s0.96/input.toml",
+     "input_sha256": "7b306ddd8b2d57cc5490472489491673f27ed8b43bc4a769da266dd02b5e6ad1"
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 16.160183463560024,
+     "input": "unaries/Al-FCC/v2_s0.98/input.toml",
+     "input_sha256": "1027b6e9369d27739f317705b4468b9a2dfaaba8403e457ec6a743f58c2a854f"
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 16.48998312608165,
+     "input": "unaries/Al-FCC/v3_s1.00/input.toml",
+     "input_sha256": "0a332f6be06ce32894bb8a621cc7b6b27daad50fcd1e0cbc47504e19a470939c"
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 16.81978278860329,
+     "input": "unaries/Al-FCC/v4_s1.02/input.toml",
+     "input_sha256": "b557f0b247dd810415c930b1c98918ff9f3d70be77f80e14de123679ccd45cbf"
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 17.149582451124914,
+     "input": "unaries/Al-FCC/v5_s1.04/input.toml",
+     "input_sha256": "d7387df31fffa2e882d181ea891f8cadcdcec02f0b1cb543887429ad3261ac30"
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 17.47938211364655,
+     "input": "unaries/Al-FCC/v6_s1.06/input.toml",
+     "input_sha256": "34f17310d8a6b959a63c9bca8f15eb557cb7cd677abf2bca20268bf7eb9c94c5"
+    }
+   ]
+  },
+  {
+   "set": "unaries",
+   "system": "Si-Diamond",
+   "element": "Si",
+   "configuration": "Diamond",
+   "acwf_key": "Si-X/Diamond",
+   "natoms": 2,
+   "species": [
+    "Si"
+   ],
+   "xsf": "Si-Diamond.xsf",
+   "xsf_sha256": "96c53bf0a1caa8a5afc99baeabb19f727483644152a5ca9e0e68efea3d3c972e",
+   "xsf_manifest_match": true,
+   "central_volume_angstrom3": 40.92143438604505,
+   "ecutwfc_ry": 48.0,
+   "cutoff_source": {
+    "level": "high",
+    "hint_ha": {
+     "Si": 24.0
+    }
+   },
+   "kgrid": [
+    34,
+    34,
+    34
+   ],
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 38.46614832288235,
+     "input": "unaries/Si-Diamond/v0_s0.94/input.toml",
+     "input_sha256": "48726771ab90ab3065d0a4cf5aea987ee7852a3ce1c7233554f93e1a9a1e1f28"
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 39.284577010603236,
+     "input": "unaries/Si-Diamond/v1_s0.96/input.toml",
+     "input_sha256": "f5a66713d5e7768fa36b3fa7ffda384edf140329fb5a1f6973c078ef4b9f0e62"
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 40.10300569832416,
+     "input": "unaries/Si-Diamond/v2_s0.98/input.toml",
+     "input_sha256": "616022b01959d74602938e3a017e79ee8bc1b590d8da73df5fdb62a075af3a5b"
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 40.92143438604505,
+     "input": "unaries/Si-Diamond/v3_s1.00/input.toml",
+     "input_sha256": "c2c92328e1dd38d38c30deb54ad8fd1ea8133abf2b827fd47d5ed64457a0d8d9"
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 41.73986307376597,
+     "input": "unaries/Si-Diamond/v4_s1.02/input.toml",
+     "input_sha256": "e5b4665c1d977ff07fcd83042589db667d78793ab57f4c3249c22a2334bc7b30"
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 42.55829176148684,
+     "input": "unaries/Si-Diamond/v5_s1.04/input.toml",
+     "input_sha256": "b19231f41f781f43f46ba3345b66d5b5b86b26f15c8c12b26c88528e1bf5f971"
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 43.37672044920774,
+     "input": "unaries/Si-Diamond/v6_s1.06/input.toml",
+     "input_sha256": "2145c8b8a5dc72ce00591d97c41bce25c2be92424b8ad03aec3bbb8daf36272e"
+    }
+   ]
+  },
+  {
+   "set": "oxides",
+   "system": "Mg-XO",
+   "element": "Mg",
+   "configuration": "XO",
+   "acwf_key": "Mg-XO",
+   "natoms": 2,
+   "species": [
+    "O",
+    "Mg"
+   ],
+   "xsf": "Mg-XO.xsf",
+   "xsf_sha256": "baee8ba76d8170e2d45d855866369a1116edbc2c28b9fcebef94bd2c16da37c9",
+   "xsf_manifest_match": true,
+   "central_volume_angstrom3": 19.249697791680344,
+   "ecutwfc_ry": 96.0,
+   "cutoff_source": {
+    "level": "high",
+    "hint_ha": {
+     "O": 48.0,
+     "Mg": 48.0
+    }
+   },
+   "kgrid": [
+    44,
+    44,
+    44
+   ],
+   "points": [
+    {
+     "index": 0,
+     "scale": 0.94,
+     "volume_angstrom3": 18.094715924179525,
+     "input": "oxides/Mg-XO/v0_s0.94/input.toml",
+     "input_sha256": "ce4d6d634d2f89d033ffebb90cdc5ff061bca3f91662e0f0ff881851a81418a0"
+    },
+    {
+     "index": 1,
+     "scale": 0.96,
+     "volume_angstrom3": 18.479709880013125,
+     "input": "oxides/Mg-XO/v1_s0.96/input.toml",
+     "input_sha256": "da83cdf073f3b1eecdaba86f9a1e3b89fd44f2fac7dd44b886a8b2196619b0df"
+    },
+    {
+     "index": 2,
+     "scale": 0.98,
+     "volume_angstrom3": 18.86470383584674,
+     "input": "oxides/Mg-XO/v2_s0.98/input.toml",
+     "input_sha256": "856594249f60959f20b25071dfd98dcd2b5a21f1ce13d13492458f666a072221"
+    },
+    {
+     "index": 3,
+     "scale": 1.0,
+     "volume_angstrom3": 19.249697791680344,
+     "input": "oxides/Mg-XO/v3_s1.00/input.toml",
+     "input_sha256": "f03ef5a0179a298c991bc577d6e7784f0c05f6423fe3fe95dd12058864a937ef"
+    },
+    {
+     "index": 4,
+     "scale": 1.02,
+     "volume_angstrom3": 19.63469174751396,
+     "input": "oxides/Mg-XO/v4_s1.02/input.toml",
+     "input_sha256": "b6e10982a011f51db43213c44c3f501d71e5918022266ae1ccbc8b269a024746"
+    },
+    {
+     "index": 5,
+     "scale": 1.04,
+     "volume_angstrom3": 20.019685703347555,
+     "input": "oxides/Mg-XO/v5_s1.04/input.toml",
+     "input_sha256": "2f49cb09f396bea7a312eb26e1f9efa2b263be07d58478f313b9b6a152d49d1b"
+    },
+    {
+     "index": 6,
+     "scale": 1.06,
+     "volume_angstrom3": 20.404679659181163,
+     "input": "oxides/Mg-XO/v6_s1.06/input.toml",
+     "input_sha256": "0f6b653e59ad4e828f5f2d5babe8c27bb9fc90e62092dabe92717c909f79c855"
+    }
+   ]
+  }
+ ],
+ "jobs": [
+  "unaries/Al-FCC/v0_s0.94/input.toml",
+  "unaries/Al-FCC/v1_s0.96/input.toml",
+  "unaries/Al-FCC/v2_s0.98/input.toml",
+  "unaries/Al-FCC/v3_s1.00/input.toml",
+  "unaries/Al-FCC/v4_s1.02/input.toml",
+  "unaries/Al-FCC/v5_s1.04/input.toml",
+  "unaries/Al-FCC/v6_s1.06/input.toml",
+  "unaries/Si-Diamond/v0_s0.94/input.toml",
+  "unaries/Si-Diamond/v1_s0.96/input.toml",
+  "unaries/Si-Diamond/v2_s0.98/input.toml",
+  "unaries/Si-Diamond/v3_s1.00/input.toml",
+  "unaries/Si-Diamond/v4_s1.02/input.toml",
+  "unaries/Si-Diamond/v5_s1.04/input.toml",
+  "unaries/Si-Diamond/v6_s1.06/input.toml",
+  "oxides/Mg-XO/v0_s0.94/input.toml",
+  "oxides/Mg-XO/v1_s0.96/input.toml",
+  "oxides/Mg-XO/v2_s0.98/input.toml",
+  "oxides/Mg-XO/v3_s1.00/input.toml",
+  "oxides/Mg-XO/v4_s1.02/input.toml",
+  "oxides/Mg-XO/v5_s1.04/input.toml",
+  "oxides/Mg-XO/v6_s1.06/input.toml"
+ ],
+ "skipped_summary": {}
+}

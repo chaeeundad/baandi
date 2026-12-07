@@ -402,6 +402,73 @@ pub fn preflight(config: &Config, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Compute the zero-mean QM electrostatic potential `phi_QM(r) = -(V_H + V_ion^loc - mean(V_ion^loc))`
+/// in `Ha / +1e` on the exact density FFT grid (C-order, z-fastest), strictly excluding `V_xc`
+/// (ADRs 0017, 0064 & 0068). Shared by both CUBE export and in-memory DFT-CES exchange so both
+/// paths produce bit-identical `phi_QM` values.
+pub fn compute_electrostatic_potential(
+    config: &Config,
+    prepared: &PreparedInput,
+    potentials: &[SpeciesPotential<'_>],
+    density: &Array3<f64>,
+) -> Result<Array3<f64>> {
+    let cell = &prepared.cell;
+    let dims = [density.shape()[0], density.shape()[1], density.shape()[2]];
+    let positions: Vec<Vec<_>> = potentials
+        .iter()
+        .map(|p| {
+            config
+                .system
+                .atoms
+                .iter()
+                .filter(|a| a.species == p.label)
+                .map(|a| cell.fractional_to_cartesian_bohr(a.fractional))
+                .collect()
+        })
+        .collect();
+    let species: Vec<_> = potentials
+        .iter()
+        .zip(&positions)
+        .map(|(p, r)| hamiltonian::Species {
+            potential: p.potential,
+            positions_bohr: r,
+        })
+        .collect();
+    let density_basis_override = if let Some(mb) = &config.mixed_basis {
+        Some(PlaneWaveBasis::new(
+            cell,
+            Hartree(4.0 * mb.ecutaug_ry / 2.0),
+        )?)
+    } else {
+        None
+    };
+    let density_basis = density_basis_override.as_ref().unwrap_or(&prepared.density);
+    let grid = FftGridSpec::new(density_basis, density_basis, Some(dims))?;
+    let reciprocal = grid.scatter(&hamiltonian::ionic_local_with_conventions(
+        density_basis,
+        cell.volume_bohr3(),
+        &species,
+        config.pseudo.local_mesh()?,
+        config.pseudo.radial_even_rule()?,
+    )?)?;
+    let mut fft = FftPlan3d::new(dims)?;
+    let mut ionic = Array3::zeros(dims);
+    fft.to_real(&reciprocal, &mut ionic)?;
+    let v_ion = ionic.mapv(|z| z.re);
+    let v_ion_mean = v_ion.iter().sum::<f64>() / v_ion.len() as f64;
+    let v_h = volumetric::hartree_potential(density, cell)?;
+    let mut phi = Array3::zeros(dims);
+    for ((dst, &vh), &vi) in phi.iter_mut().zip(&v_h).zip(&v_ion) {
+        *dst = dft_units::ElectronPotentialEnergyHa(vh + vi - v_ion_mean)
+            .to_electrostatic_potential()
+            .0;
+    }
+    if phi.iter().any(|x| !x.is_finite()) {
+        return Err("nonfinite electrostatic_potential".into());
+    }
+    Ok(phi)
+}
+
 pub fn write_outputs(
     config: &Config,
     prepared: &PreparedInput,
@@ -436,58 +503,26 @@ pub fn write_outputs(
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let density_basis_override = if let Some(mb) = &config.mixed_basis {
+        Some(PlaneWaveBasis::new(
+            cell,
+            Hartree(4.0 * mb.ecutaug_ry / 2.0),
+        )?)
+    } else {
+        None
+    };
+    let density_basis = density_basis_override.as_ref().unwrap_or(&prepared.density);
+    let wf_cutoff = config.mixed_basis.as_ref().map_or_else(
+        || prepared.wavefunctions.cutoff(),
+        |mb| Hartree(mb.ecutaug_ry / 2.0),
+    );
     let mut fields = Vec::new();
     for q in &v.quantities {
         let data = match q.as_str() {
             "density" => result.density.clone(),
             "hartree" => volumetric::hartree_potential(&result.density, cell)?,
             "electrostatic_potential" => {
-                // Zero-mean QM electrostatic potential phi_QM(r) = -(V_H + V_ion^loc - mean(V_ion^loc))
-                // in Ha / +1e, strictly excluding V_xc (ADR 0017 & ADR 0064).
-                let positions: Vec<Vec<_>> = potentials
-                    .iter()
-                    .map(|p| {
-                        config
-                            .system
-                            .atoms
-                            .iter()
-                            .filter(|a| a.species == p.label)
-                            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional))
-                            .collect()
-                    })
-                    .collect();
-                let species: Vec<_> = potentials
-                    .iter()
-                    .zip(&positions)
-                    .map(|(p, r)| hamiltonian::Species {
-                        potential: p.potential,
-                        positions_bohr: r,
-                    })
-                    .collect();
-                let grid = FftGridSpec::new(&prepared.density, &prepared.density, Some(dims))?;
-                let reciprocal = grid.scatter(&hamiltonian::ionic_local_with_conventions(
-                    &prepared.density,
-                    cell.volume_bohr3(),
-                    &species,
-                    config.pseudo.local_mesh()?,
-                    config.pseudo.radial_even_rule()?,
-                )?)?;
-                let mut fft = FftPlan3d::new(dims)?;
-                let mut ionic = Array3::zeros(dims);
-                fft.to_real(&reciprocal, &mut ionic)?;
-                let v_ion = ionic.mapv(|z| z.re);
-                let v_ion_mean = v_ion.iter().sum::<f64>() / v_ion.len() as f64;
-                let v_h = volumetric::hartree_potential(&result.density, cell)?;
-                let mut phi = Array3::zeros(dims);
-                for ((dst, &vh), &vi) in phi.iter_mut().zip(&v_h).zip(&v_ion) {
-                    *dst = dft_units::ElectronPotentialEnergyHa(vh + vi - v_ion_mean)
-                        .to_electrostatic_potential()
-                        .0;
-                }
-                if phi.iter().any(|x| !x.is_finite()) {
-                    return Err("nonfinite electrostatic_potential".into());
-                }
-                phi
+                compute_electrostatic_potential(config, prepared, potentials, &result.density)?
             }
             "local_potential" => {
                 let positions: Vec<Vec<_>> = potentials
@@ -510,9 +545,9 @@ pub fn write_outputs(
                         positions_bohr: r,
                     })
                     .collect();
-                let grid = FftGridSpec::new(&prepared.density, &prepared.density, Some(dims))?;
+                let grid = FftGridSpec::new(density_basis, density_basis, Some(dims))?;
                 let reciprocal = grid.scatter(&hamiltonian::ionic_local(
-                    &prepared.density,
+                    density_basis,
                     cell.volume_bohr3(),
                     &species,
                 )?)?;
@@ -520,7 +555,7 @@ pub fn write_outputs(
                 let mut ionic = Array3::zeros(dims);
                 fft.to_real(&reciprocal, &mut ionic)?;
                 let core = dft_physics::density::core_density(
-                    &prepared.density,
+                    density_basis,
                     &grid,
                     cell.volume_bohr3(),
                     &species,
@@ -544,13 +579,7 @@ pub fn write_outputs(
                 let bases = result
                     .k_points
                     .iter()
-                    .map(|k| {
-                        PlaneWaveBasis::at_k(
-                            cell,
-                            prepared.wavefunctions.cutoff(),
-                            k.point.fractional,
-                        )
-                    })
+                    .map(|k| PlaneWaveBasis::at_k(cell, wf_cutoff, k.point.fractional))
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 let coefficients: Vec<Vec<Vec<_>>> = result
                     .k_points
@@ -588,12 +617,8 @@ pub fn write_outputs(
                 let coefficients: Vec<Vec<_>> = (first - 1..last)
                     .map(|j| (0..m.rows()).map(|i| m[(i, j)]).collect())
                     .collect();
-                let basis = PlaneWaveBasis::at_k(
-                    cell,
-                    prepared.wavefunctions.cutoff(),
-                    k.point.fractional,
-                )?;
-                let grid = FftGridSpec::new(&basis, &prepared.density, Some(dims))?;
+                let basis = PlaneWaveBasis::at_k(cell, wf_cutoff, k.point.fractional)?;
+                let grid = FftGridSpec::new(&basis, density_basis, Some(dims))?;
                 volumetric::partial_charge(&coefficients, &grid, cell.volume_bohr3())?
             }
             _ => return Err("unknown volumetric quantity".into()),
@@ -619,6 +644,82 @@ pub fn write_outputs(
         }
     }
     Ok(())
+}
+
+/// Write density-only volumetric outputs (`"density"`, `"hartree"`, `"electrostatic_potential"`)
+/// for finite-temperature and/or collinear-spin runs, where orbital-resolved fields (`elf`,
+/// `partial_charge`) are not requested.
+///
+/// Returns `Ok(Some(phi_qm))` if `"electrostatic_potential"` was computed so callers such as
+/// in-memory DFT-CES can reuse it without recomputing the Poisson FFT.
+pub fn write_density_only_outputs(
+    config: &Config,
+    prepared: &PreparedInput,
+    potentials: &[SpeciesPotential<'_>],
+    total_density: &Array3<f64>,
+    out: &Path,
+) -> Result<Option<Array3<f64>>> {
+    let Some(v) = selection(config) else {
+        return Ok(None);
+    };
+    v.validate()?;
+    let cell = &prepared.cell;
+    let atoms_opt: Option<Vec<OutputAtom>> = config
+        .system
+        .atoms
+        .iter()
+        .map(|a| {
+            let p = potentials.iter().find(|p| p.label == a.species)?.potential;
+            atomic_number(p.element().trim())
+                .ok()
+                .map(|atomic_number| OutputAtom {
+                    atomic_number,
+                    valence_charge: p.z_valence(),
+                    position_bohr: cell.fractional_to_cartesian_bohr(a.fractional),
+                })
+        })
+        .collect();
+    let atoms = atoms_opt.as_deref().unwrap_or(&[]);
+    let mut cached_phi: Option<Array3<f64>> = None;
+    let mut fields = Vec::new();
+    for q in &v.quantities {
+        let data = match q.as_str() {
+            "density" => total_density.clone(),
+            "hartree" => volumetric::hartree_potential(total_density, cell)?,
+            "electrostatic_potential" => {
+                let phi =
+                    compute_electrostatic_potential(config, prepared, potentials, total_density)?;
+                cached_phi = Some(phi.clone());
+                phi
+            }
+            _ => {
+                return Err(format!(
+                    "volumetric quantity {q:?} is unsupported for finite-temperature/spin runs"
+                )
+                .into());
+            }
+        };
+        fields.push((q, data));
+    }
+    for (q, data) in fields {
+        for f in &v.formats {
+            let mut file = BufWriter::new(
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(out.join(output_name(q, f)))?,
+            );
+            match f.as_str() {
+                "cube" => write_cube(&mut file, cell, atoms, &data, q)?,
+                "xsf" => write_xsf(&mut file, cell, atoms, &data, q)?,
+                "vasp" => write_vasp(&mut file, cell, atoms, &data, q)?,
+                "vti" => write_vti(&mut file, cell, &data, q)?,
+                _ => return Err("unknown volumetric format".into()),
+            }
+            file.flush()?;
+        }
+    }
+    Ok(cached_phi)
 }
 
 /// Viewer filename; VASP suffix records the different scalar normalization.

@@ -175,6 +175,12 @@ impl Drop for SubComm {
         let _ = unsafe { MPI_Comm_free(&mut handle) };
     }
 }
+/// Process-local Open MPI world identity for runtime adapter compatibility checks.
+/// This address is never dereferenced or compared between processes.
+pub fn world_identity() -> usize {
+    std::ptr::addr_of!(ompi_mpi_comm_world) as usize
+}
+
 impl World {
     fn comm(&self) -> Handle {
         if self.handle != 0 {

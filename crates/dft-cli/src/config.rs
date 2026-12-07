@@ -96,6 +96,11 @@ pub struct Config {
     /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
     /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
     pub mixed_basis: Option<MixedBasis>,
+    /// Classical MD coupling settings (`[md.lammps]`, ADR 0068); used by `baandi ces`.
+    pub md: Option<MdConfig>,
+    /// Mean-field DFT-CES / DFT-CES2 outer-loop settings (`[ces]`, ADR 0068);
+    /// used by `baandi ces`.
+    pub ces: Option<CesConfig>,
     /// RUN-CONFIG: switch values by registry name (`m2_grid = "on"`); see
     /// `crate::run_config` (environment > input > default).
     #[serde(default)]
@@ -218,29 +223,35 @@ impl Config {
         Ok(Some(prepared))
     }
     pub fn symmetry_full_mesh(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        self.basis.resolve_kpoints()?; // Preserve all input consistency checks.
-        if let Some(grid) = self.basis.kgrid {
-            dft_geometry::kpoints::monkhorst_pack(grid, self.basis.kshift.unwrap_or([0.; 3]))
-                .map_err(|e| ConfigError::Invalid(e.to_string()))
-        } else if self.basis.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]) {
-            self.basis.resolve_kpoints()
+        let points = self.basis.unreduced_kpoints()?; // Preserve all input consistency checks.
+        if self.basis.kgrid.is_some()
+            || self.basis.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]])
+        {
+            Ok(points)
         } else {
             Err(ConfigError::Invalid("symmetry.mesh: auto requires kgrid or legacy Gamma; use a full Monkhorst-Pack mesh".into()))
         }
     }
     pub fn resolved_points(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        Ok(if let Some(map) = self.symmetry_map()? {
-            map.points
+        Ok(if let Some(prepared) = self.prepared_symmetry()? {
+            prepared.map().points.clone()
         } else {
             self.basis.resolve_kpoints()?
         })
     }
     pub fn symmetry_json(&self) -> Result<Option<serde_json::Value>, ConfigError> {
-        let density_ops = self.density_operations()?;
-        let crystal_count = self
-            .prepared_symmetry()?
-            .map_or(0, |p| p.density_operations(true).len());
-        Ok(self.symmetry_map()?.map(|m| serde_json::json!({
+        let Some(prepared) = self.prepared_symmetry()? else {
+            return Ok(None);
+        };
+        let density_ops =
+            prepared.density_operations(self.symmetry.density_group == DensityGroup::Crystal);
+        let crystal_count = prepared.density_operations(true).len();
+        let m = prepared.map();
+        let mut multiplicities = vec![0usize; m.points.len()];
+        for e in &m.entries {
+            multiplicities[e.representative_id] += 1;
+        }
+        Ok(Some(serde_json::json!({
             "grid_incompatible_ops": {
                 "policy": dft_numerics::switches::choice(dft_numerics::switches::Id::GRID_INCOMPATIBLE_OPS),
                 "explicit_fft_grid": self.basis.fft_grid,
@@ -278,7 +289,7 @@ impl Config {
                 "max_lattice_change_bohr": r.max_lattice_change_bohr,
             })),
             "phase_convention":m.phase_convention,"magnetic_policy":"identity spin only; spin swap and magnetic antiunitary operations disabled without model-invariance proof",
-            "points":m.points.iter().enumerate().map(|(i,p)|serde_json::json!({"fractional":p.fractional,"weight":p.weight,"multiplicity":m.entries.iter().filter(|e|e.representative_id==i).count()})).collect::<Vec<_>>(),
+            "points":m.points.iter().enumerate().map(|(i,p)|serde_json::json!({"fractional":p.fractional,"weight":p.weight,"multiplicity":multiplicities[i]})).collect::<Vec<_>>(),
             "operations":m.operations.iter().map(|o|serde_json::json!({"rotation":o.rotation,"translation":o.translation,"atom_permutation":o.atom_permutation,"spin_action":"identity","antiunitary":o.antiunitary,"model_invariance_proof":"nc_scalar_periodic_identity_spin_no_external_terms_v1"})).collect::<Vec<_>>(),
             "orbit_map":m.entries.iter().map(|e|serde_json::json!({"full_id":e.full_id,"representative_id":e.representative_id,"operation_id":e.operation_id,"reciprocal_shift":e.reciprocal_shift,"multiplicity":e.multiplicity})).collect::<Vec<_>>()
         })))
@@ -382,8 +393,23 @@ pub struct Basis {
     pub kshift: Option<[f64; 3]>,
     pub ktime_reversal: Option<bool>,
     pub fft_grid: Option<[usize; 3]>,
+    /// Density cutoff in Ry (ADR 0067 owner decision 1): one key with the
+    /// same meaning for NC, USPP and PAW. Absent: `4 * ecutwfc_ry` (single
+    /// grid, bit-identical). Larger: density, Hartree, XC and local
+    /// potentials on the dense grid (`fft_grid` is its explicit size), the
+    /// Hamiltonian on the smooth `4 * ecutwfc_ry` grid (USPP-S2a).
+    pub ecutrho_ry: Option<f64>,
+    /// Explicit smooth (wavefunction) FFT grid of a dual-grid run.
+    pub smooth_fft_grid: Option<[usize; 3]>,
 }
 impl Basis {
+    /// True when the run uses a dense density grid distinct from the smooth
+    /// wavefunction grid (`ecutrho_ry != 4 * ecutwfc_ry` or an explicit
+    /// `smooth_fft_grid`).
+    pub fn dual_density_grid(&self) -> bool {
+        self.smooth_fft_grid.is_some()
+            || self.ecutrho_ry.is_some_and(|r| r != 4.0 * self.ecutwfc_ry)
+    }
     pub fn legacy_gamma(&self) -> bool {
         self.kgrid.is_none()
             && self.ktime_reversal.is_none()
@@ -392,8 +418,10 @@ impl Basis {
     pub fn time_reversal(&self) -> bool {
         self.ktime_reversal.unwrap_or(self.kgrid.is_some())
     }
-    pub fn resolve_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
-        use dft_geometry::kpoints::{KPoint, monkhorst_pack, reduce_time_reversal, validate};
+    /// Validate k-point inputs and return the unreduced mesh/list without
+    /// applying time-reversal reduction.
+    pub fn unreduced_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
+        use dft_geometry::kpoints::{KPoint, monkhorst_pack, validate};
         let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
         let gamma = self.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]);
         let points = if let Some(grid) = self.kgrid {
@@ -427,8 +455,63 @@ impl Basis {
             return Err(invalid("explicit kpoints list must not be empty".into()));
         }
         validate(&points).map_err(|e| invalid(e.to_string()))?;
+        Ok(points)
+    }
+    /// Validate k-point inputs without materializing or reducing large
+    /// Monkhorst-Pack `kgrid` meshes. Explicit `kpoints` lists run full
+    /// `resolve_kpoints()` so post-reduction weight-sum checks stay enforced
+    /// during validation.
+    pub fn validate_kpoints(&self) -> Result<(), ConfigError> {
+        let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
+        let gamma = self.kpoints.as_deref() == Some(&[vec![0.0, 0.0, 0.0]]);
+        if let Some(grid) = self.kgrid {
+            if self.kpoints.is_some() && !gamma {
+                return Err(invalid(
+                    "cannot specify both kgrid and kpoints (except legacy Gamma placeholder)"
+                        .into(),
+                ));
+            }
+            let shift = self.kshift.unwrap_or([0.0; 3]);
+            if grid.contains(&0)
+                || shift.iter().any(|s| *s != 0.0 && *s != 0.5)
+                || grid
+                    .iter()
+                    .try_fold(1usize, |n, m| n.checked_mul(*m))
+                    .is_none()
+            {
+                return Err(invalid(dft_geometry::kpoints::KPointError.to_string()));
+            }
+            Ok(())
+        } else {
+            self.resolve_kpoints().map(|_| ())
+        }
+    }
+    /// First fractional coordinate of `resolve_kpoints()`, bit-identical
+    /// without building or reducing the full mesh for `kgrid` inputs.
+    pub fn first_resolved_kpoint(&self) -> Result<[f64; 3], ConfigError> {
+        let invalid = |s: String| ConfigError::Invalid(format!("basis k points: {s}"));
+        if let Some(grid) = self.kgrid {
+            self.validate_kpoints()?;
+            let shift = self.kshift.unwrap_or([0.0; 3]);
+            dft_geometry::kpoints::wrap_fractional(std::array::from_fn(|a| {
+                (0usize as f64 + shift[a]) / grid[a] as f64
+            }))
+            .map_err(|e| invalid(e.to_string()))
+        } else {
+            let points = self.unreduced_kpoints()?;
+            if self.time_reversal() {
+                dft_geometry::kpoints::wrap_fractional(points[0].fractional)
+                    .map_err(|e| invalid(e.to_string()))
+            } else {
+                Ok(points[0].fractional)
+            }
+        }
+    }
+    pub fn resolve_kpoints(&self) -> Result<Vec<dft_geometry::kpoints::KPoint>, ConfigError> {
+        let points = self.unreduced_kpoints()?;
         if self.time_reversal() {
-            reduce_time_reversal(&points).map_err(|e| invalid(e.to_string()))
+            dft_geometry::kpoints::reduce_time_reversal(&points)
+                .map_err(|e| ConfigError::Invalid(format!("basis k points: {e}")))
         } else {
             Ok(points)
         }
@@ -438,6 +521,9 @@ impl Basis {
 #[serde(deny_unknown_fields)]
 pub struct Xc {
     pub pw92_prefactor: Option<String>,
+    /// Negative-density rule of the PBE evaluation (ADR 0046 amendment
+    /// 2026-12-02): `screen` (default) or `abs` (QE-compatibility option).
+    pub negative_density: Option<String>,
     pub functional: Functional,
     #[serde(default)]
     pub allow_functional_override: bool,
@@ -449,6 +535,18 @@ impl Xc {
             "original" => Ok(dft_engine::Pw92Prefactor::Original),
             _ => Err(ConfigError::Invalid(
                 "xc.pw92_prefactor must be modified or original".into(),
+            )),
+        }
+    }
+    /// `xc.negative_density`: `screen` (default) or `abs`. The value is the
+    /// input-file layer of the `XC_NEGATIVE` switch (the environment variable
+    /// `BAANDI_XC_NEGATIVE` overrides it, see `run_config`).
+    pub fn negative_density(&self) -> Result<&'static str, ConfigError> {
+        match self.negative_density.as_deref().unwrap_or("screen") {
+            "screen" => Ok("screen"),
+            "abs" => Ok("abs"),
+            _ => Err(ConfigError::Invalid(
+                "xc.negative_density must be screen or abs".into(),
             )),
         }
     }
@@ -1495,6 +1593,425 @@ impl MixedBasis {
     }
 }
 
+/// `[md]` (ADR 0068): classical MD engine configuration for `baandi ces`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MdConfig {
+    pub lammps: Option<LammpsMdConfig>,
+}
+
+/// `[md.lammps]` (ADR 0068): LAMMPS shared-library path, script, units, and sampling settings.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LammpsMdConfig {
+    /// Explicit path to `liblammps.{dylib,so}` (highest precedence; relative to input file dir).
+    pub library_path: Option<String>,
+    /// LAMMPS setup script run before the `fix external` MD loop (relative to input file dir).
+    pub input_script: Option<String>,
+    /// LAMMPS unit system (`"real"`, `"metal"`, or `"electron"`).
+    pub units: LammpsUnitsInput,
+    /// Required LAMMPS MPI mode (`"auto"`, `"serial"`, or `"mpi"`).
+    pub mpi_mode: LammpsMpiModeInput,
+    /// Working directory used when LAMMPS executes `input_script` (`"cwd"` default, or `"script_dir"`).
+    pub working_dir: LammpsWorkingDirInput,
+    /// LAMMPS session lifecycle across outer CES iterations (`"fresh"` default, or opt-in `"reuse_reset"`).
+    pub session_mode: LammpsSessionModeInput,
+    /// `fix external pf/callback` identifier declared in `input_script` (default `"ces_ext"`).
+    pub fix_id: String,
+    /// Equilibration steps with QM forces applied before accumulating MM grids.
+    pub equil_steps: u64,
+    /// Production MD steps over which MM charge and Pauli grids are averaged.
+    pub average_steps: u64,
+    /// Sampling cadence in timesteps during `average_steps` (`>= 1`).
+    pub sample_interval: u64,
+    /// Supercell replication factor dividing accumulated MM densities (`>= 1`).
+    pub supercell_factor: usize,
+    /// Map from 1-based LAMMPS atom type ID string (e.g. `"1"`) to chemical symbol (e.g. `"O"`).
+    pub species_types: BTreeMap<String, String>,
+    /// Optional TIP4P virtual M-site geometry for rigid 4-site water models (TIP4P/2005, TIP4P-Ew).
+    pub tip4p: Option<Tip4pMdConfig>,
+}
+
+/// `[md.lammps.tip4p]` (ADR 0068): TIP4P virtual M-site parameters in Bohr / degrees.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tip4pMdConfig {
+    /// 1-based LAMMPS atom type ID of TIP4P oxygen atoms.
+    pub oxygen_type: i32,
+    /// 1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs `O+1`, `O+2`).
+    pub hydrogen_type: i32,
+    /// O–H bond length in Bohr (TIP4P/2005 default: `0.9572 A = 1.808846 Bohr`).
+    #[serde(default = "default_tip4p_bond_bohr")]
+    pub bond_length_bohr: f64,
+    /// H–O–H bond angle in degrees (default `104.52`).
+    #[serde(default = "default_tip4p_angle_deg")]
+    pub angle_deg: f64,
+    /// O–M virtual site distance in Bohr (TIP4P/2005: `0.1546 A = 0.292152 Bohr`; TIP4P-Ew: `0.125 A = 0.236216 Bohr`).
+    #[serde(default = "default_tip4p_om_bohr")]
+    pub om_distance_bohr: f64,
+}
+
+fn default_tip4p_bond_bohr() -> f64 {
+    0.9572 / 0.529_177_210_903
+}
+fn default_tip4p_angle_deg() -> f64 {
+    104.52
+}
+fn default_tip4p_om_bohr() -> f64 {
+    0.1546 / 0.529_177_210_903
+}
+
+impl Default for LammpsMdConfig {
+    fn default() -> Self {
+        Self {
+            library_path: None,
+            input_script: None,
+            units: LammpsUnitsInput::Real,
+            mpi_mode: LammpsMpiModeInput::Auto,
+            working_dir: LammpsWorkingDirInput::Cwd,
+            session_mode: LammpsSessionModeInput::Fresh,
+            fix_id: "ces_ext".into(),
+            equil_steps: 0,
+            average_steps: 100,
+            sample_interval: 1,
+            supercell_factor: 1,
+            species_types: BTreeMap::new(),
+            tip4p: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LammpsUnitsInput {
+    #[default]
+    Real,
+    Metal,
+    Electron,
+}
+
+impl LammpsUnitsInput {
+    pub fn to_lammps_units(self) -> dft_lammps::LammpsUnitSystem {
+        match self {
+            Self::Real => dft_lammps::LammpsUnitSystem::Real,
+            Self::Metal => dft_lammps::LammpsUnitSystem::Metal,
+            Self::Electron => dft_lammps::LammpsUnitSystem::Electron,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LammpsMpiModeInput {
+    #[default]
+    Auto,
+    Serial,
+    Mpi,
+}
+
+impl LammpsMpiModeInput {
+    pub fn to_requested_mpi(self) -> dft_lammps::RequestedMpiMode {
+        match self {
+            Self::Auto => dft_lammps::RequestedMpiMode::Auto,
+            Self::Serial => dft_lammps::RequestedMpiMode::Serial,
+            Self::Mpi => dft_lammps::RequestedMpiMode::Mpi,
+        }
+    }
+}
+
+/// `[md.lammps].working_dir`: working directory used when LAMMPS executes `input_script`
+/// and resolves relative script directives (e.g. `read_data`).
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LammpsWorkingDirInput {
+    /// Default (preserves existing behavior): run LAMMPS in the caller's working directory
+    /// where `baandi ces` was invoked.
+    #[default]
+    Cwd,
+    /// Explicitly switch LAMMPS's working directory to `input_script`'s parent directory
+    /// while keeping `--output-dir` anchored to the caller's working directory.
+    ScriptDir,
+}
+
+impl LammpsWorkingDirInput {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cwd => "cwd",
+            Self::ScriptDir => "script_dir",
+        }
+    }
+}
+
+/// `[md.lammps].session_mode`: LAMMPS session lifecycle across outer CES iterations.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LammpsSessionModeInput {
+    /// Default: open a fresh `LammpsSession` on every outer CES iteration (isolates all
+    /// LAMMPS script variables, PRNG state, fixes, and thermostats).
+    #[default]
+    Fresh,
+    /// Explicit opt-in: reuse one `LammpsSession` via LAMMPS `clear` + cached script replay,
+    /// guarded by both static lexical/nested-command auditing and a live `info variables`
+    /// runtime variable-table check (never mixes warm MD continuation into reset).
+    ReuseReset,
+}
+
+impl MdConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(lmp) = &self.lammps {
+            if let Some(p) = &lmp.library_path
+                && p.trim().is_empty()
+            {
+                return Err("md.lammps.library_path must be nonempty".into());
+            }
+            if let Some(s) = &lmp.input_script
+                && s.trim().is_empty()
+            {
+                return Err("md.lammps.input_script must be nonempty".into());
+            }
+            if lmp.working_dir == LammpsWorkingDirInput::ScriptDir && lmp.input_script.is_none() {
+                return Err(
+                    "md.lammps.working_dir = \"script_dir\" requires [md.lammps].input_script"
+                        .into(),
+                );
+            }
+            if lmp.session_mode == LammpsSessionModeInput::ReuseReset && lmp.input_script.is_none()
+            {
+                return Err(
+                    "md.lammps.session_mode = \"reuse_reset\" requires [md.lammps].input_script"
+                        .into(),
+                );
+            }
+            if lmp.session_mode == LammpsSessionModeInput::ReuseReset
+                && lmp.mpi_mode == LammpsMpiModeInput::Mpi
+            {
+                return Err(
+                    "md.lammps.session_mode = \"reuse_reset\" is currently restricted to serial \
+                     liblammps (mpi_mode = \"serial\"); MPI session reuse is disabled until \
+                     multi-rank MPI reuse parity and single-rank failure collective termination \
+                     are verified (use default session_mode = \"fresh\")"
+                        .into(),
+                );
+            }
+            if lmp.fix_id.trim().is_empty() {
+                return Err("md.lammps.fix_id must be nonempty".into());
+            }
+            if lmp.average_steps == 0 {
+                return Err("md.lammps.average_steps must be >= 1".into());
+            }
+            if lmp.sample_interval == 0 {
+                return Err("md.lammps.sample_interval must be >= 1".into());
+            }
+            if lmp.supercell_factor == 0 {
+                return Err("md.lammps.supercell_factor must be >= 1".into());
+            }
+            for (k, v) in &lmp.species_types {
+                if k.parse::<i32>().ok().is_none_or(|id| id <= 0) {
+                    return Err(format!(
+                        "md.lammps.species_types key '{k}' must be a positive integer LAMMPS atom type"
+                    ));
+                }
+                if v.trim().is_empty() {
+                    return Err(format!(
+                        "md.lammps.species_types['{k}'] symbol must be nonempty"
+                    ));
+                }
+            }
+            if let Some(t) = &lmp.tip4p {
+                if t.oxygen_type <= 0 || t.hydrogen_type <= 0 || t.oxygen_type == t.hydrogen_type {
+                    return Err(
+                        "md.lammps.tip4p oxygen_type and hydrogen_type must be distinct positive integers"
+                            .into(),
+                    );
+                }
+                let g = dft_physics::ces::Tip4pGeometry {
+                    bond_length_bohr: t.bond_length_bohr,
+                    angle_deg: t.angle_deg,
+                    om_distance_bohr: t.om_distance_bohr,
+                };
+                g.validate().map_err(|e| format!("md.lammps.tip4p: {e}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `[ces]` (ADR 0068): DFT-CES / DFT-CES2 outer self-consistent loop settings.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CesQmParallel {
+    #[default]
+    Root,
+    Collective,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CesConfig {
+    pub qm_parallel: CesQmParallel,
+    pub mode: CesModeInput,
+    pub max_iterations: usize,
+    pub energy_tol_ha: f64,
+    pub density_tol: f64,
+    pub mixing_beta: f64,
+    pub charge_smearing_bohr: f64,
+    pub enable_induction: bool,
+    /// Optional slab dipole correction (`dipc2`) along axis 0/1/2 at `position_frac in (0, 1)`.
+    pub dipole_correction: Option<CesDipoleCorrectionConfig>,
+    /// Optional QM–MM Becke–Johnson damped `C6` dispersion pair table (`bjdisp`).
+    pub bj_dispersion: Vec<BjDispersionPairInput>,
+    /// Optional QM ionic relaxation inside CES outer iterations (`iter >= 1`, requires `[relax]`).
+    pub qm_relax: bool,
+    pub pauli_species: Vec<PauliSpeciesInput>,
+}
+
+/// `[ces.dipole_correction]` (ADR 0068): slab dipole correction sheet on `<rho_MM>`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CesDipoleCorrectionConfig {
+    /// Zero-based lattice axis normal to the slab (`0 = x`, `1 = y`, `2 = z`).
+    pub axis: usize,
+    /// Fractional plane position in `(0, 1)` where the neutralizing dipole sheet is placed (e.g. `0.85`).
+    pub position_frac: f64,
+}
+
+/// One QM–MM Becke–Johnson damped `C6` dispersion pair in `[ces].bj_dispersion`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BjDispersionPairInput {
+    pub qm_species: String,
+    pub mm_type: i32,
+    /// Dispersion coefficient `C6` in atomic units (`Ha * Bohr^6`, `>= 0`).
+    pub c6_au: f64,
+    /// Becke–Johnson damping radius `R0` in Bohr (`> 0`).
+    pub r0_bohr: f64,
+    /// Real-space cutoff in Bohr (`> 0`; default `28.34589 Bohr` = `15 Angstrom`).
+    #[serde(default = "default_bj_cutoff_bohr")]
+    pub cutoff_bohr: f64,
+    /// Shift energy to zero at `cutoff_bohr` (default `true`).
+    #[serde(default = "default_true")]
+    pub shift_cutoff: bool,
+}
+
+fn default_bj_cutoff_bohr() -> f64 {
+    15.0 / 0.529_177_210_903
+}
+fn default_true() -> bool {
+    true
+}
+
+impl Default for CesConfig {
+    fn default() -> Self {
+        Self {
+            mode: CesModeInput::DftCes2,
+            qm_parallel: CesQmParallel::Root,
+            max_iterations: 6,
+            energy_tol_ha: 1.6e-4,
+            density_tol: 1.0e-4,
+            mixing_beta: 1.0,
+            charge_smearing_bohr: 0.0,
+            enable_induction: true,
+            dipole_correction: None,
+            bj_dispersion: Vec::new(),
+            qm_relax: false,
+            pauli_species: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CesModeInput {
+    DftCes,
+    #[default]
+    DftCes2,
+}
+
+impl CesModeInput {
+    pub fn to_physics_mode(self) -> dft_physics::ces::CesMode {
+        match self {
+            Self::DftCes => dft_physics::ces::CesMode::DftCes,
+            Self::DftCes2 => dft_physics::ces::CesMode::DftCes2,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::DftCes => "dft-ces",
+            Self::DftCes2 => "dft-ces2",
+        }
+    }
+}
+
+/// Optional species override in `[ces].pauli_species`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PauliSpeciesInput {
+    pub symbol: String,
+    pub repulsion_a_au: f64,
+    pub polarizability_alpha_bohr3: f64,
+}
+
+impl CesConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.max_iterations == 0 {
+            return Err("ces.max_iterations must be >= 1".into());
+        }
+        if !self.energy_tol_ha.is_finite() || self.energy_tol_ha <= 0.0 {
+            return Err("ces.energy_tol_ha must be finite and > 0.0".into());
+        }
+        if !self.density_tol.is_finite() || self.density_tol <= 0.0 {
+            return Err("ces.density_tol must be finite and > 0.0".into());
+        }
+        if !self.mixing_beta.is_finite() || self.mixing_beta <= 0.0 || self.mixing_beta > 1.0 {
+            return Err("ces.mixing_beta must be finite and in (0, 1]".into());
+        }
+        if !self.charge_smearing_bohr.is_finite() || self.charge_smearing_bohr < 0.0 {
+            return Err("ces.charge_smearing_bohr must be finite and >= 0.0".into());
+        }
+        for (idx, sp) in self.pauli_species.iter().enumerate() {
+            let p = dft_physics::ces::PauliSpeciesParams {
+                symbol: sp.symbol.clone(),
+                repulsion_a_ha_bohr3: sp.repulsion_a_au,
+                polarizability_alpha_bohr3: sp.polarizability_alpha_bohr3,
+            };
+            p.validate()
+                .map_err(|e| format!("ces.pauli_species[{idx}]: {e}"))?;
+        }
+        if let Some(dc) = &self.dipole_correction {
+            if dc.axis > 2 {
+                return Err("ces.dipole_correction.axis must be 0 (x), 1 (y), or 2 (z)".into());
+            }
+            if !dc.position_frac.is_finite() || dc.position_frac <= 0.0 || dc.position_frac >= 1.0 {
+                return Err(
+                    "ces.dipole_correction.position_frac must be finite and in (0, 1)".into(),
+                );
+            }
+        }
+        for (idx, bj) in self.bj_dispersion.iter().enumerate() {
+            if bj.qm_species.trim().is_empty() {
+                return Err(format!(
+                    "ces.bj_dispersion[{idx}].qm_species must be nonempty"
+                ));
+            }
+            if bj.mm_type <= 0 {
+                return Err(format!(
+                    "ces.bj_dispersion[{idx}].mm_type must be a positive integer LAMMPS atom type"
+                ));
+            }
+            let pair = dft_physics::ces::BjDispersionPair {
+                c6_ha_bohr6: bj.c6_au,
+                r0_bohr: bj.r0_bohr,
+                cutoff_bohr: bj.cutoff_bohr,
+                shift_cutoff: bj.shift_cutoff,
+            };
+            pair.validate()
+                .map_err(|e| format!("ces.bj_dispersion[{idx}]: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
 /// Output paths resolve against the process working directory.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1771,8 +2288,13 @@ fn normalize(
 pub struct PreparedInput {
     pub cell: Cell,
     pub wavefunctions: PlaneWaveBasis,
+    /// Density sphere of the field layer (the dense `ecutrho_ry` sphere with
+    /// a dual density grid, otherwise `4 * ecutwfc_ry`).
     pub density: PlaneWaveBasis,
+    /// FFT grid of the field layer (the dense grid with a dual density grid).
     pub grid: FftGridSpec,
+    /// USPP-S2a: the smooth/dense descriptor when the dual grid is active.
+    pub dual: Option<dft_basis::DualGridSpec>,
 }
 impl Config {
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -2007,6 +2529,8 @@ impl Config {
                 "xc.pw92_prefactor=original requires unpolarized PBE".into(),
             ));
         }
+        self.xc.negative_density()?;
+        self.check_negative_density(|name| std::env::var_os(name))?;
         if self.finite_temperature()?.is_some() {
             // Validation of scf.nbands against band_cap only; the default cap
             // (which needs the electron count) is resolved at preflight.
@@ -2024,7 +2548,8 @@ impl Config {
         if !self.basis.ecutwfc_ry.is_finite() || self.basis.ecutwfc_ry <= 0. {
             return Err(invalid("basis.ecutwfc_ry must be finite and positive"));
         }
-        self.basis.resolve_kpoints()?;
+        self.validate_density_grid()?;
+        self.basis.validate_kpoints()?;
         for atom in &self.system.atoms {
             if !atom.fractional.iter().all(|x| x.is_finite()) {
                 return Err(invalid("atomic fractional coordinates must be finite"));
@@ -2061,7 +2586,185 @@ impl Config {
             m.validate(self.basis.ecutwfc_ry)
                 .map_err(|err| ConfigError::Invalid(format!("mixed_basis: {err}")))?;
         }
+        if let Some(md) = &self.md {
+            md.validate()
+                .map_err(|err| ConfigError::Invalid(format!("md: {err}")))?;
+        }
+        if let Some(ces) = &self.ces {
+            ces.validate()
+                .map_err(|err| ConfigError::Invalid(format!("ces: {err}")))?;
+        }
         self.validate_hubbard()?;
+        Ok(())
+    }
+    /// ADR 0046 amendment 2026-12-02: the `abs` negative-density rule is
+    /// implemented only by the unpolarized PBE energy evaluators. The check
+    /// uses the EFFECTIVE value of the `XC_NEGATIVE` switch (environment
+    /// `BAANDI_XC_NEGATIVE` > `[performance] xc_negative` or `[xc]
+    /// negative_density` > default `screen`), so every entry point is held
+    /// to the same scope: LDA, collinear spin, forces, stress, relaxation
+    /// and force-driven runs (`[md]`, `[ces]`) are rejected by name. `env`
+    /// is the environment lookup (tests pass their own).
+    pub fn check_negative_density(
+        &self,
+        env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<(), ConfigError> {
+        let effective =
+            crate::run_config::effective_xc_negative(self, env).map_err(ConfigError::Invalid)?;
+        if effective != "abs" {
+            return Ok(());
+        }
+        let mut unsupported = Vec::new();
+        if self.xc.functional.engine() != dft_engine::Functional::Pbe {
+            unsupported.push(format!("functional {}", self.xc.functional.engine().name()));
+        }
+        if self.collinear() {
+            unsupported.push("collinear spin".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) {
+            unsupported.push("forces".to_string());
+        }
+        if self.output.as_ref().is_some_and(|o| o.stress) {
+            unsupported.push("stress".to_string());
+        }
+        if self.relax.is_some() {
+            unsupported.push("relaxation".to_string());
+        }
+        if self.md.is_some() {
+            unsupported.push("[md]".to_string());
+        }
+        if self.ces.is_some() {
+            unsupported.push("[ces]".to_string());
+        }
+        if unsupported.is_empty() {
+            return Ok(());
+        }
+        Err(ConfigError::Invalid(format!(
+            "xc.negative_density=abs (effective XC_NEGATIVE, from [xc] negative_density, [performance] xc_negative or BAANDI_XC_NEGATIVE) requires unpolarized PBE without forces, stress or relaxation; unsupported here: {}",
+            unsupported.join(", ")
+        )))
+    }
+    /// See [`Basis::dual_density_grid`].
+    pub fn dual_density_grid(&self) -> bool {
+        self.basis.dual_density_grid()
+    }
+    /// USPP-S2a: `[basis] ecutrho_ry >= 4 * ecutwfc_ry` (named error), and the
+    /// combinations the dual density grid does not support yet fail closed.
+    fn validate_density_grid(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        if let Some(r) = self.basis.ecutrho_ry
+            && (!r.is_finite() || r < 4.0 * self.basis.ecutwfc_ry)
+        {
+            return invalid(format!(
+                "basis.ecutrho_ry must be >= 4 * basis.ecutwfc_ry (got {r} Ry, minimum {} Ry)",
+                4.0 * self.basis.ecutwfc_ry
+            ));
+        }
+        if !self.dual_density_grid() {
+            return Ok(());
+        }
+        const WHAT: &str =
+            "dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or basis.smooth_fft_grid)";
+        if self.symmetry.mode == SymmetryMode::Auto {
+            return invalid(format!(
+                "symmetry.mode: {WHAT} is not supported with symmetry.mode = \"auto\" in USPP-S2a; set symmetry.mode = \"off\""
+            ));
+        }
+        if self.wants_stress() {
+            return invalid(format!(
+                "output: stress is not available with a {WHAT} in USPP-S2a"
+            ));
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+            (self.hubbard.is_some(), "hubbard"),
+            (self.solvation.is_some(), "solvation"),
+            (self.embedding.is_some(), "embedding"),
+            (self.mixed_basis.is_some(), "mixed_basis"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] is not supported with a {WHAT} in USPP-S2a"
+                ));
+            }
+        }
+        if self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?
+            .is_some()
+        {
+            return invalid(format!(
+                "occupations.chemical_potential: grand-canonical DFT is not supported with a {WHAT} in USPP-S2a"
+            ));
+        }
+        Ok(())
+    }
+    /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
+    /// Unpolarized, `symmetry.mode = "off"`, fixed or Fermi-Dirac
+    /// occupations, Gamma and k meshes (Gamma on the complex k path), serial
+    /// and MPI; every other feature fails closed by name.
+    pub fn validate_uspp_scope(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        const WHAT: &str = "ultrasoft (USPP) and PAW pseudopotentials in USPP-S3";
+        if self.symmetry.mode == SymmetryMode::Auto {
+            return invalid(format!(
+                "symmetry.mode: {WHAT} require symmetry.mode = \"off\" (Wigner-D symmetrization of rho_ij is not implemented yet)"
+            ));
+        }
+        // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
+        // reference spin/FD driver with per-channel D^eff and becsum.
+        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+            return invalid(format!(
+                "output: forces and stress with {WHAT} are not available (derivative ledger rows uspp_overlap, uspp_augmentation; stage S4)"
+            ));
+        }
+        for (present, key) in [
+            (self.relax.is_some(), "relax"),
+            (self.bands.is_some(), "bands"),
+            (self.dos.is_some(), "dos"),
+            (self.nscf.is_some(), "nscf"),
+            (self.response.is_some(), "response"),
+            (self.rpa.is_some(), "rpa"),
+            (self.subspace.is_some(), "subspace"),
+            (self.crpa.is_some(), "crpa"),
+            (self.hubbard.is_some(), "hubbard"),
+            (self.solvation.is_some(), "solvation"),
+            (self.embedding.is_some(), "embedding"),
+            (self.mixed_basis.is_some(), "mixed_basis"),
+            (self.dispersion.is_some(), "dispersion"),
+        ] {
+            if present {
+                return invalid(format!(
+                    "{key}: [{key}] is not supported with {WHAT} (stage S4/S5)"
+                ));
+            }
+        }
+        if self
+            .fixed_chemical_potential_ha()
+            .map_err(ConfigError::Invalid)?
+            .is_some()
+        {
+            return invalid(format!(
+                "occupations.chemical_potential: grand-canonical DFT is not supported with {WHAT}"
+            ));
+        }
+        if crate::driver_select::requested(self).strict() {
+            return invalid(format!(
+                "BAANDI_REFERENCE_STRICT: the strict oracle does not support {WHAT}; unset BAANDI_REFERENCE_STRICT"
+            ));
+        }
+        if dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_RMM) {
+            return invalid(format!(
+                "REFSCF_RMM: RMM-DIIS is not supported with {WHAT} (generalized RMM is stage S6)"
+            ));
+        }
         Ok(())
     }
     /// Species-label starting magnetization (design 7.5), `None` when absent.
@@ -2101,9 +2804,6 @@ impl Config {
         let Some(h) = &self.hubbard else {
             return Ok(());
         };
-        if self.mixed_basis.is_some() {
-            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
-        }
         h.validate(&labels).map_err(ConfigError::Invalid)?;
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {
@@ -2145,6 +2845,21 @@ impl Config {
     /// Inputs with an explicit `[system]` table keep their results schema
     /// unchanged (no `structure` key): the table itself is the record.
     pub fn annotate_structure(&self, result: &mut serde_json::Value) {
+        // USPP-S2a: additive dual-grid record, only when the dual grid ran.
+        if self.dual_density_grid()
+            && let Ok(prepared) = self.prepare()
+            && let Some(d) = prepared.dual
+        {
+            result["dual_density_grid"] = serde_json::json!({
+                "ecutwfc_ry": self.basis.ecutwfc_ry,
+                "ecutrho_ry": self.basis.ecutrho_ry.unwrap_or(4.0 * self.basis.ecutwfc_ry),
+                "smooth_fft_grid": d.smooth_dims,
+                "dense_fft_grid": d.dense_dims,
+                "smooth_role": "wavefunction FFTs (H applied), sphere 4 * ecutwfc",
+                "dense_role": "density, Hartree, XC, local potentials, mixing, delivered density",
+                "transfer": "Fourier embedding / restriction on the smooth sphere (ADR 0033, USPP-S2a)",
+            });
+        }
         if let Some(lookup) = &self.pseudo_lookup {
             result["pseudopotential_lookup"] = serde_json::json!(lookup);
         }
@@ -2186,7 +2901,27 @@ impl Config {
         let cell = self.cell()?;
         let cutoff = Hartree::from(Rydberg(self.basis.ecutwfc_ry));
         let wavefunctions = PlaneWaveBasis::new(&cell, cutoff)?;
-        let density = wavefunctions.density_basis(&cell)?;
+        let (density, dual) = if self.dual_density_grid() {
+            let dense = Hartree::from(Rydberg(
+                self.basis.ecutrho_ry.unwrap_or(4.0 * self.basis.ecutwfc_ry),
+            ));
+            let spec = dft_basis::DualGridSpec::new(
+                &wavefunctions,
+                &cell,
+                dense,
+                self.basis.fft_grid,
+                self.basis.smooth_fft_grid,
+            )
+            .map_err(|e| {
+                ConfigError::Invalid(format!("basis.smooth_fft_grid / ecutrho_ry: {e}"))
+            })?;
+            let density = wavefunctions
+                .density_basis_with_cutoff(&cell, dense)
+                .map_err(|e| ConfigError::Invalid(format!("basis.ecutrho_ry: {e}")))?;
+            (density, Some(spec))
+        } else {
+            (wavefunctions.density_basis(&cell)?, None)
+        };
         let mut grid = FftGridSpec::new(&wavefunctions, &density, self.basis.fft_grid)?;
         if self.symmetry_map()?.is_some() {
             let ops = self.density_operations()?;
@@ -2199,13 +2934,14 @@ impl Config {
                 grid = FftGridSpec::automatic_with_dims(&wavefunctions, &density, dims)?;
             }
         }
-        let first = self.basis.resolve_kpoints()?[0].fractional;
+        let first = self.basis.first_resolved_kpoint()?;
         let wavefunctions = PlaneWaveBasis::at_k(&cell, cutoff, first)?;
         Ok(PreparedInput {
             cell,
             wavefunctions,
             density,
             grid,
+            dual,
         })
     }
 }
@@ -2434,6 +3170,90 @@ mod tests {
                 .grid
                 .overridden()
         );
+    }
+
+    #[test]
+    fn kpoint_fast_helpers_match_resolve_kpoints_bit_for_bit() {
+        // Verify `first_resolved_kpoint`, `symmetry_full_mesh`, `validate_kpoints`,
+        // and `symmetry_json` multiplicities match full resolution bit-for-bit.
+        let cases = [
+            "kpoints = [[0.0, 0.0, 0.0]]",
+            "kgrid = [4, 4, 4]\nkshift = [0.0, 0.0, 0.0]",
+            "kgrid = [4, 4, 4]\nkshift = [0.5, 0.5, 0.5]",
+            "kgrid = [3, 4, 5]\nkshift = [0.0, 0.5, 0.0]\nktime_reversal = false",
+            "kpoints = [[1.25, -0.5, 0.0, 0.5], [-0.25, 0.5, 0.0, 0.5]]\nktime_reversal = true",
+            "kpoints = [[1.25, -0.5, 0.0, 0.5], [-0.25, 0.5, 0.0, 0.5]]\nktime_reversal = false",
+        ];
+        for snippet in cases {
+            let text = EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", snippet);
+            let cfg = Config::parse(&text).unwrap();
+            cfg.basis.validate_kpoints().unwrap();
+            let first = cfg.basis.first_resolved_kpoint().unwrap();
+            let full = cfg.basis.resolve_kpoints().unwrap();
+            for (axis, (&a, &b)) in first.iter().zip(&full[0].fractional).enumerate() {
+                assert_eq!(a.to_bits(), b.to_bits(), "snippet={snippet} axis={axis}");
+            }
+        }
+
+        // Verify symmetry_json multiplicities match orbit_map counts exactly.
+        let sym_text = format!(
+            "{}\n[symmetry]\nmode = \"auto\"\n",
+            EXAMPLE.replace(
+                "kpoints = [[0.0, 0.0, 0.0]]",
+                "kgrid = [6, 6, 6]\nkshift = [0.0, 0.0, 0.0]"
+            )
+        );
+        let cfg = Config::parse(&sym_text).unwrap();
+        let sym_json = cfg.symmetry_json().unwrap().unwrap();
+        let map = cfg.symmetry_map().unwrap().unwrap();
+        let points = sym_json["points"].as_array().unwrap();
+        assert_eq!(points.len(), map.points.len());
+        for (i, pt) in points.iter().enumerate() {
+            let expected = map
+                .entries
+                .iter()
+                .filter(|e| e.representative_id == i)
+                .count();
+            assert_eq!(pt["multiplicity"].as_u64().unwrap() as usize, expected);
+        }
+
+        // Verify symmetry_full_mesh still rejects invalid basis k-point combinations.
+        for bad in [
+            "kgrid = [0, 2, 2]",
+            "kgrid = [2, 2, 2]\nkshift = [0.25, 0.0, 0.0]",
+            "kgrid = [2, 2, 2]\nkpoints = [[0.1, 0.0, 0.0, 1.0]]",
+            "kshift = [0.5, 0.5, 0.5]\nkpoints = [[0.0, 0.0, 0.0]]",
+        ] {
+            let text = format!(
+                "{}\n[symmetry]\nmode = \"auto\"\n",
+                EXAMPLE.replace("kpoints = [[0.0, 0.0, 0.0]]", bad)
+            );
+            assert!(Config::parse(&text).is_err(), "accepted invalid {bad}");
+        }
+    }
+
+    #[test]
+    fn validate_rejects_explicit_kpoints_post_tr_weight_drift() {
+        // 10,000 copies of [0, 0, 0, 0.0001] pass the unreduced pairwise weight
+        // sum check, but linear accumulation into one representative during
+        // time-reversal reduction drifts beyond 1e-14 and must be rejected by
+        // `Config::validate()`.
+        let mut cfg = Config::parse_unvalidated(EXAMPLE).unwrap();
+        cfg.basis.kgrid = None;
+        cfg.basis.kpoints = Some(vec![vec![0.0, 0.0, 0.0, 0.0001]; 10_000]);
+        cfg.basis.ktime_reversal = Some(true);
+        assert!(
+            cfg.basis.unreduced_kpoints().is_ok(),
+            "precondition: unreduced pairwise sum must pass"
+        );
+        assert!(
+            cfg.validate().is_err(),
+            "Config::validate() must reject explicit kpoints whose post-TR reduced weight sum drifts past 1e-14"
+        );
+
+        // Without time-reversal reduction, the unreduced explicit list remains valid.
+        cfg.basis.ktime_reversal = Some(false);
+        assert!(cfg.validate().is_ok());
     }
     #[test]
     fn rejects_invalid_inputs() {

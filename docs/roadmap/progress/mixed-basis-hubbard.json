@@ -1,0 +1,7 @@
+{
+  "id": "mixed-basis-hubbard",
+  "category": "mixed-basis",
+  "label": "PW+AO plus DFT+U with matched energy, projector and derivative checks",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+}

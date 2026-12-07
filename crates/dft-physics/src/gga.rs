@@ -12,6 +12,66 @@ use xcx::{Functional, FunctionalId, Spin, XcInput};
 /// The existing LDA/QE-comparison candidate threshold is also 1e-10.
 pub const DENSITY_THRESHOLD: f64 = 1e-10;
 
+/// NC-XC (switch `NC_XC_UNPOLARIZED_C`): the library's unpolarized PBE
+/// correlation of `rho` and `sigma` (one value per point). `direct` calls the
+/// unpolarized path; `polarized` evaluates the spin-polarized path with equal
+/// channels (`n_up = n_down = n/2`, `sigma_uu = sigma_ud = sigma_dd =
+/// sigma/4`) and maps the derivatives back by the chain rule (`v_rho =
+/// (v_up + v_down)/2`, `v_sigma = (v_uu + v_ud + v_dd)/4`). The unpolarized
+/// dual-number path of xcx 0.3.1 runs into subnormal intermediates for a wide
+/// density range; the polarized path does not. Equal bits on every point of
+/// the measured grids (lanes/NC-XC), not a proof. Default `polarized`
+/// (owner decision 2026-12-03); `direct` is the rollback.
+pub(crate) fn pbe_correlation_unpolarized(
+    rho: &[f64],
+    sigma: &[f64],
+) -> Result<xcx::XcResult, PhysicsError> {
+    use dft_numerics::switches::{Id, choice};
+    let np = rho.len();
+    let xc = |e: xcx::XcError| PhysicsError::Xc(e.to_string());
+    if choice(Id::NC_XC_UNPOLARIZED_C) != "polarized" {
+        return Functional::new(FunctionalId::GgaCPbe, Spin::Unpolarized)
+            .and_then(|f| f.eval(np, &XcInput::gga(rho, sigma)))
+            .map_err(xc);
+    }
+    let rho2: Vec<f64> = rho.iter().flat_map(|&n| [0.5 * n, 0.5 * n]).collect();
+    let sigma3: Vec<f64> = sigma
+        .iter()
+        .flat_map(|&s| [0.25 * s, 0.25 * s, 0.25 * s])
+        .collect();
+    let polarized = Functional::new(FunctionalId::GgaCPbe, Spin::Polarized).map_err(xc)?;
+    // The library floors sigma at dens_threshold^(8/3): on the total in the
+    // unpolarized path but per channel (uu, dd; not ud) in the polarized one,
+    // so the two paths differ wherever sigma/4 is below the floor (sigma = 0
+    // at the `negative_density = "abs"` points, the XC_GGA_SCREEN diagnostic,
+    // or a natural sigma below about 4e-32). Those points are re-evaluated
+    // through the direct path, which keeps every point bit-identical to it.
+    let floor = polarized.info().dens_threshold.powf(4.0 / 3.0).powi(2);
+    let mut r = polarized
+        .eval(np, &XcInput::gga(&rho2, &sigma3))
+        .map_err(xc)?;
+    r.vrho = (0..np)
+        .map(|p| 0.5 * (r.vrho[2 * p] + r.vrho[2 * p + 1]))
+        .collect();
+    r.vsigma = (0..np)
+        .map(|p| 0.25 * (r.vsigma[3 * p] + r.vsigma[3 * p + 1] + r.vsigma[3 * p + 2]))
+        .collect();
+    let floored: Vec<usize> = (0..np).filter(|&p| 0.25 * sigma[p] < floor).collect();
+    if !floored.is_empty() {
+        let rf: Vec<f64> = floored.iter().map(|&p| rho[p]).collect();
+        let sf: Vec<f64> = floored.iter().map(|&p| sigma[p]).collect();
+        let d = Functional::new(FunctionalId::GgaCPbe, Spin::Unpolarized)
+            .and_then(|f| f.eval(rf.len(), &XcInput::gga(&rf, &sf)))
+            .map_err(xc)?;
+        for (k, &p) in floored.iter().enumerate() {
+            r.exc[p] = d.exc[k];
+            r.vrho[p] = d.vrho[k];
+            r.vsigma[p] = d.vsigma[k];
+        }
+    }
+    Ok(r)
+}
+
 /// Cartesian spectral derivative. Zero each even-axis Nyquist Miller component
 /// BEFORE multiplying by B, including on skew cells. This real operator is
 /// skew-adjoint under the uniform-grid inner product.
@@ -173,7 +233,7 @@ pub fn evaluate_for_derivatives(
         let x = eval(FunctionalId::GgaXPbe)?;
         let c = match prefactor {
             None => {
-                let c = eval(FunctionalId::GgaCPbe)?;
+                let c = pbe_correlation_unpolarized(r, g)?;
                 CorrelationGrid {
                     exc: c.exc,
                     vrho: c.vrho,
@@ -274,13 +334,41 @@ pub fn evaluate(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
+        }
+    }
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
+                *s = 0.0;
+            }
         }
     }
     let input = XcInput::gga(&rho, &sigma);
@@ -290,16 +378,19 @@ pub fn evaluate(
             .map_err(|e| PhysicsError::Xc(e.to_string()))
     };
     let x = eval(FunctionalId::GgaXPbe)?;
-    let c = eval(FunctionalId::GgaCPbe)?;
+    let c = pbe_correlation_unpolarized(&rho, &sigma)?;
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {
@@ -309,12 +400,29 @@ pub fn evaluate(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
+                    *f = 0.0;
+                }
+            }
+        }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
             }
         }
     }
@@ -362,7 +470,7 @@ pub fn stress_metric(
             .map_err(|e| PhysicsError::Xc(e.to_string()))
     };
     let x = eval(FunctionalId::GgaXPbe)?;
-    let c = eval(FunctionalId::GgaCPbe)?;
+    let c = pbe_correlation_unpolarized(&rho, &sigma)?;
     Ok(std::array::from_fn(|a| {
         std::array::from_fn(|b| {
             -2. / n.len() as f64
@@ -398,13 +506,41 @@ pub fn evaluate_pw92(
             *s += x * x;
         }
     }
+    // SLAB-VAC diagnostic XC_NEGATIVE=abs (off by default).
+    let abs_neg = crate::xc::negative_abs();
     let rho: Vec<_> = n
         .iter()
-        .map(|&x| if x <= DENSITY_THRESHOLD { 0.0 } else { x })
+        .map(|&x| {
+            if crate::xc::negative_evaluated(x, abs_neg) {
+                -x
+            } else if x <= DENSITY_THRESHOLD {
+                0.0
+            } else {
+                x
+            }
+        })
         .collect();
     for (s, r) in sigma.iter_mut().zip(&rho) {
         if *r == 0.0 {
             *s = 0.0;
+        }
+    }
+    // SLAB-VAC diagnostics (off by default): no gradient correction at or
+    // below the screen density, nor at points evaluated at |n|.
+    let gc_screen = crate::xc::gga_gradient_screen();
+    let gc_off: Option<Vec<bool>> = (gc_screen.is_some() || abs_neg).then(|| {
+        rho.iter()
+            .zip(n.iter())
+            .map(|(&r, &x)| {
+                gc_screen.is_some_and(|t| r <= t) || crate::xc::negative_evaluated(x, abs_neg)
+            })
+            .collect()
+    });
+    if let Some(off) = &gc_off {
+        for (s, &o) in sigma.iter_mut().zip(off) {
+            if o {
+                *s = 0.0;
+            }
         }
     }
     let input = XcInput::gga(&rho, &sigma);
@@ -418,12 +554,15 @@ pub fn evaluate_pw92(
     let weight = cell.volume_bohr3() / n.len() as f64;
     // ndarray uses multiple accumulators, reducing long-grid summation error.
     let energy = weight
-        * Array1::from_iter(
-            rho.iter()
-                .zip(&x.exc)
-                .zip(&c.exc)
-                .map(|((n, x), c)| n * (x + c)),
-        )
+        * Array1::from_iter(rho.iter().zip(&x.exc).zip(&c.exc).zip(n.iter()).map(
+            |(((r, x), c), &d)| {
+                if crate::xc::negative_evaluated(d, abs_neg) {
+                    -r * (x + c)
+                } else {
+                    r * (x + c)
+                }
+            },
+        ))
         .sum();
     let mut potential = Array3::zeros(n.raw_dim());
     for ((v, x), c) in potential.iter_mut().zip(&x.vrho).zip(&c.vrho) {
@@ -433,12 +572,29 @@ pub fn evaluate_pw92(
         for ((f, x), c) in flux.iter_mut().zip(&x.vsigma).zip(&c.vsigma) {
             *f *= 2.0 * (x + c);
         }
+        if let Some(off) = &gc_off {
+            for (f, &o) in flux.iter_mut().zip(off) {
+                if o {
+                    *f = 0.0;
+                }
+            }
+        }
         potential -= &derivative(&flux, cell, axis, fft)?;
     }
     if screening {
         for (v, &density) in potential.iter_mut().zip(n) {
-            if density <= DENSITY_THRESHOLD {
+            if density <= DENSITY_THRESHOLD && !crate::xc::negative_evaluated(density, abs_neg) {
                 *v = 0.;
+            }
+        }
+    }
+    // XC_NEGATIVE=abs: the energy there depends on n only through the LDA
+    // term (the gradients use the screened field), so the potential is
+    // v_LDA(|n|) without the flux divergence of the neighbours.
+    if abs_neg {
+        for (((v, &density), xv), cv) in potential.iter_mut().zip(n).zip(&x.vrho).zip(&c.vrho) {
+            if crate::xc::negative_evaluated(density, true) {
+                *v = xv + cv;
             }
         }
     }
@@ -531,4 +687,34 @@ fn correlation_grid(
         c.vsigma.push(point.vsigma);
     }
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use dft_numerics::switches::RunConfig;
+
+    /// NC-XC sigma floor: points with sigma at or below the library floor
+    /// (sigma = 0 as set at `abs` points, 1e-35, 1e-32, 3.99e-32) and above it
+    /// give the bits of the direct path on a log grid of densities 1e-10..10
+    /// (H200 probe 2026-12-03: without the fallback 663 of these points differ
+    /// for rho < 2e-7).
+    #[test]
+    fn polarized_path_matches_direct_at_and_below_the_sigma_floor() {
+        let rho: Vec<f64> = (0..2201)
+            .map(|i| 10f64.powf(-10. + 11. * i as f64 / 2200.))
+            .collect();
+        for s in [0., 1e-35, 1e-32, 3.99e-32, 4.01e-32, 1e-20] {
+            let sigma = vec![s; rho.len()];
+            let run = |mode: &str| {
+                let config = RunConfig::from_pairs(&[("nc_xc_unpolarized_c", mode)]).unwrap();
+                let _s = config.enter();
+                super::pbe_correlation_unpolarized(&rho, &sigma).unwrap()
+            };
+            let (a, b) = (run("direct"), run("polarized"));
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&a.exc), bits(&b.exc), "exc, sigma = {s:e}");
+            assert_eq!(bits(&a.vrho), bits(&b.vrho), "vrho, sigma = {s:e}");
+            assert_eq!(bits(&a.vsigma), bits(&b.vsigma), "vsigma, sigma = {s:e}");
+        }
+    }
 }

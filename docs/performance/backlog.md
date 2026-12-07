@@ -406,3 +406,29 @@ fp32 kernel, ethr constant sweeps, batched FFT.
   of H columns on k/FD cases, about 0 on Gamma insulators (EIG-4); after K3.
 - Low: fused narrow kernel for tail iterations with u <= 4 (Si64 13 ms, Si128 102 ms non-H per tail iteration; at most
   1-1.5 % of wall, less after K3).
+
+## After PAW-SPEED (2026-12-02; ledger PS0-PS5, records lanes/PAW-SPEED)
+- **PAW-K1 split one atom's one-centre grid over ranks.** After PS3 the one-centre wall is bounded by atoms per rank
+  (Si 2 atoms: at most 2x; Fe 1 atom: none). The radial x angular points of one atom are independent until the energy
+  and D sums; distributing them changes the summation order (rounding class, needs the standard/strict class gates and
+  a fixed-order reduction). Gain on few-atom PAW cells at 4+ ranks: up to ranks/atoms on the one-centre share.
+- **PAW-K2 one-centre XC kernel cost.** After PS4 one Si evaluation is about 0.36 s, still dominated by the xcx call
+  (PBE x + c at 253k points per kind). Options: the polarized C path for collinear runs already used; a dedicated PBE
+  kernel without dual numbers (closed-form derivatives), or radial-grid truncation where the AE-PS difference vanishes
+  (accuracy class). Measure on dev08 first.
+- **PAW-K3 MgO convergence.** MgO Gamma PAW takes 86 maps (1 rank) / 108 maps (2 ranks) to converge vs QE 7.6 27 (#137);
+  not a one-centre cost issue; mixing/occupancy metric study (outside PAW-SPEED).
+- **PAW-K4 upstream note to xcx.** Unpolarized GGA correlation path hits subnormal intermediates (FTZ/DAZ: 3.7x faster
+  per point); report with the reproduction in lanes/PAW-SPEED/scripts/zz_scratch_xc5.rs.
+
+## After NC-XC (2026-12-02; ledger NX0-NX1, records lanes/NC-XC)
+- **NX-K1 default `NC_XC_UNPOLARIZED_C=polarized`**: DONE 2026-12-03 (owner decision A after the dev08 A/B of #150,
+  records PR #154: bits identical in all 10 arms; median wall -2 to -24 %). Merge note: the PAW branch adds `PAW_XC_UNPOLARIZED_C`; one shared helper
+  for both call sites is the natural follow-up once both are on main.
+- **NX-K2 LDA-PW correlation through the polarized path.** PS-lane micro-benchmark: xcx `LdaCPw` unpolarized 0.42
+  us/point, polarized 0.20; same mechanism expected. Applies only to runs with the library PW92 LDA (`spin::unpolarized_pw`);
+  measure the share and the bit identity first (the internal PZ default does not call xcx).
+- **NX-K3 a dual-number-free PBE kernel (closed-form derivatives) or FTZ-safe evaluation.** After NX1 the correlation
+  is still 0.41-0.47 us/point against 0.09-0.13 for exchange; H2O vacuum keeps about 18 % of wall in XC at 1 rank.
+  A hand-written kernel is physics code (needs its own oracle against xcx and the PW92 oracle in `spin_oracles`); FTZ/DAZ
+  changes results for subnormal inputs and is not acceptable as a silent default.

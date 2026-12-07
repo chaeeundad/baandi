@@ -1,0 +1,30 @@
+# Ferromagnetic metal: collinear spin, Fermi-Dirac, fixed total moment (an assumption to state).
+[structure]
+name = "Fe bcc"
+lattice_unit = "angstrom"
+lattice = [[-1.435, 1.435, 1.435], [1.435, -1.435, 1.435], [1.435, 1.435, -1.435]]
+coordinates = "fractional"
+atoms = """
+Fe 0.0 0.0 0.0 magmom=2.2
+"""
+
+[pseudopotentials]
+Fe = "/absolute/path/to/pseudo/Fe.upf"
+
+[basis]
+cutoff = "45 Ha"
+kgrid = [17, 17, 17]   # spacing <= 0.10 Bohr^-1 (metal)
+
+[xc]
+functional = "pbe"     # collinear spin needs pbe or lda-pw (not lda-pz)
+
+[spin]
+mode = "collinear"
+total_moment = 2.2     # mu_B per cell; omit for a free moment (PBE: slower strict-oracle route)
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[symmetry]
+mode = "auto"

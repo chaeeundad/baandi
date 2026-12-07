@@ -27,6 +27,8 @@ pub const PREVIOUS: &str = "progress.prev.jsonl";
 pub const LOCK: &str = "baandi.lock";
 pub const SCHEMA: &str = "baandi-progress-1";
 pub const LOCK_SCHEMA: &str = "baandi-lock-1";
+/// Distinct CLI exit code for safe-point steering cancellation (Issue #146 / PR #149).
+pub const EXIT_CANCELLED: u8 = 6;
 
 fn unix_now() -> f64 {
     SystemTime::now()
@@ -109,6 +111,8 @@ struct Writer {
     map_clock: Instant,
     relax_frames: usize,
     relax_failures: usize,
+    cancelled: bool,
+    applied_policies: Vec<dft_engine::refscf::runtime::PolicyRecord>,
 }
 
 // Per thread: the job's driver thread owns the stream (the reference SCF and
@@ -125,6 +129,24 @@ fn with_sink<R>(f: impl FnOnce(&mut Writer) -> R) -> Option<R> {
 /// True when this thread writes a progress stream (rank zero of a CLI job).
 pub fn active() -> bool {
     SINK.with_borrow(Option::is_some)
+}
+
+/// True when the active progress session was cancelled at a steering safe point.
+pub fn was_cancelled() -> bool {
+    SINK.with_borrow(|s| s.as_ref().is_some_and(|w| w.cancelled))
+}
+
+/// Take any mid-flight policy records applied during `progress::solve` (empty for un-steered runs).
+pub fn take_applied_policies() -> Vec<dft_engine::refscf::runtime::PolicyRecord> {
+    with_sink(|w| std::mem::take(&mut w.applied_policies)).unwrap_or_default()
+}
+
+/// Record resolved SCF driver and steerability when running under `baandi _hi-worker` steering.
+/// Classic runs (without `BAANDI_STEER_FILE`) emit nothing so their streams stay bit-identical.
+pub fn emit_driver(driver: &str, steerable: bool) {
+    if active() && std::env::var_os(crate::hi::steer::STEER_ENV).is_some() {
+        emit("driver", json!({"driver": driver, "steerable": steerable}));
+    }
 }
 
 /// Append one record. The envelope (`v`, `seq`, `t`, `elapsed_s`, `event`) is
@@ -239,22 +261,62 @@ pub fn solve(
     input: dft_engine::refstart::StartInput<'_>,
     request: dft_engine::refscf::api::Request,
 ) -> Result<dft_engine::refscf::api::Delivered, dft_engine::ScfError> {
-    use dft_engine::refscf::api;
+    use dft_engine::{
+        refscf::{api, runtime::Runtime},
+        runtime::RuntimeState,
+    };
     if !active() {
         return api::solve(input, request);
     }
     scf_start(request.profile.threshold_ry);
-    let result = (|| {
-        let mut stepper = api::stepper(input, request);
-        stepper.initialize()?;
-        phase("scf");
-        while !stepper.is_done() {
-            let report = stepper.step()?;
-            scf_map(&report);
-        }
-        phase("post-scf");
-        stepper.finish()
-    })();
+    let result = if let Some(mut steer) = crate::hi::steer::SteerReceiver::from_env() {
+        emit_driver("reference", true);
+        (|| {
+            let mut runtime = Runtime::new(api::stepper(input, request));
+            runtime.initialize()?;
+            phase("scf");
+            // Test-only (BAANDI_TEST_SAFE_POINT_DIR); returns at once when unset.
+            steer.test_first_safe_point_hold();
+            loop {
+                steer.apply_pending(&mut runtime, emit);
+                match runtime.snapshot().state {
+                    RuntimeState::Paused => {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        continue;
+                    }
+                    RuntimeState::Cancelled => {
+                        with_sink(|w| w.cancelled = true);
+                        warning("control", "job cancelled at safe point");
+                        return Err(dft_engine::ScfError::InvalidInput(
+                            "cancelled by steering control at safe point",
+                        ));
+                    }
+                    s if s.terminal() => break,
+                    _ => {}
+                }
+                let report = runtime.step()?;
+                scf_map(&report);
+            }
+            let applied = runtime.policy_records().to_vec();
+            if !applied.is_empty() {
+                with_sink(|w| w.applied_policies.extend(applied));
+            }
+            phase("post-scf");
+            runtime.finish()
+        })()
+    } else {
+        (|| {
+            let mut stepper = api::stepper(input, request);
+            stepper.initialize()?;
+            phase("scf");
+            while !stepper.is_done() {
+                let report = stepper.step()?;
+                scf_map(&report);
+            }
+            phase("post-scf");
+            stepper.finish()
+        })()
+    };
     match &result {
         Ok(delivered) => {
             let converged = match &delivered.run {
@@ -475,6 +537,8 @@ impl Session {
             map_clock: Instant::now(),
             relax_frames: 0,
             relax_failures: 0,
+            cancelled: false,
+            applied_policies: Vec::new(),
         }));
         emit(
             "start",

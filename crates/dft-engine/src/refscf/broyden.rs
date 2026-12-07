@@ -214,6 +214,11 @@ impl Broyden {
         self.reduced.resize(len, C::default());
         Ok(())
     }
+    /// PAW joint mixing (USPP-S3, design 7.5): append `count` occupancy
+    /// parameters (the DFT+U block layout: history kept, no screening).
+    pub(crate) fn append_paw_block(&mut self, count: usize) -> Result<(), Error> {
+        self.append_hubbard_block(count)
+    }
     /// Opt-in before the first update. Ordinary drivers retain rejection.
     pub fn condition_history(&mut self) {
         assert_eq!(self.iteration, 0, "configure history before mixing");
@@ -513,7 +518,7 @@ impl Broyden {
 impl Broyden {
     /// Scratch eigensolver workspaces are rebuilt; history and the incremental
     /// Gram cache are authoritative and retain their exact bits and slot order.
-    pub(super) fn checkpoint(
+    pub(crate) fn checkpoint(
         &mut self,
         io: &mut super::checkpoint::Exchange<'_>,
         metric: &Metric,

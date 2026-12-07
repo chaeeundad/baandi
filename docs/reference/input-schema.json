@@ -317,6 +317,21 @@
             "unit": "energy string"
           }
         },
+        "ecutrho_ry": {
+          "description": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
+          "type": "number",
+          "x-baandi": {
+            "default_rule": "absent: 4 * ecutwfc_ry (single grid, unchanged); must be >= 4 * ecutwfc_ry",
+            "doc": "docs/cli.md#k-point-sampling-p7a2",
+            "meaning": "Density cutoff, same meaning for NC, USPP and PAW (ADR 0067 decision 1); above 4 * ecutwfc_ry the density, Hartree, XC and local potentials use a dense grid and H applies on the smooth 4 * ecutwfc_ry grid.",
+            "notes": "USPP/PAW: validate reports PF_ECUTRHO_BELOW_AUGMENTED below 8 * ecutwfc_ry; dual grid (USPP-S2a): symmetry.mode = off, no stress/relax/bands/dos/nscf/response/checkpoints (forces available for NC), complex k path",
+            "origin": "serde",
+            "path": "basis.ecutrho_ry",
+            "required": false,
+            "type": "number",
+            "unit": "Ry"
+          }
+        },
         "ecutwfc_ry": {
           "anyOf": [
             {
@@ -343,7 +358,7 @@
           }
         },
         "fft_grid": {
-          "description": "Explicit FFT grid dimensions.",
+          "description": "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).",
           "items": {
             "anyOf": [
               {
@@ -359,10 +374,10 @@
           "minItems": 3,
           "type": "array",
           "x-baandi": {
-            "default_rule": "automatic from the cutoff (and symmetry when symmetry.mode = auto)",
+            "default_rule": "automatic from the density cutoff (and symmetry when symmetry.mode = auto)",
             "doc": "docs/cli.md#k-point-sampling-p7a2",
             "expression": true,
-            "meaning": "Explicit FFT grid dimensions.",
+            "meaning": "Explicit FFT grid dimensions (the dense density grid when basis.ecutrho_ry > 4 * ecutwfc_ry).",
             "origin": "serde",
             "path": "basis.fft_grid",
             "required": false,
@@ -474,6 +489,26 @@
             "type": "boolean",
             "unit": "-"
           }
+        },
+        "smooth_fft_grid": {
+          "description": "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "automatic from the 4 * ecutwfc_ry sphere",
+            "doc": "docs/cli.md#k-point-sampling-p7a2",
+            "meaning": "Explicit smooth (wavefunction) FFT grid of a dual-grid run; activates the dual grid; must not exceed basis.fft_grid on any axis.",
+            "origin": "serde",
+            "path": "basis.smooth_fft_grid",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
+          }
         }
       },
       "type": "object",
@@ -483,6 +518,382 @@
         "origin": "serde",
         "path": "basis",
         "required": true,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "ces": {
+      "additionalProperties": false,
+      "description": "DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068).",
+      "properties": {
+        "bj_dispersion": {
+          "description": "Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "c6_au": {
+                "description": "Becke-Johnson C6 dispersion coefficient in atomic units (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Becke-Johnson C6 dispersion coefficient in atomic units (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].c6_au",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Ha*Bohr^6"
+                }
+              },
+              "cutoff_bohr": {
+                "description": "Real-space cutoff radius (> 0).",
+                "type": "number",
+                "x-baandi": {
+                  "default": 28.345891869386552,
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Real-space cutoff radius (> 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].cutoff_bohr",
+                  "required": false,
+                  "type": "number",
+                  "unit": "Bohr"
+                }
+              },
+              "mm_type": {
+                "description": "1-based LAMMPS atom type ID of the MM partner.",
+                "type": "integer",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "1-based LAMMPS atom type ID of the MM partner.",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].mm_type",
+                  "required": true,
+                  "type": "integer",
+                  "unit": "index"
+                }
+              },
+              "qm_species": {
+                "description": "QM atomic species symbol (e.g. Mg, O, C, Pt).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "QM atomic species symbol (e.g. Mg, O, C, Pt).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].qm_species",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "r0_bohr": {
+                "description": "Becke-Johnson damping radius R0 (> 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Becke-Johnson damping radius R0 (> 0).",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].r0_bohr",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Bohr"
+                }
+              },
+              "shift_cutoff": {
+                "description": "Shift pair dispersion energy to zero at cutoff_bohr.",
+                "type": "boolean",
+                "x-baandi": {
+                  "default": true,
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Shift pair dispersion energy to zero at cutoff_bohr.",
+                  "origin": "serde",
+                  "path": "ces.bj_dispersion[].shift_cutoff",
+                  "required": false,
+                  "type": "boolean",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "c6_au",
+              "mm_type",
+              "qm_species",
+              "r0_bohr"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [],
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional QM-MM Becke-Johnson damped C6 dispersion pairs evaluated in Rust (`bjdisp`).",
+            "origin": "serde",
+            "path": "ces.bj_dispersion",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "charge_smearing_bohr": {
+          "description": "Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.0,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional isotropic Gaussian smearing width applied to <rho_MM> (0 = none).",
+            "origin": "serde",
+            "path": "ces.charge_smearing_bohr",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr"
+          }
+        },
+        "density_tol": {
+          "description": "Convergence threshold on L_inf change of mixed rho_MM grid.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.0001,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Convergence threshold on L_inf change of mixed rho_MM grid.",
+            "origin": "serde",
+            "path": "ces.density_tol",
+            "required": false,
+            "type": "number",
+            "unit": "e/Bohr^3"
+          }
+        },
+        "dipole_correction": {
+          "additionalProperties": false,
+          "description": "Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>.",
+          "properties": {
+            "axis": {
+              "description": "Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z).",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Zero-based lattice axis normal to the slab (0=x, 1=y, 2=z).",
+                "origin": "serde",
+                "path": "ces.dipole_correction.axis",
+                "required": true,
+                "type": "integer >= 0",
+                "unit": "index"
+              }
+            },
+            "position_frac": {
+              "description": "Fractional plane position in (0, 1) for the neutralizing dipole sheet.",
+              "type": "number",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Fractional plane position in (0, 1) for the neutralizing dipole sheet.",
+                "origin": "serde",
+                "path": "ces.dipole_correction.position_frac",
+                "required": true,
+                "type": "number",
+                "unit": "fractional"
+              }
+            }
+          },
+          "required": [
+            "axis",
+            "position_frac"
+          ],
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional slab dipole correction (`dipc2`) inserting a neutralizing dipole sheet on <rho_MM>.",
+            "origin": "serde",
+            "path": "ces.dipole_correction",
+            "required": false,
+            "type": "table",
+            "unit": "-"
+          }
+        },
+        "enable_induction": {
+          "description": "Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Enable 2nd-order MM induced-dipole polarization and bound charge in dft-ces2 mode.",
+            "origin": "serde",
+            "path": "ces.enable_induction",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "energy_tol_ha": {
+          "description": "Convergence threshold on double-counting-free internal QM energy change.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.00016,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Convergence threshold on double-counting-free internal QM energy change.",
+            "origin": "serde",
+            "path": "ces.energy_tol_ha",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "max_iterations": {
+          "description": "Maximum outer QM<->MD self-consistency iterations.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 6,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Maximum outer QM<->MD self-consistency iterations.",
+            "origin": "serde",
+            "path": "ces.max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "mixing_beta": {
+          "description": "Linear mixing factor in (0, 1] for MM grids between outer iterations.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1.0,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Linear mixing factor in (0, 1] for MM grids between outer iterations.",
+            "origin": "serde",
+            "path": "ces.mixing_beta",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "mode": {
+          "description": "Coupling formulation: dft-ces (electrostatic) or dft-ces2 (electrostatic + induction + Pauli).",
+          "enum": [
+            "dft-ces",
+            "dft-ces2"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "dft-ces",
+              "dft-ces2"
+            ],
+            "default": "dft-ces2",
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Coupling formulation: dft-ces (electrostatic) or dft-ces2 (electrostatic + induction + Pauli).",
+            "origin": "serde",
+            "path": "ces.mode",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "pauli_species": {
+          "description": "Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "polarizability_alpha_bohr3": {
+                "description": "Isotropic atomic polarizability alpha_b (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Isotropic atomic polarizability alpha_b (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].polarizability_alpha_bohr3",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Bohr^3"
+                }
+              },
+              "repulsion_a_au": {
+                "description": "Pauli repulsion amplitude a_b in atomic units (>= 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Pauli repulsion amplitude a_b in atomic units (>= 0).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].repulsion_a_au",
+                  "required": true,
+                  "type": "number",
+                  "unit": "Ha*Bohr^3"
+                }
+              },
+              "symbol": {
+                "description": "Chemical element symbol (e.g. O, H).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Chemical element symbol (e.g. O, H).",
+                  "origin": "serde",
+                  "path": "ces.pauli_species[].symbol",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "polarizability_alpha_bohr3",
+              "repulsion_a_au",
+              "symbol"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [],
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Optional per-species overrides for DFT-CES2 Pauli repulsion and polarizability.",
+            "origin": "serde",
+            "path": "ces.pauli_species",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "qm_parallel": {
+          "description": "QM execution policy: root control or collective NC pure-PW MPI SCF.",
+          "enum": [
+            "root",
+            "collective"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "root",
+              "collective"
+            ],
+            "default": "root",
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "QM execution policy: root control or collective NC pure-PW MPI SCF.",
+            "origin": "serde",
+            "path": "ces.qm_parallel",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "qm_relax": {
+          "description": "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": false,
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Run QM ionic relaxation (`[relax]`) inside CES outer iterations (iter >= 1).",
+            "origin": "serde",
+            "path": "ces.qm_relax",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+        "meaning": "DFT-CES / DFT-CES2 mean-field QM<->MD outer-loop controls (`baandi ces`, ADR 0068).",
+        "origin": "serde",
+        "path": "ces",
+        "required": false,
         "type": "table",
         "unit": "-"
       }
@@ -1526,6 +1937,347 @@
         "meaning": "Opt-in DFT+U on the reference spin or Fermi-Dirac driver.",
         "origin": "serde",
         "path": "hubbard",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "md": {
+      "additionalProperties": false,
+      "description": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+      "properties": {
+        "lammps": {
+          "additionalProperties": false,
+          "description": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
+          "properties": {
+            "average_steps": {
+              "description": "Production MD steps over which MM densities are averaged.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 100,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Production MD steps over which MM densities are averaged.",
+                "origin": "serde",
+                "path": "md.lammps.average_steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "equil_steps": {
+              "description": "Equilibration MD steps with QM forces applied before grid averaging.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Equilibration MD steps with QM forces applied before grid averaging.",
+                "origin": "serde",
+                "path": "md.lammps.equil_steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "fix_id": {
+              "description": "Identifier of the `fix external pf/callback` command in the LAMMPS script.",
+              "type": "string",
+              "x-baandi": {
+                "default": "ces_ext",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Identifier of the `fix external pf/callback` command in the LAMMPS script.",
+                "origin": "serde",
+                "path": "md.lammps.fix_id",
+                "required": false,
+                "type": "string",
+                "unit": "-"
+              }
+            },
+            "input_script": {
+              "description": "LAMMPS setup script executed before the fix external MD run (relative to input file directory).",
+              "type": "string",
+              "x-baandi": {
+                "default_rule": "absent: require pre-configured LAMMPS script in workflow",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS setup script executed before the fix external MD run (relative to input file directory).",
+                "origin": "serde",
+                "path": "md.lammps.input_script",
+                "required": false,
+                "type": "string",
+                "unit": "path"
+              }
+            },
+            "library_path": {
+              "description": "Path to liblammps shared library (highest priority; relative to input file directory).",
+              "type": "string",
+              "x-baandi": {
+                "default_rule": "absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Path to liblammps shared library (highest priority; relative to input file directory).",
+                "origin": "serde",
+                "path": "md.lammps.library_path",
+                "required": false,
+                "type": "string",
+                "unit": "path"
+              }
+            },
+            "mpi_mode": {
+              "description": "Required LAMMPS library MPI build mode (auto, serial, mpi).",
+              "enum": [
+                "auto",
+                "serial",
+                "mpi"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "auto",
+                  "serial",
+                  "mpi"
+                ],
+                "default": "auto",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Required LAMMPS library MPI build mode (auto, serial, mpi).",
+                "origin": "serde",
+                "path": "md.lammps.mpi_mode",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "sample_interval": {
+              "description": "Sampling interval in timesteps during average_steps.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 1,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Sampling interval in timesteps during average_steps.",
+                "origin": "serde",
+                "path": "md.lammps.sample_interval",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "session_mode": {
+              "description": "LAMMPS session lifecycle across outer CES iterations (fresh: new instance per iteration [default]; reuse_reset: opt-in clear + script replay guarded by static nested-command auditing and live runtime variable-table checks).",
+              "enum": [
+                "fresh",
+                "reuse_reset"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "fresh",
+                  "reuse_reset"
+                ],
+                "default": "fresh",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS session lifecycle across outer CES iterations (fresh: new instance per iteration [default]; reuse_reset: opt-in clear + script replay guarded by static nested-command auditing and live runtime variable-table checks).",
+                "origin": "serde",
+                "path": "md.lammps.session_mode",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "species_types": {
+              "additionalProperties": {
+                "description": "Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type.",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Chemical symbol (e.g. O, H) for the given 1-based LAMMPS atom type.",
+                  "origin": "serde",
+                  "path": "md.lammps.species_types.*",
+                  "required": false,
+                  "type": "string",
+                  "unit": "-"
+                }
+              },
+              "description": "Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability).",
+              "properties": {},
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Map from 1-based LAMMPS atom type ID string to chemical symbol (for DFT-CES2 Pauli/polarizability).",
+                "origin": "serde",
+                "path": "md.lammps.species_types",
+                "required": false,
+                "type": "table (free keys)",
+                "unit": "-"
+              }
+            },
+            "supercell_factor": {
+              "description": "Supercell replication factor dividing accumulated MM densities.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 1,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Supercell replication factor dividing accumulated MM densities.",
+                "origin": "serde",
+                "path": "md.lammps.supercell_factor",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "count"
+              }
+            },
+            "tip4p": {
+              "additionalProperties": false,
+              "description": "Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split).",
+              "properties": {
+                "angle_deg": {
+                  "description": "TIP4P H-O-H bond angle in degrees.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 104.52,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P H-O-H bond angle in degrees.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.angle_deg",
+                    "required": false,
+                    "type": "number",
+                    "unit": "deg"
+                  }
+                },
+                "bond_length_bohr": {
+                  "description": "TIP4P O-H bond length.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 1.8088458464917874,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P O-H bond length.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.bond_length_bohr",
+                    "required": false,
+                    "type": "number",
+                    "unit": "Bohr"
+                  }
+                },
+                "hydrogen_type": {
+                  "description": "1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2).",
+                  "type": "integer",
+                  "x-baandi": {
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "1-based LAMMPS atom type ID of TIP4P hydrogen atoms (bonded at IDs O+1, O+2).",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.hydrogen_type",
+                    "required": true,
+                    "type": "integer",
+                    "unit": "index"
+                  }
+                },
+                "om_distance_bohr": {
+                  "description": "TIP4P O-M virtual charge site distance.",
+                  "type": "number",
+                  "x-baandi": {
+                    "default": 0.29215165886714406,
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "TIP4P O-M virtual charge site distance.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.om_distance_bohr",
+                    "required": false,
+                    "type": "number",
+                    "unit": "Bohr"
+                  }
+                },
+                "oxygen_type": {
+                  "description": "1-based LAMMPS atom type ID of TIP4P oxygen atoms.",
+                  "type": "integer",
+                  "x-baandi": {
+                    "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                    "meaning": "1-based LAMMPS atom type ID of TIP4P oxygen atoms.",
+                    "origin": "serde",
+                    "path": "md.lammps.tip4p.oxygen_type",
+                    "required": true,
+                    "type": "integer",
+                    "unit": "index"
+                  }
+                }
+              },
+              "required": [
+                "hydrogen_type",
+                "oxygen_type"
+              ],
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Optional TIP4P rigid-water virtual M-site geometry (electrostatic/induction on M-site, Pauli on O, chain-rule force split).",
+                "origin": "serde",
+                "path": "md.lammps.tip4p",
+                "required": false,
+                "type": "table",
+                "unit": "-"
+              }
+            },
+            "units": {
+              "description": "LAMMPS unit system at the BAANDI callback boundary.",
+              "enum": [
+                "real",
+                "metal",
+                "electron"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "real",
+                  "metal",
+                  "electron"
+                ],
+                "default": "real",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "LAMMPS unit system at the BAANDI callback boundary.",
+                "origin": "serde",
+                "path": "md.lammps.units",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "working_dir": {
+              "description": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+              "enum": [
+                "cwd",
+                "script_dir"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "cwd",
+                  "script_dir"
+                ],
+                "default": "cwd",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Working directory for LAMMPS script execution (cwd: caller directory [default]; script_dir: input_script parent directory, keeping --output-dir anchored to caller CWD).",
+                "origin": "serde",
+                "path": "md.lammps.working_dir",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            }
+          },
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
+            "origin": "serde",
+            "path": "md.lammps",
+            "required": false,
+            "type": "table",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+        "meaning": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+        "origin": "serde",
+        "path": "md",
         "required": false,
         "type": "table",
         "unit": "-"
@@ -2870,6 +3622,24 @@
             "unit": "-"
           }
         },
+        "nc_xc_unpolarized_c": {
+          "description": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "polarized",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it (environment BAANDI_NC_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+            "origin": "switch",
+            "path": "performance.nc_xc_unpolarized_c",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "nl_energy": {
           "description": "nonlocal energy from blocked projections (exact: band-by-band operator) (environment BAANDI_NL_ENERGY; allowed: fast, exact)",
           "type": [
@@ -2937,6 +3707,78 @@
             "meaning": "pair FFT plan of MKL builds (pruned: stick lanes) (environment BAANDI_PAIR_FFT; allowed: grid, pruned)",
             "origin": "switch",
             "path": "performance.pair_fft",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "paw_mix_mode": {
+          "description": "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only (environment BAANDI_PAW_MIX_MODE; allowed: joint, lagged)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "joint",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only (environment BAANDI_PAW_MIX_MODE; allowed: joint, lagged)",
+            "origin": "switch",
+            "path": "performance.paw_mix_mode",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "paw_one_centre_ranks": {
+          "description": "PAW-SPEED 3: which ranks of a multi-rank run evaluate the PAW one-centre terms (energy and D^PAW per PAW atom, at rho_in and rho_out). distribute = the PAW atoms in contiguous blocks of the atom order over the ranks of the field communicator (dft_mpi::block_counts); root = rank 0 evaluates every atom; replicate = every rank evaluates every atom (before PAW-SPEED 3). distribute and root gather the per-atom records by exact copy (one allgatherv per evaluation) and sum them in atom order on every rank, so all three give bit-identical results for every rank count; a failure on its owner rank is reported on every rank. One-rank runs and runs without a PAW dataset are unchanged (environment BAANDI_PAW_ONE_CENTRE_RANKS; allowed: distribute, root, replicate)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "distribute",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "PAW-SPEED 3: which ranks of a multi-rank run evaluate the PAW one-centre terms (energy and D^PAW per PAW atom, at rho_in and rho_out). distribute = the PAW atoms in contiguous blocks of the atom order over the ranks of the field communicator (dft_mpi::block_counts); root = rank 0 evaluates every atom; replicate = every rank evaluates every atom (before PAW-SPEED 3). distribute and root gather the per-atom records by exact copy (one allgatherv per evaluation) and sum them in atom order on every rank, so all three give bit-identical results for every rank count; a failure on its owner rank is reported on every rank. One-rank runs and runs without a PAW dataset are unchanged (environment BAANDI_PAW_ONE_CENTRE_RANKS; allowed: distribute, root, replicate)",
+            "origin": "switch",
+            "path": "performance.paw_one_centre_ranks",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "paw_output_evaluation": {
+          "description": "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it (environment BAANDI_PAW_OUTPUT_EVALUATION; allowed: energy, full)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "energy",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it (environment BAANDI_PAW_OUTPUT_EVALUATION; allowed: energy, full)",
+            "origin": "switch",
+            "path": "performance.paw_output_evaluation",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "paw_xc_unpolarized_c": {
+          "description": "PAW-SPEED 4: how the PAW one-centre XC of an unpolarized PBE run evaluates the PBE correlation. polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4); direct = the library's unpolarized path (before PAW-SPEED 4), whose dual-number evaluation hits subnormal intermediates for a wide density range (measured 3.7x slower per point). Bit-identical energies and potentials on every point of the measured real Si/Fe/Mg/O one-centre grids; A/B and rollback. Runs without PAW or with LDA or collinear spin never read it (environment BAANDI_PAW_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "polarized",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "PAW-SPEED 4: how the PAW one-centre XC of an unpolarized PBE run evaluates the PBE correlation. polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4); direct = the library's unpolarized path (before PAW-SPEED 4), whose dual-number evaluation hits subnormal intermediates for a wide density range (measured 3.7x slower per point). Bit-identical energies and potentials on every point of the measured real Si/Fe/Mg/O one-centre grids; A/B and rollback. Runs without PAW or with LDA or collinear spin never read it (environment BAANDI_PAW_XC_UNPOLARIZED_C; allowed: polarized, direct)",
+            "origin": "switch",
+            "path": "performance.paw_xc_unpolarized_c",
             "required": false,
             "type": "string, boolean or number",
             "unit": "-"
@@ -3338,6 +4180,24 @@
             "unit": "-"
           }
         },
+        "uspp_qij_source": {
+          "description": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "integral",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch (environment BAANDI_USPP_QIJ_SOURCE; allowed: integral, stored)",
+            "origin": "switch",
+            "path": "performance.uspp_qij_source",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "verify_feed": {
           "description": "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class) (environment BAANDI_VERIFY_FEED; allowed: off, feed, half)",
           "type": [
@@ -3387,6 +4247,42 @@
             "meaning": "GV1: the verification predictor of the reference drivers (after an attempt with Coulomb error e at stop residual r0, a later stop at r < r0 is predicted at e r / r0). one = a stop whose prediction is at or above the threshold is skipped (an ordinary map instead), never twice in a row (I25 V2 gate, GB2); run = consecutive stops may be skipped while the prediction stays at or above the threshold and each skipped stop's residual is below the previous skipped stop's (a stop whose residual did not fall is attempted). The pass criterion is unchanged; runs with at most one failed attempt and no later skip candidate are unchanged (environment BAANDI_VERIFY_SKIPS; allowed: one, run)",
             "origin": "switch",
             "path": "performance.verify_skips",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "xc_gga_screen": {
+          "description": "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting (environment BAANDI_XC_GGA_SCREEN; allowed: density in [0, 1) Bohr^-3)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "0",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting (environment BAANDI_XC_GGA_SCREEN; allowed: density in [0, 1) Bohr^-3)",
+            "origin": "switch",
+            "path": "performance.xc_gga_screen",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "xc_negative": {
+          "description": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "screen",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs)",
+            "origin": "switch",
+            "path": "performance.xc_negative",
             "required": false,
             "type": "string, boolean or number",
             "unit": "-"
@@ -6794,6 +7690,29 @@
             "path": "xc.functional",
             "required": true,
             "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "negative_density": {
+          "description": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+          "enum": [
+            "screen",
+            "abs"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "screen",
+              "abs"
+            ],
+            "default": "screen",
+            "doc": "docs/cli.md#pbe-selection-and-explicit-pseudopotential-override-p7b",
+            "meaning": "Treatment of negative densities in the PBE evaluation (ADR 0046 amendment 2026-12-02). screen: points with n <= 1e-10 Bohr^-3 contribute no XC energy or potential (engine rule). abs (QE-compatibility option): points with n < -1e-10 are evaluated at |n| with LDA only (energy density eps(|n|) times the signed n, potential v(|n|), no gradient correction).",
+            "notes": "abs requires unpolarized PBE without forces, stress, relaxation, [md] or [ces]; the scope is checked on the effective value, whichever layer sets it (the environment variable BAANDI_XC_NEGATIVE overrides [xc] negative_density or [performance] xc_negative); matters where the density goes negative, e.g. USPP slabs in vacuum",
+            "origin": "serde",
+            "path": "xc.negative_density",
+            "required": false,
+            "type": "string",
             "unit": "-"
           }
         },

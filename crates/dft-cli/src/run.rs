@@ -8,8 +8,7 @@ mod spin_run;
 pub mod volumetric_out;
 use dft_engine::{
     IterationRecord, Mixing, PhaseTimings, ScfError, ScfOptions, ScfProblem, SpeciesPotential,
-    energy::EnergyAudit,
-    input::{Atom, parse_upf},
+    energy::EnergyAudit, input::Atom,
 };
 use dft_units::{EnergyUnit, from_hartree};
 use serde_json::{Value, json};
@@ -106,6 +105,46 @@ pub struct RunError {
     pub code: u8,
     pub cause: String,
 }
+/// USPP-S2c: additive `uspp` record of an ultrasoft run (absent otherwise).
+fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value {
+    let mut out = json!({
+        "stage": "USPP-S2",
+        "ecutwfc_ry": config.basis.ecutwfc_ry,
+        "ecutrho_ry": 2.0 * u.ecutrho_ha,
+        "smooth_grid": u.smooth_grid,
+        "dense_grid": u.dense_grid,
+        "min_overlap_eigenvalue": u.min_overlap_eigenvalue,
+        "max_s_orthonormality_defect": u.max_s_orthonormality_defect,
+        "augmentation_charge_e": u.augmentation_charge,
+        "kept_hx": u.kept_hx,
+        "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
+        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+    });
+    // USPP-S3: additive PAW record (present only when a PAW species is).
+    if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
+        m.insert("stage".into(), json!("USPP-S3"));
+        m.insert(
+            "derivatives".into(),
+            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+        );
+        m.insert(
+            "paw".into(),
+            json!({
+                "mixing": p.mixing,
+                "lebedev_points": p.lebedev_points,
+                "one_center_functional": p.functional,
+                "paw_atoms": p.paw_atoms,
+                "mixed_parameters": p.mixed_parameters,
+                "metric_curvature_ha": p.curvature_ha,
+                "max_frobenius_delta_rho_history": p.history,
+                "verification_delta_rho": p.verification_delta_rho,
+                "core_energy_convention": "dataset core_energy is reported in energies.paw.core_energy_ha and is not part of energies.total",
+            }),
+        );
+    }
+    out
+}
+
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
     RunError {
         code,
@@ -305,6 +344,9 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
             && points.len() == 1
             && points[0].fractional == [0.; 3]
             && s.and_then(|s| s.gamma_real.as_deref()) != Some("off")
+            // USPP-S2a: a dual density grid runs on the complex k path
+            // (ADR 0067 decision 3: real Gamma later).
+            && !config.dual_density_grid()
         {
             dft_engine::GammaReal::On
         } else {
@@ -312,7 +354,11 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         },
         functional: config.xc.functional.engine(),
         cutoff_hartree: config.basis.ecutwfc_ry / 2.0,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        density_cutoff_hartree: config.basis.ecutrho_ry.map(|r| r / 2.0),
+        smooth_grid_override: config.basis.smooth_fft_grid,
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid
@@ -367,6 +413,12 @@ pub fn options_with_reference(
     }
 }
 fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOptions, RunError> {
+    if config.dual_density_grid() {
+        return Err(error(
+            1,
+            "basis.ecutrho_ry: a dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) runs on the production reference SCF path only in USPP-S2a; unset BAANDI_REFERENCE_STRICT",
+        ));
+    }
     if config.solvation.is_some() {
         return Err(error(
             1,
@@ -415,7 +467,9 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
         pw92_prefactor: config.xc.prefactor().map_err(|e| error(1, e.to_string()))?,
         allow_functional_override: config.xc.allow_functional_override,
         cutoff_hartree: config.basis.ecutwfc_ry / 2.,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid
@@ -507,6 +561,12 @@ fn options_json(o: &ScfOptions) -> Value {
         "residual_eigen_schedule":o.residual_eigen_schedule,"free_electron_initial_guess":o.free_electron_initial_guess,"initial_eigen_tolerance":o.initial_eigen_tolerance,"eigen_tolerance_decay":o.eigen_tolerance_decay,"max_iterations":o.max_iterations,
         "preconditioner":o.preconditioner.name(),"davidson_max_iterations":o.davidson_max_iterations,"davidson_subspace":o.davidson_subspace,"davidson_subspace_min_per_band":o.davidson_capacity_per_band,"davidson_capacity_per_band":o.davidson_capacity_per_band,"seed":o.seed,
         "divergence_factor":o.divergence_factor,"divergence_patience":o.divergence_patience});
+    // Only when the dual grid is active: an explicit ecutrho_ry = 4x run
+    // must produce the same results.json as the key absent (dev08 gate #120).
+    if o.dual_grid_active() {
+        result["density_cutoff_hartree"] = json!(o.density_cutoff());
+        result["smooth_grid_override"] = json!(o.smooth_grid_override);
+    }
     if let Some(metadata) = reference_metadata(o) {
         result["compat_mode"] = json!(o.compat_mode.name());
         result["compat"] = metadata;
@@ -519,6 +579,10 @@ fn options_json(o: &ScfOptions) -> Value {
     }
     if o.pw92_prefactor == dft_engine::Pw92Prefactor::Original {
         result["pw92_prefactor"] = json!(o.pw92_prefactor.name());
+    }
+    // ADR 0046 amendment: recorded only when the |n| rule is in effect.
+    if dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs" {
+        result["negative_density"] = json!("abs");
     }
     // Always recorded: the default is atomic (ADR 0042), so omitting the default
     // would hide the non-default free_electron.
@@ -1041,6 +1105,18 @@ mod binary_hash_cache {
             fn binary(&self) -> PathBuf {
                 self.0.join("binary")
             }
+            // Keep deterministic cache-window tests in the filesystem's clock
+            // domain. An NFS server need not share the client's wall clock.
+            // Production digest() still uses the real host clock unchanged.
+            fn clock(&self) -> u64 {
+                let stamp = Stamp::of(&fs::metadata(self.binary()).unwrap());
+                let nanos = |s: i64, ns: i64| i128::from(s) * 1_000_000_000 + i128::from(ns);
+                u64::try_from(
+                    nanos(stamp.modified_s, stamp.modified_ns)
+                        .max(nanos(stamp.changed_s, stamp.changed_ns)),
+                )
+                .unwrap()
+            }
         }
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -1053,15 +1129,16 @@ mod binary_hash_cache {
             let path = f.binary();
             fs::write(&path, b"original").unwrap();
             let modified = fs::metadata(&path).unwrap().modified().unwrap();
-            let cold = digest(&path).unwrap();
+            let now = f.clock();
+            let cold = digest_at(&path, now).unwrap();
             assert_eq!(cold.digest, sha256(b"original"));
             assert_eq!(cold.hashed_bytes, 8);
             assert_eq!(cold.status, "miss");
             assert!(cold.published);
             // Immediate re-read is deliberately unverified; a later rehash
             // records a safe timestamp and enables ordinary cache hits.
-            assert_eq!(digest(&path).unwrap().status, "miss");
-            let later = now_ns().unwrap() + 3_000_000_000;
+            assert_eq!(digest_at(&path, now).unwrap().status, "miss");
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             for i in 0..50 {
@@ -1076,7 +1153,7 @@ mod binary_hash_cache {
                 // Force an exact metadata collision with a stale digest. This
                 // does not depend on the host ctime resolution or scheduling.
                 let stamp = Stamp::of(&fs::metadata(&path).unwrap());
-                let recorded_ns = now_ns().unwrap();
+                let recorded_ns = f.clock();
                 let stale = sha256(if i % 2 == 0 { b"original" } else { b"replaced" });
                 let record = Record {
                     schema: SCHEMA.into(),
@@ -1086,7 +1163,7 @@ mod binary_hash_cache {
                     sha256: stale,
                 };
                 publish(&sidecar(&path), &record).unwrap();
-                let changed = digest(&path).unwrap();
+                let changed = digest_at(&path, recorded_ns).unwrap();
                 assert_eq!(changed.status, "miss");
                 assert_eq!(changed.digest, sha256(bytes));
                 assert_eq!(changed.hashed_bytes, 8);
@@ -1183,13 +1260,14 @@ mod binary_hash_cache {
             let path = f.binary();
             let payload = vec![17; 131_081];
             fs::write(&path, &payload).unwrap();
+            let now = f.clock();
             let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
             let threads: Vec<_> = (0..8)
                 .map(|_| {
                     let (path, barrier) = (path.clone(), barrier.clone());
                     std::thread::spawn(move || {
                         barrier.wait();
-                        digest(&path).unwrap().digest
+                        digest_at(&path, now).unwrap().digest
                     })
                 })
                 .collect();
@@ -1198,7 +1276,7 @@ mod binary_hash_cache {
             }
             // Concurrent publishers can all finish in the binary's ctime tick.
             // Their complete records remain unverified until a safe rehash.
-            let later = now_ns().unwrap() + 3_000_000_000;
+            let later = now + 3_000_000_000;
             assert_eq!(digest_at(&path, later).unwrap().status, "miss");
             assert_eq!(digest_at(&path, later).unwrap().status, "hit");
             assert_eq!(fs::read_dir(&f.0).unwrap().count(), 2);
@@ -1311,18 +1389,36 @@ fn energy_json(e: &EnergyAudit) -> Value {
             }),
         );
     }
+    // USPP-S3: PAW one-centre ledger (additive; absent for NC and USPP).
+    if let Some(p) = &e.paw {
+        m.insert(
+            "paw".into(),
+            json!({
+                "one_center_hartree_ha": p.one_center_hartree_ha,
+                "one_center_xc_ha": p.one_center_xc_ha,
+                "one_center_total_ha": p.one_center_total_ha,
+                "core_energy_ha": p.core_energy_ha,
+                "total_with_core_energy_ha": e.total_hartree() + p.core_energy_ha,
+                "double_counting_ha": p.double_counting_ha,
+                "input_energy_ha": p.input_energy_ha,
+                "input_double_counting_ha": p.input_double_counting_ha,
+                "bregman_remainder_ha": p.bregman_remainder_ha,
+                "max_frobenius_delta_rho": p.max_frobenius_delta_rho,
+            }),
+        );
+    }
     Value::Object(m)
 }
 fn embedding_summary_json(
-    input: &crate::config::Embedding,
+    input: Option<&crate::config::Embedding>,
     cfg: &dft_engine::EmbeddingConfig,
     ledger: Option<&dft_engine::EmbeddingEnergyLedger>,
 ) -> Value {
     let mut summary = json!({
         "schema": "embedding-1",
         "mm_charge_count": cfg.mm_charges.len(),
-        "has_rho_mm_cube": input.rho_mm_cube.is_some(),
-        "has_v_pauli_cube": input.v_pauli_cube.is_some(),
+        "has_rho_mm_cube": input.is_some_and(|i| i.rho_mm_cube.is_some()),
+        "has_v_pauli_cube": input.is_some_and(|i| i.v_pauli_cube.is_some()),
         "ewald_eta": cfg.ewald_eta,
         "ewald_tail_target": cfg.ewald_tail_target,
     });
@@ -1545,6 +1641,31 @@ fn write_json(path: &Path, value: &Value) -> Result<(), RunError> {
     Ok(())
 }
 
+/// In-process DFT-CES QM↔MM in-memory grid exchange options for [`execute_with_ces_memory`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CesInMemoryRunOptions<'a> {
+    /// Optional MM→QM embedding grids passed directly in memory (validated fail-closed against
+    /// unit, cell, origin, dims, and axis order; bypasses reading `rho_mm_cube`/`v_pauli_cube`
+    /// from disk in both preflight and SCF).
+    pub embedding_override: Option<&'a dft_physics::ces::MmGridExchange>,
+    /// Capture QM→MM grids (`phi_QM` in `Ha/e`, `n_QM` in `electrons/Bohr^3`) and energies
+    /// directly in memory without reading back CUBE or `results.json` files from disk.
+    pub capture_qm_grids: bool,
+}
+
+/// In-memory QM SCF payload returned to the DFT-CES outer loop.
+#[derive(Debug, Clone)]
+pub(crate) struct QmScfExchangeOutput {
+    pub e_qm_embedded_ha: f64,
+    pub e_ces_qm_ha: f64,
+    pub qm_grids: dft_physics::ces::QmGridExchange,
+    /// Time spent writing diagnostic/visualization volumetric files, `density.bin`, and
+    /// `results.json` during this QM run (kept separate from pure QM compute time).
+    pub qm_file_io_s: f64,
+    /// Optional QM ionic forces in `Ha/Bohr` when `[output] forces = true`.
+    pub qm_forces_ha_bohr: Option<Vec<[f64; 3]>>,
+}
+
 pub fn execute(input: &Path, output_override: Option<&Path>) -> Result<RunReport, RunError> {
     execute_mode(
         input,
@@ -1553,21 +1674,395 @@ pub fn execute(input: &Path, output_override: Option<&Path>) -> Result<RunReport
     )
 }
 
+pub(crate) fn execute_with_ces_memory(
+    input: &Path,
+    output_override: Option<&Path>,
+    ces_mem: &CesInMemoryRunOptions<'_>,
+) -> Result<(RunReport, Option<QmScfExchangeOutput>), RunError> {
+    let mut ces_out = None;
+    let report = execute_mode_inner(
+        input,
+        output_override,
+        &crate::telemetry::RunMode::default(),
+        Some(ces_mem),
+        &mut ces_out,
+    )?;
+    launch::since("run_teardown", "outputs_complete");
+    launch::mark("run_return");
+    Ok((report, ces_out))
+}
+
+/// Agree at an adapter phase boundary before any rank enters the next phase.
+/// The local error is retained; peers identify the failing rank rather than hanging.
+pub(crate) fn ces_agree<T>(phase: &str, local: Result<T, RunError>) -> Result<T, RunError> {
+    use dft_mpi::Collective;
+    if let Some(comm) = dft_engine::parallel::SharedComm::active() {
+        let mut failed = vec![0.; comm.size()];
+        comm.allgatherv_f64(
+            &[f64::from(local.is_err())],
+            &vec![1; comm.size()],
+            &mut failed,
+        )
+        .map_err(|e| error(5, e))?;
+        if let Some(rank) = failed.iter().position(|&v| v != 0.) {
+            return match local {
+                Err(e) => Err(e),
+                Ok(_) => Err(error(
+                    5,
+                    format!("CES collective QM {phase}: rank {rank} failed"),
+                )),
+            };
+        }
+    }
+    local
+}
+
+/// All ranks compare a fixed-length digest before taking input-dependent branches.
+pub(crate) fn ces_agree_bytes(phase: &str, bytes: &[u8]) -> Result<(), RunError> {
+    use dft_mpi::Collective;
+    if let Some(comm) = dft_engine::parallel::SharedComm::active() {
+        let mine: Vec<f64> = Sha256::digest(bytes)
+            .iter()
+            .map(|&x| f64::from(x))
+            .collect();
+        let mut all = vec![0.; mine.len() * comm.size()];
+        comm.allgatherv_f64(&mine, &vec![mine.len(); comm.size()], &mut all)
+            .map_err(|e| error(5, e))?;
+        if all.chunks_exact(mine.len()).any(|v| v != mine) {
+            return Err(error(
+                1,
+                format!("CES collective QM {phase} differs between ranks"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Collective fixed-geometry NC/PW CES adapter. Preparation and publication contain
+/// no engine collectives; each is followed by agreement before the next phase.
+/// Its explicitly versioned CES payload is not the general `run` output schema.
+pub(crate) fn execute_ces_collective(
+    input: &Path,
+    out: &Path,
+    mm: Option<&dft_physics::ces::MmGridExchange>,
+) -> Result<Option<QmScfExchangeOutput>, RunError> {
+    let setup = (|| {
+        let bytes = fs::read(input)?;
+        let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
+        let mut config = Config::parse_at(text, input).map_err(|e| error(1, e))?;
+        if config.collinear()
+            || config.occupations.is_some()
+            || config.mixed_basis.is_some()
+            || config.hubbard.is_some()
+            || config.starting_magnetization().is_some()
+            || config.solvation.is_some()
+            || config.dispersion.is_some()
+            || config.symmetry.mode != crate::config::SymmetryMode::Off
+            || config.ces.as_ref().is_some_and(|c| c.qm_relax)
+            || config
+                .output
+                .as_ref()
+                .is_some_and(|o| o.forces || o.stress || o.stress_pulay_assessment)
+        {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective currently requires fixed-geometry, unpolarized NC pure-PW SCF without symmetry, solvation, D3, forces or stress",
+            ));
+        }
+        if mm.is_some() {
+            // The CES grids are the authority; diagnostic cube paths are not reread.
+            if let Some(emb) = &mut config.embedding {
+                emb.rho_mm_cube = None;
+                emb.v_pauli_cube = None;
+            }
+            if config
+                .embedding
+                .as_ref()
+                .is_some_and(|e| e.mm_charges.is_empty())
+            {
+                config.embedding = None;
+            }
+        }
+        let mut preflight =
+            crate::config::preflight::check(&config, input).map_err(|e| error(1, e))?;
+        let prepared = match preflight.prepared.take() {
+            Some(p) => p,
+            None => config.prepare().map_err(|e| error(1, e))?,
+        };
+        let mut potentials = Vec::new();
+        let mut species = Vec::new();
+        for (label, path) in &config.pseudopotentials {
+            let path = input.parent().unwrap_or(Path::new(".")).join(path);
+            let bytes = fs::read(&path)?;
+            let p = crate::config::preflight::scf_upf(
+                std::str::from_utf8(&bytes).map_err(|e| error(2, e))?,
+            )
+            .map_err(|e| error(2, e))?;
+            if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+                return Err(error(
+                    1,
+                    "ces.qm_parallel=collective requires norm-conserving pseudopotentials",
+                ));
+            }
+            species.push(json!({"name":label,"sha256":sha256(&bytes),"path":path}));
+            potentials.push((label.clone(), p));
+        }
+        let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
+        let selected = crate::driver_select::select(
+            &config,
+            crate::driver_select::Mode::Classic,
+            crate::driver_select::Command::Run,
+            &upfs,
+        );
+        if !selected.reference() {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective requires the reference driver",
+            ));
+        }
+        let mut options = options_for(&config, selected)?;
+        // Require an explicit shared band count: rank-dependent auto defaults would
+        // otherwise change the physical/numerical comparison with the root control.
+        if config.scf.as_ref().and_then(|s| s.nbands).is_none() {
+            return Err(error(
+                1,
+                "ces.qm_parallel=collective requires explicit scf.nbands",
+            ));
+        }
+        let dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        if let Some(mm) = mm {
+            options.embedding = Some(Box::new(
+                build_in_memory_embedding_config(&config, &prepared.cell, dims, mm)
+                    .map_err(|e| error(1, e))?,
+            ));
+        } else if config.embedding.is_some() {
+            options.embedding = config
+                .build_engine_embedding(
+                    &prepared.cell,
+                    dims,
+                    input.parent().unwrap_or(Path::new(".")),
+                )
+                .map_err(|e| error(1, e))?
+                .map(Box::new);
+        }
+        let profile = reference_profile(&config)?;
+        let points = config.resolved_points().map_err(|e| error(1, e))?;
+        let atoms: Vec<_> = config
+            .system
+            .atoms
+            .iter()
+            .map(|a| Atom::new(&a.species, a.fractional))
+            .collect();
+        Ok((
+            config, prepared, potentials, species, options, profile, points, atoms, bytes,
+        ))
+    })();
+    let (config, prepared, potentials, species, options, profile, points, atoms, bytes) =
+        ces_agree("preparation", setup)?;
+    let refs: Vec<_> = potentials
+        .iter()
+        .map(|(label, potential)| SpeciesPotential { label, potential })
+        .collect();
+    // Hash resolved structure as well as input bytes: [structure].file can vary
+    // across rank-local filesystems even when the TOML bytes are identical.
+    let model = json!({
+        "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),
+        "fft_grid":prepared.grid.dims(),
+        "atoms":atoms.iter().map(|a| json!({"species":a.species,"fractional":a.fractional_position})).collect::<Vec<_>>(),
+        "kpoints":points.iter().map(|k| json!({"fractional":k.fractional,"weight":k.weight})).collect::<Vec<_>>()
+    });
+    let mut identity = Sha256::new();
+    identity.update(&bytes);
+    identity.update(serde_json::to_vec(&species).map_err(|e| error(5, e))?);
+    identity.update(serde_json::to_vec(&model).map_err(|e| error(5, e))?);
+    // CesGridInput's compact Debug representation includes a bitwise grid digest
+    // (the checkpoint contract), not a potentially enormous dump of samples.
+    identity.update(format!("{:?}", options.embedding).as_bytes());
+    ces_agree_bytes("input/species/embedding", &identity.finalize())?;
+    let request = dft_engine::refscf::api::Request::new(profile, points);
+    let solved = crate::progress::solve(
+        dft_engine::refstart::StartInput {
+            cell: &prepared.cell,
+            atoms: &atoms,
+            potentials: &refs,
+            options: &options,
+        },
+        request,
+    )
+    .map_err(engine_error)
+    .and_then(|d| d.run.into_scalar().map_err(engine_error));
+    let run = ces_agree("SCF", solved)?;
+    let solve_calls: usize = run.records.iter().map(|r| r.calls.len()).sum();
+    let accepted = if !run.outcome.converged
+        || !run
+            .outcome
+            .result
+            .verification
+            .as_ref()
+            .is_some_and(|v| v.passed())
+    {
+        Err(error(
+            4,
+            "CES collective QM did not converge with passing fixed-point verification",
+        ))
+    } else if solve_calls == 0 {
+        Err(error(
+            1,
+            "CES collective QM returned no reference eigensolve records",
+        ))
+    } else {
+        Ok(())
+    };
+    ces_agree("qualification", accepted)?;
+    let peak_rss = reference_peak_rss()?;
+    // Engine collectives are finished. Root alone computes exchange potential and
+    // publishes the canonical payload; peers wait at the final agreement.
+    let root_output = if crate::parallel::rank() == 0 {
+        dft_engine::parallel::without_communicator(|| {
+            let r = &run.outcome.result;
+            let dims = [
+                r.density.shape()[0],
+                r.density.shape()[1],
+                r.density.shape()[2],
+            ];
+            let phi = volumetric_out::compute_electrostatic_potential(
+                &config, &prepared, &refs, &r.density,
+            )
+            .map_err(|e| error(5, e))?;
+            let make = |name, unit, values| {
+                dft_physics::ces::CesScalarGrid::new_for_cell(
+                    name,
+                    unit,
+                    &prepared.cell,
+                    dims,
+                    values,
+                )
+                .map_err(|e| error(5, e))
+            };
+            let grids = dft_physics::ces::QmGridExchange {
+                phi_qm: make(
+                    "phi_qm",
+                    dft_physics::ces::CesGridUnit::HartreePerE,
+                    phi.iter().copied().collect(),
+                )?,
+                n_qm: make(
+                    "n_qm",
+                    dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+                    r.density.iter().copied().collect(),
+                )?,
+            };
+            let io = Instant::now();
+            fs::create_dir_all(out)?;
+            let mut inputs = vec![fs::canonicalize(input)?];
+            for path in config.pseudopotentials.values() {
+                inputs.push(fs::canonicalize(
+                    input.parent().unwrap_or(Path::new(".")).join(path),
+                )?);
+            }
+            protect_outputs(out, &inputs)?;
+            volumetric_out::preflight(&config, out).map_err(|e| error(5, e))?;
+            volumetric_out::write_outputs(&config, &prepared, &refs, r, out)
+                .map_err(|e| error(5, e))?;
+            let density: Vec<u8> = r.density.iter().flat_map(|v| v.to_le_bytes()).collect();
+            fs::write(out.join("density.bin"), &density)?;
+            write_json(
+                &out.join("density.json"),
+                &json!({"dtype":"f64-le","shape":dims,"order":"C_z_fastest","units":"electrons/Bohr^3","lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"volume_bohr3":prepared.cell.volume_bohr3(),"sha256":sha256(&density)}),
+            )?;
+            write_json(
+                &out.join("results.json"),
+                &json!({
+                    "schema":"ces-qm-collective-1", "converged":true,"verified":true,
+                    "driver":"reference", "input_sha256":sha256(&bytes), "species":species,
+                    "total_energy":{"ha":r.total_hartree()}, "energies":energy_json(&r.energy),
+                    "charge_e":r.charge, "grid_dims":dims, "model":model, "scf":options_json(&options),
+                "bands":r.eigenvalues.len(),
+                    "parallel":{"mode":"collective","ranks":crate::parallel::size(),"reference_solve_calls_rank0":solve_calls,"peak_rss_bytes_per_rank":peak_rss},
+                    "verification":r.verification.as_ref().map(|v| reference_verification_json(v, &run.records)),
+                    "iterations":run.records.iter().map(reference_record_json).collect::<Vec<_>>()
+                }),
+            )?;
+            Ok(Some(QmScfExchangeOutput {
+                e_qm_embedded_ha: r.total_hartree(),
+                e_ces_qm_ha: r.energy.embedding.as_ref().map_or(0., |e| e.total_ha),
+                qm_grids: grids,
+                qm_file_io_s: io.elapsed().as_secs_f64(),
+                qm_forces_ha_bohr: None,
+            }))
+        })
+    } else {
+        Ok(None)
+    };
+    let root_output = ces_agree("output publication", root_output)?;
+    // CES already broadcasts the root payload using its verified runtime context.
+    Ok(root_output)
+}
+
 pub fn execute_mode(
     input: &Path,
     output_override: Option<&Path>,
     mode: &crate::telemetry::RunMode,
 ) -> Result<RunReport, RunError> {
-    let report = execute_mode_inner(input, output_override, mode);
+    let mut ces_out = None;
+    let report = execute_mode_inner(input, output_override, mode, None, &mut ces_out);
     launch::since("run_teardown", "outputs_complete");
     launch::mark("run_return");
     report
+}
+
+fn build_in_memory_embedding_config(
+    config: &Config,
+    cell: &dft_geometry::Cell,
+    grid_dims: [usize; 3],
+    mm_grids: &dft_physics::ces::MmGridExchange,
+) -> Result<dft_engine::EmbeddingConfig, String> {
+    let ces_grid = mm_grids
+        .to_ces_grid_input(cell, grid_dims)
+        .map_err(|e| e.to_string())?;
+    let mut mm_charges = Vec::new();
+    let mut ewald_eta = None;
+    let mut ewald_tail_target = dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET;
+    if let Some(emb) = &config.embedding {
+        emb.validate()?;
+        for (idx, site) in emb.mm_charges.iter().enumerate() {
+            let fractional_position = match (site.fractional, site.cartesian_bohr) {
+                (Some(f), None) => f,
+                (None, Some(c)) => cell.cartesian_bohr_to_fractional(c),
+                _ => {
+                    return Err(format!(
+                        "mm_charges[{idx}]: specify exactly one of fractional or cartesian_bohr"
+                    ));
+                }
+            };
+            mm_charges.push(dft_engine::MmCharge {
+                charge_e: site.charge_e,
+                fractional_position,
+                sigma_bohr: site.sigma_bohr.unwrap_or(0.0),
+            });
+        }
+        ewald_eta = emb.ewald_eta;
+        if let Some(t) = emb.ewald_tail_target {
+            ewald_tail_target = t;
+        }
+    }
+    let cfg = dft_engine::EmbeddingConfig {
+        mm_charges,
+        ces_grid: Some(ces_grid),
+        ewald_eta,
+        ewald_tail_target,
+    };
+    cfg.validate(grid_dims).map_err(|e| e.to_string())?;
+    Ok(cfg)
 }
 
 fn execute_mode_inner(
     input: &Path,
     output_override: Option<&Path>,
     mode: &crate::telemetry::RunMode,
+    ces_mem: Option<&CesInMemoryRunOptions<'_>>,
+    ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     mode.validate()?;
     let start = Instant::now();
@@ -1579,8 +2074,23 @@ fn execute_mode_inner(
     let bytes = launch::timed("input_read", || fs::read(input))
         .map_err(|e| error(5, format!("{}: {e}", input.display())))?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
-    let config =
+    let mut config =
         launch::timed("input_parse", || Config::parse_at(text, input)).map_err(|e| error(1, e))?;
+    if ces_mem.and_then(|c| c.embedding_override).is_some() {
+        // Bypass CUBE reads in preflight and SCF; the in-memory MM grid payload is validated
+        // fail-closed against `(cell, origin, dims, unit, axis_order)` below.
+        let mut drop_empty_table = false;
+        if let Some(emb) = &mut config.embedding {
+            emb.rho_mm_cube = None;
+            emb.v_pauli_cube = None;
+            if emb.mm_charges.is_empty() {
+                drop_empty_table = true;
+            }
+        }
+        if drop_empty_table {
+            config.embedding = None;
+        }
+    }
     launch::elapsed("input_read_parse", input_clock);
     setup_seconds.insert("input_read_parse", phase_clock.elapsed().as_secs_f64());
     let config_clock = launch::clock();
@@ -1677,10 +2187,15 @@ fn execute_mode_inner(
         let read_s = read_clock.map(|t| t.elapsed().as_secs_f64());
         let parse_clock = upf_records.as_ref().map(|_| Instant::now());
         let upf_text = std::str::from_utf8(&data).map_err(|e| error(2, e))?;
+        // USPP-S2c/S3: ultrasoft and PAW datasets are read by the augmented
+        // reader (NC files take the NC reader unchanged).
         let p = phase(reference, &mut setup_seconds, "upf_parse", || {
-            parse_upf(upf_text)
+            crate::config::preflight::scf_upf(upf_text)
         })
         .map_err(|e| error(2, format!("{}: {e}", path.display())))?;
+        if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         let parse_s = parse_clock.map(|t| t.elapsed().as_secs_f64());
         if !opts.functional.matches_upf(p.functional()) && !opts.allow_functional_override {
             if opts.functional == dft_engine::Functional::LdaPz {
@@ -1722,12 +2237,42 @@ fn execute_mode_inner(
         &upfs,
     );
     selection.announce();
+    crate::progress::emit_driver(
+        if selection.reference() {
+            "reference"
+        } else {
+            "strict_oracle"
+        },
+        selection.reference(),
+    );
     let scf_path = config
         .scf_path_selected(selection)
         .map_err(|e| error(1, e))?;
     let reference = selection.reference();
     let mut opts = options_for(&config, selection)?;
-    if config.embedding.is_some() {
+    // USPP-S2c (ADR 0067 decision 3): Gamma runs of an ultrasoft species take
+    // the complex k path of the reference drivers.
+    let uspp = potentials
+        .iter()
+        .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if uspp {
+        if !reference {
+            return Err(error(
+                1,
+                "USPP/PAW: ultrasoft and PAW pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+    }
+    if let Some(mm_grids) = ces_mem.and_then(|c| c.embedding_override) {
+        let grid_dims = config
+            .resolved_fft_grid_dims(&prepared)
+            .map_err(|e| error(1, e))?;
+        let emb_cfg =
+            build_in_memory_embedding_config(&config, &prepared.cell, grid_dims, mm_grids)
+                .map_err(|e| error(1, format!("embedding: {e}")))?;
+        opts.embedding = Some(Box::new(emb_cfg));
+    } else if config.embedding.is_some() {
         let grid_dims = config
             .resolved_fft_grid_dims(&prepared)
             .map_err(|e| error(1, e))?;
@@ -1840,6 +2385,8 @@ fn execute_mode_inner(
             species,
             &bytes,
             mode,
+            ces_mem,
+            ces_out,
         );
     }
     // Collinear spin and Fermi-Dirac drivers: the standard path with the
@@ -2256,6 +2803,11 @@ fn execute_mode_inner(
         );
     }
     let ngrid = r.density.len();
+    let actual_fft_grid: [usize; 3] = r
+        .density
+        .shape()
+        .try_into()
+        .unwrap_or_else(|_| prepared.grid.dims());
     let bands = r.occupations.len();
     let npw = prepared.wavefunctions.vectors().len();
     let volume = prepared.cell.volume_bohr3();
@@ -2266,7 +2818,7 @@ fn execute_mode_inner(
         })
     });
     let integral = r.density.iter().sum::<f64>() * volume / ngrid as f64;
-    let density_meta = json!({"schema_version":1,"fft_grid":prepared.grid.dims(),"lattice_columns_bohr":cell,"volume_bohr3":volume,
+    let density_meta = json!({"schema_version":1,"fft_grid":actual_fft_grid,"lattice_columns_bohr":cell,"volume_bohr3":volume,
         "units":"electrons per Bohr^3","ordering":"C: (i*n2+j)*n3+k; k fastest","endianness":"little","dtype":"f64",
         "normalization":{"expected_electrons":electrons,"integral_electrons":integral},"sha256":phase(reference, &mut output_seconds, "density_hash", || launch::timed("density_sha256", || sha256(&density_bytes)))});
     let history: Vec<_> = launch::timed("history_json", || {
@@ -2331,7 +2883,7 @@ fn execute_mode_inner(
         "cell":{"lattice_columns_bohr":cell,"volume_bohr3":volume,"reciprocal_columns_inverse_bohr":prepared.cell.reciprocal_columns_inverse_bohr()},
         "atoms":config.system.atoms.iter().map(|a|json!({"species":a.species,"fractional":a.fractional,"cartesian_bohr":prepared.cell.fractional_to_cartesian_bohr(a.fractional)})).collect::<Vec<_>>(),
         "cutoff":{"ecutwfc_ry":config.basis.ecutwfc_ry,"ecutwfc_ha":opts.cutoff_hartree},
-        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":prepared.grid.dims(),"fft_grid_overridden":prepared.grid.overridden()},
+        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":actual_fft_grid,"fft_grid_overridden":prepared.grid.overridden()},
         "electrons":electrons,"bands":bands,"occupations":r.occupations,"xc":opts.functional.name(),"scf":options_json(&opts),
         "convergence":{"converged":outcome.converged,"iterations":r.history.len(),"last_iteration":last,"history":history,
             "work":{
@@ -2689,6 +3241,10 @@ fn execute_mode_inner(
     if opts.pw92_prefactor == dft_engine::Pw92Prefactor::Original {
         result["pw92_prefactor"] = json!(r.pw92_prefactor.name());
     }
+    // ADR 0046 amendment: recorded only when the |n| rule is in effect.
+    if dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs" {
+        result["negative_density"] = json!("abs");
+    }
     if opts.functional != dft_engine::Functional::LdaPz || opts.allow_functional_override {
         result["allow_functional_override"] = json!(opts.allow_functional_override);
         result["functional_override_applied"] = json!(
@@ -2704,6 +3260,9 @@ fn execute_mode_inner(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(&config, u);
+    }
     if !config.basis.legacy_gamma() {
         result["time_reversal"] = crate::config::time_reversal_json(&config);
         result["kpoints"] = json!({
@@ -2891,6 +3450,8 @@ fn execute_mode_inner(
         "FFT/H psi included in enclosing phases; not separately measured."
     )
     .unwrap();
+    let mut qm_file_io_s = 0.0_f64;
+    let vol_io_start = Instant::now();
     phase(
         reference,
         &mut output_seconds,
@@ -2917,6 +3478,7 @@ fn execute_mode_inner(
             })
         },
     )?;
+    qm_file_io_s += vol_io_start.elapsed().as_secs_f64();
     // D3-DISPERSION (ADR 0048): once per geometry after the SCF; nothing runs
     // without [dispersion].
     let dispersion = dispersion_term(&config, &prepared.cell, &atoms, &refs)?;
@@ -2928,9 +3490,16 @@ fn execute_mode_inner(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
-    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
-        result["embedding"] =
-            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    if let Some(emb_cfg) = &opts.embedding {
+        let mut summary = embedding_summary_json(
+            config.embedding.as_ref(),
+            emb_cfg,
+            r.energy.embedding.as_ref(),
+        );
+        if ces_mem.and_then(|c| c.embedding_override).is_some() {
+            summary["source"] = json!("in_memory");
+        }
+        result["embedding"] = summary;
     }
     if let Some(mb) = &r.mixed_basis {
         result["mixed_basis"] = mixed_basis_summary_json(&mb.report);
@@ -2962,10 +3531,12 @@ fn execute_mode_inner(
             density_floor,
         )?
     };
+    let mut captured_forces: Option<Vec<[f64; 3]>> = None;
     if let Some(mut force) = force {
         if let Some(d) = &dispersion {
             add_dispersion_forces(&mut force, d);
         }
+        captured_forces = Some(force.values.clone());
         console.push_str(&force_table(&force));
         result["forces"] = force_json(&force);
         if reference {
@@ -3171,11 +3742,21 @@ fn execute_mode_inner(
     if reference && (mode.observe || mode.agent) {
         crate::telemetry::annotate_reference_result(&mut result, &out)?;
     }
+    let steered_policies = crate::progress::take_applied_policies();
+    if reference && !steered_policies.is_empty() {
+        crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
+    }
     let result_path = out.join("results.json");
     let serialize_clock = launch::clock();
     if !reference_symmetry_record.is_null() {
         result["reference_scf"]["symmetry"] = reference_symmetry_record;
     }
+    let captured_e_qm_emb = result["total_energy"]["ha"]
+        .as_f64()
+        .or_else(|| result["energies"]["total"]["ha"].as_f64())
+        .unwrap_or_else(|| r.energy.total_hartree());
+    let captured_e_ces_qm = r.energy.embedding.as_ref().map_or(0.0, |e| e.total_ha);
+    let results_io_start = Instant::now();
     if reference {
         let total = io_clock.elapsed().as_secs_f64();
         let output = json!({"schema":"reference-output-1","rank":crate::parallel::rank(),
@@ -3188,6 +3769,44 @@ fn execute_mode_inner(
         let data = serde_json::to_vec_pretty(&result).map_err(|e| error(5, e))?;
         launch::elapsed("results_serialize", serialize_clock);
         launch::timed("results_write", || fs::write(&result_path, data))?;
+    }
+    qm_file_io_s += results_io_start.elapsed().as_secs_f64();
+    if ces_mem.is_some_and(|c| c.capture_qm_grids) {
+        let dims = [
+            r.density.shape()[0],
+            r.density.shape()[1],
+            r.density.shape()[2],
+        ];
+        let phi_arr =
+            volumetric_out::compute_electrostatic_potential(&config, &prepared, &refs, &r.density)
+                .map_err(|e| error(5, e))?;
+        let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "phi_qm",
+            dft_physics::ces::CesGridUnit::HartreePerE,
+            &prepared.cell,
+            dims,
+            phi_arr.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let n_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "n_qm",
+            dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+            &prepared.cell,
+            dims,
+            r.density.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let qm_grids = dft_physics::ces::QmGridExchange { phi_qm, n_qm };
+        qm_grids
+            .validate(&prepared.cell, dims)
+            .map_err(|e| error(5, e))?;
+        *ces_out = Some(QmScfExchangeOutput {
+            e_qm_embedded_ha: captured_e_qm_emb,
+            e_ces_qm_ha: captured_e_ces_qm,
+            qm_grids,
+            qm_file_io_s,
+            qm_forces_ha_bohr: captured_forces,
+        });
     }
     launch::output(&result_path);
     launch::mark("outputs_complete");
@@ -3277,8 +3896,11 @@ fn reference_electronic_run(
     species: Vec<Value>,
     input_bytes: &[u8],
     mode: &crate::telemetry::RunMode,
+    ces_mem: Option<&CesInMemoryRunOptions<'_>>,
+    ces_out: &mut Option<QmScfExchangeOutput>,
 ) -> Result<RunReport, RunError> {
     use dft_engine::refscf::electronic::Policy;
+    let run_clock = Instant::now();
     let theta = config.finite_temperature().map_err(|e| error(1, e))?;
     let fixed_mu = config
         .fixed_chemical_potential_ha()
@@ -3321,11 +3943,18 @@ fn reference_electronic_run(
         .output
         .as_ref()
         .and_then(|o| o.volumetric.as_ref())
-        .is_some()
+        .is_some_and(|v| {
+            v.quantities.iter().any(|q| {
+                !matches!(
+                    q.as_str(),
+                    "density" | "hartree" | "electrostatic_potential"
+                )
+            })
+        })
     {
         return Err(error(
             1,
-            "reference spin/FD writes total/channel density cubes; optional orbital/potential volumetric outputs are unavailable",
+            "reference spin/FD supports density, hartree, and electrostatic_potential volumetric outputs; orbital-resolved quantities (elf, partial_charge, local_potential) are unavailable",
         ));
     }
     let profile = reference_profile(config)?;
@@ -3392,6 +4021,7 @@ fn reference_electronic_run(
         )
         .map_err(|e| error(5, e))
     };
+    let vol_io_start = Instant::now();
     cube("density-total", &total)?;
     if r.density.len() == 2 {
         cube("density-up", &r.density[0])?;
@@ -3406,6 +4036,10 @@ fn reference_electronic_run(
         "lattice_columns_bohr":prepared.cell.lattice_columns_bohr(),"units":"electrons/Bohr^3",
         "ordering":"C_z_fastest","dtype":"f64","endianness":"little","sha256":sha256(&bytes)}),
     )?;
+    let cached_phi =
+        volumetric_out::write_density_only_outputs(config, prepared, potentials, &total, out)
+            .map_err(|e| error(5, e))?;
+    let mut qm_file_io_s = vol_io_start.elapsed().as_secs_f64();
     launch::elapsed("volumetric_write", volumetric_clock);
     let calls = |calls: &[(usize, usize, dft_engine::refscf::record::SolveRecord)]| -> Vec<Value> {
         calls
@@ -3552,9 +4186,16 @@ fn reference_electronic_run(
     {
         result["solvation"] = solvation_summary_json(solv_cfg, r.energy.solvation.as_ref());
     }
-    if let (Some(emb_input), Some(emb_cfg)) = (&config.embedding, &opts.embedding) {
-        result["embedding"] =
-            embedding_summary_json(emb_input, emb_cfg, r.energy.embedding.as_ref());
+    if let Some(emb_cfg) = &opts.embedding {
+        let mut summary = embedding_summary_json(
+            config.embedding.as_ref(),
+            emb_cfg,
+            r.energy.embedding.as_ref(),
+        );
+        if ces_mem.and_then(|c| c.embedding_override).is_some() {
+            summary["source"] = json!("in_memory");
+        }
+        result["embedding"] = summary;
     }
     // DFT+U (ADR 0066, design 9.1): model record, state block, CSV.
     if let Some(h) = &r.hubbard {
@@ -3659,11 +4300,77 @@ fn reference_electronic_run(
         result["structure_provenance"] = provenance;
     }
     config.annotate_structure(&mut result);
+    if let Some(u) = r.uspp_report() {
+        result["uspp"] = uspp_json(config, u);
+    }
     if mode.observe || mode.agent {
         crate::telemetry::annotate_reference_result(&mut result, out)?;
     }
+    // PAW-SPEED 1b: the exclusive phase profile of a spin/FD run
+    // (BAANDI_PHASE_PROFILE=on; absent otherwise): the table on the console
+    // and `phase_profile` in results.json, as on the other reference paths.
+    let mut profile_table = String::new();
+    if let Some(mut mine) = dft_engine::profile::finish_rank(crate::parallel::rank()) {
+        let wall = run_clock.elapsed().as_secs_f64();
+        mine.wall = wall;
+        let ranks = match dft_engine::parallel::SharedComm::active() {
+            Some(comm) => dft_engine::profile::gather(&comm, &mine).map_err(|e| error(5, e))?,
+            None => vec![mine],
+        };
+        let report = dft_engine::profile::Report::from_ranks(&ranks);
+        profile_table = report.table(Some(wall));
+        result["phase_profile"] = profile_json(&report, wall);
+    }
+    let steered_policies = crate::progress::take_applied_policies();
+    if !steered_policies.is_empty() {
+        crate::hi::steer::annotate_results_with_steering(&mut result, &steered_policies);
+    }
     let result_path = out.join("results.json");
+    let captured_e_qm_emb = result["total_energy"]["ha"]
+        .as_f64()
+        .or_else(|| result["energies"]["total"]["ha"].as_f64())
+        .unwrap_or_else(|| r.energy.total_hartree());
+    let captured_e_ces_qm = r.energy.embedding.as_ref().map_or(0.0, |e| e.total_ha);
+    let res_io_start = Instant::now();
     launch::timed("results_write", || write_json(&result_path, &result))?;
+    qm_file_io_s += res_io_start.elapsed().as_secs_f64();
+    if ces_mem.is_some_and(|c| c.capture_qm_grids) {
+        let dims = [total.shape()[0], total.shape()[1], total.shape()[2]];
+        let phi_arr = match cached_phi {
+            Some(phi) => phi,
+            None => volumetric_out::compute_electrostatic_potential(
+                config, prepared, potentials, &total,
+            )
+            .map_err(|e| error(5, e))?,
+        };
+        let phi_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "phi_qm",
+            dft_physics::ces::CesGridUnit::HartreePerE,
+            &prepared.cell,
+            dims,
+            phi_arr.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let n_qm = dft_physics::ces::CesScalarGrid::new_for_cell(
+            "n_qm",
+            dft_physics::ces::CesGridUnit::ElectronsPerBohr3,
+            &prepared.cell,
+            dims,
+            total.iter().copied().collect(),
+        )
+        .map_err(|e| error(5, e))?;
+        let qm_grids = dft_physics::ces::QmGridExchange { phi_qm, n_qm };
+        qm_grids
+            .validate(&prepared.cell, dims)
+            .map_err(|e| error(5, e))?;
+        *ces_out = Some(QmScfExchangeOutput {
+            e_qm_embedded_ha: captured_e_qm_emb,
+            e_ces_qm_ha: captured_e_ces_qm,
+            qm_grids,
+            qm_file_io_s,
+            qm_forces_ha_bohr: None,
+        });
+    }
     launch::output(&result_path);
     launch::mark("outputs_complete");
     let console = if r.policy.is_grand_canonical()
@@ -3706,6 +4413,7 @@ fn reference_electronic_run(
             r.converged
         )
     };
+    let console = console + &profile_table;
     Ok(RunReport {
         converged: r.converged,
         console,
@@ -5076,6 +5784,36 @@ fn reference_record_json(r: &dft_engine::refscf::record::Record) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ces_phase_agreement_propagates_nonroot_error_and_recovers() {
+        use dft_mpi::Collective;
+        dft_mpi::simulate(3, |rank| {
+            dft_engine::parallel::set_communicator(Some(std::sync::Arc::new(rank.clone())));
+            let local = if rank.rank() == 1 {
+                Err(super::error(5, "missing rank-local input"))
+            } else {
+                Ok(())
+            };
+            let error = super::ces_agree("preparation", local).unwrap_err();
+            if rank.rank() == 1 {
+                assert!(error.cause.contains("missing rank-local input"));
+            } else {
+                assert!(error.cause.contains("rank 1 failed"));
+            }
+            assert_eq!(
+                super::ces_agree("next operation", Ok(rank.rank())).unwrap(),
+                rank.rank()
+            );
+            let bytes: &[u8] = if rank.rank() == 1 {
+                b"collective"
+            } else {
+                b"root"
+            };
+            assert!(super::ces_agree_bytes("policy", bytes).is_err());
+            super::ces_agree_bytes("policy", b"collective").unwrap();
+            dft_engine::parallel::set_communicator(None);
+        });
+    }
 
     #[test]
     fn strict_cli_ladder_off_preserves_oracle() {
@@ -5505,6 +6243,7 @@ mod tests {
     fn reference_lean_audit_serializes_unavailable_terms_as_null() {
         let energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6050,6 +6789,7 @@ mod tests {
 
         let mut energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,
@@ -6255,6 +6995,7 @@ mod tests {
         // 5. Additive JSON: zero GC keys on canonical FD runs, full GC keys when active.
         let energy = dft_engine::energy::EnergyAudit {
             hubbard: None,
+            paw: None,
             xc_floor: None,
             nlcc: None,
             solvation: None,

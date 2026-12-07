@@ -5,10 +5,16 @@
 //! All quantities use Hartree atomic units ($\hbar = m_e = e = 1$: Bohr, Hartree,
 //! cell volume $\Omega$).
 
-use crate::hamiltonian::{Hamiltonian, HamiltonianError};
-use dft_basis::PlaneWaveBasis;
+use crate::hamiltonian::{Hamiltonian, HamiltonianError, NonlocalOperator};
+use dft_basis::{DualGridError, GridTransfer, PlaneWaveBasis};
 use dft_geometry::{Atom, Cell};
+use dft_mpi::{Collective, MpiError};
 use dft_numerics::linalg::{ComplexMatrix, LinalgError, MatrixOp, gemm, hermitian_eigh};
+use dft_numerics::pool::WorkerPool;
+use dft_numerics::real::{RealGemmWorkspace, RealMatrix, RealOp};
+use dft_numerics::{Fft3d, FftError, FftPlan3d, SpherePattern};
+use dft_solvers::ref_davidson::{Options as RefDavidsonOptions, Record as RefDavidsonRecord};
+use dft_solvers::ref_davidson_complex::{self, DistributedComplexOperator};
 use dft_solvers::{LinearOperator, SolverError};
 use dft_upf::Pseudopotential;
 use dft_upf::radial::{RadialError, projector_transform, real_spherical_harmonics_upto};
@@ -16,6 +22,7 @@ use ndarray::Array3;
 use num_complex::Complex64;
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Null-mode threshold below which dropped Gram eigenvalues correspond to
@@ -273,6 +280,10 @@ pub enum MixedBasisError {
     Hamiltonian(#[from] HamiltonianError),
     #[error(transparent)]
     Solver(#[from] SolverError),
+    #[error(transparent)]
+    Fft(#[from] FftError),
+    #[error(transparent)]
+    DualGrid(#[from] DualGridError),
 }
 
 /// Analytic $L^2(\mathbb{R}^3)$ radial normalization constant $N_{l,\alpha}$ such that
@@ -388,6 +399,32 @@ enum RadialChannel<'a> {
     },
 }
 
+fn projector_transform_slope(
+    mesh: &dft_upf::radial::RadialMesh,
+    l: usize,
+    radial_times_r: &[f64],
+    q: f64,
+) -> Result<f64, MixedBasisError> {
+    if radial_times_r.len() != mesh.r().len() {
+        return Err(MixedBasisError::Shape(
+            "radial channel length does not match mesh length".into(),
+        ));
+    }
+    let values: Vec<f64> = mesh
+        .r()
+        .iter()
+        .zip(radial_times_r)
+        .map(|(&r, &u)| Ok(r * r * u * crate::stress::bessel_prime(l, q * r)?))
+        .collect::<Result<Vec<_>, RadialError>>()?;
+    let slope = 4.0 * PI * mesh.integrate(&values)?;
+    if !slope.is_finite() {
+        return Err(MixedBasisError::NonFinite(
+            "projector_transform_slope produced non-finite value".into(),
+        ));
+    }
+    Ok(slope)
+}
+
 impl RadialChannel<'_> {
     fn l(&self) -> usize {
         match self {
@@ -418,9 +455,131 @@ impl RadialChannel<'_> {
             Self::Gaussian { l, alpha } => gaussian_radial_transform(*l, *alpha, q),
         }
     }
+
+    /// Evaluate `(f(q), df/dq)` for exact frozen-Miller Pulay strain derivatives.
+    fn eval_with_slope(&self, q: f64) -> Result<(f64, f64), MixedBasisError> {
+        match self {
+            Self::Pswfc { mesh, l, chi_hat } => Ok((
+                projector_transform(mesh, *l, chi_hat, q)?,
+                projector_transform_slope(mesh, *l, chi_hat, q)?,
+            )),
+            Self::PswfcDeriv {
+                mesh,
+                l,
+                chi_hat,
+                r_times_chi_hat,
+            } => {
+                let f_val = projector_transform(mesh, *l, chi_hat, q)?;
+                let f_slope = projector_transform_slope(mesh, *l, chi_hat, q)?;
+                let j_next = projector_transform(mesh, *l + 1, r_times_chi_hat, q)?;
+                let j_next_slope = projector_transform_slope(mesh, *l + 1, r_times_chi_hat, q)?;
+                let shift = *l as f64 + 1.5;
+                let scale = shift.sqrt();
+                let val = (-shift * f_val + q * j_next) / scale;
+                let slope = (-shift * f_slope + j_next + q * j_next_slope) / scale;
+                if !val.is_finite() || !slope.is_finite() {
+                    return Err(MixedBasisError::NonFinite(
+                        "pswfc_radial_deriv slope produced non-finite value".into(),
+                    ));
+                }
+                Ok((val, slope))
+            }
+            Self::Gaussian { l, alpha } => {
+                let val = gaussian_radial_transform(*l, *alpha, q)?;
+                let slope = if *l == 0 {
+                    val * (-q / (2.0 * *alpha))
+                } else if q > 0.0 {
+                    val * (*l as f64 / q - q / (2.0 * *alpha))
+                } else if *l == 1 {
+                    let norm = gaussian_radial_norm(1, *alpha)?;
+                    0.5 * PI * PI.sqrt() * norm / alpha.powf(2.5)
+                } else {
+                    0.0
+                };
+                if !slope.is_finite() {
+                    return Err(MixedBasisError::NonFinite(
+                        "gaussian_radial_transform slope produced non-finite value".into(),
+                    ));
+                }
+                Ok((val, slope))
+            }
+        }
+    }
 }
 
-fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
+fn build_species_channels<'a>(
+    species: &[MixedBasisSpecies<'a>],
+    config: &MixedBasisConfig,
+) -> Result<HashMap<&'a str, Vec<RadialChannel<'a>>>, MixedBasisError> {
+    let mut species_channels: HashMap<&'a str, Vec<RadialChannel<'a>>> = HashMap::new();
+    for sp in species {
+        let allowed = config
+            .species_filter
+            .as_ref()
+            .is_none_or(|list| list.iter().any(|s| s == sp.label));
+        let mut chans = Vec::new();
+        if allowed {
+            match &config.enrichment {
+                AoEnrichmentMode::Pswfc | AoEnrichmentMode::PswfcRadialDeriv => {
+                    let add_deriv = matches!(config.enrichment, AoEnrichmentMode::PswfcRadialDeriv);
+                    let mesh = sp.potential.mesh();
+                    for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
+                        if wfc.l > 3 {
+                            continue;
+                        }
+                        let sq: Vec<f64> = wfc.radial_times_r.iter().map(|&v| v * v).collect();
+                        let norm_sq = mesh.integrate(&sq)?;
+                        if !norm_sq.is_finite() || norm_sq <= 1e-30 {
+                            continue;
+                        }
+                        let inv_norm = 1.0 / norm_sq.sqrt();
+                        let chi_hat: Vec<f64> =
+                            wfc.radial_times_r.iter().map(|&v| v * inv_norm).collect();
+                        if add_deriv && wfc.l <= 2 {
+                            let r_times_chi_hat: Vec<f64> = mesh
+                                .r()
+                                .iter()
+                                .zip(&chi_hat)
+                                .map(|(&r, &c)| r * c)
+                                .collect();
+                            chans.push(RadialChannel::Pswfc {
+                                mesh,
+                                l: wfc.l,
+                                chi_hat: chi_hat.clone(),
+                            });
+                            chans.push(RadialChannel::PswfcDeriv {
+                                mesh,
+                                l: wfc.l,
+                                chi_hat,
+                                r_times_chi_hat,
+                            });
+                        } else {
+                            chans.push(RadialChannel::Pswfc {
+                                mesh,
+                                l: wfc.l,
+                                chi_hat,
+                            });
+                        }
+                    }
+                }
+                AoEnrichmentMode::ContractedGaussian(specs) => {
+                    for spec in specs {
+                        if spec.species == sp.label {
+                            chans.push(RadialChannel::Gaussian {
+                                l: spec.l,
+                                alpha: spec.alpha_bohr_inv2,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        species_channels.insert(sp.label, chans);
+    }
+    Ok(species_channels)
+}
+
+pub(crate) fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> {
     let n = mat.rows();
     if n != mat.cols() {
         return Err(MixedBasisError::Shape(
@@ -461,10 +620,212 @@ fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedBasisError> 
     Ok(())
 }
 
+/// Assemble the Fourier-space atomic-orbital matrix `(n_g × n_ao_raw)` on an arbitrary
+/// set of Cartesian momenta `momenta` (with precomputed squared norms `q2`) and return
+/// `(phi, ao_atom_index)` in input-atom / channel / `m = -l..=l` order.
+/// When `comm.size() > 1`, unique `|G|^2` radial Bessel transforms are split evenly across
+/// MPI ranks in deterministic sorted-species order and gathered with `allgatherv_f64`.
+fn assemble_atomic_matrix_distributed<K: Collective>(
+    comm: &K,
+    cell: &Cell,
+    momenta: &[[f64; 3]],
+    q2: &[f64],
+    atoms: &[Atom],
+    species_channels: &HashMap<&str, Vec<RadialChannel<'_>>>,
+) -> Result<(ComplexMatrix, Vec<usize>), MixedBasisError> {
+    let n_g = momenta.len();
+    let mut max_l: Option<usize> = None;
+    let mut n_ao_raw = 0usize;
+    for atom in atoms {
+        let Some(chans) = species_channels.get(atom.species.as_str()) else {
+            return Err(MixedBasisError::UnknownSpecies(atom.species.clone()));
+        };
+        for ch in chans {
+            let l = ch.l();
+            max_l = Some(max_l.map_or(l, |cur| cur.max(l)));
+            n_ao_raw += 2 * l + 1;
+        }
+    }
+
+    let volume = cell.volume_bohr3();
+    if !volume.is_finite() || volume <= 0.0 {
+        return Err(MixedBasisError::InvalidConfig(
+            "cell volume must be finite and positive".into(),
+        ));
+    }
+    if n_ao_raw == 0 || n_g == 0 {
+        return Ok((ComplexMatrix::zeros(n_g, n_ao_raw)?, Vec::new()));
+    }
+
+    let inv_sqrt_vol = 1.0 / volume.sqrt();
+    let stride = max_l.map_or(0, |l| (l + 1) * (l + 1));
+    let mut harmonics = vec![0.0_f64; stride * n_g];
+    if let Some(lmax) = max_l {
+        for ig in 0..n_g {
+            if q2[ig] > 0.0 {
+                real_spherical_harmonics_upto(
+                    lmax,
+                    momenta[ig],
+                    &mut harmonics[ig * stride..(ig + 1) * stride],
+                )?;
+            } else {
+                harmonics[ig * stride] = 1.0 / (4.0 * PI).sqrt();
+            }
+        }
+    }
+
+    // Deduplicate unique |q|^2 shells in deterministic first-appearance order.
+    let mut unique_q: Vec<f64> = Vec::new();
+    let mut g_to_shell = vec![0usize; n_g];
+    let mut shell_map: HashMap<u64, usize> = HashMap::new();
+    for (ig, &q2_val) in q2.iter().enumerate() {
+        let bits = q2_val.to_bits();
+        let sid = match shell_map.get(&bits) {
+            Some(&id) => id,
+            None => {
+                let id = unique_q.len();
+                unique_q.push(q2_val.sqrt());
+                shell_map.insert(bits, id);
+                id
+            }
+        };
+        g_to_shell[ig] = sid;
+    }
+
+    let ranks = comm.size();
+    let rank = comm.rank();
+    let shell_counts = dft_mpi::block_counts(unique_q.len(), ranks);
+    let shell_disps = dft_mpi::block_displacements(&shell_counts);
+    let my_s0 = shell_disps[rank];
+    let my_s1 = my_s0 + shell_counts[rank];
+
+    // Deterministic sorted species iteration so every MPI rank executes identical collectives.
+    let mut sorted_labels: Vec<&str> = species_channels.keys().copied().collect();
+    sorted_labels.sort_unstable();
+
+    let mut species_radial_y: HashMap<&str, Vec<(usize, Vec<f64>)>> = HashMap::new();
+    for label in sorted_labels {
+        let chans = &species_channels[label];
+        let mut per_chan = Vec::with_capacity(chans.len());
+        for ch in chans {
+            let l = ch.l();
+            let ms = 2 * l + 1;
+            let mut my_radial = Vec::with_capacity(my_s1 - my_s0);
+            let mut local_err: Option<MixedBasisError> = None;
+            for &q in &unique_q[my_s0..my_s1] {
+                match ch.eval(q) {
+                    Ok(v) => my_radial.push(v * inv_sqrt_vol),
+                    Err(e) => {
+                        local_err = Some(e);
+                        my_radial.resize(my_s1 - my_s0, 0.0);
+                        break;
+                    }
+                }
+            }
+            let radial_by_shell = if ranks > 1 {
+                let mut err_flag = [0.0_f64];
+                comm.tree_sum_f64(&[f64::from(local_err.is_some())], &mut err_flag)
+                    .map_err(|e| MixedBasisError::Shape(format!("assemble_atomic agree: {e}")))?;
+                if let Some(e) = local_err {
+                    return Err(e);
+                }
+                if err_flag[0] != 0.0 {
+                    return Err(MixedBasisError::NonFinite(
+                        "radial transform failed on another MPI rank".into(),
+                    ));
+                }
+                let mut all_radial = vec![0.0_f64; unique_q.len()];
+                comm.allgatherv_f64(&my_radial, &shell_counts, &mut all_radial)
+                    .map_err(|e| MixedBasisError::Shape(format!("assemble_atomic gather: {e}")))?;
+                all_radial
+            } else {
+                if let Some(e) = local_err {
+                    return Err(e);
+                }
+                my_radial
+            };
+
+            let mut ry = vec![0.0_f64; ms * n_g];
+            for ig in 0..n_g {
+                let radial = radial_by_shell[g_to_shell[ig]];
+                for (mi, m) in (-(l as isize)..=l as isize).enumerate() {
+                    let y = if q2[ig] == 0.0 {
+                        if l == 0 { 1.0 / (4.0 * PI).sqrt() } else { 0.0 }
+                    } else {
+                        harmonics[ig * stride + (l * l + l).wrapping_add_signed(m)]
+                    };
+                    ry[mi * n_g + ig] = radial * y;
+                }
+            }
+            per_chan.push((l, ry));
+        }
+        species_radial_y.insert(label, per_chan);
+    }
+
+    let mut phi = ComplexMatrix::zeros(n_g, n_ao_raw)?;
+    let mut ao_atom_index = Vec::with_capacity(n_ao_raw);
+    let mut col_idx = 0usize;
+    let mut phases = vec![Complex64::default(); n_g];
+    for (atom_idx, atom) in atoms.iter().enumerate() {
+        if atom.fractional_position.iter().any(|x| !x.is_finite()) {
+            return Err(MixedBasisError::NonFinite(format!(
+                "atom {atom_idx} has non-finite fractional position"
+            )));
+        }
+        let wrapped = atom.fractional_position.map(|x| x.rem_euclid(1.0));
+        let pos = cell.fractional_to_cartesian_bohr(wrapped);
+        let chans = &species_radial_y[atom.species.as_str()];
+        if chans.is_empty() {
+            continue;
+        }
+        for (ph, q_vec) in phases.iter_mut().zip(momenta) {
+            let angle = q_vec[0] * pos[0] + q_vec[1] * pos[1] + q_vec[2] * pos[2];
+            *ph = Complex64::from_polar(1.0, -angle);
+        }
+        for (l, ry) in chans {
+            let prefactor = Complex64::new(0.0, -1.0).powu(*l as u32);
+            let ms = 2 * l + 1;
+            for mi in 0..ms {
+                let ry_slice = &ry[mi * n_g..(mi + 1) * n_g];
+                let col = phi.column_mut(col_idx);
+                for ig in 0..n_g {
+                    col[ig] = prefactor * phases[ig] * ry_slice[ig];
+                }
+                ao_atom_index.push(atom_idx);
+                col_idx += 1;
+            }
+        }
+    }
+    debug_assert_eq!(col_idx, n_ao_raw);
+    Ok((phi, ao_atom_index))
+}
+
 impl MixedBasisSpace {
     /// Construct the orthonormal PW + AO complement subspace at the Bloch wavevector
     /// shared by `basis_pw` and `basis_aug`.
     pub fn new(
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        basis_aug: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        config: &MixedBasisConfig,
+    ) -> Result<Self, MixedBasisError> {
+        Self::new_distributed(
+            &SerialLocal,
+            cell,
+            basis_pw,
+            basis_aug,
+            atoms,
+            species,
+            config,
+        )
+    }
+
+    /// MPI-distributed counterpart of [`Self::new`] that splits radial Bessel transforms
+    /// across `comm` ranks while returning the exact same replicated `MixedBasisSpace`.
+    pub fn new_distributed<K: Collective>(
+        comm: &K,
         cell: &Cell,
         basis_pw: &PlaneWaveBasis,
         basis_aug: &PlaneWaveBasis,
@@ -542,180 +903,18 @@ impl MixedBasisSpace {
         let comp_kinetic_diag: Vec<f64> = comp_q2.iter().map(|&q2| 0.5 * q2).collect();
 
         // Build per-species radial channels once.
-        let mut species_channels: HashMap<&str, Vec<RadialChannel<'_>>> = HashMap::new();
-        for sp in species {
-            let allowed = config
-                .species_filter
-                .as_ref()
-                .is_none_or(|list| list.iter().any(|s| s == sp.label));
-            let mut chans = Vec::new();
-            if allowed {
-                match &config.enrichment {
-                    AoEnrichmentMode::Pswfc | AoEnrichmentMode::PswfcRadialDeriv => {
-                        let add_deriv =
-                            matches!(config.enrichment, AoEnrichmentMode::PswfcRadialDeriv);
-                        let mesh = sp.potential.mesh();
-                        for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
-                            if wfc.l > 3 {
-                                continue;
-                            }
-                            let sq: Vec<f64> = wfc.radial_times_r.iter().map(|&v| v * v).collect();
-                            let norm_sq = mesh.integrate(&sq)?;
-                            if !norm_sq.is_finite() || norm_sq <= 1e-30 {
-                                continue;
-                            }
-                            let inv_norm = 1.0 / norm_sq.sqrt();
-                            let chi_hat: Vec<f64> =
-                                wfc.radial_times_r.iter().map(|&v| v * inv_norm).collect();
-                            if add_deriv && wfc.l <= 2 {
-                                let r_times_chi_hat: Vec<f64> = mesh
-                                    .r()
-                                    .iter()
-                                    .zip(&chi_hat)
-                                    .map(|(&r, &c)| r * c)
-                                    .collect();
-                                chans.push(RadialChannel::Pswfc {
-                                    mesh,
-                                    l: wfc.l,
-                                    chi_hat: chi_hat.clone(),
-                                });
-                                chans.push(RadialChannel::PswfcDeriv {
-                                    mesh,
-                                    l: wfc.l,
-                                    chi_hat,
-                                    r_times_chi_hat,
-                                });
-                            } else {
-                                chans.push(RadialChannel::Pswfc {
-                                    mesh,
-                                    l: wfc.l,
-                                    chi_hat,
-                                });
-                            }
-                        }
-                    }
-                    AoEnrichmentMode::ContractedGaussian(specs) => {
-                        for spec in specs {
-                            if spec.species == sp.label {
-                                chans.push(RadialChannel::Gaussian {
-                                    l: spec.l,
-                                    alpha: spec.alpha_bohr_inv2,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-            species_channels.insert(sp.label, chans);
-        }
-
-        // Validate every atom's species exists and count total raw AO columns.
-        let mut max_l: Option<usize> = None;
-        let mut n_ao_raw = 0usize;
-        for atom in atoms {
-            let Some(chans) = species_channels.get(atom.species.as_str()) else {
-                return Err(MixedBasisError::UnknownSpecies(atom.species.clone()));
-            };
-            for ch in chans {
-                let l = ch.l();
-                max_l = Some(max_l.map_or(l, |cur| cur.max(l)));
-                n_ao_raw += 2 * l + 1;
-            }
-        }
-
-        // Precompute real spherical harmonics on complement shell once.
-        let volume = cell.volume_bohr3();
-        if !volume.is_finite() || volume <= 0.0 {
-            return Err(MixedBasisError::InvalidConfig(
-                "cell volume must be finite and positive".into(),
-            ));
-        }
-        let inv_sqrt_vol = 1.0 / volume.sqrt();
-        let stride = max_l.map_or(0, |l| (l + 1) * (l + 1));
-        let mut harmonics = vec![0.0_f64; stride * n_comp];
-        if let Some(lmax) = max_l {
-            for ic in 0..n_comp {
-                if comp_q2[ic] > 0.0 {
-                    real_spherical_harmonics_upto(
-                        lmax,
-                        comp_momenta[ic],
-                        &mut harmonics[ic * stride..(ic + 1) * stride],
-                    )?;
-                } else {
-                    harmonics[ic * stride] = 1.0 / (4.0 * PI).sqrt();
-                }
-            }
-        }
-
-        // Precompute atom-independent radial * Y_lm vectors per species & channel.
-        let mut species_radial_y: HashMap<&str, Vec<(usize, Vec<f64>)>> = HashMap::new();
-        for (&label, chans) in &species_channels {
-            let mut per_chan = Vec::with_capacity(chans.len());
-            for ch in chans {
-                let l = ch.l();
-                let ms = 2 * l + 1;
-                let mut cache: HashMap<u64, f64> = HashMap::new();
-                let mut ry = vec![0.0_f64; ms * n_comp];
-                for ic in 0..n_comp {
-                    let q2_bits = comp_q2[ic].to_bits();
-                    let radial = match cache.get(&q2_bits) {
-                        Some(&v) => v,
-                        None => {
-                            let v = ch.eval(comp_q2[ic].sqrt())? * inv_sqrt_vol;
-                            cache.insert(q2_bits, v);
-                            v
-                        }
-                    };
-                    for (mi, m) in (-(l as isize)..=l as isize).enumerate() {
-                        let y = if comp_q2[ic] == 0.0 {
-                            if l == 0 { 1.0 / (4.0 * PI).sqrt() } else { 0.0 }
-                        } else {
-                            harmonics[ic * stride + (l * l + l).wrapping_add_signed(m)]
-                        };
-                        ry[mi * n_comp + ic] = radial * y;
-                    }
-                }
-                per_chan.push((l, ry));
-            }
-            species_radial_y.insert(label, per_chan);
-        }
+        let species_channels = build_species_channels(species, config)?;
 
         // Assemble phi_comp (n_comp × n_ao_raw) in input-atom order.
-        let mut phi_comp = ComplexMatrix::zeros(n_comp, n_ao_raw)?;
-        let mut ao_atom_index = Vec::with_capacity(n_ao_raw);
-        let mut col_idx = 0usize;
-        let mut phases = vec![Complex64::default(); n_comp];
-        for (atom_idx, atom) in atoms.iter().enumerate() {
-            if atom.fractional_position.iter().any(|x| !x.is_finite()) {
-                return Err(MixedBasisError::NonFinite(format!(
-                    "atom {atom_idx} has non-finite fractional position"
-                )));
-            }
-            let wrapped = atom.fractional_position.map(|x| x.rem_euclid(1.0));
-            let pos = cell.fractional_to_cartesian_bohr(wrapped);
-            let chans = &species_radial_y[atom.species.as_str()];
-            if chans.is_empty() {
-                continue;
-            }
-            for (ph, q_vec) in phases.iter_mut().zip(&comp_momenta) {
-                let angle = q_vec[0] * pos[0] + q_vec[1] * pos[1] + q_vec[2] * pos[2];
-                *ph = Complex64::from_polar(1.0, -angle);
-            }
-            for (l, ry) in chans {
-                let prefactor = Complex64::new(0.0, -1.0).powu(*l as u32);
-                let ms = 2 * l + 1;
-                for mi in 0..ms {
-                    let ry_slice = &ry[mi * n_comp..(mi + 1) * n_comp];
-                    let col = phi_comp.column_mut(col_idx);
-                    for ic in 0..n_comp {
-                        col[ic] = prefactor * phases[ic] * ry_slice[ic];
-                    }
-                    ao_atom_index.push(atom_idx);
-                    col_idx += 1;
-                }
-            }
-        }
-        debug_assert_eq!(col_idx, n_ao_raw);
+        let (phi_comp, ao_atom_index) = assemble_atomic_matrix_distributed(
+            comm,
+            cell,
+            &comp_momenta,
+            &comp_q2,
+            atoms,
+            &species_channels,
+        )?;
+        let n_ao_raw = phi_comp.cols();
 
         // Zero-AO or empty-complement short-circuit.
         if n_ao_raw == 0 || n_comp == 0 {
@@ -914,6 +1113,14 @@ impl MixedBasisSpace {
         &self.eigs_all
     }
 
+    pub(crate) fn comp_momenta(&self) -> &[[f64; 3]] {
+        &self.comp_momenta
+    }
+
+    pub(crate) fn v_all(&self) -> &ComplexMatrix {
+        &self.v_all
+    }
+
     /// Build per-k telemetry summary.
     pub fn report(&self) -> MixedBasisKReport {
         let min_kept_schur_eig = self
@@ -1009,6 +1216,236 @@ impl MixedBasisSpace {
         }
         Ok(out)
     }
+
+    /// Build an orthonormal starting subspace in the mixed basis from UPF `PP_PSWFC`
+    /// atomic wavefunctions projected onto $Q$, padded with lowest-kinetic PW vectors
+    /// when fewer than `nbands` independent atomic orbitals exist.
+    ///
+    /// Returns `(start_basis, used_atomic)` where `start_basis` has shape
+    /// `n_mixed × m` (`nbands <= m <= n_mixed`) with orthonormal columns.
+    pub fn build_atomic_start_basis(
+        &self,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        nbands: usize,
+    ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
+        self.build_atomic_start_basis_distributed(
+            &SerialLocal,
+            cell,
+            basis_pw,
+            atoms,
+            species,
+            nbands,
+        )
+    }
+
+    /// MPI-distributed counterpart of [`Self::build_atomic_start_basis`].
+    pub fn build_atomic_start_basis_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        nbands: usize,
+    ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
+        let n = self.n_mixed();
+        if basis_pw.vectors().len() != self.n_pw {
+            return Err(MixedBasisError::Shape(format!(
+                "build_atomic_start_basis basis_pw len {} != n_pw {}",
+                basis_pw.vectors().len(),
+                self.n_pw
+            )));
+        }
+        if nbands == 0 || nbands > n {
+            return Err(MixedBasisError::Shape(format!(
+                "build_atomic_start_basis requested {nbands} bands for dim {n}"
+            )));
+        }
+
+        let mut species_channels: HashMap<&str, Vec<RadialChannel<'_>>> = HashMap::new();
+        for sp in species {
+            let mut chans = Vec::new();
+            let mesh = sp.potential.mesh();
+            for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
+                if wfc.l > 3 {
+                    continue;
+                }
+                let sq: Vec<f64> = wfc.radial_times_r.iter().map(|&v| v * v).collect();
+                let norm_sq = mesh.integrate(&sq)?;
+                if !norm_sq.is_finite() || norm_sq <= 1e-30 {
+                    continue;
+                }
+                let inv_norm = 1.0 / norm_sq.sqrt();
+                let chi_hat: Vec<f64> = wfc.radial_times_r.iter().map(|&v| v * inv_norm).collect();
+                chans.push(RadialChannel::Pswfc {
+                    mesh,
+                    l: wfc.l,
+                    chi_hat,
+                });
+            }
+            species_channels.insert(sp.label, chans);
+        }
+
+        let pw_momenta: Vec<[f64; 3]> = basis_pw.momenta().iter().map(|g| g.cartesian).collect();
+        let pw_q2: Vec<f64> = basis_pw.momenta().iter().map(|g| g.norm_squared).collect();
+        let (phi_pw, _) = assemble_atomic_matrix_distributed(
+            comm,
+            cell,
+            &pw_momenta,
+            &pw_q2,
+            atoms,
+            &species_channels,
+        )?;
+        let n_atom = phi_pw.cols();
+
+        let mut basis: Option<ComplexMatrix> = None;
+        let mut used_atomic = false;
+
+        if n_atom > 0 {
+            let mut u_raw = ComplexMatrix::zeros(n, n_atom)?;
+            for j in 0..n_atom {
+                u_raw.column_mut(j)[..self.n_pw].copy_from_slice(phi_pw.column(j));
+            }
+            if self.n_ao_kept > 0 && !self.comp_to_aug.is_empty() {
+                let comp_q2: Vec<f64> = self
+                    .comp_momenta
+                    .iter()
+                    .map(|q| q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+                    .collect();
+                let (phi_comp_start, _) = assemble_atomic_matrix_distributed(
+                    comm,
+                    cell,
+                    &self.comp_momenta,
+                    &comp_q2,
+                    atoms,
+                    &species_channels,
+                )?;
+                let proj_ao = gemm(
+                    &self.chi,
+                    MatrixOp::Adjoint,
+                    &phi_comp_start,
+                    MatrixOp::Identity,
+                )?;
+                for j in 0..n_atom {
+                    u_raw.column_mut(j)[self.n_pw..].copy_from_slice(proj_ao.column(j));
+                }
+            }
+
+            let mut gram = gemm(&u_raw, MatrixOp::Adjoint, &u_raw, MatrixOp::Identity)?;
+            symmetrize_hermitian(&mut gram)?;
+            let (eigs, vecs) = hermitian_eigh(&gram)?;
+            let max_eig = eigs.iter().copied().fold(0.0_f64, f64::max);
+            let keep_floor = (1e-8 * max_eig).max(1e-10);
+            let kept: Vec<usize> = eigs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &lam)| (lam > keep_floor).then_some(i))
+                .collect();
+            if !kept.is_empty() {
+                let mut x = ComplexMatrix::zeros(n_atom, kept.len())?;
+                for (k, &orig) in kept.iter().enumerate() {
+                    let inv_sqrt = 1.0 / eigs[orig].sqrt();
+                    let src = vecs.column(orig);
+                    let dst = x.column_mut(k);
+                    for i in 0..n_atom {
+                        dst[i] = src[i] * inv_sqrt;
+                    }
+                }
+                basis = Some(gemm(&u_raw, MatrixOp::Identity, &x, MatrixOp::Identity)?);
+                used_atomic = true;
+            }
+        }
+
+        let cur_cols = basis.as_ref().map_or(0, ComplexMatrix::cols);
+        if cur_cols < nbands {
+            let need = nbands - cur_cols;
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|&a, &b| {
+                let ka = if a < self.n_pw {
+                    self.pw_kinetic_diag[a]
+                } else {
+                    self.chi_kinetic_diag[a - self.n_pw]
+                };
+                let kb = if b < self.n_pw {
+                    self.pw_kinetic_diag[b]
+                } else {
+                    self.chi_kinetic_diag[b - self.n_pw]
+                };
+                ka.total_cmp(&kb).then(a.cmp(&b))
+            });
+            let mut candidates = Vec::new();
+            let batch_size = (need * 2).min(n);
+            for &idx in order.iter().take(batch_size) {
+                candidates.push(idx);
+            }
+            let mut pad = ComplexMatrix::zeros(n, candidates.len())?;
+            for (j, &idx) in candidates.iter().enumerate() {
+                pad[(idx, j)] = Complex64::new(1.0, 0.0);
+            }
+            let mut extra = if let Some(existing) = &basis {
+                orthonormalize_block_against(existing, &pad, need)?
+            } else {
+                let mut exact = ComplexMatrix::zeros(n, need)?;
+                for j in 0..need {
+                    exact[(order[j], j)] = Complex64::new(1.0, 0.0);
+                }
+                exact
+            };
+            // Fallback sweep if the first 2*need canonical vectors overlapped existing atomic states.
+            if extra.cols() < need {
+                let mut combined = match &basis {
+                    Some(b) if extra.cols() > 0 => hcat_matrices(b, &extra)?,
+                    Some(b) => b.clone(),
+                    None => extra.clone(),
+                };
+                let mut rem = Vec::new();
+                for &idx in order.iter().skip(batch_size) {
+                    if combined.cols() >= nbands {
+                        break;
+                    }
+                    let mut col = ComplexMatrix::zeros(n, 1)?;
+                    col[(idx, 0)] = Complex64::new(1.0, 0.0);
+                    let orth = orthonormalize_block_against(&combined, &col, 1)?;
+                    if orth.cols() == 1 {
+                        combined = hcat_matrices(&combined, &orth)?;
+                        rem.push(orth);
+                    }
+                }
+                let _ = rem;
+                basis = Some(combined);
+            } else {
+                basis = Some(match basis {
+                    Some(b) => hcat_matrices(&b, &extra)?,
+                    None => {
+                        if extra.cols() > need {
+                            let mut trimmed = ComplexMatrix::zeros(n, need)?;
+                            for j in 0..need {
+                                trimmed.column_mut(j).copy_from_slice(extra.column(j));
+                            }
+                            extra = trimmed;
+                        }
+                        extra
+                    }
+                });
+            }
+        }
+
+        let mat = basis.ok_or_else(|| {
+            MixedBasisError::Shape(format!(
+                "could not build {nbands} orthonormal starting vectors in dimension {n}"
+            ))
+        })?;
+        if mat.cols() < nbands {
+            return Err(MixedBasisError::Shape(format!(
+                "built only {} starting vectors for requested {nbands} bands",
+                mat.cols()
+            )));
+        }
+        Ok((mat, used_atomic))
+    }
 }
 
 /// Output and exact Hamiltonian-application telemetry from a mixed-basis eigensolve.
@@ -1024,12 +1461,409 @@ pub struct MixedBasisEigenSolve {
     pub restarts: usize,
 }
 
+/// Output from BAANDI's reference complex Davidson (`ref_davidson_complex`) in the mixed basis.
+#[derive(Debug)]
+pub struct MixedBasisRefEigenSolve {
+    pub eigenvalues: Vec<f64>,
+    pub eigenvectors: ComplexMatrix,
+    pub hx: ComplexMatrix,
+    pub residuals: Vec<f64>,
+    pub converged: Vec<bool>,
+    pub iterations: usize,
+    pub h_columns: usize,
+    pub restarts: usize,
+    pub record: Option<RefDavidsonRecord>,
+}
+
+fn nonlocal_diagonal(nl: &NonlocalOperator, n_pw: usize) -> Vec<f64> {
+    let mut diag = vec![0.0_f64; n_pw];
+    for atom in nl.atoms() {
+        let nc = atom.channel_count();
+        if nc == 0 {
+            continue;
+        }
+        let cols = atom.columns();
+        let d = atom.coupling_hartree();
+        for i in 0..nc {
+            let bi = cols.column(i);
+            let dii = d[i * nc + i];
+            if dii != 0.0 {
+                for g in 0..n_pw {
+                    diag[g] += dii * bi[g].norm_sqr();
+                }
+            }
+            for j in (i + 1)..nc {
+                let dij = d[i * nc + j];
+                if dij != 0.0 {
+                    let bj = cols.column(j);
+                    let two_d = 2.0 * dij;
+                    for g in 0..n_pw {
+                        diag[g] += two_d * (bi[g].re * bj[g].re + bi[g].im * bj[g].im);
+                    }
+                }
+            }
+        }
+    }
+    diag
+}
+
+struct SmoothPwOperator {
+    ham_pw: Hamiltonian,
+    transfer: Option<GridTransfer>,
+    fft_aug: FftPlan3d,
+    fft_smooth: FftPlan3d,
+    dense_real_c: Array3<Complex64>,
+    dense_rec: Array3<Complex64>,
+    smooth_rec: Array3<Complex64>,
+    smooth_real_c: Array3<Complex64>,
+    pw_nonlocal_diag: Vec<f64>,
+}
+
+/// Maximum memory budget (bytes) for caching real-space complement functions $\Psi_\chi(r)$.
+/// At Gamma, $\Psi_\chi(r)$ is stored as real `f64` (half the memory: 226 MB for C8, 995 MB for paddle).
+pub(crate) const PSI_CHI_REAL_CACHE_BUDGET_BYTES: usize = 1024 * 1024 * 1024;
+/// L2/L3-cache-friendly real-space strip length for tiled Parseval `H_AO,AO` GEMMs.
+pub(crate) const AO_PARSEVAL_TILE: usize = 8192;
+
+pub(crate) struct AoRealTileScratch {
+    pub(crate) a_tile: RealMatrix,
+    pub(crate) va_tile: RealMatrix,
+    pub(crate) partial: RealMatrix,
+    pub(crate) ws: RealGemmWorkspace,
+}
+
+struct AoFftWorker {
+    fft: FftPlan3d,
+    in_arr: Array3<Complex64>,
+    rec_arr: Array3<Complex64>,
+    real_tile: Option<AoRealTileScratch>,
+}
+
+enum AoRealValues {
+    /// Gamma-exact real storage (`n_grid × n_ao`, half memory, real `dgemm` + real-pair packed FFT).
+    Real {
+        psi: RealMatrix,
+        /// Exact negation FFT index `(-G mod dims)` for each PW mode, present when the PW
+        /// sphere is inversion-symmetric (every Gamma sphere), enabling 2-columns-per-FFT packing.
+        pw_neg_fft_indices: Option<Vec<[usize; 3]>>,
+    },
+    /// General complex storage (`n_grid × n_ao`) for non-Gamma Bloch k-points.
+    Complex(ComplexMatrix),
+}
+
+/// Run a fallible range kernel across up to `n_workers` chunks in deterministic worker order,
+/// parallelizing on `pool` when `pool` is present and more than one worker has work.
+pub(crate) fn parallel_chunk_collect<T, F>(
+    pool: Option<&Arc<WorkerPool>>,
+    n_workers: usize,
+    n_items: usize,
+    f: F,
+) -> Result<Vec<T>, MixedBasisError>
+where
+    T: Send,
+    F: Fn(usize, usize, usize) -> Result<T, MixedBasisError> + Sync,
+{
+    if n_items == 0 {
+        return Ok(Vec::new());
+    }
+    let active = n_workers.min(n_items).max(1);
+    if active == 1 || pool.is_none() {
+        return Ok(vec![f(0, 0, n_items)?]);
+    }
+    let pool = pool.expect("checked Some");
+    let chunk = n_items.div_ceil(active);
+    let slots: Vec<std::sync::Mutex<Option<Result<T, MixedBasisError>>>> =
+        (0..active).map(|_| std::sync::Mutex::new(None)).collect();
+    pool.install(|| {
+        fn recurse<T, F>(
+            first: usize,
+            last: usize,
+            chunk: usize,
+            n_items: usize,
+            slots: &[std::sync::Mutex<Option<Result<T, MixedBasisError>>>],
+            f: &F,
+        ) where
+            T: Send,
+            F: Fn(usize, usize, usize) -> Result<T, MixedBasisError> + Sync,
+        {
+            if last - first == 1 {
+                let start = first * chunk;
+                let end = (start + chunk).min(n_items);
+                *slots[first].lock().expect("lock") = Some(f(first, start, end));
+            } else {
+                let mid = first + (last - first) / 2;
+                WorkerPool::join(
+                    || recurse(first, mid, chunk, n_items, slots, f),
+                    || recurse(mid, last, chunk, n_items, slots, f),
+                );
+            }
+        }
+        recurse(0, active, chunk, n_items, &slots, &f);
+    });
+    let mut out = Vec::with_capacity(active);
+    for slot in slots {
+        out.push(slot.into_inner().expect("unlock").expect("filled")?);
+    }
+    Ok(out)
+}
+
+struct AoRealSpaceCache {
+    values: AoRealValues,
+    pw_pattern: SpherePattern,
+    pw_aug_fft_indices: Vec<[usize; 3]>,
+    workers: Vec<std::sync::Mutex<AoFftWorker>>,
+}
+
+struct AoBlockCache {
+    /// Immutable lifted AO complement basis $\Psi_\chi = Q [0; I_{N_{\mathrm{AO}}}]$ (`n_aug × n_ao_kept`).
+    psi_chi: ComplexMatrix,
+    /// Constant potential-independent coupling $H_{0,\mathrm{PW,AO}} = P_{\mathrm{PW}}(V_{\mathrm{nl,aug}} \Psi_\chi)$.
+    h0_pw_ao: ComplexMatrix,
+    /// Constant potential-independent AO block $H_{0,\mathrm{AO,AO}} = \chi^\dagger (T_{\mathrm{comp}} + V_{\mathrm{nl,aug}}) \Psi_\chi$.
+    h0_ao_ao: ComplexMatrix,
+    /// Exact coupling block $H_{\mathrm{PW,AO}} = P_{\mathrm{PW}} (H_{\mathrm{aug}} \Psi_\chi)$ (`n_pw × n_ao_kept`).
+    h_pw_ao: ComplexMatrix,
+    /// Exact Hermitian AO block $H_{\mathrm{AO,AO}} = \Psi_\chi^\dagger H_{\mathrm{aug}} \Psi_\chi$ (`n_ao_kept × n_ao_kept`).
+    h_ao_ao: ComplexMatrix,
+    /// Persistent-plan, cache-tiled real-space AO complement accelerator (zero backward FFTs,
+    /// zero nonlocal applies, real-pair packed pruned forward FFTs at Gamma).
+    real_cache: Option<AoRealSpaceCache>,
+}
+
+/// Serial collective used by `ref_davidson_complex` for intra-k mixed-basis solves
+/// (MPI distribution occurs across k-points in the engine driver).
+#[derive(Clone, Copy, Default)]
+struct SerialLocal;
+impl Collective for SerialLocal {
+    fn rank(&self) -> usize {
+        0
+    }
+    fn size(&self) -> usize {
+        1
+    }
+    fn barrier(&self) -> Result<(), MpiError> {
+        Ok(())
+    }
+    fn allgatherv_f64(
+        &self,
+        local: &[f64],
+        counts: &[usize],
+        out: &mut [f64],
+    ) -> Result<(), MpiError> {
+        if counts != [local.len()] || out.len() != local.len() {
+            return Err(MpiError::Shape("serial mixed_basis gather"));
+        }
+        out.copy_from_slice(local);
+        Ok(())
+    }
+    fn tree_sum_f64(&self, local: &[f64], out: &mut [f64]) -> Result<(), MpiError> {
+        self.allgatherv_f64(local, &[local.len()], out)
+    }
+    fn bcast_f64(&self, _: &mut [f64], root: usize) -> Result<(), MpiError> {
+        if root == 0 {
+            Ok(())
+        } else {
+            Err(MpiError::Shape("serial mixed_basis root"))
+        }
+    }
+    fn alltoall_f64(&self, send: &[f64], block: usize, recv: &mut [f64]) -> Result<(), MpiError> {
+        self.allgatherv_f64(send, &[block], recv)
+    }
+}
+
+struct MixedBasisOpAdapter<'a> {
+    ham: &'a MixedBasisHamiltonian,
+    rows: Vec<usize>,
+    pool: Option<Arc<WorkerPool>>,
+}
+
+impl DistributedComplexOperator for MixedBasisOpAdapter<'_> {
+    fn global_len(&self) -> usize {
+        self.ham.space.n_mixed()
+    }
+    fn local_rows(&self) -> &[usize] {
+        &self.rows
+    }
+    fn worker_pool(&self) -> Option<Arc<WorkerPool>> {
+        self.pool.clone()
+    }
+    fn apply_block<K: Collective>(
+        &mut self,
+        _comm: &K,
+        x: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), SolverError> {
+        self.ham
+            .apply_block_into(x, out)
+            .map_err(|e| SolverError::Application(e.to_string()))
+    }
+}
+
+/// Optional on-site Hubbard operator $V_U = P_{\mathrm{mixed}} V P_{\mathrm{mixed}}^\dagger$
+/// acting directly in the orthonormal mixed basis ($P_{\mathrm{mixed}} = Q^\dagger \tilde{\Phi}_{\mathrm{aug}}$).
+pub(crate) struct HubbardMixedTerm {
+    proj: ComplexMatrix,
+    dims: Vec<usize>,
+    offsets: Vec<usize>,
+    coupling: Vec<Complex64>,
+}
+
+impl HubbardMixedTerm {
+    pub(crate) fn new(proj: ComplexMatrix, site_dims: &[usize]) -> Result<Self, MixedBasisError> {
+        let count: usize = site_dims.iter().sum();
+        if proj.cols() != count {
+            return Err(MixedBasisError::Shape(format!(
+                "hubbard projector columns {} != sum of site dims {count}",
+                proj.cols()
+            )));
+        }
+        let mut offsets = Vec::with_capacity(site_dims.len());
+        let mut off = 0usize;
+        for &d in site_dims {
+            offsets.push(off);
+            off += d;
+        }
+        let coupling_len: usize = site_dims.iter().map(|d| d * d).sum();
+        Ok(Self {
+            proj,
+            dims: site_dims.to_vec(),
+            offsets,
+            coupling: vec![Complex64::default(); coupling_len],
+        })
+    }
+
+    pub(crate) fn set_coupling(
+        &mut self,
+        v: &crate::hubbard::Occupations,
+        spin: usize,
+    ) -> Result<(), MixedBasisError> {
+        if v.dims() != self.dims.as_slice() || spin >= v.spins() {
+            return Err(MixedBasisError::Shape(
+                "hubbard coupling shape mismatch".into(),
+            ));
+        }
+        let mut at = 0usize;
+        for site in 0..self.dims.len() {
+            let block = v.block(spin, site);
+            self.coupling[at..at + block.len()].copy_from_slice(block);
+            at += block.len();
+        }
+        Ok(())
+    }
+
+    fn couple_column(&self, p: &[Complex64], q: &mut [Complex64]) {
+        let mut at = 0usize;
+        for (&d, &o) in self.dims.iter().zip(&self.offsets) {
+            let v = &self.coupling[at..at + d * d];
+            for m in 0..d {
+                let mut sum = Complex64::default();
+                for mp in 0..d {
+                    sum += v[m * d + mp] * p[o + mp];
+                }
+                q[o + m] = sum;
+            }
+            at += d * d;
+        }
+    }
+
+    pub(crate) fn add_diagonal(&self, diag: &mut [f64]) {
+        let rows = self.proj.rows();
+        debug_assert_eq!(rows, diag.len());
+        for (i, slot) in diag.iter_mut().enumerate().take(rows) {
+            let mut at = 0usize;
+            let mut add = 0.0_f64;
+            for (&d, &o) in self.dims.iter().zip(&self.offsets) {
+                let v = &self.coupling[at..at + d * d];
+                for m in 0..d {
+                    let p_im = self.proj[(i, o + m)];
+                    for mp in 0..d {
+                        add += (p_im * v[m * d + mp] * self.proj[(i, o + mp)].conj()).re;
+                    }
+                }
+                at += d * d;
+            }
+            *slot += add;
+        }
+    }
+
+    pub(crate) fn apply_add(
+        &self,
+        x: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), MixedBasisError> {
+        let n_hub = self.proj.cols();
+        let nb = x.cols();
+        if n_hub == 0 || nb == 0 || self.proj.rows() == 0 {
+            return Ok(());
+        }
+        let p = gemm(&self.proj, MatrixOp::Adjoint, x, MatrixOp::Identity)?;
+        let mut q = ComplexMatrix::zeros(n_hub, nb)?;
+        for b in 0..nb {
+            self.couple_column(p.column(b), q.column_mut(b));
+        }
+        let delta = gemm(&self.proj, MatrixOp::Identity, &q, MatrixOp::Identity)?;
+        for (dst, &val) in out.as_mut_slice().iter_mut().zip(delta.as_slice()) {
+            *dst += val;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn apply_add_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        x: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), SolverError> {
+        let n_hub = self.proj.cols();
+        let nb = x.cols();
+        if n_hub == 0 || nb == 0 {
+            return Ok(());
+        }
+        let local_p = if self.proj.rows() > 0 {
+            gemm(&self.proj, MatrixOp::Adjoint, x, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(n_hub, nb)?
+        };
+        let send_f: Vec<f64> = local_p
+            .as_slice()
+            .iter()
+            .flat_map(|z| [z.re, z.im])
+            .collect();
+        let mut recv_f = vec![0.0_f64; send_f.len()];
+        comm.tree_sum_f64(&send_f, &mut recv_f)
+            .map_err(|e| SolverError::Application(format!("mixed_basis hubbard tree_sum: {e}")))?;
+        let global_data: Vec<Complex64> = recv_f
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Complex64::new(pair[0], pair[1]))
+            .collect();
+        let global_p = ComplexMatrix::new(n_hub, nb, global_data)?;
+        let mut q = ComplexMatrix::zeros(n_hub, nb)?;
+        for b in 0..nb {
+            self.couple_column(global_p.column(b), q.column_mut(b));
+        }
+        if self.proj.rows() > 0 {
+            let delta = gemm(&self.proj, MatrixOp::Identity, &q, MatrixOp::Identity)?;
+            for (dst, &val) in out.as_mut_slice().iter_mut().zip(delta.as_slice()) {
+                *dst += val;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Orthonormal mixed-basis Hamiltonian $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$,
-/// wrapping BAANDI's exact augmentation-sphere `Hamiltonian` with zero operator duplication.
+/// wrapping BAANDI's exact augmentation-sphere `Hamiltonian` with optional exact
+/// block decomposition ($H_{\mathrm{PW,PW}}$ on the smooth `4 * ecut_pw` grid and
+/// per-SCF cached $H_{\mathrm{PW,AO}}, H_{\mathrm{AO,AO}}$).
 pub struct MixedBasisHamiltonian {
     ham_aug: Hamiltonian,
     space: MixedBasisSpace,
     dense_solver_max_dim: usize,
+    pw_op: Option<SmoothPwOperator>,
+    ao_cache: Option<AoBlockCache>,
+    hubbard: Option<HubbardMixedTerm>,
 }
 
 impl MixedBasisHamiltonian {
@@ -1049,7 +1883,317 @@ impl MixedBasisHamiltonian {
             ham_aug,
             space,
             dense_solver_max_dim,
+            pw_op: None,
+            ao_cache: None,
+            hubbard: None,
         })
+    }
+
+    /// Construct an exact block-decomposed mixed-basis Hamiltonian $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$.
+    ///
+    /// - $H_{\mathrm{PW,PW}}$ is evaluated on `ham_pw` (smooth `4 * ecut_pw` FFT grid + `N_PW`-row nonlocal).
+    /// - $H_{\mathrm{PW,AO}}$ and $H_{\mathrm{AO,AO}}$ are precomputed once per `set_local_potential`
+    ///   by applying `ham_aug` once to the `n_ao_kept` lifted complement basis columns $\Psi_\chi$.
+    ///
+    /// Mathematically identical to `Q^\dagger H_aug Q` to machine precision (~1e-14 Ha) whenever
+    /// `density_basis_smooth` covers every difference $G_1 - G_2$ of `basis_pw` alias-free on `ham_pw`'s grid.
+    pub fn new_block_decomposed(
+        ham_aug: Hamiltonian,
+        ham_pw: Hamiltonian,
+        density_basis_smooth: &PlaneWaveBasis,
+        space: MixedBasisSpace,
+        dense_solver_max_dim: usize,
+    ) -> Result<Self, MixedBasisError> {
+        if ham_aug.dimension() != space.n_aug() {
+            return Err(MixedBasisError::Shape(format!(
+                "augmentation Hamiltonian dimension {} != space.n_aug() {}",
+                ham_aug.dimension(),
+                space.n_aug()
+            )));
+        }
+        if ham_pw.dimension() != space.n_pw() {
+            return Err(MixedBasisError::Shape(format!(
+                "PW Hamiltonian dimension {} != space.n_pw() {}",
+                ham_pw.dimension(),
+                space.n_pw()
+            )));
+        }
+        // Verify exact 1-to-1 Miller ordering between ham_pw and ham_aug[pw_to_aug].
+        let pw_mom = ham_pw.basis_momenta();
+        let aug_mom = ham_aug.basis_momenta();
+        let mut min_m = [i32::MAX; 3];
+        let mut max_m = [i32::MIN; 3];
+        for (ipw, &iaug) in space.pw_to_aug().iter().enumerate() {
+            if pw_mom[ipw].miller != aug_mom[iaug].miller {
+                return Err(MixedBasisError::BasisNotNested(format!(
+                    "ham_pw vector {ipw} miller {:?} != ham_aug[{iaug}] miller {:?}",
+                    pw_mom[ipw].miller, aug_mom[iaug].miller
+                )));
+            }
+            for a in 0..3 {
+                min_m[a] = min_m[a].min(pw_mom[ipw].miller[a]);
+                max_m[a] = max_m[a].max(pw_mom[ipw].miller[a]);
+            }
+        }
+
+        let aug_dims = ham_aug.fft_grid().dims();
+        let smooth_dims = ham_pw.fft_grid().dims();
+        let transfer = if smooth_dims == aug_dims {
+            None
+        } else {
+            // Algebraic zero-aliasing proof: every G1 - G2 in PW sphere has span <= max_m - min_m;
+            // requiring 2*(max_m - min_m) + 1 <= smooth_dims guarantees zero convolution wrap-around.
+            if !pw_mom.is_empty() {
+                for a in 0..3 {
+                    let span = (i64::from(max_m[a]) - i64::from(min_m[a])) as usize;
+                    if 2 * span + 1 > smooth_dims[a] {
+                        return Err(MixedBasisError::Shape(format!(
+                            "smooth FFT grid {:?} too small for alias-free PW convolution on axis {a} (need >= {})",
+                            smooth_dims,
+                            2 * span + 1
+                        )));
+                    }
+                }
+            }
+            Some(GridTransfer::new(
+                density_basis_smooth,
+                smooth_dims,
+                aug_dims,
+            )?)
+        };
+
+        let pw_nonlocal_diag = nonlocal_diagonal(ham_pw.nonlocal(), space.n_pw());
+        let pw_op = SmoothPwOperator {
+            ham_pw,
+            transfer,
+            fft_aug: FftPlan3d::new(aug_dims)?,
+            fft_smooth: FftPlan3d::new(smooth_dims)?,
+            dense_real_c: Array3::zeros(aug_dims),
+            dense_rec: Array3::zeros(aug_dims),
+            smooth_rec: Array3::zeros(smooth_dims),
+            smooth_real_c: Array3::zeros(smooth_dims),
+            pw_nonlocal_diag,
+        };
+
+        let ao_cache = if space.n_ao_kept() > 0 {
+            let n_ao = space.n_ao_kept();
+            let n_aug = space.n_aug();
+            let n_pw = space.n_pw();
+            let n_comp = space.n_comp();
+            let mut psi_chi = ComplexMatrix::zeros(n_aug, n_ao)?;
+            for a in 0..n_ao {
+                let src = space.chi().column(a);
+                let dst = psi_chi.column_mut(a);
+                for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                    dst[iaug] = src[ic];
+                }
+            }
+
+            // Precompute constant (potential-independent) (T + V_nl_aug) * psi_chi ONCE at setup.
+            let nl_aug = ham_aug.nonlocal();
+            let aug_kin = ham_aug.kinetic_diagonal();
+            let mut h0_pw_ao = ComplexMatrix::zeros(n_pw, n_ao)?;
+            let mut h0_comp = ComplexMatrix::zeros(n_comp, n_ao)?;
+            let mut nl_out = vec![Complex64::default(); n_aug];
+            let mut nl_scratch = vec![Complex64::default(); nl_aug.scratch_len()];
+            for a in 0..n_ao {
+                nl_out.fill(Complex64::default());
+                nl_aug.apply_into(psi_chi.column(a), &mut nl_out, &mut nl_scratch)?;
+                let dst_pw = h0_pw_ao.column_mut(a);
+                for (ipw, &iaug) in space.pw_to_aug().iter().enumerate() {
+                    dst_pw[ipw] = nl_out[iaug];
+                }
+                let src_chi = space.chi().column(a);
+                let dst_comp = h0_comp.column_mut(a);
+                for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                    dst_comp[ic] = nl_out[iaug] + aug_kin[iaug] * src_chi[ic];
+                }
+            }
+            let mut h0_ao_ao = gemm(space.chi(), MatrixOp::Adjoint, &h0_comp, MatrixOp::Identity)?;
+            symmetrize_hermitian(&mut h0_ao_ao)?;
+
+            // Build persistent real-space AO complement cache when within budget.
+            // At Gamma, Psi_chi(r) is purely real (half memory, 2-columns-per-FFT real-pair
+            // packing, and cache-tiled real dgemm).
+            let n_grid = aug_dims[0] * aug_dims[1] * aug_dims[2];
+            let is_gamma = space.k_fractional().iter().all(|&k| k.abs() <= 1e-13);
+            let bytes_per_elem = if is_gamma {
+                std::mem::size_of::<f64>()
+            } else {
+                std::mem::size_of::<Complex64>()
+            };
+            let est_bytes = n_grid.saturating_mul(n_ao).saturating_mul(bytes_per_elem);
+            let real_cache = if est_bytes <= PSI_CHI_REAL_CACHE_BUDGET_BYTES {
+                let aug_g_to_fft = ham_aug.fft_grid().g_to_fft();
+                let pw_aug_fft_indices: Vec<[usize; 3]> = space
+                    .pw_to_aug()
+                    .iter()
+                    .map(|&iaug| aug_g_to_fft[iaug])
+                    .collect();
+                let comp_aug_fft_indices: Vec<[usize; 3]> = space
+                    .comp_to_aug()
+                    .iter()
+                    .map(|&iaug| aug_g_to_fft[iaug])
+                    .collect();
+                let pw_pattern = SpherePattern::from_indices(aug_dims, &pw_aug_fft_indices)?;
+                let comp_pattern = SpherePattern::from_indices(aug_dims, &comp_aug_fft_indices)?;
+
+                let n_workers = ham_aug.inner_threads().min(n_ao).max(1);
+                let mut workers = Vec::with_capacity(n_workers);
+                for _ in 0..n_workers {
+                    workers.push(std::sync::Mutex::new(AoFftWorker {
+                        fft: FftPlan3d::new(aug_dims)?,
+                        in_arr: Array3::zeros(aug_dims),
+                        rec_arr: Array3::zeros(aug_dims),
+                        real_tile: None,
+                    }));
+                }
+
+                // Compute Psi_chi(r) columns (in parallel on WorkerPool when n_workers > 1).
+                let mut cols_complex: Vec<Vec<Complex64>> = vec![Vec::new(); n_ao];
+                let compute_col =
+                    |w: &mut AoFftWorker,
+                     a: usize|
+                     -> Result<(Vec<Complex64>, f64), MixedBasisError> {
+                        w.rec_arr.fill(Complex64::default());
+                        let chi_col = space.chi().column(a);
+                        for (&idx, &val) in comp_aug_fft_indices.iter().zip(chi_col) {
+                            w.rec_arr[idx] = val;
+                        }
+                        w.fft
+                            .to_real_pruned(&w.rec_arr, &comp_pattern, &mut w.in_arr)?;
+                        let slice = w.in_arr.as_slice().expect("contiguous");
+                        let max_im = slice.iter().map(|z| z.im.abs()).fold(0.0_f64, f64::max);
+                        Ok((slice.to_vec(), max_im))
+                    };
+                let mut max_im_all = 0.0_f64;
+                let chunks = parallel_chunk_collect(
+                    ham_aug.worker_pool().as_ref(),
+                    n_workers,
+                    n_ao,
+                    |w_idx, s, e| {
+                        let mut w = workers[w_idx].lock().expect("lock");
+                        let mut out = Vec::with_capacity(e.saturating_sub(s));
+                        for a in s..e {
+                            let (vec, im) = compute_col(&mut w, a)?;
+                            out.push((a, vec, im));
+                        }
+                        Ok(out)
+                    },
+                )?;
+                for list in chunks {
+                    for (a, vec, im) in list {
+                        max_im_all = max_im_all.max(im);
+                        cols_complex[a] = vec;
+                    }
+                }
+
+                // Dynamic fail-closed realness check (zero assumption on symmetry or k-point).
+                let values = if max_im_all < 1e-12 {
+                    let mut psi = RealMatrix::zeros(n_grid, n_ao)?;
+                    for (a, col) in cols_complex.iter().enumerate() {
+                        let dst = &mut psi.as_mut_slice()[a * n_grid..(a + 1) * n_grid];
+                        for (d, z) in dst.iter_mut().zip(col) {
+                            *d = z.re;
+                        }
+                    }
+                    // Verify PW sphere inversion symmetry for exact 2-columns-per-FFT real-pair packing.
+                    let pw_set: std::collections::HashSet<[usize; 3]> =
+                        pw_aug_fft_indices.iter().copied().collect();
+                    let mut neg_indices = Vec::with_capacity(n_pw);
+                    let mut inv_ok = true;
+                    for &[i, j, k] in &pw_aug_fft_indices {
+                        let neg = [
+                            if i == 0 { 0 } else { aug_dims[0] - i },
+                            if j == 0 { 0 } else { aug_dims[1] - j },
+                            if k == 0 { 0 } else { aug_dims[2] - k },
+                        ];
+                        if !pw_set.contains(&neg) {
+                            inv_ok = false;
+                            break;
+                        }
+                        neg_indices.push(neg);
+                    }
+                    AoRealValues::Real {
+                        psi,
+                        pw_neg_fft_indices: inv_ok.then_some(neg_indices),
+                    }
+                } else if n_grid
+                    .saturating_mul(n_ao)
+                    .saturating_mul(std::mem::size_of::<Complex64>())
+                    <= PSI_CHI_REAL_CACHE_BUDGET_BYTES
+                {
+                    let mut psi = ComplexMatrix::zeros(n_grid, n_ao)?;
+                    for (a, col) in cols_complex.into_iter().enumerate() {
+                        psi.column_mut(a).copy_from_slice(&col);
+                    }
+                    AoRealValues::Complex(psi)
+                } else {
+                    // Complex storage exceeded budget; skip real_cache.
+                    AoRealValues::Complex(ComplexMatrix::zeros(0, 0)?)
+                };
+
+                let keep_cache = match &values {
+                    AoRealValues::Real { .. } => {
+                        let max_len = AO_PARSEVAL_TILE.min(n_grid);
+                        let serial_pool = WorkerPool::new(1).map_err(|_| HamiltonianError::Busy)?;
+                        for w_mutex in &workers {
+                            let mut w = w_mutex.lock().expect("lock");
+                            w.real_tile = Some(AoRealTileScratch {
+                                a_tile: RealMatrix::zeros(max_len, n_ao)?,
+                                va_tile: RealMatrix::zeros(max_len, n_ao)?,
+                                partial: RealMatrix::zeros(n_ao, n_ao)?,
+                                ws: RealGemmWorkspace::with_pool(
+                                    max_len,
+                                    n_ao,
+                                    Arc::clone(&serial_pool),
+                                )?,
+                            });
+                        }
+                        true
+                    }
+                    AoRealValues::Complex(m) => m.rows() == n_grid,
+                };
+                keep_cache.then_some(AoRealSpaceCache {
+                    values,
+                    pw_pattern,
+                    pw_aug_fft_indices,
+                    workers,
+                })
+            } else {
+                None
+            };
+
+            Some(AoBlockCache {
+                psi_chi,
+                h0_pw_ao,
+                h0_ao_ao,
+                h_pw_ao: ComplexMatrix::zeros(n_pw, n_ao)?,
+                h_ao_ao: ComplexMatrix::zeros(n_ao, n_ao)?,
+                real_cache,
+            })
+        } else {
+            None
+        };
+
+        let mut this = Self {
+            ham_aug,
+            space,
+            dense_solver_max_dim,
+            pw_op: Some(pw_op),
+            ao_cache,
+            hubbard: None,
+        };
+        this.refresh_blocks()?;
+        Ok(this)
+    }
+
+    pub fn is_block_decomposed(&self) -> bool {
+        self.pw_op.is_some()
+    }
+
+    pub fn uses_dense_solver(&self) -> bool {
+        self.space.n_mixed() <= self.dense_solver_max_dim
     }
 
     pub fn space(&self) -> &MixedBasisSpace {
@@ -1066,6 +2210,415 @@ impl MixedBasisHamiltonian {
 
     pub fn set_local_potential(&mut self, potential: Array3<f64>) -> Result<(), MixedBasisError> {
         self.ham_aug.set_local_potential(potential)?;
+        self.refresh_blocks()
+    }
+
+    /// Attach on-site Hubbard projector columns $P_{\mathrm{mixed}} = Q^\dagger \tilde{\Phi}_{\mathrm{aug}}$
+    /// (`n_mixed × n_hub`). When not attached, the Hamiltonian path is untouched.
+    pub fn set_hubbard_projectors(
+        &mut self,
+        proj_mixed: ComplexMatrix,
+        site_dims: &[usize],
+    ) -> Result<(), MixedBasisError> {
+        if proj_mixed.rows() != self.space.n_mixed() {
+            return Err(MixedBasisError::Shape(format!(
+                "hubbard projector rows {} != n_mixed {}",
+                proj_mixed.rows(),
+                self.space.n_mixed()
+            )));
+        }
+        self.hubbard = Some(HubbardMixedTerm::new(proj_mixed, site_dims)?);
+        Ok(())
+    }
+
+    /// Update the Hubbard coupling blocks $V(n_{\mathrm{in}})$ for `spin`.
+    pub fn set_hubbard_coupling(
+        &mut self,
+        v: &crate::hubbard::Occupations,
+        spin: usize,
+    ) -> Result<(), MixedBasisError> {
+        let Some(hub) = self.hubbard.as_mut() else {
+            return Err(MixedBasisError::InvalidConfig(
+                "set_hubbard_coupling called without attached hubbard projectors".into(),
+            ));
+        };
+        hub.set_coupling(v, spin)
+    }
+
+    /// Detach any Hubbard term (restoring the bit-identical non-Hubbard path).
+    pub fn clear_hubbard(&mut self) {
+        self.hubbard = None;
+    }
+
+    /// Refresh the smooth PW local potential and the exact cached AO blocks
+    /// ($H_{\mathrm{PW,AO}}, H_{\mathrm{AO,AO}}$) from `ham_aug`'s current local potential.
+    pub fn refresh_blocks(&mut self) -> Result<(), MixedBasisError> {
+        if let Some(pw) = &mut self.pw_op {
+            let aug_vals = self.ham_aug.local_potential_values();
+            if let Some(transfer) = &pw.transfer {
+                for (dst, &v) in pw.dense_real_c.iter_mut().zip(aug_vals) {
+                    *dst = Complex64::new(v, 0.0);
+                }
+                pw.fft_aug
+                    .to_reciprocal(&pw.dense_real_c, &mut pw.dense_rec)?;
+                let dense_slice = pw
+                    .dense_rec
+                    .as_slice()
+                    .ok_or_else(|| MixedBasisError::Shape("non-contiguous dense_rec".into()))?;
+                let smooth_slice = pw
+                    .smooth_rec
+                    .as_slice_mut()
+                    .ok_or_else(|| MixedBasisError::Shape("non-contiguous smooth_rec".into()))?;
+                transfer.restrict(dense_slice, smooth_slice)?;
+                pw.fft_smooth
+                    .to_real(&pw.smooth_rec, &mut pw.smooth_real_c)?;
+                let v_smooth = pw.smooth_real_c.mapv(|z| z.re);
+                pw.ham_pw.set_local_potential(v_smooth)?;
+            } else {
+                let dims = pw.ham_pw.fft_grid().dims();
+                let v_copy = Array3::from_shape_vec(dims, aug_vals.to_vec())
+                    .map_err(|e| MixedBasisError::Shape(e.to_string()))?;
+                pw.ham_pw.set_local_potential(v_copy)?;
+            }
+        }
+
+        if let Some(cache) = &mut self.ao_cache {
+            let n_ao = cache.psi_chi.cols();
+            let n_pw = self.space.n_pw();
+            if let Some(rc) = &cache.real_cache {
+                let v_vals = self.ham_aug.local_potential_values();
+                let n_grid = v_vals.len();
+                let inv_n = 1.0 / n_grid as f64;
+                let pool_opt = self.ham_aug.worker_pool();
+                let n_workers = rc.workers.len().max(1);
+
+                match &rc.values {
+                    AoRealValues::Real {
+                        psi,
+                        pw_neg_fft_indices,
+                    } => {
+                        // 1) Exact H_AO,AO via L2-cache-tiled real dgemm (ZERO per-SCF allocation or thread spawn, 4x fewer flops!).
+                        let psi_slice = psi.as_slice();
+                        let n_tiles = n_grid.div_ceil(AO_PARSEVAL_TILE);
+                        let compute_real_tile_range =
+                            |w_idx: usize,
+                             t_start: usize,
+                             t_end: usize|
+                             -> Result<Vec<f64>, MixedBasisError> {
+                                let mut acc = vec![0.0_f64; n_ao * n_ao];
+                                if t_start >= t_end {
+                                    return Ok(acc);
+                                }
+                                let mut w = rc.workers[w_idx].lock().expect("lock");
+                                let tile = w
+                                    .real_tile
+                                    .as_mut()
+                                    .expect("real_tile initialized for Real cache");
+                                for t in t_start..t_end {
+                                    let r0 = t * AO_PARSEVAL_TILE;
+                                    let r1 = (r0 + AO_PARSEVAL_TILE).min(n_grid);
+                                    let len = r1 - r0;
+                                    tile.a_tile.reshape_within_storage(len, n_ao)?;
+                                    tile.va_tile.reshape_within_storage(len, n_ao)?;
+                                    for col in 0..n_ao {
+                                        let src = &psi_slice[col * n_grid + r0..col * n_grid + r1];
+                                        let dst_a = &mut tile.a_tile.as_mut_slice()
+                                            [col * len..(col + 1) * len];
+                                        let dst_va = &mut tile.va_tile.as_mut_slice()
+                                            [col * len..(col + 1) * len];
+                                        dst_a.copy_from_slice(src);
+                                        for i in 0..len {
+                                            dst_va[i] = src[i] * v_vals[r0 + i];
+                                        }
+                                    }
+                                    tile.ws.multiply_into(
+                                        tile.a_tile.as_ref(),
+                                        RealOp::Transpose,
+                                        tile.va_tile.as_ref(),
+                                        tile.partial.as_mut(),
+                                    )?;
+                                    for (dst, &p) in acc.iter_mut().zip(tile.partial.as_slice()) {
+                                        *dst += p;
+                                    }
+                                }
+                                Ok(acc)
+                            };
+
+                        let mut v_ao_real = vec![0.0_f64; n_ao * n_ao];
+                        for part in parallel_chunk_collect(
+                            pool_opt.as_ref(),
+                            n_workers,
+                            n_tiles,
+                            compute_real_tile_range,
+                        )? {
+                            for (dst, &val) in v_ao_real.iter_mut().zip(&part) {
+                                *dst += val;
+                            }
+                        }
+                        for (dst, (&vr, &h0)) in cache
+                            .h_ao_ao
+                            .as_mut_slice()
+                            .iter_mut()
+                            .zip(v_ao_real.iter().zip(cache.h0_ao_ao.as_slice()))
+                        {
+                            *dst = Complex64::new(vr * inv_n, 0.0) + h0;
+                        }
+                        symmetrize_hermitian(&mut cache.h_ao_ao)?;
+
+                        // 2) Exact H_PW,AO via persistent-plan pruned forward FFT with exact 2-column
+                        // real-pair packing (halves FFT count at Gamma: 32 -> 16, 72 -> 36!).
+                        let pw_pattern = &rc.pw_pattern;
+                        let pw_indices = &rc.pw_aug_fft_indices;
+                        let h0_pw_ref = &cache.h0_pw_ao;
+                        let n_tasks = if pw_neg_fft_indices.is_some() {
+                            n_ao.div_ceil(2)
+                        } else {
+                            n_ao
+                        };
+                        let run_fft_chunk = |w_idx: usize,
+                                             t_start: usize,
+                                             t_end: usize|
+                         -> Result<
+                            Vec<(usize, Vec<Complex64>)>,
+                            MixedBasisError,
+                        > {
+                            let mut out = Vec::with_capacity((t_end.saturating_sub(t_start)) * 2);
+                            if t_start >= t_end {
+                                return Ok(out);
+                            }
+                            let mut w = rc.workers[w_idx].lock().expect("lock");
+                            if let Some(neg_indices) = pw_neg_fft_indices {
+                                for pair_idx in t_start..t_end {
+                                    let a0 = 2 * pair_idx;
+                                    let a1 = a0 + 1;
+                                    let c0 = &psi_slice[a0 * n_grid..(a0 + 1) * n_grid];
+                                    let in_slice = w.in_arr.as_slice_mut().expect("contiguous");
+                                    if a1 < n_ao {
+                                        let c1 = &psi_slice[a1 * n_grid..(a1 + 1) * n_grid];
+                                        for r in 0..n_grid {
+                                            let vr = v_vals[r];
+                                            in_slice[r] = Complex64::new(vr * c0[r], vr * c1[r]);
+                                        }
+                                    } else {
+                                        for r in 0..n_grid {
+                                            in_slice[r] = Complex64::new(v_vals[r] * c0[r], 0.0);
+                                        }
+                                    }
+                                    let AoFftWorker {
+                                        fft,
+                                        in_arr,
+                                        rec_arr,
+                                        ..
+                                    } = &mut *w;
+                                    fft.to_reciprocal_pruned(in_arr, pw_pattern, rec_arr)?;
+                                    let h0_0 = h0_pw_ref.column(a0);
+                                    if a1 < n_ao {
+                                        let h0_1 = h0_pw_ref.column(a1);
+                                        let mut dst0 = vec![Complex64::default(); n_pw];
+                                        let mut dst1 = vec![Complex64::default(); n_pw];
+                                        for ipw in 0..n_pw {
+                                            let zp = rec_arr[pw_indices[ipw]];
+                                            let zm = rec_arr[neg_indices[ipw]].conj();
+                                            let f0 = Complex64::new(
+                                                0.5 * (zp.re + zm.re),
+                                                0.5 * (zp.im + zm.im),
+                                            );
+                                            let f1 = Complex64::new(
+                                                0.5 * (zp.im - zm.im),
+                                                0.5 * (zm.re - zp.re),
+                                            );
+                                            dst0[ipw] = f0 + h0_0[ipw];
+                                            dst1[ipw] = f1 + h0_1[ipw];
+                                        }
+                                        out.push((a0, dst0));
+                                        out.push((a1, dst1));
+                                    } else {
+                                        let mut dst0 = vec![Complex64::default(); n_pw];
+                                        for (ipw, &idx) in pw_indices.iter().enumerate() {
+                                            dst0[ipw] = rec_arr[idx] + h0_0[ipw];
+                                        }
+                                        out.push((a0, dst0));
+                                    }
+                                }
+                            } else {
+                                for a in t_start..t_end {
+                                    let c = &psi_slice[a * n_grid..(a + 1) * n_grid];
+                                    let in_slice = w.in_arr.as_slice_mut().expect("contiguous");
+                                    for r in 0..n_grid {
+                                        in_slice[r] = Complex64::new(v_vals[r] * c[r], 0.0);
+                                    }
+                                    let AoFftWorker {
+                                        fft,
+                                        in_arr,
+                                        rec_arr,
+                                        ..
+                                    } = &mut *w;
+                                    fft.to_reciprocal_pruned(in_arr, pw_pattern, rec_arr)?;
+                                    let h0_col = h0_pw_ref.column(a);
+                                    let mut dst = vec![Complex64::default(); n_pw];
+                                    for (ipw, &idx) in pw_indices.iter().enumerate() {
+                                        dst[ipw] = rec_arr[idx] + h0_col[ipw];
+                                    }
+                                    out.push((a, dst));
+                                }
+                            }
+                            Ok(out)
+                        };
+
+                        for cols in parallel_chunk_collect(
+                            pool_opt.as_ref(),
+                            n_workers,
+                            n_tasks,
+                            run_fft_chunk,
+                        )? {
+                            for (a, col) in cols {
+                                cache.h_pw_ao.column_mut(a).copy_from_slice(&col);
+                            }
+                        }
+                    }
+                    AoRealValues::Complex(psi) => {
+                        // General complex k-point path: L2-tiled zgemm + persistent-plan pruned forward FFT.
+                        let tile_len = 4096usize.min(n_grid);
+                        let n_tiles = n_grid.div_ceil(tile_len);
+                        let mut v_ao_acc = vec![Complex64::default(); n_ao * n_ao];
+                        let mut full_a_tile = ComplexMatrix::zeros(tile_len, n_ao)?;
+                        let mut full_va_tile = ComplexMatrix::zeros(tile_len, n_ao)?;
+                        for t in 0..n_tiles {
+                            let r0 = t * tile_len;
+                            let r1 = (r0 + tile_len).min(n_grid);
+                            let len = r1 - r0;
+                            let partial = if len == tile_len {
+                                for col in 0..n_ao {
+                                    let src = &psi.column(col)[r0..r1];
+                                    full_a_tile.column_mut(col).copy_from_slice(src);
+                                    let dst = full_va_tile.column_mut(col);
+                                    for i in 0..len {
+                                        dst[i] = src[i] * v_vals[r0 + i];
+                                    }
+                                }
+                                gemm(
+                                    &full_a_tile,
+                                    MatrixOp::Adjoint,
+                                    &full_va_tile,
+                                    MatrixOp::Identity,
+                                )?
+                            } else {
+                                let mut a_tile = ComplexMatrix::zeros(len, n_ao)?;
+                                let mut va_tile = ComplexMatrix::zeros(len, n_ao)?;
+                                for col in 0..n_ao {
+                                    let src = &psi.column(col)[r0..r1];
+                                    a_tile.column_mut(col).copy_from_slice(src);
+                                    let dst = va_tile.column_mut(col);
+                                    for i in 0..len {
+                                        dst[i] = src[i] * v_vals[r0 + i];
+                                    }
+                                }
+                                gemm(&a_tile, MatrixOp::Adjoint, &va_tile, MatrixOp::Identity)?
+                            };
+                            for (dst, &p) in v_ao_acc.iter_mut().zip(partial.as_slice()) {
+                                *dst += p;
+                            }
+                        }
+                        for (dst, (&vc, &h0)) in cache
+                            .h_ao_ao
+                            .as_mut_slice()
+                            .iter_mut()
+                            .zip(v_ao_acc.iter().zip(cache.h0_ao_ao.as_slice()))
+                        {
+                            *dst = vc * inv_n + h0;
+                        }
+                        symmetrize_hermitian(&mut cache.h_ao_ao)?;
+
+                        let pw_pattern = &rc.pw_pattern;
+                        let pw_indices = &rc.pw_aug_fft_indices;
+                        let h0_pw_ref = &cache.h0_pw_ao;
+                        let run_c_chunk = |w_idx: usize,
+                                           a_start: usize,
+                                           a_end: usize|
+                         -> Result<
+                            Vec<(usize, Vec<Complex64>)>,
+                            MixedBasisError,
+                        > {
+                            let mut out = Vec::with_capacity(a_end.saturating_sub(a_start));
+                            if a_start >= a_end {
+                                return Ok(out);
+                            }
+                            let mut w = rc.workers[w_idx].lock().expect("lock");
+                            for a in a_start..a_end {
+                                let src = psi.column(a);
+                                let in_slice = w.in_arr.as_slice_mut().expect("contiguous");
+                                for r in 0..n_grid {
+                                    in_slice[r] = src[r] * v_vals[r];
+                                }
+                                let AoFftWorker {
+                                    fft,
+                                    in_arr,
+                                    rec_arr,
+                                    ..
+                                } = &mut *w;
+                                fft.to_reciprocal_pruned(in_arr, pw_pattern, rec_arr)?;
+                                let h0_col = h0_pw_ref.column(a);
+                                let mut dst = vec![Complex64::default(); n_pw];
+                                for (ipw, &idx) in pw_indices.iter().enumerate() {
+                                    dst[ipw] = rec_arr[idx] + h0_col[ipw];
+                                }
+                                out.push((a, dst));
+                            }
+                            Ok(out)
+                        };
+                        for cols in
+                            parallel_chunk_collect(pool_opt.as_ref(), n_workers, n_ao, run_c_chunk)?
+                        {
+                            for (a, col) in cols {
+                                cache.h_pw_ao.column_mut(a).copy_from_slice(&col);
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Memory-bounded fallback (>1 GB): uses apply_local_block (still skips 100% of aug nonlocal!).
+                let mut h_psi_chi = ComplexMatrix::zeros(self.space.n_aug(), n_ao)?;
+                self.ham_aug
+                    .apply_local_block(&cache.psi_chi, &mut h_psi_chi)?;
+                let aug_kin = self.ham_aug.kinetic_diagonal();
+
+                let pw_to_aug = self.space.pw_to_aug();
+                for a in 0..n_ao {
+                    let src = h_psi_chi.column(a);
+                    let h0_col = cache.h0_pw_ao.column(a);
+                    let dst = cache.h_pw_ao.column_mut(a);
+                    for (ipw, &iaug) in pw_to_aug.iter().enumerate() {
+                        dst[ipw] = src[iaug] + h0_col[ipw];
+                    }
+                }
+
+                let comp_to_aug = self.space.comp_to_aug();
+                let mut v_comp = ComplexMatrix::zeros(comp_to_aug.len(), n_ao)?;
+                for a in 0..n_ao {
+                    let src = h_psi_chi.column(a);
+                    let chi_col = self.space.chi().column(a);
+                    let dst = v_comp.column_mut(a);
+                    for (ic, &iaug) in comp_to_aug.iter().enumerate() {
+                        dst[ic] = src[iaug] - aug_kin[iaug] * chi_col[ic];
+                    }
+                }
+                let v_ao_ao = gemm(
+                    self.space.chi(),
+                    MatrixOp::Adjoint,
+                    &v_comp,
+                    MatrixOp::Identity,
+                )?;
+                for (dst, (&v_loc, &h0)) in cache
+                    .h_ao_ao
+                    .as_mut_slice()
+                    .iter_mut()
+                    .zip(v_ao_ao.as_slice().iter().zip(cache.h0_ao_ao.as_slice()))
+                {
+                    *dst = v_loc + h0;
+                }
+                symmetrize_hermitian(&mut cache.h_ao_ao)?;
+            }
+        }
         Ok(())
     }
 
@@ -1077,16 +2630,116 @@ impl MixedBasisHamiltonian {
         self.space.project_block(h_aug)
     }
 
-    /// Apply $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$ to a block of vectors (`n_mixed × nb`).
-    pub fn apply_block(&self, u_mixed: &ComplexMatrix) -> Result<ComplexMatrix, MixedBasisError> {
+    /// Reference brute-force application $Q^\dagger H_{\mathrm{aug}} (Q U)$ on the full
+    /// augmentation sphere (used as legacy fallback and exactness verification oracle).
+    pub fn apply_block_aug_reference(
+        &self,
+        u_mixed: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, MixedBasisError> {
         let psi_aug = self.space.lift_block(u_mixed)?;
         let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), psi_aug.cols())?;
         self.ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
         self.space.project_block(&h_psi_aug)
     }
 
-    /// Kinetic-canonical diagonal preconditioner:
-    /// `[T_pw[g] + v_mean; chi_kinetic_diag[a] + v_mean]`.
+    /// Apply $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$ into preallocated `out` (`n_mixed × nb`).
+    pub fn apply_block_into(
+        &self,
+        u_mixed: &ComplexMatrix,
+        out: &mut ComplexMatrix,
+    ) -> Result<(), MixedBasisError> {
+        let n_mixed = self.space.n_mixed();
+        let nb = u_mixed.cols();
+        if u_mixed.rows() != n_mixed || out.rows() != n_mixed || out.cols() != nb {
+            return Err(MixedBasisError::Shape(format!(
+                "apply_block_into shape mismatch: u={}x{}, out={}x{}, expected rows={n_mixed}",
+                u_mixed.rows(),
+                nb,
+                out.rows(),
+                out.cols()
+            )));
+        }
+        if nb == 0 {
+            return Ok(());
+        }
+
+        if let Some(pw) = &self.pw_op {
+            let n_pw = self.space.n_pw();
+            let n_ao = self.space.n_ao_kept();
+
+            let mut u_pw = ComplexMatrix::zeros(n_pw, nb)?;
+            for b in 0..nb {
+                u_pw.column_mut(b)
+                    .copy_from_slice(&u_mixed.column(b)[..n_pw]);
+            }
+            let mut y_pw = ComplexMatrix::zeros(n_pw, nb)?;
+            pw.ham_pw.apply_block(&u_pw, &mut y_pw)?;
+
+            if let Some(cache) = &self.ao_cache
+                && n_ao > 0
+            {
+                let mut u_ao = ComplexMatrix::zeros(n_ao, nb)?;
+                for b in 0..nb {
+                    u_ao.column_mut(b)
+                        .copy_from_slice(&u_mixed.column(b)[n_pw..]);
+                }
+                let pw_from_ao = gemm(
+                    &cache.h_pw_ao,
+                    MatrixOp::Identity,
+                    &u_ao,
+                    MatrixOp::Identity,
+                )?;
+                let ao_from_pw =
+                    gemm(&cache.h_pw_ao, MatrixOp::Adjoint, &u_pw, MatrixOp::Identity)?;
+                let ao_from_ao = gemm(
+                    &cache.h_ao_ao,
+                    MatrixOp::Identity,
+                    &u_ao,
+                    MatrixOp::Identity,
+                )?;
+
+                for b in 0..nb {
+                    let dst = out.column_mut(b);
+                    let yp = y_pw.column(b);
+                    let pfa = pw_from_ao.column(b);
+                    for i in 0..n_pw {
+                        dst[i] = yp[i] + pfa[i];
+                    }
+                    let afp = ao_from_pw.column(b);
+                    let afa = ao_from_ao.column(b);
+                    for a in 0..n_ao {
+                        dst[n_pw + a] = afp[a] + afa[a];
+                    }
+                }
+            } else {
+                for b in 0..nb {
+                    out.column_mut(b)[..n_pw].copy_from_slice(y_pw.column(b));
+                }
+            }
+            if let Some(hub) = &self.hubbard {
+                hub.apply_add(u_mixed, out)?;
+            }
+            return Ok(());
+        }
+
+        let res = self.apply_block_aug_reference(u_mixed)?;
+        out.as_mut_slice().copy_from_slice(res.as_slice());
+        if let Some(hub) = &self.hubbard {
+            hub.apply_add(u_mixed, out)?;
+        }
+        Ok(())
+    }
+
+    /// Apply $H_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}} Q$ to a block of vectors (`n_mixed × nb`).
+    pub fn apply_block(&self, u_mixed: &ComplexMatrix) -> Result<ComplexMatrix, MixedBasisError> {
+        let mut out = ComplexMatrix::zeros(self.space.n_mixed(), u_mixed.cols())?;
+        self.apply_block_into(u_mixed, &mut out)?;
+        Ok(out)
+    }
+
+    /// Exact Hamiltonian diagonal preconditioner:
+    /// - PW block: `T_pw[g] + v_mean + <G|V_nl|G>` (when block-decomposed)
+    /// - AO block: exact `Re(H_AO,AO[a, a])` (when cached, else `chi_kinetic_diag[a] + v_mean`).
     pub fn diagonal_preconditioner(&self) -> Vec<f64> {
         let v = self.ham_aug.local_potential_values();
         let v_mean = if v.is_empty() {
@@ -1095,9 +2748,138 @@ impl MixedBasisHamiltonian {
             v.iter().sum::<f64>() / v.len() as f64
         };
         let mut diag = Vec::with_capacity(self.space.n_mixed());
-        diag.extend(self.space.pw_kinetic_diag().iter().map(|&t| t + v_mean));
-        diag.extend(self.space.chi_kinetic_diag().iter().map(|&t| t + v_mean));
+        if let Some(pw) = &self.pw_op {
+            for (&t, &nl_d) in self
+                .space
+                .pw_kinetic_diag()
+                .iter()
+                .zip(&pw.pw_nonlocal_diag)
+            {
+                diag.push(t + v_mean + nl_d);
+            }
+        } else {
+            diag.extend(self.space.pw_kinetic_diag().iter().map(|&t| t + v_mean));
+        }
+        if let Some(cache) = &self.ao_cache {
+            for a in 0..self.space.n_ao_kept() {
+                diag.push(cache.h_ao_ao[(a, a)].re);
+            }
+        } else {
+            diag.extend(self.space.chi_kinetic_diag().iter().map(|&t| t + v_mean));
+        }
+        if let Some(hub) = &self.hubbard {
+            hub.add_diagonal(&mut diag);
+        }
         diag
+    }
+
+    /// Perform one Rayleigh–Ritz subspace diagonalization on an orthonormal starting
+    /// basis `basis` (`n_mixed × m`, `m >= nbands`), returning `(X_0, H X_0, m)` so
+    /// `solve_reference_davidson` can start directly with `initial_hx = Some(&hx0)`
+    /// at zero extra Hamiltonian cost.
+    pub fn rayleigh_ritz_start(
+        &self,
+        basis: &ComplexMatrix,
+        nbands: usize,
+    ) -> Result<(ComplexMatrix, ComplexMatrix, usize), MixedBasisError> {
+        let n = self.space.n_mixed();
+        let m = basis.cols();
+        if basis.rows() != n || nbands == 0 || nbands > m {
+            return Err(MixedBasisError::Shape(format!(
+                "rayleigh_ritz_start invalid shape: basis={}x{}, nbands={nbands}, n_mixed={n}",
+                basis.rows(),
+                m
+            )));
+        }
+        let h_basis = self.apply_block(basis)?;
+        let mut h_sub = gemm(basis, MatrixOp::Adjoint, &h_basis, MatrixOp::Identity)?;
+        symmetrize_hermitian(&mut h_sub)?;
+        let (_evals, evecs) = hermitian_eigh(&h_sub)?;
+        let mut y_nb = ComplexMatrix::zeros(m, nbands)?;
+        for b in 0..nbands {
+            y_nb.column_mut(b).copy_from_slice(evecs.column(b));
+        }
+        let u0 = gemm(basis, MatrixOp::Identity, &y_nb, MatrixOp::Identity)?;
+        let hu0 = gemm(&h_basis, MatrixOp::Identity, &y_nb, MatrixOp::Identity)?;
+        Ok((u0, hu0, m))
+    }
+
+    /// Solve for the lowest `options.bands` eigenpairs of $H_{\mathrm{mixed}}$ using
+    /// BAANDI's tuned complex reference Davidson (`ref_davidson_complex`), or exact dense
+    /// diagonalization when `n_mixed <= dense_solver_max_dim`.
+    ///
+    /// Always computes exact residual norms `||H u_b - eps_b u_b||_2` from the returned
+    /// `H X` matrix at zero extra Hamiltonian cost.
+    pub fn solve_reference_davidson(
+        &self,
+        start: &ComplexMatrix,
+        initial_hx: Option<&ComplexMatrix>,
+        mut options: RefDavidsonOptions,
+    ) -> Result<MixedBasisRefEigenSolve, MixedBasisError> {
+        let n = self.space.n_mixed();
+        let nbands = options.bands;
+        if nbands == 0 || nbands > n {
+            return Err(MixedBasisError::Shape(format!(
+                "solve_reference_davidson requested {nbands} bands for dim {n}"
+            )));
+        }
+        if n <= self.dense_solver_max_dim {
+            let (h_mat, mut h_columns) = self.assemble_dense_hamiltonian_counted()?;
+            let (mut evals, evecs) = hermitian_eigh(&h_mat)?;
+            evals.truncate(nbands);
+            let mut u = ComplexMatrix::zeros(n, nbands)?;
+            for b in 0..nbands {
+                u.column_mut(b).copy_from_slice(evecs.column(b));
+            }
+            let hu = self.apply_block(&u)?;
+            h_columns += u.cols();
+            let residuals = compute_residual_norms(&u, &hu, &evals);
+            return Ok(MixedBasisRefEigenSolve {
+                eigenvalues: evals,
+                eigenvectors: u,
+                hx: hu,
+                residuals,
+                converged: vec![true; nbands],
+                iterations: 1,
+                h_columns,
+                restarts: 0,
+                record: None,
+            });
+        }
+
+        options.return_hx = true;
+        let diag = self.diagonal_preconditioner();
+        let mut op = MixedBasisOpAdapter {
+            ham: self,
+            rows: (0..n).collect(),
+            pool: self.ham_aug.worker_pool(),
+        };
+        let sol = ref_davidson_complex::solve_with_initial_hx(
+            &SerialLocal,
+            &mut op,
+            start,
+            &diag,
+            options,
+            initial_hx,
+        )?;
+        let hx = sol.hx.ok_or_else(|| {
+            MixedBasisError::Shape("ref_davidson_complex did not return hx".into())
+        })?;
+        let residuals = compute_residual_norms(&sol.eigenvectors, &hx, &sol.eigenvalues);
+        let iterations = sol.record.iterations.len().max(1);
+        let h_columns = sol.record.h_columns;
+        let restarts = sol.record.restarts;
+        Ok(MixedBasisRefEigenSolve {
+            eigenvalues: sol.eigenvalues,
+            eigenvectors: sol.eigenvectors,
+            hx,
+            residuals,
+            converged: sol.converged,
+            iterations,
+            h_columns,
+            restarts,
+            record: Some(sol.record),
+        })
     }
 
     /// Assemble the exact `n_mixed × n_mixed` Hermitian matrix $H_{\mathrm{mixed}}$
@@ -1185,40 +2967,74 @@ impl MixedBasisHamiltonian {
         let n = self.space.n_mixed();
         let diag = self.diagonal_preconditioner();
 
-        // Build initial orthonormal search basis V.
+        // Build initial orthonormal search basis V without redundant 2x padding when
+        // a warm starting block of >= nbands vectors is already supplied.
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| diag[a].total_cmp(&diag[b]).then(a.cmp(&b)));
 
-        let mut v_cols: Vec<Vec<Complex64>> = Vec::new();
+        let mut v: Option<ComplexMatrix> = None;
+        let has_full_warm = initial.is_some_and(|init| init.rows() == n && init.cols() >= nbands);
         if let Some(init) = initial
             && init.rows() == n
             && init.cols() > 0
         {
-            for j in 0..init.cols() {
-                let mut col = init.column(j).to_vec();
-                if orthonormalize_against(&mut col, &v_cols) {
-                    v_cols.push(col);
+            let empty = ComplexMatrix::zeros(n, 0)?;
+            let orth = orthonormalize_block_against(&empty, init, init.cols())?;
+            if orth.cols() > 0 {
+                v = Some(orth);
+            }
+        }
+        let target_init = if has_full_warm {
+            nbands
+        } else {
+            (nbands * 2).min(n).max(nbands)
+        };
+        let cur_cols = v.as_ref().map_or(0, ComplexMatrix::cols);
+        if cur_cols < target_init {
+            let need = target_init - cur_cols;
+            let batch = (need * 2).min(n);
+            let mut pad = ComplexMatrix::zeros(n, batch)?;
+            for (j, &idx) in order.iter().take(batch).enumerate() {
+                pad[(idx, j)] = Complex64::new(1.0, 0.0);
+            }
+            let empty = ComplexMatrix::zeros(n, 0)?;
+            let existing = v.as_ref().unwrap_or(&empty);
+            let extra = orthonormalize_block_against(existing, &pad, need)?;
+            if extra.cols() > 0 {
+                v = Some(match v {
+                    Some(prev) => hcat_matrices(&prev, &extra)?,
+                    None => extra,
+                });
+            }
+            let mut cur = v.as_ref().map_or(0, ComplexMatrix::cols);
+            for &idx in order.iter().skip(batch) {
+                if cur >= target_init {
+                    break;
+                }
+                let mut col = ComplexMatrix::zeros(n, 1)?;
+                col[(idx, 0)] = Complex64::new(1.0, 0.0);
+                let existing = v.as_ref().unwrap_or(&empty);
+                let orth = orthonormalize_block_against(existing, &col, 1)?;
+                if orth.cols() == 1 {
+                    v = Some(match v {
+                        Some(prev) => hcat_matrices(&prev, &orth)?,
+                        None => orth,
+                    });
+                    cur += 1;
                 }
             }
         }
-        let target_init = (nbands * 2).min(n).max(nbands);
-        for &idx in &order {
-            if v_cols.len() >= target_init {
-                break;
-            }
-            let mut col = vec![Complex64::default(); n];
-            col[idx] = Complex64::new(1.0, 0.0);
-            if orthonormalize_against(&mut col, &v_cols) {
-                v_cols.push(col);
-            }
-        }
-        if v_cols.len() < nbands {
+        let mut v = v.ok_or_else(|| {
+            MixedBasisError::Shape(format!(
+                "could not form {nbands} orthonormal starting vectors in dimension {n}"
+            ))
+        })?;
+        if v.cols() < nbands {
             return Err(MixedBasisError::Shape(format!(
                 "could not form {nbands} orthonormal starting vectors in dimension {n}"
             )));
         }
 
-        let mut v = columns_to_matrix(n, &v_cols)?;
         let mut w = self.apply_block(&v)?;
         let mut h_columns = v.cols();
         let mut restarts = 0usize;
@@ -1276,44 +3092,42 @@ impl MixedBasisHamiltonian {
                 restarts += 1;
             }
 
-            // Build preconditioned correction vectors and orthonormalize against V (CGS2).
-            let mut basis_vecs: Vec<Vec<Complex64>> =
-                (0..v.cols()).map(|j| v.column(j).to_vec()).collect();
-            let mut new_cols: Vec<Vec<Complex64>> = Vec::with_capacity(active.len());
-
-            for &b in &active {
+            // Build preconditioned correction block and orthonormalize against V via BLAS3 CGS2.
+            let mut cand = ComplexMatrix::zeros(n, active.len())?;
+            for (j, &b) in active.iter().enumerate() {
                 let u_col = u.column(b);
                 let hu_col = hu.column(b);
                 let eps = evals[b];
-                let mut corr = vec![Complex64::default(); n];
+                let dst = cand.column_mut(j);
                 for i in 0..n {
                     let r_i = hu_col[i] - eps * u_col[i];
                     let d = diag[i] - eps;
                     let denom = if d.abs() < 0.5 { 0.5 } else { d };
-                    corr[i] = r_i / denom;
-                }
-                if orthonormalize_against(&mut corr, &basis_vecs) {
-                    basis_vecs.push(corr.clone());
-                    new_cols.push(corr);
+                    dst[i] = r_i / denom;
                 }
             }
+            let max_add = max_sub.saturating_sub(v.cols()).min(active.len());
+            let mut t_mat = if max_add > 0 {
+                orthonormalize_block_against(&v, &cand, max_add)?
+            } else {
+                ComplexMatrix::zeros(n, 0)?
+            };
 
             // Fallback: try raw un-preconditioned residuals if preconditioned ones collapsed.
-            if new_cols.is_empty() && v.cols() < n {
-                for &b in &active {
+            if t_mat.cols() == 0 && v.cols() < n && max_add > 0 {
+                for (j, &b) in active.iter().enumerate() {
                     let u_col = u.column(b);
                     let hu_col = hu.column(b);
                     let eps = evals[b];
-                    let mut corr: Vec<Complex64> =
-                        (0..n).map(|i| hu_col[i] - eps * u_col[i]).collect();
-                    if orthonormalize_against(&mut corr, &basis_vecs) {
-                        basis_vecs.push(corr.clone());
-                        new_cols.push(corr);
+                    let dst = cand.column_mut(j);
+                    for i in 0..n {
+                        dst[i] = hu_col[i] - eps * u_col[i];
                     }
                 }
+                t_mat = orthonormalize_block_against(&v, &cand, max_add)?;
             }
 
-            if new_cols.is_empty() {
+            if t_mat.cols() == 0 {
                 if max_res <= tol * 10.0 {
                     return Ok(MixedBasisEigenSolve {
                         eigenvalues: evals,
@@ -1331,7 +3145,6 @@ impl MixedBasisHamiltonian {
                 });
             }
 
-            let t_mat = columns_to_matrix(n, &new_cols)?;
             let wt_mat = self.apply_block(&t_mat)?;
             h_columns += t_mat.cols();
             v = hcat_matrices(&v, &t_mat)?;
@@ -1358,44 +3171,140 @@ fn compute_residual_norms(u: &ComplexMatrix, hu: &ComplexMatrix, evals: &[f64]) 
         .collect()
 }
 
-/// Two-pass Gram-Schmidt orthonormalization of `vec` against `basis`.
-/// Returns `true` if `vec` had sufficient independent norm and was normalized.
-fn orthonormalize_against(vec: &mut [Complex64], basis: &[Vec<Complex64>]) -> bool {
-    let orig_norm = vec.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
-    if !orig_norm.is_finite() || orig_norm <= 1e-15 {
-        return false;
+/// BLAS3 two-pass classical Gram-Schmidt (CGS2) + Gram eigendecomposition orthonormalizer
+/// of candidate block `cand` against existing orthonormal basis `basis`, returning up to
+/// `max_out` mutually orthonormal columns orthogonal to `basis`.
+fn orthonormalize_block_against(
+    basis: &ComplexMatrix,
+    cand: &ComplexMatrix,
+    max_out: usize,
+) -> Result<ComplexMatrix, MixedBasisError> {
+    let n = cand.rows();
+    let k = cand.cols();
+    if k == 0 || max_out == 0 {
+        return Ok(ComplexMatrix::zeros(n, 0)?);
     }
-    for _pass in 0..2 {
-        for b in basis {
-            let mut dot = Complex64::default();
-            for (bi, vi) in b.iter().zip(vec.iter()) {
-                dot += bi.conj() * vi;
-            }
-            for (bi, vi) in b.iter().zip(vec.iter_mut()) {
-                *vi -= dot * bi;
+    if basis.rows() != n {
+        return Err(MixedBasisError::Shape(
+            "orthonormalize_block_against row mismatch".into(),
+        ));
+    }
+
+    let orig_norms: Vec<f64> = (0..k)
+        .map(|j| {
+            cand.column(j)
+                .iter()
+                .map(|z| z.norm_sqr())
+                .sum::<f64>()
+                .sqrt()
+        })
+        .collect();
+
+    let mut work = cand.clone();
+    if basis.cols() > 0 {
+        for _pass in 0..2 {
+            let overlaps = gemm(basis, MatrixOp::Adjoint, &work, MatrixOp::Identity)?;
+            let proj = gemm(basis, MatrixOp::Identity, &overlaps, MatrixOp::Identity)?;
+            for (dst, &p) in work.as_mut_slice().iter_mut().zip(proj.as_slice()) {
+                *dst -= p;
             }
         }
     }
-    let norm = vec.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
-    if !norm.is_finite() || norm <= 1e-12 * orig_norm || norm <= 1e-14 {
-        return false;
-    }
-    let inv = 1.0 / norm;
-    for v in vec.iter_mut() {
-        *v *= inv;
-    }
-    true
-}
 
-fn columns_to_matrix(
-    rows: usize,
-    cols: &[Vec<Complex64>],
-) -> Result<ComplexMatrix, MixedBasisError> {
-    let mut mat = ComplexMatrix::zeros(rows, cols.len())?;
-    for (j, col) in cols.iter().enumerate() {
-        mat.column_mut(j).copy_from_slice(col);
+    // Retain columns with sufficient residual norm and normalize before Gram eigensolve.
+    let mut kept_cols: Vec<usize> = Vec::with_capacity(k);
+    let mut kept_norms: Vec<f64> = Vec::with_capacity(k);
+    for (j, &orig) in orig_norms.iter().enumerate() {
+        if !orig.is_finite() || orig <= 1e-15 {
+            continue;
+        }
+        let norm = work
+            .column(j)
+            .iter()
+            .map(|z| z.norm_sqr())
+            .sum::<f64>()
+            .sqrt();
+        if norm.is_finite() && norm > 1e-12 * orig && norm > 1e-14 {
+            kept_cols.push(j);
+            kept_norms.push(norm);
+        }
     }
-    Ok(mat)
+    if kept_cols.is_empty() {
+        return Ok(ComplexMatrix::zeros(n, 0)?);
+    }
+
+    let m = kept_cols.len();
+    let mut norm_work = ComplexMatrix::zeros(n, m)?;
+    for (dst_j, (&src_j, &norm)) in kept_cols.iter().zip(&kept_norms).enumerate() {
+        let inv = 1.0 / norm;
+        let src = work.column(src_j);
+        let dst = norm_work.column_mut(dst_j);
+        for i in 0..n {
+            dst[i] = src[i] * inv;
+        }
+    }
+
+    let mut gram = gemm(
+        &norm_work,
+        MatrixOp::Adjoint,
+        &norm_work,
+        MatrixOp::Identity,
+    )?;
+    symmetrize_hermitian(&mut gram)?;
+    let (eigs, vecs) = hermitian_eigh(&gram)?;
+    let max_eig = eigs.iter().copied().fold(0.0_f64, f64::max);
+    if !max_eig.is_finite() || max_eig <= 1e-14 {
+        return Ok(ComplexMatrix::zeros(n, 0)?);
+    }
+    let floor = (1e-12 * max_eig).max(1e-14);
+    // Take largest eigenvalues first so the best-conditioned directions are kept when capped by max_out.
+    let mut selected: Vec<usize> = eigs
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(i, &lam)| (lam > floor).then_some(i))
+        .take(max_out)
+        .collect();
+    selected.reverse();
+    if selected.is_empty() {
+        return Ok(ComplexMatrix::zeros(n, 0)?);
+    }
+
+    let mut x = ComplexMatrix::zeros(m, selected.len())?;
+    for (dst_j, &orig_j) in selected.iter().enumerate() {
+        let inv_sqrt = 1.0 / eigs[orig_j].sqrt();
+        let src = vecs.column(orig_j);
+        let dst = x.column_mut(dst_j);
+        for i in 0..m {
+            dst[i] = src[i] * inv_sqrt;
+        }
+    }
+    let mut orth = gemm(&norm_work, MatrixOp::Identity, &x, MatrixOp::Identity)?;
+
+    // One final re-orthogonalization polish against `basis` for machine-precision orthogonality.
+    if basis.cols() > 0 {
+        let overlaps = gemm(basis, MatrixOp::Adjoint, &orth, MatrixOp::Identity)?;
+        let proj = gemm(basis, MatrixOp::Identity, &overlaps, MatrixOp::Identity)?;
+        for (dst, &p) in orth.as_mut_slice().iter_mut().zip(proj.as_slice()) {
+            *dst -= p;
+        }
+        for j in 0..orth.cols() {
+            let norm = orth
+                .column(j)
+                .iter()
+                .map(|z| z.norm_sqr())
+                .sum::<f64>()
+                .sqrt();
+            if norm.is_finite() && norm > 1e-14 {
+                let inv = 1.0 / norm;
+                for z in orth.column_mut(j) {
+                    *z *= inv;
+                }
+            }
+        }
+    }
+
+    Ok(orth)
 }
 
 fn hcat_matrices(a: &ComplexMatrix, b: &ComplexMatrix) -> Result<ComplexMatrix, MixedBasisError> {
@@ -1413,61 +3322,11 @@ fn hcat_matrices(a: &ComplexMatrix, b: &ComplexMatrix) -> Result<ComplexMatrix, 
     Ok(out)
 }
 
-/// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
-/// (ADR 0065 §3).
-///
-/// Full-rank complement ($\lambda_b \le 10^{-24}$ for all dropped modes):
-/// $$F_{I,\alpha}^{\mathrm{Pulay}} = +2 w_{\mathbf{k}} \sum_n f_n \sum_{\mu \in I}
-///   \operatorname{Im}\!\left[ d_{\mathrm{raw},\mu n}^*
-///   \sum_{\mathbf{G} \in \mathcal{G}_{\mathrm{comp}}} (k_\alpha + G_\alpha)\,
-///   \tilde{\phi}_{\mu}(\mathbf{k}+\mathbf{G})^*\, r_{\mathrm{comp}}(\mathbf{k}+\mathbf{G}, n) \right].$$
-///
-/// When non-null modes ($\lambda_b > 10^{-24}$) are truncated:
-/// - `TruncationForcePolicy::FailClosed` returns `Err(MixedBasisError::TruncatedBasisForcesRejected)`.
-/// - `TruncationForcePolicy::ExactDaleckiiKrein` verifies the spectral gap ratio $> 10^{-6}$
-///   and adds the exact Kato / Daleckii–Krein projector-derivative correction $\Delta F^{\mathrm{Pulay,trunc}}$.
-pub fn pulay_forces_at_k(
+/// Validate truncation policy for Pulay forces and return the active dropped eigenmode indices.
+pub(crate) fn validate_pulay_truncation(
     space: &MixedBasisSpace,
-    ham_aug: &Hamiltonian,
-    u_mixed: &ComplexMatrix,
-    eigenvalues: &[f64],
-    occupations: &[f64],
-    weight_k: f64,
     policy: TruncationForcePolicy,
-) -> Result<Vec<[f64; 3]>, MixedBasisError> {
-    let nb = u_mixed.cols();
-    if u_mixed.rows() != space.n_mixed()
-        || eigenvalues.len() != nb
-        || occupations.len() != nb
-        || ham_aug.dimension() != space.n_aug()
-    {
-        return Err(MixedBasisError::Shape(format!(
-            "pulay_forces_at_k shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}",
-            u_mixed.rows(),
-            nb,
-            space.n_mixed(),
-            eigenvalues.len(),
-            occupations.len(),
-            ham_aug.dimension(),
-            space.n_aug()
-        )));
-    }
-    if !weight_k.is_finite()
-        || weight_k < 0.0
-        || eigenvalues.iter().any(|x| !x.is_finite())
-        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
-    {
-        return Err(MixedBasisError::NonFinite(
-            "pulay_forces_at_k received invalid weight, eigenvalue, or occupation".into(),
-        ));
-    }
-
-    let mut forces = vec![[0.0_f64; 3]; space.n_atoms];
-    if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
-        return Ok(forces);
-    }
-
-    // Check non-null truncated modes.
+) -> Result<Vec<usize>, MixedBasisError> {
     let dropped_active: Vec<usize> = space
         .dropped_indices
         .iter()
@@ -1506,29 +3365,26 @@ pub fn pulay_forces_at_k(
             }
         }
     }
+    Ok(dropped_active)
+}
 
-    if space.n_ao_kept == 0 {
+/// Evaluate exact raw Pulay + Daleckii-Krein forces from pre-contracted complement residual projections:
+/// - `proj_axes[alpha]` (`n_ao_raw × nb`): $\tilde{\Phi}^\dagger \mathrm{diag}(k_\alpha + G_\alpha)\, r_{\mathrm{comp}}$
+/// - `drop_overlaps` (`n_drop × nb`, required iff `!dropped_active.is_empty()`):
+///   $(\tilde{\Phi} V_{\mathrm{drop}})^\dagger r_{\mathrm{comp}}$.
+pub(crate) fn pulay_forces_from_contractions(
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+    dropped_active: &[usize],
+    proj_axes: &[ComplexMatrix; 3],
+    drop_overlaps: Option<&ComplexMatrix>,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    let mut forces = vec![[0.0_f64; 3]; space.n_atoms];
+    if space.n_ao_kept == 0 || nb == 0 {
         return Ok(forces);
-    }
-
-    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
-    let psi_aug = space.lift_block(u_mixed)?;
-    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
-    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
-
-    let n_comp = space.comp_to_aug.len();
-    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
-    for n in 0..nb {
-        if occupations[n] == 0.0 {
-            continue;
-        }
-        let eps = eigenvalues[n];
-        let psi_col = psi_aug.column(n);
-        let h_col = h_psi_aug.column(n);
-        let r_col = r_comp.column_mut(n);
-        for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
-            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
-        }
     }
 
     // Extract AO coordinates u_ao (n_ao_kept × nb) and raw AO coordinates d_raw = x_orth * u_ao.
@@ -1539,27 +3395,8 @@ pub fn pulay_forces_at_k(
     }
     let d_raw = gemm(&space.x_orth, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
 
-    // Raw Pulay force: +2 w_k sum_n f_n sum_{mu in I} Im[ d_raw[mu,n]^* sum_{ic} (k+G)_a phi_comp[ic,mu]^* r_comp[ic,n] ].
-    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
-    for axis in [0usize, 1, 2] {
-        for (n, &f_n) in occupations.iter().enumerate() {
-            if f_n == 0.0 {
-                q_r_comp.column_mut(n).fill(Complex64::default());
-                continue;
-            }
-            let r_col = r_comp.column(n);
-            let dst = q_r_comp.column_mut(n);
-            for ic in 0..n_comp {
-                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
-            }
-        }
-        // proj[mu, n] = sum_{ic} phi_comp[ic, mu]^* * (k+G)_axis * r_comp[ic, n].
-        let proj = gemm(
-            &space.phi_comp,
-            MatrixOp::Adjoint,
-            &q_r_comp,
-            MatrixOp::Identity,
-        )?;
+    // Raw Pulay force: +2 w_k sum_n f_n sum_{mu in I} Im[ d_raw[mu,n]^* * proj_axes[axis][mu,n] ].
+    for (axis, proj) in proj_axes.iter().enumerate() {
         for (n, &f_n) in occupations.iter().enumerate() {
             if f_n == 0.0 {
                 continue;
@@ -1576,22 +3413,20 @@ pub fn pulay_forces_at_k(
 
     // Exact Daleckii-Krein projector-derivative correction when non-null modes were truncated.
     if !dropped_active.is_empty() {
+        let drop_overlaps = drop_overlaps.ok_or_else(|| {
+            MixedBasisError::Shape(
+                "pulay_forces_from_contractions missing drop_overlaps for truncated basis".into(),
+            )
+        })?;
         // d_can = W_chi * u_ao (n_ao_kept × nb), corresponding to canonical basis V_+ Λ_+^{-1/2}.
         let d_can = gemm(&space.w_chi, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
         let n_drop = dropped_active.len();
+        let n_comp = space.comp_to_aug.len();
 
-        // Form dropped-eigenvector matrix V_drop (n_ao_raw × n_drop) and overlaps <phi_comp v_b | r_comp[:, n]>.
         let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
         for (jb, &b) in dropped_active.iter().enumerate() {
             v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
         }
-        let psi_drop = gemm(
-            &space.phi_comp,
-            MatrixOp::Identity,
-            &v_drop,
-            MatrixOp::Identity,
-        )?;
-        let drop_overlaps = gemm(&psi_drop, MatrixOp::Adjoint, &r_comp, MatrixOp::Identity)?;
 
         // Form kept-eigenvector matrix V_kept (n_ao_raw × n_ao_kept).
         let mut v_kept = ComplexMatrix::zeros(space.n_ao_raw, space.n_ao_kept)?;
@@ -1667,6 +3502,516 @@ pub fn pulay_forces_at_k(
         ));
     }
     Ok(forces)
+}
+
+/// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
+/// (ADR 0065 §3).
+///
+/// Full-rank complement ($\lambda_b \le 10^{-24}$ for all dropped modes):
+/// $$F_{I,\alpha}^{\mathrm{Pulay}} = +2 w_{\mathbf{k}} \sum_n f_n \sum_{\mu \in I}
+///   \operatorname{Im}\!\left[ d_{\mathrm{raw},\mu n}^*
+///   \sum_{\mathbf{G} \in \mathcal{G}_{\mathrm{comp}}} (k_\alpha + G_\alpha)\,
+///   \tilde{\phi}_{\mu}(\mathbf{k}+\mathbf{G})^*\, r_{\mathrm{comp}}(\mathbf{k}+\mathbf{G}, n) \right].$$
+///
+/// When non-null modes ($\lambda_b > 10^{-24}$) are truncated:
+/// - `TruncationForcePolicy::FailClosed` returns `Err(MixedBasisError::TruncatedBasisForcesRejected)`.
+/// - `TruncationForcePolicy::ExactDaleckiiKrein` verifies the spectral gap ratio $> 10^{-6}$
+///   and adds the exact Kato / Daleckii–Krein projector-derivative correction $\Delta F^{\mathrm{Pulay,trunc}}$.
+pub fn pulay_forces_at_k(
+    space: &MixedBasisSpace,
+    ham_aug: &Hamiltonian,
+    u_mixed: &ComplexMatrix,
+    eigenvalues: &[f64],
+    occupations: &[f64],
+    weight_k: f64,
+    policy: TruncationForcePolicy,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    if u_mixed.rows() != space.n_mixed()
+        || eigenvalues.len() != nb
+        || occupations.len() != nb
+        || ham_aug.dimension() != space.n_aug()
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_forces_at_k shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}",
+            u_mixed.rows(),
+            nb,
+            space.n_mixed(),
+            eigenvalues.len(),
+            occupations.len(),
+            ham_aug.dimension(),
+            space.n_aug()
+        )));
+    }
+    if !weight_k.is_finite()
+        || weight_k < 0.0
+        || eigenvalues.iter().any(|x| !x.is_finite())
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_forces_at_k received invalid weight, eigenvalue, or occupation".into(),
+        ));
+    }
+
+    if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    let dropped_active = validate_pulay_truncation(space, policy)?;
+
+    if space.n_ao_kept == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
+    let psi_aug = space.lift_block(u_mixed)?;
+    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
+    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
+
+    let n_comp = space.comp_to_aug.len();
+    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    for n in 0..nb {
+        if occupations[n] == 0.0 {
+            continue;
+        }
+        let eps = eigenvalues[n];
+        let psi_col = psi_aug.column(n);
+        let h_col = h_psi_aug.column(n);
+        let r_col = r_comp.column_mut(n);
+        for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
+            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+        }
+    }
+
+    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    let mut proj_axes_vec = Vec::with_capacity(3);
+    for axis in [0usize, 1, 2] {
+        for (n, &f_n) in occupations.iter().enumerate() {
+            if f_n == 0.0 {
+                q_r_comp.column_mut(n).fill(Complex64::default());
+                continue;
+            }
+            let r_col = r_comp.column(n);
+            let dst = q_r_comp.column_mut(n);
+            for ic in 0..n_comp {
+                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
+            }
+        }
+        proj_axes_vec.push(gemm(
+            &space.phi_comp,
+            MatrixOp::Adjoint,
+            &q_r_comp,
+            MatrixOp::Identity,
+        )?);
+    }
+    let proj_axes: [ComplexMatrix; 3] = proj_axes_vec.try_into().map_err(|_| {
+        MixedBasisError::Shape("pulay_forces_at_k internal axis count mismatch".into())
+    })?;
+
+    let drop_overlaps = if !dropped_active.is_empty() {
+        let n_drop = dropped_active.len();
+        let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
+        for (jb, &b) in dropped_active.iter().enumerate() {
+            v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
+        }
+        let psi_drop = gemm(
+            &space.phi_comp,
+            MatrixOp::Identity,
+            &v_drop,
+            MatrixOp::Identity,
+        )?;
+        Some(gemm(
+            &psi_drop,
+            MatrixOp::Adjoint,
+            &r_comp,
+            MatrixOp::Identity,
+        )?)
+    } else {
+        None
+    };
+
+    pulay_forces_from_contractions(
+        space,
+        u_mixed,
+        occupations,
+        weight_k,
+        &dropped_active,
+        &proj_axes,
+        drop_overlaps.as_ref(),
+    )
+}
+
+/// Assemble the momentum-gradient matrices $D^\beta(\mathbf{q}, \mu) =
+/// (-i)^l e^{-i\mathbf{q}\cdot\mathbf{R}_I} \Omega^{-1/2} \partial_{q_\beta}[f_{\mathrm{chan}}(q) Y_{lm}(\hat{\mathbf{q}})]$
+/// for $\beta \in \{0, 1, 2\}$ on `momenta` in input-atom / channel / `m = -l..=l` order.
+/// Because $\mathbf{q}(\varepsilon)\cdot\mathbf{R}_I(\varepsilon)$ is invariant under frozen-Miller strain,
+/// the phase factor $e^{-i\mathbf{q}\cdot\mathbf{R}_I}$ does not differentiate under strain.
+fn assemble_atomic_momentum_gradients(
+    cell: &Cell,
+    momenta: &[[f64; 3]],
+    atoms: &[Atom],
+    species_channels: &HashMap<&str, Vec<RadialChannel<'_>>>,
+) -> Result<[ComplexMatrix; 3], MixedBasisError> {
+    let n_g = momenta.len();
+    let mut n_ao_raw = 0usize;
+    for atom in atoms {
+        let Some(chans) = species_channels.get(atom.species.as_str()) else {
+            return Err(MixedBasisError::UnknownSpecies(atom.species.clone()));
+        };
+        for ch in chans {
+            n_ao_raw += 2 * ch.l() + 1;
+        }
+    }
+
+    let volume = cell.volume_bohr3();
+    if !volume.is_finite() || volume <= 0.0 {
+        return Err(MixedBasisError::InvalidConfig(
+            "cell volume must be finite and positive".into(),
+        ));
+    }
+    if n_ao_raw == 0 || n_g == 0 {
+        return Ok([
+            ComplexMatrix::zeros(n_g, n_ao_raw)?,
+            ComplexMatrix::zeros(n_g, n_ao_raw)?,
+            ComplexMatrix::zeros(n_g, n_ao_raw)?,
+        ]);
+    }
+
+    let inv_sqrt_vol = 1.0 / volume.sqrt();
+
+    // Deduplicate unique |q|^2 shells so radial quadrature runs once per shell per channel.
+    let mut unique_q: Vec<f64> = Vec::new();
+    let mut g_to_shell = vec![0usize; n_g];
+    let mut shell_map: HashMap<u64, usize> = HashMap::new();
+    for (ig, q_vec) in momenta.iter().enumerate() {
+        let q2 = q_vec[0] * q_vec[0] + q_vec[1] * q_vec[1] + q_vec[2] * q_vec[2];
+        let bits = q2.to_bits();
+        let sid = match shell_map.get(&bits) {
+            Some(&id) => id,
+            None => {
+                let id = unique_q.len();
+                unique_q.push(q2.sqrt());
+                shell_map.insert(bits, id);
+                id
+            }
+        };
+        g_to_shell[ig] = sid;
+    }
+
+    type ChannelGrad = (usize, [Vec<f64>; 3]);
+    // Precompute per-species, per-channel, per-m gradient arrays d_ry[beta][mi * n_g + ig].
+    let mut species_d_ry: HashMap<&str, Vec<ChannelGrad>> = HashMap::new();
+    for (&label, chans) in species_channels {
+        let mut per_chan = Vec::with_capacity(chans.len());
+        for ch in chans {
+            let l = ch.l();
+            let ms = 2 * l + 1;
+            let mut radial_by_shell = Vec::with_capacity(unique_q.len());
+            for &q in &unique_q {
+                let (val, slope) = ch.eval_with_slope(q)?;
+                radial_by_shell.push((val * inv_sqrt_vol, slope * inv_sqrt_vol));
+            }
+            let mut d_ry = [
+                vec![0.0_f64; ms * n_g],
+                vec![0.0_f64; ms * n_g],
+                vec![0.0_f64; ms * n_g],
+            ];
+            for (ig, &q_vec) in momenta.iter().enumerate() {
+                let sid = g_to_shell[ig];
+                let q = unique_q[sid];
+                let (f_val, f_slope) = radial_by_shell[sid];
+                for (mi, m) in (-(l as isize)..=l as isize).enumerate() {
+                    let idx = mi * n_g + ig;
+                    if q > 0.0 {
+                        let (y, dy) = crate::stress::harmonic(l, m, q_vec);
+                        for beta in 0..3 {
+                            d_ry[beta][idx] = f_slope * (q_vec[beta] / q) * y + f_val * dy[beta];
+                        }
+                    } else if l == 1 {
+                        // Limit q -> 0 of d/dq_beta [f_1(q) Y_{1m}(q_hat)] = f_1'(0) * d/dq_beta (q Y_{1m}).
+                        let c1 = (3.0 / (4.0 * PI)).sqrt();
+                        match m {
+                            -1 => d_ry[1][idx] = f_slope * c1,
+                            0 => d_ry[2][idx] = f_slope * c1,
+                            1 => d_ry[0][idx] = f_slope * c1,
+                            _ => unreachable!(),
+                        }
+                    }
+                }
+            }
+            per_chan.push((l, d_ry));
+        }
+        species_d_ry.insert(label, per_chan);
+    }
+
+    let mut d_phi = [
+        ComplexMatrix::zeros(n_g, n_ao_raw)?,
+        ComplexMatrix::zeros(n_g, n_ao_raw)?,
+        ComplexMatrix::zeros(n_g, n_ao_raw)?,
+    ];
+    let mut col_idx = 0usize;
+    let mut phases = vec![Complex64::default(); n_g];
+    for (atom_idx, atom) in atoms.iter().enumerate() {
+        if atom.fractional_position.iter().any(|x| !x.is_finite()) {
+            return Err(MixedBasisError::NonFinite(format!(
+                "atom {atom_idx} has non-finite fractional position"
+            )));
+        }
+        let wrapped = atom.fractional_position.map(|x| x.rem_euclid(1.0));
+        let pos = cell.fractional_to_cartesian_bohr(wrapped);
+        let chans = &species_d_ry[atom.species.as_str()];
+        if chans.is_empty() {
+            continue;
+        }
+        for (ph, q_vec) in phases.iter_mut().zip(momenta) {
+            let angle = q_vec[0] * pos[0] + q_vec[1] * pos[1] + q_vec[2] * pos[2];
+            *ph = Complex64::from_polar(1.0, -angle);
+        }
+        for (l, d_ry) in chans {
+            let prefactor = Complex64::new(0.0, -1.0).powu(*l as u32);
+            let ms = 2 * l + 1;
+            for mi in 0..ms {
+                for beta in 0..3 {
+                    let slice = &d_ry[beta][mi * n_g..(mi + 1) * n_g];
+                    let col = d_phi[beta].column_mut(col_idx);
+                    for ig in 0..n_g {
+                        col[ig] = prefactor * phases[ig] * slice[ig];
+                    }
+                }
+                col_idx += 1;
+            }
+        }
+    }
+    debug_assert_eq!(col_idx, n_ao_raw);
+    Ok(d_phi)
+}
+
+/// Evaluate the exact frozen-Miller analytic mixed-basis Pulay stress tensor at a single
+/// Bloch wavevector $\mathbf{k}$, in tensile-positive $\mathrm{Ha}/\mathrm{Bohr}^3$.
+///
+/// Under strain $A(\varepsilon) = (I + \varepsilon) A$ at fixed fractional coordinates and
+/// fixed Miller sets $\mathcal{G}_{\mathrm{PW}}, \mathcal{G}_{\mathrm{comp}}$,
+/// $\partial \tilde{\Phi} / \partial \varepsilon_{\alpha\beta} = -\frac{1}{2}\delta_{\alpha\beta}\tilde{\Phi} - \operatorname{diag}(q_\alpha) D^\beta$.
+/// The uniform $-\frac{1}{2}\delta_{\alpha\beta}\tilde{\Phi}$ volume-prefactor derivative cancels
+/// identically in both the raw Pulay term (since $\chi^\dagger r_{\mathrm{comp}} = 0$) and the
+/// Daleckii–Krein truncation correction (since kept and dropped Gram eigenvectors are orthogonal),
+/// leaving:
+///
+/// $$\sigma_{\alpha\beta}^{\mathrm{Pulay}} = \frac{1}{\Omega}\bigl[-2 w_{\mathbf{k}} \sum_n f_n \operatorname{Re}\langle \operatorname{diag}(q_\alpha) D^\beta d_{\mathrm{raw},n},\, r_{\mathrm{comp},n}\rangle + 2 \operatorname{Re}\sum_{a \in \mathrm{kept},\, b \in \mathrm{drop}} C_{ab}\, (v_a^\dagger \tilde{S}'_{\alpha\beta} v_b)\bigr].$$
+#[allow(clippy::too_many_arguments)]
+pub fn pulay_stress_at_k(
+    space: &MixedBasisSpace,
+    ham_aug: &Hamiltonian,
+    cell: &Cell,
+    atoms: &[Atom],
+    species: &[MixedBasisSpecies<'_>],
+    config: &MixedBasisConfig,
+    u_mixed: &ComplexMatrix,
+    eigenvalues: &[f64],
+    occupations: &[f64],
+    weight_k: f64,
+) -> Result<[[f64; 3]; 3], MixedBasisError> {
+    let nb = u_mixed.cols();
+    if u_mixed.rows() != space.n_mixed()
+        || eigenvalues.len() != nb
+        || occupations.len() != nb
+        || ham_aug.dimension() != space.n_aug()
+        || atoms.len() != space.n_atoms
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_stress_at_k shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}, atoms={}/{}",
+            u_mixed.rows(),
+            nb,
+            space.n_mixed(),
+            eigenvalues.len(),
+            occupations.len(),
+            ham_aug.dimension(),
+            space.n_aug(),
+            atoms.len(),
+            space.n_atoms,
+        )));
+    }
+    let volume = cell.volume_bohr3();
+    if !volume.is_finite()
+        || volume <= 0.0
+        || !weight_k.is_finite()
+        || weight_k < 0.0
+        || eigenvalues.iter().any(|x| !x.is_finite())
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_stress_at_k received invalid volume, weight, eigenvalue, or occupation".into(),
+        ));
+    }
+
+    let mut stress = [[0.0_f64; 3]; 3];
+    if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
+        return Ok(stress);
+    }
+
+    let dropped_active = validate_pulay_truncation(space, config.truncation_force_policy)?;
+
+    if space.n_ao_kept == 0 {
+        return Ok(stress);
+    }
+
+    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
+    let psi_aug = space.lift_block(u_mixed)?;
+    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
+    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
+
+    let n_comp = space.comp_to_aug.len();
+    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    for n in 0..nb {
+        if occupations[n] == 0.0 {
+            continue;
+        }
+        let eps = eigenvalues[n];
+        let psi_col = psi_aug.column(n);
+        let h_col = h_psi_aug.column(n);
+        let r_col = r_comp.column_mut(n);
+        for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
+            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+        }
+    }
+
+    // Extract AO coordinates u_ao (n_ao_kept × nb) and raw AO coordinates d_raw = x_orth * u_ao.
+    let mut u_ao = ComplexMatrix::zeros(space.n_ao_kept, nb)?;
+    for n in 0..nb {
+        u_ao.column_mut(n)
+            .copy_from_slice(&u_mixed.column(n)[space.n_pw..]);
+    }
+    let d_raw = gemm(&space.x_orth, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
+
+    let species_channels = build_species_channels(species, config)?;
+    let d_phi =
+        assemble_atomic_momentum_gradients(cell, &space.comp_momenta, atoms, &species_channels)?;
+    if d_phi[0].cols() != space.n_ao_raw {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_stress_at_k AO column count mismatch: assembled {} != space {}",
+            d_phi[0].cols(),
+            space.n_ao_raw,
+        )));
+    }
+
+    // Raw Pulay stress:
+    // sigma_{a,b}^{Pulay,raw} = -(2 / V) * w_k * sum_n f_n sum_ic q_{ic,a} Re[(D^b d_raw)_{ic,n}^* r_comp_{ic,n}].
+    for beta in 0..3 {
+        let dr = gemm(&d_phi[beta], MatrixOp::Identity, &d_raw, MatrixOp::Identity)?;
+        for (n, &f_n) in occupations.iter().enumerate() {
+            if f_n == 0.0 {
+                continue;
+            }
+            let pref = -2.0 * weight_k * f_n / volume;
+            let dr_col = dr.column(n);
+            let r_col = r_comp.column(n);
+            for ic in 0..n_comp {
+                let re_prod = dr_col[ic].re * r_col[ic].re + dr_col[ic].im * r_col[ic].im;
+                let q = space.comp_momenta[ic];
+                stress[0][beta] += pref * q[0] * re_prod;
+                stress[1][beta] += pref * q[1] * re_prod;
+                stress[2][beta] += pref * q[2] * re_prod;
+            }
+        }
+    }
+
+    // Exact Daleckii-Krein projector-derivative correction when non-null modes were truncated.
+    if !dropped_active.is_empty() {
+        let d_can = gemm(&space.w_chi, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
+        let n_drop = dropped_active.len();
+
+        let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
+        for (jb, &b) in dropped_active.iter().enumerate() {
+            v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
+        }
+        let psi_drop = gemm(
+            &space.phi_comp,
+            MatrixOp::Identity,
+            &v_drop,
+            MatrixOp::Identity,
+        )?;
+        let drop_overlaps = gemm(&psi_drop, MatrixOp::Adjoint, &r_comp, MatrixOp::Identity)?;
+
+        let mut v_kept = ComplexMatrix::zeros(space.n_ao_raw, space.n_ao_kept)?;
+        for (ja, &a) in space.kept_indices.iter().enumerate() {
+            v_kept.column_mut(ja).copy_from_slice(space.v_all.column(a));
+        }
+        let psi_kept = gemm(
+            &space.phi_comp,
+            MatrixOp::Identity,
+            &v_kept,
+            MatrixOp::Identity,
+        )?;
+
+        let mut c_ab = vec![Complex64::default(); space.n_ao_kept * n_drop];
+        for (ja, &a) in space.kept_indices.iter().enumerate() {
+            let lam_a = space.eigs_all[a];
+            let sqrt_lam_a = lam_a.sqrt();
+            for (jb, &b) in dropped_active.iter().enumerate() {
+                let lam_b = space.eigs_all[b];
+                let denom = (lam_a - lam_b) * sqrt_lam_a;
+                let mut acc = Complex64::default();
+                for (n, &f_n) in occupations.iter().enumerate() {
+                    if f_n == 0.0 {
+                        continue;
+                    }
+                    acc += (weight_k * f_n) * d_can[(ja, n)].conj() * drop_overlaps[(jb, n)];
+                }
+                c_ab[ja * n_drop + jb] = acc / denom;
+            }
+        }
+
+        let mut q_psi_drop = ComplexMatrix::zeros(n_comp, n_drop)?;
+        let mut q_d_drop = ComplexMatrix::zeros(n_comp, n_drop)?;
+        let two_over_v = 2.0 / volume;
+        for beta in 0..3 {
+            let d_kept = gemm(
+                &d_phi[beta],
+                MatrixOp::Identity,
+                &v_kept,
+                MatrixOp::Identity,
+            )?;
+            let d_drop = gemm(
+                &d_phi[beta],
+                MatrixOp::Identity,
+                &v_drop,
+                MatrixOp::Identity,
+            )?;
+            for (alpha, stress_row) in stress.iter_mut().enumerate() {
+                for jb in 0..n_drop {
+                    let src_p = psi_drop.column(jb);
+                    let dst_p = q_psi_drop.column_mut(jb);
+                    let src_d = d_drop.column(jb);
+                    let dst_d = q_d_drop.column_mut(jb);
+                    for ic in 0..n_comp {
+                        let qa = space.comp_momenta[ic][alpha];
+                        dst_p[ic] = src_p[ic] * qa;
+                        dst_d[ic] = src_d[ic] * qa;
+                    }
+                }
+                // v_a^† S'_{alpha,beta} v_b = -(d_kept^† diag(q_alpha) psi_drop + psi_kept^† diag(q_alpha) d_drop).
+                let t1 = gemm(&d_kept, MatrixOp::Adjoint, &q_psi_drop, MatrixOp::Identity)?;
+                let t2 = gemm(&psi_kept, MatrixOp::Adjoint, &q_d_drop, MatrixOp::Identity)?;
+                for ja in 0..space.n_ao_kept {
+                    for jb in 0..n_drop {
+                        let coeff = c_ab[ja * n_drop + jb];
+                        if coeff.norm_sqr() == 0.0 {
+                            continue;
+                        }
+                        let va_ds_vb = -(t1[(ja, jb)] + t2[(ja, jb)]);
+                        stress_row[beta] += two_over_v * (coeff * va_ds_vb).re;
+                    }
+                }
+            }
+        }
+    }
+
+    if stress.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_stress_at_k produced non-finite stress".into(),
+        ));
+    }
+    Ok(stress)
 }
 
 #[cfg(test)]
@@ -2320,5 +4665,815 @@ mod tests {
             max_err < 1e-9,
             "Daleckii-Krein truncated Pulay force vs FD max error {max_err:e} Ha/Bohr >= 1e-9"
         );
+    }
+
+    #[test]
+    fn block_decomposed_operator_matches_aug_reference_to_machine_precision() {
+        let cell =
+            Cell::from_user_rows_bohr([[7.4, 0.35, 0.0], [0.2, 7.7, 0.25], [0.0, 0.15, 7.9]])
+                .unwrap();
+        let pp = synthetic_upf(2.0, 0.7, true);
+        let atoms = vec![
+            Atom::new("Xx", [0.18, 0.27, 0.31]),
+            Atom::new("Xx", [0.52, 0.49, 0.63]),
+        ];
+        let mb_species = [MixedBasisSpecies {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let ham_species = [Species {
+            potential: &pp,
+            positions_bohr: &positions,
+        }];
+        let volume = cell.volume_bohr3();
+
+        let ecut_pw = 1.6_f64;
+        let ecut_aug = 4.0_f64;
+        let density_aug = PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_aug)).unwrap();
+        let grid_den_aug = FftGridSpec::new(&density_aug, &density_aug, None).unwrap();
+        let aug_dims = grid_den_aug.dims();
+        let density_smooth =
+            PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_pw * (1.0 + 1e-10))).unwrap();
+        let grid_den_smooth = FftGridSpec::new(&density_smooth, &density_smooth, None).unwrap();
+        let smooth_dims = grid_den_smooth.dims();
+        assert_ne!(
+            smooth_dims, aug_dims,
+            "test must exercise strictly smaller smooth grid"
+        );
+
+        let v1 = Array3::from_shape_fn(aug_dims, |(i, j, k)| {
+            let x = 2.0 * PI * i as f64 / aug_dims[0] as f64;
+            let y = 2.0 * PI * j as f64 / aug_dims[1] as f64;
+            let z = 2.0 * PI * k as f64 / aug_dims[2] as f64;
+            -0.35 + 0.4 * (x + y).cos() - 0.25 * (2.0 * y - z).sin()
+                + 0.18 * (3.0 * x + 2.0 * z).cos()
+        });
+        let v2 = Array3::from_shape_fn(aug_dims, |(i, j, k)| {
+            let x = 2.0 * PI * i as f64 / aug_dims[0] as f64;
+            let y = 2.0 * PI * j as f64 / aug_dims[1] as f64;
+            let z = 2.0 * PI * k as f64 / aug_dims[2] as f64;
+            0.12 - 0.55 * (x - 2.0 * z).cos() + 0.31 * (2.0 * x + y + z).sin()
+        });
+
+        let enrichments = [
+            AoEnrichmentMode::Pswfc,
+            AoEnrichmentMode::PswfcRadialDeriv,
+            AoEnrichmentMode::ContractedGaussian(vec![GaussianShellSpec {
+                species: "Xx".into(),
+                l: 1,
+                alpha_bohr_inv2: 1.5,
+            }]),
+            AoEnrichmentMode::ContractedGaussian(vec![]),
+        ];
+
+        for k_frac in [[0.0, 0.0, 0.0], [0.25, -0.15, 0.35]] {
+            let basis_pw = PlaneWaveBasis::at_k(&cell, Hartree(ecut_pw), k_frac).unwrap();
+            let basis_aug = PlaneWaveBasis::at_k(&cell, Hartree(ecut_aug), k_frac).unwrap();
+            let grid_aug = FftGridSpec::new(&basis_aug, &density_aug, Some(aug_dims)).unwrap();
+            let grid_pw = FftGridSpec::new(&basis_pw, &density_smooth, Some(smooth_dims)).unwrap();
+
+            for enrichment in &enrichments {
+                let cfg = MixedBasisConfig {
+                    ecut_aug_ha: ecut_aug,
+                    enrichment: enrichment.clone(),
+                    dense_solver_max_dim: 0,
+                    ..MixedBasisConfig::new(ecut_aug)
+                };
+                let space =
+                    MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &mb_species, &cfg)
+                        .unwrap();
+                let nl_aug = NonlocalOperator::new(&basis_aug, volume, &ham_species).unwrap();
+                let nl_pw = NonlocalOperator::new(&basis_pw, volume, &ham_species).unwrap();
+                let ham_aug =
+                    Hamiltonian::new_with_grid(&basis_aug, grid_aug.clone(), v1.clone(), nl_aug)
+                        .unwrap();
+                let ham_pw = Hamiltonian::new_with_grid(
+                    &basis_pw,
+                    grid_pw.clone(),
+                    Array3::zeros(smooth_dims),
+                    nl_pw,
+                )
+                .unwrap();
+                let mut mb_ham = MixedBasisHamiltonian::new_block_decomposed(
+                    ham_aug,
+                    ham_pw,
+                    &density_smooth,
+                    space,
+                    0,
+                )
+                .unwrap();
+                assert!(mb_ham.is_block_decomposed());
+
+                let n = mb_ham.space().n_mixed();
+                let nb = 4usize;
+                let mut u = ComplexMatrix::zeros(n, nb).unwrap();
+                for j in 0..nb {
+                    for i in 0..n {
+                        let a = ((i * 17 + j * 31 + 5) as f64).sin();
+                        let b = ((i * 13 + j * 29 + 7) as f64).cos();
+                        u[(i, j)] = Complex64::new(a, b);
+                    }
+                }
+
+                // 1) Initial potential exactness: ||H_fast U - Q^H H_aug Q U||_max < 1e-13.
+                let y_fast = mb_ham.apply_block(&u).unwrap();
+                let y_ref = mb_ham.apply_block_aug_reference(&u).unwrap();
+                let max_err1 = y_fast
+                    .as_slice()
+                    .iter()
+                    .zip(y_ref.as_slice())
+                    .map(|(a, b)| (*a - *b).norm())
+                    .fold(0.0_f64, f64::max);
+                assert!(
+                    max_err1 < 1e-13,
+                    "k={k_frac:?} enrich={}: initial block-decomposed error {max_err1:e} >= 1e-13",
+                    enrichment.label()
+                );
+
+                // 2) After set_local_potential(v2): cache refresh exactness < 1e-13.
+                mb_ham.set_local_potential(v2.clone()).unwrap();
+                let y_fast2 = mb_ham.apply_block(&u).unwrap();
+                let y_ref2 = mb_ham.apply_block_aug_reference(&u).unwrap();
+                let max_err2 = y_fast2
+                    .as_slice()
+                    .iter()
+                    .zip(y_ref2.as_slice())
+                    .map(|(a, b)| (*a - *b).norm())
+                    .fold(0.0_f64, f64::max);
+                assert!(
+                    max_err2 < 1e-13,
+                    "k={k_frac:?} enrich={}: post-refresh block-decomposed error {max_err2:e} >= 1e-13",
+                    enrichment.label()
+                );
+
+                // 3) Atomic start + Rayleigh-Ritz + ref_davidson_complex matches dense eigh to < 1e-11 Ha.
+                if matches!(enrichment, AoEnrichmentMode::Pswfc) {
+                    let h_dense = mb_ham.assemble_dense_hamiltonian().unwrap();
+                    let (exact_evals, _) = hermitian_eigh(&h_dense).unwrap();
+                    let (start_basis, used_atomic) = mb_ham
+                        .space()
+                        .build_atomic_start_basis(&cell, &basis_pw, &atoms, &mb_species, nb)
+                        .unwrap();
+                    assert!(used_atomic);
+                    let (u0, hu0, _) = mb_ham.rayleigh_ritz_start(&start_basis, nb).unwrap();
+                    let mut opts = RefDavidsonOptions::new(nb, 1e-13, nb);
+                    opts.first_step = true;
+                    opts.capacity = (4 * nb).min(n);
+                    opts.max_iterations = 80;
+                    let mut sol = mb_ham
+                        .solve_reference_davidson(&u0, Some(&hu0), opts)
+                        .unwrap();
+                    if !sol.converged.iter().all(|&c| c) {
+                        sol = mb_ham
+                            .solve_reference_davidson(&sol.eigenvectors, Some(&sol.hx), opts)
+                            .unwrap();
+                    }
+                    assert!(
+                        sol.converged.iter().all(|&c| c),
+                        "k={k_frac:?}: ref_davidson did not converge: {:?}",
+                        sol.converged
+                    );
+                    for b in 0..nb {
+                        let de = (sol.eigenvalues[b] - exact_evals[b]).abs();
+                        assert!(
+                            de < 1e-11,
+                            "k={k_frac:?} band {b}: ref_davidson vs dense diff {de:e} >= 1e-11 (conv={:?}, iters={}, h_cols={}, res={:?}, got={:?}, want={:?})",
+                            sol.converged,
+                            sol.iterations,
+                            sol.h_columns,
+                            sol.residuals,
+                            sol.eigenvalues,
+                            &exact_evals[..nb]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn block_decomposed_multithread_matches_serial_to_machine_precision() {
+        let cell =
+            Cell::from_user_rows_bohr([[7.2, 0.0, 0.0], [0.0, 7.5, 0.0], [0.0, 0.0, 7.8]]).unwrap();
+        let pp = synthetic_upf(2.0, 0.7, true);
+        let atoms = vec![
+            Atom::new("Xx", [0.2, 0.3, 0.4]),
+            Atom::new("Xx", [0.6, 0.5, 0.7]),
+        ];
+        let mb_species = [MixedBasisSpecies {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let ham_species = [Species {
+            potential: &pp,
+            positions_bohr: &positions,
+        }];
+        let volume = cell.volume_bohr3();
+
+        let ecut_pw = 1.6_f64;
+        let ecut_aug = 3.6_f64;
+        let basis_pw = PlaneWaveBasis::at_k(&cell, Hartree(ecut_pw), [0.1, 0.2, 0.0]).unwrap();
+        let basis_aug = PlaneWaveBasis::at_k(&cell, Hartree(ecut_aug), [0.1, 0.2, 0.0]).unwrap();
+        let density_aug = PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_aug)).unwrap();
+        let aug_dims = FftGridSpec::new(&density_aug, &density_aug, None)
+            .unwrap()
+            .dims();
+        let density_smooth =
+            PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_pw * (1.0 + 1e-10))).unwrap();
+        let smooth_dims = FftGridSpec::new(&density_smooth, &density_smooth, None)
+            .unwrap()
+            .dims();
+        let grid_aug = FftGridSpec::new(&basis_aug, &density_aug, Some(aug_dims)).unwrap();
+        let grid_pw = FftGridSpec::new(&basis_pw, &density_smooth, Some(smooth_dims)).unwrap();
+        let v = Array3::from_shape_fn(aug_dims, |(i, j, k)| {
+            -0.2 + 0.3 * (i as f64 * 0.5 + j as f64 * 0.3).cos() - 0.15 * (k as f64 * 0.4).sin()
+        });
+        let cfg = MixedBasisConfig::new(ecut_aug);
+
+        let build = |threads: usize| -> MixedBasisHamiltonian {
+            let pool = WorkerPool::new(threads).unwrap();
+            let space =
+                MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &mb_species, &cfg)
+                    .unwrap();
+            let nl_aug = NonlocalOperator::new(&basis_aug, volume, &ham_species).unwrap();
+            let nl_pw = NonlocalOperator::new(&basis_pw, volume, &ham_species).unwrap();
+            let ham_aug =
+                Hamiltonian::new_with_grid(&basis_aug, grid_aug.clone(), v.clone(), nl_aug)
+                    .unwrap()
+                    .with_band_pool(threads, pool.clone())
+                    .unwrap();
+            let ham_pw = Hamiltonian::new_with_grid(
+                &basis_pw,
+                grid_pw.clone(),
+                Array3::zeros(smooth_dims),
+                nl_pw,
+            )
+            .unwrap()
+            .with_band_pool(threads, pool)
+            .unwrap();
+            MixedBasisHamiltonian::new_block_decomposed(ham_aug, ham_pw, &density_smooth, space, 0)
+                .unwrap()
+        };
+
+        let h1 = build(1);
+        let h4 = build(4);
+        let n = h1.space().n_mixed();
+        let mut u = ComplexMatrix::zeros(n, 8).unwrap();
+        for j in 0..8 {
+            for i in 0..n {
+                u[(i, j)] = Complex64::new(((i + 3 * j) as f64).sin(), ((2 * i + j) as f64).cos());
+            }
+        }
+        let y1 = h1.apply_block(&u).unwrap();
+        let y4 = h4.apply_block(&u).unwrap();
+        let max_err = y1
+            .as_slice()
+            .iter()
+            .zip(y4.as_slice())
+            .map(|(a, b)| (*a - *b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_err < 1e-13,
+            "1-thread vs 4-thread block_decomposed mismatch {max_err:e} >= 1e-13"
+        );
+    }
+
+    #[test]
+    fn stress_harmonic_matches_upf_real_spherical_harmonic_and_fd() {
+        let q = [1.37, -0.83, 2.19];
+        let h = 1e-6;
+        for l in 0..=3 {
+            for m in -(l as isize)..=(l as isize) {
+                let (y_s, dy_s) = crate::stress::harmonic(l, m, q);
+                let y_u = dft_upf::radial::real_spherical_harmonic(l, m, q).unwrap();
+                assert!(
+                    (y_s - y_u).abs() < 1e-14,
+                    "l={l} m={m} value mismatch: stress={y_s} upf={y_u}"
+                );
+                for axis in 0..3 {
+                    let mut qp = q;
+                    let mut qm = q;
+                    qp[axis] += h;
+                    qm[axis] -= h;
+                    let fd = (dft_upf::radial::real_spherical_harmonic(l, m, qp).unwrap()
+                        - dft_upf::radial::real_spherical_harmonic(l, m, qm).unwrap())
+                        / (2.0 * h);
+                    assert!(
+                        (dy_s[axis] - fd).abs() < 1e-9,
+                        "l={l} m={m} axis={axis} grad mismatch: analytic={} fd={fd}",
+                        dy_s[axis]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn radial_channel_eval_with_slope_matches_fd() {
+        let pp = synthetic_upf(4.0, 1.4, true);
+        let sp = [MixedBasisSpecies {
+            label: "X",
+            potential: &pp,
+        }];
+        let h = 1e-6;
+        let q = 2.75;
+        let configs = [
+            MixedBasisConfig::new(4.0),
+            MixedBasisConfig {
+                enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+                ..MixedBasisConfig::new(4.0)
+            },
+            MixedBasisConfig {
+                enrichment: AoEnrichmentMode::ContractedGaussian(vec![
+                    GaussianShellSpec {
+                        species: "X".into(),
+                        l: 0,
+                        alpha_bohr_inv2: 0.7,
+                    },
+                    GaussianShellSpec {
+                        species: "X".into(),
+                        l: 1,
+                        alpha_bohr_inv2: 1.2,
+                    },
+                    GaussianShellSpec {
+                        species: "X".into(),
+                        l: 2,
+                        alpha_bohr_inv2: 0.9,
+                    },
+                    GaussianShellSpec {
+                        species: "X".into(),
+                        l: 3,
+                        alpha_bohr_inv2: 1.5,
+                    },
+                ]),
+                ..MixedBasisConfig::new(4.0)
+            },
+        ];
+        for cfg in &configs {
+            let map = build_species_channels(&sp, cfg).unwrap();
+            for ch in &map["X"] {
+                let (val, slope) = ch.eval_with_slope(q).unwrap();
+                let val_ref = ch.eval(q).unwrap();
+                assert!((val - val_ref).abs() < 1e-14);
+                let fd = (ch.eval(q + h).unwrap() - ch.eval(q - h).unwrap()) / (2.0 * h);
+                let err = (slope - fd).abs();
+                assert!(
+                    err < 1e-7 * (1.0 + fd.abs()),
+                    "slope mismatch for l={}: analytic={slope} fd={fd} err={err:e}",
+                    ch.l()
+                );
+            }
+        }
+    }
+
+    fn strain_cell(cell: &Cell, alpha: usize, beta: usize, eps: f64) -> Cell {
+        let a = cell.lattice_columns_bohr();
+        let mut strained = a;
+        for col in 0..3 {
+            strained[alpha][col] += eps * a[beta][col];
+        }
+        Cell::from_matrix_columns_bohr(strained).unwrap()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn frozen_potential_band_sum_at_strain(
+        ref_cell: &Cell,
+        cell: &Cell,
+        atoms: &[Atom],
+        pp: &Pseudopotential,
+        k_frac: [f64; 3],
+        ecut_pw: f64,
+        cfg: &MixedBasisConfig,
+        v_fixed: &Array3<f64>,
+        dims: [usize; 3],
+        occupations: &[f64],
+    ) -> (
+        f64,
+        MixedBasisSpace,
+        PlaneWaveBasis,
+        Hamiltonian,
+        MixedBasisEigenSolve,
+    ) {
+        let basis_pw = PlaneWaveBasis::at_k(ref_cell, Hartree(ecut_pw), k_frac)
+            .unwrap()
+            .in_cell_with_frozen_density(cell, ref_cell)
+            .unwrap();
+        let basis_aug = PlaneWaveBasis::at_k(ref_cell, Hartree(cfg.ecut_aug_ha), k_frac)
+            .unwrap()
+            .in_cell_with_frozen_density(cell, ref_cell)
+            .unwrap();
+        let density_aug = PlaneWaveBasis::new(ref_cell, Hartree(4.0 * cfg.ecut_aug_ha))
+            .unwrap()
+            .in_cell_with_frozen_density(cell, ref_cell)
+            .unwrap();
+        let grid_aug = FftGridSpec::new(&basis_aug, &density_aug, Some(dims)).unwrap();
+        let mb_species = [MixedBasisSpecies {
+            label: "X",
+            potential: pp,
+        }];
+        let space =
+            MixedBasisSpace::new(cell, &basis_pw, &basis_aug, atoms, &mb_species, cfg).unwrap();
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| {
+                cell.fractional_to_cartesian_bohr(a.fractional_position.map(|x| x.rem_euclid(1.0)))
+            })
+            .collect();
+        let ham_species = [Species {
+            potential: pp,
+            positions_bohr: &positions,
+        }];
+        let nl = NonlocalOperator::new(&basis_aug, cell.volume_bohr3(), &ham_species).unwrap();
+        let ham_aug =
+            Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_fixed.clone(), nl).unwrap();
+        let nb = occupations.len();
+        let mb_ham = MixedBasisHamiltonian::new(ham_aug, space.clone(), usize::MAX).unwrap();
+        let solve = mb_ham.solve_eigenpairs(nb, 1e-12, 200, None).unwrap();
+        let e_band: f64 = solve
+            .eigenvalues
+            .iter()
+            .zip(occupations)
+            .map(|(&e, &f)| e * f)
+            .sum();
+        // Rebuild a clean ham_aug for residual evaluation.
+        let grid_aug2 = FftGridSpec::new(&basis_aug, &density_aug, Some(dims)).unwrap();
+        let nl2 = NonlocalOperator::new(&basis_aug, cell.volume_bohr3(), &ham_species).unwrap();
+        let ham_aug2 =
+            Hamiltonian::new_with_grid(&basis_aug, grid_aug2, v_fixed.clone(), nl2).unwrap();
+        (e_band, space, basis_aug, ham_aug2, solve)
+    }
+
+    #[test]
+    fn pulay_stress_matches_frozen_potential_fd_all_enrichments() {
+        // Skewed triclinic cell + off-high-symmetry atoms + non-Gamma k-point.
+        let cell =
+            Cell::from_user_rows_bohr([[5.8, 0.45, -0.25], [0.30, 6.2, 0.40], [-0.20, 0.35, 5.5]])
+                .unwrap();
+        let atoms = [
+            Atom::new("X", [0.13, 0.27, 0.19]),
+            Atom::new("X", [0.61, 0.58, 0.72]),
+        ];
+        let pp = synthetic_upf(4.0, 1.35, true);
+        let k_frac = [0.15, -0.22, 0.31];
+        let ecut_pw = 1.6;
+        let ecut_aug = 3.2;
+        let density_aug = PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_aug)).unwrap();
+        let dims = FftGridSpec::new(&density_aug, &density_aug, None)
+            .unwrap()
+            .dims();
+        let v_fixed = Array3::from_shape_fn(dims, |(i, j, k)| {
+            -0.35 + 0.42 * (i as f64 * 0.41 + j as f64 * 0.29).cos()
+                - 0.27 * (k as f64 * 0.53 - i as f64 * 0.17).sin()
+        });
+        let occupations = [2.0, 1.4, 0.6];
+        let weight_k = 1.0;
+        let eps = 1e-5;
+
+        let configs = [
+            ("pswfc", MixedBasisConfig::new(ecut_aug)),
+            (
+                "pswfc_radial_deriv",
+                MixedBasisConfig {
+                    enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+                    ..MixedBasisConfig::new(ecut_aug)
+                },
+            ),
+            (
+                "contracted_gaussian",
+                MixedBasisConfig {
+                    enrichment: AoEnrichmentMode::ContractedGaussian(vec![
+                        GaussianShellSpec {
+                            species: "X".into(),
+                            l: 0,
+                            alpha_bohr_inv2: 0.65,
+                        },
+                        GaussianShellSpec {
+                            species: "X".into(),
+                            l: 1,
+                            alpha_bohr_inv2: 1.05,
+                        },
+                        GaussianShellSpec {
+                            species: "X".into(),
+                            l: 2,
+                            alpha_bohr_inv2: 0.85,
+                        },
+                    ]),
+                    ..MixedBasisConfig::new(ecut_aug)
+                },
+            ),
+        ];
+
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let ham_species = [Species {
+            potential: &pp,
+            positions_bohr: &positions,
+        }];
+        let mb_species = [MixedBasisSpecies {
+            label: "X",
+            potential: &pp,
+        }];
+        let vol = cell.volume_bohr3();
+
+        for (label, cfg) in &configs {
+            let (_, space, basis_aug, ham_aug, solve) = frozen_potential_band_sum_at_strain(
+                &cell,
+                &cell,
+                &atoms,
+                &pp,
+                k_frac,
+                ecut_pw,
+                cfg,
+                &v_fixed,
+                dims,
+                &occupations,
+            );
+            assert!(space.n_ao_kept() > 0, "{label} should retain AO modes");
+            assert_eq!(
+                space.dropped_indices().len(),
+                0,
+                "{label} should be full rank"
+            );
+
+            let psi_aug = space.lift_block(&solve.eigenvectors).unwrap();
+            let cols: Vec<&[Complex64]> =
+                (0..occupations.len()).map(|b| psi_aug.column(b)).collect();
+            let s_kin = crate::kinetic::stress(&basis_aug, &cols, &occupations, vol).unwrap();
+            let (_, s_nl) = crate::stress::nonlocal_k_derivatives(
+                &basis_aug,
+                vol,
+                &ham_species,
+                &[None],
+                &psi_aug,
+                &occupations,
+                true,
+            )
+            .unwrap();
+            let s_pulay = pulay_stress_at_k(
+                &space,
+                &ham_aug,
+                &cell,
+                &atoms,
+                &mb_species,
+                cfg,
+                &solve.eigenvectors,
+                &solve.eigenvalues,
+                &occupations,
+                weight_k,
+            )
+            .unwrap();
+
+            let pulay_norm = s_pulay.iter().flatten().map(|v| v * v).sum::<f64>().sqrt();
+            assert!(
+                pulay_norm > 1e-5,
+                "{label}: expected non-trivial Pulay stress, got {pulay_norm:e}"
+            );
+
+            // Check rotational invariance (antisymmetric part of total band stress vanishes).
+            let mut total = [[0.0; 3]; 3];
+            for a in 0..3 {
+                for b in 0..3 {
+                    total[a][b] = s_kin[a][b] + s_nl[a][b] + s_pulay[a][b];
+                }
+            }
+            for (a, row) in total.iter().enumerate() {
+                for (b, &tab) in row.iter().enumerate().skip(a + 1) {
+                    let asym = 0.5 * (tab - total[b][a]).abs();
+                    assert!(
+                        asym < 1e-12,
+                        "{label}: antisymmetric defect ({a},{b}) = {asym:e}"
+                    );
+                }
+            }
+
+            // Central FD across all 9 strain components.
+            for a in 0..3 {
+                for b in 0..3 {
+                    let cp = strain_cell(&cell, a, b, eps);
+                    let cm = strain_cell(&cell, a, b, -eps);
+                    let ep = frozen_potential_band_sum_at_strain(
+                        &cell,
+                        &cp,
+                        &atoms,
+                        &pp,
+                        k_frac,
+                        ecut_pw,
+                        cfg,
+                        &v_fixed,
+                        dims,
+                        &occupations,
+                    )
+                    .0;
+                    let em = frozen_potential_band_sum_at_strain(
+                        &cell,
+                        &cm,
+                        &atoms,
+                        &pp,
+                        k_frac,
+                        ecut_pw,
+                        cfg,
+                        &v_fixed,
+                        dims,
+                        &occupations,
+                    )
+                    .0;
+                    let fd = (ep - em) / (2.0 * eps * vol);
+                    let err = (total[a][b] - fd).abs();
+                    assert!(
+                        err < 1e-8,
+                        "{label} ({a},{b}): analytic={} fd={fd} err={err:e} (pulay={})",
+                        total[a][b],
+                        s_pulay[a][b]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pulay_stress_daleckii_krein_matches_fd_and_fail_closed_rejects() {
+        let cell =
+            Cell::from_user_rows_bohr([[5.8, 0.45, -0.25], [0.30, 6.2, 0.40], [-0.20, 0.35, 5.5]])
+                .unwrap();
+        let atoms = [
+            Atom::new("X", [0.13, 0.27, 0.19]),
+            Atom::new("X", [0.61, 0.58, 0.72]),
+        ];
+        let pp = synthetic_upf(4.0, 1.35, true);
+        let k_frac = [0.15, -0.22, 0.31];
+        let ecut_pw = 1.6;
+        let ecut_aug = 3.2;
+        let density_aug = PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_aug)).unwrap();
+        let dims = FftGridSpec::new(&density_aug, &density_aug, None)
+            .unwrap()
+            .dims();
+        let v_fixed = Array3::from_shape_fn(dims, |(i, j, k)| {
+            -0.35 + 0.42 * (i as f64 * 0.41 + j as f64 * 0.29).cos()
+                - 0.27 * (k as f64 * 0.53 - i as f64 * 0.17).sin()
+        });
+        let occupations = [2.0, 1.5];
+        let eps = 1e-5;
+
+        // First find a clean spectral gap in PswfcRadialDeriv so truncation drops >= 1 non-null mode.
+        let probe_cfg = MixedBasisConfig {
+            enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+            overlap_threshold: 1e-12,
+            ..MixedBasisConfig::new(ecut_aug)
+        };
+        let (_, probe_space, _, _, _) = frozen_potential_band_sum_at_strain(
+            &cell,
+            &cell,
+            &atoms,
+            &pp,
+            k_frac,
+            ecut_pw,
+            &probe_cfg,
+            &v_fixed,
+            dims,
+            &occupations,
+        );
+        // Pick threshold midway between the 2nd and 3rd smallest Gram eigenvalues.
+        let eigs = &probe_space.eigs_all;
+        assert!(eigs.len() >= 4, "need >= 4 AO modes for truncation test");
+        let split = (1..eigs.len() - 1)
+            .max_by(|&i, &j| {
+                let gi = (eigs[i] - eigs[i - 1]) / eigs[i].max(1e-16);
+                let gj = (eigs[j] - eigs[j - 1]) / eigs[j].max(1e-16);
+                gi.partial_cmp(&gj).unwrap()
+            })
+            .unwrap();
+        let thresh = 0.5 * (eigs[split - 1] + eigs[split]);
+
+        let cfg_fail = MixedBasisConfig {
+            enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+            overlap_threshold: thresh,
+            truncation_force_policy: TruncationForcePolicy::FailClosed,
+            ..MixedBasisConfig::new(ecut_aug)
+        };
+        let cfg_dk = MixedBasisConfig {
+            truncation_force_policy: TruncationForcePolicy::ExactDaleckiiKrein,
+            ..cfg_fail.clone()
+        };
+
+        let (_, space, basis_aug, ham_aug, solve) = frozen_potential_band_sum_at_strain(
+            &cell,
+            &cell,
+            &atoms,
+            &pp,
+            k_frac,
+            ecut_pw,
+            &cfg_dk,
+            &v_fixed,
+            dims,
+            &occupations,
+        );
+        assert!(!space.dropped_indices().is_empty());
+        assert!(space.n_ao_kept() >= 1);
+
+        let mb_species = [MixedBasisSpecies {
+            label: "X",
+            potential: &pp,
+        }];
+        let err = pulay_stress_at_k(
+            &space,
+            &ham_aug,
+            &cell,
+            &atoms,
+            &mb_species,
+            &cfg_fail,
+            &solve.eigenvectors,
+            &solve.eigenvalues,
+            &occupations,
+            1.0,
+        )
+        .expect_err("FailClosed must reject truncated Pulay stress");
+        assert!(matches!(
+            err,
+            MixedBasisError::TruncatedBasisForcesRejected { .. }
+        ));
+
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let ham_species = [Species {
+            potential: &pp,
+            positions_bohr: &positions,
+        }];
+        let vol = cell.volume_bohr3();
+        let psi_aug = space.lift_block(&solve.eigenvectors).unwrap();
+        let cols: Vec<&[Complex64]> = (0..occupations.len()).map(|b| psi_aug.column(b)).collect();
+        let s_kin = crate::kinetic::stress(&basis_aug, &cols, &occupations, vol).unwrap();
+        let (_, s_nl) = crate::stress::nonlocal_k_derivatives(
+            &basis_aug,
+            vol,
+            &ham_species,
+            &[None],
+            &psi_aug,
+            &occupations,
+            true,
+        )
+        .unwrap();
+        let s_pulay = pulay_stress_at_k(
+            &space,
+            &ham_aug,
+            &cell,
+            &atoms,
+            &mb_species,
+            &cfg_dk,
+            &solve.eigenvectors,
+            &solve.eigenvalues,
+            &occupations,
+            1.0,
+        )
+        .unwrap();
+
+        for (a, b) in [(0, 0), (1, 1), (0, 1), (2, 0)] {
+            let total = s_kin[a][b] + s_nl[a][b] + s_pulay[a][b];
+            let cp = strain_cell(&cell, a, b, eps);
+            let cm = strain_cell(&cell, a, b, -eps);
+            let ep = frozen_potential_band_sum_at_strain(
+                &cell,
+                &cp,
+                &atoms,
+                &pp,
+                k_frac,
+                ecut_pw,
+                &cfg_dk,
+                &v_fixed,
+                dims,
+                &occupations,
+            )
+            .0;
+            let em = frozen_potential_band_sum_at_strain(
+                &cell,
+                &cm,
+                &atoms,
+                &pp,
+                k_frac,
+                ecut_pw,
+                &cfg_dk,
+                &v_fixed,
+                dims,
+                &occupations,
+            )
+            .0;
+            let fd = (ep - em) / (2.0 * eps * vol);
+            let diff = (total - fd).abs();
+            assert!(
+                diff < 1e-7,
+                "Daleckii-Krein stress ({a},{b}): analytic={total} fd={fd} diff={diff:e}"
+            );
+        }
     }
 }

@@ -1,0 +1,7 @@
+{
+  "id": "dft-dispersion",
+  "category": "dft",
+  "label": "DFT-D3 dispersion (supported paths)",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

@@ -259,6 +259,13 @@ pub(super) async fn run_inner<K: Collective>(
             "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the real-Gamma scalar driver rejects them",
         ));
     }
+    // USPP-S2c (ADR 0067 decision 3): ultrasoft Gamma runs take the complex k
+    // path (`k_driver` routes them there); the real-Gamma driver rejects them.
+    if super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): the real-Gamma driver does not support ultrasoft pseudopotentials; Gamma runs on the complex k path (gamma_real off, ADR 0067 decision 3)",
+        ));
+    }
     let start = Instant::now();
     use super::ladder::{FRACTION, MAX_COARSE_MAPS, THRESHOLD_RATIO};
     let ladder = dft_numerics::switches::on(dft_numerics::switches::Id::REFSCF_LADDER);
@@ -776,6 +783,11 @@ async fn run_stage<K: Collective>(
             let qe_before = qe_scope.as_ref().map(|s| s.snapshot());
             verification_start_s = Some(start.elapsed().as_secs_f64());
             let clock = Instant::now();
+            // The candidate residual and energy audits are complete. Verification
+            // and delivery need its Ritz vectors, eigenvalues and density, but
+            // never this HX block; kept-HX owns its separate warm-start entry.
+            // Release the capacity-wide backing before allocating the check map.
+            step.solve.hx = None;
             state.orbitals = step.solve.eigenvectors.clone();
             let tol = next_ethr_ry(ethr, dr2, state.electrons);
             if let Some(solv) = &mut state.solvation {

@@ -1,0 +1,14 @@
+[1,0]<stderr>:error: invalid configuration: basis k points: explicit kpoints rows require [kx, ky, kz, weight]; only [[0,0,0]] is legacy Gamma
+--------------------------------------------------------------------------
+Primary job  terminated normally, but 1 process returned
+a non-zero exit code. Per user-direction, the job has been aborted.
+--------------------------------------------------------------------------
+--------------------------------------------------------------------------
+mpirun detected that one or more processes exited with non-zero status, thus causing
+the job to be terminated. The first process to do so was:
+
+  Process name: [[20812,1],0]
+  Exit code:    1
+--------------------------------------------------------------------------
+[main1:2045434] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 237
+[main1:2045434] PMIX ERROR: NO-PERMISSIONS in file dstore_base.c at line 246

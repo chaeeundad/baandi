@@ -197,7 +197,18 @@ pub fn explain(path: &Path) -> Result<(), Error> {
                 let text = std::fs::read_to_string(
                     path.parent().unwrap_or(std::path::Path::new(".")).join(p),
                 )?;
-                Ok(dft_upf::parse_upf(&text)?)
+                dft_upf::parse_upf(&text).map_err(|e| -> Error {
+                    // USPP-S1: name augmented datasets (SCF arrives in S2/S3).
+                    match dft_upf::pseudopotential_class(&text) {
+                        Ok(c) if c != dft_upf::PseudopotentialClass::NormConserving => format!(
+                            "{}: {}",
+                            p.display(),
+                            crate::config::preflight::augmented_scf_blocker(c)
+                        )
+                        .into(),
+                        _ => e.into(),
+                    }
+                })
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let selection = crate::driver_select::select(

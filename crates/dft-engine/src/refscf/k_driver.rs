@@ -26,9 +26,11 @@ use std::time::{Duration, Instant};
 use super::driver::{Run, VerificationPredictor, VerifyFeed, feed_attempt};
 use dft_geometry::kpoints::{self, KPoint};
 pub fn run(input: StartInput<'_>, profile: Profile, points: &[KPoint]) -> Result<Run, ScfError> {
+    // USPP-S2c (ADR 0067 decision 3): ultrasoft Gamma stays on this path.
     if points.len() == 1
         && points[0].fractional == [0.; 3]
         && input.options.gamma_real == crate::model::GammaReal::On
+        && !super::uspp::active(input.potentials)?
     {
         kpoints::validate(points).map_err(numerical)?;
         return super::driver::run(input, profile);
@@ -123,11 +125,18 @@ pub(super) async fn run_continuation<K: Collective>(
             "hubbard: DFT+U and site-resolved starting magnetization run on the reference spin/Fermi-Dirac driver only in DFTU-1 (refscf::electronic); the fixed-occupation unpolarized k driver rejects them",
         ));
     }
+    let uspp_run = super::uspp::active(input.potentials)?;
+    if uspp_run && (prepared.is_some() || seed.is_some()) {
+        return Err(ScfError::InvalidInput(
+            "USPP (S2): crystal symmetry and seeded (relaxation) starts are not supported with ultrasoft pseudopotentials",
+        ));
+    }
     if seed.is_none()
         && prepared.is_none()
         && points.len() == 1
         && points[0].fractional == [0.; 3]
         && input.options.gamma_real == crate::model::GammaReal::On
+        && !uspp_run
     {
         return super::driver::run_inner(input, profile, comm, None, boundary).await;
     }
@@ -155,6 +164,12 @@ pub(super) async fn run_continuation<K: Collective>(
     if o.embedding.is_some() && prepared.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",
+        ));
+    }
+    o.validate_density_cutoff()?;
+    if o.dual_grid_active() && prepared.is_some() {
+        return Err(ScfError::InvalidInput(
+            "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"",
         ));
     }
     if o.standard.is_none()
@@ -215,7 +230,13 @@ pub(super) async fn run_continuation<K: Collective>(
         cell,
         o.strain_reference.as_deref(),
         dims,
-        4. * o.cutoff_hartree,
+        // USPP-S2a: dense sphere (4x without the dual grid, bit-identical);
+        // the smooth flags (history, metric) stay on the 4x sphere.
+        if o.dual_grid_active() {
+            o.density_cutoff()
+        } else {
+            4. * o.cutoff_hartree
+        },
         4. * o.cutoff_hartree,
         state.fields.shared_fft(),
     )?;
@@ -226,14 +247,27 @@ pub(super) async fn run_continuation<K: Collective>(
     let clock = Instant::now();
     let mut metric = Metric::new(volume, &plan.g2, &plan.smooth, comm.size(), 350)?;
     let mut mixer = Broyden::new(profile, &plan.g2, &plan.smooth, volume, state.electrons)?;
+    // USPP-S3 (design 7.5, owner decision 4): the joint PAW occupancy block
+    // follows the density coefficients in every mixed vector.
+    let nd = plan.miller.len();
+    let paw_parameters = super::paw::of(&state).map_or(0, |p| p.mixed_parameters());
+    if paw_parameters > 0 {
+        let weights = super::paw::of(&state).expect("PAW").weights.clone();
+        metric.append_paw_block(&weights)?;
+        mixer.append_paw_block(paw_parameters)?;
+    }
     let mut n = std::mem::take(&mut state.density);
-    let mut x = vec![Complex64::default(); plan.miller.len()];
+    let mut x = vec![Complex64::default(); nd + paw_parameters];
     let mut y = x.clone();
     let mut f = x.clone();
     let mut next = x.clone();
     let mut next_planes = vec![0.; n.len()];
-    plan.forward(&prep_comm, &n, &mut x)?;
+    plan.forward(&prep_comm, &n, &mut x[..nd])?;
     set_zero(&plan, &mut x, state.electrons / volume);
+    if paw_parameters > 0 {
+        let p = super::paw::of(&state).expect("PAW");
+        p.pack_into(&p.rho_in, &mut x[nd..])?;
+    }
     observe(
         Mem::Start,
         bytes(&state.density)
@@ -304,7 +338,9 @@ pub(super) async fn run_continuation<K: Collective>(
     let permap = config.on(Id::REFSCF_PERMAP);
     let mut field_cache = None;
 
-    let mut kept = super::k_kept::KeptHx::new(true);
+    // USPP-S2c: kept H X is disabled on ultrasoft runs (D^eff changes every
+    // map; reported as `disabled: uspp_paw`).
+    let mut kept = super::k_kept::KeptHx::new(state.uspp.is_none());
     let mut completed = 0usize;
     // R8b: closure creation borrows locals only. State visits occur exclusively
     // on an explicit checkpoint poll; ordinary maps allocate nothing here.
@@ -316,13 +352,16 @@ pub(super) async fn run_continuation<K: Collective>(
                     super::stepper::Visit::Policy(patch) => {
                         let next = patch.prepare(profile)?;
                         if patch.beta.is_some() || patch.history.is_some() {
-                            let replacement = Broyden::new(
+                            let mut replacement = Broyden::new(
                                 next,
                                 &plan.g2,
                                 &plan.smooth,
                                 volume,
                                 state.electrons,
                             )?;
+                            if paw_parameters > 0 {
+                                replacement.append_paw_block(paw_parameters)?;
+                            }
 
                             mixer = replacement;
                         }
@@ -340,6 +379,11 @@ pub(super) async fn run_continuation<K: Collective>(
                         return Ok(completed);
                     }
                 };
+                if state.uspp.is_some() {
+                    return Err(super::checkpoint::invalid(
+                        "checkpoint of an ultrasoft (USPP) run is unsupported in USPP-S2 (stage S5)",
+                    ));
+                }
                 super::checkpoint::header(io, &input, profile, comm, "complex-k", dims)?;
                 super::checkpoint::symmetry(io, &mut symmetry)?;
                 io.same(&plan.g2)?;
@@ -482,14 +526,24 @@ pub(super) async fn run_continuation<K: Collective>(
                 step
             };
             let clock = Instant::now();
-            plan.forward(comm, &step.density, &mut y)?;
+            plan.forward(comm, &step.density, &mut y[..nd])?;
             set_zero(&plan, &mut y, state.electrons / volume);
+            // USPP-S3 PAW: joint mode appends rho_out; lagged adds the
+            // occupancy residual to dr2.
+            let mut paw_dr2 = 0.;
+            if let Some(p) = super::paw::of(&state) {
+                if paw_parameters > 0 {
+                    p.pack_into(&p.rho_out, &mut y[nd..])?;
+                } else {
+                    paw_dr2 = p.residual_norm(&p.rho_out, &p.rho_in);
+                }
+            }
             for ((v, y), x) in f.iter_mut().zip(&y).zip(&x) {
                 *v = y - x;
             }
             transform_s += clock.elapsed().as_secs_f64();
             let clock = Instant::now();
-            let dr2 = metric.norm(comm, &f)?;
+            let dr2 = metric.norm(comm, &f)? + paw_dr2;
             metric_s += clock.elapsed().as_secs_f64();
             if iteration == 1 && !redo && dr2 < ethr * state.electrons.max(1.) {
                 let mut report = StepReport::new(
@@ -611,6 +665,12 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(s) = &mut symmetry {
                 s.verification = true;
             }
+            // PAW: the verification map's input occupancy is the stopped
+            // map's rho_out; the mixing input is restored afterwards.
+            let paw_saved = super::paw::of_mut(&mut state).map(|p| {
+                let out = p.rho_out.clone();
+                (std::mem::replace(&mut p.rho_in, out.clone()), out)
+            });
             let check = solve_map(
                 &mut state,
                 comm,
@@ -635,11 +695,23 @@ pub(super) async fn run_continuation<K: Collective>(
             verification_warm = Some(check.warm_start);
             let mut checked = y.clone();
             observe(Mem::Verification, bytes(&checked));
-            plan.forward(comm, &check.density, &mut checked)?;
+            plan.forward(comm, &check.density, &mut checked[..nd])?;
+            let mut paw_error = 0.;
+            if let (Some((saved, stopped)), Some(p)) = (paw_saved, super::paw::of_mut(&mut state)) {
+                p.rho_in = saved;
+                if paw_parameters > 0 {
+                    p.pack_into(&p.rho_out, &mut checked[nd..])?;
+                } else {
+                    paw_error = p.residual_norm(&p.rho_out, &stopped) / 2.;
+                }
+                p.report.verification_delta_rho =
+                    Some(super::paw::max_frobenius(&p.rho_out, &stopped));
+                p.rho_out = stopped;
+            }
             for (v, y) in checked.iter_mut().zip(&y) {
                 *v -= y;
             }
-            let error = metric.norm(comm, &checked)? / 2.;
+            let error = metric.norm(comm, &checked)? / 2. + paw_error;
             actual_error_ha = Some(error);
             {
                 predictor.observe(dr2, error);
@@ -771,7 +843,7 @@ pub(super) async fn run_continuation<K: Collective>(
             }
             if failure.is_none() {
                 {
-                    plan.inverse(comm, &next, &mut next_planes)?;
+                    plan.inverse(comm, &next[..nd], &mut next_planes)?;
                 }
             }
             mixing_s = clock.elapsed().as_secs_f64();
@@ -836,6 +908,9 @@ pub(super) async fn run_continuation<K: Collective>(
                     + vx
                     + step.energy.ewald
                     + descf;
+                if let Some(p) = &step.energy.paw {
+                    variational += p.one_center_total_ha - p.double_counting_ha;
+                }
                 if let Some(v) = vs {
                     variational += v;
                 }
@@ -883,6 +958,9 @@ pub(super) async fn run_continuation<K: Collective>(
                 + vx
                 + step.energy.ewald
                 + descf;
+            if let Some(p) = &step.energy.paw {
+                variational += p.one_center_total_ha - p.double_counting_ha;
+            }
             if let Some(v) = vs {
                 variational += v;
             }
@@ -1168,14 +1246,17 @@ pub(super) async fn run_continuation<K: Collective>(
                 local_mesh: options.local_mesh,
                 radial_even_rule: options.radial_even_rule,
                 gamma_real_used: false,
-                gamma_real_fallback_reason: None,
-                force_identity: identity.with_policy(
-                    crate::force_identity::OccupationIdentity::new(
+                gamma_real_fallback_reason: state
+                    .uspp
+                    .is_some()
+                    .then(|| "uspp: complex k path (ADR 0067 decision 3)".into()),
+                force_identity: identity
+                    .with_policy(crate::force_identity::OccupationIdentity::new(
                         &vec![occupations.as_slice(); points.len()],
                         None,
                         None,
-                    ),
-                ),
+                    ))
+                    .with_uspp(state.uspp.as_deref().map(|u| u.full_report())),
                 standard: options.standard,
                 certified: false,
                 verification,
@@ -1240,6 +1321,14 @@ pub(super) async fn run_continuation<K: Collective>(
         }
         std::mem::swap(&mut x, &mut next);
         n.copy_from_slice(&next_planes);
+        // PAW: next rho_in from the joint tail (or rho_out when lagged).
+        if let Some(p) = super::paw::of_mut(&mut state) {
+            if let Some(l) = &step.energy.paw {
+                p.report.history.push(l.max_frobenius_delta_rho);
+            }
+            let out = p.rho_out.clone();
+            p.advance((paw_parameters > 0).then(|| &x[nd..]), &out, 1.)?;
+        }
         state.orbitals = step.solve.eigenvectors;
         records.last_mut().expect("current map").map_end_s = start.elapsed().as_secs_f64();
         completed = iteration;

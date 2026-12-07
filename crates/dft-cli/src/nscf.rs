@@ -52,7 +52,7 @@ pub fn execute(
     output: Option<&Path>,
     checkpoint_dir: Option<&Path>,
 ) -> Result<(), RunError> {
-    let ctx = Context::load(
+    let ctx = Context::load_postscf(
         input,
         output,
         dft_cli::driver_select::Command::Bands,
@@ -169,6 +169,21 @@ pub fn execute(
                 .to_owned(),
             ),
             ("code_version", env!("CARGO_PKG_VERSION").to_owned()),
+            (
+                "mixed_basis",
+                ctx.options.mixed_basis.as_ref().map_or_else(
+                    || "none".to_owned(),
+                    |mb| {
+                        format!(
+                            "aug:{}:enr:{}:thr:{}:sp:{:?}",
+                            mb.ecut_aug_ha.to_bits(),
+                            mb.enrichment.label(),
+                            mb.overlap_threshold.to_bits(),
+                            mb.species_filter
+                        )
+                    },
+                ),
+            ),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -323,6 +338,14 @@ pub fn execute(
             "resumed_units": s.resumed, "written_units": s.written})),
     });
     ctx.selection.record(&mut meta);
+    if let Some(mb) = &ctx.options.mixed_basis {
+        meta["mixed_basis"] = json!({
+            "ecut_pw_ha": ctx.options.cutoff_hartree,
+            "ecut_aug_ha": mb.ecut_aug_ha,
+            "enrichment": mb.enrichment.label(),
+            "overlap_threshold": mb.overlap_threshold,
+        });
+    }
     ctx.write("nscf_eigenvalues.csv", &csv)?;
     ctx.write("EIGENVAL", &eigenval)?;
     ctx.json("nscf.json", &meta)?;

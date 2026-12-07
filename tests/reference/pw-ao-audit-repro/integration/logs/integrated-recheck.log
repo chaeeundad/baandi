@@ -1,0 +1,50 @@
+LOAD 8.3 22.5 26.4 on 48 cpus; 0 cargo/rustc processes running; tier full: --workspace
+PASS build
+FAIL test
+test structure_convert::provenance_rejects_nested_tables ... ok
+PASS stress schema and physical reporting semantics
+test stress::stress_output_identity_schema_and_paths ... ok
+test structure_input::magmom_maps_to_initial_moment_seed ... ok
+test structure_input::pseudopotential_dir_rules ... ok
+test structure_input::readers_match_ase ... ok
+test structure_input::rejects_conflicts_and_bad_structures ... ok
+test structure_convert::converted_input_matches_hand_written_bits_and_records_provenance ... ok
+test symmetry::defaults_mesh_weights_and_invalid_models ... ok
+test symmetry::explicit_incompatible_grid_runs_with_subgroup ... ok
+test symmetry::preparation_is_shared_and_invalidated_by_physical_inputs ... ok
+test symmetry::six_decimal_hcp_full_group_matches_symmetry_off ... ok
+test volumetric::cube_independent_round_trip_and_xsf ... ok
+test volumetric::final_scf_exports_identical_across_thread_counts ... ok
+test volumetric::normal_cli_emits_all_formats_and_protects_existing_files ... ok
+test volumetric::real_si_example ... ignored, real Si UPF required; run release with DFT_SI_UPF and DFT_VOLUMETRIC_OUTPUT
+test volumetric::symbols_and_selection ... ok
+test structure_input::input_forms_are_bit_identical ... ok
+test run::threading_metadata_and_identical_outputs ... ok
+test structure_input::relax_constraints_from_flags_and_selective_dynamics ... ok
+test volumetric::vasp_vti_skew_handedness_and_atom_grouping ... ok
+
+failures:
+
+---- run::expressions_preserve_energy_and_record_resolutions stdout ----
+
+thread 'run::expressions_preserve_energy_and_record_resolutions' (4189621) panicked at crates/dft-cli/tests/all/run.rs:644:5:
+assertion `left == right` failed
+  left: 81
+ right: 80
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    run::expressions_preserve_energy_and_record_resolutions
+
+test result: FAILED. 68 passed; 1 failed; 29 ignored; 0 measured; 0 filtered out; finished in 25.36s
+
+174 binaries, 1372 passed, 2 failed, 252 ignored, 254 s wall with 12 jobs; slowest: dft-engine test gc_dft_scf 254 s, dft-engine test solvation_scf 121 s, dft-numerics test all 33 s
+failed binaries: dft-numerics test all, dft-cli test all
+  failed binaries: dft-numerics test all, dft-cli test all
+PASS fmt
+PASS clippy
+PASS production-check
+PASS production-clippy
+PRODUCTION GATE WALL 20 s
+WALL 768 s (full)

@@ -1,0 +1,148 @@
+{
+ "schema": "dev08-paw-si-lda-1",
+ "upf": {
+  "name": "Si.pz-n-kjpaw_psl.0.1.UPF",
+  "sha256": "8a366663a1325295beeba7fbbfb258f1c807de85f066fb2ce6e8333a92427659",
+  "source": "https://pseudopotentials.quantum-espresso.org/upf_files/Si.pz-n-kjpaw_psl.0.1.UPF",
+  "note": "PSlibrary 1.0.0 has no LDA (pz) Si PAW file on the QE pseudopotential site (only pbe/pbesol); the PSlibrary suggested list says Si.$fct-n-* does not work with pz. The only pz Si PAW file there is this PSlibrary 0.1 file."
+ },
+ "conditions": "same cell, positions, ecutwfc 45 / ecutrho 360 Ry, explicit grids 45^3 / 32^3, nbnd 8, nosym/noinv, conv_thr 1e-12 Ry as paw-si-gamma/k444 (QE); BAANDI lda-pz, symmetry off, standard_threshold_ha 1e-11",
+ "runs": [
+  {
+   "case": "lda-paw-si-gamma",
+   "qe": {
+    "version": "v.7.6",
+    "etot_ha": -44.00836650544515,
+    "iterations": 11,
+    "homo_ha": 0.2588784643385325,
+    "printed_energy_terms_ry": {
+     "total energy": -88.01673301,
+     "total all-electron energy": -1154.882861,
+     "one-electron contribution": 6.71532822,
+     "hartree contribution": 1.66986858,
+     "xc contribution": -12.4246409,
+     "ewald contribution": -16.79894373,
+     "one-center paw contrib.": -67.17834518,
+     "-> PAW hartree energy AE": 4.48924026,
+     "-> PAW hartree energy PS": -4.46951187,
+     "-> PAW xc energy AE": -39.15046539,
+     "-> PAW xc energy PS": 5.54156444,
+     "-> total E_H with PAW": 1.68959696,
+     "-> total E_XC with PAW": -46.03354184
+    },
+    "input": "inputs/qe-lda-paw-si-gamma.in",
+    "input_sha256": "cd9d31969579f82427a3bd5b539685894a492ae6eac0dd4762f8f6537597a00f"
+   },
+   "baandi": {
+    "commit": "fd5abac03732f7ce9f7d896899ca2f789be8876c",
+    "binary_sha256": "915e6f2b2fa47cb1aee841534f6f913bd5ae9aceaab2e30d65cbf5854141ce42",
+    "input": "inputs/baandi-lda-paw-si-gamma.toml",
+    "converged": true,
+    "iterations": 14,
+    "total_ha": -44.008363784744574,
+    "energies_paw": {
+     "bregman_remainder_ha": 8.021361352916756e-14,
+     "core_energy_ha": -533.4330640334134,
+     "double_counting_ha": -0.3258685637907869,
+     "input_double_counting_ha": -0.32586900421251414,
+     "input_energy_ha": -33.58917392269027,
+     "max_frobenius_delta_rho": 3.9587860755284915e-06,
+     "one_center_hartree_ha": 0.019728629690562105,
+     "one_center_total_ha": -33.589173482268464,
+     "one_center_xc_ha": -33.608902111959026,
+     "total_with_core_energy_ha": -577.441427818158
+    },
+    "homo_ha": 0.25887838807350466,
+    "lebedev_points": 302,
+    "wall_s": 6.31
+   },
+   "de_cell_ha": 2.7207005786067384e-06,
+   "de_per_atom_ha": 1.3603502893033692e-06,
+   "d_with_core_ha": 2.6818420337804127e-06,
+   "one_centre": {
+    "consistency_check_ry": 5.999999075356754e-08,
+    "d_xc_ha": -1.1619590267741842e-06,
+    "d_hartree_ha": 2.3969056206496475e-07
+   },
+   "dhomo_ha": -7.626502784852107e-08,
+   "eig_aligned_max_occupied_ha": 1.1142279898734841e-06,
+   "eig_aligned_max_all_ha": 1.1142279898734841e-06
+  },
+  {
+   "case": "lda-paw-si-k444",
+   "qe": {
+    "version": "v.7.6",
+    "etot_ha": -44.63728562596541,
+    "iterations": 10,
+    "homo_ha": 0.2233634624787512,
+    "printed_energy_terms_ry": {
+     "total energy": -89.27457125,
+     "total all-electron energy": -1156.140699,
+     "one-electron contribution": 5.75848391,
+     "hartree contribution": 1.11689613,
+     "xc contribution": -12.17568644,
+     "ewald contribution": -16.79894373,
+     "one-center paw contrib.": -67.17532112,
+     "-> PAW hartree energy AE": 4.41092909,
+     "-> PAW hartree energy PS": -4.39301761,
+     "-> PAW xc energy AE": -39.12582348,
+     "-> PAW xc energy PS": 5.52025151,
+     "-> total E_H with PAW": 1.13480761,
+     "-> total E_XC with PAW": -45.78125841
+    },
+    "input": "inputs/qe-lda-paw-si-k444.in",
+    "input_sha256": "95f46463b3026637eff72f3d7a455d68acdba43a7c12d7b3cb6e058260a8e1fe"
+   },
+   "baandi": {
+    "commit": "fd5abac03732f7ce9f7d896899ca2f789be8876c",
+    "binary_sha256": "915e6f2b2fa47cb1aee841534f6f913bd5ae9aceaab2e30d65cbf5854141ce42",
+    "input": "inputs/baandi-lda-paw-si-k444.toml",
+    "converged": true,
+    "iterations": 10,
+    "total_ha": -44.63728316559052,
+    "energies_paw": {
+     "bregman_remainder_ha": 4.957145804951324e-14,
+     "core_energy_ha": -533.4330640334134,
+     "double_counting_ha": -0.32611055687190105,
+     "input_double_counting_ha": -0.3261105451710032,
+     "input_energy_ha": -33.587661248334044,
+     "max_frobenius_delta_rho": 3.9623483578793563e-07,
+     "one_center_hartree_ha": 0.017911615379405887,
+     "one_center_total_ha": -33.58766126003489,
+     "one_center_xc_ha": -33.605572875414296,
+     "total_with_core_energy_ha": -578.0703471990039
+    },
+    "homo_ha": 0.22336350626073365,
+    "lebedev_points": 302,
+    "wall_s": 6.24
+   },
+   "de_cell_ha": 2.460374894042161e-06,
+   "de_per_atom_ha": 1.2301874470210805e-06,
+   "d_with_core_ha": 2.300996129633859e-06,
+   "one_centre": {
+    "consistency_check_ry": 1.4000001158365194e-07,
+    "d_xc_ha": -9.054142964259881e-07,
+    "d_hartree_ha": 1.353794063518876e-07
+   },
+   "dhomo_ha": 4.378198245613696e-08,
+   "eig_aligned_max_occupied_ha": 1.033944936168485e-06,
+   "eig_aligned_max_all_ha": 1.033944936168485e-06
+  }
+ ],
+ "abinit_same_upf": [
+  {
+   "input": "inputs/abinit-si-gamma-pawxcdev1.abi",
+   "abinit": "10.8.3",
+   "upf": "Si.pbe-n-kjpaw_psl.1.0.0.UPF",
+   "rc": 14,
+   "error": "Only NC pseudos in UPF2 format are supported while type is: PAW"
+  },
+  {
+   "input": "inputs/abinit-si-gamma-pawxcdev0.abi",
+   "abinit": "10.8.3",
+   "upf": "Si.pbe-n-kjpaw_psl.1.0.0.UPF",
+   "rc": 14,
+   "error": "Only NC pseudos in UPF2 format are supported while type is: PAW"
+  }
+ ]
+}

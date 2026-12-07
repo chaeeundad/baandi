@@ -41,6 +41,66 @@ pub fn input_values(
 
 type SwitchTable = std::collections::BTreeMap<String, toml::Value>;
 
+/// `[xc] negative_density` is the input-file layer of the `XC_NEGATIVE`
+/// switch (ADR 0046 amendment 2026-12-02): it is added to the input values as
+/// `xc_negative`; the environment still overrides it. Setting both it and
+/// `[performance] xc_negative` is an error.
+fn add_negative_density(
+    input: &mut Vec<(Table, String, String)>,
+    negative_density: Option<&str>,
+) -> Result<(), String> {
+    let Some(value) = negative_density else {
+        return Ok(());
+    };
+    if !matches!(value, "screen" | "abs") {
+        return Err(format!(
+            "xc.negative_density must be screen or abs, found \"{value}\""
+        ));
+    }
+    if input.iter().any(|(_, key, _)| key == "xc_negative") {
+        return Err(
+            "set the negative-density rule once: [xc] negative_density or [performance] xc_negative, not both"
+                .into(),
+        );
+    }
+    input.push((Table::Performance, "xc_negative".into(), value.to_string()));
+    Ok(())
+}
+
+/// The effective value of the `XC_NEGATIVE` switch for `config`, resolved
+/// with the run's rule (environment > input > default; an environment value
+/// outside the allowed set falls back to the default, as in
+/// [`RunConfig::resolve_with`]). The input layer is `[performance]
+/// xc_negative` or `[xc] negative_density`. `env` is the environment lookup
+/// (`std::env::var_os` in production; tests pass their own map so that they
+/// need not set process variables). Resolves this one switch only, without
+/// building (and leaking) a whole `RunConfig`.
+pub fn effective_xc_negative(
+    config: &crate::config::Config,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<&'static str, String> {
+    let switch = switches::switch(switches::Id::XC_NEGATIVE);
+    if let Some(raw) = env(switch.name) {
+        return match switches::resolve(switch, Some(&raw)).0 {
+            switches::Value::Choice(v) => Ok(v),
+            other => Err(format!("{}: unexpected value {other:?}", switch.name)),
+        };
+    }
+    let mut input = input_values(&config.performance, &config.profile)?;
+    add_negative_density(&mut input, config.xc.negative_density.as_deref())?;
+    let key = switches::input_key(switches::Id::XC_NEGATIVE);
+    match input.iter().find(|(_, k, _)| *k == key) {
+        None => Ok(switch.default),
+        Some((_, _, text)) => match text.as_str() {
+            "screen" => Ok("screen"),
+            "abs" => Ok("abs"),
+            other => Err(format!(
+                "[performance] xc_negative must be screen or abs, found \"{other}\""
+            )),
+        },
+    }
+}
+
 fn tables_of(doc: &toml::Table) -> Result<(SwitchTable, SwitchTable), String> {
     let table = |name: &str| -> Result<SwitchTable, String> {
         match doc.get(name) {
@@ -66,7 +126,12 @@ pub fn resolve_file(path: &std::path::Path) -> Result<Option<RunConfig>, String>
         return Ok(None);
     };
     let (performance, profile) = tables_of(&doc)?;
-    let input = input_values(&performance, &profile)?;
+    let mut input = input_values(&performance, &profile)?;
+    let negative = doc
+        .get("xc")
+        .and_then(|x| x.get("negative_density"))
+        .and_then(|v| v.as_str());
+    add_negative_density(&mut input, negative)?;
     RunConfig::resolve_env_and_input(&input).map(Some)
 }
 
@@ -87,7 +152,8 @@ pub fn install_for_input(path: Option<&std::path::Path>) -> Result<(), String> {
 /// the calling thread's scope (returned guard) so that this run's code paths,
 /// including its worker-pool regions, read it.
 pub fn for_run(config: &crate::config::Config) -> Result<(RunConfig, Option<ScopeGuard>), String> {
-    let input = input_values(&config.performance, &config.profile)?;
+    let mut input = input_values(&config.performance, &config.profile)?;
+    add_negative_density(&mut input, config.xc.negative_density.as_deref())?;
     let resolved = RunConfig::resolve_env_and_input(&input)?;
     let current = RunConfig::current();
     if current.agreement_hash() == resolved.agreement_hash()
@@ -167,6 +233,37 @@ mod tests {
                 .unwrap_err()
                 .contains("expected a string")
         );
+    }
+
+    /// `[xc] negative_density` is the input layer of `XC_NEGATIVE` (ADR 0046
+    /// amendment); absent keeps the default; both spellings at once is an error.
+    #[test]
+    fn xc_negative_density_maps_to_the_switch() {
+        let resolve = |text: &str| {
+            let doc: toml::Table = toml::from_str(text).unwrap();
+            let (p, q) = tables_of(&doc).unwrap();
+            let mut input = input_values(&p, &q).unwrap();
+            let negative = doc
+                .get("xc")
+                .and_then(|x| x.get("negative_density"))
+                .and_then(|v| v.as_str());
+            add_negative_density(&mut input, negative).map(|()| RunConfig::from_input(&input))
+        };
+        let absent = resolve("[xc]\nfunctional = \"pbe\"\n").unwrap().unwrap();
+        assert_eq!(absent.choice(Id::XC_NEGATIVE), "screen");
+        assert_eq!(absent.source(Id::XC_NEGATIVE), Source::Default);
+        let abs = resolve("[xc]\nnegative_density = \"abs\"\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(abs.choice(Id::XC_NEGATIVE), "abs");
+        assert_eq!(abs.source(Id::XC_NEGATIVE), Source::Input);
+        let screen = resolve("[xc]\nnegative_density = \"screen\"\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(screen.choice(Id::XC_NEGATIVE), "screen");
+        let both =
+            resolve("[xc]\nnegative_density = \"abs\"\n[performance]\nxc_negative = \"abs\"\n");
+        assert!(both.unwrap_err().contains("not both"));
     }
 
     /// Simulated ranks (threads with a shared communicator): equal

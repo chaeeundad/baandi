@@ -64,7 +64,7 @@ establish numerical convergence or physical accuracy.
 | [16-implicit-solvation](16-implicit-solvation/) | H2O in implicit water (generalized Poisson / VASPsol, ADR 0061) |
 | [17-grand-canonical-dft](17-grand-canonical-dft/) | O2 grand-canonical DFT at fixed chemical potential in LPB water (ADR 0062) |
 | [18-qmmm-embedding](18-qmmm-embedding/) | H2O periodic electrostatic QM/MM with smeared and point MM charges (ADR 0064) |
-| [19-dft-ces-and-qmmlip](19-dft-ces-and-qmmlip/) | H2O DFT-CES(2) 3D grid coupling, electrostatic potential cube export and subtractive QM/MLIP (ADR 0064) |
+| [19-dft-ces-and-qmmlip](19-dft-ces-and-qmmlip/) | Native Rust DFT-CES2 (`baandi ces` + `liblammps`, compact `[structure]`) and optional Python subtractive QM/MLIP (ADRs 0064 & 0068) |
 
 Examples 01 to 14 write the structure in the compact `[structure]` form (one
 atom per line; [Structure input](../docs/cli.md#structure-input)). The explicit

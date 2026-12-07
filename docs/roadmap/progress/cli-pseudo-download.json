@@ -1,0 +1,7 @@
+{
+  "id": "cli-pseudo-download",
+  "category": "cli",
+  "label": "Guided, licensed pseudopotential acquisition and verification",
+  "status": "planned",
+  "evidence": "https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json"
+}

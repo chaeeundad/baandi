@@ -1,0 +1,39 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'uspp-gan-gamma'
+  outdir = '<outdir>'
+  pseudo_dir = '<pseudo-dir>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 4
+  ntyp = 2
+  ecutwfc = 40
+  ecutrho = 320
+  nbnd = 28
+  nosym = .true.
+  noinv = .true.
+  nr1 = 36, nr2 = 36, nr3 = 60
+  nr1s = 25, nr2s = 25, nr3s = 40
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Ga 1.0 ga_pbe_v1.4.uspp.F.UPF
+  N 1.0 n_pbe_v1.2.uspp.F.UPF
+CELL_PARAMETERS bohr
+  6.026336611432 0.000000000000 0.000000000000
+  -3.013168305716 5.218960597256 0.000000000000
+  0.000000000000 0.000000000000 9.798229956185
+ATOMIC_POSITIONS crystal
+  Ga 0.333333333333 0.666666666667 0.000000000000
+  Ga 0.666666666667 0.333333333333 0.500000000000
+  N 0.333333333333 0.666666666667 0.377000000000
+  N 0.666666666667 0.333333333333 0.877000000000
+K_POINTS automatic
+  1 1 1 0 0 0

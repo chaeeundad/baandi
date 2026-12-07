@@ -10,6 +10,7 @@
 // includes); kept as they were, so a fixture file may be loaded by several modules.
 #![allow(clippy::duplicate_mod)]
 mod hamiltonian;
+mod nc_xc_c_path;
 mod pbe;
 mod pbe_pw92_materials;
 mod pbe_pw92_oracles;
@@ -22,4 +23,5 @@ mod spin_oracles;
 mod stress_terms;
 mod symmetry;
 mod volumetric;
+mod xc_negative_density;
 mod xc_prefactor_diag;

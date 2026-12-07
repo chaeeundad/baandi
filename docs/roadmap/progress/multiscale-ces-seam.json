@@ -1,0 +1,7 @@
+{
+  "id": "multiscale-ces-seam",
+  "category": "multiscale",
+  "label": "3D DFT-CES(2) grid coupling with external runners",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/39"
+}

@@ -114,6 +114,13 @@ fn ladder_ratio_valid(v: f64) -> bool {
     v.is_finite() && (1.0..=1e6).contains(&v)
 }
 
+fn ces_exchange_valid(v: &str) -> bool {
+    matches!(
+        v.trim().to_ascii_lowercase().as_str(),
+        "memory" | "in_memory" | "in-memory" | "cube" | "cube_file" | "cube-file" | "file"
+    )
+}
+
 fn relax_extrapolation_valid(v: &str) -> bool {
     matches!(v, "none" | "first_order" | "second_order")
 }
@@ -232,6 +239,12 @@ table! {
 
     NONLOCAL_BLOCK: Kind::Choice { allowed: &["auto", "on", "off"], default: "auto" }, "auto", "auto, on, off",
         "complex (k-point) nonlocal of a band block by two GEMMs (P48C; auto: when n_pw x n_projectors x 16 B >= 256 KiB)";
+    XC_GGA_SCREEN: Kind::Number { default: Some(0.), valid: |v| v.is_finite() && (0. ..1.).contains(&v) }, "0", "density in [0, 1) Bohr^-3",
+        "SLAB-VAC diagnostic: unpolarized PBE (library and PW92-original correlation, serial and distributed SCF evaluators) drops the gradient correction at grid points whose screened density is at or below this value (sigma set to 0, so the energy and vrho there are LDA, and the vsigma flux factor set to 0); 0 = off (bit-identical); never a production setting";
+    XC_NEGATIVE: Kind::Choice { allowed: &["screen", "abs"], default: "screen" }, "screen", "screen, abs",
+        "negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at |n| with the gradient correction off (LDA energy density eps(|n|) times the signed n, potential v(|n|)); points with |n| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch";
+    USPP_QIJ_SOURCE: Kind::Choice { allowed: &["integral", "stored"], default: "integral" }, "integral", "integral, stored",
+        "USPP-QIJ diagnostic (ADR 0067 S1 note): source of the ultrasoft monopole q_ij. integral = int Q_ij^{L=0}(r) dr from the file's Q(r) (the engine's rule; S and n_aug use the same q); stored = the file's PP_Q for l_i = l_j pairs, used in the overlap S and, to keep the electron count exact, by scaling each same-l L = 0 augmentation radial transform Q_ij^0(|G|) by PP_Q_ij / int Q_ij^0 (pairs whose integral is zero keep their transform); diagnostic only, never a production setting; integral is bit-identical to the engine without this switch";
     // Numerics (dft-numerics).
     ROTATE_KERNEL: Kind::Choice { allowed: &["legacy", "blocked"], default: "legacy" }, "legacy",
         "legacy, blocked", "rotation kernel of the tiled workspace";
@@ -252,6 +265,15 @@ table! {
     }, if crate::MKL_BACKEND { "pruned" } else { "grid" }, "grid, pruned",
         "pair FFT plan of MKL builds (pruned: stick lanes)";
     // CLI (dft-cli).
+    CES_EXCHANGE: Kind::Override { valid: ces_exchange_valid }, "memory",
+        "memory, in_memory, in-memory, cube, cube_file, cube-file, file",
+        "CES grid exchange transport; explicit CLI override wins, unset uses in-memory exchange";
+    NO_NOTIFY: Kind::Presence, "off", "any value (presence)",
+        "baandi hi launcher: suppress the desktop notification when a job finishes (tests, headless use)";
+    TEST_HANDOFF_DIR: Kind::Path, "unset", "absolute path",
+        "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier";
+    TEST_SAFE_POINT_DIR: Kind::Path, "unset", "absolute path",
+        "baandi hi steerable SCF, integration tests only: directory of the first-safe-point hold (the solver waits before its first map until a steering command is queued or <run>.first_safe_point.go exists); unset = no hold";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -343,6 +365,8 @@ table! {
         "GD2: the unpolarized PBE evaluation of the derivative pass (NLCC core force potential, XC stress) splits its pointwise functional evaluation over the ranks (contiguous point blocks, one allgatherv of the per-point energy density, vrho and vsigma), forms the three density gradients from one forward FFT, and takes the GGA stress metric from the same evaluation instead of a second gradient + functional pass; bit-identical; off restores the replicated evaluation and the separate metric";
     DERIV_JOINT: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "GD2: when a reference delivery requests both forces and stress, one joint pass computes both (shared preconditions, density transform, shell values, core density, XC evaluation, core potential transform, projector tables and one k pass whose nonlocal kernel returns forces and stress together); forces and stress bit-identical to the separate passes; the stress record then reports its stages inside the force record; off restores the separate passes";
+    NC_XC_UNPOLARIZED_C: Kind::Choice { allowed: &["polarized", "direct"], default: "polarized" }, "polarized", "polarized, direct",
+        "NC-XC: how the plane-wave XC of an unpolarized PBE run (norm-conserving and ultrasoft, library correlation, xc.pw92_prefactor = modified) evaluates the PBE correlation. direct = the library's unpolarized path; polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4), which avoids the subnormal intermediates of the unpolarized dual-number path (PAW-SPEED 4 mechanism). Bit-identical energies, potentials and gradient terms on every point of the measured grids (docs/performance/lanes/NC-XC); default polarized (owner decision 2026-12-03 after the dev08 A/B of #150: bits identical in all arms, wall -2 to -24 %); direct = A/B and rollback. Runs with LDA, collinear spin or the original PW92 prefactor never read it";
     FD_EMPTY_THRESHOLD: Kind::Choice { allowed: &["off", "weighted", "percent"], default: "weighted" }, "weighted", "off, weighted, percent",
         "GF2 (plan GK13): ordinary spin/FD SCF maps after the first solve converge a retained band whose previous-map occupation fraction (occupation / channel capacity) is at or below a cut with the empty-band Ritz threshold max(5 thr, 5e-6 Ha) instead of the occupied threshold thr; weighted: cut = sqrt(thr / empty threshold), so the band's density error, about f sqrt(threshold / gap), stays at or below that of a fully occupied band converged at thr; percent: cut = 0.01; the first map, verification maps and fixed-sector policies are unchanged; SCF trajectory change (accuracy class); off = every retained band at thr";
     FD_EMPTY_VERIFY: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
@@ -365,6 +389,14 @@ table! {
         "GM1: eigensolver accuracy of the spin/FD reference SCF maps relative to the SCF residual. redo = the first-map rule (a map whose dr2 is below its own diagonalization-error estimate ethr x max(1, N) is solved again from its orbitals at ethr = 0.1 dr2 / max(1, N) before mixing; the mixing history is untouched) applies to every ordinary map, not only the first; forecast = the next threshold follows min(dr2, |F~|^2) with F~ = F - sum gamma_i dF_i the Broyden history-reduced residual (Coulomb metric, Ry); both = the two; off = QE's rule (redo on the first map only, threshold from the previous dr2)";
     HUBBARD_MIX_WEIGHT: Kind::Number { default: Some(1.), valid: |v| v.is_finite() && v > 0. && v <= 1e6 }, "1", "positive factor 0..1e6",
         "DFTU-1 (ADR 0066, design 6.3): factor on the metric weight of the occupation-matrix block in the joint density/occupation Broyden vector of DFT+U runs; the block weight is factor x |U_eff| (Ry) per squared Frobenius entry (spin multiplicity included), so 1 makes both blocks energy-like quadratic forms in the same unit; runs without an active Hubbard model never read it (bit-identical); SCF trajectory change of Hubbard runs only";
+    PAW_MIX_MODE: Kind::Choice { allowed: &["joint", "lagged"], default: "joint" }, "joint", "joint, lagged",
+        "USPP-S3 (ADR 0067 owner decision 4, design 7.5): mixing of the PAW occupancies rho_ij^{I,s} of PAW runs; joint = rho_ij joins the density in one Broyden vector (independent symmetric entries, metric weight 2 x the atom's largest all-electron one-centre Hartree self-curvature (Ry) per squared Frobenius entry, counted once on rank 0); lagged = density-only mixing, the next D^PAW is evaluated at the previous map's rho_out and the squared rho residual in the same weights is added to dr2 (A/B only); runs without a PAW dataset never read it (bit-identical); SCF trajectory change of PAW runs only";
+    PAW_XC_UNPOLARIZED_C: Kind::Choice { allowed: &["polarized", "direct"], default: "polarized" }, "polarized", "polarized, direct",
+        "PAW-SPEED 4: how the PAW one-centre XC of an unpolarized PBE run evaluates the PBE correlation. polarized = the library's spin-polarized path with equal channels (n/2, n/2; sigma/4 for uu, ud, dd), derivatives mapped back (v_rho = (v_up + v_down)/2, v_sigma = (v_uu + v_ud + v_dd)/4); direct = the library's unpolarized path (before PAW-SPEED 4), whose dual-number evaluation hits subnormal intermediates for a wide density range (measured 3.7x slower per point). Bit-identical energies and potentials on every point of the measured real Si/Fe/Mg/O one-centre grids; A/B and rollback. Runs without PAW or with LDA or collinear spin never read it";
+    PAW_ONE_CENTRE_RANKS: Kind::Choice { allowed: &["distribute", "root", "replicate"], default: "distribute" }, "distribute", "distribute, root, replicate",
+        "PAW-SPEED 3: which ranks of a multi-rank run evaluate the PAW one-centre terms (energy and D^PAW per PAW atom, at rho_in and rho_out). distribute = the PAW atoms in contiguous blocks of the atom order over the ranks of the field communicator (dft_mpi::block_counts); root = rank 0 evaluates every atom; replicate = every rank evaluates every atom (before PAW-SPEED 3). distribute and root gather the per-atom records by exact copy (one allgatherv per evaluation) and sum them in atom order on every rank, so all three give bit-identical results for every rank count; a failure on its owner rank is reported on every rank. One-rank runs and runs without a PAW dataset are unchanged";
+    PAW_OUTPUT_EVALUATION: Kind::Choice { allowed: &["energy", "full"], default: "energy" }, "energy", "energy, full",
+        "PAW-SPEED 2: one-centre evaluation of the PAW ledger at a map's output occupancy rho_out. energy = energy-only evaluation (the same densities, Hartree multipoles and XC quadrature, PBE gradient included, in the same order; no Hartree backward integrations, XC back-projection or D^PAW), bit-identical ledger; full = the full evaluation whose D^PAW is discarded (before PAW-SPEED 2). A/B and rollback only; runs without a PAW dataset never read it";
     VERIFY_FEED: Kind::Choice { allowed: &["off", "feed", "half"], default: "off" }, "off", "off, feed, half",
         "GV1: what a FAILED fixed-point verification attempt contributes to the next mixing step of the reference drivers (Gamma, k, spin/FD with the reference Broyden mixer). The attempt evaluated the SCF map at the stop output y and measured G = F(y); off = ADR 0043 V5 (output discarded, mixer history kept); feed = after the stop map's own update the pair (y, G) enters the Broyden history as an ordinary secant pair and the next input is the proposal from the enlarged history; half = the next input is the midpoint of the proposals without and with that pair (the damped form of the retired legacy VERIFY_REUSE=half). The pass criterion, the delivered state and every run whose first attempt passes are unchanged (bit-identical); SCF trajectory change after a failure (accuracy class)";
     VERIFY_SKIPS: Kind::Choice { allowed: &["one", "run"], default: "one" }, "one", "one, run",
@@ -412,7 +444,8 @@ pub fn table_of(id: Id) -> Table {
         | DGEMM_TIMERS => Table::Profile,
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
-        RELAX_EXTRAPOLATION | PSEUDO_DIR => Table::EnvOnly,
+        RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR
+        | TEST_SAFE_POINT_DIR => Table::EnvOnly,
         _ => Table::Performance,
     }
 }

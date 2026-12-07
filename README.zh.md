@@ -1,76 +1,41 @@
+<p align="center"><img src="docs/img/development-status.svg" alt="正在积极开发，尚非稳定版本。"></p>
+
 <p align="center"><img src="docs/img/baandi-logo.webp" alt="BAANDI: Bridging Agents And Numerical Density-functional Interfaces" width="720"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <b>中文</b> · <a href="README.es.md">Español</a> · <a href="README.pt.md">Português</a></p>
 
 # BAANDI
 
-**面向材料研究的平面波 DFT,致力于在同一代码库中实现多尺度模拟。**
+![各领域路线图进度](https://raw.githubusercontent.com/chaeeundad/baandi/roadmap-progress/progress-zh.svg)
 
-*BAANDI* 是 **B**ridging **A**gents **A**nd **N**umerical **D**ensity-functional **I**nterfaces 的缩写。
+进度条反映当前路线图中已合并的里程碑数量，不代表投入时间或发布准备程度。 [里程碑列表与依据](https://github.com/chaeeundad/baandi/blob/roadmap-progress/ROADMAP-SNAPSHOT.md).
 
-BAANDI 是一个实验性的开源 Kohn–Sham DFT 引擎。默认求解器使用平面波。多尺度计划包括:已在 main 中的自洽隐式溶剂化(implicit solvation)、固定电势(巨正则,grand-canonical)DFT、静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP;可选的平面波/原子轨道联合求解器;以及与专用工具的显式接口。
+**BAANDI（Bridging Agents And Numerical Density-functional Interfaces）是用 Rust 编写的开源电子结构计算引擎。** 它从平面波 Kohn–Sham DFT 出发，探索如何连接不同尺度的计算方法，以及在 AI 编写实现代码时如何验证科学软件。
 
-人、脚本和 AI 智能体可以通过带类型的接口运行、观测、控制和验证计算。已实现的工作流与研究方向之间的区别见[目前可用的功能](#what-baandi-can-do-today)。
+## 为什么构建 BAANDI？
 
-## 为什么是 BAANDI?
+Quantum ESPRESSO、VASP、ABINIT、CP2K、SIESTA、LAMMPS 等工具凝聚了研究人员多年的积累。BAANDI 想问的是：如果 AI 降低了实现成本，能否验证过去难以付诸实践的科学想法？以电极与电解液界面为例，表面电荷转移可用 DFT 描述，溶剂运动可用分子动力学采样，更大的体系可能需要机器学习原子间势（MLIP）。连接这些方法时，输入输出、单位和交换的物理量都要对齐。适合使用既有成熟引擎时，我们用明确的接口连接，而不是重写一切。
 
-传统的 DFT 工作流把计算一直运行到结束,然后返回某一个原子构型的收敛电子结构。这幅图景中缺少三件事。
+## 四个研究方向
 
-**收敛并不是全部。** 收敛的 SCF 计算不一定是能量最低的电子态。不同的初始条件可能导致不同的自洽解,对于复杂的磁性、电子或电荷有序行为尤其如此。
+1. **电子结构计算。** 哈密顿量、特征值、电子密度和 SCF 由显式数值算法计算。混合基组是在覆盖整个晶胞的平面波之外添加局域原子轨道，并非将空间切成两个区域。RPA 和 cRPA 用来研究电子关联和屏蔽。
+2. **探索电子态。** SCF 收敛到自洽解，并不代表找到了能量最低的解。比较不同初始密度、磁矩和轨道占据得到的解，并追踪它们在结构或计算条件变化时的演变，是我们的目标。
+3. **多尺度模拟。** 隐式溶剂、固定电子化学势的巨正则 DFT、QM/MM 和 DFT-CES、MLIP 耦合分别有不同用途。[耦合设计](docs/architecture/scientific-coupling.md)规定方法间应交换什么数据。这不代表任意组合均已支持。
+4. **面向智能体的计算环境。** 区分数值核心、科学状态、运行控制、外部引擎集成和智能体接口。引擎提供带单位的结构化记录，并负责判断 SCF 是否收敛。智能体只应在允许的节点介入，且操作应可追溯。
 
-**计算是一个过程,而不是一次调用。** SCF 计算会停滞、振荡或发散,而目前通常的补救办法是终止作业并手动重新开始。运行中计算的状态很少能被观测,也无法在运行时安全地修改。
+例如，什么样的结构和电子态有利于甲烷在 TiO<sub>2</sub> 表面的吸附与活化？智能体可以比较表面、吸附位点和初始电子态，并提出含缺陷或溶剂的后续计算。这是研究愿景，不是已经交付的全自主功能。
 
-**DFT 越来越成为一个组件。** 电子结构计算为分子动力学、机器学习原子间势、电化学环境、溶剂模型和连续介质尺度模型提供输入,AI 智能体也开始驱动这些计算。这些使用者需要物理上一致、机器可读的接口。
+## 为什么选 Rust？
 
-BAANDI 的设计正是着眼于这些挑战。其开发遵循四项原则。
+选择 Rust 是为了与编程智能体协作。类型可以区分能量、密度和电荷等量；安全 Rust 的内存规则和编译器诊断有助于及早发现一些错误，但编译成功不等于物理结果正确。
 
-### 1. 现代的电子结构基础
+## AI 写实现，需要哪些验证？
 
-一个用 Rust 编写的模块化平面波 DFT 引擎,物理模型、数值算法和计算后端之间界限清晰。正确性、验证和可复现性优先于过早优化,并且绝不为了让测试通过而放宽容差。
+实现从一开始由 AI 编程智能体编写。人类确定问题、物理假设和容差，解释结果，并决定接受哪些变更。我们称之为 **AI-native Verification-Driven Development（AI 原生验证驱动开发）**。实现与测试可能共享同一个错误假设，因此要分开看证据：回归与集成测试、与独立代码的对比、明确假设的 [Lean 4 证明](docs/research/extensible-dft/formal-verification-map.md)、力与能量导数等物理一致性检查，以及在相同准确度和计算资源下的耗时测量。数学定理不自动验证 Rust 实现、浮点误差或物理适用性。
 
-### 2. 电子态景观探索
+## 参与项目
 
-超越"一次收敛的 SCF 计算就足够"的假设。BAANDI 旨在支持发现、比较和追踪不同的自洽电子态,包括物理模型允许时的亚稳解。目标不是保证全局最小,而是让电子态景观变得可访问、可系统地探索。
-
-### 3. 面向多尺度的科学接口
-
-BAANDI 的[耦合设计](docs/architecture/scientific-coupling.md)定义了如何与其他方法交换结构、密度、势、能量和导数。连续介质溶剂化(ADR 0061)、固定电势巨正则 DFT(ADR 0062),以及静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(ADR 0064)均已在 main 中;可选的平面波与原子轨道联合求解器也已并入 main。BAANDI 被设计为可与专用的分子动力学、机器学习和连续介质引擎协同工作。
-
-### 4. 可观测、可控制、原生面向智能体的运行时
-
-数值核心对语言模型、网络或工具协议一无所知。在其外围,BAANDI 正按层构建:
-
-| 层 | 作用 |
-|---|---|
-| A. 数值核心 | 平面波 DFT,不依赖 LLM、MCP 或 HTTP |
-| B. 带类型的科学状态 | 所有离开核心的数据都带有单位、元数据和 schema 版本 |
-| C. 运行时控制 | 分步执行、状态机、暂停/恢复、检查点/重启、事件流、在安全点进行策略变更 |
-| D. 集成 | Python/ASE、MLIP 适配器、外部数值求解器 |
-| E. 智能体工具 | 一个轻量的 MCP 服务器,提供带类型的工具、配额和审计日志 |
-
-规则:分步执行与批量执行保持相同的数值轨迹。控制操作在显式的安全 map 边界处生效并被审计。收敛只由引擎判定;独立的参考验证默认开启,对受支持的输出可以关闭。带类型的状态、参考运行时、checkpoint v2、Python/ASE、减法式 QM/MLIP 与 DFT-CES(2) 适配器(`python/baandi/qmmm.py`)和宿主嵌入的 MCP 已经存在。历史上的自愈演示展示的是旧版(legacy)预算恢复;参考运行时拒绝预算扩展。更广泛的外部 MD 与求解器集成仍处于设计阶段。
-
-## 技术方向
-
-当前实现涵盖:
-
-- 平面波基组与倒空间运算
-- 周期边界条件与 Monkhorst–Pack k 点采样、时间反演以及可选(opt-in)的兼容空间对称约化
-- 模守恒赝势(UPF v2 子集)
-- 局域与非局域哈密顿算符
-- Hartree 与交换关联势(LDA,以及通过库实现的 PBE)
-- 参考 Davidson 本征求解器、Broyden/简单密度混合、默认开启的不动点验证与能量审计;用于验证的、由 feature 开关控制的 strict oracle
-- 确定性多线程(对任意线程数结果都相同)以及带 k 点池(k-point pools)的可选 MPI 层
-- 力、应力、固定晶胞离子弛豫(BFGS、FIRE、可选的预条件 L-BFGS)以及变胞弛豫
-- 通过官方 simple-dftd3 库实现的可选 Grimme DFT-D3 色散
-- 自洽隐式溶剂化(广义 Poisson、线性化 Poisson–Boltzmann)与巨正则(固定电极电势)DFT
-- 周期性静电 QM/MM 嵌入、DFT-CES(2) 3D 网格耦合(含零均值 `electrostatic_potential` `.cube` 导出)以及带 PBC 感知仿射连接原子投影(PBC-aware affine link-atom projection)的减法式 QM/MLIP
-- 响应与多体构件:多能带 NSCF、介电矩阵、ACFDT–RPA 关联能、局域轨道子空间、Wannier90 文件交换以及实验性的受限 RPA(cRPA)
-- 与 Quantum ESPRESSO、Yambo 和 ABINIT 的比对验证(见下方结果),以及为溶剂化、巨正则和多尺度嵌入模型背后的精确恒等式提供的 Lean 4 证明
-
-已实现并附有文档化限制的功能:可选的 Intel MKL、能带/DOS 与标准体数据输出、自旋/FD、力/应力、弛豫、隐式溶剂化、巨正则 DFT、QM/MM / DFT-CES(2) 嵌入参考运行时以及可选的平面波/原子轨道混合求解器(Track A)。电子态探索与 GPU 后端仍处于研究和设计阶段。
-
-当前支持的工作流和限制索引于 docs/INDEX.md 和 ADR 0047;带日期的证据保留了产生该证据的实现。
+BAANDI 希望在成熟工具之外为研究人员增加一个选项。提出物理模型、提供参考数据、做独立比较、报告反例、补充证明或改进示例，都是有价值的贡献。人和智能体提交的修改应满足相同的验证标准。[阅读项目介绍全文（韩语）](docs/baandi-introduction.ko.md)。
 
 ## 开发状态
 
@@ -156,7 +121,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 c8861bb1 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 截至 2026-11-30 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
@@ -219,7 +184,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 |---|---|---|
 | 物理 | DFT+U、meta-GGA、杂化泛函 | 路线图和验证 oracle 见 docs/research/xc-and-manybody-roadmap.md。 |
 | 方法 | 电子态景观探索:多个自洽解、态比较、分支追踪 | 设计见 docs/roadmap/esle.md;在基线完成后开始。 |
-| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化、固定电势 DFT、周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP 已在 main 中(见上文)。在此之外的显式溶剂 MD 耦合与外场仍属于[设计方向](docs/architecture/scientific-coupling.md)。 |
+| 方法 | 外部环境与多尺度耦合 | 隐式溶剂化、固定电势 DFT、周期性静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP 已在 main 中(见上文)。原生 DFT-CES/CES2 驱动通过串行 LAMMPS 将显式溶剂经典 MD 与 DFT 耦合。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md). |
 | 速度 | GPU 后端 | GPU 仍是设计议题,没有实现。 |
 | 物理 | 分子动力学与声子 | 计划中;尚不可用。 |
 
@@ -229,7 +194,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-11-30 基于提交 7225f1f3 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -645,7 +610,8 @@ BAANDI 也正被构建为可由智能体驱动,这是另一回事:上面描述�
 ### 溶剂化与多尺度耦合
 
 - **可用:** 隐式溶剂化、恒电位 GC-DFT、静电 QM/MM、DFT-CES 耦合和减法式 QM/MLIP，各有文档所述适用范围。
-- **尚未支持:** 显式溶剂 MD 耦合和系统化的电子态景观探索。 [ESLE](docs/roadmap/esle.md).
+- **可用（实验性）:** `baandi ces input.toml` 使用串行 LAMMPS 运行 DFT-CES/CES2。已用实际的串行 LAMMPS 验证采样和能量核算；MgO 试验并非论文复现。 [ADR 0068](docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+- **尚未实现或验证:** ASE、多进程 LAMMPS、持久会话与全内存网格交换，以及 JACS Au 论文复现。 [#121](https://github.com/chaeeundad/baandi/issues/121). 目前也不支持系统化的电子态景观探索。 [ESLE](docs/roadmap/esle.md).
 
 ### 运行时与智能体工具
 

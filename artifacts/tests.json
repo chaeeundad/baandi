@@ -430,5 +430,77 @@
     "result": "pass",
     "detail": "Mac scripts/check.sh full exit 0: 160 binaries, 1275 passed, 0 failed, 249 ignored; all six gates PASS, 185 s. Source 971c74019325c89c2d71c970281fcda35bc1570d. Neutral nonmagnetic FD: baandi validate/run and engine API reject mixed_basis+hubbard; each model alone converges. Matrix oracle 3 tests exit 0. Fresh dev08 integration gate pending; no real-material claim. Evidence: tests/reference/hubbard/main-integration-2026-11-30.json.",
     "date": "2026-11-30"
+  },
+  {
+    "id": "PWAO-S0",
+    "check": "PW+AO baseline analyzer and existing-path regression evidence",
+    "phase": "PWAO-S0",
+    "result": "pass",
+    "detail": "Author: Codex. Python 14 passed; local scripts/check.sh fast exit 0 (726 passed, 178 ignored); dev08 b11a6793 physics 4 / engine 7 / CLI 6 passed, exits 0. No material speed claim. Evidence: tests/reference/pw-ao-baseline/report.json",
+    "date": "2026-12-01"
+  },
+  {
+    "id": "PWAO-AUDIT-REPRO-H200",
+    "check": "PW+AO false nonconvergence repair and latest-main integration",
+    "phase": "PWAO-AUDIT-REPRO",
+    "result": "pass",
+    "detail": "Author: Codex. H200 original input: 200 iterations/exit 3 -> repaired 25 iterations/exit 0, verified=true; unchanged tolerance. Final integrated scripts/check.sh exit 0: 1374 passed, 0 failed, 252 ignored; all six gates PASS. Release identity diagnostics: 2 passed, exit 0. PR #139; tests/reference/pw-ao-audit-repro/report.json.",
+    "date": "2026-12-02"
+  },
+  {
+    "id": "PW-GAMMA-RSS-142",
+    "check": "Original Case C memory attribution, P4-MEM and HX-only identity",
+    "phase": "PW-GAMMA-RSS-142",
+    "result": "pass",
+    "detail": "Author: Codex. dev08 CPU36 1 rank/thread: peak RSS KiB default 5613376, existing trim 5175760, HX-only 5458820; exact E/forces/eigenvalues/density SHA/verification. QE pilot caps pass. H200 scripts/check.sh full exit 0: 1401 passed, 0 failed, 255 ignored. Raw evidence: tests/reference/pw-gamma-rss-142/report.json. One-run screen, no combined arm or default change. PR #153, implementation 44b7f160; not merged.",
+    "date": "2026-12-02"
+  },
+  {
+    "id": "T-PW-GAMMA-RSS-142-MAIN-20261203",
+    "phase": "PW-GAMMA-RSS-142",
+    "check": "Latest-main integration with main-only CI reproduction",
+    "result": "fail",
+    "detail": "H200 full gate exit 1: 1445 passed, 2 failed, 256 ignored. Environment rule fails identically on main and candidate. Runtime socket-path recheck passes with short scratch. Build/fmt/clippy/production pass; no green full-gate claim. Evidence: tests/reference/pw-gamma-rss-142/integration-2026-12-03/report.json",
+    "date": "2026-12-03"
+  },
+  {
+    "id": "T44",
+    "check": "CES QM MPI foundation: H200 scoped communicator, CES regressions and real MPI root control",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "c64f3d76 H200 full gate exit 0: 178 binaries, 1448 passed, 256 ignored; all build/lint/production gates pass. Scope 1 pass; default CES 11 pass; MPI CES 9 pass/2 fail, same 2 failures on freshly rebuilt main a15b733d. Real root-QM/MPI-MD np1/2/4 exit 0, energy ledger/grid hashes identical; root-output failure np2/4 exit 1 without timeout. Draft PR #170; collective QM not implemented. See tests/reference/ces-qm-mpi/report.json.",
+    "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-COLLECTIVE-H200",
+    "check": "Opt-in collective CES NC pure-PW QM: real MPI, failures, repeatability and full regression",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "Author: Codex. Source 08629c73. Full H200 workspace gate exit 1: 178 binaries, 1448 passed, 1 failed, 256 ignored; hi_mcp queued-job health recheck failed. Build/fmt/clippy/production-check/production-clippy pass. This same queued-job test passed in the earlier full run; retained as an unresolved intermittent failure, not a green gate. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). Real Gamma/nonlocal-k2 root/collective np1/2/4 and four repeats pass; ten expected-failure launches terminate all ranks. Max energy difference 7.85e-11 Ha. No speedup/live-MD/broader physics claim. Evidence: tests/reference/ces-qm-mpi/collective/report.json; draft PR #170.",
+    "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-INTEGRATED-H200",
+    "check": "Collective CES QM integrated with main af57bc7e",
+    "phase": "CES-QM-MPI",
+    "result": "partial",
+    "detail": "Author: Codex. Integrated H200 full gate exit 0: 178 binaries, 1457 passed, 0 failed, 258 ignored. Build/test/fmt/clippy/production-check/production-clippy all pass. Real Gamma/nonlocal-k2 MPI np1/2/4, same-rank repeats and ten failure gates pass on source 36fec260. Default CES 11 pass; MPI CES 9 pass/2 main-common failures (#145). No speedup or broader physics claim. Evidence: tests/reference/ces-qm-mpi/integrated/report.json; draft PR #170.",
+    "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-REVIEW-H200",
+    "phase": "CES-QM-MPI",
+    "check": "Omitted-band root regression and LAMMPS script identity",
+    "result": "partial",
+    "detail": "Author: Codex. H200 full workspace gate exit 0: 1464 passed, 0 failed, 259 ignored; build/test/fmt/clippy/production-check/production-clippy pass. Main d74c1c20 vs candidate 7fc0ba79: default root np4 five bands, QM/ledger delta 0 Ha, exits 0. Main MPI-feature np4 times out (124); candidate exits 0. Script equality/mismatch 12 real cases pass. Main mocks 9/2 vs candidate 10/2 with identical normalized failure signatures. See tests/reference/ces-qm-mpi/review/report.json.",
+    "date": "2026-12-03"
+  },
+  {
+    "id": "CES-QM-MPI-LATEST-MAIN",
+    "phase": "CES-QM-MPI",
+    "check": "Latest-main CI and two fixed-frame np4 routes",
+    "result": "partial",
+    "detail": "Author: Codex. Main57eac0df/sourcec11f956c. CI47218414199 fails hi_mcp (1434pass1fail263ignored); separate H200 Python5pass. Lean audit skipped. Two real np4 routes pass, five bands, inner QM convergence/verification. Energy delta1.33e-15 Ha/grid1.11e-15 vs5e-9 gates. Mocks10pass2 #145fail. Draft retained. See tests/reference/ces-qm-mpi/latest-main/REPORT.md.",
+    "date": "2026-12-04"
   }
 ]

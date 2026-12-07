@@ -1,0 +1,231 @@
+{
+  "author": "Codex",
+  "node": "dev08",
+  "cpu": 36,
+  "ranks": 1,
+  "threads": 1,
+  "case": "original Case C / TEMPOH",
+  "base_sha": "63d53caf08cd15f4631060bf2aa63994b20ca38d",
+  "baandi_energy_ha": -92.30207760368467,
+  "qe_energy_ha": -92.302088905,
+  "energy_error_ha": 1.1301315339551365e-05,
+  "force_max_component_error_ha_bohr": 9.539653795586061e-06,
+  "energy_gate_ha": 2e-05,
+  "force_gate_ha_bohr": 2e-05,
+  "gate_passed": true,
+  "baandi_verified": true,
+  "qe_scf_converged": true,
+  "baandi": {
+    "author": "Codex",
+    "source_sha": "63d53caf08cd15f4631060bf2aa63994b20ca38d",
+    "case": "original Case C / TEMPOH",
+    "engine": "baandi",
+    "command": [
+      "taskset",
+      "-c",
+      "36",
+      "/scr/mino/rustdft/codex-pw-rss142-63d53caf/bin/baandi-baseline",
+      "run",
+      "/scr/mino/rustdft/codex-pw-rss142-63d53caf/inputs/case-c.toml",
+      "--output-dir",
+      "/scr/mino/rustdft/codex-pw-rss142-63d53caf/results/case-c-baseline"
+    ],
+    "cpu": 36,
+    "ranks": 1,
+    "threads": 1,
+    "input_sha256": "d9f4612574a877f359d14a5c33becf49cfc7609db191f59156bf90f2c9506d42",
+    "binary_sha256": "54c60b350bcc9789ec5639a8f96c290b249c93820a041e48653931602ff38b9f",
+    "epoch_start_ns": 1796192549026578292,
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_s": 442.9228178188205,
+    "peak_rss_kib": 5613376,
+    "user_s": 428.398807,
+    "system_s": 12.896897
+  },
+  "qe": {
+    "author": "Codex",
+    "source_sha": null,
+    "case": "original Case C / TEMPOH",
+    "engine": "qe",
+    "command": [
+      "taskset",
+      "-c",
+      "36",
+      "/home/mino/fq/builds/orig-mpi-dfti/PW/src/pw.x",
+      "-in",
+      "/scr/mino/rustdft/codex-pw-rss142-63d53caf/inputs/case-c-qe.in"
+    ],
+    "cpu": 36,
+    "ranks": 1,
+    "threads": 1,
+    "input_sha256": "84ee193f60362cd6f0118b536cb308724762a31c2379181228be94e7af8f9243",
+    "binary_sha256": "07c7cd7935f42b15157500ab719a5c3948825d8ce8a4487d992d7501c659658f",
+    "epoch_start_ns": 1796193163916042962,
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_s": 157.83807627111673,
+    "peak_rss_kib": 1763416,
+    "user_s": 150.767802,
+    "system_s": 6.405161
+  },
+  "qe_forces_ha_bohr": [
+    [
+      -0.001220265,
+      -0.00044146,
+      -0.000886735
+    ],
+    [
+      -0.000566495,
+      -0.00011756,
+      -0.001465835
+    ],
+    [
+      -0.000206455,
+      0.000406255,
+      0.000930575
+    ],
+    [
+      -0.000859515,
+      0.000815905,
+      -0.00021911
+    ],
+    [
+      0.00010947,
+      0.00113999,
+      0.00035588
+    ],
+    [
+      0.0008768,
+      0.00068567,
+      -0.000384175
+    ],
+    [
+      0.00023358,
+      -0.000158935,
+      -0.0016113
+    ],
+    [
+      0.000474805,
+      0.00040151,
+      0.00090768
+    ],
+    [
+      0.000970505,
+      -0.00055354,
+      -0.00111701
+    ],
+    [
+      0.000199585,
+      -0.002708235,
+      0.00292095
+    ],
+    [
+      4.708e-05,
+      6.7125e-05,
+      0.00032986
+    ],
+    [
+      3.986e-05,
+      -0.000881435,
+      0.001256145
+    ],
+    [
+      0.00040957,
+      0.001159415,
+      -0.000457365
+    ],
+    [
+      0.00039976,
+      -0.00036712,
+      -0.00048579
+    ],
+    [
+      -0.001092865,
+      -0.000750335,
+      -0.00013889
+    ],
+    [
+      -0.00029564,
+      0.000554435,
+      0.000315655
+    ],
+    [
+      0.001078695,
+      -0.00083985,
+      0.000278885
+    ],
+    [
+      -0.00020577,
+      -0.00052684,
+      0.001149255
+    ],
+    [
+      0.000436875,
+      0.000367905,
+      -0.00057621
+    ],
+    [
+      -3.8e-07,
+      -0.00059605,
+      0.000318685
+    ],
+    [
+      -6.1385e-05,
+      0.000559095,
+      -0.000702475
+    ],
+    [
+      0.00038681,
+      -0.00055258,
+      0.001091435
+    ],
+    [
+      -0.00052535,
+      0.000414245,
+      -0.000475895
+    ],
+    [
+      0.00039214,
+      0.000527295,
+      0.000242865
+    ],
+    [
+      -0.001056275,
+      -0.00073916,
+      0.0004993
+    ],
+    [
+      0.000953305,
+      -0.000837025,
+      -0.000357935
+    ],
+    [
+      0.00012993,
+      -0.000880355,
+      0.00125187
+    ],
+    [
+      -0.000407085,
+      0.0012002,
+      -0.00036304
+    ],
+    [
+      -0.00052743,
+      -0.00032579,
+      -0.00038492
+    ],
+    [
+      -0.00011387,
+      0.002977225,
+      -0.002222355
+    ]
+  ],
+  "limitations": [
+    "One run per engine, no timing median or general performance claim.",
+    "Cross-code pilot tolerances were registered before these runs; not a claim of equality at 1e-10 Ha.",
+    "QE text reports rounded energies and forces; comparisons use those delivered values.",
+    "QE exited 0 with JOB DONE and finite converged results, but printed IEEE_DIVIDE_BY_ZERO at teardown; warning preserved in raw log.",
+    "Baseline build is pure Rust linear algebra; existing QE 7.6 build uses MKL. Both have one rank/thread."
+  ]
+}

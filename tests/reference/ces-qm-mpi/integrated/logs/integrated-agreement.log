@@ -1,0 +1,21 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq167/integrated/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-units v0.1.0 (/home/work/test/cq167/integrated/crates/dft-units)
+   Compiling dft-geometry v0.1.0 (/home/work/test/cq167/integrated/crates/dft-geometry)
+   Compiling dft-lammps v0.1.0 (/home/work/test/cq167/integrated/crates/dft-lammps)
+   Compiling dft-upf v0.1.0 (/home/work/test/cq167/integrated/crates/dft-upf)
+   Compiling dft-basis v0.1.0 (/home/work/test/cq167/integrated/crates/dft-basis)
+   Compiling dft-physics v0.1.0 (/home/work/test/cq167/integrated/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/cq167/integrated/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/cq167/integrated/crates/dft-engine)
+   Compiling dft-cli v0.1.0 (/home/work/test/cq167/integrated/crates/dft-cli)
+    Finished `release` profile [optimized] target(s) in 1m 23s
+     Running unittests src/lib.rs (/home/work/test/baandi-review-20261203/pr122/target/release/deps/dft_cli-8178fc38b3b8f090)
+
+running 1 test
+test run::tests::ces_phase_agreement_propagates_nonroot_error_and_recovers ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.05s
+

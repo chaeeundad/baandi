@@ -1,0 +1,25 @@
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/cq167/review/main/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-physics v0.1.0 (/home/work/test/cq167/review/main/crates/dft-physics)
+error[E0599]: no variant, associated function, or constant named `USPP_QIJ_SOURCE` found for enum `Id` in the current scope
+  --> crates/dft-physics/src/uspp/mod.rs:90:64
+   |
+90 |     dft_numerics::switches::choice(dft_numerics::switches::Id::USPP_QIJ_SOURCE) == "stored"
+   |                                                                ^^^^^^^^^^^^^^^ variant, associated function, or constant not found in `Id`
+
+error[E0599]: no variant, associated function, or constant named `XC_GGA_SCREEN` found for enum `Id` in the current scope
+   --> crates/dft-physics/src/xc.rs:123:64
+    |
+123 |     dft_numerics::switches::number(dft_numerics::switches::Id::XC_GGA_SCREEN).filter(|&v| v > 0.)
+    |                                                                ^^^^^^^^^^^^^ variant, associated function, or constant not found in `Id`
+
+error[E0599]: no variant, associated function, or constant named `XC_NEGATIVE` found for enum `Id` in the current scope
+   --> crates/dft-physics/src/xc.rs:129:64
+    |
+129 |     dft_numerics::switches::choice(dft_numerics::switches::Id::XC_NEGATIVE) == "abs"
+    |                                                                ^^^^^^^^^^^ variant, associated function, or constant not found in `Id`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `dft-physics` (lib) due to 3 previous errors

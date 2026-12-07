@@ -1,0 +1,27 @@
+Note: The following floating-point exceptions are signalling: IEEE_DENORMAL
+Note: The following floating-point exceptions are signalling: IEEE_DENORMAL
+Note: The following floating-point exceptions are signalling: IEEE_DENORMAL
+Note: The following floating-point exceptions are signalling: IEEE_DENORMAL
+	Command being timed: "/usr/local/openmpi-4.1.6/build/bin/mpirun -np 4 --bind-to core --mca opal_warn_on_missing_libcuda 0 -x LD_LIBRARY_PATH -x OMP_NUM_THREADS $HOME/fastdft-dft/src_mpi/bin/pw.x -in pw.in"
+	User time (seconds): 445.27
+	System time (seconds): 3.78
+	Percent of CPU this job got: 219%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:24.52
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 502156
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 301
+	Minor (reclaiming a frame) page faults: 1164343
+	Voluntary context switches: 7320
+	Involuntary context switches: 33831
+	Swaps: 0
+	File system inputs: 8
+	File system outputs: 275656
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

@@ -1,0 +1,29 @@
+# Metal: Fermi-Dirac occupations, dense k mesh.
+[structure]
+name = "Al fcc"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.02, 2.02], [2.02, 0.0, 2.02], [2.02, 2.02, 0.0]]
+coordinates = "fractional"
+atoms = """
+Al 0.0 0.0 0.0
+"""
+
+[pseudopotentials]
+Al = "/absolute/path/to/pseudo/Al.upf"
+
+[basis]
+cutoff = "20 Ha"
+kgrid = [15, 15, 15]   # spacing <= 0.10 Bohr^-1 (metal, standard)
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1      # kT; the run reports E, -TS and F = E - TS
+
+[symmetry]
+mode = "auto"
+
+[preflight]
+maximum_k_spacing_inverse_bohr = 0.10

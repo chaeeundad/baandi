@@ -1,0 +1,54 @@
+== sig1 np=1 start 11:12:48 load 9.57 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:14:37 load 8.99
+DONE
+== sik1 np=1 start 11:16:58 load 14.05 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:19:15 load 9.48
+DONE
+== fe1 np=1 start 11:21:06 load 9.25 env -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:22:53 load 8.53
+DONE
+== sig1 np=1 start 11:10:52 load 12.98 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:12:53 load 9.36
+DONE
+== sik1 np=1 start 11:14:49 load 9.22 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:17:08 load 13.28
+DONE
+== fe1 np=1 start 11:19:29 load 9.53 env -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:21:16 load 8.97
+DONE
+== sig1 np=1 start 11:12:49 load 9.57 env -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:14:38 load 8.99
+DONE
+== sik1 np=1 start 11:16:57 load 14.05 env -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:19:16 load 9.53
+DONE
+== fe1 np=1 start 11:21:06 load 9.15 env -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:22:53 load 8.53
+DONE
+== sig1 np=1 start 11:10:52 load 12.98 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:12:48 load 9.57
+DONE
+== sik1 np=1 start 11:14:37 load 8.99 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:16:58 load 14.05
+DONE
+== fe1 np=1 start 11:19:16 load 9.48 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:21:05 load 9.25
+DONE
+== sig1 np=1 start 11:12:54 load 9.36 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:14:49 load 9.22
+DONE
+== sik1 np=1 start 11:17:08 load 13.28 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:19:28 load 9.53
+DONE
+== fe1 np=1 start 11:21:17 load 8.97 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:23:05 load 8.06
+DONE
+== sig1 np=1 start 11:10:52 load 12.98 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sig1 rc=0 end 11:12:49 load 9.57
+DONE
+== sik1 np=1 start 11:14:38 load 8.99 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+sik1 rc=0 end 11:16:57 load 14.05
+DONE
+== fe1 np=1 start 11:19:16 load 9.53 env -x BAANDI_PAW_OUTPUT_EVALUATION -x BAANDI_PHASE_PROFILE
+fe1 rc=0 end 11:21:06 load 9.15
+DONE

@@ -22,9 +22,10 @@
 use crate::distributed_complex::DistributedComplexHamiltonian;
 use crate::hamiltonian::{Hamiltonian, HamiltonianError, NonlocalOperator};
 use crate::mixed_basis::{
-    AO_PARSEVAL_TILE, AoRealTileScratch, MixedBasisError, MixedBasisRefEigenSolve, MixedBasisSpace,
-    PSI_CHI_REAL_CACHE_BUDGET_BYTES, TruncationForcePolicy, parallel_chunk_collect,
-    pulay_forces_from_contractions, symmetrize_hermitian, validate_pulay_truncation,
+    AO_PARSEVAL_TILE, AoRealTileScratch, HubbardMixedTerm, MixedBasisError,
+    MixedBasisRefEigenSolve, MixedBasisSpace, PSI_CHI_REAL_CACHE_BUDGET_BYTES,
+    TruncationForcePolicy, parallel_chunk_collect, pulay_forces_from_contractions,
+    symmetrize_hermitian, validate_pulay_truncation,
 };
 use dft_basis::{FftGridSpec, GridTransfer, PlaneWaveBasis};
 use dft_mpi::Collective;
@@ -1249,6 +1250,7 @@ pub struct DistributedMixedBasisHamiltonian {
     gemm_rows: usize,
     gemm_cols: usize,
     ao_cache: Option<DistributedAoBlockCache>,
+    hubbard: Option<HubbardMixedTerm>,
 }
 
 impl DistributedMixedBasisHamiltonian {
@@ -1764,6 +1766,7 @@ impl DistributedMixedBasisHamiltonian {
             gemm_rows,
             gemm_cols,
             ao_cache,
+            hubbard: None,
         })
     }
 
@@ -1781,6 +1784,45 @@ impl DistributedMixedBasisHamiltonian {
 
     pub fn uses_dense_solver(&self) -> bool {
         self.space.n_mixed() <= self.dense_solver_max_dim
+    }
+
+    /// Attach global on-site Hubbard projector columns $P_{\mathrm{mixed}} = Q^\dagger \tilde{\Phi}_{\mathrm{aug}}$
+    /// (`n_mixed × n_hub`), slicing onto this rank's owned rows.
+    pub fn set_hubbard_projectors(
+        &mut self,
+        proj_mixed: &ComplexMatrix,
+        site_dims: &[usize],
+    ) -> Result<(), MixedBasisError> {
+        if proj_mixed.rows() != self.space.n_mixed() {
+            return Err(MixedBasisError::Shape(format!(
+                "distributed hubbard projector rows {} != n_mixed {}",
+                proj_mixed.rows(),
+                self.space.n_mixed()
+            )));
+        }
+        let proj_local = self.slice_global_rows(proj_mixed)?;
+        self.hubbard = Some(HubbardMixedTerm::new(proj_local, site_dims)?);
+        Ok(())
+    }
+
+    /// Update the Hubbard coupling blocks $V(n_{\mathrm{in}})$ for `spin`.
+    pub fn set_hubbard_coupling(
+        &mut self,
+        v: &crate::hubbard::Occupations,
+        spin: usize,
+    ) -> Result<(), MixedBasisError> {
+        let Some(hub) = self.hubbard.as_mut() else {
+            return Err(MixedBasisError::InvalidConfig(
+                "distributed set_hubbard_coupling called without attached hubbard projectors"
+                    .into(),
+            ));
+        };
+        hub.set_coupling(v, spin)
+    }
+
+    /// Detach any Hubbard term (restoring the bit-identical non-Hubbard path).
+    pub fn clear_hubbard(&mut self) {
+        self.hubbard = None;
     }
 
     /// Update the local potential on `aug_dims`, restricting onto the smooth PW grid
@@ -2233,6 +2275,9 @@ impl DistributedMixedBasisHamiltonian {
             for a in self.ao_row_start..self.ao_row_end {
                 diag.push(cache.h_ao_ao[(a, a)].re);
             }
+        }
+        if let Some(hub) = &self.hubbard {
+            hub.add_diagonal(&mut diag);
         }
         diag
     }
@@ -2891,6 +2936,9 @@ impl DistributedComplexOperator for DistributedMixedBasisHamiltonian {
             for col in 0..m {
                 out.column_mut(col).copy_from_slice(out_pw.column(col));
             }
+        }
+        if let Some(hub) = &self.hubbard {
+            hub.apply_add_distributed(comm, x, out)?;
         }
         Ok(())
     }

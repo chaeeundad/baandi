@@ -218,28 +218,17 @@ fn neutral_fd_model_composition_engine_api() {
             theta_ha: 0.01,
             band_cap: 8,
         });
-        let result = solve(input, request);
-        if h && m {
-            let error = result.err().expect("combined models must not run");
-            assert!(
-                error
-                    .to_string()
-                    .contains("mixed_basis cannot be combined with hubbard"),
-                "{error}"
-            );
-        } else {
-            let run = result
-                .expect("single-model neutral FD run must succeed")
-                .run
-                .into_electronic()
-                .expect("FD delivery");
-            assert!(run.converged, "hubbard={h}, mixed_basis={m}");
-            assert_eq!(run.channel_electrons.len(), 1);
-            assert!((run.channel_electrons[0] - 2.).abs() < 1e-10);
-            assert_eq!(run.moment_mu_b, 0.);
-            assert_eq!(run.hubbard.is_some(), h);
-            assert_eq!(run.mixed_basis.is_some(), m);
-        }
+        let run = solve(input, request)
+            .expect("neutral FD run must succeed (including S3 hubbard + mixed_basis)")
+            .run
+            .into_electronic()
+            .expect("FD delivery");
+        assert!(run.converged, "hubbard={h}, mixed_basis={m}");
+        assert_eq!(run.channel_electrons.len(), 1);
+        assert!((run.channel_electrons[0] - 2.).abs() < 1e-10);
+        assert_eq!(run.moment_mu_b, 0.);
+        assert_eq!(run.hubbard.is_some(), h);
+        assert_eq!(run.mixed_basis.is_some(), m);
     }
 }
 fn options(hubbard: Option<HubbardModel>, magnetization: bool) -> ScfOptions {

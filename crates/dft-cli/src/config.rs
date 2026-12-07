@@ -2804,9 +2804,6 @@ impl Config {
         let Some(h) = &self.hubbard else {
             return Ok(());
         };
-        if self.mixed_basis.is_some() {
-            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
-        }
         h.validate(&labels).map_err(ConfigError::Invalid)?;
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {

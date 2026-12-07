@@ -382,3 +382,199 @@ fn atom_couplings_follow_the_species_tables() {
     assert_eq!(d::atom_channels(&species), vec![5, 5]);
     assert_eq!(d::record_len(&[5, 5]), 2 * d::RECORD_MATRICES * 25);
 }
+
+// ---------------------------------------------------------------------------
+// USPP-S4b: term-isolated frozen-orbital strain gates (design 8.2, 11.4 item
+// 1). General (not only symmetric) strain `A(h) = (I + h e_a e_b^T) A` at
+// fixed fractional positions and fixed Miller indices (`PlaneWaveBasis::
+// in_cell`), so `dE/dh = Omega sigma_ab` for every one of the nine
+// components; the gate is applied to the Richardson value (owner decision
+// 2026-12-07).
+
+fn strained(cell: &Cell, a: usize, b: usize, h: f64) -> Cell {
+    let rows = cell.lattice_columns_bohr();
+    // rows[i][j] = A_ij (columns are lattice vectors); A' = (I + h e_a e_b^T) A.
+    let mut next = rows;
+    for j in 0..3 {
+        next[a][j] += h * rows[b][j];
+    }
+    Cell::from_user_rows_bohr(std::array::from_fn(|i| std::array::from_fn(|j| next[j][i]))).unwrap()
+}
+
+/// `-Omega sigma_ab` against `-dE/dh`, through the shared central-difference gate.
+fn stress_gate(
+    label: &str,
+    tensor: [[f64; 3]; 3],
+    volume: f64,
+    energy: impl Fn(&Cell) -> f64,
+    cell: &Cell,
+) {
+    let scale = volume * tensor.iter().flatten().fold(0., |m: f64, v| m.max(v.abs()));
+    assert!(scale > 1e-4, "{label}: inactive term {scale:e}");
+    for a in 0..3 {
+        for b in 0..3 {
+            gate(
+                &format!("{label} sigma_{a}{b}"),
+                -volume * tensor[a][b],
+                scale,
+                |h| energy(&strained(cell, a, b, h)),
+            );
+        }
+    }
+}
+
+#[test]
+fn generalized_nonlocal_stress_matches_frozen_orbital_strain_differences() {
+    let pp = dataset();
+    let cell = cell();
+    let volume = cell.volume_bohr3();
+    let fractional: Vec<[f64; 3]> = BASE
+        .iter()
+        .map(|p| cell.cartesian_bohr_to_fractional(*p))
+        .collect();
+    let q_atom = UsppSpeciesTables::from_pseudopotential(&pp)
+        .unwrap()
+        .q_channels;
+    for k in [[0.; 3], [0.21, -0.13, 0.37]] {
+        let basis = PlaneWaveBasis::at_k(&cell, Hartree(3.0), k).unwrap();
+        let ng = basis.momenta().len();
+        let bands = 5;
+        let mut psi = ComplexMatrix::zeros(ng, bands).unwrap();
+        for j in 0..bands {
+            for (i, g) in basis.momenta().iter().enumerate() {
+                psi[(i, j)] =
+                    C::new(noise(7 * i + 3 * j), noise(11 * i + 5 * j + 1)) / (1. + g.norm_squared);
+            }
+        }
+        let weights = [0.9, 0.7, 0.55, 0.3, 0.];
+        let eigenvalues = [-0.4, -0.15, 0.05, 0.3, 0.6];
+        let n = q_atom.len().isqrt();
+        let couplings: Vec<Vec<f64>> = (0..2).map(|a| symmetric(n, 100 * a, 1.2, 0.3)).collect();
+        let q = vec![q_atom.clone(), q_atom.clone()];
+        let functional = |c: &Cell| {
+            let b = basis.in_cell(c).unwrap();
+            let positions: Vec<[f64; 3]> = fractional
+                .iter()
+                .map(|f| c.fractional_to_cartesian_bohr(*f))
+                .collect();
+            let species = species_at(&pp, &positions);
+            let p = projector_k_gradient(&b, c.volume_bohr3(), &species)
+                .unwrap()
+                .values;
+            let mut total = 0.;
+            let mut col = 0;
+            for (atom, coupling) in couplings.iter().enumerate() {
+                for band in 0..bands {
+                    let o: Vec<C> = (0..n)
+                        .map(|c| {
+                            (0..ng)
+                                .map(|i| p[(i, col + c)].conj() * psi[(i, band)])
+                                .sum()
+                        })
+                        .collect();
+                    for a in 0..n {
+                        for b in 0..n {
+                            let m = coupling[a * n + b] - eigenvalues[band] * q[atom][a * n + b];
+                            total += weights[band] * m * (o[a].conj() * o[b]).re;
+                        }
+                    }
+                }
+                col += n;
+            }
+            total
+        };
+        let species = species_at(&pp, &BASE);
+        let channels = d::atom_channels(&species);
+        let mut record = vec![0.; d::strain_record_len(&channels)];
+        d::strain_record(
+            &basis,
+            volume,
+            &species,
+            &[None, None],
+            &psi,
+            &weights,
+            &eigenvalues,
+            &mut record,
+        )
+        .unwrap();
+        // Its occupancy equals the force record's (same projections).
+        let mut force_record = vec![0.; d::record_len(&channels)];
+        d::projector_record(
+            &basis,
+            volume,
+            &species,
+            &[None, None],
+            &psi,
+            &weights,
+            &eigenvalues,
+            &mut force_record,
+        )
+        .unwrap();
+        assert_eq!(
+            d::strain_record_occupancy(&channels, &record).unwrap(),
+            d::record_occupancy(&channels, &force_record).unwrap()
+        );
+        let tensor = d::nonlocal_stress(
+            &channels,
+            std::slice::from_ref(&record),
+            std::slice::from_ref(&couplings),
+            &q,
+            volume,
+        )
+        .unwrap();
+        stress_gate(
+            &format!("S4b sigma^nl+S k={k:?}"),
+            tensor,
+            volume,
+            functional,
+            &cell,
+        );
+    }
+}
+
+#[test]
+fn augmentation_stress_matches_frozen_potential_strain_differences() {
+    let pp = dataset();
+    let cell = cell();
+    let volume = cell.volume_bohr3();
+    let fractional: Vec<[f64; 3]> = BASE
+        .iter()
+        .map(|p| cell.cartesian_bohr_to_fractional(*p))
+        .collect();
+    let dense = PlaneWaveBasis::new(&cell, Hartree(12.0)).unwrap();
+    let gvectors: Vec<[f64; 3]> = dense.vectors().iter().map(|g| g.cartesian).collect();
+    // V(G) fixed per Miller index under strain.
+    let v: Vec<C> = dense
+        .vectors()
+        .iter()
+        .enumerate()
+        .map(|(i, g)| C::new(noise(3 * i), noise(5 * i + 2)) / (1. + 0.5 * g.norm_squared))
+        .collect();
+    let n = UsppSpeciesTables::from_pseudopotential(&pp)
+        .unwrap()
+        .channel_count;
+    let rho: Vec<Vec<f64>> = (0..2)
+        .map(|a| symmetric(n, 17 + 50 * a, 0.8, 0.25))
+        .collect();
+    let energy = |c: &Cell| {
+        let b = dense.in_cell(c).unwrap();
+        let g: Vec<[f64; 3]> = b.vectors().iter().map(|g| g.cartesian).collect();
+        let positions: Vec<[f64; 3]> = fractional
+            .iter()
+            .map(|f| c.fractional_to_cartesian_bohr(*f))
+            .collect();
+        let species = species_at(&pp, &positions);
+        let tables = AugmentationTables::new(&species, &g, c.volume_bohr3()).unwrap();
+        tables
+            .potential_integrals(&v)
+            .unwrap()
+            .iter()
+            .zip(&rho)
+            .map(|(i, r)| i.iter().zip(r).map(|(a, b)| a * b).sum::<f64>())
+            .sum::<f64>()
+    };
+    let species = species_at(&pp, &BASE);
+    let integrals = d::augmentation_strain_integrals(&species, &gvectors, &v).unwrap();
+    let tensor = d::augmentation_stress(&[integrals], std::slice::from_ref(&rho), volume).unwrap();
+    stress_gate("S4b sigma^aug", tensor, volume, energy, &cell);
+}

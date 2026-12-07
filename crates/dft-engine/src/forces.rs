@@ -779,7 +779,7 @@ fn augmented_forces(
     core_density: Option<&Array3<f64>>,
     fft: &mut FftPlan3d,
 ) -> Result<(AtomVectors, AtomVectors), ScfError> {
-    use dft_physics::uspp::{AugmentationTables, derivatives as d};
+    use dft_physics::uspp::derivatives as d;
     if !matches!(
         state.electronic,
         ElectronicState::Fixed(_) | ElectronicState::Reference(_)
@@ -834,6 +834,67 @@ fn augmented_forces(
         .map(|r| d::record_occupancy(&channels, r))
         .collect::<Result<Vec<_>, _>>()
         .map_err(uspp_error)?;
+    let fields = augmented_fields(
+        state,
+        species,
+        density_basis,
+        dg,
+        density_g,
+        densities,
+        density,
+        core_density,
+        fft,
+        &occupancy,
+        &channels,
+    )?;
+    let gradients = fields
+        .potentials
+        .iter()
+        .map(|v| fields.tables.potential_integral_gradients(v))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(uspp_error)?;
+    let nonlocal = d::nonlocal_forces(&channels, &records, &fields.couplings, &fields.q)
+        .map_err(uspp_error)?;
+    let augmentation = d::augmentation_forces(&gradients, &occupancy).map_err(uspp_error)?;
+    Ok((nonlocal, augmentation))
+}
+
+/// The fields of an ultrasoft / PAW derivative pass (USPP-S4a forces,
+/// USPP-S4b stress), formed from the delivered state.
+pub(crate) struct AugmentedFields {
+    /// `D^eff,s[atom]` (Ha, channel space, row-major), PAW included.
+    pub(crate) couplings: Vec<Vec<Vec<f64>>>,
+    /// Overlap blocks `q[atom]`.
+    pub(crate) q: Vec<Vec<f64>>,
+    /// `V_eff^s(G)` on the dense sphere (density-basis order).
+    pub(crate) potentials: Vec<Vec<Complex64>>,
+    /// Cartesian G of the dense sphere (density-basis order).
+    pub(crate) gvectors: Vec<[f64; 3]>,
+    pub(crate) tables: dft_physics::uspp::AugmentationTables,
+}
+
+/// `V_eff^s(G) = V_loc(G) + V_H[n](G) + V_xc^s[n + n_c](G)` on the dense
+/// sphere (SCF conventions: `V_loc(0)` the alpha Z term, `V_H(0) = 0`) and
+/// `D^eff,s = D^0 + Omega sum_G Re(conj(V^s) Q) (+ D^PAW,s[rho])` for the
+/// summed occupancy `occupancy[s][atom]` (see [`augmented_forces`]).
+/// Collective only through the PAW preparation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn augmented_fields(
+    state: &ForceState<'_>,
+    species: &[Species<'_>],
+    density_basis: &dft_basis::PlaneWaveBasis,
+    dg: &FftGridSpec,
+    density_g: &[Complex64],
+    densities: &[&Array3<f64>],
+    density: &Array3<f64>,
+    core_density: Option<&Array3<f64>>,
+    fft: &mut FftPlan3d,
+    occupancy: &[Vec<Vec<f64>>],
+    channels: &[usize],
+) -> Result<AugmentedFields, ScfError> {
+    use dft_physics::uspp::{AugmentationTables, derivatives as d};
+    let volume = state.cell.volume_bohr3();
+    let spins = densities.len();
     // V_eff^s(G) on the dense sphere (density-basis order).
     let dims: [usize; 3] = density
         .shape()
@@ -903,7 +964,7 @@ fn augmented_forces(
     let (d0, q) = d::atom_couplings(species).map_err(uspp_error)?;
     let mut reciprocal = Array3::zeros(dims);
     let mut couplings = Vec::with_capacity(spins);
-    let mut gradients = Vec::with_capacity(spins);
+    let mut potentials = Vec::with_capacity(spins);
     for potential in &xc {
         fft.to_reciprocal(&potential.mapv(|x| Complex64::new(x, 0.0)), &mut reciprocal)?;
         let vxc = dg.gather(&reciprocal)?;
@@ -920,11 +981,7 @@ fn augmented_forces(
                 .map(|(d, v)| d.iter().zip(v).map(|(a, b)| a + b).collect::<Vec<f64>>())
                 .collect::<Vec<_>>(),
         );
-        gradients.push(
-            tables
-                .potential_integral_gradients(&v)
-                .map_err(uspp_error)?,
-        );
+        potentials.push(v);
     }
     if crate::refscf::uspp::paw_active(state.potentials) {
         let rank =
@@ -933,11 +990,11 @@ fn augmented_forces(
             species,
             state.options.functional,
             spins,
-            &channels,
+            channels,
             rank,
         )?
         .ok_or(ScfError::InvalidInput("USPP forces: PAW state"))?;
-        paw.rho_in = occupancy.clone();
+        paw.rho_in = occupancy.to_vec();
         match crate::parallel::SharedComm::active() {
             Some(comm) => paw.prepare(&comm)?,
             None => paw.prepare(&crate::refscf::metric::Serial)?,
@@ -950,9 +1007,13 @@ fn augmented_forces(
             }
         }
     }
-    let nonlocal = d::nonlocal_forces(&channels, &records, &couplings, &q).map_err(uspp_error)?;
-    let augmentation = d::augmentation_forces(&gradients, &occupancy).map_err(uspp_error)?;
-    Ok((nonlocal, augmentation))
+    Ok(AugmentedFields {
+        couplings,
+        q,
+        potentials,
+        gvectors,
+        tables,
+    })
 }
 
 fn evaluate_solvation_forces<K: dft_mpi::Collective>(

@@ -780,3 +780,303 @@ fn solve_then_forces(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// USPP-S4b: full-SCF frozen-Miller strain gates of the ultrasoft and PAW
+// analytic stress (design 8.2, 11.4 item 3): symmetric strains
+// `A(h) = (I + h (e_a e_b^T + e_b e_a^T)/(1 + delta_ab)) A` at fixed fractional
+// positions, Miller sets frozen to the reference cell (`strain_reference`,
+// explicit dense and smooth FFT grids), central differences of converged E
+// (or F) at h = 5e-4 (gate, `<= 1e-7 Ha/Bohr^3`) and 1e-3 (Richardson
+// value reported). The sum of the terms equals the total and the
+// antisymmetric part of the raw tensor is below 1e-10 Ha/Bohr^3 (checked by
+// `frozen_stress` itself).
+
+fn strain_cell(cell: &Cell, a: usize, b: usize, h: f64) -> Cell {
+    let rows = cell.lattice_columns_bohr();
+    let mut next = rows;
+    for j in 0..3 {
+        next[a][j] += h * rows[b][j];
+        if a != b {
+            next[b][j] += h * rows[a][j];
+        }
+    }
+    Cell::from_user_rows_bohr(std::array::from_fn(|i| std::array::from_fn(|j| next[j][i]))).unwrap()
+}
+
+/// The options with Miller sets and both FFT grids frozen to `reference`.
+fn frozen(reference: &Cell, options: &ScfOptions) -> ScfOptions {
+    use dft_basis::{FftGridSpec, PlaneWaveBasis};
+    use dft_units::Hartree;
+    let mut o = options.clone();
+    let dense = PlaneWaveBasis::new(reference, Hartree(o.density_cutoff_hartree.unwrap())).unwrap();
+    let smooth = PlaneWaveBasis::new(reference, Hartree(4. * o.cutoff_hartree)).unwrap();
+    let (mut dims, mut sdims) = ([0; 3], [0; 3]);
+    for k in std::iter::once([0.; 3]).chain(klist().iter().map(|p| p.fractional)) {
+        let b = PlaneWaveBasis::at_k(reference, Hartree(o.cutoff_hartree), k).unwrap();
+        for (d, n) in dims
+            .iter_mut()
+            .zip(FftGridSpec::new(&b, &dense, None).unwrap().dims())
+        {
+            *d = (*d).max(n);
+        }
+        for (d, n) in sdims
+            .iter_mut()
+            .zip(FftGridSpec::new(&b, &smooth, None).unwrap().dims())
+        {
+            *d = (*d).max(n);
+        }
+    }
+    o.grid_override = Some(dims);
+    o.smooth_grid_override = Some(sdims);
+    o.strain_reference = Some(Box::new(reference.clone()));
+    o
+}
+
+/// Converged energy (E or F) and, on request, the frozen-Miller stress.
+fn solve_stress(
+    cell: &Cell,
+    atoms: &[Atom],
+    pp: &Pseudopotential,
+    options: &ScfOptions,
+    driver: &Driver,
+    stress: bool,
+    comm: Option<std::sync::Arc<dyn dft_mpi::Collective + Send + Sync>>,
+) -> (f64, Option<dft_engine::stress::StressResult>) {
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: pp,
+    }];
+    let input = || StartInput {
+        cell,
+        atoms,
+        potentials: &potentials,
+        options,
+    };
+    let points = klist();
+    let evaluate = |view: &dft_engine::forces::ForceState<'_>| {
+        dft_engine::parallel::set_communicator(comm.clone());
+        let r = dft_engine::stress::frozen_stress(view);
+        dft_engine::parallel::set_communicator(None);
+        r.unwrap()
+    };
+    match driver {
+        Driver::K => {
+            let run = k_driver::run_with(
+                input(),
+                profile(),
+                &points,
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            assert!(run.outcome.converged, "{}", run.exit_reason);
+            let mut outcome = run.outcome;
+            let energy = outcome.result.total_hartree();
+            let s = stress.then(|| {
+                let view = delivered::force_state(input(), &mut outcome).unwrap();
+                evaluate(&view)
+            });
+            (energy, s)
+        }
+        Driver::Electronic(policy) => {
+            let mut run = electronic::run_with(
+                input(),
+                profile(),
+                &points,
+                policy.clone(),
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            assert!(run.converged);
+            assert!(run.verification.as_ref().is_some_and(|v| v.passed()));
+            let energy = run.thermodynamics.free_energy_ha;
+            let s = stress.then(|| {
+                let view = delivered::electronic_state(input(), &mut run, &[]).unwrap();
+                evaluate(&view)
+            });
+            (energy, s)
+        }
+    }
+}
+
+fn stress_fd_case(label: &str, pp: &Pseudopotential, options: &ScfOptions, driver: Driver) -> f64 {
+    let (cell, atoms) = skewed();
+    let o = frozen(&cell, options);
+    let (base_energy, s) = solve_stress(&cell, &atoms, pp, &o, &driver, true, None);
+    let s = s.expect("stress");
+    let names: Vec<_> = s.terms.iter().map(|t| t.0).collect();
+    assert!(names.contains(&"augmentation"), "{label}: {names:?}");
+    let mut sum = [[0.; 3]; 3];
+    for (_, t) in &s.terms {
+        for a in 0..3 {
+            for b in 0..3 {
+                sum[a][b] += t[a][b];
+            }
+        }
+    }
+    let breakdown = (0..9)
+        .map(|i| (sum[i / 3][i % 3] - s.values[i / 3][i % 3]).abs())
+        .fold(0., f64::max);
+    assert!(breakdown <= 1e-12, "{label}: breakdown {breakdown:e}");
+    assert!(s.antisymmetric_norm < 1e-10);
+    for id in ["uspp_overlap", "uspp_augmentation"] {
+        assert!(
+            s.ledger
+                .iter()
+                .any(|e| e.term_id == id && e.active && e.stress_available),
+            "{label}: ledger {id}"
+        );
+    }
+    let volume = cell.volume_bohr3();
+    let mut worst = 0_f64;
+    for (a, b) in [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)] {
+        let fd = |h: f64| {
+            let e = |x: f64| {
+                let strained = strain_cell(&cell, a, b, x);
+                solve_stress(&strained, &atoms, pp, &o, &driver, false, None).0
+            };
+            (e(h) - e(-h)) / (2. * h * volume * if a == b { 1. } else { 2. })
+        };
+        let (coarse, fine) = (fd(1e-3), fd(5e-4));
+        let richardson = (4. * fine - coarse) / 3.;
+        let analytic = s.values[a][b];
+        let err = (analytic - fine).abs();
+        worst = worst.max(err);
+        println!(
+            "S4b SCF strain FD {label} ({a},{b}): analytic {analytic:+.10e} fd(5e-4) {fine:+.10e} |diff| {err:.2e}; fd(1e-3) {coarse:+.10e}; Richardson |diff| {:.2e} Ha/Bohr^3",
+            (analytic - richardson).abs()
+        );
+    }
+    println!(
+        "S4b SCF strain FD {label}: max |sigma - sigma_fd| {worst:.2e} Ha/Bohr^3; antisymmetric {:.2e}; pressure {:+.6e}; E {base_energy:.12} Ha; terms {:?}",
+        s.antisymmetric_norm,
+        s.pressure,
+        s.terms
+            .iter()
+            .map(|(n, t)| format!("{n} {:+.3e}", (t[0][0] + t[1][1] + t[2][2]) / 3.))
+            .collect::<Vec<_>>()
+    );
+    assert!(worst <= 1e-7, "{label}: {worst:e}");
+    worst
+}
+
+#[test]
+#[ignore = "full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn uspp_lda_stress_matches_scf_strain_differences() {
+    let pp = uspp(4., 1.0, "SLA PZ");
+    stress_fd_case(
+        "USPP LDA-PZ",
+        &pp,
+        &options(6, Functional::LdaPz),
+        Driver::K,
+    );
+}
+
+#[test]
+#[ignore = "full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn uspp_pbe_stress_matches_scf_strain_differences() {
+    let pp = uspp(4., 1.0, "SLA PW PBX PBC");
+    stress_fd_case("USPP PBE", &pp, &options(6, Functional::Pbe), Driver::K);
+}
+
+#[test]
+#[ignore = "full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn uspp_fermi_dirac_stress_matches_free_energy_strain_differences() {
+    let pp = uspp(3., 1.0, "SLA PZ");
+    stress_fd_case(
+        "USPP LDA-PZ Fermi-Dirac",
+        &pp,
+        &options(14, Functional::LdaPz),
+        Driver::Electronic(electronic::Policy::FermiDirac {
+            theta_ha: 0.01,
+            band_cap: 14,
+        }),
+    );
+}
+
+#[test]
+#[ignore = "full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn paw_lda_stress_matches_scf_strain_differences() {
+    let pp = dataset(Kind::Paw, "SLA PZ");
+    stress_fd_case(
+        "PAW LDA-PZ NLCC",
+        &pp,
+        &options(6, Functional::LdaPz),
+        Driver::K,
+    );
+}
+
+fn paw_spin_driver() -> Driver {
+    Driver::Electronic(electronic::Policy::SpinFermiDirac {
+        sector: dft_engine::collinear::SpinSector {
+            n_up: 5,
+            n_down: 3,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: Some(0.3),
+        },
+        theta_ha: 0.01,
+        constraint: dft_physics::occupations::Constraint::FixedMoment(2.),
+        band_cap: 14,
+    })
+}
+
+#[test]
+#[ignore = "full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn paw_collinear_pbe_stress_matches_free_energy_strain_differences() {
+    let pp = dataset(Kind::Paw, "SLA PW PBX PBC");
+    stress_fd_case(
+        "PAW PBE collinear FD fixed moment 2",
+        &pp,
+        &options(14, Functional::Pbe),
+        paw_spin_driver(),
+    );
+}
+
+/// MPI-DERIV parity of the augmented stress pass on one delivered state:
+/// every simulated rank re-solves serially (bit-identical state) and then
+/// evaluates the stress with its communicator registered, P = 1..4.
+#[test]
+#[ignore = "full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored"]
+fn augmented_stress_pass_is_rank_count_independent() {
+    let paw = dataset(Kind::Paw, "SLA PW PBX PBC");
+    let us = uspp(4., 1.0, "SLA PW PBX PBC");
+    let (cell, atoms) = skewed();
+    for (label, pp, bands, driver) in [
+        ("USPP PBE k", &us, 6, Driver::K),
+        ("PAW PBE collinear FD", &paw, 14, paw_spin_driver()),
+    ] {
+        let o = options(bands, Functional::Pbe);
+        let flat = |s: &dft_engine::stress::StressResult| -> Vec<f64> {
+            s.values
+                .iter()
+                .flatten()
+                .copied()
+                .chain(s.terms.iter().flat_map(|t| t.1.iter().flatten().copied()))
+                .collect()
+        };
+        let reference = flat(
+            &solve_stress(&cell, &atoms, pp, &o, &driver, true, None)
+                .1
+                .unwrap(),
+        );
+        let scale = reference.iter().fold(0., |m: f64, v| m.max(v.abs()));
+        for p in [1, 2, 3, 4] {
+            let ranks = dft_mpi::simulate(p, |comm| {
+                let comm = std::sync::Arc::new(comm.clone());
+                let s = solve_stress(&cell, &atoms, pp, &o, &driver, true, Some(comm)).1;
+                flat(&s.unwrap())
+            });
+            for (rank, values) in ranks.iter().enumerate() {
+                let dev = values
+                    .iter()
+                    .zip(&reference)
+                    .fold(0., |m: f64, (a, b)| m.max((a - b).abs()));
+                println!(
+                    "S4b MPI-DERIV stress {label} P={p} rank {rank}: max |sigma_P - sigma_replicated| {dev:.2e} Ha/Bohr^3, relative {:.2e}",
+                    dev / scale
+                );
+                assert!(dev <= 1e-12 * scale, "{label} P={p} rank {rank}: {dev:e}");
+            }
+        }
+    }
+}

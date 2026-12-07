@@ -662,3 +662,160 @@ fn deep_insulator_gap_reports_singular_l0_rather_than_degenerate_abort() {
         "expected near-VBM DegenerateStates, got {near_vbm:?}"
     );
 }
+
+#[test]
+fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_counterexamples() {
+    use dft_response::transport::{fermi_dirac, minus_df_de_au};
+
+    // Counterexamples to nodal/corner energy pruning:
+    //   1. Whole-band overshoot: (E(t) - mu) / kBT = 70 - 320 * t * (1 - t)
+    //      (nodal +70, derivatives -320/+320, midpoint -10 — crosses mu twice).
+    //   2. Cell-level overshoot: (E(t) - mu) / kBT = 50 - 240 * t * (1 - t)
+    //      (nodal +50, derivatives -240/+240, midpoint -10 — below +60 band cutoff
+    //       but above +45 cell cutoff).
+    // Both must match an independent unpruned `eval_at_fractional` reference on
+    // `electron_count` AND all 9 entries of `L_0, L_1, L_2` (not just Seebeck).
+    let kbt = kelvin_to_hartree(300.0);
+    let mu = 0.0_f64;
+    let a = 2.0 * PI;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let vol = a.powi(3);
+    let sub = 8usize;
+
+    for (label, c_end, slope_end) in [
+        ("whole_band_70_320", 70.0_f64, 320.0_f64),
+        ("cell_level_50_240", 50.0_f64, 240.0_f64),
+    ] {
+        let mut kd = Vec::with_capacity(8);
+        for ix in 0..2 {
+            for iy in 0..2 {
+                for iz in 0..2 {
+                    let df_du = if ix == 0 {
+                        -slope_end * kbt
+                    } else {
+                        slope_end * kbt
+                    };
+                    kd.push(
+                        from_band_data(
+                            [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                            1.0 / 8.0,
+                            vec![0.0, mu + c_end * kbt, mu + 200.0 * kbt],
+                            vec![[0.2, 0.25, 0.3], [2.0 * df_du, 0.0, 0.0], [0.0; 3]],
+                            1e-5,
+                        )
+                        .unwrap(),
+                    );
+                }
+            }
+        }
+        let grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd).unwrap();
+
+        // Confirm the embedded polynomial dips to -10 kBT at midpoint t = 0.5.
+        let (e_mid, _) = grid.eval_at_fractional([0.25, 0.0, 0.0], 1).unwrap();
+        assert!(
+            ((e_mid - mu) / kbt - (-10.0)).abs() < 1e-11,
+            "{label}: unexpected midpoint {}",
+            (e_mid - mu) / kbt
+        );
+
+        let PointStatus::Ok(got) = grid
+            .evaluate_point_au(&kd, vol, mu, kbt, sub, TransportPointConfig::default())
+            .unwrap()
+        else {
+            panic!("{label}: expected Ok evaluation");
+        };
+
+        // Independent unpruned reference via `eval_at_fractional` over every band & sub-point.
+        let w_sub = 1.0 / ((2 * sub) * (2 * sub) * (2 * sub)) as f64;
+        let mut ref_pairs = Vec::new();
+        let mut ref_ne = 0.0_f64;
+        for b in 0..3 {
+            for ix in 0..2 {
+                for q in 0..sub {
+                    let fx = (ix as f64 + (q as f64 + 0.5) / sub as f64) / 2.0;
+                    for iy in 0..2 {
+                        for r in 0..sub {
+                            let fy = (iy as f64 + (r as f64 + 0.5) / sub as f64) / 2.0;
+                            for iz in 0..2 {
+                                for s in 0..sub {
+                                    let fz = (iz as f64 + (s as f64 + 0.5) / sub as f64) / 2.0;
+                                    let (e, v) = grid.eval_at_fractional([fx, fy, fz], b).unwrap();
+                                    let de = e - mu;
+                                    ref_ne += 2.0 * w_sub * fermi_dirac(de, kbt);
+                                    let df = minus_df_de_au(de, kbt);
+                                    if df > 0.0 {
+                                        ref_pairs.push((v, de, w_sub * df));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let ref_sol = solve_onsager_from_pairs(&ref_pairs, 2.0 / vol, 1e-12)
+            .unwrap()
+            .unwrap();
+
+        // Measure band-0 background contribution alone, then confirm the overshoot
+        // band (band 1) contributes > 2x background on top of it.
+        let mut bg_pairs = Vec::new();
+        for ix in 0..2 {
+            for q in 0..sub {
+                let fx = (ix as f64 + (q as f64 + 0.5) / sub as f64) / 2.0;
+                for iy in 0..2 {
+                    for r in 0..sub {
+                        let fy = (iy as f64 + (r as f64 + 0.5) / sub as f64) / 2.0;
+                        for iz in 0..2 {
+                            for s in 0..sub {
+                                let fz = (iz as f64 + (s as f64 + 0.5) / sub as f64) / 2.0;
+                                let (e, v) = grid.eval_at_fractional([fx, fy, fz], 0).unwrap();
+                                let de = e - mu;
+                                let df = minus_df_de_au(de, kbt);
+                                if df > 0.0 {
+                                    bg_pairs.push((v, de, w_sub * df));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let bg_sol = solve_onsager_from_pairs(&bg_pairs, 2.0 / vol, 1e-12)
+            .unwrap()
+            .unwrap();
+        assert!(
+            got.solution.moments.l0[0][0] > 3.0 * bg_sol.moments.l0[0][0],
+            "{label}: overshoot band was missed! L0_xx={:.3e} vs bg={:.3e}",
+            got.solution.moments.l0[0][0],
+            bg_sol.moments.l0[0][0]
+        );
+        assert!(
+            (got.electron_count - ref_ne).abs() <= 1e-13 * ref_ne.abs().max(1.0),
+            "{label}: electron_count got={} ref={}",
+            got.electron_count,
+            ref_ne
+        );
+        for (mname, got_m, ref_m) in [
+            ("L0", got.solution.moments.l0, ref_sol.moments.l0),
+            ("L1", got.solution.moments.l1, ref_sol.moments.l1),
+            ("L2", got.solution.moments.l2, ref_sol.moments.l2),
+        ] {
+            let scale = ref_m
+                .iter()
+                .flatten()
+                .fold(0.0_f64, |acc, &v| acc.max(v.abs()))
+                .max(1e-30);
+            for i in 0..3 {
+                for j in 0..3 {
+                    assert!(
+                        (got_m[i][j] - ref_m[i][j]).abs() <= 1e-12 * scale,
+                        "{label} {mname}[{i}][{j}]: got={:.6e} ref={:.6e}",
+                        got_m[i][j],
+                        ref_m[i][j]
+                    );
+                }
+            }
+        }
+    }
+}

@@ -1437,65 +1437,173 @@ impl TricubicHermiteGrid {
             .map(|m| hermite_dbasis((m as f64 + 0.5) / sub_f))
             .collect();
 
-        let mut pairs: Vec<([f64; 3], f64, f64)> = Vec::new();
+        let n_cells_usize = nx * ny * nz;
         let mut electron_count = 0.0_f64;
+        let mut l0 = [[0.0_f64; 3]; 3];
+        let mut l1 = [[0.0_f64; 3]; 3];
+        let mut l2 = [[0.0_f64; 3]; 3];
+        // Compact 1-byte-per-cell bitmask recording cells where Pass 1 actually
+        // observed at least one `minus_df_de_au > 0.0` sub-point, so Pass 2
+        // streams squared-sum `K` in O(1) memory without storing a multi-GB
+        // `pairs` Vec. Pass 1 itself is 100% unpruned over every band & cell.
+        let mut active_cells = vec![false; self.bands * n_cells_usize];
+
+        // Completely unpruned Pass 1 over every band and every cell: nodal/corner
+        // energies do not bound a cubic Hermite polynomial when derivatives
+        // are large, so every sub-point energy `e_sub` is evaluated without
+        // band-level or cell-level energy skipping (zero discarded Fermi tail).
+        let mut tz = vec![[[0.0_f64; 4]; 4]; subdivisions];
+        let mut dtz = vec![[[0.0_f64; 4]; 4]; subdivisions];
 
         for b in 0..self.bands {
-            // Fast band-level skip when the entire band lies far outside the thermal window.
-            let e_b = &self.e_val[b];
-            let mut b_min = f64::INFINITY;
-            let mut b_max = f64::NEG_INFINITY;
-            for &val in e_b {
-                b_min = b_min.min(val);
-                b_max = b_max.max(val);
-            }
-            let band_margin = (60.0 * kbt_ha).max(0.5 * (b_max - b_min));
-            if b_max + band_margin < mu_ha {
-                electron_count += 2.0;
-                continue;
-            }
-            if b_min - band_margin > mu_ha {
-                continue;
-            }
-
-            // Stack-sized per-cell contraction buffers along z and y.
-            let mut tz = vec![[[0.0_f64; 4]; 4]; subdivisions];
-            let mut dtz = vec![[[0.0_f64; 4]; 4]; subdivisions];
-
+            let band_off = b * n_cells_usize;
             for ix in 0..nx {
-                let ixp = (ix + 1) % nx;
                 for iy in 0..ny {
-                    let iyp = (iy + 1) % ny;
                     for iz in 0..nz {
-                        let izp = (iz + 1) % nz;
-                        // Corner min/max energy check for cell pre-filtering.
-                        let corners = [
-                            e_b[(ix * ny + iy) * nz + iz],
-                            e_b[(ix * ny + iy) * nz + izp],
-                            e_b[(ix * ny + iyp) * nz + iz],
-                            e_b[(ix * ny + iyp) * nz + izp],
-                            e_b[(ixp * ny + iy) * nz + iz],
-                            e_b[(ixp * ny + iy) * nz + izp],
-                            e_b[(ixp * ny + iyp) * nz + iz],
-                            e_b[(ixp * ny + iyp) * nz + izp],
-                        ];
-                        let mut c_min = f64::INFINITY;
-                        let mut c_max = f64::NEG_INFINITY;
-                        for v in corners {
-                            c_min = c_min.min(v);
-                            c_max = c_max.max(v);
-                        }
-                        let cell_margin = (45.0 * kbt_ha).max(0.5 * (c_max - c_min));
-                        if c_max + cell_margin < mu_ha {
-                            electron_count += 2.0 * cell_weight;
-                            continue;
-                        }
-                        if c_min - cell_margin > mu_ha {
-                            continue;
-                        }
-
                         let c = self.cell_corner_tensor(b, ix, iy, iz);
-                        // 1. Contract z for each s in 0..subdivisions
+                        for s in 0..subdivisions {
+                            let hz = h_tab[s];
+                            for i in 0..4 {
+                                for j in 0..4 {
+                                    let row = c[i][j];
+                                    tz[s][i][j] = row[0] * hz[0]
+                                        + row[1] * hz[1]
+                                        + row[2] * hz[2]
+                                        + row[3] * hz[3];
+                                }
+                            }
+                        }
+                        let mut dtz_ready = false;
+                        for s in 0..subdivisions {
+                            let tzs = &tz[s];
+                            for r in 0..subdivisions {
+                                let hy = h_tab[r];
+                                let mut yz_e = [0.0_f64; 4];
+                                for i in 0..4 {
+                                    let r_e = tzs[i];
+                                    yz_e[i] = r_e[0] * hy[0]
+                                        + r_e[1] * hy[1]
+                                        + r_e[2] * hy[2]
+                                        + r_e[3] * hy[3];
+                                }
+                                let mut row_deriv_ready = false;
+                                let mut yz_dv = [0.0_f64; 4];
+                                let mut yz_dw = [0.0_f64; 4];
+                                for q in 0..subdivisions {
+                                    let hx = h_tab[q];
+                                    let e_sub = yz_e[0] * hx[0]
+                                        + yz_e[1] * hx[1]
+                                        + yz_e[2] * hx[2]
+                                        + yz_e[3] * hx[3];
+                                    let de = e_sub - mu_ha;
+                                    electron_count += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
+                                    let df = minus_df_de_au(de, kbt_ha);
+                                    if df > 0.0 {
+                                        if !dtz_ready {
+                                            for ss in 0..subdivisions {
+                                                let dhz = dh_tab[ss];
+                                                for i in 0..4 {
+                                                    for j in 0..4 {
+                                                        let row = c[i][j];
+                                                        dtz[ss][i][j] = row[0] * dhz[0]
+                                                            + row[1] * dhz[1]
+                                                            + row[2] * dhz[2]
+                                                            + row[3] * dhz[3];
+                                                    }
+                                                }
+                                            }
+                                            dtz_ready = true;
+                                            active_cells[band_off + (ix * ny + iy) * nz + iz] = true;
+                                        }
+                                        if !row_deriv_ready {
+                                            let dhy = dh_tab[r];
+                                            let dtzs = &dtz[s];
+                                            for i in 0..4 {
+                                                let r_e = tzs[i];
+                                                let r_dw = dtzs[i];
+                                                yz_dv[i] = r_e[0] * dhy[0]
+                                                    + r_e[1] * dhy[1]
+                                                    + r_e[2] * dhy[2]
+                                                    + r_e[3] * dhy[3];
+                                                yz_dw[i] = r_dw[0] * hy[0]
+                                                    + r_dw[1] * hy[1]
+                                                    + r_dw[2] * hy[2]
+                                                    + r_dw[3] * hy[3];
+                                            }
+                                            row_deriv_ready = true;
+                                        }
+                                        let dhx = dh_tab[q];
+                                        let du = yz_e[0] * dhx[0]
+                                            + yz_e[1] * dhx[1]
+                                            + yz_e[2] * dhx[2]
+                                            + yz_e[3] * dhx[3];
+                                        let dv = yz_dv[0] * hx[0]
+                                            + yz_dv[1] * hx[1]
+                                            + yz_dv[2] * hx[2]
+                                            + yz_dv[3] * hx[3];
+                                        let dw = yz_dw[0] * hx[0]
+                                            + yz_dw[1] * hx[1]
+                                            + yz_dw[2] * hx[2]
+                                            + yz_dw[3] * hx[3];
+                                        let v = self.grad_to_velocity(du, dv, dw);
+                                        let wt = w_sub * df;
+                                        let wt1 = wt * de;
+                                        let wt2 = wt1 * de;
+                                        for a in 0..3 {
+                                            let va = v[a];
+                                            for bb in 0..3 {
+                                                let vv = va * v[bb];
+                                                l0[a][bb] += wt * vv;
+                                                l1[a][bb] += wt1 * vv;
+                                                l2[a][bb] += wt2 * vv;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let prefactor = 2.0 / volume_bohr3;
+        for m in [&mut l0, &mut l1, &mut l2] {
+            for row in m.iter_mut() {
+                for val in row.iter_mut() {
+                    *val *= prefactor;
+                }
+            }
+            for i in 0..3 {
+                for j in (i + 1)..3 {
+                    let avg = 0.5 * (m[i][j] + m[j][i]);
+                    m[i][j] = avg;
+                    m[j][i] = avg;
+                }
+            }
+            if m.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(numerical("transport: non-finite Onsager moment"));
+            }
+        }
+        let moments = OnsagerMomentsAu { l0, l1, l2 };
+        let mut solution = match solve_onsager_moments(moments, config.singular_rcond)? {
+            Ok(sol) => sol,
+            Err(singular) => return Ok(PointStatus::SingularL0(singular)),
+        };
+
+        // Streaming Pass 2: accumulate squared-sum K = (2/Omega) sum wt r r^T
+        // reusing X from `L_0 X = L_1`, over the exact active cells observed in Pass 1.
+        let x_ha = solution.x_ha;
+        let mut raw_k = [[0.0_f64; 3]; 3];
+        for b in 0..self.bands {
+            let band_off = b * n_cells_usize;
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    for iz in 0..nz {
+                        if !active_cells[band_off + (ix * ny + iy) * nz + iz] {
+                            continue;
+                        }
+                        let c = self.cell_corner_tensor(b, ix, iy, iz);
                         for s in 0..subdivisions {
                             let hz = h_tab[s];
                             let dhz = dh_tab[s];
@@ -1513,7 +1621,6 @@ impl TricubicHermiteGrid {
                                 }
                             }
                         }
-                        // 2. Contract y and x
                         for s in 0..subdivisions {
                             let tzs = &tz[s];
                             let dtzs = &dtz[s];
@@ -1541,15 +1648,14 @@ impl TricubicHermiteGrid {
                                 }
                                 for q in 0..subdivisions {
                                     let hx = h_tab[q];
-                                    let dhx = dh_tab[q];
                                     let e_sub = yz_e[0] * hx[0]
                                         + yz_e[1] * hx[1]
                                         + yz_e[2] * hx[2]
                                         + yz_e[3] * hx[3];
                                     let de = e_sub - mu_ha;
-                                    electron_count += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
                                     let df = minus_df_de_au(de, kbt_ha);
                                     if df > 0.0 {
+                                        let dhx = dh_tab[q];
                                         let du = yz_e[0] * dhx[0]
                                             + yz_e[1] * dhx[1]
                                             + yz_e[2] * dhx[2]
@@ -1562,11 +1668,21 @@ impl TricubicHermiteGrid {
                                             + yz_dw[1] * hx[1]
                                             + yz_dw[2] * hx[2]
                                             + yz_dw[3] * hx[3];
-                                        pairs.push((
-                                            self.grad_to_velocity(du, dv, dw),
-                                            de,
-                                            w_sub * df,
-                                        ));
+                                        let v = self.grad_to_velocity(du, dv, dw);
+                                        let wt = w_sub * df;
+                                        let mut res = [0.0_f64; 3];
+                                        for (a, ra) in res.iter_mut().enumerate() {
+                                            let xtv = x_ha[0][a] * v[0]
+                                                + x_ha[1][a] * v[1]
+                                                + x_ha[2][a] * v[2];
+                                            *ra = de * v[a] - xtv;
+                                        }
+                                        for a in 0..3 {
+                                            let wra = wt * res[a];
+                                            for bb in 0..3 {
+                                                raw_k[a][bb] += wra * res[bb];
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1575,14 +1691,34 @@ impl TricubicHermiteGrid {
                 }
             }
         }
-
-        match solve_onsager_from_pairs(&pairs, 2.0 / volume_bohr3, config.singular_rcond)? {
-            Ok(solution) => Ok(PointStatus::Ok(TransportEvaluationAu {
-                solution,
-                electron_count,
-                min_top_headroom_kt: min_headroom_kt,
-            })),
-            Err(singular) => Ok(PointStatus::SingularL0(singular)),
+        for row in &mut raw_k {
+            for val in row {
+                *val *= prefactor;
+            }
         }
+        let mut max_asym = 0.0_f64;
+        let mut schur_k_au = raw_k;
+        for i in 0..3 {
+            for j in (i + 1)..3 {
+                max_asym = max_asym.max((raw_k[i][j] - raw_k[j][i]).abs());
+                let avg = 0.5 * (raw_k[i][j] + raw_k[j][i]);
+                schur_k_au[i][j] = avg;
+                schur_k_au[j][i] = avg;
+            }
+        }
+        if schur_k_au.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(numerical("transport: non-finite Schur squared-sum tensor"));
+        }
+        let k_mat = mat3_to_real_matrix(&schur_k_au)?;
+        let (k_evals, _) = symmetric_eigh(&k_mat).map_err(numerical)?;
+        solution.schur_k_au = schur_k_au;
+        solution.schur_max_asymmetry_au = max_asym;
+        solution.schur_min_eigenvalue_au = k_evals[0];
+
+        Ok(PointStatus::Ok(TransportEvaluationAu {
+            solution,
+            electron_count,
+            min_top_headroom_kt: min_headroom_kt,
+        }))
     }
 }

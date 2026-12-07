@@ -140,20 +140,40 @@ pub fn nonlocal_expectation_distributed<K: Collective>(
                     }
                 }
                 if !comp_hits.is_empty() {
-                    let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
-                    for a in 0..n_ao {
-                        let src = space.chi().column(a);
-                        let dst = chi_sub.column_mut(a);
-                        for (r, &(ic, _)) in comp_hits.iter().enumerate() {
-                            dst[r] = src[ic];
-                        }
+                    let comp_range = space.comp_row_range();
+                    if comp_hits
+                        .iter()
+                        .any(|&(ic, _)| ic < comp_range.start || ic >= comp_range.end)
+                    {
+                        return Err(MixedBasisError::Shape(
+                            "nonlocal_expectation_distributed: comp_hits outside owned comp_row_range"
+                                .into(),
+                        ));
                     }
                     let mut u_ao = ComplexMatrix::zeros(n_ao, m)?;
                     for (j, &(b, _)) in active.iter().enumerate() {
                         u_ao.column_mut(j)
                             .copy_from_slice(&u_mixed.column(b)[n_pw..]);
                     }
-                    let comp_vals = gemm(&chi_sub, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
+                    let contiguous_full = space.is_comp_distributed()
+                        && comp_hits.len() == comp_range.len()
+                        && comp_hits[0].0 == comp_range.start
+                        && comp_hits
+                            .last()
+                            .is_some_and(|&(ic, _)| ic + 1 == comp_range.end);
+                    let comp_vals = if contiguous_full {
+                        gemm(space.chi(), MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+                    } else {
+                        let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
+                        for a in 0..n_ao {
+                            let src = space.chi().column(a);
+                            let dst = chi_sub.column_mut(a);
+                            for (r, &(ic, _)) in comp_hits.iter().enumerate() {
+                                dst[r] = src[ic - comp_range.start];
+                            }
+                        }
+                        gemm(&chi_sub, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+                    };
                     for j in 0..m {
                         let src = comp_vals.column(j);
                         let dst = psi_owned.column_mut(j);
@@ -237,20 +257,39 @@ fn lift_owned_aug_rows(
             }
         }
         if !comp_hits.is_empty() {
-            let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
-            for a in 0..n_ao {
-                let src = space.chi().column(a);
-                let dst = chi_sub.column_mut(a);
-                for (r, &(ic, _)) in comp_hits.iter().enumerate() {
-                    dst[r] = src[ic];
-                }
+            let comp_range = space.comp_row_range();
+            if comp_hits
+                .iter()
+                .any(|&(ic, _)| ic < comp_range.start || ic >= comp_range.end)
+            {
+                return Err(MixedBasisError::Shape(
+                    "lift_owned_aug_rows: comp_hits outside owned comp_row_range".into(),
+                ));
             }
             let mut u_ao = ComplexMatrix::zeros(n_ao, m)?;
             for j in 0..m {
                 u_ao.column_mut(j)
                     .copy_from_slice(&u_active.column(j)[n_pw..]);
             }
-            let comp_vals = gemm(&chi_sub, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?;
+            let contiguous_full = space.is_comp_distributed()
+                && comp_hits.len() == comp_range.len()
+                && comp_hits[0].0 == comp_range.start
+                && comp_hits
+                    .last()
+                    .is_some_and(|&(ic, _)| ic + 1 == comp_range.end);
+            let comp_vals = if contiguous_full {
+                gemm(space.chi(), MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+            } else {
+                let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
+                for a in 0..n_ao {
+                    let src = space.chi().column(a);
+                    let dst = chi_sub.column_mut(a);
+                    for (r, &(ic, _)) in comp_hits.iter().enumerate() {
+                        dst[r] = src[ic - comp_range.start];
+                    }
+                }
+                gemm(&chi_sub, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+            };
             for j in 0..m {
                 let src = comp_vals.column(j);
                 let dst = psi_owned.column_mut(j);
@@ -569,14 +608,36 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
                         MatrixOp::Identity,
                     )?;
 
-                    let mut phi_sub = ComplexMatrix::zeros(n_hits, n_ao_raw)?;
-                    for mu in 0..n_ao_raw {
-                        let src = space.phi_comp().column(mu);
-                        let dst = phi_sub.column_mut(mu);
-                        for (r, &(ic, _)) in comp_hits.iter().enumerate() {
-                            dst[r] = src[ic];
-                        }
+                    let comp_range = space.comp_row_range();
+                    if comp_hits
+                        .iter()
+                        .any(|&(ic, _)| ic < comp_range.start || ic >= comp_range.end)
+                    {
+                        return Err(MixedBasisError::Shape(
+                            "pulay nl contractions: comp_hits outside owned comp_row_range".into(),
+                        ));
                     }
+                    let contiguous_full = space.is_comp_distributed()
+                        && comp_hits.len() == comp_range.len()
+                        && comp_hits[0].0 == comp_range.start
+                        && comp_hits
+                            .last()
+                            .is_some_and(|&(ic, _)| ic + 1 == comp_range.end);
+                    let phi_sub_owned;
+                    let phi_ref: &ComplexMatrix = if contiguous_full {
+                        space.phi_comp()
+                    } else {
+                        let mut phi_sub = ComplexMatrix::zeros(n_hits, n_ao_raw)?;
+                        for mu in 0..n_ao_raw {
+                            let src = space.phi_comp().column(mu);
+                            let dst = phi_sub.column_mut(mu);
+                            for (r, &(ic, _)) in comp_hits.iter().enumerate() {
+                                dst[r] = src[ic - comp_range.start];
+                            }
+                        }
+                        phi_sub_owned = phi_sub;
+                        &phi_sub_owned
+                    };
 
                     let comp_momenta = space.comp_momenta();
                     let mut q_h = ComplexMatrix::zeros(n_hits, m)?;
@@ -589,7 +650,7 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
                                 dst[r] = src[r] * comp_momenta[ic][axis];
                             }
                         }
-                        proj_vec.push(gemm(&phi_sub, MatrixOp::Adjoint, &q_h, MatrixOp::Identity)?);
+                        proj_vec.push(gemm(phi_ref, MatrixOp::Adjoint, &q_h, MatrixOp::Identity)?);
                     }
                     let proj_arr: [ComplexMatrix; 3] = proj_vec.try_into().map_err(|_| {
                         MixedBasisError::Shape("pulay nl axis count mismatch".into())
@@ -603,7 +664,7 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
                                 .copy_from_slice(space.v_all().column(b));
                         }
                         let psi_drop_sub =
-                            gemm(&phi_sub, MatrixOp::Identity, &v_drop, MatrixOp::Identity)?;
+                            gemm(phi_ref, MatrixOp::Identity, &v_drop, MatrixOp::Identity)?;
                         Some(gemm(
                             &psi_drop_sub,
                             MatrixOp::Adjoint,
@@ -667,6 +728,12 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
     if !need_pulay {
         return Ok((nl_grouped, vec![[0.0_f64; 3]; n_atoms_space]));
     }
+    if space.is_comp_distributed() && (u_mixed.is_none() || !psi_matches_u) {
+        return Err(MixedBasisError::Shape(
+            "nonlocal_and_pulay_forces_at_k_distributed with row-distributed space requires u_mixed and psi_matches_u"
+                .into(),
+        ));
+    }
 
     // Band-distributed kinetic + local (T + V_loc - eps) Pulay contractions + assembly.
     let counts = dft_mpi::block_counts(m, comm.size());
@@ -675,26 +742,34 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
     let nb_mine = counts[comm.rank()];
     let band_end = band_start + nb_mine;
 
-    let local_pulay = agree_mb_result(
-        comm,
-        (|| -> Result<Vec<[f64; 3]>, MixedBasisError> {
-            if nb_mine == 0 {
-                return Ok(vec![[0.0_f64; 3]; n_atoms_space]);
-            }
-            let mine = &active[band_start..band_end];
-            let mut eval_mine = Vec::with_capacity(nb_mine);
-            let mut occ_mine = Vec::with_capacity(nb_mine);
-            for &b in mine {
-                eval_mine.push(eigenvalues[b]);
-                occ_mine.push(occupations[b]);
-            }
+    let local_pulay = if space.is_comp_distributed() {
+        let comp_range = space.comp_row_range();
+        let rank_comp_counts = space.comp_rank_counts().ok_or_else(|| {
+            MixedBasisError::Shape("row-distributed space missing comp_rank_counts".into())
+        })?;
+        let comp_disps = dft_mpi::block_displacements(rank_comp_counts);
+        let local_n_comp = comp_range.len();
 
-            let u_mine = if let Some(u) = u_mixed {
-                let mut out = ComplexMatrix::zeros(u.rows(), nb_mine)?;
-                for (loc, &b) in mine.iter().enumerate() {
-                    out.column_mut(loc).copy_from_slice(u.column(b));
+        // Step 1: Each rank applies (T + V_loc - eps) to its owned bands.
+        let band_data = agree_mb_result(
+            comm,
+            (|| -> Result<Option<(ComplexMatrix, Vec<f64>, ComplexMatrix)>, MixedBasisError> {
+                if nb_mine == 0 {
+                    return Ok(None);
                 }
-                if out
+                let mine = &active[band_start..band_end];
+                let mut eval_mine = Vec::with_capacity(nb_mine);
+                let mut occ_mine = Vec::with_capacity(nb_mine);
+                for &b in mine {
+                    eval_mine.push(eigenvalues[b]);
+                    occ_mine.push(occupations[b]);
+                }
+                let u = u_mixed.expect("checked above");
+                let mut u_mine = ComplexMatrix::zeros(u.rows(), nb_mine)?;
+                for (loc, &b) in mine.iter().enumerate() {
+                    u_mine.column_mut(loc).copy_from_slice(u.column(b));
+                }
+                if u_mine
                     .as_slice()
                     .iter()
                     .any(|z| !z.re.is_finite() || !z.im.is_finite())
@@ -704,121 +779,447 @@ pub fn nonlocal_and_pulay_forces_at_k_distributed<K: Collective>(
                             .into(),
                     ));
                 }
-                out
-            } else {
-                let mut psi_raw = ComplexMatrix::zeros(psi_aug.rows(), nb_mine)?;
+                let mut psi_mine = ComplexMatrix::zeros(psi_aug.rows(), nb_mine)?;
                 for (loc, &b) in mine.iter().enumerate() {
-                    psi_raw.column_mut(loc).copy_from_slice(psi_aug.column(b));
+                    psi_mine.column_mut(loc).copy_from_slice(psi_aug.column(b));
                 }
-                space.project_block(&psi_raw)?
-            };
+                let empty_nl = NonlocalOperator::new(basis_aug, 1.0, &[])?;
+                let ham_local = Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff, empty_nl)?
+                    .with_band_pool(threads, pool)?;
+                let mut h_loc_mine = ComplexMatrix::zeros(psi_mine.rows(), nb_mine)?;
+                ham_local
+                    .apply_local_block(&psi_mine, &mut h_loc_mine)
+                    .map_err(|e| MixedBasisError::Shape(format!("pulay apply_local_block: {e}")))?;
 
-            let psi_mine = if psi_matches_u && u_mixed.is_some() {
-                let mut out = ComplexMatrix::zeros(psi_aug.rows(), nb_mine)?;
-                for (loc, &b) in mine.iter().enumerate() {
-                    out.column_mut(loc).copy_from_slice(psi_aug.column(b));
-                }
-                out
-            } else {
-                space.lift_block(&u_mine)?
-            };
-
-            let empty_nl = NonlocalOperator::new(basis_aug, 1.0, &[])?;
-            let ham_local = Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff, empty_nl)?
-                .with_band_pool(threads, pool)?;
-            let mut h_loc_mine = ComplexMatrix::zeros(psi_mine.rows(), nb_mine)?;
-            ham_local
-                .apply_local_block(&psi_mine, &mut h_loc_mine)
-                .map_err(|e| MixedBasisError::Shape(format!("pulay apply_local_block: {e}")))?;
-
-            let n_comp = space.comp_to_aug().len();
-            let mut r_loc_comp = ComplexMatrix::zeros(n_comp, nb_mine)?;
-            for (loc, &eps) in eval_mine.iter().enumerate() {
-                let psi_col = psi_mine.column(loc);
-                let h_col = h_loc_mine.column(loc);
-                let r_col = r_loc_comp.column_mut(loc);
-                for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
-                    r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
-                }
-            }
-
-            let comp_momenta = space.comp_momenta();
-            let mut q_r = ComplexMatrix::zeros(n_comp, nb_mine)?;
-            let mut proj_vec = Vec::with_capacity(3);
-            for axis in [0usize, 1, 2] {
-                for loc in 0..nb_mine {
-                    let r_col = r_loc_comp.column(loc);
-                    let dst = q_r.column_mut(loc);
-                    for ic in 0..n_comp {
-                        dst[ic] = r_col[ic] * comp_momenta[ic][axis];
+                let n_comp = space.comp_to_aug().len();
+                let mut r_loc_comp = ComplexMatrix::zeros(n_comp, nb_mine)?;
+                for (loc, &eps) in eval_mine.iter().enumerate() {
+                    let psi_col = psi_mine.column(loc);
+                    let h_col = h_loc_mine.column(loc);
+                    let r_col = r_loc_comp.column_mut(loc);
+                    for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                        r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
                     }
                 }
-                let mut proj_axis = gemm(
-                    space.phi_comp(),
-                    MatrixOp::Adjoint,
-                    &q_r,
-                    MatrixOp::Identity,
-                )?;
-                if let Some(nl_axes) = proj_nl_global.as_ref() {
+                Ok(Some((u_mine, occ_mine, r_loc_comp)))
+            })(),
+            "nonlocal_and_pulay_forces_at_k_distributed row-dist local residual",
+        )?;
+
+        // Step 2: Transpose r_loc_comp (n_comp × nb_mine) -> r_owned (local_n_comp × m) via alltoall.
+        let ranks = comm.size();
+        let max_c = rank_comp_counts.iter().copied().max().unwrap_or(0);
+        let max_b = counts.iter().copied().max().unwrap_or(0);
+        let blk = 2 * max_c * max_b;
+        let mut r_owned = ComplexMatrix::zeros(local_n_comp, m)?;
+        if blk > 0 {
+            let mut send = vec![0.0_f64; ranks * blk];
+            if let Some((_, _, ref r_loc_comp)) = band_data {
+                for q in 0..ranks {
+                    let c_q = rank_comp_counts[q];
+                    let c_disp = comp_disps[q];
+                    if c_q == 0 {
+                        continue;
+                    }
+                    let base = q * blk;
                     for loc in 0..nb_mine {
-                        let nl_col = nl_axes[axis].column(band_start + loc);
-                        let dst = proj_axis.column_mut(loc);
+                        let col = r_loc_comp.column(loc);
+                        let dst = &mut send[base + 2 * loc * c_q..base + 2 * (loc + 1) * c_q];
+                        for (i, z) in col[c_disp..c_disp + c_q].iter().enumerate() {
+                            dst[2 * i] = z.re;
+                            dst[2 * i + 1] = z.im;
+                        }
+                    }
+                }
+            }
+            let mut recv = vec![0.0_f64; ranks * blk];
+            comm.alltoall_f64(&send, blk, &mut recv)
+                .map_err(|e| mpi_err(format!("pulay r_loc_comp alltoall: {e}")))?;
+            if local_n_comp > 0 {
+                for src in 0..ranks {
+                    let b_src = counts[src];
+                    let b_disp = disps[src];
+                    let base = src * blk;
+                    for loc in 0..b_src {
+                        let dst = r_owned.column_mut(b_disp + loc);
+                        let slice = &recv
+                            [base + 2 * loc * local_n_comp..base + 2 * (loc + 1) * local_n_comp];
+                        for (d, pair) in dst.iter_mut().zip(slice.as_chunks::<2>().0) {
+                            *d = Complex64::new(pair[0], pair[1]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 3: Contract locally against owned rows of phi_comp and reduce (tiny n_ao × m).
+        type RowDistPulayPartial = (
+            [ComplexMatrix; 3],
+            Option<ComplexMatrix>,
+            Option<[ComplexMatrix; 3]>,
+        );
+        let (proj_loc_partial, drop_loc_partial, m_alpha_partial) = agree_mb_result(
+            comm,
+            (|| -> Result<RowDistPulayPartial, MixedBasisError> {
+                if local_n_comp == 0 {
+                    let zeros = [
+                        ComplexMatrix::zeros(n_ao_raw, m)?,
+                        ComplexMatrix::zeros(n_ao_raw, m)?,
+                        ComplexMatrix::zeros(n_ao_raw, m)?,
+                    ];
+                    let drop_z = if n_drop > 0 {
+                        Some(ComplexMatrix::zeros(n_drop, m)?)
+                    } else {
+                        None
+                    };
+                    let m_z = if n_drop > 0 {
+                        Some([
+                            ComplexMatrix::zeros(n_ao_raw, n_ao_raw)?,
+                            ComplexMatrix::zeros(n_ao_raw, n_ao_raw)?,
+                            ComplexMatrix::zeros(n_ao_raw, n_ao_raw)?,
+                        ])
+                    } else {
+                        None
+                    };
+                    return Ok((zeros, drop_z, m_z));
+                }
+                let comp_momenta = &space.comp_momenta()[comp_range.clone()];
+                let mut q_r = ComplexMatrix::zeros(local_n_comp, m)?;
+                let mut proj_vec = Vec::with_capacity(3);
+                for axis in [0usize, 1, 2] {
+                    for b in 0..m {
+                        let r_col = r_owned.column(b);
+                        let dst = q_r.column_mut(b);
+                        for ic in 0..local_n_comp {
+                            dst[ic] = r_col[ic] * comp_momenta[ic][axis];
+                        }
+                    }
+                    proj_vec.push(gemm(
+                        space.phi_comp(),
+                        MatrixOp::Adjoint,
+                        &q_r,
+                        MatrixOp::Identity,
+                    )?);
+                }
+                let proj_arr: [ComplexMatrix; 3] = proj_vec
+                    .try_into()
+                    .map_err(|_| MixedBasisError::Shape("pulay axis count mismatch".into()))?;
+                let (drop_loc, m_loc) = if n_drop > 0 {
+                    let mut v_drop = ComplexMatrix::zeros(n_ao_raw, n_drop)?;
+                    for (jb, &b) in dropped_active.iter().enumerate() {
+                        v_drop
+                            .column_mut(jb)
+                            .copy_from_slice(space.v_all().column(b));
+                    }
+                    let psi_drop = gemm(
+                        space.phi_comp(),
+                        MatrixOp::Identity,
+                        &v_drop,
+                        MatrixOp::Identity,
+                    )?;
+                    let drop_m = gemm(&psi_drop, MatrixOp::Adjoint, &r_owned, MatrixOp::Identity)?;
+                    let mut q_phi = ComplexMatrix::zeros(local_n_comp, n_ao_raw)?;
+                    let mut m_vec = Vec::with_capacity(3);
+                    for axis in [0usize, 1, 2] {
                         for mu in 0..n_ao_raw {
-                            dst[mu] += nl_col[mu];
+                            let src = space.phi_comp().column(mu);
+                            let dst = q_phi.column_mut(mu);
+                            for ic in 0..local_n_comp {
+                                dst[ic] = src[ic] * comp_momenta[ic][axis];
+                            }
                         }
+                        m_vec.push(gemm(
+                            space.phi_comp(),
+                            MatrixOp::Adjoint,
+                            &q_phi,
+                            MatrixOp::Identity,
+                        )?);
                     }
-                }
-                proj_vec.push(proj_axis);
+                    let m_arr: [ComplexMatrix; 3] = m_vec
+                        .try_into()
+                        .map_err(|_| MixedBasisError::Shape("pulay m_alpha mismatch".into()))?;
+                    (Some(drop_m), Some(m_arr))
+                } else {
+                    (None, None)
+                };
+                Ok((proj_arr, drop_loc, m_loc))
+            })(),
+            "nonlocal_and_pulay_forces_at_k_distributed row-dist phi_comp contraction",
+        )?;
+
+        let block_len = n_ao_raw * m;
+        let drop_len = n_drop * m;
+        let m_alpha_len = if n_drop > 0 { n_ao_raw * n_ao_raw } else { 0 };
+        let mut send_f = Vec::with_capacity(2 * (3 * block_len + drop_len + 3 * m_alpha_len));
+        for mat in &proj_loc_partial {
+            for z in mat.as_slice() {
+                send_f.push(z.re);
+                send_f.push(z.im);
             }
-            let proj_axes: [ComplexMatrix; 3] = proj_vec
-                .try_into()
-                .map_err(|_| MixedBasisError::Shape("pulay axis count mismatch".into()))?;
-
-            let drop_overlaps = if n_drop > 0 {
-                let mut v_drop = ComplexMatrix::zeros(n_ao_raw, n_drop)?;
-                for (jb, &b) in dropped_active.iter().enumerate() {
-                    v_drop
-                        .column_mut(jb)
-                        .copy_from_slice(space.v_all().column(b));
+        }
+        if let Some(dmat) = drop_loc_partial.as_ref() {
+            for z in dmat.as_slice() {
+                send_f.push(z.re);
+                send_f.push(z.im);
+            }
+        }
+        if let Some(m_arr) = m_alpha_partial.as_ref() {
+            for mat in m_arr {
+                for z in mat.as_slice() {
+                    send_f.push(z.re);
+                    send_f.push(z.im);
                 }
-                let psi_drop = gemm(
-                    space.phi_comp(),
-                    MatrixOp::Identity,
-                    &v_drop,
-                    MatrixOp::Identity,
-                )?;
-                let mut drop_mine = gemm(
-                    &psi_drop,
-                    MatrixOp::Adjoint,
-                    &r_loc_comp,
-                    MatrixOp::Identity,
-                )?;
-                if let Some(nl_drop) = drop_nl_global.as_ref() {
+            }
+        }
+        let mut recv_f = vec![0.0_f64; send_f.len()];
+        comm.tree_sum_f64(&send_f, &mut recv_f)
+            .map_err(|e| mpi_err(format!("pulay row-dist contractions tree_sum: {e}")))?;
+        let recv_c: Vec<Complex64> = recv_f
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Complex64::new(pair[0], pair[1]))
+            .collect();
+        let proj_all = [
+            ComplexMatrix::new(n_ao_raw, m, recv_c[..block_len].to_vec())?,
+            ComplexMatrix::new(n_ao_raw, m, recv_c[block_len..2 * block_len].to_vec())?,
+            ComplexMatrix::new(n_ao_raw, m, recv_c[2 * block_len..3 * block_len].to_vec())?,
+        ];
+        let mut off = 3 * block_len;
+        let drop_all = if n_drop > 0 {
+            let mat = ComplexMatrix::new(n_drop, m, recv_c[off..off + drop_len].to_vec())?;
+            off += drop_len;
+            Some(mat)
+        } else {
+            None
+        };
+        let m_alpha_all = if n_drop > 0 {
+            Some([
+                ComplexMatrix::new(n_ao_raw, n_ao_raw, recv_c[off..off + m_alpha_len].to_vec())?,
+                ComplexMatrix::new(
+                    n_ao_raw,
+                    n_ao_raw,
+                    recv_c[off + m_alpha_len..off + 2 * m_alpha_len].to_vec(),
+                )?,
+                ComplexMatrix::new(
+                    n_ao_raw,
+                    n_ao_raw,
+                    recv_c[off + 2 * m_alpha_len..off + 3 * m_alpha_len].to_vec(),
+                )?,
+            ])
+        } else {
+            None
+        };
+
+        // Step 4: Assemble per-rank band slice of Pulay forces.
+        agree_mb_result(
+            comm,
+            (|| -> Result<Vec<[f64; 3]>, MixedBasisError> {
+                let Some((ref u_mine, ref occ_mine, _)) = band_data else {
+                    return Ok(vec![[0.0_f64; 3]; n_atoms_space]);
+                };
+                let mut proj_vec = Vec::with_capacity(3);
+                for axis in [0usize, 1, 2] {
+                    let mut proj_axis = ComplexMatrix::zeros(n_ao_raw, nb_mine)?;
                     for loc in 0..nb_mine {
-                        let nl_col = nl_drop.column(band_start + loc);
-                        let dst = drop_mine.column_mut(loc);
-                        for jb in 0..n_drop {
-                            dst[jb] += nl_col[jb];
+                        proj_axis
+                            .column_mut(loc)
+                            .copy_from_slice(proj_all[axis].column(band_start + loc));
+                    }
+                    if let Some(nl_axes) = proj_nl_global.as_ref() {
+                        for loc in 0..nb_mine {
+                            let nl_col = nl_axes[axis].column(band_start + loc);
+                            let dst = proj_axis.column_mut(loc);
+                            for mu in 0..n_ao_raw {
+                                dst[mu] += nl_col[mu];
+                            }
                         }
                     }
+                    proj_vec.push(proj_axis);
                 }
-                Some(drop_mine)
-            } else {
-                None
-            };
+                let proj_axes: [ComplexMatrix; 3] = proj_vec
+                    .try_into()
+                    .map_err(|_| MixedBasisError::Shape("pulay axis count mismatch".into()))?;
+                let drop_overlaps = if let Some(d_all) = drop_all.as_ref() {
+                    let mut drop_mine = ComplexMatrix::zeros(n_drop, nb_mine)?;
+                    for loc in 0..nb_mine {
+                        drop_mine
+                            .column_mut(loc)
+                            .copy_from_slice(d_all.column(band_start + loc));
+                    }
+                    if let Some(nl_drop) = drop_nl_global.as_ref() {
+                        for loc in 0..nb_mine {
+                            let nl_col = nl_drop.column(band_start + loc);
+                            let dst = drop_mine.column_mut(loc);
+                            for jb in 0..n_drop {
+                                dst[jb] += nl_col[jb];
+                            }
+                        }
+                    }
+                    Some(drop_mine)
+                } else {
+                    None
+                };
+                pulay_forces_from_contractions(
+                    space,
+                    u_mine,
+                    occ_mine,
+                    weight_k,
+                    &dropped_active,
+                    &proj_axes,
+                    drop_overlaps.as_ref(),
+                    m_alpha_all.as_ref(),
+                )
+            })(),
+            "nonlocal_and_pulay_forces_at_k_distributed row-dist pulay assemble",
+        )?
+    } else {
+        agree_mb_result(
+            comm,
+            (|| -> Result<Vec<[f64; 3]>, MixedBasisError> {
+                if nb_mine == 0 {
+                    return Ok(vec![[0.0_f64; 3]; n_atoms_space]);
+                }
+                let mine = &active[band_start..band_end];
+                let mut eval_mine = Vec::with_capacity(nb_mine);
+                let mut occ_mine = Vec::with_capacity(nb_mine);
+                for &b in mine {
+                    eval_mine.push(eigenvalues[b]);
+                    occ_mine.push(occupations[b]);
+                }
 
-            pulay_forces_from_contractions(
-                space,
-                &u_mine,
-                &occ_mine,
-                weight_k,
-                &dropped_active,
-                &proj_axes,
-                drop_overlaps.as_ref(),
-            )
-        })(),
-        "nonlocal_and_pulay_forces_at_k_distributed pulay local",
-    )?;
+                let u_mine = if let Some(u) = u_mixed {
+                    let mut out = ComplexMatrix::zeros(u.rows(), nb_mine)?;
+                    for (loc, &b) in mine.iter().enumerate() {
+                        out.column_mut(loc).copy_from_slice(u.column(b));
+                    }
+                    if out
+                        .as_slice()
+                        .iter()
+                        .any(|z| !z.re.is_finite() || !z.im.is_finite())
+                    {
+                        return Err(MixedBasisError::NonFinite(
+                            "nonlocal_and_pulay_forces_at_k_distributed received non-finite u_mixed"
+                                .into(),
+                        ));
+                    }
+                    out
+                } else {
+                    let mut psi_raw = ComplexMatrix::zeros(psi_aug.rows(), nb_mine)?;
+                    for (loc, &b) in mine.iter().enumerate() {
+                        psi_raw.column_mut(loc).copy_from_slice(psi_aug.column(b));
+                    }
+                    space.project_block(&psi_raw)?
+                };
+
+                let psi_mine = if psi_matches_u && u_mixed.is_some() {
+                    let mut out = ComplexMatrix::zeros(psi_aug.rows(), nb_mine)?;
+                    for (loc, &b) in mine.iter().enumerate() {
+                        out.column_mut(loc).copy_from_slice(psi_aug.column(b));
+                    }
+                    out
+                } else {
+                    space.lift_block(&u_mine)?
+                };
+
+                let empty_nl = NonlocalOperator::new(basis_aug, 1.0, &[])?;
+                let ham_local = Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff, empty_nl)?
+                    .with_band_pool(threads, pool)?;
+                let mut h_loc_mine = ComplexMatrix::zeros(psi_mine.rows(), nb_mine)?;
+                ham_local
+                    .apply_local_block(&psi_mine, &mut h_loc_mine)
+                    .map_err(|e| MixedBasisError::Shape(format!("pulay apply_local_block: {e}")))?;
+
+                let n_comp = space.comp_to_aug().len();
+                let mut r_loc_comp = ComplexMatrix::zeros(n_comp, nb_mine)?;
+                for (loc, &eps) in eval_mine.iter().enumerate() {
+                    let psi_col = psi_mine.column(loc);
+                    let h_col = h_loc_mine.column(loc);
+                    let r_col = r_loc_comp.column_mut(loc);
+                    for (ic, &iaug) in space.comp_to_aug().iter().enumerate() {
+                        r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+                    }
+                }
+
+                let comp_momenta = space.comp_momenta();
+                let mut q_r = ComplexMatrix::zeros(n_comp, nb_mine)?;
+                let mut proj_vec = Vec::with_capacity(3);
+                for axis in [0usize, 1, 2] {
+                    for loc in 0..nb_mine {
+                        let r_col = r_loc_comp.column(loc);
+                        let dst = q_r.column_mut(loc);
+                        for ic in 0..n_comp {
+                            dst[ic] = r_col[ic] * comp_momenta[ic][axis];
+                        }
+                    }
+                    let mut proj_axis = gemm(
+                        space.phi_comp(),
+                        MatrixOp::Adjoint,
+                        &q_r,
+                        MatrixOp::Identity,
+                    )?;
+                    if let Some(nl_axes) = proj_nl_global.as_ref() {
+                        for loc in 0..nb_mine {
+                            let nl_col = nl_axes[axis].column(band_start + loc);
+                            let dst = proj_axis.column_mut(loc);
+                            for mu in 0..n_ao_raw {
+                                dst[mu] += nl_col[mu];
+                            }
+                        }
+                    }
+                    proj_vec.push(proj_axis);
+                }
+                let proj_axes: [ComplexMatrix; 3] = proj_vec
+                    .try_into()
+                    .map_err(|_| MixedBasisError::Shape("pulay axis count mismatch".into()))?;
+
+                let drop_overlaps = if n_drop > 0 {
+                    let mut v_drop = ComplexMatrix::zeros(n_ao_raw, n_drop)?;
+                    for (jb, &b) in dropped_active.iter().enumerate() {
+                        v_drop
+                            .column_mut(jb)
+                            .copy_from_slice(space.v_all().column(b));
+                    }
+                    let psi_drop = gemm(
+                        space.phi_comp(),
+                        MatrixOp::Identity,
+                        &v_drop,
+                        MatrixOp::Identity,
+                    )?;
+                    let mut drop_mine = gemm(
+                        &psi_drop,
+                        MatrixOp::Adjoint,
+                        &r_loc_comp,
+                        MatrixOp::Identity,
+                    )?;
+                    if let Some(nl_drop) = drop_nl_global.as_ref() {
+                        for loc in 0..nb_mine {
+                            let nl_col = nl_drop.column(band_start + loc);
+                            let dst = drop_mine.column_mut(loc);
+                            for jb in 0..n_drop {
+                                dst[jb] += nl_col[jb];
+                            }
+                        }
+                    }
+                    Some(drop_mine)
+                } else {
+                    None
+                };
+
+                pulay_forces_from_contractions(
+                    space,
+                    &u_mine,
+                    &occ_mine,
+                    weight_k,
+                    &dropped_active,
+                    &proj_axes,
+                    drop_overlaps.as_ref(),
+                    None,
+                )
+            })(),
+            "nonlocal_and_pulay_forces_at_k_distributed pulay local",
+        )?
+    };
 
     let pulay_global = if comm.size() > 1 {
         let mut send_f = Vec::with_capacity(3 * n_atoms_space);
@@ -1388,10 +1789,19 @@ impl DistributedMixedBasisHamiltonian {
             }
 
             // 1a) Kinetic part of H0_AO,AO: sum_{ic in owned} chi[ic]^† T[ic] chi[ic].
+            let comp_range = space.comp_row_range();
             let t_local = agree_mb_result(
                 comm,
                 (|| -> Result<ComplexMatrix, MixedBasisError> {
                     if !comp_hits.is_empty() {
+                        if comp_hits
+                            .iter()
+                            .any(|&(ic, _)| ic < comp_range.start || ic >= comp_range.end)
+                        {
+                            return Err(MixedBasisError::Shape(
+                                "h0_ao_ao kinetic: comp_hits outside owned comp_row_range".into(),
+                            ));
+                        }
                         let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
                         let mut t_chi_sub = ComplexMatrix::zeros(comp_hits.len(), n_ao)?;
                         for a in 0..n_ao {
@@ -1401,8 +1811,9 @@ impl DistributedMixedBasisHamiltonian {
                             for (r, &(ic, _)) in comp_hits.iter().enumerate() {
                                 let iaug = space.comp_to_aug()[ic];
                                 let tk = 0.5 * aug_mom[iaug].norm_squared;
-                                dst_c[r] = src[ic];
-                                dst_t[r] = src[ic] * tk;
+                                let v = src[ic - comp_range.start];
+                                dst_c[r] = v;
+                                dst_t[r] = v * tk;
                             }
                         }
                         Ok(gemm(
@@ -1452,7 +1863,7 @@ impl DistributedMixedBasisHamiltonian {
                                 let src = space.chi().column(a);
                                 let dst = psi_owned.column_mut(a);
                                 for &(ic, loc_r) in &comp_hits {
-                                    dst[loc_r] = src[ic];
+                                    dst[loc_r] = src[ic - comp_range.start];
                                 }
                             }
                             Ok(gemm(
@@ -1553,138 +1964,150 @@ impl DistributedMixedBasisHamiltonian {
                     .max()
                     .unwrap_or(0);
 
-                // Compute Psi_chi(r) only for this rank's local_n_ao columns (1/P setup time!).
-                let (my_cols, local_max_im) = agree_mb_result(
+                // Stream Psi_chi(r) ONE column round at a time across ranks so each rank holds
+                // only a single 3D FFT scratch pair instead of `local_n_ao` full augmentation grids.
+                let (comp_pattern, mut fft, mut rec_arr, mut real_arr) = agree_mb_result(
                     comm,
-                    (|| -> Result<(Vec<Vec<Complex64>>, f64), MixedBasisError> {
+                    (|| -> Result<_, MixedBasisError> {
                         let comp_pattern =
                             SpherePattern::from_indices(aug_dims, &comp_aug_fft_indices)?;
-                        let n_workers = threads.min(local_n_ao.max(1)).max(1);
-                        let mut my_cols: Vec<Vec<Complex64>> = vec![Vec::new(); local_n_ao];
-                        let mut local_max_im = 0.0_f64;
-                        if local_n_ao > 0 {
-                            let chunks = parallel_chunk_collect(
-                                Some(&pool),
-                                n_workers,
-                                local_n_ao,
-                                |_w_idx, s, e| {
-                                    let mut fft = FftPlan3d::new(aug_dims)?;
-                                    let mut rec_arr = Array3::zeros(aug_dims);
-                                    let mut real_arr = Array3::zeros(aug_dims);
-                                    let mut out = Vec::with_capacity(e.saturating_sub(s));
-                                    for loc_a in s..e {
-                                        let a = ao_row_start + loc_a;
-                                        rec_arr.fill(Complex64::default());
-                                        let chi_col = space.chi().column(a);
-                                        for (&idx, &val) in comp_aug_fft_indices.iter().zip(chi_col)
-                                        {
-                                            rec_arr[idx] = val;
-                                        }
-                                        fft.to_real_pruned(&rec_arr, &comp_pattern, &mut real_arr)?;
-                                        let sl = real_arr.as_slice().expect("contiguous");
-                                        let im =
-                                            sl.iter().map(|z| z.im.abs()).fold(0.0_f64, f64::max);
-                                        out.push((loc_a, sl.to_vec(), im));
-                                    }
-                                    Ok(out)
-                                },
-                            )?;
-                            for list in chunks {
-                                for (loc_a, col_v, im) in list {
-                                    local_max_im = local_max_im.max(im);
-                                    my_cols[loc_a] = col_v;
-                                }
-                            }
-                        }
-                        Ok((my_cols, local_max_im))
+                        let fft = FftPlan3d::new(aug_dims)?;
+                        let rec_arr = Array3::zeros(aug_dims);
+                        let real_arr = Array3::zeros(aug_dims);
+                        Ok((comp_pattern, fft, rec_arr, real_arr))
                     })(),
-                    "psi_chi real-space cache",
+                    "psi_chi real-space fft plan",
                 )?;
 
-                // Fail-closed collective realness agreement across all ranks.
-                let mut im_flag = [0.0_f64];
-                comm.tree_sum_f64(&[f64::from(local_max_im >= 1e-12)], &mut im_flag)
-                    .map_err(|e| mpi_err(format!("realness agreement: {e}")))?;
-                let is_real = im_flag[0] == 0.0;
-
-                // Confirm complex budget if non-real fallback happened at Gamma.
                 let complex_est = allreduce_max_usize(
                     comm,
                     my_plane_points
                         .saturating_mul(n_ao)
                         .saturating_mul(std::mem::size_of::<Complex64>()),
                 )?;
-                let keep_cache = is_real || complex_est <= PSI_CHI_REAL_CACHE_BUDGET_BYTES;
 
-                if keep_cache {
-                    let elem_f64 = if is_real { 1usize } else { 2usize };
-                    let round_block = max_plane_points * elem_f64;
+                let mut is_real = is_gamma;
+                let mut built_values: Option<DistAoRealValues> = None;
+
+                if is_gamma {
+                    let round_block = max_plane_points;
                     let mut send_round = vec![0.0_f64; ranks * round_block];
                     let mut recv_round = vec![0.0_f64; ranks * round_block];
-
-                    let values = if is_real {
-                        let mut psi = RealMatrix::zeros(my_plane_points, n_ao)?;
-                        for k in 0..max_ao_cols {
-                            send_round.fill(0.0);
-                            if let Some(src_col) = my_cols.get(k) {
+                    let mut psi = RealMatrix::zeros(my_plane_points, n_ao)?;
+                    let mut local_max_im = 0.0_f64;
+                    for k in 0..max_ao_cols {
+                        let chi_col_opt =
+                            space.gather_chi_column_for_round(comm, &ao_disps, &ao_counts, k)?;
+                        send_round.fill(0.0);
+                        let col_im = agree_mb_result(
+                            comm,
+                            (|| -> Result<f64, MixedBasisError> {
+                                let Some(chi_col) = chi_col_opt.as_ref() else {
+                                    return Ok(0.0);
+                                };
+                                rec_arr.fill(Complex64::default());
+                                for (&idx, &val) in comp_aug_fft_indices.iter().zip(chi_col) {
+                                    rec_arr[idx] = val;
+                                }
+                                fft.to_real_pruned(&rec_arr, &comp_pattern, &mut real_arr)?;
+                                let sl = real_arr.as_slice().expect("contiguous");
+                                let im = sl.iter().map(|z| z.im.abs()).fold(0.0_f64, f64::max);
                                 for (q, q_offs) in all_aug_plane_offsets.iter().enumerate() {
                                     let dst = &mut send_round[q * round_block..];
                                     for (i, &gidx) in q_offs.iter().enumerate() {
-                                        dst[i] = src_col[gidx].re;
+                                        dst[i] = sl[gidx].re;
                                     }
                                 }
-                            }
-                            if round_block > 0 {
-                                comm.alltoall_f64(&send_round, round_block, &mut recv_round)
-                                    .map_err(|e| mpi_err(format!("psi_chi real transpose: {e}")))?;
-                            }
-                            for src in 0..ranks {
-                                if k < ao_counts[src] && my_plane_points > 0 {
-                                    let a = ao_disps[src] + k;
-                                    let dst = &mut psi.as_mut_slice()
-                                        [a * my_plane_points..(a + 1) * my_plane_points];
-                                    dst.copy_from_slice(
-                                        &recv_round[src * round_block
-                                            ..src * round_block + my_plane_points],
-                                    );
-                                }
+                                Ok(im)
+                            })(),
+                            "psi_chi real-space stream real",
+                        )?;
+                        local_max_im = local_max_im.max(col_im);
+                        if round_block > 0 {
+                            comm.alltoall_f64(&send_round, round_block, &mut recv_round)
+                                .map_err(|e| mpi_err(format!("psi_chi real transpose: {e}")))?;
+                        }
+                        for src in 0..ranks {
+                            if k < ao_counts[src] && my_plane_points > 0 {
+                                let a = ao_disps[src] + k;
+                                let dst = &mut psi.as_mut_slice()
+                                    [a * my_plane_points..(a + 1) * my_plane_points];
+                                dst.copy_from_slice(
+                                    &recv_round
+                                        [src * round_block..src * round_block + my_plane_points],
+                                );
                             }
                         }
-                        DistAoRealValues::Real(psi)
+                    }
+                    // Fail-closed collective realness agreement across all ranks.
+                    let mut im_flag = [0.0_f64];
+                    comm.tree_sum_f64(&[f64::from(local_max_im >= 1e-12)], &mut im_flag)
+                        .map_err(|e| mpi_err(format!("realness agreement: {e}")))?;
+                    if im_flag[0] == 0.0 {
+                        is_real = true;
+                        built_values = Some(DistAoRealValues::Real(psi));
                     } else {
-                        let mut psi = ComplexMatrix::zeros(my_plane_points, n_ao)?;
-                        for k in 0..max_ao_cols {
-                            send_round.fill(0.0);
-                            if let Some(src_col) = my_cols.get(k) {
+                        is_real = false;
+                        drop(psi);
+                    }
+                }
+
+                if built_values.is_none() && complex_est <= PSI_CHI_REAL_CACHE_BUDGET_BYTES {
+                    is_real = false;
+                    let round_block = max_plane_points * 2;
+                    let mut send_round = vec![0.0_f64; ranks * round_block];
+                    let mut recv_round = vec![0.0_f64; ranks * round_block];
+                    let mut psi = ComplexMatrix::zeros(my_plane_points, n_ao)?;
+                    for k in 0..max_ao_cols {
+                        let chi_col_opt =
+                            space.gather_chi_column_for_round(comm, &ao_disps, &ao_counts, k)?;
+                        send_round.fill(0.0);
+                        agree_mb_result(
+                            comm,
+                            (|| -> Result<(), MixedBasisError> {
+                                let Some(chi_col) = chi_col_opt.as_ref() else {
+                                    return Ok(());
+                                };
+                                rec_arr.fill(Complex64::default());
+                                for (&idx, &val) in comp_aug_fft_indices.iter().zip(chi_col) {
+                                    rec_arr[idx] = val;
+                                }
+                                fft.to_real_pruned(&rec_arr, &comp_pattern, &mut real_arr)?;
+                                let sl = real_arr.as_slice().expect("contiguous");
                                 for (q, q_offs) in all_aug_plane_offsets.iter().enumerate() {
                                     let dst = &mut send_round[q * round_block..];
                                     for (i, &gidx) in q_offs.iter().enumerate() {
-                                        dst[2 * i] = src_col[gidx].re;
-                                        dst[2 * i + 1] = src_col[gidx].im;
+                                        dst[2 * i] = sl[gidx].re;
+                                        dst[2 * i + 1] = sl[gidx].im;
                                     }
                                 }
-                            }
-                            if round_block > 0 {
-                                comm.alltoall_f64(&send_round, round_block, &mut recv_round)
-                                    .map_err(|e| {
-                                        mpi_err(format!("psi_chi complex transpose: {e}"))
-                                    })?;
-                            }
-                            for src in 0..ranks {
-                                if k < ao_counts[src] && my_plane_points > 0 {
-                                    let a = ao_disps[src] + k;
-                                    let dst = psi.column_mut(a);
-                                    let rsrc = &recv_round[src * round_block
-                                        ..src * round_block + 2 * my_plane_points];
-                                    for (d, pair) in dst.iter_mut().zip(rsrc.as_chunks::<2>().0) {
-                                        *d = Complex64::new(pair[0], pair[1]);
-                                    }
+                                Ok(())
+                            })(),
+                            "psi_chi real-space stream complex",
+                        )?;
+                        if round_block > 0 {
+                            comm.alltoall_f64(&send_round, round_block, &mut recv_round)
+                                .map_err(|e| mpi_err(format!("psi_chi complex transpose: {e}")))?;
+                        }
+                        for src in 0..ranks {
+                            if k < ao_counts[src] && my_plane_points > 0 {
+                                let a = ao_disps[src] + k;
+                                let dst = psi.column_mut(a);
+                                let rsrc = &recv_round
+                                    [src * round_block..src * round_block + 2 * my_plane_points];
+                                for (d, pair) in dst.iter_mut().zip(rsrc.as_chunks::<2>().0) {
+                                    *d = Complex64::new(pair[0], pair[1]);
                                 }
                             }
                         }
-                        DistAoRealValues::Complex(psi)
-                    };
+                    }
+                    built_values = Some(DistAoRealValues::Complex(psi));
+                }
 
+                drop(rec_arr);
+                drop(real_arr);
+
+                if let Some(values) = built_values {
                     let remap = AoRemapPlan::new(
                         comm,
                         &pw_rows_by_rank,
@@ -2154,21 +2577,24 @@ impl DistributedMixedBasisHamiltonian {
             // via pruned local FFTs and redistributes via allgatherv / alltoall.
             let n_pw = self.space.n_pw();
             let n_comp = self.space.n_comp();
+            let max_ao_cols = self.ao_counts.iter().copied().max().unwrap_or(0);
             let mut v_pw_mine = ComplexMatrix::zeros(n_pw, local_n_ao)?;
             let mut v_comp_mine = ComplexMatrix::zeros(n_comp, local_n_ao)?;
-            if local_n_ao > 0 {
-                let comp_pat =
-                    SpherePattern::from_indices(self.aug_dims, &cache.fallback_comp_indices)?;
-                let mut fft = FftPlan3d::new(self.aug_dims)?;
-                let mut rec_arr = Array3::zeros(self.aug_dims);
-                let mut real_arr = Array3::zeros(self.aug_dims);
-                for (loc_a, a) in (self.ao_row_start..self.ao_row_end).enumerate() {
+            let comp_pat =
+                SpherePattern::from_indices(self.aug_dims, &cache.fallback_comp_indices)?;
+            let mut fft = FftPlan3d::new(self.aug_dims)?;
+            let mut rec_arr = Array3::zeros(self.aug_dims);
+            let mut real_arr = Array3::zeros(self.aug_dims);
+            for k in 0..max_ao_cols {
+                let chi_col_opt = self.space.gather_chi_column_for_round(
+                    comm,
+                    &self.ao_disps,
+                    &self.ao_counts,
+                    k,
+                )?;
+                if let Some(chi_col) = chi_col_opt {
                     rec_arr.fill(Complex64::default());
-                    for (&idx, &val) in cache
-                        .fallback_comp_indices
-                        .iter()
-                        .zip(self.space.chi().column(a))
-                    {
+                    for (&idx, &val) in cache.fallback_comp_indices.iter().zip(&chi_col) {
                         rec_arr[idx] = val;
                     }
                     fft.to_real_pruned(&rec_arr, &comp_pat, &mut real_arr)?;
@@ -2176,44 +2602,121 @@ impl DistributedMixedBasisHamiltonian {
                         *z *= v;
                     }
                     fft.to_reciprocal(&real_arr, &mut rec_arr)?;
-                    let dst_pw = v_pw_mine.column_mut(loc_a);
+                    let dst_pw = v_pw_mine.column_mut(k);
                     for (ipw, &idx) in cache.fallback_pw_indices.iter().enumerate() {
                         dst_pw[ipw] = rec_arr[idx];
                     }
-                    let dst_comp = v_comp_mine.column_mut(loc_a);
+                    let dst_comp = v_comp_mine.column_mut(k);
                     for (ic, &idx) in cache.fallback_comp_indices.iter().enumerate() {
                         dst_comp[ic] = rec_arr[idx];
                     }
                 }
             }
             // Assemble H_AO,AO from local columns.
-            let v_ao_mine = if local_n_ao > 0 {
-                gemm(
-                    self.space.chi(),
-                    MatrixOp::Adjoint,
-                    &v_comp_mine,
-                    MatrixOp::Identity,
-                )?
-            } else {
-                ComplexMatrix::zeros(n_ao, 0)?
-            };
-            let send_ao_f: Vec<f64> = v_ao_mine
-                .as_slice()
-                .iter()
-                .flat_map(|z| [z.re, z.im])
-                .collect();
-            let recv_ao_counts: Vec<usize> = self.ao_counts.iter().map(|&c| 2 * n_ao * c).collect();
-            let mut all_ao_f = vec![0.0_f64; 2 * n_ao * n_ao];
-            comm.allgatherv_f64(&send_ao_f, &recv_ao_counts, &mut all_ao_f)
-                .map_err(|e| mpi_err(format!("fallback H_AO,AO gather: {e}")))?;
-            for (dst, (pair, &h0)) in cache.h_ao_ao.as_mut_slice().iter_mut().zip(
-                all_ao_f
-                    .as_chunks::<2>()
-                    .0
+            if self.space.is_comp_distributed() {
+                let rank_comp_counts = self.space.comp_rank_counts().ok_or_else(|| {
+                    MixedBasisError::Shape("fallback missing comp_rank_counts".into())
+                })?;
+                let comp_disps = dft_mpi::block_displacements(rank_comp_counts);
+                let local_c = self.space.comp_row_range().len();
+                let max_c = rank_comp_counts.iter().copied().max().unwrap_or(0);
+                let cblk = 2 * max_c * max_ao_cols;
+                let mut v_comp_owned = ComplexMatrix::zeros(local_c, n_ao)?;
+                if cblk > 0 {
+                    let mut send_c = vec![0.0_f64; self.ranks * cblk];
+                    for q in 0..self.ranks {
+                        let c_q = rank_comp_counts[q];
+                        let c_d = comp_disps[q];
+                        if c_q == 0 {
+                            continue;
+                        }
+                        let base = q * cblk;
+                        for loc_a in 0..local_n_ao {
+                            let col = v_comp_mine.column(loc_a);
+                            let dst =
+                                &mut send_c[base + 2 * loc_a * c_q..base + 2 * (loc_a + 1) * c_q];
+                            for (i, z) in col[c_d..c_d + c_q].iter().enumerate() {
+                                dst[2 * i] = z.re;
+                                dst[2 * i + 1] = z.im;
+                            }
+                        }
+                    }
+                    let mut recv_c = vec![0.0_f64; self.ranks * cblk];
+                    comm.alltoall_f64(&send_c, cblk, &mut recv_c)
+                        .map_err(|e| mpi_err(format!("fallback v_comp alltoall: {e}")))?;
+                    if local_c > 0 {
+                        for src in 0..self.ranks {
+                            let a_src = self.ao_counts[src];
+                            let a_d = self.ao_disps[src];
+                            let base = src * cblk;
+                            for loc_a in 0..a_src {
+                                let dst = v_comp_owned.column_mut(a_d + loc_a);
+                                let slice = &recv_c
+                                    [base + 2 * loc_a * local_c..base + 2 * (loc_a + 1) * local_c];
+                                for (d, pair) in dst.iter_mut().zip(slice.as_chunks::<2>().0) {
+                                    *d = Complex64::new(pair[0], pair[1]);
+                                }
+                            }
+                        }
+                    }
+                }
+                let v_ao_partial = if local_c > 0 {
+                    gemm(
+                        self.space.chi(),
+                        MatrixOp::Adjoint,
+                        &v_comp_owned,
+                        MatrixOp::Identity,
+                    )?
+                } else {
+                    ComplexMatrix::zeros(n_ao, n_ao)?
+                };
+                let send_ao_f: Vec<f64> = v_ao_partial
+                    .as_slice()
                     .iter()
-                    .zip(cache.h0_ao_ao.as_slice()),
-            ) {
-                *dst = Complex64::new(pair[0], pair[1]) + h0;
+                    .flat_map(|z| [z.re, z.im])
+                    .collect();
+                let mut all_ao_f = vec![0.0_f64; 2 * n_ao * n_ao];
+                comm.tree_sum_f64(&send_ao_f, &mut all_ao_f)
+                    .map_err(|e| mpi_err(format!("fallback H_AO,AO tree_sum: {e}")))?;
+                for (dst, (pair, &h0)) in cache.h_ao_ao.as_mut_slice().iter_mut().zip(
+                    all_ao_f
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .zip(cache.h0_ao_ao.as_slice()),
+                ) {
+                    *dst = Complex64::new(pair[0], pair[1]) + h0;
+                }
+            } else {
+                let v_ao_mine = if local_n_ao > 0 {
+                    gemm(
+                        self.space.chi(),
+                        MatrixOp::Adjoint,
+                        &v_comp_mine,
+                        MatrixOp::Identity,
+                    )?
+                } else {
+                    ComplexMatrix::zeros(n_ao, 0)?
+                };
+                let send_ao_f: Vec<f64> = v_ao_mine
+                    .as_slice()
+                    .iter()
+                    .flat_map(|z| [z.re, z.im])
+                    .collect();
+                let recv_ao_counts: Vec<usize> =
+                    self.ao_counts.iter().map(|&c| 2 * n_ao * c).collect();
+                let mut all_ao_f = vec![0.0_f64; 2 * n_ao * n_ao];
+                comm.allgatherv_f64(&send_ao_f, &recv_ao_counts, &mut all_ao_f)
+                    .map_err(|e| mpi_err(format!("fallback H_AO,AO gather: {e}")))?;
+                for (dst, (pair, &h0)) in cache.h_ao_ao.as_mut_slice().iter_mut().zip(
+                    all_ao_f
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .zip(cache.h0_ao_ao.as_slice()),
+                ) {
+                    *dst = Complex64::new(pair[0], pair[1]) + h0;
+                }
             }
             symmetrize_hermitian(&mut cache.h_ao_ao)?;
 
@@ -3392,6 +3895,290 @@ mod tests {
                                 "k={k:?} policy={policy:?} ranks={ranks} pass_u={pass_u} r={r} max_pulay={max_pulay:.3e}"
                             );
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn row_distributed_space_operator_lift_project_and_forces_match_serial_reference() {
+        use crate::forces as force_terms;
+        use crate::mixed_basis::pulay_forces_at_k;
+
+        let cell =
+            Cell::from_user_rows_bohr([[7.2, 0.3, 0.0], [0.2, 6.8, -0.15], [0.0, 0.25, 7.5]])
+                .unwrap();
+        let atoms = vec![
+            Atom::new("X", [0.15, 0.20, 0.25]),
+            Atom::new("X", [0.62, 0.58, 0.61]),
+        ];
+        let upf = synthetic_upf_with_pswfc();
+        let mb_species = vec![MixedBasisSpecies {
+            label: "X",
+            potential: &upf,
+        }];
+        let positions: Vec<[f64; 3]> = atoms
+            .iter()
+            .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+            .collect();
+        let phys_species = vec![crate::hamiltonian::Species {
+            potential: &upf,
+            positions_bohr: &positions,
+        }];
+        let vol = cell.volume_bohr3();
+
+        let ecut_pw = 1.6_f64;
+        let ecut_aug = 3.2_f64;
+        let density_basis_aug = PlaneWaveBasis::new(&cell, Hartree(4.0 * ecut_aug)).unwrap();
+
+        for k in [[0.0, 0.0, 0.0], [0.19, -0.27, 0.11]] {
+            let basis_pw = PlaneWaveBasis::at_k(&cell, Hartree(ecut_pw), k).unwrap();
+            let basis_aug = PlaneWaveBasis::at_k(&cell, Hartree(ecut_aug), k).unwrap();
+            let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, None).unwrap();
+            let grid_pw =
+                FftGridSpec::new(&basis_pw, &density_basis_aug, Some(grid_aug.dims())).unwrap();
+            let dims = grid_aug.dims();
+            let v_eff = Array3::from_shape_fn(dims, |(i, j, l)| {
+                0.35 * (std::f64::consts::TAU * i as f64 / dims[0] as f64).cos()
+                    - 0.22 * (std::f64::consts::TAU * j as f64 / dims[1] as f64).sin()
+                    + 0.14 * (std::f64::consts::TAU * l as f64 / dims[2] as f64).cos()
+                    - 0.17
+            });
+
+            let cfg_full = MixedBasisConfig {
+                ecut_aug_ha: ecut_aug,
+                overlap_threshold: 1e-8,
+                enrichment: AoEnrichmentMode::Pswfc,
+                ..MixedBasisConfig::new(ecut_aug)
+            };
+            let space_full =
+                MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &mb_species, &cfg_full)
+                    .unwrap();
+            let mut sorted_eigs = space_full.eigs_all().to_vec();
+            sorted_eigs.sort_by(|a, b| a.total_cmp(b));
+            let trunc_thresh = 0.5 * (sorted_eigs[0] + sorted_eigs[sorted_eigs.len() - 1]);
+            let cfg_trunc = MixedBasisConfig {
+                ecut_aug_ha: ecut_aug,
+                overlap_threshold: trunc_thresh,
+                enrichment: AoEnrichmentMode::Pswfc,
+                truncation_force_policy: TruncationForcePolicy::ExactDaleckiiKrein,
+                ..MixedBasisConfig::new(ecut_aug)
+            };
+            let space_trunc = MixedBasisSpace::new(
+                &cell,
+                &basis_pw,
+                &basis_aug,
+                &atoms,
+                &mb_species,
+                &cfg_trunc,
+            )
+            .unwrap();
+
+            for (space_ref, cfg, policy) in [
+                (&space_full, &cfg_full, TruncationForcePolicy::FailClosed),
+                (
+                    &space_trunc,
+                    &cfg_trunc,
+                    TruncationForcePolicy::ExactDaleckiiKrein,
+                ),
+            ] {
+                let nl_ref = NonlocalOperator::new(&basis_aug, vol, &phys_species).unwrap();
+                let ham_ref =
+                    Hamiltonian::new_with_grid(&basis_aug, grid_aug.clone(), v_eff.clone(), nl_ref)
+                        .unwrap();
+                let mb_ref =
+                    MixedBasisHamiltonian::new(ham_ref, space_ref.clone(), space_ref.n_mixed())
+                        .unwrap();
+                let h_dense = mb_ref.assemble_dense_hamiltonian().unwrap();
+                let (evals_all, evecs_all) = hermitian_eigh(&h_dense).unwrap();
+                let nb = 3usize;
+                let mut u_mixed = ComplexMatrix::zeros(space_ref.n_mixed(), nb).unwrap();
+                for b in 0..nb {
+                    u_mixed.column_mut(b).copy_from_slice(evecs_all.column(b));
+                }
+                let evals = &evals_all[..nb];
+                let occs = [2.0, 1.3, 0.0];
+                let weight_k = 0.37;
+                let psi_ref = space_ref.lift_block(&u_mixed).unwrap();
+                let w_occ: Vec<f64> = occs.iter().map(|&f| f * weight_k).collect();
+
+                let nl_ref_op = NonlocalOperator::new(&basis_aug, vol, &phys_species).unwrap();
+                let ref_nl =
+                    force_terms::nonlocal(&nl_ref_op, &basis_aug, &psi_ref, &w_occ).unwrap();
+                let ref_ham = Hamiltonian::new_with_grid(
+                    &basis_aug,
+                    grid_aug.clone(),
+                    v_eff.clone(),
+                    nl_ref_op,
+                )
+                .unwrap();
+                let ref_pulay = pulay_forces_at_k(
+                    space_ref, &ref_ham, &u_mixed, evals, &occs, weight_k, policy,
+                )
+                .unwrap();
+
+                for ranks in [2usize, 3, 4] {
+                    let per_rank = dft_mpi::simulate(ranks, |comm| {
+                        let pool = WorkerPool::new(1).unwrap();
+                        let space_row = MixedBasisSpace::new_row_distributed(
+                            comm,
+                            &cell,
+                            &basis_pw,
+                            &basis_aug,
+                            &atoms,
+                            &mb_species,
+                            cfg,
+                        )
+                        .unwrap();
+                        assert!(space_row.is_comp_distributed());
+                        assert_eq!(space_row.n_ao_kept(), space_ref.n_ao_kept());
+                        assert_eq!(
+                            space_row.phi_comp().rows(),
+                            space_row.comp_row_range().len()
+                        );
+                        assert_eq!(space_row.chi().rows(), space_row.comp_row_range().len());
+
+                        // Project gauge-invariant psi_ref into space_row's own orthonormal AO
+                        // gauge (degenerate S_tilde eigenspaces may differ by a unitary rotation
+                        // across reduction orders), then verify exact lift/project/band-slice parity.
+                        let u_row = space_row.project_block_mpi(comm, &psi_ref).unwrap();
+                        let psi_got = space_row.lift_block_distributed(comm, &u_row).unwrap();
+                        let max_lift = psi_got
+                            .as_slice()
+                            .iter()
+                            .zip(psi_ref.as_slice())
+                            .map(|(a, b)| (*a - *b).norm())
+                            .fold(0.0_f64, f64::max);
+                        assert!(max_lift < 1e-13, "lift mismatch {max_lift:.3e}");
+
+                        let b_counts = dft_mpi::block_counts(nb, comm.size());
+                        let b_disps = dft_mpi::block_displacements(&b_counts);
+                        let psi_slice = space_row
+                            .lift_band_slice_distributed(comm, &u_row, &b_counts, &b_disps)
+                            .unwrap();
+                        let my_s = b_disps[comm.rank()];
+                        let my_c = b_counts[comm.rank()];
+                        for loc in 0..my_c {
+                            let max_sl = psi_slice
+                                .column(loc)
+                                .iter()
+                                .zip(psi_ref.column(my_s + loc))
+                                .map(|(a, b)| (*a - *b).norm())
+                                .fold(0.0_f64, f64::max);
+                            assert!(max_sl < 1e-13, "band slice lift mismatch {max_sl:.3e}");
+                        }
+
+                        // Verify DistributedMixedBasisHamiltonian + streaming psi_chi setup.
+                        let owned_pw =
+                            owned_pw_rows_for_grid(&grid_pw, comm.rank(), comm.size()).unwrap();
+                        let nl_pw = NonlocalOperator::new_owned_rows_only_with_rule(
+                            &basis_pw,
+                            vol,
+                            &phys_species,
+                            dft_upf::radial::RadialEvenRule::Simpson3_8,
+                            &owned_pw,
+                        )
+                        .unwrap();
+                        let aug_range = owned_aug_rows_range(
+                            basis_aug.vectors().len(),
+                            comm.rank(),
+                            comm.size(),
+                        );
+                        let my_rows: Vec<usize> = aug_range.clone().collect();
+                        let nl_aug = NonlocalOperator::new_owned_rows_only_with_rule(
+                            &basis_aug,
+                            vol,
+                            &phys_species,
+                            dft_upf::radial::RadialEvenRule::Simpson3_8,
+                            &my_rows,
+                        )
+                        .unwrap();
+                        let mut dist_ham = DistributedMixedBasisHamiltonian::new(
+                            comm,
+                            &basis_pw,
+                            &grid_pw,
+                            &nl_pw,
+                            &basis_aug,
+                            &grid_aug,
+                            &nl_aug,
+                            &density_basis_aug,
+                            space_row.clone(),
+                            0,
+                            (4 * nb).min(space_row.n_mixed()),
+                            1,
+                            pool.clone(),
+                        )
+                        .unwrap();
+                        dist_ham.set_local_potential(comm, &v_eff).unwrap();
+                        let mut start = ComplexMatrix::zeros(space_row.n_mixed(), nb).unwrap();
+                        for b in 0..nb {
+                            start[(b, b)] = Complex64::new(1.0, 0.0);
+                        }
+                        let (u0, hu0, _) = dist_ham.rayleigh_ritz_start(comm, &start, nb).unwrap();
+                        let mut opts = RefDavidsonOptions::new(nb, 1e-13, nb);
+                        opts.first_step = true;
+                        opts.capacity = (4 * nb).min(space_row.n_mixed());
+                        opts.max_iterations = 40;
+                        let sol = dist_ham
+                            .solve_reference_davidson(comm, &u0, Some(&hu0), opts)
+                            .unwrap();
+                        let max_ev = sol
+                            .eigenvalues
+                            .iter()
+                            .zip(evals)
+                            .map(|(a, b)| (a - b).abs())
+                            .fold(0.0_f64, f64::max);
+                        assert!(
+                            max_ev < 1e-11,
+                            "k={k:?} policy={policy:?} ranks={ranks} max_ev={max_ev:.3e}"
+                        );
+
+                        // Verify row-distributed nonlocal + Pulay forces.
+                        let (nl_got, pulay_got) = nonlocal_and_pulay_forces_at_k_distributed(
+                            comm,
+                            &space_row,
+                            &basis_aug,
+                            grid_aug.clone(),
+                            v_eff.clone(),
+                            &nl_aug,
+                            aug_range,
+                            &psi_ref,
+                            Some(&u_row),
+                            true,
+                            evals,
+                            &occs,
+                            weight_k,
+                            policy,
+                            1,
+                            pool,
+                        )
+                        .unwrap();
+                        (space_row.comp_row_range().len(), nl_got, pulay_got)
+                    });
+                    let total_rows: usize = per_rank.iter().map(|(c, _, _)| *c).sum();
+                    assert_eq!(total_rows, space_ref.n_comp());
+                    for (r, (_, nl_got, pulay_got)) in per_rank.into_iter().enumerate() {
+                        let max_nl = nl_got
+                            .iter()
+                            .flatten()
+                            .zip(ref_nl.iter().flatten())
+                            .map(|(a, b)| (a - b).abs())
+                            .fold(0.0_f64, f64::max);
+                        let max_pulay = pulay_got
+                            .iter()
+                            .flatten()
+                            .zip(ref_pulay.iter().flatten())
+                            .map(|(a, b)| (a - b).abs())
+                            .fold(0.0_f64, f64::max);
+                        assert!(
+                            max_nl < 1e-13,
+                            "row-dist k={k:?} policy={policy:?} ranks={ranks} r={r} max_nl={max_nl:.3e}"
+                        );
+                        assert!(
+                            max_pulay < 1e-13,
+                            "row-dist k={k:?} policy={policy:?} ranks={ranks} r={r} max_pulay={max_pulay:.3e}"
+                        );
                     }
                 }
             }

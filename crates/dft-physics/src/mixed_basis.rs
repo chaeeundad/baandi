@@ -344,6 +344,21 @@ pub fn gaussian_radial_transform(
     Ok(val)
 }
 
+/// Storage layout of `phi_comp` and `chi` complement rows on this MPI rank.
+#[derive(Clone, Debug)]
+enum CompRowLayout {
+    /// Serial / replicated: `phi_comp` and `chi` store all `0..n_comp` rows.
+    Full,
+    /// Row-distributed across MPI ranks, aligned to `owned_aug_rows_range(n_aug, rank, ranks)`:
+    /// `phi_comp` and `chi` store only contiguous complement rows `comp_range = comp_start..comp_end`
+    /// whose `comp_to_aug[ic]` falls inside `aug_range`.
+    Distributed {
+        comp_range: std::ops::Range<usize>,
+        aug_range: std::ops::Range<usize>,
+        rank_comp_counts: Vec<usize>,
+    },
+}
+
 /// Orthonormalized PW + AO complement subspace at a single Bloch wavevector $\mathbf{k}$.
 ///
 /// The isometric embedding $Q(\mathbf{k}) = [\iota_{\mathrm{PW}},\, \iota_{\mathrm{comp}}\chi(\mathbf{k})]$
@@ -362,7 +377,9 @@ pub struct MixedBasisSpace {
     comp_to_aug: Vec<usize>,
     comp_momenta: Vec<[f64; 3]>,
     pw_kinetic_diag: Vec<f64>,
-    /// Raw PW-orthogonalized AO complement matrix $\tilde{\Phi}$ (`n_comp × n_ao_raw`).
+    /// Row layout (`Full` on 1 rank / replicated, `Distributed` on multi-rank row-split).
+    comp_layout: CompRowLayout,
+    /// Raw PW-orthogonalized AO complement matrix $\tilde{\Phi}$ (`local_n_comp × n_ao_raw`).
     phi_comp: ComplexMatrix,
     /// Input atom index $I \in 0..N_{\mathrm{atoms}}$ owning each raw AO column $\mu$.
     ao_atom_index: Vec<usize>,
@@ -625,15 +642,22 @@ pub(crate) fn symmetrize_hermitian(mat: &mut ComplexMatrix) -> Result<(), MixedB
 /// `(phi, ao_atom_index)` in input-atom / channel / `m = -l..=l` order.
 /// When `comm.size() > 1`, unique `|G|^2` radial Bessel transforms are split evenly across
 /// MPI ranks in deterministic sorted-species order and gathered with `allgatherv_f64`.
-fn assemble_atomic_matrix_distributed<K: Collective>(
+/// Assemble the Fourier-space atomic-orbital matrix for row slice `row_range` of
+/// `momenta` (with precomputed squared norms `q2`) and return `(phi_rows, ao_atom_index)`.
+/// Radial Bessel transforms are still computed once over unique `|q|^2` shells split
+/// across all MPI ranks, while spherical harmonics, phases, and the output matrix are
+/// allocated and computed ONLY for `row_range` (`1 / ranks` memory & work).
+fn assemble_atomic_matrix_rows_distributed<K: Collective>(
     comm: &K,
     cell: &Cell,
     momenta: &[[f64; 3]],
     q2: &[f64],
+    row_range: std::ops::Range<usize>,
     atoms: &[Atom],
     species_channels: &HashMap<&str, Vec<RadialChannel<'_>>>,
 ) -> Result<(ComplexMatrix, Vec<usize>), MixedBasisError> {
-    let n_g = momenta.len();
+    let n_g_all = momenta.len();
+    let local_n_g = row_range.len();
     let mut max_l: Option<usize> = None;
     let mut n_ao_raw = 0usize;
     for atom in atoms {
@@ -653,30 +677,31 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
             "cell volume must be finite and positive".into(),
         ));
     }
-    if n_ao_raw == 0 || n_g == 0 {
-        return Ok((ComplexMatrix::zeros(n_g, n_ao_raw)?, Vec::new()));
+    if n_ao_raw == 0 || n_g_all == 0 {
+        return Ok((ComplexMatrix::zeros(local_n_g, n_ao_raw)?, Vec::new()));
     }
 
     let inv_sqrt_vol = 1.0 / volume.sqrt();
     let stride = max_l.map_or(0, |l| (l + 1) * (l + 1));
-    let mut harmonics = vec![0.0_f64; stride * n_g];
+    let mut harmonics = vec![0.0_f64; stride * local_n_g];
     if let Some(lmax) = max_l {
-        for ig in 0..n_g {
+        for (loc, ig) in row_range.clone().enumerate() {
             if q2[ig] > 0.0 {
                 real_spherical_harmonics_upto(
                     lmax,
                     momenta[ig],
-                    &mut harmonics[ig * stride..(ig + 1) * stride],
+                    &mut harmonics[loc * stride..(loc + 1) * stride],
                 )?;
             } else {
-                harmonics[ig * stride] = 1.0 / (4.0 * PI).sqrt();
+                harmonics[loc * stride] = 1.0 / (4.0 * PI).sqrt();
             }
         }
     }
 
-    // Deduplicate unique |q|^2 shells in deterministic first-appearance order.
+    // Deduplicate unique |q|^2 shells in deterministic global order so radial transforms
+    // are split evenly across ranks and identical to full-matrix assembly.
     let mut unique_q: Vec<f64> = Vec::new();
-    let mut g_to_shell = vec![0usize; n_g];
+    let mut g_to_shell_local = vec![0usize; local_n_g];
     let mut shell_map: HashMap<u64, usize> = HashMap::new();
     for (ig, &q2_val) in q2.iter().enumerate() {
         let bits = q2_val.to_bits();
@@ -689,7 +714,9 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
                 id
             }
         };
-        g_to_shell[ig] = sid;
+        if ig >= row_range.start && ig < row_range.end {
+            g_to_shell_local[ig - row_range.start] = sid;
+        }
     }
 
     let ranks = comm.size();
@@ -699,7 +726,6 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
     let my_s0 = shell_disps[rank];
     let my_s1 = my_s0 + shell_counts[rank];
 
-    // Deterministic sorted species iteration so every MPI rank executes identical collectives.
     let mut sorted_labels: Vec<&str> = species_channels.keys().copied().collect();
     sorted_labels.sort_unstable();
 
@@ -745,16 +771,16 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
                 my_radial
             };
 
-            let mut ry = vec![0.0_f64; ms * n_g];
-            for ig in 0..n_g {
-                let radial = radial_by_shell[g_to_shell[ig]];
+            let mut ry = vec![0.0_f64; ms * local_n_g];
+            for (loc, ig) in row_range.clone().enumerate() {
+                let radial = radial_by_shell[g_to_shell_local[loc]];
                 for (mi, m) in (-(l as isize)..=l as isize).enumerate() {
                     let y = if q2[ig] == 0.0 {
                         if l == 0 { 1.0 / (4.0 * PI).sqrt() } else { 0.0 }
                     } else {
-                        harmonics[ig * stride + (l * l + l).wrapping_add_signed(m)]
+                        harmonics[loc * stride + (l * l + l).wrapping_add_signed(m)]
                     };
-                    ry[mi * n_g + ig] = radial * y;
+                    ry[mi * local_n_g + loc] = radial * y;
                 }
             }
             per_chan.push((l, ry));
@@ -762,10 +788,11 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
         species_radial_y.insert(label, per_chan);
     }
 
-    let mut phi = ComplexMatrix::zeros(n_g, n_ao_raw)?;
+    let mut phi = ComplexMatrix::zeros(local_n_g, n_ao_raw)?;
     let mut ao_atom_index = Vec::with_capacity(n_ao_raw);
     let mut col_idx = 0usize;
-    let mut phases = vec![Complex64::default(); n_g];
+    let mut phases = vec![Complex64::default(); local_n_g];
+    let local_momenta = &momenta[row_range];
     for (atom_idx, atom) in atoms.iter().enumerate() {
         if atom.fractional_position.iter().any(|x| !x.is_finite()) {
             return Err(MixedBasisError::NonFinite(format!(
@@ -778,7 +805,7 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
         if chans.is_empty() {
             continue;
         }
-        for (ph, q_vec) in phases.iter_mut().zip(momenta) {
+        for (ph, q_vec) in phases.iter_mut().zip(local_momenta) {
             let angle = q_vec[0] * pos[0] + q_vec[1] * pos[1] + q_vec[2] * pos[2];
             *ph = Complex64::from_polar(1.0, -angle);
         }
@@ -786,10 +813,10 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
             let prefactor = Complex64::new(0.0, -1.0).powu(*l as u32);
             let ms = 2 * l + 1;
             for mi in 0..ms {
-                let ry_slice = &ry[mi * n_g..(mi + 1) * n_g];
+                let ry_slice = &ry[mi * local_n_g..(mi + 1) * local_n_g];
                 let col = phi.column_mut(col_idx);
-                for ig in 0..n_g {
-                    col[ig] = prefactor * phases[ig] * ry_slice[ig];
+                for loc in 0..local_n_g {
+                    col[loc] = prefactor * phases[loc] * ry_slice[loc];
                 }
                 ao_atom_index.push(atom_idx);
                 col_idx += 1;
@@ -798,6 +825,25 @@ fn assemble_atomic_matrix_distributed<K: Collective>(
     }
     debug_assert_eq!(col_idx, n_ao_raw);
     Ok((phi, ao_atom_index))
+}
+
+fn assemble_atomic_matrix_distributed<K: Collective>(
+    comm: &K,
+    cell: &Cell,
+    momenta: &[[f64; 3]],
+    q2: &[f64],
+    atoms: &[Atom],
+    species_channels: &HashMap<&str, Vec<RadialChannel<'_>>>,
+) -> Result<(ComplexMatrix, Vec<usize>), MixedBasisError> {
+    assemble_atomic_matrix_rows_distributed(
+        comm,
+        cell,
+        momenta,
+        q2,
+        0..momenta.len(),
+        atoms,
+        species_channels,
+    )
 }
 
 impl MixedBasisSpace {
@@ -832,6 +878,47 @@ impl MixedBasisSpace {
         atoms: &[Atom],
         species: &[MixedBasisSpecies<'_>],
         config: &MixedBasisConfig,
+    ) -> Result<Self, MixedBasisError> {
+        Self::new_distributed_impl(
+            comm, cell, basis_pw, basis_aug, atoms, species, config, false,
+        )
+    }
+
+    /// MPI row-distributed constructor (#141): when `comm.size() > 1`, stores only the
+    /// contiguous complement rows of `phi_comp` and `chi` aligned with each rank's
+    /// `owned_aug_rows_range(n_aug, rank, ranks)`, reducing per-rank `phi_comp` and `chi`
+    /// storage and orthonormalization GEMM work by `1 / ranks`.
+    pub fn new_row_distributed<K: Collective>(
+        comm: &K,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        basis_aug: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        config: &MixedBasisConfig,
+    ) -> Result<Self, MixedBasisError> {
+        Self::new_distributed_impl(
+            comm,
+            cell,
+            basis_pw,
+            basis_aug,
+            atoms,
+            species,
+            config,
+            comm.size() > 1,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn new_distributed_impl<K: Collective>(
+        comm: &K,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        basis_aug: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        config: &MixedBasisConfig,
+        row_distribute_comp: bool,
     ) -> Result<Self, MixedBasisError> {
         config.validate(basis_pw.cutoff().0)?;
 
@@ -902,15 +989,50 @@ impl MixedBasisSpace {
             .collect();
         let comp_kinetic_diag: Vec<f64> = comp_q2.iter().map(|&q2| 0.5 * q2).collect();
 
+        // Determine contiguous complement row partition aligned to owned_aug_rows_range.
+        let (comp_range, comp_layout) = if row_distribute_comp && comm.size() > 1 {
+            let ranks = comm.size();
+            let rank = comm.rank();
+            let aug_counts = dft_mpi::block_counts(n_aug, ranks);
+            let aug_disps = dft_mpi::block_displacements(&aug_counts);
+            let mut rank_comp_counts = vec![0usize; ranks];
+            let mut my_start = n_comp;
+            let mut my_end = 0usize;
+            for r in 0..ranks {
+                let a0 = aug_disps[r];
+                let a1 = a0 + aug_counts[r];
+                let c0 = comp_to_aug.partition_point(|&iaug| iaug < a0);
+                let c1 = comp_to_aug.partition_point(|&iaug| iaug < a1);
+                rank_comp_counts[r] = c1 - c0;
+                if r == rank {
+                    my_start = c0;
+                    my_end = c1;
+                }
+            }
+            let aug_range = aug_disps[rank]..aug_disps[rank] + aug_counts[rank];
+            (
+                my_start..my_end,
+                CompRowLayout::Distributed {
+                    comp_range: my_start..my_end,
+                    aug_range,
+                    rank_comp_counts,
+                },
+            )
+        } else {
+            (0..n_comp, CompRowLayout::Full)
+        };
+        let local_n_comp = comp_range.len();
+
         // Build per-species radial channels once.
         let species_channels = build_species_channels(species, config)?;
 
-        // Assemble phi_comp (n_comp × n_ao_raw) in input-atom order.
-        let (phi_comp, ao_atom_index) = assemble_atomic_matrix_distributed(
+        // Assemble phi_comp (local_n_comp × n_ao_raw) in input-atom order.
+        let (phi_comp, ao_atom_index) = assemble_atomic_matrix_rows_distributed(
             comm,
             cell,
             &comp_momenta,
             &comp_q2,
+            comp_range.clone(),
             atoms,
             &species_channels,
         )?;
@@ -935,10 +1057,11 @@ impl MixedBasisSpace {
                 comp_to_aug,
                 comp_momenta,
                 pw_kinetic_diag,
+                comp_layout,
                 phi_comp,
                 ao_atom_index,
                 x_orth: ComplexMatrix::zeros(n_ao_raw, 0)?,
-                chi: ComplexMatrix::zeros(n_comp, 0)?,
+                chi: ComplexMatrix::zeros(local_n_comp, 0)?,
                 chi_kinetic_diag: Vec::new(),
                 w_chi: ComplexMatrix::zeros(0, 0)?,
                 v_all,
@@ -949,7 +1072,28 @@ impl MixedBasisSpace {
         }
 
         // Compute tiny Hermitian Gram matrix S_tilde = phi_comp^† phi_comp (n_ao × n_ao).
-        let mut s_tilde = gemm(&phi_comp, MatrixOp::Adjoint, &phi_comp, MatrixOp::Identity)?;
+        let mut s_tilde = if local_n_comp > 0 {
+            gemm(&phi_comp, MatrixOp::Adjoint, &phi_comp, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(n_ao_raw, n_ao_raw)?
+        };
+        if matches!(comp_layout, CompRowLayout::Distributed { .. }) {
+            let send_f: Vec<f64> = s_tilde
+                .as_slice()
+                .iter()
+                .flat_map(|z| [z.re, z.im])
+                .collect();
+            let mut recv_f = vec![0.0_f64; send_f.len()];
+            comm.tree_sum_f64(&send_f, &mut recv_f)
+                .map_err(|e| MixedBasisError::Shape(format!("s_tilde tree_sum: {e}")))?;
+            let data: Vec<Complex64> = recv_f
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| Complex64::new(p[0], p[1]))
+                .collect();
+            s_tilde = ComplexMatrix::new(n_ao_raw, n_ao_raw, data)?;
+        }
         symmetrize_hermitian(&mut s_tilde)?;
         let (eigs_all, v_all) = hermitian_eigh(&s_tilde)?;
 
@@ -976,10 +1120,11 @@ impl MixedBasisSpace {
                 comp_to_aug,
                 comp_momenta,
                 pw_kinetic_diag,
+                comp_layout,
                 phi_comp,
                 ao_atom_index,
                 x_orth: ComplexMatrix::zeros(n_ao_raw, 0)?,
-                chi: ComplexMatrix::zeros(n_comp, 0)?,
+                chi: ComplexMatrix::zeros(local_n_comp, 0)?,
                 chi_kinetic_diag: Vec::new(),
                 w_chi: ComplexMatrix::zeros(0, 0)?,
                 v_all,
@@ -999,23 +1144,49 @@ impl MixedBasisSpace {
                 dst[i] = src[i] * inv_sqrt;
             }
         }
-        let chi_can = gemm(&phi_comp, MatrixOp::Identity, &x_can, MatrixOp::Identity)?;
+        let chi_can = if local_n_comp > 0 {
+            gemm(&phi_comp, MatrixOp::Identity, &x_can, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(0, n_ao_kept)?
+        };
 
         // Rotate into kinetic-canonical gauge: diagonalize T_chi = chi_can^† diag(T_comp) chi_can.
-        let mut t_chi_can = ComplexMatrix::zeros(n_comp, n_ao_kept)?;
-        for k in 0..n_ao_kept {
-            let src = chi_can.column(k);
-            let dst = t_chi_can.column_mut(k);
-            for ic in 0..n_comp {
-                dst[ic] = src[ic] * comp_kinetic_diag[ic];
+        let mut t_sub = if local_n_comp > 0 {
+            let mut t_chi_can = ComplexMatrix::zeros(local_n_comp, n_ao_kept)?;
+            let local_t = &comp_kinetic_diag[comp_range];
+            for k in 0..n_ao_kept {
+                let src = chi_can.column(k);
+                let dst = t_chi_can.column_mut(k);
+                for loc in 0..local_n_comp {
+                    dst[loc] = src[loc] * local_t[loc];
+                }
             }
+            gemm(&chi_can, MatrixOp::Adjoint, &t_chi_can, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(n_ao_kept, n_ao_kept)?
+        };
+        if matches!(comp_layout, CompRowLayout::Distributed { .. }) {
+            let send_f: Vec<f64> = t_sub.as_slice().iter().flat_map(|z| [z.re, z.im]).collect();
+            let mut recv_f = vec![0.0_f64; send_f.len()];
+            comm.tree_sum_f64(&send_f, &mut recv_f)
+                .map_err(|e| MixedBasisError::Shape(format!("t_sub tree_sum: {e}")))?;
+            let data: Vec<Complex64> = recv_f
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| Complex64::new(p[0], p[1]))
+                .collect();
+            t_sub = ComplexMatrix::new(n_ao_kept, n_ao_kept, data)?;
         }
-        let mut t_sub = gemm(&chi_can, MatrixOp::Adjoint, &t_chi_can, MatrixOp::Identity)?;
         symmetrize_hermitian(&mut t_sub)?;
         let (chi_kinetic_diag, w_chi) = hermitian_eigh(&t_sub)?;
 
         let x_orth = gemm(&x_can, MatrixOp::Identity, &w_chi, MatrixOp::Identity)?;
-        let chi = gemm(&chi_can, MatrixOp::Identity, &w_chi, MatrixOp::Identity)?;
+        let chi = if local_n_comp > 0 {
+            gemm(&chi_can, MatrixOp::Identity, &w_chi, MatrixOp::Identity)?
+        } else {
+            ComplexMatrix::zeros(0, n_ao_kept)?
+        };
 
         Ok(Self {
             k_fractional: basis_pw.k_fractional(),
@@ -1028,6 +1199,7 @@ impl MixedBasisSpace {
             comp_to_aug,
             comp_momenta,
             pw_kinetic_diag,
+            comp_layout,
             phi_comp,
             ao_atom_index,
             x_orth,
@@ -1093,6 +1265,334 @@ impl MixedBasisSpace {
         &self.phi_comp
     }
 
+    pub fn is_comp_distributed(&self) -> bool {
+        matches!(self.comp_layout, CompRowLayout::Distributed { .. })
+    }
+
+    /// Global complement row range `comp_start..comp_end` owned locally in `phi_comp` and `chi`.
+    pub fn comp_row_range(&self) -> std::ops::Range<usize> {
+        match &self.comp_layout {
+            CompRowLayout::Full => 0..self.comp_to_aug.len(),
+            CompRowLayout::Distributed { comp_range, .. } => comp_range.clone(),
+        }
+    }
+
+    /// Per-rank owned complement row counts when row-distributed (`None` in `Full` mode).
+    pub fn comp_rank_counts(&self) -> Option<&[usize]> {
+        match &self.comp_layout {
+            CompRowLayout::Full => None,
+            CompRowLayout::Distributed {
+                rank_comp_counts, ..
+            } => Some(rank_comp_counts.as_slice()),
+        }
+    }
+
+    /// Owned augmentation row range aligned with `comp_row_range` (`None` in `Full` mode).
+    pub fn comp_aug_range(&self) -> Option<std::ops::Range<usize>> {
+        match &self.comp_layout {
+            CompRowLayout::Full => None,
+            CompRowLayout::Distributed { aug_range, .. } => Some(aug_range.clone()),
+        }
+    }
+
+    /// Collective gather of one `chi` column per rank for round `round_k` of column-split setup:
+    /// rank `q` sends its owned complement rows of column `ao_disps[r] + round_k` to rank `r`
+    /// via `alltoall_f64`. Returns `Some(full_col)` (`n_comp` entries) if `round_k < ao_counts[rank]`.
+    pub fn gather_chi_column_for_round<K: Collective>(
+        &self,
+        comm: &K,
+        ao_disps: &[usize],
+        ao_counts: &[usize],
+        round_k: usize,
+    ) -> Result<Option<Vec<Complex64>>, MixedBasisError> {
+        let rank = comm.rank();
+        let ranks = comm.size();
+        let my_has = round_k < ao_counts[rank];
+        match &self.comp_layout {
+            CompRowLayout::Full => {
+                Ok(my_has.then(|| self.chi.column(ao_disps[rank] + round_k).to_vec()))
+            }
+            CompRowLayout::Distributed {
+                comp_range,
+                rank_comp_counts,
+                ..
+            } => {
+                let max_c = rank_comp_counts.iter().copied().max().unwrap_or(0);
+                let block = 2 * max_c;
+                let local_c = comp_range.len();
+                let mut send = vec![0.0_f64; ranks * block];
+                for r in 0..ranks {
+                    if round_k < ao_counts[r] && local_c > 0 {
+                        let col = self.chi.column(ao_disps[r] + round_k);
+                        let dst = &mut send[r * block..r * block + 2 * local_c];
+                        for (i, z) in col.iter().enumerate() {
+                            dst[2 * i] = z.re;
+                            dst[2 * i + 1] = z.im;
+                        }
+                    }
+                }
+                let mut recv = vec![0.0_f64; ranks * block];
+                if block > 0 {
+                    comm.alltoall_f64(&send, block, &mut recv)
+                        .map_err(|e| MixedBasisError::Shape(format!("gather_chi_round: {e}")))?;
+                }
+                if !my_has {
+                    return Ok(None);
+                }
+                let mut full = Vec::with_capacity(self.comp_to_aug.len());
+                for (q, &c_q) in rank_comp_counts.iter().enumerate() {
+                    let src = &recv[q * block..q * block + 2 * c_q];
+                    for pair in src.as_chunks::<2>().0 {
+                        full.push(Complex64::new(pair[0], pair[1]));
+                    }
+                }
+                debug_assert_eq!(full.len(), self.comp_to_aug.len());
+                Ok(Some(full))
+            }
+        }
+    }
+
+    /// Collective adjoint projection $U_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}}$ supporting
+    /// both replicated and row-distributed `chi`.
+    pub fn project_block_mpi<K: Collective>(
+        &self,
+        comm: &K,
+        h_aug: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, MixedBasisError> {
+        if !self.is_comp_distributed() {
+            return self.project_block(h_aug);
+        }
+        if h_aug.rows() != self.n_aug {
+            return Err(MixedBasisError::Shape(format!(
+                "project_block_mpi expected {} rows, got {}",
+                self.n_aug,
+                h_aug.rows()
+            )));
+        }
+        let nb = h_aug.cols();
+        let mut out = ComplexMatrix::zeros(self.n_mixed(), nb)?;
+        for b in 0..nb {
+            let src = h_aug.column(b);
+            let dst = out.column_mut(b);
+            for (ipw, &iaug) in self.pw_to_aug.iter().enumerate() {
+                dst[ipw] = src[iaug];
+            }
+        }
+        if self.n_ao_kept > 0 && !self.comp_to_aug.is_empty() && nb > 0 {
+            let range = self.comp_row_range();
+            let loc_n = range.len();
+            let proj_loc = if loc_n > 0 {
+                let mut h_comp = ComplexMatrix::zeros(loc_n, nb)?;
+                for b in 0..nb {
+                    let src = h_aug.column(b);
+                    let dst = h_comp.column_mut(b);
+                    for (r, &iaug) in self.comp_to_aug[range.clone()].iter().enumerate() {
+                        dst[r] = src[iaug];
+                    }
+                }
+                gemm(&self.chi, MatrixOp::Adjoint, &h_comp, MatrixOp::Identity)?
+            } else {
+                ComplexMatrix::zeros(self.n_ao_kept, nb)?
+            };
+            let send_f: Vec<f64> = proj_loc
+                .as_slice()
+                .iter()
+                .flat_map(|z| [z.re, z.im])
+                .collect();
+            let mut recv_f = vec![0.0_f64; send_f.len()];
+            comm.tree_sum_f64(&send_f, &mut recv_f)
+                .map_err(|e| MixedBasisError::Shape(format!("project_block_mpi tree_sum: {e}")))?;
+            let data: Vec<Complex64> = recv_f
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| Complex64::new(p[0], p[1]))
+                .collect();
+            for b in 0..nb {
+                out.column_mut(b)[self.n_pw..]
+                    .copy_from_slice(&data[b * self.n_ao_kept..(b + 1) * self.n_ao_kept]);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Collective isometric lift $\Psi_{\mathrm{aug}} = Q U_{\mathrm{mixed}}$ (`n_aug × nb`)
+    /// using row-distributed `chi` without replicating `chi` on every rank.
+    pub fn lift_block_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        u_mixed: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, MixedBasisError> {
+        let CompRowLayout::Distributed {
+            comp_range,
+            rank_comp_counts,
+            ..
+        } = &self.comp_layout
+        else {
+            return self.lift_block(u_mixed);
+        };
+        if u_mixed.rows() != self.n_mixed() {
+            return Err(MixedBasisError::Shape(format!(
+                "lift_block_distributed expected {} rows, got {}",
+                self.n_mixed(),
+                u_mixed.rows()
+            )));
+        }
+        let nb = u_mixed.cols();
+        let mut psi_aug = ComplexMatrix::zeros(self.n_aug, nb)?;
+        for b in 0..nb {
+            let u_col = u_mixed.column(b);
+            let dst = psi_aug.column_mut(b);
+            for (ipw, &iaug) in self.pw_to_aug.iter().enumerate() {
+                dst[iaug] = u_col[ipw];
+            }
+        }
+        if self.n_ao_kept > 0 && !self.comp_to_aug.is_empty() && nb > 0 {
+            let mut u_ao = ComplexMatrix::zeros(self.n_ao_kept, nb)?;
+            for b in 0..nb {
+                u_ao.column_mut(b)
+                    .copy_from_slice(&u_mixed.column(b)[self.n_pw..]);
+            }
+            let loc_c = comp_range.len();
+            let psi_loc = if loc_c > 0 {
+                gemm(&self.chi, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+            } else {
+                ComplexMatrix::zeros(0, nb)?
+            };
+            // Gather column-by-column (2 * n_comp f64s per band) so temporary buffer is tiny (~2 MiB).
+            let recv_counts: Vec<usize> = rank_comp_counts.iter().map(|&c| 2 * c).collect();
+            let mut send_col = vec![0.0_f64; 2 * loc_c];
+            let mut all_col = vec![0.0_f64; 2 * self.comp_to_aug.len()];
+            for b in 0..nb {
+                if loc_c > 0 {
+                    for (i, z) in psi_loc.column(b).iter().enumerate() {
+                        send_col[2 * i] = z.re;
+                        send_col[2 * i + 1] = z.im;
+                    }
+                }
+                comm.allgatherv_f64(&send_col, &recv_counts, &mut all_col)
+                    .map_err(|e| {
+                        MixedBasisError::Shape(format!("lift_block_distributed gather: {e}"))
+                    })?;
+                let dst = psi_aug.column_mut(b);
+                for (&iaug, pair) in self.comp_to_aug.iter().zip(all_col.as_chunks::<2>().0) {
+                    dst[iaug] = Complex64::new(pair[0], pair[1]);
+                }
+            }
+        }
+        Ok(psi_aug)
+    }
+
+    /// Collective isometric lift for a band-distributed slice: each rank `r` receives
+    /// $\Psi_{\mathrm{aug}}$ (`n_aug × band_counts[r]`) for columns
+    /// `band_disps[r]..band_disps[r] + band_counts[r]` of `u_active` (`n_mixed × m`),
+    /// computing `chi_local * u_ao_active` in 1/P rows and transposing via one `alltoall_f64`.
+    pub fn lift_band_slice_distributed<K: Collective>(
+        &self,
+        comm: &K,
+        u_active: &ComplexMatrix,
+        band_counts: &[usize],
+        band_disps: &[usize],
+    ) -> Result<ComplexMatrix, MixedBasisError> {
+        let rank = comm.rank();
+        let ranks = comm.size();
+        let my_start = band_disps[rank];
+        let my_count = band_counts[rank];
+        if u_active.rows() != self.n_mixed() {
+            return Err(MixedBasisError::Shape(format!(
+                "lift_band_slice_distributed expected {} rows, got {}",
+                self.n_mixed(),
+                u_active.rows()
+            )));
+        }
+        let CompRowLayout::Distributed {
+            comp_range,
+            rank_comp_counts,
+            ..
+        } = &self.comp_layout
+        else {
+            let mut u_mine = ComplexMatrix::zeros(self.n_mixed(), my_count)?;
+            for loc in 0..my_count {
+                u_mine
+                    .column_mut(loc)
+                    .copy_from_slice(u_active.column(my_start + loc));
+            }
+            return self.lift_block(&u_mine);
+        };
+
+        let m = u_active.cols();
+        let mut psi_mine = ComplexMatrix::zeros(self.n_aug, my_count)?;
+        for loc in 0..my_count {
+            let u_col = u_active.column(my_start + loc);
+            let dst = psi_mine.column_mut(loc);
+            for (ipw, &iaug) in self.pw_to_aug.iter().enumerate() {
+                dst[iaug] = u_col[ipw];
+            }
+        }
+        if self.n_ao_kept > 0 && !self.comp_to_aug.is_empty() && m > 0 {
+            let loc_c = comp_range.len();
+            let mut u_ao = ComplexMatrix::zeros(self.n_ao_kept, m)?;
+            for b in 0..m {
+                u_ao.column_mut(b)
+                    .copy_from_slice(&u_active.column(b)[self.n_pw..]);
+            }
+            let psi_loc = if loc_c > 0 {
+                gemm(&self.chi, MatrixOp::Identity, &u_ao, MatrixOp::Identity)?
+            } else {
+                ComplexMatrix::zeros(0, m)?
+            };
+            let max_c = rank_comp_counts.iter().copied().max().unwrap_or(0);
+            let max_b = band_counts.iter().copied().max().unwrap_or(0);
+            let blk = 2 * max_c * max_b;
+            if blk > 0 {
+                let mut send = vec![0.0_f64; ranks * blk];
+                if loc_c > 0 {
+                    for dst_r in 0..ranks {
+                        let b_cnt = band_counts[dst_r];
+                        let b_disp = band_disps[dst_r];
+                        let base = dst_r * blk;
+                        for loc_b in 0..b_cnt {
+                            let col = psi_loc.column(b_disp + loc_b);
+                            let dst =
+                                &mut send[base + 2 * loc_b * loc_c..base + 2 * (loc_b + 1) * loc_c];
+                            for (i, z) in col.iter().enumerate() {
+                                dst[2 * i] = z.re;
+                                dst[2 * i + 1] = z.im;
+                            }
+                        }
+                    }
+                }
+                let mut recv = vec![0.0_f64; ranks * blk];
+                comm.alltoall_f64(&send, blk, &mut recv).map_err(|e| {
+                    MixedBasisError::Shape(format!("lift_band_slice_distributed alltoall: {e}"))
+                })?;
+                if my_count > 0 {
+                    let comp_disps = dft_mpi::block_displacements(rank_comp_counts);
+                    for src_r in 0..ranks {
+                        let c_src = rank_comp_counts[src_r];
+                        let c_disp = comp_disps[src_r];
+                        if c_src == 0 {
+                            continue;
+                        }
+                        let base = src_r * blk;
+                        for loc_b in 0..my_count {
+                            let dst = psi_mine.column_mut(loc_b);
+                            let slice =
+                                &recv[base + 2 * loc_b * c_src..base + 2 * (loc_b + 1) * c_src];
+                            for (&iaug, pair) in self.comp_to_aug[c_disp..c_disp + c_src]
+                                .iter()
+                                .zip(slice.as_chunks::<2>().0)
+                            {
+                                dst[iaug] = Complex64::new(pair[0], pair[1]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(psi_mine)
+    }
+
     pub fn x_orth(&self) -> &ComplexMatrix {
         &self.x_orth
     }
@@ -1147,6 +1647,12 @@ impl MixedBasisSpace {
 
     /// Isometric lift $\Psi_{\mathrm{aug}} = Q U_{\mathrm{mixed}}$ (`n_aug × nb`).
     pub fn lift_block(&self, u_mixed: &ComplexMatrix) -> Result<ComplexMatrix, MixedBasisError> {
+        if self.is_comp_distributed() {
+            return Err(MixedBasisError::Shape(
+                "lift_block cannot be called on a row-distributed MixedBasisSpace; use lift_block_distributed or lift_band_slice_distributed"
+                    .into(),
+            ));
+        }
         if u_mixed.rows() != self.n_mixed() {
             return Err(MixedBasisError::Shape(format!(
                 "lift_block expected {} rows, got {}",
@@ -1183,6 +1689,12 @@ impl MixedBasisSpace {
 
     /// Adjoint projection $U_{\mathrm{mixed}} = Q^\dagger H_{\mathrm{aug}}$ (`n_mixed × nb`).
     pub fn project_block(&self, h_aug: &ComplexMatrix) -> Result<ComplexMatrix, MixedBasisError> {
+        if self.is_comp_distributed() {
+            return Err(MixedBasisError::Shape(
+                "project_block cannot be called on a row-distributed MixedBasisSpace; use project_block_mpi"
+                    .into(),
+            ));
+        }
         if h_aug.rows() != self.n_aug {
             return Err(MixedBasisError::Shape(format!(
                 "project_block expected {} rows, got {}",
@@ -1315,20 +1827,44 @@ impl MixedBasisSpace {
                     .iter()
                     .map(|q| q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
                     .collect();
-                let (phi_comp_start, _) = assemble_atomic_matrix_distributed(
+                let range = self.comp_row_range();
+                let (phi_comp_start, _) = assemble_atomic_matrix_rows_distributed(
                     comm,
                     cell,
                     &self.comp_momenta,
                     &comp_q2,
+                    range.clone(),
                     atoms,
                     &species_channels,
                 )?;
-                let proj_ao = gemm(
-                    &self.chi,
-                    MatrixOp::Adjoint,
-                    &phi_comp_start,
-                    MatrixOp::Identity,
-                )?;
+                let mut proj_ao = if !range.is_empty() {
+                    gemm(
+                        &self.chi,
+                        MatrixOp::Adjoint,
+                        &phi_comp_start,
+                        MatrixOp::Identity,
+                    )?
+                } else {
+                    ComplexMatrix::zeros(self.n_ao_kept, n_atom)?
+                };
+                if self.is_comp_distributed() {
+                    let send_f: Vec<f64> = proj_ao
+                        .as_slice()
+                        .iter()
+                        .flat_map(|z| [z.re, z.im])
+                        .collect();
+                    let mut recv_f = vec![0.0_f64; send_f.len()];
+                    comm.tree_sum_f64(&send_f, &mut recv_f).map_err(|e| {
+                        MixedBasisError::Shape(format!("atomic_start proj tree_sum: {e}"))
+                    })?;
+                    let data: Vec<Complex64> = recv_f
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| Complex64::new(p[0], p[1]))
+                        .collect();
+                    proj_ao = ComplexMatrix::new(self.n_ao_kept, n_atom, data)?;
+                }
                 for j in 0..n_atom {
                     u_raw.column_mut(j)[self.n_pw..].copy_from_slice(proj_ao.column(j));
                 }
@@ -3372,6 +3908,7 @@ pub(crate) fn validate_pulay_truncation(
 /// - `proj_axes[alpha]` (`n_ao_raw × nb`): $\tilde{\Phi}^\dagger \mathrm{diag}(k_\alpha + G_\alpha)\, r_{\mathrm{comp}}$
 /// - `drop_overlaps` (`n_drop × nb`, required iff `!dropped_active.is_empty()`):
 ///   $(\tilde{\Phi} V_{\mathrm{drop}})^\dagger r_{\mathrm{comp}}$.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pulay_forces_from_contractions(
     space: &MixedBasisSpace,
     u_mixed: &ComplexMatrix,
@@ -3380,6 +3917,7 @@ pub(crate) fn pulay_forces_from_contractions(
     dropped_active: &[usize],
     proj_axes: &[ComplexMatrix; 3],
     drop_overlaps: Option<&ComplexMatrix>,
+    m_alpha_override: Option<&[ComplexMatrix; 3]>,
 ) -> Result<Vec<[f64; 3]>, MixedBasisError> {
     let nb = u_mixed.cols();
     let mut forces = vec![[0.0_f64; 3]; space.n_atoms];
@@ -3456,23 +3994,40 @@ pub(crate) fn pulay_forces_from_contractions(
 
         // For each axis alpha, M_alpha = phi_comp^† diag(q_alpha) phi_comp.
         // partial_{R_{I,alpha}} S_tilde = i (P_I M_alpha - M_alpha P_I).
-        let mut q_phi = ComplexMatrix::zeros(n_comp, space.n_ao_raw)?;
-        for axis in [0usize, 1, 2] {
-            for mu in 0..space.n_ao_raw {
-                let src = space.phi_comp.column(mu);
-                let dst = q_phi.column_mut(mu);
-                for ic in 0..n_comp {
-                    dst[ic] = src[ic] * space.comp_momenta[ic][axis];
-                }
+        let mut q_phi = if m_alpha_override.is_none() {
+            if space.is_comp_distributed() {
+                return Err(MixedBasisError::Shape(
+                    "pulay_forces_from_contractions requires m_alpha_override for row-distributed truncated space"
+                        .into(),
+                ));
             }
-            let m_alpha = gemm(
-                &space.phi_comp,
-                MatrixOp::Adjoint,
-                &q_phi,
-                MatrixOp::Identity,
-            )?;
-            let m_v_drop = gemm(&m_alpha, MatrixOp::Identity, &v_drop, MatrixOp::Identity)?;
-            let m_v_kept = gemm(&m_alpha, MatrixOp::Identity, &v_kept, MatrixOp::Identity)?;
+            Some(ComplexMatrix::zeros(n_comp, space.n_ao_raw)?)
+        } else {
+            None
+        };
+        for axis in [0usize, 1, 2] {
+            let m_alpha_owned;
+            let m_alpha = if let Some(ov) = m_alpha_override {
+                &ov[axis]
+            } else {
+                let q_mat = q_phi.as_mut().expect("allocated");
+                for mu in 0..space.n_ao_raw {
+                    let src = space.phi_comp.column(mu);
+                    let dst = q_mat.column_mut(mu);
+                    for ic in 0..n_comp {
+                        dst[ic] = src[ic] * space.comp_momenta[ic][axis];
+                    }
+                }
+                m_alpha_owned = gemm(
+                    &space.phi_comp,
+                    MatrixOp::Adjoint,
+                    q_mat,
+                    MatrixOp::Identity,
+                )?;
+                &m_alpha_owned
+            };
+            let m_v_drop = gemm(m_alpha, MatrixOp::Identity, &v_drop, MatrixOp::Identity)?;
+            let m_v_kept = gemm(m_alpha, MatrixOp::Identity, &v_kept, MatrixOp::Identity)?;
 
             for ja in 0..space.n_ao_kept {
                 let va = v_kept.column(ja);
@@ -3638,6 +4193,7 @@ pub fn pulay_forces_at_k(
         &dropped_active,
         &proj_axes,
         drop_overlaps.as_ref(),
+        None,
     )
 }
 

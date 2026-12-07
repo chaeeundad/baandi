@@ -692,7 +692,7 @@ impl MixedBasisHubbard {
 
             let proj_mixed = mb_hams[ik]
                 .space()
-                .project_block(&cols.columns)
+                .project_block_mpi(comm, &cols.columns)
                 .map_err(mb_err)?;
             if active {
                 mb_hams[ik].set_hubbard_projectors(&proj_mixed, &dims)?;
@@ -1362,6 +1362,41 @@ impl DistFieldState {
 }
 
 /// Band-parallel MPI lift `psi_aug = Q * u_mixed` returning the global `n_aug × nbands` matrix.
+/// Lightweight opt-in phase memory profiler (`BAANDI_MB_MEM_PROFILE=1`).
+/// Only active when the environment variable is explicitly set; never called in hot loops.
+fn mb_mem_profile<K: Collective>(comm: &K, phase: &str, detail: &str) {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ENABLED.get_or_init(|| std::env::var_os("BAANDI_MB_MEM_PROFILE").is_some());
+    if !on || comm.rank() != 0 {
+        return;
+    }
+    let (mut rss_kib, mut hwm_kib) = (0u64, 0u64);
+    if let Ok(txt) = std::fs::read_to_string("/proc/self/status") {
+        for line in txt.lines() {
+            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                rss_kib = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+            } else if let Some(rest) = line.strip_prefix("VmHWM:") {
+                hwm_kib = rest
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+            }
+        }
+    }
+    eprintln!(
+        "[MB_MEM r={}/{}] {phase}: VmRSS={:.1}MiB VmHWM={:.1}MiB {detail}",
+        comm.rank(),
+        comm.size(),
+        rss_kib as f64 / 1024.0,
+        hwm_kib as f64 / 1024.0
+    );
+}
+
 /// Any rank-local failure (e.g. shape mismatch or non-finite lift on one rank's band slice) is
 /// agreed collectively before `allgatherv_f64` so all ranks exit cleanly without deadlocking.
 pub(crate) fn lift_block_mpi<K: Collective>(
@@ -1370,11 +1405,31 @@ pub(crate) fn lift_block_mpi<K: Collective>(
     u_mixed: &ComplexMatrix,
 ) -> Result<ComplexMatrix, ScfError> {
     let nbands = u_mixed.cols();
+    let n_m = space.n_mixed();
+    if space.is_comp_distributed() {
+        let valid = (|| -> Result<(), ScfError> {
+            if u_mixed.rows() != n_m {
+                return Err(ScfError::Numerical(format!(
+                    "lift_block_mpi expected {n_m} rows, got {}",
+                    u_mixed.rows()
+                )));
+            }
+            if u_mixed
+                .as_slice()
+                .iter()
+                .any(|z| !z.re.is_finite() || !z.im.is_finite())
+            {
+                return Err(ScfError::NonFinite);
+            }
+            Ok(())
+        })();
+        agree_local_result(comm, valid, "mixed_basis lift_block_mpi")?;
+        return space.lift_block_distributed(comm, u_mixed).map_err(mb_err);
+    }
     if comm.size() <= 1 || nbands == 0 {
         return space.lift_block(u_mixed).map_err(mb_err);
     }
     let n_aug = space.n_aug();
-    let n_m = space.n_mixed();
     let counts = dft_mpi::block_counts(nbands, comm.size());
     let disps = dft_mpi::block_displacements(&counts);
     let my_start = disps[comm.rank()];
@@ -2123,27 +2178,51 @@ fn evaluate_ks_map<K: Collective>(
             .map_err(mb_err)?;
         }
 
-        let (mine_start, mine_end) = if ranks > 1 {
+        let (counts, disps) = if ranks > 1 {
             let counts = dft_mpi::block_counts(active.len(), ranks);
             let disps = dft_mpi::block_displacements(&counts);
-            (disps[rank], disps[rank] + counts[rank])
+            (counts, disps)
         } else {
-            (0, active.len())
+            (vec![active.len()], vec![0usize])
         };
+        let mine_start = disps[rank];
+        let mine_end = mine_start + counts[rank];
         let mine = &active[mine_start..mine_end];
+        let psi_mine_dist = if mb_hams[ik].space().is_comp_distributed() && !active.is_empty() {
+            let n_m = mb_hams[ik].space().n_mixed();
+            let mut u_active = ComplexMatrix::zeros(n_m, active.len())
+                .map_err(|e| ScfError::Numerical(e.to_string()))?;
+            for (j, &(b, _)) in active.iter().enumerate() {
+                u_active
+                    .column_mut(j)
+                    .copy_from_slice(packs[ik].u_mixed.column(b));
+            }
+            Some(
+                mb_hams[ik]
+                    .space()
+                    .lift_band_slice_distributed(comm, &u_active, &counts, &disps)
+                    .map_err(mb_err)?,
+            )
+        } else {
+            None
+        };
         let local_k_res = (|| -> Result<(), ScfError> {
             if mine.is_empty() {
                 return Ok(());
             }
-            let n_m = mb_hams[ik].space().n_mixed();
-            let mut u_mine = ComplexMatrix::zeros(n_m, mine.len())
-                .map_err(|e| ScfError::Numerical(e.to_string()))?;
-            for (loc, &(b, _)) in mine.iter().enumerate() {
-                u_mine
-                    .column_mut(loc)
-                    .copy_from_slice(packs[ik].u_mixed.column(b));
-            }
-            let psi_mine = mb_hams[ik].lift_block(&u_mine).map_err(mb_err)?;
+            let psi_mine = if let Some(psi) = psi_mine_dist {
+                psi
+            } else {
+                let n_m = mb_hams[ik].space().n_mixed();
+                let mut u_mine = ComplexMatrix::zeros(n_m, mine.len())
+                    .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                for (loc, &(b, _)) in mine.iter().enumerate() {
+                    u_mine
+                        .column_mut(loc)
+                        .copy_from_slice(packs[ik].u_mixed.column(b));
+                }
+                mb_hams[ik].lift_block(&u_mine).map_err(mb_err)?
+            };
             let weights_mine: Vec<f64> = mine.iter().map(|&(_, f)| f * w_k).collect();
             accumulate_orbital_density_parallel(
                 &psi_mine,
@@ -2714,7 +2793,7 @@ pub(crate) async fn run_request<K: Collective>(
         let basis_aug = basis_at_cutoff(options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
         let space = if use_distributed {
-            MixedBasisSpace::new_distributed(
+            MixedBasisSpace::new_row_distributed(
                 comm,
                 cell,
                 &basis_pw,
@@ -2728,6 +2807,18 @@ pub(crate) async fn run_request<K: Collective>(
             MixedBasisSpace::new(cell, &basis_pw, &basis_aug, atoms, &mb_species, mb_cfg)
                 .map_err(mb_err)?
         };
+        let phi_mib = (space.phi_comp().rows() * space.phi_comp().cols() * 16) as f64 / 1_048_576.0;
+        let chi_mib = (space.chi().rows() * space.chi().cols() * 16) as f64 / 1_048_576.0;
+        mb_mem_profile(
+            comm,
+            "after_space",
+            &format!(
+                "dist={} comp_rows={}/{} phi_comp={phi_mib:.1}MiB chi={chi_mib:.1}MiB",
+                space.is_comp_distributed(),
+                space.comp_row_range().len(),
+                space.n_comp()
+            ),
+        );
         if nbands > space.n_mixed() {
             return Err(ScfError::InvalidInput(
                 "mixed_basis: requested bands exceed mixed-basis dimension",
@@ -2858,7 +2949,13 @@ pub(crate) async fn run_request<K: Collective>(
         bases_aug.push(basis_aug);
         grids_aug.push(grid_aug);
         mb_hams.push(active_ham);
+        let sb_mib = (start_basis.rows() * start_basis.cols() * 16) as f64 / 1_048_576.0;
         start_bases.push(start_basis);
+        mb_mem_profile(
+            comm,
+            "after_ham_and_start",
+            &format!("start_basis={sb_mib:.1}MiB"),
+        );
     }
     let _ = &bases_pw;
 
@@ -4007,12 +4104,32 @@ pub(crate) async fn run_request<K: Collective>(
         }
     }
 
+    mb_mem_profile(comm, "post_scf_before_drop", "");
+    drop(start_bases);
+    drop(warm);
+    drop(mixer);
+    drop(dist_fields);
+    drop(serial_fields);
+    mb_mem_profile(comm, "post_scf_before_lift", "");
+
     let delivered_psi_aug: Vec<ComplexMatrix> = (0..points.len())
         .map(|ik| lift_block_mpi(comm, mb_hams[ik].space(), &delivered.packs[ik].u_mixed))
         .collect::<Result<Vec<_>, _>>()?;
+    drop(mb_hams);
+    mb_mem_profile(comm, "post_lift_after_drop_hams", "");
 
-    let orbitals_mixed: Vec<ComplexMatrix> =
-        delivered.packs.iter().map(|p| p.u_mixed.clone()).collect();
+    let mut delivered_evals: Vec<Vec<f64>> = Vec::with_capacity(points.len());
+    let mut delivered_residuals: Vec<Vec<f64>> = Vec::with_capacity(points.len());
+    let mut delivered_iters: Vec<usize> = Vec::with_capacity(points.len());
+    let mut delivered_h_cols: Vec<usize> = Vec::with_capacity(points.len());
+    let mut orbitals_mixed: Vec<ComplexMatrix> = Vec::with_capacity(points.len());
+    for pack in delivered.packs {
+        delivered_evals.push(pack.evals);
+        delivered_residuals.push(pack.residuals);
+        delivered_iters.push(pack.iters);
+        delivered_h_cols.push(pack.h_columns);
+        orbitals_mixed.push(pack.u_mixed);
+    }
     let mb_result = MixedBasisResult {
         report: mb_report,
         orbitals_mixed,
@@ -4043,15 +4160,24 @@ pub(crate) async fn run_request<K: Collective>(
         thermo.chemical_potential_ha = fd_eval.roots[0].map(|r| r.mu_ha);
         thermo.electron_count = Some(fd_eval.electron_count);
 
-        let blocks: Vec<electronic::BandBlock> = (0..points.len())
-            .map(|ik| electronic::BandBlock {
-                point: points[ik],
-                eigenvalues_ha: delivered.packs[ik].evals.clone(),
-                occupations: delivered.occupations_per_k[ik].clone(),
-                residuals_ha: delivered.packs[ik].residuals.clone(),
-                orbitals: delivered_psi_aug[ik].clone(),
-                lazy: None,
-            })
+        let blocks: Vec<electronic::BandBlock> = points
+            .into_iter()
+            .zip(delivered_evals)
+            .zip(delivered.occupations_per_k)
+            .zip(delivered_residuals)
+            .zip(delivered_psi_aug)
+            .map(
+                |((((point, eigenvalues_ha), occupations), residuals_ha), orbitals)| {
+                    electronic::BandBlock {
+                        point,
+                        eigenvalues_ha,
+                        occupations,
+                        residuals_ha,
+                        orbitals,
+                        lazy: None,
+                    }
+                },
+            )
             .collect();
 
         let occ_id = match &pol {
@@ -4104,24 +4230,37 @@ pub(crate) async fn run_request<K: Collective>(
     // Fixed insulating scalar delivery.
     let fixed_occ_vec = fixed_occ.expect("fixed occupations");
     let occupied = fixed_occ_vec.iter().filter(|&&f| f > 0.0).count();
-    let k_points: Vec<KPointSolution> = (0..points.len())
-        .map(|ik| KPointSolution {
-            point: points[ik],
-            lazy: None,
-            solution: EigenSolution {
-                locking: None,
-                spectral_completeness: None,
-                eigenvalues: delivered.packs[ik].evals.clone(),
-                eigenvectors: delivered_psi_aug[ik].clone(),
-                residuals: delivered.packs[ik].residuals.clone(),
-                converged: vec![converged; nbands],
-                buffer: fixed_occ_vec.iter().map(|&f| f == 0.0).collect(),
-                residuals_certified: true,
-                iterations: delivered.packs[ik].iters,
-                history: Vec::new(),
-                operator_applications: delivered.packs[ik].h_columns,
+    let k_points: Vec<KPointSolution> = points
+        .into_iter()
+        .zip(delivered_evals)
+        .zip(delivered_residuals)
+        .zip(delivered_iters)
+        .zip(delivered_h_cols)
+        .zip(delivered_psi_aug)
+        .map(
+            |(
+                ((((point, eigenvalues), residuals), iterations), operator_applications),
+                eigenvectors,
+            )| {
+                KPointSolution {
+                    point,
+                    lazy: None,
+                    solution: EigenSolution {
+                        locking: None,
+                        spectral_completeness: None,
+                        eigenvalues,
+                        eigenvectors,
+                        residuals,
+                        converged: vec![converged; nbands],
+                        buffer: fixed_occ_vec.iter().map(|&f| f == 0.0).collect(),
+                        residuals_certified: true,
+                        iterations,
+                        history: Vec::new(),
+                        operator_applications,
+                    },
+                }
             },
-        })
+        )
         .collect();
     let gap_hartree = (nbands > occupied && occupied > 0).then(|| {
         let vbm = k_points
@@ -4136,7 +4275,7 @@ pub(crate) async fn run_request<K: Collective>(
     });
 
     let mut force_identity = identity.with_policy(OccupationIdentity::new(
-        &vec![fixed_occ_vec.as_slice(); points.len()],
+        &vec![fixed_occ_vec.as_slice(); k_points.len()],
         None,
         None,
     ));
@@ -4435,17 +4574,32 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         )?;
         let basis_aug = basis_at_cutoff(state.options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
+        let u_k = stored_mixed.and_then(|s| s.get(ik));
+        let psi_matches_u = u_k.is_some();
         let space = if let Some(comm) = active_comm.as_ref() {
-            MixedBasisSpace::new_distributed(
-                comm,
-                cell,
-                &basis_pw,
-                &basis_aug,
-                state.atoms,
-                &mb_species,
-                mb_cfg,
-            )
-            .map_err(mb_err)?
+            if psi_matches_u {
+                MixedBasisSpace::new_row_distributed(
+                    comm,
+                    cell,
+                    &basis_pw,
+                    &basis_aug,
+                    state.atoms,
+                    &mb_species,
+                    mb_cfg,
+                )
+                .map_err(mb_err)?
+            } else {
+                MixedBasisSpace::new_distributed(
+                    comm,
+                    cell,
+                    &basis_pw,
+                    &basis_aug,
+                    state.atoms,
+                    &mb_species,
+                    mb_cfg,
+                )
+                .map_err(mb_err)?
+            }
         } else {
             MixedBasisSpace::new(
                 cell,
@@ -4457,9 +4611,18 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             )
             .map_err(mb_err)?
         };
-
-        let u_k = stored_mixed.and_then(|s| s.get(ik));
-        let psi_matches_u = u_k.is_some();
+        if let Some(comm) = active_comm.as_ref() {
+            mb_mem_profile(
+                comm,
+                "forces_after_space",
+                &format!(
+                    "dist={} comp_rows={}/{}",
+                    space.is_comp_distributed(),
+                    space.comp_row_range().len(),
+                    space.n_comp()
+                ),
+            );
+        }
         // Match the pre-existing `NonlocalOperator::new` default quadrature (`Simpson3_8`);
         // `crate::forces::validate` above already fails closed on non-default radial conventions,
         // and `local_or_core` / `MixedBasisSpace` likewise use the default convention.

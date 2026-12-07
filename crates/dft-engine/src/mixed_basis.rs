@@ -50,8 +50,9 @@ use dft_physics::{
     },
     kinetic,
     mixed_basis::{
-        MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
-        MixedBasisSpace, MixedBasisSpecies, pulay_stress_at_k,
+        AoEnrichmentMode, MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport,
+        MixedBasisRadialCache, MixedBasisReport, MixedBasisSpace, MixedBasisSpecies,
+        pulay_stress_at_k,
     },
     mixed_basis_distributed::{
         DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
@@ -2805,47 +2806,51 @@ pub(crate) async fn run_request<K: Collective>(
     let mut k_reports: Vec<MixedBasisKReport> = Vec::with_capacity(points.len());
     let mut used_atomic_start = true;
 
+    let radial_cache = if points.len() > 1 && matches!(mb_cfg.enrichment, AoEnrichmentMode::Pswfc) {
+        Some(
+            MixedBasisRadialCache::build_distributed(
+                comm,
+                &mb_species,
+                (2.0 * mb_cfg.ecut_aug_ha).sqrt() * 1.02,
+            )
+            .map_err(mb_err)?,
+        )
+    } else {
+        None
+    };
+
     for point in &points {
         let basis_pw = basis_at_cutoff(options, cell, point.fractional, options.cutoff_hartree)?;
         let basis_aug = basis_at_cutoff(options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
-        let space = if use_distributed {
-            MixedBasisSpace::new_distributed(
-                comm,
-                cell,
-                &basis_pw,
-                &basis_aug,
-                atoms,
-                &mb_species,
-                mb_cfg,
-            )
-            .map_err(mb_err)?
-        } else {
-            MixedBasisSpace::new(cell, &basis_pw, &basis_aug, atoms, &mb_species, mb_cfg)
-                .map_err(mb_err)?
-        };
+        let space = MixedBasisSpace::new_distributed_with_radial_cache(
+            comm,
+            cell,
+            &basis_pw,
+            &basis_aug,
+            atoms,
+            &mb_species,
+            mb_cfg,
+            radial_cache.as_ref(),
+        )
+        .map_err(mb_err)?;
         if nbands > space.n_mixed() {
             return Err(ScfError::InvalidInput(
                 "mixed_basis: requested bands exceed mixed-basis dimension",
             ));
         }
         let start_cols = fd_band_cap.min(space.n_mixed()).max(nbands);
-        let (start_basis, atomic_ok) = if use_distributed {
-            space
-                .build_atomic_start_basis_distributed(
-                    comm,
-                    cell,
-                    &basis_pw,
-                    atoms,
-                    &mb_species,
-                    start_cols,
-                )
-                .map_err(mb_err)?
-        } else {
-            space
-                .build_atomic_start_basis(cell, &basis_pw, atoms, &mb_species, start_cols)
-                .map_err(mb_err)?
-        };
+        let (start_basis, atomic_ok) = space
+            .build_atomic_start_basis_distributed_with_radial_cache(
+                comm,
+                cell,
+                &basis_pw,
+                atoms,
+                &mb_species,
+                start_cols,
+                radial_cache.as_ref(),
+            )
+            .map_err(mb_err)?;
         used_atomic_start &= atomic_ok;
 
         k_reports.push(space.report());

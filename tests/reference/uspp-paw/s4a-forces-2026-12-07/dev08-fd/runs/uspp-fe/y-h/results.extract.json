@@ -1,0 +1,70 @@
+{
+ "energies": {
+  "band_form": {
+   "ha": -250.35192715134912,
+   "ry": -500.70385430269823
+  },
+  "band_sum": {
+   "ha": -15.900296245124965,
+   "ry": -31.80059249024993
+  },
+  "double_counting": {
+   "ha": 97.2525548705338,
+   "ry": 194.5051097410676
+  },
+  "ewald": {
+   "ha": -174.18932203238288,
+   "ry": -348.37864406476575
+  },
+  "functional_difference_bound": {
+   "ha": 2.3902259272145095e-07,
+   "ry": 4.780451854429019e-07
+  },
+  "harris_foulkes": {
+   "ha": -250.3519271513494,
+   "ry": -500.7038543026988
+  },
+  "hartree": {
+   "ha": 66.21602845867714,
+   "ry": 132.4320569173543
+  },
+  "kinetic": {
+   "ha": 39.491399958730135,
+   "ry": 78.98279991746027
+  },
+  "local": {
+   "ha": -189.67064588224935,
+   "ry": -379.3412917644987
+  },
+  "local_zero_mode": {
+   "ha": 7.728555032062648,
+   "ry": 15.457110064125295
+  },
+  "nlcc": {
+   "core_electrons": 1.7193463503528117,
+   "core_potential_integral_ha": -2.9936224296453524,
+   "energy_convention": "xc_includes_core; Hartree_and_band_double_counting_valence_only",
+   "force_stress": "unavailable",
+   "valence_potential_integral_ha": -35.17950195224141
+  },
+  "nonlocal": {
+   "ha": 37.02639480786045,
+   "ry": 74.0527896157209
+  },
+  "total": {
+   "ha": -250.35192715134912,
+   "ry": -500.70385430269823
+  },
+  "xc": {
+   "ha": -29.22578246198462,
+   "ry": -58.45156492396924
+  }
+ },
+ "thermodynamics": {
+  "entropy_over_kb": 0.6840836174350602,
+  "entropy_term_ha": 0.003420418087175301,
+  "free_energy_ha": -250.3553475694363,
+  "internal_energy_ha": -250.35192715134912,
+  "variational_quantity": "free_energy"
+ }
+}

@@ -219,3 +219,12 @@ Gates (evidence: `tests/reference/uspp-paw/s4a-forces-2026-12-07/`):
 | Term-isolated frozen-orbital FD, F^nl+S (Gamma and general k) | h^2 ratio 4.00, Richardson relative error 3.6e-13 to 9.2e-12 (gate 1e-8) |
 | Term-isolated frozen-orbital FD, F^aug | h^2 ratio 4.00, Richardson relative error 3.2e-13 to 3.6e-12 (gate 1e-8) |
 | Synthetic full-SCF FD (USPP LDA, PBE, Fermi-Dirac; PAW LDA+NLCC, PBE collinear FD) | max abs(F - F_fd) 1.5e-8 to 1.4e-7 Ha/Bohr (gate 1e-6) |
+| Synthetic net force = rigid-translation derivative (PAW / USPP) | difference 2e-9 / 7e-8 Ha/Bohr; net falls 3.9e-4 to 6.8e-6 (PAW) and 1.8e-5 to 1.6e-7 (USPP) as ecutrho goes 12 to 48 Ha |
+| Real datasets on dev08: GBRV USPP and PSL 1.0.0 PAW, PBE; Si, skewed Si, MgO, GaN, Fe (collinear, Fermi-Dirac), Cu (Fermi-Dirac); h = 0.01 Bohr; ecutrho 8x (MgO 10x, Cu 12x) | 12/12 pass. max abs(F - F_fd) 1.3e-7 to 6.1e-6 Ha/Bohr (gate 1e-4). Richardson x component within 1.8e-7. h^2 truncation at most 8.9e-6 |
+| Real net force at the gate cutoffs | 5.3e-8 to 6.0e-6 Ha/Bohr; PAW Fe 4.4e-5. GaN reaches 3.8e-7 to 5.1e-7 at 12x and 15x. Fe falls only slowly with ecutrho (PAW 1.2e-5 at 16x) and does not depend on ecutwfc. PAW Fe net_y equals the rigid-translation derivative (4.41e-5 vs 4.25e-5) |
+| MPI-DERIV force pass on one state, P = 1, 2, 3, 4 (USPP k; PAW collinear FD) | bit-identical (difference 0; gate 1e-12 relative) |
+| NC bit identity against origin/main 2455efc1 (Si k mesh, GaN dual grid NLCC, Fe collinear FD) | forces, every term, net force and total energy bit-identical; no augmentation key |
+
+Limits:
+- The ticket's net-force gate (1e-6 Ha/Bohr "on resolved grids") is met by 4 of 12 real cases at the FD cutoffs (Si, skewed Si USPP; MgO, Cu PAW), the others are at 1.1e-6 to 6.0e-6 except Fe, and by GaN at 12x. Fe stays at 5e-6 (USPP) to 1.2e-5 (PAW, 16x). This is shown to be the translation dependence of the discrete energy, not a missing term. Whether Fe needs a separate resolved-grid definition is an owner decision.
+- End-to-end CLI runs at different rank counts differ at the SCF-threshold level (Fe 2.3e-5 relative in force, 1.2e-10 Ha in energy). That is SCF reproducibility, not the force pass.

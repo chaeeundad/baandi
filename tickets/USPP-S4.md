@@ -66,3 +66,28 @@ ESTIMATE: 8 to 12 implementer days plus 1 to 2 days `dev08` QE/ABINIT derivative
 RULES:
 - Do not read QE or ABINIT source code; run them only as black-box oracles on `dev08`.
 - Never commit UPF/PAW dataset files; stay inside `OWNED_FILES`; no `Signed-off-by` on agent commits; PR only (owner merges).
+
+PROGRESS (2026-12-07, stage S4a, claude-subagent for claude-main, branch `claude-main/uspp-paw-s4a-forces`):
+- Done: USPP/PAW analytic forces (scope items 1 force kernels, 2 forces part, 3 forces part).
+  - `dft-physics::uspp::derivatives`; `UsppAugmentation::potential_integral_gradients`.
+  - Engine wiring with `ForceResult.augmentation`.
+  - Ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are force_available (stress_available false).
+  - The CLI releases forces; stress, `[relax]` and S5 combinations fail closed (stage S4b).
+- Gates: see `docs/validation/forces.md` "USPP and PAW forces (USPP-S4a)" and `tests/reference/uspp-paw/s4a-forces-2026-12-07/`.
+  - Term-isolated and synthetic FD pass.
+  - Real-dataset FD: 12/12 within 1e-4 Ha/Bohr, max 6.1e-6.
+  - MPI-DERIV force-pass parity is exact.
+  - NC is bit-identical.
+  - Net force: 1e-6 is not reached for Fe (egg-box, shown by rigid translation); owner decision.
+- Evidence path: the ticket text names `tests/reference/uspp_paw/`; the existing hyphenated `tests/reference/uspp-paw/` directory was used instead.
+- Files touched outside OWNED_FILES:
+  - `crates/dft-physics/src/uspp/augmentation.rs` (gradient method);
+  - `crates/dft-cli/src/config.rs` (scope messages);
+  - `crates/dft-cli/src/schema.rs` and the generated `docs/reference/input-schema.json` and `input-keys.md` (one note);
+  - the existing tests `crates/dft-engine/tests/uspp_scf.rs` and `paw_scf.rs`, and `crates/dft-cli/tests/uspp_cli.rs` and `paw_cli.rs` (updated to the new contract).
+- Remaining:
+  - S4b: stress kernels, frozen-Miller FD, relaxation.
+  - S4c: QE 7.6 / ABINIT force and stress oracles.
+  - Lean L5.
+  - Symmetry (Wigner-D rho_ij).
+  - README block (managing session).

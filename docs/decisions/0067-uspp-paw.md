@@ -318,3 +318,9 @@ Analytic forces for USPP and PAW (stress, relaxation, QE/ABINIT force oracles an
   - Crystal symmetry stays rejected (symmetry.mode = off; no Wigner-D rho_ij symmetrization yet), so the symmetry gate is not run in S4a.
   - `results.json` gains `forces.per_term.augmentation` only for augmented runs.
 - Gates: see `docs/validation/forces.md`, section "USPP and PAW forces (USPP-S4a)".
+- Measured in S4a (all numbers in the evidence README):
+  - Term-isolated FD has h^2 ratio 4.00 and Richardson relative error at most 9.2e-12.
+  - Synthetic full-SCF FD error is at most 1.4e-7 Ha/Bohr.
+  - Real GBRV/PSL datasets (12 cases) give an FD error of at most 6.1e-6 Ha/Bohr.
+  - MPI-DERIV parity is exact, and NC runs are bit-identical.
+- The net force on real Fe stays at 5e-6 to 4e-5 Ha/Bohr up to ecutrho = 16 ecutwfc. It equals the rigid-translation derivative of the discrete energy (egg-box), so it is not a missing term. The net-force gate wording for hard semicore metals is left to the owner.

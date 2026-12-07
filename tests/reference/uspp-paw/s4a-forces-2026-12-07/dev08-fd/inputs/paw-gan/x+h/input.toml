@@ -1,0 +1,43 @@
+[structure]
+name = "paw-gan"
+lattice_unit = "bohr"
+lattice = [
+  [6.026336611432, 0.000000000000, 0.000000000000],
+  [-3.013168305716, 5.218960597256, 0.000000000000],
+  [0.000000000000, 0.000000000000, 9.798229956185],
+]
+coordinates = "fractional"
+atoms = """
+Ga 0.333333333333333 0.666666666666667 0.000000000000000
+Ga 0.666666666666667 0.333333333333333 0.500000000000000
+N 0.344992716246168 0.666666666666667 0.377000000000000
+N 0.666666666666667 0.333333333333333 0.877000000000000
+"""
+
+[pseudopotentials]
+Ga = "<PSEUDO_PSL>/Ga.pbe-dn-kjpaw_psl.1.0.0.UPF"
+N = "<PSEUDO_PSL>/N.pbe-n-kjpaw_psl.1.0.0.UPF"
+
+[basis]
+ecutwfc_ry = 50.0000
+ecutrho_ry = 400.0000
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[occupations]
+mode = "fixed"
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "off"
+
+[scf]
+max_iterations = 400
+standard_threshold_ha = 1.0e-11
+verify = "fixed_point"
+
+[output]
+forces = false
+stress = false

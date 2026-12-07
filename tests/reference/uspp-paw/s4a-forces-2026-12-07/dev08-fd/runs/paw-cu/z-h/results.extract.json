@@ -1,0 +1,82 @@
+{
+ "energies": {
+  "band_form": {
+   "ha": -486.8449290467455,
+   "ry": -973.689858093491
+  },
+  "band_sum": {
+   "ha": -27.097736645858955,
+   "ry": -54.19547329171791
+  },
+  "double_counting": {
+   "ha": 227.64437964521005,
+   "ry": 455.2887592904201
+  },
+  "ewald": {
+   "ha": -242.60813138548588,
+   "ry": -485.21626277097175
+  },
+  "functional_difference_bound": {
+   "ha": 2.5082819749392164e-07,
+   "ry": 5.016563949878433e-07
+  },
+  "harris_foulkes": {
+   "ha": -486.8449290467461,
+   "ry": -973.6898580934921
+  },
+  "hartree": {
+   "ha": 138.56739380345968,
+   "ry": 277.13478760691936
+  },
+  "kinetic": {
+   "ha": 88.39334239760304,
+   "ry": 176.78668479520607
+  },
+  "local": {
+   "ha": -355.3807959768127,
+   "ry": -710.7615919536254
+  },
+  "local_zero_mode": {
+   "ha": 10.093576872815655,
+   "ry": 20.18715374563131
+  },
+  "nlcc": {
+   "core_electrons": 0.2894940615337625,
+   "core_potential_integral_ha": -0.566918706669901,
+   "energy_convention": "xc_includes_core; Hartree_and_band_double_counting_valence_only",
+   "force_stress": "unavailable",
+   "valence_potential_integral_ha": -49.49040811381601
+  },
+  "nonlocal": {
+   "ha": 21.33319050836745,
+   "ry": 42.6663810167349
+  },
+  "paw": {
+   "bregman_remainder_ha": 1.3677947663381929e-13,
+   "core_energy_ha": -2823.08660359,
+   "double_counting_ha": -9.08785322022791,
+   "input_double_counting_ha": -9.087853132059708,
+   "input_energy_ha": -98.84410612978499,
+   "max_frobenius_delta_rho": 6.365011698600328e-07,
+   "one_center_hartree_ha": -1.9774405036883707,
+   "one_center_total_ha": -98.84410621795305,
+   "one_center_xc_ha": -96.86666571426468,
+   "total_with_core_energy_ha": -3309.9315326367464
+  },
+  "total": {
+   "ha": -486.84492904674653,
+   "ry": -973.6898580934931
+  },
+  "xc": {
+   "ha": -38.30582217592513,
+   "ry": -76.61164435185026
+  }
+ },
+ "thermodynamics": {
+  "entropy_over_kb": 0.4417492750747211,
+  "entropy_term_ha": 0.0022087463753736056,
+  "free_energy_ha": -486.84713779312193,
+  "internal_energy_ha": -486.84492904674653,
+  "variational_quantity": "free_energy"
+ }
+}

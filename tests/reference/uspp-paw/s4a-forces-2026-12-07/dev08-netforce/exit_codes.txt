@@ -1,0 +1,10 @@
+paw-fe-720 0
+paw-fe-960 0
+paw-fe-ty+h 0
+paw-fe-ty-h 0
+paw-fe-w90 0
+paw-gan-600 0
+uspp-fe-480 0
+uspp-fe-w60 0
+uspp-gan-480 0
+uspp-gan-640 0

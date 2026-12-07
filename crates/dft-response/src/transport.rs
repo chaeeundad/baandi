@@ -1820,12 +1820,10 @@ impl TricubicHermiteGrid {
                     *val *= prefactor;
                 }
             }
-            for i in 0..3 {
-                for j in (i + 1)..3 {
-                    let avg = 0.5 * (m[i][j] + m[j][i]);
-                    m[i][j] = avg;
-                    m[j][i] = avg;
-                }
+            for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                let avg = 0.5 * (m[i][j] + m[j][i]);
+                m[i][j] = avg;
+                m[j][i] = avg;
             }
             if m.iter().flatten().any(|v| !v.is_finite()) {
                 return Err(numerical("transport: non-finite Onsager moment"));
@@ -1944,13 +1942,11 @@ impl TricubicHermiteGrid {
         }
         let mut max_asym = 0.0_f64;
         let mut schur_k_au = raw_k;
-        for i in 0..3 {
-            for j in (i + 1)..3 {
-                max_asym = max_asym.max((raw_k[i][j] - raw_k[j][i]).abs());
-                let avg = 0.5 * (raw_k[i][j] + raw_k[j][i]);
-                schur_k_au[i][j] = avg;
-                schur_k_au[j][i] = avg;
-            }
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            max_asym = max_asym.max((raw_k[i][j] - raw_k[j][i]).abs());
+            let avg = 0.5 * (raw_k[i][j] + raw_k[j][i]);
+            schur_k_au[i][j] = avg;
+            schur_k_au[j][i] = avg;
         }
         if schur_k_au.iter().flatten().any(|v| !v.is_finite()) {
             return Err(numerical("transport: non-finite Schur squared-sum tensor"));

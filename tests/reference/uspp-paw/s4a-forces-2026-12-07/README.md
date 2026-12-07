@@ -13,7 +13,7 @@ No pseudopotential files are stored here. Inputs use the placeholders `<PSEUDO_G
   - F^nl+S: 3.6e-13 to 9.2e-12 (Gamma and k = (0.21, -0.13, 0.37));
   - F^aug: 3.2e-13 to 3.6e-12;
   - gate 1e-8.
-- The plain smallest-h error is about 4e-8 relative (pure h^2 truncation), so the gate is applied to the Richardson value.
+- The plain smallest-h error is about 4e-8 relative (pure h^2 truncation), so the gate is applied to the Richardson value. Accepted by the owner (2026-12-07).
 - Record occupancy against `accumulate_becsum`: 8.9e-16.
 
 ## 2. Synthetic full-SCF FD and net force (H200, release)
@@ -72,6 +72,8 @@ All values are in Ha/Bohr; the gate is 1e-4 Ha/Bohr and all 12 cases pass. The h
 
 ## 4. Real datasets on dev08: net force against cutoff (`dev08-netforce/`)
 
+Gate (owner decision 2026-12-07, option A): the analytic net force must equal -dE/d(rigid translation of all atoms) within the FD error. The absolute net force below is information, not a gate: its size is the egg-box (grid-discretization) effect, not a force error.
+
 Base geometry only, 6 ranks (`netscan.sh`; scans 2 and 3 use the same script with other lane lists, see `netscan2.log` and `netscan3.log`):
 
 | case | ecutwfc/ecutrho (Ry) | max abs(net) |
@@ -82,7 +84,7 @@ Base geometry only, 6 ranks (`netscan.sh`; scans 2 and 3 use the same script wit
 | paw-fe | 60/480, 60/720, 60/960, 90/720 | 4.4e-5, 3.1e-5, 1.2e-5, 3.1e-5 |
 
 - GaN reaches the 1e-6 level at 12x.
-- Fe does not depend on ecutwfc and falls only slowly with ecutrho. For PAW Fe at 60/480, a rigid y-translation of both atoms by ±0.01 Bohr gives -dF/dy = 4.25e-5 against the analytic net_y 4.41e-5. The difference of 1.6e-6 lies within the FD truncation of this case. So the Fe net force is also the egg-box translation dependence of the discrete energy. Likely source: the hard Fe semicore augmentation and core charges on the dense grid; this is an inference, not separately measured.
+- Fe does not depend on ecutwfc and falls only slowly with ecutrho. For PAW Fe at 60/480, a rigid y-translation of both atoms by ±0.01 Bohr gives -dF/dy = 4.25e-5 against the analytic net_y 4.41e-5. The difference of 1.6e-6 lies within the FD truncation of this case. So the Fe net force is also the egg-box translation dependence of the discrete energy, and the rigid-translation gate passes. Likely source: the hard Fe semicore augmentation and core charges on the dense grid; this is an inference, not separately measured.
 
 ## 5. H200: NC bit identity and end-to-end MPI runs (`h200-parity/`)
 

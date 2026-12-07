@@ -323,4 +323,10 @@ Analytic forces for USPP and PAW (stress, relaxation, QE/ABINIT force oracles an
   - Synthetic full-SCF FD error is at most 1.4e-7 Ha/Bohr.
   - Real GBRV/PSL datasets (12 cases) give an FD error of at most 6.1e-6 Ha/Bohr.
   - MPI-DERIV parity is exact, and NC runs are bit-identical.
-- The net force on real Fe stays at 5e-6 to 4e-5 Ha/Bohr up to ecutrho = 16 ecutwfc. It equals the rigid-translation derivative of the discrete energy (egg-box), so it is not a missing term. The net-force gate wording for hard semicore metals is left to the owner.
+- The net force on real Fe stays at 5e-6 to 4e-5 Ha/Bohr up to ecutrho = 16 ecutwfc. It equals the rigid-translation derivative of the discrete energy (egg-box), so it is not a missing term.
+- Owner decision (2026-12-07, option A) on the net-force and term-isolated gates:
+  - The net-force gate is redefined. The analytic net force must equal -dE/d(rigid translation of all atoms) within the FD error of that derivative. It is no longer "abs(sum F) <= 1e-6 Ha/Bohr". The absolute net force, and how it falls with ecutrho, stay recorded as information. The egg-box effect is a property of the grid discretization, not a force error.
+  - Example: PAW Fe gives 4.4e-5, 3.1e-5, 1.2e-5 Ha/Bohr at ecutrho 8x, 12x, 16x ecutwfc; its rigid y-translation gives -dE/dy = 4.25e-5 against the analytic net force 4.41e-5 (pass).
+  - The FD derivative gates are unchanged: 1e-8 relative (term-isolated), 1e-6 Ha/Bohr (synthetic full SCF), 1e-4 Ha/Bohr (real datasets).
+  - The term-isolated gate is judged on the Richardson-extrapolated FD value. The plain smallest-step error, about 4e-8 relative, is h^2 truncation and is accepted.
+  - The same rules apply to the S4b stress gates (strain FD).

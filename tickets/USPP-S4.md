@@ -50,7 +50,8 @@ CONTRACTS:
 
 GATES (pre-registered, design 11.4):
 - Term-isolated frozen-orbital FD for $\mathbf{F}^{\mathrm{nl+S}}$, $\mathbf{F}^{\mathrm{aug}}$, $\sigma^{\mathrm{nl+S}}$, $\sigma^{\mathrm{aug}}$: `<= 1e-8` relative with $h^2$ convergence.
-- Full-SCF central FD forces: synthetic `<= 1e-6 Ha/Bohr`; real USPP & PAW displaced cells (`Si`, `MgO`, `GaN`, `Fe`, `Cu`, skewed cell) `<= 1e-4 Ha/Bohr` (uncertainty $\le 1/3$ cap); net force `<= 1e-6 Ha/Bohr` on resolved grids.
+- Full-SCF central FD forces: synthetic `<= 1e-6 Ha/Bohr`; real USPP & PAW displaced cells (`Si`, `MgO`, `GaN`, `Fe`, `Cu`, skewed cell) `<= 1e-4 Ha/Bohr` (uncertainty $\le 1/3$ cap). Net force (owner decision 2026-12-07, option A, replaces the earlier "`<= 1e-6 Ha/Bohr` on resolved grids"): the analytic net force must equal $-dE/d$(rigid translation of all atoms) within the FD error of that derivative; the absolute net force and its fall with `ecutrho` are recorded as information, not gated (egg-box is a grid-discretization property, not a force error).
+- Term-isolated FD gates are judged on the Richardson-extrapolated value (owner decision 2026-12-07); the plain smallest-step error (about 4e-8 relative in S4a) is $h^2$ truncation and is accepted.
 - Full-SCF frozen-Miller strain FD stress (diagonal + shear): synthetic `<= 1e-7 Ha/Bohr^3`; real USPP & PAW `<= 1e-5 Ha/Bohr^3`; antisymmetric part `<= 1e-10 Ha/Bohr^3`.
 - Symmetry full-mesh vs reduced-mesh forces (`<= 1e-8 Ha/Bohr`) & stress (`<= 1e-9 Ha/Bohr^3`); MPI `P = 1, 2, 4` parity `<= 1e-12` rel.
 - Lean 4: `scripts/check_lean.sh formal/BaandiMath` PASS (`L1`–`L5`, zero `sorry`, standard axioms only).
@@ -78,7 +79,7 @@ PROGRESS (2026-12-07, stage S4a, claude-subagent for claude-main, branch `claude
   - Real-dataset FD: 12/12 within 1e-4 Ha/Bohr, max 6.1e-6.
   - MPI-DERIV force-pass parity is exact.
   - NC is bit-identical.
-  - Net force: 1e-6 is not reached for Fe (egg-box, shown by rigid translation); owner decision.
+  - Net force: owner decision 2026-12-07 (option A). The gate is analytic net force = -dE/d(rigid translation) within FD error; PAW Fe 60/480 gives -dE/dy 4.25e-5 against net_y 4.41e-5 (pass). The absolute net force is information only (PAW Fe 4.4e-5, 3.1e-5, 1.2e-5 at ecutrho 8x, 12x, 16x).
 - Evidence path: the ticket text names `tests/reference/uspp_paw/`; the existing hyphenated `tests/reference/uspp-paw/` directory was used instead.
 - Files touched outside OWNED_FILES:
   - `crates/dft-physics/src/uspp/augmentation.rs` (gradient method);

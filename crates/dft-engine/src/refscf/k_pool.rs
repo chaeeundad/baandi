@@ -523,8 +523,8 @@ impl DensityExchange {
         for q in 0..ranks {
             let mut at = q * block;
             for channel in 0..channels {
-                for b in 0..2 {
-                    if my_axes[b] {
+                for (b, &present) in my_axes.iter().enumerate() {
+                    if present {
                         ex.offsets[q * channels + channel][b] = at;
                         at += run_len(
                             dims,
@@ -603,8 +603,8 @@ impl DensityExchange {
             for j in 0..pool.npool() {
                 let axes = Self::pool_axes(pool, j);
                 let members = pool.pool_first[j]..pool.pool_first[j] + pool.pool_sizes[j];
-                for b in 0..2 {
-                    if !axes[b] {
+                for (b, &present) in axes.iter().enumerate() {
+                    if !present {
                         continue;
                     }
                     for (r, slot) in cursor

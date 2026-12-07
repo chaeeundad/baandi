@@ -324,7 +324,8 @@ pub(super) fn evaluate<K: Collective>(
                     *a += b;
                 }
             }
-            kept.retain_with_slabs(k, state, &solve.eigenvectors, hx, op_potential, slab_bands);
+            let x = Arc::new(solve.eigenvectors);
+            kept.retain_with_slabs(k, state, &x, hx, op_potential, slab_bands);
             timings.density += clock.elapsed();
             terms.push(KTerms {
                 per_k: PerK {
@@ -339,7 +340,7 @@ pub(super) fn evaluate<K: Collective>(
                 warm,
                 becsum,
             });
-            vectors.push(solve.eigenvectors);
+            vectors.push(x);
         }
         Ok((vectors, terms))
     })();

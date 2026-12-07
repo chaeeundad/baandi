@@ -337,6 +337,11 @@ impl DistributedComplexHamiltonian {
     pub fn owned_epoch(&self) -> Option<u64> {
         self.epoch
     }
+    /// True when an owned potential is installed and backed by the exact same
+    /// immutable `Arc<[f64]>` allocation as `potential`.
+    pub fn owned_potential_ptr_eq(&self, potential: &Arc<[f64]>) -> bool {
+        self.epoch.is_some() && Arc::ptr_eq(&self.potential, potential)
+    }
     pub fn worker_pool(&self) -> Arc<WorkerPool> {
         self.pool.clone()
     }
@@ -709,22 +714,45 @@ impl DistributedComplexHamiltonian {
         keep: &mut [C],
         keep_bands: usize,
     ) -> Result<(), SolverError> {
+        self.agree(comm, weights.len() != x.cols())?;
+        self.band_density_sum_leading_keeping(comm, x, weights, volume, density, keep, keep_bands)
+    }
+
+    /// Like [`Self::band_density_sum_keeping`], operating on the leading
+    /// `weights.len()` columns of `x` (`weights.len() <= x.cols()`) without
+    /// copying `x` when trailing buffer columns are present.
+    #[allow(clippy::too_many_arguments)] // density inputs plus the slab sink
+    pub fn band_density_sum_leading_keeping<K: Collective>(
+        &mut self,
+        comm: &K,
+        x: &ComplexMatrix,
+        weights: &[f64],
+        volume: f64,
+        density: &mut [f64],
+        keep: &mut [C],
+        keep_bands: usize,
+    ) -> Result<(), SolverError> {
         let pp = self.plane_points();
+        let n_bands = weights.len();
+        let prefix_len = x.rows() * n_bands;
+        let prefix_nonfinite = x.as_slice()[..prefix_len]
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite());
         self.agree(
             comm,
             x.rows() != self.local_rows().len()
-                || x.cols() > self.capacity
-                || weights.len() != x.cols()
+                || n_bands > x.cols()
+                || n_bands > self.capacity
                 || density.len() != pp
-                || keep_bands > x.cols()
+                || keep_bands > n_bands
                 || keep.len() < keep_bands * pp
                 || !volume.is_finite()
                 || volume <= 0.
-                || x.validate_finite().is_err()
+                || prefix_nonfinite
                 || weights.iter().any(|v| !v.is_finite() || *v < 0.),
         )?;
         density.fill(0.);
-        if x.cols() == 0 {
+        if n_bands == 0 {
             return Ok(());
         }
         let scratch = self.scratch.clone();
@@ -733,7 +761,7 @@ impl DistributedComplexHamiltonian {
         let plane_len = guard.fft.rows() * guard.fft.shape()[2];
         if guard.fft.is_direct() {
             // One-rank direct path: stream one band at a time so the stick
-            // buffer stays 1 vector wide instead of growing to `x.cols()`.
+            // buffer stays 1 vector wide instead of growing to `n_bands`.
             for (band, &weight) in weights.iter().enumerate() {
                 guard
                     .fft
@@ -756,13 +784,13 @@ impl DistributedComplexHamiltonian {
         } else {
             guard
                 .fft
-                .begin_to_real_batch(comm, x.as_slice(), x.cols())
+                .begin_to_real_batch(comm, &x.as_slice()[..prefix_len], n_bands)
                 .map_err(error)?;
             for (band, &weight) in weights.iter().enumerate() {
                 for i in 0..guard.fft.plane_count() {
                     guard
                         .fft
-                        .to_real_plane_in(band, x.cols(), i)
+                        .to_real_plane_in(band, n_bands, i)
                         .map_err(error)?;
                     if band < keep_bands {
                         let at = band * pp + i * plane_len;
@@ -789,11 +817,24 @@ impl DistributedComplexHamiltonian {
         x: &ComplexMatrix,
         energies: &mut [f64],
     ) -> Result<(), SolverError> {
+        self.agree(comm, energies.len() != x.cols())?;
+        self.nonlocal_leading_band_energies(comm, x, energies)
+    }
+
+    /// Like [`Self::nonlocal_band_energies`], returning expectations for the
+    /// leading `energies.len()` columns of `x` (`energies.len() <= x.cols()`)
+    /// without copying `x` when trailing buffer columns are present.
+    pub fn nonlocal_leading_band_energies<K: Collective>(
+        &mut self,
+        comm: &K,
+        x: &ComplexMatrix,
+        energies: &mut [f64],
+    ) -> Result<(), SolverError> {
         self.agree(
             comm,
             x.rows() != self.local_rows().len()
                 || x.cols() > self.capacity
-                || energies.len() != x.cols()
+                || energies.len() > x.cols()
                 || x.validate_finite().is_err(),
         )?;
         let scratch = self.scratch.clone();

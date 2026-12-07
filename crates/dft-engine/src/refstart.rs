@@ -2021,13 +2021,26 @@ fn ewald_owned<K: Collective>(
     Ok((plan.finish_sums(state[0], state[1])?, bytes))
 }
 
-/// Complex per-k owned blocks. The real Gamma entry above is unchanged.
+/// Complex per-k owned blocks (shared immutable buffers so `KeptHx` and
+/// `StartHx` can prove exact buffer identity via `Weak`/`Arc::ptr_eq` without
+/// duplicating `X` or relying on hash-only matching). The real Gamma entry
+/// above is unchanged.
 #[derive(Clone)]
-pub struct KOrbitals(pub Vec<dft_numerics::linalg::ComplexMatrix>);
+pub struct KOrbitals(pub Vec<Arc<dft_numerics::linalg::ComplexMatrix>>);
 impl KOrbitals {
     pub fn cols(&self) -> usize {
         self.0.first().map_or(0, |x| x.cols())
     }
+}
+/// Start `H X` entry paired with the exact operator identity, epoch, immutable
+/// `Weak<ComplexMatrix>` buffer, and `Arc<[f64]>` potential it was formed with.
+#[derive(Clone)]
+pub(crate) struct StartHx {
+    pub(crate) identity: Arc<()>,
+    pub(crate) epoch: u64,
+    pub(crate) x: std::sync::Weak<dft_numerics::linalg::ComplexMatrix>,
+    pub(crate) hx: dft_numerics::linalg::ComplexMatrix,
+    pub(crate) potential: Arc<[f64]>,
 }
 pub struct KBlock {
     pub point: dft_geometry::kpoints::KPoint,
@@ -2039,16 +2052,10 @@ pub struct KStartState {
     /// GK10B (fixed occupations; GF1 for the spin/FD
     /// start, every channel whose start potential equals the first's, FD
     /// buffer columns appended by `extend_k_orbitals`): per k, the start Ritz
-    /// orbitals X, their H X (HQ C) and the operator potential it was
-    /// applied with; the driver seeds its kept HX with them so map 1 does
-    /// not apply H to the start again. The kept cache hits only while the
-    /// orbitals are still bit-identical to X (a seed or ladder replaces
-    /// them). Empty otherwise.
-    pub(crate) start_hx: Vec<(
-        crate::refscf::k_kept::MatrixFingerprint,
-        dft_numerics::linalg::ComplexMatrix,
-        Arc<[f64]>,
-    )>,
+    /// orbitals X (by immutable `Weak` handle), their H X (HQ C), and the
+    /// operator identity/epoch/potential it was applied with; the driver seeds
+    /// its kept HX only when every invariant still holds. Empty otherwise.
+    pub(crate) start_hx: Vec<StartHx>,
     pub common: StartState,
     /// The k blocks this rank holds: every k point (rows distributed over
     /// the ranks) without pools, the rank's own whole k points with GK9
@@ -2172,16 +2179,16 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
         if bands <= have {
             continue;
         }
-        // GF1: a start H X kept for exactly these
-        // columns is extended by H applied to the appended columns, with the
-        // operator still holding the start potential it was formed with.
-        let extend_hx = state.start_hx.get(k).is_some_and(|(sx_fp, shx, v)| {
-            sx_fp.rows == x.rows()
-                && sx_fp.cols == have
-                && shx.cols() == have
-                && block.operator.owned_epoch() == Some(1)
-                && v.len() == block.operator.plane_points()
-                && sx_fp.matches(x)
+        // GF1: a start H X kept for this exact immutable orbital buffer and
+        // valid operator state is extended by H applied to the appended
+        // columns, with the operator still holding the exact start potential.
+        let extend_hx = state.start_hx.get(k).is_some_and(|shx| {
+            Arc::ptr_eq(&shx.identity, &block.operator.identity())
+                && block.operator.owned_epoch() == Some(shx.epoch)
+                && block.operator.owned_potential_ptr_eq(&shx.potential)
+                && shx.x.upgrade().is_some_and(|kept| Arc::ptr_eq(&kept, x))
+                && shx.hx.rows() == x.rows()
+                && shx.hx.cols() == have
         });
         let total = block.basis.vectors().len();
         if bands > total {
@@ -2255,6 +2262,7 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
         if let Some(u) = state.uspp.as_deref_mut() {
             u.ensure_capacity(k, (2 * bands).min(total))?;
         }
+        let q = Arc::new(q);
         if extend_hx {
             let rows = q.rows();
             let mut appended = Matrix::zeros(rows, bands - have).map_err(err)?;
@@ -2266,12 +2274,12 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
                 .operator
                 .apply_block(comm, &appended, &mut h_appended)
                 .map_err(err)?;
-            let (sx_fp, shx, _) = &mut state.start_hx[k];
+            let shx = &mut state.start_hx[k];
             let mut hx = Matrix::zeros(rows, bands).map_err(err)?;
-            hx.as_mut_slice()[..rows * have].copy_from_slice(shx.as_slice());
+            hx.as_mut_slice()[..rows * have].copy_from_slice(shx.hx.as_slice());
             hx.as_mut_slice()[rows * have..].copy_from_slice(h_appended.as_slice());
-            *shx = hx;
-            *sx_fp = crate::refscf::k_kept::MatrixFingerprint::of(&q);
+            shx.hx = hx;
+            shx.x = Arc::downgrade(&q);
         } else if k < state.start_hx.len() {
             // Stale for the enlarged block: never seeded.
             state.start_hx.clear();
@@ -2780,7 +2788,7 @@ fn finish_kpoints<K: Collective>(
         .collect();
     let workers = WorkerPool::new(o.threads).map_err(err)?;
     let mut blocks: Vec<Vec<KBlock>> = (0..channels).map(|_| Vec::new()).collect();
-    let mut orbitals: Vec<Vec<Matrix>> = (0..channels).map(|_| Vec::new()).collect();
+    let mut orbitals: Vec<Vec<Arc<Matrix>>> = (0..channels).map(|_| Vec::new()).collect();
     let mut initial_h_columns = 0;
     // The caller decided (the SCF starts keep it; the fixed-density start not).
     // USPP-S2c: an ultrasoft run builds the generalized operators beside the
@@ -3089,22 +3097,25 @@ fn finish_kpoints<K: Collective>(
             let mut x = Matrix::zeros(rows.len(), bands).map_err(err)?;
             gemm.multiply_into(&q, MatrixOp::Identity, &c, MatrixOp::Identity, &mut x)
                 .map_err(err)?;
+            let x = Arc::new(x);
             if keep_start_hx {
                 // H X = (H Q) C: one GEMM instead of an H application in map 1.
                 let mut hx = Matrix::zeros(rows.len(), bands).map_err(err)?;
                 gemm.multiply_into(&hq, MatrixOp::Identity, &c, MatrixOp::Identity, &mut hx)
                     .map_err(err)?;
-                start_hx.push((
-                    crate::refscf::k_kept::MatrixFingerprint::of(&x),
+                start_hx.push(StartHx {
+                    identity: ops[0].identity(),
+                    epoch: ops[0].owned_epoch().expect("channel 0 start epoch"),
+                    x: Arc::downgrade(&x),
                     hx,
-                    start_potential.take().expect("channel 0 start potential"),
-                ));
+                    potential: start_potential.take().expect("channel 0 start potential"),
+                });
             }
             common.setup.record("k_start_ritz", stage);
             let mut ops = ops.into_iter();
             let first = ops.next().expect("at least one channel");
             for (c, op) in ops.enumerate() {
-                orbitals[c + 1].push(x.clone());
+                orbitals[c + 1].push(Arc::clone(&x));
                 blocks[c + 1].push(KBlock {
                     point: *point,
                     basis: basis.clone(),
@@ -3166,11 +3177,25 @@ fn finish_kpoints<K: Collective>(
     }
     // GF1: a further collinear channel shares the first channel's start H X
     // when its start potential had the same bits at every local k (then its
-    // operator is the same H); channel 0 takes the original.
+    // operator is the same H); channel 0 takes the original, and each channel
+    // binds its own operator identity/epoch and the exact shared potential.
     let mut channel_hx: Vec<_> = (0..channels)
         .map(|c| {
             if c > 0 && same_start_potential[c] {
-                start_hx.clone()
+                start_hx
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| {
+                        let op = &blocks[c][k].operator;
+                        StartHx {
+                            identity: op.identity(),
+                            epoch: op.owned_epoch().unwrap_or(s.epoch),
+                            x: s.x.clone(),
+                            hx: s.hx.clone(),
+                            potential: Arc::clone(&s.potential),
+                        }
+                    })
+                    .collect()
             } else {
                 Vec::new()
             }

@@ -1,87 +1,51 @@
 //! Exact per-k X/HX/potential cache. Verification borrows without publishing.
 use super::{kept_hx::Report, numerical};
-use crate::{model::ScfError, refstart::KStartState};
+use crate::{
+    model::ScfError,
+    refstart::{KStartState, StartHx},
+};
 use dft_mpi::Collective;
 use dft_numerics::linalg::ComplexMatrix;
 use dft_physics::{data::Complex64, distributed_complex::DistributedComplexHamiltonian};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-/// Exact bit-level 256-bit fingerprint of a `ComplexMatrix` (rows, cols, and
-/// four independent 64-bit lanes mixed over the raw IEEE-754 bits), allowing
-/// `KeptHx` and `start_hx` to verify bit identity without retaining a
-/// duplicate full copy of `X` per k point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MatrixFingerprint {
-    pub rows: usize,
-    pub cols: usize,
-    pub hash: [u64; 4],
+/// Exact bit-for-bit equality over IEEE-754 `Complex64` entries (including
+/// signed zero and NaN payloads). Never uses a hash.
+pub(super) fn exact_matrix_bits_eq(a: &ComplexMatrix, b: &ComplexMatrix) -> bool {
+    a.rows() == b.rows()
+        && a.cols() == b.cols()
+        && a.as_slice()
+            .iter()
+            .zip(b.as_slice())
+            .all(|(x, y)| x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits())
 }
 
-impl MatrixFingerprint {
-    pub fn of(x: &ComplexMatrix) -> Self {
-        Self {
-            rows: x.rows(),
-            cols: x.cols(),
-            hash: hash256_complex_slice(x.as_slice()),
+/// Proof of the `X` matrix for which a cached `H X` was computed:
+/// - `Immutable(Weak<ComplexMatrix>)`: zero-copy proof that `X` is the exact
+///   same immutable `Arc<ComplexMatrix>` allocation still held by the caller.
+///   Because `ComplexMatrix` has no interior mutability and `Weak` prevents
+///   `Arc::get_mut` and control-block reuse (ABA), a live `upgrade()` +
+///   `Arc::ptr_eq` guarantees identical immutable bits with zero extra memory.
+/// - `Exact(ComplexMatrix)`: exact bit-for-bit fallback copy, used only if a
+///   restored checkpoint carried an `X` distinct from `state.orbitals.0[k]`.
+enum KeptX {
+    Immutable(Weak<ComplexMatrix>),
+    Exact(ComplexMatrix),
+}
+
+impl KeptX {
+    fn matches(&self, x: &Arc<ComplexMatrix>) -> bool {
+        match self {
+            Self::Immutable(weak) => weak.upgrade().is_some_and(|kept| Arc::ptr_eq(&kept, x)),
+            Self::Exact(stored) => exact_matrix_bits_eq(stored, x),
         }
     }
-
-    pub fn matches(&self, x: &ComplexMatrix) -> bool {
-        self.rows == x.rows()
-            && self.cols == x.cols()
-            && self.hash == hash256_complex_slice(x.as_slice())
-    }
-}
-
-#[inline(always)]
-fn wymix(a: u64, b: u64) -> u64 {
-    let p = (a as u128).wrapping_mul(b as u128);
-    (p as u64) ^ ((p >> 64) as u64)
-}
-
-/// Fast 4-lane 256-bit bit-exact digest over IEEE-754 `Complex64` entries
-/// (~15-20 GB/s, zero external dependencies).
-fn hash256_complex_slice(slice: &[Complex64]) -> [u64; 4] {
-    const S0: u64 = 0xa076_1d64_78bd_642f;
-    const S1: u64 = 0xe703_7ed1_a0b4_28db;
-    const S2: u64 = 0x8ebc_6af0_9c88_c6e3;
-    const S3: u64 = 0x5899_65cc_7537_4cc3;
-    const M0: u64 = 0x9e37_79b9_7f4a_7c15;
-    const M1: u64 = 0xbf58_476d_1ce4_e5b9;
-    const M2: u64 = 0x94d0_49bb_1331_11eb;
-    const M3: u64 = 0x1d8e_4e27_c47d_124f;
-
-    let len = slice.len() as u64;
-    let mut h0 = S0 ^ len.wrapping_mul(M0);
-    let mut h1 = S1 ^ len.wrapping_mul(M1);
-    let mut h2 = S2 ^ len.wrapping_mul(M2);
-    let mut h3 = S3 ^ len.wrapping_mul(M3);
-
-    let (chunks, rem) = slice.as_chunks::<2>();
-    for [z0, z1] in chunks {
-        h0 = wymix(h0 ^ z0.re.to_bits(), M0);
-        h1 = wymix(h1 ^ z0.im.to_bits(), M1);
-        h2 = wymix(h2 ^ z1.re.to_bits(), M2);
-        h3 = wymix(h3 ^ z1.im.to_bits(), M3);
-    }
-    for z in rem {
-        h0 = wymix(h0 ^ z.re.to_bits(), M0);
-        h1 = wymix(h1 ^ z.im.to_bits(), M1);
-    }
-    // Cross-lane avalanche so every output word depends on every input bit.
-    let mix = wymix(h0 ^ h2, h1 ^ h3);
-    [
-        wymix(h0 ^ mix, S0),
-        wymix(h1 ^ mix, S1),
-        wymix(h2 ^ mix, S2),
-        wymix(h3 ^ mix, S3),
-    ]
 }
 
 struct Entry {
     identity: Arc<()>,
     epoch: u64,
-    x_fp: MatrixFingerprint,
+    x: KeptX,
     hx: ComplexMatrix,
     potential: Arc<[f64]>,
     /// GK17: leading columns of x whose real-space planes are in `slabs[k]`
@@ -152,7 +116,7 @@ impl KeptHx {
         &mut self,
         k: usize,
         state: &KStartState,
-        x: &ComplexMatrix,
+        x: &Arc<ComplexMatrix>,
         hx: ComplexMatrix,
         potential: Arc<[f64]>,
         slab_bands: usize,
@@ -186,8 +150,8 @@ impl KeptHx {
         k: usize,
         comm: &K,
         op: &mut DistributedComplexHamiltonian,
-        x: &ComplexMatrix,
-        potential: &[f64],
+        x: &Arc<ComplexMatrix>,
+        potential: &Arc<[f64]>,
     ) -> Result<Option<ComplexMatrix>, ScfError> {
         if !self.enabled {
             return Ok(None);
@@ -198,9 +162,12 @@ impl KeptHx {
         let old = self.entries[k].take();
         let hit = old.as_ref().is_some_and(|e| {
             Arc::ptr_eq(&e.identity, &op.identity())
-                && e.x_fp.matches(x)
-                && e.potential.len() == potential.len()
                 && op.owned_epoch().is_some_and(|v| v > e.epoch)
+                && op.owned_potential_ptr_eq(potential)
+                && e.potential.len() == potential.len()
+                && e.hx.rows() == x.rows()
+                && e.hx.cols() == x.cols()
+                && e.x.matches(x)
         });
         let delta: Vec<_> = match (&old, hit) {
             (Some(e), true) => potential
@@ -253,33 +220,68 @@ impl KeptHx {
         &mut self,
         k: usize,
         state: &KStartState,
-        x: &ComplexMatrix,
-        hx: ComplexMatrix,
-        potential: Arc<[f64]>,
-    ) {
-        self.retain_fingerprinted(k, state, MatrixFingerprint::of(x), hx, potential);
-    }
-    pub fn retain_fingerprinted(
-        &mut self,
-        k: usize,
-        state: &KStartState,
-        x_fp: MatrixFingerprint,
+        x: &Arc<ComplexMatrix>,
         hx: ComplexMatrix,
         potential: Arc<[f64]>,
     ) {
         if !self.enabled || self.preserve {
             return;
         }
+        let op = &state.blocks[k].operator;
+        let Some(epoch) = op.owned_epoch() else {
+            return;
+        };
+        if !op.owned_potential_ptr_eq(&potential) || hx.rows() != x.rows() || hx.cols() != x.cols()
+        {
+            return;
+        }
         if self.entries.len() <= k {
             self.entries.resize_with(k + 1, || None);
         }
-        let op = &state.blocks[k].operator;
         self.entries[k] = Some(Entry {
             identity: op.identity(),
-            epoch: op.owned_epoch().expect("potential"),
-            x_fp,
+            epoch,
+            x: KeptX::Immutable(Arc::downgrade(x)),
             hx,
             potential,
+            slab_bands: 0,
+        });
+    }
+    /// Seed `KeptHx` from a `refstart::StartHx` only when `state.orbitals.0[k]`
+    /// is still the exact same immutable `Arc<ComplexMatrix>` buffer and the
+    /// operator still holds the exact same identity, epoch, and potential.
+    pub fn retain_start_hx(&mut self, k: usize, state: &KStartState, start: StartHx) {
+        if !self.enabled || self.preserve {
+            return;
+        }
+        let Some(block) = state.blocks.get(k) else {
+            return;
+        };
+        let Some(current_x) = state.orbitals.0.get(k) else {
+            return;
+        };
+        let op = &block.operator;
+        let valid = Arc::ptr_eq(&start.identity, &op.identity())
+            && op.owned_epoch() == Some(start.epoch)
+            && op.owned_potential_ptr_eq(&start.potential)
+            && start
+                .x
+                .upgrade()
+                .is_some_and(|kept| Arc::ptr_eq(&kept, current_x))
+            && start.hx.rows() == current_x.rows()
+            && start.hx.cols() == current_x.cols();
+        if !valid {
+            return;
+        }
+        if self.entries.len() <= k {
+            self.entries.resize_with(k + 1, || None);
+        }
+        self.entries[k] = Some(Entry {
+            identity: start.identity,
+            epoch: start.epoch,
+            x: KeptX::Immutable(start.x),
+            hx: start.hx,
+            potential: start.potential,
             slab_bands: 0,
         });
     }
@@ -317,10 +319,16 @@ impl KeptHx {
                 .enumerate()
                 .map(|(k, e)| {
                     e.as_ref().and_then(|e| {
-                        let x = state.orbitals.0.get(k)?;
-                        e.x_fp
-                            .matches(x)
-                            .then(|| (x.clone(), e.hx.clone(), (e.potential.to_vec(), e.epoch)))
+                        let x_clone = match &e.x {
+                            KeptX::Immutable(weak) => {
+                                let x = state.orbitals.0.get(k)?;
+                                weak.upgrade()
+                                    .is_some_and(|kept| Arc::ptr_eq(&kept, x))
+                                    .then(|| (**x).clone())?
+                            }
+                            KeptX::Exact(stored) => stored.clone(),
+                        };
+                        Some((x_clone, e.hx.clone(), (e.potential.to_vec(), e.epoch)))
                     })
                 })
                 .collect()
@@ -349,9 +357,14 @@ impl KeptHx {
                     return Err(invalid("k HX shape/values"));
                 }
                 io.finite(&potential)?;
+                let kept_x = if exact_matrix_bits_eq(&x, &state.orbitals.0[k]) {
+                    KeptX::Immutable(Arc::downgrade(&state.orbitals.0[k]))
+                } else {
+                    KeptX::Exact(x)
+                };
                 Some(Entry {
                     identity: op.identity(),
-                    x_fp: MatrixFingerprint::of(&x),
+                    x: kept_x,
                     hx,
                     potential: Arc::from(potential),
                     epoch,
@@ -375,46 +388,256 @@ impl KeptHx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::refscf::metric::Serial;
+    use crate::{
+        GammaReal, ScfOptions, SpeciesPotential, Verification,
+        refstart::{StartInput, extend_k_orbitals, start_kpoints},
+    };
+    use dft_geometry::{Atom, Cell, kpoints::KPoint};
+
+    fn synthetic_upf() -> dft_upf::Pseudopotential {
+        let n = 41usize;
+        let fmt = |f: &dyn Fn(f64) -> f64| -> String {
+            (0..n)
+                .map(|i| format!("{:.17e}", f(i as f64 * 0.15)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let beta = format!(
+            "<PP_BETA.1 index=\"1\" angular_momentum=\"0\" cutoff_radius=\"6\" cutoff_radius_index=\"{n}\">{}</PP_BETA.1>",
+            fmt(&|r| r * (-r * r).exp())
+        );
+        let wfc = format!(
+            "<PP_CHI.1 index=\"1\" label=\"1S\" l=\"0\" occupation=\"2.0\">{}</PP_CHI.1>",
+            fmt(&|r| r * (-0.8 * r).exp())
+        );
+        dft_upf::parse_upf(&format!(
+            r#"<UPF version="2.0.1"><PP_INFO>Synthetic k_kept fixture</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Xx" pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PZ" z_valence="2" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="0" l_max_rho="0" l_local="-1" mesh_size="{n}" number_of_wfc="1" number_of_proj="1"/>
+<PP_MESH dx="0.15" mesh="{n}" xmin="0" rmax="6" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{beta}<PP_DIJ>0.5</PP_DIJ></PP_NONLOCAL><PP_PSWFC>{wfc}</PP_PSWFC><PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+            fmt(&|r| r),
+            fmt(&|_| 0.15),
+            fmt(&|r| -2.0 / (1.0 + r)),
+            fmt(&|r| 2.0 * r * r * (-1.5 * r).exp()),
+        ))
+        .unwrap()
+    }
+
+    fn test_state(bands: usize) -> (KStartState, Arc<[f64]>, Arc<[f64]>, ComplexMatrix) {
+        let cell = Cell::from_user_rows_bohr([[6., 0., 0.], [0., 6., 0.], [0., 0., 6.]]).unwrap();
+        let atoms = [Atom::new("Xx", [0.1, 0.2, 0.3])];
+        let pp = synthetic_upf();
+        let potentials = [SpeciesPotential {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let options = ScfOptions {
+            cutoff_hartree: 2.0,
+            bands: Some(bands),
+            verification: Verification::Off,
+            gamma_real: GammaReal::Off,
+            ..ScfOptions::strict_reference()
+        };
+        let points = [KPoint {
+            fractional: [0.1, 0.2, 0.0],
+            weight: 1.0,
+        }];
+        let mut state = start_kpoints(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &potentials,
+                options: &options,
+            },
+            &points,
+            &Serial,
+        )
+        .unwrap();
+        assert!(
+            !state.start_hx.is_empty(),
+            "start_kpoints must populate start_hx for norm-conserving k start"
+        );
+        let pot1 = Arc::clone(&state.start_hx[0].potential);
+        let pp_len = state.blocks[0].operator.plane_points();
+        let pot2: Arc<[f64]> = Arc::from(
+            (0..pp_len)
+                .map(|i| pot1[i] + 0.05 * ((i as f64) * 0.17).cos())
+                .collect::<Vec<_>>(),
+        );
+        let hx1 = state.start_hx[0].hx.clone();
+        // Verify start_hx itself matches direct H * X at start potential.
+        let mut check = ComplexMatrix::zeros(hx1.rows(), hx1.cols()).unwrap();
+        state.blocks[0]
+            .operator
+            .apply_block(&Serial, &state.orbitals.0[0], &mut check)
+            .unwrap();
+        for (a, b) in hx1.as_slice().iter().zip(check.as_slice()) {
+            assert!((a - b).norm() < 1e-13);
+        }
+        (state, pot1, pot2, hx1)
+    }
 
     #[test]
-    fn matrix_fingerprint_distinguishes_single_bit_and_signed_zero() {
-        for (rows, cols) in [(5, 3), (4, 2), (1, 1), (0, 2)] {
-            let mut a = ComplexMatrix::zeros(rows, cols).unwrap();
-            for j in 0..cols {
-                for i in 0..rows {
-                    a[(i, j)] = Complex64::new(
-                        (i * 3 + j + 1) as f64 * 0.25,
-                        -((i + j * 5) as f64) * 0.125,
-                    );
-                }
-            }
-            let fp = MatrixFingerprint::of(&a);
-            assert!(fp.matches(&a));
-
-            let same = a.clone();
-            assert!(fp.matches(&same));
-
-            if rows > 0 && cols > 0 {
-                // Single-bit flip in real part
-                let mut flipped = a.clone();
-                let z = flipped[(rows - 1, cols - 1)];
-                flipped[(rows - 1, cols - 1)] =
-                    Complex64::new(f64::from_bits(z.re.to_bits() ^ 1), z.im);
-                assert!(!fp.matches(&flipped));
-
-                // Signed zero distinction (-0.0 vs +0.0)
-                let mut z_pos = a.clone();
-                z_pos[(0, 0)] = Complex64::new(0.0, 0.0);
-                let mut z_neg = a.clone();
-                z_neg[(0, 0)] = Complex64::new(-0.0, 0.0);
-                assert_ne!(MatrixFingerprint::of(&z_pos), MatrixFingerprint::of(&z_neg));
-            }
-
-            // Shape mismatch even with same element count
-            let reshaped = ComplexMatrix::zeros(cols, rows).unwrap();
-            if rows != cols {
-                assert!(!fp.matches(&reshaped));
-            }
+    fn kept_hx_never_reuses_stale_hx_when_x_or_operator_changes() {
+        // 1. Valid immutable buffer + advanced operator state -> exact hit.
+        let (mut state, pot1, pot2, hx1) = test_state(2);
+        let mut kept = KeptHx::new(true);
+        let x1 = Arc::clone(&state.orbitals.0[0]);
+        kept.retain(0, &state, &x1, hx1.clone(), Arc::clone(&pot1));
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot2), 2)
+            .unwrap();
+        let hit = kept
+            .prepare(0, &Serial, &mut state.blocks[0].operator, &x1, &pot2)
+            .unwrap()
+            .expect("immutable X with valid operator state must hit");
+        let mut direct = ComplexMatrix::zeros(x1.rows(), x1.cols()).unwrap();
+        state.blocks[0]
+            .operator
+            .apply_block(&Serial, &x1, &mut direct)
+            .unwrap();
+        for (a, b) in hit.as_slice().iter().zip(direct.as_slice()) {
+            assert!((a - b).norm() < 1e-13);
         }
+
+        // 2. Modified X (even single-bit flip in a new Arc) -> must NOT reuse stale HX.
+        let (mut state, pot1, pot2, hx1) = test_state(2);
+        let mut kept = KeptHx::new(true);
+        kept.retain(
+            0,
+            &state,
+            &state.orbitals.0[0],
+            hx1.clone(),
+            Arc::clone(&pot1),
+        );
+        let mut modified = (*state.orbitals.0[0]).clone();
+        let z = modified[(0, 0)];
+        modified[(0, 0)] = Complex64::new(f64::from_bits(z.re.to_bits() ^ 1), z.im);
+        state.orbitals.0[0] = Arc::new(modified);
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot2), 2)
+            .unwrap();
+        let miss = kept
+            .prepare(
+                0,
+                &Serial,
+                &mut state.blocks[0].operator,
+                &state.orbitals.0[0],
+                &pot2,
+            )
+            .unwrap();
+        assert!(
+            miss.is_none(),
+            "stale HX must not be reused after X value changes"
+        );
+
+        // 3. Mismatched potential passed to prepare (does not match operator's active potential).
+        let (mut state, pot1, pot2, hx1) = test_state(2);
+        let mut kept = KeptHx::new(true);
+        let x1 = Arc::clone(&state.orbitals.0[0]);
+        kept.retain(0, &state, &x1, hx1.clone(), Arc::clone(&pot1));
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot2), 2)
+            .unwrap();
+        let bogus_pot: Arc<[f64]> = Arc::from(vec![0.5; pot2.len()]);
+        let miss = kept
+            .prepare(0, &Serial, &mut state.blocks[0].operator, &x1, &bogus_pot)
+            .unwrap();
+        assert!(
+            miss.is_none(),
+            "stale HX must not be reused when potential does not match operator state"
+        );
+
+        // 4. Operator epoch not advanced -> must miss.
+        let (mut state, pot1, _, hx1) = test_state(2);
+        let mut kept = KeptHx::new(true);
+        let x1 = Arc::clone(&state.orbitals.0[0]);
+        kept.retain(0, &state, &x1, hx1, Arc::clone(&pot1));
+        let miss = kept
+            .prepare(0, &Serial, &mut state.blocks[0].operator, &x1, &pot1)
+            .unwrap();
+        assert!(
+            miss.is_none(),
+            "stale HX must not be reused without a strictly newer operator epoch"
+        );
+    }
+
+    #[test]
+    fn start_hx_rejects_modified_orbitals_and_stale_operator_potential() {
+        // 1. Orbitals replaced before seeding start_hx -> must not seed.
+        let (mut state, _, pot2, _) = test_state(2);
+        let mut modified = (*state.orbitals.0[0]).clone();
+        modified[(0, 0)] += Complex64::new(0.25, 0.0);
+        state.orbitals.0[0] = Arc::new(modified);
+        let mut kept = KeptHx::new(true);
+        let start = state.start_hx.remove(0);
+        kept.retain_start_hx(0, &state, start);
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot2), 2)
+            .unwrap();
+        let miss = kept
+            .prepare(
+                0,
+                &Serial,
+                &mut state.blocks[0].operator,
+                &state.orbitals.0[0],
+                &pot2,
+            )
+            .unwrap();
+        assert!(
+            miss.is_none(),
+            "start_hx must not be seeded after orbitals change"
+        );
+
+        // 2. Operator potential changed before seeding start_hx -> must not seed.
+        let (mut state, _, pot2, _) = test_state(2);
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot2), 2)
+            .unwrap();
+        let mut kept = KeptHx::new(true);
+        let start = state.start_hx.remove(0);
+        kept.retain_start_hx(0, &state, start);
+        let pot3: Arc<[f64]> = Arc::from(vec![0.3; pot2.len()]);
+        state.blocks[0]
+            .operator
+            .set_shared_potential(Arc::clone(&pot3), 3)
+            .unwrap();
+        let miss = kept
+            .prepare(
+                0,
+                &Serial,
+                &mut state.blocks[0].operator,
+                &state.orbitals.0[0],
+                &pot3,
+            )
+            .unwrap();
+        assert!(
+            miss.is_none(),
+            "start_hx must not be seeded when operator potential no longer matches"
+        );
+
+        // 3. Modified orbitals before extend_k_orbitals -> stale start_hx cleared, never extended.
+        let (mut state, _, _, _) = test_state(2);
+        let mut modified = (*state.orbitals.0[0]).clone();
+        modified[(0, 0)] += Complex64::new(0.5, 0.0);
+        state.orbitals.0[0] = Arc::new(modified);
+        extend_k_orbitals(&mut state, 4, &Serial).unwrap();
+        assert!(
+            state.start_hx.is_empty(),
+            "extend_k_orbitals must discard stale start_hx when orbitals changed"
+        );
+
+        // 4. Signed-zero / single-bit sensitivity of exact bit comparison fallback.
+        let mut a = ComplexMatrix::zeros(2, 1).unwrap();
+        a[(0, 0)] = Complex64::new(0.0, 1.0);
+        let mut b = a.clone();
+        assert!(exact_matrix_bits_eq(&a, &b));
+        b[(0, 0)] = Complex64::new(-0.0, 1.0);
+        assert!(!exact_matrix_bits_eq(&a, &b));
     }
 }

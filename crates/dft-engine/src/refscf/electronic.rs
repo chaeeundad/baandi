@@ -420,7 +420,7 @@ pub struct Trace {
     mask_seen: bool,
     mask_counts: Vec<f64>,
     mask_partition: Vec<usize>,
-    previous_orbitals: Vec<Vec<ComplexMatrix>>,
+    previous_orbitals: Vec<Vec<std::sync::Arc<ComplexMatrix>>>,
     orbitals_seen: bool,
     overlap_local: Vec<f64>,
     overlap_global: Vec<f64>,
@@ -511,9 +511,7 @@ impl Trace {
                         &mut self.overlap_global,
                     )?);
                 }
-                previous
-                    .as_mut_slice()
-                    .copy_from_slice(b.orbitals.as_slice());
+                *previous = std::sync::Arc::clone(&b.orbitals);
             }
             if self.orbitals_seen {
                 record.occupied_subspace_loss[s] = Some(loss);
@@ -1354,8 +1352,10 @@ pub(super) async fn run_continuation<K: Collective>(
                         let width = map::fd_width(count, min_basis(&states[0]));
                         for state in states.iter_mut() {
                             for (block, x) in state.blocks.iter_mut().zip(&mut state.orbitals.0) {
-                                *x = dft_numerics::linalg::ComplexMatrix::zeros(x.rows(), width)
-                                    .map_err(super::numerical)?;
+                                *x = std::sync::Arc::new(
+                                    dft_numerics::linalg::ComplexMatrix::zeros(x.rows(), width)
+                                        .map_err(super::numerical)?,
+                                );
                                 block
                                     .operator
                                     .ensure_capacity((2 * width).min(block.basis.vectors().len()))
@@ -1446,8 +1446,8 @@ pub(super) async fn run_continuation<K: Collective>(
     for (s, state) in states.iter_mut().enumerate() {
         let start_hx = std::mem::take(&mut state.start_hx);
         if completed == 0 {
-            for (k, (x_fp, hx, potential)) in start_hx.into_iter().enumerate() {
-                kept[s].retain_fingerprinted(k, state, x_fp, hx, potential);
+            for (k, start) in start_hx.into_iter().enumerate() {
+                kept[s].retain_start_hx(k, state, start);
             }
         }
     }
@@ -2206,17 +2206,13 @@ pub(super) async fn run_continuation<K: Collective>(
                 // keeps each k block with its owner (materialized on demand by
                 // `Run::materialize_orbitals`, same bits as the eager delivery).
                 let lazy = if states[s].pool.is_some() && super::lazy::lazy_result_allowed() {
-                    let width = channel.get(first).map_or(0, |b| b.orbitals.cols());
+                    let width = channel.get(first).map_or(0, |b| b.bands);
                     let owned = channel
                         .iter_mut()
                         .skip(first)
                         .take(local)
-                        .map(|b| {
-                            ComplexMatrix::zeros(0, 0)
-                                .map(|empty| std::mem::replace(&mut b.orbitals, empty))
-                        })
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(super::numerical)?;
+                        .map(|b| b.take_retained_orbitals())
+                        .collect::<Result<Vec<_>, _>>()?;
                     super::k_pool::lazy_orbitals(&states[s], comm, owned, width)?
                 } else {
                     None
@@ -2231,12 +2227,13 @@ pub(super) async fn run_continuation<K: Collective>(
                         .unzip(),
                     None => {
                         // GK9 pools: the owner of each k broadcasts its full-row block.
-                        let owned: Vec<_> = channel
+                        let retained: Vec<_> = channel
                             .iter()
                             .skip(first)
                             .take(local)
-                            .map(|b| &b.orbitals)
-                            .collect();
+                            .map(|b| b.retained_orbitals_cow())
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let owned: Vec<_> = retained.iter().map(|c| c.as_ref()).collect();
                         super::k_pool::deliver_orbitals(&states[s], comm, &owned)?
                             .into_iter()
                             .map(|x| (x, None))
@@ -2613,7 +2610,7 @@ fn warm(states: &mut [refstart::KStartState], step: &Map) {
         // GK9 pools: this rank's blocks are the global k `local()`.
         let first = state.pool.as_ref().map_or(0, |p| p.local().start);
         for (x, b) in state.orbitals.0.iter_mut().zip(channel.iter().skip(first)) {
-            b.copy_warm_start_into(x).expect("valid warm-start block");
+            *x = std::sync::Arc::clone(&b.orbitals);
         }
     }
 }

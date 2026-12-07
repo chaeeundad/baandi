@@ -256,33 +256,48 @@ pub(super) struct Block {
     pub eigenvalues: Vec<f64>,
     pub occupations: Vec<f64>,
     pub residuals: Vec<f64>,
-    pub orbitals: ComplexMatrix,
-    /// FD buffer bands: only the trailing `width - bands` columns beyond
-    /// `orbitals`, kept so the next warm start restores the full solved block
-    /// without duplicating `orbitals`. `None` without a buffer.
-    pub buffer: Option<ComplexMatrix>,
+    /// Shared immutable solved orbital block (`rows x width`, including any
+    /// trailing FD buffer columns beyond `bands`). Kept as an `Arc` so
+    /// `warm()` transfers the exact same immutable allocation into
+    /// `state.orbitals` without copying, enabling zero-copy `Weak`/`Arc::ptr_eq`
+    /// proof in `KeptHx`.
+    pub orbitals: Arc<ComplexMatrix>,
+    /// Retained band count (`<= orbitals.cols()`).
+    pub bands: usize,
     /// Per-band nonlocal energies `<psi_b|V_nl|psi_b>` computed while this
     /// k point's compact projectors are still hot in shared scratch.
     pub nonlocal_bands: Vec<f64>,
     pub calls: Vec<SolveRecord>,
 }
 impl Block {
-    /// Copy the warm-start orbitals (`orbitals` followed by `buffer`, if any)
-    /// into `dst`, reusing `dst`'s backing buffer when capacity permits.
-    pub fn copy_warm_start_into(&self, dst: &mut ComplexMatrix) -> Result<(), ScfError> {
-        let Some(buf) = &self.buffer else {
-            dst.clone_from(&self.orbitals);
-            return Ok(());
-        };
-        let rows = self.orbitals.rows();
-        let total_cols = self.orbitals.cols() + buf.cols();
-        if dst.reshape_within_capacity(rows, total_cols).is_err() {
-            *dst = ComplexMatrix::zeros(rows, total_cols).map_err(numerical)?;
+    /// Extract the leading `self.bands` retained columns as an owned
+    /// `ComplexMatrix` (moves without copying when `orbitals.cols() == bands`
+    /// and this is the sole strong reference).
+    pub fn take_retained_orbitals(&mut self) -> Result<ComplexMatrix, ScfError> {
+        let empty = Arc::new(ComplexMatrix::zeros(0, 0).map_err(numerical)?);
+        let full = std::mem::replace(&mut self.orbitals, empty);
+        if full.cols() == self.bands {
+            return Ok(Arc::try_unwrap(full).unwrap_or_else(|a| (*a).clone()));
         }
-        let split = self.orbitals.as_slice().len();
-        dst.as_mut_slice()[..split].copy_from_slice(self.orbitals.as_slice());
-        dst.as_mut_slice()[split..].copy_from_slice(buf.as_slice());
-        Ok(())
+        let rows = full.rows();
+        let split = rows * self.bands;
+        Ok(
+            ComplexMatrix::new(rows, self.bands, full.as_slice()[..split].to_vec())
+                .map_err(numerical)?,
+        )
+    }
+
+    /// Borrow or extract the leading `self.bands` retained columns.
+    pub fn retained_orbitals_cow(&self) -> Result<std::borrow::Cow<'_, ComplexMatrix>, ScfError> {
+        if self.orbitals.cols() == self.bands {
+            return Ok(std::borrow::Cow::Borrowed(self.orbitals.as_ref()));
+        }
+        let rows = self.orbitals.rows();
+        let split = rows * self.bands;
+        Ok(std::borrow::Cow::Owned(
+            ComplexMatrix::new(rows, self.bands, self.orbitals.as_slice()[..split].to_vec())
+                .map_err(numerical)?,
+        ))
     }
 }
 /// FD buffer bands (2026-11-26): the reference Davidson solves `n + delta`
@@ -888,36 +903,21 @@ pub(super) fn evaluate<K: Collective>(
                     })
                     .collect();
                 let residuals = sum(&kc, &local)?.into_iter().map(f64::sqrt).collect();
-                kept[s].retain(k, state, &solution.eigenvectors, hx, op_potential);
+                let solved_arc = Arc::new(solution.eigenvectors);
+                kept[s].retain(k, state, &solved_arc, hx, op_potential);
                 let mut eigenvalues = solution.eigenvalues;
-                let (orbitals, buffer) = if width > bands {
-                    // Only the retained bands enter occupations, coverage,
-                    // density, energies and delivery; keep only the trailing
-                    // buffer columns for the next warm start (no duplicate of
-                    // the retained columns).
-                    eigenvalues.truncate(bands);
-                    let rows = solution.eigenvectors.rows();
-                    let split = rows * bands;
-                    let slice = solution.eigenvectors.as_slice();
-                    let retained = ComplexMatrix::new(rows, bands, slice[..split].to_vec())
-                        .map_err(numerical)?;
-                    let trailing = ComplexMatrix::new(rows, width - bands, slice[split..].to_vec())
-                        .map_err(numerical)?;
-                    (retained, Some(trailing))
-                } else {
-                    (solution.eigenvectors, None)
-                };
+                eigenvalues.truncate(bands);
                 let mut nonlocal_bands = vec![0.; bands];
                 state.blocks[k]
                     .operator
-                    .nonlocal_band_energies(&kc, &orbitals, &mut nonlocal_bands)
+                    .nonlocal_leading_band_energies(&kc, &solved_arc, &mut nonlocal_bands)
                     .map_err(numerical)?;
                 channel.push(Block {
                     eigenvalues,
                     occupations: vec![0.; bands],
                     residuals,
-                    orbitals,
-                    buffer,
+                    orbitals: solved_arc,
+                    bands,
                     nonlocal_bands,
                     calls,
                 });
@@ -976,7 +976,7 @@ pub(super) fn evaluate<K: Collective>(
                 // GK9 pools: this rank's blocks are the global k `local()`.
                 let first = state.pool.as_ref().map_or(0, |p| p.local().start);
                 for (x, b) in state.orbitals.0.iter_mut().zip(channel.iter().skip(first)) {
-                    b.copy_warm_start_into(x)?;
+                    *x = Arc::clone(&b.orbitals);
                 }
             }
             return Err(ScfError::InvalidInput(COVERAGE));
@@ -1043,7 +1043,10 @@ pub(super) fn evaluate<K: Collective>(
                 let nl = &block.nonlocal_bands;
                 // USPP-S2c: this (channel, k)'s becsum contribution.
                 let becsum = match uspp_box.as_deref_mut() {
-                    Some(u) => super::uspp::becsum(&kc, u, k, &block.orbitals, &f)?,
+                    Some(u) => {
+                        let retained = block.retained_orbitals_cow()?;
+                        super::uspp::becsum(&kc, u, k, retained.as_ref(), &f)?
+                    }
                     None => Vec::new(),
                 };
                 terms.push((
@@ -1059,7 +1062,7 @@ pub(super) fn evaluate<K: Collective>(
                 let pp = op.plane_points();
                 let (slab, slab_bands) =
                     kept[s].slab_sink(k, ns * nk, bands, 16 * op_points.div_ceil(kc.size()), pp);
-                op.band_density_sum_keeping(
+                op.band_density_sum_leading_keeping(
                     &kc,
                     &block.orbitals,
                     &f,
@@ -1164,7 +1167,8 @@ pub(super) fn evaluate<K: Collective>(
                     .iter()
                     .map(|f| f * weights[k] * per_spin)
                     .collect();
-                h.accumulate(&kc, k, s, &block.orbitals, &w, &mut n)?;
+                let retained = block.retained_orbitals_cow()?;
+                h.accumulate(&kc, k, s, retained.as_ref(), &w, &mut n)?;
             }
         }
         Some(h.output(n)?)
@@ -1489,8 +1493,8 @@ fn share_blocks<K: Collective>(
                     eigenvalues: record.eigenvalues,
                     occupations: vec![0.; bands],
                     residuals: record.residuals,
-                    orbitals: ComplexMatrix::zeros(0, 0).map_err(numerical)?,
-                    buffer: None,
+                    orbitals: Arc::new(ComplexMatrix::zeros(0, 0).map_err(numerical)?),
+                    bands,
                     nonlocal_bands: Vec::new(),
                     calls: record.calls,
                 }

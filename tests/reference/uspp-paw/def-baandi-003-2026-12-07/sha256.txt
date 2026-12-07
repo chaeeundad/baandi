@@ -1,0 +1,16 @@
+e10e50011d76769515a38ebbe4cc8ae468db61a9f8e89e86312aedc22d42c595  pseudo-regen/dx0.005/Ni.regen.UPF
+7e585113928eff8af7320319d1ffa7ea41a28555408afd09c10f1d0316c4b70e  pseudo-regen/dx0.00625/Ni.regen.UPF
+f0e8d70398e166d40d974dee7161c06231785df2da8ec499238d43dc5ac953cd  pseudo-regen/dx0.008/Ni.regen.UPF
+d6be35c2a7d9ac217b6daf5f015999b9588ab4c9a65b335c352fa3605485b566  pseudo-regen/dx0.0125/Ni.regen.UPF
+f06a3d4b3c29540dd0455c0e4dc99a7021cd5ba36458bc0e13ab9cd3a27efc5a  <SCR>/rustdft/qe76-uspp-paw/pseudo-psl/Ni.pbe-spn-kjpaw_psl.1.0.0.UPF
+8f630aadb55097e3b456a4a7c49b0aabafb5c4b8ef586ff15fe247f98361d39e  <SCR>/rustdft/qe76-uspp-paw/pseudo-psl/Si.pbe-n-kjpaw_psl.1.0.0.UPF
+c6420b82107b1fe96a798a0232093dacb0e0917dbb49bccbff5f845525b2810a  <SCR>/rustdft/qe76-uspp-paw/pseudo-psl/Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF
+6f93d616ed905d09fc7bc4395b0f285d2936995619731a533bc532889576861c  <SCR>/rustdft/qe76-uspp-paw/pseudo-psl/Cu.pbe-spn-kjpaw_psl.1.0.0.UPF
+6d4f573d1f5d8fab1d334ed76fefbac21fdbb2c406af7f85ab8c6aab0e84ccc0  <SCR>/rustdft/qe76-uspp-paw/pseudo-psl/O.pbe-n-kjpaw_psl.1.0.0.UPF
+f76b86ce60cde3d83dfcc8df79ba05478db573d158289f1b226919442d977d25  <SCR>/rustdft/qe76-uspp-paw/pseudo-gbrv/ni_pbe_v1.4.uspp.F.UPF
+8704b2eb75cc366bd9c7c54fda1d0b5626156c641ae47af277737eb4e17583e9  <SCR>/oracles/qe-7.6/bin/pw.x
+109f4f41e3a0a09b41f0089a4097b024c5f0c41321dea50be9022b7bcbd8dd19  <SCR>/oracles/qe-7.6/atomic/src/ld1.x
+4cae89a8fb2986e00df9ecfa9ef81310523340951b8a5121477599b3d5c1d32b  <SCR>/baandi-verification-campaign/bin/baandi-0c6a720d
+ca9243421d290734643c4722a3743ef05d8e8ab35d289711057e620ccb6b47bb  target-0c6a/release/baandi
+26aa0ed0a1b6a4e7691d4458923ee33506eb9dd5b464b7e7b09b608fd435314a  target-main/release/baandi
+9494ad6093671503247d016e7fdb3027321feb88b3f1588ee3c62a13317b55eb  target-main/release/examples/paw_xc_at_rhoij

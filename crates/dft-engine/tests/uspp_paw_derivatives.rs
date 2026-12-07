@@ -561,6 +561,78 @@ fn paw_collinear_pbe_forces_match_free_energy_differences() {
     );
 }
 
+/// Net force on a discrete grid: the analytic net force equals minus the
+/// derivative of the energy under a rigid translation of every atom (the
+/// grid does not move with the atoms, so the discrete energy is not exactly
+/// translation invariant: egg-box effect), and it falls as the dense
+/// (`ecutrho`) grid is refined at fixed ecutwfc. Collinear PAW PBE (the
+/// largest net force of the synthetic set) and ultrasoft PBE.
+#[test]
+#[ignore = "full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored"]
+fn net_force_is_the_rigid_translation_derivative_and_falls_with_ecutrho() {
+    let spin = Driver::Electronic(electronic::Policy::SpinFermiDirac {
+        sector: dft_engine::collinear::SpinSector {
+            n_up: 5,
+            n_down: 3,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: Some(0.3),
+        },
+        theta_ha: 0.01,
+        constraint: dft_physics::occupations::Constraint::FixedMoment(2.),
+        band_cap: 14,
+    });
+    let paw = dataset(Kind::Paw, "SLA PW PBX PBC");
+    let us = uspp(4., 1.0, "SLA PW PBX PBC");
+    for (label, pp, bands, driver) in [
+        ("PAW PBE collinear", &paw, 14, spin),
+        ("USPP PBE", &us, 6, Driver::K),
+    ] {
+        let (cell, atoms) = skewed();
+        let mut nets = Vec::new();
+        for ecutrho in [12., 24., 48.] {
+            let o = ScfOptions {
+                density_cutoff_hartree: Some(ecutrho),
+                ..options(bands, Functional::Pbe)
+            };
+            let base = solve(&cell, &atoms, pp, &o, &driver, true);
+            let f = base.forces.unwrap();
+            let net = f.net_force;
+            if ecutrho == 12. {
+                // Rigid translation along x of every atom.
+                let h = 1e-3;
+                let energy = |s: f64| {
+                    let shift = cell.cartesian_bohr_to_fractional([s, 0., 0.]);
+                    let moved: Vec<Atom> = atoms
+                        .iter()
+                        .map(|a| {
+                            let mut a = a.clone();
+                            for (v, d) in a.fractional_position.iter_mut().zip(shift) {
+                                *v += d;
+                            }
+                            a
+                        })
+                        .collect();
+                    solve(&cell, &moved, pp, &o, &driver, false).energy
+                };
+                let fd = -(energy(h) - energy(-h)) / (2. * h);
+                let err = (fd - net[0]).abs();
+                println!(
+                    "S4a net force {label} ecutrho {ecutrho} Ha: sum F_x {:+.6e}, rigid-translation FD {fd:+.6e}, |diff| {err:.2e} Ha/Bohr",
+                    net[0]
+                );
+                assert!(err <= 1e-6, "{label}: {err:e}");
+            }
+            let max = net.iter().fold(0., |m: f64, v| m.max(v.abs()));
+            println!("S4a net force {label} ecutrho {ecutrho} Ha: max |sum F| {max:.2e} Ha/Bohr");
+            nets.push(max);
+        }
+        assert!(
+            nets[2] < nets[0],
+            "{label}: net force does not fall: {nets:?}"
+        );
+    }
+}
+
 /// The norm-conserving path: no augmentation term, the 8-entry ledger.
 #[test]
 fn norm_conserving_forces_carry_no_augmentation_term() {

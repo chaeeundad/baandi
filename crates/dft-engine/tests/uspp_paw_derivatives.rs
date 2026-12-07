@@ -652,3 +652,131 @@ fn norm_conserving_forces_carry_no_augmentation_term() {
             .all(|e| !e.term_id.starts_with("uspp") && e.term_id != "paw_one_center")
     );
 }
+
+/// MPI-DERIV parity of the augmented force pass (ticket MPI-DERIV gate,
+/// applied to USPP-S4a): the same delivered state evaluated with a simulated
+/// communicator of P = 1, 2, 3, 4 ranks (k and spin blocks distributed,
+/// deterministic global block order) equals the replicated evaluation within
+/// 1e-12 relative, total and every term. Each simulated rank rebuilds the
+/// state with the serial (deterministic) SCF before it registers its
+/// communicator, so every rank holds bit-identical orbitals.
+#[test]
+#[ignore = "full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored"]
+fn augmented_force_pass_is_rank_count_independent() {
+    let spin = Driver::Electronic(electronic::Policy::SpinFermiDirac {
+        sector: dft_engine::collinear::SpinSector {
+            n_up: 5,
+            n_down: 3,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: Some(0.3),
+        },
+        theta_ha: 0.01,
+        constraint: dft_physics::occupations::Constraint::FixedMoment(2.),
+        band_cap: 14,
+    });
+    let paw = dataset(Kind::Paw, "SLA PW PBX PBC");
+    let us = uspp(4., 1.0, "SLA PW PBX PBC");
+    let (cell, atoms) = skewed();
+    for (label, pp, bands, driver) in [
+        ("USPP PBE k", &us, 6, Driver::K),
+        ("PAW PBE collinear FD", &paw, 14, spin),
+    ] {
+        let o = options(bands, Functional::Pbe);
+        let flat = |f: &dft_engine::forces::ForceResult| -> Vec<f64> {
+            let aug = f.augmentation.as_ref().expect("augmentation term");
+            [&f.values, &f.ewald, &f.local, &f.nonlocal, &f.core, aug]
+                .into_iter()
+                .flat_map(|t| t.iter().flatten().copied())
+                .chain(f.net_force)
+                .collect()
+        };
+        let reference = flat(&solve(&cell, &atoms, pp, &o, &driver, true).forces.unwrap());
+        let scale = reference.iter().fold(0., |m: f64, v| m.max(v.abs()));
+        for p in [1, 2, 3, 4] {
+            let ranks = dft_mpi::simulate(p, |comm| {
+                let comm = std::sync::Arc::new(comm.clone());
+                let (energy, forces) = {
+                    let s = solve_then_forces(&cell, &atoms, pp, &o, &driver, comm);
+                    (s.energy, s.forces.unwrap())
+                };
+                (energy, flat(&forces))
+            });
+            for (rank, (_, values)) in ranks.iter().enumerate() {
+                let dev = values
+                    .iter()
+                    .zip(&reference)
+                    .fold(0., |m: f64, (a, b)| m.max((a - b).abs()));
+                println!(
+                    "S4a MPI-DERIV {label} P={p} rank {rank}: max |F_P - F_replicated| {dev:.2e} Ha/Bohr, relative {:.2e}",
+                    dev / scale
+                );
+                assert!(dev <= 1e-12 * scale, "{label} P={p} rank {rank}: {dev:e}");
+            }
+        }
+    }
+}
+
+/// Serial SCF (no communicator registered on this thread), then the force
+/// pass with `comm` registered.
+fn solve_then_forces(
+    cell: &Cell,
+    atoms: &[Atom],
+    pp: &Pseudopotential,
+    options: &ScfOptions,
+    driver: &Driver,
+    comm: std::sync::Arc<dyn dft_mpi::Collective + Send + Sync>,
+) -> State {
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: pp,
+    }];
+    let input = || StartInput {
+        cell,
+        atoms,
+        potentials: &potentials,
+        options,
+    };
+    let points = klist();
+    let with_comm = |f: &mut dyn FnMut() -> dft_engine::forces::ForceResult| {
+        dft_engine::parallel::set_communicator(Some(comm.clone()));
+        let r = f();
+        dft_engine::parallel::set_communicator(None);
+        r
+    };
+    match driver {
+        Driver::K => {
+            let run = k_driver::run_with(
+                input(),
+                profile(),
+                &points,
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            let mut outcome = run.outcome;
+            let energy = outcome.result.total_hartree();
+            let view = delivered::force_state(input(), &mut outcome).unwrap();
+            let forces = with_comm(&mut || dft_engine::forces(&view).unwrap());
+            State {
+                energy,
+                forces: Some(forces),
+            }
+        }
+        Driver::Electronic(policy) => {
+            let mut run = electronic::run_with(
+                input(),
+                profile(),
+                &points,
+                policy.clone(),
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            let energy = run.thermodynamics.free_energy_ha;
+            let view = delivered::electronic_state(input(), &mut run, &[]).unwrap();
+            let forces = with_comm(&mut || dft_engine::forces(&view).unwrap());
+            State {
+                energy,
+                forces: Some(forces),
+            }
+        }
+    }
+}

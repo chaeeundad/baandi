@@ -197,3 +197,25 @@ force/uncertainty scans, independent model rejection tests (including changed
 FD temperature, constraint and band cap), actual CLI schema validation, native
 Python/ASE tests, legacy force-on/off bit identity and README freshness. Results
 and exit codes are recorded in `tests/reference/forces/followup.json`.
+
+## USPP and PAW forces (USPP-S4a, 2026-12-07)
+
+Scope:
+- Analytic forces for ultrasoft and PAW datasets: fixed, Fermi-Dirac and collinear occupations; LDA and PBE; Gamma and k meshes; single grid and dual grid; threads and MPI-DERIV.
+- The force adds two terms to the NC ones:
+  - The generalized nonlocal + S term (`per_term.nonlocal`) with per-band (D^eff - eps q).
+  - The augmentation term (`per_term.augmentation`), -Omega sum_G G sum rho_ij Im[V_eff^* Q_ij].
+- PAW contributes only through D^PAW inside D^eff. Local and core terms use the total density on the dense grid. Formulas: ADR 0067, S4a amendment.
+- Not available yet:
+  - stress and relaxation (S4b);
+  - QE/ABINIT force comparison (S4c);
+  - crystal symmetry, which is rejected for USPP/PAW, so no symmetry gate was run.
+- NC runs are unchanged: forces, energies and the 8-entry ledger are bit-identical, and `per_term` has no `augmentation` key.
+
+Gates (evidence: `tests/reference/uspp-paw/s4a-forces-2026-12-07/`):
+
+| Gate | Result |
+| --- | --- |
+| Term-isolated frozen-orbital FD, F^nl+S (Gamma and general k) | h^2 ratio 4.00, Richardson relative error 3.6e-13 to 9.2e-12 (gate 1e-8) |
+| Term-isolated frozen-orbital FD, F^aug | h^2 ratio 4.00, Richardson relative error 3.2e-13 to 3.6e-12 (gate 1e-8) |
+| Synthetic full-SCF FD (USPP LDA, PBE, Fermi-Dirac; PAW LDA+NLCC, PBE collinear FD) | max abs(F - F_fd) 1.5e-8 to 1.4e-7 Ha/Bohr (gate 1e-6) |

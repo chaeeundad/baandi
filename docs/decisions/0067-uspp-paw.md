@@ -296,3 +296,25 @@ Decision (replaces the per-projector rule above):
 - Augmented files: all projectors of a species share one endpoint, the largest declared `cutoff_radius_index` over the species' projectors; for PAW, also `cutoff_r_index` when larger. Every projector keeps exactly its stored samples up to that endpoint, also beyond its own declared index. Trailing exact zeros are kept (second owner review): a shorter integration interval changes the Simpson weights at its end and the odd/even rule, so trimming them changed β(q) by up to 3.4e-4 (relative) for Ga PSL 1.0.0, the only real file on dev08 affected. Samples beyond the common endpoint are excluded; the largest sample beyond each projector's own declared index is still recorded.
 - For the PSlibrary 1.0.0 PAW files on dev08 the augmentation index is larger than every declared index. As a result, the PAW support and the Ni numbers above are unchanged.
 - NC files keep G7B unchanged.
+
+## S4a amendment (2026-12-07, USPP-S4 stage S4a, branch `claude-main/uspp-paw-s4a-forces`)
+
+Analytic forces for USPP and PAW (stress, relaxation, QE/ABINIT force oracles and Lean L5 follow in S4b/S4c). Evidence: `tests/reference/uspp-paw/s4a-forces-2026-12-07/`.
+
+- Kernels in `dft_physics::uspp::derivatives`:
+  - The band pass is separated from the couplings. Each k block yields, per atom, the n×n matrices rho_ab = sum w Re(conj(O_a) O_b), A^x_ab = sum w Im(conj(T^x_a) O_b) and the same with an eigenvalue weight (E^x). Here O = <beta|psi> and T^x = <(k+G)_x beta|psi>, so dO/dtau_x = i T^x.
+  - The generalized nonlocal + S force is F^x = -2 sum_s sum_ab (D^eff,s_ab A^x_ab - q_ab E^x_ab). This is design 8 with the per-band (D^eff - eps q) contraction written as two sums, which is exact.
+  - The augmentation force is F^aug_I = -sum_s sum_ab rho^s_ab g^s_ab, with g^s_ab = Omega sum_G G Im(conj(V^s_eff(G)) Q_ab(G)) on the dense sphere (`UsppAugmentation::potential_integral_gradients`).
+  - PAW enters only through D^PAW,s inside D^eff. The local and core terms use the total density n~ + n_aug on the dense grid, through the unchanged NC kernels.
+- Engine:
+  - The force pass rebuilds V_eff^s and D^eff,s from the delivered state, using the same zero-mode convention as the SCF, so that a constant shift cancels between D^eff and eps q. D^PAW comes from the delivered rho_ij.
+  - Records follow the deterministic MPI-DERIV block order (spin-major). The dense-sphere augmentation term is evaluated on every rank; it is replicated work and is not distributed.
+  - `ForceResult.augmentation` is `Some` only for augmented runs.
+  - The ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are `force_available = true`; `stress_available` stays false.
+  - Norm-conserving runs take the unchanged path: forces and energies are bit-identical, and the 8-entry ledger is unchanged.
+- CLI:
+  - Forces are released for USPP and PAW.
+  - Stress, `[relax]` and the S5 combinations stay fail-closed, with messages naming stage S4b.
+  - Crystal symmetry stays rejected (symmetry.mode = off; no Wigner-D rho_ij symmetrization yet), so the symmetry gate is not run in S4a.
+  - `results.json` gains `forces.per_term.augmentation` only for augmented runs.
+- Gates: see `docs/validation/forces.md`, section "USPP and PAW forces (USPP-S4a)".

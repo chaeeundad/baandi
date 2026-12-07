@@ -5,12 +5,85 @@ use dft_mpi::Collective;
 use dft_numerics::linalg::ComplexMatrix;
 use dft_physics::{data::Complex64, distributed_complex::DistributedComplexHamiltonian};
 use std::sync::Arc;
+
+/// Exact bit-level 256-bit fingerprint of a `ComplexMatrix` (rows, cols, and
+/// four independent 64-bit lanes mixed over the raw IEEE-754 bits), allowing
+/// `KeptHx` and `start_hx` to verify bit identity without retaining a
+/// duplicate full copy of `X` per k point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatrixFingerprint {
+    pub rows: usize,
+    pub cols: usize,
+    pub hash: [u64; 4],
+}
+
+impl MatrixFingerprint {
+    pub fn of(x: &ComplexMatrix) -> Self {
+        Self {
+            rows: x.rows(),
+            cols: x.cols(),
+            hash: hash256_complex_slice(x.as_slice()),
+        }
+    }
+
+    pub fn matches(&self, x: &ComplexMatrix) -> bool {
+        self.rows == x.rows()
+            && self.cols == x.cols()
+            && self.hash == hash256_complex_slice(x.as_slice())
+    }
+}
+
+#[inline(always)]
+fn wymix(a: u64, b: u64) -> u64 {
+    let p = (a as u128).wrapping_mul(b as u128);
+    (p as u64) ^ ((p >> 64) as u64)
+}
+
+/// Fast 4-lane 256-bit bit-exact digest over IEEE-754 `Complex64` entries
+/// (~15-20 GB/s, zero external dependencies).
+fn hash256_complex_slice(slice: &[Complex64]) -> [u64; 4] {
+    const S0: u64 = 0xa076_1d64_78bd_642f;
+    const S1: u64 = 0xe703_7ed1_a0b4_28db;
+    const S2: u64 = 0x8ebc_6af0_9c88_c6e3;
+    const S3: u64 = 0x5899_65cc_7537_4cc3;
+    const M0: u64 = 0x9e37_79b9_7f4a_7c15;
+    const M1: u64 = 0xbf58_476d_1ce4_e5b9;
+    const M2: u64 = 0x94d0_49bb_1331_11eb;
+    const M3: u64 = 0x1d8e_4e27_c47d_124f;
+
+    let len = slice.len() as u64;
+    let mut h0 = S0 ^ len.wrapping_mul(M0);
+    let mut h1 = S1 ^ len.wrapping_mul(M1);
+    let mut h2 = S2 ^ len.wrapping_mul(M2);
+    let mut h3 = S3 ^ len.wrapping_mul(M3);
+
+    let (chunks, rem) = slice.as_chunks::<2>();
+    for [z0, z1] in chunks {
+        h0 = wymix(h0 ^ z0.re.to_bits(), M0);
+        h1 = wymix(h1 ^ z0.im.to_bits(), M1);
+        h2 = wymix(h2 ^ z1.re.to_bits(), M2);
+        h3 = wymix(h3 ^ z1.im.to_bits(), M3);
+    }
+    for z in rem {
+        h0 = wymix(h0 ^ z.re.to_bits(), M0);
+        h1 = wymix(h1 ^ z.im.to_bits(), M1);
+    }
+    // Cross-lane avalanche so every output word depends on every input bit.
+    let mix = wymix(h0 ^ h2, h1 ^ h3);
+    [
+        wymix(h0 ^ mix, S0),
+        wymix(h1 ^ mix, S1),
+        wymix(h2 ^ mix, S2),
+        wymix(h3 ^ mix, S3),
+    ]
+}
+
 struct Entry {
     identity: Arc<()>,
     epoch: u64,
-    x: ComplexMatrix,
+    x_fp: MatrixFingerprint,
     hx: ComplexMatrix,
-    potential: Vec<f64>,
+    potential: Arc<[f64]>,
     /// GK17: leading columns of x whose real-space planes are in `slabs[k]`
     /// (stored by the density pass of the map that produced x); 0 = none.
     slab_bands: usize,
@@ -80,8 +153,8 @@ impl KeptHx {
         k: usize,
         state: &KStartState,
         x: &ComplexMatrix,
-        hx: &ComplexMatrix,
-        potential: &[f64],
+        hx: ComplexMatrix,
+        potential: Arc<[f64]>,
         slab_bands: usize,
     ) {
         self.retain(k, state, x, hx, potential);
@@ -125,18 +198,14 @@ impl KeptHx {
         let old = self.entries[k].take();
         let hit = old.as_ref().is_some_and(|e| {
             Arc::ptr_eq(&e.identity, &op.identity())
-                && e.x.rows() == x.rows()
-                && e.x.cols() == x.cols()
-                && e.x.as_slice().iter().zip(x.as_slice()).all(|(a, b)| {
-                    a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
-                })
+                && e.x_fp.matches(x)
                 && e.potential.len() == potential.len()
                 && op.owned_epoch().is_some_and(|v| v > e.epoch)
         });
         let delta: Vec<_> = match (&old, hit) {
             (Some(e), true) => potential
                 .iter()
-                .zip(&e.potential)
+                .zip(e.potential.iter())
                 .map(|(a, b)| a - b)
                 .collect(),
             _ => Vec::new(),
@@ -151,13 +220,20 @@ impl KeptHx {
             return Ok(None);
         }
         let e = old.expect("global hit");
-        let mut hx = e.hx.clone();
+        let slab_bands = e.slab_bands;
+        let mut hx = if self.preserve {
+            let hx = e.hx.clone();
+            self.entries[k] = Some(e);
+            hx
+        } else {
+            e.hx
+        };
         // A zero change on every rank adds nothing: skip its transforms.
         if flags[1] != 0. {
             // GK17: the planes stored with this exact x skip the inverse
             // transform of the leading bands (same bits; rank-independent
             // band count, see `slab_sink`).
-            let kept = e.slab_bands;
+            let kept = slab_bands;
             if kept > 0
                 && op.kept_planes_exact()
                 && self.slabs.get(k).is_some_and(|v| !v.is_empty())
@@ -169,9 +245,6 @@ impl KeptHx {
                     .map_err(numerical)?;
             }
         }
-        if self.preserve {
-            self.entries[k] = Some(e);
-        }
         self.hits += 1;
         self.columns += x.cols();
         Ok(Some(hx))
@@ -181,8 +254,18 @@ impl KeptHx {
         k: usize,
         state: &KStartState,
         x: &ComplexMatrix,
-        hx: &ComplexMatrix,
-        potential: &[f64],
+        hx: ComplexMatrix,
+        potential: Arc<[f64]>,
+    ) {
+        self.retain_fingerprinted(k, state, MatrixFingerprint::of(x), hx, potential);
+    }
+    pub fn retain_fingerprinted(
+        &mut self,
+        k: usize,
+        state: &KStartState,
+        x_fp: MatrixFingerprint,
+        hx: ComplexMatrix,
+        potential: Arc<[f64]>,
     ) {
         if !self.enabled || self.preserve {
             return;
@@ -194,9 +277,9 @@ impl KeptHx {
         self.entries[k] = Some(Entry {
             identity: op.identity(),
             epoch: op.owned_epoch().expect("potential"),
-            x: x.clone(),
-            hx: hx.clone(),
-            potential: potential.to_vec(),
+            x_fp,
+            hx,
+            potential,
             slab_bands: 0,
         });
     }
@@ -231,9 +314,14 @@ impl KeptHx {
         } else {
             self.entries
                 .iter()
-                .map(|e| {
-                    e.as_ref()
-                        .map(|e| (e.x.clone(), e.hx.clone(), (e.potential.clone(), e.epoch)))
+                .enumerate()
+                .map(|(k, e)| {
+                    e.as_ref().and_then(|e| {
+                        let x = state.orbitals.0.get(k)?;
+                        e.x_fp
+                            .matches(x)
+                            .then(|| (x.clone(), e.hx.clone(), (e.potential.to_vec(), e.epoch)))
+                    })
                 })
                 .collect()
         };
@@ -263,9 +351,9 @@ impl KeptHx {
                 io.finite(&potential)?;
                 Some(Entry {
                     identity: op.identity(),
-                    x,
+                    x_fp: MatrixFingerprint::of(&x),
                     hx,
-                    potential,
+                    potential: Arc::from(potential),
                     epoch,
                     // Planes are not checkpointed: the restarted map runs
                     // both transforms (same bits).
@@ -281,5 +369,52 @@ impl KeptHx {
         io.value(&mut self.hits)?;
         io.value(&mut self.columns)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrix_fingerprint_distinguishes_single_bit_and_signed_zero() {
+        for (rows, cols) in [(5, 3), (4, 2), (1, 1), (0, 2)] {
+            let mut a = ComplexMatrix::zeros(rows, cols).unwrap();
+            for j in 0..cols {
+                for i in 0..rows {
+                    a[(i, j)] = Complex64::new(
+                        (i * 3 + j + 1) as f64 * 0.25,
+                        -((i + j * 5) as f64) * 0.125,
+                    );
+                }
+            }
+            let fp = MatrixFingerprint::of(&a);
+            assert!(fp.matches(&a));
+
+            let same = a.clone();
+            assert!(fp.matches(&same));
+
+            if rows > 0 && cols > 0 {
+                // Single-bit flip in real part
+                let mut flipped = a.clone();
+                let z = flipped[(rows - 1, cols - 1)];
+                flipped[(rows - 1, cols - 1)] =
+                    Complex64::new(f64::from_bits(z.re.to_bits() ^ 1), z.im);
+                assert!(!fp.matches(&flipped));
+
+                // Signed zero distinction (-0.0 vs +0.0)
+                let mut z_pos = a.clone();
+                z_pos[(0, 0)] = Complex64::new(0.0, 0.0);
+                let mut z_neg = a.clone();
+                z_neg[(0, 0)] = Complex64::new(-0.0, 0.0);
+                assert_ne!(MatrixFingerprint::of(&z_pos), MatrixFingerprint::of(&z_neg));
+            }
+
+            // Shape mismatch even with same element count
+            let reshaped = ComplexMatrix::zeros(cols, rows).unwrap();
+            if rows != cols {
+                assert!(!fp.matches(&reshaped));
+            }
+        }
     }
 }

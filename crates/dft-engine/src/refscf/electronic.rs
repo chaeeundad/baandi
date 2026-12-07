@@ -1446,8 +1446,8 @@ pub(super) async fn run_continuation<K: Collective>(
     for (s, state) in states.iter_mut().enumerate() {
         let start_hx = std::mem::take(&mut state.start_hx);
         if completed == 0 {
-            for (k, (x, hx, potential)) in start_hx.into_iter().enumerate() {
-                kept[s].retain(k, state, &x, &hx, &potential);
+            for (k, (x_fp, hx, potential)) in start_hx.into_iter().enumerate() {
+                kept[s].retain_fingerprinted(k, state, x_fp, hx, potential);
             }
         }
     }
@@ -2613,7 +2613,7 @@ fn warm(states: &mut [refstart::KStartState], step: &Map) {
         // GK9 pools: this rank's blocks are the global k `local()`.
         let first = state.pool.as_ref().map_or(0, |p| p.local().start);
         for (x, b) in state.orbitals.0.iter_mut().zip(channel.iter().skip(first)) {
-            x.clone_from(b.warm_start());
+            b.copy_warm_start_into(x).expect("valid warm-start block");
         }
     }
 }

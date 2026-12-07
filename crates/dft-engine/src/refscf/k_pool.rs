@@ -21,16 +21,19 @@
 //!   there): one allgatherv of the counts (it also carries a failure flag, so
 //!   a rank-local error never leaves the others in a collective) and one
 //!   allgatherv of the records, sent by the pool leaders;
-//! * the per-k densities: one alltoall in which every rank sends the part of
-//!   its operator planes of every owned k that each field-plane owner holds;
-//!   the owner adds them in global k order.
+//! * the per-k densities: each rank locally pre-accumulates its owned k
+//!   densities sharing `(channel, op_axis)` in ascending k order, then one
+//!   alltoall sends the O(1) reduced slices to each field-plane owner, which
+//!   adds them in deterministic ascending `(pool, rank_in_pool, op_axis)`
+//!   order (keeping exchange buffers and traffic independent of `nk_pool`).
 //!
-//! Determinism. Every sum over k (density, band sum, kinetic, nonlocal,
-//! residual bound) is replayed in global k order exactly as the distributed
-//! loop forms it; per-k quantities are computed by a pool-sized operator. One
-//! pool is the distributed layout itself (never routed through this module),
-//! one rank never pools; results are in the rounding class across rank and
-//! pool counts and bit-reproducible at a fixed (ranks, npool).
+//! Determinism. Per-k scalar records (band sum, kinetic, nonlocal, residual
+//! bound) are replayed in global k order; density accumulation is deterministic
+//! per `(ranks, npool)` (ascending local k within each `(pool, op_axis)`, then
+//! ascending pool order). One pool is the distributed layout itself (never
+//! routed through this module), one rank never pools; results are in the
+//! rounding class across rank and pool counts and bit-reproducible at a fixed
+//! (ranks, npool).
 //!
 //! `auto` (GK9B rule). Candidates: npool dividing the rank count (equal pool
 //! sizes) and not above the k count. Predicted k-loop time per map, in units
@@ -435,10 +438,11 @@ fn run_len(dims: [usize; 3], a: (usize, usize, usize), b: (usize, usize, usize))
     n
 }
 
-/// One alltoall of the per-k densities of every owned k (and channel): each
-/// rank receives the part of its field planes that every pool rank holds of
-/// every k and adds them in global (channel, k) order, the order of the
-/// distributed loop.
+/// One alltoall of the pool-accumulated densities of every owned k (and
+/// channel): each rank pre-accumulates owned k points sharing `(channel,
+/// op_axis)` locally in ascending k order so the exchange buffer stays O(1)
+/// grids per rank instead of O(nk_pool), then each field-plane owner adds the
+/// received pool sums in deterministic `(pool, rank_in_pool, op_axis)` order.
 pub(crate) struct DensityExchange {
     dims: [usize; 3],
     axis: usize,
@@ -447,18 +451,37 @@ pub(crate) struct DensityExchange {
     starts: Vec<usize>,
     block: usize,
     send: Vec<f64>,
-    /// Fill position per destination rank and the next item expected.
-    fill: Vec<usize>,
+    /// Starting offset in `send` for `(q, channel, op_axis)`, indexed by
+    /// `[q * channels + channel][op_axis]`. Accumulating all owned k points
+    /// that share `(channel, op_axis)` locally before the alltoall keeps the
+    /// exchange buffer O(1) grids per rank instead of O(nk_pool) grids.
+    offsets: Vec<[usize; 2]>,
+    ranks: usize,
+    /// Next `(channel, local)` item expected.
     next: usize,
 }
 impl DensityExchange {
-    /// Operator planes of world rank `r` for global k `k`.
-    fn source(pool: &KPool, dims: [usize; 3], r: usize, k: usize) -> (usize, usize, usize) {
-        let j = pool.owner(k);
-        let b = pool.op_axis[k];
+    /// Operator planes of world rank `r` (in pool `j`) for operator axis `b`.
+    fn source_for_axis(
+        pool: &KPool,
+        dims: [usize; 3],
+        j: usize,
+        r: usize,
+        b: usize,
+    ) -> (usize, usize, usize) {
         let s = crate::grid_dist::plane_starts(dims[b], pool.pool_sizes[j]);
         let i = r - pool.pool_first[j];
         (b, s[i], s[i + 1])
+    }
+    /// Which operator axes (`0` or `1`) occur among pool `j`'s k points.
+    fn pool_axes(pool: &KPool, j: usize) -> [bool; 2] {
+        let mut axes = [false; 2];
+        for &b in &pool.op_axis[pool.first[j]..pool.first[j] + pool.counts[j]] {
+            if b < 2 {
+                axes[b] = true;
+            }
+        }
+        axes
     }
     fn dest(&self, q: usize) -> (usize, usize, usize) {
         (self.axis, self.starts[q], self.starts[q + 1])
@@ -473,15 +496,20 @@ impl DensityExchange {
             starts,
             block: 0,
             send: Vec::new(),
-            fill: Vec::new(),
+            offsets: Vec::new(),
+            ranks,
             next: 0,
         };
         let mut block = 0;
         for j in 0..pool.npool() {
+            let axes = Self::pool_axes(pool, j);
             for r in pool.pool_first[j]..pool.pool_first[j] + pool.pool_sizes[j] {
                 for q in 0..ranks {
-                    let per_channel: usize = (pool.first[j]..pool.first[j] + pool.counts[j])
-                        .map(|k| run_len(dims, ex.dest(q), Self::source(pool, dims, r, k)))
+                    let per_channel: usize = (0..2)
+                        .filter(|&b| axes[b])
+                        .map(|b| {
+                            run_len(dims, ex.dest(q), Self::source_for_axis(pool, dims, j, r, b))
+                        })
                         .sum();
                     block = block.max(channels * per_channel);
                 }
@@ -489,7 +517,24 @@ impl DensityExchange {
         }
         ex.block = block;
         ex.send = vec![0.; block * ranks];
-        ex.fill = (0..ranks).map(|q| q * block).collect();
+        let me = pool.pool_first[pool.pool] + pool.rank_in_pool;
+        let my_axes = Self::pool_axes(pool, pool.pool);
+        ex.offsets = vec![[0; 2]; ranks * channels];
+        for q in 0..ranks {
+            let mut at = q * block;
+            for channel in 0..channels {
+                for b in 0..2 {
+                    if my_axes[b] {
+                        ex.offsets[q * channels + channel][b] = at;
+                        at += run_len(
+                            dims,
+                            ex.dest(q),
+                            Self::source_for_axis(pool, dims, pool.pool, me, b),
+                        );
+                    }
+                }
+            }
+        }
         ex
     }
     /// Add the density of owned k `local` (index within this pool's block)
@@ -506,6 +551,7 @@ impl DensityExchange {
         let k = pool.local().start + local;
         if channel * pool.counts[pool.pool] + local != self.next
             || pool.op_axis.get(k) != Some(&op_axis)
+            || op_axis >= 2
         {
             return Err(ScfError::InvalidInput(
                 "k pools: density exchange order/axis",
@@ -513,19 +559,20 @@ impl DensityExchange {
         }
         self.next += 1;
         let me: usize = pool.pool_first[pool.pool] + pool.rank_in_pool;
-        let src = Self::source(pool, self.dims, me, k);
+        let src = Self::source_for_axis(pool, self.dims, pool.pool, me, op_axis);
         let plane = self.dims[1 - src.0] * self.dims[2];
         if density.len() != (src.2 - src.1) * plane {
             return Err(ScfError::InvalidInput("k pools: density length"));
         }
-        for q in 0..self.fill.len() {
+        for q in 0..self.ranks {
             let dest = self.dest(q);
-            let mut at = self.fill[q];
+            let mut at = self.offsets[q * self.channels + channel][op_axis];
             runs(self.dims, dest, src, |_, s, len| {
-                self.send[at..at + len].copy_from_slice(&density[s..s + len]);
+                for (dst, &val) in self.send[at..at + len].iter_mut().zip(&density[s..s + len]) {
+                    *dst += val;
+                }
                 at += len;
             });
-            self.fill[q] = at;
         }
         Ok(())
     }
@@ -537,7 +584,7 @@ impl DensityExchange {
         pool: &KPool,
         out: &mut [Vec<f64>],
     ) -> Result<(), ScfError> {
-        let ranks = self.fill.len();
+        let ranks = self.ranks;
         let me = comm.rank();
         let dest = self.dest(me);
         let mine = (dest.2 - dest.1) * self.dims[1 - self.axis] * self.dims[2];
@@ -549,29 +596,34 @@ impl DensityExchange {
         if out.len() != self.channels || out.iter().any(|o| o.len() != mine) {
             return Err(ScfError::InvalidInput("k pools: density planes"));
         }
-        // Each source rank's items arrive in its own (channel, k) order,
-        // which is the visiting order below.
+        // Each source rank packed its locally-summed `(channel, op_axis)`
+        // contributions in ascending `(channel, op_axis)` order.
         let mut cursor: Vec<usize> = (0..ranks).map(|r| r * self.block).collect();
-        for (channel, density) in out.iter_mut().enumerate() {
-            let _ = channel;
-            for k in 0..pool.nk {
-                let j = pool.owner(k);
+        for density in out.iter_mut() {
+            for j in 0..pool.npool() {
+                let axes = Self::pool_axes(pool, j);
                 let members = pool.pool_first[j]..pool.pool_first[j] + pool.pool_sizes[j];
-                for (r, slot) in cursor
-                    .iter_mut()
-                    .enumerate()
-                    .take(members.end)
-                    .skip(members.start)
-                {
-                    let src = Self::source(pool, self.dims, r, k);
-                    let mut at = *slot;
-                    runs(self.dims, dest, src, |d, _, len| {
-                        for (a, b) in density[d..d + len].iter_mut().zip(&recv[at..at + len]) {
-                            *a += b;
-                        }
-                        at += len;
-                    });
-                    *slot = at;
+                for b in 0..2 {
+                    if !axes[b] {
+                        continue;
+                    }
+                    for (r, slot) in cursor
+                        .iter_mut()
+                        .enumerate()
+                        .take(members.end)
+                        .skip(members.start)
+                    {
+                        let src = Self::source_for_axis(pool, self.dims, j, r, b);
+                        let mut at = *slot;
+                        runs(self.dims, dest, src, |d, _, len| {
+                            for (a, val) in density[d..d + len].iter_mut().zip(&recv[at..at + len])
+                            {
+                                *a += val;
+                            }
+                            at += len;
+                        });
+                        *slot = at;
+                    }
                 }
             }
         }
@@ -870,17 +922,20 @@ mod tests {
     }
 
     #[test]
-    fn density_exchange_sums_in_global_k_order_on_both_axes() {
+    fn density_exchange_preaccumulates_deterministically_on_both_axes() {
         let dims = [5, 4, 3];
         let nk = 7;
         let pts = points(nk);
-        let full = |k: usize, c: usize| -> Vec<f64> {
+        let full = |k: usize, c: usize, cancel: bool| -> Vec<f64> {
             (0..60)
                 .map(|i| {
-                    0.1 * (k as f64 + 1.)
-                        + 1e-17 * (i * (k + 3) + c) as f64
-                        + 1e16 * f64::from(u8::from(k % 3 == 1))
-                        - 1e16 * f64::from(u8::from(k % 3 == 2))
+                    let base = 0.1 * (k as f64 + 1.) + 1e-17 * (i * (k + 3) + c) as f64;
+                    if cancel {
+                        base + 1e16 * f64::from(u8::from(k % 3 == 1))
+                            - 1e16 * f64::from(u8::from(k % 3 == 2))
+                    } else {
+                        base + 0.03 * ((i % 7) as f64)
+                    }
                 })
                 .collect()
         };
@@ -894,13 +949,13 @@ mod tests {
                         _ => k % 2,
                     })
                     .collect();
-                // Reference: the one-rank loop in global k order.
-                let mut reference = vec![vec![0.; 60]; 2];
-                for (c, r) in reference.iter_mut().enumerate() {
+                // Serial global-k reference for non-cancelling (physical) densities.
+                let mut serial_ref = vec![vec![0.; 60]; 2];
+                for (c, r) in serial_ref.iter_mut().enumerate() {
                     for k in 0..nk {
                         let mut field = Vec::new();
                         let mut map = crate::grid_dist::PlaneMap::new(dims, 0, 1, axis, op_axis[k]);
-                        map.b_to_a(&Serial, &full(k, c), &mut field).unwrap();
+                        map.b_to_a(&Serial, &full(k, c, false), &mut field).unwrap();
                         for (a, b) in r.iter_mut().zip(field) {
                             *a += b;
                         }
@@ -915,41 +970,100 @@ mod tests {
                     (6, 3),
                     (3, 2),
                 ] {
-                    let got = dft_mpi::simulate(ranks, |comm| {
-                        let mut pool = KPool::new(&pts, vec![1; nk], comm.rank(), ranks, npool);
-                        pool.op_axis = op_axis.clone();
-                        let (_, i, p) = pool.position();
-                        let mut ex = DensityExchange::new(&pool, dims, axis, 2);
-                        for c in 0..2 {
-                            for (li, k) in pool.local().enumerate() {
+                    // Pool-grouped reference (exact bit order for fixed (P, npool),
+                    // even under 1e16 cancellation).
+                    let template = KPool::new(&pts, vec![1; nk], 0, ranks, npool);
+                    let mut grouped_ref = vec![vec![0.; 60]; 2];
+                    for (c, r) in grouped_ref.iter_mut().enumerate() {
+                        for j in 0..npool {
+                            let mut by_axis = [vec![0.; 60], vec![0.; 60]];
+                            let mut has_axis = [false; 2];
+                            for k in template.first[j]..template.first[j] + template.counts[j] {
                                 let b = op_axis[k];
-                                let plane = dims[1 - b] * dims[2];
-                                let s = crate::grid_dist::plane_starts(dims[b], p);
-                                // `full` is the k density in layout b (as
-                                // the reference reads it): this rank's planes.
-                                let mine = &full(k, c)[s[i] * plane..s[i + 1] * plane];
-                                ex.add(&pool, c, li, b, mine).unwrap();
+                                has_axis[b] = true;
+                                let mut field = Vec::new();
+                                let mut map = crate::grid_dist::PlaneMap::new(dims, 0, 1, axis, b);
+                                map.b_to_a(&Serial, &full(k, c, true), &mut field).unwrap();
+                                for (a, v) in by_axis[b].iter_mut().zip(field) {
+                                    *a += v;
+                                }
+                            }
+                            for b in 0..2 {
+                                if has_axis[b] {
+                                    for (a, &v) in r.iter_mut().zip(&by_axis[b]) {
+                                        *a += v;
+                                    }
+                                }
                             }
                         }
-                        let counts = field_counts(dims, axis, ranks);
-                        let mut out = vec![vec![0.; counts[comm.rank()]]; 2];
-                        ex.finish(comm, &pool, &mut out).unwrap();
-                        out
-                    });
+                    }
                     let counts = field_counts(dims, axis, ranks);
                     let offsets = dft_mpi::block_displacements(&counts);
-                    for (r, out) in got.iter().enumerate() {
-                        for c in 0..2 {
-                            let want = &reference[c][offsets[r]..offsets[r] + counts[r]];
-                            assert_eq!(
-                                out[c].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                                "axis {axis} ops {op_pattern} P={ranks} npool={npool} rank {r} channel {c}"
-                            );
+                    for cancel in [true, false] {
+                        let got = dft_mpi::simulate(ranks, |comm| {
+                            let mut pool = KPool::new(&pts, vec![1; nk], comm.rank(), ranks, npool);
+                            pool.op_axis = op_axis.clone();
+                            let (_, i, p) = pool.position();
+                            let mut ex = DensityExchange::new(&pool, dims, axis, 2);
+                            for c in 0..2 {
+                                for (li, k) in pool.local().enumerate() {
+                                    let b = op_axis[k];
+                                    let plane = dims[1 - b] * dims[2];
+                                    let s = crate::grid_dist::plane_starts(dims[b], p);
+                                    let mine = &full(k, c, cancel)[s[i] * plane..s[i + 1] * plane];
+                                    ex.add(&pool, c, li, b, mine).unwrap();
+                                }
+                            }
+                            let mut out = vec![vec![0.; counts[comm.rank()]]; 2];
+                            ex.finish(comm, &pool, &mut out).unwrap();
+                            out
+                        });
+                        for (r, out) in got.iter().enumerate() {
+                            for c in 0..2 {
+                                if cancel {
+                                    let want = &grouped_ref[c][offsets[r]..offsets[r] + counts[r]];
+                                    assert_eq!(
+                                        out[c].iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                        want.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                                        "axis {axis} ops {op_pattern} P={ranks} npool={npool} rank {r} channel {c}"
+                                    );
+                                } else {
+                                    let want = &serial_ref[c][offsets[r]..offsets[r] + counts[r]];
+                                    let err = out[c]
+                                        .iter()
+                                        .zip(want)
+                                        .map(|(a, b)| (a - b).abs())
+                                        .fold(0.0_f64, f64::max);
+                                    assert!(
+                                        err < 1e-13,
+                                        "axis {axis} ops {op_pattern} P={ranks} npool={npool} rank {r} channel {c}: err {err:e}"
+                                    );
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn density_exchange_block_is_independent_of_k_per_pool() {
+        let dims = [8, 6, 4];
+        for (ranks, npool) in [(4usize, 4usize), (4, 2), (8, 8)] {
+            let mut small = KPool::new(&points(4), vec![1; 4], 0, ranks, npool);
+            small.op_axis = vec![0; 4];
+            let ex_small = DensityExchange::new(&small, dims, 0, 2);
+
+            let mut large = KPool::new(&points(40), vec![1; 40], 0, ranks, npool);
+            large.op_axis = vec![0; 40];
+            let ex_large = DensityExchange::new(&large, dims, 0, 2);
+
+            assert_eq!(
+                ex_small.block, ex_large.block,
+                "P={ranks} npool={npool}: exchange block must stay O(1) as nk_pool grows"
+            );
+            assert_eq!(ex_small.send.len(), ex_large.send.len());
         }
     }
 

@@ -483,10 +483,10 @@ pub(super) async fn run_continuation<K: Collective>(
             // H X of the start Ritz orbitals; `prepare` hits only while the
             // orbitals are still those exact vectors (not after a seed) and
             // corrects the potential change exactly.
-            for (k, (x, hx, potential)) in
+            for (k, (x_fp, hx, potential)) in
                 std::mem::take(&mut state.start_hx).into_iter().enumerate()
             {
-                kept.retain(k, &state, &x, &hx, &potential);
+                kept.retain_fingerprinted(k, &state, x_fp, hx, potential);
             }
         }
         let requested = ethr;

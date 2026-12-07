@@ -521,6 +521,19 @@ pub struct DistributedPairFft {
     direct: Option<DirectSticks>,
 }
 
+/// Reusable mutable scratch buffers swapped into a [`DistributedPairFft`]
+/// while a single k-point transform is active, allowing all k-points on a rank
+/// to share one allocation instead of keeping N_k idle copies.
+#[derive(Default)]
+pub struct FftWorkBuffers {
+    sticks: Vec<C>,
+    middle: Vec<C>,
+    send: Vec<f64>,
+    recv: Vec<f64>,
+    direct_input: Vec<C>,
+    direct_output: Vec<C>,
+}
+
 /// Per-vector stick buffers of a one-rank plan (GK17). With one rank the
 /// transpose block of vector t is the stick buffer itself (max_sticks =
 /// local sticks, max_planes = n0), so the values the transpose path moves
@@ -554,7 +567,65 @@ impl DistributedPairFft {
         ranks: usize,
     ) -> Result<Self, DistFftError> {
         let vendor = dft_numerics::switches::choice(dft_numerics::switches::Id::M2_FFT) == "mkl";
-        Self::build(shape, indices, rank, ranks, vendor, true)
+        Self::build(shape, indices, rank, ranks, vendor, true, false)
+    }
+
+    /// [`Self::new_direct`] with mutable work buffers parked empty until
+    /// [`Self::attach_work`] borrows a shared [`FftWorkBuffers`].
+    pub fn new_direct_parked(
+        shape: [usize; 3],
+        indices: &[[usize; 3]],
+        rank: usize,
+        ranks: usize,
+    ) -> Result<Self, DistFftError> {
+        let vendor = dft_numerics::switches::choice(dft_numerics::switches::Id::M2_FFT) == "mkl";
+        Self::build(shape, indices, rank, ranks, vendor, true, true)
+    }
+
+    /// True when the one-rank direct stick path is active (zero MPI transposes).
+    pub fn is_direct(&self) -> bool {
+        self.direct.is_some()
+    }
+
+    /// Swap shared mutable work buffers into this plan and size them for a
+    /// single-vector transform; pair with [`Self::detach_work`].
+    pub fn attach_work(&mut self, work: &mut FftWorkBuffers) {
+        std::mem::swap(&mut self.sticks, &mut work.sticks);
+        std::mem::swap(&mut self.middle, &mut work.middle);
+        self.sticks
+            .resize(self.local_sticks * self.n[0], C::default());
+        self.middle
+            .resize(self.planes.len() * self.n[1], C::default());
+        if let Some(d) = self.direct.as_mut() {
+            std::mem::swap(&mut d.input, &mut work.direct_input);
+            std::mem::swap(&mut d.output, &mut work.direct_output);
+            if d.input.len() < self.block {
+                d.input.resize(self.block, C::default());
+                d.output.resize(self.block, C::default());
+            }
+        } else {
+            std::mem::swap(&mut self.send, &mut work.send);
+            std::mem::swap(&mut self.recv, &mut work.recv);
+            let min_len = 2 * self.block * self.ranks;
+            if self.send.len() < min_len {
+                self.send.resize(min_len, 0.);
+                self.recv.resize(min_len, 0.);
+            }
+        }
+    }
+
+    /// Return the borrowed mutable work buffers to `work`, leaving this plan
+    /// with zero-capacity empty scratch vectors.
+    pub fn detach_work(&mut self, work: &mut FftWorkBuffers) {
+        std::mem::swap(&mut self.sticks, &mut work.sticks);
+        std::mem::swap(&mut self.middle, &mut work.middle);
+        if let Some(d) = self.direct.as_mut() {
+            std::mem::swap(&mut d.input, &mut work.direct_input);
+            std::mem::swap(&mut d.output, &mut work.direct_output);
+        } else {
+            std::mem::swap(&mut self.send, &mut work.send);
+            std::mem::swap(&mut self.recv, &mut work.recv);
+        }
     }
 
     /// Plan with rustfft lanes (`vendor` false) or MKL DFTI batch lanes (`vendor`
@@ -566,7 +637,7 @@ impl DistributedPairFft {
         ranks: usize,
         vendor: bool,
     ) -> Result<Self, DistFftError> {
-        Self::build(shape, indices, rank, ranks, vendor, false)
+        Self::build(shape, indices, rank, ranks, vendor, false, false)
     }
 
     fn build(
@@ -576,6 +647,7 @@ impl DistributedPairFft {
         ranks: usize,
         vendor: bool,
         allow_direct: bool,
+        parked: bool,
     ) -> Result<Self, DistFftError> {
         let total = shape
             .iter()
@@ -643,10 +715,18 @@ impl DistributedPairFft {
         // GK17: one rank, rustfft lanes (vendor lanes may depend on buffer
         // placement, so they keep the transpose path).
         let direct = (allow_direct && ranks == 1 && !lanes.is_vendor()).then(|| DirectSticks {
-            input: vec![C::default(); block],
-            output: vec![C::default(); block],
+            input: if parked {
+                Vec::new()
+            } else {
+                vec![C::default(); block]
+            },
+            output: if parked {
+                Vec::new()
+            } else {
+                vec![C::default(); block]
+            },
         });
-        let transpose = if direct.is_some() {
+        let transpose = if parked || direct.is_some() {
             0
         } else {
             2 * block * ranks
@@ -666,8 +746,16 @@ impl DistributedPairFft {
             block,
             rank,
             plane_starts,
-            middle: vec![C::default(); planes.len() * n[1]],
-            sticks: vec![C::default(); local_sticks * n[0]],
+            middle: if parked {
+                Vec::new()
+            } else {
+                vec![C::default(); planes.len() * n[1]]
+            },
+            sticks: if parked {
+                Vec::new()
+            } else {
+                vec![C::default(); local_sticks * n[0]]
+            },
             slab: vec![C::default(); n[1] * n[2]],
             planes,
             occupied,
@@ -1212,6 +1300,19 @@ impl DistributedPairFft {
         if potential.len() != self.total {
             return Err(FftError::IncompatibleArray.into());
         }
+        if self.direct.is_some() && np > 1 {
+            let ll = self.scatter.len();
+            if data.len() != ll * np {
+                return Err(FftError::IncompatibleArray.into());
+            }
+            for t in 0..np {
+                let slice = &mut data[t * ll..(t + 1) * ll];
+                self.begin_to_real_batch(comm, slice, 1)?;
+                self.multiply_planes(potential, false, 1)?;
+                self.finish_to_reciprocal_batch(comm, slice, 1)?;
+            }
+            return Ok(());
+        }
         self.begin_to_real_batch(comm, data, np)?;
         self.multiply_planes(potential, false, np)?;
         self.finish_to_reciprocal_batch(comm, data, np)
@@ -1232,6 +1333,19 @@ impl DistributedPairFft {
         let _profile_scope = self.profile.apply_scope();
         if potential.len() != self.plane_points() {
             return Err(FftError::IncompatibleArray.into());
+        }
+        if self.direct.is_some() && np > 1 {
+            let ll = self.scatter.len();
+            if data.len() != ll * np {
+                return Err(FftError::IncompatibleArray.into());
+            }
+            for t in 0..np {
+                let slice = &mut data[t * ll..(t + 1) * ll];
+                self.begin_to_real_batch(comm, slice, 1)?;
+                self.multiply_planes(potential, true, 1)?;
+                self.finish_to_reciprocal_batch(comm, slice, 1)?;
+            }
+            return Ok(());
         }
         self.begin_to_real_batch(comm, data, np)?;
         self.multiply_planes(potential, true, np)?;
@@ -1356,6 +1470,18 @@ impl DistributedPairFft {
         let pp = self.plane_points();
         if data.len() != ll * np || kept > np || planes.len() < kept * pp {
             return Err(FftError::IncompatibleArray.into());
+        }
+        if self.direct.is_some() && np > 1 {
+            for t in 0..np {
+                let slice = &mut data[t * ll..(t + 1) * ll];
+                let (kt, pt) = if t < kept {
+                    (1, &planes[t * pp..(t + 1) * pp])
+                } else {
+                    (0, &planes[0..0])
+                };
+                self.kept_batch(comm, slice, potential, layout_planes, 1, kt, pt)?;
+            }
+            return Ok(());
         }
         let fresh = np - kept;
         if fresh > 0 {

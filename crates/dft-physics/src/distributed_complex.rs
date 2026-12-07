@@ -2,16 +2,19 @@
 //! Each rank participates in every k point. Coefficients are the periodic
 //! Bloch part; kinetic/projectors use k+G, while the FFT uses integer G.
 //! No Gamma pair weights or time-reversal multiplicities belong here.
-use crate::hamiltonian::NonlocalOperator;
+use crate::hamiltonian::{CompactProjectorRows, NonlocalOperator};
 use dft_basis::{FftGridSpec, PlaneWaveBasis};
 use dft_mpi::Collective;
 use dft_numerics::{
     linalg::{ComplexMatrix, GemmWorkspace, MatrixOp},
     pool::WorkerPool,
 };
-use dft_solvers::{SolverError, distributed_fft::DistributedPairFft};
+use dft_solvers::{
+    SolverError,
+    distributed_fft::{DistributedPairFft, FftWorkBuffers},
+};
 use num_complex::Complex64 as C;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 fn error(e: impl std::fmt::Display) -> SolverError {
     SolverError::Application(e.to_string())
@@ -52,9 +55,135 @@ fn static_diagonal(
     diagonal
 }
 
+fn ensure_matrix_shape(m: &mut ComplexMatrix, rows: usize, cols: usize) -> Result<(), SolverError> {
+    if m.reshape_within_capacity(rows, cols).is_err() {
+        *m = ComplexMatrix::zeros(rows, cols)?;
+    }
+    Ok(())
+}
+
+enum Projectors {
+    Dense(ComplexMatrix),
+    Compact(Arc<CompactProjectorRows>),
+}
+
+impl Projectors {
+    fn cols(&self) -> usize {
+        match self {
+            Self::Dense(m) => m.cols(),
+            Self::Compact(c) => c.cols(),
+        }
+    }
+
+    fn resident_bytes(&self) -> usize {
+        match self {
+            Self::Dense(m) => 16 * m.as_slice().len(),
+            Self::Compact(c) => c.compact_bytes(),
+        }
+    }
+}
+
+/// Reusable mutable workspace shared across all k-point
+/// [`DistributedComplexHamiltonian`] instances on a rank (and across spin
+/// channels). Only one k-point apply runs at a time per rank, so sharing avoids
+/// holding N_k idle copies of GEMM tiles, nonlocal back-projection matrices,
+/// expanded per-atom projector matrices, and FFT transpose/stick buffers.
+pub struct ComplexOperatorScratch {
+    pool: Arc<WorkerPool>,
+    gemm: Option<GemmWorkspace>,
+    gemm_long: usize,
+    gemm_short: usize,
+    back: ComplexMatrix,
+    projection: ComplexMatrix,
+    coupled: ComplexMatrix,
+    partial: Vec<f64>,
+    reduced: Vec<f64>,
+    fft_work: FftWorkBuffers,
+    projectors: ComplexMatrix,
+    projectors_owner: Option<Arc<()>>,
+    projectors_phases: Vec<C>,
+}
+
+impl ComplexOperatorScratch {
+    pub fn new(pool: Arc<WorkerPool>) -> Self {
+        Self {
+            pool,
+            gemm: None,
+            gemm_long: 0,
+            gemm_short: 0,
+            back: ComplexMatrix::zeros(0, 0).expect("empty matrix"),
+            projection: ComplexMatrix::zeros(0, 0).expect("empty matrix"),
+            coupled: ComplexMatrix::zeros(0, 0).expect("empty matrix"),
+            partial: Vec::new(),
+            reduced: Vec::new(),
+            fft_work: FftWorkBuffers::default(),
+            projectors: ComplexMatrix::zeros(0, 0).expect("empty matrix"),
+            projectors_owner: None,
+            projectors_phases: Vec::new(),
+        }
+    }
+
+    fn ensure_projectors(
+        &mut self,
+        owner: &Arc<()>,
+        compact: &CompactProjectorRows,
+    ) -> Result<(), SolverError> {
+        if self
+            .projectors_owner
+            .as_ref()
+            .is_some_and(|id| Arc::ptr_eq(id, owner))
+        {
+            return Ok(());
+        }
+        ensure_matrix_shape(&mut self.projectors, compact.rows(), compact.cols())?;
+        compact.materialize_into(self.projectors.as_mut_slice(), &mut self.projectors_phases);
+        self.projectors_owner = Some(Arc::clone(owner));
+        Ok(())
+    }
+
+    fn ensure_gemm(
+        &mut self,
+        long: usize,
+        short: usize,
+    ) -> Result<&mut GemmWorkspace, SolverError> {
+        if self.gemm.is_none() || long > self.gemm_long || short > self.gemm_short {
+            let next_long = self.gemm_long.max(long);
+            let next_short = self.gemm_short.max(short);
+            self.gemm = Some(GemmWorkspace::with_pool(
+                next_long,
+                next_short,
+                self.pool.workers_created().max(1),
+                self.pool.clone(),
+            )?);
+            self.gemm_long = next_long;
+            self.gemm_short = next_short;
+        }
+        Ok(self.gemm.as_mut().expect("initialized gemm workspace"))
+    }
+}
+
+/// RAII guard that attaches shared FFT scratch buffers to `fft` on entry and
+/// returns them to `work` on drop (even on early error return).
+struct FftWorkGuard<'a> {
+    fft: &'a mut DistributedPairFft,
+    work: &'a mut FftWorkBuffers,
+}
+impl<'a> FftWorkGuard<'a> {
+    fn new(fft: &'a mut DistributedPairFft, work: &'a mut FftWorkBuffers) -> Self {
+        fft.attach_work(work);
+        Self { fft, work }
+    }
+}
+impl Drop for FftWorkGuard<'_> {
+    fn drop(&mut self) {
+        self.fft.detach_work(self.work);
+    }
+}
+
 /// The layout, k point, kinetic energy and projectors are immutable. Construct
 /// a distinct operator for each k point; a potential update changes only V(r).
-/// Scratch is bounded by `capacity` bands, with no full orbital gather.
+/// Scratch is bounded by `capacity` bands and may be shared across all k points
+/// on a rank via [`ComplexOperatorScratch`].
 pub struct DistributedComplexHamiltonian {
     fft: DistributedPairFft,
     global_len: usize,
@@ -63,21 +192,17 @@ pub struct DistributedComplexHamiltonian {
     ranks: usize,
     kinetic: Vec<f64>,
     diagonal: Vec<f64>,
-    projectors: ComplexMatrix,
+    projectors: Projectors,
     couplings: Vec<Vec<f64>>,
     channels: Vec<usize>,
     /// GK16: V(r) on the owned planes only (`plane_points()` values in the
-    /// plane-local layout of `set_owned_potential`), not a full grid per k.
-    potential: Vec<f64>,
+    /// plane-local layout of `set_owned_potential`), shared via `Arc<[f64]>`
+    /// across k points that share the same plane layout.
+    potential: Arc<[f64]>,
     epoch: Option<u64>,
     identity: Arc<()>,
     pool: Arc<WorkerPool>,
-    gemm: GemmWorkspace,
-    projection: ComplexMatrix,
-    coupled: ComplexMatrix,
-    back: ComplexMatrix,
-    partial: Vec<f64>,
-    reduced: Vec<f64>,
+    scratch: Arc<Mutex<ComplexOperatorScratch>>,
     /// R1: FFT grid index of every global plane-wave row (the plan's input),
     /// read only by the explicit dense matrix.
     g_to_fft: Vec<[usize; 3]>,
@@ -94,6 +219,21 @@ impl DistributedComplexHamiltonian {
         ranks: usize,
         pool: Arc<WorkerPool>,
     ) -> Result<Self, SolverError> {
+        let scratch = Arc::new(Mutex::new(ComplexOperatorScratch::new(pool.clone())));
+        Self::new_owned_shared(basis, grid, nonlocal, capacity, rank, ranks, pool, scratch)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_owned_shared(
+        basis: &PlaneWaveBasis,
+        grid: &FftGridSpec,
+        nonlocal: &NonlocalOperator,
+        capacity: usize,
+        rank: usize,
+        ranks: usize,
+        pool: Arc<WorkerPool>,
+        scratch: Arc<Mutex<ComplexOperatorScratch>>,
+    ) -> Result<Self, SolverError> {
         if ranks == 0
             || rank >= ranks
             || capacity == 0
@@ -108,19 +248,11 @@ impl DistributedComplexHamiltonian {
                 ));
             }
         }
-        let fft = DistributedPairFft::new_direct(grid.dims(), grid.g_to_fft(), rank, ranks)
+        let fft = DistributedPairFft::new_direct_parked(grid.dims(), grid.g_to_fft(), rank, ranks)
             .map_err(error)?;
         let rows = fft.local_len();
         let plane_points = fft.plane_points();
         let p = nonlocal.projector_count();
-        let projectors = ComplexMatrix::new(
-            rows,
-            p,
-            nonlocal
-                .projector_rows(fft.local_positions())
-                .map_err(error)?,
-        )?;
-        projectors.validate_finite()?;
         let channels: Vec<_> = nonlocal.atoms().iter().map(|a| a.channel_count()).collect();
         let couplings: Vec<_> = nonlocal
             .atoms()
@@ -132,7 +264,29 @@ impl DistributedComplexHamiltonian {
             .iter()
             .map(|&g| basis.momenta()[g].norm_squared / 2.)
             .collect();
-        let diagonal = static_diagonal(&kinetic, &projectors, &channels, &couplings);
+        let identity = Arc::new(());
+        let (projectors, diagonal) = if let Some(compact) = nonlocal
+            .compact_projector_rows(fft.local_positions())
+            .filter(|c| c.is_smaller_than_dense())
+        {
+            let mut s = scratch.lock().expect("operator scratch lock");
+            s.ensure_projectors(&identity, &compact)?;
+            s.projectors.validate_finite()?;
+            let diag = static_diagonal(&kinetic, &s.projectors, &channels, &couplings);
+            drop(s);
+            (Projectors::Compact(Arc::new(compact)), diag)
+        } else {
+            let dense = ComplexMatrix::new(
+                rows,
+                p,
+                nonlocal
+                    .projector_rows(fft.local_positions())
+                    .map_err(error)?,
+            )?;
+            dense.validate_finite()?;
+            let diag = static_diagonal(&kinetic, &dense, &channels, &couplings);
+            (Projectors::Dense(dense), diag)
+        };
         if diagonal.iter().any(|v| !v.is_finite()) {
             return Err(SolverError::InvalidParameter("complex nonfinite diagonal"));
         }
@@ -147,37 +301,22 @@ impl DistributedComplexHamiltonian {
             projectors,
             couplings,
             channels,
-            potential: vec![f64::NAN; plane_points],
+            potential: Arc::from(vec![f64::NAN; plane_points]),
             epoch: None,
-            identity: Arc::new(()),
-            pool: pool.clone(),
-            gemm: GemmWorkspace::with_pool(
-                rows.max(p),
-                capacity.max(p),
-                pool.workers_created().max(1),
-                pool,
-            )?,
-            projection: ComplexMatrix::zeros(p, capacity)?,
-            coupled: ComplexMatrix::zeros(p, capacity)?,
-            back: ComplexMatrix::zeros(rows, capacity)?,
-            partial: vec![0.; 2 * p * capacity],
-            reduced: vec![0.; 2 * p * capacity],
+            identity,
+            pool,
+            scratch,
             g_to_fft: grid.g_to_fft().to_vec(),
         })
     }
 
-    /// Named owned numerical arrays; excludes opaque FFT/GEMM scratch.
+    /// Named owned numerical arrays of this k-point operator; excludes shared
+    /// scratch and opaque FFT/GEMM backend storage.
     pub fn payload_bytes(&self) -> usize {
         8 * (self.kinetic.len()
             + self.diagonal.len()
-            + self.potential.len()
-            + self.partial.len()
-            + self.reduced.len()
             + self.couplings.iter().map(Vec::len).sum::<usize>())
-            + 16 * (self.projectors.as_slice().len()
-                + self.projection.as_slice().len()
-                + self.coupled.as_slice().len()
-                + self.back.as_slice().len())
+            + self.projectors.resident_bytes()
     }
     pub fn global_len(&self) -> usize {
         self.global_len
@@ -212,19 +351,6 @@ impl DistributedComplexHamiltonian {
         if capacity <= self.capacity {
             return Ok(());
         }
-        let rows = self.local_rows().len();
-        let p = self.projectors.cols();
-        self.gemm = GemmWorkspace::with_pool(
-            rows.max(p),
-            capacity.max(p),
-            self.pool.workers_created().max(1),
-            self.pool.clone(),
-        )?;
-        self.projection = ComplexMatrix::zeros(p, capacity)?;
-        self.coupled = ComplexMatrix::zeros(p, capacity)?;
-        self.back = ComplexMatrix::zeros(rows, capacity)?;
-        self.partial = vec![0.; 2 * p * capacity];
-        self.reduced = vec![0.; 2 * p * capacity];
         self.capacity = capacity;
         Ok(())
     }
@@ -250,6 +376,16 @@ impl DistributedComplexHamiltonian {
     /// planes are stored (GK16; formerly a full-grid array per operator whose
     /// unowned part stayed poisoned).
     pub fn set_owned_potential(&mut self, values: &[f64], epoch: u64) -> Result<(), SolverError> {
+        self.set_shared_potential(Arc::from(values), epoch)
+    }
+
+    /// Share one plane-local effective potential across all k-point operators
+    /// with the same plane layout, avoiding N_k duplicate copies.
+    pub fn set_shared_potential(
+        &mut self,
+        values: Arc<[f64]>,
+        epoch: u64,
+    ) -> Result<(), SolverError> {
         if values.len() != self.plane_points()
             || values.iter().any(|v| !v.is_finite())
             || self.epoch.is_some_and(|old| epoch <= old)
@@ -258,7 +394,7 @@ impl DistributedComplexHamiltonian {
                 "complex owned potential/epoch",
             ));
         }
-        self.potential.copy_from_slice(values);
+        self.potential = values;
         self.epoch = Some(epoch);
         Ok(())
     }
@@ -281,54 +417,75 @@ impl DistributedComplexHamiltonian {
         }
     }
 
-    fn project<K: Collective>(&mut self, comm: &K, x: &ComplexMatrix) -> Result<(), SolverError> {
+    fn project_with<K: Collective>(
+        &self,
+        comm: &K,
+        x: &ComplexMatrix,
+        s: &mut ComplexOperatorScratch,
+    ) -> Result<(), SolverError> {
         use MatrixOp::{Adjoint, Identity};
+        let rows = self.local_rows().len();
         let p = self.projectors.cols();
-        self.projection.resize_columns(x.cols())?;
-        self.coupled.resize_columns(x.cols())?;
+        let cols = x.cols();
+        ensure_matrix_shape(&mut s.projection, p, cols)?;
+        ensure_matrix_shape(&mut s.coupled, p, cols)?;
         if p == 0 {
             return Ok(());
+        }
+        let short = self.capacity.max(cols).max(p);
+        s.ensure_gemm(rows.max(p), short)?;
+        if let Projectors::Compact(compact) = &self.projectors {
+            s.ensure_projectors(&self.identity, compact)?;
         }
         // GK17: the projectors were checked finite at construction and never
         // change; every caller checked x at its entry agreement. Skipping the
         // two operand scans (the projector block is rows x p, the largest
         // operand of the apply) leaves the arithmetic unchanged.
-        let product = self.gemm.multiply_into_known_finite(
-            &self.projectors,
-            Adjoint,
-            true,
-            x,
-            Identity,
-            true,
-            &mut self.projection,
-        );
+        let ComplexOperatorScratch {
+            gemm,
+            projection,
+            projectors: cached_proj,
+            ..
+        } = s;
+        let proj_mat = match &self.projectors {
+            Projectors::Dense(m) => m,
+            Projectors::Compact(_) => cached_proj,
+        };
+        let product = gemm
+            .as_mut()
+            .unwrap()
+            .multiply_into_known_finite(proj_mat, Adjoint, true, x, Identity, true, projection);
         self.agree(comm, product.is_err())?;
         product?;
-        let len = 2 * p * x.cols();
-        for (pair, z) in self.partial[..len]
+        let len = 2 * p * cols;
+        if s.partial.len() < len {
+            s.partial.resize(len, 0.);
+            s.reduced.resize(len, 0.);
+        }
+        for (pair, z) in s.partial[..len]
             .as_chunks_mut::<2>()
             .0
             .iter_mut()
-            .zip(self.projection.as_slice())
+            .zip(s.projection.as_slice())
         {
             pair.copy_from_slice(&[z.re, z.im]);
         }
-        comm.tree_sum_f64(&self.partial[..len], &mut self.reduced[..len])
+        comm.tree_sum_f64(&s.partial[..len], &mut s.reduced[..len])
             .map_err(error)?;
-        for (z, pair) in self
+        for (z, pair) in s
             .projection
             .as_mut_slice()
             .iter_mut()
-            .zip(self.reduced[..len].as_chunks::<2>().0)
+            .zip(s.reduced[..len].as_chunks::<2>().0)
         {
             *z = C::new(pair[0], pair[1]);
         }
-        for band in 0..x.cols() {
+        for band in 0..cols {
             let mut offset = 0;
             for (&count, d) in self.channels.iter().zip(&self.couplings) {
                 for i in 0..count {
-                    self.coupled[(offset + i, band)] = (0..count)
-                        .map(|j| d[i * count + j] * self.projection[(offset + j, band)])
+                    s.coupled[(offset + i, band)] = (0..count)
+                        .map(|j| d[i * count + j] * s.projection[(offset + j, band)])
                         .sum();
                 }
                 offset += count;
@@ -356,32 +513,58 @@ impl DistributedComplexHamiltonian {
             return Ok(());
         }
         out.as_mut_slice().copy_from_slice(x.as_slice());
-        self.fft
-            .apply_local_batch_planes(comm, out.as_mut_slice(), &self.potential, x.cols())
-            .map_err(error)?;
+        let scratch = self.scratch.clone();
+        let mut s = scratch.lock().expect("operator scratch lock");
+        {
+            let guard = FftWorkGuard::new(&mut self.fft, &mut s.fft_work);
+            guard
+                .fft
+                .apply_local_batch_planes(comm, out.as_mut_slice(), &self.potential, x.cols())
+                .map_err(error)?;
+        }
         for band in 0..x.cols() {
             for (g, &t) in self.kinetic.iter().enumerate() {
                 out[(g, band)] += t * x[(g, band)];
             }
         }
-        self.project(comm, x)?;
-        if self.projectors.cols() > 0 {
-            self.back.resize_columns(x.cols())?;
-            let product = self.gemm.multiply_into_known_finite(
-                &self.projectors,
+        self.project_with(comm, x, &mut s)?;
+        let p = self.projectors.cols();
+        if p > 0 {
+            let rows = self.local_rows().len();
+            let cols = x.cols();
+            ensure_matrix_shape(&mut s.back, rows, cols)?;
+            let short = self.capacity.max(cols).max(p);
+            s.ensure_gemm(rows.max(p), short)?;
+            if let Projectors::Compact(compact) = &self.projectors {
+                s.ensure_projectors(&self.identity, compact)?;
+            }
+            let ComplexOperatorScratch {
+                gemm,
+                coupled,
+                back,
+                projectors: cached_proj,
+                ..
+            } = &mut *s;
+            let proj_mat = match &self.projectors {
+                Projectors::Dense(m) => m,
+                Projectors::Compact(_) => cached_proj,
+            };
+            let product = gemm.as_mut().unwrap().multiply_into_known_finite(
+                proj_mat,
                 MatrixOp::Identity,
                 true,
-                &self.coupled,
+                coupled,
                 MatrixOp::Identity,
                 false,
-                &mut self.back,
+                back,
             );
             self.agree(comm, product.is_err())?;
             product?;
-            for (y, z) in out.as_mut_slice().iter_mut().zip(self.back.as_slice()) {
+            for (y, z) in out.as_mut_slice().iter_mut().zip(back.as_slice()) {
                 *y += z;
             }
         }
+        drop(s);
         self.agree(comm, out.validate_finite().is_err())
     }
 
@@ -409,15 +592,24 @@ impl DistributedComplexHamiltonian {
         if x.cols() == 0 {
             return Ok(());
         }
-        self.back.resize_columns(x.cols())?;
-        self.back.as_mut_slice().copy_from_slice(x.as_slice());
+        let scratch = self.scratch.clone();
+        let mut s = scratch.lock().expect("operator scratch lock");
+        let rows = self.local_rows().len();
+        ensure_matrix_shape(&mut s.back, rows, x.cols())?;
+        s.back.as_mut_slice().copy_from_slice(x.as_slice());
         // GK16: the plane-local change is used in place (no full-grid copy).
-        self.fft
-            .apply_local_batch_planes(comm, self.back.as_mut_slice(), change, x.cols())
-            .map_err(error)?;
-        for (h, d) in hx.as_mut_slice().iter_mut().zip(self.back.as_slice()) {
+        {
+            let ComplexOperatorScratch { back, fft_work, .. } = &mut *s;
+            let guard = FftWorkGuard::new(&mut self.fft, fft_work);
+            guard
+                .fft
+                .apply_local_batch_planes(comm, back.as_mut_slice(), change, x.cols())
+                .map_err(error)?;
+        }
+        for (h, d) in hx.as_mut_slice().iter_mut().zip(s.back.as_slice()) {
             *h += d;
         }
+        drop(s);
         self.agree(comm, hx.validate_finite().is_err())
     }
 
@@ -454,21 +646,30 @@ impl DistributedComplexHamiltonian {
         if x.cols() == 0 {
             return Ok(());
         }
-        self.back.resize_columns(x.cols())?;
-        self.back.as_mut_slice().copy_from_slice(x.as_slice());
-        self.fft
-            .apply_local_batch_kept_planes(
-                comm,
-                self.back.as_mut_slice(),
-                change,
-                x.cols(),
-                kept,
-                planes,
-            )
-            .map_err(error)?;
-        for (h, d) in hx.as_mut_slice().iter_mut().zip(self.back.as_slice()) {
+        let scratch = self.scratch.clone();
+        let mut s = scratch.lock().expect("operator scratch lock");
+        let rows = self.local_rows().len();
+        ensure_matrix_shape(&mut s.back, rows, x.cols())?;
+        s.back.as_mut_slice().copy_from_slice(x.as_slice());
+        {
+            let ComplexOperatorScratch { back, fft_work, .. } = &mut *s;
+            let guard = FftWorkGuard::new(&mut self.fft, fft_work);
+            guard
+                .fft
+                .apply_local_batch_kept_planes(
+                    comm,
+                    back.as_mut_slice(),
+                    change,
+                    x.cols(),
+                    kept,
+                    planes,
+                )
+                .map_err(error)?;
+        }
+        for (h, d) in hx.as_mut_slice().iter_mut().zip(s.back.as_slice()) {
             *h += d;
         }
+        drop(s);
         self.agree(comm, hx.validate_finite().is_err())
     }
 
@@ -526,27 +727,58 @@ impl DistributedComplexHamiltonian {
         if x.cols() == 0 {
             return Ok(());
         }
-        self.fft
-            .begin_to_real_batch(comm, x.as_slice(), x.cols())
-            .map_err(error)?;
-        let plane_len = self.fft.rows() * self.fft.shape()[2];
-        for (band, &weight) in weights.iter().enumerate() {
-            for i in 0..self.fft.plane_count() {
-                self.fft
-                    .to_real_plane_in(band, x.cols(), i)
+        let scratch = self.scratch.clone();
+        let mut s = scratch.lock().expect("operator scratch lock");
+        let guard = FftWorkGuard::new(&mut self.fft, &mut s.fft_work);
+        let plane_len = guard.fft.rows() * guard.fft.shape()[2];
+        if guard.fft.is_direct() {
+            // One-rank direct path: stream one band at a time so the stick
+            // buffer stays 1 vector wide instead of growing to `x.cols()`.
+            for (band, &weight) in weights.iter().enumerate() {
+                guard
+                    .fft
+                    .begin_to_real(comm, x.column(band))
                     .map_err(error)?;
-                if band < keep_bands {
-                    let at = band * pp + i * plane_len;
-                    keep[at..at + plane_len].copy_from_slice(self.fft.plane());
+                for i in 0..guard.fft.plane_count() {
+                    guard.fft.to_real_plane(i).map_err(error)?;
+                    if band < keep_bands {
+                        let at = band * pp + i * plane_len;
+                        keep[at..at + plane_len].copy_from_slice(guard.fft.plane());
+                    }
+                    for (n, z) in density[i * plane_len..(i + 1) * plane_len]
+                        .iter_mut()
+                        .zip(guard.fft.plane())
+                    {
+                        *n += weight * z.norm_sqr() / volume;
+                    }
                 }
-                for (n, z) in density[i * plane_len..(i + 1) * plane_len]
-                    .iter_mut()
-                    .zip(self.fft.plane())
-                {
-                    *n += weight * z.norm_sqr() / volume;
+            }
+        } else {
+            guard
+                .fft
+                .begin_to_real_batch(comm, x.as_slice(), x.cols())
+                .map_err(error)?;
+            for (band, &weight) in weights.iter().enumerate() {
+                for i in 0..guard.fft.plane_count() {
+                    guard
+                        .fft
+                        .to_real_plane_in(band, x.cols(), i)
+                        .map_err(error)?;
+                    if band < keep_bands {
+                        let at = band * pp + i * plane_len;
+                        keep[at..at + plane_len].copy_from_slice(guard.fft.plane());
+                    }
+                    for (n, z) in density[i * plane_len..(i + 1) * plane_len]
+                        .iter_mut()
+                        .zip(guard.fft.plane())
+                    {
+                        *n += weight * z.norm_sqr() / volume;
+                    }
                 }
             }
         }
+        drop(guard);
+        drop(s);
         self.agree(comm, density.iter().any(|v| !v.is_finite()))
     }
 
@@ -564,16 +796,19 @@ impl DistributedComplexHamiltonian {
                 || energies.len() != x.cols()
                 || x.validate_finite().is_err(),
         )?;
-        self.project(comm, x)?;
+        let scratch = self.scratch.clone();
+        let mut s = scratch.lock().expect("operator scratch lock");
+        self.project_with(comm, x, &mut s)?;
         for (band, e) in energies.iter_mut().enumerate() {
-            *e = self
+            *e = s
                 .projection
                 .column(band)
                 .iter()
-                .zip(self.coupled.column(band))
+                .zip(s.coupled.column(band))
                 .map(|(a, b)| (a.conj() * b).re)
                 .sum();
         }
+        drop(s);
         self.agree(comm, energies.iter().any(|v| !v.is_finite()))
     }
 }
@@ -601,11 +836,22 @@ impl DistributedComplexHamiltonian {
             return Err(SolverError::InvalidParameter("dense matrix row layout"));
         }
         let mut local = Vec::with_capacity(rows.len() * width);
+        let materialized;
+        let proj_ref: &ComplexMatrix = match &self.projectors {
+            Projectors::Dense(m) => m,
+            Projectors::Compact(c) => {
+                let mut buf = ComplexMatrix::zeros(c.rows(), c.cols())?;
+                let mut phases = Vec::new();
+                c.materialize_into(buf.as_mut_slice(), &mut phases);
+                materialized = buf;
+                &materialized
+            }
+        };
         for (i, &g) in rows.iter().enumerate() {
             local.push(g as f64);
             local.push(self.kinetic[i]);
             for c in 0..p {
-                let z = self.projectors[(i, c)];
+                let z = proj_ref[(i, c)];
                 local.extend([z.re, z.im]);
             }
         }
@@ -753,10 +999,21 @@ impl DistributedComplexHamiltonian {
         let p = self.projectors.cols();
         let mut nonlocal = 0.;
         if p > 0 {
+            let materialized;
+            let proj_ref: &ComplexMatrix = match &self.projectors {
+                Projectors::Dense(m) => m,
+                Projectors::Compact(c) => {
+                    let mut buf = ComplexMatrix::zeros(c.rows(), c.cols())?;
+                    let mut phases = Vec::new();
+                    c.materialize_into(buf.as_mut_slice(), &mut phases);
+                    materialized = buf;
+                    &materialized
+                }
+            };
             let mut gram = dft_numerics::linalg::gemm(
-                &self.projectors,
+                proj_ref,
                 MatrixOp::Adjoint,
-                &self.projectors,
+                proj_ref,
                 MatrixOp::Identity,
             )?;
             let flat: Vec<f64> = gram.as_slice().iter().flat_map(|z| [z.re, z.im]).collect();
@@ -1218,6 +1475,254 @@ mod tests {
                 let bad =
                     ComplexMatrix::zeros(x.rows() + usize::from(comm.rank() == 0), 2).unwrap();
                 assert!(op.apply_block(comm, &bad, &mut hx).is_err());
+            });
+        }
+    }
+
+    #[test]
+    fn shared_scratch_and_compact_projectors_match_private_dense_bitwise() {
+        use crate::hamiltonian::Species;
+        use std::sync::Mutex;
+
+        // Multi-atom cell sharing species factors so CompactProjectorRows is
+        // strictly smaller than dense (rows x P).
+        let cell =
+            Cell::from_user_rows_bohr([[7.5, 0., 0.], [0.3, 7.2, 0.], [0., -0.2, 7.8]]).unwrap();
+        let db = PlaneWaveBasis::new(&cell, Hartree(4.8)).unwrap();
+        let kpoints = [[0.0, 0.0, 0.0], [0.25, -0.125, 0.0], [0.13, 0.21, -0.07]];
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [1.8, 0.9, 0.4],
+            [3.6, 2.1, 1.3],
+            [0.7, 3.8, 2.9],
+            [2.4, 4.9, 4.1],
+        ];
+        let ls = [0usize, 1];
+        let mesh = 41usize;
+        let fmt_grid = |f: &dyn Fn(f64) -> f64| -> String {
+            (0..mesh)
+                .map(|i| format!("{:.17e}", f(i as f64 * 0.15)))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let mut beta = String::new();
+        for (j, &l) in ls.iter().enumerate() {
+            let i = j + 1;
+            beta.push_str(&format!(
+                "<PP_BETA.{i} index=\"{i}\" angular_momentum=\"{l}\" cutoff_radius=\"12\" cutoff_radius_index=\"{mesh}\">{}</PP_BETA.{i}>",
+                fmt_grid(&|r| r.powi(l as i32 + 1) * (-r * r / (1. + j as f64 * 0.1)).exp())
+            ));
+        }
+        let pp = dft_upf::parse_upf(&format!(
+            r#"<UPF version="2.0.1"><PP_INFO>Synthetic WP3 fixture</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="Xx" pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PZ" z_valence="4" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="0" l_local="-1" mesh_size="{mesh}" number_of_wfc="0" number_of_proj="2"/>
+<PP_MESH dx="0.15" mesh="{mesh}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{beta}<PP_DIJ>1.0 0.0 0.0 1.1</PP_DIJ></PP_NONLOCAL><PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+            fmt_grid(&|r| r),
+            fmt_grid(&|_| 0.15),
+            fmt_grid(&|r| -2.0 / (1.0 + r)),
+            fmt_grid(&|_| 0.0)
+        ))
+        .unwrap();
+        let species = [Species {
+            potential: &pp,
+            positions_bohr: &positions,
+        }];
+
+        let bits_c = |m: &ComplexMatrix| -> Vec<u64> {
+            m.as_slice()
+                .iter()
+                .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                .collect()
+        };
+        let bits_f = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+
+        for ranks in [1usize, 3] {
+            dft_mpi::simulate(ranks, |comm| {
+                let workers = WorkerPool::new(1).unwrap();
+                let shared_scratch =
+                    Arc::new(Mutex::new(ComplexOperatorScratch::new(workers.clone())));
+                let bands = 3usize;
+                let weights = [0.7, 0.3, 0.0];
+
+                let mut ops_private = Vec::new();
+                let mut ops_shared = Vec::new();
+                let mut bases = Vec::new();
+                let mut grids = Vec::new();
+                let mut xs = Vec::new();
+                let mut pots = Vec::new();
+                let mut deltas = Vec::new();
+
+                for (ki, &k) in kpoints.iter().enumerate() {
+                    let basis = PlaneWaveBasis::at_k(&cell, Hartree(1.2), k).unwrap();
+                    let grid = FftGridSpec::new(&basis, &db, None).unwrap();
+                    let nl = NonlocalOperator::new(&basis, cell.volume_bohr3(), &species).unwrap();
+
+                    let op_priv = DistributedComplexHamiltonian::new_owned(
+                        &basis,
+                        &grid,
+                        &nl,
+                        bands,
+                        comm.rank(),
+                        ranks,
+                        workers.clone(),
+                    )
+                    .unwrap();
+                    let nl_owned = NonlocalOperator::new_owned_rows_only_with_rule(
+                        &basis,
+                        cell.volume_bohr3(),
+                        &species,
+                        dft_upf::radial::RadialEvenRule::Simpson3_8,
+                        op_priv.local_rows(),
+                    )
+                    .unwrap();
+
+                    let op_sh = DistributedComplexHamiltonian::new_owned_shared(
+                        &basis,
+                        &grid,
+                        &nl_owned,
+                        bands,
+                        comm.rank(),
+                        ranks,
+                        workers.clone(),
+                        Arc::clone(&shared_scratch),
+                    )
+                    .unwrap();
+
+                    if !op_sh.local_rows().is_empty() {
+                        assert!(
+                            matches!(op_sh.projectors, Projectors::Compact(_)),
+                            "ranks={ranks} k={ki}: expected Compact projectors for 5 identical atoms"
+                        );
+                        assert!(
+                            op_sh.payload_bytes() < op_priv.payload_bytes(),
+                            "ranks={ranks} k={ki}: shared compact payload {} must be < private dense {}",
+                            op_sh.payload_bytes(),
+                            op_priv.payload_bytes()
+                        );
+                    }
+
+                    let dims = grid.dims();
+                    let pot_vec: Vec<f64> = op_priv
+                        .plane_offsets()
+                        .iter()
+                        .map(|&idx| {
+                            let z = idx % dims[2];
+                            let y = (idx / dims[2]) % dims[1];
+                            let x = idx / (dims[1] * dims[2]);
+                            0.25 * (std::f64::consts::TAU * x as f64 / dims[0] as f64).cos()
+                                - 0.13 * (std::f64::consts::TAU * y as f64 / dims[1] as f64).sin()
+                                + 0.09 * (std::f64::consts::TAU * z as f64 / dims[2] as f64).cos()
+                        })
+                        .collect();
+                    let delta_vec: Vec<f64> = pot_vec.iter().map(|&v| 0.07 - 0.11 * v).collect();
+                    let x = waves(op_priv.local_rows().len(), bands);
+
+                    ops_private.push(op_priv);
+                    ops_shared.push(op_sh);
+                    bases.push(basis);
+                    grids.push(grid);
+                    xs.push(x);
+                    pots.push(pot_vec);
+                    deltas.push(delta_vec);
+                }
+
+                // Interleave operations across multiple k-points sharing the same
+                // scratch to exercise cache eviction, re-materialization, and
+                // FFT work buffer attach/detach.
+                for round in 0..2u64 {
+                    for ki in 0..kpoints.len() {
+                        let epoch = round + 1;
+                        let pot: Vec<f64> =
+                            pots[ki].iter().map(|&v| v + 0.05 * round as f64).collect();
+                        let pot_arc: Arc<[f64]> = Arc::from(pot.as_slice());
+
+                        ops_private[ki].set_owned_potential(&pot, epoch).unwrap();
+                        ops_shared[ki]
+                            .set_shared_potential(Arc::clone(&pot_arc), epoch)
+                            .unwrap();
+
+                        let mut hx_priv = ComplexMatrix::zeros(xs[ki].rows(), bands).unwrap();
+                        let mut hx_sh = ComplexMatrix::zeros(xs[ki].rows(), bands).unwrap();
+                        ops_private[ki]
+                            .apply_block(comm, &xs[ki], &mut hx_priv)
+                            .unwrap();
+                        ops_shared[ki]
+                            .apply_block(comm, &xs[ki], &mut hx_sh)
+                            .unwrap();
+                        assert_eq!(
+                            bits_c(&hx_sh),
+                            bits_c(&hx_priv),
+                            "apply_block mismatch at ranks={ranks} k={ki} round={round}"
+                        );
+
+                        // Second apply hits the shared projector cache for this k.
+                        let mut hx_sh2 = ComplexMatrix::zeros(xs[ki].rows(), bands).unwrap();
+                        ops_shared[ki]
+                            .apply_block(comm, &xs[ki], &mut hx_sh2)
+                            .unwrap();
+                        assert_eq!(bits_c(&hx_sh2), bits_c(&hx_priv));
+
+                        ops_private[ki]
+                            .add_local_change(comm, &xs[ki], &deltas[ki], &mut hx_priv)
+                            .unwrap();
+                        ops_shared[ki]
+                            .add_local_change(comm, &xs[ki], &deltas[ki], &mut hx_sh)
+                            .unwrap();
+                        assert_eq!(
+                            bits_c(&hx_sh),
+                            bits_c(&hx_priv),
+                            "add_local_change mismatch at ranks={ranks} k={ki} round={round}"
+                        );
+
+                        let mut rho_priv = vec![0.0; ops_private[ki].plane_points()];
+                        let mut rho_sh = vec![0.0; ops_shared[ki].plane_points()];
+                        ops_private[ki]
+                            .band_density_sum(
+                                comm,
+                                &xs[ki],
+                                &weights,
+                                cell.volume_bohr3(),
+                                &mut rho_priv,
+                            )
+                            .unwrap();
+                        ops_shared[ki]
+                            .band_density_sum(
+                                comm,
+                                &xs[ki],
+                                &weights,
+                                cell.volume_bohr3(),
+                                &mut rho_sh,
+                            )
+                            .unwrap();
+                        assert_eq!(
+                            bits_f(&rho_sh),
+                            bits_f(&rho_priv),
+                            "band_density_sum mismatch at ranks={ranks} k={ki} round={round}"
+                        );
+
+                        let mut nl_priv = vec![0.0; bands];
+                        let mut nl_sh = vec![0.0; bands];
+                        ops_private[ki]
+                            .nonlocal_band_energies(comm, &xs[ki], &mut nl_priv)
+                            .unwrap();
+                        ops_shared[ki]
+                            .nonlocal_band_energies(comm, &xs[ki], &mut nl_sh)
+                            .unwrap();
+                        assert_eq!(
+                            bits_f(&nl_sh),
+                            bits_f(&nl_priv),
+                            "nonlocal_band_energies mismatch at ranks={ranks} k={ki} round={round}"
+                        );
+
+                        let b_priv = ops_private[ki].spectral_upper_bound(comm).unwrap();
+                        let b_sh = ops_shared[ki].spectral_upper_bound(comm).unwrap();
+                        assert_eq!(
+                            b_sh.to_bits(),
+                            b_priv.to_bits(),
+                            "spectral_upper_bound mismatch at ranks={ranks} k={ki} round={round}"
+                        );
+                    }
+                }
             });
         }
     }

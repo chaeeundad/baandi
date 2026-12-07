@@ -1,0 +1,59 @@
+# BAANDI roadmap snapshot
+
+Source: [BAANDI main at 077219ebd4c41716412f56e3996d6813dd7526c2](https://github.com/chaeeundad/baandi/tree/077219ebd4c41716412f56e3996d6813dd7526c2).
+
+Counts track named milestones, not engineering effort or release readiness. Completed means the declared slice is merged. Retired items do not count.
+
+| Area | Milestone | State | Evidence |
+|---|---|---|---|
+| dft | USPP/PAW forces and stress | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S4.md) |
+| dft | DFT+U energy and SCF in qualified spin/occupation combinations | done | [Source](https://github.com/chaeeundad/baandi/pull/59) |
+| dft | DFT+U forces and stress | planned | [Source](https://github.com/chaeeundad/baandi/issues/78) |
+| dft | DFT-D3 dispersion (supported paths) | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | Collinear spin with fixed spin populations | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | NC forces, stress and fixed-/variable-cell relaxation | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | Qualify the free-total-moment PBE production route | active | [Source](https://github.com/chaeeundad/baandi/blob/main/tickets/G4D-FREE-MOMENT-PBE.md) |
+| dft | Gamma, explicit k-points, Monkhorst–Pack and supported symmetry reduction | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | Native molecular dynamics and phonon workflows | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | Fermi–Dirac occupations for supported sectors | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| dft | Norm-conserving plane-wave SCF; LDA/PBE | done | [Source](https://github.com/chaeeundad/baandi/blob/main/README.md) |
+| dft | Native PAW one-centre terms and SCF | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S3.md) |
+| dft | Electronic-state discovery, comparison and branch tracking | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/README.md) |
+| dft | Augmented UPF reader and transforms, including named rejection cases | active | [Source](https://github.com/chaeeundad/baandi/pull/107) |
+| dft | Native USPP overlap, augmentation and SCF | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/tickets/USPP-S2.md) |
+| response | Many-band fixed-density NSCF, bands and DOS | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| response | cRPA screened interactions with benchmark evidence on the supported path | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/rpa-crpa-plan.md) |
+| response | Broader cRPA convergence and external reference qualification | active | [Source](https://github.com/chaeeundad/baandi/pull/109) |
+| response | Localized projections and Wannier90 interchange | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| response | Dielectric response and ACFDT–RPA correlation energy in supported cases | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/roadmap/rpa-crpa-plan.md) |
+| cli | Agent guide and intent-to-input evaluations | active | [Source](https://github.com/chaeeundad/baandi/pull/70) |
+| cli | Structure import and standard electronic-structure output formats | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| cli | Guided, licensed pseudopotential acquisition and verification | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| cli | Progress stream, watch and supported checkpoint/restart | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |
+| cli | Generated input schema and key reference | done | [Source](https://github.com/chaeeundad/baandi/pull/67) |
+| cli | Typed TOML input, preflight and CLI execution | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/cli.md) |
+| deployment | Python/ASE adapter and user-hosted MCP | done | [Source](https://github.com/chaeeundad/baandi/blob/main/crates/baandi-mcp/README.md) |
+| deployment | Rust/Python regression and Lean CI | done | [Source](https://github.com/chaeeundad/baandi/pull/89) |
+| deployment | Rust source build with optional MPI and MKL | done | [Source](https://github.com/chaeeundad/baandi/blob/main/README.md) |
+| deployment | Document and qualify the first stable release | planned | [Source](https://github.com/chaeeundad/baandi/blob/main/README.md) |
+| multiscale | ASE CES backend and real multi-rank LAMMPS qualification | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md) |
+| multiscale | Persistent LAMMPS session and in-memory QM/MM grid exchange | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/research/extensible-dft/dft-ces-provenance-and-lammps-contract.md) |
+| multiscale | DFT-CES2 collective QM DFT over MPI ranks | active | [Source](https://github.com/chaeeundad/baandi/pull/170) |
+| multiscale | 3D DFT-CES(2) grid coupling with external runners | done | [Source](https://github.com/chaeeundad/baandi/pull/39) |
+| multiscale | Fixed-potential DFT in supported implicit solvent | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/decisions/0062-grand-canonical-dft-seam.md) |
+| multiscale | Self-consistent implicit solvation | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/decisions/0061-typed-electrostatics-and-solvation-seam.md) |
+| multiscale | Electrostatic QM/MM embedding | done | [Source](https://github.com/chaeeundad/baandi/pull/39) |
+| multiscale | Native serial LAMMPS DFT-CES(2) driver and synchronized sample validation | done | [Source](https://github.com/chaeeundad/baandi/pull/106) |
+| multiscale | Subtractive QM/MLIP coupling seam, not a native MLIP-MD driver | done | [Source](https://github.com/chaeeundad/baandi/pull/39) |
+| mixed-basis | PW+AO plus DFT+U with matched energy, projector and derivative checks | planned | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| mixed-basis | Nonmagnetic NC PW+AO Γ and general k, fixed/FD, Pulay and fixed-cell relax | done | [Source](https://github.com/chaeeundad/baandi/pull/60) |
+| mixed-basis | Equal-accuracy PW versus PW+AO end-to-end wall-time baseline | active | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| mixed-basis | PW+AO fixed-sector and fixed-total-moment collinear spin | planned | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| mixed-basis | PW+AO free-moment PBE FD and site-resolved starts | planned | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| mixed-basis | PW+AO stress and variable-cell relaxation | planned | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| mixed-basis | PW+AO symmetry, checkpoint and post-SCF support | planned | [Source](https://github.com/chaeeundad/baandi/issues/103) |
+| validation | ACWF all-electron qualification beyond smoke tests | active | [Source](https://github.com/chaeeundad/baandi/pull/101) |
+| validation | Lean build and axiom gates for covered models | done | [Source](https://github.com/chaeeundad/baandi/blob/main/formal/BaandiMath/README.md) |
+| validation | Stored same-UPF QE reference evidence for documented cases | done | [Source](https://github.com/chaeeundad/baandi/blob/main/tests/reference/README.md) |
+| validation | Reach the same-accuracy, same-parallel-model wall-time target | active | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/performance/comparison-rules.md) |
+| validation | Standard SCF stopping and independent fixed-point verification | done | [Source](https://github.com/chaeeundad/baandi/blob/main/docs/feature-status.json) |

@@ -367,7 +367,17 @@ Entry points:
 What is read and how (units: Ry -> Ha once for `PP_LOCAL`, `PP_DIJ`,
 `PP_AE_VLOC`, `PP_PAW/@core_energy`; Bohr kept):
 
-- Any projector count, `l <= 3`. Betas follow the NC support rule.
+- Any projector count, `l <= 3`. Projector support (DEF-BAANDI-003, ADR 0067
+  amendment 2026-12-07; replaces the NC full-stored-support rule for augmented
+  files only): all projectors of a species share one endpoint, the largest
+  `cutoff_radius_index` over the species' projectors, and for PAW also
+  `PP_AUGMENTATION/@cutoff_r_index` when that is larger. Each projector keeps
+  exactly its stored samples up to that common endpoint, also beyond its own
+  declared index, trailing exact zeros included (all projectors of the species
+  are integrated over the same interval). Stored samples beyond the common endpoint are excluded (ld1 writes
+  nonzero values there: up to 5.2e-2 Bohr^-1/2 in the PSlibrary 1.0.0 files on
+  dev08); the largest sample beyond each projector's own declared index stays
+  in `largest_tail_magnitude()`. NC files keep the G7B rule.
 - `PP_AUGMENTATION` (inside `PP_NONLOCAL`): `q_with_l`, `nqf`, `nqlc`
   (default `2 lmax + 1`, at most 7), `shape` (PSQ, GAUSS, SINC, BESSEL; absent
   = none), `PP_Q` (np x np), `PP_MULTIPOLES` (PAW, stored as given),

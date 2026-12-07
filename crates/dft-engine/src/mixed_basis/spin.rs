@@ -1,9 +1,11 @@
-//! Fixed-sector / fixed-moment PW+AO SCF qualification. Author: Codex.
+//! Constrained-spin (fixed-sector / fixed-moment) PW+AO SCF driver (S1).
 //!
-//! Test-only until independent numerical and formal gates qualify activation.
-//! Uses the existing occupation, spin-XC, mixed eigensolver and density kernels.
+//! Uses the existing occupation, spin-XC, mixed eigensolver and density kernels,
+//! maintaining separate spin-channel density mixers and non-cancelling channel
+//! fixed-point residuals.
 use super::*;
 use crate::model::SpinSector;
+use crate::refscf::stepper::{Boundary, StepKind, StepReport, Visit};
 use dft_physics::spin::{SpinFunctional, SpinXc, SpinXcResponse};
 
 // Preserve the qualified spin path's atom order; the production scalar path
@@ -70,7 +72,7 @@ impl Occupations {
         let target = [(electrons + moment) * 0.5, (electrons - moment) * 0.5];
         let occupied = target[0].max(target[1]).ceil() as usize;
         let default_bands = if theta.is_some() {
-            cap
+            electronic::BandGrowth::automatic_initial(target[0].max(target[1])).min(cap)
         } else {
             occupied.saturating_add(options.extra_bands)
         };
@@ -164,11 +166,14 @@ impl SpinMap {
 
 struct Problem<'a> {
     cell: &'a Cell,
+    atoms: &'a [Atom],
+    potentials: &'a [SpeciesPotential<'a>],
     options: &'a ScfOptions,
     points: &'a [KPoint],
     bases: Vec<PlaneWaveBasis>,
     grids: Vec<FftGridSpec>,
     hams: [Vec<MixedBasisHamiltonian>; 2],
+    k_reports: Vec<MixedBasisKReport>,
     density_grid: FftGridSpec,
     ionic_real: Array3<f64>,
     ionic_g: Array3<Complex64>,
@@ -180,6 +185,7 @@ struct Problem<'a> {
     xc_input: SpinXcResponse,
     xc_output: SpinXcResponse,
     initial: [Array3<f64>; 2],
+    density_start_kind: DensityStartKind,
 }
 
 impl<'a> Problem<'a> {
@@ -251,6 +257,7 @@ impl<'a> Problem<'a> {
         let mut bases = Vec::new();
         let mut grids = Vec::new();
         let mut hams = [Vec::new(), Vec::new()];
+        let mut k_reports = Vec::with_capacity(points.len());
         for point in points {
             let pw = PlaneWaveBasis::at_k(input.cell, Hartree(o.cutoff_hartree), point.fractional)?;
             let aug = PlaneWaveBasis::at_k(input.cell, Hartree(cfg.ecut_aug_ha), point.fractional)?;
@@ -269,6 +276,7 @@ impl<'a> Problem<'a> {
                     "spin bands exceed retained mixed space",
                 ));
             }
+            k_reports.push(space.report());
             for channel in &mut hams {
                 let nl = NonlocalOperator::new(&aug, volume, &species)?;
                 let ham = Hamiltonian::new_with_grid(&aug, grid.clone(), Array3::zeros(dims), nl)?;
@@ -280,7 +288,7 @@ impl<'a> Problem<'a> {
             bases.push(aug);
             grids.push(grid);
         }
-        let (initial_total, _) = build_initial_density(
+        let (initial_total, density_start_kind) = build_initial_density(
             o,
             &density_basis,
             &density_grid,
@@ -294,11 +302,14 @@ impl<'a> Problem<'a> {
         });
         Ok(Self {
             cell: input.cell,
+            atoms: input.atoms,
+            potentials: input.potentials,
             options: o,
             points,
             bases,
             grids,
             hams,
+            k_reports,
             density_grid,
             ionic_real: ionic_c.mapv(|v| v.re),
             ionic_g,
@@ -310,6 +321,7 @@ impl<'a> Problem<'a> {
             xc_input: SpinXcResponse::new(dims),
             xc_output: SpinXcResponse::new(dims),
             initial,
+            density_start_kind,
         })
     }
 
@@ -320,7 +332,11 @@ impl<'a> Problem<'a> {
         warm: &[Vec<Option<ComplexMatrix>>; 2],
     ) -> Result<SpinMap, ScfError> {
         let total_in = &input[0] + &input[1];
-        let h_in = hartree::evaluate(&total_in, self.cell, &mut self.fft)?;
+        let h_in = if dft_physics::xc::screen_negative() {
+            hartree::evaluate_signed_compensated(&total_in, self.cell, &mut self.fft)?
+        } else {
+            hartree::evaluate(&total_in, self.cell, &mut self.fft)?
+        };
         self.xc
             .evaluate_with_core(input, self.core.as_ref(), &mut self.xc_input)?;
         let mut packs = [Vec::new(), Vec::new()];
@@ -504,17 +520,39 @@ fn channel_residual(a: &[Array3<f64>; 2], b: &[Array3<f64>; 2], dv: f64) -> f64 
 
 struct Delivered {
     map: SpinMap,
+    #[cfg_attr(not(test), allow(dead_code))]
     iterations: usize,
+    #[cfg_attr(not(test), allow(dead_code))]
     verified: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     spin_residual: f64,
     orbitals: MixedBasisOrbitals,
+    history: Vec<electronic::Iteration>,
+    verification: VerificationReport,
+    verification_calls: Vec<(usize, usize, SolveRecord)>,
 }
 
-fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered, ScfError> {
+async fn solve_inner<K: Collective>(
+    problem: &mut Problem<'_>,
+    comm: &K,
+    boundary: Option<&Boundary>,
+) -> Result<Delivered, ScfError> {
     if comm.size() != 1 {
         return Err(ScfError::InvalidInput(
             "mixed spin qualification does not support MPI",
         ));
+    }
+    if let Some(boundary) = boundary {
+        boundary
+            .ready_state(|visit| match visit {
+                Visit::Checkpoint(_) => Err(ScfError::InvalidInput(
+                    "mixed_basis collinear spin S1 does not support checkpoint save/resume",
+                )),
+                Visit::Policy(_) => Err(ScfError::InvalidInput(
+                    "mixed_basis collinear spin S1 does not support live policy control",
+                )),
+            })
+            .await;
     }
     let o = problem.options;
     let dv =
@@ -532,7 +570,7 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
             "mixed spin: invalid convergence tolerance",
         ));
     }
-    let (beta, history) = match o.mixing {
+    let (beta, history_len) = match o.mixing {
         crate::model::Mixing::Linear { beta } => (beta, 1),
         crate::model::Mixing::Pulay { beta, history }
         | crate::model::Mixing::KerkerPulay { beta, history, .. } => (beta, history),
@@ -547,12 +585,16 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
             "mixed spin qualification does not implement Kerker mixing",
         ));
     }
-    let mixer = PulayMixer::new(beta, history).map_err(|e| ScfError::Numerical(e.to_string()))?;
+    let mixer =
+        PulayMixer::new(beta, history_len).map_err(|e| ScfError::Numerical(e.to_string()))?;
     let mut mixers = [mixer.clone(), mixer];
     let mut input = problem.initial.clone();
     let mut previous_energy: Option<f64> = None;
     let mut warm = std::array::from_fn(|_| vec![None; problem.points.len()]);
     let mut last = [0.; 8];
+    let mut history_rows: Vec<electronic::Iteration> = Vec::new();
+    let allow_screened_neg = dft_physics::xc::screen_negative();
+
     for iteration in 1..=o.max_iterations {
         let map = problem.evaluate(&input, eig_tol, &warm)?;
         for (channel, packs) in warm.iter_mut().zip(&map.packs) {
@@ -581,6 +623,51 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
             map.audit.total_hartree() - map.audit.harris_foulkes,
             map.audit.functional_difference_bound,
         ];
+        let total_diff = (&map.density[0] + &map.density[1]) - (&input[0] + &input[1]);
+        let dr2_ha =
+            hartree::evaluate_signed_compensated(&total_diff, problem.cell, &mut problem.fft)?
+                .energy
+                .0;
+        let dr2_ry = 2.0 * dr2_ha;
+        let mut iter_calls = Vec::with_capacity(2 * problem.points.len());
+        let mut h_columns_iter = 0usize;
+        for (s, packs_s) in map.packs.iter().enumerate() {
+            for (ik, pack) in packs_s.iter().enumerate() {
+                h_columns_iter += pack.h_columns;
+                iter_calls.push((
+                    s,
+                    ik,
+                    build_solve_record(eig_tol, iteration == 1, problem.occupation.bands, pack),
+                ));
+            }
+        }
+        let entropy_term_ha = map.fd.map_or(0.0, |fd| fd.entropy_term_ha);
+        history_rows.push(electronic::Iteration {
+            iteration,
+            dr2_ry,
+            ethr_ry: 2.0 * eig_tol,
+            first_iteration_redo: false,
+            energy_ha: map.audit.total_hartree(),
+            entropy_term_ha,
+            free_energy_ha: map.free_energy(),
+            electron_count: charges[0] + charges[1],
+            grand_potential_ha: None,
+            moment_mu_b: charges[0] - charges[1],
+            residual_guard_ha: map.max_residual,
+            mixing: BroydenDiagnostics::default(),
+            history_conditioning: ConditioningDiagnostics::default(),
+            mixing_fraction: beta,
+            calls: iter_calls,
+        });
+        let mut step_report = StepReport::new(
+            iteration,
+            StepKind::Ordinary,
+            dr2_ry,
+            map.free_energy(),
+            2.0 * eig_tol,
+            h_columns_iter,
+        );
+        step_report.safe_point = true;
         if residual <= density_tol
             && energy_change <= energy_tol
             && map.max_residual <= eig_tol
@@ -588,14 +675,55 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
             && coverage_ok
             && audit_ok
         {
-            let verified = problem.evaluate(&map.density, eig_tol.min(1e-11), &warm)?;
+            let ver_start = Instant::now();
+            let ver_tol = eig_tol.min(1e-11);
+            let verified = problem.evaluate(&map.density, ver_tol, &warm)?;
+            let ver_wall = ver_start.elapsed();
             let spin_residual = channel_residual(&verified.density, &map.density, dv);
+            let ver_total_diff =
+                (&verified.density[0] + &verified.density[1]) - (&map.density[0] + &map.density[1]);
+            let ver_density_res = (dv * ver_total_diff.iter().map(|&d| d * d).sum::<f64>()).sqrt();
+            let ver_coulomb = hartree::evaluate_signed_compensated(
+                &ver_total_diff,
+                problem.cell,
+                &mut problem.fft,
+            )?
+            .energy
+            .0;
+            let ver_charges: [f64; 2] = std::array::from_fn(|s| verified.density[s].sum() * dv);
+            let moment_change =
+                ((ver_charges[0] - ver_charges[1]) - (charges[0] - charges[1])).abs();
+            let mut max_eig_delta = 0.0_f64;
+            let mut ver_dav = 0usize;
+            let mut ver_h_cols = 0usize;
+            let mut verification_calls = Vec::with_capacity(2 * problem.points.len());
+            for s in 0..2 {
+                for ik in 0..problem.points.len() {
+                    ver_dav += verified.packs[s][ik].iters;
+                    ver_h_cols += verified.packs[s][ik].h_columns;
+                    verification_calls.push((
+                        s,
+                        ik,
+                        build_solve_record(
+                            ver_tol,
+                            false,
+                            problem.occupation.bands,
+                            &verified.packs[s][ik],
+                        ),
+                    ));
+                    for b in 0..problem.occupation.bands {
+                        if map.occupations[s][ik][b] > 1e-10 || map.fd.is_some() {
+                            max_eig_delta = max_eig_delta.max(
+                                (verified.packs[s][ik].evals[b] - map.packs[s][ik].evals[b]).abs(),
+                            );
+                        }
+                    }
+                }
+            }
             let passed = spin_residual <= density_tol
                 && (verified.free_energy() - map.free_energy()).abs() <= energy_tol
                 && verified.max_residual <= eig_tol
-                && (0..2).all(|s| {
-                    (verified.density[s].sum() * dv - problem.occupation.target[s]).abs() <= 1e-10
-                })
+                && (0..2).all(|s| (ver_charges[s] - problem.occupation.target[s]).abs() <= 1e-10)
                 && verified
                     .fd
                     .is_none_or(|f| f.edge_max_fraction <= 1e-8 && f.edge_electrons <= 1e-10)
@@ -614,12 +742,51 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
                         .map(|p| p.u_mixed.clone())
                         .collect(),
                 )?;
+                let verification = VerificationReport {
+                    attempts: vec![VerificationAttempt {
+                        iteration,
+                        passed: true,
+                        coulomb_error_ha: ver_coulomb,
+                        threshold_ha: o.standard.map_or(energy_tol, |s| s.threshold_ha),
+                        eigen_tolerance_ha: ver_tol,
+                        residual_bound_ha: Some(verified.audit.functional_difference_bound),
+                        density_residual: ver_density_res,
+                        occupied_eigenvalue_change_ha: max_eig_delta,
+                        strict_criteria_met: true,
+                        davidson_iterations: ver_dav,
+                        operator_applications: ver_h_cols,
+                        wall: ver_wall,
+                        spin_density_residual: Some(spin_residual),
+                        occupation_change_electrons: Some(
+                            ((ver_charges[0] - charges[0]).abs())
+                                .max((ver_charges[1] - charges[1]).abs()),
+                        ),
+                        chemical_potential_change_ha: match (verified.fd, map.fd) {
+                            (Some(vf), Some(mf)) => Some(
+                                vf.roots
+                                    .iter()
+                                    .zip(mf.roots.iter())
+                                    .filter_map(|(&a, &b)| Some((a?.mu_ha - b?.mu_ha).abs()))
+                                    .fold(0.0_f64, f64::max),
+                            ),
+                            _ => None,
+                        },
+                        moment_change: Some(moment_change),
+                    }],
+                    schedule: None,
+                };
+                if let Some(boundary) = boundary {
+                    boundary.publish(step_report);
+                }
                 return Ok(Delivered {
                     map: verified,
                     iterations: iteration,
                     verified: true,
                     spin_residual,
                     orbitals,
+                    history: history_rows,
+                    verification,
+                    verification_calls,
                 });
             }
         }
@@ -653,16 +820,37 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
                         linear()
                     }),
             };
-            if next.iter().any(|n| !n.is_finite() || *n < 0.) {
+            let bad_pulay = |v: &[f64]| {
+                if v.iter().any(|n| !n.is_finite()) {
+                    return true;
+                }
+                if allow_screened_neg {
+                    let neg_charge = dv * v.iter().filter(|&&n| n < 0.0).map(|&n| -n).sum::<f64>();
+                    neg_charge > 1e-5 * problem.occupation.target[s]
+                } else {
+                    v.iter().any(|n| *n < 0.0)
+                }
+            };
+            if bad_pulay(&next) {
                 mixers[s].reset();
                 next = linear();
             }
-            if next.iter().any(|n| !n.is_finite() || *n < 0.) {
+            let bad_final = |v: &[f64]| {
+                if allow_screened_neg {
+                    v.iter().any(|n| !n.is_finite())
+                } else {
+                    v.iter().any(|n| !n.is_finite() || *n < 0.0)
+                }
+            };
+            if bad_final(&next) {
                 return Err(ScfError::InvalidInput(
                     "mixed spin mixing produced invalid channel density",
                 ));
             }
             input[s].as_slice_mut().unwrap().copy_from_slice(&next);
+        }
+        if let Some(boundary) = boundary {
+            boundary.emit(step_report).await;
         }
     }
     Err(ScfError::Numerical(format!(
@@ -670,329 +858,495 @@ fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered,
     )))
 }
 
-use crate::pool_fixture as common;
-
-fn fixture_options() -> ScfOptions {
-    ScfOptions {
-        cutoff_hartree: 2.,
-        bands: Some(4),
-        extra_bands: 2,
-        mixed_basis: Some(Box::new(dft_physics::mixed_basis::MixedBasisConfig::new(
-            3.,
-        ))),
-        functional: crate::Functional::LdaPw,
-        allow_functional_override: true,
-        density_tolerance: 1e-8,
-        energy_tolerance: 1e-9,
-        eigen_tolerance: 1e-9,
-        max_iterations: 200,
-        start_density: StartDensity::Atomic,
-        verification: Verification::FixedPoint,
-        ..ScfOptions::default()
+/// Public Γ·NC·collinear constrained-spin PW+AO SCF entry point (S1b).
+pub(super) async fn run_request<K: Collective>(
+    input: StartInput<'_>,
+    request: &mut Request,
+    comm: &K,
+    boundary: &Boundary,
+) -> Result<Run, ScfError> {
+    let total_start = Instant::now();
+    if comm.size() != 1 {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis collinear spin S1 does not support MPI",
+        ));
     }
-}
-fn sector(up: usize, down: usize) -> SpinSector {
-    SpinSector {
-        n_up: up,
-        n_down: down,
-        axis_cartesian: [0., 0., 1.],
-        initial_moment_seed: None,
-    }
-}
+    let policy = request
+        .policy
+        .take()
+        .ok_or(ScfError::InvalidInput("mixed spin requires a spin policy"))?;
+    let points = request.points.clone();
+    let mb_cfg = input
+        .options
+        .mixed_basis
+        .as_deref()
+        .ok_or(ScfError::InvalidInput("mixed_basis configuration missing"))?;
 
-#[test]
-fn channel_certificate_detects_cancelling_spin_errors() {
-    let a = [
-        Array3::from_elem([2, 2, 2], 1.),
-        Array3::from_elem([2, 2, 2], 1.),
-    ];
-    let b = [
-        Array3::from_elem([2, 2, 2], 1.25),
-        Array3::from_elem([2, 2, 2], 0.75),
-    ];
-    assert_eq!(&a[0] + &a[1], &b[0] + &b[1]);
-    assert_eq!(channel_residual(&a, &b, 1.), 1.);
-}
+    let mut problem = Problem::new(input, &policy, &points)?;
+    let setup_s = total_start.elapsed().as_secs_f64();
+    let delivered = solve_inner(&mut problem, comm, Some(boundary)).await?;
 
-#[test]
-fn fixed_moment_fd_uses_fractional_constraint_not_integer_initial_sector() {
-    let options = fixture_options();
-    let policy = electronic::Policy::SpinFermiDirac {
-        sector: sector(1, 1),
-        theta_ha: 0.02,
-        constraint: Constraint::FixedMoment(0.4),
-        band_cap: 4,
-    };
-    let occ = Occupations::new(&policy, &options, 2.).unwrap();
-    let packs = std::array::from_fn(|s| {
-        vec![KSolvePack {
-            evals: vec![-0.4 + s as f64 * 0.02, -0.1, 0.2, 0.5],
-            residuals: vec![0.; 4],
-            u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
-            u_local: None,
-            iters: 0,
-            h_columns: 0,
-            restarts: 0,
-        }]
-    });
-    let (values, fd) = occ.evaluate(&packs, &[1.]).unwrap();
-    assert!((values[0][0].iter().sum::<f64>() - 1.2).abs() < 1e-12);
-    assert!((values[1][0].iter().sum::<f64>() - 0.8).abs() < 1e-12);
-    assert!(
-        values
-            .iter()
-            .flatten()
-            .flatten()
-            .all(|f| *f >= 0. && *f <= 1.)
-    );
-    assert!(fd.unwrap().moment_residual.unwrap().abs() < 1e-12);
-    let mut free = policy.clone();
-    if let electronic::Policy::SpinFermiDirac { constraint, .. } = &mut free {
-        *constraint = Constraint::Total;
-    }
-    assert!(Occupations::new(&free, &options, 2.).is_err());
-}
-
-#[test]
-fn fixed_sector_occupations_have_unit_capacity_and_empty_channel() {
-    let occ = Occupations::new(
-        &electronic::Policy::FixedSpin(sector(2, 0)),
-        &fixture_options(),
-        2.,
-    )
-    .unwrap();
-    let packs = std::array::from_fn(|_| {
-        vec![KSolvePack {
-            evals: vec![-1., 0., 1., 2.],
-            residuals: vec![0.; 4],
-            u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
-            u_local: None,
-            iters: 0,
-            h_columns: 0,
-            restarts: 0,
-        }]
-    });
-    let (values, fd) = occ.evaluate(&packs, &[1.]).unwrap();
-    assert_eq!(values[0][0], vec![1., 1., 0., 0.]);
-    assert_eq!(values[1][0], vec![0.; 4]);
-    assert!(fd.is_none());
-}
-
-fn run_fixture(policy: electronic::Policy, zero_ao: bool, pbe: bool) -> (Delivered, f64) {
-    let cell = Cell::from_user_rows_bohr([[7., 0.2, 0.], [0., 7.2, 0.1], [0.1, 0., 7.4]]).unwrap();
-    let atoms = vec![
-        Atom::new("X", [0.2, 0.3, 0.4]),
-        Atom::new("X", [0.55, 0.5, 0.45]),
-    ];
-    let pp =
-        common::potential_with_atomic_start(1., 0.8, true, 201, if pbe { "PBE" } else { "SLA PW" });
-    let species = [SpeciesPotential {
-        label: "X",
-        potential: &pp,
-    }];
-    let mut options = fixture_options();
-    if pbe {
-        options.functional = crate::Functional::Pbe;
-    }
-    if zero_ao {
-        options.mixed_basis.as_mut().unwrap().enrichment =
-            dft_physics::mixed_basis::AoEnrichmentMode::ContractedGaussian(Vec::new());
-    }
-    let points = vec![KPoint {
-        fractional: [0.; 3],
-        weight: 1.,
-    }];
-    let config =
-        dft_numerics::switches::RunConfig::from_pairs(&[("xc_screen_negative", "off")]).unwrap();
-    let _scope = config.enter();
-    let input = StartInput {
-        cell: &cell,
-        atoms: &atoms,
-        potentials: &species,
-        options: &options,
-    };
-    let problem = Problem::new(input, &policy, &points).unwrap();
     let dims = problem.density_grid.dims();
-    let dv = cell.volume_bohr3() / dims.iter().product::<usize>() as f64;
-    let delivered = solve(problem, &dft_mpi::Comm::Single).unwrap();
-    assert!(delivered.verified);
-    assert!(delivered.spin_residual <= 1e-8);
-    assert!(delivered.iterations > 0);
-    assert!(delivered.orbitals.channel(MixedBasisChannel::Up).is_some());
-    assert!(
-        delivered
-            .orbitals
-            .channel(MixedBasisChannel::Down)
-            .is_some()
+    let dv = problem.cell.volume_bohr3() / dims.iter().product::<usize>() as f64;
+    let mb_report = MixedBasisReport::from_k_reports(
+        &problem.k_reports,
+        problem.options.cutoff_hartree,
+        mb_cfg.ecut_aug_ha,
+        mb_cfg.enrichment.label(),
     );
-    assert_eq!(delivered.map.occupations.len(), 2);
-    eprintln!(
-        "spin_qualification zero_ao={zero_ao} pbe={pbe} energy_ha={:.16e} free_energy_ha={:.16e} n_up={:.16e} n_down={:.16e} iterations={} residual={:.3e}",
-        delivered.map.audit.total_hartree(),
-        delivered.map.free_energy(),
-        delivered.map.density[0].sum() * dv,
-        delivered.map.density[1].sum() * dv,
-        delivered.iterations,
-        delivered.spin_residual
+
+    let mut blocks = Vec::with_capacity(2);
+    for s in 0..2 {
+        let mut ch_blocks = Vec::with_capacity(points.len());
+        for (ik, point) in points.iter().enumerate() {
+            let psi = problem.hams[s][ik]
+                .lift_block(&delivered.map.packs[s][ik].u_mixed)
+                .map_err(mb_err)?;
+            ch_blocks.push(electronic::BandBlock {
+                point: *point,
+                eigenvalues_ha: delivered.map.packs[s][ik].evals.clone(),
+                occupations: delivered.map.occupations[s][ik].clone(),
+                residuals_ha: delivered.map.packs[s][ik].residuals.clone(),
+                orbitals: psi,
+                lazy: None,
+            });
+        }
+        blocks.push(ch_blocks);
+    }
+
+    let n_up = delivered.map.density[0].sum() * dv;
+    let n_down = delivered.map.density[1].sum() * dv;
+    let moment_mu_b = n_up - n_down;
+    let absolute_moment_mu_b = dv
+        * delivered.map.density[0]
+            .iter()
+            .zip(&delivered.map.density[1])
+            .map(|(u, d)| (u - d).abs())
+            .sum::<f64>();
+
+    let entropy_term_ha = delivered.map.fd.map_or(0.0, |fd| fd.entropy_term_ha);
+    let mut thermo = ThermodynamicLedger::new(delivered.map.audit.total_hartree(), entropy_term_ha);
+    thermo.chemical_potential_ha = delivered.map.fd.and_then(|fd| fd.roots[0].map(|r| r.mu_ha));
+    thermo.electron_count = Some(n_up + n_down);
+
+    let occ_id = match &policy {
+        electronic::Policy::FixedSpin(sector) => {
+            OccupationIdentity::reference(None, Some(sector), None, None)
+        }
+        electronic::Policy::SpinFermiDirac {
+            sector,
+            theta_ha,
+            constraint,
+            band_cap,
+        } => OccupationIdentity::reference(
+            Some((*theta_ha, *constraint, *band_cap)),
+            Some(sector),
+            None,
+            None,
+        ),
+        _ => unreachable!("validated above"),
+    };
+    let start_report = StartReport {
+        density: problem.density_start_kind,
+        orbitals: OrbitalStartKind::Kinetic,
+    };
+    let identity = ModelDescription::new(
+        problem.cell,
+        problem.atoms,
+        problem.potentials,
+        problem.options,
+        dims,
+        points.clone(),
     );
-    if zero_ao {
-        options.mixed_basis = None;
-        options.grid_override = Some(dims);
-        let mut req = crate::refscf::api::Request::new(
-            crate::refscf::profile::Profile {
-                beta: 0.3,
-                history: 6,
-                threshold_ry: 2e-9,
-                preconditioning: crate::refscf::profile::Preconditioning::Plain,
-            },
-            points,
+    let mut force_identity = identity.with_policy(occ_id);
+    force_identity.reference_delivery = true;
+
+    let mb_result = MixedBasisResult {
+        report: mb_report,
+        orbitals_mixed: delivered.orbitals,
+    };
+
+    let el_run = electronic::Run {
+        map_diagnostics: Vec::new(),
+        stalls: Vec::new(),
+        start_report,
+        symmetry: None,
+        converged: true,
+        density: vec![
+            delivered.map.density[0].clone(),
+            delivered.map.density[1].clone(),
+        ],
+        blocks,
+        energy: delivered.map.audit,
+        thermodynamics: thermo,
+        occupations: delivered.map.fd,
+        channel_electrons: vec![n_up, n_down],
+        moment_mu_b,
+        absolute_moment_mu_b,
+        history: delivered.history,
+        verification: Some(delivered.verification),
+        verification_calls: delivered.verification_calls,
+        kept_hx: Vec::new(),
+        band_growth: None,
+        coverage_misses: Vec::new(),
+        setup_s,
+        total_s: total_start.elapsed().as_secs_f64(),
+        policy,
+        force_identity,
+        hubbard: None,
+        mixed_basis: Some(Box::new(mb_result)),
+    };
+    Ok(Run::Electronic(Box::new(el_run)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pool_fixture as common;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    fn solve<K: Collective>(mut problem: Problem<'_>, comm: &K) -> Result<Delivered, ScfError> {
+        let mut fut = pin!(solve_inner(&mut problem, comm, None));
+        let mut cx = Context::from_waker(Waker::noop());
+        match fut.as_mut().poll(&mut cx) {
+            Poll::Ready(res) => res,
+            Poll::Pending => unreachable!("solve without boundary never suspends"),
+        }
+    }
+
+    fn fixture_options() -> ScfOptions {
+        ScfOptions {
+            cutoff_hartree: 2.,
+            bands: Some(4),
+            extra_bands: 2,
+            mixed_basis: Some(Box::new(dft_physics::mixed_basis::MixedBasisConfig::new(
+                3.,
+            ))),
+            functional: crate::Functional::LdaPw,
+            allow_functional_override: true,
+            density_tolerance: 1e-8,
+            energy_tolerance: 1e-9,
+            eigen_tolerance: 1e-9,
+            max_iterations: 200,
+            start_density: StartDensity::Atomic,
+            verification: Verification::FixedPoint,
+            ..ScfOptions::default()
+        }
+    }
+    fn sector(up: usize, down: usize) -> SpinSector {
+        SpinSector {
+            n_up: up,
+            n_down: down,
+            axis_cartesian: [0., 0., 1.],
+            initial_moment_seed: None,
+        }
+    }
+
+    #[test]
+    fn channel_certificate_detects_cancelling_spin_errors() {
+        let a = [
+            Array3::from_elem([2, 2, 2], 1.),
+            Array3::from_elem([2, 2, 2], 1.),
+        ];
+        let b = [
+            Array3::from_elem([2, 2, 2], 1.25),
+            Array3::from_elem([2, 2, 2], 0.75),
+        ];
+        assert_eq!(&a[0] + &a[1], &b[0] + &b[1]);
+        assert_eq!(channel_residual(&a, &b, 1.), 1.);
+    }
+
+    #[test]
+    fn fixed_moment_fd_uses_fractional_constraint_not_integer_initial_sector() {
+        let options = fixture_options();
+        let policy = electronic::Policy::SpinFermiDirac {
+            sector: sector(1, 1),
+            theta_ha: 0.02,
+            constraint: Constraint::FixedMoment(0.4),
+            band_cap: 4,
+        };
+        let occ = Occupations::new(&policy, &options, 2.).unwrap();
+        let packs = std::array::from_fn(|s| {
+            vec![KSolvePack {
+                evals: vec![-0.4 + s as f64 * 0.02, -0.1, 0.2, 0.5],
+                residuals: vec![0.; 4],
+                u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
+                u_local: None,
+                iters: 0,
+                h_columns: 0,
+                restarts: 0,
+            }]
+        });
+        let (values, fd) = occ.evaluate(&packs, &[1.]).unwrap();
+        assert!((values[0][0].iter().sum::<f64>() - 1.2).abs() < 1e-12);
+        assert!((values[1][0].iter().sum::<f64>() - 0.8).abs() < 1e-12);
+        assert!(
+            values
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|f| *f >= 0. && *f <= 1.)
         );
-        req.policy = Some(policy);
-        let independent = crate::refscf::api::solve(
-            StartInput {
-                cell: &cell,
-                atoms: &atoms,
-                potentials: &species,
-                options: &options,
-            },
-            req,
+        assert!(fd.unwrap().moment_residual.unwrap().abs() < 1e-12);
+        let mut free = policy.clone();
+        if let electronic::Policy::SpinFermiDirac { constraint, .. } = &mut free {
+            *constraint = Constraint::Total;
+        }
+        assert!(Occupations::new(&free, &options, 2.).is_err());
+    }
+
+    #[test]
+    fn fixed_sector_occupations_have_unit_capacity_and_empty_channel() {
+        let occ = Occupations::new(
+            &electronic::Policy::FixedSpin(sector(2, 0)),
+            &fixture_options(),
+            2.,
         )
         .unwrap();
-        let reference = match independent.run {
-            Run::Electronic(r) => r,
-            _ => panic!("expected electronic reference"),
-        };
-        assert!(reference.converged);
-        assert!(
-            (reference.thermodynamics.free_energy_ha - delivered.map.free_energy()).abs() < 1e-8,
-            "zero-AO independent PW mismatch: {}",
-            reference.thermodynamics.free_energy_ha - delivered.map.free_energy()
-        );
+        let packs = std::array::from_fn(|_| {
+            vec![KSolvePack {
+                evals: vec![-1., 0., 1., 2.],
+                residuals: vec![0.; 4],
+                u_mixed: ComplexMatrix::zeros(4, 4).unwrap(),
+                u_local: None,
+                iters: 0,
+                h_columns: 0,
+                restarts: 0,
+            }]
+        });
+        let (values, fd) = occ.evaluate(&packs, &[1.]).unwrap();
+        assert_eq!(values[0][0], vec![1., 1., 0., 0.]);
+        assert_eq!(values[1][0], vec![0.; 4]);
+        assert!(fd.is_none());
     }
-    (delivered, dv)
-}
 
-#[test]
-#[ignore = "release qualification: cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture"]
-fn constrained_spin_scf_exchange_and_zero_ao_reference() {
-    let (up, dv) = run_fixture(electronic::Policy::FixedSpin(sector(2, 0)), false, false);
-    let (down, _) = run_fixture(electronic::Policy::FixedSpin(sector(0, 2)), false, false);
-    assert!((up.map.audit.total_hartree() - down.map.audit.total_hartree()).abs() < 1e-10);
-    assert!((up.map.density[0].sum() * dv - 2.).abs() < 1e-10);
-    assert!(up.map.density[1].sum().abs() < 1e-12);
-    assert!(
-        channel_residual(
-            &up.map.density,
-            &[down.map.density[1].clone(), down.map.density[0].clone()],
-            dv
-        ) < 1e-8
-    );
-    run_fixture(electronic::Policy::FixedSpin(sector(1, 1)), true, false);
-}
-
-#[test]
-fn s1_fail_closed_guards_reject_free_moment_mpi_and_couplings() {
-    let cell = Cell::from_user_rows_bohr([[7., 0.2, 0.], [0., 7.2, 0.1], [0.1, 0., 7.4]]).unwrap();
-    let atoms = vec![
-        Atom::new("X", [0.2, 0.3, 0.4]),
-        Atom::new("X", [0.55, 0.5, 0.45]),
-    ];
-    let pp = common::potential_with_atomic_start(1., 0.8, true, 201, "SLA PW");
-    let species = [SpeciesPotential {
-        label: "X",
-        potential: &pp,
-    }];
-    let points = vec![KPoint {
-        fractional: [0.; 3],
-        weight: 1.,
-    }];
-    let opts = fixture_options();
-    let fixed_policy = electronic::Policy::FixedSpin(sector(1, 1));
-
-    // Free moment (`Constraint::Total`) must be rejected in S1.
-    let free_policy = electronic::Policy::SpinFermiDirac {
-        sector: sector(1, 1),
-        theta_ha: 0.01,
-        constraint: Constraint::Total,
-        band_cap: 4,
-    };
-    let err_free = Problem::new(
-        StartInput {
+    fn run_fixture(policy: electronic::Policy, zero_ao: bool, pbe: bool) -> (Delivered, f64) {
+        let cell =
+            Cell::from_user_rows_bohr([[7., 0.2, 0.], [0., 7.2, 0.1], [0.1, 0., 7.4]]).unwrap();
+        let atoms = vec![
+            Atom::new("X", [0.2, 0.3, 0.4]),
+            Atom::new("X", [0.55, 0.5, 0.45]),
+        ];
+        let pp = common::potential_with_atomic_start(
+            1.,
+            0.8,
+            true,
+            201,
+            if pbe { "PBE" } else { "SLA PW" },
+        );
+        let species = [SpeciesPotential {
+            label: "X",
+            potential: &pp,
+        }];
+        let mut options = fixture_options();
+        if pbe {
+            options.functional = crate::Functional::Pbe;
+        }
+        if zero_ao {
+            options.mixed_basis.as_mut().unwrap().enrichment =
+                dft_physics::mixed_basis::AoEnrichmentMode::ContractedGaussian(Vec::new());
+        }
+        let points = vec![KPoint {
+            fractional: [0.; 3],
+            weight: 1.,
+        }];
+        let config =
+            dft_numerics::switches::RunConfig::from_pairs(&[("xc_screen_negative", "off")])
+                .unwrap();
+        let _scope = config.enter();
+        let input = StartInput {
             cell: &cell,
             atoms: &atoms,
             potentials: &species,
-            options: &opts,
-        },
-        &free_policy,
-        &points,
-    )
-    .err()
-    .expect("S1 must reject free-moment SpinFermiDirac");
-    assert!(err_free.to_string().contains("fixed"));
+            options: &options,
+        };
+        let problem = Problem::new(input, &policy, &points).unwrap();
+        let dims = problem.density_grid.dims();
+        let dv = cell.volume_bohr3() / dims.iter().product::<usize>() as f64;
+        let delivered = solve(problem, &dft_mpi::Comm::Single).unwrap();
+        assert!(delivered.verified);
+        assert!(delivered.spin_residual <= 1e-8);
+        assert!(delivered.iterations > 0);
+        assert!(delivered.orbitals.channel(MixedBasisChannel::Up).is_some());
+        assert!(
+            delivered
+                .orbitals
+                .channel(MixedBasisChannel::Down)
+                .is_some()
+        );
+        assert_eq!(delivered.map.occupations.len(), 2);
+        eprintln!(
+            "spin_qualification zero_ao={zero_ao} pbe={pbe} energy_ha={:.16e} free_energy_ha={:.16e} n_up={:.16e} n_down={:.16e} iterations={} residual={:.3e}",
+            delivered.map.audit.total_hartree(),
+            delivered.map.free_energy(),
+            delivered.map.density[0].sum() * dv,
+            delivered.map.density[1].sum() * dv,
+            delivered.iterations,
+            delivered.spin_residual
+        );
+        if zero_ao {
+            options.mixed_basis = None;
+            options.grid_override = Some(dims);
+            let mut req = crate::refscf::api::Request::new(
+                crate::refscf::profile::Profile {
+                    beta: 0.3,
+                    history: 6,
+                    threshold_ry: 2e-9,
+                    preconditioning: crate::refscf::profile::Preconditioning::Plain,
+                },
+                points,
+            );
+            req.policy = Some(policy);
+            let independent = crate::refscf::api::solve(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &options,
+                },
+                req,
+            )
+            .unwrap();
+            let reference = match independent.run {
+                Run::Electronic(r) => r,
+                _ => panic!("expected electronic reference"),
+            };
+            assert!(reference.converged);
+            assert!(
+                (reference.thermodynamics.free_energy_ha - delivered.map.free_energy()).abs()
+                    < 1e-8,
+                "zero-AO independent PW mismatch: {}",
+                reference.thermodynamics.free_energy_ha - delivered.map.free_energy()
+            );
+        }
+        (delivered, dv)
+    }
 
-    // Multi-rank MPI must be rejected in S1.
-    let mut bad_strain = opts.clone();
-    bad_strain.strain_reference = Some(Box::new(cell.clone()));
-    assert!(
-        Problem::new(
-            StartInput {
-                cell: &cell,
-                atoms: &atoms,
-                potentials: &species,
-                options: &bad_strain,
-            },
-            &fixed_policy,
-            &points,
-        )
-        .is_err()
-    );
-    let mut bad_sym = opts.clone();
-    bad_sym.crystal_density_group = true;
-    assert!(
-        Problem::new(
-            StartInput {
-                cell: &cell,
-                atoms: &atoms,
-                potentials: &species,
-                options: &bad_sym,
-            },
-            &fixed_policy,
-            &points,
-        )
-        .is_err()
-    );
-    dft_mpi::simulate(2, |comm| {
-        let p = Problem::new(
+    #[test]
+    #[ignore = "release qualification: cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture"]
+    fn constrained_spin_scf_exchange_and_zero_ao_reference() {
+        let (up, dv) = run_fixture(electronic::Policy::FixedSpin(sector(2, 0)), false, false);
+        let (down, _) = run_fixture(electronic::Policy::FixedSpin(sector(0, 2)), false, false);
+        assert!((up.map.audit.total_hartree() - down.map.audit.total_hartree()).abs() < 1e-10);
+        assert!((up.map.density[0].sum() * dv - 2.).abs() < 1e-10);
+        assert!(up.map.density[1].sum().abs() < 1e-12);
+        assert!(
+            channel_residual(
+                &up.map.density,
+                &[down.map.density[1].clone(), down.map.density[0].clone()],
+                dv
+            ) < 1e-8
+        );
+        run_fixture(electronic::Policy::FixedSpin(sector(1, 1)), true, false);
+    }
+
+    #[test]
+    fn s1_fail_closed_guards_reject_free_moment_mpi_and_couplings() {
+        let cell =
+            Cell::from_user_rows_bohr([[7., 0.2, 0.], [0., 7.2, 0.1], [0.1, 0., 7.4]]).unwrap();
+        let atoms = vec![
+            Atom::new("X", [0.2, 0.3, 0.4]),
+            Atom::new("X", [0.55, 0.5, 0.45]),
+        ];
+        let pp = common::potential_with_atomic_start(1., 0.8, true, 201, "SLA PW");
+        let species = [SpeciesPotential {
+            label: "X",
+            potential: &pp,
+        }];
+        let points = vec![KPoint {
+            fractional: [0.; 3],
+            weight: 1.,
+        }];
+        let opts = fixture_options();
+        let fixed_policy = electronic::Policy::FixedSpin(sector(1, 1));
+
+        // Free moment (`Constraint::Total`) must be rejected in S1.
+        let free_policy = electronic::Policy::SpinFermiDirac {
+            sector: sector(1, 1),
+            theta_ha: 0.01,
+            constraint: Constraint::Total,
+            band_cap: 4,
+        };
+        let err_free = Problem::new(
             StartInput {
                 cell: &cell,
                 atoms: &atoms,
                 potentials: &species,
                 options: &opts,
             },
-            &fixed_policy,
+            &free_policy,
             &points,
         )
-        .unwrap();
-        let err_mpi = solve(p, comm).err().expect("S1 must reject multi-rank MPI");
-        assert!(err_mpi.to_string().contains("MPI"));
-    });
-}
+        .err()
+        .expect("S1 must reject free-moment SpinFermiDirac");
+        assert!(err_free.to_string().contains("fixed"));
 
-#[test]
-#[ignore = "release qualification: cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture"]
-fn fractional_fixed_moment_pbe_fd_scf() {
-    let policy = electronic::Policy::SpinFermiDirac {
-        sector: sector(1, 1),
-        theta_ha: 0.001,
-        constraint: Constraint::FixedMoment(0.4),
-        band_cap: 4,
-    };
-    let (run, dv) = run_fixture(policy.clone(), false, true);
-    assert!((run.map.density[0].sum() * dv - 1.2).abs() < 1e-10);
-    assert!((run.map.density[1].sum() * dv - 0.8).abs() < 1e-10);
-    assert!(run.map.fd.unwrap().entropy_term_ha >= 0.);
-    // Also cross-check zero-AO fixed-moment FD against independent pure-PW reference.
-    let (run_zero, _) = run_fixture(policy, true, true);
-    assert!((run_zero.map.density[0].sum() * dv - 1.2).abs() < 1e-10);
-    assert!((run_zero.map.density[1].sum() * dv - 0.8).abs() < 1e-10);
+        // Multi-rank MPI must be rejected in S1.
+        let mut bad_strain = opts.clone();
+        bad_strain.strain_reference = Some(Box::new(cell.clone()));
+        assert!(
+            Problem::new(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &bad_strain,
+                },
+                &fixed_policy,
+                &points,
+            )
+            .is_err()
+        );
+        let mut bad_sym = opts.clone();
+        bad_sym.crystal_density_group = true;
+        assert!(
+            Problem::new(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &bad_sym,
+                },
+                &fixed_policy,
+                &points,
+            )
+            .is_err()
+        );
+        dft_mpi::simulate(2, |comm| {
+            let p = Problem::new(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &opts,
+                },
+                &fixed_policy,
+                &points,
+            )
+            .unwrap();
+            let err_mpi = solve(p, comm).err().expect("S1 must reject multi-rank MPI");
+            assert!(err_mpi.to_string().contains("MPI"));
+        });
+    }
+
+    #[test]
+    #[ignore = "release qualification: cargo test --release -p dft-engine --lib mixed_basis::spin -- --include-ignored --nocapture"]
+    fn fractional_fixed_moment_pbe_fd_scf() {
+        let policy = electronic::Policy::SpinFermiDirac {
+            sector: sector(1, 1),
+            theta_ha: 0.001,
+            constraint: Constraint::FixedMoment(0.4),
+            band_cap: 4,
+        };
+        let (run, dv) = run_fixture(policy.clone(), false, true);
+        assert!((run.map.density[0].sum() * dv - 1.2).abs() < 1e-10);
+        assert!((run.map.density[1].sum() * dv - 0.8).abs() < 1e-10);
+        assert!(run.map.fd.unwrap().entropy_term_ha >= 0.);
+        // Also cross-check zero-AO fixed-moment FD against independent pure-PW reference.
+        let (run_zero, _) = run_fixture(policy, true, true);
+        assert!((run_zero.map.density[0].sum() * dv - 1.2).abs() < 1e-10);
+        assert!((run_zero.map.density[1].sum() * dv - 0.8).abs() < 1e-10);
+    }
 }

@@ -967,15 +967,55 @@ fn l3_7_fail_closed_guards() {
         );
     }
 
-    // 6. Spin & Grand-Canonical policies
-    let mut req_spin = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_spin.policy = Some(Policy::FixedSpin(SpinSector {
+    // 6. Spin & Grand-Canonical fail-closed policies (S1b opens Gamma constrained spin only)
+    let mut req_free_spin = Request::new(scf_profile(thresh), gamma_kpoints());
+    req_free_spin.policy = Some(Policy::SpinFermiDirac {
+        sector: SpinSector {
+            n_up: 2,
+            n_down: 2,
+            axis_cartesian: [0.0, 0.0, 1.0],
+            initial_moment_seed: None,
+        },
+        theta_ha: 0.01,
+        constraint: dft_physics::occupations::Constraint::Total,
+        band_cap: 6,
+    });
+    run_expect_err(&opts_base, req_free_spin, "free-moment spin");
+
+    let mut req_non_gamma_spin = Request::new(
+        scf_profile(thresh),
+        vec![KPoint {
+            fractional: [0.25, 0.0, 0.0],
+            weight: 1.0,
+        }],
+    );
+    req_non_gamma_spin.policy = Some(Policy::FixedSpin(SpinSector {
         n_up: 2,
         n_down: 2,
         axis_cartesian: [0.0, 0.0, 1.0],
         initial_moment_seed: None,
     }));
-    run_expect_err(&opts_base, req_spin, "fixed spin");
+    run_expect_err(&opts_base, req_non_gamma_spin, "non-Gamma fixed spin");
+
+    let mut req_spin_forces = Request::new(scf_profile(thresh), gamma_kpoints());
+    req_spin_forces.policy = Some(Policy::FixedSpin(SpinSector {
+        n_up: 2,
+        n_down: 2,
+        axis_cartesian: [0.0, 0.0, 1.0],
+        initial_moment_seed: None,
+    }));
+    req_spin_forces.derivatives.forces = true;
+    run_expect_err(&opts_base, req_spin_forces, "fixed spin with forces");
+
+    let mut req_spin_stress = Request::new(scf_profile(thresh), gamma_kpoints());
+    req_spin_stress.policy = Some(Policy::FixedSpin(SpinSector {
+        n_up: 2,
+        n_down: 2,
+        axis_cartesian: [0.0, 0.0, 1.0],
+        initial_moment_seed: None,
+    }));
+    req_spin_stress.derivatives.stress = true;
+    run_expect_err(&opts_base, req_spin_stress, "fixed spin with stress");
 
     let mut req_gc = Request::new(scf_profile(thresh), gamma_kpoints());
     req_gc.policy = Some(Policy::GrandCanonical {

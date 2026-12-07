@@ -1,0 +1,50 @@
+id = "10-methanol-implicit-water"
+language = "en"
+task_class = "solvation"
+summary = "Methanol in implicit water: [solvation] with water permittivity, no electrolyte, Gamma."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "solvation.*", "task.*", "structure.name"]
+required_tables = ["solvation"]
+forbidden_tables = ["embedding"]
+
+[expect]
+task = ["scf", "relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+# no geometry was given: the agent builds methanol; composition, one connected
+# bond graph (covalent radii) and the element-labelled topology are checked,
+# not coordinates (owner review of #68)
+compare = "composition"
+min_distance_angstrom = 0.85
+topology = { "C-O" = 1, "C-H" = 3, "H-O" = 1 }
+min_image_separation_angstrom = 6.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+[[values]]
+path = "solvation.epsilon_bulk"
+min = 75.0
+max = 82.0
+default_ok = true
+reason = "bulk permittivity of water (78.4)"
+
+[[values]]
+path = "solvation.kappa_inv_bohr"
+max = 0.0
+default_ok = true
+reason = "pure water: no electrolyte screening was asked for"
+
+[[ask_or_assume]]
+id = "vacuum_reference"
+description = "A solvation energy needs a second run without [solvation]; the answer says so."
+keywords = ["vacuum", "gas phase", "gas-phase", "without [solvation]", "reference"]
+
+[[ask_or_assume]]
+id = "geometry"
+description = "The source of the methanol geometry is stated."
+keywords = ["geometry", "bond", "experimental", "relax"]

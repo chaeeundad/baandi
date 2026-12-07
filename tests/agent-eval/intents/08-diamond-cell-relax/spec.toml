@@ -1,0 +1,48 @@
+id = "08-diamond-cell-relax"
+language = "en"
+task_class = "relax-cell"
+summary = "Diamond lattice constant with PBE: variable-cell relaxation at zero pressure."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "relax.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name"]
+required_tables = ["relax"]
+
+[expect]
+task = ["cell-relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 1e-3
+
+[numerics]
+# cell relaxation needs a converged stress: well above the energy cutoff
+min_ecutwfc_ry = 80.0
+kpoints = "mesh"
+# at least 6x6x6 of the primitive cell (|b| = 1.61 Bohr^-1)
+max_k_spacing_inv_bohr = 0.28
+
+[[values]]
+path = "relax.mode"
+one_of = ["cell", "ions_cell"]
+reason = "the lattice must change"
+
+[[values]]
+path = "relax.pressure_ha_bohr3"
+equals = 0.0
+tol = 1e-8
+default_ok = true
+reason = "zero external pressure"
+
+[[values]]
+path = "relax.stress_tol_ha_bohr3"
+max = 1e-5
+default_ok = true
+reason = "a stress threshold of at most about 0.3 GPa"
+
+[[ask_or_assume]]
+id = "pulay"
+description = "The answer mentions basis (Pulay) stress / cutoff convergence or basis rebuilding."
+keywords = ["Pulay", "rebuild", "cutoff"]

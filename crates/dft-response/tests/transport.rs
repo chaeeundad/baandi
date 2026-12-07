@@ -819,3 +819,164 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
         }
     }
 }
+
+#[test]
+fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_singular() {
+    use dft_response::transport::{fermi_dirac, minus_df_de_au};
+
+    // Counterexample to applying a nodal deep-gap cutoff before Hermite integration:
+    //   (E(t) - mu) / kBT = 90 - 400 * t * (1 - t)
+    // Nodal energies are all >= +90 kBT (nodal max thermal activity ~ 2.7e-35 < 1e-30),
+    // so direct quadrature sees a deep gap and returns SingularL0.
+    // Yet each embedded Hermite segment dips to -10 kBT at t = 0.5 and crosses mu
+    // twice with nonzero velocity. Embedding three orthogonal non-degenerate bands
+    // along x, y, z produces a full-rank SPD L_0 that Hermite must evaluate accurately.
+    let kbt = kelvin_to_hartree(300.0);
+    let mu = 0.0_f64;
+    let a = 2.0 * PI;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let vol = a.powi(3);
+    let sub = 8usize;
+    let cfg = TransportPointConfig::default();
+
+    let mut kd = Vec::with_capacity(8);
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let dx = if ix == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dy = if iy == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dz = if iz == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                kd.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![
+                            mu + 90.0 * kbt,
+                            mu + 90.05 * kbt,
+                            mu + 90.10 * kbt,
+                            mu + 250.0 * kbt,
+                        ],
+                        vec![
+                            [2.0 * dx, 0.0, 0.0],
+                            [0.0, 2.0 * dy, 0.0],
+                            [0.0, 0.0, 2.0 * dz],
+                            [0.0; 3],
+                        ],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+
+    // 1. Direct quadrature sees only +90 kBT nodes -> SingularL0 (deep-gap guard works for direct).
+    let direct_st = evaluate_transport_point_au(&kd, vol, mu, kbt, cfg).unwrap();
+    assert!(
+        matches!(direct_st, PointStatus::SingularL0(_)),
+        "expected direct mode SingularL0 on +90 kBT nodes, got {direct_st:?}"
+    );
+
+    // 2. Hermite quadrature MUST NOT be rejected by the nodal deep-gap guard:
+    //    it reaches integration, yields full-rank SPD L_0, and matches an independent
+    //    unpruned reference on electron_count and all entries of L_0, L_1, L_2.
+    let grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd).unwrap();
+    let (e_mid, _) = grid.eval_at_fractional([0.25, 0.0, 0.0], 0).unwrap();
+    assert!(((e_mid - mu) / kbt - (-10.0)).abs() < 1e-11);
+
+    let PointStatus::Ok(got) = grid.evaluate_point_au(&kd, vol, mu, kbt, sub, cfg).unwrap() else {
+        panic!("Hermite was spuriously rejected by nodal deep-gap guard!");
+    };
+    assert!(
+        got.solution.l0_min_eigenvalue_au > 1e-3,
+        "expected substantial SPD L_0, got min_eig={:.3e}",
+        got.solution.l0_min_eigenvalue_au
+    );
+
+    let w_sub = 1.0 / ((2 * sub) * (2 * sub) * (2 * sub)) as f64;
+    let mut ref_pairs = Vec::new();
+    let mut ref_ne = 0.0_f64;
+    for b in 0..4 {
+        for ix in 0..2 {
+            for q in 0..sub {
+                let fx = (ix as f64 + (q as f64 + 0.5) / sub as f64) / 2.0;
+                for iy in 0..2 {
+                    for r in 0..sub {
+                        let fy = (iy as f64 + (r as f64 + 0.5) / sub as f64) / 2.0;
+                        for iz in 0..2 {
+                            for s in 0..sub {
+                                let fz = (iz as f64 + (s as f64 + 0.5) / sub as f64) / 2.0;
+                                let (e, v) = grid.eval_at_fractional([fx, fy, fz], b).unwrap();
+                                let de = e - mu;
+                                ref_ne += 2.0 * w_sub * fermi_dirac(de, kbt);
+                                let df = minus_df_de_au(de, kbt);
+                                if df > 0.0 {
+                                    ref_pairs.push((v, de, w_sub * df));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let ref_sol = solve_onsager_from_pairs(&ref_pairs, 2.0 / vol, 1e-12)
+        .unwrap()
+        .unwrap();
+    assert!((got.electron_count - ref_ne).abs() <= 1e-13 * ref_ne.abs().max(1.0));
+    for (mname, got_m, ref_m) in [
+        ("L0", got.solution.moments.l0, ref_sol.moments.l0),
+        ("L1", got.solution.moments.l1, ref_sol.moments.l1),
+        ("L2", got.solution.moments.l2, ref_sol.moments.l2),
+    ] {
+        let scale = ref_m
+            .iter()
+            .flatten()
+            .fold(0.0_f64, |acc, &v| acc.max(v.abs()))
+            .max(1e-30);
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!(
+                    (got_m[i][j] - ref_m[i][j]).abs() <= 1e-12 * scale,
+                    "90/-400 {mname}[{i}][{j}]: got={:.6e} ref={:.6e}",
+                    got_m[i][j],
+                    ref_m[i][j]
+                );
+            }
+        }
+    }
+
+    // 3. Genuine deep-gap control (degenerate flat valence bands at -90 kBT,
+    //    flat conduction band at +90 kBT, zero slopes everywhere): Hermite must
+    //    report point-level SingularL0 rather than DegenerateStates or Ok.
+    let mut deep_kd = Vec::with_capacity(8);
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                deep_kd.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![
+                            mu - 90.0 * kbt,
+                            mu - 90.0 * kbt,
+                            mu + 90.0 * kbt,
+                            mu + 250.0 * kbt,
+                        ],
+                        vec![[0.0; 3]; 4],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+    let deep_grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &deep_kd).unwrap();
+    let deep_st = deep_grid
+        .evaluate_point_au(&deep_kd, vol, mu, kbt, 4, cfg)
+        .unwrap();
+    assert!(
+        matches!(deep_st, PointStatus::SingularL0(_)),
+        "expected genuine deep-gap SingularL0 in Hermite mode, got {deep_st:?}"
+    );
+}

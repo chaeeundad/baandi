@@ -857,9 +857,9 @@ pub fn solve_onsager_from_pairs(
     }
 }
 
-/// Shared point-level validation + band headroom + degeneracy guards for both
+/// Shared point-level input validation and upper-band headroom guard for both
 /// direct summation and periodic tricubic Hermite quadrature.
-fn check_point_guards(
+fn check_point_inputs_and_headroom(
     k_data: &[KBandVelocities],
     volume_bohr3: f64,
     mu_ha: f64,
@@ -888,7 +888,7 @@ fn check_point_guards(
         ));
     }
 
-    // 1. Check band-window sufficiency above mu at every k point.
+    // Check band-window sufficiency above mu at every k point.
     let required_top_ha = mu_ha + config.thermal_window_kt * kbt_ha;
     let mut min_headroom_kt = f64::INFINITY;
     for (k_idx, kd) in k_data.iter().enumerate() {
@@ -908,67 +908,64 @@ fn check_point_guards(
             })));
         }
     }
+    Ok(Ok(min_headroom_kt))
+}
 
-    // 2. Check for transport-significant degeneracies or near-degeneracies.
-    //    Use relative thermal activity so both metals (max ~ 1) and doped
-    //    semiconductors with mu near a band edge are audited reliably.
-    //    If max_activity < DEEP_GAP_ACTIVITY_FLOOR (~70 k_B T from every band),
-    //    mu lies deep inside an insulating gap with physically zero carriers;
-    //    report point-level SingularL0 rather than a whole-run degeneracy abort.
+/// Check for transport-significant degeneracies or near-degeneracies on the
+/// NSCF k-nodes relative to `reference_max_activity`.
+fn check_nodal_degeneracy(
+    k_data: &[KBandVelocities],
+    mu_ha: f64,
+    kbt_ha: f64,
+    reference_max_activity: f64,
+    config: TransportPointConfig,
+) -> Option<PointStatus> {
+    if reference_max_activity <= 0.0 {
+        return None;
+    }
+    let mut worst: Option<DegenerateStateInfo> = None;
+    for (k_idx, kd) in k_data.iter().enumerate() {
+        for cluster in &kd.degenerate_clusters {
+            let mut cluster_act = 0.0_f64;
+            let mut min_dist_kt = f64::INFINITY;
+            for &e in &kd.eigenvalues_ha[cluster.band_start..=cluster.band_end] {
+                cluster_act = cluster_act.max(thermal_activity(e - mu_ha, kbt_ha));
+                min_dist_kt = min_dist_kt.min(((e - mu_ha) / kbt_ha).abs());
+            }
+            let rel_act = cluster_act / reference_max_activity;
+            if rel_act >= config.thermal_activity_rel_tol {
+                let info = DegenerateStateInfo {
+                    k_index: k_idx,
+                    k_fractional: kd.fractional,
+                    band_start: cluster.band_start,
+                    band_end: cluster.band_end,
+                    min_energy_ha: cluster.min_energy_ha,
+                    max_energy_ha: cluster.max_energy_ha,
+                    max_adjacent_gap_ha: cluster.max_adjacent_gap_ha,
+                    degeneracy_tolerance_ha: config.degeneracy_tolerance_ha,
+                    min_distance_from_mu_kt: min_dist_kt,
+                    thermal_activity: cluster_act,
+                    relative_thermal_activity: rel_act,
+                    offdiag_velocity_norm_au: cluster.offdiag_velocity_norm_au,
+                    diag_velocity_spread_au: cluster.diag_velocity_spread_au,
+                };
+                if worst.is_none_or(|w| info.thermal_activity > w.thermal_activity) {
+                    worst = Some(info);
+                }
+            }
+        }
+    }
+    worst.map(PointStatus::DegenerateStates)
+}
+
+fn max_nodal_thermal_activity(k_data: &[KBandVelocities], mu_ha: f64, kbt_ha: f64) -> f64 {
     let mut max_activity = 0.0_f64;
     for kd in k_data {
         for &e in &kd.eigenvalues_ha {
             max_activity = max_activity.max(thermal_activity(e - mu_ha, kbt_ha));
         }
     }
-    if max_activity < DEEP_GAP_ACTIVITY_FLOOR {
-        return Ok(Err(PointStatus::SingularL0(SingularL0Info {
-            l0_min_eigenvalue_au: 0.0,
-            l0_max_eigenvalue_au: 0.0,
-            rcond: 0.0,
-            required_rcond: config.singular_rcond,
-            reason: "no thermally active carriers near mu (max thermal activity < 1e-30, deep inside band gap)",
-        })));
-    }
-    if max_activity > 0.0 {
-        let mut worst: Option<DegenerateStateInfo> = None;
-        for (k_idx, kd) in k_data.iter().enumerate() {
-            for cluster in &kd.degenerate_clusters {
-                let mut cluster_act = 0.0_f64;
-                let mut min_dist_kt = f64::INFINITY;
-                for &e in &kd.eigenvalues_ha[cluster.band_start..=cluster.band_end] {
-                    cluster_act = cluster_act.max(thermal_activity(e - mu_ha, kbt_ha));
-                    min_dist_kt = min_dist_kt.min(((e - mu_ha) / kbt_ha).abs());
-                }
-                let rel_act = cluster_act / max_activity;
-                if rel_act >= config.thermal_activity_rel_tol {
-                    let info = DegenerateStateInfo {
-                        k_index: k_idx,
-                        k_fractional: kd.fractional,
-                        band_start: cluster.band_start,
-                        band_end: cluster.band_end,
-                        min_energy_ha: cluster.min_energy_ha,
-                        max_energy_ha: cluster.max_energy_ha,
-                        max_adjacent_gap_ha: cluster.max_adjacent_gap_ha,
-                        degeneracy_tolerance_ha: config.degeneracy_tolerance_ha,
-                        min_distance_from_mu_kt: min_dist_kt,
-                        thermal_activity: cluster_act,
-                        relative_thermal_activity: rel_act,
-                        offdiag_velocity_norm_au: cluster.offdiag_velocity_norm_au,
-                        diag_velocity_spread_au: cluster.diag_velocity_spread_au,
-                    };
-                    if worst.is_none_or(|w| info.thermal_activity > w.thermal_activity) {
-                        worst = Some(info);
-                    }
-                }
-            }
-        }
-        if let Some(info) = worst {
-            return Ok(Err(PointStatus::DegenerateStates(info)));
-        }
-    }
-
-    Ok(Ok(min_headroom_kt))
+    max_activity
 }
 
 /// Evaluate CRTA Boltzmann transport moments and linear-system solution at one
@@ -984,10 +981,29 @@ pub fn evaluate_transport_point_au(
     kbt_ha: f64,
     config: TransportPointConfig,
 ) -> Result<PointStatus, ResponseError> {
-    let min_headroom_kt = match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
-        Ok(h) => h,
-        Err(status) => return Ok(status),
-    };
+    let min_headroom_kt =
+        match check_point_inputs_and_headroom(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
+            Ok(h) => h,
+            Err(status) => return Ok(status),
+        };
+
+    // Direct quadrature evaluates only the NSCF nodes, so nodal max_activity
+    // below DEEP_GAP_ACTIVITY_FLOOR certifies a deep band gap with zero
+    // carriers on the direct mesh (reported as point-level SingularL0 rather
+    // than a whole-run degeneracy abort).
+    let max_activity = max_nodal_thermal_activity(k_data, mu_ha, kbt_ha);
+    if max_activity < DEEP_GAP_ACTIVITY_FLOOR {
+        return Ok(PointStatus::SingularL0(SingularL0Info {
+            l0_min_eigenvalue_au: 0.0,
+            l0_max_eigenvalue_au: 0.0,
+            rcond: 0.0,
+            required_rcond: config.singular_rcond,
+            reason: "no thermally active carriers near mu (max thermal activity < 1e-30, deep inside band gap)",
+        }));
+    }
+    if let Some(status) = check_nodal_degeneracy(k_data, mu_ha, kbt_ha, max_activity, config) {
+        return Ok(status);
+    }
 
     // 3. Accumulate L_0, L_1, L_2 with spin factor 2 applied exactly once,
     //    and integrate electron count N(mu, T).
@@ -1418,11 +1434,11 @@ impl TricubicHermiteGrid {
                 "transport tricubic_hermite: subdivisions must be >= 1",
             ));
         }
-        let min_headroom_kt = match check_point_guards(k_data, volume_bohr3, mu_ha, kbt_ha, config)?
-        {
-            Ok(h) => h,
-            Err(status) => return Ok(status),
-        };
+        let min_headroom_kt =
+            match check_point_inputs_and_headroom(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
+                Ok(h) => h,
+                Err(status) => return Ok(status),
+            };
 
         let [nx, ny, nz] = self.k_mesh;
         let n_cells = (nx * ny * nz) as f64;
@@ -1439,6 +1455,7 @@ impl TricubicHermiteGrid {
 
         let n_cells_usize = nx * ny * nz;
         let mut electron_count = 0.0_f64;
+        let mut max_subgrid_activity = 0.0_f64;
         let mut l0 = [[0.0_f64; 3]; 3];
         let mut l1 = [[0.0_f64; 3]; 3];
         let mut l2 = [[0.0_f64; 3]; 3];
@@ -1499,6 +1516,8 @@ impl TricubicHermiteGrid {
                                     electron_count += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
                                     let df = minus_df_de_au(de, kbt_ha);
                                     if df > 0.0 {
+                                        max_subgrid_activity =
+                                            max_subgrid_activity.max(thermal_activity(de, kbt_ha));
                                         if !dtz_ready {
                                             for ss in 0..subdivisions {
                                                 let dhz = dh_tab[ss];
@@ -1565,6 +1584,26 @@ impl TricubicHermiteGrid {
                     }
                 }
             }
+        }
+
+        // Classify deep-gap inactivity using the actual interpolated subgrid
+        // domain (not nodal energies alone, which do not bound a Hermite
+        // polynomial when endpoint derivatives are large).
+        let max_nodal_activity = max_nodal_thermal_activity(k_data, mu_ha, kbt_ha);
+        let max_domain_activity = max_subgrid_activity.max(max_nodal_activity);
+        if max_domain_activity < DEEP_GAP_ACTIVITY_FLOOR {
+            return Ok(PointStatus::SingularL0(SingularL0Info {
+                l0_min_eigenvalue_au: 0.0,
+                l0_max_eigenvalue_au: 0.0,
+                rcond: 0.0,
+                required_rcond: config.singular_rcond,
+                reason: "no thermally active carriers near mu on interpolated Hermite domain (max thermal activity < 1e-30, deep inside band gap)",
+            }));
+        }
+        if let Some(status) =
+            check_nodal_degeneracy(k_data, mu_ha, kbt_ha, max_domain_activity, config)
+        {
+            return Ok(status);
         }
 
         let prefactor = 2.0 / volume_bohr3;

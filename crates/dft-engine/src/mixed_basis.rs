@@ -51,13 +51,14 @@ use dft_physics::{
     kinetic,
     mixed_basis::{
         MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
-        MixedBasisSpace, MixedBasisSpecies,
+        MixedBasisSpace, MixedBasisSpecies, pulay_stress_at_k,
     },
     mixed_basis_distributed::{
         DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
         nonlocal_expectation_distributed, owned_aug_rows_range, owned_pw_rows_for_grid,
     },
     occupations::{Constraint, Evaluation, FermiDirac, Layout},
+    stress as stress_terms,
     symmetry::DensitySymmetrizer,
 };
 use dft_solvers::{
@@ -185,6 +186,26 @@ fn agree_local_result<K: Collective, T>(
     }
 }
 
+/// Build a plane-wave basis at `cutoff_ha`, honoring frozen-Miller `options.strain_reference`
+/// when present (ADR 0033 / S5).
+fn basis_at_cutoff(
+    options: &ScfOptions,
+    cell: &Cell,
+    k: [f64; 3],
+    cutoff_ha: f64,
+) -> Result<PlaneWaveBasis, dft_basis::BasisError> {
+    let basis = PlaneWaveBasis::at_k(
+        options.strain_reference.as_deref().unwrap_or(cell),
+        Hartree(cutoff_ha),
+        k,
+    )?;
+    if let Some(reference) = &options.strain_reference {
+        basis.in_cell_with_frozen_density(cell, reference)
+    } else {
+        Ok(basis)
+    }
+}
+
 /// Fail-closed Phase 1 compatibility validation for `ScfOptions::mixed_basis` (ADR 0065 §4).
 pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Result<(), ScfError> {
     let Some(cfg) = input.options.mixed_basis.as_deref() else {
@@ -226,19 +247,14 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
             "symmetry.density_group=crystal requires symmetry.mode=auto",
         ));
     }
-    if request.derivatives.stress {
-        return Err(ScfError::InvalidInput(
-            "mixed_basis does not support analytic stress in Phase 1; disable output.stress",
-        ));
-    }
     if request.seed.is_some() || request.save_ionic_seed {
         return Err(ScfError::InvalidInput(
             "mixed_basis does not support ionic seeds in Phase 1",
         ));
     }
-    if input.options.strain_reference.is_some() {
+    if input.options.strain_reference.is_some() && input.options.grid_override.is_none() {
         return Err(ScfError::InvalidInput(
-            "mixed_basis does not support frozen-Miller strain_reference in Phase 1",
+            "mixed_basis strain_reference requires grid_override",
         ));
     }
     if input.options.local_mesh != crate::LocalMesh::Baandi
@@ -2555,7 +2571,7 @@ pub(crate) async fn run_request<K: Collective>(
 
     // Build augmentation density sphere, FFT grid (symmetry-compatible when symmetry is active),
     // ionic local potential, NLCC core, and Ewald.
-    let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
+    let density_basis_aug = basis_at_cutoff(options, cell, [0.0; 3], 4.0 * mb_cfg.ecut_aug_ha)?;
     let mut base_dims = FftGridSpec::new(
         &density_basis_aug,
         &density_basis_aug,
@@ -2599,8 +2615,12 @@ pub(crate) async fn run_request<K: Collective>(
 
     // Smooth 4 * ecut_pw density sphere for alias-free exact H_{PW,PW} evaluation.
     // A 1 + 1e-10 margin absorbs floating-point cutoff tolerance on boundary G1 - G2 differences.
-    let density_basis_smooth =
-        PlaneWaveBasis::new(cell, Hartree(4.0 * options.cutoff_hartree * (1.0 + 1e-10)))?;
+    let density_basis_smooth = basis_at_cutoff(
+        options,
+        cell,
+        [0.0; 3],
+        4.0 * options.cutoff_hartree * (1.0 + 1e-10),
+    )?;
     let smooth_dims = if options.grid_override.is_none() {
         match FftGridSpec::new(&density_basis_smooth, &density_basis_smooth, None) {
             Ok(g) if (0..3).all(|a| g.dims()[a] <= dims[a]) => g.dims(),
@@ -2690,9 +2710,8 @@ pub(crate) async fn run_request<K: Collective>(
     let mut used_atomic_start = true;
 
     for point in &points {
-        let basis_pw =
-            PlaneWaveBasis::at_k(cell, Hartree(options.cutoff_hartree), point.fractional)?;
-        let basis_aug = PlaneWaveBasis::at_k(cell, Hartree(mb_cfg.ecut_aug_ha), point.fractional)?;
+        let basis_pw = basis_at_cutoff(options, cell, point.fractional, options.cutoff_hartree)?;
+        let basis_aug = basis_at_cutoff(options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
         let space = if use_distributed {
             MixedBasisSpace::new_distributed(
@@ -2914,7 +2933,7 @@ pub(crate) async fn run_request<K: Collective>(
                 let plan = DensityPlan::with_fft(
                     comm,
                     cell,
-                    None,
+                    options.strain_reference.as_deref(),
                     dims,
                     4.0 * mb_cfg.ecut_aug_ha,
                     4.0 * mb_cfg.ecut_aug_ha,
@@ -4292,7 +4311,8 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let natoms = state.atoms.len();
     let active_comm = crate::parallel::SharedComm::active();
 
-    let density_basis_aug = PlaneWaveBasis::new(cell, Hartree(4.0 * mb_cfg.ecut_aug_ha))?;
+    let density_basis_aug =
+        basis_at_cutoff(state.options, cell, [0.0; 3], 4.0 * mb_cfg.ecut_aug_ha)?;
     let dg = FftGridSpec::new(&density_basis_aug, &density_basis_aug, Some(dims))?;
 
     let mut fft = FftPlan3d::new(dims)?;
@@ -4407,12 +4427,13 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let mut band_passes = 0usize;
 
     for (ik, &(point, psi_aug, occupations)) in blocks.iter().enumerate() {
-        let basis_pw = PlaneWaveBasis::at_k(
+        let basis_pw = basis_at_cutoff(
+            state.options,
             cell,
-            Hartree(state.options.cutoff_hartree),
             point.fractional,
+            state.options.cutoff_hartree,
         )?;
-        let basis_aug = PlaneWaveBasis::at_k(cell, Hartree(mb_cfg.ecut_aug_ha), point.fractional)?;
+        let basis_aug = basis_at_cutoff(state.options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
         let space = if let Some(comm) = active_comm.as_ref() {
             MixedBasisSpace::new_distributed(
@@ -4548,6 +4569,486 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         .timings
         .push(("symmetrize", symmetrize_clock.elapsed().as_secs_f64()));
     Ok(result)
+}
+
+/// Complete frozen-Miller analytic stress tensor for mixed-basis states:
+/// Hellmann-Feynman augmentation-basis stress (kinetic, local, nonlocal, Hartree,
+/// XC, NLCC core, Ewald) plus exact analytic mixed-basis Pulay stress
+/// (including exact Daleckii-Krein truncation correction when enabled).
+pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
+    let start = Instant::now();
+    let validated = crate::forces::validate(state)?;
+    let mut timings = vec![("validate", start.elapsed().as_secs_f64())];
+    let mut clock = Instant::now();
+    let mut lap = |name: &'static str, timings: &mut Vec<(&'static str, f64)>| {
+        timings.push((name, clock.elapsed().as_secs_f64()));
+        clock = Instant::now();
+    };
+
+    let mb_cfg = state
+        .options
+        .mixed_basis
+        .as_deref()
+        .ok_or(ScfError::InvalidInput("mixed_basis stress: missing config"))?;
+
+    let densities = state.electronic.densities()?;
+    if densities.len() != 1 {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis stress requires unpolarized density",
+        ));
+    }
+    let density = densities[0];
+    let blocks = state.electronic.blocks();
+
+    let (stored_mixed, k_evals): (Option<&[ComplexMatrix]>, Vec<&[f64]>) = match &state.electronic {
+        ElectronicState::Fixed(r) => (
+            r.mixed_basis
+                .as_deref()
+                .map(|m| m.orbitals_mixed.as_slice()),
+            r.k_points
+                .iter()
+                .map(|k| k.solution.eigenvalues.as_slice())
+                .collect(),
+        ),
+        ElectronicState::Reference(r) => {
+            if r.blocks.len() != 1 {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis stress requires single spin channel",
+                ));
+            }
+            (
+                r.mixed_basis
+                    .as_deref()
+                    .map(|m| m.orbitals_mixed.as_slice()),
+                r.blocks[0]
+                    .iter()
+                    .map(|b| b.eigenvalues_ha.as_slice())
+                    .collect(),
+            )
+        }
+        _ => {
+            return Err(ScfError::InvalidInput(
+                "mixed_basis stress requires fixed or reference electronic state",
+            ));
+        }
+    };
+
+    let cell = state.cell;
+    let volume = cell.volume_bohr3();
+    let dims: [usize; 3] = density
+        .shape()
+        .try_into()
+        .map_err(|_| ScfError::InvalidInput("mixed_basis stress: invalid density shape"))?;
+
+    let PreparedAtoms {
+        positions,
+        mb_species,
+        ions,
+        electrons: _,
+    } = build_species_and_positions(cell, state.atoms, state.potentials)?;
+    let grouped_data = grouped_species_and_map(state.atoms, &positions, state.potentials)?;
+    let species = grouped_data.as_species();
+    let active_comm = crate::parallel::SharedComm::active();
+
+    let density_basis_aug =
+        basis_at_cutoff(state.options, cell, [0.0; 3], 4.0 * mb_cfg.ecut_aug_ha)?;
+    let dg = FftGridSpec::new(&density_basis_aug, &density_basis_aug, Some(dims))?;
+
+    let mut fft = FftPlan3d::new(dims)?;
+    let mut reciprocal = Array3::zeros(dims);
+    fft.to_reciprocal(&density.mapv(|x| Complex64::new(x, 0.0)), &mut reciprocal)?;
+    let density_g = dg.gather(&reciprocal)?;
+    lap("setup", &mut timings);
+
+    let shells = crate::forces::shell_values(&species, &density_basis_aug, volume, true)?;
+    lap("shells", &mut timings);
+
+    // 1. Local ionic stress on augmentation density sphere.
+    let local = stress_terms::local_or_core_cached(
+        &density_basis_aug,
+        volume,
+        &species,
+        &density_g,
+        false,
+        shells.as_ref(),
+    )?;
+    lap("local", &mut timings);
+
+    // 2. Hartree stress + potential for v_eff.
+    let hartree = stress_terms::hartree(density, cell, &mut fft)?;
+    let h_grid = hartree::evaluate_compensated(density, cell, &mut fft)?;
+    lap("hartree", &mut timings);
+
+    // 3. NLCC core density + XC stress (including PBE metric) + v_eff for Pulay residual.
+    let core_density = density::core_density_cached(
+        &density_basis_aug,
+        &dg,
+        volume,
+        &species,
+        &mut fft,
+        shells.as_ref(),
+    )?;
+    let mut xc_scratch = Array3::zeros(dims);
+    let (xc_grid, metric) = state.options.evaluate_xc_for_derivatives(
+        density,
+        core_density.as_ref(),
+        &mut xc_scratch,
+        cell,
+        &mut fft,
+        state.density_floor,
+        true,
+    )?;
+    let mut xc = if let Some(metric) = metric {
+        metric
+    } else if state.options.functional == Functional::Pbe {
+        let mut combined = density.clone();
+        if let Some(c) = &core_density {
+            combined += c;
+        }
+        if let Some(floor) = state.density_floor {
+            combined.mapv_inplace(|v| v.max(floor));
+        }
+        if state.options.pw92_prefactor == crate::Pw92Prefactor::Original {
+            dft_physics::gga::stress_metric_pw92(
+                state.options.pw92_prefactor,
+                &combined,
+                cell,
+                &mut fft,
+            )?
+        } else {
+            dft_physics::gga::stress_metric(&combined, cell, &mut fft)?
+        }
+    } else {
+        [[0.0; 3]; 3]
+    };
+    let xc_diag = (xc_grid.energy.0 - xc_grid.potential_integral.0) / volume;
+    for (a, row) in xc.iter_mut().enumerate() {
+        row[a] += xc_diag;
+    }
+    lap("xc", &mut timings);
+
+    let core = if core_density.is_some() {
+        fft.to_reciprocal(
+            &xc_grid.potential.mapv(|x| Complex64::new(x, 0.0)),
+            &mut reciprocal,
+        )?;
+        stress_terms::local_or_core_cached(
+            &density_basis_aug,
+            volume,
+            &species,
+            &dg.gather(&reciprocal)?,
+            true,
+            shells.as_ref(),
+        )?
+    } else {
+        [[0.0; 3]; 3]
+    };
+    lap("core", &mut timings);
+
+    // Build effective local potential v_eff = v_ion + v_H + v_xc on augmentation grid for Pulay residual.
+    let ionic_g_vec = ionic_local(&density_basis_aug, volume, &species)?;
+    let mut ionic_real_c = Array3::zeros(dims);
+    fft.to_real(&dg.scatter(&ionic_g_vec)?, &mut ionic_real_c)?;
+    let mut v_eff = Array3::zeros(dims);
+    for (((dst, v_ion), &v_h), &v_xc) in v_eff
+        .iter_mut()
+        .zip(ionic_real_c.iter())
+        .zip(&h_grid.potential)
+        .zip(&xc_grid.potential)
+    {
+        *dst = v_ion.re + v_h.re + v_xc;
+    }
+
+    // 4. Ewald stress.
+    let ewald = ewald::stress(cell, &ions, EwaldOptions::default())?;
+    lap("ewald", &mut timings);
+
+    // 5. Kinetic, nonlocal, and exact analytic mixed-basis Pulay stress per k-point.
+    let threads = state.options.threads.max(1);
+    let pool = WorkerPool::new(threads)
+        .map_err(|e| ScfError::Numerical(format!("mixed_basis stress worker pool: {e}")))?;
+    let mut kinetic = [[0.0_f64; 3]; 3];
+    let mut nonlocal = [[0.0_f64; 3]; 3];
+    let mut pulay = [[0.0_f64; 3]; 3];
+    let mut band_passes = 0usize;
+    let tables = crate::forces::projector_tables(state, &species, blocks.len(), true)?;
+    let per_atom = crate::forces::tables_per_atom(&species, &tables);
+
+    let add_tensor = |dst: &mut [[f64; 3]; 3], src: &[[f64; 3]; 3]| {
+        for (d, s) in dst.iter_mut().flatten().zip(src.iter().flatten()) {
+            *d += *s;
+        }
+    };
+
+    for (ik, &(point, psi_aug, occupations)) in blocks.iter().enumerate() {
+        let basis_pw = basis_at_cutoff(
+            state.options,
+            cell,
+            point.fractional,
+            state.options.cutoff_hartree,
+        )?;
+        let basis_aug = basis_at_cutoff(state.options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
+        let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
+        let space = if let Some(comm) = active_comm.as_ref() {
+            MixedBasisSpace::new_distributed(
+                comm,
+                cell,
+                &basis_pw,
+                &basis_aug,
+                state.atoms,
+                &mb_species,
+                mb_cfg,
+            )
+            .map_err(mb_err)?
+        } else {
+            MixedBasisSpace::new(
+                cell,
+                &basis_pw,
+                &basis_aug,
+                state.atoms,
+                &mb_species,
+                mb_cfg,
+            )
+            .map_err(mb_err)?
+        };
+
+        let nl_aug = NonlocalOperator::new(&basis_aug, volume, &species)?;
+        let active: Vec<usize> = occupations
+            .iter()
+            .enumerate()
+            .filter_map(|(b, &f)| (f > 0.0).then_some(b))
+            .collect();
+
+        if let Some(comm) = active_comm.as_ref() {
+            let counts = dft_mpi::block_counts(active.len(), comm.size());
+            let disps = dft_mpi::block_displacements(&counts);
+            let r = comm.rank();
+            let mine = &active[disps[r]..disps[r] + counts[r]];
+
+            type LocalStressTriple = ([[f64; 3]; 3], [[f64; 3]; 3], [[f64; 3]; 3]);
+            let local_res = (|| -> Result<LocalStressTriple, ScfError> {
+                if !mine.is_empty() {
+                    let mut psi_mine = ComplexMatrix::zeros(psi_aug.rows(), mine.len())
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    let mut w_mine = Vec::with_capacity(mine.len());
+                    let mut occ_mine = Vec::with_capacity(mine.len());
+                    let mut eval_mine = Vec::with_capacity(mine.len());
+                    for (loc, &b) in mine.iter().enumerate() {
+                        psi_mine.column_mut(loc).copy_from_slice(psi_aug.column(b));
+                        occ_mine.push(occupations[b]);
+                        w_mine.push(occupations[b] * point.weight);
+                        eval_mine.push(k_evals[ik][b]);
+                    }
+                    let cols_mine: Vec<&[Complex64]> =
+                        (0..mine.len()).map(|j| psi_mine.column(j)).collect();
+                    let k_part = kinetic::stress(&basis_aug, &cols_mine, &w_mine, volume)?;
+                    let (_, nl_part) = stress_terms::nonlocal_k_derivatives(
+                        &basis_aug, volume, &species, &per_atom, &psi_mine, &w_mine, true,
+                    )?;
+                    let ham_aug =
+                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
+                            .with_band_pool(threads, pool.clone())?;
+                    let u_mine = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
+                        let mut u = ComplexMatrix::zeros(stored.rows(), mine.len())
+                            .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                        for (loc, &b) in mine.iter().enumerate() {
+                            u.column_mut(loc).copy_from_slice(stored.column(b));
+                        }
+                        u
+                    } else {
+                        space.project_block(&psi_mine).map_err(mb_err)?
+                    };
+                    let p_part = pulay_stress_at_k(
+                        &space,
+                        &ham_aug,
+                        cell,
+                        state.atoms,
+                        &mb_species,
+                        mb_cfg,
+                        &u_mine,
+                        &eval_mine,
+                        &occ_mine,
+                        point.weight,
+                    )
+                    .map_err(mb_err)?;
+                    Ok((k_part, nl_part, p_part))
+                } else if !active.is_empty() {
+                    // Still validate TruncationForcePolicy on empty-band ranks so all ranks agree.
+                    let ham_aug =
+                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
+                    let u_zero = ComplexMatrix::zeros(space.n_mixed(), 1)
+                        .map_err(|e| ScfError::Numerical(e.to_string()))?;
+                    let p_part = pulay_stress_at_k(
+                        &space,
+                        &ham_aug,
+                        cell,
+                        state.atoms,
+                        &mb_species,
+                        mb_cfg,
+                        &u_zero,
+                        &[0.0],
+                        &[0.0],
+                        point.weight,
+                    )
+                    .map_err(mb_err)?;
+                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], p_part))
+                } else {
+                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], [[0.0; 3]; 3]))
+                }
+            })();
+
+            let (k_loc, nl_loc, p_loc) = agree_local_result(comm, local_res, "mixed_basis stress")?;
+            let mut send = Vec::with_capacity(27);
+            send.extend(k_loc.iter().flatten().copied());
+            send.extend(nl_loc.iter().flatten().copied());
+            send.extend(p_loc.iter().flatten().copied());
+            let mut recv = vec![0.0_f64; 27];
+            comm.tree_sum_f64(&send, &mut recv)
+                .map_err(|e| ScfError::Numerical(format!("mixed_basis stress sum: {e}")))?;
+            for a in 0..3 {
+                for b in 0..3 {
+                    kinetic[a][b] += recv[3 * a + b];
+                    nonlocal[a][b] += recv[9 + 3 * a + b];
+                    pulay[a][b] += recv[18 + 3 * a + b];
+                }
+            }
+        } else {
+            let w_occ: Vec<f64> = occupations.iter().map(|&f| f * point.weight).collect();
+            let cols: Vec<&[Complex64]> = (0..psi_aug.cols()).map(|j| psi_aug.column(j)).collect();
+            let k_part = kinetic::stress(&basis_aug, &cols, &w_occ, volume)?;
+            add_tensor(&mut kinetic, &k_part);
+            let (_, nl_part) = stress_terms::nonlocal_k_derivatives(
+                &basis_aug, volume, &species, &per_atom, psi_aug, &w_occ, true,
+            )?;
+            add_tensor(&mut nonlocal, &nl_part);
+
+            let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
+                .with_band_pool(threads, pool.clone())?;
+            let u_mixed_owned;
+            let u_mixed = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
+                stored
+            } else {
+                u_mixed_owned = space.project_block(psi_aug).map_err(mb_err)?;
+                &u_mixed_owned
+            };
+            let p_part = pulay_stress_at_k(
+                &space,
+                &ham_aug,
+                cell,
+                state.atoms,
+                &mb_species,
+                mb_cfg,
+                u_mixed,
+                k_evals[ik],
+                occupations,
+                point.weight,
+            )
+            .map_err(mb_err)?;
+            add_tensor(&mut pulay, &p_part);
+        }
+        band_passes += occupations.len();
+    }
+    lap("kinetic_nonlocal_pulay", &mut timings);
+
+    let mut parts = vec![
+        ("kinetic", kinetic),
+        ("local", local),
+        ("nonlocal", nonlocal),
+        ("hartree", hartree),
+        ("xc", xc),
+        ("core", core),
+        ("ewald", ewald),
+        ("entropy", [[0.0; 3]; 3]),
+        ("pulay", pulay),
+    ];
+    let mut raw = [[0.0; 3]; 3];
+    for (_, part) in &parts {
+        add_tensor(&mut raw, part);
+    }
+    let antisymmetric =
+        std::array::from_fn(|a| std::array::from_fn(|b| 0.5 * (raw[a][b] - raw[b][a])));
+    let antisymmetric_norm = antisymmetric
+        .iter()
+        .flatten()
+        .map(|v| v * v)
+        .sum::<f64>()
+        .sqrt();
+    if !antisymmetric_norm.is_finite() || antisymmetric_norm >= 1e-10 {
+        return Err(ScfError::Numerical(format!(
+            "stress: antisymmetric norm {antisymmetric_norm:e} Ha/Bohr^3 exceeds 1e-10"
+        )));
+    }
+    let mut values = [[0.0; 3]; 3];
+    for (_, part) in &mut parts {
+        *part = crate::stress::symmetrize(cell, part, state.symmetry);
+        let sym = std::array::from_fn(|a| std::array::from_fn(|b| 0.5 * (part[a][b] + part[b][a])));
+        *part = sym;
+        add_tensor(&mut values, part);
+    }
+    if values.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(ScfError::NonFinite);
+    }
+
+    let mut ledger = validated.ledger;
+    for entry in &mut ledger {
+        entry.stress_available = entry.term_id != "solvation"
+            && entry.term_id != "embedding"
+            && entry.term_id != "chemical_potential"
+            && entry.term_id != "hubbard";
+        entry.owner = match entry.term_id {
+            "local" | "nonlocal" | "core" | "hartree" => "physics::stress",
+            "xc" => "physics::xc/gga/spin",
+            "pulay" => "physics::mixed_basis",
+            _ => entry.owner,
+        };
+        entry.reason = if entry.term_id == "entropy" {
+            "stationary F at fixed theta,N,M: no explicit entropy strain term"
+        } else if entry.term_id == "pulay" {
+            "complete mixed-basis frozen-Miller Pulay strain derivative"
+        } else if entry.term_id == "solvation" {
+            "analytic solvation stress unavailable in Phase B1"
+        } else if entry.term_id == "embedding" {
+            "analytic embedding stress unavailable in Track C"
+        } else if entry.term_id == "chemical_potential" {
+            "analytic grand-potential stress unavailable in Phase B2"
+        } else if entry.term_id == "hubbard" {
+            "analytic Hubbard stress unavailable in DFTU-1"
+        } else {
+            "complete NC frozen-Miller strain derivative"
+        };
+    }
+    let missing: Vec<_> = ledger
+        .iter()
+        .filter(|e| e.active && !e.stress_available)
+        .map(|e| e.term_id)
+        .collect();
+    if !missing.is_empty() {
+        return Err(ScfError::Numerical(format!(
+            "observables.stress: incomplete derivative coverage: {}",
+            missing.join(", ")
+        )));
+    }
+
+    Ok(crate::stress::StressResult {
+        verification: validated.verification,
+        units: "Ha/Bohr^3",
+        quantity: validated.quantity,
+        basis_protocol: "frozen_miller_set",
+        cutoff_ha: state.options.cutoff_hartree,
+        strain_steps: &[],
+        values,
+        symmetric: values,
+        antisymmetric,
+        antisymmetric_norm,
+        pressure: -(0..3).map(|a| values[a][a]).sum::<f64>() / 3.0,
+        terms: parts,
+        ledger,
+        pulay: None,
+        elapsed: start.elapsed(),
+        band_passes,
+        precondition_force_band_passes: 0,
+        timings,
+    })
 }
 
 #[cfg(test)]

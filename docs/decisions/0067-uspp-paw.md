@@ -330,3 +330,27 @@ Analytic forces for USPP and PAW (stress, relaxation, QE/ABINIT force oracles an
   - The FD derivative gates are unchanged: 1e-8 relative (term-isolated), 1e-6 Ha/Bohr (synthetic full SCF), 1e-4 Ha/Bohr (real datasets).
   - The term-isolated gate is judged on the Richardson-extrapolated FD value. The plain smallest-step error, about 4e-8 relative, is h^2 truncation and is accepted.
   - The same rules apply to the S4b stress gates (strain FD).
+
+## S4b amendment (2026-12-07, USPP-S4 stage S4b, branch `claude-main/uspp-paw-s4b-stress`)
+
+Analytic frozen-Miller stress for USPP and PAW, and fixed- and variable-cell relaxation. The QE 7.6 / ABINIT stress oracles, Lean L5 and symmetry follow in S4c. Evidence: `tests/reference/uspp-paw/s4b-stress-2026-12-07/`.
+
+- Strain convention: the same as the NC stress. A(eta) = (I + eta) A with fixed Miller indices and fixed fractional positions, so q = k + G changes as dq_a/deta_bc = -delta_ab q_c (after symmetrisation). The Omega^(-1/2) normalisation of plane waves adds -delta/2 per bra-ket. sigma = (1/Omega) dE/deta (free energy for Fermi-Dirac). Tensile is positive.
+- Kernels in `dft_physics::uspp::derivatives`:
+  - Band pass. Each k block yields, per atom, 20 n×n matrices: rho, R (eps-weighted rho), M^ab and N^ab. Here M^ab = sum w Re(conj(T^ab) O), N^ab is the same with an eigenvalue weight, and T^ab_c = <q_a d_b beta_c | psi>. The radial slope comes from `projector_transform_slope` and the gradients of the real harmonics come from `stress::harmonic`, with no cross-l restriction. The rho block is computed with the force-record arithmetic and is bit-identical to it.
+  - Generalized nonlocal + S stress: sigma^nl+S_ab = (1/Omega) sum_s sum_ij [ -delta_ab (D^eff,s_ij rho_ij - q_ij R_ij) - 2 (D^eff,s_ij M^ab_ij - q_ij N^ab_ij) ].
+  - Augmentation stress: sigma^aug_ab = (1/Omega) sum_s sum_ij rho^s_ij S^s,ab_ij, with S^ab_ij = -sum_G G_a Re[conj(V^s_eff(G)) e^(-iG.tau) d_b Q^_ij(G)] on the dense sphere. Q^ is the Omega-free augmentation transform. Its gradient uses `augmentation_transform_slope` and the harmonic gradients up to L <= 6. Under frozen-Miller strain at a frozen potential only G changes inside Q^, so the kernel has no separate volume term; the volume dependence of the dense-grid energies is carried by the NC local, Hartree and XC kernels acting on the total density. The term-isolated strain FD pins this convention (both isotropic and shear strains).
+  - Local, Hartree, XC (LDA/PBE, NLCC) and kinetic stress use the unchanged NC kernels. Local, Hartree and XC act on the total dense density n~ + n_aug, and kinetic acts on the wavefunctions. PAW enters only through D^PAW inside D^eff; the one-centre energies are strain-invariant at fixed rho_ij.
+- Engine:
+  - `stress::frozen_pass` builds the augmented fields once, through `forces::augmented_fields`. The force arithmetic is unchanged.
+  - Records follow the MPI-DERIV block order. The augmentation part is reported as its own `augmentation` term.
+  - Augmented runs take separate force and stress passes. The GD2 joint pass returns `None` for them; this is a cost choice, not a physics one.
+  - Dual-grid stress needs the dense sphere under the strain reference. `ModelOptions::density_sphere` now honours `strain_reference`; this is bit-identical for single-grid runs, whose sphere already came from the wavefunction basis.
+  - The ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are `stress_available = true`.
+  - NC runs are bit-identical. NC dual-grid stress stays rejected; that combination has not been validated.
+- CLI:
+  - `[output] stress = true` and `[relax]` (ions, and ions_cell) are released for USPP and PAW.
+  - Relaxation stays limited to unpolarized fixed occupations, as for NC. Augmented runs use the reference SCF from a fresh start at each step (`warm_start = false`): the warm-start transfer of a converged USPP state between geometries is not validated.
+  - The variable-cell grid follows the dense sphere when the dual grid is active.
+  - Crystal symmetry stays rejected for USPP/PAW, and the S5 combinations stay fail-closed.
+- Gates: see `docs/validation/stress.md`, section "USPP and PAW stress (USPP-S4b)". The owner decision of 2026-12-07 (Richardson judgement for term-isolated FD) applies.

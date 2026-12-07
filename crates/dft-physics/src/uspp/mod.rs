@@ -19,7 +19,10 @@
 //! - [`augmentation::AugmentationTables`] (S2c): `Q_ab^I(G)` on the dense
 //!   sphere, the augmentation density `n_aug(G)`, the integrals
 //!   `int V Q_ab^I` of `D^eff`, and the deterministic `becsum` accumulation.
+//! - [`derivatives`] (S4a): the generalized nonlocal + overlap force and the
+//!   augmentation force (ADR 0067 decision 9, design 8.1).
 pub mod augmentation;
+pub mod derivatives;
 pub mod hamiltonian;
 pub mod overlap;
 

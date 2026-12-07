@@ -2751,13 +2751,19 @@ impl Config {
         }
         // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
         // reference spin/FD driver with per-channel D^eff and becsum.
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+        // USPP-S4a: forces are available; stress (and with it variable-cell
+        // relaxation) is stage S4b.
+        if self.wants_stress() {
             return invalid(format!(
-                "output: forces and stress with {WHAT} are not available (derivative ledger rows uspp_overlap, uspp_augmentation; stage S4)"
+                "output: stress with {WHAT} is not available yet (derivative ledger rows uspp_overlap, uspp_augmentation stress; stage S4b); forces are available"
+            ));
+        }
+        if self.relax.is_some() {
+            return invalid(format!(
+                "relax: [relax] is not supported with {WHAT} yet (fixed- and variable-cell relaxation are stage S4b; single-point forces are available)"
             ));
         }
         for (present, key) in [
-            (self.relax.is_some(), "relax"),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),

@@ -95,20 +95,21 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
 }
 /// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
 /// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
-/// ultrasoft run. Active with an ultrasoft species; forces and stress are
-/// stage S4, so a force, stress or relaxation request fails closed through
-/// [`require_complete`].
+/// ultrasoft run. Active with an ultrasoft species. USPP-S4a: forces are
+/// available (`dft_physics::uspp::derivatives`, validated against central
+/// finite differences); stress stays unavailable until stage S4b, so a
+/// stress or variable-cell request fails closed.
 pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
     [
         (
             "uspp_overlap",
             "physics::uspp",
-            "generalized nonlocal force/stress with D^eff - eps q is USPP-S4 (ADR 0067 decision 9)",
+            "generalized nonlocal + overlap force with D^eff - eps q (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
         ),
         (
             "uspp_augmentation",
             "physics::uspp",
-            "augmentation force/stress int V_eff dQ is USPP-S4 (ADR 0067 decision 9)",
+            "augmentation force -int V_eff dQ/dR (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
         ),
     ]
     .into_iter()
@@ -120,7 +121,7 @@ pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
         term_id,
         owner,
         reason,
-        force_available: false,
+        force_available: true,
         stress_available: false,
     })
     .collect()
@@ -134,7 +135,9 @@ pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
 }
 /// USPP-S3 (design 8.1, 8.3): the PAW one-centre derivative row (`d Delta
 /// E_PAW / dR` through `rho_ij`, `D^PAW` in the generalized nonlocal force).
-/// Active with a PAW species; unavailable until stage S4.
+/// Active with a PAW species. USPP-S4a: the force is available (no explicit
+/// term: the one-centre sphere moves rigidly with the atom, so the whole
+/// effect enters through `D^PAW` inside `D^eff`); stress is stage S4b.
 pub fn paw_entry(active: bool) -> DerivativeEntry {
     DerivativeEntry {
         active,
@@ -143,8 +146,8 @@ pub fn paw_entry(active: bool) -> DerivativeEntry {
         dependencies: Vec::new(),
         term_id: "paw_one_center",
         owner: "physics::paw",
-        reason: "PAW one-centre force/stress (D^PAW in the generalized nonlocal derivative) is USPP-S4 (ADR 0067 decision 9)",
-        force_available: false,
+        reason: "PAW one-centre force through D^PAW in the generalized nonlocal derivative (no explicit term, USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+        force_available: true,
         stress_available: false,
     }
 }
@@ -194,6 +197,10 @@ pub struct ForceResult {
     pub embedding: Option<Vec<[f64; 3]>>,
     pub mm_forces: Option<Vec<[f64; 3]>>,
     pub pulay: Option<Vec<[f64; 3]>>,
+    /// USPP-S4a: the augmentation force `-int V_eff dQ/dR` (`None` without an
+    /// ultrasoft or PAW species). With it, `nonlocal` is the generalized
+    /// nonlocal + overlap force with `D^eff - eps q`.
+    pub augmentation: Option<Vec<[f64; 3]>>,
     pub net_force: [f64; 3],
     pub maximum_absolute_component: f64,
     pub elapsed: std::time::Duration,
@@ -346,6 +353,34 @@ impl<'a> ElectronicState<'a> {
                 .collect(),
         }
     }
+    /// Eigenvalues (Ha) of every block, in the order of [`Self::blocks`].
+    pub(crate) fn eigenvalues(&self) -> Vec<&'a [f64]> {
+        match *self {
+            Self::Fixed(r) => r
+                .k_points
+                .iter()
+                .map(|k| k.solution.eigenvalues.as_slice())
+                .collect(),
+            Self::FiniteTemperature(r) => r
+                .state
+                .k_points
+                .iter()
+                .map(|k| k.solution.eigenvalues.as_slice())
+                .collect(),
+            Self::Collinear(r) => r
+                .k_points
+                .iter()
+                .flatten()
+                .map(|k| k.solution.eigenvalues.as_slice())
+                .collect(),
+            Self::Reference(r) => r
+                .blocks
+                .iter()
+                .flatten()
+                .map(|b| b.eigenvalues_ha.as_slice())
+                .collect(),
+        }
+    }
     /// Sampled k points of the first channel (all channels share the mesh).
     pub(crate) fn points(&self) -> Vec<KPoint> {
         match *self {
@@ -455,14 +490,14 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         &mut fft,
         shells.as_ref(),
     )?;
-    let mut core = if let Some(core_density) = core_density {
+    let mut core = if let Some(core_density) = &core_density {
         let mut scratch = Array3::zeros(dims);
         let potential = if densities.len() == 1 {
             state
                 .options
                 .evaluate_xc_for_derivatives(
                     &density,
-                    Some(&core_density),
+                    Some(core_density),
                     &mut scratch,
                     state.cell,
                     &mut fft,
@@ -491,7 +526,7 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
             let mut out = SpinXcResponse::new(dims);
             xc.evaluate_with_core(
                 &[densities[0].clone(), densities[1].clone()],
-                Some(&core_density),
+                Some(core_density),
                 &mut out,
             )?;
             (&out.potentials[0] + &out.potentials[1]) * 0.5
@@ -529,39 +564,60 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let tables = projector_tables(state, &species, blocks.len(), false)?;
     let per_atom = tables_per_atom(&species, &tables);
     lap("nonlocal_tables", &mut timings);
-    // MPI-DERIV: per-k parts distributed over ranks, accumulated in k order.
-    accumulate_blocks(
-        &blocks,
-        3 * state.atoms.len(),
-        |(point, orbitals, occupations), out| {
-            let basis = state.options.basis(state.cell, point.fractional, 1.0)?;
-            let occupations: Vec<_> = occupations.iter().map(|f| f * point.weight).collect();
-            let part = dft_physics::stress::nonlocal_k_derivatives(
-                &basis,
-                volume,
-                &species,
-                &per_atom,
-                orbitals,
-                &occupations,
-                false,
-            )?
-            .0;
-            if part.len() != out.len() / 3 {
-                return Err(ScfError::InvalidInput("nonlocal forces: atom count"));
-            }
-            for (slot, value) in out.as_chunks_mut::<3>().0.iter_mut().zip(part) {
-                slot.copy_from_slice(&value);
-            }
-            Ok(())
-        },
-        |part| {
-            for (sum, part) in nonlocal.iter_mut().zip(part.as_chunks::<3>().0) {
-                for axis in 0..3 {
-                    sum[axis] += part[axis];
+    // USPP-S4a: ultrasoft / PAW runs take the generalized nonlocal + overlap
+    // force and the augmentation force; norm-conserving runs never enter it.
+    let mut augmentation = None;
+    if crate::refscf::uspp::active(state.potentials)? {
+        let (generalized, aug) = augmented_forces(
+            state,
+            &species,
+            &blocks,
+            &per_atom,
+            &density_basis,
+            &dg,
+            &density_g,
+            &densities,
+            &density,
+            core_density.as_ref(),
+            &mut fft,
+        )?;
+        nonlocal = generalized;
+        augmentation = Some(aug);
+    } else {
+        // MPI-DERIV: per-k parts distributed over ranks, accumulated in k order.
+        accumulate_blocks(
+            &blocks,
+            3 * state.atoms.len(),
+            |(point, orbitals, occupations), out| {
+                let basis = state.options.basis(state.cell, point.fractional, 1.0)?;
+                let occupations: Vec<_> = occupations.iter().map(|f| f * point.weight).collect();
+                let part = dft_physics::stress::nonlocal_k_derivatives(
+                    &basis,
+                    volume,
+                    &species,
+                    &per_atom,
+                    orbitals,
+                    &occupations,
+                    false,
+                )?
+                .0;
+                if part.len() != out.len() / 3 {
+                    return Err(ScfError::InvalidInput("nonlocal forces: atom count"));
                 }
-            }
-        },
-    )?;
+                for (slot, value) in out.as_chunks_mut::<3>().0.iter_mut().zip(part) {
+                    slot.copy_from_slice(&value);
+                }
+                Ok(())
+            },
+            |part| {
+                for (sum, part) in nonlocal.iter_mut().zip(part.as_chunks::<3>().0) {
+                    for axis in 0..3 {
+                        sum[axis] += part[axis];
+                    }
+                }
+            },
+        )?;
+    }
     band_passes += blocks.iter().map(|b| b.2.len()).sum::<usize>();
     lap("nonlocal", &mut timings);
     let mut solvation = if let Some(config) = &state.options.solvation {
@@ -628,6 +684,9 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     if let Some(term) = &mut embedding {
         symmetrize(state.cell, term, state.symmetry)?;
     }
+    if let Some(term) = &mut augmentation {
+        symmetrize(state.cell, term, state.symmetry)?;
+    }
     let mut result = assemble(
         Validated {
             verification,
@@ -645,10 +704,252 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         timings,
         start,
     )?;
+    if let Some(aug) = augmentation {
+        add_augmentation(&mut result, aug)?;
+    }
     result
         .timings
         .push(("symmetrize", symmetrize_clock.elapsed().as_secs_f64()));
     Ok(result)
+}
+
+/// USPP-S4a: add the augmentation force to the assembled totals (net force
+/// and largest component recomputed) and record it as its own term.
+fn add_augmentation(result: &mut ForceResult, aug: Vec<[f64; 3]>) -> Result<(), ScfError> {
+    if aug.len() != result.values.len() {
+        return Err(ScfError::InvalidInput("forces.augmentation: atom count"));
+    }
+    for (v, a) in result.values.iter_mut().zip(&aug) {
+        for axis in 0..3 {
+            v[axis] += a[axis];
+        }
+    }
+    if result.values.iter().flatten().any(|f| !f.is_finite()) {
+        return Err(ScfError::NonFinite);
+    }
+    result.net_force = std::array::from_fn(|a| result.values.iter().map(|f| f[a]).sum());
+    result.maximum_absolute_component = result
+        .values
+        .iter()
+        .flatten()
+        .map(|v| v.abs())
+        .fold(0.0, f64::max);
+    result.augmentation = Some(aug);
+    Ok(())
+}
+
+fn uspp_error(e: impl std::fmt::Display) -> ScfError {
+    ScfError::Numerical(format!("USPP forces: {e}"))
+}
+
+/// USPP-S4a (ADR 0067 decision 9, design 8.1): the generalized nonlocal +
+/// overlap force and the augmentation force of an ultrasoft / PAW state,
+/// `(nonlocal, augmentation)` in input atom order.
+///
+/// Every quantity is formed from the delivered state itself (orbitals,
+/// occupations, eigenvalues and the total dense density `n = ~n + n_aug`):
+/// - one pass over the k blocks (MPI-DERIV, global block order) forms the
+///   occupancy `rho^s_ab` and the products of `dft_physics::uspp::derivatives`;
+/// - `V_eff^s(G) = V_loc(G) + V_H[n](G) + V_xc^s[n + n_c](G)` on the dense
+///   sphere, with the SCF's conventions (`V_loc(0)` the alpha Z term,
+///   `V_H(0) = 0`); a constant shift of `V_eff` cancels between `D^eff` and
+///   the eigenvalues, as long as both carry the same zero mode;
+/// - `D^eff,s = D^0 + Omega sum_G Re(conj(V^s) Q) (+ D^PAW,s[rho])`, the PAW
+///   one-centre derivative from the same `refscf::paw::PawState` evaluation
+///   as the SCF;
+/// - `F^nl+S = -2 sum (D^eff A - q E)` and `F^aug = -sum rho g`.
+///
+/// Every rank evaluates the dense-sphere terms on the whole sphere (no G
+/// distribution), so the result is the same for any rank count up to the
+/// exactly copied block records.
+#[allow(clippy::too_many_arguments)]
+fn augmented_forces(
+    state: &ForceState<'_>,
+    species: &[Species<'_>],
+    blocks: &[DerivativeBlock<'_>],
+    per_atom: &[Option<&dft_physics::stress::ProjectorRadialTables>],
+    density_basis: &dft_basis::PlaneWaveBasis,
+    dg: &FftGridSpec,
+    density_g: &[Complex64],
+    densities: &[&Array3<f64>],
+    density: &Array3<f64>,
+    core_density: Option<&Array3<f64>>,
+    fft: &mut FftPlan3d,
+) -> Result<(Vec<[f64; 3]>, Vec<[f64; 3]>), ScfError> {
+    use dft_physics::uspp::{AugmentationTables, derivatives as d};
+    if !matches!(
+        state.electronic,
+        ElectronicState::Fixed(_) | ElectronicState::Reference(_)
+    ) {
+        return Err(ScfError::InvalidInput(
+            "USPP forces: ultrasoft/PAW states come from the reference drivers only",
+        ));
+    }
+    let volume = state.cell.volume_bohr3();
+    let spins = densities.len();
+    if spins == 0 || blocks.is_empty() || !blocks.len().is_multiple_of(spins) {
+        return Err(ScfError::InvalidInput("USPP forces: spin block layout"));
+    }
+    let per_channel = blocks.len() / spins;
+    let eigenvalues = state.electronic.eigenvalues();
+    if eigenvalues.len() != blocks.len() {
+        return Err(ScfError::InvalidInput("USPP forces: eigenvalue blocks"));
+    }
+    let channels = d::atom_channels(species);
+    let len = d::record_len(&channels);
+    let mut records = vec![vec![0.; len]; spins];
+    let mut index = 0;
+    accumulate_blocks(
+        blocks,
+        len,
+        |(point, orbitals, occupations), out| {
+            let b = blocks
+                .iter()
+                .position(|b| std::ptr::eq(b.1, *orbitals))
+                .ok_or(ScfError::InvalidInput("USPP forces: block lookup"))?;
+            let eps = eigenvalues[b];
+            if eps.len() != occupations.len() {
+                return Err(ScfError::InvalidInput("USPP forces: eigenvalue count"));
+            }
+            let basis = state.options.basis(state.cell, point.fractional, 1.0)?;
+            let weights: Vec<_> = occupations.iter().map(|f| f * point.weight).collect();
+            d::projector_record(
+                &basis, volume, species, per_atom, orbitals, &weights, eps, out,
+            )
+            .map_err(uspp_error)
+        },
+        |part| {
+            let s = index / per_channel;
+            for (sum, v) in records[s].iter_mut().zip(part) {
+                *sum += v;
+            }
+            index += 1;
+        },
+    )?;
+    let occupancy = records
+        .iter()
+        .map(|r| d::record_occupancy(&channels, r))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(uspp_error)?;
+    // V_eff^s(G) on the dense sphere (density-basis order).
+    let dims: [usize; 3] = density
+        .shape()
+        .try_into()
+        .map_err(|_| ScfError::InvalidInput("USPP forces: density shape"))?;
+    let ion = dft_physics::hamiltonian::ionic_local(density_basis, volume, species)?;
+    let hartree: Vec<Complex64> = density_basis
+        .vectors()
+        .iter()
+        .zip(density_g)
+        .map(|(g, n)| {
+            if g.miller == [0; 3] {
+                Complex64::default()
+            } else {
+                n * (4.0 * std::f64::consts::PI / g.norm_squared)
+            }
+        })
+        .collect();
+    let xc: Vec<Array3<f64>> = if spins == 1 {
+        let mut scratch = Array3::zeros(dims);
+        vec![
+            state
+                .options
+                .evaluate_xc_for_derivatives(
+                    density,
+                    core_density,
+                    &mut scratch,
+                    state.cell,
+                    fft,
+                    state.density_floor,
+                    false,
+                )?
+                .0
+                .potential,
+        ]
+    } else {
+        use dft_physics::spin::{SpinFunctional, SpinXc, SpinXcResponse};
+        if state.density_floor.is_some() {
+            return Err(ScfError::InvalidInput(
+                "forces.spin: density floor unavailable",
+            ));
+        }
+        let kind = match state.options.functional {
+            crate::Functional::LdaPw => SpinFunctional::LdaPw,
+            crate::Functional::Pbe => SpinFunctional::Pbe,
+            _ => {
+                return Err(ScfError::InvalidInput(
+                    "forces.spin: polarized PZ unavailable",
+                ));
+            }
+        };
+        let mut xc = SpinXc::new(kind, state.cell, dims)?;
+        let mut out = SpinXcResponse::new(dims);
+        xc.evaluate_with_core(
+            &[densities[0].clone(), densities[1].clone()],
+            core_density,
+            &mut out,
+        )?;
+        out.potentials.to_vec()
+    };
+    let gvectors: Vec<[f64; 3]> = density_basis
+        .vectors()
+        .iter()
+        .map(|g| g.cartesian)
+        .collect();
+    let tables = AugmentationTables::new(species, &gvectors, volume).map_err(uspp_error)?;
+    let (d0, q) = d::atom_couplings(species).map_err(uspp_error)?;
+    let mut reciprocal = Array3::zeros(dims);
+    let mut couplings = Vec::with_capacity(spins);
+    let mut gradients = Vec::with_capacity(spins);
+    for potential in &xc {
+        fft.to_reciprocal(&potential.mapv(|x| Complex64::new(x, 0.0)), &mut reciprocal)?;
+        let vxc = dg.gather(&reciprocal)?;
+        let v: Vec<Complex64> = ion
+            .iter()
+            .zip(&hartree)
+            .zip(&vxc)
+            .map(|((a, b), c)| a + b + c)
+            .collect();
+        let integrals = tables.potential_integrals(&v).map_err(uspp_error)?;
+        couplings.push(
+            d0.iter()
+                .zip(&integrals)
+                .map(|(d, v)| d.iter().zip(v).map(|(a, b)| a + b).collect::<Vec<f64>>())
+                .collect::<Vec<_>>(),
+        );
+        gradients.push(
+            tables
+                .potential_integral_gradients(&v)
+                .map_err(uspp_error)?,
+        );
+    }
+    if crate::refscf::uspp::paw_active(state.potentials) {
+        let rank =
+            crate::parallel::SharedComm::active().map_or(0, |c| dft_mpi::Collective::rank(&c));
+        let mut paw = crate::refscf::paw::PawState::new(
+            species,
+            state.options.functional,
+            spins,
+            &channels,
+            rank,
+        )?
+        .ok_or(ScfError::InvalidInput("USPP forces: PAW state"))?;
+        paw.rho_in = occupancy.clone();
+        match crate::parallel::SharedComm::active() {
+            Some(comm) => paw.prepare(&comm)?,
+            None => paw.prepare(&crate::refscf::metric::Serial)?,
+        }
+        for (s, channel) in couplings.iter_mut().enumerate() {
+            for (atom, block) in channel.iter_mut().enumerate() {
+                for (a, b) in block.iter_mut().zip(paw.d_paw(s, atom)) {
+                    *a += b;
+                }
+            }
+        }
+    }
+    let nonlocal = d::nonlocal_forces(&channels, &records, &couplings, &q).map_err(uspp_error)?;
+    let augmentation = d::augmentation_forces(&gradients, &occupancy).map_err(uspp_error)?;
+    Ok((nonlocal, augmentation))
 }
 
 fn evaluate_solvation_forces<K: dft_mpi::Collective>(
@@ -781,6 +1082,7 @@ pub(crate) fn assemble_with_pulay(
         embedding,
         mm_forces,
         pulay,
+        augmentation: None,
         net_force,
         maximum_absolute_component,
         elapsed: start.elapsed(),
@@ -1168,20 +1470,26 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
-    // USPP-S2c: the ultrasoft derivative rows are unavailable (stage S4).
-    if crate::refscf::uspp::active(state.potentials)? {
-        let ledger = if crate::refscf::uspp::paw_active(state.potentials) {
-            derivative_ledger_with_paw(true)
-        } else {
-            derivative_ledger_with_uspp(true)
-        };
-        let message = require_complete(&ledger).expect_err("USPP rows are unavailable");
-        return Err(ScfError::Numerical(message));
+    // USPP-S4a: ultrasoft / PAW forces (rows `uspp_overlap`,
+    // `uspp_augmentation`, `paw_one_center`) are available on the states of
+    // the reference drivers; their stress stays gated in
+    // `stress::preconditions` (stage S4b).
+    let augmented = crate::refscf::uspp::active(state.potentials)?;
+    let paw_species = crate::refscf::uspp::paw_active(state.potentials);
+    if augmented
+        && !matches!(
+            state.electronic,
+            ElectronicState::Fixed(_) | ElectronicState::Reference(_)
+        )
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: ultrasoft/PAW states come from the reference drivers only",
+        ));
     }
-    // Dual-grid NC forces use the dense density sphere (`density_sphere`) for
-    // local/core terms and the smooth wavefunction sphere for nonlocal terms;
-    // USPP/PAW forces stay gated above (`uspp::active`), and dual-grid stress
-    // stays gated in `stress::preconditions`.
+    // Dual-grid forces use the dense density sphere (`density_sphere`) for
+    // local/core (and augmentation) terms and the smooth wavefunction sphere
+    // for nonlocal terms; dual-grid stress stays gated in
+    // `stress::preconditions`.
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {
@@ -1451,11 +1759,11 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
         harris_foulkes: _,
         functional_difference_bound: _,
     } = energy;
-    // USPP-S3: the PAW one-centre term has no force/stress kernel yet (the
-    // derivative ledger row `paw_one_center`, stage S4).
-    if paw.is_some() {
+    // USPP-S4a: the PAW one-centre energy enters the force through `D^PAW`
+    // (row `paw_one_center`); the audit must match the model.
+    if paw.is_some() != paw_species {
         return Err(ScfError::InvalidInput(
-            "observables.forces: the PAW one-centre energy has no force term (paw_one_center, stage S4)",
+            "observables.forces: PAW energy audit does not match model configuration",
         ));
     }
     if state.options.solvation.is_some() != solvation.is_some() {
@@ -1543,6 +1851,14 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             stress_available: false,
             reason: "stationary grand potential at fixed mu_e, T",
         });
+    }
+    if augmented {
+        ledger.extend(uspp_entries(true));
+        if paw_species {
+            let mut entry = paw_entry(true);
+            entry.energy_ha = paw.as_ref().map(|p| p.one_center_total_ha);
+            ledger.push(entry);
+        }
     }
     if state.options.mixed_basis.is_some() {
         ledger.push(DerivativeEntry {

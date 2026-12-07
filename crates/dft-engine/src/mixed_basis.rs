@@ -4993,7 +4993,8 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
     for entry in &mut ledger {
         entry.stress_available = entry.term_id != "solvation"
             && entry.term_id != "embedding"
-            && entry.term_id != "chemical_potential";
+            && entry.term_id != "chemical_potential"
+            && entry.term_id != "hubbard";
         entry.owner = match entry.term_id {
             "local" | "nonlocal" | "core" | "hartree" => "physics::stress",
             "xc" => "physics::xc/gga/spin",
@@ -5010,6 +5011,8 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
             "analytic embedding stress unavailable in Track C"
         } else if entry.term_id == "chemical_potential" {
             "analytic grand-potential stress unavailable in Phase B2"
+        } else if entry.term_id == "hubbard" {
+            "analytic Hubbard stress unavailable in DFTU-1"
         } else {
             "complete NC frozen-Miller strain derivative"
         };

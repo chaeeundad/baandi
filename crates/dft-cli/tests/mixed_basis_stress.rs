@@ -604,7 +604,19 @@ shell = "1s"
 u_ha = 0.05
 "#;
 
-    // 1. Active Hubbard + [mixed_basis] + output.stress = true must be rejected.
+    // 0. Base active-U + [mixed_basis] (without stress or relax) must pass `baandi validate`,
+    //    proving the rejections below are specifically for the unsupported stress / vc-relax combination.
+    let base_in = dir.join("u_base.toml");
+    fs::write(&base_in, hubbard_base).unwrap();
+    let val_base = run_baandi("validate", &base_in, None);
+    assert!(
+        val_base.status.success(),
+        "base active-U + mixed_basis input must validate cleanly:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&val_base.stdout),
+        String::from_utf8_lossy(&val_base.stderr)
+    );
+
+    // 1. Active Hubbard + [mixed_basis] + output.stress = true must be rejected specifically for hubbard/stress.
     let stress_in = dir.join("u_stress.toml");
     fs::write(
         &stress_in,
@@ -622,11 +634,11 @@ u_ha = 0.05
         String::from_utf8_lossy(&out_stress.stderr)
     );
     assert!(
-        err_stress.contains("hubbard") || err_stress.contains("stress"),
-        "unexpected error for active Hubbard + stress: {err_stress}"
+        err_stress.contains("hubbard") && err_stress.contains("stress"),
+        "expected explicit hubbard+stress rejection, got: {err_stress}"
     );
 
-    // 2. Active Hubbard + [mixed_basis] + vc-relax (`mode = "cell"`) must be rejected.
+    // 2. Active Hubbard + [mixed_basis] + vc-relax (`mode = "cell"`) must be rejected specifically for hubbard/relax.
     let vcrelax_in = dir.join("u_vcrelax.toml");
     fs::write(
         &vcrelax_in,
@@ -644,9 +656,13 @@ u_ha = 0.05
         String::from_utf8_lossy(&out_vcrelax.stderr)
     );
     assert!(
-        err_vcrelax.contains("hubbard") || err_vcrelax.contains("stress"),
-        "unexpected error for active Hubbard + vc-relax: {err_vcrelax}"
+        err_vcrelax.contains("hubbard") && err_vcrelax.contains("relax"),
+        "expected explicit hubbard+relax rejection, got: {err_vcrelax}"
     );
 
-    eprintln!("PR175-HUBBARD-REJECT upf_sha256={upf_sha} rejected=stress,vc-relax:PASS");
+    eprintln!(
+        "PR175-HUBBARD-REJECT upf_sha256={upf_sha} base_validate=PASS stress_err={:?} vcrelax_err={:?} rejected=stress,vc-relax:PASS",
+        err_stress.trim(),
+        err_vcrelax.trim()
+    );
 }

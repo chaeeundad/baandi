@@ -284,3 +284,15 @@ Decision:
 - Samples beyond are excluded and recorded.
 - NC files keep G7B unchanged (bit-identical).
 
+
+### Correction 2026-12-07 (owner review of PR #192): one endpoint per species
+
+The first version of this amendment cut each projector at its own declared index. Owner review pointed out that projectors of one species with different declared indices would then lose samples that a common integration endpoint keeps. A behavioural test settled it (no QE source read; records in `tests/reference/uspp-paw/def-baandi-003-residual-2026-12-07/endpoint/`):
+
+- Dataset: the ld1.x USPP twin of Ni (all six projectors declared at index 866, stored samples nonzero to 885). Variants set the declared index of the two s projectors to 840 (B0), and additionally zero their samples in [840, 866) (B1) or from 866 on (B2). Variant C0 declares all six at 840; C1 also zeroes all samples from 840 on. Ni FCC, 2×2×2 k, 30/240 Ry, LDA-PZ.
+- QE 7.6: B0 and B2 equal the original file to the last printed digit; B1 changes the energy by +2.94e-3 Ha; C1 equals C0. QE therefore integrates every projector of the species to one common endpoint, the largest declared index (866 here), uses a shorter projector's samples up to it, and ignores everything beyond it.
+
+Decision (replaces the per-projector rule above):
+- Augmented files: all projectors of a species share one endpoint, the largest declared `cutoff_radius_index` over the species' projectors; for PAW, also `cutoff_r_index` when larger. Every projector keeps its stored samples up to that endpoint, also beyond its own declared index. Samples beyond the common endpoint are excluded; the largest sample beyond each projector's own declared index is still recorded.
+- For the PSlibrary 1.0.0 PAW files on dev08 the augmentation index is larger than every declared index. As a result, the PAW support and the Ni numbers above are unchanged.
+- NC files keep G7B unchanged.

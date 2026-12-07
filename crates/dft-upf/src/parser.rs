@@ -118,14 +118,17 @@ impl Projector {
         self.cutoff
     }
     /// Declared one-based cutoff index, or the index inferred from cutoff_radius.
-    /// NC: metadata, not a limit on stored nonzero support. USPP/PAW: the end
-    /// of the projector support (PAW: or the augmentation index when larger).
+    /// NC: metadata, not a limit on stored nonzero support. USPP/PAW: the
+    /// species-common endpoint is the largest declared index over the
+    /// species' projectors (PAW: or the augmentation index when larger).
     pub fn declared_cutoff_index(&self) -> usize {
         self.declared_cutoff
     }
     /// One-based end of the integrated samples. NC: max(declared cutoff index,
-    /// last nonzero sample index). USPP: at most the declared index; PAW: at
-    /// most max(declared index, PP_AUGMENTATION cutoff_r_index).
+    /// last nonzero sample index). USPP/PAW: at most the species-common
+    /// endpoint (largest declared index over the species' projectors; PAW: or
+    /// PP_AUGMENTATION cutoff_r_index when larger), never less than this
+    /// projector's declared index.
     pub fn effective_support_index(&self) -> usize {
         self.cutoff
     }
@@ -136,10 +139,10 @@ impl Projector {
     }
 
     /// Augmented reader: the projector is the stored samples up to the
-    /// one-based index `limit` (declared index, or the PAW augmentation index
-    /// when larger); samples beyond `limit` are excluded and the largest one
-    /// beyond the declared index is recorded. Exact zeros beyond the declared
-    /// index at the end of the kept samples are dropped.
+    /// one-based index `limit` (the species-common endpoint); samples beyond
+    /// `limit` are excluded, and the largest sample beyond this projector's
+    /// declared index is recorded. Exact zeros beyond the declared index at
+    /// the end of the kept samples are dropped (they add nothing).
     pub(crate) fn from_samples_within(
         l: usize,
         values: &[f64],

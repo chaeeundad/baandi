@@ -10,7 +10,7 @@ Binaries: BAANDI main `c812f6a8` (sha256 `26aa0ed0…`), BAANDI fix = branch `cl
 
 ## Result
 
-1. **Cause found: BAANDI read β projector samples that the dataset marks as outside the projector.** PSL/ld1.x files store nonzero β samples beyond `cutoff_radius_index` (Ni PSL 1.0.0: indices 866 to 885, largest |β r| 4.6e-3; all PSL files checked have such tails; GBRV files have none). BAANDI kept every sample up to the last nonzero one; QE does not use them (zeroing them leaves QE bit-identical, below). The fix (separate PR) ends a projector of an augmented (USPP/PAW) file at its declared `cutoff_radius_index`, or for PAW at the augmentation sphere index `iraug` when that is larger. Norm-conserving files keep the existing G7B rule.
+1. **Cause found: BAANDI read β projector samples that the dataset marks as outside the projector.** PSL/ld1.x files store nonzero β samples beyond `cutoff_radius_index` (Ni PSL 1.0.0: indices 866 to 885, largest |β r| 4.6e-3; all PSL files checked have such tails; GBRV files have none). BAANDI kept every sample up to the last nonzero one; QE does not use them (zeroing them leaves QE bit-identical, below). The fix (PR #192, as amended after owner review; see "Owner review of #192" below) integrates all projectors of a species to one common endpoint: the largest declared `cutoff_radius_index` over the species' projectors, and for PAW also the augmentation index `iraug` when larger. Norm-conserving files keep the existing G7B rule.
 2. **After the fix the residual is gone:** Ni PAW LDA-PZ +1.09e-6 Ha (was −4.25e-5), USPP twin +2.4e-8 to +2.8e-8 at 40/50/60 Ry (was −3.71e-4, −8.89e-5, −5.53e-5). With PBE the remaining difference is the PBE one-centre XC offset of PR #189 alone: +1.3002e-3 Ha at all three volumes (fixed-density one-centre difference +1.3002e-3).
 3. **The PBE offset is a mesh-discretization property of QE's GGA one-centre term, not of BAANDI.** With the same partial waves interpolated to half the radial step, BAANDI's fixed-density one-centre XC moves by 5e-10 Ha and its SCF energy is converged (x2 → x4: 2.5e-11 Ha); LDA PAW and the USPP twin agree with QE to 3e-8 on the refined mesh, while the PBE difference drops from +1.3002e-3 to +3.29e-4 (factor 3.95, as dx²).
 4. **Excluded (numbers below):** D_ij^PAW (finite difference matches to 1.1e-9 / 1.4e-9), the dense and smooth grids, stored versus integrated q_ij, the radial mesh of the one-centre terms, the GBRV control (unchanged, +1.3e-7).
@@ -90,6 +90,72 @@ Shift x1 → x2: LDA-PZ BAANDI −5.319e-4, QE −5.309e-4; USPP BAANDI −4.362
 | Si-Diamond | +1.95e-5 | +1.2839e-3 / +1.2855e-3 / +1.2869e-3 | +1.3046e-3 / +1.3049e-3 / +1.3052e-3 | −1.58e-6 / +1.47e-6 | −3.0e-7 / +2.8e-7 |
 
 Ha per cell. The volume dependence of BAANDI − QE becomes 2 to 16 times smaller in every system; what remains is the near-constant PBE one-centre offset. Ni FM diagnostic: diff +1.2760e-3 (main) → +1.3005e-3 (fix), moment 0.6379 μB (both) against QE 0.64.
+
+## Owner review of #192: one endpoint per species (2026-12-07)
+
+The owner pointed out that the first version of #192 cut each projector at its own declared index. If QE integrates every projector of a species to one common endpoint, the samples of a shorter projector that lie between its own index and that endpoint would be used by QE and dropped by #192. None of the Ni files exposed this: all six Ni projectors are declared at 866. In the PSL PAW files the augmentation index is larger than every declared index, so the PAW support is the same under both rules. Files in `endpoint/`; tools `tools/beta_endpoint_variant.py`, `tools/beta_rules_oracle.py`, `tools/beta_transform_dump.rs`.
+
+### Test dataset
+
+The test dataset is the Ni USPP twin (`ffed0f18…`, six projectors, all declared at 866, samples nonzero to 885). It was edited with `beta_endpoint_variant.py`; no UPF is committed and the sha256 are in `endpoint/sha256_datasets_binaries.txt`.
+
+| variant | declared index | zeroed samples (0-based) |
+|---|---|---|
+| O | all 866 (original) | none |
+| B0 | β1, β2 (both l = 0) at 840; others 866 | none |
+| B1 | as B0 | β1, β2 in [840, 866) |
+| B2 | as B0 | β1, β2 from 866 on |
+| C0 | all six at 840 | none |
+| C1 | as C0 | all six from 840 on |
+| C0_841, C0_842 | all six at 841 or 842 | none |
+
+### Integrals first (B0)
+
+The integral is β_i(q) = 4π∫ r u_i j_l(qr) dr, in Bohr^3/2, under three rules:
+- (a) #192 head: cut at each projector's own declared index;
+- (b) species-common endpoint, 866;
+- (c) main: last nonzero sample, 885.
+
+BAANDI's values come from its parser and `projector_transform`, built three times (main `c812f6a8`, #192 head `de044602`, and the amended code). The independent Python evaluation (`beta_rules_oracle.py`, stdlib only) gives the same support lengths for all six projectors and the same transforms to at most 1.1e-14.
+
+| projector | q (1/Bohr) | support a / b / c | (a) per projector | (b) common | (c) last nonzero |
+|---|---|---|---|---|---|
+| β1 | 0 | 840 / 866 / 885 | 10.9016672686 | 10.9569363424 | 10.9571532823 |
+| β1 | 3 | 840 / 866 / 885 | 1.9348634199 | 1.9258708812 | 1.9258389092 |
+| β1 | 10 | 840 / 866 / 885 | 0.2833475180 | 0.2838903113 | 0.2838842369 |
+| β2 | 0 | 840 / 866 / 885 | −16.3656555795 | −16.5151024146 | −16.5153076516 |
+| β2 | 3 | 840 / 866 / 885 | 3.0500248318 | 3.0739705698 | 3.0740097371 |
+| β3 | 3 | 866 / 866 / 885 | −3.7144936796 | −3.7144936796 | −3.7144518184 |
+| β6 | 3 | 866 / 866 / 885 | −4.7395636442 | −4.7395636442 | −4.7375979566 |
+
+Rule (a) changes β1(0) by 0.5 % and β2(0) by 0.9 % compared with rule (b). On every real file on dev08 (11 PSL PAW files, 8 GBRV USPP files, the Ni USPP twin), the #192 head and the amended code give byte-identical `beta_transform_dump` output: the same supports and the same transforms. All SCF numbers above therefore hold for the amended code without reruns.
+
+β enters only through β(q) (and the stress slope, from the same samples). The q_ij values come from Q_ij(r), D⁰ from `PP_DIJ`, and the PAW one-centre terms from the partial waves. So no other projector integral depends on the rule.
+
+### QE 7.6, behavioural (no source read)
+
+Setup: Ni FCC, 2×2×2 k, ecutwfc 30 Ry, ecutrho 240 Ry, LDA-PZ, conv_thr 1e-12. QE runs on 4 ranks; BAANDI runs the amended code (`8a0a64fe…`) on 8 ranks. F is in Ha.
+
+| variant | QE F | QE − QE(O) | BAANDI F | BAANDI − BAANDI(O) | BAANDI − QE |
+|---|---|---|---|---|---|
+| O | −167.317650100 | 0 | −167.317650059 | 0 | +4.1e-8 |
+| B0 | −167.317650100 | 0 | −167.317650059 | 0 | +4.1e-8 |
+| B1 | −167.314708315 | +2.942e-3 | −167.315267639 | +2.382e-3 | −5.6e-4 |
+| B2 | −167.317650100 | 0 | −167.317650059 | 0 | +4.1e-8 |
+| C0 | −166.545920670 | +0.7717 | −166.552107907 | +0.7655 | −6.2e-3 |
+| C1 | −166.545920670 | +0.7717 | −166.552107907 | +0.7655 | −6.2e-3 |
+| C0_841 | −166.803516160 | +0.5141 | −166.807875394 | +0.5098 | −4.4e-3 |
+| C0_842 | −167.045493830 | +0.2722 | −167.048358168 | +0.2693 | −2.9e-3 |
+
+What this shows about QE:
+- **B0 = O:** QE does not stop the s projectors at their own index, 840.
+- **B1 ≠ B0:** QE uses their samples in [840, 866).
+- **B2 = B0:** QE ignores everything beyond 866. The endpoint is therefore the species maximum, taken over projectors of other l.
+- **C0 ≠ O and C1 = C0:** the declared index does set the endpoint, and nothing beyond it is used.
+
+This is rule (b). The amended BAANDI shows the same pattern: the same equalities, and the same variants change. The #192 head (rule a) would make B0 differ from O.
+
+Limitation: when the dataset is cut through large projector values (B1, C0), BAANDI and QE differ by 3e-3 to 6e-3 Ha. The difference shrinks as the cut moves outward (C0, C0_841, C0_842: −6.2e-3, −4.4e-3, −2.9e-3). These are artificial truncations with a jump of up to 7.5 Bohr^-1/2 at the endpoint. The way the two codes treat such a jump was not studied. It does not affect which samples each code uses. With the real files, where the samples at the endpoint are at most 4.6e-3, the two codes agree to 3e-8 to 4e-8.
 
 ## Status of issue #190
 

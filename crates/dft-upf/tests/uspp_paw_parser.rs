@@ -1500,39 +1500,53 @@ fn real_dataset_sweep() {
 }
 
 #[test]
-fn augmented_projector_support_ends_at_the_declared_index_or_the_paw_sphere() {
+fn augmented_projectors_share_the_species_common_endpoint() {
     // DEF-BAANDI-003: ld1 writes nonzero projector samples beyond
-    // cutoff_radius_index. For USPP the projector ends at the declared index;
-    // for PAW at max(declared index, cutoff_r_index = 361). The excluded tail
-    // is recorded. The fixture projectors are Gaussians, nonzero on the whole
-    // mesh, so the old full-stored-support rule kept every sample.
-    let declared = 300;
-    let cut = |text: String| {
-        text.replace(
-            "index=\"1\" angular_momentum=\"0\" cutoff_radius_index=\"2001\"",
-            &format!("index=\"1\" angular_momentum=\"0\" cutoff_radius_index=\"{declared}\""),
-        )
+    // cutoff_radius_index. All projectors of a species are integrated to one
+    // common endpoint: the largest declared index over the species'
+    // projectors, and for PAW also the augmentation index cutoff_r_index
+    // (361 in the fixture) when larger. A projector with a smaller declared
+    // index keeps its samples up to the common endpoint; samples beyond the
+    // common endpoint are excluded. The fixture projectors are Gaussians,
+    // nonzero on the whole mesh, so the old full-stored-support rule kept
+    // every sample.
+    let set_indices = |text: &str, first: usize, rest: usize| {
+        let mut out = text.to_string();
+        for (k, l) in LS.iter().enumerate() {
+            let k = k + 1;
+            let idx = if k == 1 { first } else { rest };
+            let from =
+                format!("index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius_index=\"{N}\"");
+            let to =
+                format!("index=\"{k}\" angular_momentum=\"{l}\" cutoff_radius_index=\"{idx}\"");
+            assert!(out.contains(&from), "fixture layout changed");
+            out = out.replace(&from, &to);
+        }
+        out
     };
-    for (kind, expected) in [(Kind::UsppT, declared), (Kind::Paw, 361)] {
+    // (kind, first projector's index, other projectors' index, common endpoint)
+    let cases = [
+        (Kind::UsppT, 300, 400, 400),
+        (Kind::UsppT, 300, N, N),
+        (Kind::Paw, 300, 400, 400),
+        (Kind::Paw, 300, 350, 361),
+    ];
+    for (kind, first, rest, common) in cases {
         let full = fixture(kind);
-        let text = cut(full.clone());
-        assert_ne!(text, full, "fixture layout changed");
+        let text = set_indices(&full, first, rest);
         let p = parse_upf_any_class(&text).unwrap();
-        let b = &p.projectors()[0];
-        assert_eq!(b.declared_cutoff_index(), declared);
-        assert_eq!(b.effective_support_index(), expected);
-        assert_eq!(b.radial_times_r().len(), expected);
-        assert!(b.largest_tail_magnitude() > 0.0);
-        // The kept samples are the stored ones, unmodified.
         let q = parse_upf_any_class(&full).unwrap();
-        assert_eq!(
-            b.radial_times_r(),
-            &q.projectors()[0].radial_times_r()[..expected]
-        );
-        // Projectors whose declared index covers the mesh are unchanged.
-        assert_eq!(
-            p.projectors()[1].radial_times_r(),
-            q.projectors()[1].radial_times_r()
-        );
+        for (i, b) in p.projectors().iter().enumerate() {
+            let declared = if i == 0 { first } else { rest };
+            assert_eq!(b.declared_cutoff_index(), declared);
+            assert_eq!(b.effective_support_index(), common, "projector {i}");
+            // The kept samples are the stored ones, unmodified, up to the
+            // common endpoint (also beyond this projector's declared index).
+            assert_eq!(
+                b.radial_times_r(),
+                &q.projectors()[i].radial_times_r()[..common]
+            );
+            assert_eq!(b.largest_tail_magnitude() > 0.0, declared < N);
+        }
     }
 }

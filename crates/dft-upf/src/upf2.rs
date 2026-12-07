@@ -991,22 +991,25 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     };
 
     // Projector support of augmented datasets (DEF-BAANDI-003, ADR 0067
-    // amendment 2026-12-07). The dataset defines each projector on
-    // [0, r(cutoff_radius_index)]; a PAW projector also lives inside the
-    // augmentation sphere, so its support is max(declared index,
-    // cutoff_r_index). Samples a generator writes beyond that support
-    // (ld1 leaves nonzero values there) are not part of the projector: the
-    // one-centre PAW terms and the USPP augmentation assume none. They are
-    // recorded (`largest_tail_magnitude`) and excluded. The NC reader keeps
-    // its full-stored-support rule (G7B-UPF-FULL-SUPPORT) unchanged.
+    // amendment 2026-12-07). All projectors of a species share one radial
+    // endpoint: the largest cutoff_radius_index over the species'
+    // projectors, and for PAW also the augmentation index cutoff_r_index
+    // when that is larger. Every projector keeps its stored samples up to
+    // that common endpoint, including samples beyond its own declared
+    // index; samples a generator writes beyond the common endpoint (ld1
+    // leaves nonzero values there) are excluded. `largest_tail_magnitude`
+    // still reports the largest sample beyond each projector's own declared
+    // index. The NC reader keeps its full-stored-support rule
+    // (G7B-UPF-FULL-SUPPORT) unchanged.
+    let common_endpoint = beta_inputs.iter().map(|b| b.2).max().unwrap_or(0);
+    let common_endpoint = match &paw {
+        Some(w) => common_endpoint.max(w.iraug),
+        None => common_endpoint,
+    };
     let projectors: Vec<Projector> = beta_inputs
         .iter()
         .map(|(l, values, declared)| {
-            let limit = match &paw {
-                Some(w) => (*declared).max(w.iraug),
-                None => *declared,
-            };
-            Projector::from_samples_within(*l, values, *declared, limit)
+            Projector::from_samples_within(*l, values, *declared, common_endpoint)
         })
         .collect();
 

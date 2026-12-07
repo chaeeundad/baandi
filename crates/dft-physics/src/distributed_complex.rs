@@ -734,10 +734,10 @@ impl DistributedComplexHamiltonian {
     ) -> Result<(), SolverError> {
         let pp = self.plane_points();
         let n_bands = weights.len();
-        let prefix_len = x.rows() * n_bands;
-        let prefix_nonfinite = x.as_slice()[..prefix_len]
-            .iter()
-            .any(|z| !z.re.is_finite() || !z.im.is_finite());
+        let prefix_len = x.rows().checked_mul(n_bands);
+        let prefix_nonfinite = prefix_len
+            .and_then(|len| x.as_slice().get(..len))
+            .is_none_or(|slice| slice.iter().any(|z| !z.re.is_finite() || !z.im.is_finite()));
         self.agree(
             comm,
             x.rows() != self.local_rows().len()
@@ -751,6 +751,7 @@ impl DistributedComplexHamiltonian {
                 || prefix_nonfinite
                 || weights.iter().any(|v| !v.is_finite() || *v < 0.),
         )?;
+        let prefix_len = prefix_len.expect("validated prefix length");
         density.fill(0.);
         if n_bands == 0 {
             return Ok(());
@@ -1763,6 +1764,147 @@ mod tests {
                             "spectral_upper_bound mismatch at ranks={ranks} k={ki} round={round}"
                         );
                     }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn leading_band_density_rejects_asymmetric_length_collectively_and_matches_truncated() {
+        let cell = Cell::from_user_rows_bohr([[7., 0., 0.], [0.2, 7., 0.], [0., 0., 7.]]).unwrap();
+        let (basis, grid, _) = fixture(&cell, [0.13, -0.21, 0.07], true);
+        let width = 5usize;
+        let bands = 3usize;
+        let keep_bands = 2usize;
+        let x_full = waves(basis.vectors().len(), width);
+        let weights = [0.7, 0.3, 0.0];
+
+        // 1. Asymmetric rank-local weights.len() > x.cols() on rank 0 (with rows > 0)
+        // must NOT panic before self.agree; every rank must receive Err collectively.
+        let results = dft_mpi::simulate(3, |comm| {
+            let (_, _, h) = fixture(&cell, [0.13, -0.21, 0.07], true);
+            let mut op = DistributedComplexHamiltonian::new_owned(
+                &basis,
+                &grid,
+                h.nonlocal(),
+                width,
+                comm.rank(),
+                3,
+                WorkerPool::new(1).unwrap(),
+            )
+            .unwrap();
+            assert!(
+                !op.local_rows().is_empty(),
+                "test fixture must assign >0 rows per rank"
+            );
+            let x2 = waves(op.local_rows().len(), 2);
+            let mut density = vec![0.0; op.plane_points()];
+            let bad_weights = [0.5, 0.5, 0.0];
+            let good_weights = [0.5, 0.5];
+            let w: &[f64] = if comm.rank() == 0 {
+                &bad_weights
+            } else {
+                &good_weights
+            };
+            op.band_density_sum_leading_keeping(
+                comm,
+                &x2,
+                w,
+                cell.volume_bohr3(),
+                &mut density,
+                &mut [],
+                0,
+            )
+            .is_err()
+        });
+        assert_eq!(
+            results,
+            [true, true, true],
+            "all ranks must agree Err when one rank supplies weights.len() > x.cols()"
+        );
+
+        // 2. Normal FD leading-column path (width=5, bands=3) matches explicit
+        // truncated 3-column matrix bit-for-bit on density & kept slabs and agrees
+        // on nonlocal band energies across ranks = 1 and 3.
+        for ranks in [1usize, 3] {
+            dft_mpi::simulate(ranks, |comm| {
+                let (_, _, h) = fixture(&cell, [0.13, -0.21, 0.07], true);
+                let mut op = DistributedComplexHamiltonian::new_owned(
+                    &basis,
+                    &grid,
+                    h.nonlocal(),
+                    width,
+                    comm.rank(),
+                    ranks,
+                    WorkerPool::new(1).unwrap(),
+                )
+                .unwrap();
+                let mut x_wide = ComplexMatrix::zeros(op.local_rows().len(), width).unwrap();
+                for j in 0..width {
+                    for (i, &g) in op.local_rows().iter().enumerate() {
+                        x_wide[(i, j)] = x_full[(g, j)];
+                    }
+                }
+                let rows = x_wide.rows();
+                let x_trunc =
+                    ComplexMatrix::new(rows, bands, x_wide.as_slice()[..rows * bands].to_vec())
+                        .unwrap();
+
+                let pp = op.plane_points();
+                let mut rho_lead = vec![0.0; pp];
+                let mut keep_lead = vec![C::default(); keep_bands * pp];
+                op.band_density_sum_leading_keeping(
+                    comm,
+                    &x_wide,
+                    &weights,
+                    cell.volume_bohr3(),
+                    &mut rho_lead,
+                    &mut keep_lead,
+                    keep_bands,
+                )
+                .unwrap();
+
+                let mut rho_trunc = vec![0.0; pp];
+                let mut keep_trunc = vec![C::default(); keep_bands * pp];
+                op.band_density_sum_keeping(
+                    comm,
+                    &x_trunc,
+                    &weights,
+                    cell.volume_bohr3(),
+                    &mut rho_trunc,
+                    &mut keep_trunc,
+                    keep_bands,
+                )
+                .unwrap();
+
+                assert_eq!(
+                    rho_lead.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    rho_trunc.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    "ranks={ranks}: leading-column density must match truncated matrix bitwise"
+                );
+                assert_eq!(
+                    keep_lead
+                        .iter()
+                        .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                        .collect::<Vec<_>>(),
+                    keep_trunc
+                        .iter()
+                        .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                        .collect::<Vec<_>>(),
+                    "ranks={ranks}: leading-column kept slabs must match truncated matrix bitwise"
+                );
+
+                let mut nl_lead = vec![0.0; bands];
+                let mut nl_trunc = vec![0.0; bands];
+                op.nonlocal_leading_band_energies(comm, &x_wide, &mut nl_lead)
+                    .unwrap();
+                op.nonlocal_band_energies(comm, &x_trunc, &mut nl_trunc)
+                    .unwrap();
+                for (a, b) in nl_lead.iter().zip(&nl_trunc) {
+                    assert!(
+                        (a - b).abs() < 1e-13,
+                        "ranks={ranks}: leading nonlocal energy {a} vs truncated {b}"
+                    );
                 }
             });
         }

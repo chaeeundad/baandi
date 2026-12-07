@@ -248,3 +248,35 @@ full feature; `validation.json`, `scf-final.json`, `cost.json` and `gates.json`
 are the current evidence entry points. A performance-owner ledger entry and
 README/dashboard publication are orchestrator-owned follow-up artifacts;
 this ticket makes no optimization acceptance or publication claim.
+
+## USPP and PAW stress (USPP-S4b, 2026-12-07)
+
+Scope:
+- Analytic frozen-Miller stress for ultrasoft and PAW datasets: fixed, Fermi-Dirac and collinear occupations; LDA and PBE (with NLCC); Gamma and k meshes; single and dual grid; threads and MPI-DERIV.
+- Two terms are added to the NC ones:
+  - the generalized nonlocal + S term (`per_term.nonlocal`) with per-band (D^eff - eps q);
+  - the augmentation term (`per_term.augmentation`), the strain derivative of Q_ij(G) contracted with V_eff and rho_ij.
+- PAW contributes only through D^PAW inside D^eff. Local, Hartree and XC act on the total dense density. Formulas: ADR 0067, S4b amendment.
+- The CLI releases `[output] stress` and `[relax]` (ions and ions_cell) for USPP/PAW. Relaxation is limited to unpolarized fixed occupations, as for NC, and each relaxation step of an augmented run starts a fresh SCF.
+- Not available yet:
+  - QE/ABINIT stress comparison (S4c);
+  - crystal symmetry, which is rejected for USPP/PAW;
+  - NC stress or relaxation on a dual grid, which stays rejected and was not validated.
+- NC runs are unchanged: stress, forces, energies, relaxation frames and the 8-entry ledger are bit-identical, and `per_term` has no `augmentation` key.
+
+Gates (evidence: `tests/reference/uspp-paw/s4b-stress-2026-12-07/`):
+
+| Gate | Result |
+| --- | --- |
+| Term-isolated frozen-orbital strain FD, sigma^nl+S (Gamma and general k; all 9 components) | h^2 ratio about 4.00, Richardson relative error at most 1.33e-10 (gate 1e-8) |
+| Term-isolated frozen-orbital strain FD, sigma^aug | h^2 ratio about 4.00, Richardson relative error at most 3.64e-11 (gate 1e-8) |
+| Synthetic full-SCF strain FD (USPP LDA, PBE, Fermi-Dirac; PAW LDA+NLCC, PBE collinear FD) | max abs(sigma - sigma_fd) 6.6e-9 to 2.5e-8 Ha/Bohr^3 (gate 1e-7); raw antisymmetric norm at most 4.5e-14 (gate 1e-10) |
+| Real datasets on dev08: GBRV USPP and PSL 1.0.0 PAW, PBE; Si, skewed Si, MgO, GaN, Fe (collinear, Fermi-Dirac), Cu (Fermi-Dirac); h = 5e-4, six symmetric strains | 12/12 pass. max abs(sigma - sigma_fd) 4.6e-10 to 1.6e-7 Ha/Bohr^3 (gate 1e-5). h^2 truncation at most 3.2e-8; antisymmetric at most 5.6e-14 |
+| MPI-DERIV stress pass on one state, P = 1, 2, 3, 4 (USPP k; PAW collinear FD) | bit-identical (difference 0; gate 1e-12 relative) |
+| NC bit identity against origin/main 2455efc1 (7 cases: stress with symmetry, k mesh, NLCC, collinear FD; dual-grid forces; fixed- and variable-cell relaxation) | every energy, force, stress and relaxation-frame block bit-identical; no augmentation key |
+| CLI relaxation smoke (synthetic USPP; fixed cell and ions_cell) | energy descends (-4.3669 to -4.5955 Ha and to -4.7493 Ha) |
+
+Limits:
+- USPP Cu has the largest real error (1.6e-7 on the diagonal), and it does not fall under Richardson extrapolation. It is not truncation; the SCF threshold acting on a metal's small FD energy differences is the likely source (inference, not measured). It is 60 times below the gate.
+- PAW LDA+NLCC (synthetic) keeps a Richardson residual of about 2e-8 on the diagonal; the source was not isolated. It is 5 times below the gate.
+- The relaxation smokes check descent and the frames only; converged relaxations of real USPP/PAW materials are not part of S4b.

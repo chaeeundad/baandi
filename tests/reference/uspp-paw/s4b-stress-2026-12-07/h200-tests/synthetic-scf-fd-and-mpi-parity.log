@@ -1,0 +1,68 @@
+
+running 6 tests
+S4b SCF strain FD USPP LDA-PZ (0,0): analytic -7.8508730004e-3 fd(5e-4) -7.8508796089e-3 |diff| 6.61e-9; fd(1e-3) -7.8508991378e-3; Richardson |diff| 9.90e-11 Ha/Bohr^3
+S4b MPI-DERIV stress USPP PBE k P=1 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD USPP PBE (0,0): analytic -7.8532283267e-3 fd(5e-4) -7.8532353232e-3 |diff| 7.00e-9; fd(1e-3) -7.8532549011e-3; Richardson |diff| 4.70e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ (1,1): analytic -3.6953211452e-3 fd(5e-4) -3.6953263571e-3 |diff| 5.21e-9; fd(1e-3) -3.6953422092e-3; Richardson |diff| 7.21e-11 Ha/Bohr^3
+S4b MPI-DERIV stress USPP PBE k P=2 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=2 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD USPP PBE (1,1): analytic -3.6876247073e-3 fd(5e-4) -3.6876298894e-3 |diff| 5.18e-9; fd(1e-3) -3.6876456503e-3; Richardson |diff| 7.15e-11 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ (2,2): analytic -3.1674296798e-3 fd(5e-4) -3.1674322693e-3 |diff| 2.59e-9; fd(1e-3) -3.1674384020e-3; Richardson |diff| 5.45e-10 Ha/Bohr^3
+S4b MPI-DERIV stress USPP PBE k P=3 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=3 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=3 rank 2: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD USPP LDA-PZ (0,1): analytic +9.9422344235e-4 fd(5e-4) +9.9422075904e-4 |diff| 2.68e-9; fd(1e-3) +9.9421185602e-4; Richardson |diff| 2.84e-10 Ha/Bohr^3
+S4b SCF strain FD USPP PBE (2,2): analytic -3.1513044436e-3 fd(5e-4) -3.1513062408e-3 |diff| 1.80e-9; fd(1e-3) -3.1513121881e-3; Richardson |diff| 1.85e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (0,0): analytic -6.6235615500e-3 fd(5e-4) -6.6235626440e-3 |diff| 1.09e-9; fd(1e-3) -6.6235663903e-3; Richardson |diff| 1.55e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ (0,2): analytic +2.4986920407e-5 fd(5e-4) +2.4987670697e-5 |diff| 7.50e-10; fd(1e-3) +2.4989103183e-5; Richardson |diff| 2.73e-10 Ha/Bohr^3
+S4b MPI-DERIV stress USPP PBE k P=4 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=4 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=4 rank 2: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress USPP PBE k P=4 rank 3: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD USPP PBE (0,1): analytic +9.9126192529e-4 fd(5e-4) +9.9125949452e-4 |diff| 2.43e-9; fd(1e-3) +9.9125063388e-4; Richardson |diff| 5.23e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ (1,2): analytic -6.7414262665e-4 fd(5e-4) -6.7414204103e-4 |diff| 5.86e-10; fd(1e-3) -6.7414106480e-4; Richardson |diff| 2.60e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ: max |sigma - sigma_fd| 6.61e-9 Ha/Bohr^3; antisymmetric 1.01e-19; pressure +4.904541e-3; E -4.366906797601 Ha; terms ["kinetic -6.582e-3", "local -5.179e-3", "nonlocal -3.850e-3", "hartree -6.796e-5", "xc +2.063e-3", "core +0.000e0", "ewald +8.888e-3", "entropy +0.000e0", "augmentation -1.775e-4"]
+test uspp_lda_stress_matches_scf_strain_differences ... ok
+S4b SCF strain FD USPP PBE (0,2): analytic +2.4073136824e-5 fd(5e-4) +2.4073466633e-5 |diff| 3.30e-10; fd(1e-3) +2.4074829380e-5; Richardson |diff| 1.24e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (1,1): analytic -1.8088734076e-3 fd(5e-4) -1.8088782681e-3 |diff| 4.86e-9; fd(1e-3) -1.8088921654e-3; Richardson |diff| 2.28e-10 Ha/Bohr^3
+S4b SCF strain FD USPP PBE (1,2): analytic -6.7487975573e-4 fd(5e-4) -6.7487911862e-4 |diff| 6.37e-10; fd(1e-3) -6.7487813534e-4; Richardson |diff| 3.09e-10 Ha/Bohr^3
+S4b SCF strain FD USPP PBE: max |sigma - sigma_fd| 7.00e-9 Ha/Bohr^3; antisymmetric 3.18e-19; pressure +4.897386e-3; E -4.366924978032 Ha; terms ["kinetic -6.586e-3", "local -5.175e-3", "nonlocal -3.847e-3", "hartree -6.940e-5", "xc +2.071e-3", "core +0.000e0", "ewald +8.888e-3", "entropy +0.000e0", "augmentation -1.784e-4"]
+test uspp_pbe_stress_matches_scf_strain_differences ... ok
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (2,2): analytic -1.9818649928e-3 fd(5e-4) -1.9818665951e-3 |diff| 1.60e-9; fd(1e-3) -1.9818709714e-3; Richardson |diff| 1.44e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (0,1): analytic +1.2060584578e-3 fd(5e-4) +1.2060506889e-3 |diff| 7.77e-9; fd(1e-3) +1.2060273236e-3; Richardson |diff| 1.95e-11 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (0,2): analytic -4.0665405347e-5 fd(5e-4) -4.0665108221e-5 |diff| 2.97e-10; fd(1e-3) -4.0664134542e-5; Richardson |diff| 2.74e-11 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac (1,2): analytic -2.8874087285e-4 fd(5e-4) -2.8874113024e-4 |diff| 2.57e-10; fd(1e-3) -2.8874158842e-4; Richardson |diff| 1.05e-10 Ha/Bohr^3
+S4b SCF strain FD USPP LDA-PZ Fermi-Dirac: max |sigma - sigma_fd| 7.77e-9 Ha/Bohr^3; antisymmetric 1.78e-19; pressure +3.471433e-3; E -2.233241558909 Ha; terms ["kinetic -4.824e-3", "local -2.563e-3", "nonlocal -2.413e-3", "hartree -9.093e-5", "xc +1.454e-3", "core +0.000e0", "ewald +5.000e-3", "entropy +0.000e0", "augmentation -3.459e-5"]
+test uspp_fermi_dirac_stress_matches_free_energy_strain_differences ... ok
+S4b SCF strain FD PAW LDA-PZ NLCC (0,0): analytic -7.7911229081e-3 fd(5e-4) -7.7911483117e-3 |diff| 2.54e-8; fd(1e-3) -7.7911661435e-3; Richardson |diff| 1.95e-8 Ha/Bohr^3
+S4b SCF strain FD PAW LDA-PZ NLCC (1,1): analytic -3.6491319704e-3 fd(5e-4) -3.6491513349e-3 |diff| 1.94e-8; fd(1e-3) -3.6491648384e-3; Richardson |diff| 1.49e-8 Ha/Bohr^3
+S4b SCF strain FD PAW LDA-PZ NLCC (2,2): analytic -3.1732312747e-3 fd(5e-4) -3.1732457549e-3 |diff| 1.45e-8; fd(1e-3) -3.1732527173e-3; Richardson |diff| 1.22e-8 Ha/Bohr^3
+S4b SCF strain FD PAW LDA-PZ NLCC (0,1): analytic +9.8638594507e-4 fd(5e-4) +9.8638227798e-4 |diff| 3.67e-9; fd(1e-3) +9.8637158468e-4; Richardson |diff| 1.03e-10 Ha/Bohr^3
+S4b MPI-DERIV stress PAW PBE collinear FD P=1 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD PAW LDA-PZ NLCC (0,2): analytic +3.0836805696e-5 fd(5e-4) +3.0834827315e-5 |diff| 1.98e-9; fd(1e-3) +3.0837021943e-5; Richardson |diff| 2.71e-9 Ha/Bohr^3
+S4b SCF strain FD PAW LDA-PZ NLCC (1,2): analytic -6.7931846551e-4 fd(5e-4) -6.7931852077e-4 |diff| 5.53e-11; fd(1e-3) -6.7931792448e-4; Richardson |diff| 2.54e-10 Ha/Bohr^3
+S4b SCF strain FD PAW LDA-PZ NLCC: max |sigma - sigma_fd| 2.54e-8 Ha/Bohr^3; antisymmetric 4.52e-14; pressure +4.871162e-3; E -5.410169726338 Ha; terms ["kinetic -6.538e-3", "local -5.398e-3", "nonlocal -3.833e-3", "hartree -7.308e-5", "xc +1.687e-3", "core +4.785e-4", "ewald +8.888e-3", "entropy +0.000e0", "augmentation -8.282e-5"]
+test paw_lda_stress_matches_scf_strain_differences ... ok
+S4b MPI-DERIV stress PAW PBE collinear FD P=2 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=2 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+test augmented_stress_pass_is_rank_count_independent has been running for over 60 seconds
+test paw_collinear_pbe_stress_matches_free_energy_strain_differences has been running for over 60 seconds
+S4b MPI-DERIV stress PAW PBE collinear FD P=3 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=3 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=3 rank 2: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (0,0): analytic -7.6486327381e-3 fd(5e-4) -7.6486250223e-3 |diff| 7.72e-9; fd(1e-3) -7.6486014019e-3; Richardson |diff| 1.58e-10 Ha/Bohr^3
+S4b MPI-DERIV stress PAW PBE collinear FD P=4 rank 0: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=4 rank 1: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=4 rank 2: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+S4b MPI-DERIV stress PAW PBE collinear FD P=4 rank 3: max |sigma_P - sigma_replicated| 0.00e0 Ha/Bohr^3, relative 0.00e0
+test augmented_stress_pass_is_rank_count_independent ... ok
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (1,1): analytic -2.9189946044e-3 fd(5e-4) -2.9190035752e-3 |diff| 8.97e-9; fd(1e-3) -2.9190306578e-3; Richardson |diff| 5.67e-11 Ha/Bohr^3
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (2,2): analytic -3.6672307187e-3 fd(5e-4) -3.6672282405e-3 |diff| 2.48e-9; fd(1e-3) -3.6672209385e-3; Richardson |diff| 4.41e-11 Ha/Bohr^3
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (0,1): analytic +9.8416046588e-4 fd(5e-4) +9.8415940199e-4 |diff| 1.06e-9; fd(1e-3) +9.8415604709e-4; Richardson |diff| 5.44e-11 Ha/Bohr^3
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (0,2): analytic -1.8625404751e-4 fd(5e-4) -1.8625248769e-4 |diff| 1.56e-9; fd(1e-3) -1.8624759382e-4; Richardson |diff| 7.15e-11 Ha/Bohr^3
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2 (1,2): analytic -7.9246768391e-4 fd(5e-4) -7.9246745437e-4 |diff| 2.30e-10; fd(1e-3) -7.9246647125e-4; Richardson |diff| 9.82e-11 Ha/Bohr^3
+S4b SCF strain FD PAW PBE collinear FD fixed moment 2: max |sigma - sigma_fd| 8.97e-9 Ha/Bohr^3; antisymmetric 1.58e-19; pressure +4.744953e-3; E -5.356451806294 Ha; terms ["kinetic -6.845e-3", "local -5.267e-3", "nonlocal -3.541e-3", "hartree -7.747e-5", "xc +1.728e-3", "core +4.606e-4", "ewald +8.888e-3", "entropy +0.000e0", "augmentation -9.156e-5"]
+test paw_collinear_pbe_stress_matches_free_energy_strain_differences ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 366.87s
+

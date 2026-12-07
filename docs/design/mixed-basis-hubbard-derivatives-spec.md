@@ -1,0 +1,235 @@
+# Design Specification: PW+AO DFT+U Analytic Forces and Stress (Stage 4 — Held Pending #78)
+
+- **Written by**: `gemini-ux` (Antigravity / implementation)
+- **Status**: **Design specification only (NO code implemented)**. Implementation is strictly held until pure-PW DFT+U derivative verification (**#78**, DFTU-2) lands and passes on `main`. Active-`U` force, stress, and relaxation requests on `[mixed_basis]` remain fail-closed (`derivative_ledger_with_hubbard(true)`).
+- **Related**: #103 (PW+AO tracking board), #78 (DFTU-2 pure-PW forces/stress prerequisite, currently `OPEN`), #174 (merged PW+AO DFT+U SCF), #175 (merged PW+AO stress and `vc-relax`), ADR 0065 (`0065-pw-ao-mixed-basis-solver-seam.md`), ADR 0066 (`0066-dft-plus-u.md`), ADR 0033 (derivative ledger).
+- **Out of scope of this document**: active-`U` checkpoint/restart and collinear spin + DFT+U (separate stages).
+
+---
+
+## 1. Exact Variational Functional in the PW+AO Subspace
+
+In merged `#174` (`crates/dft-engine/src/mixed_basis.rs`, `MixedBasisHubbard`), the Dudarev DFT+U energy is evaluated on the augmentation sphere $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ using the PW+AO isometric embedding $Q(\mathbf{k}) = [\iota_{\mathrm{PW}},\, \iota_{\mathrm{comp}}\chi(\mathbf{k})]$ ($Q^\dagger Q = I_{N_{\mathrm{mixed}}}$):
+
+$$
+E_{\mathrm{tot}}[\{u_{nks}\}; \lambda] = E_{\mathrm{KS}}[\{Q_k u_{nks}\}; \lambda] + E_U[\{n^{Is}\}].
+$$
+
+For each Hubbard site $I$ with $U_{\mathrm{eff},I} = U_I - J_I \ge 0$ and spin channel $s$ (unpolarized: $n^{I\uparrow} = n^{I\downarrow} = n^I/2$, spin multiplicity $\sigma_s = 2$ for unpolarized, $1$ for collinear):
+
+$$
+E_U = \sum_I \frac{U_{\mathrm{eff},I}}{2} \sum_s \sigma_s \operatorname{Tr}\!\left[n^{Is}(I - n^{Is})\right], \qquad
+V^{Is} = \frac{\partial E_U}{\partial (n^{Is})^T} = U_{\mathrm{eff},I}\!\left(\frac{1}{2} I - n^{Is}\right),
+$$
+
+with site occupation matrices built from the lifted PW+AO orbitals $|\psi_{nks}\rangle = Q_k |u_{nks}\rangle \in \mathcal{G}_{\mathrm{aug}}(\mathbf{k})$:
+
+$$
+n^{Is}_{mm'} = \sum_{\mathbf{k}} w_{\mathbf{k}} \sum_n f_{nks}\,
+\langle \tilde{\phi}^I_m(\mathbf{k}) | \psi_{nks} \rangle
+\langle \psi_{nks} | \tilde{\phi}^I_{m'}(\mathbf{k}) \rangle,
+$$
+
+where the projector matrix in the mixed basis is $P_{k,I} = Q_k^\dagger \tilde{\Phi}_{\mathrm{Hub},I}(\mathbf{k})$, so $\langle \tilde{\phi}^I_m(\mathbf{k}) | \psi_{nks} \rangle = \langle P_{k,I,m} | u_{nks} \rangle$.
+
+The mixed-basis Kohn–Sham–Hubbard eigenproblem solved at SCF convergence is:
+
+$$
+\left(Q_k^\dagger \hat{H}_{\mathrm{KS}}(\mathbf{k}) Q_k + Q_k^\dagger \hat{V}_U(\mathbf{k}) Q_k\right) u_{nks} = \varepsilon_{nks} u_{nks},
+\qquad
+\hat{V}_U(\mathbf{k}) = \sum_{I} \tilde{\Phi}_{\mathrm{Hub},I}(\mathbf{k})\, V^{Is}\, \tilde{\Phi}_{\mathrm{Hub},I}(\mathbf{k})^\dagger.
+$$
+
+---
+
+## 2. Exact Hellmann–Feynman Decomposition Under Parameter $\lambda \in \{\mathbf{R}_J, \varepsilon_{\alpha\beta}\}$
+
+Let $\lambda$ denote either a Cartesian ionic coordinate $R_{J\alpha}$ (for forces $F_{J\alpha} = -\mathrm{d}E_{\mathrm{tot}}/\mathrm{d}R_{J\alpha}$, or $-\mathrm{d}F/\mathrm{d}R_{J\alpha}$ under Fermi–Dirac smearing) or a symmetric homogeneous strain component $\varepsilon_{\alpha\beta}$ (for stress $\sigma_{\alpha\beta} = \frac{1}{\Omega}\mathrm{d}E_{\mathrm{tot}}/\mathrm{d}\varepsilon_{\alpha\beta}$ at frozen Miller indices per ADR 0033 / `#175`).
+
+At a converged SCF fixed point (where $u_{nks}^\dagger u_{n'ks} = \delta_{nn'}$ and the stationarity condition $\delta(E_{\mathrm{tot}} - TS - \sum_{nks} \varepsilon_{nks} f_{nks} u_{nks}^\dagger u_{nks})/\delta u_{nks}^\dagger = 0$ holds), the response $\partial u_{nks}/\partial\lambda$ cancels completely against the orthonormality constraint. Applying the chain rule to $E_U[\{n^{Is}\}]$ gives:
+
+$$
+\frac{\mathrm{d} E_U}{\mathrm{d}\lambda}\Big|_{\text{explicit}}
+= \sum_I \sum_s \sigma_s \operatorname{Tr}\!\left[V^{Is}\, \frac{\partial n^{Is}}{\partial \lambda}\Big|_{u\,\text{fixed}}\right],
+$$
+
+where holding the mixed-basis coefficients $u_{nks}$ fixed differentiates **two distinct $\lambda$-dependent objects** in the overlap $c^{Is}_{nk,m} = \langle \tilde{\phi}^I_m(\mathbf{k}) | Q_k u_{nks} \rangle$:
+
+1. **The Hubbard projector $\tilde{\phi}^I_m(\mathbf{k}; \lambda)$** (both direct atomic displacement/strain AND Löwdin orthogonalization response when `projector = "ortho-atomic"`), and
+2. **The PW+AO embedding operator $Q_k(\lambda)$** (the **Hubbard–Pulay** contribution unique to PW+AO!).
+
+Expanding $\partial c^{Is}_{nk,m} / \partial \lambda |_{u\,\text{fixed}}$ yields the exact total Hubbard derivative:
+
+$$
+\frac{\mathrm{d} E_U}{\mathrm{d}\lambda}\Big|_{u\,\text{fixed}}
+= \underbrace{2\operatorname{Re}\sum_{\mathbf{k},s,n} w_{\mathbf{k}} \sigma_s f_{nks} \sum_I
+  \left\langle \frac{\partial \tilde{\Phi}_{\mathrm{Hub},I}}{\partial \lambda} \,\middle|\, \psi_{nks} \right\rangle^\dagger
+  V^{Is}
+  \langle \tilde{\Phi}_{\mathrm{Hub},I} | \psi_{nks} \rangle}_{\text{(A) Hubbard projector derivative (displacement + Löwdin)}}
++ \underbrace{2\operatorname{Re}\sum_{\mathbf{k},s,n} w_{\mathbf{k}} \sigma_s f_{nks}
+  \left\langle \frac{\partial Q_k}{\partial \lambda} u_{nks} \,\middle|\, \hat{V}_U(\mathbf{k}) \psi_{nks} \right\rangle}_{\text{(B) PW+AO Hubbard–Pulay contribution}}.
+$$
+
+Crucial structural checks:
+- **Zero-AO / pure-PW reduction**: When $N_{\mathrm{AO}}^{\mathrm{eff}} = 0$, $Q_k = \iota_{\mathrm{PW}}$ is $\lambda$-independent ($\partial Q_k / \partial \lambda = 0$), so term **(B) vanishes identically** and term **(A)** reduces bit-for-bit to the pure-PW DFTU-2 formula (#78).
+- **Combined Pulay view**: Notice that in existing PW+AO Pulay forces (`crates/dft-physics/src/mixed_basis.rs`, `pulay_forces_at_k` / `nonlocal_and_pulay_forces_at_k_distributed`) and Pulay stress (`pulay_stress_at_k`), the Pulay derivative is
+  $$
+  \frac{\partial E_{\mathrm{Pulay}}}{\partial\lambda}
+  = 2\operatorname{Re}\sum_{\mathbf{k},s,n} w_{\mathbf{k}} \sigma_s f_{nks}
+  \left\langle \frac{\partial Q_k}{\partial \lambda} u_{nks} \,\middle|\, \left(\hat{H}_{\mathrm{aug}}(\mathbf{k}) - \varepsilon_{nks}\right) \psi_{nks} \right\rangle.
+  $$
+  When Hubbard is active, the full augmentation-space Hamiltonian is $\hat{H}_{\mathrm{aug}}^{\mathrm{tot}}(\mathbf{k}) = \hat{H}_{\mathrm{KS}}(\mathbf{k}) + \hat{V}_U(\mathbf{k})$. Therefore term **(B)** is **literally** the addition of $\hat{V}_U(\mathbf{k})\psi_{nks}$ into the Pulay residual vector $(\hat{H}_{\mathrm{aug}}^{\mathrm{tot}} - \varepsilon_{nks})\psi_{nks}$! Computing it separately as `per_term.hubbard_pulay` (or explicitly inside `per_term.hubbard` + `per_term.pulay` with documented ledger accounting) guarantees the total force/stress satisfies exact Hellmann–Feynman stationarity without double counting.
+
+---
+
+## 3. Term-by-Term Specification
+
+### 3.1 Term (A1): Raw Atomic-Orbital Projector Derivative $\partial \Phi_{\mathrm{ao}} / \partial \lambda$
+
+In `dft_physics::hubbard::projectors::atomic_orbital_columns`, each column $\mu = (I, n_r, l, m)$ on $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ has the form
+
+$$
+\Phi_{\mathrm{ao}}(\mathbf{q}, \mu) = \frac{1}{\sqrt{\Omega}}\, (-i)^l\, e^{-i \mathbf{q}\cdot\mathbf{R}_I}\, T_{I,n_r,l}(q)\, Y_{lm}(\hat{\mathbf{q}}),
+\qquad \mathbf{q} = \mathbf{k} + \mathbf{G} \in \mathcal{G}_{\mathrm{aug}}(\mathbf{k}),
+$$
+
+with the exact ADR 0059 / ADR 0066 radial rule (`options.radial_even_rule`), real spherical harmonics, and no sphere renormalization.
+
+1. **Ionic displacement ($\lambda = R_{J\alpha}$)**:
+   - Only columns belonging to atom $I = J$ have nonzero derivative:
+     $$
+     \frac{\partial \Phi_{\mathrm{ao}}(\mathbf{q}, \mu)}{\partial R_{J\alpha}} = -i q_\alpha\, \Phi_{\mathrm{ao}}(\mathbf{q}, \mu)\, \delta_{IJ}.
+     $$
+   - Under `ProjectorKind::Atomic`, $\tilde{\Phi}_{\mathrm{Hub},I}$ is a column slice of $\Phi_{\mathrm{ao}}$, so $\partial \tilde{\Phi}_{\mathrm{Hub},I}/\partial R_{J\alpha}$ is nonzero only for $I = J$ and requires zero extra radial transforms.
+2. **Homogeneous strain ($\lambda = \varepsilon_{\alpha\beta}$, frozen Miller indices)**:
+   - Under $\mathbf{r}' = (I + \varepsilon)\mathbf{r}$, $\mathbf{q}' = (I + \varepsilon)^{-T}\mathbf{q}$ so $\partial q_\gamma / \partial \varepsilon_{\alpha\beta} = -\frac{1}{2}(q_\alpha \delta_{\beta\gamma} + q_\beta \delta_{\alpha\gamma})$ (symmetrized), $\mathbf{q}\cdot\mathbf{R}_I = 2\pi(\mathbf{k}+\mathbf{G}_{\mathrm{Miller}})\cdot\mathbf{x}_I$ is **strain-invariant** (phase factor $e^{-i\mathbf{q}\cdot\mathbf{R}_I}$ has zero strain derivative!), and $\partial \Omega^{-1/2}/\partial\varepsilon_{\alpha\beta} = -\frac{1}{2}\delta_{\alpha\beta}\Omega^{-1/2}$.
+   - Therefore:
+     $$
+     \frac{\partial \Phi_{\mathrm{ao}}(\mathbf{q}, \mu)}{\partial \varepsilon_{\alpha\beta}}
+     = -\frac{1}{2}\delta_{\alpha\beta}\,\Phi_{\mathrm{ao}}(\mathbf{q}, \mu)
+     + \frac{1}{\sqrt{\Omega}}(-i)^l e^{-i\mathbf{q}\cdot\mathbf{R}_I}
+       \sum_\gamma \frac{\partial q_\gamma}{\partial \varepsilon_{\alpha\beta}}
+       \left[\frac{\partial T_{I,n_r,l}(q)}{\partial q}\frac{q_\gamma}{q} Y_{lm}(\hat{\mathbf{q}})
+           + T_{I,n_r,l}(q)\frac{\partial Y_{lm}(\hat{\mathbf{q}})}{\partial q_\gamma}\right].
+     $$
+   - The radial slope $\partial T/\partial q$ and real-harmonic gradient $\partial Y_{lm}/\partial q_\gamma$ MUST reuse the exact same validated primitives implemented in `#78` (pure-PW DFTU-2) and `#175` (`mixed_basis::pulay_stress_at_k`) to avoid duplicate derivative conventions.
+
+### 3.2 Term (A2): Löwdin Orthogonalization Derivative (`ProjectorKind::OrthoAtomic`)
+
+For `ortho-atomic`, the full atomic-orbital set across **all atoms** in the cell is orthonormalized per $\mathbf{k}$-point:
+
+$$
+O(\mathbf{k}) = \Phi_{\mathrm{ao}}(\mathbf{k})^\dagger \Phi_{\mathrm{ao}}(\mathbf{k}), \qquad
+X(\mathbf{k}) = O(\mathbf{k})^{-1/2} = W \operatorname{diag}(s_a^{-1}) W^\dagger, \qquad
+\tilde{\Phi}_{\mathrm{ao}}(\mathbf{k}) = \Phi_{\mathrm{ao}}(\mathbf{k})\, X(\mathbf{k}),
+$$
+
+where $O W = W \operatorname{diag}(\lambda_a)$ with $s_a = \sqrt{\lambda_a} > 0$. By ADR 0066 §2, `ortho-atomic` fails closed whenever $\lambda_{\min}(O) \le 10^{-10}$.
+
+Differentiating $\tilde{\Phi}_{\mathrm{ao}} = \Phi_{\mathrm{ao}} X$ gives two pieces:
+
+$$
+\frac{\partial \tilde{\Phi}_{\mathrm{ao}}}{\partial \lambda}
+= \frac{\partial \Phi_{\mathrm{ao}}}{\partial \lambda}\, X + \Phi_{\mathrm{ao}}\, \frac{\partial X}{\partial \lambda}.
+$$
+
+Because $O(\mathbf{k})$ depends on **every** atom's position $\mathbf{R}_J$ (even non-Hubbard atoms included in the full AO manifold!), $\partial \tilde{\Phi}_{\mathrm{Hub},I}/\partial R_{J\alpha}$ is **generally nonzero for $J \ne I$**, so moving a ligand atom $J$ exerts a real Hubbard force through the overlap matrix $O$!
+
+Differentiating $X O X = I$ (equivalently $X^{-2} = O$) in the eigenbasis $W$ of $O$ yields the exact closed-form spectral formula (ADR 0066 §7):
+
+$$
+\left[W^\dagger \frac{\partial X}{\partial \lambda} W\right]_{ab}
+= -\,\frac{\left[W^\dagger (\partial O / \partial \lambda) W\right]_{ab}}{s_a s_b (s_a + s_b)},
+\qquad
+\frac{\partial O}{\partial \lambda}
+= \left(\frac{\partial \Phi_{\mathrm{ao}}}{\partial \lambda}\right)^\dagger \Phi_{\mathrm{ao}}
++ \Phi_{\mathrm{ao}}^\dagger \left(\frac{\partial \Phi_{\mathrm{ao}}}{\partial \lambda}\right).
+$$
+
+**Implementation & conditioning contract**:
+- Compute $\partial O / \partial \lambda$ in the augmentation sphere $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ (with MPI row-split over `aug_range` followed by a single small $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$ `tree_sum_f64`).
+- Explicitly Hermitize $\partial O / \partial \lambda$ and assert anti-Hermitian defect $\le 10^{-10} \|\partial O\|_F$.
+- Because $\lambda_{\min}(O) > 10^{-10}$ implies $s_a \ge 10^{-5}$ and $s_a s_b (s_a + s_b) \ge 2 \times 10^{-15}$, the denominator is strictly bounded away from zero; reject fail-closed if $\min_a s_a \le 10^{-5}$ or any entry is non-finite.
+- Notice the **adjoint contraction trick** (same cost as a single $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$ matrix multiply per atom/strain component):
+  Let $A_{k} = \sum_{s,n} \sigma_s f_{nks}\, c_{nks}\, (V^s c_{nks})^\dagger$ (padded with zeros on non-Hubbard AO columns, Hermitian $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$). Then the entire Löwdin derivative contribution is:
+  $$
+  \frac{\partial E_U^{\text{Löwdin}}}{\partial \lambda}
+  = 2\operatorname{Re}\sum_{\mathbf{k}} w_{\mathbf{k}} \operatorname{Tr}\!\left[
+      \left(\tilde{\Phi}_{\mathrm{ao}}^\dagger \sum_{s,n}\sigma_s f_{nks} |\psi_{nks}\rangle\langle\psi_{nks}| \hat{V}_U \right)
+      \text{--- or equivalently }
+      M_k\, \frac{\partial O_k}{\partial \lambda}
+    \right],
+  $$
+  where the symmetric Lyapunov / Sylvester weight matrix $M_k = W \tilde{M}_k W^\dagger$ with
+  $$
+  (\tilde{M}_k)_{ab} = -\,\frac{\left[W^\dagger \left(X^{-1} A_k + A_k X^{-1}\right) W\right]_{ab}}{2\, s_a s_b (s_a + s_b)}
+  $$
+  is formed **ONCE per k-point** (independent of atom index $J$ and strain $(\alpha,\beta)$!), reducing the Löwdin force/stress work across all atoms to a single contraction with $\partial \Phi_{\mathrm{ao}}/\partial \lambda$.
+
+### 3.3 Term (B): PW+AO Hubbard–Pulay Contribution
+
+In PW+AO, $Q_k(\lambda) = [\iota_{\mathrm{PW}},\, \iota_{\mathrm{comp}}\chi(\mathbf{k}; \lambda)]$ depends on $\lambda$ exclusively through the complement block $\chi(\mathbf{k}; \lambda) = \tilde{\Phi}_{\mathrm{comp}}(\mathbf{k}; \lambda) X_{\mathrm{orth}}(\mathbf{k}; \lambda)$ (`crates/dft-physics/src/mixed_basis.rs`).
+
+For any lifted state $|\psi_{nks}\rangle = Q_k |u_{nks}\rangle$, the Hubbard potential acts on $|\psi_{nks}\rangle$ in $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ as:
+
+$$
+|\eta_{nks}\rangle \equiv \hat{V}_U(\mathbf{k}) |\psi_{nks}\rangle
+= \sum_I \tilde{\Phi}_{\mathrm{Hub},I}(\mathbf{k})\, V^{Is}\, \langle \tilde{\Phi}_{\mathrm{Hub},I}(\mathbf{k}) | \psi_{nks} \rangle.
+$$
+
+Because $\partial Q_k / \partial \lambda = [0,\, \iota_{\mathrm{comp}}\,\partial\chi/\partial\lambda]$, the Hubbard–Pulay contribution depends **only on the complement rows** $\mathcal{G}_{\mathrm{comp}}(\mathbf{k})$ of $|\eta_{nks}\rangle$:
+
+$$
+\frac{\partial E_U^{\text{Pulay}}}{\partial \lambda}
+= 2\operatorname{Re}\sum_{\mathbf{k},s,n} w_{\mathbf{k}} \sigma_s f_{nks}
+\left\langle \frac{\partial \chi(\mathbf{k})}{\partial \lambda}\, u_{nks}^{\mathrm{AO}} \,\middle|\, \eta_{nks}^{\mathrm{comp}} \right\rangle.
+$$
+
+Expanding $\partial \chi / \partial \lambda$ with the exact same canonical-orthonormalization / Daleckii–Krein derivative machinery already verified in `#171` (forces) and `#175` (stress):
+- **Untruncated case (`TruncationForcePolicy::FailClosed`, no dropped AO modes)**:
+  $$
+  \frac{\partial \chi}{\partial \lambda}
+  = (I - \chi\chi^\dagger)\frac{\partial \tilde{\Phi}_{\mathrm{comp}}}{\partial \lambda} X_{\mathrm{orth}}
+  + \chi\,\Omega_{\mathrm{gauge}}(\lambda),
+  $$
+  where the anti-Hermitian gauge term $\Omega_{\mathrm{gauge}} = -\frac{1}{2} X_{\mathrm{orth}}^\dagger (\partial \tilde{S}/\partial\lambda) X_{\mathrm{orth}} + \text{kinetic-gauge rotation}$ cancels against $\langle \chi u^{\mathrm{AO}} | (\hat{H}_{\mathrm{aug}}^{\mathrm{tot}} - \varepsilon) \psi \rangle = 0$ **ONLY WHEN $\hat{V}_U$ IS INCLUDED IN $\hat{H}_{\mathrm{aug}}^{\mathrm{tot}}$!**
+  > **Critical subtlety**: For the KS Hamiltonian alone, $\langle \chi u^{\mathrm{AO}} | (\hat{H}_{\mathrm{KS}} - \varepsilon) \psi \rangle = -\langle \chi u^{\mathrm{AO}} | \hat{V}_U \psi \rangle \ne 0$! Therefore, when computing the combined Pulay force/stress, $(\hat{H}_{\mathrm{aug}}^{\mathrm{tot}} - \varepsilon_{nks}) \psi_{nks} = (\hat{H}_{\mathrm{KS}} + \hat{V}_U - \varepsilon_{nks}) \psi_{nks}$ MUST be passed into the Pulay projector contraction (or equivalently, the $\chi\chi^\dagger$ projection in the Hubbard–Pulay term must include the exact $-\frac{1}{2} X_{\mathrm{orth}}^\dagger (\partial \tilde{S}/\partial\lambda) X_{\mathrm{orth}}$ piece so the $\chi$-parallel part of $\hat{V}_U \psi$ cancels the $\chi$-parallel residual of $(\hat{H}_{\mathrm{KS}} - \varepsilon)\psi$ identically!).
+- **Truncated case (`TruncationForcePolicy::ExactDaleckiiKrein`)**:
+  The exact Daleckii–Krein derivative of the retained subspace projector $P_+ = \chi\chi^\dagger$ similarly uses the full residual vector $r_{nks} = (\hat{H}_{\mathrm{KS}} + \hat{V}_U - \varepsilon_{nks}) \psi_{nks}$ (which is orthogonal to $\operatorname{span}(Q_k)$ at SCF convergence: $Q_k^\dagger r_{nks} = 0$!).
+- **Single-pass integration**: Passing $r_{nks} = (\hat{H}_{\mathrm{KS}} + \hat{V}_U - \varepsilon_{nks})\psi_{nks}$ directly into the existing Pulay force (`pulay_forces_from_contractions` / `nonlocal_and_pulay_forces_at_k_distributed`) and Pulay stress (`pulay_stress_at_k`) contractions automatically captures **both** KS–Pulay and Hubbard–Pulay in **one exact pass**, for both untruncated and `ExactDaleckiiKrein` policies, and preserves exact gauge invariance!
+
+---
+
+## 4. Staged Implementation Plan & Pre-Registered Gates (Strictly After #78)
+
+1. **Prerequisite (#78)**: Pure-PW DFTU-2 forces and stress (`atomic` and `ortho-atomic`, Lean proofs, QE 7.6 comparison) must be verified and merged on `main`. Until then:
+   - `crates/dft-engine/src/mixed_basis.rs::validate_request` keeps rejecting active-`U` forces and stress via `derivative_ledger_with_hubbard(true)`.
+   - `crates/dft-engine/src/mixed_basis.rs::forces` and `stress` keep their explicit active-`U` rejection guards.
+2. **Stage 4a PR — PW+AO Hubbard Forces ONLY** (separate from stress/`vc-relax`):
+   - Wire `V_U psi` into the PW+AO Pulay force residual (`nonlocal_and_pulay_forces_at_k_distributed` and serial `pulay_forces_at_k`).
+   - Add PW+AO Hubbard projector force evaluator reusing `#78`'s validated `atomic` and `ortho-atomic` Löwdin force kernels on $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ (with MPI distribution over `aug_range`).
+   - **Pre-registered gates (Stage 4a)**:
+     - **$U = 0$ bit-identity**: `[hubbard]` with `u_ev = 0.0` produces bit-identical forces to runs without `[hubbard]`.
+     - **Active-$U$ two-step central FD**: on a low-symmetry multi-atom cell (both `atomic` and `ortho-atomic`, and with both `FailClosed` and `ExactDaleckiiKrein` truncation policies), analytic force matches central finite differences at $\delta = 10^{-3}$ and $5 \times 10^{-4}$ Bohr to $\le 10^{-6}$ Ha/Bohr with second-order $O(\delta^2)$ error scaling, maintaining identical electronic/Hubbard state.
+     - **Zero-AO exact reduction**: PW+AO with `species = []` matches `#78` pure-PW DFT+U forces at equal cutoff to $\le 10^{-11}$ Ha/Bohr.
+     - **Newton's 3rd law**: $|\sum_I \mathbf{F}_I| \le 10^{-11}$ Ha/Bohr for both `atomic` and `ortho-atomic` (verifying that moving ligand atoms cancels the site forces through $\partial O/\partial \mathbf{R}_J$).
+     - **MPI parity**: real Open MPI `np=1` vs `np=2` agreement $\le 10^{-11}$ Ha/Bohr.
+     - **Independent oracle**: QE 7.6 DFT+U force comparison on a real oxide (e.g., displaced MgO/NiO or non-magnetic oxide cell matching `#78` / `#174`) within ADR 0066 gate ($\le 10^{-4}$ Ha/Bohr).
+     - **Keep active-$U$ stress/`vc-relax` rejected** in Stage 4a!
+3. **Stage 4b PR — PW+AO Hubbard Stress & `vc-relax` (SEPARATE PR after Stage 4a)**:
+   - Wire `V_U psi` into `pulay_stress_at_k` and reuse `#78`'s validated `atomic` and `ortho-atomic` Hubbard stress kernels on $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ under frozen-Miller strain.
+   - **Pre-registered gates (Stage 4b)**:
+     - **$U = 0$ bit-identity** on stress tensor.
+     - **Active-$U$ two-step central FD**: frozen-Miller strain FD at $\epsilon = 10^{-4}$ and $5 \times 10^{-5}$ for both diagonal and shear components (both `atomic` and `ortho-atomic`) matching analytic stress to $\le 10^{-7}$ Ha/Bohr$^3$.
+     - **Zero-AO exact reduction** against `#78` pure-PW DFT+U stress ($\le 10^{-11}$ Ha/Bohr$^3$).
+     - **Independent QE 7.6 DFT+U stress comparison** within ADR 0066 gate ($\le 10^{-5}$ Ha/Bohr$^3$).
+     - **CLI `vc-relax` smoke test** with active $U$ showing cell update, basis rebuild, and stress reduction.
+
+---
+
+## 5. Mathematical Assumptions & Formal Verification Correspondence (For Future Stage 4a/4b Lean Items)
+
+When Stage 4a/4b is implemented, the following algebraic identities are candidates for Lean 4 formalization (with floating-point, MPI, and real-material fidelity always submitted as separate numerical verification):
+1. **Stationarity & gauge cancellation**: Given $Q^\dagger Q = I$, $u^\dagger u = I$, and $Q^\dagger (H_{\mathrm{KS}} + V_U - \varepsilon I) Q u = 0$, the anti-Hermitian gauge rotation $\chi \mapsto \chi U(\lambda)$ produces zero first-order energy change iff $V_U$ is included in the Pulay residual vector.
+2. **Löwdin derivative identity**: For Hermitian positive-definite $O(\lambda) = W \operatorname{diag}(s_a^2) W^\dagger$ ($s_a > 0$), $X = O^{-1/2}$ satisfies $\partial X / \partial \lambda = -W \left[(W^\dagger (\partial O/\partial\lambda) W)_{ab} / (s_a s_b (s_a + s_b))\right] W^\dagger$ (inherited from `#78` / ADR 0066).
+3. **Zero-AO reduction**: When $\operatorname{dim}(\chi) = 0$, $\partial Q/\partial \lambda = 0$, so the PW+AO Hubbard–Pulay term vanishes identically.

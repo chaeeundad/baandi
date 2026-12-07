@@ -2520,8 +2520,39 @@ impl Config {
                 return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress or relaxation".into()));
             }
         }
-        self.pseudo.local_mesh()?;
-        self.pseudo.radial_even_rule()?;
+        let local_mesh = self.pseudo.local_mesh()?;
+        let radial_even_rule = self.pseudo.radial_even_rule()?;
+        let mut research_pseudo = Vec::new();
+        if local_mesh != dft_engine::LocalMesh::Baandi {
+            research_pseudo.push(format!("pseudo.local_mesh={}", local_mesh.name()));
+        }
+        if radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
+            research_pseudo.push(format!(
+                "pseudo.radial_even_rule={}",
+                radial_even_rule.name()
+            ));
+        }
+        if !research_pseudo.is_empty() {
+            let mut derivatives = Vec::new();
+            if self.output.as_ref().is_some_and(|o| o.forces) {
+                derivatives.push("output.forces");
+            }
+            if self.output.as_ref().is_some_and(|o| o.stress) {
+                derivatives.push("output.stress");
+            }
+            if self.relax.is_some() {
+                derivatives.push("relax");
+            }
+            if !derivatives.is_empty() {
+                return Err(ConfigError::Invalid(format!(
+                    "research pseudo conventions ({}) do not support analytic derivatives ({}); \
+                     use default pseudo.local_mesh=baandi and pseudo.radial_even_rule=simpson_3_8, \
+                     or disable forces/stress/relax",
+                    research_pseudo.join(", "),
+                    derivatives.join(", ")
+                )));
+            }
+        }
         if self.xc.prefactor()? == dft_engine::Pw92Prefactor::Original
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe || self.collinear())
         {
@@ -2804,9 +2835,6 @@ impl Config {
         let Some(h) = &self.hubbard else {
             return Ok(());
         };
-        if self.mixed_basis.is_some() {
-            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
-        }
         h.validate(&labels).map_err(ConfigError::Invalid)?;
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {

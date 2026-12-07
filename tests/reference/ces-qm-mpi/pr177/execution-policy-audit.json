@@ -1,0 +1,66 @@
+[
+  {
+    "case": "sigma0.0-root-np2",
+    "qm_parallel": {
+      "policy": "root",
+      "ranks": 1
+    },
+    "lammps_ranks": 2
+  },
+  {
+    "case": "sigma0.0-collective-np2",
+    "qm_parallel": {
+      "policy": "collective",
+      "ranks": 2
+    },
+    "lammps_ranks": 2
+  },
+  {
+    "case": "sigma0.0-root-np4",
+    "qm_parallel": {
+      "policy": "root",
+      "ranks": 1
+    },
+    "lammps_ranks": 4
+  },
+  {
+    "case": "sigma0.0-collective-np4",
+    "qm_parallel": {
+      "policy": "collective",
+      "ranks": 4
+    },
+    "lammps_ranks": 4
+  },
+  {
+    "case": "sigma0.4-root-np2",
+    "qm_parallel": {
+      "policy": "root",
+      "ranks": 1
+    },
+    "lammps_ranks": 2
+  },
+  {
+    "case": "sigma0.4-collective-np2",
+    "qm_parallel": {
+      "policy": "collective",
+      "ranks": 2
+    },
+    "lammps_ranks": 2
+  },
+  {
+    "case": "sigma0.4-root-np4",
+    "qm_parallel": {
+      "policy": "root",
+      "ranks": 1
+    },
+    "lammps_ranks": 4
+  },
+  {
+    "case": "sigma0.4-collective-np4",
+    "qm_parallel": {
+      "policy": "collective",
+      "ranks": 4
+    },
+    "lammps_ranks": 4
+  }
+]

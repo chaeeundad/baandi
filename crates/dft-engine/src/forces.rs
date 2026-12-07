@@ -96,20 +96,20 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
 /// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
 /// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
 /// ultrasoft run. Active with an ultrasoft species. USPP-S4a: forces are
-/// available (`dft_physics::uspp::derivatives`, validated against central
-/// finite differences); stress stays unavailable until stage S4b, so a
-/// stress or variable-cell request fails closed.
+/// available; USPP-S4b: the frozen-Miller stress is available
+/// (`dft_physics::uspp::derivatives`, both validated against central finite
+/// differences of the converged energy).
 pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
     [
         (
             "uspp_overlap",
             "physics::uspp",
-            "generalized nonlocal + overlap force with D^eff - eps q (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+            "generalized nonlocal + overlap force and frozen-Miller stress with D^eff - eps q (USPP-S4a/S4b; ADR 0067 decision 9)",
         ),
         (
             "uspp_augmentation",
             "physics::uspp",
-            "augmentation force -int V_eff dQ/dR (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+            "augmentation force -int V_eff dQ/dR and strain derivative of Q_ij(G) (USPP-S4a/S4b; ADR 0067 decision 9)",
         ),
     ]
     .into_iter()
@@ -122,7 +122,7 @@ pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
         owner,
         reason,
         force_available: true,
-        stress_available: false,
+        stress_available: true,
     })
     .collect()
 }
@@ -137,7 +137,8 @@ pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
 /// E_PAW / dR` through `rho_ij`, `D^PAW` in the generalized nonlocal force).
 /// Active with a PAW species. USPP-S4a: the force is available (no explicit
 /// term: the one-centre sphere moves rigidly with the atom, so the whole
-/// effect enters through `D^PAW` inside `D^eff`); stress is stage S4b.
+/// effect enters through `D^PAW` inside `D^eff`); USPP-S4b: the stress
+/// likewise (the one-centre spheres do not deform under strain).
 pub fn paw_entry(active: bool) -> DerivativeEntry {
     DerivativeEntry {
         active,
@@ -146,9 +147,9 @@ pub fn paw_entry(active: bool) -> DerivativeEntry {
         dependencies: Vec::new(),
         term_id: "paw_one_center",
         owner: "physics::paw",
-        reason: "PAW one-centre force through D^PAW in the generalized nonlocal derivative (no explicit term, USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+        reason: "PAW one-centre force and stress through D^PAW in the generalized nonlocal derivative (no explicit term, USPP-S4a/S4b; ADR 0067 decision 9)",
         force_available: true,
-        stress_available: false,
+        stress_available: true,
     }
 }
 /// [`derivative_ledger_with_uspp`] with the PAW row appended (active when a
@@ -1534,10 +1535,9 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
-    // USPP-S4a: ultrasoft / PAW forces (rows `uspp_overlap`,
+    // USPP-S4a/S4b: ultrasoft / PAW forces and stress (rows `uspp_overlap`,
     // `uspp_augmentation`, `paw_one_center`) are available on the states of
-    // the reference drivers; their stress stays gated in
-    // `stress::preconditions` (stage S4b).
+    // the reference drivers.
     let augmented = crate::refscf::uspp::active(state.potentials)?;
     let paw_species = crate::refscf::uspp::paw_active(state.potentials);
     if augmented
@@ -1552,8 +1552,8 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     }
     // Dual-grid forces use the dense density sphere (`density_sphere`) for
     // local/core (and augmentation) terms and the smooth wavefunction sphere
-    // for nonlocal terms; dual-grid stress stays gated in
-    // `stress::preconditions`.
+    // for nonlocal terms; a norm-conserving dual-grid stress stays gated in
+    // `stress::preconditions` (USPP/PAW dual-grid stress: USPP-S4b).
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

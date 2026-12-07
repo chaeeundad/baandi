@@ -1229,13 +1229,13 @@ fn paw_unsupported_combinations_fail_closed() {
     .unwrap_or_default();
     println!("S3 rejection: {m}");
     assert!(m.contains("symmetry"), "{m}");
-    // USPP-S4a: the PAW one-centre force row is available (through D^PAW);
-    // its stress is stage S4b.
+    // USPP-S4a/S4b: the PAW one-centre force and stress rows are available
+    // (through D^PAW).
     let ledger = dft_engine::forces::derivative_ledger_with_paw(true);
     assert!(
         ledger
             .iter()
-            .any(|e| e.term_id == "paw_one_center" && e.force_available && !e.stress_available)
+            .any(|e| e.term_id == "paw_one_center" && e.force_available && e.stress_available)
     );
     assert!(dft_engine::forces::require_complete(&ledger).is_ok());
 }

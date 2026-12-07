@@ -91,6 +91,14 @@ Results:
 - Result: every numerical block of `results.json` is bit-identical between base and branch, and the branch emits no `augmentation` term. The blocks are the energy, the forces with every term, the stress tensor with every term, the pressure, the antisymmetric part, and every relaxation frame (energy, forces, stress, positions, cell).
 - Both relaxation inputs set `max_steps = 2` and stop there (exit 3) on both binaries. This is deliberate: the frames are compared, not convergence.
 
+## 4b. H200: `scripts/check.sh full` (`h200-tests/check-full-summary.log`)
+
+`bash scripts/check.sh full` at 7ff06f93: every gate PASS (build, test, fmt, clippy, production-check, production-clippy); 192 test binaries, 1528 passed, 0 failed, 279 ignored; wall 732 s. Later commits change only docs and evidence.
+
+An earlier run at 58d4b34d failed two gates, which 7ff06f93 fixes:
+- one stale `uspp_cli` scope case (NC dual-grid stress is now rejected at preflight, not at config parse);
+- two clippy `needless_range_loop` lints.
+
 ## 5. CLI smoke (Mac, debug, `crates/dft-cli/tests/uspp_paw_derivatives_cli.rs`)
 
 - Dual-grid USPP stress writes the `augmentation` term in `results.json`.

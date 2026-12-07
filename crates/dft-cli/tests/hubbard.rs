@@ -470,15 +470,117 @@ lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
         "unexpected nscf rejection: {err_nscf}"
     );
 
-    // 4. checkpoint
-    let err_ckpt = run_verb(
-        "u_ckpt",
+    // 4. checkpoint export (`--kind result` & `--kind exact`) AND restart from a real,
+    //    compatible Hubbard-free PW+AO v2 checkpoint: both must fail specifically with
+    //    `checkpoint.hubbard` (never a format error or generic `mixed_basis` error).
+    let no_u_toml = "[system]\nname='compat-pwao-v2-checkpoint'\nlattice_unit='bohr'\n\
+lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
+[[system.atoms]]\nspecies='O'\nfractional=[0.13,0.21,0.32]\n\
+[pseudopotentials]\nO={path='probe.upf',element='H'}\n\
+[basis]\necutwfc_ry=10.0\nkpoints=[[0.0,0.0,0.0]]\n\
+[xc]\nfunctional='lda-pw'\n[spin]\nmode='unpolarized'\n\
+[occupations]\nmode='fermi_dirac'\nsmearing_ha=0.01\nband_cap=8\n\
+[scf]\nnbands=8\nmax_iterations=80\nverify='fixed_point'\n\
+[mixed_basis]\necutaug_ry=12.0\n";
+    let no_u_path = case.0.join("compat_no_u.toml");
+    fs::write(&no_u_path, no_u_toml).unwrap();
+    let mut mk_compat = Command::new(env!("CARGO_BIN_EXE_baandi"));
+    for (key, _) in
+        std::env::vars().filter(|(k, _)| k.starts_with("BAANDI_") && k != "BAANDI_TEST_TMP")
+    {
+        mk_compat.env_remove(key);
+    }
+    let compat_out = mk_compat
+        .current_dir(&case.0)
+        .env("BAANDI_BINARY_HASH_CACHE", "off")
+        .args([
+            "checkpoint",
+            "compat_no_u.toml",
+            "compat_v2.ckpt",
+            "--kind",
+            "exact",
+            "--iteration",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        compat_out.status.success(),
+        "failed to create compatible PW+AO v2 checkpoint:\n{}{}",
+        String::from_utf8_lossy(&compat_out.stdout),
+        String::from_utf8_lossy(&compat_out.stderr)
+    );
+    let compat_ckpt_path = case.0.join("compat_v2.ckpt");
+    let compat_ref = dft_cli::checkpoint_io::read_reference(&compat_ckpt_path)
+        .expect("compat_v2.ckpt must parse cleanly as a valid v2 checkpoint");
+    assert_eq!(compat_ref.iteration, 1);
+    let compat_ckpt_sha = dft_cli::run::sha256(&fs::read(&compat_ckpt_path).unwrap());
+
+    let err_ckpt_result = run_verb(
+        "u_ckpt_result",
         base,
-        &["checkpoint", "u_ckpt.toml", "u.ckpt", "--kind", "result"],
+        &[
+            "checkpoint",
+            "u_ckpt_result.toml",
+            "u_result.ckpt",
+            "--kind",
+            "result",
+        ],
     );
     assert!(
-        err_ckpt.contains("hubbard") || err_ckpt.contains("mixed_basis"),
-        "unexpected checkpoint rejection: {err_ckpt}"
+        err_ckpt_result.contains("checkpoint.hubbard"),
+        "expected checkpoint.hubbard rejection for export (--kind result), got: {err_ckpt_result}"
+    );
+    assert!(
+        !err_ckpt_result.contains("checkpoint.mixed_basis"),
+        "must not reject via generic mixed_basis error: {err_ckpt_result}"
+    );
+
+    let err_ckpt_exact = run_verb(
+        "u_ckpt_exact",
+        base,
+        &[
+            "checkpoint",
+            "u_ckpt_exact.toml",
+            "u_exact.ckpt",
+            "--kind",
+            "exact",
+            "--iteration",
+            "1",
+        ],
+    );
+    assert!(
+        err_ckpt_exact.contains("checkpoint.hubbard"),
+        "expected checkpoint.hubbard rejection for export (--kind exact), got: {err_ckpt_exact}"
+    );
+    assert!(
+        !err_ckpt_exact.contains("checkpoint.mixed_basis"),
+        "must not reject via generic mixed_basis error: {err_ckpt_exact}"
+    );
+
+    let err_restart = run_verb(
+        "u_restart",
+        base,
+        &[
+            "restart",
+            "u_restart.toml",
+            "compat_v2.ckpt",
+            "u_resumed.ckpt",
+        ],
+    );
+    assert!(
+        err_restart.contains("checkpoint.hubbard"),
+        "expected checkpoint.hubbard rejection for restart from valid PW+AO v2 checkpoint, got: {err_restart}"
+    );
+    assert!(
+        !err_restart.contains("checkpoint.mixed_basis"),
+        "must not reject via generic mixed_basis error: {err_restart}"
+    );
+    eprintln!(
+        "PR174-CKPT-REJECT compat_v2_sha256={compat_ckpt_sha} export_result_err={:?} export_exact_err={:?} restart_err={:?}",
+        err_ckpt_result.trim(),
+        err_ckpt_exact.trim(),
+        err_restart.trim(),
     );
 
     // 5. forces = true
@@ -518,6 +620,6 @@ lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
     );
 
     eprintln!(
-        "PR174-REJECT-VERIFY upf_sha256={upf_sha} rejected=bands,dos,nscf,checkpoint,forces,stress,symmetry:PASS"
+        "PR174-REJECT-VERIFY upf_sha256={upf_sha} rejected=bands,dos,nscf,checkpoint_export(result+exact),checkpoint_restart(compat_v2),forces,stress,symmetry:PASS"
     );
 }

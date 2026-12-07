@@ -1498,3 +1498,35 @@ fn real_dataset_sweep() {
     println!("{} files, {} disagreements", files.len(), failures.len());
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn augmented_projector_support_ends_at_the_declared_index_or_the_paw_sphere() {
+    // DEF-BAANDI-003: ld1 writes nonzero projector samples beyond
+    // cutoff_radius_index. For USPP the projector ends at the declared index;
+    // for PAW at max(declared index, cutoff_r_index = 361). The excluded tail
+    // is recorded. The fixture projectors are Gaussians, nonzero on the whole
+    // mesh, so the old full-stored-support rule kept every sample.
+    let declared = 300;
+    let cut = |text: String| {
+        text.replace(
+            "index=\"1\" angular_momentum=\"0\" cutoff_radius_index=\"2001\"",
+            &format!("index=\"1\" angular_momentum=\"0\" cutoff_radius_index=\"{declared}\""),
+        )
+    };
+    for (kind, expected) in [(Kind::UsppT, declared), (Kind::Paw, 361)] {
+        let full = fixture(kind);
+        let text = cut(full.clone());
+        assert_ne!(text, full, "fixture layout changed");
+        let p = parse_upf_any_class(&text).unwrap();
+        let b = &p.projectors()[0];
+        assert_eq!(b.declared_cutoff_index(), declared);
+        assert_eq!(b.effective_support_index(), expected);
+        assert_eq!(b.radial_times_r().len(), expected);
+        assert!(b.largest_tail_magnitude() > 0.0);
+        // The kept samples are the stored ones, unmodified.
+        let q = parse_upf_any_class(&full).unwrap();
+        assert_eq!(b.radial_times_r(), &q.projectors()[0].radial_times_r()[..expected]);
+        // Projectors whose declared index covers the mesh are unchanged.
+        assert_eq!(p.projectors()[1].radial_times_r(), q.projectors()[1].radial_times_r());
+    }
+}

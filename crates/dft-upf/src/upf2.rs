@@ -782,7 +782,9 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
     if beta_nodes.len() != np {
         return Err(invalid("number_of_proj", "count mismatch"));
     }
-    let mut projectors = Vec::with_capacity(np);
+    // (l, samples, declared one-based cutoff index); the projectors are built
+    // once the augmentation sphere is known (see "Projector support" below).
+    let mut beta_inputs: Vec<(usize, Vec<f64>, usize)> = Vec::with_capacity(np);
     let mut raw_betas = Vec::with_capacity(np);
     for (i, b) in beta_nodes.iter().enumerate() {
         let index = numbered(&b.name, "PP_BETA.").unwrap()[0];
@@ -856,9 +858,9 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
             ultrasoft_cutoff_radius,
             values: values.clone(),
         });
-        projectors.push(Projector::from_samples(l, &values, cutoff));
+        beta_inputs.push((l, values, cutoff));
     }
-    let ls: Vec<usize> = projectors.iter().map(Projector::l).collect();
+    let ls: Vec<usize> = beta_inputs.iter().map(|b| b.0).collect();
     let dij_ry = match nl.child("PP_DIJ")? {
         Some(d) => d.numbers()?,
         None if np == 0 => Vec::new(),
@@ -987,6 +989,26 @@ fn parse_augmented(root: &Node, class: PseudopotentialClass) -> Result<Pseudopot
         augmentation.full_wavefunctions = full;
         None
     };
+
+    // Projector support of augmented datasets (DEF-BAANDI-003, ADR 0067
+    // amendment 2026-12-07). The dataset defines each projector on
+    // [0, r(cutoff_radius_index)]; a PAW projector also lives inside the
+    // augmentation sphere, so its support is max(declared index,
+    // cutoff_r_index). Samples a generator writes beyond that support
+    // (ld1 leaves nonzero values there) are not part of the projector: the
+    // one-centre PAW terms and the USPP augmentation assume none. They are
+    // recorded (`largest_tail_magnitude`) and excluded. The NC reader keeps
+    // its full-stored-support rule (G7B-UPF-FULL-SUPPORT) unchanged.
+    let projectors: Vec<Projector> = beta_inputs
+        .iter()
+        .map(|(l, values, declared)| {
+            let limit = match &paw {
+                Some(w) => (*declared).max(w.iraug),
+                None => *declared,
+            };
+            Projector::from_samples_within(*l, values, *declared, limit)
+        })
+        .collect();
 
     // NC-shaped compatibility model in UPF units (see `Pseudopotential::raw`).
     let a = |k: &str| h.text(k).unwrap_or("").to_string();

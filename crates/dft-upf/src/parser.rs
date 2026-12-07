@@ -118,11 +118,14 @@ impl Projector {
         self.cutoff
     }
     /// Declared one-based cutoff index, or the index inferred from cutoff_radius.
-    /// This is metadata, not a limit on stored nonzero support.
+    /// NC: metadata, not a limit on stored nonzero support. USPP/PAW: the end
+    /// of the projector support (PAW: or the augmentation index when larger).
     pub fn declared_cutoff_index(&self) -> usize {
         self.declared_cutoff
     }
-    /// max(declared cutoff index, last nonzero sample index), one-based.
+    /// One-based end of the integrated samples. NC: max(declared cutoff index,
+    /// last nonzero sample index). USPP: at most the declared index; PAW: at
+    /// most max(declared index, PP_AUGMENTATION cutoff_r_index).
     pub fn effective_support_index(&self) -> usize {
         self.cutoff
     }
@@ -131,20 +134,30 @@ impl Projector {
     pub fn largest_tail_magnitude(&self) -> f64 {
         self.largest_tail
     }
-    /// Augmented reader (USPP-S1): the support rule of the NC reader. `values`
-    /// has length `declared_cutoff` or the mesh length; every supplied nonzero
-    /// sample is kept, exact zeros beyond the declared cutoff are dropped.
-    pub(crate) fn from_samples(l: usize, values: &[f64], declared_cutoff: usize) -> Self {
+
+    /// Augmented reader: the projector is the stored samples up to the
+    /// one-based index `limit` (declared index, or the PAW augmentation index
+    /// when larger); samples beyond `limit` are excluded and the largest one
+    /// beyond the declared index is recorded. Exact zeros beyond the declared
+    /// index at the end of the kept samples are dropped.
+    pub(crate) fn from_samples_within(
+        l: usize,
+        values: &[f64],
+        declared_cutoff: usize,
+        limit: usize,
+    ) -> Self {
         let largest_tail = values[declared_cutoff.min(values.len())..]
             .iter()
             .map(|x| x.abs())
             .fold(0.0, f64::max);
+        let kept = &values[..limit.min(values.len())];
         let support =
-            declared_cutoff.max(values.iter().rposition(|&x| x != 0.0).map_or(0, |i| i + 1));
+            declared_cutoff.max(kept.iter().rposition(|&x| x != 0.0).map_or(0, |i| i + 1));
+        let support = support.min(kept.len());
         Self {
             l,
-            radial_times_r: values[..support.min(values.len())].to_vec(),
-            cutoff: support.min(values.len()),
+            radial_times_r: kept[..support].to_vec(),
+            cutoff: support,
             declared_cutoff,
             largest_tail,
         }

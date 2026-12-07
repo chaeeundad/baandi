@@ -344,14 +344,24 @@ pub fn gaussian_radial_transform(
     Ok(val)
 }
 
+/// Exact bit-level radial inputs for one species' `PP_PSWFC` channels (`l <= 3`),
+/// including `PP_R`, `PP_RAB`, angular momenta, and `PP_PSWFC` values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SpeciesRadialStartKey {
+    r_bits: Vec<u64>,
+    rab_bits: Vec<u64>,
+    wfcs: Vec<(usize, Vec<u64>)>,
+}
+
 /// Provenance key certifying that [`MixedBasisSpace::phi_comp`] matches the exact
-/// `PP_PSWFC` atomic-start complement matrix (normalization, phase, column order,
-/// and row split) and may be reused without recomputing radial Bessel quadrature.
+/// `PP_PSWFC` atomic-start complement matrix (cell, atoms, `PP_R`, `PP_RAB`, `PP_PSWFC`,
+/// normalization, phase, column order, and row split) and may be reused without
+/// recomputing radial Bessel quadrature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PhiCompStartKey {
     cell_columns_bits: [[u64; 3]; 3],
     atoms: Vec<(String, [u64; 3])>,
-    species_wfcs: Vec<(String, usize, usize, u64)>,
+    species_radial: std::collections::BTreeMap<String, SpeciesRadialStartKey>,
     n_comp: usize,
     n_ao_raw: usize,
 }
@@ -395,37 +405,33 @@ impl PhiCompStartKey {
                 )
             })
             .collect();
-        let mut species_wfcs: Vec<(String, usize, usize, u64)> = species
-            .iter()
-            .map(|sp| {
-                let mesh = sp.potential.mesh();
-                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-                let mix = |h: &mut u64, v: u64| {
-                    *h ^= v;
-                    *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-                };
-                for &r in mesh.r() {
-                    mix(&mut h, r.to_bits());
+        // Use last-wins BTreeMap insertion matching `species_channels.insert(sp.label, chans)`.
+        let mut species_radial = std::collections::BTreeMap::new();
+        for sp in species {
+            let mesh = sp.potential.mesh();
+            let r_bits: Vec<u64> = mesh.r().iter().map(|&v| v.to_bits()).collect();
+            let rab_bits: Vec<u64> = mesh.rab().iter().map(|&v| v.to_bits()).collect();
+            let mut wfcs = Vec::new();
+            for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
+                if wfc.l > 3 {
+                    continue;
                 }
-                let mut valid_wfcs = 0usize;
-                for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
-                    if wfc.l > 3 {
-                        continue;
-                    }
-                    valid_wfcs += 1;
-                    mix(&mut h, wfc.l as u64);
-                    for &v in &wfc.radial_times_r {
-                        mix(&mut h, v.to_bits());
-                    }
-                }
-                (sp.label.to_owned(), mesh.r().len(), valid_wfcs, h)
-            })
-            .collect();
-        species_wfcs.sort_by(|a, b| a.0.cmp(&b.0));
+                let vals: Vec<u64> = wfc.radial_times_r.iter().map(|&v| v.to_bits()).collect();
+                wfcs.push((wfc.l, vals));
+            }
+            species_radial.insert(
+                sp.label.to_owned(),
+                SpeciesRadialStartKey {
+                    r_bits,
+                    rab_bits,
+                    wfcs,
+                },
+            );
+        }
         Self {
             cell_columns_bits,
             atoms: atoms_key,
-            species_wfcs,
+            species_radial,
             n_comp,
             n_ao_raw,
         }
@@ -4168,12 +4174,24 @@ mod tests {
     use num_complex::Complex64;
 
     fn synthetic_upf(z: f64, rc: f64, with_wfc: bool) -> Pseudopotential {
+        synthetic_upf_with_rab_scale(z, rc, with_wfc, None)
+    }
+
+    fn synthetic_upf_with_rab_scale(
+        z: f64,
+        rc: f64,
+        with_wfc: bool,
+        rab_override: Option<(usize, f64)>,
+    ) -> Pseudopotential {
         let points = 241usize;
         let end = 12.0;
         let r0 = 0.015;
         let dx = (1.0_f64 + end / r0).ln() / (points - 1) as f64;
         let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
-        let rab: Vec<f64> = r.iter().map(|&rv| dx * (rv + r0)).collect();
+        let mut rab: Vec<f64> = r.iter().map(|&rv| dx * (rv + r0)).collect();
+        if let Some((idx, scale)) = rab_override {
+            rab[idx] *= scale;
+        }
         let fmt = |vals: &[f64]| {
             vals.iter()
                 .map(|v| format!("{v:.17e}"))
@@ -5781,5 +5799,227 @@ mod tests {
             MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &mb_species, &cfg_filt)
                 .unwrap();
         assert!(sp_filt.phi_comp_start_key.is_none());
+    }
+
+    #[test]
+    fn phi_comp_reuse_rejects_mutated_pp_rab_and_matches_direct_quadrature() {
+        let cell =
+            Cell::from_user_rows_bohr([[7.2, 0.3, 0.0], [0.2, 6.8, -0.15], [0.0, 0.25, 7.5]])
+                .unwrap();
+        let atoms = vec![
+            Atom::new("X", [0.13, 0.24, 0.35]),
+            Atom::new("X", [0.61, 0.42, 0.71]),
+        ];
+        // Identical species, coordinates, PP_R, and PP_PSWFC; only ONE positive PP_RAB entry differs.
+        let rab_idx = 110usize;
+        let upf_orig = synthetic_upf(4.0, 1.0, true);
+        let upf_rab_mut = synthetic_upf_with_rab_scale(4.0, 1.0, true, Some((rab_idx, 2.5)));
+
+        assert_eq!(upf_orig.mesh().r(), upf_rab_mut.mesh().r());
+        assert_eq!(
+            upf_orig.atomic_wavefunctions().unwrap().len(),
+            upf_rab_mut.atomic_wavefunctions().unwrap().len()
+        );
+        for (a, b) in upf_orig
+            .atomic_wavefunctions()
+            .unwrap()
+            .iter()
+            .zip(upf_rab_mut.atomic_wavefunctions().unwrap())
+        {
+            assert_eq!(a.l, b.l);
+            assert_eq!(a.radial_times_r, b.radial_times_r);
+        }
+        let rab_diffs: Vec<usize> = upf_orig
+            .mesh()
+            .rab()
+            .iter()
+            .zip(upf_rab_mut.mesh().rab())
+            .enumerate()
+            .filter_map(|(i, (&a, &b))| (a.to_bits() != b.to_bits()).then_some(i))
+            .collect();
+        assert_eq!(rab_diffs, vec![rab_idx]);
+        assert!(upf_rab_mut.mesh().rab()[rab_idx] > 0.0);
+
+        let sp_orig = vec![MixedBasisSpecies {
+            label: "X",
+            potential: &upf_orig,
+        }];
+        let sp_rab_mut = vec![MixedBasisSpecies {
+            label: "X",
+            potential: &upf_rab_mut,
+        }];
+        let k = [0.17, -0.23, 0.11];
+        let basis_pw = PlaneWaveBasis::at_k(&cell, Hartree(1.6), k).unwrap();
+        let basis_aug = PlaneWaveBasis::at_k(&cell, Hartree(3.5), k).unwrap();
+        let cfg = MixedBasisConfig::new(3.5);
+        let space_orig =
+            MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &sp_orig, &cfg).unwrap();
+        let space_mut =
+            MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &sp_rab_mut, &cfg).unwrap();
+
+        // 1. Counterexample proof: mutating a single positive PP_RAB entry leaves PP_R and PP_PSWFC
+        //    identical (so a legacy key without PP_RAB would have falsely allowed reuse), yet the
+        //    actual phi_comp matrix changes materially because PP_RAB enters both normalization
+        //    and the spherical-Bessel radial transform.
+        let legacy_hash = |sp: &MixedBasisSpecies<'_>| -> u64 {
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            let mix = |h: &mut u64, v: u64| {
+                *h ^= v;
+                *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            };
+            for &r in sp.potential.mesh().r() {
+                mix(&mut h, r.to_bits());
+            }
+            for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
+                if wfc.l <= 3 {
+                    mix(&mut h, wfc.l as u64);
+                    for &v in &wfc.radial_times_r {
+                        mix(&mut h, v.to_bits());
+                    }
+                }
+            }
+            h
+        };
+        assert_eq!(
+            legacy_hash(&sp_orig[0]),
+            legacy_hash(&sp_rab_mut[0]),
+            "legacy PP_R+PP_PSWFC-only key falsely collided despite mutated PP_RAB"
+        );
+        let max_phi_diff = space_orig
+            .phi_comp()
+            .as_slice()
+            .iter()
+            .zip(space_mut.phi_comp().as_slice())
+            .map(|(a, b)| (*a - *b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_phi_diff > 1e-4,
+            "single PP_RAB mutation must materially change phi_comp (got {max_phi_diff:.3e})"
+        );
+
+        // 2. Fixed PhiCompStartKey MUST reject reuse for the mutated PP_RAB and match forced
+        //    direct quadrature bit-for-bit (both serial and simulated 2-rank MPI).
+        assert!(!space_orig.can_reuse_phi_comp_for_atomic_start(
+            &cell,
+            &atoms,
+            &sp_rab_mut,
+            space_orig.n_ao_raw()
+        ));
+        let (guarded_ser, ok_g) = space_orig
+            .build_atomic_start_basis(&cell, &basis_pw, &atoms, &sp_rab_mut, 6)
+            .unwrap();
+        let (direct_ser, ok_d) = space_orig
+            .build_atomic_start_basis_distributed_inner(
+                &SerialLocal,
+                &cell,
+                &basis_pw,
+                &atoms,
+                &sp_rab_mut,
+                6,
+                false,
+            )
+            .unwrap();
+        assert_eq!(ok_g, ok_d);
+        for (a, b) in guarded_ser.as_slice().iter().zip(direct_ser.as_slice()) {
+            assert_eq!(a.re.to_bits(), b.re.to_bits());
+            assert_eq!(a.im.to_bits(), b.im.to_bits());
+        }
+
+        // Also confirm the stale phi_comp reuse would have corrupted the start basis itself.
+        let stale_proj = gemm(
+            space_orig.chi(),
+            MatrixOp::Adjoint,
+            space_orig.phi_comp(),
+            MatrixOp::Identity,
+        )
+        .unwrap();
+        let fresh_proj = gemm(
+            space_orig.chi(),
+            MatrixOp::Adjoint,
+            space_mut.phi_comp(),
+            MatrixOp::Identity,
+        )
+        .unwrap();
+        let max_proj_err = stale_proj
+            .as_slice()
+            .iter()
+            .zip(fresh_proj.as_slice())
+            .map(|(a, b)| (*a - *b).norm())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_proj_err > 1e-4,
+            "stale phi_comp projection must differ materially from mutated PP_RAB (got {max_proj_err:.3e})"
+        );
+        eprintln!(
+            "PR202-PP-RAB-COUNTEREXAMPLE rab_idx={rab_idx} rab_orig={:.6e} rab_mut={:.6e} legacy_hash_equal=true max_phi_diff={max_phi_diff:.6e} max_proj_err={max_proj_err:.6e} fixed_can_reuse=false direct_bit_diff=0",
+            upf_orig.mesh().rab()[rab_idx],
+            upf_rab_mut.mesh().rab()[rab_idx]
+        );
+
+        dft_mpi::simulate(2, |comm| {
+            let sp_mpi = MixedBasisSpace::new_distributed(
+                comm, &cell, &basis_pw, &basis_aug, &atoms, &sp_orig, &cfg,
+            )
+            .unwrap();
+            assert!(!sp_mpi.can_reuse_phi_comp_for_atomic_start(
+                &cell,
+                &atoms,
+                &sp_rab_mut,
+                sp_mpi.n_ao_raw()
+            ));
+            let (m_guarded, _) = sp_mpi
+                .build_atomic_start_basis_distributed(
+                    comm,
+                    &cell,
+                    &basis_pw,
+                    &atoms,
+                    &sp_rab_mut,
+                    6,
+                )
+                .unwrap();
+            let (m_direct, _) = sp_mpi
+                .build_atomic_start_basis_distributed_inner(
+                    comm,
+                    &cell,
+                    &basis_pw,
+                    &atoms,
+                    &sp_rab_mut,
+                    6,
+                    false,
+                )
+                .unwrap();
+            for (a, b) in m_guarded.as_slice().iter().zip(m_direct.as_slice()) {
+                assert_eq!(a.re.to_bits(), b.re.to_bits());
+                assert_eq!(a.im.to_bits(), b.im.to_bits());
+            }
+
+            // 3. Identical inputs (including PP_RAB) still reuse phi_comp bit-identically.
+            assert!(sp_mpi.can_reuse_phi_comp_for_atomic_start(
+                &cell,
+                &atoms,
+                &sp_orig,
+                sp_mpi.n_ao_raw()
+            ));
+            let (m_reused, _) = sp_mpi
+                .build_atomic_start_basis_distributed(comm, &cell, &basis_pw, &atoms, &sp_orig, 6)
+                .unwrap();
+            let (m_orig_direct, _) = sp_mpi
+                .build_atomic_start_basis_distributed_inner(
+                    comm, &cell, &basis_pw, &atoms, &sp_orig, 6, false,
+                )
+                .unwrap();
+            for (a, b) in m_reused.as_slice().iter().zip(m_orig_direct.as_slice()) {
+                assert_eq!(a.re.to_bits(), b.re.to_bits());
+                assert_eq!(a.im.to_bits(), b.im.to_bits());
+            }
+        });
+
+        // Serial identical-input reuse still stays enabled and bit-identical.
+        assert!(space_orig.can_reuse_phi_comp_for_atomic_start(
+            &cell,
+            &atoms,
+            &sp_orig,
+            space_orig.n_ao_raw()
+        ));
     }
 }

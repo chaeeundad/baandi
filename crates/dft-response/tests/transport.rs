@@ -1048,7 +1048,14 @@ fn tricubic_hermite_fermi_root_achieves_charge_neutrality_at_zero_offset() {
     // 2. Solve Hermite Fermi root and verify zero-offset charge neutrality <= 1e-11.
     let mu_hermite = grid.solve_fermi_level_ha(target_ne, kbt, sub).unwrap();
     let PointStatus::Ok(eval) = grid
-        .evaluate_point_au(&kd, vol, mu_hermite, kbt, sub, TransportPointConfig::default())
+        .evaluate_point_au(
+            &kd,
+            vol,
+            mu_hermite,
+            kbt,
+            sub,
+            TransportPointConfig::default(),
+        )
         .unwrap()
     else {
         panic!("expected Ok at Hermite Fermi root");

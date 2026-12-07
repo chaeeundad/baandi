@@ -1739,7 +1739,8 @@ impl TricubicHermiteGrid {
                                                 }
                                             }
                                             dtz_ready = true;
-                                            active_cells[band_off + (ix * ny + iy) * nz + iz] = true;
+                                            active_cells[band_off + (ix * ny + iy) * nz + iz] =
+                                                true;
                                         }
                                         if !row_deriv_ready {
                                             let dhy = dh_tab[r];

@@ -313,6 +313,254 @@ stress_tol_ha_bohr3 = 1e-4
     );
 }
 
+fn cell_volume_from_rows(rows: &Value) -> f64 {
+    let r = rows.as_array().expect("lattice rows");
+    let v = |i: usize| -> [f64; 3] {
+        let row = r[i].as_array().unwrap();
+        [
+            row[0].as_f64().unwrap(),
+            row[1].as_f64().unwrap(),
+            row[2].as_f64().unwrap(),
+        ]
+    };
+    let a = v(0);
+    let b = v(1);
+    let c = v(2);
+    let cross = [
+        b[1] * c[2] - b[2] * c[1],
+        b[2] * c[0] - b[0] * c[2],
+        b[0] * c[1] - b[1] * c[0],
+    ];
+    (a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2]).abs()
+}
+
+#[test]
+fn cli_mixed_basis_auto_symmetry_vc_relax() {
+    let dir = temp_dir("vc-relax-auto-sym");
+    let upf_path = write_synthetic_upf(&dir, "he.xml");
+    let upf_sha = dft_cli::run::sha256(&fs::read(&upf_path).unwrap());
+    let input = dir.join("input.toml");
+    let out = dir.join("out");
+    // Compressed diamond-FCC primitive cell (Fd-3m, 48 ops):
+    // symmetry=auto reduces 2x2x2 Gamma-centered k-mesh (8 -> 3 IBZ k-points),
+    // promotes the augmentation FFT grid to a symmetry-compatible mesh,
+    // updates the cell isotropically while preserving cubic symmetry,
+    // and performs the final nominal-cutoff basis rebuild.
+    let toml_text = r#"[system]
+name = "diamond_fcc_vc_relax_auto_sym_mixed"
+lattice_unit = "bohr"
+lattice_vectors = [[0.0, 4.55, 4.55], [4.55, 0.0, 4.55], [4.55, 4.55, 0.0]]
+[[system.atoms]]
+species = "He"
+fractional = [0.0, 0.0, 0.0]
+[[system.atoms]]
+species = "He"
+fractional = [0.25, 0.25, 0.25]
+
+[pseudopotentials]
+He = "he.xml"
+
+[basis]
+ecutwfc_ry = 4.0
+kgrid = [2, 2, 2]
+kshift = [0.0, 0.0, 0.0]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+max_iterations = 80
+standard_threshold_ha = 1e-10
+nbands = 6
+mixing_beta = 0.4
+
+[symmetry]
+mode = "auto"
+
+[mixed_basis]
+ecutaug_ry = 9.0
+enrichment = "pswfc"
+dense_solver_max_dim = 0
+
+[relax]
+mode = "cell"
+method = "bfgs"
+max_steps = 12
+force_tol_ha_bohr = 1e-4
+stress_tol_ha_bohr3 = 1e-4
+"#;
+    let in_sha = dft_cli::run::sha256(toml_text.as_bytes());
+    fs::write(&input, toml_text).unwrap();
+
+    // First verify auto-symmetry actually applies (8 -> 3 IBZ k-points, 48 ops, compatible grid).
+    let single_out = dir.join("single_check");
+    let single_in = dir.join("single.toml");
+    fs::write(
+        &single_in,
+        format!("{toml_text}\n[output]\nstress = true\n"),
+    )
+    .unwrap();
+    let single = run_baandi("run", &single_in, Some(&single_out));
+    assert!(
+        single.status.success(),
+        "single-point auto-sym check failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&single.stdout),
+        String::from_utf8_lossy(&single.stderr)
+    );
+    let single_json: Value =
+        serde_json::from_slice(&fs::read(single_out.join("results.json")).unwrap()).unwrap();
+    let group_order = single_json["reference_scf"]["symmetry"]["group_order"]
+        .as_u64()
+        .expect("group_order");
+    let ibz_k = single_json["reference_scf"]["symmetry"]["irreducible_k_count"]
+        .as_u64()
+        .expect("irreducible_k_count");
+    let init_grid = &single_json["basis"]["fft_grid"];
+    assert_eq!(group_order, 48, "expected Fd-3m 48 ops, got {group_order}");
+    assert_eq!(ibz_k, 3, "expected 8 -> 3 IBZ k-points, got {ibz_k}");
+    assert_eq!(
+        single_json["kpoints"]["count"].as_u64(),
+        Some(3),
+        "expected 3 active k-points"
+    );
+
+    // Run real CLI vc-relax with symmetry.mode = "auto".
+    let run = run_baandi("relax", &input, Some(&out));
+    assert!(
+        run.status.success(),
+        "auto-sym vc-relax failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let results: Value =
+        serde_json::from_slice(&fs::read(out.join("results.json")).unwrap()).unwrap();
+    let restart_wrap: Value =
+        serde_json::from_slice(&fs::read(out.join("restart.json")).unwrap()).unwrap();
+    let restart: Value =
+        serde_json::from_str(restart_wrap["payload"].as_str().expect("restart payload")).unwrap();
+    let relax = &results["relaxation"];
+    assert_eq!(
+        relax["status"].as_str().unwrap(),
+        "converged",
+        "auto-sym vc-relax must converge, failures={}",
+        relax["failures"]
+    );
+    let accepted = relax["steps"].as_u64().expect("accepted step count");
+    assert!(
+        accepted >= 2,
+        "expected >= 2 accepted vc-relax steps, got {accepted}"
+    );
+    let enthalpies = relax["enthalpy_history_ha"]
+        .as_array()
+        .expect("enthalpy_history_ha array");
+    let e0 = enthalpies[0].as_f64().unwrap();
+    let e_last = enthalpies.last().unwrap().as_f64().unwrap();
+    assert!(
+        e_last < e0 - 1e-4,
+        "auto-sym vc-relax must lower enthalpy: e0={e0:.10} e_last={e_last:.10}"
+    );
+
+    // Inspect initial frame, final frozen frame, and rebuilt final frame.
+    let frames = results["relaxation"]["frames"]
+        .as_array()
+        .expect("relaxation.frames array");
+    let f0 = &frames[0];
+    let v0 = cell_volume_from_rows(&f0["cell_columns_bohr"]);
+    let s0 = max_abs_tensor(&f0["stress_ha_bohr3"]);
+    assert!(
+        s0 > 1e-4,
+        "initial stress must start above stress_tol_ha_bohr3=1e-4, got {s0:.3e}"
+    );
+    let f_frozen = &relax["frozen_final"]["frame"];
+    let v_frozen = cell_volume_from_rows(&f_frozen["cell_columns_bohr"]);
+    let s_frozen = max_abs_tensor(&f_frozen["stress_ha_bohr3"]);
+    assert!(
+        (v_frozen - v0).abs() > 1.0,
+        "cell volume must actually update during auto-sym vc-relax: v0={v0:.4} -> v_frozen={v_frozen:.4}"
+    );
+    assert!(
+        s_frozen < 1e-4 && s_frozen < s0 * 0.1,
+        "frozen stress must drop below tolerance: s0={s0:.3e} -> s_frozen={s_frozen:.3e}"
+    );
+    // Cubic symmetry preservation check on frozen final stress.
+    let sf = f_frozen["stress_ha_bohr3"].as_array().unwrap();
+    let sxx = sf[0].as_array().unwrap()[0].as_f64().unwrap();
+    let syy = sf[1].as_array().unwrap()[1].as_f64().unwrap();
+    let szz = sf[2].as_array().unwrap()[2].as_f64().unwrap();
+    let sxy = sf[0].as_array().unwrap()[1].as_f64().unwrap();
+    assert!((sxx - syy).abs() < 1e-10 && (sxx - szz).abs() < 1e-10);
+    assert!(sxy.abs() < 1e-10);
+
+    // Final nominal-cutoff basis rebuild must occur and return finite isotropic stress.
+    assert_eq!(
+        relax["rebuilt_final"]["basis_protocol"].as_str(),
+        Some("nominal_cutoff_rebuilt")
+    );
+    let f_rebuilt = &relax["rebuilt_final"]["frame"];
+    let v_rebuilt = cell_volume_from_rows(&f_rebuilt["cell_columns_bohr"]);
+    let s_rebuilt = max_abs_tensor(&f_rebuilt["stress_ha_bohr3"]);
+    let e_rebuilt = f_rebuilt["energy_ha"].as_f64().unwrap();
+    assert!((v_rebuilt - v_frozen).abs() < 1e-10);
+    assert!(s_rebuilt.is_finite() && s_rebuilt < s0);
+
+    // Also verify symmetry is actually preserved on the relaxed final.toml cell
+    // and check rebuilt nominal-cutoff FFT grid & basis telemetry.
+    let final_toml_path = out.join("final.toml");
+    assert!(final_toml_path.exists(), "final.toml must be written");
+    let rebuilt_check_out = dir.join("rebuilt_check");
+    let rebuilt_check_in = dir.join("rebuilt_check.toml");
+    let final_toml_text = fs::read_to_string(&final_toml_path).unwrap();
+    let tail_sections = &toml_text[toml_text.find("[pseudopotentials]").unwrap()..];
+    fs::write(
+        &rebuilt_check_in,
+        format!("{final_toml_text}\n{tail_sections}\n[output]\nstress = true\n"),
+    )
+    .unwrap();
+    let rebuilt_single = run_baandi("run", &rebuilt_check_in, Some(&rebuilt_check_out));
+    assert!(
+        rebuilt_single.status.success(),
+        "final.toml auto-sym check failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&rebuilt_single.stdout),
+        String::from_utf8_lossy(&rebuilt_single.stderr)
+    );
+    let rebuilt_json: Value =
+        serde_json::from_slice(&fs::read(rebuilt_check_out.join("results.json")).unwrap()).unwrap();
+    let final_group_order = rebuilt_json["reference_scf"]["symmetry"]["group_order"]
+        .as_u64()
+        .unwrap();
+    let final_ibz_k = rebuilt_json["reference_scf"]["symmetry"]["irreducible_k_count"]
+        .as_u64()
+        .unwrap();
+    let final_grid = &rebuilt_json["basis"]["fft_grid"];
+    let init_npw = &single_json["mixed_basis"]["n_pw_per_k"];
+    let final_npw = &rebuilt_json["mixed_basis"]["n_pw_per_k"];
+    assert_eq!(final_group_order, 48);
+    assert_eq!(final_ibz_k, 3);
+    assert!(
+        (rebuilt_json["total_energy"]["ha"].as_f64().unwrap() - e_rebuilt).abs() < 1e-10,
+        "rebuilt_final energy must match standalone nominal-cutoff SCF on final.toml"
+    );
+    assert_ne!(
+        init_npw, final_npw,
+        "nominal-cutoff basis rebuild must actually update PW counts for the relaxed cell"
+    );
+
+    for (idx, fr) in frames.iter().enumerate() {
+        let vf = cell_volume_from_rows(&fr["cell_columns_bohr"]);
+        let ef = fr["energy_ha"].as_f64().unwrap();
+        let sf_max = max_abs_tensor(&fr["stress_ha_bohr3"]);
+        eprintln!(
+            "PR175-VCRELAX-AUTOSYM-FRAME[{idx}] V={vf:.6} E={ef:.10} max|S|={sf_max:.3e} prov={}",
+            fr["provenance"]
+        );
+    }
+    eprintln!(
+        "PR175-VCRELAX-AUTOSYM upf_sha256={upf_sha} in_sha256={in_sha} ops={group_order}->{final_group_order} ibz_k={ibz_k}->{final_ibz_k} init_grid={init_grid} relax_grid={} rebuilt_grid={final_grid} n_pw={init_npw}->{final_npw} steps={accepted} V0={v0:.6} V_final={v_rebuilt:.6} E0={e0:.10} E_frozen={e_last:.10} E_rebuilt={e_rebuilt:.10} S0={s0:.3e} S_frozen={s_frozen:.3e} S_rebuilt={s_rebuilt:.3e} rebuilt=nominal_cutoff_rebuilt",
+        restart["grid"]
+    );
+}
+
 #[test]
 fn cli_mixed_basis_active_hubbard_stress_and_vc_relax_rejected() {
     let dir = temp_dir("hubbard-stress-reject");

@@ -49,6 +49,108 @@ pub(super) fn atomic_superposition(
     Ok(Some(density))
 }
 
+pub(super) type SpinDensityPair = (Array3<f64>, Array3<f64>);
+
+/// Site-resolved atomic density `rho(r)` and starting magnetization `m(r) =
+/// sum_s mu_s rho_s(r)` on the density grid (same radial integral and scaling
+/// convention as `refstart::atomic_fields` / `refscf::electronic`). Returns
+/// `None` when any species lacks `PP_RHOATOM` samples.
+pub(super) fn atomic_spin_superposition(
+    cell: &Cell,
+    density_basis: &PlaneWaveBasis,
+    dg: &FftGridSpec,
+    species: &[Species<'_>],
+    fft: &mut FftPlan3d,
+    electrons: f64,
+    species_mu: &[f64],
+) -> Result<Option<SpinDensityPair>, ScfError> {
+    if species.len() != species_mu.len() {
+        return Err(ScfError::InvalidInput(
+            "spin.starting_magnetization: species/magnetization length mismatch",
+        ));
+    }
+    let volume = cell.volume_bohr3();
+    let vectors = density_basis.vectors();
+    for s in species {
+        let rho = &s.potential.raw().rhoatom.values;
+        if rho.len() != s.potential.mesh().r().len() || rho.iter().all(|v| *v == 0.0) {
+            return Ok(None);
+        }
+    }
+    let (rho_coeff, mag_coeff) = spin_superposition_rows(vectors, volume, species, species_mu)?;
+    let rho_rec = dg.scatter(&rho_coeff).map_err(numerical)?;
+    let mut real = Array3::zeros(rho_rec.raw_dim());
+    fft.to_real(&rho_rec, &mut real)?;
+    let mut density = real.mapv(|z: Complex64| z.re.max(0.0));
+    let charge = density.sum() * volume / density.len() as f64;
+    if !(charge.is_finite() && charge > 0.0) {
+        return Ok(None);
+    }
+    let scale = electrons / charge;
+    density.mapv_inplace(|v| v * scale);
+
+    let mag_rec = dg.scatter(&mag_coeff).map_err(numerical)?;
+    fft.to_real(&mag_rec, &mut real)?;
+    // Same scale as density; no clipping on m(r) (channel construction clips).
+    let magnetization = real.mapv(|z: Complex64| z.re * scale);
+    Ok(Some((density, magnetization)))
+}
+
+fn spin_superposition_rows(
+    vectors: &[dft_basis::GVector],
+    volume: f64,
+    species: &[Species<'_>],
+    species_mu: &[f64],
+) -> Result<(Vec<Complex64>, Vec<Complex64>), ScfError> {
+    let mut rho_coeff = vec![Complex64::default(); vectors.len()];
+    let mut mag_coeff = vec![Complex64::default(); vectors.len()];
+    for (s, &mu) in species.iter().zip(species_mu) {
+        let rho = &s.potential.raw().rhoatom.values;
+        let mesh = s.potential.mesh();
+        let mut cache = std::collections::HashMap::new();
+        let mut radial = Vec::with_capacity(vectors.len());
+        for g in vectors {
+            let key = g.norm_squared.to_bits();
+            let value = if let Some(v) = cache.get(&key) {
+                *v
+            } else {
+                let q = g.norm_squared.sqrt();
+                let samples: Vec<f64> = mesh
+                    .r()
+                    .iter()
+                    .zip(rho)
+                    .map(|(&r, &f)| {
+                        if q == 0.0 {
+                            f
+                        } else {
+                            f * dft_upf::radial::spherical_bessel(0, q * r).unwrap_or(0.0)
+                        }
+                    })
+                    .collect();
+                let v = mesh.integrate(&samples).map_err(numerical)? / volume;
+                cache.insert(key, v);
+                v
+            };
+            radial.push(value);
+        }
+        for pos in s.positions_bohr {
+            for (((rc, mc), g), f) in rho_coeff
+                .iter_mut()
+                .zip(&mut mag_coeff)
+                .zip(vectors)
+                .zip(&radial)
+            {
+                let phase =
+                    -(g.cartesian[0] * pos[0] + g.cartesian[1] * pos[1] + g.cartesian[2] * pos[2]);
+                let term = Complex64::new(phase.cos(), phase.sin()) * f;
+                *rc += term;
+                *mc += term * mu;
+            }
+        }
+    }
+    Ok((rho_coeff, mag_coeff))
+}
+
 /// Coefficients of `vectors` (all of them without a communicator, else by
 /// contiguous blocks and one allgatherv; see `atomic_superposition`).
 fn split_superposition(

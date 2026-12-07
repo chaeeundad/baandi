@@ -2357,18 +2357,19 @@ fn execute_mode_inner(
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
                 .is_some());
-    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
-    // reference spin/FD driver only; every other route rejects.
-    if config.hubbard.is_some() || config.starting_magnetization().is_some() {
+    // DFT+U (ADR 0066): the reference spin/FD driver only; every other route rejects.
+    if let Some(h) = &config.hubbard {
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
         }
-        if let Some(h) = &config.hubbard {
-            opts.hubbard = Some(Box::new(
-                crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
-            ));
-        }
-        opts.starting_magnetization = config.starting_magnetization().map(Box::new);
+        opts.hubbard = Some(Box::new(
+            crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
+        ));
+    }
+    // Site-resolved starting magnetization: supported on both the reference
+    // spin/FD driver and the strict-oracle collinear driver (spin_run / finite_run).
+    if let Some(m) = config.starting_magnetization() {
+        opts.starting_magnetization = Some(Box::new(m));
     }
     if electronic_route {
         let _delivery = DeliveryScope::enter(&config, mode, reference);

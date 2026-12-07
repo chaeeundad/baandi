@@ -21,6 +21,7 @@ pub struct CollinearProblem {
     finite: Option<OccupationWorkspace>,
     channels: [ScfProblem; 2],
     sector: SpinSector,
+    atomic_spin_start: Option<(Array3<f64>, Array3<f64>)>,
     blocks: [Vec<BlockWork>; 2],
     xc: SpinXc,
     input_xc: SpinXcResponse,
@@ -30,6 +31,7 @@ pub struct CollinearProblem {
     total: Array3<f64>,
     effective: Array3<f64>,
     mixers: [Box<dyn MixerHistory>; 2],
+    free_mixer: Option<Box<dyn MixerHistory>>,
 }
 impl CollinearProblem {
     /// Spatial identity-spin operations only. Magnetic antiunitary operations
@@ -124,7 +126,7 @@ impl CollinearProblem {
                 "spin.constraint: fixed channels require an empty band; increase bands",
             ));
         }
-        let up = ScfProblem::construct(
+        let mut up = ScfProblem::construct(
             cell,
             atoms,
             potentials,
@@ -137,12 +139,68 @@ impl CollinearProblem {
             cell,
             atoms,
             potentials,
-            options,
+            options.clone(),
             points,
             Some(1e-7),
             Some(sector.n_down),
         )?;
         let dims = up.grid.dims();
+        let atomic_spin_start = if let Some(list) = &options.starting_magnetization {
+            for (_, mu) in list.iter() {
+                if !mu.is_finite() || mu.abs() > 1.0 {
+                    return Err(ScfError::InvalidInput(
+                        "spin.starting_magnetization values must be finite and lie in [-1, 1]",
+                    ));
+                }
+            }
+            let positions: Vec<Vec<[f64; 3]>> = potentials
+                .iter()
+                .map(|p| {
+                    atoms
+                        .iter()
+                        .filter(|a| a.species == p.label)
+                        .map(|a| cell.fractional_to_cartesian_bohr(a.fractional_position))
+                        .collect()
+                })
+                .collect();
+            let mut species_vec = Vec::new();
+            let mut species_mu = Vec::new();
+            for (p, pos) in potentials.iter().zip(&positions) {
+                if pos.is_empty() {
+                    continue;
+                }
+                let mu = list
+                    .iter()
+                    .find(|(l, _)| l == p.label)
+                    .map_or(0.0, |(_, m)| *m);
+                species_vec.push(Species {
+                    potential: p.potential,
+                    positions_bohr: pos,
+                });
+                species_mu.push(mu);
+            }
+            let density_basis = PlaneWaveBasis::new(cell, Hartree(4.0 * options.cutoff_hartree))
+                .map_err(|e| ScfError::Numerical(e.to_string()))?;
+            let dg = FftGridSpec::new(&density_basis, &density_basis, Some(dims))
+                .map_err(|e| ScfError::Numerical(e.to_string()))?;
+            let Some(pair) = start_density::atomic_spin_superposition(
+                cell,
+                &density_basis,
+                &dg,
+                &species_vec,
+                &mut up.fft,
+                electrons,
+                &species_mu,
+            )?
+            else {
+                return Err(ScfError::InvalidInput(
+                    "spin.starting_magnetization requires an atomic start density (PP_RHOATOM in every dataset)",
+                ));
+            };
+            Some(pair)
+        } else {
+            None
+        };
         let mut blocks = [
             Vec::with_capacity(points.len()),
             Vec::with_capacity(points.len()),
@@ -174,6 +232,7 @@ impl CollinearProblem {
             finite: None,
             channels: [up, down],
             sector,
+            atomic_spin_start,
             blocks,
             xc: SpinXc::new(functional, cell, dims)?,
             input_xc: SpinXcResponse::new(dims),
@@ -183,6 +242,7 @@ impl CollinearProblem {
             total: Array3::zeros(dims),
             effective: Array3::zeros(dims),
             mixers,
+            free_mixer: None,
         })
     }
     #[allow(clippy::too_many_arguments)]
@@ -206,11 +266,73 @@ impl CollinearProblem {
             // Same rule as the scalar Fermi-Dirac driver (ADR 0042).
             p.clear_atomic_start("Fermi-Dirac occupations");
         }
+        if matches!(constraint, Constraint::Total) {
+            problem.free_mixer = Some(make_free_spin_mixer(&problem.channels[0])?);
+        }
         problem.finite = Some(finite);
         Ok(problem)
     }
     pub fn grid_dimensions(&self) -> [usize; 3] {
         self.channels[0].grid.dims()
+    }
+
+    /// Initial spin-channel densities `[n_up, n_down]` entering iteration 1.
+    ///
+    /// When `ScfOptions::starting_magnetization` is configured, builds
+    /// site-resolved `max((rho +- m) / 2, 0)` from UPF `PP_RHOATOM` scaled to
+    /// `(N +- M) / 2` (matching `refscf::electronic`), where `M` is the fixed
+    /// sector/moment target or `initial_moment_seed.unwrap_or(integral(m))` in
+    /// free-moment (`Constraint::Total`) mode. Otherwise uses uniform channels.
+    pub fn initial_density(&self) -> Result<[Array3<f64>; 2], ScfError> {
+        let dims = self.grid_dimensions();
+        let volume = self.channels[0].cell.volume_bohr3();
+        let electrons = self.channels[0].electrons;
+        let dv = volume / dims.iter().product::<usize>() as f64;
+        if let Some((rho, mag)) = &self.atomic_spin_start {
+            let moment = if let Some(f) = &self.finite {
+                match f.constraint() {
+                    Constraint::FixedMoment(m) => m,
+                    Constraint::Total => self
+                        .sector
+                        .initial_moment_seed
+                        .unwrap_or_else(|| mag.sum() * dv),
+                }
+            } else {
+                self.sector.moment()
+            };
+            let mut channels = std::array::from_fn(|_| Array3::zeros(dims));
+            for (s, sign) in [1.0_f64, -1.0].into_iter().enumerate() {
+                let mut channel = Array3::zeros(dims);
+                for ((dst, &r), &m) in channel.iter_mut().zip(rho.iter()).zip(mag.iter()) {
+                    *dst = (0.5 * (r + sign * m)).max(0.0);
+                }
+                let charge = channel.sum() * dv;
+                let target = 0.5 * (electrons + sign * moment);
+                if !charge.is_finite() || charge <= 0.0 || target < 0.0 {
+                    return Err(ScfError::InvalidInput(
+                        "spin.starting_magnetization: empty start channel; reduce |mu| or the moment",
+                    ));
+                }
+                let scale = target / charge;
+                channel.mapv_inplace(|v| v * scale);
+                channels[s] = channel;
+            }
+            return Ok(channels);
+        }
+        let counts = if let Some(f) = &self.finite {
+            match f.constraint() {
+                Constraint::FixedMoment(m) => [(electrons + m) / 2.0, (electrons - m) / 2.0],
+                Constraint::Total => {
+                    let m = self.sector.initial_moment_seed.unwrap_or(0.0);
+                    [(electrons + m) / 2.0, (electrons - m) / 2.0]
+                }
+            }
+        } else {
+            [self.sector.n_up as f64, self.sector.n_down as f64]
+        };
+        Ok(std::array::from_fn(|s| {
+            Array3::from_elem(dims, counts[s] / volume)
+        }))
     }
     fn map(
         &mut self,
@@ -551,10 +673,13 @@ impl CollinearProblem {
             [self.sector.n_up as f64, self.sector.n_down as f64]
         };
         let weight = volume / dims.iter().product::<usize>() as f64;
-        let mut density = std::array::from_fn(|s| Array3::from_elem(dims, counts[s] / volume));
+        let mut density = self.initial_density()?;
         let mut output = std::array::from_fn(|_| Array3::zeros(dims));
         let mut check = std::array::from_fn(|_| Array3::zeros(dims));
         let mut proposals = std::array::from_fn::<_, 2, _>(|_| Array3::zeros(dims));
+        let n_grid = dims.iter().product::<usize>();
+        let mut free_input = self.free_mixer.as_ref().map(|_| vec![0.0; 2 * n_grid]);
+        let mut free_output = self.free_mixer.as_ref().map(|_| vec![0.0; 2 * n_grid]);
         let mut spectral_report =
             (o.spectral_guard == crate::SpectralGuard::Final).then(crate::SpectralReport::default);
         let mut history = Vec::with_capacity(o.max_iterations);
@@ -895,29 +1020,56 @@ impl CollinearProblem {
                 for mixer in &mut self.mixers {
                     mixer.reset();
                 }
+                if let Some(mixer) = &mut self.free_mixer {
+                    mixer.reset();
+                }
                 best = f64::INFINITY;
                 growing = 0;
             }
-            for s in 0..2 {
-                if counts[s] == 0.0 && self.finite.is_none() {
-                    proposals[s].fill(0.0);
-                    continue;
-                }
-                // Existing mixer owns its return/history allocations; no extra
-                // channel buffer is allocated by this adapter.
-                let proposal = self.mixers[s].mix(
-                    density[s].as_slice().unwrap(),
-                    output[s].as_slice().unwrap(),
-                    if self.finite.is_some() {
-                        charge[s] / volume
-                    } else {
-                        counts[s] / volume
-                    },
-                )?;
-                proposals[s]
+            if let Some(mixer) = &mut self.free_mixer {
+                // Free-moment collinear Fermi-Dirac: mix [n_up, n_down] jointly
+                // under the constant total-electron mean N_e / (2 * volume) so
+                // Pulay history is preserved across moment relaxation and the
+                // G=0 spin mode is damped/extrapolated rather than pinned to
+                // un-mixed output channel charges.
+                let input_pair = free_input.as_mut().unwrap();
+                let output_pair = free_output.as_mut().unwrap();
+                input_pair[..n_grid].copy_from_slice(density[0].as_slice().unwrap());
+                input_pair[n_grid..].copy_from_slice(density[1].as_slice().unwrap());
+                output_pair[..n_grid].copy_from_slice(output[0].as_slice().unwrap());
+                output_pair[n_grid..].copy_from_slice(output[1].as_slice().unwrap());
+                let proposal = mixer.mix(input_pair, output_pair, electrons / (2.0 * volume))?;
+                proposals[0]
                     .as_slice_mut()
                     .unwrap()
-                    .copy_from_slice(&proposal);
+                    .copy_from_slice(&proposal[..n_grid]);
+                proposals[1]
+                    .as_slice_mut()
+                    .unwrap()
+                    .copy_from_slice(&proposal[n_grid..]);
+            } else {
+                for s in 0..2 {
+                    if counts[s] == 0.0 && self.finite.is_none() {
+                        proposals[s].fill(0.0);
+                        continue;
+                    }
+                    // Existing mixer owns its return/history allocations; no extra
+                    // channel buffer is allocated by this adapter.
+                    let target_mean = if counts[s] > 0.0 {
+                        counts[s] / volume
+                    } else {
+                        charge[s] / volume
+                    };
+                    let proposal = self.mixers[s].mix(
+                        density[s].as_slice().unwrap(),
+                        output[s].as_slice().unwrap(),
+                        target_mean,
+                    )?;
+                    proposals[s]
+                        .as_slice_mut()
+                        .unwrap()
+                        .copy_from_slice(&proposal);
+                }
             }
             let mut fraction: f64 = 1.0;
             for s in 0..2 {
@@ -939,6 +1091,9 @@ impl CollinearProblem {
             }
             if fraction < 1.0 {
                 for mixer in &mut self.mixers {
+                    mixer.reset();
+                }
+                if let Some(mixer) = &mut self.free_mixer {
                     mixer.reset();
                 }
             }
@@ -994,6 +1149,89 @@ pub(super) fn make_spin_mixer(p: &ScfProblem) -> Result<Box<dyn MixerHistory>, S
                     q0_inverse_bohr,
                     transform,
                 )?,
+            )?)
+        }
+    })
+}
+
+/// Applies Kerker screening to the total charge residual `r_up + r_down` while
+/// leaving the spin magnetization residual `r_up - r_down` unfiltered (so the
+/// G=0 magnetic moment mode is not zeroed out).
+struct SpinKerker<P> {
+    charge: P,
+    charge_in: Vec<f64>,
+    charge_out: Vec<f64>,
+}
+
+impl<P: dft_solvers::kerker::ResidualPreconditioner> dft_solvers::kerker::ResidualPreconditioner
+    for SpinKerker<P>
+{
+    fn apply(
+        &mut self,
+        residual: &[f64],
+        filtered: &mut [f64],
+    ) -> Result<(), dft_solvers::SolverError> {
+        let n = self.charge_in.len();
+        if residual.len() != 2 * n || filtered.len() != 2 * n {
+            return Err(dft_solvers::SolverError::InvalidParameter(
+                "spin Kerker expects concatenated [up, down] residuals of length 2 * grid_size",
+            ));
+        }
+        let (r_up, r_dn) = residual.split_at(n);
+        for i in 0..n {
+            self.charge_in[i] = r_up[i] + r_dn[i];
+        }
+        self.charge.apply(&self.charge_in, &mut self.charge_out)?;
+        let (f_up, f_dn) = filtered.split_at_mut(n);
+        for i in 0..n {
+            let r_m = r_up[i] - r_dn[i];
+            f_up[i] = 0.5 * (self.charge_out[i] + r_m);
+            f_dn[i] = 0.5 * (self.charge_out[i] - r_m);
+        }
+        Ok(())
+    }
+}
+
+fn make_free_spin_mixer(p: &ScfProblem) -> Result<Box<dyn MixerHistory>, ScfError> {
+    Ok(match p.options.mixing {
+        Mixing::Linear { beta } => Box::new(LinearMixer { beta }),
+        Mixing::Pulay { beta, history } => Box::new(PulayMixer::new(beta, history)?),
+        Mixing::KerkerPulay {
+            beta,
+            history,
+            q0_inverse_bohr,
+        } => {
+            let dims = p.grid.dims();
+            let n_grid: usize = dims.iter().product();
+            let mut fft = FftPlan3d::new(dims)?;
+            let mut source = Array3::zeros(dims);
+            let mut target = Array3::zeros(dims);
+            let transform = move |values: &mut [Complex64], inverse: bool| {
+                source.as_slice_mut().unwrap().copy_from_slice(values);
+                if inverse {
+                    fft.to_real(&source, &mut target)
+                } else {
+                    fft.to_reciprocal(&source, &mut target)
+                }
+                .map_err(|e| dft_solvers::SolverError::Application(e.to_string()))?;
+                values.copy_from_slice(target.as_slice().unwrap());
+                Ok(())
+            };
+            let charge = Kerker::new(
+                dims,
+                p.cell.reciprocal_columns_inverse_bohr(),
+                q0_inverse_bohr,
+                transform,
+            )?;
+            Box::new(PreconditionedPulay::new(
+                beta,
+                history,
+                2 * n_grid,
+                SpinKerker {
+                    charge,
+                    charge_in: vec![0.0; n_grid],
+                    charge_out: vec![0.0; n_grid],
+                },
             )?)
         }
     })

@@ -344,6 +344,94 @@ pub fn gaussian_radial_transform(
     Ok(val)
 }
 
+/// Provenance key certifying that [`MixedBasisSpace::phi_comp`] matches the exact
+/// `PP_PSWFC` atomic-start complement matrix (normalization, phase, column order,
+/// and row split) and may be reused without recomputing radial Bessel quadrature.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PhiCompStartKey {
+    cell_columns_bits: [[u64; 3]; 3],
+    atoms: Vec<(String, [u64; 3])>,
+    species_wfcs: Vec<(String, usize, usize, u64)>,
+    n_comp: usize,
+    n_ao_raw: usize,
+}
+
+impl PhiCompStartKey {
+    fn from_inputs(
+        cell: &Cell,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        n_comp: usize,
+        n_ao_raw: usize,
+    ) -> Self {
+        let cols = cell.lattice_columns_bohr();
+        let cell_columns_bits = [
+            [
+                cols[0][0].to_bits(),
+                cols[0][1].to_bits(),
+                cols[0][2].to_bits(),
+            ],
+            [
+                cols[1][0].to_bits(),
+                cols[1][1].to_bits(),
+                cols[1][2].to_bits(),
+            ],
+            [
+                cols[2][0].to_bits(),
+                cols[2][1].to_bits(),
+                cols[2][2].to_bits(),
+            ],
+        ];
+        let atoms_key = atoms
+            .iter()
+            .map(|a| {
+                (
+                    a.species.clone(),
+                    [
+                        a.fractional_position[0].to_bits(),
+                        a.fractional_position[1].to_bits(),
+                        a.fractional_position[2].to_bits(),
+                    ],
+                )
+            })
+            .collect();
+        let mut species_wfcs: Vec<(String, usize, usize, u64)> = species
+            .iter()
+            .map(|sp| {
+                let mesh = sp.potential.mesh();
+                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                let mix = |h: &mut u64, v: u64| {
+                    *h ^= v;
+                    *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+                };
+                for &r in mesh.r() {
+                    mix(&mut h, r.to_bits());
+                }
+                let mut valid_wfcs = 0usize;
+                for wfc in sp.potential.atomic_wavefunctions().unwrap_or(&[]) {
+                    if wfc.l > 3 {
+                        continue;
+                    }
+                    valid_wfcs += 1;
+                    mix(&mut h, wfc.l as u64);
+                    for &v in &wfc.radial_times_r {
+                        mix(&mut h, v.to_bits());
+                    }
+                }
+                (sp.label.to_owned(), mesh.r().len(), valid_wfcs, h)
+            })
+            .collect();
+        species_wfcs.sort_by(|a, b| a.0.cmp(&b.0));
+        Self {
+            cell_columns_bits,
+            atoms: atoms_key,
+            species_wfcs,
+            n_comp,
+            n_ao_raw,
+        }
+    }
+}
+
 /// Orthonormalized PW + AO complement subspace at a single Bloch wavevector $\mathbf{k}$.
 ///
 /// The isometric embedding $Q(\mathbf{k}) = [\iota_{\mathrm{PW}},\, \iota_{\mathrm{comp}}\chi(\mathbf{k})]$
@@ -364,6 +452,10 @@ pub struct MixedBasisSpace {
     pw_kinetic_diag: Vec<f64>,
     /// Raw PW-orthogonalized AO complement matrix $\tilde{\Phi}$ (`n_comp × n_ao_raw`).
     phi_comp: ComplexMatrix,
+    /// Present only when `phi_comp` was built from unfiltered `AoEnrichmentMode::Pswfc`
+    /// and matches `build_atomic_start_basis_distributed`'s normalization, phase, column
+    /// order, and row split identically.
+    phi_comp_start_key: Option<PhiCompStartKey>,
     /// Input atom index $I \in 0..N_{\mathrm{atoms}}$ owning each raw AO column $\mu$.
     ao_atom_index: Vec<usize>,
     /// Orthonormalization + kinetic-canonical transform $X = V_+ \Lambda_+^{-1/2} W_\chi$ (`n_ao_raw × n_ao_kept`).
@@ -915,6 +1007,9 @@ impl MixedBasisSpace {
             &species_channels,
         )?;
         let n_ao_raw = phi_comp.cols();
+        let phi_comp_start_key = (matches!(config.enrichment, AoEnrichmentMode::Pswfc)
+            && config.species_filter.is_none())
+        .then(|| PhiCompStartKey::from_inputs(cell, atoms, species, n_comp, n_ao_raw));
 
         // Zero-AO or empty-complement short-circuit.
         if n_ao_raw == 0 || n_comp == 0 {
@@ -936,6 +1031,7 @@ impl MixedBasisSpace {
                 comp_momenta,
                 pw_kinetic_diag,
                 phi_comp,
+                phi_comp_start_key,
                 ao_atom_index,
                 x_orth: ComplexMatrix::zeros(n_ao_raw, 0)?,
                 chi: ComplexMatrix::zeros(n_comp, 0)?,
@@ -977,6 +1073,7 @@ impl MixedBasisSpace {
                 comp_momenta,
                 pw_kinetic_diag,
                 phi_comp,
+                phi_comp_start_key,
                 ao_atom_index,
                 x_orth: ComplexMatrix::zeros(n_ao_raw, 0)?,
                 chi: ComplexMatrix::zeros(n_comp, 0)?,
@@ -1029,6 +1126,7 @@ impl MixedBasisSpace {
             comp_momenta,
             pw_kinetic_diag,
             phi_comp,
+            phi_comp_start_key,
             ao_atom_index,
             x_orth,
             chi,
@@ -1251,6 +1349,40 @@ impl MixedBasisSpace {
         species: &[MixedBasisSpecies<'_>],
         nbands: usize,
     ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
+        self.build_atomic_start_basis_distributed_inner(
+            comm, cell, basis_pw, atoms, species, nbands, true,
+        )
+    }
+
+    fn can_reuse_phi_comp_for_atomic_start(
+        &self,
+        cell: &Cell,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        n_atom: usize,
+    ) -> bool {
+        let Some(stored) = self.phi_comp_start_key.as_ref() else {
+            return false;
+        };
+        if self.phi_comp.rows() != self.comp_momenta.len() || self.phi_comp.cols() != n_atom {
+            return false;
+        }
+        let caller =
+            PhiCompStartKey::from_inputs(cell, atoms, species, self.comp_momenta.len(), n_atom);
+        *stored == caller
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_atomic_start_basis_distributed_inner<K: Collective>(
+        &self,
+        comm: &K,
+        cell: &Cell,
+        basis_pw: &PlaneWaveBasis,
+        atoms: &[Atom],
+        species: &[MixedBasisSpecies<'_>],
+        nbands: usize,
+        allow_phi_comp_reuse: bool,
+    ) -> Result<(ComplexMatrix, bool), MixedBasisError> {
         let n = self.n_mixed();
         if basis_pw.vectors().len() != self.n_pw {
             return Err(MixedBasisError::Shape(format!(
@@ -1310,25 +1442,36 @@ impl MixedBasisSpace {
                 u_raw.column_mut(j)[..self.n_pw].copy_from_slice(phi_pw.column(j));
             }
             if self.n_ao_kept > 0 && !self.comp_to_aug.is_empty() {
-                let comp_q2: Vec<f64> = self
-                    .comp_momenta
-                    .iter()
-                    .map(|q| q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
-                    .collect();
-                let (phi_comp_start, _) = assemble_atomic_matrix_distributed(
-                    comm,
-                    cell,
-                    &self.comp_momenta,
-                    &comp_q2,
-                    atoms,
-                    &species_channels,
-                )?;
-                let proj_ao = gemm(
-                    &self.chi,
-                    MatrixOp::Adjoint,
-                    &phi_comp_start,
-                    MatrixOp::Identity,
-                )?;
+                let proj_ao = if allow_phi_comp_reuse
+                    && self.can_reuse_phi_comp_for_atomic_start(cell, atoms, species, n_atom)
+                {
+                    gemm(
+                        &self.chi,
+                        MatrixOp::Adjoint,
+                        &self.phi_comp,
+                        MatrixOp::Identity,
+                    )?
+                } else {
+                    let comp_q2: Vec<f64> = self
+                        .comp_momenta
+                        .iter()
+                        .map(|q| q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+                        .collect();
+                    let (phi_comp_start, _) = assemble_atomic_matrix_distributed(
+                        comm,
+                        cell,
+                        &self.comp_momenta,
+                        &comp_q2,
+                        atoms,
+                        &species_channels,
+                    )?;
+                    gemm(
+                        &self.chi,
+                        MatrixOp::Adjoint,
+                        &phi_comp_start,
+                        MatrixOp::Identity,
+                    )?
+                };
                 for j in 0..n_atom {
                     u_raw.column_mut(j)[self.n_pw..].copy_from_slice(proj_ao.column(j));
                 }
@@ -5475,5 +5618,168 @@ mod tests {
                 "Daleckii-Krein stress ({a},{b}): analytic={total} fd={fd} diff={diff:e}"
             );
         }
+    }
+
+    #[test]
+    fn atomic_start_phi_comp_reuse_is_bit_identical_and_strictly_gated() {
+        let cell =
+            Cell::from_matrix_columns_bohr([[7.5, 0.2, 0.0], [0.1, 7.2, 0.0], [0.0, 0.0, 7.8]])
+                .unwrap();
+        let atoms = vec![
+            Atom::new("X", [0.13, 0.24, 0.35]),
+            Atom::new("X", [0.61, 0.42, 0.71]),
+        ];
+        let pp = synthetic_upf(2.0, 0.75, true);
+        let mb_species = vec![MixedBasisSpecies {
+            label: "X",
+            potential: &pp,
+        }];
+        let k_frac = [0.125, -0.25, 0.375];
+        let basis_pw = PlaneWaveBasis::at_k(&cell, Hartree(2.0), k_frac).unwrap();
+        let basis_aug = PlaneWaveBasis::at_k(&cell, Hartree(3.5), k_frac).unwrap();
+
+        // 1. Unfiltered Pswfc: reuse enabled and bit-identical on both serial and 2-rank MPI.
+        let cfg_pswfc = MixedBasisConfig::new(3.5);
+        let space = MixedBasisSpace::new(
+            &cell,
+            &basis_pw,
+            &basis_aug,
+            &atoms,
+            &mb_species,
+            &cfg_pswfc,
+        )
+        .unwrap();
+        assert!(space.phi_comp_start_key.is_some());
+        assert!(space.can_reuse_phi_comp_for_atomic_start(
+            &cell,
+            &atoms,
+            &mb_species,
+            space.n_ao_raw()
+        ));
+        let (reused, ok_r) = space
+            .build_atomic_start_basis_distributed_inner(
+                &SerialLocal,
+                &cell,
+                &basis_pw,
+                &atoms,
+                &mb_species,
+                6,
+                true,
+            )
+            .unwrap();
+        let (fresh, ok_f) = space
+            .build_atomic_start_basis_distributed_inner(
+                &SerialLocal,
+                &cell,
+                &basis_pw,
+                &atoms,
+                &mb_species,
+                6,
+                false,
+            )
+            .unwrap();
+        assert_eq!(ok_r, ok_f);
+        assert_eq!(reused.rows(), fresh.rows());
+        assert_eq!(reused.cols(), fresh.cols());
+        for (a, b) in reused.as_slice().iter().zip(fresh.as_slice()) {
+            assert_eq!(a.re.to_bits(), b.re.to_bits());
+            assert_eq!(a.im.to_bits(), b.im.to_bits());
+        }
+
+        // Simulated 2-rank MPI must also be bit-identical to serial & non-reused.
+        dft_mpi::simulate(2, |comm| {
+            let sp_mpi = MixedBasisSpace::new_distributed(
+                comm,
+                &cell,
+                &basis_pw,
+                &basis_aug,
+                &atoms,
+                &mb_species,
+                &cfg_pswfc,
+            )
+            .unwrap();
+            let (m_reused, _) = sp_mpi
+                .build_atomic_start_basis_distributed_inner(
+                    comm,
+                    &cell,
+                    &basis_pw,
+                    &atoms,
+                    &mb_species,
+                    6,
+                    true,
+                )
+                .unwrap();
+            let (m_fresh, _) = sp_mpi
+                .build_atomic_start_basis_distributed_inner(
+                    comm,
+                    &cell,
+                    &basis_pw,
+                    &atoms,
+                    &mb_species,
+                    6,
+                    false,
+                )
+                .unwrap();
+            for (a, b) in m_reused.as_slice().iter().zip(m_fresh.as_slice()) {
+                assert_eq!(a.re.to_bits(), b.re.to_bits());
+                assert_eq!(a.im.to_bits(), b.im.to_bits());
+            }
+        });
+
+        // 2. Mismatched atoms must refuse reuse.
+        let shifted_atoms = vec![
+            Atom::new("X", [0.14, 0.24, 0.35]),
+            Atom::new("X", [0.61, 0.42, 0.71]),
+        ];
+        assert!(!space.can_reuse_phi_comp_for_atomic_start(
+            &cell,
+            &shifted_atoms,
+            &mb_species,
+            space.n_ao_raw()
+        ));
+
+        // 3. PswfcRadialDeriv, ContractedGaussian, and species_filter must disable reuse.
+        let cfg_deriv = MixedBasisConfig {
+            enrichment: AoEnrichmentMode::PswfcRadialDeriv,
+            ..MixedBasisConfig::new(3.5)
+        };
+        let sp_deriv = MixedBasisSpace::new(
+            &cell,
+            &basis_pw,
+            &basis_aug,
+            &atoms,
+            &mb_species,
+            &cfg_deriv,
+        )
+        .unwrap();
+        assert!(sp_deriv.phi_comp_start_key.is_none());
+
+        let cfg_gauss = MixedBasisConfig {
+            enrichment: AoEnrichmentMode::ContractedGaussian(vec![GaussianShellSpec {
+                species: "X".into(),
+                l: 0,
+                alpha_bohr_inv2: 0.8,
+            }]),
+            ..MixedBasisConfig::new(3.5)
+        };
+        let sp_gauss = MixedBasisSpace::new(
+            &cell,
+            &basis_pw,
+            &basis_aug,
+            &atoms,
+            &mb_species,
+            &cfg_gauss,
+        )
+        .unwrap();
+        assert!(sp_gauss.phi_comp_start_key.is_none());
+
+        let cfg_filt = MixedBasisConfig {
+            species_filter: Some(vec!["X".into()]),
+            ..MixedBasisConfig::new(3.5)
+        };
+        let sp_filt =
+            MixedBasisSpace::new(&cell, &basis_pw, &basis_aug, &atoms, &mb_species, &cfg_filt)
+                .unwrap();
+        assert!(sp_filt.phi_comp_start_key.is_none());
     }
 }

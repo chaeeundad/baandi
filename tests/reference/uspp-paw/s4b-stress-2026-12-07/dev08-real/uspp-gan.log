@@ -1,0 +1,14 @@
+
+running 1 test
+test real_dataset_stress_matches_strain_differences ... S4b real uspp-gan (0,0): analytic -3.3789110961e-4 fd -3.3792339361e-4 |diff| 3.23e-8 Ha/Bohr^3; fd(2h) -3.3793721764e-4, h^2 estimate 1.38e-8, Richardson |diff| 2.77e-8
+S4b real uspp-gan (1,1): analytic -3.3554348969e-4 fd -3.3557579267e-4 |diff| 3.23e-8 Ha/Bohr^3
+S4b real uspp-gan (2,2): analytic +4.9507472987e-6 fd +4.9169546109e-6 |diff| 3.38e-8 Ha/Bohr^3
+S4b real uspp-gan (0,1): analytic +3.4567028485e-5 fd +3.4567094540e-5 |diff| 6.61e-11 Ha/Bohr^3
+S4b real uspp-gan (0,2): analytic -2.0266738799e-5 fd -2.0266829940e-5 |diff| 9.11e-11 Ha/Bohr^3
+S4b real uspp-gan (1,2): analytic +1.6811323418e-6 fd +1.6811124836e-6 |diff| 1.99e-11 Ha/Bohr^3
+S4b real uspp-gan: ecut 40/320 Ry, k [2, 2, 2], electrons 48, E -435.4867677080 Ha, pressure +2.228280e-4 Ha/Bohr^3, max |sigma - sigma_fd| 3.38e-8 Ha/Bohr^3 (gate 1e-5), h^2 estimate 1.38e-8, antisymmetric 3.46e-18, augmentation trace/3 -4.793e-2, wall 217 s
+S4b real: max |sigma - sigma_fd| 3.38e-8 Ha/Bohr^3
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 216.81s
+

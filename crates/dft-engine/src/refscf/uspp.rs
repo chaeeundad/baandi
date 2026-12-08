@@ -104,10 +104,6 @@ pub(crate) fn validate(options: &ScfOptions, channels: usize) -> Result<(), ScfE
             "USPP (S2): crystal symmetry is not supported with ultrasoft pseudopotentials; set symmetry.mode = \"off\"",
         ),
         (
-            options.strain_reference.is_some(),
-            "USPP (S2): stress, variable cell and frozen strain references are not supported with ultrasoft pseudopotentials (stage S4)",
-        ),
-        (
             options.hubbard.is_some(),
             "USPP (S2): DFT+U is not supported with ultrasoft pseudopotentials (stage S5)",
         ),

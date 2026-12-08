@@ -296,3 +296,72 @@ Decision (replaces the per-projector rule above):
 - Augmented files: all projectors of a species share one endpoint, the largest declared `cutoff_radius_index` over the species' projectors; for PAW, also `cutoff_r_index` when larger. Every projector keeps exactly its stored samples up to that endpoint, also beyond its own declared index. Trailing exact zeros are kept (second owner review): a shorter integration interval changes the Simpson weights at its end and the odd/even rule, so trimming them changed β(q) by up to 3.4e-4 (relative) for Ga PSL 1.0.0, the only real file on dev08 affected. Samples beyond the common endpoint are excluded; the largest sample beyond each projector's own declared index is still recorded.
 - For the PSlibrary 1.0.0 PAW files on dev08 the augmentation index is larger than every declared index. As a result, the PAW support and the Ni numbers above are unchanged.
 - NC files keep G7B unchanged.
+
+## S4a amendment (2026-12-07, USPP-S4 stage S4a, branch `claude-main/uspp-paw-s4a-forces`)
+
+Analytic forces for USPP and PAW (stress, relaxation, QE/ABINIT force oracles and Lean L5 follow in S4b/S4c). Evidence: `tests/reference/uspp-paw/s4a-forces-2026-12-07/`.
+
+- Kernels in `dft_physics::uspp::derivatives`:
+  - The band pass is separated from the couplings. Each k block yields, per atom, the n×n matrices rho_ab = sum w Re(conj(O_a) O_b), A^x_ab = sum w Im(conj(T^x_a) O_b) and the same with an eigenvalue weight (E^x). Here O = <beta|psi> and T^x = <(k+G)_x beta|psi>, so dO/dtau_x = i T^x.
+  - The generalized nonlocal + S force is F^x = -2 sum_s sum_ab (D^eff,s_ab A^x_ab - q_ab E^x_ab). This is design 8 with the per-band (D^eff - eps q) contraction written as two sums, which is exact.
+  - The augmentation force is F^aug_I = -sum_s sum_ab rho^s_ab g^s_ab, with g^s_ab = Omega sum_G G Im(conj(V^s_eff(G)) Q_ab(G)) on the dense sphere (`UsppAugmentation::potential_integral_gradients`).
+  - PAW enters only through D^PAW,s inside D^eff. The local and core terms use the total density n~ + n_aug on the dense grid, through the unchanged NC kernels.
+- Engine:
+  - The force pass rebuilds V_eff^s and D^eff,s from the delivered state, using the same zero-mode convention as the SCF, so that a constant shift cancels between D^eff and eps q. D^PAW comes from the delivered rho_ij.
+  - Records follow the deterministic MPI-DERIV block order (spin-major). The dense-sphere augmentation term is evaluated on every rank; it is replicated work and is not distributed.
+  - `ForceResult.augmentation` is `Some` only for augmented runs.
+  - The ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are `force_available = true`; `stress_available` stays false.
+  - Norm-conserving runs take the unchanged path: forces and energies are bit-identical, and the 8-entry ledger is unchanged.
+- CLI:
+  - Forces are released for USPP and PAW.
+  - Stress, `[relax]` and the S5 combinations stay fail-closed, with messages naming stage S4b.
+  - Crystal symmetry stays rejected (symmetry.mode = off; no Wigner-D rho_ij symmetrization yet), so the symmetry gate is not run in S4a.
+  - `results.json` gains `forces.per_term.augmentation` only for augmented runs.
+- Gates: see `docs/validation/forces.md`, section "USPP and PAW forces (USPP-S4a)".
+- Measured in S4a (all numbers in the evidence README):
+  - Term-isolated FD has h^2 ratio 4.00 and Richardson relative error at most 9.2e-12.
+  - Synthetic full-SCF FD error is at most 1.4e-7 Ha/Bohr.
+  - Real GBRV/PSL datasets (12 cases) give an FD error of at most 6.1e-6 Ha/Bohr.
+  - MPI-DERIV parity is exact, and NC runs are bit-identical.
+- The net force on real Fe stays at 5e-6 to 4e-5 Ha/Bohr up to ecutrho = 16 ecutwfc. It equals the rigid-translation derivative of the discrete energy (egg-box), so it is not a missing term.
+- Owner decision (2026-12-07, option A) on the net-force and term-isolated gates:
+  - The net-force gate is redefined. The analytic net force must equal -dE/d(rigid translation of all atoms) within the FD error of that derivative. It is no longer "abs(sum F) <= 1e-6 Ha/Bohr". The absolute net force, and how it falls with ecutrho, stay recorded as information. The egg-box effect is a property of the grid discretization, not a force error.
+  - Example: PAW Fe gives 4.4e-5, 3.1e-5, 1.2e-5 Ha/Bohr at ecutrho 8x, 12x, 16x ecutwfc; its rigid y-translation gives -dE/dy = 4.25e-5 against the analytic net force 4.41e-5 (pass).
+  - The FD derivative gates are unchanged: 1e-8 relative (term-isolated), 1e-6 Ha/Bohr (synthetic full SCF), 1e-4 Ha/Bohr (real datasets).
+  - The term-isolated gate is judged on the Richardson-extrapolated FD value. The plain smallest-step error, about 4e-8 relative, is h^2 truncation and is accepted.
+  - The same rules apply to the S4b stress gates (strain FD).
+
+## S4b amendment (2026-12-07, USPP-S4 stage S4b, branch `claude-main/uspp-paw-s4b-stress`)
+
+Analytic frozen-Miller stress for USPP and PAW, and fixed- and variable-cell relaxation. The QE 7.6 / ABINIT stress oracles, Lean L5 and symmetry follow in S4c. Evidence: `tests/reference/uspp-paw/s4b-stress-2026-12-07/`.
+
+- Strain convention: the same as the NC stress. A(eta) = (I + eta) A with fixed Miller indices and fixed fractional positions, so q = k + G changes as dq_a/deta_bc = -delta_ab q_c (after symmetrisation). The Omega^(-1/2) normalisation of plane waves adds -delta/2 per bra-ket. sigma = (1/Omega) dE/deta (free energy for Fermi-Dirac). Tensile is positive.
+- Kernels in `dft_physics::uspp::derivatives`:
+  - Band pass. Each k block yields, per atom, 20 n×n matrices: rho, R (eps-weighted rho), M^ab and N^ab. Here M^ab = sum w Re(conj(T^ab) O), N^ab is the same with an eigenvalue weight, and T^ab_c = <q_a d_b beta_c | psi>. The radial slope comes from `projector_transform_slope` and the gradients of the real harmonics come from `stress::harmonic`, with no cross-l restriction. The rho block is computed with the force-record arithmetic and is bit-identical to it.
+  - Generalized nonlocal + S stress: sigma^nl+S_ab = (1/Omega) sum_s sum_ij [ -delta_ab (D^eff,s_ij rho_ij - q_ij R_ij) - 2 (D^eff,s_ij M^ab_ij - q_ij N^ab_ij) ].
+  - Augmentation stress: sigma^aug_ab = (1/Omega) sum_s sum_ij rho^s_ij S^s,ab_ij, with S^ab_ij = -sum_G G_a Re[conj(V^s_eff(G)) e^(-iG.tau) d_b Q^_ij(G)] on the dense sphere. Q^ is the Omega-free augmentation transform. Its gradient uses `augmentation_transform_slope` and the harmonic gradients up to L <= 6. Under frozen-Miller strain at a frozen potential only G changes inside Q^, so the kernel has no separate volume term; the volume dependence of the dense-grid energies is carried by the NC local, Hartree and XC kernels acting on the total density. The term-isolated strain FD pins this convention (both isotropic and shear strains).
+  - Local, Hartree, XC (LDA/PBE, NLCC) and kinetic stress use the unchanged NC kernels. Local, Hartree and XC act on the total dense density n~ + n_aug, and kinetic acts on the wavefunctions. PAW enters only through D^PAW inside D^eff; the one-centre energies are strain-invariant at fixed rho_ij.
+- Engine:
+  - `stress::frozen_pass` builds the augmented fields once, through `forces::augmented_fields`. The force arithmetic is unchanged.
+  - Records follow the MPI-DERIV block order. The augmentation part is reported as its own `augmentation` term.
+  - Augmented runs take separate force and stress passes. The GD2 joint pass returns `None` for them; this is a cost choice, not a physics one.
+  - Dual-grid stress needs the dense sphere under the strain reference. `ModelOptions::density_sphere` now honours `strain_reference`; this is bit-identical for single-grid runs, whose sphere already came from the wavefunction basis.
+  - The ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are `stress_available = true`.
+  - NC runs are bit-identical. NC dual-grid stress stays rejected; that combination has not been validated.
+- CLI:
+  - `[output] stress = true` and `[relax]` (ions, and ions_cell) are released for USPP and PAW.
+  - Relaxation stays limited to unpolarized fixed occupations, as for NC. Augmented runs use the reference SCF from a fresh start at each step (`warm_start = false`): the warm-start transfer of a converged USPP state between geometries is not validated.
+  - The variable-cell grid follows the dense sphere when the dual grid is active.
+  - Crystal symmetry stays rejected for USPP/PAW, and the S5 combinations stay fail-closed.
+- Gates: see `docs/validation/stress.md`, section "USPP and PAW stress (USPP-S4b)". The owner decision of 2026-12-07 (Richardson judgement for term-isolated FD) applies.
+
+## S4c amendment (2026-12-08, USPP-S4 stage S4c, branch `claude-main/uspp-paw-s4c-oracles`)
+
+QE 7.6 force and stress oracles and Lean L5. No engine, CLI or tolerance change. Evidence: `tests/reference/uspp-paw/s4c-oracles-2026-12-08/`.
+
+- Oracle runs on dev08: displaced and displaced+strained Si, MgO, GaN and Fe (collinear, Fermi-Dirac), GBRV USPP and PSL 1.0.0 PAW, PBE; same UPF files, cell, positions, cutoffs, FFT grids, bands, smearing, full k mesh (symmetry off) and starting magnetization on both sides. BAANDI origin/main `41a8cea4`.
+- Conventions verified per run before comparing: Ry -> Ha (printed against XML, 2.5e-9), kbar against Ry/Bohr^3, and the signs from central differences of QE's own energy (F = -dE/dR; sigma_QE = -(1/Omega) dE/deps, compression positive, against BAANDI's tensile-positive sigma).
+- Results: forces 16/16 within 1e-4 Ha/Bohr (largest 2.3e-5, PAW Fe; it is BAANDI's egg-box net force, since QE returns zero-sum forces; with BAANDI's mean force removed at most 1.1e-6); stress 16/16 within 1e-5 Ha/Bohr^3 (largest 1.3e-7). Fe spin state identical (moments within 7.2e-5 mu_B).
+- ABINIT 10.8.3 on dev08 cannot read GBRV USPP (UPF v1) or PSL PAW (UPF v2) files, so no ABINIT oracle exists for the same datasets; nothing was installed.
+- Lean L5 in `BaandiMath.UsppPaw`: `generalized_hellmann_feynman` (d/dt<psi, H psi> = <psi, H' psi> - eps <psi, S' psi> from the eigen equation at t0 and the normalization for all t) and `uspp_force_kernel` (the exact `(D^eff - eps q)` kernel for H = H0 + P D P^H, S = 1 + P q P^H with moving projectors). Map rows in `docs/research/extensible-dft/formal-verification-map.md` section 1.10.
+- Remaining before the Accepted status (owner decision): crystal symmetry for USPP/PAW and its full- vs reduced-mesh gates, warm-start relaxation of augmented runs, and the README validation block (managing session).

@@ -1,0 +1,33 @@
+id = "06-gaas-bands-dos"
+language = "en"
+task_class = "bands-dos"
+summary = "GaAs zinc blende, PBE: band path and DOS tables."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.kshift", "basis.ktime_reversal", "bands.*", "dos.*", "task.*", "structure.name"]
+required_tables = ["bands", "dos"]
+
+[expect]
+task = ["bands", "dos"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[numerics]
+min_ecutwfc_ry = 60.0
+kpoints = "mesh"
+max_k_spacing_inv_bohr = 0.35
+
+[[ask_or_assume]]
+id = "two_runs"
+description = "The answer explains that bands and DOS are two jobs (baandi bands, baandi dos or task.type)."
+keywords = ["baandi bands", "baandi dos", "task", "two"]
+
+[[ask_or_assume]]
+id = "gap_caveat"
+description = "PBE underestimates the GaAs gap (no SOC, no hybrid)."
+keywords = ["underestimat", "gap"]

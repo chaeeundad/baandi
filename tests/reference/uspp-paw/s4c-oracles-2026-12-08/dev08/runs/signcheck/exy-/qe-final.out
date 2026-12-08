@@ -1,0 +1,170 @@
+!    total energy              =     -19.00638033 Ry
+     estimated scf accuracy    <          2.2E-13 Ry
+
+     The total energy is the sum of the following terms:
+     one-electron contribution =       5.10585668 Ry
+     hartree contribution      =       1.29555753 Ry
+     xc contribution           =      -8.68649758 Ry
+     ewald contribution        =     -16.72129696 Ry
+
+     convergence has been achieved in  10 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.00314797    0.02427952    0.01175136
+     atom    2 type  1   force =    -0.00314797   -0.02427952   -0.01175136
+     The non-local contrib.  to forces
+     atom    1 type  1   force =     0.00878784    0.01332205    0.01328248
+     atom    2 type  1   force =    -0.00878810   -0.01332196   -0.01328260
+     The ionic contribution  to forces
+     atom    1 type  1   force =     0.02822113    0.01724763    0.03341869
+     atom    2 type  1   force =    -0.02822113   -0.01724763   -0.03341869
+     The local contribution  to forces
+     atom    1 type  1   force =    -0.03312034   -0.00526263   -0.03386414
+     atom    2 type  1   force =     0.03312031    0.00526265    0.03386409
+     The core correction contribution to forces
+     atom    1 type  1   force =    -0.00074084   -0.00102741   -0.00108585
+     atom    2 type  1   force =     0.00074093    0.00102754    0.00108588
+     The Hubbard contrib.    to forces
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+     The SCF correction term to forces
+     atom    1 type  1   force =     0.00000009    0.00000000    0.00000013
+     atom    2 type  1   force =    -0.00000006    0.00000001   -0.00000011
+
+     Total force =     0.038406     Total SCF correction =     0.000000
+
+
+     Computing stress (Cartesian axis) and pressure
+
+          total   stress  (Ry/bohr**3)                   (kbar)     P=       82.51
+   0.00050490  -0.00009263  -0.00006441           74.27      -13.63       -9.48
+  -0.00009263   0.00064772  -0.00007857          -13.63       95.28      -11.56
+  -0.00006441  -0.00007857   0.00053007           -9.48      -11.56       77.98
+
+     kinetic stress (kbar)   2293.42     -1.65     13.49
+                               -1.65   2315.95     -7.22
+                               13.49     -7.22   2297.46
+
+     local   stress (kbar)   -356.88     73.07    102.15
+                               73.07   -255.10     41.64
+                              102.15     41.64   -340.85
+
+     nonloc. stress (kbar)   1840.21     -7.93    -11.65
+                               -7.93   1835.53     -4.20
+                              -11.65     -4.20   1839.48
+
+     hartree stress (kbar)    238.33    -11.09     -9.52
+                              -11.09    221.81     -8.67
+                               -9.52     -8.67    235.77
+
+     exc-cor stress (kbar)    981.15     -0.33     -0.63
+                               -0.33    980.33     -0.12
+                               -0.63     -0.12    981.02
+
+     corecor stress (kbar)  -1959.66      0.94      1.32
+                                0.94  -1959.09      0.52
+                                1.32      0.52  -1959.57
+
+     ewald   stress (kbar)  -2962.30    -66.63   -104.64
+                              -66.63  -3044.14    -33.50
+                             -104.64    -33.50  -2975.33
+
+     hubbard stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     DFT-D   stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     XDM     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     dft-nl  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     TS-vdW  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     MDB     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     3D-RISM stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+
+     Writing all to output data dir ./tmp_qe/uspp-si.save/ :
+     XML data file, charge density, pseudopotentials, collected wavefunctions
+
+     init_run     :      0.31s CPU      0.32s WALL (       1 calls)
+     electrons    :      1.16s CPU      1.19s WALL (       1 calls)
+     forces       :      0.07s CPU      0.07s WALL (       1 calls)
+     stress       :      0.29s CPU      0.29s WALL (       1 calls)
+
+     Called by init_run:
+     wfcinit      :      0.01s CPU      0.01s WALL (       1 calls)
+     wfcinit:atom :      0.00s CPU      0.00s WALL (       2 calls)
+     wfcinit:wfcr :      0.01s CPU      0.01s WALL (       2 calls)
+     potinit      :      0.05s CPU      0.06s WALL (       1 calls)
+     hinit0       :      0.22s CPU      0.22s WALL (       1 calls)
+
+     Called by electrons:
+     c_bands      :      0.27s CPU      0.28s WALL (      10 calls)
+     sum_band     :      0.29s CPU      0.31s WALL (      10 calls)
+     v_of_rho     :      0.36s CPU      0.37s WALL (      11 calls)
+     v_h          :      0.02s CPU      0.02s WALL (      11 calls)
+     v_xc         :      0.41s CPU      0.42s WALL (      13 calls)
+     newd         :      0.23s CPU      0.23s WALL (      11 calls)
+     mix_rho      :      0.03s CPU      0.03s WALL (      10 calls)
+
+     Called by c_bands:
+     init_us_2    :      0.02s CPU      0.02s WALL (      46 calls)
+     cegterg      :      0.22s CPU      0.23s WALL (      20 calls)
+
+     Called by sum_band:
+     sum_band:wei :      0.00s CPU      0.00s WALL (      10 calls)
+     sum_band:loo :      0.05s CPU      0.05s WALL (      10 calls)
+     sum_band:buf :      0.00s CPU      0.00s WALL (      20 calls)
+     sum_band:ini :      0.01s CPU      0.01s WALL (      20 calls)
+     sum_band:cal :      0.00s CPU      0.00s WALL (      20 calls)
+     sum_band:bec :      0.00s CPU      0.00s WALL (      20 calls)
+     addusdens    :      0.22s CPU      0.23s WALL (      10 calls)
+     addusd:skk   :      0.00s CPU      0.00s WALL (      10 calls)
+
+     Called by *egterg:
+     cdiaghg      :      0.01s CPU      0.01s WALL (      73 calls)
+     cegterg:over :      0.00s CPU      0.00s WALL (      53 calls)
+     cegterg:upda :      0.00s CPU      0.00s WALL (      53 calls)
+     cegterg:last :      0.00s CPU      0.00s WALL (      40 calls)
+     h_psi        :      0.20s CPU      0.21s WALL (      75 calls)
+     s_psi        :      0.00s CPU      0.00s WALL (      75 calls)
+     g_psi        :      0.00s CPU      0.00s WALL (      53 calls)
+
+     Called by h_psi:
+     h_psi:calbec :      0.01s CPU      0.01s WALL (      75 calls)
+     vloc_psi     :      0.19s CPU      0.20s WALL (      75 calls)
+     add_vuspsi   :      0.00s CPU      0.00s WALL (      75 calls)
+
+     General routines
+     calbec       :      0.01s CPU      0.01s WALL (     129 calls)
+     fft          :      0.12s CPU      0.12s WALL (     166 calls)
+     ffts         :      0.00s CPU      0.00s WALL (      21 calls)
+     fftw         :      0.20s CPU      0.21s WALL (    1022 calls)
+     interpolate  :      0.01s CPU      0.01s WALL (      11 calls)
+
+     Parallel routines
+
+     PWSCF        :      1.91s CPU      1.96s WALL
+
+
+   This run was terminated on:  17:10:36   8Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

@@ -1,0 +1,16 @@
+[
+  "timeout",
+  "--kill-after=5",
+  "60",
+  "/usr/local/mpi/bin/mpirun",
+  "--bind-to",
+  "none",
+  "--tag-output",
+  "-np",
+  "4",
+  "/home/work/test/cq177-validation/baandi",
+  "ces",
+  "input.toml",
+  "--output-dir",
+  "out"
+]

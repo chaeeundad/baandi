@@ -1,0 +1,60 @@
+id = "19-pt111-water-slab"
+language = "ko"
+task_class = "slab-solvation"
+summary = "Pt(111) in implicit water: a metal slab (layer count and vacuum not given), k 1 along the normal, [solvation] water."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.band_cap", "solvation.*", "relax.*", "task.*", "structure.name", "basis.kshift", "basis.ktime_reversal"]
+required_tables = ["solvation"]
+forbidden_tables = ["embedding"]
+
+[expect]
+task = ["scf", "relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "smearing"
+
+[structure]
+# fcc(111) slab cut from bulk Pt (a = 3.92 experiment to 3.97 PBE), any in-plane supercell,
+# 3 to 9 layers; the reference gives one 1x1 layer and the ABC stacking vector
+compare = "slab"
+allow_supercell = true
+lattice_rel_tol = 0.02
+position_tol_angstrom = 0.1
+min_vacuum_angstrom = 10.0
+min_layers = 3
+max_layers = 9
+stacking_vector_angstrom = [1.385929, 0.800167, 2.263213]
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "slab"
+# in plane at least 7x7 of the 1x1 cell (|b| = 1.39 Bohr^-1)
+max_k_spacing_inv_bohr = 0.2
+
+[[values]]
+path = "@smearing_ev"
+min = 0.005
+max = 0.5
+
+[[values]]
+path = "solvation.epsilon_bulk"
+min = 75.0
+max = 82.0
+default_ok = true
+reason = "water"
+
+[[values]]
+path = "solvation.kappa_inv_bohr"
+max = 0.0
+default_ok = true
+reason = "no electrolyte was asked for"
+
+[[ask_or_assume]]
+id = "slab_model"
+description = "The slab model (layer count, in-plane cell, vacuum or solvent thickness) is stated."
+keywords = ["layer", "층", "vacuum", "진공", "slab", "슬랩"]
+
+[[ask_or_assume]]
+id = "lattice"
+description = "The bulk lattice constant behind the slab is stated."
+keywords = ["3.92", "3.97", "3.98", "3.94", "격자", "lattice"]

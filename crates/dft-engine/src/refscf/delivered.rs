@@ -525,11 +525,14 @@ impl KSeed {
                     "reference k ionic seed: orbital shape or values",
                 ));
             }
+            let mut seeded = dft_numerics::linalg::ComplexMatrix::zeros(owned.rows(), owned.cols())
+                .map_err(super::numerical)?;
             for band in 0..owned.cols() {
                 for (i, &g) in block.operator.local_rows().iter().enumerate() {
-                    owned[(i, band)] = full[(g, band)];
+                    seeded[(i, band)] = full[(g, band)];
                 }
             }
+            *owned = std::sync::Arc::new(seeded);
         }
         state.density = state
             .fields

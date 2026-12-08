@@ -19,7 +19,7 @@
 use super::{gather, invalid, numerical};
 use crate::{
     model::ScfError,
-    refscf::nscf::{BandOptions, BandSolver, NoStore, nscf_bands_with},
+    refscf::nscf::{BandOptions, BandSolver, NoStore, NscfResult, nscf_bands_with},
     refstart::StartInput,
 };
 use dft_basis::PlaneWaveBasis;
@@ -744,6 +744,28 @@ pub(crate) fn window_cut_error(
     ))
 }
 
+/// In-process bands belonging to a subspace projection. Not a persistent cache:
+/// reuse only with the same Hamiltonian/density, mesh and communicator. Private
+/// fields keep the gathered vectors paired with the NSCF that defined the gauge.
+#[derive(Debug)]
+pub(crate) struct SubspaceBands {
+    pub(crate) nscf: NscfResult,
+    pub(crate) full_eigenvectors: Vec<Vec<ComplexMatrix>>,
+    pub(crate) rank: usize,
+    pub(crate) ranks: usize,
+}
+
+/// Private collective projection retaining bands for the atomic cRPA operation.
+pub(crate) fn subspace_with_bands_on<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    options: &SubspaceOptions,
+    comm: &K,
+) -> Result<(SubspaceResult, SubspaceBands), ScfError> {
+    let (result, bands) = subspace_impl(input, density, options, comm, true)?;
+    Ok((result, bands.expect("requested retained bands")))
+}
+
 /// [`subspace_with`] on the registered communicator (or serially).
 pub fn subspace(
     input: StartInput<'_>,
@@ -767,6 +789,16 @@ pub fn subspace_with<K: Collective>(
     options: &SubspaceOptions,
     comm: &K,
 ) -> Result<SubspaceResult, ScfError> {
+    subspace_impl(input, density, options, comm, false).map(|(result, _)| result)
+}
+
+fn subspace_impl<K: Collective>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    options: &SubspaceOptions,
+    comm: &K,
+    retain_bands: bool,
+) -> Result<(SubspaceResult, Option<SubspaceBands>), ScfError> {
     let nch = density.len();
     if !(1..=2).contains(&nch) {
         return Err(invalid(
@@ -966,6 +998,7 @@ pub fn subspace_with<K: Collective>(
     let k_basis_fractional: Vec<[f64; 3]> = nscf.bases.iter().map(|b| b.k_fractional()).collect();
 
     let mut channels = Vec::with_capacity(nch);
+    let mut gathered_channels = Vec::new();
     for (s, spectra) in nscf.channels.iter().enumerate() {
         let occ_s = &occupations[s];
         let mut projections = Vec::with_capacity(points.len());
@@ -1101,6 +1134,9 @@ pub fn subspace_with<K: Collective>(
             }
         };
 
+        if retain_bands {
+            gathered_channels.push(full_evecs);
+        }
         channels.push(ChannelResult {
             occupied: occupied[s],
             eigenvalues: eigenvalues_out,
@@ -1122,7 +1158,7 @@ pub fn subspace_with<K: Collective>(
     }
 
     let insulator = reference_kind == ReferenceKind::ValenceMaximum;
-    Ok(SubspaceResult {
+    let result = SubspaceResult {
         k_mesh: options.k_mesh,
         k_points: points,
         k_basis_fractional,
@@ -1142,7 +1178,16 @@ pub fn subspace_with<K: Collective>(
         b1_shells: bset.shells,
         b1_completeness_residual: bset.completeness_residual,
         channels,
-    })
+    };
+    Ok((
+        result,
+        retain_bands.then_some(SubspaceBands {
+            nscf,
+            full_eigenvectors: gathered_channels,
+            rank: comm.rank(),
+            ranks: comm.size(),
+        }),
+    ))
 }
 
 /// Real-space functions of one channel on the home cell plus `margin` cells

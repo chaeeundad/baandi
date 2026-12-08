@@ -2021,13 +2021,26 @@ fn ewald_owned<K: Collective>(
     Ok((plan.finish_sums(state[0], state[1])?, bytes))
 }
 
-/// Complex per-k owned blocks. The real Gamma entry above is unchanged.
+/// Complex per-k owned blocks (shared immutable buffers so `KeptHx` and
+/// `StartHx` can prove exact buffer identity via `Weak`/`Arc::ptr_eq` without
+/// duplicating `X` or relying on hash-only matching). The real Gamma entry
+/// above is unchanged.
 #[derive(Clone)]
-pub struct KOrbitals(pub Vec<dft_numerics::linalg::ComplexMatrix>);
+pub struct KOrbitals(pub Vec<Arc<dft_numerics::linalg::ComplexMatrix>>);
 impl KOrbitals {
     pub fn cols(&self) -> usize {
         self.0.first().map_or(0, |x| x.cols())
     }
+}
+/// Start `H X` entry paired with the exact operator identity, epoch, immutable
+/// `Weak<ComplexMatrix>` buffer, and `Arc<[f64]>` potential it was formed with.
+#[derive(Clone)]
+pub(crate) struct StartHx {
+    pub(crate) identity: Arc<()>,
+    pub(crate) epoch: u64,
+    pub(crate) x: std::sync::Weak<dft_numerics::linalg::ComplexMatrix>,
+    pub(crate) hx: dft_numerics::linalg::ComplexMatrix,
+    pub(crate) potential: Arc<[f64]>,
 }
 pub struct KBlock {
     pub point: dft_geometry::kpoints::KPoint,
@@ -2039,16 +2052,10 @@ pub struct KStartState {
     /// GK10B (fixed occupations; GF1 for the spin/FD
     /// start, every channel whose start potential equals the first's, FD
     /// buffer columns appended by `extend_k_orbitals`): per k, the start Ritz
-    /// orbitals X, their H X (HQ C) and the operator potential it was
-    /// applied with; the driver seeds its kept HX with them so map 1 does
-    /// not apply H to the start again. The kept cache hits only while the
-    /// orbitals are still bit-identical to X (a seed or ladder replaces
-    /// them). Empty otherwise.
-    pub start_hx: Vec<(
-        dft_numerics::linalg::ComplexMatrix,
-        dft_numerics::linalg::ComplexMatrix,
-        Vec<f64>,
-    )>,
+    /// orbitals X (by immutable `Weak` handle), their H X (HQ C), and the
+    /// operator identity/epoch/potential it was applied with; the driver seeds
+    /// its kept HX only when every invariant still holds. Empty otherwise.
+    pub(crate) start_hx: Vec<StartHx>,
     pub common: StartState,
     /// The k blocks this rank holds: every k point (rows distributed over
     /// the ranks) without pools, the rank's own whole k points with GK9
@@ -2172,18 +2179,16 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
         if bands <= have {
             continue;
         }
-        // GF1: a start H X kept for exactly these
-        // columns is extended by H applied to the appended columns, with the
-        // operator still holding the start potential it was formed with.
-        let extend_hx = state.start_hx.get(k).is_some_and(|(sx, shx, v)| {
-            sx.rows() == x.rows()
-                && sx.cols() == have
-                && shx.cols() == have
-                && block.operator.owned_epoch() == Some(1)
-                && v.len() == block.operator.plane_points()
-                && sx.as_slice().iter().zip(x.as_slice()).all(|(a, b)| {
-                    a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
-                })
+        // GF1: a start H X kept for this exact immutable orbital buffer and
+        // valid operator state is extended by H applied to the appended
+        // columns, with the operator still holding the exact start potential.
+        let extend_hx = state.start_hx.get(k).is_some_and(|shx| {
+            Arc::ptr_eq(&shx.identity, &block.operator.identity())
+                && block.operator.owned_epoch() == Some(shx.epoch)
+                && block.operator.owned_potential_ptr_eq(&shx.potential)
+                && shx.x.upgrade().is_some_and(|kept| Arc::ptr_eq(&kept, x))
+                && shx.hx.rows() == x.rows()
+                && shx.hx.cols() == have
         });
         let total = block.basis.vectors().len();
         if bands > total {
@@ -2257,6 +2262,7 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
         if let Some(u) = state.uspp.as_deref_mut() {
             u.ensure_capacity(k, (2 * bands).min(total))?;
         }
+        let q = Arc::new(q);
         if extend_hx {
             let rows = q.rows();
             let mut appended = Matrix::zeros(rows, bands - have).map_err(err)?;
@@ -2268,12 +2274,12 @@ pub(crate) fn extend_k_orbitals<K: Collective>(
                 .operator
                 .apply_block(comm, &appended, &mut h_appended)
                 .map_err(err)?;
-            let (sx, shx, _) = &mut state.start_hx[k];
+            let shx = &mut state.start_hx[k];
             let mut hx = Matrix::zeros(rows, bands).map_err(err)?;
-            hx.as_mut_slice()[..rows * have].copy_from_slice(shx.as_slice());
+            hx.as_mut_slice()[..rows * have].copy_from_slice(shx.hx.as_slice());
             hx.as_mut_slice()[rows * have..].copy_from_slice(h_appended.as_slice());
-            *shx = hx;
-            sx.clone_from(&q);
+            shx.hx = hx;
+            shx.x = Arc::downgrade(&q);
         } else if k < state.start_hx.len() {
             // Stale for the enlarged block: never seeded.
             state.start_hx.clear();
@@ -2782,7 +2788,7 @@ fn finish_kpoints<K: Collective>(
         .collect();
     let workers = WorkerPool::new(o.threads).map_err(err)?;
     let mut blocks: Vec<Vec<KBlock>> = (0..channels).map(|_| Vec::new()).collect();
-    let mut orbitals: Vec<Vec<Matrix>> = (0..channels).map(|_| Vec::new()).collect();
+    let mut orbitals: Vec<Vec<Arc<Matrix>>> = (0..channels).map(|_| Vec::new()).collect();
     let mut initial_h_columns = 0;
     // The caller decided (the SCF starts keep it; the fixed-density start not).
     // USPP-S2c: an ultrasoft run builds the generalized operators beside the
@@ -2829,6 +2835,13 @@ fn finish_kpoints<K: Collective>(
                 .collect::<Result<Vec<_>, _>>()
         })
         .transpose()?;
+    let _plan_scope = PlanCache::default().enter();
+    let shared_scratch = Arc::new(std::sync::Mutex::new(
+        dft_physics::distributed_complex::ComplexOperatorScratch::new(workers.clone()),
+    ));
+    let mut start_gemm: Option<(usize, usize, GemmWorkspace)> = None;
+    let mut potential_by_axis: Vec<[Option<Arc<[f64]>>; 3]> =
+        (0..channels).map(|_| [None, None, None]).collect();
     let built = (|| -> Result<(), ScfError> {
         for (point, basis) in points
             .iter()
@@ -2887,57 +2900,65 @@ fn finish_kpoints<K: Collective>(
             commons[0].setup.record("k_start_nonlocal_tables", stage);
             let stage = Instant::now();
             let mut ops = Vec::with_capacity(channels);
-            let mut start_potential = Vec::new();
+            let mut start_potential: Option<Arc<[f64]>> = None;
             for (c, channel) in commons.iter().enumerate() {
-                let mut op =
-                    dft_physics::distributed_complex::DistributedComplexHamiltonian::new_owned(
-                        &basis,
-                        &grid,
-                        &nl,
-                        (2 * bands)
-                            .max(channel.memory.atomic_columns)
-                            .min(basis.vectors().len()),
-                        kc.rank(),
-                        kc.size(),
-                        workers.clone(),
-                    )
-                    .map_err(err)?;
-                let mut potential = Vec::new();
-                if let Some(full) = full_potentials.as_mut() {
-                    // GK9: the channel potential was gathered once for all k.
-                    potential.extend_from_slice(full[c].for_operator(
-                        op.first_axis(),
-                        kc.rank(),
-                        kc.size(),
-                    )?);
+                let mut op = dft_physics::distributed_complex::DistributedComplexHamiltonian::new_owned_shared(
+                    &basis,
+                    &grid,
+                    &nl,
+                    (2 * bands)
+                        .max(channel.memory.atomic_columns)
+                        .min(basis.vectors().len()),
+                    kc.rank(),
+                    kc.size(),
+                    workers.clone(),
+                    shared_scratch.clone(),
+                )
+                .map_err(err)?;
+                let axis = op.first_axis();
+                let potential = if let Some(cached) = &potential_by_axis[c][axis] {
+                    Arc::clone(cached)
                 } else {
-                    let mut planes = crate::grid_dist::PlaneMap::new(
-                        dims,
-                        comm.rank(),
-                        comm.size(),
-                        field_axis,
-                        op.first_axis(),
-                    );
-                    planes.a_to_b(
-                        comm,
-                        restricted.as_ref().map_or(&channel.potential, |r| &r[c]),
-                        &mut potential,
-                    )?;
-                }
-                op.set_owned_potential(&potential, 1).map_err(err)?;
+                    let mut buf = Vec::new();
+                    if let Some(full) = full_potentials.as_mut() {
+                        // GK9: the channel potential was gathered once for all k.
+                        buf.extend_from_slice(full[c].for_operator(axis, kc.rank(), kc.size())?);
+                    } else {
+                        let mut planes = crate::grid_dist::PlaneMap::new(
+                            dims,
+                            comm.rank(),
+                            comm.size(),
+                            field_axis,
+                            axis,
+                        );
+                        planes.a_to_b(
+                            comm,
+                            restricted.as_ref().map_or(&channel.potential, |r| &r[c]),
+                            &mut buf,
+                        )?;
+                    }
+                    let shared: Arc<[f64]> = Arc::from(buf);
+                    potential_by_axis[c][axis] = Some(Arc::clone(&shared));
+                    shared
+                };
+                op.set_shared_potential(Arc::clone(&potential), 1)
+                    .map_err(err)?;
                 ops.push(op);
                 // H Q below is applied with the first channel's operator; a
                 // further channel shares its H X only if its potential has the
                 // same bits (GF1, every local k).
                 if c == 0 {
-                    start_potential = potential;
-                } else if potential.len() != start_potential.len()
-                    || potential
-                        .iter()
-                        .zip(&start_potential)
-                        .any(|(a, b)| a.to_bits() != b.to_bits())
-                {
-                    same_start_potential[c] = false;
+                    start_potential = Some(potential);
+                } else {
+                    let s0 = start_potential.as_deref().unwrap_or(&[]);
+                    if potential.len() != s0.len()
+                        || potential
+                            .iter()
+                            .zip(s0)
+                            .any(|(a, b)| a.to_bits() != b.to_bits())
+                    {
+                        same_start_potential[c] = false;
+                    }
                 }
             }
             if uspp_on {
@@ -3033,13 +3054,19 @@ fn finish_kpoints<K: Collective>(
             common.setup.record("k_start_h_apply", stage);
             let stage = Instant::now();
             initial_h_columns += q.cols();
-            let mut gemm = GemmWorkspace::with_pool(
-                rows.len().max(q.cols()),
-                q.cols(),
-                o.threads.max(1),
-                workers.clone(),
-            )
-            .map_err(err)?;
+            let need_long = rows.len().max(q.cols());
+            let need_short = q.cols();
+            let gemm = match &mut start_gemm {
+                Some((l, s, g)) if *l >= need_long && *s >= need_short => g,
+                slot => {
+                    let next_l = slot.as_ref().map_or(0, |(l, _, _)| *l).max(need_long);
+                    let next_s = slot.as_ref().map_or(0, |(_, s, _)| *s).max(need_short);
+                    let g =
+                        GemmWorkspace::with_pool(next_l, next_s, o.threads.max(1), workers.clone())
+                            .map_err(err)?;
+                    &mut slot.insert((next_l, next_s, g)).2
+                }
+            };
             let mut h = Matrix::zeros(q.cols(), q.cols()).map_err(err)?;
             gemm.multiply_into(&q, MatrixOp::Adjoint, &hq, MatrixOp::Identity, &mut h)
                 .map_err(err)?;
@@ -3070,18 +3097,25 @@ fn finish_kpoints<K: Collective>(
             let mut x = Matrix::zeros(rows.len(), bands).map_err(err)?;
             gemm.multiply_into(&q, MatrixOp::Identity, &c, MatrixOp::Identity, &mut x)
                 .map_err(err)?;
+            let x = Arc::new(x);
             if keep_start_hx {
                 // H X = (H Q) C: one GEMM instead of an H application in map 1.
                 let mut hx = Matrix::zeros(rows.len(), bands).map_err(err)?;
                 gemm.multiply_into(&hq, MatrixOp::Identity, &c, MatrixOp::Identity, &mut hx)
                     .map_err(err)?;
-                start_hx.push((x.clone(), hx, std::mem::take(&mut start_potential)));
+                start_hx.push(StartHx {
+                    identity: ops[0].identity(),
+                    epoch: ops[0].owned_epoch().expect("channel 0 start epoch"),
+                    x: Arc::downgrade(&x),
+                    hx,
+                    potential: start_potential.take().expect("channel 0 start potential"),
+                });
             }
             common.setup.record("k_start_ritz", stage);
             let mut ops = ops.into_iter();
             let first = ops.next().expect("at least one channel");
             for (c, op) in ops.enumerate() {
-                orbitals[c + 1].push(x.clone());
+                orbitals[c + 1].push(Arc::clone(&x));
                 blocks[c + 1].push(KBlock {
                     point: *point,
                     basis: basis.clone(),
@@ -3143,11 +3177,25 @@ fn finish_kpoints<K: Collective>(
     }
     // GF1: a further collinear channel shares the first channel's start H X
     // when its start potential had the same bits at every local k (then its
-    // operator is the same H); channel 0 takes the original.
+    // operator is the same H); channel 0 takes the original, and each channel
+    // binds its own operator identity/epoch and the exact shared potential.
     let mut channel_hx: Vec<_> = (0..channels)
         .map(|c| {
             if c > 0 && same_start_potential[c] {
-                start_hx.clone()
+                start_hx
+                    .iter()
+                    .enumerate()
+                    .map(|(k, s)| {
+                        let op = &blocks[c][k].operator;
+                        StartHx {
+                            identity: op.identity(),
+                            epoch: op.owned_epoch().unwrap_or(s.epoch),
+                            x: s.x.clone(),
+                            hx: s.hx.clone(),
+                            potential: Arc::clone(&s.potential),
+                        }
+                    })
+                    .collect()
             } else {
                 Vec::new()
             }

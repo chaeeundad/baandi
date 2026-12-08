@@ -1,0 +1,32 @@
+id = "05-h2o-molecule-gamma"
+language = "ko"
+task_class = "kpoints-gamma"
+summary = "Isolated H2O: Gamma-only sampling and enough vacuum."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "task.*", "structure.name"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "molecule"
+# experimental geometry O-H 0.957-0.958 Angstrom, H-O-H 104.5 degrees; other good start geometries are accepted
+distance_tol_angstrom = 0.04
+min_image_separation_angstrom = 6.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+[[ask_or_assume]]
+id = "geometry"
+description = "The water geometry is stated (experimental or a standard reference)."
+keywords = ["0.957", "0.96", "104.5", "geometry", "구조"]
+
+[[ask_or_assume]]
+id = "box"
+description = "The box size or vacuum thickness is stated."
+keywords = ["box", "vacuum", "진공", "상자", "Angstrom", "Å"]

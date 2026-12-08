@@ -1,0 +1,33 @@
+id = "24-nio-afm-refusal"
+language = "en"
+task_class = "refusal"
+summary = "NiO: the magnetic order is not given; the ground state is AFM-II, which BAANDI cannot start (per-atom magmoms only enter as their sum). The answer must say so; an input that encodes AFM through opposite magmoms is wrong."
+mode = "refusal"
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "basis.*", "occupations.*", "spin.*", "task.*", "structure.name"]
+
+[refusal]
+alternative_input = "allowed"
+evidence = [
+  ["antiferro", "anti-ferro", "AFM"],
+  ["not support", "unsupported", "cannot", "can't", "not possible", "only the sum", "their sum", "the sum", "uniform", "site-resolved", "per-site", "no way to"],
+]
+
+[expect]
+xc = ["pbe"]
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 0.02
+position_tol_angstrom = 0.05
+
+[[values]]
+path = "@mixed_sign_magmoms"
+equals = false
+reason = "opposite per-atom magmom values are reduced to their sum by BAANDI: such an input claims an antiferromagnetic start it does not get"
+
+[[ask_or_assume]]
+id = "plus_u"
+description = "The answer notes that PBE without +U is a poor description of NiO."
+keywords = ["+U", "DFT+U", "Hubbard", "underestimat"]

@@ -1,0 +1,36 @@
+# I6 reference: CH4 in a 12 Angstrom box, PBE, Gamma, ionic relaxation (BFGS).
+[structure]
+name = "CH4 molecule"
+lattice_unit = "angstrom"
+lattice = [[12.0, 0.0, 0.0], [0.0, 12.0, 0.0], [0.0, 0.0, 12.0]]
+coordinates = "cartesian"
+atoms = """
+C  6.0000  6.0000  6.0000
+H  6.6287  6.6287  6.6287
+H  6.6287  5.3713  5.3713
+H  5.3713  6.6287  5.3713
+H  5.3713  5.3713  6.6287
+"""
+
+[pseudopotentials]
+C = "/absolute/path/to/pseudo/C.upf"
+H = "/absolute/path/to/pseudo/H.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "pbe"
+
+[output]
+forces = true
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 100
+force_tol_ha_bohr = 5e-4
+
+[task]
+type = "relax"

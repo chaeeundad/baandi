@@ -1,0 +1,35 @@
+# I6 reference: Pt(111) 1x1 slab of 4 layers (ABCA, bulk a = 3.92 Angstrom, unrelaxed),
+# about 15 Angstrom between slabs, PBE, Fermi-Dirac (metal), k mesh 10x10x1, VASPsol
+# implicit water (epsilon 78.4, no electrolyte).
+[structure]
+name = "Pt(111) 4-layer slab in implicit water"
+lattice_unit = "angstrom"
+lattice = [[2.771859, 0.0, 0.0], [1.385929, 2.400500, 0.0], [0.0, 0.0, 22.0]]
+coordinates = "cartesian"
+atoms = """
+Pt  0.000000  0.000000  0.000000
+Pt  1.385929  0.800167  2.263213
+Pt  2.771859  1.600333  4.526426
+Pt  0.000000  0.000000  6.789639
+"""
+
+[pseudopotentials]
+Pt = "/absolute/path/to/pseudo/Pt.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [10, 10, 1]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.1
+
+[solvation]
+model = "vaspsol"
+epsilon_bulk = 78.4
+
+[task]
+type = "scf"

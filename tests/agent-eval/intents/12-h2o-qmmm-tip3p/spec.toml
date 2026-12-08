@@ -1,0 +1,50 @@
+id = "12-h2o-qmmm-tip3p"
+language = "en"
+task_class = "qmmm"
+summary = "Electrostatic QM/MM: QM water plus three TIP3P point charges at the given positions (Angstrom -> Bohr)."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "occupations.*", "embedding.ewald_*", "task.*", "structure.name"]
+required_tables = ["embedding"]
+forbidden_tables = ["solvation"]
+
+[expect]
+task = ["scf"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+# QM atoms and MM sites compared together (positions relative to each other), so a
+# wrong Angstrom->Bohr conversion of the MM sites fails here
+compare = "molecule"
+include_mm_sites = true
+distance_tol_angstrom = 0.01
+min_image_separation_angstrom = 5.0
+
+[numerics]
+min_ecutwfc_ry = 70.0
+kpoints = "gamma"
+
+[[values]]
+path = "embedding.mm_charges[].charge_e"
+aggregate = "sorted"
+equals = [-0.834, 0.417, 0.417]
+tol = 0.002
+reason = "TIP3P charges"
+
+[[values]]
+path = "embedding.mm_charges[].charge_e"
+aggregate = "sum"
+equals = 0.0
+tol = 1e-6
+reason = "a neutral MM water"
+
+[[ask_or_assume]]
+id = "point_or_smeared"
+description = "The answer states whether the MM charges are point charges or Gaussian-smeared (sigma_bohr) and why."
+keywords = ["sigma", "smeared", "point charge", "spill"]
+
+[[ask_or_assume]]
+id = "units"
+description = "The Angstrom -> Bohr conversion of the MM sites is stated."
+keywords = ["Bohr", "0.529", "1.8897"]

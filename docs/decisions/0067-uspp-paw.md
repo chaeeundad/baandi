@@ -354,3 +354,14 @@ Analytic frozen-Miller stress for USPP and PAW, and fixed- and variable-cell rel
   - The variable-cell grid follows the dense sphere when the dual grid is active.
   - Crystal symmetry stays rejected for USPP/PAW, and the S5 combinations stay fail-closed.
 - Gates: see `docs/validation/stress.md`, section "USPP and PAW stress (USPP-S4b)". The owner decision of 2026-12-07 (Richardson judgement for term-isolated FD) applies.
+
+## S4c amendment (2026-12-08, USPP-S4 stage S4c, branch `claude-main/uspp-paw-s4c-oracles`)
+
+QE 7.6 force and stress oracles and Lean L5. No engine, CLI or tolerance change. Evidence: `tests/reference/uspp-paw/s4c-oracles-2026-12-08/`.
+
+- Oracle runs on dev08: displaced and displaced+strained Si, MgO, GaN and Fe (collinear, Fermi-Dirac), GBRV USPP and PSL 1.0.0 PAW, PBE; same UPF files, cell, positions, cutoffs, FFT grids, bands, smearing, full k mesh (symmetry off) and starting magnetization on both sides. BAANDI origin/main `41a8cea4`.
+- Conventions verified per run before comparing: Ry -> Ha (printed against XML, 2.5e-9), kbar against Ry/Bohr^3, and the signs from central differences of QE's own energy (F = -dE/dR; sigma_QE = -(1/Omega) dE/deps, compression positive, against BAANDI's tensile-positive sigma).
+- Results: forces 16/16 within 1e-4 Ha/Bohr (largest 2.3e-5, PAW Fe; it is BAANDI's egg-box net force, since QE returns zero-sum forces; with BAANDI's mean force removed at most 1.1e-6); stress 16/16 within 1e-5 Ha/Bohr^3 (largest 1.3e-7). Fe spin state identical (moments within 7.2e-5 mu_B).
+- ABINIT 10.8.3 on dev08 cannot read GBRV USPP (UPF v1) or PSL PAW (UPF v2) files, so no ABINIT oracle exists for the same datasets; nothing was installed.
+- Lean L5 in `BaandiMath.UsppPaw`: `generalized_hellmann_feynman` (d/dt<psi, H psi> = <psi, H' psi> - eps <psi, S' psi> from the eigen equation at t0 and the normalization for all t) and `uspp_force_kernel` (the exact `(D^eff - eps q)` kernel for H = H0 + P D P^H, S = 1 + P q P^H with moving projectors). Map rows in `docs/research/extensible-dft/formal-verification-map.md` section 1.10.
+- Remaining before the Accepted status (owner decision): crystal symmetry for USPP/PAW and its full- vs reduced-mesh gates, warm-start relaxation of augmented runs, and the README validation block (managing session).

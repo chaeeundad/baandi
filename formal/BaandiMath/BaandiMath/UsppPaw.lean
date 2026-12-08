@@ -1,11 +1,11 @@
 import Mathlib
 
 /-!
-# BAANDI USPP-S2/S3 — overlap, generalized Rayleigh–Ritz, augmentation and the PAW one-centre ledger (Lean L1–L4)
+# BAANDI USPP-S2/S3/S4 — overlap, generalized Rayleigh–Ritz, augmentation, the PAW one-centre ledger and the generalized Hellmann–Feynman force kernel (Lean L1–L5)
 
 Level-1 statements behind ADR 0067 decisions 5–7 and
 `docs/roadmap/uspp-paw-design.md` sections 5.2, 6.2 and 7.2, mapped to Rust in
-`docs/research/extensible-dft/formal-verification-map.md` (rows L1–L3):
+`docs/research/extensible-dft/formal-verification-map.md` (rows L1–L5):
 
 * **L1 (overlap).** `S = 1 + P Q Pᴴ` is Hermitian for Hermitian `Q`; its
   quadratic form is `⟨v, S v⟩ = ⟨v, v⟩ + ⟨Pᴴ v, Q Pᴴ v⟩`; vectors in
@@ -40,7 +40,14 @@ listed in the map (`dft-physics/tests/uspp.rs`, `dft-engine/tests/uspp_scf.rs`).
   `ΔE(ρ_out)` (with `ΔE(ρ_in)` and `D(ρ_in)`), so an energy-only evaluation at
   `ρ_out` gives the same ledger (PAW-SPEED 2, 2026-12-02).
 
-Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 2026-12-01 (USPP-S3); built and audited with
+* **L5 (generalized Hellmann–Feynman, USPP-S4).** (a) For `H(t₀) ψ = ε S(t₀) ψ`
+  with Hermitian `H(t₀)`, `S(t₀)` and `⟨ψ(t), S(t) ψ(t)⟩ = 1` for all `t`,
+  `d/dt ⟨ψ, H ψ⟩ = ⟨ψ, H' ψ⟩ - ε ⟨ψ, S' ψ⟩` at `t₀` (no orbital derivative);
+  (b) with `H = H₀ + P D Pᴴ`, `S = 1 + P q Pᴴ`, moving projectors and frozen
+  Hermitian `D`, `q`, the derivative is `⟨ψ, H₀' ψ⟩ + 2 Re⟨P'ᴴ ψ, (D - ε q) Pᴴ ψ⟩`:
+  the exact `(D^eff - ε q)` kernel of the USPP/PAW force and stress.
+
+Status: L1–L3 written 2026-12-01 (USPP-S2c), L4 2026-12-01 (USPP-S3), L5 2026-12-08 (USPP-S4c); built and audited with
 `scripts/check_lean.sh` (Lean v4.36.0, Mathlib v4.36.0).
 -/
 
@@ -463,5 +470,274 @@ theorem paw_ledger_output_energy_only {p : Type*} [Fintype p]
 #print axioms paw_hartree_remainder
 #print axioms paw_uspp_limit
 #print axioms paw_ledger_output_energy_only
+
+/-! ## L5: generalized Hellmann–Feynman and the `(D^eff - ε q)` force kernel (USPP-S4)
+
+Along a parameter `t` (an atomic coordinate or a strain component) the
+generalized eigenpair `H(t) ψ = ε S(t) ψ`, `⟨ψ, S ψ⟩ = 1`, has
+`d/dt ⟨ψ, H ψ⟩ = ⟨ψ, H' ψ⟩ - ε ⟨ψ, S' ψ⟩` at `t₀`: the orbital response
+`ψ'` drops out because the normalization constraint is differentiated
+(`L5 a`, `generalized_hellmann_feynman`; only the eigen equation at `t₀` is
+used, no smooth eigenvalue branch). With the USPP/PAW operators
+`H = H₀ + P D Pᴴ`, `S = 1 + P q Pᴴ`, moving projectors `P(t)` and frozen
+Hermitian `D` (the `D^eff` of the converged map) and `q`, the nonlocal plus
+overlap part of the derivative is exactly `2 Re⟨P'ᴴ ψ, (D - ε q) Pᴴ ψ⟩`
+(`L5 b`, `uspp_force_kernel`): the sign of the `ε q` term is minus, and `ψ'`
+does not appear. The `t`-dependence of `D^eff` through `V_eff` is the
+augmentation term `∫ V_eff ∂Q` handled by L3 (a). -/
+
+private theorem innerC_add_right {α : Type*} [Fintype α] (u v w : α → ℂ) :
+    innerC u (v + w) = innerC u v + innerC u w := by
+  unfold innerC
+  rw [← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [Pi.add_apply]
+  ring
+
+private theorem innerC_sub_right {α : Type*} [Fintype α] (u v w : α → ℂ) :
+    innerC u (v - w) = innerC u v - innerC u w := by
+  unfold innerC
+  rw [← Finset.sum_sub_distrib]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [Pi.sub_apply]
+  ring
+
+private theorem innerC_smul_right {α : Type*} [Fintype α] (a : ℂ) (u v : α → ℂ) :
+    innerC u (a • v) = a * innerC u v := by
+  unfold innerC
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [Pi.smul_apply, smul_eq_mul]
+  ring
+
+private theorem innerC_smul_left {α : Type*} [Fintype α] (a : ℂ) (u v : α → ℂ) :
+    innerC (a • u) v = star a * innerC u v := by
+  unfold innerC
+  rw [Finset.mul_sum]
+  apply Finset.sum_congr rfl
+  intro i _
+  simp only [Pi.smul_apply, smul_eq_mul, star_mul]
+  ring
+
+private theorem innerC_conj {α : Type*} [Fintype α] (u v : α → ℂ) :
+    innerC v u = star (innerC u v) := by
+  unfold innerC
+  rw [star_sum]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [star_mul, star_star, mul_comm]
+
+/-- For Hermitian `A`: `⟨u, A v⟩ = conj ⟨v, A u⟩`. -/
+private theorem innerC_herm_swap (A : Matrix m m ℂ) (hA : Aᴴ = A) (u v : m → ℂ) :
+    innerC u (A *ᵥ v) = star (innerC v (A *ᵥ u)) := by
+  rw [innerC_mulVec, hA, innerC_conj]
+
+private theorem hasDerivAt_star_complex' {f : ℝ → ℂ} {f' : ℂ} {t₀ : ℝ}
+    (hf : HasDerivAt f f' t₀) :
+    HasDerivAt (fun t : ℝ => star (f t)) (star f') t₀ := by
+  rw [hasDerivAt_iff_tendsto] at hf ⊢
+  refine hf.congr fun t => ?_
+  have h : star (f t) - star (f t₀) - (t - t₀) • star f' =
+      star (f t - f t₀ - (t - t₀) • f') := by
+    simp only [Complex.real_smul, star_sub, star_mul, Complex.star_def, Complex.conj_ofReal]
+    ring
+  rw [h, norm_star]
+
+/-- Product rule for the sesquilinear form `t ↦ ⟨ψ(t), A(t) ψ(t)⟩`. -/
+theorem hasDerivAt_innerC_form (A : ℝ → Matrix n n ℂ) (A' : Matrix n n ℂ)
+    (ψ : ℝ → n → ℂ) (ψ' : n → ℂ) (t₀ : ℝ)
+    (hA : ∀ i j, HasDerivAt (fun t => A t i j) (A' i j) t₀)
+    (hψ : ∀ i, HasDerivAt (fun t => ψ t i) (ψ' i) t₀) :
+    HasDerivAt (fun t => innerC (ψ t) (A t *ᵥ ψ t))
+      (innerC ψ' (A t₀ *ᵥ ψ t₀) + innerC (ψ t₀) (A' *ᵥ ψ t₀)
+        + innerC (ψ t₀) (A t₀ *ᵥ ψ')) t₀ := by
+  have hterm : ∀ i ∈ (Finset.univ : Finset n),
+      HasDerivAt (fun t => star (ψ t i) * (A t *ᵥ ψ t) i)
+        (star (ψ' i) * (A t₀ *ᵥ ψ t₀) i +
+          star (ψ t₀ i) * ((A' *ᵥ ψ t₀) i + (A t₀ *ᵥ ψ') i)) t₀ := by
+    intro i _
+    have hrow_term : ∀ j ∈ (Finset.univ : Finset n),
+        HasDerivAt (fun t => A t i j * ψ t j) (A' i j * ψ t₀ j + A t₀ i j * ψ' j) t₀ := by
+      intro j _
+      exact (hA i j).mul (hψ j)
+    have hrow : HasDerivAt (fun t => (A t *ᵥ ψ t) i)
+        ((A' *ᵥ ψ t₀) i + (A t₀ *ᵥ ψ') i) t₀ := by
+      have hsum := HasDerivAt.fun_sum hrow_term
+      have hderiv :
+          (∑ j : n, (A' i j * ψ t₀ j + A t₀ i j * ψ' j)) =
+            (A' *ᵥ ψ t₀) i + (A t₀ *ᵥ ψ') i := by
+        rw [Finset.sum_add_distrib]
+        rfl
+      rw [← hderiv]
+      exact hsum
+    exact (hasDerivAt_star_complex' (hψ i)).mul hrow
+  have htot := HasDerivAt.fun_sum hterm
+  have hderiv :
+      (∑ i : n,
+        (star (ψ' i) * (A t₀ *ᵥ ψ t₀) i +
+          star (ψ t₀ i) * ((A' *ᵥ ψ t₀) i + (A t₀ *ᵥ ψ') i))) =
+      innerC ψ' (A t₀ *ᵥ ψ t₀) + innerC (ψ t₀) (A' *ᵥ ψ t₀)
+        + innerC (ψ t₀) (A t₀ *ᵥ ψ') := by
+    unfold innerC
+    rw [← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro i _
+    ring
+  rw [← hderiv]
+  exact htot
+
+/-- L5 (a): generalized Hellmann–Feynman. If `H(t)`, `S(t)` and `ψ(t)` are
+differentiable at `t₀` (entrywise), `H(t₀)` and `S(t₀)` are Hermitian,
+`H(t₀) ψ = ε S(t₀) ψ` with real `ε`, and `⟨ψ(t), S(t) ψ(t)⟩ = 1` for every
+`t`, then `t ↦ ⟨ψ, H ψ⟩` has derivative `⟨ψ, H' ψ⟩ - ε ⟨ψ, S' ψ⟩` at `t₀`:
+`ψ'` does not enter. -/
+theorem generalized_hellmann_feynman (H S : ℝ → Matrix n n ℂ) (H' S' : Matrix n n ℂ)
+    (ψ : ℝ → n → ℂ) (ψ' : n → ℂ) (t₀ ε : ℝ)
+    (hHd : ∀ i j, HasDerivAt (fun t => H t i j) (H' i j) t₀)
+    (hSd : ∀ i j, HasDerivAt (fun t => S t i j) (S' i j) t₀)
+    (hψd : ∀ i, HasDerivAt (fun t => ψ t i) (ψ' i) t₀)
+    (hH : (H t₀)ᴴ = H t₀) (hS : (S t₀)ᴴ = S t₀)
+    (heig : H t₀ *ᵥ ψ t₀ = (ε : ℂ) • (S t₀ *ᵥ ψ t₀))
+    (hnorm : ∀ t, innerC (ψ t) (S t *ᵥ ψ t) = 1) :
+    HasDerivAt (fun t => innerC (ψ t) (H t *ᵥ ψ t))
+      (innerC (ψ t₀) (H' *ᵥ ψ t₀) - (ε : ℂ) * innerC (ψ t₀) (S' *ᵥ ψ t₀)) t₀ := by
+  have hdS := hasDerivAt_innerC_form S S' ψ ψ' t₀ hSd hψd
+  have hconst : (fun t => innerC (ψ t) (S t *ᵥ ψ t)) = fun _ => (1 : ℂ) := funext hnorm
+  rw [hconst] at hdS
+  have hS0 :
+      innerC ψ' (S t₀ *ᵥ ψ t₀) + innerC (ψ t₀) (S' *ᵥ ψ t₀) + innerC (ψ t₀) (S t₀ *ᵥ ψ') = 0 :=
+    hdS.unique (hasDerivAt_const t₀ (1 : ℂ))
+  have hdH := hasDerivAt_innerC_form H H' ψ ψ' t₀ hHd hψd
+  have h1 : innerC ψ' (H t₀ *ᵥ ψ t₀) = (ε : ℂ) * innerC ψ' (S t₀ *ᵥ ψ t₀) := by
+    rw [heig, innerC_smul_right]
+  have h2 : innerC (ψ t₀) (H t₀ *ᵥ ψ') = (ε : ℂ) * innerC (ψ t₀) (S t₀ *ᵥ ψ') := by
+    calc
+      innerC (ψ t₀) (H t₀ *ᵥ ψ')
+        = innerC ((H t₀)ᴴ *ᵥ ψ t₀) ψ' := innerC_mulVec (H t₀) (ψ t₀) ψ'
+      _ = innerC ((ε : ℂ) • (S t₀ *ᵥ ψ t₀)) ψ' := by rw [hH, heig]
+      _ = star (ε : ℂ) * innerC (S t₀ *ᵥ ψ t₀) ψ' := innerC_smul_left _ _ _
+      _ = (ε : ℂ) * innerC ((S t₀)ᴴ *ᵥ ψ t₀) ψ' := by
+            rw [Complex.star_def, Complex.conj_ofReal, hS]
+      _ = (ε : ℂ) * innerC (ψ t₀) (S t₀ *ᵥ ψ') := by rw [← innerC_mulVec]
+  have hval :
+      innerC ψ' (H t₀ *ᵥ ψ t₀) + innerC (ψ t₀) (H' *ᵥ ψ t₀) + innerC (ψ t₀) (H t₀ *ᵥ ψ')
+        = innerC (ψ t₀) (H' *ᵥ ψ t₀) - (ε : ℂ) * innerC (ψ t₀) (S' *ᵥ ψ t₀) := by
+    rw [h1, h2]
+    linear_combination (ε : ℂ) * hS0
+  rw [← hval]
+  exact hdH
+
+/-- Entrywise product rule for the moving-projector operator `P(t) M P(t)ᴴ`. -/
+omit [Fintype n] in
+theorem hasDerivAt_projector_operator (P : ℝ → Matrix n m ℂ) (P' : Matrix n m ℂ)
+    (M : Matrix m m ℂ) (t₀ : ℝ) (hP : ∀ i a, HasDerivAt (fun t => P t i a) (P' i a) t₀)
+    (i j : n) :
+    HasDerivAt (fun t => (P t * M * (P t)ᴴ) i j)
+      ((P' * M * (P t₀)ᴴ + P t₀ * M * P'ᴴ) i j) t₀ := by
+  have hrow : ∀ b ∈ (Finset.univ : Finset m),
+      HasDerivAt (fun t => (P t * M) i b) ((P' * M) i b) t₀ := by
+    intro b _
+    have hs : ∀ a ∈ (Finset.univ : Finset m),
+        HasDerivAt (fun t => P t i a * M a b) (P' i a * M a b) t₀ :=
+      fun a _ => (hP i a).mul_const (M a b)
+    have := HasDerivAt.fun_sum hs
+    simpa [Matrix.mul_apply] using this
+  have hent : ∀ b ∈ (Finset.univ : Finset m),
+      HasDerivAt (fun t => (P t * M) i b * star (P t j b))
+        ((P' * M) i b * star (P t₀ j b) + (P t₀ * M) i b * star (P' j b)) t₀ :=
+    fun b hb => (hrow b hb).mul (hasDerivAt_star_complex' (hP j b))
+  have htot := HasDerivAt.fun_sum hent
+  have hfun : (fun t => (P t * M * (P t)ᴴ) i j)
+      = fun t => ∑ b : m, (P t * M) i b * star (P t j b) := by
+    funext t
+    simp [Matrix.mul_apply, Matrix.conjTranspose_apply]
+  have hder : ((P' * M * (P t₀)ᴴ + P t₀ * M * P'ᴴ) i j)
+      = ∑ b : m, ((P' * M) i b * star (P t₀ j b) + (P t₀ * M) i b * star (P' j b)) := by
+    rw [Finset.sum_add_distrib]
+    simp [Matrix.add_apply, Matrix.mul_apply, Matrix.conjTranspose_apply]
+  rw [hfun, hder]
+  exact htot
+
+/-- For Hermitian `M`: `⟨ψ, (P' M Pᴴ + P M P'ᴴ) ψ⟩ = 2 Re⟨P'ᴴ ψ, M Pᴴ ψ⟩`. -/
+theorem projector_derivative_form (P P' : Matrix n m ℂ) (M : Matrix m m ℂ) (hM : Mᴴ = M)
+    (ψ : n → ℂ) :
+    innerC ψ ((P' * M * Pᴴ + P * M * P'ᴴ) *ᵥ ψ)
+      = ((2 * (innerC (P'ᴴ *ᵥ ψ) (M *ᵥ (Pᴴ *ᵥ ψ))).re : ℝ) : ℂ) := by
+  rw [Matrix.add_mulVec, innerC_add_right]
+  have ha : innerC ψ ((P' * M * Pᴴ) *ᵥ ψ) = innerC (P'ᴴ *ᵥ ψ) (M *ᵥ (Pᴴ *ᵥ ψ)) := by
+    rw [← Matrix.mulVec_mulVec, ← Matrix.mulVec_mulVec, innerC_mulVec]
+  have hb : innerC ψ ((P * M * P'ᴴ) *ᵥ ψ) = star (innerC (P'ᴴ *ᵥ ψ) (M *ᵥ (Pᴴ *ᵥ ψ))) := by
+    rw [← Matrix.mulVec_mulVec, ← Matrix.mulVec_mulVec, innerC_mulVec,
+      innerC_herm_swap M hM]
+  rw [ha, hb, Complex.star_def, Complex.add_conj]
+
+/-- L5 (b): the USPP/PAW force kernel. With `H(t) = H₀(t) + P(t) D P(t)ᴴ`,
+`S(t) = 1 + P(t) q P(t)ᴴ`, Hermitian `H₀(t₀)`, frozen Hermitian `D` and `q`,
+the eigen equation at `t₀` and `⟨ψ, S ψ⟩ = 1` for every `t`, the derivative of
+`⟨ψ, H ψ⟩` at `t₀` is `⟨ψ, H₀' ψ⟩ + 2 Re⟨P'ᴴ ψ, (D - ε q) Pᴴ ψ⟩`: the
+overlap enters with the exact sign `-ε q`, and no orbital derivative appears. -/
+theorem uspp_force_kernel [DecidableEq n] (H₀ : ℝ → Matrix n n ℂ) (H₀' : Matrix n n ℂ)
+    (P : ℝ → Matrix n m ℂ) (P' : Matrix n m ℂ) (D q : Matrix m m ℂ)
+    (ψ : ℝ → n → ℂ) (ψ' : n → ℂ) (t₀ ε : ℝ)
+    (hH₀d : ∀ i j, HasDerivAt (fun t => H₀ t i j) (H₀' i j) t₀)
+    (hPd : ∀ i a, HasDerivAt (fun t => P t i a) (P' i a) t₀)
+    (hψd : ∀ i, HasDerivAt (fun t => ψ t i) (ψ' i) t₀)
+    (hH₀ : (H₀ t₀)ᴴ = H₀ t₀) (hD : Dᴴ = D) (hq : qᴴ = q)
+    (heig : (H₀ t₀ + P t₀ * D * (P t₀)ᴴ) *ᵥ ψ t₀
+      = (ε : ℂ) • ((1 + P t₀ * q * (P t₀)ᴴ) *ᵥ ψ t₀))
+    (hnorm : ∀ t, innerC (ψ t) ((1 + P t * q * (P t)ᴴ) *ᵥ ψ t) = 1) :
+    HasDerivAt (fun t => innerC (ψ t) ((H₀ t + P t * D * (P t)ᴴ) *ᵥ ψ t))
+      (innerC (ψ t₀) (H₀' *ᵥ ψ t₀)
+        + ((2 * (innerC (P'ᴴ *ᵥ ψ t₀) ((D - (ε : ℂ) • q) *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))).re : ℝ) : ℂ))
+      t₀ := by
+  have hHd : ∀ i j, HasDerivAt (fun t => (H₀ t + P t * D * (P t)ᴴ) i j)
+      ((H₀' + (P' * D * (P t₀)ᴴ + P t₀ * D * P'ᴴ)) i j) t₀ := by
+    intro i j
+    exact (hH₀d i j).add (hasDerivAt_projector_operator P P' D t₀ hPd i j)
+  have hSd : ∀ i j, HasDerivAt (fun t => ((1 : Matrix n n ℂ) + P t * q * (P t)ᴴ) i j)
+      ((P' * q * (P t₀)ᴴ + P t₀ * q * P'ᴴ) i j) t₀ := by
+    intro i j
+    have h := (hasDerivAt_const t₀ ((1 : Matrix n n ℂ) i j)).add
+      (hasDerivAt_projector_operator P P' q t₀ hPd i j)
+    exact h.congr_deriv (zero_add _)
+  have hherm : ∀ (M : Matrix m m ℂ), Mᴴ = M → (P t₀ * M * (P t₀)ᴴ)ᴴ = P t₀ * M * (P t₀)ᴴ := by
+    intro M hM
+    rw [Matrix.conjTranspose_mul, Matrix.conjTranspose_mul, Matrix.conjTranspose_conjTranspose,
+      hM, Matrix.mul_assoc]
+  have hH : (H₀ t₀ + P t₀ * D * (P t₀)ᴴ)ᴴ = H₀ t₀ + P t₀ * D * (P t₀)ᴴ := by
+    rw [Matrix.conjTranspose_add, hH₀, hherm D hD]
+  have hS : ((1 : Matrix n n ℂ) + P t₀ * q * (P t₀)ᴴ)ᴴ = 1 + P t₀ * q * (P t₀)ᴴ := by
+    rw [Matrix.conjTranspose_add, Matrix.conjTranspose_one, hherm q hq]
+  have hgen := generalized_hellmann_feynman (fun t => H₀ t + P t * D * (P t)ᴴ)
+    (fun t => 1 + P t * q * (P t)ᴴ) _ _ ψ ψ' t₀ ε hHd hSd hψd hH hS heig hnorm
+  refine hgen.congr_deriv ?_
+  have hDform := projector_derivative_form (P t₀) P' D hD (ψ t₀)
+  have hqform := projector_derivative_form (P t₀) P' q hq (ψ t₀)
+  have hsmul : ((ε : ℂ) • q) *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀) = (ε : ℂ) • (q *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀)) := by
+    ext i
+    simp only [Matrix.mulVec, dotProduct, Matrix.smul_apply, Pi.smul_apply, smul_eq_mul,
+      Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring
+  rw [Matrix.add_mulVec, innerC_add_right, hDform, hqform, Matrix.sub_mulVec,
+    hsmul, innerC_sub_right, innerC_smul_right]
+  have hre : ((innerC (P'ᴴ *ᵥ ψ t₀) (D *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))
+      - (ε : ℂ) * innerC (P'ᴴ *ᵥ ψ t₀) (q *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))).re)
+      = (innerC (P'ᴴ *ᵥ ψ t₀) (D *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))).re
+        - ε * (innerC (P'ᴴ *ᵥ ψ t₀) (q *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))).re := by
+    rw [Complex.sub_re, Complex.re_ofReal_mul]
+  rw [hre]
+  push_cast
+  ring
+
+#print axioms generalized_hellmann_feynman
+#print axioms hasDerivAt_innerC_form
+#print axioms hasDerivAt_projector_operator
+#print axioms projector_derivative_form
+#print axioms uspp_force_kernel
 
 end BaandiMath.UsppPaw

@@ -114,3 +114,17 @@ PROGRESS (2026-12-07, stage S4b, claude-subagent for claude-main, branch `claude
   - Warm-start relaxation for augmented runs (each step starts fresh now).
   - Spin and Fermi-Dirac relaxation (engine stress supports them; relaxation is limited as for NC).
   - README block (managing session).
+
+PROGRESS (2026-12-08, stage S4c, claude-subagent for claude-main, branch `claude-main/uspp-paw-s4c-oracles`, from origin/main `41a8cea4`):
+- Done: scope item 5 (dev08 QE 7.6 / ABINIT force and stress oracles) and scope item 4 (Lean L5 and the L1-L5 map). No engine, CLI or tolerance change.
+- QE 7.6 (dev08): displaced (`d`) and displaced + strained (`ds`) Si, MgO, GaN, Fe (collinear, Fermi-Dirac), GBRV USPP and PSL 1.0.0 PAW, PBE; 16 runs per code on identical conditions (UPF files, cell, positions, cutoffs, QE's FFT grids, bands, smearing, full k mesh with symmetry off, starting magnetization 0.4).
+  - Conversions verified first: Ry -> Ha (printed vs XML, 2.5e-9), kbar vs Ry/Bohr^3, signs from central differences of QE's own energy (F = -dE/dR; sigma_QE = -(1/Omega) dE/deps, compared with -sigma_QE against BAANDI's tensile-positive sigma).
+  - Forces: 16/16 within 1e-4 Ha/Bohr; largest 2.3e-5 (PAW Fe), which is BAANDI's egg-box net force (QE returns zero-sum forces); with BAANDI's mean force removed, at most 1.1e-6.
+  - Stress: 16/16 within 1e-5 Ha/Bohr^3; largest 1.3e-7 (PAW GaN `ds`).
+  - Fe: same ferromagnetic state (moments within 7.2e-5 mu_B); no symmetry-broken QE state.
+  - PBE PAW energies carry the known QE one-centre offset (5.7e-4 to 3.4e-3 Ha per cell, geometry-independent to 1e-6); no effect on forces or stress at this resolution.
+- ABINIT 10.8.3 is installed on dev08 but rejects both GBRV USPP (UPF v1) and PSL PAW (UPF v2) files at the pseudopotential read; no ABINIT number (nothing installed or substituted).
+- Lean L5: `generalized_hellmann_feynman`, `uspp_force_kernel` (+ `hasDerivAt_innerC_form`, `hasDerivAt_projector_operator`, `projector_derivative_form`) in `formal/BaandiMath/BaandiMath/UsppPaw.lean`; map rows in `docs/research/extensible-dft/formal-verification-map.md` section 1.10. `scripts/check_lean.sh` on dev08: see the map's L5 status line.
+- Evidence: `tests/reference/uspp-paw/s4c-oracles-2026-12-08/` (hyphenated directory, as for S4a/S4b). Docs: `docs/validation/forces.md` and `docs/validation/stress.md` ("... against QE 7.6 (USPP-S4c)"), ADR 0067 S4c amendment.
+- Files touched outside OWNED_FILES: none (the evidence directory uses the existing `uspp-paw` spelling).
+- Remaining: crystal symmetry for USPP/PAW (Wigner-D rho_ij) and its full- vs reduced-mesh gates; warm-start relaxation of augmented runs; README validation block and translations (managing session); ADR 0067 Accepted status (owner).

@@ -230,3 +230,20 @@ Limits:
 - The absolute net force is information only. It falls with ecutrho as an egg-box (grid-discretization) effect: PAW Fe 4.4e-5, 3.1e-5, 1.2e-5 at 8x, 12x, 16x; 4 of 12 real cases are below 1e-6 at the FD cutoffs, GaN reaches it at 12x.
 - Term-isolated FD is judged on the Richardson-extrapolated value; the plain smallest-step error (about 4e-8 relative) is h^2 truncation and is accepted (owner decision 2026-12-07).
 - End-to-end CLI runs at different rank counts differ at the SCF-threshold level (Fe 2.3e-5 relative in force, 1.2e-10 Ha in energy). That is SCF reproducibility, not the force pass.
+
+## USPP and PAW forces against QE 7.6 (USPP-S4c, 2026-12-08)
+
+Evidence: `tests/reference/uspp-paw/s4c-oracles-2026-12-08/` (inputs, tools, `summary.json`, QE output excerpts, sha256 of binaries and UPF files; no UPF committed).
+
+- Systems: displaced Si, MgO, GaN and Fe (collinear, Fermi-Dirac), each with GBRV USPP and PSlibrary 1.0.0 PAW (PBE), unstrained (`d`) and strained by a fixed symmetric strain (`ds`): 16 runs per code.
+- Identical conditions: cell, positions, UPF files, ecutwfc and ecutrho, QE's own dense and smooth FFT grids, bands, smearing, full k mesh with symmetry off (QE `nosym`, `noinv`), starting magnetization; QE `conv_thr` 1e-12 Ry, BAANDI standard threshold 1e-11 Ha with fixed-point verification. The Fe runs reach the same ferromagnetic state (moments within 7.2e-5 mu_B).
+- Units and sign checked before the comparison: QE printed Ry/Bohr / 2 equals the XML Ha/Bohr to 2.5e-9; a central difference of QE's own energy confirms F_QE = -dE/dR.
+
+| Gate | Result |
+| --- | --- |
+| QE 7.6 forces, 16 runs (gate 1e-4 Ha/Bohr) | 16/16 pass. max abs(F_B - F_QE) 1.0e-7 to 2.3e-5 Ha/Bohr; the largest (PAW Fe) is BAANDI's egg-box net force |
+| Same, BAANDI mean force removed (information) | at most 1.1e-6 Ha/Bohr (PAW Fe 4.6e-7) |
+| ABINIT 10.8.3 (dev08) | not usable: it rejects GBRV USPP (UPF v1) and PSL PAW (UPF v2) at the pseudopotential read; no number |
+
+- Net force: QE's forces sum to zero to 1e-18 in every run, so QE removes the net force. BAANDI reports the raw analytic forces, whose sum is the egg-box translation dependence of the discrete energy (S4a, owner decision 2026-12-07 option A). Removing BAANDI's mean force accounts for the whole PAW Fe difference (2.3e-5 to 4.6e-7).
+- The PBE PAW total energies differ by the known QE one-centre offset (+5.7e-4 to +3.4e-3 Ha per cell, the same at both geometries to 1e-6 Ha); it does not show in the forces at this resolution.

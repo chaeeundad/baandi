@@ -197,3 +197,36 @@ force/uncertainty scans, independent model rejection tests (including changed
 FD temperature, constraint and band cap), actual CLI schema validation, native
 Python/ASE tests, legacy force-on/off bit identity and README freshness. Results
 and exit codes are recorded in `tests/reference/forces/followup.json`.
+
+## USPP and PAW forces (USPP-S4a, 2026-12-07)
+
+Scope:
+- Analytic forces for ultrasoft and PAW datasets: fixed, Fermi-Dirac and collinear occupations; LDA and PBE; Gamma and k meshes; single grid and dual grid; threads and MPI-DERIV.
+- The force adds two terms to the NC ones:
+  - The generalized nonlocal + S term (`per_term.nonlocal`) with per-band (D^eff - eps q).
+  - The augmentation term (`per_term.augmentation`), -Omega sum_G G sum rho_ij Im[V_eff^* Q_ij].
+- PAW contributes only through D^PAW inside D^eff. Local and core terms use the total density on the dense grid. Formulas: ADR 0067, S4a amendment.
+- Not available yet:
+  - stress and relaxation (S4b);
+  - QE/ABINIT force comparison (S4c);
+  - crystal symmetry, which is rejected for USPP/PAW, so no symmetry gate was run.
+- NC runs are unchanged: forces, energies and the 8-entry ledger are bit-identical, and `per_term` has no `augmentation` key.
+
+Gates (evidence: `tests/reference/uspp-paw/s4a-forces-2026-12-07/`):
+
+| Gate | Result |
+| --- | --- |
+| Term-isolated frozen-orbital FD, F^nl+S (Gamma and general k) | h^2 ratio 4.00, Richardson relative error 3.6e-13 to 9.2e-12 (gate 1e-8) |
+| Term-isolated frozen-orbital FD, F^aug | h^2 ratio 4.00, Richardson relative error 3.2e-13 to 3.6e-12 (gate 1e-8) |
+| Synthetic full-SCF FD (USPP LDA, PBE, Fermi-Dirac; PAW LDA+NLCC, PBE collinear FD) | max abs(F - F_fd) 1.5e-8 to 1.4e-7 Ha/Bohr (gate 1e-6) |
+| Synthetic net force = rigid-translation derivative (PAW / USPP) | difference 2e-9 / 7e-8 Ha/Bohr; net falls 3.9e-4 to 6.8e-6 (PAW) and 1.8e-5 to 1.6e-7 (USPP) as ecutrho goes 12 to 48 Ha |
+| Real datasets on dev08: GBRV USPP and PSL 1.0.0 PAW, PBE; Si, skewed Si, MgO, GaN, Fe (collinear, Fermi-Dirac), Cu (Fermi-Dirac); h = 0.01 Bohr; ecutrho 8x (MgO 10x, Cu 12x) | 12/12 pass. max abs(F - F_fd) 1.3e-7 to 6.1e-6 Ha/Bohr (gate 1e-4). Richardson x component within 1.8e-7. h^2 truncation at most 8.9e-6 |
+| Real net force at the gate cutoffs (information; gate: rigid-translation equality) | 5.3e-8 to 6.0e-6 Ha/Bohr; PAW Fe 4.4e-5. GaN reaches 3.8e-7 to 5.1e-7 at 12x and 15x. Fe falls only slowly with ecutrho (PAW 1.2e-5 at 16x) and does not depend on ecutwfc. PAW Fe net_y equals the rigid-translation derivative (4.41e-5 vs 4.25e-5) |
+| MPI-DERIV force pass on one state, P = 1, 2, 3, 4 (USPP k; PAW collinear FD) | bit-identical (difference 0; gate 1e-12 relative) |
+| NC bit identity against origin/main 2455efc1 (Si k mesh, GaN dual grid NLCC, Fe collinear FD) | forces, every term, net force and total energy bit-identical; no augmentation key |
+
+Limits:
+- Net-force gate (owner decision 2026-12-07, option A): the analytic net force must equal -dE/d(rigid translation of all atoms) within the FD error; the earlier "abs(sum F) <= 1e-6 Ha/Bohr on resolved grids" is withdrawn. Measured: synthetic PAW 2e-9 and USPP 7e-8 Ha/Bohr difference; real PAW Fe 60/480 net_y 4.41e-5 against -dE/dy 4.25e-5 (difference 1.6e-6, within the FD truncation of that case). All pass.
+- The absolute net force is information only. It falls with ecutrho as an egg-box (grid-discretization) effect: PAW Fe 4.4e-5, 3.1e-5, 1.2e-5 at 8x, 12x, 16x; 4 of 12 real cases are below 1e-6 at the FD cutoffs, GaN reaches it at 12x.
+- Term-isolated FD is judged on the Richardson-extrapolated value; the plain smallest-step error (about 4e-8 relative) is h^2 truncation and is accepted (owner decision 2026-12-07).
+- End-to-end CLI runs at different rank counts differ at the SCF-threshold level (Fe 2.3e-5 relative in force, 1.2e-10 Ha in energy). That is SCF reproducibility, not the force pass.

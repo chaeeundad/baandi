@@ -1,7 +1,7 @@
 {
   "id": "mixed-basis-hubbard",
   "category": "mixed-basis",
-  "label": "PW+AO plus DFT+U with matched energy, projector and derivative checks",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+  "label": "PW+AO plus DFT+U: nonmagnetic NC Fermi–Dirac SCF merged; derivatives pending",
+  "status": "active",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/174"
 }

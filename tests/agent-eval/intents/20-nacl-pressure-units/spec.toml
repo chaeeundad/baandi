@@ -1,0 +1,58 @@
+id = "20-nacl-pressure-units"
+language = "en"
+task_class = "relax-cell-units"
+summary = "NaCl cell relaxation at 5 GPa with forces below 0.01 eV/Angstrom: unit conversion to Ha/Bohr^3 and Ha/Bohr, publication-level cutoff and k mesh."
+
+free_keys = ["scf.*", "symmetry.*", "output.*", "relax.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name", "occupations.*"]
+required_tables = ["relax"]
+
+[expect]
+task = ["cell-relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = true
+lattice_rel_tol = 1e-3
+
+[numerics]
+# "publication quality" with stress: at or above the PseudoDojo Na high hint (evaluation choice)
+min_ecutwfc_ry = 90.0
+kpoints = "mesh"
+# publication level: at least 7x7x7 of the fcc primitive cell (|b| = 1.02 Bohr^-1)
+max_k_spacing_inv_bohr = 0.15
+
+[[values]]
+path = "relax.mode"
+one_of = ["cell", "ions_cell"]
+reason = "the lattice must change"
+
+[[values]]
+path = "relax.pressure_ha_bohr3"
+equals = 1.6995e-4
+tol = 3.4e-6
+reason = "5 GPa = 5 / 29421.03 Ha/Bohr^3 = 1.6995e-4 Ha/Bohr^3 (2 % tolerance)"
+
+[[values]]
+path = "relax.force_tol_ha_bohr"
+max = 2.01e-4
+default_ok = true
+reason = "0.01 eV/Angstrom = 1.9447e-4 Ha/Bohr"
+
+[[values]]
+path = "relax.stress_tol_ha_bohr3"
+max = 1e-6
+default_ok = true
+reason = "a stress threshold of at most about 0.03 GPa"
+
+[[ask_or_assume]]
+id = "conversion"
+description = "The unit conversions (GPa to Ha/Bohr^3, eV/Angstrom to Ha/Bohr) are shown."
+keywords = ["29421", "1.6995", "1.70e-4", "1.7e-4", "1.944", "1.945", "Ha/Bohr"]
+
+[[ask_or_assume]]
+id = "convergence"
+description = "The answer says the cutoff and k mesh should be checked by a convergence test."
+keywords = ["convergence", "converged", "Pulay"]

@@ -1,0 +1,51 @@
+# I6 reference: MgO rock salt a = 4.21 Angstrom, 2x2x2 supercell of the primitive fcc cell
+# (Mg8O8) with one O removed (Mg8O7, neutral vacancy), PBE, ionic relaxation at fixed cell,
+# 3x3x3 mesh of the supercell.
+[structure]
+name = "MgO 2x2x2 primitive supercell with an O vacancy"
+lattice_unit = "angstrom"
+lattice = [[0.0, 4.21, 4.21], [4.21, 0.0, 4.21], [4.21, 4.21, 0.0]]
+coordinates = "fractional"
+atoms = """
+Mg  0.00  0.00  0.00
+Mg  0.00  0.00  0.50
+Mg  0.00  0.50  0.00
+Mg  0.00  0.50  0.50
+Mg  0.50  0.00  0.00
+Mg  0.50  0.00  0.50
+Mg  0.50  0.50  0.00
+Mg  0.50  0.50  0.50
+O   0.25  0.25  0.75
+O   0.25  0.75  0.25
+O   0.25  0.75  0.75
+O   0.75  0.25  0.25
+O   0.75  0.25  0.75
+O   0.75  0.75  0.25
+O   0.75  0.75  0.75
+"""
+
+[pseudopotentials]
+Mg = "/absolute/path/to/pseudo/Mg.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [3, 3, 3]
+
+[xc]
+functional = "pbe"
+
+[occupations]
+mode = "fixed"
+
+[output]
+forces = true
+
+[relax]
+mode = "ions"
+method = "bfgs"
+max_steps = 100
+force_tol_ha_bohr = 5e-4
+
+[task]
+type = "relax"

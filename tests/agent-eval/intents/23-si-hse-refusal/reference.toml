@@ -1,0 +1,28 @@
+# I6 reference (closest supported alternative, only together with the explanation that
+# BAANDI has no hybrid functionals): Si band structure with PBE, which underestimates the gap.
+[structure]
+name = "Si diamond"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0.00  0.00  0.00
+Si  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.upf"
+
+[basis]
+ecutwfc_ry = 40.0
+kgrid = [8, 8, 8]
+
+[xc]
+functional = "pbe"
+
+[bands]
+preset = "fcc"
+nbands = 12
+
+[task]
+type = "bands"

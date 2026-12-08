@@ -1,0 +1,10 @@
+--- !ERROR
+src_file: m_upf2abinit.F90
+src_line: 169
+mpi_rank: 0
+message: |
+    upf1_to_abinit: USPP UPF files not supported
+...
+
+
+.Version 10.8.3 of ABINIT. v10.8.2 released Aug 2026.

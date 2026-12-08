@@ -1,0 +1,25 @@
+     Running tests/uspp_paw_derivatives.rs (<H200_WORK>/target-s4a/release/deps/uspp_paw_derivatives-19fba439783d7a6e)
+S4a MPI-DERIV USPP PBE k P=1 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=2 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=2 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=3 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=3 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=3 rank 2: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=4 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=4 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=4 rank 2: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV USPP PBE k P=4 rank 3: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=1 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=2 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=2 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=3 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=3 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=3 rank 2: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=4 rank 0: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=4 rank 1: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=4 rank 2: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+S4a MPI-DERIV PAW PBE collinear FD P=4 rank 3: max |F_P - F_replicated| 0.00e0 Ha/Bohr, relative 0.00e0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 74.31s
+EXIT 0
+
+commit bb38c1ea9cd2e7214464c1f83818e8c109dca42f

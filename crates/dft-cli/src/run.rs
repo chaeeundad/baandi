@@ -118,14 +118,14 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "augmentation_charge_e": u.augmentation_charge,
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
-        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+        "derivatives": "forces and stress available (uspp_overlap, uspp_augmentation; USPP-S4a/S4b); relaxation with unpolarized fixed occupations",
     });
     // USPP-S3: additive PAW record (present only when a PAW species is).
     if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
         m.insert("stage".into(), json!("USPP-S3"));
         m.insert(
             "derivatives".into(),
-            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+            json!("forces and stress available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a/S4b); relaxation with unpolarized fixed occupations"),
         );
         m.insert(
             "paw".into(),
@@ -2255,6 +2255,11 @@ fn execute_mode_inner(
     let uspp = potentials
         .iter()
         .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !uspp {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
+    }
     if uspp {
         if !reference {
             return Err(error(
@@ -2357,18 +2362,19 @@ fn execute_mode_inner(
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
                 .is_some());
-    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
-    // reference spin/FD driver only; every other route rejects.
-    if config.hubbard.is_some() || config.starting_magnetization().is_some() {
+    // DFT+U (ADR 0066): the reference spin/FD driver only; every other route rejects.
+    if let Some(h) = &config.hubbard {
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
         }
-        if let Some(h) = &config.hubbard {
-            opts.hubbard = Some(Box::new(
-                crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
-            ));
-        }
-        opts.starting_magnetization = config.starting_magnetization().map(Box::new);
+        opts.hubbard = Some(Box::new(
+            crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
+        ));
+    }
+    // Site-resolved starting magnetization: supported on both the reference
+    // spin/FD driver and the strict-oracle collinear driver (spin_run / finite_run).
+    if let Some(m) = config.starting_magnetization() {
+        opts.starting_magnetization = Some(Box::new(m));
     }
     if electronic_route {
         let _delivery = DeliveryScope::enter(&config, mode, reference);
@@ -4678,6 +4684,10 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     if let Some(pulay) = &f.pulay {
         per_term["pulay"] = json!(pulay);
     }
+    // USPP-S4a: additive, present only with an ultrasoft or PAW species.
+    if let Some(augmentation) = &f.augmentation {
+        per_term["augmentation"] = json!(augmentation);
+    }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
         "preconditions":{"convergence_profile":"strict","converged":true,"fixed_point_certificate_passed":true},
@@ -6855,6 +6865,7 @@ mod tests {
             embedding: None,
             mm_forces: None,
             pulay: None,
+            augmentation: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

@@ -1172,9 +1172,24 @@ pub(crate) fn execute_with_external_forces(
         identity_bytes.extend(digest.as_bytes());
         pp_hashes.insert(label.clone(), json!(digest));
         inputs.push(fs::canonicalize(path)?);
-        let p = dft_upf::parse_upf(std::str::from_utf8(&pp_bytes).map_err(|e| error(2, e))?)
-            .map_err(|e| error(2, e))?;
+        // USPP-S4b: ultrasoft and PAW datasets take the augmented reader
+        // (norm-conserving files the NC reader, unchanged).
+        let p = crate::config::preflight::scf_upf(
+            std::str::from_utf8(&pp_bytes).map_err(|e| error(2, e))?,
+        )
+        .map_err(|e| error(2, e))?;
+        if p.class() != dft_upf::PseudopotentialClass::NormConserving {
+            config.validate_uspp_scope().map_err(|e| error(1, e))?;
+        }
         potentials.push((label.clone(), p));
+    }
+    let augmented = potentials
+        .iter()
+        .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !augmented {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
     }
     let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
     let selection = crate::driver_select::select(
@@ -1193,6 +1208,21 @@ pub(crate) fn execute_with_external_forces(
         selection.reference(),
     );
     let mut opts = crate::run::options_for(&config, selection)?;
+    if augmented {
+        // USPP-S4b: as `baandi run` (ADR 0067 decision 3), ultrasoft / PAW
+        // steps run on the reference driver's complex k path. Each step
+        // starts fresh from the atomic superposition (no orbital warm
+        // transfer: the delivered orbitals are S-orthonormal for the previous
+        // positions only).
+        if !selection.reference() {
+            return Err(error(
+                1,
+                "USPP/PAW: ultrasoft and PAW pseudopotentials run on the reference driver only",
+            ));
+        }
+        opts.gamma_real = dft_engine::GammaReal::Off;
+        settings.warm_start = false;
+    }
     if let Some(mm_grids) = embedding_override {
         let prepared = config.prepare().map_err(|e| error(1, e))?;
         let dims = config

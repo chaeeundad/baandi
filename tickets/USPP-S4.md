@@ -92,3 +92,25 @@ PROGRESS (2026-12-07, stage S4a, claude-subagent for claude-main, branch `claude
   - Lean L5.
   - Symmetry (Wigner-D rho_ij).
   - README block (managing session).
+
+PROGRESS (2026-12-07, stage S4b, claude-subagent for claude-main, branch `claude-main/uspp-paw-s4b-stress`, stacked on S4a / PR #201):
+- Done: USPP/PAW analytic frozen-Miller stress (scope items 1 stress kernels, 2 stress part, 3 stress and relaxation part).
+  - `dft-physics::uspp::derivatives`: strain records, `nonlocal_stress`, `augmentation_strain_integrals` and `augmentation_stress`.
+  - Engine: the `augmentation` stress term and the dense sphere under the strain reference.
+  - Ledger rows `uspp_overlap`, `uspp_augmentation` and `paw_one_center` are now stress_available.
+  - CLI: stress and `[relax]` (ions and ions_cell; unpolarized fixed occupations as for NC) are released for USPP/PAW. Crystal symmetry and the S5 combinations stay fail-closed. NC dual-grid stress/relax stays rejected.
+- Gates: `docs/validation/stress.md` "USPP and PAW stress (USPP-S4b)" and `tests/reference/uspp-paw/s4b-stress-2026-12-07/`.
+- Files touched outside OWNED_FILES:
+  - `crates/dft-engine/src/model/options.rs` (dense sphere under `strain_reference`; the dual-grid + strain-reference rejection is removed);
+  - `crates/dft-engine/src/refscf/uspp.rs` (strain-reference rejection removed);
+  - `crates/dft-cli/src/config.rs` (scope: stress/relax released for USPP/PAW; new `validate_nc_dual_grid_derivatives`);
+  - `crates/dft-cli/src/relax/cell.rs` (variable-cell grid from the dense sphere on a dual grid);
+  - `crates/dft-cli/src/schema.rs` and the generated `docs/reference/input-schema.json` and `input-keys.md` (one note);
+  - the existing tests `crates/dft-engine/tests/uspp_scf.rs`, `paw_scf.rs`, `crates/dft-cli/tests/uspp_cli.rs` and `paw_cli.rs` (updated to the new contract).
+- Remaining:
+  - S4c: QE 7.6 / ABINIT force and stress oracles.
+  - Lean L5.
+  - Symmetry (Wigner-D rho_ij) and its full-vs-reduced-mesh gates.
+  - Warm-start relaxation for augmented runs (each step starts fresh now).
+  - Spin and Fermi-Dirac relaxation (engine stress supports them; relaxation is limited as for NC).
+  - README block (managing session).

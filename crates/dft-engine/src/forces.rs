@@ -96,20 +96,20 @@ pub fn hubbard_entry(active: bool) -> DerivativeEntry {
 /// USPP-S2c (ADR 0067 decision 9): the overlap (`dS/dR` Pulay term with
 /// `D^eff - eps q`) and augmentation (`int V_eff dQ/dR`) derivatives of an
 /// ultrasoft run. Active with an ultrasoft species. USPP-S4a: forces are
-/// available (`dft_physics::uspp::derivatives`, validated against central
-/// finite differences); stress stays unavailable until stage S4b, so a
-/// stress or variable-cell request fails closed.
+/// available; USPP-S4b: the frozen-Miller stress is available
+/// (`dft_physics::uspp::derivatives`, both validated against central finite
+/// differences of the converged energy).
 pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
     [
         (
             "uspp_overlap",
             "physics::uspp",
-            "generalized nonlocal + overlap force with D^eff - eps q (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+            "generalized nonlocal + overlap force and frozen-Miller stress with D^eff - eps q (USPP-S4a/S4b; ADR 0067 decision 9)",
         ),
         (
             "uspp_augmentation",
             "physics::uspp",
-            "augmentation force -int V_eff dQ/dR (USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+            "augmentation force -int V_eff dQ/dR and strain derivative of Q_ij(G) (USPP-S4a/S4b; ADR 0067 decision 9)",
         ),
     ]
     .into_iter()
@@ -122,7 +122,7 @@ pub fn uspp_entries(active: bool) -> Vec<DerivativeEntry> {
         owner,
         reason,
         force_available: true,
-        stress_available: false,
+        stress_available: true,
     })
     .collect()
 }
@@ -137,7 +137,8 @@ pub fn derivative_ledger_with_uspp(active: bool) -> Vec<DerivativeEntry> {
 /// E_PAW / dR` through `rho_ij`, `D^PAW` in the generalized nonlocal force).
 /// Active with a PAW species. USPP-S4a: the force is available (no explicit
 /// term: the one-centre sphere moves rigidly with the atom, so the whole
-/// effect enters through `D^PAW` inside `D^eff`); stress is stage S4b.
+/// effect enters through `D^PAW` inside `D^eff`); USPP-S4b: the stress
+/// likewise (the one-centre spheres do not deform under strain).
 pub fn paw_entry(active: bool) -> DerivativeEntry {
     DerivativeEntry {
         active,
@@ -146,9 +147,9 @@ pub fn paw_entry(active: bool) -> DerivativeEntry {
         dependencies: Vec::new(),
         term_id: "paw_one_center",
         owner: "physics::paw",
-        reason: "PAW one-centre force through D^PAW in the generalized nonlocal derivative (no explicit term, USPP-S4a); stress is USPP-S4b (ADR 0067 decision 9)",
+        reason: "PAW one-centre force and stress through D^PAW in the generalized nonlocal derivative (no explicit term, USPP-S4a/S4b; ADR 0067 decision 9)",
         force_available: true,
-        stress_available: false,
+        stress_available: true,
     }
 }
 /// [`derivative_ledger_with_uspp`] with the PAW row appended (active when a
@@ -779,7 +780,7 @@ fn augmented_forces(
     core_density: Option<&Array3<f64>>,
     fft: &mut FftPlan3d,
 ) -> Result<(AtomVectors, AtomVectors), ScfError> {
-    use dft_physics::uspp::{AugmentationTables, derivatives as d};
+    use dft_physics::uspp::derivatives as d;
     if !matches!(
         state.electronic,
         ElectronicState::Fixed(_) | ElectronicState::Reference(_)
@@ -834,6 +835,67 @@ fn augmented_forces(
         .map(|r| d::record_occupancy(&channels, r))
         .collect::<Result<Vec<_>, _>>()
         .map_err(uspp_error)?;
+    let fields = augmented_fields(
+        state,
+        species,
+        density_basis,
+        dg,
+        density_g,
+        densities,
+        density,
+        core_density,
+        fft,
+        &occupancy,
+        &channels,
+    )?;
+    let gradients = fields
+        .potentials
+        .iter()
+        .map(|v| fields.tables.potential_integral_gradients(v))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(uspp_error)?;
+    let nonlocal = d::nonlocal_forces(&channels, &records, &fields.couplings, &fields.q)
+        .map_err(uspp_error)?;
+    let augmentation = d::augmentation_forces(&gradients, &occupancy).map_err(uspp_error)?;
+    Ok((nonlocal, augmentation))
+}
+
+/// The fields of an ultrasoft / PAW derivative pass (USPP-S4a forces,
+/// USPP-S4b stress), formed from the delivered state.
+pub(crate) struct AugmentedFields {
+    /// `D^eff,s[atom]` (Ha, channel space, row-major), PAW included.
+    pub(crate) couplings: Vec<Vec<Vec<f64>>>,
+    /// Overlap blocks `q[atom]`.
+    pub(crate) q: Vec<Vec<f64>>,
+    /// `V_eff^s(G)` on the dense sphere (density-basis order).
+    pub(crate) potentials: Vec<Vec<Complex64>>,
+    /// Cartesian G of the dense sphere (density-basis order).
+    pub(crate) gvectors: Vec<[f64; 3]>,
+    pub(crate) tables: dft_physics::uspp::AugmentationTables,
+}
+
+/// `V_eff^s(G) = V_loc(G) + V_H[n](G) + V_xc^s[n + n_c](G)` on the dense
+/// sphere (SCF conventions: `V_loc(0)` the alpha Z term, `V_H(0) = 0`) and
+/// `D^eff,s = D^0 + Omega sum_G Re(conj(V^s) Q) (+ D^PAW,s[rho])` for the
+/// summed occupancy `occupancy[s][atom]` (see [`augmented_forces`]).
+/// Collective only through the PAW preparation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn augmented_fields(
+    state: &ForceState<'_>,
+    species: &[Species<'_>],
+    density_basis: &dft_basis::PlaneWaveBasis,
+    dg: &FftGridSpec,
+    density_g: &[Complex64],
+    densities: &[&Array3<f64>],
+    density: &Array3<f64>,
+    core_density: Option<&Array3<f64>>,
+    fft: &mut FftPlan3d,
+    occupancy: &[Vec<Vec<f64>>],
+    channels: &[usize],
+) -> Result<AugmentedFields, ScfError> {
+    use dft_physics::uspp::{AugmentationTables, derivatives as d};
+    let volume = state.cell.volume_bohr3();
+    let spins = densities.len();
     // V_eff^s(G) on the dense sphere (density-basis order).
     let dims: [usize; 3] = density
         .shape()
@@ -903,7 +965,7 @@ fn augmented_forces(
     let (d0, q) = d::atom_couplings(species).map_err(uspp_error)?;
     let mut reciprocal = Array3::zeros(dims);
     let mut couplings = Vec::with_capacity(spins);
-    let mut gradients = Vec::with_capacity(spins);
+    let mut potentials = Vec::with_capacity(spins);
     for potential in &xc {
         fft.to_reciprocal(&potential.mapv(|x| Complex64::new(x, 0.0)), &mut reciprocal)?;
         let vxc = dg.gather(&reciprocal)?;
@@ -920,11 +982,7 @@ fn augmented_forces(
                 .map(|(d, v)| d.iter().zip(v).map(|(a, b)| a + b).collect::<Vec<f64>>())
                 .collect::<Vec<_>>(),
         );
-        gradients.push(
-            tables
-                .potential_integral_gradients(&v)
-                .map_err(uspp_error)?,
-        );
+        potentials.push(v);
     }
     if crate::refscf::uspp::paw_active(state.potentials) {
         let rank =
@@ -933,11 +991,11 @@ fn augmented_forces(
             species,
             state.options.functional,
             spins,
-            &channels,
+            channels,
             rank,
         )?
         .ok_or(ScfError::InvalidInput("USPP forces: PAW state"))?;
-        paw.rho_in = occupancy.clone();
+        paw.rho_in = occupancy.to_vec();
         match crate::parallel::SharedComm::active() {
             Some(comm) => paw.prepare(&comm)?,
             None => paw.prepare(&crate::refscf::metric::Serial)?,
@@ -950,9 +1008,13 @@ fn augmented_forces(
             }
         }
     }
-    let nonlocal = d::nonlocal_forces(&channels, &records, &couplings, &q).map_err(uspp_error)?;
-    let augmentation = d::augmentation_forces(&gradients, &occupancy).map_err(uspp_error)?;
-    Ok((nonlocal, augmentation))
+    Ok(AugmentedFields {
+        couplings,
+        q,
+        potentials,
+        gvectors,
+        tables,
+    })
 }
 
 fn evaluate_solvation_forces<K: dft_mpi::Collective>(
@@ -1473,10 +1535,9 @@ pub(crate) fn tables_per_atom<'t>(
 /// strict tolerance caps, complete state arrays and the complete active
 /// ledger. Computes no derivative.
 pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
-    // USPP-S4a: ultrasoft / PAW forces (rows `uspp_overlap`,
+    // USPP-S4a/S4b: ultrasoft / PAW forces and stress (rows `uspp_overlap`,
     // `uspp_augmentation`, `paw_one_center`) are available on the states of
-    // the reference drivers; their stress stays gated in
-    // `stress::preconditions` (stage S4b).
+    // the reference drivers.
     let augmented = crate::refscf::uspp::active(state.potentials)?;
     let paw_species = crate::refscf::uspp::paw_active(state.potentials);
     if augmented
@@ -1491,8 +1552,8 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
     }
     // Dual-grid forces use the dense density sphere (`density_sphere`) for
     // local/core (and augmentation) terms and the smooth wavefunction sphere
-    // for nonlocal terms; dual-grid stress stays gated in
-    // `stress::preconditions`.
+    // for nonlocal terms; a norm-conserving dual-grid stress stays gated in
+    // `stress::preconditions` (USPP/PAW dual-grid stress: USPP-S4b).
     if let ElectronicState::Fixed(r) = &state.electronic
         && !r.orbitals_delivered()
     {

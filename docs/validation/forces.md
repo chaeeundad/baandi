@@ -207,7 +207,7 @@ Scope:
   - The augmentation term (`per_term.augmentation`), -Omega sum_G G sum rho_ij Im[V_eff^* Q_ij].
 - PAW contributes only through D^PAW inside D^eff. Local and core terms use the total density on the dense grid. Formulas: ADR 0067, S4a amendment.
 - Not available yet:
-  - stress and relaxation (S4b);
+  - stress and relaxation (S4b; available since USPP-S4b, see `docs/validation/stress.md`);
   - QE/ABINIT force comparison (S4c);
   - crystal symmetry, which is rejected for USPP/PAW, so no symmetry gate was run.
 - NC runs are unchanged: forces, energies and the 8-entry ledger are bit-identical, and `per_term` has no `augmentation` key.

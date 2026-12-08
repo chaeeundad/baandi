@@ -62,9 +62,11 @@ fn ecutrho_key_contract() {
 
 #[test]
 fn dual_grid_fails_closed_where_unsupported() {
+    // USPP-S4b: stress and relaxation on a dual grid are released for USPP/PAW;
+    // the norm-conserving-only rejection needs the species classes and is
+    // checked at preflight (`nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected`).
     for (extra, needle) in [
         ("[symmetry]\nmode = \"auto\"\n", "symmetry.mode"),
-        ("[output]\nstress = true\n", "stress is not available"),
         ("[dos]\n", "dos"),
     ] {
         let text = format!("{}\n{extra}", with_basis("ecutrho_ry = 240.0"));
@@ -316,8 +318,7 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
-        // USPP-S4a: forces are available; stress is stage S4b.
-        ("[output]\nstress=true\n", "uspp_overlap"),
+        // USPP-S4a/S4b: forces and stress are available.
         ("[dos]\n", "dos"),
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
@@ -572,7 +573,7 @@ fn negative_density_environment_layer_is_checked_by_the_cli() {
 }
 
 #[test]
-fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_uspp_stress_stays_rejected() {
+fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_nc_dual_grid_stress_stays_rejected() {
     // 1. NC dual-grid run with output.forces = true succeeds and writes verified forces.
     let d_nc = dir("dual-nc-forces");
     std::fs::write(d_nc.join("synthetic.upf"), synthetic_upf(false)).unwrap();
@@ -664,13 +665,13 @@ fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_uspp_stress_stays_rejected() 
     );
     std::fs::remove_dir_all(d_us).unwrap();
 
-    // 3. Stress (and with it variable-cell relaxation) stays rejected (S4b).
-    let d_st = dir("dual-us-stress");
-    std::fs::write(d_st.join("synthetic.upf"), synthetic_upf(true)).unwrap();
-    let single = SKEWED.replace("ecutrho_ry=24.0\n", "");
+    // 3. USPP-S4b: a norm-conserving dual-grid stress stays rejected (the
+    // USPP/PAW stress is tested in tests/uspp_paw_derivatives_cli.rs).
+    let d_st = dir("dual-nc-stress");
+    std::fs::write(d_st.join("synthetic.upf"), synthetic_upf(false)).unwrap();
     std::fs::write(
         d_st.join("input.toml"),
-        format!("{single}[output]\nforces = true\nstress = true\n"),
+        format!("{SKEWED}[output]\nforces = true\nstress = true\n"),
     )
     .unwrap();
     let out_st = cli(&d_st, &["validate", "input.toml"]);
@@ -683,6 +684,9 @@ fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_uspp_stress_stays_rejected() 
         !out_st.status.success() || all.contains("\"valid\": false"),
         "{all}"
     );
-    assert!(all.contains("stress") && all.contains("S4b"), "{all}");
+    assert!(
+        all.contains("stress") && all.contains("norm-conserving"),
+        "{all}"
+    );
     std::fs::remove_dir_all(d_st).unwrap();
 }

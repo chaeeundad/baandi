@@ -1,7 +1,7 @@
 {
   "id": "dft-uspp-reader",
   "category": "dft",
-  "label": "Augmented UPF reader and transforms, including named rejection cases",
-  "status": "active",
-  "evidence": "https://github.com/chaeeundad/baandi/pull/107"
+  "label": "Augmented UPF reader and transforms for supported USPP/PAW datasets; named rejection cases",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/108"
 }

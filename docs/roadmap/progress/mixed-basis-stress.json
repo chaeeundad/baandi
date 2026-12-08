@@ -1,7 +1,7 @@
 {
   "id": "mixed-basis-stress",
   "category": "mixed-basis",
-  "label": "PW+AO stress and variable-cell relaxation",
-  "status": "planned",
-  "evidence": "https://github.com/chaeeundad/baandi/issues/103"
+  "label": "PW+AO frozen-Miller Pulay stress and variable-cell relaxation for supported nonmagnetic NC cases",
+  "status": "done",
+  "evidence": "https://github.com/chaeeundad/baandi/pull/175"
 }

@@ -2,6 +2,12 @@
 """USPP-S4c: compare BAANDI and QE 7.6 forces and stress; write summary.json.
 
 usage: compare.py <runs dir> <plan.json> <out summary.json> [<signcheck runs dir>]
+       compare.py --check <summary.json>
+
+Both forms validate the summary with validate() (every expected case, keys,
+array shapes and finite values, units and signs, convergence and
+verification, FFT grids, electron and band counts, and the gates recomputed
+from the raw forces and stress) and exit nonzero if any check fails.
 
 Units and signs (checked here, not assumed; see README):
   QE prints forces in Ry/bohr and stress in Ry/bohr^3 and kbar; its XML data
@@ -148,6 +154,173 @@ def compare(q, b):
     return c
 
 
+# ---------------------------------------------------------------------------
+# Validation of a summary (no SCF rerun: only the stored raw values are used).
+
+EXPECTED_CASES = ("uspp-si", "uspp-mgo", "uspp-gan", "uspp-fe", "paw-si", "paw-mgo", "paw-gan", "paw-fe")
+EXPECTED_GEOMS = ("d", "ds")
+EXPECTED_NAT = {"si": 2, "mgo": 2, "gan": 4, "fe": 2}  # the documented cells (inputs/*/qe.in nat)
+QE_VERSION = "v.7.6"
+# Print-precision bounds of QE's own text output (not physics tolerances):
+# forces and stress are printed in Ry with 8 decimals (half unit 5e-9 Ry = 2.5e-9 Ha),
+# the kbar column with 2 decimals (half unit 0.005 kbar) plus the Ry rounding times RY_KBAR.
+QE_PRINT_HA = 2.5e-9 + 1e-15
+QE_PRINT_KBAR = 0.005 + 5e-9 * RY_KBAR + 1e-12
+STORED_RECOMPUTE = 1e-15  # stored compare values must equal the recomputation (same float ops)
+
+QE_KEYS = ("exit_code", "version", "forces_printed_ry_bohr", "stress_printed_ry_bohr3", "stress_printed_kbar",
+           "dense_grid", "smooth_grid", "converged", "forces_xml_ha_bohr", "stress_xml_ha_bohr3", "nelec", "nbnd")
+BAANDI_KEYS = ("exit_code", "converged", "verification_passed", "forces_ha_bohr", "forces_units", "stress_ha_bohr3",
+               "stress_units", "stress_sign_convention", "dense_grid", "smooth_grid", "electrons", "nbands")
+COMPARE_KEYS = ("max_abs_force_diff_ha_bohr", "max_abs_stress_diff_ha_bohr3", "force_gate_pass", "stress_gate_pass")
+
+
+def _matrix(errs, tag, a, rows):
+    """a must be a rows x 3 list of finite numbers."""
+    if not isinstance(a, list) or len(a) != rows:
+        errs.append(f"{tag}: expected {rows} rows, got {len(a) if isinstance(a, list) else type(a).__name__}")
+        return False
+    ok = True
+    for i, r in enumerate(a):
+        if not isinstance(r, list) or len(r) != 3:
+            errs.append(f"{tag}: row {i} is not 3 numbers")
+            ok = False
+        elif not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in r):
+            errs.append(f"{tag}: row {i} has a non-finite or non-numeric value")
+            ok = False
+    return ok
+
+
+def _grid(errs, tag, g):
+    if not (isinstance(g, list) and len(g) == 3 and all(isinstance(x, int) and x > 0 for x in g)):
+        errs.append(f"{tag}: not 3 positive integers: {g!r}")
+        return False
+    return True
+
+
+def validate_run(r):
+    errs = []
+    tag = f"{r.get('case')}/{r.get('geom')}"
+    for part in ("plan", "qe", "baandi", "compare"):
+        if not isinstance(r.get(part), dict):
+            return [f"{tag}: missing section {part}"]
+    p, q, b, c = r["plan"], r["qe"], r["baandi"], r["compare"]
+    miss = [f"qe.{k}" for k in QE_KEYS if k not in q] + [f"baandi.{k}" for k in BAANDI_KEYS if k not in b] \
+        + [f"compare.{k}" for k in COMPARE_KEYS if k not in c] + [f"plan.{k}" for k in ("system", "nelec", "nbnd") if k not in p]
+    if miss:
+        return [f"{tag}: missing keys {', '.join(miss)}"]
+    # convergence and verification
+    if q["exit_code"] != 0 or b["exit_code"] != 0:
+        errs.append(f"{tag}: nonzero exit code (qe {q['exit_code']}, baandi {b['exit_code']})")
+    if q["converged"] is not True:
+        errs.append(f"{tag}: QE not converged")
+    if b["converged"] is not True:
+        errs.append(f"{tag}: BAANDI not converged")
+    if b["verification_passed"] is not True:
+        errs.append(f"{tag}: BAANDI verification_passed = {b['verification_passed']!r}")
+    if q["version"] != QE_VERSION:
+        errs.append(f"{tag}: QE version {q['version']!r}, expected {QE_VERSION}")
+    # shapes and finite values
+    nat = EXPECTED_NAT.get(p["system"])
+    if nat is None:
+        return errs + [f"{tag}: unknown system {p['system']!r}"]
+    shapes = all([_matrix(errs, f"{tag} qe.forces_printed_ry_bohr", q["forces_printed_ry_bohr"], nat),
+                  _matrix(errs, f"{tag} qe.forces_xml_ha_bohr", q["forces_xml_ha_bohr"], nat),
+                  _matrix(errs, f"{tag} baandi.forces_ha_bohr", b["forces_ha_bohr"], nat),
+                  _matrix(errs, f"{tag} qe.stress_printed_ry_bohr3", q["stress_printed_ry_bohr3"], 3),
+                  _matrix(errs, f"{tag} qe.stress_printed_kbar", q["stress_printed_kbar"], 3),
+                  _matrix(errs, f"{tag} qe.stress_xml_ha_bohr3", q["stress_xml_ha_bohr3"], 3),
+                  _matrix(errs, f"{tag} baandi.stress_ha_bohr3", b["stress_ha_bohr3"], 3)])
+    # units and signs
+    if b["forces_units"] != "Ha/Bohr":
+        errs.append(f"{tag}: baandi forces_units {b['forces_units']!r}")
+    if b["stress_units"] != "Ha/Bohr^3":
+        errs.append(f"{tag}: baandi stress_units {b['stress_units']!r}")
+    if b["stress_sign_convention"] != "tensile_positive":
+        errs.append(f"{tag}: baandi stress_sign_convention {b['stress_sign_convention']!r}")
+    # FFT grids, electrons, bands
+    if _grid(errs, f"{tag} qe.dense_grid", q["dense_grid"]) and _grid(errs, f"{tag} baandi.dense_grid", b["dense_grid"]) \
+            and list(q["dense_grid"]) != list(b["dense_grid"]):
+        errs.append(f"{tag}: dense grid mismatch qe {q['dense_grid']} baandi {b['dense_grid']}")
+    if _grid(errs, f"{tag} qe.smooth_grid", q["smooth_grid"]) and _grid(errs, f"{tag} baandi.smooth_grid", b["smooth_grid"]) \
+            and list(q["smooth_grid"]) != list(b["smooth_grid"]):
+        errs.append(f"{tag}: smooth grid mismatch qe {q['smooth_grid']} baandi {b['smooth_grid']}")
+    if not (p["nelec"] == q["nelec"] == b["electrons"]):
+        errs.append(f"{tag}: electron count plan {p['nelec']} qe {q['nelec']} baandi {b['electrons']}")
+    if not (p["nbnd"] == q["nbnd"] == b["nbands"]):
+        errs.append(f"{tag}: band count plan {p['nbnd']} qe {q['nbnd']} baandi {b['nbands']}")
+    if not shapes:
+        return errs
+    # QE unit chain inside its own output, to print precision
+    e = maxabs(sub([[x / 2 for x in rr] for rr in q["forces_printed_ry_bohr"]], q["forces_xml_ha_bohr"]))
+    if e > QE_PRINT_HA:
+        errs.append(f"{tag}: QE printed forces / 2 differ from XML Ha by {e:.3e}")
+    e = maxabs(sub([[x / 2 for x in rr] for rr in q["stress_printed_ry_bohr3"]], q["stress_xml_ha_bohr3"]))
+    if e > QE_PRINT_HA:
+        errs.append(f"{tag}: QE printed stress / 2 differs from XML Ha by {e:.3e}")
+    e = maxabs(sub(q["stress_printed_kbar"], [[x * RY_KBAR for x in rr] for rr in q["stress_printed_ry_bohr3"]]))
+    if e > QE_PRINT_KBAR:
+        errs.append(f"{tag}: QE kbar column differs from Ry/bohr^3 * RY_KBAR by {e:.4f} kbar")
+    # gates recomputed from the raw arrays (QE stress is compression positive -> sign flip)
+    df = maxabs(sub(b["forces_ha_bohr"], q["forces_xml_ha_bohr"]))
+    ds = maxabs(sub(b["stress_ha_bohr3"], [[-x for x in rr] for rr in q["stress_xml_ha_bohr3"]]))
+    if not df <= GATE_F:
+        errs.append(f"{tag}: force difference {df:.3e} Ha/Bohr exceeds gate {GATE_F:.0e}")
+    if not ds <= GATE_S:
+        errs.append(f"{tag}: stress difference {ds:.3e} Ha/Bohr^3 exceeds gate {GATE_S:.0e}")
+    # the stored comparison must be the recomputation, and its pass flags must agree
+    if abs(c["max_abs_force_diff_ha_bohr"] - df) > STORED_RECOMPUTE:
+        errs.append(f"{tag}: stored max force difference {c['max_abs_force_diff_ha_bohr']:.3e} != recomputed {df:.3e}")
+    if abs(c["max_abs_stress_diff_ha_bohr3"] - ds) > STORED_RECOMPUTE:
+        errs.append(f"{tag}: stored max stress difference {c['max_abs_stress_diff_ha_bohr3']:.3e} != recomputed {ds:.3e}")
+    if c["force_gate_pass"] is not (df <= GATE_F) or c["stress_gate_pass"] is not (ds <= GATE_S):
+        errs.append(f"{tag}: stored gate flags disagree with the recomputed gates")
+    return errs
+
+
+def validate(summary):
+    """Return a list of failures of a summary dict; empty means every check passed."""
+    errs = []
+    if summary.get("schema") != "uspp-s4c-oracles-1":
+        errs.append(f"schema {summary.get('schema')!r}")
+    g = summary.get("gates", {})
+    if g.get("force_ha_bohr") != GATE_F or g.get("stress_ha_bohr3") != GATE_S:
+        errs.append(f"stored gates {g} differ from the pre-registered {GATE_F}/{GATE_S}")
+    if summary.get("ry_kbar") != RY_KBAR:
+        errs.append(f"ry_kbar {summary.get('ry_kbar')} != {RY_KBAR}")
+    runs = summary.get("runs")
+    if not isinstance(runs, list):
+        return errs + ["no runs list"]
+    seen = [(r.get("case"), r.get("geom")) for r in runs]
+    want = [(c, g) for c in EXPECTED_CASES for g in EXPECTED_GEOMS]
+    for k in want:
+        n = seen.count(k)
+        if n != 1:
+            errs.append(f"{k[0]}/{k[1]}: present {n} times, expected once")
+    for k in seen:
+        if k not in want:
+            errs.append(f"{k[0]}/{k[1]}: unexpected run")
+    for r in runs:
+        errs += validate_run(r)
+    sc = summary.get("qe_signcheck_uspp_si_ds")
+    if sc is not None:
+        if sc.get("conclusion_force") != "F_QE = -dE/dR":
+            errs.append(f"QE force sign check: {sc.get('conclusion_force')!r}")
+        if sc.get("conclusion_stress") != "sigma_QE = -(1/Omega) dE/deps (compression positive)":
+            errs.append(f"QE stress sign check: {sc.get('conclusion_stress')!r}")
+    return errs
+
+
+def report(errs):
+    if errs:
+        for e in errs:
+            print(f"FAIL {e}", file=sys.stderr)
+        print(f"VALIDATION FAILED: {len(errs)} problem(s)", file=sys.stderr)
+        return 1
+    print("VALIDATION PASS: 16 runs, all checks")
+    return 0
+
+
 def signcheck(d, base_q):
     """Central differences of QE's own total energy (Ha) against QE's own printed output."""
     e = {}
@@ -174,6 +347,11 @@ def signcheck(d, base_q):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        return report(validate(json.load(open(sys.argv[2]))))
+    if len(sys.argv) not in (4, 5):
+        print(__doc__, file=sys.stderr)
+        return 2
     runs, plan_path, out = sys.argv[1:4]
     plan = json.load(open(plan_path))
     res = []
@@ -199,7 +377,8 @@ def main():
               f"units {c['qe_force_print_vs_xml_ha']:.1e} {c['qe_stress_print_vs_xml_ha']:.1e} {c['qe_stress_kbar_vs_ry_kbar']:.2f}")
     if "qe_signcheck_uspp_si_ds" in s:
         print(json.dumps({k: v for k, v in s["qe_signcheck_uspp_si_ds"].items() if k != "energies_ha"}, indent=1))
+    return report(validate(s))
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -630,8 +630,8 @@ theorem generalized_hellmann_feynman (H S : ℝ → Matrix n n ℂ) (H' S' : Mat
   rw [← hval]
   exact hdH
 
-/-- Entrywise product rule for the moving-projector operator `P(t) M P(t)ᴴ`. -/
 omit [Fintype n] in
+/-- Entrywise product rule for the moving-projector operator `P(t) M P(t)ᴴ`. -/
 theorem hasDerivAt_projector_operator (P : ℝ → Matrix n m ℂ) (P' : Matrix n m ℂ)
     (M : Matrix m m ℂ) (t₀ : ℝ) (hP : ∀ i a, HasDerivAt (fun t => P t i a) (P' i a) t₀)
     (i j : n) :
@@ -722,7 +722,7 @@ theorem uspp_force_kernel [DecidableEq n] (H₀ : ℝ → Matrix n n ℂ) (H₀'
       Finset.mul_sum]
     apply Finset.sum_congr rfl
     intro j _
-    ring
+    ring_nf
   rw [Matrix.add_mulVec, innerC_add_right, hDform, hqform, Matrix.sub_mulVec,
     hsmul, innerC_sub_right, innerC_smul_right]
   have hre : ((innerC (P'ᴴ *ᵥ ψ t₀) (D *ᵥ ((P t₀)ᴴ *ᵥ ψ t₀))

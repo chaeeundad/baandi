@@ -280,3 +280,18 @@ Limits:
 - USPP Cu has the largest real error (1.6e-7 on the diagonal), and it does not fall under Richardson extrapolation. It is not truncation; the SCF threshold acting on a metal's small FD energy differences is the likely source (inference, not measured). It is 60 times below the gate.
 - PAW LDA+NLCC (synthetic) keeps a Richardson residual of about 2e-8 on the diagonal; the source was not isolated. It is 5 times below the gate.
 - The relaxation smokes check descent and the frames only; converged relaxations of real USPP/PAW materials are not part of S4b.
+
+## USPP and PAW stress against QE 7.6 (USPP-S4c, 2026-12-08)
+
+Evidence: `tests/reference/uspp-paw/s4c-oracles-2026-12-08/` (the same 16 runs per code as the force comparison in `docs/validation/forces.md`, section "USPP and PAW forces against QE 7.6").
+
+- Conversions checked before the comparison: QE printed Ry/Bohr^3 / 2 equals the XML Ha/Bohr^3 to 2.5e-9; the kbar column equals Ry/Bohr^3 x 147105.078 to 0.0054 kbar (print rounding). Central differences of QE's own energy under symmetric shear and diagonal strain fix QE's sign: sigma_QE = -(1/Omega) dE/deps (compression positive). BAANDI is tensile positive, so sigma_B is compared with -sigma_QE.
+- The `ds` geometries carry a fixed symmetric strain with shear, so all six components are nonzero (largest QE component 3.1e-5 to 4.3e-4 Ha/Bohr^3).
+
+| Gate | Result |
+| --- | --- |
+| QE 7.6 stress, 16 runs, all 9 components (gate 1e-5 Ha/Bohr^3) | 16/16 pass. max abs(sigma_B - sigma_QE) 1.2e-9 to 1.3e-7 Ha/Bohr^3 (largest PAW GaN `ds`); pressure differences at most 1.1e-7 |
+| ABINIT 10.8.3 (dev08) | not usable with these UPF files (see the force section); no number |
+
+- The PBE PAW energy offset of QE's one-centre term (owner decision 2026-12-02) is volume-independent at this resolution: the PAW stress agrees to 1.3e-7 Ha/Bohr^3, so no oracle-side stress effect was found.
+- Both codes use frozen-basis (fixed Miller set) analytic stress; neither includes a Pulay correction.

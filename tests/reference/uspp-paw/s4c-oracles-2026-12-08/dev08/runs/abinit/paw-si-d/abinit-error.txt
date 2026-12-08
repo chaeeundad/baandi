@@ -1,0 +1,10 @@
+--- !ERROR
+src_file: m_pspheads.F90
+src_line: 959
+mpi_rank: 0
+message: |
+    Only NC pseudos in UPF2 format are supported while type is: PAW
+...
+
+
+.Version 10.8.3 of ABINIT. v10.8.2 released Aug 2026.

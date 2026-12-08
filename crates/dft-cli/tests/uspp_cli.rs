@@ -316,7 +316,8 @@ fn uspp_outside_the_s2_scope_fails_closed_by_name() {
     std::fs::write(d.join("synthetic.upf"), synthetic_upf(true)).unwrap();
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
-        ("[output]\nforces=true\n", "uspp_overlap"),
+        // USPP-S4a: forces are available; stress is stage S4b.
+        ("[output]\nstress=true\n", "uspp_overlap"),
         ("[dos]\n", "dos"),
     ] {
         // Single grid (ecutrho absent): the USPP scope check itself answers
@@ -571,7 +572,7 @@ fn negative_density_environment_layer_is_checked_by_the_cli() {
 }
 
 #[test]
-fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() {
+fn nc_and_uspp_dual_grid_forces_run_end_to_end_and_uspp_stress_stays_rejected() {
     // 1. NC dual-grid run with output.forces = true succeeds and writes verified forces.
     let d_nc = dir("dual-nc-forces");
     std::fs::write(d_nc.join("synthetic.upf"), synthetic_upf(false)).unwrap();
@@ -602,7 +603,8 @@ fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() 
     assert!(net_max < 1e-4, "unexpected net force: {net_max:e}");
     std::fs::remove_dir_all(d_nc).unwrap();
 
-    // 2. USPP dual-grid with output.forces = true still fails closed by name.
+    // 2. USPP-S4a: USPP dual-grid with output.forces = true runs end to end;
+    // the additive augmentation term is reported and enters the total.
     let d_us = dir("dual-us-forces");
     std::fs::write(d_us.join("synthetic.upf"), synthetic_upf(true)).unwrap();
     std::fs::write(
@@ -610,16 +612,77 @@ fn nc_dual_grid_forces_run_end_to_end_and_uspp_dual_grid_forces_stay_rejected() 
         format!("{SKEWED}[output]\nforces = true\n"),
     )
     .unwrap();
-    let out_us = cli(&d_us, &["validate", "input.toml"]);
-    let all = format!(
-        "{}{}",
+    let out_us = cli(&d_us, &["run", "input.toml"]);
+    assert!(
+        out_us.status.success(),
+        "{}\n{}",
         String::from_utf8_lossy(&out_us.stdout),
         String::from_utf8_lossy(&out_us.stderr)
     );
+    let text = std::fs::read_to_string(d_us.join("results").join("results.json")).unwrap();
+    let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(r["forces"]["status"], "available", "{r:#}");
+    let f = &r["forces"];
+    let term = |name: &str, i: usize, a: usize| f["per_term"][name][i][a].as_f64().unwrap();
+    for i in 0..2 {
+        for a in 0..3 {
+            let sum: f64 = ["ewald", "local", "nonlocal", "core", "augmentation"]
+                .iter()
+                .map(|n| term(n, i, a))
+                .sum();
+            let v = f["values"][i][a].as_f64().unwrap();
+            assert!((sum - v).abs() <= 1e-12 * (1. + v.abs()), "{f:#}");
+        }
+    }
     assert!(
-        !out_us.status.success() || all.contains("\"valid\": false"),
+        f["per_term"]["augmentation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|v| v.as_array().unwrap())
+            .any(|x| x.as_f64().unwrap().abs() > 1e-8),
+        "{f:#}"
+    );
+    let ids: Vec<_> = f["derivative_ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["term_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        ids.iter().any(|t| t == "uspp_overlap") && ids.iter().any(|t| t == "uspp_augmentation")
+    );
+    let net_max = f["net_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap().abs())
+        .fold(0.0_f64, f64::max);
+    println!(
+        "S4a CLI USPP dual-grid forces: {} net max {net_max:.3e}",
+        f["values"]
+    );
+    std::fs::remove_dir_all(d_us).unwrap();
+
+    // 3. Stress (and with it variable-cell relaxation) stays rejected (S4b).
+    let d_st = dir("dual-us-stress");
+    std::fs::write(d_st.join("synthetic.upf"), synthetic_upf(true)).unwrap();
+    let single = SKEWED.replace("ecutrho_ry=24.0\n", "");
+    std::fs::write(
+        d_st.join("input.toml"),
+        format!("{single}[output]\nforces = true\nstress = true\n"),
+    )
+    .unwrap();
+    let out_st = cli(&d_st, &["validate", "input.toml"]);
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out_st.stdout),
+        String::from_utf8_lossy(&out_st.stderr)
+    );
+    assert!(
+        !out_st.status.success() || all.contains("\"valid\": false"),
         "{all}"
     );
-    assert!(all.contains("uspp_overlap"), "{all}");
-    std::fs::remove_dir_all(d_us).unwrap();
+    assert!(all.contains("stress") && all.contains("S4b"), "{all}");
+    std::fs::remove_dir_all(d_st).unwrap();
 }

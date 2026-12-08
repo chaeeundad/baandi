@@ -1,0 +1,10 @@
+S4a net force PAW PBE collinear ecutrho 12 Ha: sum F_x +8.616788e-5, rigid-translation FD +8.616593e-5, |diff| 1.95e-9 Ha/Bohr
+S4a net force PAW PBE collinear ecutrho 12 Ha: max |sum F| 3.88e-4 Ha/Bohr
+S4a net force PAW PBE collinear ecutrho 24 Ha: max |sum F| 1.75e-4 Ha/Bohr
+S4a net force PAW PBE collinear ecutrho 48 Ha: max |sum F| 6.84e-6 Ha/Bohr
+S4a net force USPP PBE ecutrho 12 Ha: sum F_x +7.845980e-6, rigid-translation FD +7.917588e-6, |diff| 7.16e-8 Ha/Bohr
+S4a net force USPP PBE ecutrho 12 Ha: max |sum F| 1.83e-5 Ha/Bohr
+S4a net force USPP PBE ecutrho 24 Ha: max |sum F| 4.81e-6 Ha/Bohr
+S4a net force USPP PBE ecutrho 48 Ha: max |sum F| 1.60e-7 Ha/Bohr
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 73.94s
+EXIT 0

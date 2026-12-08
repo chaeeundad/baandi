@@ -1,0 +1,161 @@
+{
+ "gate_relative": 1e-12,
+ "nc_identity": [
+  {
+   "case": "nc-fe-collinear-fd",
+   "forces_bit_identical": true,
+   "energy_bit_identical": true,
+   "augmentation_absent": true,
+   "terms": [
+    "net",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "max_abs_force": 0.0074983462849872295
+  },
+  {
+   "case": "nc-gan-dual",
+   "forces_bit_identical": true,
+   "energy_bit_identical": true,
+   "augmentation_absent": true,
+   "terms": [
+    "net",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "max_abs_force": 0.009303401121073687
+  },
+  {
+   "case": "nc-si-skew-k",
+   "forces_bit_identical": true,
+   "energy_bit_identical": true,
+   "augmentation_absent": true,
+   "terms": [
+    "net",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "max_abs_force": 0.010718674315724324
+  }
+ ],
+ "mpi_parity": [
+  {
+   "case": "paw-fe",
+   "max_abs_force": 0.005871913957645597,
+   "terms": [
+    "net",
+    "per_term.augmentation",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "ranks": {
+    "2": {
+     "max_abs_diff_ha_bohr": 1.2746571610711133e-09,
+     "relative": 2.1707694803862555e-07,
+     "energy_diff_ha": 0.0,
+     "pass": false
+    },
+    "4": {
+     "max_abs_diff_ha_bohr": 1.3444273936919632e-07,
+     "relative": 2.2895897375019183e-05,
+     "energy_diff_ha": -1.2386180969770066e-10,
+     "pass": false
+    }
+   }
+  },
+  {
+   "case": "paw-si-skew",
+   "max_abs_force": 0.010736716511697973,
+   "terms": [
+    "net",
+    "per_term.augmentation",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "ranks": {
+    "2": {
+     "max_abs_diff_ha_bohr": 1.316394909745e-13,
+     "relative": 1.2260684244673394e-11,
+     "energy_diff_ha": -2.842170943040401e-14,
+     "pass": false
+    },
+    "4": {
+     "max_abs_diff_ha_bohr": 1.3803888587737845e-13,
+     "relative": 1.2856713290975035e-11,
+     "energy_diff_ha": 0.0,
+     "pass": false
+    }
+   }
+  },
+  {
+   "case": "uspp-gan",
+   "max_abs_force": 0.00855373070116355,
+   "terms": [
+    "net",
+    "per_term.augmentation",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "ranks": {
+    "2": {
+     "max_abs_diff_ha_bohr": 1.0151396820368142e-08,
+     "relative": 1.1867800349369502e-06,
+     "energy_diff_ha": 5.7980287238024175e-12,
+     "pass": false
+    },
+    "4": {
+     "max_abs_diff_ha_bohr": 1.0448976253685238e-08,
+     "relative": 1.2215694670237726e-06,
+     "energy_diff_ha": 5.9685589803848416e-12,
+     "pass": false
+    }
+   }
+  },
+  {
+   "case": "uspp-si-skew",
+   "max_abs_force": 0.010653354741606851,
+   "terms": [
+    "net",
+    "per_term.augmentation",
+    "per_term.core",
+    "per_term.ewald",
+    "per_term.local",
+    "per_term.nonlocal",
+    "total"
+   ],
+   "ranks": {
+    "2": {
+     "max_abs_diff_ha_bohr": 1.790234627208065e-15,
+     "relative": 1.6804421429958344e-13,
+     "energy_diff_ha": -1.2434497875801753e-14,
+     "pass": true
+    },
+    "4": {
+     "max_abs_diff_ha_bohr": 8.101158632811689e-16,
+     "relative": 7.604326364138126e-14,
+     "energy_diff_ha": -1.9539925233402755e-14,
+     "pass": true
+    }
+   }
+  }
+ ],
+ "all_pass": false
+}

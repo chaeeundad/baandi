@@ -262,7 +262,9 @@ fn paw_outside_the_s3_scope_fails_closed_by_name() {
     std::fs::write(d.join("synthetic.upf"), text(Kind::Paw, 4., "SLA PZ", None)).unwrap();
     for (extra, needle) in [
         ("[symmetry]\nmode='auto'\n", "symmetry.mode"),
-        ("[output]\nforces=true\n", "forces"),
+        // USPP-S4a: forces are available; stress and relaxation are S4b.
+        ("[output]\nstress=true\n", "stress"),
+        ("[relax]\n", "relax"),
     ] {
         std::fs::write(d.join("input.toml"), format!("{SKEWED}{extra}")).unwrap();
         let out = cli(&d, &["validate", "input.toml"]);

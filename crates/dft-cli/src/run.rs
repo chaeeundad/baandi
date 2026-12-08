@@ -118,14 +118,14 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "augmentation_charge_e": u.augmentation_charge,
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
-        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+        "derivatives": "forces available (uspp_overlap, uspp_augmentation; USPP-S4a); stress and relaxation unavailable (stage S4b)",
     });
     // USPP-S3: additive PAW record (present only when a PAW species is).
     if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
         m.insert("stage".into(), json!("USPP-S3"));
         m.insert(
             "derivatives".into(),
-            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+            json!("forces available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a); stress and relaxation unavailable (stage S4b)"),
         );
         m.insert(
             "paw".into(),
@@ -4679,6 +4679,10 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     if let Some(pulay) = &f.pulay {
         per_term["pulay"] = json!(pulay);
     }
+    // USPP-S4a: additive, present only with an ultrasoft or PAW species.
+    if let Some(augmentation) = &f.augmentation {
+        per_term["augmentation"] = json!(augmentation);
+    }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
         "preconditions":{"convergence_profile":"strict","converged":true,"fixed_point_certificate_passed":true},
@@ -6856,6 +6860,7 @@ mod tests {
             embedding: None,
             mm_forces: None,
             pulay: None,
+            augmentation: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

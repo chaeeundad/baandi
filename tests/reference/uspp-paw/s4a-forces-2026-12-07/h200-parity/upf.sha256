@@ -1,0 +1,9 @@
+2c4b1bce6f4e3fa41dd4381f20760fe142399a42784b697712339d0b6b31c316  gbrv/si_pbe_v1.uspp.F.UPF
+fad177bcfecf1afc8eed2c76d4b865882da32e895874cf2156aea4ce100d33d1  gbrv/ga_pbe_v1.4.uspp.F.UPF
+bde5d9cfd69e3781e3eda659500d1a25f6194179d404abd13dd93da27e909d32  gbrv/n_pbe_v1.2.uspp.F.UPF
+8f630aadb55097e3b456a4a7c49b0aabafb5c4b8ef586ff15fe247f98361d39e  pslib/Si.pbe-n-kjpaw_psl.1.0.0.UPF
+a8c4ca198bc91c217b6b05670605b6d0c7865e8d36eb0d2154e9c33ba58e279a  pslib/Fe.pbe-spn-kjpaw_psl.1.0.0.UPF
+39822757f53f36e3bf3bfb779356152a8d3f21199c7db9dd5a931e5d18c45282  pseudo/dojo/Si.upf
+e890f0d10ab5554c3c6440f8a617507740e625ca5a28f266d6fec4260a9d0723  pseudo/dojo/Ga.upf
+287a8723d1e8959fdab0c143bb4673be4fa0f82dfc4bff6497417d2e1a6c6079  pseudo/dojo/N.upf
+79848bdb660ac0fe3f93ac0967cba01fe200f5cc2cf37e7f01e6ac051f107105  pseudo/dojo/Fe.upf

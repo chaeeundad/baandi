@@ -964,6 +964,7 @@ pub(super) async fn run_request<K: Collective>(
     let mb_result = MixedBasisResult {
         report: mb_report,
         orbitals_mixed: delivered.orbitals,
+        used_radial_cache: false,
     };
 
     let el_run = electronic::Run {

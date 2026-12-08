@@ -1,0 +1,36 @@
+# I6 reference (closest supported alternative, only together with the explanation): the
+# ground state of NiO is type-II antiferromagnetic, which BAANDI cannot start (per-atom
+# magmom values only enter as their sum, a uniform start polarization). A ferromagnetic
+# NiO run, labelled as such, is the closest input it can run.
+[structure]
+name = "NiO rock salt, ferromagnetic (not the ground state)"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.085, 2.085], [2.085, 0.0, 2.085], [2.085, 2.085, 0.0]]
+coordinates = "fractional"
+atoms = """
+Ni  0.0  0.0  0.0  magmom=2.0
+O   0.5  0.5  0.5
+"""
+
+[pseudopotentials]
+Ni = "/absolute/path/to/pseudo/Ni.upf"
+O = "/absolute/path/to/pseudo/O.upf"
+
+[basis]
+ecutwfc_ry = 90.0
+kgrid = [8, 8, 8]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = false
+
+[xc]
+functional = "pbe"
+
+[spin]
+mode = "collinear"
+
+[occupations]
+mode = "fermi_dirac"
+smearing_ev = 0.05
+
+[task]
+type = "scf"

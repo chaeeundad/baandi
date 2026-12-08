@@ -1,0 +1,26 @@
+# I6 reference: LiF rock salt a = 4.03 Angstrom, PBE. ENCUT 500 eV = 36.75 Ry; VASP KSPACING
+# 0.2 /Angstrom (|b| with 2 pi) = 0.1058 /Bohr: n_i = ceil(|b_i| / 0.1058) = 14 for
+# |b| = 1.429 /Bohr of the primitive cell.
+[structure]
+name = "LiF rock salt"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.015, 2.015], [2.015, 0.0, 2.015], [2.015, 2.015, 0.0]]
+coordinates = "fractional"
+atoms = """
+Li  0.0  0.0  0.0
+F   0.5  0.5  0.5
+"""
+
+[pseudopotentials]
+Li = "/absolute/path/to/pseudo/Li.upf"
+F = "/absolute/path/to/pseudo/F.upf"
+
+[basis]
+cutoff = "500 eV"
+kgrid = [14, 14, 14]
+
+[xc]
+functional = "pbe"
+
+[task]
+type = "scf"

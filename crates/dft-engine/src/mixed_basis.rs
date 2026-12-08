@@ -50,8 +50,9 @@ use dft_physics::{
     },
     kinetic,
     mixed_basis::{
-        MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport, MixedBasisReport,
-        MixedBasisSpace, MixedBasisSpecies, pulay_stress_at_k,
+        AoEnrichmentMode, MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport,
+        MixedBasisRadialCache, MixedBasisReport, MixedBasisSpace, MixedBasisSpecies,
+        pulay_stress_at_k,
     },
     mixed_basis_distributed::{
         DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
@@ -80,6 +81,9 @@ pub struct MixedBasisResult {
     /// Native orbitals with explicit scalar or up/down channel identity.
     /// Shape validation does not certify orthonormality or a shared spatial basis.
     pub orbitals_mixed: MixedBasisOrbitals,
+    /// True when the SCF setup used cross-k `RadialTransformTable` interpolation (`#203`,
+    /// permitted for energy-only multi-k `Pswfc` runs without derivatives or `strain_reference`).
+    pub used_radial_cache: bool,
 }
 
 /// Channel identity of native PW+AO orbitals. Spin channels have capacity one;
@@ -2919,47 +2923,65 @@ pub(crate) async fn run_request<K: Collective>(
     let mut k_reports: Vec<MixedBasisKReport> = Vec::with_capacity(points.len());
     let mut used_atomic_start = true;
 
+    // Cross-k radial transform table acceleration is restricted strictly to energy-only multi-k
+    // Pswfc runs: force, stress, Pulay-assessment, strain-reference, and relaxation requests keep
+    // direct radial quadrature for both SCF and derivatives to avoid table-vs-direct AO gauge
+    // mismatch in Pulay forces/stress (#141 / #203).
+    let energy_only_request = !request.derivatives.forces
+        && !request.derivatives.stress
+        && matches!(
+            request.derivatives.pulay_assessment,
+            crate::stress::PulayAssessmentMode::Off
+        )
+        && options.strain_reference.is_none();
+    let radial_cache = if energy_only_request
+        && points.len() > 1
+        && matches!(mb_cfg.enrichment, AoEnrichmentMode::Pswfc)
+    {
+        Some(
+            MixedBasisRadialCache::build_distributed(
+                comm,
+                &mb_species,
+                (2.0 * mb_cfg.ecut_aug_ha).sqrt() * 1.02,
+            )
+            .map_err(mb_err)?,
+        )
+    } else {
+        None
+    };
+
     for point in &points {
         let basis_pw = basis_at_cutoff(options, cell, point.fractional, options.cutoff_hartree)?;
         let basis_aug = basis_at_cutoff(options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
         let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
-        let space = if use_distributed {
-            MixedBasisSpace::new_distributed(
-                comm,
-                cell,
-                &basis_pw,
-                &basis_aug,
-                atoms,
-                &mb_species,
-                mb_cfg,
-            )
-            .map_err(mb_err)?
-        } else {
-            MixedBasisSpace::new(cell, &basis_pw, &basis_aug, atoms, &mb_species, mb_cfg)
-                .map_err(mb_err)?
-        };
+        let space = MixedBasisSpace::new_distributed_with_radial_cache(
+            comm,
+            cell,
+            &basis_pw,
+            &basis_aug,
+            atoms,
+            &mb_species,
+            mb_cfg,
+            radial_cache.as_ref(),
+        )
+        .map_err(mb_err)?;
         if nbands > space.n_mixed() {
             return Err(ScfError::InvalidInput(
                 "mixed_basis: requested bands exceed mixed-basis dimension",
             ));
         }
         let start_cols = fd_band_cap.min(space.n_mixed()).max(nbands);
-        let (start_basis, atomic_ok) = if use_distributed {
-            space
-                .build_atomic_start_basis_distributed(
-                    comm,
-                    cell,
-                    &basis_pw,
-                    atoms,
-                    &mb_species,
-                    start_cols,
-                )
-                .map_err(mb_err)?
-        } else {
-            space
-                .build_atomic_start_basis(cell, &basis_pw, atoms, &mb_species, start_cols)
-                .map_err(mb_err)?
-        };
+        let (start_basis, atomic_ok) = space
+            .build_atomic_start_basis_distributed_with_radial_cache(
+                comm,
+                cell,
+                &basis_pw,
+                atoms,
+                &mb_species,
+                start_cols,
+                radial_cache.as_ref(),
+            )
+            .map_err(mb_err)?;
         used_atomic_start &= atomic_ok;
 
         k_reports.push(space.report());
@@ -4226,6 +4248,7 @@ pub(crate) async fn run_request<K: Collective>(
     let mb_result = MixedBasisResult {
         report: mb_report,
         orbitals_mixed: MixedBasisOrbitals::from_unpolarized(orbitals_mixed)?,
+        used_radial_cache: radial_cache.is_some(),
     };
 
     let mut identity =
@@ -4463,25 +4486,43 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     let active_comm = crate::parallel::SharedComm::active();
     let local_state = (|| -> Result<ForceStateParts<'_>, ScfError> {
         let parts: ForceStateParts<'_> = match &state.electronic {
-            ElectronicState::Fixed(r) => (
-                &r.density,
-                r.k_points
-                    .iter()
-                    .map(|k| k.solution.eigenvalues.as_slice())
-                    .collect(),
-                r.k_points
-                    .iter()
-                    .map(|k| (k.point, &k.solution.eigenvectors, r.occupations.as_slice()))
-                    .collect(),
-                r.mixed_basis
+            ElectronicState::Fixed(r) => {
+                if r.mixed_basis
                     .as_deref()
-                    .map(|m| m.orbitals_mixed.unpolarized())
-                    .transpose()?,
-            ),
+                    .is_some_and(|m| m.used_radial_cache)
+                {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis forces require direct-quadrature SCF; energy-only radial-table states cannot be reused for derivatives",
+                    ));
+                }
+                (
+                    &r.density,
+                    r.k_points
+                        .iter()
+                        .map(|k| k.solution.eigenvalues.as_slice())
+                        .collect(),
+                    r.k_points
+                        .iter()
+                        .map(|k| (k.point, &k.solution.eigenvectors, r.occupations.as_slice()))
+                        .collect(),
+                    r.mixed_basis
+                        .as_deref()
+                        .map(|m| m.orbitals_mixed.unpolarized())
+                        .transpose()?,
+                )
+            }
             ElectronicState::Reference(r) => {
                 if r.density.len() != 1 || r.blocks.len() != 1 {
                     return Err(ScfError::InvalidInput(
                         "mixed_basis forces require unpolarized electronic state",
+                    ));
+                }
+                if r.mixed_basis
+                    .as_deref()
+                    .is_some_and(|m| m.used_radial_cache)
+                {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis forces require direct-quadrature SCF; energy-only radial-table states cannot be reused for derivatives",
                     ));
                 }
                 (
@@ -4827,20 +4868,38 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
     let blocks = state.electronic.blocks();
 
     let (stored_mixed, k_evals): (Option<&[ComplexMatrix]>, Vec<&[f64]>) = match &state.electronic {
-        ElectronicState::Fixed(r) => (
-            r.mixed_basis
+        ElectronicState::Fixed(r) => {
+            if r.mixed_basis
                 .as_deref()
-                .map(|m| m.orbitals_mixed.unpolarized())
-                .transpose()?,
-            r.k_points
-                .iter()
-                .map(|k| k.solution.eigenvalues.as_slice())
-                .collect(),
-        ),
+                .is_some_and(|m| m.used_radial_cache)
+            {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis stress requires direct-quadrature SCF; energy-only radial-table states cannot be reused for derivatives",
+                ));
+            }
+            (
+                r.mixed_basis
+                    .as_deref()
+                    .map(|m| m.orbitals_mixed.unpolarized())
+                    .transpose()?,
+                r.k_points
+                    .iter()
+                    .map(|k| k.solution.eigenvalues.as_slice())
+                    .collect(),
+            )
+        }
         ElectronicState::Reference(r) => {
             if r.blocks.len() != 1 {
                 return Err(ScfError::InvalidInput(
                     "mixed_basis stress requires single spin channel",
+                ));
+            }
+            if r.mixed_basis
+                .as_deref()
+                .is_some_and(|m| m.used_radial_cache)
+            {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis stress requires direct-quadrature SCF; energy-only radial-table states cannot be reused for derivatives",
                 ));
             }
             (

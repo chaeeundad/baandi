@@ -1,0 +1,22 @@
+{
+  "base_sha": "96d06ba46d0002bfd9dc16d9fb7b3706f81d674a",
+  "head_sha": "dc78d4d43664387a7c8e06fb823d1d08bce71fa2",
+  "checkout_sha": "ebe05544a85e570707eeae3973981e275b9fd333",
+  "ci_result": "cancelled",
+  "ci_normal_exit_code": null,
+  "timeout_minutes": 40,
+  "rust": {
+    "binaries": 129,
+    "passed": 1067,
+    "failed": 0,
+    "ignored": 217
+  },
+  "python_step": "skipped",
+  "lean_proof_audit": "skipped",
+  "h200_supplement_exits": {
+    "production-check": 0,
+    "production-clippy": 0,
+    "python": 0
+  },
+  "h200_python_tests_passed": 5
+}

@@ -1017,6 +1017,81 @@ fn l3_7_fail_closed_guards() {
     req_spin_stress.derivatives.stress = true;
     run_expect_err(&opts_base, req_spin_stress, "fixed spin with stress");
 
+    // Delivered direct Gamma collinear state records used_radial_cache == false, holds collinear
+    // native orbitals, and is rejected by scalar forces and stress without widening scope.
+    let pp_a_pw = common::potential_with_atomic_start(2.0, 0.65, true, 201, "SLA PW");
+    let pp_b_pw = common::potential_with_atomic_start(2.0, 0.85, true, 201, "SLA PW");
+    let species_pw = [
+        SpeciesPotential {
+            label: "Xa",
+            potential: &pp_a_pw,
+        },
+        SpeciesPotential {
+            label: "Xb",
+            potential: &pp_b_pw,
+        },
+    ];
+    let mut opts_spin = opts_base.clone();
+    opts_spin.functional = Functional::LdaPw;
+    let mut req_spin_ok = Request::new(scf_profile(thresh), gamma_kpoints());
+    req_spin_ok.policy = Some(Policy::FixedSpin(SpinSector {
+        n_up: 3,
+        n_down: 1,
+        axis_cartesian: [0.0, 0.0, 1.0],
+        initial_moment_seed: None,
+    }));
+    let spin_delivered = solve(
+        StartInput {
+            cell: &fix.cell,
+            atoms: &fix.atoms,
+            potentials: &species_pw,
+            options: &opts_spin,
+        },
+        req_spin_ok,
+    )
+    .expect("Gamma NC collinear FixedSpin must converge");
+    let spin_run = spin_delivered
+        .run
+        .into_electronic()
+        .expect("collinear delivery must be Reference");
+    let spin_mb = spin_run
+        .mixed_basis
+        .as_deref()
+        .expect("collinear mixed_basis payload");
+    assert!(
+        !spin_mb.used_radial_cache,
+        "direct Gamma collinear MixedBasisResult must record used_radial_cache == false"
+    );
+    assert!(
+        spin_mb
+            .orbitals_mixed
+            .unpolarized()
+            .expect_err("collinear native orbitals must reject unpolarized() extraction")
+            .to_string()
+            .contains("collinear native orbitals")
+    );
+    let spin_force_state = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species_pw,
+        options: &opts_spin,
+        electronic: dft_engine::ElectronicState::Reference(&spin_run),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces(&spin_force_state)
+            .expect_err("scalar forces must reject delivered collinear state")
+            .to_string()
+            .contains("unpolarized electronic state")
+    );
+    assert!(
+        dft_engine::stress::frozen_stress(&spin_force_state)
+            .expect_err("scalar stress must reject delivered collinear state")
+            .to_string()
+            .contains("unpolarized density")
+    );
+
     let mut req_gc = Request::new(scf_profile(thresh), gamma_kpoints());
     req_gc.policy = Some(Policy::GrandCanonical {
         mu_ha: 0.0,

@@ -1,0 +1,778 @@
+[
+ {
+  "case": "uspp-si",
+  "geom": "d",
+  "system": "si",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 8,
+  "nbnd": 8,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    0,
+    5.13060642835,
+    5.13060642835
+   ],
+   [
+    5.13060642835,
+    0,
+    5.13060642835
+   ],
+   [
+    5.13060642835,
+    5.13060642835,
+    0
+   ]
+  ],
+  "pseudos": {
+   "Si": "si_pbe_v1.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-si",
+  "geom": "ds",
+  "system": "si",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 8,
+  "nbnd": 8,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    0.005130606428350002,
+    5.1203452154933,
+    5.2024349183469
+   ],
+   [
+    5.17678188620515,
+    0.04617545785515,
+    5.1613900669201005
+   ],
+   [
+    5.2126961312036,
+    5.11521460906495,
+    0.0102612128567
+   ]
+  ],
+  "pseudos": {
+   "Si": "si_pbe_v1.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-mgo",
+  "geom": "d",
+  "system": "mgo",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 16,
+  "nbnd": 12,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    0,
+    3.979763218461872,
+    3.979763218461872
+   ],
+   [
+    3.979763218461872,
+    0,
+    3.979763218461872
+   ],
+   [
+    3.979763218461872,
+    3.979763218461872,
+    0
+   ]
+  ],
+  "pseudos": {
+   "Mg": "mg_pbe_v1.4.uspp.F.UPF",
+   "O": "o_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-mgo",
+  "geom": "ds",
+  "system": "mgo",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 16,
+  "nbnd": 12,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    0.003979763218461871,
+    3.971803692024948,
+    4.035479903520338
+   ],
+   [
+    4.015581087428028,
+    0.03581786896615685,
+    4.0036417977726435
+   ],
+   [
+    4.043439429957262,
+    3.967823928806486,
+    0.007959526436923745
+   ]
+  ],
+  "pseudos": {
+   "Mg": "mg_pbe_v1.4.uspp.F.UPF",
+   "O": "o_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-gan",
+  "geom": "d",
+  "system": "gan",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 48,
+  "nbnd": 28,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    6.0263366114315815,
+    0,
+    0
+   ],
+   [
+    -3.0131683057157908,
+    5.218960597255981,
+    0
+   ],
+   [
+    0,
+    0,
+    9.798229956184617
+   ]
+  ],
+  "pseudos": {
+   "Ga": "ga_pbe_v1.4.uspp.F.UPF",
+   "N": "n_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-gan",
+  "geom": "ds",
+  "system": "gan",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 48,
+  "nbnd": 28,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    6.09865265076876,
+    0.024105346445726327,
+    -0.018079009834294744
+   ],
+   [
+    -3.0284504829953565,
+    5.170375199852326,
+    0.03513430790342728
+   ],
+   [
+    -0.029394689868553852,
+    0.04899114978092309,
+    9.886414025790279
+   ]
+  ],
+  "pseudos": {
+   "Ga": "ga_pbe_v1.4.uspp.F.UPF",
+   "N": "n_pbe_v1.2.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-fe",
+  "geom": "d",
+  "system": "fe",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "degauss_ry": 0.01,
+  "collinear": true,
+  "starting_magnetization": 0.4,
+  "nelec": 32,
+  "nbnd": 24,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    5.34792493269093,
+    0,
+    0
+   ],
+   [
+    0,
+    5.34792493269093,
+    0
+   ],
+   [
+    0,
+    0,
+    5.34792493269093
+   ]
+  ],
+  "pseudos": {
+   "Fe": "fe_pbe_v1.5.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "uspp-fe",
+  "geom": "ds",
+  "system": "fe",
+  "cls": "uspp",
+  "ecutwfc_ry": 40,
+  "ecutrho_ry": 320,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "degauss_ry": 0.01,
+  "collinear": true,
+  "starting_magnetization": 0.4,
+  "nelec": 32,
+  "nbnd": 24,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    5.412100031883221,
+    0.02139169973076372,
+    -0.01604377479807279
+   ],
+   [
+    0.02139169973076372,
+    5.310489458162094,
+    0.02673962466345465
+   ],
+   [
+    -0.01604377479807279,
+    0.02673962466345465,
+    5.3960562570851485
+   ]
+  ],
+  "pseudos": {
+   "Fe": "fe_pbe_v1.5.uspp.F.UPF"
+  }
+ },
+ {
+  "case": "paw-si",
+  "geom": "d",
+  "system": "si",
+  "cls": "paw",
+  "ecutwfc_ry": 45,
+  "ecutrho_ry": 360,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 8,
+  "nbnd": 8,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    0,
+    5.13060642835,
+    5.13060642835
+   ],
+   [
+    5.13060642835,
+    0,
+    5.13060642835
+   ],
+   [
+    5.13060642835,
+    5.13060642835,
+    0
+   ]
+  ],
+  "pseudos": {
+   "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-si",
+  "geom": "ds",
+  "system": "si",
+  "cls": "paw",
+  "ecutwfc_ry": 45,
+  "ecutrho_ry": 360,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 8,
+  "nbnd": 8,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    0.005130606428350002,
+    5.1203452154933,
+    5.2024349183469
+   ],
+   [
+    5.17678188620515,
+    0.04617545785515,
+    5.1613900669201005
+   ],
+   [
+    5.2126961312036,
+    5.11521460906495,
+    0.0102612128567
+   ]
+  ],
+  "pseudos": {
+   "Si": "Si.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-mgo",
+  "geom": "d",
+  "system": "mgo",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 600,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 16,
+  "nbnd": 12,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    0,
+    3.979763218461872,
+    3.979763218461872
+   ],
+   [
+    3.979763218461872,
+    0,
+    3.979763218461872
+   ],
+   [
+    3.979763218461872,
+    3.979763218461872,
+    0
+   ]
+  ],
+  "pseudos": {
+   "Mg": "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF",
+   "O": "O.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-mgo",
+  "geom": "ds",
+  "system": "mgo",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 600,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 16,
+  "nbnd": 12,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    0.003979763218461871,
+    3.971803692024948,
+    4.035479903520338
+   ],
+   [
+    4.015581087428028,
+    0.03581786896615685,
+    4.0036417977726435
+   ],
+   [
+    4.043439429957262,
+    3.967823928806486,
+    0.007959526436923745
+   ]
+  ],
+  "pseudos": {
+   "Mg": "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF",
+   "O": "O.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-gan",
+  "geom": "d",
+  "system": "gan",
+  "cls": "paw",
+  "ecutwfc_ry": 50,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 36,
+  "nbnd": 22,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    6.0263366114315815,
+    0,
+    0
+   ],
+   [
+    -3.0131683057157908,
+    5.218960597255981,
+    0
+   ],
+   [
+    0,
+    0,
+    9.798229956184617
+   ]
+  ],
+  "pseudos": {
+   "Ga": "Ga.pbe-dn-kjpaw_psl.1.0.0.UPF",
+   "N": "N.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-gan",
+  "geom": "ds",
+  "system": "gan",
+  "cls": "paw",
+  "ecutwfc_ry": 50,
+  "ecutrho_ry": 400,
+  "kgrid": [
+   2,
+   2,
+   2
+  ],
+  "fermi_dirac": false,
+  "degauss_ry": null,
+  "collinear": false,
+  "starting_magnetization": null,
+  "nelec": 36,
+  "nbnd": 22,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    6.09865265076876,
+    0.024105346445726327,
+    -0.018079009834294744
+   ],
+   [
+    -3.0284504829953565,
+    5.170375199852326,
+    0.03513430790342728
+   ],
+   [
+    -0.029394689868553852,
+    0.04899114978092309,
+    9.886414025790279
+   ]
+  ],
+  "pseudos": {
+   "Ga": "Ga.pbe-dn-kjpaw_psl.1.0.0.UPF",
+   "N": "N.pbe-n-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-fe",
+  "geom": "d",
+  "system": "fe",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 480,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "degauss_ry": 0.01,
+  "collinear": true,
+  "starting_magnetization": 0.4,
+  "nelec": 32,
+  "nbnd": 24,
+  "strain": null,
+  "lattice_rows_bohr": [
+   [
+    5.34792493269093,
+    0,
+    0
+   ],
+   [
+    0,
+    5.34792493269093,
+    0
+   ],
+   [
+    0,
+    0,
+    5.34792493269093
+   ]
+  ],
+  "pseudos": {
+   "Fe": "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF"
+  }
+ },
+ {
+  "case": "paw-fe",
+  "geom": "ds",
+  "system": "fe",
+  "cls": "paw",
+  "ecutwfc_ry": 60,
+  "ecutrho_ry": 480,
+  "kgrid": [
+   3,
+   3,
+   3
+  ],
+  "fermi_dirac": true,
+  "degauss_ry": 0.01,
+  "collinear": true,
+  "starting_magnetization": 0.4,
+  "nelec": 32,
+  "nbnd": 24,
+  "strain": [
+   [
+    0.012,
+    0.004,
+    -0.003
+   ],
+   [
+    0.004,
+    -0.007,
+    0.005
+   ],
+   [
+    -0.003,
+    0.005,
+    0.009
+   ]
+  ],
+  "lattice_rows_bohr": [
+   [
+    5.412100031883221,
+    0.02139169973076372,
+    -0.01604377479807279
+   ],
+   [
+    0.02139169973076372,
+    5.310489458162094,
+    0.02673962466345465
+   ],
+   [
+    -0.01604377479807279,
+    0.02673962466345465,
+    5.3960562570851485
+   ]
+  ],
+  "pseudos": {
+   "Fe": "Fe.pbe-spn-kjpaw_psl.1.0.0.UPF"
+  }
+ }
+]

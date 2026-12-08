@@ -757,12 +757,14 @@ fn unsupported_combinations_fail_closed() {
     println!("S2c rejection: {m}");
     assert!(m.contains("USPP") || m.contains("dual density grid"), "{m}");
     // USPP-S3 lifts the spin rejection (collinear USPP/PAW: tests/paw_scf.rs).
-    // Forces and stress: derivative ledger rows unavailable.
+    // USPP-S4a/S4b: the force and stress rows are available.
     let ledger = dft_engine::forces::derivative_ledger_with_uspp(true);
-    let m = dft_engine::forces::require_complete(&ledger).unwrap_err();
+    assert!(dft_engine::forces::require_complete(&ledger).is_ok());
     assert!(
-        m.contains("uspp_overlap") && m.contains("uspp_augmentation"),
-        "{m}"
+        ledger
+            .iter()
+            .filter(|e| e.term_id.starts_with("uspp_"))
+            .all(|e| e.force_available && e.stress_available)
     );
     assert!(
         dft_engine::forces::require_complete(&dft_engine::forces::derivative_ledger_with_uspp(

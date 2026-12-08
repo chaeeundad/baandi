@@ -1,0 +1,182 @@
+!    total energy              =    -183.24928426 Ry
+     total all-electron energy =      -551.366443 Ry
+     estimated scf accuracy    <          2.8E-14 Ry
+
+     The total energy is the sum of the following terms:
+     one-electron contribution =     -88.12894966 Ry
+     hartree contribution      =      49.54433050 Ry
+     xc contribution           =     -25.37519643 Ry
+     ewald contribution        =     -94.76020148 Ry
+     one-center paw contrib.   =     -24.52926720 Ry
+      -> PAW hartree energy AE =      87.37930192 Ry
+      -> PAW hartree energy PS =     -86.98513023 Ry
+      -> PAW xc energy AE      =     -32.05229108 Ry
+      -> PAW xc energy PS      =      16.70650739 Ry
+      -> total E_H with PAW    =      49.93850219 Ry
+      -> total E_XC with PAW   =     -40.72098012 Ry
+
+     convergence has been achieved in  17 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =    -0.00000001    0.00576980    0.00190252
+     atom    2 type  2   force =     0.00000001   -0.00576980   -0.00190252
+     The non-local contrib.  to forces
+     atom    1 type  1   force =     0.00000001    0.04654517    0.01546749
+     atom    2 type  2   force =     0.00000002   -0.00165782   -0.00052895
+     The ionic contribution  to forces
+     atom    1 type  1   force =    -0.00000000    0.23830674    0.07918224
+     atom    2 type  2   force =     0.00000000   -0.23830674   -0.07918224
+     The local contribution  to forces
+     atom    1 type  1   force =    -0.00000002   -0.27891320   -0.09269102
+     atom    2 type  2   force =    -0.00000001    0.23405070    0.07776111
+     The core correction contribution to forces
+     atom    1 type  1   force =    -0.00000000   -0.00016881   -0.00005613
+     atom    2 type  2   force =    -0.00000000    0.00014420    0.00004764
+     The Hubbard contrib.    to forces
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  2   force =     0.00000000    0.00000000    0.00000000
+     The SCF correction term to forces
+     atom    1 type  1   force =    -0.00000001    0.00000000   -0.00000000
+     atom    2 type  2   force =    -0.00000001   -0.00000003   -0.00000002
+
+     Total force =     0.008592     Total SCF correction =     0.000000
+
+
+     Computing stress (Cartesian axis) and pressure
+
+          total   stress  (Ry/bohr**3)                   (kbar)     P=       86.28
+   0.00057788  -0.00000000   0.00000000           85.01       -0.00        0.00
+  -0.00000000   0.00060122  -0.00000083           -0.00       88.44       -0.12
+   0.00000000  -0.00000083   0.00058046            0.00       -0.12       85.39
+
+     kinetic stress (kbar)  34552.29     -0.00     -0.00
+                               -0.00  34555.51     -0.13
+                               -0.00     -0.13  34552.65
+
+     local   stress (kbar) -23857.35      0.00     -0.00
+                                0.00 -23943.58     26.48
+                               -0.00     26.48 -23866.93
+
+     nonloc. stress (kbar)  16403.55      0.00      0.00
+                                0.00  16403.22     -0.00
+                                0.00     -0.00  16403.52
+
+     hartree stress (kbar)  19259.54      0.00      0.00
+                                0.00  19289.81    -10.22
+                                0.00    -10.22  19262.90
+
+     exc-cor stress (kbar)  -8375.45      0.00      0.00
+                                0.00  -8375.33     -0.03
+                                0.00     -0.03  -8375.44
+
+     corecor stress (kbar)  -1018.78      0.00      0.00
+                                0.00  -1018.79      0.00
+                                0.00      0.00  -1018.78
+
+     ewald   stress (kbar) -36878.80      0.00      0.00
+                                0.00 -36822.40    -16.22
+                                0.00    -16.22 -36872.53
+
+     hubbard stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     DFT-D   stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     XDM     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     dft-nl  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     TS-vdW  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     MDB     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     3D-RISM stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+
+     Writing all to output data dir ./tmp_qe/paw-mgo.save/ :
+     XML data file, charge density, pseudopotentials, collected wavefunctions
+
+     init_run     :      0.70s CPU      0.72s WALL (       1 calls)
+     electrons    :      2.28s CPU      2.41s WALL (       1 calls)
+     forces       :      0.06s CPU      0.07s WALL (       1 calls)
+     stress       :      0.17s CPU      0.18s WALL (       1 calls)
+
+     Called by init_run:
+     wfcinit      :      0.01s CPU      0.01s WALL (       1 calls)
+     wfcinit:atom :      0.00s CPU      0.00s WALL (       2 calls)
+     wfcinit:wfcr :      0.01s CPU      0.01s WALL (       2 calls)
+     potinit      :      0.13s CPU      0.15s WALL (       1 calls)
+     hinit0       :      0.53s CPU      0.54s WALL (       1 calls)
+
+     Called by electrons:
+     c_bands      :      0.51s CPU      0.53s WALL (      17 calls)
+     sum_band     :      0.30s CPU      0.31s WALL (      17 calls)
+     v_of_rho     :      0.76s CPU      0.83s WALL (      18 calls)
+     v_h          :      0.03s CPU      0.04s WALL (      18 calls)
+     v_xc         :      0.80s CPU      0.89s WALL (      20 calls)
+     newd         :      0.17s CPU      0.17s WALL (      18 calls)
+     PAW_pot      :      0.49s CPU      0.52s WALL (      18 calls)
+     mix_rho      :      0.06s CPU      0.06s WALL (      17 calls)
+
+     Called by c_bands:
+     init_us_2    :      0.02s CPU      0.02s WALL (      74 calls)
+     cegterg      :      0.45s CPU      0.46s WALL (      34 calls)
+
+     Called by sum_band:
+     sum_band:wei :      0.00s CPU      0.00s WALL (      17 calls)
+     sum_band:loo :      0.09s CPU      0.09s WALL (      17 calls)
+     sum_band:buf :      0.00s CPU      0.00s WALL (      34 calls)
+     sum_band:ini :      0.01s CPU      0.01s WALL (      34 calls)
+     sum_band:cal :      0.00s CPU      0.00s WALL (      34 calls)
+     sum_band:bec :      0.00s CPU      0.00s WALL (      34 calls)
+     addusdens    :      0.17s CPU      0.18s WALL (      17 calls)
+     addusd:skk   :      0.00s CPU      0.00s WALL (      34 calls)
+
+     Called by *egterg:
+     cdiaghg      :      0.03s CPU      0.03s WALL (     143 calls)
+     cegterg:over :      0.01s CPU      0.01s WALL (     109 calls)
+     cegterg:upda :      0.01s CPU      0.01s WALL (     109 calls)
+     cegterg:last :      0.01s CPU      0.01s WALL (      67 calls)
+     h_psi        :      0.39s CPU      0.39s WALL (     145 calls)
+     s_psi        :      0.00s CPU      0.00s WALL (     145 calls)
+     g_psi        :      0.00s CPU      0.00s WALL (     109 calls)
+
+     Called by h_psi:
+     h_psi:calbec :      0.01s CPU      0.01s WALL (     145 calls)
+     vloc_psi     :      0.37s CPU      0.37s WALL (     145 calls)
+     add_vuspsi   :      0.01s CPU      0.01s WALL (     145 calls)
+
+     General routines
+     calbec       :      0.01s CPU      0.01s WALL (     213 calls)
+     fft          :      0.23s CPU      0.24s WALL (     257 calls)
+     ffts         :      0.01s CPU      0.01s WALL (      35 calls)
+     fftw         :      0.37s CPU      0.38s WALL (    2514 calls)
+     interpolate  :      0.03s CPU      0.03s WALL (      18 calls)
+
+     Parallel routines
+
+     PAW routines
+     PAW_pot      :      0.49s CPU      0.52s WALL (      18 calls)
+
+     PWSCF        :      3.35s CPU      3.53s WALL
+
+
+   This run was terminated on:  17: 3: 5   8Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

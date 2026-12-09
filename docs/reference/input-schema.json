@@ -4515,6 +4515,308 @@
         "unit": "-"
       }
     },
+    "phonon": {
+      "additionalProperties": false,
+      "description": "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off).",
+      "properties": {
+        "asr": {
+          "description": "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).",
+          "enum": [
+            "none",
+            "simple",
+            "iterative"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "none",
+              "simple",
+              "iterative"
+            ],
+            "default": "simple",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).",
+            "origin": "serde",
+            "path": "phonon.asr",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "asr_max_iterations": {
+          "description": "Maximum iterations when `phonon.asr = \"iterative\"`.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 200,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum iterations when `phonon.asr = \"iterative\"`.",
+            "origin": "serde",
+            "path": "phonon.asr_max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "asr_tolerance": {
+          "description": "Residual tolerance when `phonon.asr = \"iterative\"`.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-12,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Residual tolerance when `phonon.asr = \"iterative\"`.",
+            "origin": "serde",
+            "path": "phonon.asr_tolerance",
+            "required": false,
+            "type": "number",
+            "unit": "Ha/Bohr^2"
+          }
+        },
+        "displacement_bohr": {
+          "description": "Cartesian central finite-difference displacement amplitude (finite and > 0).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.01,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Cartesian central finite-difference displacement amplitude (finite and > 0).",
+            "origin": "serde",
+            "path": "phonon.displacement_bohr",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr"
+          }
+        },
+        "evaluate_equilibrium": {
+          "description": "Evaluate equilibrium forces and energy at delta = 0 before displacements.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Evaluate equilibrium forces and energy at delta = 0 before displacements.",
+            "origin": "serde",
+            "path": "phonon.evaluate_equilibrium",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "mass_overrides_amu": {
+          "additionalProperties": {
+            "description": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+            "type": "number",
+            "x-baandi": {
+              "doc": "docs/roadmap/md-phonons-plan.md",
+              "meaning": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+              "origin": "serde",
+              "path": "phonon.mass_overrides_amu.*",
+              "required": false,
+              "type": "number",
+              "unit": "u"
+            }
+          },
+          "description": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+          "properties": {},
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+            "origin": "serde",
+            "path": "phonon.mass_overrides_amu",
+            "required": false,
+            "type": "table (free keys)",
+            "unit": "u"
+          }
+        },
+        "q_path": {
+          "description": "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "break_before": {
+                "description": "Start a new disconnected path segment at this vertex.",
+                "type": "boolean",
+                "x-baandi": {
+                  "default": false,
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "Start a new disconnected path segment at this vertex.",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].break_before",
+                  "required": false,
+                  "type": "boolean",
+                  "unit": "-"
+                }
+              },
+              "fractional": {
+                "description": "Fractional reciprocal-space coordinates of the vertex.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array",
+                "x-baandi": {
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "Fractional reciprocal-space coordinates of the vertex.",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].fractional",
+                  "required": true,
+                  "type": "array[3]",
+                  "unit": "fractional"
+                }
+              },
+              "label": {
+                "description": "High-symmetry point label (e.g. G, X, L).",
+                "type": "string",
+                "x-baandi": {
+                  "doc": "docs/roadmap/md-phonons-plan.md",
+                  "meaning": "High-symmetry point label (e.g. G, X, L).",
+                  "origin": "serde",
+                  "path": "phonon.q_path[].label",
+                  "required": true,
+                  "type": "string",
+                  "unit": "-"
+                }
+              }
+            },
+            "required": [
+              "fractional",
+              "label"
+            ],
+            "type": "object"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: evaluate phonon.q_points",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.",
+            "origin": "serde",
+            "path": "phonon.q_path",
+            "required": false,
+            "type": "array",
+            "unit": "-"
+          }
+        },
+        "q_path_intervals": {
+          "description": "Subdivisions per connected segment when `phonon.q_path` is provided.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 20,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Subdivisions per connected segment when `phonon.q_path` is provided.",
+            "origin": "serde",
+            "path": "phonon.q_path_intervals",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "q_path_spacing": {
+          "description": "Optional maximum reciprocal spacing when `phonon.q_path` is provided.",
+          "type": "number",
+          "x-baandi": {
+            "default_rule": "absent: use phonon.q_path_intervals",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Optional maximum reciprocal spacing when `phonon.q_path` is provided.",
+            "origin": "serde",
+            "path": "phonon.q_path_spacing",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr^-1"
+          }
+        },
+        "q_points": {
+          "description": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ]
+            ],
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).",
+            "origin": "serde",
+            "path": "phonon.q_points",
+            "required": false,
+            "type": "array",
+            "unit": "fractional"
+          }
+        },
+        "supercell": {
+          "description": "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              1,
+              1,
+              1
+            ],
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).",
+            "origin": "serde",
+            "path": "phonon.supercell",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
+          }
+        },
+        "symmetrize_force_constants": {
+          "description": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).",
+            "origin": "serde",
+            "path": "phonon.symmetrize_force_constants",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        },
+        "warm_start": {
+          "description": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.",
+          "type": "boolean",
+          "x-baandi": {
+            "default": true,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.",
+            "origin": "serde",
+            "path": "phonon.warm_start",
+            "required": false,
+            "type": "boolean",
+            "unit": "-"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/roadmap/md-phonons-plan.md",
+        "meaning": "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off).",
+        "origin": "serde",
+        "path": "phonon",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
     "preflight": {
       "additionalProperties": false,
       "dependentRequired": {
@@ -7803,6 +8105,7 @@
             "relax",
             "cell-relax",
             "md",
+            "phonon",
             "bands",
             "dos",
             "nscf",
@@ -7819,6 +8122,7 @@
               "relax",
               "cell-relax",
               "md",
+              "phonon",
               "bands",
               "dos",
               "nscf",
@@ -7831,7 +8135,7 @@
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,

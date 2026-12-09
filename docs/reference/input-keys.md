@@ -355,6 +355,30 @@ Numerical and path switches by registry name (environment > input > default). Se
 | `performance.xc_negative` | string, boolean or number | - | `"screen"` |  |  | negative-density rule of unpolarized PBE (serial and distributed SCF evaluators); the input key is [xc] negative_density (ADR 0046 amendment 2026-12-02), this variable overrides it: screen = points with density <= 1e-10 contribute no XC energy or potential (ADR 0046, the engine rule); abs = points with density < -1e-10 are evaluated at \|n\| with the gradient correction off (LDA energy density eps(\|n\|) times the signed n, potential v(\|n\|)); points with \|n\| <= 1e-10 stay screened; QE-compatibility option, not the engine rule; screen is bit-identical to the engine without this switch (environment BAANDI_XC_NEGATIVE; allowed: screen, abs) |
 | `performance.xc_screen_negative` | string, boolean or number | - | `"on"` |  |  | G4E: screen XC-only small/signed vacuum densities with a screened-charge budget; accepted ADR 0046 (environment BAANDI_XC_SCREEN_NEGATIVE; allowed: on, off) |
 
+## [phonon]
+
+Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off). See [docs/roadmap/md-phonons-plan.md](../../docs/roadmap/md-phonons-plan.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `phonon.asr` | string (choice) | - | `"simple"` | `none`, `simple`, `iterative` |  | Acoustic sum rule projection mode (`none`, `simple`, or `iterative`). |
+| `phonon.asr_max_iterations` | integer >= 0 | count | `200` |  |  | Maximum iterations when `phonon.asr = "iterative"`. |
+| `phonon.asr_tolerance` | number | Ha/Bohr^2 | `1e-12` |  |  | Residual tolerance when `phonon.asr = "iterative"`. |
+| `phonon.displacement_bohr` | number | Bohr | `0.01` |  |  | Cartesian central finite-difference displacement amplitude (finite and > 0). |
+| `phonon.evaluate_equilibrium` | boolean | - | `true` |  |  | Evaluate equilibrium forces and energy at delta = 0 before displacements. |
+| `phonon.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
+| `phonon.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
+| `phonon.q_path` | array | - | absent: evaluate phonon.q_points |  |  | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
+| `phonon.q_path[].break_before` | boolean | - | `false` |  |  | Start a new disconnected path segment at this vertex. |
+| `phonon.q_path[].fractional` | array[3] | fractional | required |  |  | Fractional reciprocal-space coordinates of the vertex. |
+| `phonon.q_path[].label` | string | - | required |  |  | High-symmetry point label (e.g. G, X, L). |
+| `phonon.q_path_intervals` | integer >= 0 | count | `20` |  |  | Subdivisions per connected segment when `phonon.q_path` is provided. |
+| `phonon.q_path_spacing` | number | Bohr^-1 | absent: use phonon.q_path_intervals |  |  | Optional maximum reciprocal spacing when `phonon.q_path` is provided. |
+| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  |  | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set). |
+| `phonon.supercell` | array[3] | count | `[1,1,1]` |  |  | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
+| `phonon.symmetrize_force_constants` | boolean | - | `true` |  |  | Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded). |
+| `phonon.warm_start` | boolean | - | `true` |  |  | Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements. |
+
 ## [preflight]
 
 Optional advisory structure checks (findings, no change of the input). See [docs/cli.md#full-input-preflight-p8g](../../docs/cli.md#full-input-preflight-p8g).
@@ -613,7 +637,7 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  |  | relax / cell-relax / md: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
 
 ## [xc]
 

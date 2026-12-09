@@ -81,6 +81,8 @@ pub struct Config {
     pub crpa: Option<Crpa>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
+    /// Native central finite-difference phonon settings (`[phonon]`, Phase 1B, `baandi phonon`).
+    pub phonon: Option<crate::phonon::PhononConfig>,
     /// D3-DISPERSION (ADR 0048): Grimme D3 correction evaluated once per
     /// geometry after the SCF; absent = no code path runs.
     pub dispersion: Option<Dispersion>,
@@ -818,10 +820,10 @@ impl Config {
             dft_engine::Verification::FixedPoint
         };
         if verification == dft_engine::Verification::Off
-            && (self.relax.is_some() || self.has_bomd())
+            && (self.relax.is_some() || self.has_bomd() || self.phonon.is_some())
         {
             return Err(invalid(
-                "relax and native md need forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
+                "relax, native md and phonon need forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
             ));
         }
         // An explicit threshold always wins.
@@ -2482,6 +2484,7 @@ impl Config {
                 || self.collinear()
                 || self.relax.is_some()
                 || self.has_bomd()
+                || self.phonon.is_some()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
         {
             return Err(ConfigError::Invalid(REFERENCE_SCOPE.into()));
@@ -2525,9 +2528,10 @@ impl Config {
             if self.collinear()
                 || self.relax.is_some()
                 || self.has_bomd()
+                || self.phonon.is_some()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress)
             {
-                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress, relaxation or md".into()));
+                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress, relaxation, md or phonons".into()));
             }
         }
         let local_mesh = self.pseudo.local_mesh()?;
@@ -2555,6 +2559,9 @@ impl Config {
             }
             if self.has_bomd() {
                 derivatives.push("md.bomd");
+            }
+            if self.phonon.is_some() {
+                derivatives.push("phonon");
             }
             if !derivatives.is_empty() {
                 return Err(ConfigError::Invalid(format!(
@@ -2613,7 +2620,12 @@ impl Config {
             s.verify()?;
         }
         self.scf_path()?;
-        self.cell()?;
+        let cell = self.cell()?;
+        if let Some(phonon) = &self.phonon {
+            phonon
+                .to_engine_settings(&cell)
+                .map_err(|err| ConfigError::Invalid(err.cause))?;
+        }
         self.symmetry_map()?;
         if let Some(v) = self.output.as_ref().and_then(|o| o.volumetric.as_ref()) {
             v.validate()?;
@@ -2678,6 +2690,9 @@ impl Config {
         if self.relax.is_some() {
             unsupported.push("relaxation".to_string());
         }
+        if self.phonon.is_some() {
+            unsupported.push("[phonon]".to_string());
+        }
         if self.md.is_some() {
             unsupported.push("[md]".to_string());
         }
@@ -2734,6 +2749,7 @@ impl Config {
             (self.embedding.is_some(), "embedding"),
             (self.mixed_basis.is_some(), "mixed_basis"),
             (self.has_bomd(), "md.bomd"),
+            (self.phonon.is_some(), "phonon"),
         ] {
             if present {
                 return invalid(format!(
@@ -2804,6 +2820,7 @@ impl Config {
             (self.mixed_basis.is_some(), "mixed_basis"),
             (self.dispersion.is_some(), "dispersion"),
             (self.has_bomd(), "md.bomd"),
+            (self.phonon.is_some(), "phonon"),
         ] {
             if present {
                 return invalid(format!(

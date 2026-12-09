@@ -540,27 +540,85 @@ fn is_valid_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn atomic_write_with_sync(path: &Path, bytes: &[u8], sync: bool) -> Result<(), RunError> {
+#[derive(Debug)]
+enum AtomicWriteError {
+    /// Failed strictly before `fs::rename` was attempted (e.g. serialization,
+    /// envelope size-limit check, temporary file creation/write/sync). The target
+    /// path is guaranteed untouched, so destructive stream rollback/cleanup is safe.
+    NotPublished(RunError),
+    /// `fs::rename` failed with uncertain visibility or succeeded before a
+    /// subsequent parent-directory open/sync failure left crash durability uncertain.
+    /// Callers MUST NOT delete or roll back streams that the newly visible
+    /// checkpoint may reference.
+    PublishedOrUncertain(RunError),
+}
+
+impl AtomicWriteError {
+    fn into_run_error(self) -> RunError {
+        match self {
+            Self::NotPublished(err) | Self::PublishedOrUncertain(err) => err,
+        }
+    }
+}
+
+fn sync_parent_dir_os(_target: &Path, parent: &Path) -> std::io::Result<()> {
+    fs::File::open(parent)?.sync_all()
+}
+
+fn atomic_write_with_sync_hook<F>(
+    path: &Path,
+    bytes: &[u8],
+    sync: bool,
+    sync_parent: &mut F,
+) -> Result<(), AtomicWriteError>
+where
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&tmp)?;
-    let write: std::io::Result<()> = (|| {
+        .open(&tmp)
+        .map_err(|e| AtomicWriteError::NotPublished(e.into()))?;
+    let pre_rename: std::io::Result<()> = (|| {
         f.write_all(bytes)?;
         if sync {
             f.sync_all()?;
         }
-        fs::rename(&tmp, path)?;
-        if sync && let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::File::open(parent)?.sync_all()?;
-        }
         Ok(())
     })();
-    if write.is_err() {
+    if let Err(err) = pre_rename {
+        drop(f);
         let _ = fs::remove_file(&tmp);
+        return Err(AtomicWriteError::NotPublished(err.into()));
     }
-    write.map_err(Into::into)
+    drop(f);
+
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(AtomicWriteError::PublishedOrUncertain(error(
+            5,
+            format!(
+                "md checkpoint: failed to rename temporary file into {} (publication state uncertain; streams preserved intact): {err}",
+                path.display()
+            ),
+        )));
+    }
+
+    if sync
+        && let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Err(err) = sync_parent(path, parent)
+    {
+        return Err(AtomicWriteError::PublishedOrUncertain(error(
+            5,
+            format!(
+                "md checkpoint: renamed {} but failed to sync parent directory {} (crash durability uncertain; streams preserved intact for --resume): {err}",
+                path.display(),
+                parent.display()
+            ),
+        )));
+    }
+    Ok(())
 }
 
 fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError> {
@@ -572,23 +630,27 @@ fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError
     serde_json::to_vec(&envelope).map_err(|e| error(5, e))
 }
 
-fn save_restart_with_limit_sync(
+fn save_restart_with_limit_sync_hook<F>(
     path: &Path,
     record: &RestartRecordV2,
     max_bytes: u64,
     sync: bool,
-) -> Result<(), RunError> {
-    let encoded = encode_restart_envelope(record)?;
+    sync_parent: &mut F,
+) -> Result<(), AtomicWriteError>
+where
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
+    let encoded = encode_restart_envelope(record).map_err(AtomicWriteError::NotPublished)?;
     let serialized_len = encoded.len() as u64;
     if serialized_len > max_bytes {
-        return Err(error(
+        return Err(AtomicWriteError::NotPublished(error(
             5,
             format!(
                 "md restart: serialized envelope is {serialized_len} bytes, exceeding the {max_bytes} byte limit; previous checkpoint preserved"
             ),
-        ));
+        )));
     }
-    atomic_write_with_sync(path, &encoded, sync)
+    atomic_write_with_sync_hook(path, &encoded, sync, sync_parent)
 }
 
 #[cfg(test)]
@@ -597,7 +659,8 @@ fn save_restart_with_limit(
     record: &RestartRecordV2,
     max_bytes: u64,
 ) -> Result<(), RunError> {
-    save_restart_with_limit_sync(path, record, max_bytes, true)
+    save_restart_with_limit_sync_hook(path, record, max_bytes, true, &mut sync_parent_dir_os)
+        .map_err(AtomicWriteError::into_run_error)
 }
 
 fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV2, RunError> {
@@ -1175,7 +1238,7 @@ fn build_restart_record_v2(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_results_v2(
+fn write_results_v2_with_hook<F>(
     out_dir: &Path,
     driver: &MdDriver,
     accumulator: &MdSummaryAccumulator,
@@ -1186,7 +1249,11 @@ fn write_results_v2(
     provenance: &Value,
     status: &str,
     sync: bool,
-) -> Result<(), RunError> {
+    sync_parent: &mut F,
+) -> Result<(), RunError>
+where
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
     let summary = accumulator.summary().map_err(crate::run::engine_error)?;
     let latest_frame_record = MdFrameRecord::from(latest_frame);
     let results = json!({
@@ -1227,11 +1294,12 @@ fn write_results_v2(
         }
     });
     let bytes = serde_json::to_vec_pretty(&results).map_err(|e| error(5, e))?;
-    atomic_write_with_sync(&out_dir.join("results.json"), &bytes, sync)
+    atomic_write_with_sync_hook(&out_dir.join("results.json"), &bytes, sync, sync_parent)
+        .map_err(AtomicWriteError::into_run_error)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_checkpoint_and_results(
+fn write_checkpoint_and_results_with_hook<F>(
     out_dir: &Path,
     restart_path: &Path,
     driver: &MdDriver,
@@ -1244,11 +1312,22 @@ fn write_checkpoint_and_results(
     status: &str,
     max_restart_bytes: u64,
     sync: bool,
-) -> Result<(), RunError> {
+    sync_parent: &mut F,
+) -> Result<(), RunError>
+where
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
     let snap = driver.restart_snapshot();
     let restart_record = build_restart_record_v2(&snap, accumulator, watermarks.clone(), status)?;
-    save_restart_with_limit_sync(restart_path, &restart_record, max_restart_bytes, sync)?;
-    write_results_v2(
+    save_restart_with_limit_sync_hook(
+        restart_path,
+        &restart_record,
+        max_restart_bytes,
+        sync,
+        sync_parent,
+    )
+    .map_err(AtomicWriteError::into_run_error)?;
+    write_results_v2_with_hook(
         out_dir,
         driver,
         accumulator,
@@ -1259,6 +1338,7 @@ fn write_checkpoint_and_results(
         provenance,
         status,
         sync,
+        sync_parent,
     )
 }
 
@@ -1313,8 +1393,12 @@ fn validate_output_dir(
 ///
 /// - Enforces two-phase commit per step: stream append -> bounded atomic `restart.json`
 ///   -> lightweight `results.json` (`schema_version = 2`).
-/// - On `save_restart_with_limit` failure, rolls back both stream files to their
-///   previous watermarks and preserves the previous readable `restart.json` and `results.json`.
+/// - On pre-rename checkpoint failure (definitely not published, e.g. oversized envelope
+///   or temp write/sync error), rolls back both stream files to their previous watermarks
+///   and preserves the previous readable `restart.json` and `results.json`.
+/// - If `restart.json` has already been renamed (or publication state is uncertain, e.g.
+///   parent-directory sync failure after rename), preserves both stream files intact and
+///   returns a durability error so `--resume` can verify prefixes and recover cleanly.
 /// - On `--resume`, fails closed on `v1` checkpoints, checksum/identity mismatches,
 ///   truncated streams, or corrupted prefix bytes before any truncation occurs.
 #[allow(clippy::too_many_arguments)]
@@ -1368,6 +1452,47 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
     max_restart_bytes: u64,
     sync_every_step: bool,
 ) -> Result<(), RunError> {
+    execute_with_evaluator_with_dir_sync(
+        cell,
+        atoms,
+        elements,
+        species,
+        md_config,
+        evaluator,
+        out_dir,
+        identity,
+        provenance,
+        protected_inputs,
+        resume,
+        max_steps_this_run,
+        max_restart_bytes,
+        sync_every_step,
+        sync_parent_dir_os,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_with_evaluator_with_dir_sync<E, F>(
+    cell: Cell,
+    atoms: &[Atom],
+    elements: &[&str],
+    species: &[SpeciesPotential<'_>],
+    md_config: &BomdConfig,
+    evaluator: &mut E,
+    out_dir: &Path,
+    identity: &str,
+    provenance: &Value,
+    protected_inputs: &[PathBuf],
+    resume: bool,
+    max_steps_this_run: Option<usize>,
+    max_restart_bytes: u64,
+    sync_every_step: bool,
+    mut sync_parent: F,
+) -> Result<(), RunError>
+where
+    E: ForceEvaluator,
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
     if elements.len() != atoms.len() {
         return Err(error(1, "md: elements length must match atom count"));
     }
@@ -1432,19 +1557,29 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
         let watermarks0 = streams.watermarks();
         let restart0 =
             build_restart_record_v2(&snap0, &accumulator, watermarks0.clone(), initial_status)?;
-        if let Err(err) = save_restart_with_limit_sync(
+        if let Err(err) = save_restart_with_limit_sync_hook(
             &restart_path,
             &restart0,
             max_restart_bytes,
             sync_every_step,
+            &mut sync_parent,
         ) {
-            let _ = streams.rollback(prev0, sync_every_step);
-            drop(streams);
-            let _ = fs::remove_file(out_dir.join("md.csv"));
-            let _ = fs::remove_file(out_dir.join("trajectory.extxyz"));
-            return Err(err);
+            match err {
+                AtomicWriteError::NotPublished(run_err) => {
+                    let _ = streams.rollback(prev0, sync_every_step);
+                    drop(streams);
+                    let _ = fs::remove_file(out_dir.join("md.csv"));
+                    let _ = fs::remove_file(out_dir.join("trajectory.extxyz"));
+                    return Err(run_err);
+                }
+                AtomicWriteError::PublishedOrUncertain(run_err) => {
+                    // `restart.json` may already be visible on disk referencing step 0's
+                    // stream watermarks; preserve both streams intact for `--resume`.
+                    return Err(run_err);
+                }
+            }
         }
-        write_results_v2(
+        write_results_v2_with_hook(
             out_dir,
             &driver,
             &accumulator,
@@ -1455,6 +1590,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
             provenance,
             initial_status,
             sync_every_step,
+            &mut sync_parent,
         )?;
         (driver, accumulator, streams)
     };
@@ -1463,7 +1599,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
     if resume && driver.state().step >= target_steps {
         let latest_frame = driver.current_frame();
         let watermarks = streams.watermarks();
-        write_checkpoint_and_results(
+        write_checkpoint_and_results_with_hook(
             out_dir,
             &restart_path,
             &driver,
@@ -1476,6 +1612,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
             "completed",
             max_restart_bytes,
             sync_every_step,
+            &mut sync_parent,
         )?;
         if !sync_every_step {
             streams.sync_all()?;
@@ -1511,19 +1648,29 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
                 let watermarks = streams.watermarks();
                 let restart_record =
                     build_restart_record_v2(&snap, &next_accumulator, watermarks.clone(), status)?;
-                if let Err(err) = save_restart_with_limit_sync(
+                if let Err(err) = save_restart_with_limit_sync_hook(
                     &restart_path,
                     &restart_record,
                     max_restart_bytes,
                     sync_every_step,
+                    &mut sync_parent,
                 ) {
-                    streams.rollback(prev_streams, sync_every_step)?;
-                    return Err(err);
+                    match err {
+                        AtomicWriteError::NotPublished(run_err) => {
+                            streams.rollback(prev_streams, sync_every_step)?;
+                            return Err(run_err);
+                        }
+                        AtomicWriteError::PublishedOrUncertain(run_err) => {
+                            // `restart.json` may already be visible on disk referencing this
+                            // step's stream watermarks; preserve both streams intact for `--resume`.
+                            return Err(run_err);
+                        }
+                    }
                 }
                 accumulator = next_accumulator;
 
                 // Phase 3: atomically write lightweight results.json (schema_version = 2).
-                write_results_v2(
+                write_results_v2_with_hook(
                     out_dir,
                     &driver,
                     &accumulator,
@@ -1534,6 +1681,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
                     provenance,
                     status,
                     sync_every_step,
+                    &mut sync_parent,
                 )?;
             }
             Err(scf_err) => {
@@ -1542,7 +1690,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
                 // watermarks in restart.json and results.json.
                 let latest_frame = driver.current_frame();
                 let watermarks = streams.watermarks();
-                write_checkpoint_and_results(
+                write_checkpoint_and_results_with_hook(
                     out_dir,
                     &restart_path,
                     &driver,
@@ -1555,6 +1703,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
                     "failed",
                     max_restart_bytes,
                     sync_every_step,
+                    &mut sync_parent,
                 )?;
                 if !sync_every_step {
                     streams.sync_all()?;
@@ -2346,6 +2495,464 @@ kpoints = [[0.0, 0.0, 0.0]]
             raw,
             "legacy v1 restart.json must not be mutated"
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_write_distinguishes_not_published_from_post_rename_dir_sync_failure() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-atomic-write-variants-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart.json");
+
+        let (driver0, acc0, _, _) = make_driver_and_steps();
+        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
+        let len0 = serialized_envelope_len(&record0);
+
+        // (a) Pre-rename size-limit rejection -> Definitely NotPublished.
+        let mut sync_called = false;
+        let err = save_restart_with_limit_sync_hook(
+            &path,
+            &record0,
+            len0 - 1,
+            true,
+            &mut |_target, _parent| {
+                sync_called = true;
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(
+            !sync_called,
+            "parent dir sync must not be called on pre-rename oversize failure"
+        );
+        match err {
+            AtomicWriteError::NotPublished(run_err) => {
+                assert_eq!(run_err.code, 5);
+                assert!(run_err.cause.contains("previous checkpoint preserved"));
+            }
+            AtomicWriteError::PublishedOrUncertain(run_err) => {
+                panic!("expected NotPublished for oversize rejection, got: {run_err:?}");
+            }
+        }
+        assert!(!path.exists());
+        assert_no_tmp_files(&dir);
+
+        // (b) Post-rename parent-directory sync failure -> PublishedOrUncertain, file visible.
+        let err = save_restart_with_limit_sync_hook(
+            &path,
+            &record0,
+            MAX_RESTART_BYTES,
+            true,
+            &mut |_target, _parent| {
+                Err(std::io::Error::other(
+                    "injected parent directory sync failure",
+                ))
+            },
+        )
+        .unwrap_err();
+        match err {
+            AtomicWriteError::PublishedOrUncertain(run_err) => {
+                assert_eq!(run_err.code, 5);
+                assert!(
+                    run_err.cause.contains("renamed")
+                        && run_err.cause.contains("parent directory")
+                        && run_err.cause.contains("durability uncertain")
+                        && run_err.cause.contains("streams preserved")
+                        && run_err
+                            .cause
+                            .contains("injected parent directory sync failure"),
+                    "unexpected durability error: {}",
+                    run_err.cause
+                );
+            }
+            AtomicWriteError::NotPublished(run_err) => {
+                panic!("expected PublishedOrUncertain after rename, got: {run_err:?}");
+            }
+        }
+        assert!(
+            path.exists(),
+            "renamed restart.json must remain visible after parent dir sync failure"
+        );
+        assert_no_tmp_files(&dir);
+        let reopened = load_restart_with_limit(&path, MAX_RESTART_BYTES).unwrap();
+        assert_restart_record_bit_identical(&record0, &reopened);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn oversized_step0_cleans_up_streams_before_rename() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-step0-oversize-cleanup-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 2,
+            initial_velocities: InitialVelocityMode::ExplicitBohrPerAu,
+            velocities: Some(vec![[0.001, -0.0005, 0.0]]),
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": true});
+
+        let ref_dir = dir.join("ref-step0");
+        let mut ref_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut ref_eval,
+            &ref_dir,
+            "step0-oversize-id",
+            &provenance,
+            false,
+            Some(0),
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+        let step0_len = fs::metadata(ref_dir.join("restart.json")).unwrap().len();
+
+        let capped_dir = dir.join("capped-step0");
+        let mut capped_eval = HarmonicTestEvaluator;
+        let err = execute_with_evaluator(
+            cell,
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut capped_eval,
+            &capped_dir,
+            "step0-oversize-id",
+            &provenance,
+            false,
+            None,
+            step0_len - 1,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, 5);
+        assert!(err.cause.contains("previous checkpoint preserved"));
+        assert_no_tmp_files(&capped_dir);
+        for name in [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ] {
+            assert!(
+                !capped_dir.join(name).exists(),
+                "pre-rename step-0 failure should leave no {name}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn step0_post_rename_dir_sync_failure_preserves_streams_and_resumes_bit_identically() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-step0-dir-sync-fail-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 5,
+            initial_velocities: InitialVelocityMode::ExplicitBohrPerAu,
+            velocities: Some(vec![[0.001, -0.0005, 0.0]]),
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": "step0-dir-sync"});
+
+        // Reference uninterrupted 5-step run.
+        let ref_dir = dir.join("ref");
+        let mut ref_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut ref_eval,
+            &ref_dir,
+            "dir-sync-step0-id",
+            &provenance,
+            false,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+
+        // Inject parent-directory sync failure on step 0's restart.json AFTER rename succeeds.
+        let run_dir = dir.join("run");
+        let mut run_eval = HarmonicTestEvaluator;
+        let mut restart_sync_calls = 0usize;
+        let err = execute_with_evaluator_with_dir_sync(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut run_eval,
+            &run_dir,
+            "dir-sync-step0-id",
+            &provenance,
+            &[],
+            false,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+            |target, parent| {
+                if target.file_name().and_then(|n| n.to_str()) == Some("restart.json") {
+                    restart_sync_calls += 1;
+                    if restart_sync_calls == 1 {
+                        return Err(std::io::Error::other("injected step-0 dir sync failure"));
+                    }
+                }
+                sync_parent_dir_os(target, parent)
+            },
+        )
+        .unwrap_err();
+        assert_eq!(restart_sync_calls, 1);
+        assert_eq!(err.code, 5);
+        assert!(
+            err.cause.contains("renamed")
+                && err.cause.contains("parent directory")
+                && err.cause.contains("durability uncertain")
+                && err.cause.contains("streams preserved")
+                && err.cause.contains("injected step-0 dir sync failure"),
+            "unexpected step-0 durability error: {}",
+            err.cause
+        );
+        assert_no_tmp_files(&run_dir);
+
+        // Step-0 restart.json is visible and BOTH streams remain intact with matching prefixes.
+        let checkpoint =
+            load_restart_with_limit(&run_dir.join("restart.json"), MAX_RESTART_BYTES).unwrap();
+        assert_eq!(checkpoint.state.step, 0);
+        assert_eq!(checkpoint.frames_completed, 1);
+        assert_eq!(checkpoint.status, "running");
+        assert!(
+            !run_dir.join("results.json").exists(),
+            "results.json should not be written after step-0 durability error"
+        );
+        let csv_bytes = fs::read(run_dir.join("md.csv")).unwrap();
+        let xyz_bytes = fs::read(run_dir.join("trajectory.extxyz")).unwrap();
+        assert_eq!(csv_bytes.len() as u64, checkpoint.streams.md_csv_bytes);
+        assert_eq!(sha256(&csv_bytes), checkpoint.streams.md_csv_sha256);
+        assert_eq!(xyz_bytes.len() as u64, checkpoint.streams.extxyz_bytes);
+        assert_eq!(sha256(&xyz_bytes), checkpoint.streams.extxyz_sha256);
+
+        // Resuming with healthy parent-directory sync recovers cleanly and matches reference bit-for-bit.
+        let mut resume_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell,
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut resume_eval,
+            &run_dir,
+            "dir-sync-step0-id",
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+        assert_no_tmp_files(&run_dir);
+        for name in [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ] {
+            assert_eq!(
+                fs::read(run_dir.join(name)).unwrap(),
+                fs::read(ref_dir.join(name)).unwrap(),
+                "{name} mismatch after resuming from step-0 post-rename dir-sync failure"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn later_step_post_rename_dir_sync_failure_preserves_streams_and_resumes_bit_identically() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-later-step-dir-sync-fail-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 5,
+            initial_velocities: InitialVelocityMode::ExplicitBohrPerAu,
+            velocities: Some(vec![[0.001, -0.0005, 0.0]]),
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": "later-step-dir-sync"});
+
+        // Reference uninterrupted 5-step run.
+        let ref_dir = dir.join("ref");
+        let mut ref_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut ref_eval,
+            &ref_dir,
+            "dir-sync-later-id",
+            &provenance,
+            false,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+
+        // Test both an intermediate step (step 2 -> 3rd restart sync) and the final step (step 5 -> 6th restart sync).
+        for (label, fail_step, expected_status) in [
+            ("mid-step-2", 2usize, "running"),
+            ("final-step-5", 5usize, "completed"),
+        ] {
+            let run_dir = dir.join(label);
+            let mut run_eval = HarmonicTestEvaluator;
+            let mut restart_sync_calls = 0usize;
+            let target_call = fail_step + 1; // step 0 is call #1, step k is call #(k+1)
+            let err = execute_with_evaluator_with_dir_sync(
+                cell.clone(),
+                &atoms,
+                &["H"],
+                &[],
+                &md_cfg,
+                &mut run_eval,
+                &run_dir,
+                "dir-sync-later-id",
+                &provenance,
+                &[],
+                false,
+                None,
+                MAX_RESTART_BYTES,
+                true,
+                |target, parent| {
+                    if target.file_name().and_then(|n| n.to_str()) == Some("restart.json") {
+                        restart_sync_calls += 1;
+                        if restart_sync_calls == target_call {
+                            return Err(std::io::Error::other(format!(
+                                "injected {label} dir sync failure"
+                            )));
+                        }
+                    }
+                    sync_parent_dir_os(target, parent)
+                },
+            )
+            .unwrap_err();
+            assert_eq!(restart_sync_calls, target_call);
+            assert_eq!(err.code, 5);
+            assert!(
+                err.cause.contains("renamed")
+                    && err.cause.contains("parent directory")
+                    && err.cause.contains("durability uncertain")
+                    && err.cause.contains("streams preserved")
+                    && err
+                        .cause
+                        .contains(&format!("injected {label} dir sync failure")),
+                "{label}: unexpected durability error: {}",
+                err.cause
+            );
+            assert_no_tmp_files(&run_dir);
+
+            // Visible restart.json has advanced to `fail_step`, and both streams were NOT rolled back.
+            let checkpoint =
+                load_restart_with_limit(&run_dir.join("restart.json"), MAX_RESTART_BYTES).unwrap();
+            assert_eq!(checkpoint.state.step, fail_step);
+            assert_eq!(checkpoint.frames_completed, fail_step + 1);
+            assert_eq!(checkpoint.status, expected_status);
+            let csv_bytes = fs::read(run_dir.join("md.csv")).unwrap();
+            let xyz_bytes = fs::read(run_dir.join("trajectory.extxyz")).unwrap();
+            assert_eq!(csv_bytes.len() as u64, checkpoint.streams.md_csv_bytes);
+            assert_eq!(sha256(&csv_bytes), checkpoint.streams.md_csv_sha256);
+            assert_eq!(xyz_bytes.len() as u64, checkpoint.streams.extxyz_bytes);
+            assert_eq!(sha256(&xyz_bytes), checkpoint.streams.extxyz_sha256);
+
+            // results.json is still cleanly readable from the previous step (fail_step - 1).
+            let stale_results: Value =
+                serde_json::from_slice(&fs::read(run_dir.join("results.json")).unwrap()).unwrap();
+            assert_eq!(
+                stale_results["md"]["steps_completed"].as_u64(),
+                Some((fail_step - 1) as u64)
+            );
+
+            // Resuming with healthy parent-directory sync verifies intact prefixes and matches ref bit-for-bit.
+            let mut resume_eval = HarmonicTestEvaluator;
+            execute_with_evaluator(
+                cell.clone(),
+                &atoms,
+                &["H"],
+                &[],
+                &md_cfg,
+                &mut resume_eval,
+                &run_dir,
+                "dir-sync-later-id",
+                &provenance,
+                true,
+                None,
+                MAX_RESTART_BYTES,
+                true,
+            )
+            .unwrap();
+            assert_no_tmp_files(&run_dir);
+            for name in [
+                "restart.json",
+                "results.json",
+                "md.csv",
+                "trajectory.extxyz",
+            ] {
+                assert_eq!(
+                    fs::read(run_dir.join(name)).unwrap(),
+                    fs::read(ref_dir.join(name)).unwrap(),
+                    "{label}: {name} mismatch after resuming from post-rename dir-sync failure"
+                );
+            }
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

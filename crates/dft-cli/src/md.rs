@@ -617,6 +617,24 @@ fn execute_parsed(
             "md (Phase 1A): dispersion, solvation, embedding, mixed_basis, hubbard, and dual density grids are out of Phase 1 scope",
         ));
     }
+    if crate::run_config::effective_xc_negative(&config, |n| std::env::var_os(n))
+        .map_err(|e| error(1, e))?
+        == "abs"
+    {
+        return Err(error(
+            1,
+            "md (Phase 1A): xc.negative_density = \"abs\" is unsupported for forces and native Born-Oppenheimer MD",
+        ));
+    }
+    if config.pseudo.local_mesh().map_err(|e| error(1, e))? != dft_engine::LocalMesh::Baandi
+        || config.pseudo.radial_even_rule().map_err(|e| error(1, e))?
+            != dft_engine::RadialEvenRule::Simpson3_8
+    {
+        return Err(error(
+            1,
+            "md (Phase 1A): research pseudopotential conventions (pseudo.local_mesh / pseudo.radial_even_rule) are unsupported for forces and native Born-Oppenheimer MD",
+        ));
+    }
 
     let cell = config.cell().map_err(|e| error(1, e))?;
     let atoms: Vec<Atom> = config
@@ -962,5 +980,55 @@ mod tests {
         let csv = format_md_csv(&[frame]);
         assert_eq!(csv.lines().count(), 2);
         assert!(csv.starts_with("step,time_fs,time_au,"));
+    }
+
+    #[test]
+    fn execute_rejects_omitted_bomd_table_out_of_scope_guards() {
+        let dir = std::env::temp_dir().join(format!("baandi-md-guards-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let base = r#"
+[system]
+name = "guard-test"
+lattice_unit = "bohr"
+lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]
+[[system.atoms]]
+species = "Si"
+fractional = [0.0, 0.0, 0.0]
+[pseudopotentials]
+Si = "missing.upf"
+[basis]
+ecutwfc_ry = 8.0
+kpoints = [[0.0, 0.0, 0.0]]
+"#;
+        let cases = [
+            (
+                "xc_neg_abs",
+                "[xc]\nfunctional = \"pbe\"\nnegative_density = \"abs\"\n",
+                "negative_density",
+            ),
+            (
+                "pseudo_local_mesh_qe_like",
+                "[xc]\nfunctional = \"lda-pz\"\n[pseudo]\nlocal_mesh = \"qe_like\"\n",
+                "pseudopotential conventions",
+            ),
+            (
+                "pseudo_radial_rule",
+                "[xc]\nfunctional = \"lda-pz\"\n[pseudo]\nradial_even_rule = \"simpson_quadratic_end\"\n",
+                "pseudopotential conventions",
+            ),
+        ];
+        for (name, extra, needle) in cases {
+            let input_path = dir.join(format!("{name}.toml"));
+            let out_dir = dir.join(format!("out-{name}"));
+            fs::write(&input_path, format!("{base}{extra}")).unwrap();
+            let err = execute(&input_path, &out_dir, false).unwrap_err();
+            assert_eq!(err.code, 1, "{name}: expected exit code 1, got {err:?}");
+            assert!(
+                err.cause.contains(needle),
+                "{name}: unexpected error message: {}",
+                err.cause
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

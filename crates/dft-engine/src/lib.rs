@@ -73,6 +73,7 @@ pub use spectral::{SpectralEvent, SpectralGuard, SpectralReport};
 
 pub mod forces;
 pub use forces::{ElectronicState, ForceResult, ForceState, forces};
+pub mod ionic;
 
 mod force_identity;
 

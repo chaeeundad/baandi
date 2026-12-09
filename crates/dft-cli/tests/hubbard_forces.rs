@@ -71,3 +71,15 @@ fn real_nc_zno_cli_force_central_differences() {
         assert!(status.success(), "CLI force FD process failed: {status}");
     }
 }
+
+#[test]
+fn qe_force_reader_keeps_total_and_hubbard_terms_separate() {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/tests/test_qe_hubbard_forces.py");
+    let status = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(script)
+        .status()
+        .unwrap();
+    assert!(status.success(), "independent QE force reader tests failed");
+}

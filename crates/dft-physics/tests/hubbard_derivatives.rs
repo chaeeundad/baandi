@@ -230,3 +230,72 @@ fn malformed_or_singular_derivatives_reject_and_zero_u_is_zero() {
     v.block_mut(0, 0)[1] = C::new(0., 1.);
     assert!(forces::energy_derivative(&p, &p, &v, 0, &[0.3, 0.2]).is_err());
 }
+
+/// No SCF: expose radial normalization versus finite-PW normalization for the
+/// independently hash-checked Zn/O fixture. Not a QE compatibility claim.
+#[test]
+#[ignore = "external pinned Zn/O UPFs; no SCF; set DFTU208_NC_DIR"]
+fn real_nc_zno_projector_normalization_receipt() {
+    use dft_basis::PlaneWaveBasis;
+    use dft_geometry::Cell;
+    use dft_physics::hubbard::AoChannel;
+    use dft_units::Hartree;
+    let dir = std::path::PathBuf::from(std::env::var("DFTU208_NC_DIR").unwrap());
+    let zinc = dft_upf::parse_upf(&std::fs::read_to_string(dir.join("Zn.upf")).unwrap()).unwrap();
+    let oxygen = dft_upf::parse_upf(&std::fs::read_to_string(dir.join("O.upf")).unwrap()).unwrap();
+    let cell = Cell::from_user_rows_bohr([[0., 4.3, 4.3], [4.3, 0., 4.3], [4.3, 4.3, 0.]]).unwrap();
+    let basis = PlaneWaveBasis::at_k(&cell, Hartree(40.), [0.125, 0.25, 0.125]).unwrap();
+    let mut channels = Vec::new();
+    for (atom, (label, pp, position)) in [
+        ("Zn", &zinc, [0., 0., 0.]),
+        ("O", &oxygen, [0.27, 0.25, 0.25]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (channel, w) in pp.atomic_wavefunctions().unwrap().iter().enumerate() {
+            let n = projectors::radial_norm_squared(pp, channel).unwrap();
+            eprintln!(
+                "RADIAL_NORM species={label} channel={channel} l={} norm_squared={n:.17e} scale={:.17e}",
+                w.l,
+                1. / n.sqrt()
+            );
+            channels.push(AoChannel {
+                atom,
+                position_cartesian_bohr: cell.fractional_to_cartesian_bohr(*position),
+                potential: pp,
+                channel,
+                l: w.l,
+            });
+        }
+    }
+    let a = projectors::atomic_orbital_columns(
+        &basis,
+        cell.volume_bohr3(),
+        &channels,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(a.cols(), 14, "full Zn3s/3p/3d/4s + O2s/2p AO set");
+    let selected = [4, 5, 6, 7, 8]; // Zn3d; no selected O shell.
+    let atomic = projectors::hubbard_columns(&a, &selected, ProjectorKind::Atomic, 0).unwrap();
+    let mut max_atomic_norm_defect = 0_f64;
+    for (j, &column) in selected.iter().enumerate() {
+        assert_eq!(atomic.columns.column(j), a.column(column));
+        let n: f64 = a.column(column).iter().map(|c| c.norm_sqr()).sum();
+        max_atomic_norm_defect = max_atomic_norm_defect.max((n - 1.).abs());
+        eprintln!("FINITE_PW_NORM Zn3d_column={j} norm_squared={n:.17e}");
+    }
+    assert!(
+        max_atomic_norm_defect > 1e-3,
+        "atomic must not be normalized in the finite PW sphere"
+    );
+    let ortho = projectors::hubbard_columns(&a, &selected, ProjectorKind::OrthoAtomic, 0).unwrap();
+    assert!(ortho.orthonormality_defect < 1e-12);
+    eprintln!(
+        "ORTHO_RECEIPT full_ao={} selected={} defect={:.17e}",
+        a.cols(),
+        selected.len(),
+        ortho.orthonormality_defect
+    );
+}

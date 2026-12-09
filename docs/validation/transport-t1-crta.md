@@ -191,4 +191,41 @@ To avoid conflating Fermi-level shift (`1.603474` vs `1.620060 eV`) with transpo
 
 BAANDI Transport T1's **reference implementation**—NC velocity operator with nonlocal commutator (`7.37e-11` Richardson FD), certified NSCF (`< 1e-10 Ha`), Onsager moment assembly, Cholesky linear solve $L_0 X = L_1$, Lean squared-sum Schur complement kernel (`accumulate_schur_squared_sum_from_pairs`), SI conversions (`< 1e-11` vs independent Python oracle), analytic 3D parabolic band (`< 5e-5` discretization error), anisotropic matrix order/transpose test (`< 1e-14`), Lean 4.36 real-algebra proofs, and fail-closed scope/degeneracy/band-window/singularity guards—is verified cleanly.
 
-Real-material testing on bulk bcc Na (`8^3..24^3`) and Rocksalt MgO (`8^3..20^3`) confirms that default uninterpolated `quadrature = "direct"` summation does not converge room-temperature metallic Seebeck or light-effective-mass semiconductor pockets on serial full-BZ meshes. Opt-in `quadrature = "tricubic_hermite"` (commit `8717de08`) provides periodic $C^1$ Hermite sub-grid quadrature from exact $(\varepsilon_{nk}, \mathbf{v}_{nk})$ on the branch; real-material validation of `tricubic_hermite` on Na/MgO plus IBZ point-group symmetrization, k-point parallelization, and gauge-invariant degenerate-subspace velocities remain tracked as follow-up verification / T2 scope.
+Real-material testing on bulk bcc Na (`8^3..24^3`) and Rocksalt MgO (`8^3..20^3`) confirms that default uninterpolated `quadrature = "direct"` summation does not converge room-temperature metallic Seebeck or light-effective-mass semiconductor pockets on serial full-BZ meshes.
+
+---
+
+## 5. Mode Separation, Fixed-$\mu$ `tricubic_hermite` Verification, and Wide-Gap `fermi` Contract
+
+To prevent conflating uninterpolated formula-reference runs with converged bulk transport—or confusing rounded wide-gap electron counts with a uniquely resolved chemical potential—PR `#185` (Draft) explicitly separates quadrature qualification and automatic Fermi-level resolution in both provenance metadata (`sampling.quadrature_qualification`) and fail-closed guards:
+
+### 5.1 Qualification Separation (`direct` vs Opt-In Fixed-$\mu$ `tricubic_hermite`)
+
+| Mode (`transport.quadrature`) | Provenance Label (`quadrature_qualification`) | Scope & Current Verification Status (PR `#185` Draft) |
+| --- | --- | --- |
+| `direct` (default) | `direct_unqualified_real_material` | **Formula / same-grid reference only; unqualified for 300 K real-material bulk convergence.** On Na (`20^3 -> 24^3`, fixed $\mu = 1.620060\text{ eV}$), $S$ flips sign (`+38.26 -> -12.79 uV/K`); on MgO (`16^3 -> 24^3`), $\sigma/\tau$ remains unconverged (`1.142e16` vs `5.193e16` continuum at `-0.05 eV`). |
+| `tricubic_hermite` (opt-in) | `tricubic_hermite_fixed_mu_tested_draft` | **Tested on fixed-$\mu$ bulk refinement and external-oracle checks (Draft).** Reuses exact NSCF $(\varepsilon_{nk}, \mathbf{v}_{nk})$ on an unpruned periodic $C^1$ tricubic Hermite sub-grid with hierarchical compensated electron-count summation, sub-grid top-band headroom enforcement, and fail-closed sub-grid thermal-window internal-crossing detection. |
+
+### 5.2 Summary of Fixed-$\mu$ Bulk `tricubic_hermite` Results (`300 K`, Same `G = 0` Zero)
+
+Full tables, provenance hashes, and deferred gates are recorded in [`docs/validation/transport-t1-crta-deferred.md`](transport-t1-crta-deferred.md):
+
+- **Rocksalt MgO (`12^3 -> 24^3`, `sub = 12`, `CBM(Gamma) = 12.619627541891022 eV`)**:
+  - `20^3 -> 24^3` refinement passes pre-registered `<= 2%` / `<= 1 uV/K` thresholds: `-0.05 eV` (`+1.273% / +1.046% / +0.173 uV/K`), `+0.15 eV` (`+0.858% / +0.670% / +0.438 uV/K`).
+  - Against an independent near-$\Gamma$ DFT continuum model (`deg = 3`, max fit error `0.0047 meV`): **`20^3` misses the `<= 3%` gate at `-0.05 eV` (`-3.048%`, `-3.05%`)**, whereas **`24^3` clears all `<= 3%` / `<= 2 uV/K` thresholds** (`-1.814% / -1.245% / -0.929 uV/K` at `-0.05 eV`; `-0.443% / -0.243% / -0.534 uV/K` at `+0.15 eV`). Independent 3D periodic cubic B-spline `24^3` (`sub = 12`, energy-only) agrees within `+0.785% / +0.495% / +0.041 uV/K` (`-0.05 eV`) and `+0.416% / +0.314% / +0.353 uV/K` (`+0.15 eV`).
+- **bcc Na (`20^3 -> 24^3`, `sub = 12`, fixed $\mu = 1.620060\text{ eV}$, matched SCF energy & density SHA-256)**:
+  - `20^3 -> 24^3` self-refinement passes `<= 2%` / `<= 1 uV/K` (`-0.162%` $\sigma/\tau$, `-0.168%` $\kappa_e/\tau$, `|ΔS| = 0.061 uV/K`), and held-out `N`-point DFT thermal-window error (`|E - mu| <= 0.25 eV`) drops from `8.381 meV / 8.70%` (`20^3`) to `3.095 meV / 3.54%` (`24^3`).
+  - **External parity status for Na Seebeck $S$**: **INCONCLUSIVE.** While $\sigma/\tau$ and $\kappa_e/\tau$ agree with all external references within `<= 0.9%` and an independent 3D periodic cubic B-spline (`24^3`, `sub = 8`) agrees on $S$ within `+0.185 uV/K`, the saved `BoltzTraP2` (`24^3`) Fourier-interpolation references themselves vary by **`~3.57–3.63 uV/K`** across `lpfac` (`-5.65 uV/K` at `lpfac = 5` vs `-2.03 uV/K` at `lpfac = 10`, exceeding the `2 uV/K` external parity gate).
+
+### 5.3 Wide-Gap Automatic `mu_reference = "fermi"` & Sub-Grid Crossing Contracts
+
+- **Wide-gap `mu_reference = "fermi"` fail-closed rejection**: On wide-gap insulators (such as Rocksalt MgO, gap `4.28 eV ~= 166 k_B T` at 300 K, or synthetic `+/- 150 k_B T` flat bands), IEEE-754 `f64` rounds $N(\mu, T)$ identically to $N_e$ across an entire mid-gap plateau. Both `direct` and `tricubic_hermite` solvers now return `FermiLevelStatus::UnresolvedGapPlateau`—and fail closed in engine/CLI without writing `transport.json`—whenever $N(\mu \pm 0.05\,k_B T)$ fails to strictly separate outside `1e-12 * max(N_e, 1)`, directing callers to `mu_reference = "vbm"` or `"absolute"`.
+- **Sub-grid internal band-crossing fail-closed guard**: `TricubicHermiteGrid::evaluate_point_au` checks active cells on the interpolated sub-grid and fails closed with `PointStatus::DegenerateStates` before producing transport if adjacent bands cross (`e_{b+1} < e_b`) or approach within `degeneracy_tolerance_ha` inside the active thermal window, while preserving `Ok` for thermally inactive crossings.
+
+### 5.4 Remaining Blockers & Deferred Scope (PR `#185` Remains Draft)
+
+See [`docs/validation/transport-t1-crta-deferred.md`](transport-t1-crta-deferred.md) for the complete deferred-item specification (owner roles, fixtures, baseline, and entry/exit gates) covering:
+
+1. **Na $S$ external parity (INCONCLUSIVE)**: Requires an external non-ringing reference converged below the `2 uV/K` gate (saved `BoltzTraP2` `24^3` references vary by `~3.57–3.63 uV/K` across `lpfac`).
+2. **Deferred Item (A)**: `direct` quadrature convergence before optimization (`direct` remains diagnostic `direct_unqualified_real_material` until full-BZ unapproximated direct sums meet all Na/MgO gates).
+3. **Deferred Item (B)**: p-type MgO / O 2p degenerate manifolds (basis-invariant degenerate-subspace velocity treatment verified for unitary rotation invariance and independent near-VBM reference agreement before relaxing the T1 degeneracy guard).

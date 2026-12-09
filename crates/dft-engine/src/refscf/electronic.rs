@@ -796,6 +796,17 @@ pub(super) async fn run_continuation<K: Collective>(
     let clock = Instant::now();
     let mut profile = profile.validate()?;
     let opts = input.options;
+    // USPP/PAW symmetry preflight: any prepared symmetry (also the mesh
+    // density group, where `crystal_density_group` is false and
+    // `uspp::validate` does not see it) would run an irreducible k list
+    // without the Wigner-D symmetrization of rho_ij. Fail closed, as the k
+    // driver does; time-reversal pairing (a reduced k list, no preparation)
+    // stays available.
+    if prepared.is_some() && super::uspp::active(input.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW: crystal symmetry is not supported with ultrasoft or PAW pseudopotentials (no Wigner-D symmetrization of rho_ij); set symmetry.mode = \"off\"",
+        ));
+    }
     if opts.embedding.is_some() && prepared.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",

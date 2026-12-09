@@ -1106,8 +1106,22 @@ pub fn annotations() -> Vec<Key> {
         k("embedding.ewald_eta", "Bohr^-1", "Ewald splitting parameter of the QM-MM cross sum.").rule("sqrt(pi) / Omega^(1/3)"),
         k("embedding.ewald_tail_target", "dimensionless", "Truncation target of the QM-MM Ewald sum, in (0, 1).")
             .d(dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET),
-        // [md] & [md.lammps]
-        k("md", "-", "Classical MD engine configuration for `baandi ces` (ADR 0068)."),
+        // [md], [md.lammps] & [md.bomd]
+        k("md", "-", "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`)."),
+        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE)."),
+        k("md.bomd.ensemble", "-", "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).").d("nve"),
+        k("md.bomd.dt_fs", "fs", "Velocity Verlet integration time step (finite and > 0).").d(1.0),
+        k("md.bomd.steps", "steps", "Number of Velocity Verlet propagation steps (total frames = steps + 1).").d(100),
+        k("md.bomd.initial_velocities", "-", "Initial nuclear velocity preparation mode.").d("zero"),
+        k("md.bomd.temperature_k", "K", "Target temperature for Maxwell-Boltzmann initial velocities.").rule("required when initial_velocities = \"maxwell_boltzmann\""),
+        k("md.bomd.seed", "-", "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.").d(0),
+        k("md.bomd.velocities", "Bohr/a.u. or A/fs", "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).").rule("required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs"),
+        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.").d(true),
+        k("md.bomd.warm_start", "-", "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.")
+            .d(true)
+            .note("Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),
+        k("md.bomd.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
+        k("md.bomd.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
         k("md.lammps", "-", "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068)."),
         k("md.lammps.library_path", "path", "Path to liblammps shared library (highest priority; relative to input file directory).").rule("absent: fall back to --config, ~/.baandi.conf, then BAANDI managed cache"),
         k("md.lammps.input_script", "path", "LAMMPS setup script executed before the fix external MD run (relative to input file directory).").rule("absent: require pre-configured LAMMPS script in workflow"),
@@ -1155,8 +1169,10 @@ pub fn annotations() -> Vec<Key> {
         k("ces.pauli_species[].polarizability_alpha_bohr3", "Bohr^3", "Isotropic atomic polarizability alpha_b (>= 0)."),
         // [task]
         k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need a [relax] table; [relax] without one of them is an error"),
-        k("task.resume", "-", "relax / cell-relax: continue from restart.json in the output directory.").d(false),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type"),
+        k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
+            .d(false)
+            .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),

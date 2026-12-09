@@ -175,10 +175,22 @@ Opt-in DFT+U on the reference spin or Fermi-Dirac driver.
 
 ## [md]
 
-Classical MD engine configuration for `baandi ces` (ADR 0068). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
+Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`). See [docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md](../../docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
+| `md.bomd` | table | - |  |  |  | Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE). |
+| `md.bomd.dt_fs` | number | fs | `1.0` |  |  | Velocity Verlet integration time step (finite and > 0). |
+| `md.bomd.ensemble` | string (choice) | - | `"nve"` | `nve` |  | Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only). |
+| `md.bomd.initial_velocities` | string (choice) | - | `"zero"` | `zero`, `maxwell_boltzmann`, `explicit_bohr_per_au`, `explicit_ang_per_fs` |  | Initial nuclear velocity preparation mode. |
+| `md.bomd.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
+| `md.bomd.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
+| `md.bomd.remove_com_momentum` | boolean | - | `true` |  |  | Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature. |
+| `md.bomd.seed` | integer >= 0 | - | `0` |  |  | Deterministic PRNG seed for Maxwell-Boltzmann initial velocities. |
+| `md.bomd.steps` | integer >= 0 | steps | `100` |  |  | Number of Velocity Verlet propagation steps (total frames = steps + 1). |
+| `md.bomd.temperature_k` | number | K | required when initial_velocities = "maxwell_boltzmann" |  |  | Target temperature for Maxwell-Boltzmann initial velocities. |
+| `md.bomd.velocities` | array | Bohr/a.u. or A/fs | required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs |  |  | Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom). |
+| `md.bomd.warm_start` | boolean | - | `true` |  | Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures | Reuse the previous step's in-memory electronic seed to warm-start the next SCF. |
 | `md.lammps` | table | - |  |  |  | Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068). |
 | `md.lammps.average_steps` | integer >= 0 | steps | `100` |  |  | Production MD steps over which MM densities are averaged. |
 | `md.lammps.equil_steps` | integer >= 0 | steps | `0` |  |  | Equilibration MD steps with QM forces applied before grid averaging. |
@@ -600,8 +612,8 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
-| `task.resume` | boolean | - | `false` |  |  | relax / cell-relax: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `transport` | relax / cell-relax need a [relax] table; [relax] without one of them is an error | Job to run. |
+| `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `transport` | relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type | Job to run. |
 
 ## [transport]
 

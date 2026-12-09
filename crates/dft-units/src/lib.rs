@@ -1,5 +1,6 @@
 //! Explicit unit wrappers; internal lengths and energies use Bohr and Hartree.
 
+pub mod dynamics;
 pub mod expr;
 pub use expr::{
     ExprError, ExprErrorKind, ResolvedExpression, eval_expr, eval_expr_integer,

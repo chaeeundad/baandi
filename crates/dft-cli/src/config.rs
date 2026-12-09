@@ -98,7 +98,8 @@ pub struct Config {
     /// Joint variational PW + AO mixed-basis solver (Track A, ADR 0065);
     /// absent = zero mixed-basis work and bit-identical pure-PW behavior.
     pub mixed_basis: Option<MixedBasis>,
-    /// Classical MD coupling settings (`[md.lammps]`, ADR 0068); used by `baandi ces`.
+    /// Molecular dynamics settings: `[md.lammps]` (ADR 0068, `baandi ces`) and
+    /// `[md.bomd]` (Phase 1A native Born-Oppenheimer MD, `baandi md`).
     pub md: Option<MdConfig>,
     /// Mean-field DFT-CES / DFT-CES2 outer-loop settings (`[ces]`, ADR 0068);
     /// used by `baandi ces`.
@@ -818,9 +819,11 @@ impl Config {
         } else {
             dft_engine::Verification::FixedPoint
         };
-        if verification == dft_engine::Verification::Off && self.relax.is_some() {
+        if verification == dft_engine::Verification::Off
+            && (self.relax.is_some() || self.has_bomd())
+        {
             return Err(invalid(
-                "relax needs forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
+                "relax and native md need forces from a passed fixed-point verification on every ionic step (ADR 0043 item 5, ONEPATH-1); remove scf.verify = \"off\"".into(),
             ));
         }
         // An explicit threshold always wins.
@@ -1595,11 +1598,13 @@ impl MixedBasis {
     }
 }
 
-/// `[md]` (ADR 0068): classical MD engine configuration for `baandi ces`.
+/// `[md]`: molecular dynamics configuration (`[md.lammps]` for `baandi ces`,
+/// `[md.bomd]` for native fixed-cell Born-Oppenheimer MD `baandi md`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MdConfig {
     pub lammps: Option<LammpsMdConfig>,
+    pub bomd: Option<crate::md::BomdConfig>,
 }
 
 /// `[md.lammps]` (ADR 0068): LAMMPS shared-library path, script, units, and sampling settings.
@@ -2470,6 +2475,9 @@ impl Config {
         config.pseudo_lookup = pseudo_lookup;
         Ok(config)
     }
+    fn has_bomd(&self) -> bool {
+        self.md.as_ref().is_some_and(|m| m.bomd.is_some())
+    }
     fn validate_reference_scope(&self) -> Result<(), ConfigError> {
         let is_transport = self.transport.is_some()
             || self
@@ -2481,6 +2489,7 @@ impl Config {
                 || self.collinear()
                 || self.relax.is_some()
                 || is_transport
+                || self.has_bomd()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
         {
             return Err(ConfigError::Invalid(REFERENCE_SCOPE.into()));
@@ -2523,9 +2532,10 @@ impl Config {
             }
             if self.collinear()
                 || self.relax.is_some()
+                || self.has_bomd()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress)
             {
-                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress or relaxation".into()));
+                return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress, relaxation or md".into()));
             }
         }
         let local_mesh = self.pseudo.local_mesh()?;
@@ -2550,6 +2560,9 @@ impl Config {
             }
             if self.relax.is_some() {
                 derivatives.push("relax");
+            }
+            if self.has_bomd() {
+                derivatives.push("md.bomd");
             }
             if !derivatives.is_empty() {
                 return Err(ConfigError::Invalid(format!(
@@ -2639,6 +2652,10 @@ impl Config {
         if let Some(md) = &self.md {
             md.validate()
                 .map_err(|err| ConfigError::Invalid(format!("md: {err}")))?;
+            if let Some(bomd) = &md.bomd {
+                bomd.to_engine_settings(self.system.atoms.len())
+                    .map_err(|err| ConfigError::Invalid(err.cause))?;
+            }
         }
         if let Some(ces) = &self.ces {
             ces.validate()
@@ -2736,6 +2753,7 @@ impl Config {
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
             (self.mixed_basis.is_some(), "mixed_basis"),
+            (self.has_bomd(), "md.bomd"),
         ] {
             if present {
                 return invalid(format!(
@@ -2806,6 +2824,7 @@ impl Config {
             (self.embedding.is_some(), "embedding"),
             (self.mixed_basis.is_some(), "mixed_basis"),
             (self.dispersion.is_some(), "dispersion"),
+            (self.has_bomd(), "md.bomd"),
         ] {
             if present {
                 return invalid(format!(

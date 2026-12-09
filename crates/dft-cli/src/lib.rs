@@ -82,4 +82,5 @@ pub mod nscf_store;
 #[path = "../tests/common/mod.rs"]
 mod test_fixtures;
 
+pub mod md;
 pub mod relax;

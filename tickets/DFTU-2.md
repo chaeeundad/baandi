@@ -61,3 +61,22 @@ ESTIMATE: 6 to 9 implementer days plus 1 to 2 days of dev08 wall (QE and BAANDI 
 RULES:
 - Do not read QE or any DFT+U source; QE runs only as an external program on dev08 through the master session (start/done/failed/idle signal files on the shared NFS dir).
 - Stay inside OWNED_FILES; leave changes uncommitted (sandbox); report per `docs/schemas/report.schema.json`.
+
+## DFTU2-START implementation checkpoint (2026-12-09)
+
+Author: Codex (OpenAI Codex, implementer). Branch: codex/dftu2-nc-derivatives.
+Base: b3bccc86f0d4b74a4cb3c3765e0d235a8dd474fb.
+Owner's current instruction supersedes historical README and remote-run clauses:
+root README* and paper SHAs are immutable; no remote experiment before
+coordination. Shared CLI/schema/relax changes require coordination first.
+
+First slice: fixed-orbital atomic displacement and full-AO Loewdin derivative
+kernels, Hermitian potential contraction, independent central differences with
+three steps including displacement of a non-Hubbard neighbour. Production
+engine ledger remains unavailable; no public support claim. H1-H6 full matrix
+proofs, radial/strain derivatives, certified SCF derivative wiring, MPI and QE
+acceptance remain open. New scoped theorem-to-Rust map explicitly tracks this.
+
+Read C12 at the original #58 branch orch/codex-handoff-c4 because the current
+main handoff file contains only C1-C3. No duplicate derivative implementation
+found in current main/open PRs; #200 is PW+AO follow-up, excluded here.

@@ -1,0 +1,49 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-physics v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-physics)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.49s
+     Running tests/hubbard_derivatives.rs (target/debug/deps/hubbard_derivatives-970e8fe0d8245d14)
+
+running 3 tests
+test malformed_or_singular_derivatives_reject_and_zero_u_is_zero ... ok
+Atomic spins=1 atom=0 axis=0 dE=-1.458538896319181e-4 abs_errors=[1.3311567126361723e-11, 3.3264987986392214e-12, 8.458442279923872e-13]
+Atomic spins=1 atom=0 axis=1 dE=2.998522353659345e-4 abs_errors=[1.4257862468794458e-12, 3.519924152498022e-13, 8.137555299742028e-14]
+Atomic spins=1 atom=0 axis=2 dE=1.1372868468036017e-4 abs_errors=[2.5766181858477913e-12, 6.510751275135354e-13, 1.618831072880758e-13]
+dX h=1e-3 relative=5.698404748066833e-7
+Atomic spins=1 atom=1 axis=0 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+dX h=1e-4 relative=5.676659462703724e-9
+Atomic spins=1 atom=1 axis=1 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+dX h=1e-5 relative=1.2845657289022118e-10
+Atomic spins=1 atom=1 axis=2 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+dX h=8e-6 relative=1.0428381804818178e-10
+dX h=5e-6 relative=1.071388858001524e-10
+
+thread 'loewdin_frechet_matches_inverse_sqrt_fd_and_handles_degeneracy' (7749451) panicked at crates/dft-physics/tests/hubbard_derivatives.rs:186:5:
+dX relative=1.0428381804818178e-10
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+Atomic spins=2 atom=0 axis=0 dE=-1.3590219268194072e-4 abs_errors=[1.2501486580966323e-11, 3.1227041080977153e-12, 7.929704798608633e-13]
+Atomic spins=2 atom=0 axis=1 dE=2.743999250602715e-4 abs_errors=[1.3222879822333278e-12, 3.265567070226405e-13, 7.675652648198028e-14]
+Atomic spins=2 atom=0 axis=2 dE=1.041375758548186e-4 abs_errors=[2.373663006600968e-12, 5.973061672007174e-13, 1.4974751039870116e-13]
+Atomic spins=2 atom=1 axis=0 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+Atomic spins=2 atom=1 axis=1 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+test loewdin_frechet_matches_inverse_sqrt_fd_and_handles_degeneracy ... FAILED
+Atomic spins=2 atom=1 axis=2 dE=0e0 abs_errors=[0.0, 0.0, 0.0]
+OrthoAtomic spins=1 atom=0 axis=0 dE=-8.691647535754969e-5 abs_errors=[1.902427976437082e-12, 4.669443000662743e-13, 8.357041187539993e-14]
+OrthoAtomic spins=1 atom=0 axis=1 dE=1.430067069944358e-4 abs_errors=[1.017324625148669e-12, 2.3669906095910576e-13, 3.894058469774975e-14]
+OrthoAtomic spins=1 atom=0 axis=2 dE=9.724255414417552e-7 abs_errors=[1.9458021619737226e-12, 4.999101447470539e-13, 1.8245574864329817e-13]
+
+thread 'atomic_and_full_loewdin_forces_follow_central_difference_trend' (7749450) panicked at crates/dft-physics/tests/hubbard_derivatives.rs:137:25:
+relative error [1.9458021619737226e-12, 4.999101447470539e-13, 1.8245574864329817e-13]
+test atomic_and_full_loewdin_forces_follow_central_difference_trend ... FAILED
+
+failures:
+
+failures:
+    atomic_and_full_loewdin_forces_follow_central_difference_trend
+    loewdin_frechet_matches_inverse_sqrt_fd_and_handles_degeneracy
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p dft-physics --test hubbard_derivatives`

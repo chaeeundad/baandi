@@ -1,0 +1,22 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-physics v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-physics)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.91s
+     Running tests/hubbard.rs (target/debug/deps/hubbard-ccbd8a40e52465d4)
+
+running 10 tests
+test real_harmonic_rotations_are_orthogonal_homomorphic_and_exact ... ok
+test energy_potential_exact_derivative_and_remainder ... ok
+test symmetrizer_is_an_idempotent_invariant_projection ... ok
+test pack_unpack_and_metric_weights ... ok
+test unitary_invariance_and_covariance ... ok
+test diagonal_fixtures_and_nonnegativity ... ok
+test oracle_fixture_is_current ... ok
+test operator_hermitian_block_band_and_expectation_agree ... ok
+test orbital_derivative_matches_operator ... ok
+test ortho_atomic_projectors_bound_occupations_and_are_gauge_invariant ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

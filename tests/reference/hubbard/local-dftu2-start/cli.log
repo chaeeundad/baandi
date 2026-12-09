@@ -1,0 +1,152 @@
+warning: crates/dft-cli/Cargo.toml: file `/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling either v1.19.0
+   Compiling serde v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling regex-automata v0.4.19
+   Compiling strsim v0.11.1
+   Compiling allocator-api2 v0.2.22
+   Compiling foldhash v0.2.0
+   Compiling hashbrown v0.17.1
+   Compiling darling_core v0.24.1
+   Compiling rayon v1.12.0
+   Compiling regex v1.13.2
+   Compiling num-rational v0.4.2
+   Compiling sysctl v0.6.0
+   Compiling raw-cpuid v11.6.0
+   Compiling serde_json v1.0.154
+   Compiling gemm-common v0.19.0
+   Compiling heapless v0.7.17
+   Compiling percent-encoding v2.3.2
+   Compiling postcard v1.1.3
+   Compiling unicode-segmentation v1.13.3
+   Compiling darling_macro v0.24.1
+   Compiling anstream v1.0.0
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling parking_lot_core v0.9.12
+   Compiling rustversion v1.0.23
+   Compiling regex-cache v0.2.1
+   Compiling darling v0.24.1
+   Compiling form_urlencoded v1.2.2
+   Compiling gemm-f32 v0.19.0
+   Compiling gemm-c64 v0.19.0
+   Compiling gemm-c32 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling generic-array v0.14.7
+   Compiling errno v0.3.15
+   Compiling scopeguard v1.2.0
+   Compiling spindle v0.2.6
+   Compiling lock_api v0.4.14
+   Compiling gemm v0.19.0
+   Compiling url v2.5.8
+   Compiling validify_derive v2.0.0
+   Compiling serde_with_macros v3.24.0
+   Compiling card-validate v2.4.0
+   Compiling env_filter v2.0.0
+   Compiling exmex v0.21.0
+   Compiling indexmap v2.14.2
+   Compiling strum_macros v0.28.0
+   Compiling signal-hook v0.3.18
+   Compiling serde_with v3.24.0
+   Compiling validify v2.0.0
+   Compiling dft-units v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-units)
+   Compiling env_logger v0.11.11
+   Compiling nalgebra v0.34.2
+   Compiling faer v0.24.4
+   Compiling parking_lot v0.12.5
+   Compiling castaway v0.2.4
+   Compiling nalgebra v0.35.0
+   Compiling strum v0.28.0
+   Compiling signal-hook-registry v1.4.8
+   Compiling convert_case v0.10.0
+   Compiling quick-xml v0.39.4
+   Compiling itertools v0.14.0
+   Compiling ryu v1.0.23
+   Compiling rustix v1.1.6
+   Compiling unicode-width v0.2.3
+   Compiling static_assertions v1.1.0
+   Compiling compact_str v0.9.1
+   Compiling unicode-truncate v2.0.1
+   Compiling dft-geometry v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-geometry)
+   Compiling upf v0.1.1
+   Compiling derive_more-impl v2.1.1
+   Compiling num-dual v0.13.7
+   Compiling mio v1.2.5
+   Compiling kasuari v0.4.13
+   Compiling lru v0.18.5
+   Compiling litrs v1.1.0
+   Compiling indoc v2.0.8
+   Compiling document-features v0.2.12
+   Compiling instability v0.3.14
+   Compiling ratatui-core v0.1.2
+   Compiling xcx v0.3.1
+   Compiling signal-hook-mio v0.2.5
+   Compiling derive_more v2.1.1
+   Compiling dft-upf v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-upf)
+   Compiling dft-basis v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-basis)
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling winnow v1.0.4
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling digest v0.10.7
+   Compiling crossterm v0.29.0
+   Compiling dft-numerics v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-numerics)
+   Compiling line-clipping v0.3.8
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling serde_spanned v1.1.2
+   Compiling cpufeatures v0.2.17
+   Compiling ahash v0.8.15
+   Compiling clap_lex v1.1.1
+   Compiling ref-cast v1.0.27
+   Compiling dft-solvers v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-physics)
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling dft-response v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-response)
+   Compiling clap_builder v4.6.7
+   Compiling sha2 v0.10.9
+   Compiling ratatui-widgets v0.3.2
+   Compiling ratatui-crossterm v0.1.2
+   Compiling num-iter v0.1.46
+   Compiling clap_derive v4.6.7
+   Compiling libloading v0.8.9
+   Compiling ref-cast-impl v1.0.27
+   Compiling dft-cli v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-cli)
+   Compiling dft-lammps v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-lammps)
+   Compiling ratatui v0.30.2
+   Compiling num v0.4.3
+   Compiling dft-engine v0.1.0 (/Volumes/990-2TB/Develop/baandi-dftu2-work/crates/dft-engine)
+   Compiling borrow-or-share v0.2.4
+   Compiling jsonschema-value v0.63.2
+   Compiling clap v4.6.7
+   Compiling bit-vec v0.8.0
+   Compiling unicode-general-category v1.1.0
+   Compiling bit-set v0.8.0
+   Compiling fluent-uri v0.4.1
+   Compiling fraction v0.17.0
+   Compiling micromap v0.3.0
+   Compiling bytecount v0.6.9
+   Compiling vsimd v0.8.0
+   Compiling outref v0.5.2
+   Compiling num-cmp v0.1.0
+   Compiling uuid-simd v0.8.0
+   Compiling referencing v0.63.2
+   Compiling fancy-regex v0.20.2
+   Compiling email_address v0.2.10
+   Compiling jsonschema-regex v0.63.2
+   Compiling data-encoding v2.11.1
+   Compiling jsonschema v0.63.2
+    Finished `test` profile [optimized + debuginfo] target(s) in 2m 51s
+     Running tests/hubbard.rs (target/debug/deps/hubbard-f258f0b3f703e756)
+
+running 5 tests
+test active_u_mixed_basis_untested_workflows_fail_closed ... ok
+test example_input_parses ... ok
+test afm_run_writes_model_state_and_csv ... ok
+test out_of_scope_inputs_reject_naming_the_key ... ok
+test neutral_fd_model_composition_validate_and_run ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+

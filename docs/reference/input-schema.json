@@ -1948,7 +1948,7 @@
       "properties": {
         "bomd": {
           "additionalProperties": false,
-          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE).",
           "properties": {
             "dt_fs": {
               "description": "Velocity Verlet integration time step (finite and > 0).",
@@ -1965,7 +1965,7 @@
               }
             },
             "ensemble": {
-              "description": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+              "description": "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).",
               "enum": [
                 "nve"
               ],
@@ -1976,7 +1976,7 @@
                 ],
                 "default": "nve",
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-                "meaning": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+                "meaning": "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).",
                 "origin": "serde",
                 "path": "md.bomd.ensemble",
                 "required": false,
@@ -2124,7 +2124,7 @@
                 "default": true,
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
                 "meaning": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
-                "notes": "Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
+                "notes": "restart.json (version 2, bounded O(N_atoms) latest state + running summary + md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
                 "origin": "serde",
                 "path": "md.bomd.warm_start",
                 "required": false,
@@ -2136,7 +2136,7 @@
           "type": "object",
           "x-baandi": {
             "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE).",
             "origin": "serde",
             "path": "md.bomd",
             "required": false,
@@ -7790,7 +7790,7 @@
             "default": false,
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "relax / cell-relax / md: continue from restart.json in the output directory.",
-            "notes": "for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement",
+            "notes": "for md, restart.json uses bounded O(N_atoms) schema version 2 (latest nuclear state, running summary statistics, and byte/SHA-256 watermarks for append-only md.csv and trajectory.extxyz; no embedded frame history) bounded at 512 MiB before atomic replacement; legacy version 1 full-history restart.json files are rejected fail-closed without mutation; IonicSeed is not persisted across process restarts, so default md.bomd.warm_start = true runs a cold SCF on the first resumed step and re-acquires warm-start on subsequent steps, while warm_start = false is bit-exact across split/resume",
             "origin": "serde",
             "path": "task.resume",
             "required": false,

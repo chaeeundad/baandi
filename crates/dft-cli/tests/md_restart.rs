@@ -1,4 +1,5 @@
-//! End-to-end CLI split-resume integration tests for `baandi md` (Phase 1A NVE).
+//! End-to-end CLI split-resume integration tests for `baandi md` (Stage A bounded `v2`
+//! checkpoint + append-only `md.csv` / `trajectory.extxyz` streaming).
 //!
 //! Exercises the real `baandi md` executable (`CARGO_BIN_EXE_dft-cli`) on a
 //! self-contained norm-conserving pure-PW H2 system (`lda-pz`, `ecutwfc_ry = 4.0`,
@@ -13,6 +14,7 @@
 #[allow(dead_code)]
 mod common;
 
+use dft_units::{BOHR_IN_ANGSTROM, HARTREE_IN_EV, dynamics::ang_per_fs_to_bohr_per_au};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -57,81 +59,144 @@ struct CaseReport {
     exact_outputs: bool,
 }
 
-fn decode_f64_bits(v: &Value) -> f64 {
-    let bits = v["f64_bits"]
-        .as_u64()
-        .expect("restart payload float must be encoded as {f64_bits: u64}");
+fn decode_f64_bits_hex(v: &Value) -> f64 {
+    let hex = v
+        .as_str()
+        .expect("v2 restart payload float must be encoded as 16-char lowercase hex string");
+    assert_eq!(hex.len(), 16, "invalid hex f64_bits length: {hex}");
+    let bits = u64::from_str_radix(hex, 16).expect("valid hex u64");
     f64::from_bits(bits)
 }
 
-fn decode_vec3_list(v: &Value) -> Vec<[f64; 3]> {
+fn decode_vec3_list_hex(v: &Value) -> Vec<[f64; 3]> {
     v.as_array()
         .expect("vec3 array")
         .iter()
         .map(|row| {
             let arr = row.as_array().expect("vec3");
             [
-                decode_f64_bits(&arr[0]),
-                decode_f64_bits(&arr[1]),
-                decode_f64_bits(&arr[2]),
+                decode_f64_bits_hex(&arr[0]),
+                decode_f64_bits_hex(&arr[1]),
+                decode_f64_bits_hex(&arr[2]),
             ]
         })
         .collect()
 }
 
-fn load_restart_payload_frames(restart_path: &Path) -> (String, String, Vec<FrameValues>) {
+fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
     let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
     let checksum = env["sha256"].as_str().unwrap().to_owned();
     let payload_str = env["payload"].as_str().unwrap().to_owned();
+    assert_eq!(checksum, dft_cli::run::sha256(payload_str.as_bytes()));
     let payload: Value = serde_json::from_str(&payload_str).unwrap();
-    let frames = payload["frames"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| FrameValues {
-            step: f["step"].as_u64().unwrap() as usize,
-            scf_iterations: f["scf_iterations"].as_u64().unwrap() as usize,
-            potential_energy_ha: decode_f64_bits(&f["potential_energy_ha"]),
-            total_energy_ha: decode_f64_bits(&f["total_energy_ha"]),
-            unwrapped_positions_bohr: decode_vec3_list(&f["unwrapped_positions_bohr"]),
-            velocities_bohr_per_au: decode_vec3_list(&f["velocities_bohr_per_au"]),
-            forces_ha_bohr: decode_vec3_list(&f["forces_ha_bohr"]),
-        })
-        .collect();
-    (checksum, payload_str, frames)
+    assert_eq!(
+        payload["version"].as_u64(),
+        Some(2),
+        "expected v2 restart.json"
+    );
+    assert!(
+        payload.get("frames").is_none(),
+        "v2 restart.json must not embed a frames array"
+    );
+    (checksum, payload_str, payload)
 }
 
-/// Build an exact step-`split_step` nuclear-only `restart.json` from a full trajectory's
-/// `restart.json` without re-encoding any `f64_bits` integers.
-fn write_step_checkpoint(full_restart: &Path, split_restart: &Path, split_step: usize) {
-    let env: Value = serde_json::from_slice(&fs::read(full_restart).unwrap()).unwrap();
-    let payload_str = env["payload"].as_str().unwrap();
-    let mut payload: Value = serde_json::from_str(payload_str).unwrap();
+/// Retarget ONLY `identity_sha256` and `status = "running"` on a genuine step-2
+/// `v2` `restart.json` so it can be resumed with the `steps = 4` input file without
+/// touching any nuclear state floats, running stats, or stream watermarks.
+fn retarget_step2_v2_checkpoint(full_restart: &Path, split_restart: &Path) {
+    let (_, _, full_payload) = load_v2_restart(full_restart);
+    let (_, _, mut split_payload) = load_v2_restart(split_restart);
 
-    let masses = payload["state"]["masses_amu"].clone();
-    let frames = payload["frames"].as_array().unwrap();
-    assert!(
-        frames.len() > split_step,
-        "full restart has {} frames, cannot split at step {split_step}",
-        frames.len()
-    );
-    let truncated_frames: Vec<Value> = frames[..=split_step].to_vec();
-    let mut state_obj = truncated_frames[split_step].as_object().unwrap().clone();
-    state_obj.remove("time_fs");
-    state_obj.remove("energy_drift_ha");
-    state_obj.insert("masses_amu".to_string(), masses);
+    assert_eq!(split_payload["state"]["step"].as_u64(), Some(2));
+    assert_eq!(split_payload["frames_completed"].as_u64(), Some(3));
+    assert_eq!(split_payload["running_stats"]["count"].as_u64(), Some(3));
 
-    payload["frames"] = Value::Array(truncated_frames);
-    payload["frames_completed"] = json!(split_step + 1);
-    payload["state"] = Value::Object(state_obj);
-    payload["status"] = json!("running");
+    split_payload["identity_sha256"] = full_payload["identity_sha256"].clone();
+    split_payload["status"] = json!("running");
 
-    let new_payload = serde_json::to_string(&payload).unwrap();
+    let new_payload = serde_json::to_string(&split_payload).unwrap();
     let new_envelope = json!({
         "sha256": dft_cli::run::sha256(new_payload.as_bytes()),
         "payload": new_payload,
     });
     fs::write(split_restart, serde_json::to_vec(&new_envelope).unwrap()).unwrap();
+}
+
+/// Parse all trajectory frames from streamed `md.csv` + `trajectory.extxyz`.
+fn load_streamed_frames(dir: &Path) -> Vec<FrameValues> {
+    let csv_text = fs::read_to_string(dir.join("md.csv")).unwrap();
+    let xyz_text = fs::read_to_string(dir.join("trajectory.extxyz")).unwrap();
+
+    let mut csv_lines = csv_text.lines();
+    let header = csv_lines.next().expect("md.csv header");
+    assert!(header.starts_with("step,time_fs,time_au,"));
+
+    let mut xyz_lines = xyz_text.lines();
+    let mut frames = Vec::new();
+    for csv_row in csv_lines {
+        let cols: Vec<&str> = csv_row.split(',').collect();
+        assert_eq!(cols.len(), 17, "unexpected md.csv column count: {csv_row}");
+        let step: usize = cols[0].parse().unwrap();
+        let potential_energy_ha: f64 = cols[3].parse().unwrap();
+        let total_energy_ha: f64 = cols[5].parse().unwrap();
+        let scf_iterations: usize = cols[15].parse().unwrap();
+
+        let natoms: usize = xyz_lines
+            .next()
+            .expect("extxyz natoms line")
+            .trim()
+            .parse()
+            .unwrap();
+        let comment = xyz_lines.next().expect("extxyz comment line");
+        assert!(
+            comment.contains(&format!(" step={step} ")),
+            "extxyz step mismatch for step {step}: {comment}"
+        );
+
+        let mut positions = Vec::with_capacity(natoms);
+        let mut velocities = Vec::with_capacity(natoms);
+        let mut forces = Vec::with_capacity(natoms);
+        for _ in 0..natoms {
+            let atom_line = xyz_lines.next().expect("extxyz atom line");
+            let parts: Vec<&str> = atom_line.split_whitespace().collect();
+            assert_eq!(parts.len(), 10, "unexpected extxyz atom line: {atom_line}");
+            let pos = [
+                parts[1].parse::<f64>().unwrap() / BOHR_IN_ANGSTROM,
+                parts[2].parse::<f64>().unwrap() / BOHR_IN_ANGSTROM,
+                parts[3].parse::<f64>().unwrap() / BOHR_IN_ANGSTROM,
+            ];
+            let vel = [
+                ang_per_fs_to_bohr_per_au(parts[4].parse::<f64>().unwrap()),
+                ang_per_fs_to_bohr_per_au(parts[5].parse::<f64>().unwrap()),
+                ang_per_fs_to_bohr_per_au(parts[6].parse::<f64>().unwrap()),
+            ];
+            let force_scale = BOHR_IN_ANGSTROM / HARTREE_IN_EV;
+            let force = [
+                parts[7].parse::<f64>().unwrap() * force_scale,
+                parts[8].parse::<f64>().unwrap() * force_scale,
+                parts[9].parse::<f64>().unwrap() * force_scale,
+            ];
+            positions.push(pos);
+            velocities.push(vel);
+            forces.push(force);
+        }
+
+        frames.push(FrameValues {
+            step,
+            scf_iterations,
+            potential_energy_ha,
+            total_energy_ha,
+            unwrapped_positions_bohr: positions,
+            velocities_bohr_per_au: velocities,
+            forces_ha_bohr: forces,
+        });
+    }
+    assert!(
+        xyz_lines.next().is_none(),
+        "unexpected trailing lines in trajectory.extxyz"
+    );
+    frames
 }
 
 fn max_vec3_diff(a: &[[f64; 3]], b: &[[f64; 3]]) -> f64 {
@@ -142,7 +207,7 @@ fn max_vec3_diff(a: &[[f64; 3]], b: &[[f64; 3]]) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
-fn build_h2_input(threshold_str: &str, warm_start_explicit: Option<bool>) -> String {
+fn build_h2_input(threshold_str: &str, steps: usize, warm_start_explicit: Option<bool>) -> String {
     let warm_line = match warm_start_explicit {
         Some(v) => format!("warm_start = {v}\n"),
         None => String::new(),
@@ -178,7 +243,7 @@ standard_threshold_ha = {threshold_str}
 
 [md.bomd]
 dt_fs = 0.50
-steps = 4
+steps = {steps}
 {warm_line}"#
     )
 }
@@ -207,28 +272,54 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
         common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
     fs::write(case_dir.join("H.upf"), upf).unwrap();
     fs::write(
-        case_dir.join("input.toml"),
-        build_h2_input(spec.threshold_str, spec.warm_start_explicit),
+        case_dir.join("input_full.toml"),
+        build_h2_input(spec.threshold_str, 4, spec.warm_start_explicit),
+    )
+    .unwrap();
+    fs::write(
+        case_dir.join("input_split2.toml"),
+        build_h2_input(spec.threshold_str, 2, spec.warm_start_explicit),
     )
     .unwrap();
 
     // 1. Uninterrupted reference run (steps 0..=4).
-    run_baandi_md(&case_dir, "input.toml", "full", false);
+    run_baandi_md(&case_dir, "input_full.toml", "full", false);
 
-    // 2. Prepare exact step-2 checkpoint and resume in a fresh OS process (steps 3..=4).
+    // 2. Run genuine steps = 2 to capture real v2 checkpoint + md.csv + trajectory.extxyz,
+    //    retarget ONLY identity_sha256 & status = "running", then resume to steps = 4.
+    run_baandi_md(&case_dir, "input_split2.toml", "split", false);
     let full_dir = case_dir.join("full");
     let split_dir = case_dir.join("split");
-    fs::create_dir_all(&split_dir).unwrap();
-    write_step_checkpoint(
+    retarget_step2_v2_checkpoint(
         &full_dir.join("restart.json"),
         &split_dir.join("restart.json"),
-        2,
     );
-    run_baandi_md(&case_dir, "input.toml", "split", true);
+    run_baandi_md(&case_dir, "input_full.toml", "split", true);
 
-    // Confirm effective warm_start setting recorded in results.json.
+    // Confirm lightweight results.json v2 schema and effective warm_start setting.
     let full_results: Value =
         serde_json::from_slice(&fs::read(full_dir.join("results.json")).unwrap()).unwrap();
+    let split_results: Value =
+        serde_json::from_slice(&fs::read(split_dir.join("results.json")).unwrap()).unwrap();
+    for (tag, res) in [("full", &full_results), ("split", &split_results)] {
+        assert_eq!(
+            res["schema_version"].as_u64(),
+            Some(2),
+            "{} ({tag}): expected results.json schema_version = 2",
+            spec.label
+        );
+        assert!(
+            res["md"].get("frames").is_none(),
+            "{} ({tag}): results.json must not embed frames",
+            spec.label
+        );
+        assert_eq!(res["md"]["latest_frame"]["step"].as_u64(), Some(4));
+        assert_eq!(res["md"]["streams"]["md_csv"].as_str(), Some("md.csv"));
+        assert_eq!(
+            res["md"]["streams"]["trajectory_extxyz"].as_str(),
+            Some("trajectory.extxyz")
+        );
+    }
     let expected_warm = spec.warm_start_explicit.unwrap_or(true);
     assert_eq!(
         full_results["md"]["settings"]["warm_start"].as_bool(),
@@ -237,10 +328,17 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
         spec.label
     );
 
-    let (full_sha, full_payload, full_frames) =
-        load_restart_payload_frames(&full_dir.join("restart.json"));
-    let (split_sha, split_payload, split_frames) =
-        load_restart_payload_frames(&split_dir.join("restart.json"));
+    let (full_sha, full_payload, full_restart_json) =
+        load_v2_restart(&full_dir.join("restart.json"));
+    let (split_sha, split_payload, split_restart_json) =
+        load_v2_restart(&split_dir.join("restart.json"));
+    assert_eq!(full_restart_json["state"]["step"].as_u64(), Some(4));
+    assert_eq!(split_restart_json["state"]["step"].as_u64(), Some(4));
+    assert_eq!(full_restart_json["frames_completed"].as_u64(), Some(5));
+    assert_eq!(split_restart_json["frames_completed"].as_u64(), Some(5));
+
+    let full_frames = load_streamed_frames(&full_dir);
+    let split_frames = load_streamed_frames(&split_dir);
     assert_eq!(
         full_frames.len(),
         5,
@@ -272,7 +370,22 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
             full_frames[step].total_energy_ha.to_bits(),
             split_frames[step].total_energy_ha.to_bits()
         );
+        assert_eq!(
+            max_vec3_diff(
+                &full_frames[step].unwrapped_positions_bohr,
+                &split_frames[step].unwrapped_positions_bohr
+            ),
+            0.0
+        );
     }
+
+    // Final step-4 state from exact hex F64Bits in restart.json (and cross-checked vs extxyz).
+    let full_r4 = decode_vec3_list_hex(&full_restart_json["state"]["unwrapped_positions_bohr"]);
+    let split_r4 = decode_vec3_list_hex(&split_restart_json["state"]["unwrapped_positions_bohr"]);
+    assert!(max_vec3_diff(&full_frames[4].unwrapped_positions_bohr, &full_r4) < 1.0e-14);
+    assert!(max_vec3_diff(&split_frames[4].unwrapped_positions_bohr, &split_r4) < 1.0e-14);
+    let full_v4 = decode_vec3_list_hex(&full_restart_json["state"]["velocities_bohr_per_au"]);
+    let split_v4 = decode_vec3_list_hex(&split_restart_json["state"]["velocities_bohr_per_au"]);
 
     let de_pot_3 = (split_frames[3].potential_energy_ha - full_frames[3].potential_energy_ha).abs();
     let df_3 = max_vec3_diff(
@@ -280,20 +393,16 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
         &full_frames[3].forces_ha_bohr,
     );
     let de_tot_3 = (split_frames[3].total_energy_ha - full_frames[3].total_energy_ha).abs();
-    let de_tot_4 = (split_frames[4].total_energy_ha - full_frames[4].total_energy_ha).abs();
+    let de_tot_4 = (decode_f64_bits_hex(&split_restart_json["state"]["total_energy_ha"])
+        - decode_f64_bits_hex(&full_restart_json["state"]["total_energy_ha"]))
+    .abs();
     let de_tot_34 = de_tot_3.max(de_tot_4);
-    let dr_4 = max_vec3_diff(
-        &split_frames[4].unwrapped_positions_bohr,
-        &full_frames[4].unwrapped_positions_bohr,
-    );
+    let dr_4 = max_vec3_diff(&split_r4, &full_r4);
     let dv_3 = max_vec3_diff(
         &split_frames[3].velocities_bohr_per_au,
         &full_frames[3].velocities_bohr_per_au,
     );
-    let dv_4 = max_vec3_diff(
-        &split_frames[4].velocities_bohr_per_au,
-        &full_frames[4].velocities_bohr_per_au,
-    );
+    let dv_4 = max_vec3_diff(&split_v4, &full_v4);
     let dv_34 = dv_3.max(dv_4);
 
     let full_csv = fs::read(full_dir.join("md.csv")).unwrap();
@@ -303,7 +412,8 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     let exact_outputs = full_sha == split_sha
         && full_payload == split_payload
         && full_csv == split_csv
-        && full_xyz == split_xyz;
+        && full_xyz == split_xyz
+        && full_results["md"]["summary"] == split_results["md"]["summary"];
 
     match &spec.budgets {
         None => {
@@ -315,12 +425,12 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
             );
             assert_eq!(
                 split_payload, full_payload,
-                "{}: warm_start=false restart.json payload must be bit-exact",
+                "{}: warm_start=false v2 restart.json payload must be bit-exact",
                 spec.label
             );
             assert_eq!(
                 split_sha, full_sha,
-                "{}: warm_start=false restart.json sha256 must match",
+                "{}: warm_start=false v2 restart.json sha256 must match",
                 spec.label
             );
             assert_eq!(
@@ -331,6 +441,11 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
             assert_eq!(
                 split_xyz, full_xyz,
                 "{}: warm_start=false trajectory.extxyz must be bit-exact",
+                spec.label
+            );
+            assert_eq!(
+                split_results["md"]["summary"], full_results["md"]["summary"],
+                "{}: warm_start=false results.json summary must be bit-exact",
                 spec.label
             );
             assert!(exact_outputs);
@@ -448,7 +563,7 @@ fn baandi_md_split_resume_cold_bit_exact_and_default_warm_start_matrix() {
 
     println!();
     println!(
-        "=== Phase 1A baandi md split-resume matrix (NC pure-PW H2, dt=0.50 fs, steps=4, split@2) ==="
+        "=== Stage A baandi md v2 split-resume matrix (NC pure-PW H2, dt=0.50 fs, steps=4, split@2) ==="
     );
     println!(
         "{:<20} | {:<19} | {:<19} | {:>10} | {:>10} | {:>10} | {:>10} | {:>10} | bit_exact",

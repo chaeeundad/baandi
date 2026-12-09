@@ -458,5 +458,65 @@
     "FD_binary_embedded_revision": "f18ce6c366a7421d4bf4a7b32898ea567ab90a87",
     "FD_source_content_commit": "145583966a69e947654d58a86544442f43a76987",
     "note": "Binary built before source commit. Final3701 rebuild active centers are energy/force bit-identical; full85-run FD sweep not repeated after route-only finite-temperature rejection."
-  }
+  },
+  "publication_slice": {
+    "head": "50119ea8941bca82fac8775648c1f924878bd3e4",
+    "production_files_identical_to_tested3701": {
+      "crates/dft-cli/src/config.rs": "c647148ac9719146a60b1ca79f3380c5fbaba05d65e5d56e631f76d4befa3cb1",
+      "crates/dft-cli/src/run.rs": "86a1ea62175bac1ef25ea507b21fa0c882ef4e89b7b2142b3bd04a1ae42149f2",
+      "crates/dft-engine/src/forces.rs": "ad3f9ffd766aee58ea8ea5cc3fd4dab60068c28acfd8defe8217554c89181145",
+      "crates/dft-engine/src/refscf/api.rs": "3e4b25528de383f02ac77ad4fff1b10d0580fe3097ea385d2d8249901b4898f8",
+      "crates/dft-engine/src/stress.rs": "87dfa00e63e6f56d661cccc9de2bf4c980dee24e623489111e8c7acf7f7a0752"
+    },
+    "virtual_integrations": [
+      {
+        "ref": "origin/main",
+        "sha": "beb16b0e393370f514897c507e8137285c2b63ac",
+        "exit_code": 0,
+        "result": "2418e2fcc50190396d8a6d459f4e6fa2a1538c5a\n",
+        "stderr": ""
+      },
+      {
+        "ref": "origin/review209",
+        "sha": "366c74db72e4a2dcc0b4bb2c43488cd339a387fa",
+        "exit_code": 0,
+        "result": "473c805165022a39a4089650899c750407f42d1f\n",
+        "stderr": ""
+      },
+      {
+        "ref": "origin/review210",
+        "sha": "2fb952256749f99449cc9e08e24e5a8771b29bb3",
+        "exit_code": 0,
+        "result": "c744ec150467e5f2a1edcd11a794e35a1dd0f543\n",
+        "stderr": ""
+      }
+    ],
+    "note": "Read-only merge-tree checks create trees, not merges; no combined MD/phonon runtime qualification claimed. Excludes experimental strain/Lean/raw local artifacts."
+  },
+  "publication_checks": [
+    {
+      "command": "cargo test --offline --locked -p dft-cli --test hubbard_forces --test hubbard -p dft-engine --test hubbard_derivatives -p dft-physics --test hubbard_derivatives",
+      "exit_code": 0,
+      "result": "22 passed;8 ignored; no experimental strain test included"
+    },
+    {
+      "command": "cargo clippy --offline --locked -p dft-cli -p dft-engine --all-targets -- -D warnings",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo fmt --all --check",
+      "exit_code": 0,
+      "note": "First run found fixture-path line wrapping; corrected and rerun passed."
+    },
+    {
+      "command": "python3 crates/dft-cli/tests/validate_force_schema.py",
+      "exit_code": 0,
+      "result": "17 fixtures passed"
+    },
+    {
+      "command": "cargo test --offline --locked -p dft-engine --test hubbard_derivatives -- --include-ignored --skip real_nc_zno --nocapture --test-threads=1",
+      "exit_code": 0,
+      "result": "8 passed;0 failed;2 real-UPF cases filtered out"
+    }
+  ]
 }

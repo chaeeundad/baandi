@@ -84,3 +84,16 @@ this update does not admit it to MD or phonons. Their branches do not edit
 The added public `ForceResult.hubbard` field requires downstream literal
 constructors to set None; reviewed MD/phonon drivers use delivered values.
 Keep their fail-closed guards when resolving future shared-file edits.
+
+Virtual `git merge-tree --write-tree` checks at publication source50119ea8
+against mainbeb16b0e, #209366c74db and #2102fb95225 all exit0, without
+applying a merge. Exact tree hashes are in the evidence JSON. This checks
+text integration only; combined MD/phonon runtime qualification remains separate.
+
+Fresh publication-slice checks:22 targeted Rust tests pass (8 slow tests
+ignored); explicit synthetic engine regression8/8 passes (2 real-UPF tests
+filtered out); CLI/engine all-target clippy, formatting and17 force schema
+fixtures pass. The existing85-run real-UPF numerical evidence is retained,
+not rerun or relabeled as a new publication-commit sweep. Full prior workspace
+and Python failures above remain disclosed; these targeted checks do not
+replace the CI gate.

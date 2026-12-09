@@ -3,8 +3,7 @@
 //! cargo test --release -p dft-cli --test hubbard_forces -- --ignored --nocapture
 use dft_cli::config::Config;
 
-const INPUT: &str =
-    include_str!("../../../tests/reference/hubbard/cli-force-checkpoint/zno.toml");
+const INPUT: &str = include_str!("../../../tests/reference/hubbard/cli-force-checkpoint/zno.toml");
 
 #[test]
 fn force_admission_keeps_stress_relax_and_other_routes_gated() {

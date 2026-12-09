@@ -116,3 +116,9 @@ physical qualification. Do not run it on H200 while #210 remains active.
 - Targeted `cargo clippy --offline --locked -p dft-cli --test hubbard_forces -p dft-physics --test hubbard_derivatives -- -D warnings`, `cargo fmt --all --check`, and `git diff --check`: pass.
 - Input SHA checks, Python syntax, plan-only build driver and its macOS refusal: pass. Build mode on Linux remains unexecuted.
 - Earlier workspace/Python failures remain disclosed in the original checkpoint; this scoped update does not relabel them as passing. No additional Lean qualification.
+
+## Offline coordination follow-up
+
+See [latest-main integration](main-integration-20261210.md) and the
+[minimal QE runtime proof protocol](qe-normalization-proof.md). These evidence
+notes do not change the numerical source pin or authorize a QE run.

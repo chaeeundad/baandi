@@ -38,7 +38,9 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 struct AnharmonicDiatomicEvaluator {
@@ -919,6 +921,241 @@ fn cli_rejects_v2_restart_preserving_hashes_and_17col_csv_and_verifies_same_bina
     assert_eq!(
         fs::read(v3_dir.join("trajectory.extxyz")).unwrap(),
         v3_xyz_before
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn try_read_v3_restart_payload(restart_path: &Path) -> Option<Value> {
+    let raw = fs::read(restart_path).ok()?;
+    let env: Value = serde_json::from_slice(&raw).ok()?;
+    let checksum = env.get("sha256")?.as_str()?;
+    let payload_str = env.get("payload")?.as_str()?;
+    if checksum != dft_cli::run::sha256(payload_str.as_bytes()) {
+        return None;
+    }
+    let payload: Value = serde_json::from_str(payload_str).ok()?;
+    if payload.get("version")?.as_u64() != Some(MD_CLI_RESTART_VERSION as u64) {
+        return None;
+    }
+    Some(payload)
+}
+
+#[test]
+fn cli_genuine_interior_stop_and_untouched_same_binary_resume_nvt_csvr() {
+    // End-to-end #213 regression using the exact same `baandi md` binary and a single
+    // unchanged `input.toml` on a small local NC pure-PW H2 NVT-CSVR fixture:
+    //   1. Run continuously to step 6.
+    //   2. Spawn the same binary on the same unchanged input, interrupt it in the
+    //      interior (1 <= step < 6, status = "running") via SIGKILL, and resume
+    //      directly with `--resume` WITHOUT modifying or retargeting any file.
+    //   3. Assert bit-exact parity across the full `trajectory.extxyz`, 19-column
+    //      `md.csv`, final `restart.json` (nuclear state + `thermostat_rng_state`),
+    //      and `results.json`.
+    //
+    // Scope note: `warm_start = false` tests qualified cold-start bit-exact continuity
+    // only and does NOT imply bit-exact `warm_start = true` parity across restarts.
+    let root: PathBuf = std::env::temp_dir().join(format!(
+        "baandi-md-nvt-interior-stop-resume-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    let target_steps: u64 = 6;
+    let bomd_extra = concat!(
+        "ensemble = \"nvt_csvr\"\n",
+        "initial_velocities = \"maxwell_boltzmann\"\n",
+        "temperature_k = 300.0\n",
+        "seed = 42\n",
+        "remove_com_momentum = true\n",
+        "thermostat_temperature_k = 300.0\n",
+        "thermostat_tau_fs = 10.0\n",
+        "thermostat_seed = 20261210\n",
+    );
+    // Slightly higher cutoff (5.0 Ry vs 4.0 Ry) keeps each SCF step comfortably above
+    // the 2 ms watcher cadence while keeping the full 6-step run under ~2 seconds.
+    let input_text = build_h2_nvt_input(target_steps as usize, bomd_extra)
+        .replace("ecutwfc_ry = 4.0", "ecutwfc_ry = 5.0");
+    let input_path = root.join("input.toml");
+    fs::write(&input_path, &input_text).unwrap();
+    let input_sha = dft_cli::run::sha256(&fs::read(&input_path).unwrap());
+
+    // 1. Continuous reference run (steps 0..=6).
+    let out_full = run_baandi_md(&root, "input.toml", "full", false);
+    assert!(
+        out_full.status.success(),
+        "continuous NVT CSVR run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out_full.stdout),
+        String::from_utf8_lossy(&out_full.stderr)
+    );
+    let full_dir = root.join("full");
+
+    // 2. Genuine interior stop using the EXACT same binary and unchanged `input.toml`.
+    let mut captured: Option<(String, u64, u64, String)> = None;
+    for attempt in 0..3usize {
+        let split_name = format!("split_{attempt}");
+        let split_dir = root.join(&split_name);
+        let restart_path = split_dir.join("restart.json");
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+            .current_dir(&root)
+            .args(["md", "input.toml", "--output-dir", &split_name])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn baandi md child");
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut killed = false;
+        while Instant::now() < deadline {
+            if let Some(payload) = try_read_v3_restart_payload(&restart_path) {
+                let step = payload["state"]["step"].as_u64().unwrap_or(0);
+                let status = payload["status"].as_str().unwrap_or("");
+                if step >= 2 && step < target_steps && status == "running" {
+                    let _ = child.kill();
+                    killed = true;
+                    break;
+                }
+            }
+            if let Some(exit) = child.try_wait().expect("try_wait failed") {
+                if !exit.success() {
+                    let out = child.wait_with_output().unwrap();
+                    panic!(
+                        "child exited unexpectedly with {:?} before interior stop:\nstderr:\n{}",
+                        exit,
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                }
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        let out = child.wait_with_output().expect("failed to reap child");
+        if killed {
+            assert!(
+                !out.status.success(),
+                "killed child should not report a successful exit status"
+            );
+            let (stopped_sha, _, stopped_payload) = load_v3_restart(&restart_path);
+            let stopped_step = stopped_payload["state"]["step"].as_u64().unwrap();
+            let stopped_status = stopped_payload["status"].as_str().unwrap();
+            if stopped_step >= 1 && stopped_step < target_steps && stopped_status == "running" {
+                let stopped_rng = stopped_payload["state"]["thermostat_rng_state"]
+                    .as_u64()
+                    .expect("interior checkpoint must persist thermostat_rng_state");
+                captured = Some((split_name, stopped_step, stopped_rng, stopped_sha));
+                break;
+            }
+        }
+    }
+
+    let (split_name, stopped_step, stopped_rng, stopped_restart_sha) =
+        captured.expect("failed to capture a genuine interior stop before target_steps");
+    let split_dir = root.join(&split_name);
+
+    // Confirm input.toml and split restart.json are completely untouched (no retargeting).
+    assert_eq!(
+        dft_cli::run::sha256(&fs::read(&input_path).unwrap()),
+        input_sha,
+        "input.toml must remain unchanged"
+    );
+    let (pre_resume_sha, _, _) = load_v3_restart(&split_dir.join("restart.json"));
+    assert_eq!(
+        pre_resume_sha, stopped_restart_sha,
+        "restart.json must not be modified or retargeted before --resume"
+    );
+
+    // 3. Untouched same-binary `--resume` with the unchanged `input.toml`.
+    let out_resume = run_baandi_md(&root, "input.toml", &split_name, true);
+    assert!(
+        out_resume.status.success(),
+        "untouched same-binary --resume from step {stopped_step} failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out_resume.stdout),
+        String::from_utf8_lossy(&out_resume.stderr)
+    );
+    assert_eq!(
+        dft_cli::run::sha256(&fs::read(&input_path).unwrap()),
+        input_sha,
+        "input.toml must remain unchanged after --resume"
+    );
+
+    // 4. Compare complete trajectory, md.csv, final nuclear/RNG state, and results.json.
+    let full_xyz = fs::read_to_string(full_dir.join("trajectory.extxyz")).unwrap();
+    let split_xyz = fs::read_to_string(split_dir.join("trajectory.extxyz")).unwrap();
+    assert_eq!(
+        split_xyz, full_xyz,
+        "trajectory.extxyz mismatch after untouched resume from step {stopped_step}"
+    );
+
+    let full_csv = fs::read_to_string(full_dir.join("md.csv")).unwrap();
+    let split_csv = fs::read_to_string(split_dir.join("md.csv")).unwrap();
+    assert_eq!(
+        split_csv, full_csv,
+        "md.csv mismatch after untouched resume from step {stopped_step}"
+    );
+    let csv_lines: Vec<&str> = split_csv.lines().collect();
+    assert_eq!(csv_lines.len(), (target_steps + 2) as usize);
+    for (idx, line) in csv_lines.iter().enumerate() {
+        assert_eq!(
+            line.split(',').count(),
+            19,
+            "md.csv line {idx} must have 19 columns"
+        );
+    }
+
+    let (full_sha, full_payload, full_restart) = load_v3_restart(&full_dir.join("restart.json"));
+    let (split_sha, split_payload, split_restart) =
+        load_v3_restart(&split_dir.join("restart.json"));
+    assert_eq!(split_sha, full_sha, "final restart.json sha256 mismatch");
+    assert_eq!(
+        split_payload, full_payload,
+        "final restart.json payload mismatch"
+    );
+    assert_eq!(split_restart["version"].as_u64(), Some(3));
+    assert_eq!(split_restart["status"].as_str(), Some("completed"));
+    assert_eq!(split_restart["state"]["step"].as_u64(), Some(target_steps));
+    for field in [
+        "unwrapped_positions_bohr",
+        "fractional_positions",
+        "velocities_bohr_per_au",
+        "forces_ha_bohr",
+        "potential_energy_ha",
+        "kinetic_energy_ha",
+        "total_energy_ha",
+        "thermostat_heat_ha",
+        "conserved_quantity_ha",
+        "thermostat_rng_state",
+    ] {
+        assert_eq!(
+            split_restart["state"][field], full_restart["state"][field],
+            "final nuclear/RNG state field `{field}` mismatch"
+        );
+    }
+    let final_rng = split_restart["state"]["thermostat_rng_state"]
+        .as_u64()
+        .unwrap();
+    assert_ne!(
+        final_rng, stopped_rng,
+        "thermostat_rng_state must advance across resumed steps ({stopped_step} -> {target_steps})"
+    );
+
+    let full_results: Value =
+        serde_json::from_slice(&fs::read(full_dir.join("results.json")).unwrap()).unwrap();
+    let split_results: Value =
+        serde_json::from_slice(&fs::read(split_dir.join("results.json")).unwrap()).unwrap();
+    assert_eq!(
+        split_results, full_results,
+        "results.json mismatch after untouched resume from step {stopped_step}"
+    );
+
+    println!(
+        "Interior-stop untouched-resume PASS (NVT CSVR H2, warm_start=false, ecut=5.0 Ry, steps={target_steps}, genuine SIGKILL stop at step={stopped_step}, rng {stopped_rng} -> {final_rng}): trajectory.extxyz, 19-col md.csv, final nuclear/RNG restart.json, and results.json bit-exact"
     );
 
     let _ = fs::remove_dir_all(&root);

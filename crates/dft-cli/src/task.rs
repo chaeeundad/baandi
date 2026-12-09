@@ -24,6 +24,8 @@ pub enum TaskType {
     CellRelax,
     /// Fixed-cell native Born-Oppenheimer molecular dynamics (`baandi md`, `[md.bomd]`).
     Md,
+    /// Central finite-difference phonons (`baandi phonon`, `[phonon]`).
+    Phonon,
     /// SCF followed by a band path (`baandi bands`).
     Bands,
     /// SCF followed by a density of states (`baandi dos`).
@@ -50,6 +52,7 @@ impl TaskType {
             Self::Relax => "relax",
             Self::CellRelax => "cell-relax",
             Self::Md => "md",
+            Self::Phonon => "phonon",
             Self::Bands => "bands",
             Self::Dos => "dos",
             Self::Nscf => "nscf",
@@ -67,6 +70,7 @@ impl TaskType {
             Self::Scf => "run",
             Self::Relax | Self::CellRelax => "relax",
             Self::Md => "md",
+            Self::Phonon => "phonon",
             Self::Bands => "bands",
             Self::Dos => "dos",
             Self::Nscf => "nscf",
@@ -130,6 +134,7 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
     let explicit = value.get("task").is_some_and(|t| t.get("type").is_some());
     let relax = value.get("relax");
     let bomd = value.get("md").and_then(|m| m.get("bomd"));
+    let phonon = value.get("phonon");
     let mode = relax
         .and_then(|r| r.get("mode"))
         .and_then(|m| m.as_str())
@@ -153,6 +158,9 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         }
         TaskType::Md if bomd.is_none() => {
             return Err("task.type = \"md\" requires a [md.bomd] table".into());
+        }
+        TaskType::Phonon if phonon.is_none() => {
+            return Err("task.type = \"phonon\" requires a [phonon] table".into());
         }
         TaskType::Bands if value.get("bands").is_none() => {
             return Err("task.type = \"bands\" requires a [bands] table".into());
@@ -187,6 +195,14 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
                 "task.type = \"scf\" with a [md.bomd] table: remove [md.bomd] or set task.type = \"md\"".into()
             } else {
                 "a [md.bomd] table does not select MD by itself: set [task] type = \"md\"".into()
+            });
+        }
+        TaskType::Scf if phonon.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [phonon] table: remove [phonon] or set task.type = \"phonon\"".into()
+            } else {
+                "a [phonon] table does not select phonons by itself: set [task] type = \"phonon\""
+                    .into()
             });
         }
         _ => {}
@@ -246,6 +262,11 @@ mod tests {
                 "relax",
             ),
             ("[task]\ntype='md'\n[md.bomd]\n", TaskType::Md, "md"),
+            (
+                "[task]\ntype='phonon'\n[phonon]\n",
+                TaskType::Phonon,
+                "phonon",
+            ),
             ("[task]\ntype='bands'\n[bands]\n", TaskType::Bands, "bands"),
             ("[task]\ntype='dos'\n", TaskType::Dos, "dos"),
             ("[task]\ntype='nscf'\n[nscf]\n", TaskType::Nscf, "nscf"),
@@ -308,6 +329,9 @@ mod tests {
             ("[md.bomd]\n", "does not select MD"),
             ("[task]\ntype='scf'\n[md.bomd]\n", "remove [md.bomd]"),
             ("[task]\ntype='md'\n", "requires a [md.bomd] table"),
+            ("[phonon]\n", "does not select phonons"),
+            ("[task]\ntype='scf'\n[phonon]\n", "remove [phonon]"),
+            ("[task]\ntype='phonon'\n", "requires a [phonon] table"),
             ("[task]\ntype='relax'\n[relax]\nmode='cell'\n", "cell-relax"),
             ("[task]\ntype='cell-relax'\n[relax]\n", "needs relax.mode"),
             ("[task]\ntype='bands'\n", "[bands]"),
@@ -317,7 +341,7 @@ mod tests {
             ("[task]\ntype='subspace'\n", "[subspace]"),
             ("[task]\ntype='wannier-export'\n", "[subspace]"),
             ("[task]\ntype='crpa'\n[subspace]\n", "[crpa]"),
-            ("[task]\ntype='phonon'\n", "unknown variant"),
+            ("[task]\ntype='unknown-job'\n", "unknown variant"),
             (
                 "[task]\ntype='scf'\nresume=true\n",
                 "relax, cell-relax and md only",

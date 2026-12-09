@@ -573,6 +573,7 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     ("relax", "docs/user/relaxation.md", None),
+    ("phonon", "docs/roadmap/md-phonons-plan.md", None),
     (
         "dispersion",
         "docs/cli.md",
@@ -1167,9 +1168,36 @@ pub fn annotations() -> Vec<Key> {
         k("ces.pauli_species[].symbol", "-", "Chemical element symbol (e.g. O, H)."),
         k("ces.pauli_species[].repulsion_a_au", "Ha*Bohr^3", "Pauli repulsion amplitude a_b in atomic units (>= 0)."),
         k("ces.pauli_species[].polarizability_alpha_bohr3", "Bohr^3", "Isotropic atomic polarizability alpha_b (>= 0)."),
+        // [phonon]
+        k("phonon", "-", "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off)."),
+        k("phonon.displacement_bohr", "Bohr", "Cartesian central finite-difference displacement amplitude (finite and > 0).").d(dft_engine::phonon::DEFAULT_DISPLACEMENT_BOHR),
+        k("phonon.supercell", "count", "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).")
+            .d(json!([1, 1, 1]))
+            .note("[basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call"),
+        k("phonon.asr", "-", "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).").d("simple"),
+        k("phonon.asr_max_iterations", "count", "Maximum iterations when `phonon.asr = \"iterative\"`.")
+            .d(dft_engine::phonon::DEFAULT_ASR_MAX_ITERATIONS)
+            .note("if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = \"not_converged\", and a non-null asr_warning"),
+        k("phonon.asr_tolerance", "Ha/Bohr^2", "Residual tolerance when `phonon.asr = \"iterative\"`.").d(dft_engine::phonon::DEFAULT_ASR_TOLERANCE_HA_BOHR2),
+        k("phonon.symmetrize_force_constants", "-", "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).").d(true),
+        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).")
+            .d(json!([[0.0, 0.0, 0.0]]))
+            .note("with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated"),
+        k("phonon.q_path", "-", "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.")
+            .rule("absent: evaluate phonon.q_points")
+            .note("non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv"),
+        k("phonon.q_path[].label", "-", "High-symmetry point label (e.g. G, X, L)."),
+        k("phonon.q_path[].fractional", "fractional", "Fractional reciprocal-space coordinates of the vertex."),
+        k("phonon.q_path[].break_before", "-", "Start a new disconnected path segment at this vertex.").d(false),
+        k("phonon.q_path_intervals", "count", "Subdivisions per connected segment when `phonon.q_path` is provided.").d(20),
+        k("phonon.q_path_spacing", "Bohr^-1", "Optional maximum reciprocal spacing when `phonon.q_path` is provided.").rule("absent: use phonon.q_path_intervals"),
+        k("phonon.warm_start", "-", "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.").d(true),
+        k("phonon.evaluate_equilibrium", "-", "Evaluate equilibrium forces and energy at delta = 0 before displacements.").d(true),
+        k("phonon.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
+        k("phonon.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
         // [task]
         k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type"),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
             .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),

@@ -1,6 +1,7 @@
 # PR #185 Transport T1 — Sanitized Bulk Verification Summary & Deferred Items (A & B)
 
 - **PR**: `#185` (`feat/transport-crta-t1`) — **Draft**
+- **Merged base**: `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
 - **Scope**: 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial CRTA linearized Boltzmann transport (`sigma/tau`, `S`, `kappa_e/tau`).
 - **Pre-registered thresholds (unchanged)**:
   - Consecutive NSCF mesh refinement (fixed $\mu$, common energy zero, `300 K`): $|\Delta(\sigma/\tau)| \le 2\%$, $|\Delta(\kappa_e/\tau)| \le 2\%$, $|\Delta S| \le 1\ \mu\text{V/K}$.

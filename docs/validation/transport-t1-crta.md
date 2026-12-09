@@ -1,6 +1,6 @@
 # Transport T1 Validation Report: 3D Bulk CRTA Linearized Boltzmann Transport
 
-- **Base commit:** `96d06ba4` (`main`)
+- **Base commit:** `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
 - **Specification:** ADR 0071 ([`docs/decisions/0071-transport-crta-t1.md`](../decisions/0071-transport-crta-t1.md))
 - **Scope:** Non-magnetic, norm-conserving (NC), pure plane-wave, serial high-precision NSCF -> CRTA linearized Boltzmann transport (`baandi transport`) on a uniform full-BZ k-mesh (default `quadrature = "direct"` uninterpolated full-BZ sum; opt-in `quadrature = "tricubic_hermite"` periodic 3D tricubic Hermite k-space quadrature reusing exact NSCF eigenvalues and Hellmann–Feynman velocities).
 - **Out of scope / unsupported in T1:** Collinear/non-collinear spin, USPP/PAW, `[mixed_basis]`, `[solvation]`, `[embedding]`, `[hubbard]`, fixed-$\mu$ grand-canonical SCF, non-default `[pseudo]` quadrature (`radial_even_rule != "simpson_3_8"`), MPI multi-rank execution, band-plot k-paths, symmetry-reduced k-meshes, transport-significant degeneracies/near-degeneracies, electron–phonon scattering, NEGF, and relaxation-time $\tau$ prediction.

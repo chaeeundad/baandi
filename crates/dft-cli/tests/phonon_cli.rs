@@ -171,6 +171,7 @@ fn assert_rejected_1x1x1_zero_outputs(output: &Output, out_dir: &Path, label: &s
     for file in [
         "results.json",
         "force_constants.json",
+        "phonon_timings.json",
         "phonon_gamma.csv",
         "phonon_bands.csv",
     ] {
@@ -430,6 +431,108 @@ q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.0, 0.0]]"#;
     assert!(rows[0].contains(",true,commensurate,"));
     assert!(rows[3].contains(",true,commensurate,"));
     assert!(rows[6].contains(",false,wigner_seitz_interpolated,"));
+
+    // Public results.json stays deterministic and unchanged (no wall-clock timings).
+    assert!(
+        results.get("timings").is_none(),
+        "public results.json must remain unchanged without wall-clock timings"
+    );
+    for d in results["displacements"].as_array().unwrap() {
+        assert!(
+            d.get("timings").is_none(),
+            "public results.json displacement records must remain unchanged"
+        );
+    }
+
+    // Verify observation-only Tier 0 timings sidecar phonon_timings.json.
+    let timings: Value =
+        serde_json::from_slice(&fs::read(out_dir.join("phonon_timings.json")).unwrap()).unwrap();
+    assert_eq!(timings["schema"], "baandi-phonon-timings-1");
+    assert!(timings["phonon_engine_s"].as_f64().unwrap() > 0.0);
+    assert!(timings["supercell_setup_s"].as_f64().unwrap() >= 0.0);
+    assert!(timings["equilibrium_eval_s"].as_f64().unwrap() > 0.0);
+    assert!(timings["displacements_eval_s"].as_f64().unwrap() > 0.0);
+    assert!(timings["force_constants_s"].as_f64().unwrap() >= 0.0);
+    assert!(timings["dynamical_and_evd_s"].as_f64().unwrap() >= 0.0);
+    assert!(timings["equilibrium"]["scf_maps_s"].as_f64().unwrap() > 0.0);
+    assert!(timings["equilibrium"]["forces_s"].as_f64().unwrap() > 0.0);
+    assert!(timings["equilibrium"]["setup_phases_s"].is_object());
+    assert!(timings["equilibrium"]["force_stages_s"].is_object());
+    assert_eq!(timings["displacements_sum"]["evaluation_count"], 6);
+    assert_eq!(timings["all_evaluations_sum"]["evaluation_count"], 7);
+    let disps = timings["displacements"].as_array().unwrap();
+    assert_eq!(disps.len(), 6);
+    for d in disps {
+        assert!(d["timings"]["total_s"].as_f64().unwrap() > 0.0);
+        assert!(d["timings"]["forces_s"].as_f64().unwrap() > 0.0);
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_phonon_progress_stream_emits_per_evaluation_timings() {
+    let dir = temp_case_dir("progress_timings");
+    write_he_upf(&dir);
+
+    let phonon_body = r#"supercell = [1, 1, 1]
+displacement_bohr = 0.01
+q_points = [[0.0, 0.0, 0.0]]"#;
+    fs::write(
+        dir.join("he_prog.toml"),
+        he_crystal_input("", "out_prog", phonon_body),
+    )
+    .unwrap();
+
+    // Run without --no-progress to verify per-evaluation boundaries in progress.jsonl.
+    let out = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args(["phonon", "he_prog.toml", "--output-dir", "out_prog"])
+        .output()
+        .expect("failed to execute baandi phonon");
+    assert!(
+        out.status.success(),
+        "baandi phonon with progress failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+
+    let progress_raw = fs::read_to_string(dir.join("out_prog/progress.jsonl")).unwrap();
+    let events: Vec<Value> = progress_raw
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let eval_events: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["event"] == "phonon_eval")
+        .collect();
+    assert_eq!(
+        eval_events.len(),
+        7,
+        "expected 1 equilibrium + 6 displacements"
+    );
+    assert_eq!(eval_events[0]["kind"], "equilibrium");
+    assert_eq!(eval_events[0]["index"], 1);
+    assert_eq!(eval_events[0]["total"], 7);
+    assert!(eval_events[0]["setup_s"].as_f64().unwrap() >= 0.0);
+    assert!(eval_events[0]["scf_maps_s"].as_f64().unwrap() > 0.0);
+    assert!(eval_events[0]["forces_s"].as_f64().unwrap() > 0.0);
+    for (idx, ev) in eval_events.iter().enumerate().skip(1) {
+        assert_eq!(ev["kind"], "displacement");
+        assert_eq!(ev["index"], idx + 1);
+        assert_eq!(ev["total"], 7);
+        assert!(ev["wall_s"].as_f64().unwrap() > 0.0);
+    }
+    assert!(
+        events
+            .iter()
+            .any(|e| e["event"] == "phase" && e["phase"] == "phonon")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["event"] == "phase" && e["phase"] == "output")
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

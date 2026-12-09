@@ -50,6 +50,7 @@ fn eval_ok(energy: f64, forces: Vec<[f64; 3]>) -> IonicEvaluation {
         verification_coulomb_error_ha: Some(0.0),
         density_residual: 0.0,
         seed: None,
+        timings: None,
     }
 }
 
@@ -1305,6 +1306,42 @@ fn real_nc_pure_pw_gamma_phonon_matches_direct_energy_curvature() {
         rel_err < 1.0e-3,
         "optical mode eigenvalue mismatch vs direct energy curvature: fd={lam_opt:e}, curv={lam_direct:e}, rel_err={rel_err:e}"
     );
+
+    // Verify Tier 0 timing instrumentation is populated cleanly on NcPurePwEvaluator
+    // without disturbing any phonon numerical result.
+    let pt = &res.timings;
+    assert!(pt.total_s.is_finite() && pt.total_s > 0.0);
+    assert!(pt.supercell_setup_s.is_finite() && pt.supercell_setup_s >= 0.0);
+    assert!(pt.equilibrium_eval_s.is_finite() && pt.equilibrium_eval_s > 0.0);
+    assert!(pt.displacements_eval_s.is_finite() && pt.displacements_eval_s > 0.0);
+    assert!(pt.force_constants_s.is_finite() && pt.force_constants_s >= 0.0);
+    assert!(pt.dynamical_and_evd_s.is_finite() && pt.dynamical_and_evd_s >= 0.0);
+    assert!(
+        pt.total_s + 1.0e-6
+            >= pt.supercell_setup_s
+                + pt.equilibrium_eval_s
+                + pt.displacements_eval_s
+                + pt.force_constants_s
+                + pt.dynamical_and_evd_s,
+        "phonon timing sub-phases must not exceed total_s: {pt:?}"
+    );
+    let eq_t = res
+        .equilibrium_timings
+        .as_ref()
+        .expect("NcPurePwEvaluator must populate equilibrium_timings");
+    assert!(eq_t.total_s > 0.0 && eq_t.setup_s >= 0.0 && eq_t.scf_maps_s > 0.0);
+    assert!(
+        eq_t.forces_s > 0.0 && !eq_t.setup_phases_s.is_empty() && !eq_t.force_stages_s.is_empty()
+    );
+    assert!(eq_t.seed_export_s > 0.0, "warm_start=true exports eq seed");
+    for d in &res.displacements {
+        let dt = d
+            .timings
+            .as_ref()
+            .expect("NcPurePwEvaluator must populate per-displacement timings");
+        assert!(dt.total_s > 0.0 && dt.scf_maps_s > 0.0 && dt.forces_s > 0.0);
+        assert!(!dt.setup_phases_s.is_empty() && !dt.force_stages_s.is_empty());
+    }
 
     // Verify warm-start equilibrium seed reuse agrees with cold-start displacements
     // (no cross-contamination between displacements).

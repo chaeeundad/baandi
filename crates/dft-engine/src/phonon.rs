@@ -33,7 +33,7 @@
 //!   strictly in `dft-cli`.
 
 use crate::{
-    ionic::{ForceEvaluator, resolve_atomic_masses_amu},
+    ionic::{EvaluationTimings, ForceEvaluator, resolve_atomic_masses_amu},
     model::{ScfError, SpeciesPotential},
 };
 use dft_geometry::{Atom, Cell};
@@ -44,6 +44,7 @@ use dft_units::dynamics::{
 };
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
+use std::time::Instant;
 
 /// Default Cartesian finite-difference displacement amplitude in Bohr.
 pub const DEFAULT_DISPLACEMENT_BOHR: f64 = 0.01;
@@ -529,6 +530,24 @@ pub struct QPointPhonons {
     pub asr: PhononModeSet,
 }
 
+/// Wall-clock breakdown of a finite-difference phonon calculation (observation
+/// only; never affects force constants or eigenvalues).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhononTimings {
+    /// Total wall seconds inside `run_fd_phonons`.
+    pub total_s: f64,
+    /// Supercell construction, mass resolution, and Wigner-Seitz table build.
+    pub supercell_setup_s: f64,
+    /// Equilibrium `ForceEvaluator::evaluate` wall seconds (`0.0` if skipped).
+    pub equilibrium_eval_s: f64,
+    /// Sum of all displaced `ForceEvaluator::evaluate` wall seconds.
+    pub displacements_eval_s: f64,
+    /// Raw force-constant matrix assembly, translational expansion, and ASR.
+    pub force_constants_s: f64,
+    /// Dynamical matrix construction and Hermitian diagonalization across all q-points.
+    pub dynamical_and_evd_s: f64,
+}
+
 /// Provenance record for a single displaced-geometry evaluation.
 #[derive(Clone, Debug)]
 pub struct DisplacementRecord {
@@ -540,6 +559,8 @@ pub struct DisplacementRecord {
     pub max_force_ha_bohr: f64,
     pub scf_iterations: usize,
     pub verified: bool,
+    /// Optional per-evaluation timing and work breakdown (observation only).
+    pub timings: Option<EvaluationTimings>,
 }
 
 /// Full output of a central finite-difference phonon calculation.
@@ -557,6 +578,8 @@ pub struct PhononResult {
     pub equilibrium_max_force_ha_bohr: Option<f64>,
     /// Equilibrium SCF iteration count, if evaluated.
     pub equilibrium_scf_iterations: Option<usize>,
+    /// Equilibrium per-evaluation timing breakdown, if available.
+    pub equilibrium_timings: Option<EvaluationTimings>,
     /// Total `ForceEvaluator` calls executed.
     pub total_evaluations: usize,
     /// Per-displacement evaluation metadata.
@@ -587,6 +610,8 @@ pub struct PhononResult {
     pub asr_converged: bool,
     /// Diagonalized phonon spectra at every requested `q`-point (both raw and post-ASR).
     pub q_results: Vec<QPointPhonons>,
+    /// Wall-clock phase timings for this phonon run (observation only).
+    pub timings: PhononTimings,
 }
 
 /// Compute `max_{p,q} |Phi[p][q] - Phi[q][p]|` for a square force-constant matrix.
@@ -977,11 +1002,14 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
     settings: &PhononSettings,
     displace_all_supercell_atoms: bool,
 ) -> Result<PhononResult, ScfError> {
+    let total_clock = Instant::now();
+    let setup_clock = Instant::now();
     settings.validate()?;
     let prim_masses_amu =
         resolve_atomic_masses_amu(prim_atoms, potentials, &settings.mass_overrides_amu)?;
     let prim_masses_me: Vec<f64> = prim_masses_amu.iter().map(|&m| amu_to_me(m)).collect();
     let map = SupercellMap::build(prim_cell, prim_atoms, settings.supercell)?;
+    let supercell_setup_s = setup_clock.elapsed().as_secs_f64();
 
     let n_sc = map.n_supercell();
     let dim_sc = 3 * n_sc;
@@ -989,25 +1017,34 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
     let inv_two_delta = 1.0 / (2.0 * delta);
 
     let mut total_evaluations = 0usize;
-    let (equilibrium_energy_ha, equilibrium_max_force_ha_bohr, equilibrium_scf_iterations, eq_seed) =
-        if settings.evaluate_equilibrium || settings.warm_start {
-            let eq = evaluator.evaluate(&map.supercell_cell, &map.supercell_atoms, None)?;
-            if eq.forces_ha_bohr.len() != n_sc {
-                return Err(ScfError::InvalidInput(
-                    "phonon: evaluator force vector length does not match supercell atom count",
-                ));
-            }
-            total_evaluations += 1;
-            let eq_seed = if settings.warm_start { eq.seed } else { None };
-            (
-                Some(eq.potential_energy_ha),
-                Some(max_atomic_force_norm(&eq.forces_ha_bohr)),
-                Some(eq.scf_iterations),
-                eq_seed,
-            )
-        } else {
-            (None, None, None, None)
-        };
+    let mut equilibrium_eval_s = 0.0_f64;
+    let (
+        equilibrium_energy_ha,
+        equilibrium_max_force_ha_bohr,
+        equilibrium_scf_iterations,
+        equilibrium_timings,
+        eq_seed,
+    ) = if settings.evaluate_equilibrium || settings.warm_start {
+        let eq_clock = Instant::now();
+        let eq = evaluator.evaluate(&map.supercell_cell, &map.supercell_atoms, None)?;
+        equilibrium_eval_s = eq_clock.elapsed().as_secs_f64();
+        if eq.forces_ha_bohr.len() != n_sc {
+            return Err(ScfError::InvalidInput(
+                "phonon: evaluator force vector length does not match supercell atom count",
+            ));
+        }
+        total_evaluations += 1;
+        let eq_seed = if settings.warm_start { eq.seed } else { None };
+        (
+            Some(eq.potential_energy_ha),
+            Some(max_atomic_force_norm(&eq.forces_ha_bohr)),
+            Some(eq.scf_iterations),
+            eq.timings,
+            eq_seed,
+        )
+    } else {
+        (None, None, None, None, None)
+    };
 
     let displaced_atoms: Vec<usize> = if displace_all_supercell_atoms {
         (0..n_sc).collect()
@@ -1017,6 +1054,8 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
 
     let mut raw_phi = vec![vec![0.0_f64; dim_sc]; dim_sc];
     let mut displacements = Vec::with_capacity(displaced_atoms.len() * 6);
+    let mut displacements_eval_s = 0.0_f64;
+    let mut force_constants_s = 0.0_f64;
 
     for &atom_idx in &displaced_atoms {
         for axis in 0..3 {
@@ -1033,8 +1072,10 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
             {
                 *pos += shift;
             }
+            let plus_clock = Instant::now();
             let eval_plus =
                 evaluator.evaluate(&map.supercell_cell, &atoms_plus, eq_seed.as_ref())?;
+            displacements_eval_s += plus_clock.elapsed().as_secs_f64();
             if eval_plus.forces_ha_bohr.len() != n_sc {
                 return Err(ScfError::InvalidInput(
                     "phonon: +delta force vector length does not match supercell atom count",
@@ -1050,6 +1091,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 max_force_ha_bohr: max_atomic_force_norm(&eval_plus.forces_ha_bohr),
                 scf_iterations: eval_plus.scf_iterations,
                 verified: eval_plus.verified,
+                timings: eval_plus.timings,
             });
 
             // -delta evaluation (reusing equilibrium seed only)
@@ -1061,8 +1103,10 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
             {
                 *pos -= shift;
             }
+            let minus_clock = Instant::now();
             let eval_minus =
                 evaluator.evaluate(&map.supercell_cell, &atoms_minus, eq_seed.as_ref())?;
+            displacements_eval_s += minus_clock.elapsed().as_secs_f64();
             if eval_minus.forces_ha_bohr.len() != n_sc {
                 return Err(ScfError::InvalidInput(
                     "phonon: -delta force vector length does not match supercell atom count",
@@ -1078,8 +1122,10 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 max_force_ha_bohr: max_atomic_force_norm(&eval_minus.forces_ha_bohr),
                 scf_iterations: eval_minus.scf_iterations,
                 verified: eval_minus.verified,
+                timings: eval_minus.timings,
             });
 
+            let fc_row_clock = Instant::now();
             let row = 3 * atom_idx + axis;
             for j in 0..n_sc {
                 for beta in 0..3 {
@@ -1093,9 +1139,11 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                     raw_phi[row][3 * j + beta] = val;
                 }
             }
+            force_constants_s += fc_row_clock.elapsed().as_secs_f64();
         }
     }
 
+    let fc_post_clock = Instant::now();
     // Expand reference-cell rows to the full 3*N_sc x 3*N_sc supercell matrix
     // via exact supercell lattice translational invariance:
     // Phi_{(R_I, kappa_I, a), (R_J, kappa_J, b)} = Phi_{(0, kappa_I, a), ((R_J - R_I) mod N, kappa_J, b)}.
@@ -1139,7 +1187,9 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
     let asr_residual_after_ha_bohr2 = asr_app.residual_after_ha_bohr2;
     let asr_asymmetry_after_ha_bohr2 = asr_app.asymmetry_after_ha_bohr2;
     let asr_converged = asr_app.converged;
+    force_constants_s += fc_post_clock.elapsed().as_secs_f64();
 
+    let dyn_clock = Instant::now();
     let mut q_results = Vec::with_capacity(settings.q_points.len());
     for &q in &settings.q_points {
         let d_raw = build_dynamical_matrix(&map, &phi_pre_asr, &prim_masses_me, q)?;
@@ -1155,6 +1205,15 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
             asr: asr_modes,
         });
     }
+    let dynamical_and_evd_s = dyn_clock.elapsed().as_secs_f64();
+    let timings = PhononTimings {
+        total_s: total_clock.elapsed().as_secs_f64(),
+        supercell_setup_s,
+        equilibrium_eval_s,
+        displacements_eval_s,
+        force_constants_s,
+        dynamical_and_evd_s,
+    };
 
     Ok(PhononResult {
         settings: settings.clone(),
@@ -1164,6 +1223,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         equilibrium_energy_ha,
         equilibrium_max_force_ha_bohr,
         equilibrium_scf_iterations,
+        equilibrium_timings,
         total_evaluations,
         displacements,
         raw_force_constants_ha_bohr2: raw_phi,
@@ -1175,5 +1235,6 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         asr_iterations,
         asr_converged,
         q_results,
+        timings,
     })
 }

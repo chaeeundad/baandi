@@ -78,6 +78,11 @@ pub struct Delivered {
     pub run: Run,
     pub derivatives: Observables,
     pub ionic_seed: Option<IonicSeed>,
+    /// Wall seconds spent preparing derivatives (orbital materialization and
+    /// model checks) when immediate delivery runs; `None` if deferred or skipped.
+    pub prepare_derivatives_s: Option<f64>,
+    /// Wall seconds spent exporting the continuation `IonicSeed`; `None` if not saved.
+    pub ionic_seed_s: Option<f64>,
 }
 
 /// Optional results plus the checked symmetry retained for deferred delivery.
@@ -419,10 +424,14 @@ async fn solve_continuation(
             stress_done: false,
         },
         ionic_seed: None,
+        prepare_derivatives_s: None,
+        ionic_seed_s: None,
     };
     if let Run::Scalar(run) = &mut output.run {
         if !request.derivatives.deferred {
+            let prep_clock = std::time::Instant::now();
             output.derivatives.prepare(model(), &mut run.outcome)?;
+            output.prepare_derivatives_s = Some(prep_clock.elapsed().as_secs_f64());
             output
                 .derivatives
                 .evaluate_forces(model(), &run.outcome.result)?;
@@ -431,9 +440,11 @@ async fn solve_continuation(
                 .evaluate_stress(model(), &run.outcome.result)?;
         }
         if request.save_ionic_seed {
+            let seed_clock = std::time::Instant::now();
             let result = &mut run.outcome.result;
             result.materialize_orbitals()?;
             output.ionic_seed = Some(output.derivatives.ionic_seed(model(), result)?);
+            output.ionic_seed_s = Some(seed_clock.elapsed().as_secs_f64());
         }
     }
     if let Run::Electronic(run) = &mut output.run

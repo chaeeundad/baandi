@@ -18,6 +18,52 @@ use crate::{
 };
 use dft_geometry::{Atom, Cell, kpoints::KPoint};
 use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// Per-evaluation wall-clock breakdown and work counters (observation only;
+/// never feeds back into numerics). Populated by [`NcPurePwEvaluator`];
+/// analytic test models leave [`IonicEvaluation::timings`] as `None`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvaluationTimings {
+    /// Total wall seconds inside `ForceEvaluator::evaluate`.
+    pub total_s: f64,
+    /// Engine startup wall seconds before the first SCF map (`driver::Run::start_s`).
+    pub setup_s: f64,
+    /// Per-phase startup breakdown (`driver::Run::setup.phases`).
+    pub setup_phases_s: BTreeMap<String, f64>,
+    /// Sum of `Record::map_s` across all SCF iterations (includes `verification_s`).
+    pub scf_maps_s: f64,
+    /// Sum of `Record::solve_s` (Davidson solves) across all SCF iterations.
+    pub scf_solve_s: f64,
+    /// Sum of `Record::density_s` across all SCF iterations.
+    pub scf_density_s: f64,
+    /// Sum of `Record::potential_s` across all SCF iterations.
+    pub scf_potential_s: f64,
+    /// Sum of `Record::mixing_s` across all SCF iterations.
+    pub scf_mixing_s: f64,
+    /// Sum of `Record::energy_s` across all SCF iterations.
+    pub scf_energy_s: f64,
+    /// Sum of `Record::verification_s` across all SCF iterations.
+    pub verification_s: f64,
+    /// Total fixed-point verification solve calls (`driver::Run::verification_calls.len()`).
+    pub verification_calls: usize,
+    /// Total Davidson iterations across ordinary SCF maps.
+    pub davidson_iterations: usize,
+    /// Total H|psi> columns applied across ordinary SCF maps.
+    pub h_columns: usize,
+    /// Driver delivery/output wall seconds (`driver::Run::output_s`).
+    pub delivery_s: f64,
+    /// Derivative preparation (orbital materialization and model check) wall seconds.
+    pub prepare_derivatives_s: f64,
+    /// Post-SCF analytic force wall seconds (`ForceResult::elapsed`).
+    pub forces_s: f64,
+    /// Per-stage force breakdown (`ForceResult::timings`).
+    pub force_stages_s: BTreeMap<String, f64>,
+    /// Continuation seed export wall seconds (`delivered::ionic_seed`), `0.0` if disabled.
+    pub seed_export_s: f64,
+    /// Conservative named-array payload envelope on rank 0 in bytes.
+    pub peak_payload_bytes: Option<usize>,
+}
 
 /// Verified energy and Hellmann-Feynman forces at a single ionic configuration.
 #[derive(Clone)]
@@ -36,6 +82,8 @@ pub struct IonicEvaluation {
     pub density_residual: f64,
     /// Optional electronic continuation seed for subsequent ionic steps.
     pub seed: Option<IonicSeed>,
+    /// Optional per-evaluation timing and work breakdown (observation only).
+    pub timings: Option<EvaluationTimings>,
 }
 
 /// Pure force/energy oracle contract shared by native MD and FD phonon drivers.
@@ -175,7 +223,10 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             pulay_assessment: Default::default(),
         };
 
+        let eval_clock = Instant::now();
         let delivered = api::solve(input, request)?;
+        let prepare_derivatives_s = delivered.prepare_derivatives_s.unwrap_or(0.0);
+        let seed_export_s = delivered.ionic_seed_s.unwrap_or(0.0);
         let run = delivered.run.into_scalar()?;
         let outcome = &run.outcome;
         let result = &outcome.result;
@@ -219,6 +270,58 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             return Err(ScfError::NonFinite);
         }
 
+        let setup_phases_s: BTreeMap<String, f64> = run
+            .setup
+            .phases
+            .iter()
+            .map(|(&k, &v)| (k.to_string(), v))
+            .collect();
+        let mut scf_maps_s = 0.0;
+        let mut scf_solve_s = 0.0;
+        let mut scf_density_s = 0.0;
+        let mut scf_potential_s = 0.0;
+        let mut scf_mixing_s = 0.0;
+        let mut scf_energy_s = 0.0;
+        let mut verification_s = 0.0;
+        let mut davidson_iterations = 0usize;
+        let mut h_columns = 0usize;
+        for rec in &run.records {
+            scf_maps_s += rec.map_s;
+            scf_solve_s += rec.solve_s;
+            scf_density_s += rec.density_s;
+            scf_potential_s += rec.potential_s;
+            scf_mixing_s += rec.mixing_s;
+            scf_energy_s += rec.energy_s;
+            verification_s += rec.verification_s;
+            davidson_iterations += rec.davidson_iterations;
+            h_columns += rec.h_columns;
+        }
+        let mut force_stages_s = BTreeMap::new();
+        for &(stage, secs) in &forces.timings {
+            *force_stages_s.entry(stage.to_string()).or_insert(0.0) += secs;
+        }
+        let timings = EvaluationTimings {
+            total_s: eval_clock.elapsed().as_secs_f64(),
+            setup_s: run.start_s,
+            setup_phases_s,
+            scf_maps_s,
+            scf_solve_s,
+            scf_density_s,
+            scf_potential_s,
+            scf_mixing_s,
+            scf_energy_s,
+            verification_s,
+            verification_calls: run.verification_calls.len(),
+            davidson_iterations,
+            h_columns,
+            delivery_s: run.output_s,
+            prepare_derivatives_s,
+            forces_s: forces.elapsed.as_secs_f64(),
+            force_stages_s,
+            seed_export_s,
+            peak_payload_bytes: run.peak_payload_bytes_per_rank.first().copied(),
+        };
+
         Ok(IonicEvaluation {
             potential_energy_ha,
             forces_ha_bohr: forces.values,
@@ -227,6 +330,7 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             verification_coulomb_error_ha,
             density_residual,
             seed: delivered.ionic_seed,
+            timings: Some(timings),
         })
     }
 }

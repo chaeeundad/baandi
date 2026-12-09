@@ -1132,6 +1132,7 @@ kpoints = [[0.0, 0.0, 0.0]]
                 verification_coulomb_error_ha: Some(1.0e-13),
                 density_residual: 0.0,
                 seed: None,
+                timings: None,
             })
         }
     }

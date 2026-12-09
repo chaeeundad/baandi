@@ -61,6 +61,7 @@ impl ForceEvaluator for HarmonicTrapEvaluator {
             verification_coulomb_error_ha: None,
             density_residual: 0.0,
             seed: None,
+            timings: None,
         })
     }
 }
@@ -99,6 +100,7 @@ impl ForceEvaluator for DiatomicSpringEvaluator {
             verification_coulomb_error_ha: None,
             density_residual: 0.0,
             seed: None,
+            timings: None,
         })
     }
 }

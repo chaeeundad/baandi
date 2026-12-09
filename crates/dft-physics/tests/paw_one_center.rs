@@ -686,6 +686,229 @@ fn paw_onecentre_rotated_atom_gives_the_same_energy() {
     }
 }
 
+// ------------------------------------- per-operation derivative covariance
+// USPP/PAW symmetry validation specification (draft PR #214, section 4
+// item 3: PAW one-centre covariance). Crystal symmetry is not enabled for PAW runs; this pins
+// what a future Wigner-D symmetrization needs from the one-centre term, for
+// individual operations of the Lebedev grid's own group (Oh, proper and
+// improper), the grid held fixed (L194):
+// (a) energy invariance E(M^T rho M) = E(rho);
+// (b) directional energy difference E(rho + h X) - E(rho - h X) invariant
+//     under (rho, X) -> (M^T rho M, M^T X M);
+// (c) the potential contraction sum_s Tr(D^s X^s), evaluated in the packed
+//     upper-triangle layout of the engine's PAW mixing vector (`i <= j`,
+//     row-major, spin outer) with explicit multiplicities 1 (diagonal) and
+//     2 (off-diagonal), invariant under the same map; at the base state it
+//     equals the full trace and the Richardson FD derivative of (b), so the
+//     invariance of (b) and (c) carries the FD identity to every image;
+// (d) D covariance D(M^T rho M) = M^T D(rho) M.
+// rho and X are dense: nonzero cross-l and off-diagonal entries (asserted).
+// Controls: a transposed rotation (rho by M, X by M^T, or D compared with
+// M D M^T) must fail for operations of order > 2 (an involution has
+// M = M^T by construction, so it cannot detect this); dropping the
+// off-diagonal multiplicity must fail for every operation.
+
+/// Packed `(i, j, multiplicity)` with `i <= j`, row-major (the order of the
+/// engine's `PawState::for_each_packed` within one atom and spin).
+fn packed_layout(nb: usize) -> Vec<(usize, usize, f64)> {
+    let mut out = Vec::with_capacity(nb * (nb + 1) / 2);
+    for i in 0..nb {
+        for j in i..nb {
+            out.push((i, j, if i == j { 1.0 } else { 2.0 }));
+        }
+    }
+    out
+}
+
+/// `sum_s sum_(i<=j) mult D^s_ij X^s_ij`; `off_factor` replaces the
+/// off-diagonal multiplicity (2 is correct; 1 is the control).
+fn packed_contraction(d: &[Vec<f64>], x: &[Vec<f64>], nb: usize, off_factor: f64) -> f64 {
+    let layout = packed_layout(nb);
+    d.iter()
+        .zip(x)
+        .map(|(d, x)| {
+            layout
+                .iter()
+                .map(|&(i, j, m)| {
+                    let m = if i == j { m } else { m / 2.0 * off_factor };
+                    m * d[i * nb + j] * x[i * nb + j]
+                })
+                .sum::<f64>()
+        })
+        .sum()
+}
+
+fn transposed(m: &[f64], nb: usize) -> Vec<f64> {
+    let mut t = vec![0.0; nb * nb];
+    for i in 0..nb {
+        for j in 0..nb {
+            t[j * nb + i] = m[i * nb + j];
+        }
+    }
+    t
+}
+
+fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
+    a.iter()
+        .zip(b)
+        .fold(0.0_f64, |m, (x, y)| m.max((x - y).abs()))
+}
+
+#[test]
+fn paw_onecentre_directional_derivative_is_covariant_per_operation() {
+    let ls = [0, 0, 1, 2];
+    let mirror = |n: [f64; 3]| -> [[f64; 3]; 3] {
+        let s: f64 = n.iter().map(|v| v * v).sum();
+        std::array::from_fn(|i| {
+            std::array::from_fn(|j| f64::from(u8::from(i == j)) - 2.0 * n[i] * n[j] / s)
+        })
+    };
+    let times = |a: [[f64; 3]; 3], b: [[f64; 3]; 3]| -> [[f64; 3]; 3] {
+        std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+    };
+    let inversion = [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]];
+    // (name, rotation, order > 2)
+    let ops: Vec<(&str, [[f64; 3]; 3], bool)> = vec![
+        ("C4z", rotation([0.0, 0.0, 1.0], 0.5 * PI), true),
+        ("C3[111]", rotation([1.0, 1.0, 1.0], 2.0 * PI / 3.0), true),
+        ("C2[110]", rotation([1.0, 1.0, 0.0], PI), false),
+        ("inversion", inversion, false),
+        ("mirror z", mirror([0.0, 0.0, 1.0]), false),
+        ("mirror [1-10]", mirror([1.0, -1.0, 0.0]), false),
+        (
+            "S4z",
+            times(mirror([0.0, 0.0, 1.0]), rotation([0.0, 0.0, 1.0], 0.5 * PI)),
+            true,
+        ),
+        (
+            "S6[111]",
+            times(inversion, rotation([1.0, 1.0, 1.0], 2.0 * PI / 3.0)),
+            true,
+        ),
+    ];
+    let h = 1e-3;
+    for xc in [PawXc::LdaPw, PawXc::Pbe] {
+        let oc = PawOneCenter::new(
+            &sphere(&ls, 0.02, 600),
+            xc,
+            AngularGrid::lebedev(LebedevOrder::L194),
+        )
+        .unwrap();
+        let nb = oc.channel_count();
+        assert_eq!(packed_layout(nb).len(), nb * (nb + 1) / 2);
+        let rho = vec![rho_matrix(nb, 1), rho_matrix(nb, 2)];
+        let dir = vec![direction(nb, 0.3), direction(nb, 2.1)];
+        // Nonzero cross-l and off-diagonal content in rho, X and D.
+        let ch = oc.channels().to_vec();
+        let cross = |m: &[f64]| {
+            let mut c = 0.0_f64;
+            for (i, a) in ch.iter().enumerate() {
+                for (j, b) in ch.iter().enumerate() {
+                    if a.1 != b.1 {
+                        c = c.max(m[i * nb + j].abs());
+                    }
+                }
+            }
+            c
+        };
+        let base = eval(&oc, &rho);
+        for (label, m) in [
+            ("rho", &rho[0]),
+            ("X", &dir[0]),
+            ("D", &base.d_paw_per_spin[0]),
+        ] {
+            assert!(cross(m) > 1e-4, "{xc:?}: {label} has no cross-l content");
+        }
+        let at = |r: &[Vec<f64>], x: &[Vec<f64>], t: f64| {
+            let shifted: Vec<Vec<f64>> = r
+                .iter()
+                .zip(x)
+                .map(|(r, x)| r.iter().zip(x).map(|(r, x)| r + t * x).collect())
+                .collect();
+            eval(&oc, &shifted).total_ha
+        };
+        let diff = |r: &[Vec<f64>], x: &[Vec<f64>], h: f64| at(r, x, h) - at(r, x, -h);
+        let fd = |r: &[Vec<f64>], x: &[Vec<f64>]| {
+            let c = |h: f64| diff(r, x, h) / (2.0 * h);
+            (4.0 * c(0.5 * h) - c(h)) / 3.0
+        };
+        let base_diff = diff(&rho, &dir, h);
+        let base_contraction = packed_contraction(&base.d_paw_per_spin, &dir, nb, 2.0);
+        let full_trace: f64 = base
+            .d_paw_per_spin
+            .iter()
+            .zip(&dir)
+            .map(|(d, x)| dot(d, x))
+            .sum();
+        let missing = packed_contraction(&base.d_paw_per_spin, &dir, nb, 1.0);
+        let packed_vs_trace = (base_contraction - full_trace).abs() / full_trace.abs();
+        let missing_rel = (missing - full_trace).abs() / full_trace.abs();
+        let base_fd = fd(&rho, &dir);
+        let fd_rel = (base_fd - base_contraction).abs() / base_contraction.abs();
+        eprintln!(
+            "{xc:?}: E = {:.12}, packed contraction {base_contraction:.15e}, |packed - trace|/|trace| = {packed_vs_trace:.2e}, FD rel {fd_rel:.2e}; control without off-diagonal factor: rel {missing_rel:.2e}",
+            base.total_ha
+        );
+        assert!(packed_vs_trace <= 1e-14, "{packed_vs_trace:e}");
+        assert!(fd_rel <= 1e-8, "{fd_rel:e}");
+        assert!(
+            missing_rel > 1e-3,
+            "missing off-diagonal factor not detected"
+        );
+        for (name, rot, higher_order) in &ops {
+            let m = channel_rotation(&oc, rot);
+            let mt = transposed(&m, nb);
+            let rho_r: Vec<Vec<f64>> = rho.iter().map(|x| congruence(&m, x, nb)).collect();
+            let dir_r: Vec<Vec<f64>> = dir.iter().map(|x| congruence(&m, x, nb)).collect();
+            let r = eval(&oc, &rho_r);
+            let de = (r.total_ha - base.total_ha).abs();
+            let ddiff = (diff(&rho_r, &dir_r, h) - base_diff).abs();
+            let contraction = packed_contraction(&r.d_paw_per_spin, &dir_r, nb, 2.0);
+            let dc = (contraction - base_contraction).abs() / base_contraction.abs();
+            let mut dd = 0.0_f64;
+            let mut dd_wrong = 0.0_f64;
+            for s in 0..2 {
+                let d = &r.d_paw_per_spin[s];
+                dd = dd.max(max_abs_diff(
+                    d,
+                    &congruence(&m, &base.d_paw_per_spin[s], nb),
+                ));
+                dd_wrong = dd_wrong.max(max_abs_diff(
+                    d,
+                    &congruence(&mt, &base.d_paw_per_spin[s], nb),
+                ));
+            }
+            // Control: rho rotated by M, the direction by the transpose.
+            let dir_t: Vec<Vec<f64>> = dir.iter().map(|x| congruence(&mt, x, nb)).collect();
+            let wrong = packed_contraction(&r.d_paw_per_spin, &dir_t, nb, 2.0);
+            let dc_wrong = (wrong - base_contraction).abs() / base_contraction.abs();
+            let missing_r = packed_contraction(&r.d_paw_per_spin, &dir_r, nb, 1.0);
+            let missing_rel_r = (missing_r - contraction).abs() / contraction.abs();
+            eprintln!(
+                "{xc:?} {name}: |dE| {de:.2e}, |d(E(+h)-E(-h))| {ddiff:.2e}, contraction rel {dc:.2e}, max|D' - M^T D M| {dd:.2e}; controls: transposed D {dd_wrong:.2e}, transposed X {dc_wrong:.2e}, no off-diagonal factor {missing_rel_r:.2e}"
+            );
+            assert!(de <= 1e-12, "{name}: {de:e}");
+            assert!(ddiff <= 1e-12, "{name}: {ddiff:e}");
+            assert!(dc <= 1e-12, "{name}: {dc:e}");
+            assert!(dd <= 1e-12, "{name}: {dd:e}");
+            assert!(missing_rel_r > 1e-3, "{name}: missing factor not detected");
+            if *higher_order {
+                assert!(
+                    dd_wrong > 1e-6,
+                    "{name}: transposed D not detected {dd_wrong:e}"
+                );
+                assert!(
+                    dc_wrong > 1e-6,
+                    "{name}: transposed X not detected {dc_wrong:e}"
+                );
+            } else {
+                // An involution: M^T = M, the control is identical by construction.
+                assert!(dd_wrong <= 1e-12 && dc_wrong <= 1e-12, "{name}: involution");
+            }
+        }
+    }
+}
+
 // ------------------------------------------------ Lebedev convergence
 /// Pre-registered gate (design 11.3 item 3): 110 vs 194 vs 302 points differ
 /// by < 1e-9 Ha on nonspherical d/f densities. MEASURED FAILING on this

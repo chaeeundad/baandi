@@ -1436,7 +1436,7 @@ impl TricubicHermiteGrid {
         }
         let [nx, ny, nz] = self.k_mesh;
         let sub_f = subdivisions as f64;
-        let w_sub = 1.0 / ((nx * ny * nz) as f64 * sub_f * sub_f * sub_f);
+        let total_subpts = (nx * ny * nz) as f64 * (sub_f * sub_f * sub_f);
         let h_tab: Vec<[f64; 4]> = (0..subdivisions)
             .map(|m| hermite_basis((m as f64 + 0.5) / sub_f))
             .collect();
@@ -1445,6 +1445,10 @@ impl TricubicHermiteGrid {
         let mut dn_dmu = 0.0_f64;
 
         for b in 0..self.bands {
+            // Hierarchical cell -> band accumulation avoids O(N_sub) floating-point
+            // drift on filled bands (e.g. 1e-8 drift over 191M points on MgO 24^3 sub=12).
+            let mut band_f = 0.0_f64;
+            let mut band_df = 0.0_f64;
             for ix in 0..nx {
                 for iy in 0..ny {
                     for iz in 0..nz {
@@ -1460,6 +1464,8 @@ impl TricubicHermiteGrid {
                                 }
                             }
                         }
+                        let mut cell_f = 0.0_f64;
+                        let mut cell_df = 0.0_f64;
                         for tzs in &tz {
                             for hy in &h_tab {
                                 let mut yz_e = [0.0_f64; 4];
@@ -1476,14 +1482,18 @@ impl TricubicHermiteGrid {
                                         + yz_e[2] * hx[2]
                                         + yz_e[3] * hx[3];
                                     let de = e_sub - mu_ha;
-                                    n_e += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
-                                    dn_dmu += 2.0 * w_sub * minus_df_de_au(de, kbt_ha);
+                                    cell_f += fermi_dirac(de, kbt_ha);
+                                    cell_df += minus_df_de_au(de, kbt_ha);
                                 }
                             }
                         }
+                        band_f += cell_f;
+                        band_df += cell_df;
                     }
                 }
             }
+            n_e += 2.0 * (band_f / total_subpts);
+            dn_dmu += 2.0 * (band_df / total_subpts);
         }
         Ok((n_e, dn_dmu))
     }
@@ -1641,17 +1651,16 @@ impl TricubicHermiteGrid {
                 "transport tricubic_hermite: subdivisions must be >= 1",
             ));
         }
-        let min_headroom_kt =
+        let mut min_headroom_kt =
             match check_point_inputs_and_headroom(k_data, volume_bohr3, mu_ha, kbt_ha, config)? {
                 Ok(h) => h,
                 Err(status) => return Ok(status),
             };
 
         let [nx, ny, nz] = self.k_mesh;
-        let n_cells = (nx * ny * nz) as f64;
-        let cell_weight = 1.0 / n_cells;
         let sub_f = subdivisions as f64;
-        let w_sub = cell_weight / (sub_f * sub_f * sub_f);
+        let total_subpts = (nx * ny * nz) as f64 * (sub_f * sub_f * sub_f);
+        let w_sub = 1.0 / total_subpts;
 
         let h_tab: Vec<[f64; 4]> = (0..subdivisions)
             .map(|m| hermite_basis((m as f64 + 0.5) / sub_f))
@@ -1663,6 +1672,9 @@ impl TricubicHermiteGrid {
         let n_cells_usize = nx * ny * nz;
         let mut electron_count = 0.0_f64;
         let mut max_subgrid_activity = 0.0_f64;
+        let required_top_ha = mu_ha + config.thermal_window_kt * kbt_ha;
+        let mut min_top_subgrid_ha = f64::INFINITY;
+        let mut min_top_subgrid_loc = (0usize, [0.0_f64; 3]);
         let mut l0 = [[0.0_f64; 3]; 3];
         let mut l1 = [[0.0_f64; 3]; 3];
         let mut l2 = [[0.0_f64; 3]; 3];
@@ -1681,6 +1693,8 @@ impl TricubicHermiteGrid {
 
         for b in 0..self.bands {
             let band_off = b * n_cells_usize;
+            let is_top_band = b + 1 == self.bands;
+            let mut band_f = 0.0_f64;
             for ix in 0..nx {
                 for iy in 0..ny {
                     for iz in 0..nz {
@@ -1697,6 +1711,7 @@ impl TricubicHermiteGrid {
                                 }
                             }
                         }
+                        let mut cell_f = 0.0_f64;
                         let mut dtz_ready = false;
                         for s in 0..subdivisions {
                             let tzs = &tz[s];
@@ -1719,8 +1734,31 @@ impl TricubicHermiteGrid {
                                         + yz_e[1] * hx[1]
                                         + yz_e[2] * hx[2]
                                         + yz_e[3] * hx[3];
+                                    if is_top_band && e_sub < min_top_subgrid_ha {
+                                        min_top_subgrid_ha = e_sub;
+                                        min_top_subgrid_loc = (
+                                            (ix * ny + iy) * nz + iz,
+                                            [
+                                                wrap_unit(
+                                                    self.origin_frac[0]
+                                                        + (ix as f64 + (q as f64 + 0.5) / sub_f)
+                                                            / nx as f64,
+                                                ),
+                                                wrap_unit(
+                                                    self.origin_frac[1]
+                                                        + (iy as f64 + (r as f64 + 0.5) / sub_f)
+                                                            / ny as f64,
+                                                ),
+                                                wrap_unit(
+                                                    self.origin_frac[2]
+                                                        + (iz as f64 + (s as f64 + 0.5) / sub_f)
+                                                            / nz as f64,
+                                                ),
+                                            ],
+                                        );
+                                    }
                                     let de = e_sub - mu_ha;
-                                    electron_count += 2.0 * w_sub * fermi_dirac(de, kbt_ha);
+                                    cell_f += fermi_dirac(de, kbt_ha);
                                     let df = minus_df_de_au(de, kbt_ha);
                                     if df > 0.0 {
                                         max_subgrid_activity =
@@ -1789,8 +1827,28 @@ impl TricubicHermiteGrid {
                                 }
                             }
                         }
+                        band_f += cell_f;
                     }
                 }
+            }
+            electron_count += 2.0 * (band_f / total_subpts);
+        }
+
+        // Enforce top-band thermal headroom on the interpolated Hermite domain too,
+        // catching interior top-band dips that nodal headroom alone misses.
+        if min_top_subgrid_ha.is_finite() {
+            let subgrid_headroom_kt = (min_top_subgrid_ha - mu_ha) / kbt_ha;
+            min_headroom_kt = min_headroom_kt.min(subgrid_headroom_kt);
+            if min_top_subgrid_ha < required_top_ha {
+                let (k_index, k_fractional) = min_top_subgrid_loc;
+                return Ok(PointStatus::InsufficientBands(InsufficientBandsInfo {
+                    k_index,
+                    k_fractional,
+                    top_energy_ha: min_top_subgrid_ha,
+                    required_energy_ha: required_top_ha,
+                    headroom_kt: subgrid_headroom_kt,
+                    required_window_kt: config.thermal_window_kt,
+                }));
             }
         }
 

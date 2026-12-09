@@ -726,9 +726,11 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
         };
 
         // Independent unpruned reference via `eval_at_fractional` over every band & sub-point.
-        let w_sub = 1.0 / ((2 * sub) * (2 * sub) * (2 * sub)) as f64;
+        let total_sub = ((2 * sub) * (2 * sub) * (2 * sub)) as f64;
+        let w_sub = 1.0 / total_sub;
         let mut ref_pairs = Vec::new();
         let mut ref_ne = 0.0_f64;
+        let mut ref_ne_comp = 0.0_f64;
         for b in 0..3 {
             for ix in 0..2 {
                 for q in 0..sub {
@@ -741,7 +743,11 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
                                     let fz = (iz as f64 + (s as f64 + 0.5) / sub as f64) / 2.0;
                                     let (e, v) = grid.eval_at_fractional([fx, fy, fz], b).unwrap();
                                     let de = e - mu;
-                                    ref_ne += 2.0 * w_sub * fermi_dirac(de, kbt);
+                                    let term = 2.0 * fermi_dirac(de, kbt) / total_sub;
+                                    let y = term - ref_ne_comp;
+                                    let t = ref_ne + y;
+                                    ref_ne_comp = (t - ref_ne) - y;
+                                    ref_ne = t;
                                     let df = minus_df_de_au(de, kbt);
                                     if df > 0.0 {
                                         ref_pairs.push((v, de, w_sub * df));
@@ -1066,5 +1072,199 @@ fn tricubic_hermite_fermi_root_achieves_charge_neutrality_at_zero_offset() {
         eval.electron_count,
         target_ne,
         (eval.electron_count - target_ne).abs()
+    );
+}
+
+#[test]
+fn tricubic_hermite_internal_crossing_fermi_quadrature_and_top_headroom() {
+    use dft_response::transport::fermi_dirac;
+
+    // 1. Lower-band synthetic internal crossing:
+    //    All nodal energies of bands 0..3 lie at +90 kBT, while derivative overshoot
+    //    dips each band to -10 kBT inside every 2^3 cell (band 3 flat at +250 kBT).
+    //    Verify that `solve_fermi_level_ha` and `evaluate_point_au` BOTH use the
+    //    unpruned Hermite quadrature for target_ne = 0.5 (unlike nodal direct mode).
+    let kbt = kelvin_to_hartree(300.0);
+    let a = 2.0 * PI;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let vol = a.powi(3);
+    let sub = 6usize;
+    let cfg = TransportPointConfig::default();
+    let target_ne = 0.5_f64;
+
+    let mut kd = Vec::with_capacity(8);
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let dx = if ix == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dy = if iy == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dz = if iz == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                kd.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![90.0 * kbt, 90.05 * kbt, 90.10 * kbt, 250.0 * kbt],
+                        vec![
+                            [2.0 * dx, 0.0, 0.0],
+                            [0.0, 2.0 * dy, 0.0],
+                            [0.0, 0.0, 2.0 * dz],
+                            [0.0; 3],
+                        ],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+
+    let grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd).unwrap();
+    let mu_hermite = grid.solve_fermi_level_ha(target_ne, kbt, sub).unwrap();
+    assert!(
+        mu_hermite / kbt < 50.0,
+        "Hermite Fermi root failed to track interior crossing: mu/kBT = {:.3}",
+        mu_hermite / kbt
+    );
+    let ne_nodal_at_hermite: f64 = kd
+        .iter()
+        .flat_map(|p| {
+            p.eigenvalues_ha
+                .iter()
+                .map(move |&e| 2.0 * p.weight * fermi_dirac(e - mu_hermite, kbt))
+        })
+        .sum();
+    assert!(
+        ne_nodal_at_hermite < 1e-10,
+        "nodal electron count at Hermite root should be ~0, got {ne_nodal_at_hermite:.3e}"
+    );
+    let PointStatus::Ok(eval) = grid
+        .evaluate_point_au(&kd, vol, mu_hermite, kbt, sub, cfg)
+        .unwrap()
+    else {
+        panic!("expected Ok at Hermite Fermi root for internal crossing");
+    };
+    assert!(
+        (eval.electron_count - target_ne).abs() <= 1e-12,
+        "internal-crossing Fermi charge conservation failed: got {}, target {}, diff {:.3e}",
+        eval.electron_count,
+        target_ne,
+        (eval.electron_count - target_ne).abs()
+    );
+
+    // 2. Top-band internal crossing:
+    //    Top band has nodal energy +90 kBT (far above mu + 12 kBT), yet dips to
+    //    0 kBT inside the cell via derivative overshoot. Hermite headroom guard
+    //    must detect this interior top-band drop as InsufficientBands instead of Ok.
+    let mut top_dip_kd = Vec::with_capacity(8);
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let dx = if ix == 0 { -360.0 * kbt } else { 360.0 * kbt };
+                let dy = if iy == 0 { -360.0 * kbt } else { 360.0 * kbt };
+                let dz = if iz == 0 { -360.0 * kbt } else { 360.0 * kbt };
+                top_dip_kd.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![-kbt + 0.2 * kbt * (ix as f64), 90.0 * kbt],
+                        vec![[0.1, 0.1, 0.1], [2.0 * dx, 2.0 * dy, 2.0 * dz]],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+    let top_grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &top_dip_kd).unwrap();
+    let top_st = top_grid
+        .evaluate_point_au(&top_dip_kd, vol, 0.0, kbt, 6, cfg)
+        .unwrap();
+    assert!(
+        matches!(top_st, PointStatus::InsufficientBands(_)),
+        "top-band interior crossing below mu + 12 kBT must trigger InsufficientBands, got {top_st:?}"
+    );
+}
+
+#[test]
+fn tricubic_hermite_fermi_and_electron_count_preserve_charge_without_summation_drift() {
+    // 1. Insulator with 8 filled flat bands (-0.25..-0.20 Ha) + 1 empty band (+0.20 Ha) on
+    //    6^3 mesh with sub=6 (373,248 filled sub-points). Naive scalar f64 accumulation
+    //    drifts to 16.0 + 1.1875e-10 (> tol_n = 1.6e-11), pushing solve_fermi_level_ha
+    //    all the way from mid-gap (0.0 Ha) onto the VBM edge (~ -0.178 Ha).
+    let kbt = kelvin_to_hartree(300.0);
+    let a = 6.0_f64;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let n = 6usize;
+    let sub = 6usize;
+    let mesh = monkhorst_pack([n, n, n], [0.0, 0.0, 0.0]).unwrap();
+    let kd: Vec<_> = mesh
+        .iter()
+        .map(|kp| {
+            let es = vec![
+                -0.25, -0.24, -0.23, -0.22, -0.21, -0.205, -0.202, -0.20, 0.20,
+            ];
+            let vs = vec![[0.0; 3]; es.len()];
+            from_band_data(kp.fractional, kp.weight, es, vs, 1e-5).unwrap()
+        })
+        .collect();
+
+    let grid = TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd).unwrap();
+    let target_ne = 16.0_f64;
+
+    let (ne_midgap, _) = grid.electron_count_and_dn_dmu(0.0, kbt, sub).unwrap();
+    assert!(
+        (ne_midgap - target_ne).abs() <= 1e-13,
+        "mid-gap filled-band electron_count drifted by {:.3e} (got {ne_midgap:.16})",
+        ne_midgap - target_ne
+    );
+
+    let mu_fermi = grid.solve_fermi_level_ha(target_ne, kbt, sub).unwrap();
+    assert!(
+        mu_fermi.abs() < 0.05,
+        "insulator Fermi root collapsed out of mid-gap due to summation drift: mu_fermi = {mu_fermi:.6} Ha ({:.3} eV)",
+        mu_fermi * HARTREE_IN_EV
+    );
+
+    // 2. Weight-formula consistency check on (n=3, sub=7) where
+    //    `1.0 / (n^3 * sub^3)` != `(1.0 / n^3) / sub^3` by 1 ULP:
+    //    `electron_count_and_dn_dmu` and `evaluate_point_au` must agree to <= 1e-14.
+    let mesh3 = monkhorst_pack([3, 3, 3], [0.0, 0.0, 0.0]).unwrap();
+    let kd3: Vec<_> = mesh3
+        .iter()
+        .map(|kp| {
+            let [u, v, w] = kp.fractional.map(|f| 2.0 * PI * f);
+            let e1 = -0.05 * (u.cos() + v.cos() + w.cos());
+            let v1 = [a * 0.05 * u.sin(), a * 0.05 * v.sin(), a * 0.05 * w.sin()];
+            from_band_data(
+                kp.fractional,
+                kp.weight,
+                vec![-0.30, e1, 0.50],
+                vec![[0.0; 3], v1, [0.0; 3]],
+                1e-5,
+            )
+            .unwrap()
+        })
+        .collect();
+    let grid3 = TricubicHermiteGrid::from_uniform_mesh([3, 3, 3], lattice, &kd3).unwrap();
+    let target3 = 2.8_f64;
+    let mu3 = grid3.solve_fermi_level_ha(target3, kbt, 7).unwrap();
+    let (ne_solve, _) = grid3.electron_count_and_dn_dmu(mu3, kbt, 7).unwrap();
+    let PointStatus::Ok(eval3) = grid3
+        .evaluate_point_au(
+            &kd3,
+            a.powi(3),
+            mu3,
+            kbt,
+            7,
+            TransportPointConfig::default(),
+        )
+        .unwrap()
+    else {
+        panic!("expected Ok on 3^3 sub=7 fixture");
+    };
+    assert!(
+        (eval3.electron_count - ne_solve).abs() <= 1e-14,
+        "electron_count mismatch between Fermi solver and evaluate_point_au: {:.3e}",
+        eval3.electron_count - ne_solve
     );
 }

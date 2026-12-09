@@ -136,11 +136,19 @@ fn load_streamed_frames(dir: &Path) -> Vec<FrameValues> {
     let mut frames = Vec::new();
     for csv_row in csv_lines {
         let cols: Vec<&str> = csv_row.split(',').collect();
-        assert_eq!(cols.len(), 17, "unexpected md.csv column count: {csv_row}");
+        assert_eq!(cols.len(), 19, "unexpected md.csv column count: {csv_row}");
         let step: usize = cols[0].parse().unwrap();
         let potential_energy_ha: f64 = cols[3].parse().unwrap();
         let total_energy_ha: f64 = cols[5].parse().unwrap();
         let scf_iterations: usize = cols[15].parse().unwrap();
+        let thermostat_heat_ha: f64 = cols[17].parse().unwrap();
+        let conserved_quantity_ha: f64 = cols[18].parse().unwrap();
+        assert_eq!(thermostat_heat_ha, 0.0, "NVE thermostat_heat_ha must be 0");
+        assert_eq!(
+            conserved_quantity_ha.to_bits(),
+            total_energy_ha.to_bits(),
+            "NVE conserved_quantity_ha must match total_energy_ha"
+        );
 
         let natoms: usize = xyz_lines
             .next()

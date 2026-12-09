@@ -263,7 +263,14 @@ fn verify_stream_monotonic_and_summary(
         let p_norm: f64 = cols.next().unwrap().parse().unwrap();
         let _scf_iters = cols.next().unwrap();
         let _verified = cols.next().unwrap();
+        let thermostat_heat_ha: f64 = cols.next().unwrap().parse().unwrap();
+        let conserved_quantity_ha: f64 = cols.next().unwrap().parse().unwrap();
         assert!(cols.next().is_none(), "unexpected extra column in md.csv");
+        assert_eq!(thermostat_heat_ha, 0.0, "NVE thermostat_heat_ha must be 0");
+        assert!(
+            (conserved_quantity_ha - etot_ha).abs() <= 1.0e-15,
+            "NVE conserved_quantity_ha must match total_energy_ha"
+        );
 
         if count == 0 {
             e0 = etot_ha;

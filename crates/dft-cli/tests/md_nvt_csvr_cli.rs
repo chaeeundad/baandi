@@ -1,0 +1,603 @@
+//! Predeclared Stage B CLI verification gates for fixed-cell canonical NVT
+//! Bussi-Donadio-Parrinello CSVR dynamics (`ensemble = "nvt_csvr"`, NO NPT / barostats):
+//!
+//! - **Gate B1 (CLI `v2` checkpoint & transactional SCF safety):**
+//!   Analytic NVT CSVR split/resume via `execute_with_evaluator` (`v2` `restart.json`),
+//!   including forced stop (`max_steps_this_run`), mid-step SCF failure rollback (leaving
+//!   `thermostat_rng_state`, `thermostat_heat_ha`, `conserved_quantity_ha`, and streams
+//!   bit-identical), and bit-identical recovery of `restart.json`, `md.csv`,
+//!   `trajectory.extxyz`, and `results.json`.
+//! - **Gate B2 (CLI fail-closed validation):**
+//!   Real `baandi md` binary rejects `"npt"`, missing `thermostat_temperature_k` /
+//!   `thermostat_tau_fs` for `"nvt_csvr"`, non-positive `thermostat_tau_fs` /
+//!   `thermostat_temperature_k`, and bath parameters supplied under `"nve"`.
+//! - **Gate B5 (Small real-system NC pure-PW NVT CSVR sanity case):**
+//!   Self-contained norm-conserving pure-PW H2 (`T = 300 K`, `tau_fs = 10.0`, `dt_fs = 0.25`,
+//!   `steps = 6`, `warm_start = false`) via real `baandi md` CLI: every step SCF-verified,
+//!   `max |P_com| < 1e-13 au`, bounded Bussi `H_tilde` drift, AND uninterrupted vs split
+//!   `--resume` is 100% bit-exact across `restart.json` (including `thermostat_rng_state`),
+//!   `md.csv`, `trajectory.extxyz`, and `results.json`.
+//!
+//! Note: Gate B5 is a small self-contained numerical/integration sanity check only;
+//! no claim of physical validation from synthetic tests alone is made.
+
+#[allow(dead_code)]
+mod common;
+
+use dft_cli::md::{
+    BomdConfig, Ensemble, InitialVelocityMode, MAX_RESTART_BYTES, execute_with_evaluator,
+    format_md_csv_header,
+};
+use dft_engine::{
+    ionic::{ForceEvaluator, IonicEvaluation},
+    model::ScfError,
+    refscf::delivered::IonicSeed,
+};
+use dft_geometry::{Atom, Cell};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct AnharmonicDiatomicEvaluator {
+    k_ha_bohr2: f64,
+    r0_bohr: f64,
+    g4_ha_bohr4: f64,
+    fail_on_call: Option<usize>,
+    calls: usize,
+}
+
+impl AnharmonicDiatomicEvaluator {
+    fn new(fail_on_call: Option<usize>) -> Self {
+        Self {
+            k_ha_bohr2: 0.08,
+            r0_bohr: 2.4,
+            g4_ha_bohr4: 0.25,
+            fail_on_call,
+            calls: 0,
+        }
+    }
+}
+
+impl ForceEvaluator for AnharmonicDiatomicEvaluator {
+    fn evaluate(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        _seed: Option<&IonicSeed>,
+    ) -> Result<IonicEvaluation, ScfError> {
+        let idx = self.calls;
+        self.calls += 1;
+        if self.fail_on_call == Some(idx) {
+            return Err(ScfError::NotConverged {
+                history: Vec::new(),
+            });
+        }
+        assert_eq!(atoms.len(), 2);
+        let df = std::array::from_fn(|a| {
+            let d = atoms[1].fractional_position[a] - atoms[0].fractional_position[a];
+            d - d.round()
+        });
+        let dr = cell.fractional_to_cartesian_bohr(df);
+        let dist = (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]).sqrt();
+        let u = dist - self.r0_bohr;
+        let energy = 0.5 * self.k_ha_bohr2 * u * u + 0.25 * self.g4_ha_bohr4 * u * u * u * u;
+        let f_coeff = -(self.k_ha_bohr2 * u + self.g4_ha_bohr4 * u * u * u) / dist;
+        let f1 = [f_coeff * dr[0], f_coeff * dr[1], f_coeff * dr[2]];
+        let f0 = [-f1[0], -f1[1], -f1[2]];
+        Ok(IonicEvaluation {
+            potential_energy_ha: energy,
+            forces_ha_bohr: vec![f0, f1],
+            scf_iterations: 4,
+            verified: true,
+            verification_coulomb_error_ha: Some(1.0e-13),
+            density_residual: 0.0,
+            seed: None,
+        })
+    }
+}
+
+fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
+    let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
+    let checksum = env["sha256"].as_str().unwrap().to_owned();
+    let payload_str = env["payload"].as_str().unwrap().to_owned();
+    assert_eq!(checksum, dft_cli::run::sha256(payload_str.as_bytes()));
+    let payload: Value = serde_json::from_str(&payload_str).unwrap();
+    assert_eq!(payload["version"].as_u64(), Some(2));
+    assert!(payload.get("frames").is_none());
+    (checksum, payload_str, payload)
+}
+
+fn retarget_v2_checkpoint(full_restart: &Path, split_restart: &Path, expected_step: u64) {
+    let (_, _, full_payload) = load_v2_restart(full_restart);
+    let (_, _, mut split_payload) = load_v2_restart(split_restart);
+    assert_eq!(split_payload["state"]["step"].as_u64(), Some(expected_step));
+    assert_eq!(
+        split_payload["frames_completed"].as_u64(),
+        Some(expected_step + 1)
+    );
+    assert!(
+        split_payload["state"]["thermostat_rng_state"]
+            .as_u64()
+            .is_some(),
+        "NVT CSVR checkpoint must persist thermostat_rng_state"
+    );
+
+    split_payload["identity_sha256"] = full_payload["identity_sha256"].clone();
+    split_payload["status"] = json!("running");
+
+    let new_payload = serde_json::to_string(&split_payload).unwrap();
+    let new_envelope = json!({
+        "sha256": dft_cli::run::sha256(new_payload.as_bytes()),
+        "payload": new_payload,
+    });
+    fs::write(split_restart, serde_json::to_vec(&new_envelope).unwrap()).unwrap();
+}
+
+#[test]
+fn gate_b1_cli_v2_checkpoint_nvt_csvr_split_resume_and_scf_failure_rollback() {
+    let root = std::env::temp_dir().join(format!("baandi-md-nvt-csvr-b1-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let cell =
+        Cell::from_user_rows_bohr([[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]).unwrap();
+    let atoms = [
+        Atom::new("C", cell.cartesian_bohr_to_fractional([5.6, 7.0, 7.0])),
+        Atom::new("O", cell.cartesian_bohr_to_fractional([8.2, 7.0, 7.0])),
+    ];
+    let elements = ["C", "O"];
+    let cfg = BomdConfig {
+        ensemble: Ensemble::NvtCsvr,
+        dt_fs: 0.4,
+        steps: 12,
+        initial_velocities: InitialVelocityMode::MaxwellBoltzmann,
+        temperature_k: Some(300.0),
+        seed: Some(123),
+        remove_com_momentum: true,
+        thermostat_temperature_k: Some(300.0),
+        thermostat_tau_fs: Some(10.0),
+        thermostat_seed: Some(98765),
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+    let provenance = json!({"gate": "stage-b-b1-cli"});
+    let id = "stage-b-b1-cli-id";
+
+    // 1. Uninterrupted reference 0..=12.
+    let ref_dir = root.join("ref");
+    let mut eval_ref = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut eval_ref,
+        &ref_dir,
+        id,
+        &provenance,
+        false,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // 2. Forced stop at step 5 via max_steps_this_run -> resume to 12.
+    let split_dir = root.join("split");
+    let mut eval_s1 = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut eval_s1,
+        &split_dir,
+        id,
+        &provenance,
+        false,
+        Some(5),
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+    let (_, _, split5_payload) = load_v2_restart(&split_dir.join("restart.json"));
+    assert_eq!(split5_payload["state"]["step"].as_u64(), Some(5));
+    assert!(
+        split5_payload["state"]["thermostat_rng_state"]
+            .as_u64()
+            .is_some()
+    );
+
+    let mut eval_s2 = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut eval_s2,
+        &split_dir,
+        id,
+        &provenance,
+        true,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // 3. Mid-run SCF failure on call 6 (step 6) -> verify state/RNG/heat/streams match step 5
+    //    bit-identically, then resume to step 12 and verify bit-identity with uninterrupted ref!
+    let fail_dir = root.join("fail");
+    let mut eval_f1 = AnharmonicDiatomicEvaluator::new(Some(6));
+    let err = execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut eval_f1,
+        &fail_dir,
+        id,
+        &provenance,
+        false,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, 3);
+    let (_, _, fail5_payload) = load_v2_restart(&fail_dir.join("restart.json"));
+    assert_eq!(fail5_payload["status"].as_str(), Some("failed"));
+    assert_eq!(fail5_payload["state"], split5_payload["state"]);
+
+    let mut eval_f2 = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell,
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut eval_f2,
+        &fail_dir,
+        id,
+        &provenance,
+        true,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    let ref_restart = fs::read(ref_dir.join("restart.json")).unwrap();
+    let ref_csv = fs::read(ref_dir.join("md.csv")).unwrap();
+    let ref_xyz = fs::read(ref_dir.join("trajectory.extxyz")).unwrap();
+    let ref_results: Value =
+        serde_json::from_slice(&fs::read(ref_dir.join("results.json")).unwrap()).unwrap();
+    assert_eq!(ref_results["md"]["ensemble"].as_str(), Some("nvt_csvr"));
+    assert_eq!(ref_results["md"]["integrator"].as_str(), Some("obabo_csvr"));
+    assert_eq!(
+        ref_results["md"]["thermostat"]["kind"].as_str(),
+        Some("csvr")
+    );
+    assert_eq!(
+        ref_results["md"]["thermostat"]["splitting"].as_str(),
+        Some("obabo")
+    );
+    assert!(
+        ref_results["md"]["thermostat"]["rng_state"]
+            .as_u64()
+            .is_some()
+    );
+
+    for (label, dir) in [("split", &split_dir), ("fail_resume", &fail_dir)] {
+        assert_eq!(
+            fs::read(dir.join("restart.json")).unwrap(),
+            ref_restart,
+            "{label}: restart.json mismatch"
+        );
+        assert_eq!(
+            fs::read(dir.join("md.csv")).unwrap(),
+            ref_csv,
+            "{label}: md.csv mismatch"
+        );
+        assert_eq!(
+            fs::read(dir.join("trajectory.extxyz")).unwrap(),
+            ref_xyz,
+            "{label}: trajectory.extxyz mismatch"
+        );
+        let res: Value =
+            serde_json::from_slice(&fs::read(dir.join("results.json")).unwrap()).unwrap();
+        assert_eq!(res["md"]["summary"], ref_results["md"]["summary"]);
+        assert_eq!(res["md"]["thermostat"], ref_results["md"]["thermostat"]);
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn build_h2_nvt_input(steps: usize, extra_bomd: &str) -> String {
+    format!(
+        r#"[system]
+name = "h2-md-nvt-csvr"
+lattice_unit = "bohr"
+lattice_vectors = [[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.0, 0.0, 0.0]
+
+[[system.atoms]]
+species = "H"
+fractional = [0.27, 0.23, 0.19]
+
+[pseudopotentials]
+H = "H.upf"
+
+[basis]
+ecutwfc_ry = 4.0
+kpoints = [[0.0, 0.0, 0.0]]
+
+[xc]
+functional = "lda-pz"
+
+[scf]
+nbands = 4
+max_iterations = 300
+standard_threshold_ha = 1e-12
+
+[md.bomd]
+dt_fs = 0.25
+steps = {steps}
+warm_start = false
+{extra_bomd}"#
+    )
+}
+
+fn run_baandi_md(
+    work_dir: &Path,
+    input_name: &str,
+    out_name: &str,
+    resume: bool,
+) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+    cmd.current_dir(work_dir)
+        .args(["md", input_name, "--output-dir", out_name]);
+    if resume {
+        cmd.arg("--resume");
+    }
+    cmd.output().expect("failed to execute baandi md")
+}
+
+#[test]
+fn gate_b2_cli_rejects_npt_and_invalid_thermostat_configs_fail_closed() {
+    let root = std::env::temp_dir().join(format!("baandi-md-nvt-csvr-b2-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    let bad_cases = [
+        ("npt_rejected", "ensemble = \"npt\"\n"),
+        (
+            "nvt_missing_temp",
+            "ensemble = \"nvt_csvr\"\nthermostat_tau_fs = 10.0\n",
+        ),
+        (
+            "nvt_missing_tau",
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0\n",
+        ),
+        (
+            "nvt_zero_tau",
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0\nthermostat_tau_fs = 0.0\n",
+        ),
+        (
+            "nvt_neg_temp",
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = -10.0\nthermostat_tau_fs = 10.0\n",
+        ),
+        (
+            "nve_with_bath_temp",
+            "ensemble = \"nve\"\nthermostat_temperature_k = 300.0\n",
+        ),
+        (
+            "nve_with_bath_tau",
+            "ensemble = \"nve\"\nthermostat_tau_fs = 10.0\n",
+        ),
+        (
+            "nve_with_bath_seed",
+            "ensemble = \"nve\"\nthermostat_seed = 7\n",
+        ),
+    ];
+
+    for (label, extra) in bad_cases {
+        let input_name = format!("{label}.toml");
+        fs::write(root.join(&input_name), build_h2_nvt_input(2, extra)).unwrap();
+        let out = run_baandi_md(&root, &input_name, &format!("out_{label}"), false);
+        assert!(
+            !out.status.success(),
+            "{label}: expected baandi md to fail closed, but it succeeded"
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{label}: expected exit code 1, got {:?}\nstderr: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn gate_b5_nc_pure_pw_h2_cli_nvt_csvr_sanity_and_bit_exact_split_resume() {
+    // Self-contained NC pure-PW H2 fixed-cell NVT CSVR CLI sanity check:
+    // T = 300 K, tau_fs = 10.0, dt_fs = 0.25, steps = 6, warm_start = false, split/resume at step 3.
+    // Note: sanity check only; no claim of physical validation from synthetic tests alone.
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("baandi-md-nvt-csvr-b5-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    let bomd_extra = concat!(
+        "ensemble = \"nvt_csvr\"\n",
+        "initial_velocities = \"maxwell_boltzmann\"\n",
+        "temperature_k = 300.0\n",
+        "seed = 42\n",
+        "remove_com_momentum = true\n",
+        "thermostat_temperature_k = 300.0\n",
+        "thermostat_tau_fs = 10.0\n",
+        "thermostat_seed = 20261209\n",
+    );
+    fs::write(
+        root.join("input_full.toml"),
+        build_h2_nvt_input(6, bomd_extra),
+    )
+    .unwrap();
+    fs::write(
+        root.join("input_split3.toml"),
+        build_h2_nvt_input(3, bomd_extra),
+    )
+    .unwrap();
+
+    // 1. Uninterrupted 6-step run.
+    let out_full = run_baandi_md(&root, "input_full.toml", "full", false);
+    assert!(
+        out_full.status.success(),
+        "full NVT CSVR run failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out_full.stdout),
+        String::from_utf8_lossy(&out_full.stderr)
+    );
+
+    // 2. Split run: 0..=3 -> retarget identity_sha256 & status="running" -> --resume to 6.
+    let out_s1 = run_baandi_md(&root, "input_split3.toml", "split", false);
+    assert!(
+        out_s1.status.success(),
+        "split leg 1 failed:\nstderr:\n{}",
+        String::from_utf8_lossy(&out_s1.stderr)
+    );
+    let full_dir = root.join("full");
+    let split_dir = root.join("split");
+    retarget_v2_checkpoint(
+        &full_dir.join("restart.json"),
+        &split_dir.join("restart.json"),
+        3,
+    );
+    let out_s2 = run_baandi_md(&root, "input_full.toml", "split", true);
+    assert!(
+        out_s2.status.success(),
+        "split leg 2 (--resume) failed:\nstderr:\n{}",
+        String::from_utf8_lossy(&out_s2.stderr)
+    );
+
+    // 3. Verify 100% bit-exact split-resume across restart.json, md.csv, trajectory.extxyz, results.json.
+    let (full_sha, full_payload, full_restart) = load_v2_restart(&full_dir.join("restart.json"));
+    let (split_sha, split_payload, split_restart) =
+        load_v2_restart(&split_dir.join("restart.json"));
+    assert_eq!(full_sha, split_sha, "restart.json sha256 mismatch");
+    assert_eq!(full_payload, split_payload, "restart.json payload mismatch");
+    assert_eq!(
+        full_restart["state"]["thermostat_rng_state"],
+        split_restart["state"]["thermostat_rng_state"]
+    );
+    assert!(
+        full_restart["state"]["thermostat_rng_state"]
+            .as_u64()
+            .is_some()
+    );
+
+    let full_csv = fs::read_to_string(full_dir.join("md.csv")).unwrap();
+    let split_csv = fs::read_to_string(split_dir.join("md.csv")).unwrap();
+    assert_eq!(
+        full_csv, split_csv,
+        "md.csv mismatch between full and split --resume"
+    );
+
+    let full_xyz = fs::read_to_string(full_dir.join("trajectory.extxyz")).unwrap();
+    let split_xyz = fs::read_to_string(split_dir.join("trajectory.extxyz")).unwrap();
+    assert_eq!(
+        full_xyz, split_xyz,
+        "trajectory.extxyz mismatch between full and split --resume"
+    );
+
+    let full_results: Value =
+        serde_json::from_slice(&fs::read(full_dir.join("results.json")).unwrap()).unwrap();
+    let split_results: Value =
+        serde_json::from_slice(&fs::read(split_dir.join("results.json")).unwrap()).unwrap();
+    assert_eq!(
+        full_results["md"]["summary"],
+        split_results["md"]["summary"]
+    );
+    assert_eq!(
+        full_results["md"]["latest_frame"],
+        split_results["md"]["latest_frame"]
+    );
+    assert_eq!(
+        full_results["md"]["thermostat"],
+        split_results["md"]["thermostat"]
+    );
+
+    // 4. Verify physical/numerical sanity invariants on every step (0..=6):
+    //    SCF-verified, max |P_com| < 1e-13 au, non-zero thermostat heat, bounded H_tilde drift.
+    let mut csv_lines = full_csv.lines();
+    assert_eq!(
+        format!("{}\n", csv_lines.next().unwrap()),
+        format_md_csv_header()
+    );
+    let mut rows = 0usize;
+    let mut max_pcom = 0.0_f64;
+    let mut last_heat = 0.0_f64;
+    let mut h0 = 0.0_f64;
+    let mut max_dh = 0.0_f64;
+    for row in csv_lines {
+        let cols: Vec<&str> = row.split(',').collect();
+        assert_eq!(cols.len(), 19);
+        let step: usize = cols[0].parse().unwrap();
+        assert_eq!(step, rows);
+        let p_norm: f64 = cols[14].parse().unwrap();
+        let verified: bool = cols[16].parse().unwrap();
+        let heat_ha: f64 = cols[17].parse().unwrap();
+        let conserved_ha: f64 = cols[18].parse().unwrap();
+        assert!(verified, "step {step} was not SCF-verified");
+        max_pcom = max_pcom.max(p_norm);
+        if rows == 0 {
+            h0 = conserved_ha;
+            assert_eq!(heat_ha, 0.0);
+        }
+        max_dh = max_dh.max((conserved_ha - h0).abs());
+        last_heat = heat_ha;
+        rows += 1;
+    }
+    assert_eq!(rows, 7, "expected 7 frames (steps 0..=6)");
+    assert!(
+        max_pcom < 1.0e-13,
+        "NC pure-PW H2 NVT CSVR max |P_com| = {max_pcom:e} >= 1e-13 au"
+    );
+    assert!(
+        last_heat.abs() > 0.0,
+        "expected non-zero thermostat heat transfer"
+    );
+    assert!(
+        max_dh < 1.0e-3,
+        "unexpectedly large Bussi H_tilde drift on H2 sanity run: {max_dh:e} Ha"
+    );
+
+    // Check extxyz comment lines carry thermostat_heat and conserved_quantity in eV.
+    assert!(full_xyz.contains("thermostat_heat="));
+    assert!(full_xyz.contains("conserved_quantity="));
+
+    println!(
+        "Gate B5 PASS (NC pure-PW H2 NVT CSVR sanity, T=300 K, tau=10 fs, dt=0.25 fs, steps=6): all 7 frames SCF-verified, max|P_com|={max_pcom:.3e} au, Q_thermostat={last_heat:.4e} Ha, max|dH_tilde|={max_dh:.4e} Ha, split@3 --resume bit_exact=true"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

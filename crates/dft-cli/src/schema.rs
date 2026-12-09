@@ -1088,15 +1088,18 @@ pub fn annotations() -> Vec<Key> {
             .d(dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET),
         // [md], [md.lammps] & [md.bomd]
         k("md", "-", "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`)."),
-        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE)."),
-        k("md.bomd.ensemble", "-", "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).").d("nve"),
-        k("md.bomd.dt_fs", "fs", "Velocity Verlet integration time step (finite and > 0).").d(1.0),
-        k("md.bomd.steps", "steps", "Number of Velocity Verlet propagation steps (total frames = steps + 1).").d(100),
+        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, bounded v2 NVE and fixed-cell NVT CSVR)."),
+        k("md.bomd.ensemble", "-", "Thermodynamic ensemble: microcanonical `nve` or fixed-cell canonical Bussi-Donadio-Parrinello CSVR `nvt_csvr` (NPT/barostats are deferred).").d("nve"),
+        k("md.bomd.dt_fs", "fs", "Integration time step (finite and > 0).").d(1.0),
+        k("md.bomd.steps", "steps", "Number of propagation steps (total frames = steps + 1).").d(100),
         k("md.bomd.initial_velocities", "-", "Initial nuclear velocity preparation mode.").d("zero"),
         k("md.bomd.temperature_k", "K", "Target temperature for Maxwell-Boltzmann initial velocities.").rule("required when initial_velocities = \"maxwell_boltzmann\""),
         k("md.bomd.seed", "-", "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.").d(0),
         k("md.bomd.velocities", "Bohr/a.u. or A/fs", "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).").rule("required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs"),
-        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.").d(true),
+        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature and CSVR active DOF.").d(true),
+        k("md.bomd.thermostat_temperature_k", "K", "Target bath temperature for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").").rule("required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
+        k("md.bomd.thermostat_tau_fs", "fs", "CSVR thermostat relaxation time constant tau for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").").rule("required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
+        k("md.bomd.thermostat_seed", "-", "Deterministic SplitMix64 PRNG seed for fixed-cell canonical NVT CSVR dynamics (rejected for ensemble = \"nve\").").rule("0 when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
         k("md.bomd.warm_start", "-", "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.")
             .d(true)
             .note("restart.json (version 2, bounded O(N_atoms) latest state + running summary + md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),

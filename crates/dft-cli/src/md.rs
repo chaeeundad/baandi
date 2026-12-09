@@ -1,5 +1,6 @@
-//! Fixed-cell native Born-Oppenheimer molecular dynamics CLI driver (Stage A: NVE
-//! with bounded `O(N_atoms)` `v2` checkpointing and crash-safe append-only streaming).
+//! Fixed-cell native Born-Oppenheimer molecular dynamics CLI driver (Stage A/B: NVE
+//! and fixed-cell NVT Bussi-Donadio-Parrinello CSVR with bounded `O(N_atoms)` `v2`
+//! checkpointing and crash-safe append-only streaming; NO NPT / barostats).
 //!
 //! File I/O, restart persistence, CSV/extxyz/JSON trajectory output, and input
 //! parsing live strictly here; numerical integration stays pure in `dft_engine::md`.
@@ -33,7 +34,7 @@ use dft_engine::{
 use dft_geometry::{Atom, Cell};
 use dft_units::{
     BOHR_IN_ANGSTROM, HARTREE_IN_EV,
-    dynamics::{au_to_fs, bohr_per_au_to_ang_per_fs, ha_per_bohr_to_ev_per_ang},
+    dynamics::{au_to_fs, bohr_per_au_to_ang_per_fs, fs_to_au, ha_per_bohr_to_ev_per_ang},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -64,20 +65,14 @@ const STREAM_HASH_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Thermodynamic ensemble selector for `[bomd]` / native `[md]`.
 ///
-/// Phase 1A / Stage A supports microcanonical `nve` only; unknown variants fail closed at parse time.
+/// Supports fixed-cell microcanonical `nve` and canonical Bussi-Donadio-Parrinello
+/// CSVR `nvt_csvr`; NPT / barostats and unknown variants fail closed at parse time.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Ensemble {
     #[default]
     Nve,
-}
-
-impl Ensemble {
-    pub fn to_engine(self) -> MdEnsemble {
-        match self {
-            Self::Nve => MdEnsemble::Nve,
-        }
-    }
+    NvtCsvr,
 }
 
 /// Initial nuclear velocity mode for `[bomd]` / native `[md]`.
@@ -95,11 +90,11 @@ pub enum InitialVelocityMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BomdConfig {
-    /// Thermodynamic ensemble (`"nve"` in Phase 1A / Stage A).
+    /// Thermodynamic ensemble (`"nve"` or fixed-cell `"nvt_csvr"`; NPT is unsupported).
     pub ensemble: Ensemble,
     /// Integration time step in femtoseconds (must be finite and `> 0`).
     pub dt_fs: f64,
-    /// Number of Velocity Verlet propagation steps (total frames = `steps + 1`).
+    /// Number of propagation steps (total frames = `steps + 1`).
     pub steps: usize,
     /// Initial velocity preparation mode.
     pub initial_velocities: InitialVelocityMode,
@@ -110,8 +105,16 @@ pub struct BomdConfig {
     /// Explicit per-atom Cartesian velocities for `explicit_bohr_per_au` or `explicit_ang_per_fs`.
     pub velocities: Option<Vec<[f64; 3]>>,
     /// Remove net center-of-mass linear momentum at initialization (for `N > 1`)
-    /// and use `dof = 3N - 3` for instantaneous kinetic temperature.
+    /// and use `dof = 3N - 3` for instantaneous kinetic temperature and CSVR active DOF.
     pub remove_com_momentum: bool,
+    /// Target bath temperature in Kelvin (required & finite `> 0` for `ensemble = "nvt_csvr"`,
+    /// rejected for `"nve"`).
+    pub thermostat_temperature_k: Option<f64>,
+    /// CSVR thermostat relaxation time constant in femtoseconds (required & finite `> 0`
+    /// for `ensemble = "nvt_csvr"`, rejected for `"nve"`).
+    pub thermostat_tau_fs: Option<f64>,
+    /// Deterministic PRNG seed for `ensemble = "nvt_csvr"` (defaults to `0`, rejected for `"nve"`).
+    pub thermostat_seed: Option<u64>,
     /// Reuse the previous step's in-memory electronic [`IonicSeed`] to warm-start the next SCF.
     ///
     /// **Nuclear-only restart contract:** `restart.json` (`v2`) persists nuclear state only
@@ -135,6 +138,9 @@ impl Default for BomdConfig {
             seed: None,
             velocities: None,
             remove_com_momentum: true,
+            thermostat_temperature_k: None,
+            thermostat_tau_fs: None,
+            thermostat_seed: None,
             warm_start: true,
             mass_overrides_amu: BTreeMap::new(),
         }
@@ -144,6 +150,36 @@ impl Default for BomdConfig {
 impl BomdConfig {
     /// Validate and lower CLI settings into pure engine [`MdSettings`].
     pub fn to_engine_settings(&self, n_atoms: usize) -> Result<MdSettings, RunError> {
+        let ensemble = match self.ensemble {
+            Ensemble::Nve => {
+                if self.thermostat_temperature_k.is_some()
+                    || self.thermostat_tau_fs.is_some()
+                    || self.thermostat_seed.is_some()
+                {
+                    return Err(error(
+                        1,
+                        "md: thermostat_temperature_k, thermostat_tau_fs, and thermostat_seed are not allowed with ensemble = \"nve\"",
+                    ));
+                }
+                MdEnsemble::Nve
+            }
+            Ensemble::NvtCsvr => {
+                let temperature_k = self.thermostat_temperature_k.ok_or_else(|| {
+                    error(
+                        1,
+                        "md: ensemble = \"nvt_csvr\" requires thermostat_temperature_k",
+                    )
+                })?;
+                let tau_fs = self.thermostat_tau_fs.ok_or_else(|| {
+                    error(1, "md: ensemble = \"nvt_csvr\" requires thermostat_tau_fs")
+                })?;
+                MdEnsemble::NvtCsvr {
+                    temperature_k,
+                    tau_fs,
+                    seed: self.thermostat_seed.unwrap_or(0),
+                }
+            }
+        };
         let initial_velocities = match self.initial_velocities {
             InitialVelocityMode::Zero => {
                 if self.temperature_k.is_some() || self.velocities.is_some() {
@@ -207,7 +243,7 @@ impl BomdConfig {
         let settings = MdSettings {
             dt_fs: self.dt_fs,
             steps: self.steps,
-            ensemble: self.ensemble.to_engine(),
+            ensemble,
             initial_velocities,
             remove_com_momentum: self.remove_com_momentum,
             warm_start: self.warm_start,
@@ -348,6 +384,9 @@ struct MdStateRecord {
     potential_energy_ha: F64Bits,
     kinetic_energy_ha: F64Bits,
     total_energy_ha: F64Bits,
+    thermostat_heat_ha: F64Bits,
+    conserved_quantity_ha: F64Bits,
+    thermostat_rng_state: Option<u64>,
     temperature_k: F64Bits,
     com_momentum_au: [F64Bits; 3],
     scf_iterations: usize,
@@ -372,6 +411,9 @@ impl MdStateRecord {
             potential_energy_ha: F64Bits::from_finite(s.potential_energy_ha)?,
             kinetic_energy_ha: F64Bits::from_finite(s.kinetic_energy_ha)?,
             total_energy_ha: F64Bits::from_finite(s.total_energy_ha)?,
+            thermostat_heat_ha: F64Bits::from_finite(s.thermostat_heat_ha)?,
+            conserved_quantity_ha: F64Bits::from_finite(s.conserved_quantity_ha)?,
+            thermostat_rng_state: s.thermostat_rng_state,
             temperature_k: F64Bits::from_finite(s.temperature_k)?,
             com_momentum_au: encode_vec3(s.com_momentum_au)?,
             scf_iterations: s.scf_iterations,
@@ -395,6 +437,9 @@ impl MdStateRecord {
             potential_energy_ha: self.potential_energy_ha.get(),
             kinetic_energy_ha: self.kinetic_energy_ha.get(),
             total_energy_ha: self.total_energy_ha.get(),
+            thermostat_heat_ha: self.thermostat_heat_ha.get(),
+            conserved_quantity_ha: self.conserved_quantity_ha.get(),
+            thermostat_rng_state: self.thermostat_rng_state,
             temperature_k: self.temperature_k.get(),
             com_momentum_au: decode_vec3(self.com_momentum_au),
             scf_iterations: self.scf_iterations,
@@ -414,6 +459,11 @@ struct MdRunningStatsRecord {
     sum_sq_energy_drift_ha: F64Bits,
     sum_temperature_k: F64Bits,
     max_com_momentum_norm_au: F64Bits,
+    thermostat_heat_ha: F64Bits,
+    initial_conserved_quantity_ha: F64Bits,
+    final_conserved_quantity_ha: F64Bits,
+    max_abs_conserved_drift_ha: F64Bits,
+    sum_sq_conserved_drift_ha: F64Bits,
 }
 
 impl MdRunningStatsRecord {
@@ -427,6 +477,11 @@ impl MdRunningStatsRecord {
             sum_sq_energy_drift_ha: F64Bits::from_finite(acc.sum_sq_energy_drift_ha)?,
             sum_temperature_k: F64Bits::from_finite(acc.sum_temperature_k)?,
             max_com_momentum_norm_au: F64Bits::from_finite(acc.max_com_momentum_norm_au)?,
+            thermostat_heat_ha: F64Bits::from_finite(acc.thermostat_heat_ha)?,
+            initial_conserved_quantity_ha: F64Bits::from_finite(acc.initial_conserved_quantity_ha)?,
+            final_conserved_quantity_ha: F64Bits::from_finite(acc.final_conserved_quantity_ha)?,
+            max_abs_conserved_drift_ha: F64Bits::from_finite(acc.max_abs_conserved_drift_ha)?,
+            sum_sq_conserved_drift_ha: F64Bits::from_finite(acc.sum_sq_conserved_drift_ha)?,
         })
     }
 
@@ -439,6 +494,11 @@ impl MdRunningStatsRecord {
             sum_sq_energy_drift_ha: self.sum_sq_energy_drift_ha.get(),
             sum_temperature_k: self.sum_temperature_k.get(),
             max_com_momentum_norm_au: self.max_com_momentum_norm_au.get(),
+            thermostat_heat_ha: self.thermostat_heat_ha.get(),
+            initial_conserved_quantity_ha: self.initial_conserved_quantity_ha.get(),
+            final_conserved_quantity_ha: self.final_conserved_quantity_ha.get(),
+            max_abs_conserved_drift_ha: self.max_abs_conserved_drift_ha.get(),
+            sum_sq_conserved_drift_ha: self.sum_sq_conserved_drift_ha.get(),
         }
     }
 }
@@ -506,6 +566,8 @@ struct MdFrameRecord {
     kinetic_energy_ha: f64,
     total_energy_ha: f64,
     energy_drift_ha: f64,
+    thermostat_heat_ha: f64,
+    conserved_quantity_ha: f64,
     temperature_k: f64,
     com_momentum_au: [f64; 3],
     scf_iterations: usize,
@@ -527,6 +589,8 @@ impl From<&MdFrame> for MdFrameRecord {
             kinetic_energy_ha: f.kinetic_energy_ha,
             total_energy_ha: f.total_energy_ha,
             energy_drift_ha: f.energy_drift_ha,
+            thermostat_heat_ha: f.thermostat_heat_ha,
+            conserved_quantity_ha: f.conserved_quantity_ha,
             temperature_k: f.temperature_k,
             com_momentum_au: f.com_momentum_au,
             scf_iterations: f.scf_iterations,
@@ -695,6 +759,18 @@ fn validate_restart_record_v2(record: &RestartRecordV2) -> Result<(), RunError> 
             "md restart: running_stats.final_total_energy_ha does not match state.total_energy_ha",
         ));
     }
+    if record.running_stats.thermostat_heat_ha != record.state.thermostat_heat_ha {
+        return Err(error(
+            1,
+            "md restart: running_stats.thermostat_heat_ha does not match state.thermostat_heat_ha",
+        ));
+    }
+    if record.running_stats.final_conserved_quantity_ha != record.state.conserved_quantity_ha {
+        return Err(error(
+            1,
+            "md restart: running_stats.final_conserved_quantity_ha does not match state.conserved_quantity_ha",
+        ));
+    }
     record
         .running_stats
         .to_engine()
@@ -745,10 +821,12 @@ fn write_extxyz_frame_with_lattice(
     writeln!(out, "{}", elements.len()).unwrap();
     writeln!(
         out,
-        "Lattice=\"{lattice_str}\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy={:.17e} kinetic_energy={:.17e} total_energy={:.17e} temperature={:.17e} time={:.17e} step={} pbc=\"T T T\"",
+        "Lattice=\"{lattice_str}\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy={:.17e} kinetic_energy={:.17e} total_energy={:.17e} thermostat_heat={:.17e} conserved_quantity={:.17e} temperature={:.17e} time={:.17e} step={} pbc=\"T T T\"",
         frame.potential_energy_ha * HARTREE_IN_EV,
         frame.kinetic_energy_ha * HARTREE_IN_EV,
         frame.total_energy_ha * HARTREE_IN_EV,
+        frame.thermostat_heat_ha * HARTREE_IN_EV,
+        frame.conserved_quantity_ha * HARTREE_IN_EV,
         frame.temperature_k,
         frame.time_fs,
         frame.step,
@@ -783,7 +861,7 @@ fn write_extxyz_frame_with_lattice(
 /// - `Lattice` and `pos`: Angstrom
 /// - `vel`: Angstrom / fs
 /// - `forces`: eV / Angstrom
-/// - `energy` (potential), `kinetic_energy`, `total_energy`: eV
+/// - `energy` (potential), `kinetic_energy`, `total_energy`, `thermostat_heat`, `conserved_quantity`: eV
 /// - `temperature`: K
 /// - `time`: fs
 pub fn format_extxyz_frame(cell: &Cell, elements: &[&str], frame: &MdFrame) -> String {
@@ -806,7 +884,7 @@ pub fn format_extxyz(cell: &Cell, elements: &[&str], frames: &[MdFrame]) -> Stri
 
 /// Header row for `md.csv` including trailing newline.
 pub fn format_md_csv_header() -> &'static str {
-    "step,time_fs,time_au,potential_energy_ha,kinetic_energy_ha,total_energy_ha,energy_drift_ha,potential_energy_ev,kinetic_energy_ev,total_energy_ev,temperature_k,com_px_au,com_py_au,com_pz_au,com_p_norm_au,scf_iterations,verified\n"
+    "step,time_fs,time_au,potential_energy_ha,kinetic_energy_ha,total_energy_ha,energy_drift_ha,potential_energy_ev,kinetic_energy_ev,total_energy_ev,temperature_k,com_px_au,com_py_au,com_pz_au,com_p_norm_au,scf_iterations,verified,thermostat_heat_ha,conserved_quantity_ha\n"
 }
 
 fn write_md_csv_row(out: &mut String, f: &MdFrame) {
@@ -816,7 +894,7 @@ fn write_md_csv_row(out: &mut String, f: &MdFrame) {
     .sqrt();
     writeln!(
         out,
-        "{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",
+        "{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{},{:.17e},{:.17e}",
         f.step,
         f.time_fs,
         f.time_au,
@@ -834,6 +912,8 @@ fn write_md_csv_row(out: &mut String, f: &MdFrame) {
         p_norm,
         f.scf_iterations,
         f.verified,
+        f.thermostat_heat_ha,
+        f.conserved_quantity_ha,
     )
     .unwrap();
 }
@@ -1189,42 +1269,88 @@ fn write_results_v2(
 ) -> Result<(), RunError> {
     let summary = accumulator.summary().map_err(crate::run::engine_error)?;
     let latest_frame_record = MdFrameRecord::from(latest_frame);
+    let integrator = match driver.settings().ensemble {
+        MdEnsemble::Nve => "velocity_verlet",
+        MdEnsemble::NvtCsvr { .. } => "obabo_csvr",
+    };
+    let mut md_obj = serde_json::Map::new();
+    md_obj.insert("status".to_string(), json!(status));
+    md_obj.insert(
+        "ensemble".to_string(),
+        json!(driver.settings().ensemble.as_str()),
+    );
+    md_obj.insert("integrator".to_string(), json!(integrator));
+    md_obj.insert("dt_fs".to_string(), json!(driver.settings().dt_fs));
+    md_obj.insert("dt_au".to_string(), json!(driver.dt_au()));
+    md_obj.insert(
+        "steps_requested".to_string(),
+        json!(driver.settings().steps),
+    );
+    md_obj.insert("steps_completed".to_string(), json!(driver.state().step));
+    md_obj.insert(
+        "frames_completed".to_string(),
+        json!(driver.frames_completed()),
+    );
+    md_obj.insert(
+        "elapsed_time_fs".to_string(),
+        json!(au_to_fs(driver.state().time_au)),
+    );
+    md_obj.insert("masses_amu".to_string(), json!(driver.state().masses_amu));
+    md_obj.insert("species".to_string(), json!(driver.species()));
+    md_obj.insert("elements".to_string(), json!(elements));
+    if let MdEnsemble::NvtCsvr {
+        temperature_k,
+        tau_fs,
+        seed,
+    } = driver.settings().ensemble
+    {
+        md_obj.insert(
+            "thermostat".to_string(),
+            json!({
+                "kind": "csvr",
+                "splitting": "obabo",
+                "temperature_k": temperature_k,
+                "tau_fs": tau_fs,
+                "tau_au": fs_to_au(tau_fs),
+                "seed": seed,
+                "rng_state": driver.state().thermostat_rng_state,
+            }),
+        );
+    }
+    md_obj.insert(
+        "summary".to_string(),
+        json!({
+            "initial_total_energy_ha": summary.initial_total_energy_ha,
+            "final_total_energy_ha": summary.final_total_energy_ha,
+            "max_abs_energy_drift_ha": summary.max_abs_energy_drift_ha,
+            "rms_energy_drift_ha": summary.rms_energy_drift_ha,
+            "mean_temperature_k": summary.mean_temperature_k,
+            "max_com_momentum_norm_au": summary.max_com_momentum_norm_au,
+            "thermostat_heat_ha": summary.thermostat_heat_ha,
+            "initial_conserved_quantity_ha": summary.initial_conserved_quantity_ha,
+            "final_conserved_quantity_ha": summary.final_conserved_quantity_ha,
+            "max_abs_conserved_drift_ha": summary.max_abs_conserved_drift_ha,
+            "rms_conserved_drift_ha": summary.rms_conserved_drift_ha,
+        }),
+    );
+    md_obj.insert("latest_frame".to_string(), json!(latest_frame_record));
+    md_obj.insert(
+        "streams".to_string(),
+        json!({
+            "md_csv": "md.csv",
+            "trajectory_extxyz": "trajectory.extxyz",
+            "md_csv_bytes": watermarks.md_csv_bytes,
+            "md_csv_sha256": watermarks.md_csv_sha256,
+            "extxyz_bytes": watermarks.extxyz_bytes,
+            "extxyz_sha256": watermarks.extxyz_sha256,
+        }),
+    );
+    md_obj.insert("settings".to_string(), json!(md_config));
     let results = json!({
         "schema_version": 2,
         "calculation_type": "bomd",
         "provenance": provenance,
-        "md": {
-            "status": status,
-            "ensemble": driver.settings().ensemble.as_str(),
-            "integrator": "velocity_verlet",
-            "dt_fs": driver.settings().dt_fs,
-            "dt_au": driver.dt_au(),
-            "steps_requested": driver.settings().steps,
-            "steps_completed": driver.state().step,
-            "frames_completed": driver.frames_completed(),
-            "elapsed_time_fs": au_to_fs(driver.state().time_au),
-            "masses_amu": driver.state().masses_amu,
-            "species": driver.species(),
-            "elements": elements,
-            "summary": {
-                "initial_total_energy_ha": summary.initial_total_energy_ha,
-                "final_total_energy_ha": summary.final_total_energy_ha,
-                "max_abs_energy_drift_ha": summary.max_abs_energy_drift_ha,
-                "rms_energy_drift_ha": summary.rms_energy_drift_ha,
-                "mean_temperature_k": summary.mean_temperature_k,
-                "max_com_momentum_norm_au": summary.max_com_momentum_norm_au,
-            },
-            "latest_frame": latest_frame_record,
-            "streams": {
-                "md_csv": "md.csv",
-                "trajectory_extxyz": "trajectory.extxyz",
-                "md_csv_bytes": watermarks.md_csv_bytes,
-                "md_csv_sha256": watermarks.md_csv_sha256,
-                "extxyz_bytes": watermarks.extxyz_bytes,
-                "extxyz_sha256": watermarks.extxyz_sha256,
-            },
-            "settings": md_config,
-        }
+        "md": Value::Object(md_obj),
     });
     let bytes = serde_json::to_vec_pretty(&results).map_err(|e| error(5, e))?;
     atomic_write_with_sync(&out_dir.join("results.json"), &bytes, sync)
@@ -1488,7 +1614,7 @@ fn execute_with_evaluator_checked<E: ForceEvaluator>(
         if max_steps_this_run.is_some_and(|limit| steps_taken_this_run >= limit) {
             break;
         }
-        match driver.step_nve(evaluator) {
+        match driver.step(evaluator) {
             Ok(frame) => {
                 steps_taken_this_run += 1;
                 let mut next_accumulator = accumulator.clone();
@@ -1808,9 +1934,58 @@ mod tests {
         assert_eq!(cfg.initial_velocities, InitialVelocityMode::Zero);
         assert!(cfg.to_engine_settings(2).is_ok());
 
-        // Reject unsupported ensemble at TOML parse time (fail closed).
+        // Reject unsupported ensembles at TOML parse time (fail closed, no NPT).
         assert!(toml::from_str::<BomdConfig>("ensemble = \"nvt\"").is_err());
+        assert!(toml::from_str::<BomdConfig>("ensemble = \"npt\"").is_err());
         assert!(toml::from_str::<BomdConfig>("unknown_key = 1").is_err());
+
+        // Reject thermostat bath params under NVE.
+        for bad_nve in [
+            "thermostat_temperature_k = 300.0",
+            "thermostat_tau_fs = 10.0",
+            "thermostat_seed = 42",
+        ] {
+            let parsed: BomdConfig = toml::from_str(bad_nve).unwrap();
+            assert!(
+                parsed.to_engine_settings(2).is_err(),
+                "expected error for {bad_nve}"
+            );
+        }
+
+        // NVT CSVR requires positive finite temperature and tau; seed defaults to 0.
+        let nvt_missing_temp: BomdConfig =
+            toml::from_str("ensemble = \"nvt_csvr\"\nthermostat_tau_fs = 10.0").unwrap();
+        assert!(nvt_missing_temp.to_engine_settings(2).is_err());
+
+        let nvt_missing_tau: BomdConfig =
+            toml::from_str("ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0").unwrap();
+        assert!(nvt_missing_tau.to_engine_settings(2).is_err());
+
+        let nvt_bad_tau: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0\nthermostat_tau_fs = 0.0",
+        )
+        .unwrap();
+        assert!(nvt_bad_tau.to_engine_settings(2).is_err());
+
+        let nvt_bad_temp: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = -5.0\nthermostat_tau_fs = 10.0",
+        )
+        .unwrap();
+        assert!(nvt_bad_temp.to_engine_settings(2).is_err());
+
+        let nvt_ok: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\ndt_fs = 0.5\nsteps = 10\nthermostat_temperature_k = 300.0\nthermostat_tau_fs = 10.0",
+        )
+        .unwrap();
+        let nvt_settings = nvt_ok.to_engine_settings(2).unwrap();
+        assert_eq!(
+            nvt_settings.ensemble,
+            MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs: 10.0,
+                seed: 0,
+            }
+        );
 
         // Maxwell-Boltzmann requires temperature_k.
         let mb_missing: BomdConfig =
@@ -1841,6 +2016,8 @@ mod tests {
             kinetic_energy_ha: 0.25,
             total_energy_ha: -1.25,
             energy_drift_ha: 0.0,
+            thermostat_heat_ha: 0.0,
+            conserved_quantity_ha: -1.25,
             temperature_k: 300.0,
             com_momentum_au: [0.0, 0.0, 0.0],
             scf_iterations: 5,
@@ -1868,6 +2045,8 @@ mod tests {
         assert_eq!(xyz_lines[0], "1");
         assert!(xyz_lines[1].contains("Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3"));
         assert!(xyz_lines[1].contains("energy="));
+        assert!(xyz_lines[1].contains("thermostat_heat="));
+        assert!(xyz_lines[1].contains("conserved_quantity="));
         assert!(xyz_lines[1].contains("pbc=\"T T T\""));
         assert!(xyz_lines[2].starts_with("Si "));
 
@@ -2022,6 +2201,15 @@ kpoints = [[0.0, 0.0, 0.0]]
         );
         assert_eq!(a.kinetic_energy_ha.to_bits(), b.kinetic_energy_ha.to_bits());
         assert_eq!(a.total_energy_ha.to_bits(), b.total_energy_ha.to_bits());
+        assert_eq!(
+            a.thermostat_heat_ha.to_bits(),
+            b.thermostat_heat_ha.to_bits()
+        );
+        assert_eq!(
+            a.conserved_quantity_ha.to_bits(),
+            b.conserved_quantity_ha.to_bits()
+        );
+        assert_eq!(a.thermostat_rng_state, b.thermostat_rng_state);
         assert_eq!(a.temperature_k.to_bits(), b.temperature_k.to_bits());
         for k in 0..3 {
             assert_eq!(

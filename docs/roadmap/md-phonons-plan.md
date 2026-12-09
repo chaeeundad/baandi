@@ -60,6 +60,30 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
        uncommitted trailing bytes strictly to the watermark.
      - Optional binary electronic `IonicSeed` sidecar (for warm-start preservation
        across process restarts) remains deferred to a follow-up stage.
+   - **Stage B — Fixed-Cell Canonical NVT Bussi-Donadio-Parrinello CSVR Thermostat
+     (branch `feat/md-nvt-csvr`, stacked on Stage A):**
+     Adds fixed-cell canonical (`NVT`) dynamics via the Bussi-Donadio-Parrinello
+     (2007, J. Chem. Phys. 126, 014101) canonical sampling through velocity rescaling
+     (CSVR) thermostat while keeping variable-cell `NPT` / barostats explicitly
+     deferred (rejected fail-closed):
+     - Symmetric `OBABO` operator splitting (`dt/2` CSVR -> `dt` Velocity Verlet ->
+       `dt/2` CSVR) with deterministic stateless `SplitMix64` PRNG state
+       (`MdState::thermostat_rng_state: Option<u64>`, zero unpersisted Box-Muller
+       spare state) and exact `chi^2(N_f - 1)` Marsaglia-Tsang sampling.
+     - Exact active DOF accounting (`3N - 3` when `remove_com_momentum && N > 1`,
+       `3N` otherwise) and exact zero-kinetic-energy (`K = 0`) subspace sampling.
+     - Cumulative thermostat heat transfer `thermostat_heat_ha` and Bussi effective
+       conserved quantity `conserved_quantity_ha = total_energy_ha - thermostat_heat_ha`
+       tracked across `MdState`, `MdFrame`, `MdSummary`/`MdSummaryAccumulator`,
+       bounded `v2` `restart.json`, `md.csv`, `trajectory.extxyz`, and `results.json`.
+     - Transactional SCF safety: mid-step SCF failure leaves `MdState` (including
+       `thermostat_rng_state` and `thermostat_heat_ha`) and `IonicSeed` bit-identical.
+     - Predeclared Stage B gates (B1–B5): exact RNG split/resume & transactional SCF
+       safety, DOF/COM handling & fail-closed validation (rejecting `npt`), multi-seed
+       canonical kinetic-energy distribution with Sokal autocorrelation-aware statistics,
+       `dt`-sensitivity `O(dt^2)` scaling of `H_tilde`, and small real-system NC pure-PW
+       H2 CLI NVT CSVR sanity + bit-exact split/resume check (sanity check only; no claim
+       of physical validation from synthetic tests alone).
    - VDD gates: analytic harmonic oscillator, time-reversibility, `dt` halving
      `O(dt^2)` error scaling, SCF-failure state immutability, separate cold-start
      bit-exact (`warm_start = false`) and default nuclear-only (`warm_start = true`)
@@ -87,8 +111,9 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
 - **Electronic `IonicSeed` Binary Sidecar:** optional binary sidecar for warm-start
   preservation across process restarts without JSON bloat (complementing Stage A's
   `v2` bounded `O(N_atoms)` checkpoint and append-only streamed outputs).
-- **Stage B — Thermostats & Barostats:** `NVT` (Bussi-Donadio-Parrinello CSVR,
-  Nosé-Hoover chains, Langevin) and `NPT` variable-cell dynamics.
+- **Additional Thermostats & Barostats (Explicitly Deferred Beyond Stage B):**
+  Nosé-Hoover chains, Langevin dynamics, and `NPT` variable-cell / barostat dynamics
+  (Stage B implements fixed-cell `NVT` CSVR only; `"npt"` fails closed).
 - **DFPT (Density Functional Perturbation Theory):** linear-response Sternheimer
   equations for arbitrary `q` without supercells and LO-TO Born effective
   charges / dielectric coupling.

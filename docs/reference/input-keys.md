@@ -179,16 +179,19 @@ Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` fo
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
-| `md.bomd` | table | - |  |  |  | Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE). |
-| `md.bomd.dt_fs` | number | fs | `1.0` |  |  | Velocity Verlet integration time step (finite and > 0). |
-| `md.bomd.ensemble` | string (choice) | - | `"nve"` | `nve` |  | Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+). |
+| `md.bomd` | table | - |  |  |  | Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, bounded v2 NVE and fixed-cell NVT CSVR). |
+| `md.bomd.dt_fs` | number | fs | `1.0` |  |  | Integration time step (finite and > 0). |
+| `md.bomd.ensemble` | string (choice) | - | `"nve"` | `nve`, `nvt_csvr` |  | Thermodynamic ensemble: microcanonical `nve` or fixed-cell canonical Bussi-Donadio-Parrinello CSVR `nvt_csvr` (NPT/barostats are deferred). |
 | `md.bomd.initial_velocities` | string (choice) | - | `"zero"` | `zero`, `maxwell_boltzmann`, `explicit_bohr_per_au`, `explicit_ang_per_fs` |  | Initial nuclear velocity preparation mode. |
 | `md.bomd.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
 | `md.bomd.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
-| `md.bomd.remove_com_momentum` | boolean | - | `true` |  |  | Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature. |
+| `md.bomd.remove_com_momentum` | boolean | - | `true` |  |  | Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature and CSVR active DOF. |
 | `md.bomd.seed` | integer >= 0 | - | `0` |  |  | Deterministic PRNG seed for Maxwell-Boltzmann initial velocities. |
-| `md.bomd.steps` | integer >= 0 | steps | `100` |  |  | Number of Velocity Verlet propagation steps (total frames = steps + 1). |
+| `md.bomd.steps` | integer >= 0 | steps | `100` |  |  | Number of propagation steps (total frames = steps + 1). |
 | `md.bomd.temperature_k` | number | K | required when initial_velocities = "maxwell_boltzmann" |  |  | Target temperature for Maxwell-Boltzmann initial velocities. |
+| `md.bomd.thermostat_seed` | integer >= 0 | - | 0 when ensemble = "nvt_csvr"; rejected for ensemble = "nve" |  |  | Deterministic SplitMix64 PRNG seed for fixed-cell canonical NVT CSVR dynamics (rejected for ensemble = "nve"). |
+| `md.bomd.thermostat_tau_fs` | number | fs | required when ensemble = "nvt_csvr"; rejected for ensemble = "nve" |  |  | CSVR thermostat relaxation time constant tau for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = "nve"). |
+| `md.bomd.thermostat_temperature_k` | number | K | required when ensemble = "nvt_csvr"; rejected for ensemble = "nve" |  |  | Target bath temperature for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = "nve"). |
 | `md.bomd.velocities` | array | Bohr/a.u. or A/fs | required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs |  |  | Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom). |
 | `md.bomd.warm_start` | boolean | - | `true` |  | restart.json (version 2, bounded O(N_atoms) latest state + running summary + md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures | Reuse the previous step's in-memory electronic seed to warm-start the next SCF. |
 | `md.lammps` | table | - |  |  |  | Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068). |

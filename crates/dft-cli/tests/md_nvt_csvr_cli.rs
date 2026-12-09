@@ -941,14 +941,49 @@ fn try_read_v3_restart_payload(restart_path: &Path) -> Option<Value> {
     Some(payload)
 }
 
+struct ChildKillGuard(Option<std::process::Child>);
+
+impl ChildKillGuard {
+    fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.0.as_mut().expect("child already reaped").try_wait()
+    }
+
+    fn kill_and_reap(&mut self) -> std::process::ExitStatus {
+        let mut child = self.0.take().expect("child already reaped");
+        let _ = child.kill();
+        child.wait().expect("failed to reap child after SIGKILL")
+    }
+
+    fn reap_exited(&mut self) -> std::process::ExitStatus {
+        let mut child = self.0.take().expect("child already reaped");
+        child.wait().expect("failed to reap exited child")
+    }
+}
+
+impl Drop for ChildKillGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 #[test]
 fn cli_genuine_interior_stop_and_untouched_same_binary_resume_nvt_csvr() {
     // End-to-end #213 regression using the exact same `baandi md` binary and a single
     // unchanged `input.toml` on a small local NC pure-PW H2 NVT-CSVR fixture:
     //   1. Run continuously to step 6.
-    //   2. Spawn the same binary on the same unchanged input, interrupt it in the
-    //      interior (1 <= step < 6, status = "running") via SIGKILL, and resume
-    //      directly with `--resume` WITHOUT modifying or retargeting any file.
+    //   2. Spawn the same binary on the same unchanged input with stdout/stderr
+    //      redirected to log files (no undrained pipes), interrupt it in the
+    //      interior (1 <= step < 6, status = "running") via real SIGKILL with
+    //      guaranteed kill/reap on deadline and bounded retry if the child races
+    //      to completion before SIGKILL takes effect, and resume directly with
+    //      `--resume` WITHOUT modifying or retargeting any file.
     //   3. Assert bit-exact parity across the full `trajectory.extxyz`, 19-column
     //      `md.csv`, final `restart.json` (nuclear state + `thermostat_rng_state`),
     //      and `results.json`.
@@ -996,67 +1031,100 @@ fn cli_genuine_interior_stop_and_untouched_same_binary_resume_nvt_csvr() {
     let full_dir = root.join("full");
 
     // 2. Genuine interior stop using the EXACT same binary and unchanged `input.toml`.
+    //    Trigger kill as soon as step >= 1 (leaving 5 full SCF steps of margin), redirect
+    //    stdout/stderr to files so pipes can never block, guarantee kill+reap on deadline,
+    //    and treat a finished-before-SIGKILL race as a retryable miss (bounded at 5 tries).
     let mut captured: Option<(String, u64, u64, String)> = None;
-    for attempt in 0..3usize {
+    let mut attempt_notes: Vec<String> = Vec::new();
+    for attempt in 0..5usize {
         let split_name = format!("split_{attempt}");
         let split_dir = root.join(&split_name);
         let restart_path = split_dir.join("restart.json");
+        let stdout_log = root.join(format!("{split_name}.stdout.log"));
+        let stderr_log = root.join(format!("{split_name}.stderr.log"));
 
-        let mut child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        let child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
             .current_dir(&root)
             .args(["md", "input.toml", "--output-dir", &split_name])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
+            .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()))
             .spawn()
             .expect("failed to spawn baandi md child");
+        let mut guard = ChildKillGuard::new(child);
 
         let deadline = Instant::now() + Duration::from_secs(60);
-        let mut killed = false;
+        let mut saw_interior = false;
+        let mut natural_exit: Option<std::process::ExitStatus> = None;
         while Instant::now() < deadline {
             if let Some(payload) = try_read_v3_restart_payload(&restart_path) {
                 let step = payload["state"]["step"].as_u64().unwrap_or(0);
                 let status = payload["status"].as_str().unwrap_or("");
-                if step >= 2 && step < target_steps && status == "running" {
-                    let _ = child.kill();
-                    killed = true;
+                if step >= 1 && step < target_steps && status == "running" {
+                    saw_interior = true;
                     break;
                 }
             }
-            if let Some(exit) = child.try_wait().expect("try_wait failed") {
-                if !exit.success() {
-                    let out = child.wait_with_output().unwrap();
-                    panic!(
-                        "child exited unexpectedly with {:?} before interior stop:\nstderr:\n{}",
-                        exit,
-                        String::from_utf8_lossy(&out.stderr)
-                    );
-                }
+            if let Some(exit) = guard.try_wait().expect("try_wait failed") {
+                natural_exit = Some(exit);
                 break;
             }
             thread::sleep(Duration::from_millis(2));
         }
 
-        let out = child.wait_with_output().expect("failed to reap child");
-        if killed {
-            assert!(
-                !out.status.success(),
-                "killed child should not report a successful exit status"
-            );
-            let (stopped_sha, _, stopped_payload) = load_v3_restart(&restart_path);
-            let stopped_step = stopped_payload["state"]["step"].as_u64().unwrap();
-            let stopped_status = stopped_payload["status"].as_str().unwrap();
-            if stopped_step >= 1 && stopped_step < target_steps && stopped_status == "running" {
-                let stopped_rng = stopped_payload["state"]["thermostat_rng_state"]
-                    .as_u64()
-                    .expect("interior checkpoint must persist thermostat_rng_state");
-                captured = Some((split_name, stopped_step, stopped_rng, stopped_sha));
-                break;
+        if let Some(exit) = natural_exit {
+            let status = guard.reap_exited();
+            if !exit.success() {
+                let stderr = fs::read_to_string(&stderr_log).unwrap_or_default();
+                panic!(
+                    "attempt {attempt}: child exited unexpectedly with {status:?} before interior stop:\nstderr:\n{stderr}"
+                );
             }
+            attempt_notes.push(format!(
+                "attempt {attempt}: child completed cleanly before interior checkpoint was observed"
+            ));
+            continue;
         }
+
+        if !saw_interior {
+            let status = guard.kill_and_reap();
+            let stderr = fs::read_to_string(&stderr_log).unwrap_or_default();
+            panic!(
+                "attempt {attempt}: timed out waiting for interior checkpoint (killed & reaped with {status:?}):\nstderr:\n{stderr}"
+            );
+        }
+
+        let kill_status = guard.kill_and_reap();
+        if kill_status.success() {
+            // Child raced to clean exit in the window between reading restart.json and SIGKILL.
+            attempt_notes.push(format!(
+                "attempt {attempt}: child raced to clean exit before SIGKILL took effect"
+            ));
+            continue;
+        }
+
+        let (stopped_sha, _, stopped_payload) = load_v3_restart(&restart_path);
+        let stopped_step = stopped_payload["state"]["step"].as_u64().unwrap();
+        let stopped_status = stopped_payload["status"].as_str().unwrap();
+        if stopped_step >= 1 && stopped_step < target_steps && stopped_status == "running" {
+            let stopped_rng = stopped_payload["state"]["thermostat_rng_state"]
+                .as_u64()
+                .expect("interior checkpoint must persist thermostat_rng_state");
+            captured = Some((split_name, stopped_step, stopped_rng, stopped_sha));
+            break;
+        }
+        attempt_notes.push(format!(
+            "attempt {attempt}: SIGKILL landed after step {stopped_step} (status={stopped_status:?})"
+        ));
     }
 
-    let (split_name, stopped_step, stopped_rng, stopped_restart_sha) =
-        captured.expect("failed to capture a genuine interior stop before target_steps");
+    let (split_name, stopped_step, stopped_rng, stopped_restart_sha) = captured.unwrap_or_else(
+        || {
+            panic!(
+                "failed to capture a genuine interior stop before step {target_steps} across bounded retries: {attempt_notes:?}"
+            )
+        },
+    );
     let split_dir = root.join(&split_name);
 
     // Confirm input.toml and split restart.json are completely untouched (no retargeting).

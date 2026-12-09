@@ -54,6 +54,31 @@ pub const DEFAULT_ASR_MAX_ITERATIONS: usize = 200;
 /// Default residual tolerance (`Ha / Bohr^2`) for iterative acoustic sum rule projection.
 pub const DEFAULT_ASR_TOLERANCE_HA_BOHR2: f64 = 1.0e-12;
 
+/// Tolerance for checking whether a reciprocal-space coordinate is an integer
+/// (used by [`is_gamma_modulo_reciprocal`] and [`is_commensurate_q`]).
+pub const Q_INTEGER_TOLERANCE: f64 = 1.0e-12;
+
+/// Return `true` iff wavevector `q` (in fractional coordinates of the primitive
+/// reciprocal lattice) is equivalent to Gamma modulo integer reciprocal lattice
+/// vectors (`q in Z^3` within [`Q_INTEGER_TOLERANCE`]).
+pub fn is_gamma_modulo_reciprocal(q: [f64; 3]) -> bool {
+    q.iter()
+        .all(|&c| c.is_finite() && (c - c.round()).abs() <= Q_INTEGER_TOLERANCE)
+}
+
+/// Return `true` iff wavevector `q` (in fractional coordinates of the primitive
+/// reciprocal lattice) is commensurate with `supercell = [N1, N2, N3]`, i.e.,
+/// `N_a * q_a in Z` within [`Q_INTEGER_TOLERANCE`] for every axis `a in 0..3`.
+pub fn is_commensurate_q(q: [f64; 3], supercell: [usize; 3]) -> bool {
+    if supercell.contains(&0) {
+        return false;
+    }
+    (0..3).all(|a| {
+        let scaled = (supercell[a] as f64) * q[a];
+        scaled.is_finite() && (scaled - scaled.round()).abs() <= Q_INTEGER_TOLERANCE
+    })
+}
+
 /// Distance tie tolerance multiplier (relative to `max(1.0, d_min)` in Bohr)
 /// used to identify equidistant Wigner-Seitz boundary images.
 const WS_DISTANCE_TIE_TOL: f64 = 1.0e-9;
@@ -84,6 +109,16 @@ pub struct PhononSettings {
     /// Cartesian displacement magnitude in Bohr (strictly positive finite; default `0.01`).
     pub displacement_bohr: f64,
     /// Supercell replication factors `[N1, N2, N3]` along primitive lattice vectors (`>= 1`).
+    ///
+    /// **Electronic `k`-mesh basis convention**: Every displaced SCF evaluation
+    /// runs on the constructed supercell, so the electronic `k`-point mesh
+    /// supplied to the [`ForceEvaluator`] is interpreted in the **supercell
+    /// reciprocal basis** (`B_sc = 2 pi A_sc^-T`, `supercell_reciprocal`), not
+    /// automatically folded from the primitive Brillouin zone.
+    ///
+    /// When `supercell == [1, 1, 1]`, only Gamma (modulo integer primitive
+    /// reciprocal lattice vectors, `q in Z^3`) is permitted; non-Gamma
+    /// `q_points` are rejected fail-closed before any force evaluation.
     pub supercell: [usize; 3],
     /// Acoustic sum rule enforcement mode.
     pub asr: AsrMode,
@@ -166,6 +201,16 @@ impl PhononSettings {
         {
             return Err(ScfError::InvalidInput(
                 "phonon: every q-point coordinate must be finite",
+            ));
+        }
+        if self.supercell == [1, 1, 1]
+            && self
+                .q_points
+                .iter()
+                .any(|&q| !is_gamma_modulo_reciprocal(q))
+        {
+            return Err(ScfError::InvalidInput(
+                "phonon: supercell = [1, 1, 1] (1x1x1) supports only Gamma (q in Z^3); non-Gamma q-points require a supercell with N_i > 1",
             ));
         }
         for &mass in self.mass_overrides_amu.values() {
@@ -474,6 +519,10 @@ pub struct PhononModeSet {
 pub struct QPointPhonons {
     /// Wavevector in fractional coordinates of the primitive reciprocal lattice.
     pub q_fractional: [f64; 3],
+    /// `true` iff `q_fractional` is commensurate with `settings.supercell`
+    /// (`N_a * q_a in Z` for all `a in 0..3`); `false` when `D(q)` uses
+    /// Wigner-Seitz Fourier interpolation between commensurate grid points.
+    pub is_commensurate: bool,
     /// Spectrum from pre-ASR force constants.
     pub raw: PhononModeSet,
     /// Spectrum from post-ASR force constants.
@@ -527,8 +576,15 @@ pub struct PhononResult {
     /// Translational sum-rule violation `max(max_row_sum, max_col_sum)` of
     /// `asr_force_constants_ha_bohr2` in `Ha / Bohr^2`.
     pub asr_residual_after_ha_bohr2: f64,
+    /// Force-constant asymmetry `max_{p,q} |Phi_asr[p][q] - Phi_asr[q][p]|`
+    /// after symmetrization/ASR in `Ha / Bohr^2`.
+    pub asr_asymmetry_after_ha_bohr2: f64,
     /// Number of ASR projection iterations applied.
     pub asr_iterations: usize,
+    /// Whether the requested ASR projection converged (`true` for `AsrMode::None`
+    /// and `AsrMode::Simple`; for `AsrMode::Iterative`, `true` iff
+    /// `asr_residual_after_ha_bohr2 <= tolerance && (!symmetrize || asr_asymmetry_after_ha_bohr2 <= tolerance)`).
+    pub asr_converged: bool,
     /// Diagonalized phonon spectra at every requested `q`-point (both raw and post-ASR).
     pub q_results: Vec<QPointPhonons>,
 }
@@ -621,13 +677,29 @@ fn double_center_asr_in_place(phi: &mut [Vec<f64>]) {
     }
 }
 
+/// Detailed outcome of acoustic sum rule enforcement on a force-constant matrix.
+#[derive(Clone, Debug)]
+pub struct AsrApplication {
+    /// Post-ASR (and optionally post-symmetrization) `3*N_sc x 3*N_sc` force-constant matrix.
+    pub force_constants_ha_bohr2: Vec<Vec<f64>>,
+    /// Number of ASR projection iterations applied (`0` for `None`, `1` for `Simple`).
+    pub iterations: usize,
+    /// Translational sum-rule residual after projection (`Ha / Bohr^2`).
+    pub residual_after_ha_bohr2: f64,
+    /// Force-constant asymmetry `max |Phi - Phi^T|` after projection (`Ha / Bohr^2`).
+    pub asymmetry_after_ha_bohr2: f64,
+    /// Whether the requested ASR mode converged (`true` for `None`/`Simple`; for
+    /// `Iterative`, `true` iff `residual_after_ha_bohr2 <= tolerance && (!symmetrize || asymmetry_after_ha_bohr2 <= tolerance)`).
+    pub converged: bool,
+}
+
 /// Apply the requested acoustic sum rule (and optional symmetrization) to a
-/// `3*N_sc x 3*N_sc` force-constant matrix. Returns `(projected_phi, iterations)`.
-pub fn apply_asr(
+/// `3*N_sc x 3*N_sc` force-constant matrix, returning full convergence diagnostics.
+pub fn apply_asr_detailed(
     phi: &[Vec<f64>],
     mode: AsrMode,
     symmetrize: bool,
-) -> Result<(Vec<Vec<f64>>, usize), ScfError> {
+) -> Result<AsrApplication, ScfError> {
     let dim = phi.len();
     if dim == 0 || !dim.is_multiple_of(3) || phi.iter().any(|row| row.len() != dim) {
         return Err(ScfError::InvalidInput(
@@ -645,7 +717,15 @@ pub fn apply_asr(
             } else {
                 phi.to_vec()
             };
-            Ok((out, 0))
+            let residual_after_ha_bohr2 = asr_residual(&out);
+            let asymmetry_after_ha_bohr2 = force_constant_asymmetry(&out);
+            Ok(AsrApplication {
+                force_constants_ha_bohr2: out,
+                iterations: 0,
+                residual_after_ha_bohr2,
+                asymmetry_after_ha_bohr2,
+                converged: true,
+            })
         }
         AsrMode::Simple => {
             let mut out = if symmetrize {
@@ -657,7 +737,15 @@ pub fn apply_asr(
             if symmetrize {
                 out = symmetrize_force_constants(&out);
             }
-            Ok((out, 1))
+            let residual_after_ha_bohr2 = asr_residual(&out);
+            let asymmetry_after_ha_bohr2 = force_constant_asymmetry(&out);
+            Ok(AsrApplication {
+                force_constants_ha_bohr2: out,
+                iterations: 1,
+                residual_after_ha_bohr2,
+                asymmetry_after_ha_bohr2,
+                converged: true,
+            })
         }
         AsrMode::Iterative {
             max_iterations,
@@ -670,6 +758,9 @@ pub fn apply_asr(
             }
             let mut out = phi.to_vec();
             let mut iters = 0usize;
+            let mut final_residual = asr_residual(&out);
+            let mut final_asym = force_constant_asymmetry(&out);
+            let mut converged = false;
             for iter in 1..=max_iterations {
                 iters = iter;
                 if symmetrize {
@@ -679,19 +770,33 @@ pub fn apply_asr(
                 if symmetrize {
                     out = symmetrize_force_constants(&out);
                 }
-                let res = asr_residual(&out);
-                let asym = if symmetrize {
-                    force_constant_asymmetry(&out)
-                } else {
-                    0.0
-                };
-                if res <= tolerance && asym <= tolerance {
+                final_residual = asr_residual(&out);
+                final_asym = force_constant_asymmetry(&out);
+                if final_residual <= tolerance && (!symmetrize || final_asym <= tolerance) {
+                    converged = true;
                     break;
                 }
             }
-            Ok((out, iters))
+            Ok(AsrApplication {
+                force_constants_ha_bohr2: out,
+                iterations: iters,
+                residual_after_ha_bohr2: final_residual,
+                asymmetry_after_ha_bohr2: final_asym,
+                converged,
+            })
         }
     }
+}
+
+/// Apply the requested acoustic sum rule (and optional symmetrization) to a
+/// `3*N_sc x 3*N_sc` force-constant matrix. Returns `(projected_phi, iterations)`.
+pub fn apply_asr(
+    phi: &[Vec<f64>],
+    mode: AsrMode,
+    symmetrize: bool,
+) -> Result<(Vec<Vec<f64>>, usize), ScfError> {
+    let app = apply_asr_detailed(phi, mode, symmetrize)?;
+    Ok((app.force_constants_ha_bohr2, app.iterations))
 }
 
 /// Assemble the `3*N_prim x 3*N_prim` mass-weighted dynamical matrix `D(q)` in
@@ -1028,9 +1133,12 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         raw_phi.clone()
     };
 
-    let (asr_phi, asr_iterations) =
-        apply_asr(&raw_phi, settings.asr, settings.symmetrize_force_constants)?;
-    let asr_residual_after_ha_bohr2 = asr_residual(&asr_phi);
+    let asr_app = apply_asr_detailed(&raw_phi, settings.asr, settings.symmetrize_force_constants)?;
+    let asr_phi = asr_app.force_constants_ha_bohr2;
+    let asr_iterations = asr_app.iterations;
+    let asr_residual_after_ha_bohr2 = asr_app.residual_after_ha_bohr2;
+    let asr_asymmetry_after_ha_bohr2 = asr_app.asymmetry_after_ha_bohr2;
+    let asr_converged = asr_app.converged;
 
     let mut q_results = Vec::with_capacity(settings.q_points.len());
     for &q in &settings.q_points {
@@ -1042,6 +1150,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
 
         q_results.push(QPointPhonons {
             q_fractional: q,
+            is_commensurate: is_commensurate_q(q, settings.supercell),
             raw: raw_modes,
             asr: asr_modes,
         });
@@ -1062,7 +1171,9 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         asymmetry_max_ha_bohr2,
         asr_residual_before_ha_bohr2,
         asr_residual_after_ha_bohr2,
+        asr_asymmetry_after_ha_bohr2,
         asr_iterations,
+        asr_converged,
         q_results,
     })
 }

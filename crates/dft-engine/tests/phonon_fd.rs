@@ -29,7 +29,8 @@ use dft_engine::{
     StartWavefunctions,
     ionic::{ForceEvaluator, IonicEvaluation, NcPurePwConfig, NcPurePwEvaluator},
     phonon::{
-        AsrMode, PhononSettings, SupercellMap, run_fd_phonons, run_fd_phonons_full_supercell,
+        AsrMode, PhononSettings, SupercellMap, apply_asr_detailed, is_commensurate_q,
+        is_gamma_modulo_reciprocal, run_fd_phonons, run_fd_phonons_full_supercell,
     },
     refscf::{delivered::IonicSeed, profile::Profile},
 };
@@ -789,8 +790,9 @@ fn displacement_delta_quadratic_convergence_and_supercell_convergence() {
         "central FD error must scale as O(delta^2): ratios = {ratio_02_01}, {ratio_01_005}"
     );
 
-    // Part B: Supercell convergence (1x1x1 vs 2x1x1 vs 4x1x1) on a 1D chain with
-    // both 1st-neighbor (k1) and 2nd-neighbor (k2) couplings!
+    // Part B: Supercell convergence (2x1x1 vs 4x1x1) on a 1D chain with both
+    // 1st-neighbor (k1) and 2nd-neighbor (k2) couplings, while verifying that
+    // 1x1x1 rejects non-Gamma q_probe fail-closed before any force evaluation.
     let prim_cell =
         Cell::from_user_rows_bohr([[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]).unwrap();
     let prim_atoms = [Atom::new("Si", [0.0; 3])];
@@ -799,7 +801,26 @@ fn displacement_delta_quadratic_convergence_and_supercell_convergence() {
     let k1 = [0.20, 0.0, 0.0];
     let k2 = [0.05, 0.0, 0.0];
 
-    let eval_sc = |sc: [usize; 3]| -> f64 {
+    let mut m_1x1x1 = PeriodicCrystalModel::new(&prim_cell, [1, 1, 1], k1, k2);
+    let s_1x1x1 = PhononSettings {
+        displacement_bohr: 0.01,
+        supercell: [1, 1, 1],
+        asr: AsrMode::Simple,
+        symmetrize_force_constants: true,
+        q_points: vec![q_probe],
+        warm_start: false,
+        evaluate_equilibrium: false,
+        ..PhononSettings::default()
+    };
+    assert!(
+        matches!(
+            run_fd_phonons(&mut m_1x1x1, &prim_cell, &prim_atoms, &[], &s_1x1x1),
+            Err(ScfError::InvalidInput(_))
+        ),
+        "1x1x1 supercell must reject non-Gamma q_probe fail-closed"
+    );
+
+    let eval_sc = |sc: [usize; 3]| -> (f64, bool) {
         let mut m = PeriodicCrystalModel::new(&prim_cell, sc, k1, k2);
         let s = PhononSettings {
             displacement_bohr: 0.01,
@@ -812,18 +833,23 @@ fn displacement_delta_quadratic_convergence_and_supercell_convergence() {
             ..PhononSettings::default()
         };
         let r = run_fd_phonons(&mut m, &prim_cell, &prim_atoms, &[], &s).unwrap();
-        r.q_results[0].asr.eigenvalues_au2[2]
+        (
+            r.q_results[0].asr.eigenvalues_au2[2],
+            r.q_results[0].is_commensurate,
+        )
     };
 
     let exact_q25 = (2.0 * k1[0] * (1.0 - (TAU * 0.25).cos())
         + 2.0 * k2[0] * (1.0 - (2.0 * TAU * 0.25).cos()))
         / mass_me;
-    let err_1x1x1 = (eval_sc([1, 1, 1]) - exact_q25).abs();
-    let err_2x1x1 = (eval_sc([2, 1, 1]) - exact_q25).abs();
-    let err_4x1x1 = (eval_sc([4, 1, 1]) - exact_q25).abs();
+    let (eig_2x1x1, comm_2x1x1) = eval_sc([2, 1, 1]);
+    let (eig_4x1x1, comm_4x1x1) = eval_sc([4, 1, 1]);
+    let err_2x1x1 = (eig_2x1x1 - exact_q25).abs();
+    let err_4x1x1 = (eig_4x1x1 - exact_q25).abs();
 
-    // 1x1x1 misses both k1 and k2; 2x1x1 captures k1 but aliases k2 onto self; 4x1x1 is exact!
-    assert!(err_1x1x1 > err_2x1x1);
+    assert!(!comm_2x1x1, "q=[0.25,0,0] is interpolated on 2x1x1");
+    assert!(comm_4x1x1, "q=[0.25,0,0] is commensurate on 4x1x1");
+    // 2x1x1 captures k1 but aliases k2 onto self; 4x1x1 is exact!
     assert!(err_2x1x1 > 1.0e-7);
     assert!(
         err_4x1x1 < 1.0e-14,
@@ -876,6 +902,235 @@ fn validation_and_mid_sweep_failure_fail_closed() {
         failing.calls, 3,
         "must abort immediately on failed displacement"
     );
+}
+
+#[test]
+fn supercell_1x1x1_rejects_non_gamma_before_force_call_and_accepts_gamma_mod_z3() {
+    assert!(is_gamma_modulo_reciprocal([0.0, 0.0, 0.0]));
+    assert!(is_gamma_modulo_reciprocal([1.0, 0.0, 0.0]));
+    assert!(is_gamma_modulo_reciprocal([-1.0, 2.0, 0.0]));
+    assert!(!is_gamma_modulo_reciprocal([0.5, 0.0, 0.0]));
+    assert!(!is_gamma_modulo_reciprocal([0.0, -0.25, 0.0]));
+    assert!(!is_gamma_modulo_reciprocal([f64::NAN, 0.0, 0.0]));
+
+    assert!(is_commensurate_q([0.0, 0.0, 0.0], [1, 1, 1]));
+    assert!(is_commensurate_q([1.0, -2.0, 3.0], [1, 1, 1]));
+    assert!(!is_commensurate_q([0.5, 0.0, 0.0], [1, 1, 1]));
+    assert!(is_commensurate_q([0.5, 0.0, 0.0], [2, 1, 1]));
+    assert!(!is_commensurate_q([0.25, 0.0, 0.0], [2, 1, 1]));
+    assert!(is_commensurate_q([0.25, 0.0, 0.0], [4, 1, 1]));
+    assert!(!is_commensurate_q([0.0, 0.0, 0.0], [0, 1, 1]));
+
+    let cell =
+        Cell::from_user_rows_bohr([[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]).unwrap();
+    let atoms = [
+        Atom::new("H", [0.4, 0.5, 0.5]),
+        Atom::new("C", [0.5, 0.5, 0.5]),
+    ];
+
+    // 1. Non-Gamma q on 1x1x1 must be rejected BEFORE any ForceEvaluator call.
+    let mut counter = FailingEvaluator {
+        calls: 0,
+        fail_on_call: 100,
+    };
+    let bad_settings = PhononSettings {
+        supercell: [1, 1, 1],
+        q_points: vec![[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]],
+        ..PhononSettings::default()
+    };
+    let err = run_fd_phonons(&mut counter, &cell, &atoms, &[], &bad_settings).unwrap_err();
+    match err {
+        ScfError::InvalidInput(msg) => {
+            assert!(
+                msg.contains("supercell = [1, 1, 1]") && msg.contains("N_i > 1"),
+                "unexpected 1x1x1 non-Gamma error message: {msg}"
+            );
+        }
+        other => panic!("expected InvalidInput for 1x1x1 non-Gamma q, got {other:?}"),
+    }
+    assert_eq!(
+        counter.calls, 0,
+        "1x1x1 non-Gamma rejection must happen before any ForceEvaluator call"
+    );
+
+    // 2. Gamma modulo integer reciprocal vectors (q in Z^3) must be accepted on 1x1x1
+    //    and yield identical eigenvalues across [0,0,0], [1,0,0], [-1,2,0].
+    let eq_cart = [
+        cell.fractional_to_cartesian_bohr(atoms[0].fractional_position),
+        cell.fractional_to_cartesian_bohr(atoms[1].fractional_position),
+    ];
+    let mut model = DiatomicModel {
+        eq_cart,
+        k: [0.35, 0.12, 0.21],
+        c4: [0.0; 3],
+        trap_k: 0.0,
+        asym_eps: 0.0,
+    };
+    let gamma_mod_settings = PhononSettings {
+        supercell: [1, 1, 1],
+        q_points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-1.0, 2.0, 0.0]],
+        warm_start: false,
+        evaluate_equilibrium: false,
+        ..PhononSettings::default()
+    };
+    let res = run_fd_phonons(&mut model, &cell, &atoms, &[], &gamma_mod_settings).unwrap();
+    assert_eq!(res.q_results.len(), 3);
+    for qr in &res.q_results {
+        assert!(
+            qr.is_commensurate,
+            "q={:?} must be commensurate on 1x1x1",
+            qr.q_fractional
+        );
+    }
+    let ref_eigs = &res.q_results[0].asr.eigenvalues_au2;
+    for qr in &res.q_results[1..] {
+        for (a, b) in ref_eigs.iter().zip(&qr.asr.eigenvalues_au2) {
+            assert!(
+                (a - b).abs() < 1.0e-14,
+                "Gamma modulo Z^3 mismatch at q={:?}: {a:e} vs {b:e}",
+                qr.q_fractional
+            );
+        }
+    }
+}
+
+#[test]
+fn iterative_asr_non_convergence_is_reported_verbatim() {
+    // 2-atom force-constant matrix with coupled off-diagonal (a != b) non-ASR entries
+    // whose finite-precision double-centering residual after iteration 1 exceeds 1e-12
+    // and converges cleanly on iteration 2.
+    let scale = 1.0e6;
+    let mut phi = vec![vec![0.0_f64; 6]; 6];
+    // Diagonal spring (a == b)
+    for a in 0..3 {
+        let k = 0.2 + 0.05 * (a as f64);
+        phi[a][a] = k;
+        phi[3 + a][3 + a] = k;
+        phi[a][3 + a] = -k;
+        phi[3 + a][a] = -k;
+    }
+    // Coupled off-diagonal (a = 0, b = 1) non-ASR entries + symmetric (b = 1, a = 0) block
+    let m00 = scale * 1.123_456_789;
+    let m01 = scale * 0.333_333_333;
+    let m10 = scale * 0.777_777_777;
+    let m11 = scale * 0.191_919_191;
+    phi[0][1] = m00;
+    phi[0][4] = m01;
+    phi[3][1] = m10;
+    phi[3][4] = m11;
+    phi[1][0] = m00;
+    phi[4][0] = m01;
+    phi[1][3] = m10;
+    phi[4][3] = m11;
+
+    // 1. Direct apply_asr_detailed check
+    let not_conv = apply_asr_detailed(
+        &phi,
+        AsrMode::Iterative {
+            max_iterations: 1,
+            tolerance: 1.0e-12,
+        },
+        true,
+    )
+    .unwrap();
+    assert!(!not_conv.converged);
+    assert_eq!(not_conv.iterations, 1);
+    assert!(
+        not_conv.residual_after_ha_bohr2 > 1.0e-12,
+        "expected residual > 1e-12 after 1 iteration, got {:e}",
+        not_conv.residual_after_ha_bohr2
+    );
+
+    let conv = apply_asr_detailed(
+        &phi,
+        AsrMode::Iterative {
+            max_iterations: 5,
+            tolerance: 1.0e-12,
+        },
+        true,
+    )
+    .unwrap();
+    assert!(conv.converged);
+    assert_eq!(conv.iterations, 2);
+    assert!(conv.residual_after_ha_bohr2 <= 1.0e-12);
+    assert!(conv.asymmetry_after_ha_bohr2 <= 1.0e-12);
+
+    // 2. End-to-end run_fd_phonons check reporting non-convergence verbatim on PhononResult
+    struct LinearPhiEvaluator {
+        eq_cart: [[f64; 3]; 2],
+        phi: Vec<Vec<f64>>,
+    }
+    impl ForceEvaluator for LinearPhiEvaluator {
+        fn evaluate(
+            &mut self,
+            cell: &Cell,
+            atoms: &[Atom],
+            _seed: Option<&IonicSeed>,
+        ) -> Result<IonicEvaluation, ScfError> {
+            let mut u = [0.0_f64; 6];
+            for i in 0..2 {
+                let r = cell.fractional_to_cartesian_bohr(atoms[i].fractional_position);
+                for a in 0..3 {
+                    u[3 * i + a] = r[a] - self.eq_cart[i][a];
+                }
+            }
+            let mut forces = vec![[0.0_f64; 3]; 2];
+            for (j, fj) in forces.iter_mut().enumerate() {
+                for (b, fjb) in fj.iter_mut().enumerate() {
+                    let mut sum = 0.0;
+                    for (p, &up) in u.iter().enumerate() {
+                        sum += self.phi[p][3 * j + b] * up;
+                    }
+                    *fjb = -sum;
+                }
+            }
+            Ok(eval_ok(0.0, forces))
+        }
+    }
+
+    let cell =
+        Cell::from_user_rows_bohr([[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 15.0]]).unwrap();
+    let atoms = [
+        Atom::new("Si", [0.35, 0.5, 0.5]),
+        Atom::new("Si", [0.65, 0.5, 0.5]),
+    ];
+    let eq_cart = [
+        cell.fractional_to_cartesian_bohr(atoms[0].fractional_position),
+        cell.fractional_to_cartesian_bohr(atoms[1].fractional_position),
+    ];
+    let mut eval = LinearPhiEvaluator { eq_cart, phi };
+    let settings_fail = PhononSettings {
+        displacement_bohr: 0.01,
+        supercell: [1, 1, 1],
+        asr: AsrMode::Iterative {
+            max_iterations: 1,
+            tolerance: 1.0e-12,
+        },
+        symmetrize_force_constants: true,
+        q_points: vec![[0.0; 3]],
+        warm_start: false,
+        evaluate_equilibrium: false,
+        ..PhononSettings::default()
+    };
+    let res_fail = run_fd_phonons(&mut eval, &cell, &atoms, &[], &settings_fail).unwrap();
+    assert!(!res_fail.asr_converged);
+    assert_eq!(res_fail.asr_iterations, 1);
+    assert!(
+        res_fail.asr_residual_after_ha_bohr2 > 1.0e-12,
+        "run_fd_phonons must report residual_after > 1e-12 verbatim, got {:e}",
+        res_fail.asr_residual_after_ha_bohr2
+    );
+
+    let mut settings_ok = settings_fail.clone();
+    settings_ok.asr = AsrMode::Iterative {
+        max_iterations: 5,
+        tolerance: 1.0e-12,
+    };
+    let res_ok = run_fd_phonons(&mut eval, &cell, &atoms, &[], &settings_ok).unwrap();
+    assert!(res_ok.asr_converged);
+    assert!(res_ok.asr_iterations >= 2);
+    assert!(res_ok.asr_residual_after_ha_bohr2 <= 1.0e-12);
+    assert!(res_ok.asr_asymmetry_after_ha_bohr2 <= 1.0e-12);
 }
 
 #[test]
@@ -1061,5 +1316,175 @@ fn real_nc_pure_pw_gamma_phonon_matches_direct_energy_curvature() {
     assert!(
         warm_cold_rel < 1.0e-4,
         "warm-start vs cold-start optical eigenvalue mismatch: warm={lam_opt:e}, cold={lam_cold:e}, rel={warm_cold_rel:e}"
+    );
+}
+
+#[test]
+fn real_nc_pure_pw_periodic_finite_q_matches_direct_energy_curvature() {
+    // Internal nonpolar finite-q energy-curvature cross-check on a synthetic
+    // monatomic closed-shell periodic crystal (1 atom per 5x5x5 Bohr cubic
+    // primitive cell, z = 2.0, SLA PZ, E_cut = 5.0 Ha, 2x1x1 supercell).
+    // NOTE: This validates internal FD force-constant / dynamical-matrix /
+    // Wigner-Seitz supercell consistency against direct frozen-phonon total
+    // energy curvature at X = [0.5, 0, 0] — it is NOT an external-code
+    // real-material dispersion claim (real dispersion validation awaits matched
+    // external reference inputs and off-mesh convergence).
+    let pp = common::potential_with_atomic_start_dij(
+        2.0,
+        1.5,
+        true,
+        161,
+        "SLA PZ",
+        "0.5 0.1 0 0.1 0.8 0 0 0 0.6",
+    );
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let prim_cell =
+        Cell::from_user_rows_bohr([[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]).unwrap();
+    let prim_atoms = [Atom::new("Xx", [0.0, 0.0, 0.0])];
+
+    let threshold_ha = 5.0e-14;
+    let options = ScfOptions {
+        standard: Some(StandardProfile { threshold_ha }),
+        cutoff_hartree: 5.0,
+        bands: Some(4),
+        gamma_real: GammaReal::On,
+        start_density: StartDensity::Uniform,
+        start_wavefunctions: StartWavefunctions::Atomic,
+        max_iterations: 200,
+        ..ScfOptions::default()
+    };
+    let profile = Profile::from_standard_ha(threshold_ha).unwrap();
+    let k_points = vec![KPoint {
+        fractional: [0.0; 3],
+        weight: 1.0,
+    }];
+
+    let mut evaluator = NcPurePwEvaluator::new(
+        &species,
+        NcPurePwConfig {
+            options,
+            profile,
+            k_points,
+            save_ionic_seed: true,
+        },
+    )
+    .unwrap();
+
+    let mass_amu = 4.002_602;
+    let mass_me = amu_to_me(mass_amu);
+    let mut overrides = BTreeMap::new();
+    overrides.insert("Xx".to_string(), mass_amu);
+    let delta_bohr = 0.01;
+    let settings = PhononSettings {
+        displacement_bohr: delta_bohr,
+        supercell: [2, 1, 1],
+        asr: AsrMode::Simple,
+        symmetrize_force_constants: true,
+        q_points: vec![[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.0, 0.0]],
+        warm_start: true,
+        mass_overrides_amu: overrides,
+        evaluate_equilibrium: true,
+    };
+
+    let res = run_fd_phonons(&mut evaluator, &prim_cell, &prim_atoms, &species, &settings).unwrap();
+
+    // 1 equilibrium + 6 * 1_prim = 7 verified NC pure-PW SCF evaluations on the 2x1x1 supercell.
+    assert_eq!(res.total_evaluations, 7);
+    assert!(res.displacements.iter().all(|d| d.verified));
+    assert!(res.asr_converged);
+    assert!(res.asr_residual_after_ha_bohr2 < 1.0e-14);
+    assert_eq!(res.q_results.len(), 3);
+    assert_eq!(
+        res.q_results
+            .iter()
+            .map(|qr| qr.is_commensurate)
+            .collect::<Vec<_>>(),
+        vec![true, true, false]
+    );
+
+    // Gamma: 3 zero acoustic modes after ASR.
+    for (m, &eig) in res.q_results[0].asr.eigenvalues_au2.iter().enumerate() {
+        assert!(
+            eig.abs() < 1.0e-14,
+            "monatomic Gamma acoustic mode {m} not zero: {eig:e}"
+        );
+    }
+
+    // X = [0.5, 0, 0]: extract longitudinal (x) and transverse (y) branch eigenvalues from run_fd_phonons.
+    let x_modes = &res.q_results[1].asr;
+    assert!(x_modes.hermiticity_defect < 1.0e-14);
+    let branch_eigenvalue = |axis: usize| -> f64 {
+        let mut best_mode = 0usize;
+        let mut best_weight = -1.0_f64;
+        for (m, evec) in x_modes.eigenvectors.iter().enumerate() {
+            let w = evec[0][axis].norm_sqr();
+            if w > best_weight {
+                best_weight = w;
+                best_mode = m;
+            }
+        }
+        assert!(
+            best_weight > 0.99,
+            "expected pure Cartesian polarization along axis {axis}, got weight {best_weight}"
+        );
+        x_modes.eigenvalues_au2[best_mode]
+    };
+    let lam_fd_long = branch_eigenvalue(0);
+    let lam_fd_trans = branch_eigenvalue(1);
+
+    // Independent direct frozen-phonon total-energy curvature baseline at X = [0.5, 0, 0]:
+    // displace the 2 supercell atoms strictly out-of-phase (+u, -u) along axis a in {0 (x), 1 (y)}
+    // and compute lambda_E = (E(+u) - 2*E(0) + E(-u)) / (2 * u^2 * m_me).
+    let sc_cell = &res.supercell_map.supercell_cell;
+    let sc_atoms = &res.supercell_map.supercell_atoms;
+    let e0 = res.equilibrium_energy_ha.unwrap();
+    let u = 0.01_f64;
+
+    let direct_x_curvature = |eval: &mut NcPurePwEvaluator<'_>, axis: usize| -> f64 {
+        let mut cart = [0.0_f64; 3];
+        cart[axis] = u;
+        let df = sc_cell.cartesian_bohr_to_fractional(cart);
+        let displaced = |sign: f64| -> Vec<Atom> {
+            let mut a = sc_atoms.clone();
+            for (k, &dfk) in df.iter().enumerate() {
+                a[0].fractional_position[k] += sign * dfk;
+                a[1].fractional_position[k] -= sign * dfk;
+            }
+            a
+        };
+        let e_plus = eval
+            .evaluate(sc_cell, &displaced(1.0), None)
+            .unwrap()
+            .potential_energy_ha;
+        let e_minus = eval
+            .evaluate(sc_cell, &displaced(-1.0), None)
+            .unwrap()
+            .potential_energy_ha;
+        (e_plus - 2.0 * e0 + e_minus) / (2.0 * u * u * mass_me)
+    };
+
+    let lam_curv_long = direct_x_curvature(&mut evaluator, 0);
+    let lam_curv_trans = direct_x_curvature(&mut evaluator, 1);
+
+    let rel_long = (lam_fd_long - lam_curv_long).abs() / lam_curv_long.abs();
+    let rel_trans = (lam_fd_trans - lam_curv_trans).abs() / lam_curv_trans.abs();
+    println!(
+        "NC pure-PW periodic X=[0.5,0,0] (2x1x1): L(x) fd={lam_fd_long:.10e} curv={lam_curv_long:.10e} rel={rel_long:.3e}; T(y) fd={lam_fd_trans:.10e} curv={lam_curv_trans:.10e} rel={rel_trans:.3e}; q=[0.25,0,0] eigs={:?}",
+        res.q_results[2].asr.eigenvalues_au2,
+    );
+    assert!(
+        lam_curv_long.abs() > 1.0e-10 && lam_curv_trans.abs() > 1.0e-10,
+        "expected nontrivial zone-boundary curvature: long={lam_curv_long:e}, trans={lam_curv_trans:e}"
+    );
+    assert!(
+        rel_long < 1.0e-3,
+        "longitudinal X-point eigenvalue mismatch vs direct energy curvature: fd={lam_fd_long:e}, curv={lam_curv_long:e}, rel={rel_long:e}"
+    );
+    assert!(
+        rel_trans < 1.0e-3,
+        "transverse X-point eigenvalue mismatch vs direct energy curvature: fd={lam_fd_trans:e}, curv={lam_curv_trans:e}, rel={rel_trans:e}"
     );
 }

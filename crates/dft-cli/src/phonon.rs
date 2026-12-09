@@ -20,8 +20,8 @@ use dft_engine::{
     phonon::{
         AsrMode, DEFAULT_ASR_MAX_ITERATIONS, DEFAULT_ASR_TOLERANCE_HA_BOHR2,
         DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings,
-        build_dynamical_matrix, diagonalize_dynamical_matrix, run_fd_phonons,
-        symmetrize_force_constants,
+        build_dynamical_matrix, diagonalize_dynamical_matrix, is_gamma_modulo_reciprocal,
+        run_fd_phonons, symmetrize_force_constants,
     },
 };
 use dft_geometry::{
@@ -67,6 +67,11 @@ pub struct PhononConfig {
     /// Cartesian finite-difference displacement amplitude in Bohr (default `0.01`).
     pub displacement_bohr: f64,
     /// Supercell replication factors `[N1, N2, N3]` along primitive lattice vectors (`>= 1`).
+    ///
+    /// `[basis] kgrid` / `kpoints` are interpreted in the **supercell reciprocal
+    /// basis** (`supercell_reciprocal`, `B_sc = 2 pi A_sc^-T`) for every supercell
+    /// SCF evaluation; they are not automatically folded from the primitive cell.
+    /// `[1, 1, 1]` supports only Gamma modulo integer reciprocal vectors (`q in Z^3`).
     pub supercell: [usize; 3],
     /// Acoustic sum rule enforcement mode (`none`, `simple`, or `iterative`).
     pub asr: AsrConfig,
@@ -414,7 +419,42 @@ fn write_json(path: &Path, value: &Value) -> Result<(), RunError> {
 }
 
 fn is_gamma(q: [f64; 3]) -> bool {
-    q.iter().all(|&c| c.abs() <= 1.0e-12)
+    is_gamma_modulo_reciprocal(q)
+}
+
+fn q_kind(is_commensurate: bool) -> &'static str {
+    if is_commensurate {
+        "commensurate"
+    } else {
+        "wigner_seitz_interpolated"
+    }
+}
+
+fn asr_status(result: &PhononResult) -> &'static str {
+    match result.settings.asr {
+        AsrMode::None => "disabled",
+        AsrMode::Simple => "applied",
+        AsrMode::Iterative { .. } => {
+            if result.asr_converged {
+                "converged"
+            } else {
+                "not_converged"
+            }
+        }
+    }
+}
+
+fn asr_warning(result: &PhononResult) -> Option<String> {
+    match result.settings.asr {
+        AsrMode::Iterative {
+            max_iterations,
+            tolerance,
+        } if !result.asr_converged => Some(format!(
+            "iterative ASR did not converge within {max_iterations} iterations (residual_after={:.3e} Ha/Bohr^2, asymmetry_after={:.3e} Ha/Bohr^2, tolerance={:.3e} Ha/Bohr^2)",
+            result.asr_residual_after_ha_bohr2, result.asr_asymmetry_after_ha_bohr2, tolerance
+        )),
+        _ => None,
+    }
 }
 
 fn resolve_gamma_modes(
@@ -498,6 +538,12 @@ fn build_results_json(
             "tolerance_ha_bohr2": tolerance,
         }),
     };
+    let commensurate_q_count = result
+        .q_results
+        .iter()
+        .filter(|qr| qr.is_commensurate)
+        .count();
+    let interpolated_q_count = result.q_results.len() - commensurate_q_count;
     let q_results_json: Vec<Value> = result
         .q_results
         .iter()
@@ -507,6 +553,8 @@ fn build_results_json(
                 "q_index": idx,
                 "q_fractional": qr.q_fractional,
                 "q_distance_inv_bohr": q_distances.get(idx).copied().unwrap_or(0.0),
+                "is_commensurate": qr.is_commensurate,
+                "q_kind": q_kind(qr.is_commensurate),
                 "raw": mode_set_json(&qr.raw),
                 "asr": mode_set_json(&qr.asr),
             })
@@ -558,6 +606,7 @@ fn build_results_json(
             "eigenvalue_units": "(E_h / hbar)^2",
             "dynamical_matrix_convention": "C-type: exp(i * 2pi * q . R_prim_ws) with Wigner-Seitz multiplicity weights 1/n_ws",
             "imaginary_mode_policy": "negative eigenvalues preserved verbatim as negative signed frequencies with is_imaginary=true; never clamped",
+            "electronic_k_mesh_basis": "supercell_reciprocal",
         },
         "settings": {
             "displacement_bohr": result.settings.displacement_bohr,
@@ -567,16 +616,23 @@ fn build_results_json(
             "warm_start": result.settings.warm_start,
             "evaluate_equilibrium": result.settings.evaluate_equilibrium,
             "scf_k_points_count": scf_k_points_count,
+            "electronic_k_mesh_basis": "supercell_reciprocal",
         },
         "summary": {
             "equilibrium_energy_ha": result.equilibrium_energy_ha,
             "equilibrium_max_force_ha_bohr": result.equilibrium_max_force_ha_bohr,
             "equilibrium_scf_iterations": result.equilibrium_scf_iterations,
             "total_evaluations": result.total_evaluations,
+            "commensurate_q_count": commensurate_q_count,
+            "interpolated_q_count": interpolated_q_count,
             "asymmetry_max_ha_bohr2": result.asymmetry_max_ha_bohr2,
             "asr_residual_before_ha_bohr2": result.asr_residual_before_ha_bohr2,
             "asr_residual_after_ha_bohr2": result.asr_residual_after_ha_bohr2,
+            "asr_asymmetry_after_ha_bohr2": result.asr_asymmetry_after_ha_bohr2,
             "asr_iterations": result.asr_iterations,
+            "asr_converged": result.asr_converged,
+            "asr_status": asr_status(result),
+            "asr_warning": asr_warning(result),
         },
         "gamma": {
             "raw": mode_set_json(&gamma_modes.0),
@@ -616,7 +672,11 @@ fn build_force_constants_json(result: &PhononResult) -> Value {
         "asymmetry_max_ha_bohr2": result.asymmetry_max_ha_bohr2,
         "asr_residual_before_ha_bohr2": result.asr_residual_before_ha_bohr2,
         "asr_residual_after_ha_bohr2": result.asr_residual_after_ha_bohr2,
+        "asr_asymmetry_after_ha_bohr2": result.asr_asymmetry_after_ha_bohr2,
         "asr_iterations": result.asr_iterations,
+        "asr_converged": result.asr_converged,
+        "asr_status": asr_status(result),
+        "asr_warning": asr_warning(result),
         "prim_lattice_columns_bohr": result.supercell_map.prim_cell.lattice_columns_bohr(),
         "supercell_lattice_columns_bohr": result.supercell_map.supercell_cell.lattice_columns_bohr(),
         "atom_map": atom_map,
@@ -650,19 +710,21 @@ fn format_gamma_csv(raw: &PhononModeSet, asr: &PhononModeSet) -> String {
 
 fn format_bands_csv(result: &PhononResult, q_distances: &[f64]) -> String {
     let mut csv = String::from(
-        "q_index,qx,qy,qz,q_distance_inv_bohr,mode,raw_eigenvalue_au2,raw_freq_thz,raw_freq_cm_inv,raw_freq_mev,raw_is_imaginary,asr_eigenvalue_au2,asr_freq_thz,asr_freq_cm_inv,asr_freq_mev,asr_is_imaginary\n",
+        "q_index,qx,qy,qz,q_distance_inv_bohr,is_commensurate,q_kind,mode,raw_eigenvalue_au2,raw_freq_thz,raw_freq_cm_inv,raw_freq_mev,raw_is_imaginary,asr_eigenvalue_au2,asr_freq_thz,asr_freq_cm_inv,asr_freq_mev,asr_is_imaginary\n",
     );
     for (qi, qr) in result.q_results.iter().enumerate() {
         let dist = q_distances.get(qi).copied().unwrap_or(0.0);
         let q = qr.q_fractional;
+        let kind = q_kind(qr.is_commensurate);
         for m in 0..qr.raw.eigenvalues_au2.len() {
             let _ = writeln!(
                 csv,
-                "{qi},{:.12},{:.12},{:.12},{:.12},{m},{:.16e},{:.12},{:.12},{:.12},{},{:.16e},{:.12},{:.12},{:.12},{}",
+                "{qi},{:.12},{:.12},{:.12},{:.12},{},{kind},{m},{:.16e},{:.12},{:.12},{:.12},{},{:.16e},{:.12},{:.12},{:.12},{}",
                 q[0],
                 q[1],
                 q[2],
                 dist,
+                qr.is_commensurate,
                 qr.raw.eigenvalues_au2[m],
                 qr.raw.frequencies_thz[m],
                 qr.raw.frequencies_cm_inv[m],
@@ -677,4 +739,82 @@ fn format_bands_csv(result: &PhononResult, q_distances: &[f64]) -> String {
         }
     }
     csv
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dft_engine::phonon::SupercellMap;
+
+    fn dummy_result(asr: AsrMode, asr_converged: bool, asr_iterations: usize) -> PhononResult {
+        let cell =
+            Cell::from_user_rows_bohr([[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]).unwrap();
+        let atoms = vec![Atom::new("Si", [0.0; 3])];
+        let map = SupercellMap::build(&cell, &atoms, [1, 1, 1]).unwrap();
+        let settings = PhononSettings {
+            asr,
+            ..PhononSettings::default()
+        };
+        PhononResult {
+            settings,
+            supercell_map: map,
+            prim_masses_amu: vec![28.085],
+            prim_masses_me: vec![51_195.0],
+            equilibrium_energy_ha: Some(0.0),
+            equilibrium_max_force_ha_bohr: Some(0.0),
+            equilibrium_scf_iterations: Some(1),
+            total_evaluations: 7,
+            displacements: Vec::new(),
+            raw_force_constants_ha_bohr2: vec![vec![0.0; 3]; 3],
+            asr_force_constants_ha_bohr2: vec![vec![0.0; 3]; 3],
+            asymmetry_max_ha_bohr2: 0.0,
+            asr_residual_before_ha_bohr2: 1.0e-3,
+            asr_residual_after_ha_bohr2: if asr_converged { 0.0 } else { 2.5e-10 },
+            asr_asymmetry_after_ha_bohr2: 0.0,
+            asr_iterations,
+            asr_converged,
+            q_results: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn asr_status_and_warning_cover_all_modes_including_non_convergence() {
+        let r_none = dummy_result(AsrMode::None, true, 0);
+        assert_eq!(asr_status(&r_none), "disabled");
+        assert!(asr_warning(&r_none).is_none());
+
+        let r_simple = dummy_result(AsrMode::Simple, true, 1);
+        assert_eq!(asr_status(&r_simple), "applied");
+        assert!(asr_warning(&r_simple).is_none());
+
+        let r_conv = dummy_result(
+            AsrMode::Iterative {
+                max_iterations: 20,
+                tolerance: 1.0e-12,
+            },
+            true,
+            2,
+        );
+        assert_eq!(asr_status(&r_conv), "converged");
+        assert!(asr_warning(&r_conv).is_none());
+
+        let r_fail = dummy_result(
+            AsrMode::Iterative {
+                max_iterations: 1,
+                tolerance: 1.0e-12,
+            },
+            false,
+            1,
+        );
+        assert_eq!(asr_status(&r_fail), "not_converged");
+        let warn = asr_warning(&r_fail).expect("expected explicit warning on ASR non-convergence");
+        assert!(warn.contains("did not converge"));
+        assert!(warn.contains("1 iterations"));
+
+        let fc = build_force_constants_json(&r_fail);
+        assert_eq!(fc["asr_converged"], false);
+        assert_eq!(fc["asr_status"], "not_converged");
+        assert_eq!(fc["asr_warning"].as_str(), Some(warn.as_str()));
+        assert!(fc["asr_asymmetry_after_ha_bohr2"].is_number());
+    }
 }

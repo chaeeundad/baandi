@@ -362,20 +362,20 @@ Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry o
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `phonon.asr` | string (choice) | - | `"simple"` | `none`, `simple`, `iterative` |  | Acoustic sum rule projection mode (`none`, `simple`, or `iterative`). |
-| `phonon.asr_max_iterations` | integer >= 0 | count | `200` |  |  | Maximum iterations when `phonon.asr = "iterative"`. |
+| `phonon.asr_max_iterations` | integer >= 0 | count | `200` |  | if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = "not_converged", and a non-null asr_warning | Maximum iterations when `phonon.asr = "iterative"`. |
 | `phonon.asr_tolerance` | number | Ha/Bohr^2 | `1e-12` |  |  | Residual tolerance when `phonon.asr = "iterative"`. |
 | `phonon.displacement_bohr` | number | Bohr | `0.01` |  |  | Cartesian central finite-difference displacement amplitude (finite and > 0). |
 | `phonon.evaluate_equilibrium` | boolean | - | `true` |  |  | Evaluate equilibrium forces and energy at delta = 0 before displacements. |
 | `phonon.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
 | `phonon.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
-| `phonon.q_path` | array | - | absent: evaluate phonon.q_points |  |  | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
+| `phonon.q_path` | array | - | absent: evaluate phonon.q_points |  | non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
 | `phonon.q_path[].break_before` | boolean | - | `false` |  |  | Start a new disconnected path segment at this vertex. |
 | `phonon.q_path[].fractional` | array[3] | fractional | required |  |  | Fractional reciprocal-space coordinates of the vertex. |
 | `phonon.q_path[].label` | string | - | required |  |  | High-symmetry point label (e.g. G, X, L). |
 | `phonon.q_path_intervals` | integer >= 0 | count | `20` |  |  | Subdivisions per connected segment when `phonon.q_path` is provided. |
 | `phonon.q_path_spacing` | number | Bohr^-1 | absent: use phonon.q_path_intervals |  |  | Optional maximum reciprocal spacing when `phonon.q_path` is provided. |
-| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  |  | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set). |
-| `phonon.supercell` | array[3] | count | `[1,1,1]` |  |  | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
+| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  | with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set). |
+| `phonon.supercell` | array[3] | count | `[1,1,1]` |  | [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
 | `phonon.symmetrize_force_constants` | boolean | - | `true` |  |  | Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded). |
 | `phonon.warm_start` | boolean | - | `true` |  |  | Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements. |
 

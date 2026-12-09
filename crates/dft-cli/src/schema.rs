@@ -1151,13 +1151,21 @@ pub fn annotations() -> Vec<Key> {
         // [phonon]
         k("phonon", "-", "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off)."),
         k("phonon.displacement_bohr", "Bohr", "Cartesian central finite-difference displacement amplitude (finite and > 0).").d(dft_engine::phonon::DEFAULT_DISPLACEMENT_BOHR),
-        k("phonon.supercell", "count", "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).").d(json!([1, 1, 1])),
+        k("phonon.supercell", "count", "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).")
+            .d(json!([1, 1, 1]))
+            .note("[basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call"),
         k("phonon.asr", "-", "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).").d("simple"),
-        k("phonon.asr_max_iterations", "count", "Maximum iterations when `phonon.asr = \"iterative\"`.").d(dft_engine::phonon::DEFAULT_ASR_MAX_ITERATIONS),
+        k("phonon.asr_max_iterations", "count", "Maximum iterations when `phonon.asr = \"iterative\"`.")
+            .d(dft_engine::phonon::DEFAULT_ASR_MAX_ITERATIONS)
+            .note("if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = \"not_converged\", and a non-null asr_warning"),
         k("phonon.asr_tolerance", "Ha/Bohr^2", "Residual tolerance when `phonon.asr = \"iterative\"`.").d(dft_engine::phonon::DEFAULT_ASR_TOLERANCE_HA_BOHR2),
         k("phonon.symmetrize_force_constants", "-", "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).").d(true),
-        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).").d(json!([[0.0, 0.0, 0.0]])),
-        k("phonon.q_path", "-", "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.").rule("absent: evaluate phonon.q_points"),
+        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).")
+            .d(json!([[0.0, 0.0, 0.0]]))
+            .note("with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated"),
+        k("phonon.q_path", "-", "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.")
+            .rule("absent: evaluate phonon.q_points")
+            .note("non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv"),
         k("phonon.q_path[].label", "-", "High-symmetry point label (e.g. G, X, L)."),
         k("phonon.q_path[].fractional", "fractional", "Fractional reciprocal-space coordinates of the vertex."),
         k("phonon.q_path[].break_before", "-", "Start a new disconnected path segment at this vertex.").d(false),

@@ -612,7 +612,8 @@ def uspp_paw_results():
     names = {"si": "Si", "mgo": "MgO", "gan": "GaN", "fe": "Fe (spin, Fermi-Dirac)"}
     lines = ["### Ultrasoft (USPP) and PAW: forces and stress against QE 7.6", "",
              f"QE 7.6 and BAANDI run on the same UPF files (GBRV USPP, PSlibrary 1.0.0 PAW; PBE), with the same cell, "
-             f"positions, cutoffs, FFT grids, band count, smearing and full k mesh (symmetry off on both sides). "
+             f"positions, cutoffs, FFT grids, band count and smearing, and the same underlying k mesh with crystal symmetry off "
+             f"on both sides: QE evaluated the full mesh, BAANDI used time-reversal pairing where applicable. "
              f"Each material is run with one atom displaced (d) and displaced plus a fixed strain that includes shear (ds): "
              f"{len(runs)} runs. QE's force and stress signs were checked against finite differences of QE's own energy; "
              f"QE's compression-positive stress is compared with its sign flipped. "
@@ -644,9 +645,10 @@ def uspp_paw_results():
               "ultrasoft UPF files and accepts only norm-conserving UPF2 files, so it cannot read the files QE and BAANDI use. "
               "There is no ABINIT number and no substitute dataset. " + evidence_link(base + "/abinit") + ".", "",
               f"Absolute PBE PAW energies are not validated against QE: they differ by {min(de):+.1e} to {max(de):+.1e} Ha per cell. "
-              "This is QE's radial-mesh error in the PBE one-centre term, which shrinks with the square of QE's mesh step "
-              f"(DEF-BAANDI-003); it is the same at both geometries to {shift:.0e} Ha and does not enter forces or stress at the "
-              "gates above. " + evidence_link("tests/reference/uspp-paw/def-baandi-003-2026-12-07") + ".", "",
+              "A likely explanation is the radial-mesh discretization of QE's PBE PAW one-centre term (DEF-BAANDI-003); "
+              "this cause is not established, and neither code was shown to be mesh-converged. "
+              f"The difference is the same at both geometries to {shift:.0e} Ha, and in the tested cases forces and stress "
+              "agree within the gates above. " + evidence_link("tests/reference/uspp-paw/def-baandi-003-2026-12-07") + ".", "",
               "Not validated for USPP/PAW and rejected at input: crystal symmetry; spin-polarized or Fermi-Dirac relaxation "
               "(relaxation is unpolarized with fixed occupations, each step starts a fresh SCF); DFT+U, dispersion, solvation, "
               "embedding, mixed basis, band/DOS/NSCF, response, RPA and cRPA. Stress and relaxation with a dual density grid "

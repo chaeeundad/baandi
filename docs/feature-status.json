@@ -244,7 +244,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Ultrasoft (USPP) and PAW pseudopotentials: SCF, forces, stress and relaxation",
-   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress match QE 7.6 on the same files (Si, MgO, GaN, Fe; 16 runs); see the validation results below. Absolute PBE PAW energies are not validated against QE. Crystal symmetry, spin or Fermi-Dirac relaxation and the DFT+U/solvation/embedding/response combinations are rejected for USPP/PAW."
+   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress agree with QE 7.6 on the same files within the stated gates in the 16 tested runs (Si, MgO, GaN, Fe); see the validation results below. Absolute PBE PAW energies are not validated against QE. Crystal symmetry, spin or Fermi-Dirac relaxation and the DFT+U/solvation/embedding/response combinations are rejected for USPP/PAW."
   },
   {
    "status": "planned",

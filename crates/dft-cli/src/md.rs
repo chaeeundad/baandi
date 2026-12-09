@@ -950,7 +950,7 @@ mod tests {
             verified: true,
             verification_coulomb_error_ha: Some(1.0e-13),
         };
-        let xyz = format_extxyz(&cell, &["Si"], &[frame.clone()]);
+        let xyz = format_extxyz(&cell, &["Si"], std::slice::from_ref(&frame));
         let lines: Vec<&str> = xyz.lines().collect();
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0], "1");

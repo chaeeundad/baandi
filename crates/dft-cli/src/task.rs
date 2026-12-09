@@ -22,6 +22,8 @@ pub enum TaskType {
     Relax,
     /// Variable-cell relaxation (`baandi relax`, `relax.mode = "cell"` or `"ions_cell"`).
     CellRelax,
+    /// Fixed-cell native Born-Oppenheimer molecular dynamics (`baandi md`, `[md.bomd]`).
+    Md,
     /// SCF followed by a band path (`baandi bands`).
     Bands,
     /// SCF followed by a density of states (`baandi dos`).
@@ -45,6 +47,7 @@ impl TaskType {
             Self::Scf => "scf",
             Self::Relax => "relax",
             Self::CellRelax => "cell-relax",
+            Self::Md => "md",
             Self::Bands => "bands",
             Self::Dos => "dos",
             Self::Nscf => "nscf",
@@ -60,6 +63,7 @@ impl TaskType {
         match self {
             Self::Scf => "run",
             Self::Relax | Self::CellRelax => "relax",
+            Self::Md => "md",
             Self::Bands => "bands",
             Self::Dos => "dos",
             Self::Nscf => "nscf",
@@ -121,6 +125,7 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
     };
     let explicit = value.get("task").is_some_and(|t| t.get("type").is_some());
     let relax = value.get("relax");
+    let bomd = value.get("md").and_then(|m| m.get("bomd"));
     let mode = relax
         .and_then(|r| r.get("mode"))
         .and_then(|m| m.as_str())
@@ -141,6 +146,9 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
             return Err(
                 "task.type = \"cell-relax\" needs relax.mode = \"cell\" or \"ions_cell\"".into(),
             );
+        }
+        TaskType::Md if bomd.is_none() => {
+            return Err("task.type = \"md\" requires a [md.bomd] table".into());
         }
         TaskType::Bands if value.get("bands").is_none() => {
             return Err("task.type = \"bands\" requires a [bands] table".into());
@@ -170,10 +178,22 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
                 "a [relax] table does not select relaxation by itself: set [task] type = \"relax\" (or \"cell-relax\")".into()
             });
         }
+        TaskType::Scf if bomd.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [md.bomd] table: remove [md.bomd] or set task.type = \"md\"".into()
+            } else {
+                "a [md.bomd] table does not select MD by itself: set [task] type = \"md\"".into()
+            });
+        }
         _ => {}
     }
-    if table.resume && !matches!(table.kind, TaskType::Relax | TaskType::CellRelax) {
-        return Err("task.resume applies to relax and cell-relax only".into());
+    if table.resume
+        && !matches!(
+            table.kind,
+            TaskType::Relax | TaskType::CellRelax | TaskType::Md
+        )
+    {
+        return Err("task.resume applies to relax, cell-relax and md only".into());
     }
     if table.checkpoint_dir.is_some() && !matches!(table.kind, TaskType::Nscf | TaskType::Rpa) {
         return Err("task.checkpoint_dir applies to nscf and rpa only".into());
@@ -221,6 +241,7 @@ mod tests {
                 TaskType::CellRelax,
                 "relax",
             ),
+            ("[task]\ntype='md'\n[md.bomd]\n", TaskType::Md, "md"),
             ("[task]\ntype='bands'\n[bands]\n", TaskType::Bands, "bands"),
             ("[task]\ntype='dos'\n", TaskType::Dos, "dos"),
             ("[task]\ntype='nscf'\n[nscf]\n", TaskType::Nscf, "nscf"),
@@ -260,6 +281,9 @@ mod tests {
             .unwrap();
         assert!(r.resume);
         assert_eq!(r.output_dir, PathBuf::from("out"));
+        let r = resolve("[task]\ntype='md'\nresume=true\n[md.bomd]\n").unwrap();
+        assert_eq!(r.task, TaskType::Md);
+        assert!(r.resume);
         let r = resolve("[task]\ntype='nscf'\ncheckpoint_dir='ck'\n[nscf]\n").unwrap();
         assert_eq!(r.checkpoint_dir, Some(PathBuf::from("ck")));
         let r = resolve("[task]\ntype='rpa'\ncheckpoint_dir='q'\n[response]\n").unwrap();
@@ -272,6 +296,9 @@ mod tests {
             ("[relax]\n", "does not select relaxation"),
             ("[task]\ntype='scf'\n[relax]\n", "remove [relax]"),
             ("[task]\ntype='relax'\n", "requires a [relax] table"),
+            ("[md.bomd]\n", "does not select MD"),
+            ("[task]\ntype='scf'\n[md.bomd]\n", "remove [md.bomd]"),
+            ("[task]\ntype='md'\n", "requires a [md.bomd] table"),
             ("[task]\ntype='relax'\n[relax]\nmode='cell'\n", "cell-relax"),
             ("[task]\ntype='cell-relax'\n[relax]\n", "needs relax.mode"),
             ("[task]\ntype='bands'\n", "[bands]"),
@@ -284,7 +311,7 @@ mod tests {
             ("[task]\ntype='phonon'\n", "unknown variant"),
             (
                 "[task]\ntype='scf'\nresume=true\n",
-                "relax and cell-relax only",
+                "relax, cell-relax and md only",
             ),
             (
                 "[task]\ntype='dos'\ncheckpoint_dir='x'\n",

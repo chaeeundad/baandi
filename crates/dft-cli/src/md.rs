@@ -74,7 +74,13 @@ pub struct BomdConfig {
     /// Remove net center-of-mass linear momentum at initialization (for `N > 1`)
     /// and use `dof = 3N - 3` for instantaneous kinetic temperature.
     pub remove_com_momentum: bool,
-    /// Reuse the previous step's electronic [`IonicSeed`] to warm-start the next SCF.
+    /// Reuse the previous step's in-memory electronic [`IonicSeed`] to warm-start the next SCF.
+    ///
+    /// **Phase 1A nuclear-only restart contract:** `restart.json` persists nuclear state only
+    /// (`IonicSeed` is not persisted across process restarts). With default `warm_start = true`,
+    /// resuming via `--resume` runs a fresh (cold) SCF on the first resumed step and then reuses
+    /// the electronic seed on subsequent steps. Bit-exact split-resume continuity is reserved
+    /// strictly for qualified `warm_start = false` fixtures.
     pub warm_start: bool,
     /// Explicit per-species atomic mass overrides in unified atomic mass units (`u` / amu).
     pub mass_overrides_amu: BTreeMap<String, f64>,
@@ -401,7 +407,18 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), RunError> {
     write.map_err(Into::into)
 }
 
-fn save_restart(path: &Path, record: &RestartRecord) -> Result<(), RunError> {
+/// Maximum serialized byte size of the Phase 1A `restart.json` envelope (`512 MiB`).
+///
+/// Enforced symmetrically by both writer (before atomic replacement, preserving
+/// the previous readable checkpoint on overflow) and reader (fail-closed before
+/// JSON DOM deserialization).
+pub const MAX_RESTART_BYTES: u64 = 512 * 1024 * 1024;
+
+fn save_restart_with_limit(
+    path: &Path,
+    record: &RestartRecord,
+    max_bytes: u64,
+) -> Result<(), RunError> {
     let mut value = serde_json::to_value(record).map_err(|e| error(5, e))?;
     bits(&mut value, true)?;
     let payload = serde_json::to_string(&value).map_err(|e| error(5, e))?;
@@ -409,17 +426,40 @@ fn save_restart(path: &Path, record: &RestartRecord) -> Result<(), RunError> {
         "sha256": sha256(payload.as_bytes()),
         "payload": payload,
     });
-    atomic_write(
-        path,
-        &serde_json::to_vec(&envelope).map_err(|e| error(5, e))?,
-    )
+    let encoded = serde_json::to_vec(&envelope).map_err(|e| error(5, e))?;
+    let serialized_len = encoded.len() as u64;
+    if serialized_len > max_bytes {
+        return Err(error(
+            5,
+            format!(
+                "md restart: serialized envelope is {serialized_len} bytes, exceeding the {max_bytes} byte limit; previous checkpoint preserved"
+            ),
+        ));
+    }
+    atomic_write(path, &encoded)
 }
 
 fn load_restart(path: &Path) -> Result<RestartRecord, RunError> {
-    if fs::metadata(path)?.len() > 512 * 1024 * 1024 {
-        return Err(error(1, "md restart: file exceeds 512 MiB limit"));
+    load_restart_with_limit(path, MAX_RESTART_BYTES)
+}
+
+fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecord, RunError> {
+    let meta_len = fs::metadata(path)?.len();
+    if meta_len > max_bytes {
+        return Err(error(
+            1,
+            format!("md restart: file size {meta_len} bytes exceeds the {max_bytes} byte limit"),
+        ));
     }
-    let envelope: Value = serde_json::from_slice(&fs::read(path)?).map_err(|e| error(1, e))?;
+    let raw = fs::read(path)?;
+    let raw_len = raw.len() as u64;
+    if raw_len > max_bytes {
+        return Err(error(
+            1,
+            format!("md restart: file size {raw_len} bytes exceeds the {max_bytes} byte limit"),
+        ));
+    }
+    let envelope: Value = serde_json::from_slice(&raw).map_err(|e| error(1, e))?;
     let payload = envelope["payload"]
         .as_str()
         .ok_or_else(|| error(1, "md restart: payload missing"))?;
@@ -555,7 +595,15 @@ fn extract_bomd_config_from_toml(text: &str) -> Result<BomdConfig, RunError> {
 ///
 /// Reads `[md.bomd]` (or defaults when omitted) and writes `restart.json`,
 /// `results.json`, `md.csv`, and `trajectory.extxyz` atomically into `out`.
-/// When `resume` is true, validates and continues from `out/restart.json`.
+///
+/// **Phase 1A nuclear-only restart contract:** When `resume` is true, validates
+/// and continues from `out/restart.json`, which persists nuclear state only
+/// (`IonicSeed` is not persisted across process restarts). With default
+/// `warm_start = true`, the first resumed step runs a fresh (cold) SCF and then
+/// reuses the electronic seed on subsequent steps; bit-exact split-resume
+/// continuity is reserved strictly for qualified `warm_start = false` fixtures.
+/// Both writer and reader enforce [`MAX_RESTART_BYTES`] (`512 MiB`) before atomic
+/// replacement so an oversized checkpoint preserves the previous readable state.
 pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
@@ -861,6 +909,31 @@ fn publish_outputs(
     provenance: &Value,
     status: &str,
 ) -> Result<(), RunError> {
+    publish_outputs_with_limit(
+        out,
+        restart_path,
+        driver,
+        frames,
+        elements,
+        md_config,
+        provenance,
+        status,
+        MAX_RESTART_BYTES,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_outputs_with_limit(
+    out: &Path,
+    restart_path: &Path,
+    driver: &MdDriver,
+    frames: &[MdFrame],
+    elements: &[&str],
+    md_config: &BomdConfig,
+    provenance: &Value,
+    status: &str,
+    max_restart_bytes: u64,
+) -> Result<(), RunError> {
     let snap = driver.restart_snapshot();
     let frame_records: Vec<MdFrameRecord> = frames.iter().map(MdFrameRecord::from).collect();
     let restart_record = RestartRecord {
@@ -873,7 +946,7 @@ fn publish_outputs(
         frames: frame_records.clone(),
         status: status.to_string(),
     };
-    save_restart(restart_path, &restart_record)?;
+    save_restart_with_limit(restart_path, &restart_record, max_restart_bytes)?;
 
     let csv = format_md_csv(frames);
     let extxyz = format_extxyz(driver.cell(), elements, frames);
@@ -1029,6 +1102,364 @@ kpoints = [[0.0, 0.0, 0.0]]
                 err.cause
             );
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    struct HarmonicTestEvaluator;
+
+    impl dft_engine::ionic::ForceEvaluator for HarmonicTestEvaluator {
+        fn evaluate(
+            &mut self,
+            cell: &Cell,
+            atoms: &[Atom],
+            _seed: Option<&dft_engine::refscf::delivered::IonicSeed>,
+        ) -> Result<dft_engine::ionic::IonicEvaluation, dft_engine::model::ScfError> {
+            let center = [5.0, 5.0, 5.0];
+            let k = 0.05;
+            let mut energy = 0.0;
+            let mut forces = Vec::with_capacity(atoms.len());
+            for atom in atoms {
+                let r = cell.fractional_to_cartesian_bohr(atom.fractional_position);
+                let dr = [r[0] - center[0], r[1] - center[1], r[2] - center[2]];
+                energy += 0.5 * k * (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
+                forces.push([-k * dr[0], -k * dr[1], -k * dr[2]]);
+            }
+            Ok(dft_engine::ionic::IonicEvaluation {
+                potential_energy_ha: energy,
+                forces_ha_bohr: forces,
+                scf_iterations: 3,
+                verified: true,
+                verification_coulomb_error_ha: Some(1.0e-13),
+                density_residual: 0.0,
+                seed: None,
+            })
+        }
+    }
+
+    fn serialized_envelope_len(record: &RestartRecord) -> u64 {
+        let mut value = serde_json::to_value(record).unwrap();
+        bits(&mut value, true).unwrap();
+        let payload = serde_json::to_string(&value).unwrap();
+        let envelope = json!({
+            "sha256": sha256(payload.as_bytes()),
+            "payload": payload,
+        });
+        serde_json::to_vec(&envelope).unwrap().len() as u64
+    }
+
+    fn assert_no_tmp_files(dir: &Path) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            assert!(
+                !name.contains(".tmp-"),
+                "unexpected temporary file left behind: {name}"
+            );
+        }
+    }
+
+    fn assert_state_record_bit_identical(a: &MdStateRecord, b: &MdStateRecord) {
+        assert_eq!(a.step, b.step);
+        assert_eq!(a.time_au.to_bits(), b.time_au.to_bits());
+        assert_eq!(
+            a.unwrapped_positions_bohr.len(),
+            b.unwrapped_positions_bohr.len()
+        );
+        for (pa, pb) in a
+            .unwrapped_positions_bohr
+            .iter()
+            .zip(&b.unwrapped_positions_bohr)
+        {
+            for k in 0..3 {
+                assert_eq!(pa[k].to_bits(), pb[k].to_bits());
+            }
+        }
+        for (fa, fb) in a.fractional_positions.iter().zip(&b.fractional_positions) {
+            for k in 0..3 {
+                assert_eq!(fa[k].to_bits(), fb[k].to_bits());
+            }
+        }
+        for (va, vb) in a
+            .velocities_bohr_per_au
+            .iter()
+            .zip(&b.velocities_bohr_per_au)
+        {
+            for k in 0..3 {
+                assert_eq!(va[k].to_bits(), vb[k].to_bits());
+            }
+        }
+        for (fa, fb) in a.forces_ha_bohr.iter().zip(&b.forces_ha_bohr) {
+            for k in 0..3 {
+                assert_eq!(fa[k].to_bits(), fb[k].to_bits());
+            }
+        }
+        for (ma, mb) in a.masses_amu.iter().zip(&b.masses_amu) {
+            assert_eq!(ma.to_bits(), mb.to_bits());
+        }
+        assert_eq!(
+            a.potential_energy_ha.to_bits(),
+            b.potential_energy_ha.to_bits()
+        );
+        assert_eq!(a.kinetic_energy_ha.to_bits(), b.kinetic_energy_ha.to_bits());
+        assert_eq!(a.total_energy_ha.to_bits(), b.total_energy_ha.to_bits());
+        assert_eq!(a.temperature_k.to_bits(), b.temperature_k.to_bits());
+        for k in 0..3 {
+            assert_eq!(
+                a.com_momentum_au[k].to_bits(),
+                b.com_momentum_au[k].to_bits()
+            );
+        }
+        assert_eq!(a.scf_iterations, b.scf_iterations);
+        assert_eq!(a.verified, b.verified);
+        assert_eq!(
+            a.verification_coulomb_error_ha.map(f64::to_bits),
+            b.verification_coulomb_error_ha.map(f64::to_bits)
+        );
+    }
+
+    fn assert_restart_record_bit_identical(a: &RestartRecord, b: &RestartRecord) {
+        assert_eq!(a.version, b.version);
+        assert_eq!(a.identity_sha256, b.identity_sha256);
+        assert_eq!(a.dt_au.to_bits(), b.dt_au.to_bits());
+        assert_eq!(
+            a.initial_total_energy_ha.to_bits(),
+            b.initial_total_energy_ha.to_bits()
+        );
+        assert_eq!(a.frames_completed, b.frames_completed);
+        assert_eq!(a.status, b.status);
+        assert_state_record_bit_identical(&a.state, &b.state);
+        assert_eq!(a.frames.len(), b.frames.len());
+        for (fa, fb) in a.frames.iter().zip(&b.frames) {
+            assert_eq!(fa.step, fb.step);
+            assert_eq!(fa.time_au.to_bits(), fb.time_au.to_bits());
+            assert_eq!(fa.time_fs.to_bits(), fb.time_fs.to_bits());
+            assert_eq!(
+                fa.potential_energy_ha.to_bits(),
+                fb.potential_energy_ha.to_bits()
+            );
+            assert_eq!(
+                fa.kinetic_energy_ha.to_bits(),
+                fb.kinetic_energy_ha.to_bits()
+            );
+            assert_eq!(fa.total_energy_ha.to_bits(), fb.total_energy_ha.to_bits());
+            assert_eq!(fa.energy_drift_ha.to_bits(), fb.energy_drift_ha.to_bits());
+            assert_eq!(fa.temperature_k.to_bits(), fb.temperature_k.to_bits());
+            assert_eq!(fa.scf_iterations, fb.scf_iterations);
+            assert_eq!(fa.verified, fb.verified);
+            assert_eq!(
+                fa.verification_coulomb_error_ha.map(f64::to_bits),
+                fb.verification_coulomb_error_ha.map(f64::to_bits)
+            );
+        }
+    }
+
+    fn make_driver_and_steps() -> (MdDriver, MdFrame, MdDriver, Vec<MdFrame>) {
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let settings = MdSettings {
+            dt_fs: 0.5,
+            steps: 2,
+            ensemble: MdEnsemble::Nve,
+            initial_velocities: InitialVelocities::ExplicitBohrPerAu(vec![[0.001, -0.0005, 0.0]]),
+            remove_com_momentum: false,
+            warm_start: false,
+            mass_overrides_amu: BTreeMap::new(),
+        };
+        let mut eval0 = HarmonicTestEvaluator;
+        let driver0 = MdDriver::new(
+            cell.clone(),
+            &atoms,
+            &[],
+            settings.clone(),
+            &mut eval0,
+            "limit-test-id".to_string(),
+        )
+        .unwrap();
+        let frame0 = driver0.current_frame();
+
+        let mut eval1 = HarmonicTestEvaluator;
+        let mut driver1 = MdDriver::new(
+            cell,
+            &atoms,
+            &[],
+            settings,
+            &mut eval1,
+            "limit-test-id".to_string(),
+        )
+        .unwrap();
+        let frame1 = driver1.step_nve(&mut eval1).unwrap();
+        let frames1 = vec![frame0.clone(), frame1];
+        (driver0, frame0, driver1, frames1)
+    }
+
+    fn make_restart_record(driver: &MdDriver, frames: &[MdFrame], status: &str) -> RestartRecord {
+        let snap = driver.restart_snapshot();
+        RestartRecord {
+            version: snap.version,
+            identity_sha256: snap.identity_sha256,
+            dt_au: snap.dt_au,
+            state: MdStateRecord::from(&snap.state),
+            initial_total_energy_ha: snap.initial_total_energy_ha,
+            frames_completed: snap.frames_completed,
+            frames: frames.iter().map(MdFrameRecord::from).collect(),
+            status: status.to_string(),
+        }
+    }
+
+    #[test]
+    fn restart_limit_exact_boundary_and_reader_off_by_one() {
+        assert_eq!(MAX_RESTART_BYTES, 512 * 1024 * 1024);
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-limit-exact-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart.json");
+
+        let (driver0, frame0, _, _) = make_driver_and_steps();
+        let record0 = make_restart_record(&driver0, std::slice::from_ref(&frame0), "running");
+        let exact_len = serialized_envelope_len(&record0);
+
+        // (a) Exact boundary: write succeeds and reopens bit-identically.
+        save_restart_with_limit(&path, &record0, exact_len).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), exact_len);
+        assert_no_tmp_files(&dir);
+        let reopened = load_restart_with_limit(&path, exact_len).unwrap();
+        assert_restart_record_bit_identical(&record0, &reopened);
+
+        // (c) Reader off-by-one fails closed.
+        let err = load_restart_with_limit(&path, exact_len - 1).unwrap_err();
+        assert_eq!(err.code, 1);
+        assert!(
+            err.cause.contains(&exact_len.to_string())
+                && err.cause.contains(&(exact_len - 1).to_string()),
+            "unexpected reader error: {}",
+            err.cause
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restart_limit_oversized_write_preserves_previous_checkpoint() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-limit-preserve-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart.json");
+
+        let (driver0, frame0, driver1, frames1) = make_driver_and_steps();
+        let record0 = make_restart_record(&driver0, std::slice::from_ref(&frame0), "running");
+        let record1 = make_restart_record(&driver1, &frames1, "running");
+        let len0 = serialized_envelope_len(&record0);
+        let len1 = serialized_envelope_len(&record1);
+        assert!(len1 > len0, "expected step-1 checkpoint to exceed step-0");
+
+        // Write smaller valid step-0 checkpoint first.
+        save_restart_with_limit(&path, &record0, len1 - 1).unwrap();
+        let bytes0 = fs::read(&path).unwrap();
+
+        // (b) Off-by-one oversized write fails BEFORE atomic replacement.
+        let err = save_restart_with_limit(&path, &record1, len1 - 1).unwrap_err();
+        assert_eq!(err.code, 5);
+        assert!(
+            err.cause.contains(&len1.to_string())
+                && err.cause.contains(&(len1 - 1).to_string())
+                && err.cause.contains("previous checkpoint preserved"),
+            "unexpected writer error: {}",
+            err.cause
+        );
+        assert_no_tmp_files(&dir);
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes0,
+            "previous step-0 restart.json must be preserved bit-for-bit"
+        );
+        let reopened = load_restart_with_limit(&path, len1 - 1).unwrap();
+        assert_restart_record_bit_identical(&record0, &reopened);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn publish_outputs_with_limit_preserves_all_step_k_outputs_on_oversize() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-publish-limit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let restart_path = dir.join("restart.json");
+
+        let (driver0, frame0, driver1, frames1) = make_driver_and_steps();
+        let record1 = make_restart_record(&driver1, &frames1, "running");
+        let len1 = serialized_envelope_len(&record1);
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 2,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": true});
+
+        // Publish valid step-0 outputs first.
+        publish_outputs_with_limit(
+            &dir,
+            &restart_path,
+            &driver0,
+            std::slice::from_ref(&frame0),
+            &["H"],
+            &md_cfg,
+            &provenance,
+            "running",
+            len1 - 1,
+        )
+        .unwrap();
+
+        let files = [
+            "restart.json",
+            "md.csv",
+            "trajectory.extxyz",
+            "results.json",
+        ];
+        let step0_snapshots: Vec<(&str, Vec<u8>)> = files
+            .iter()
+            .map(|&name| (name, fs::read(dir.join(name)).unwrap()))
+            .collect();
+
+        // (d) Attempt to publish oversized step-1 outputs: must fail closed and
+        // preserve step-0's restart.json, md.csv, trajectory.extxyz, and results.json.
+        let err = publish_outputs_with_limit(
+            &dir,
+            &restart_path,
+            &driver1,
+            &frames1,
+            &["H"],
+            &md_cfg,
+            &provenance,
+            "running",
+            len1 - 1,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, 5);
+        assert!(
+            err.cause.contains(&len1.to_string())
+                && err.cause.contains(&(len1 - 1).to_string())
+                && err.cause.contains("previous checkpoint preserved"),
+            "unexpected publish_outputs error: {}",
+            err.cause
+        );
+        assert_no_tmp_files(&dir);
+
+        for (name, expected_bytes) in step0_snapshots {
+            assert_eq!(
+                fs::read(dir.join(name)).unwrap(),
+                expected_bytes,
+                "{name} was partially overwritten on oversized restart"
+            );
+        }
+        let reopened = load_restart_with_limit(&restart_path, len1 - 1).unwrap();
+        assert_eq!(reopened.state.step, 0);
+        assert_eq!(reopened.frames_completed, 1);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

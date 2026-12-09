@@ -190,7 +190,7 @@ Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` fo
 | `md.bomd.steps` | integer >= 0 | steps | `100` |  |  | Number of Velocity Verlet propagation steps (total frames = steps + 1). |
 | `md.bomd.temperature_k` | number | K | required when initial_velocities = "maxwell_boltzmann" |  |  | Target temperature for Maxwell-Boltzmann initial velocities. |
 | `md.bomd.velocities` | array | Bohr/a.u. or A/fs | required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs |  |  | Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom). |
-| `md.bomd.warm_start` | boolean | - | `true` |  |  | Reuse the previous step's electronic seed to warm-start the next SCF. |
+| `md.bomd.warm_start` | boolean | - | `true` |  | Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures | Reuse the previous step's in-memory electronic seed to warm-start the next SCF. |
 | `md.lammps` | table | - |  |  |  | Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068). |
 | `md.lammps.average_steps` | integer >= 0 | steps | `100` |  |  | Production MD steps over which MM densities are averaged. |
 | `md.lammps.equil_steps` | integer >= 0 | steps | `0` |  |  | Equilibration MD steps with QM forces applied before grid averaging. |
@@ -636,7 +636,7 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
-| `task.resume` | boolean | - | `false` |  |  | relax / cell-relax / md: continue from restart.json in the output directory. |
+| `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
 | `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
 
 ## [xc]

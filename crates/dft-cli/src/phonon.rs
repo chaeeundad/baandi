@@ -270,6 +270,24 @@ fn execute_loaded(
             "phonon (Phase 1B): dispersion, DFT+U, solvation, embedding, mixed-basis, and dual density grids are out of Phase 1B scope; use NC pure-PW DFT",
         ));
     }
+    if crate::run_config::effective_xc_negative(&config, |n| std::env::var_os(n))
+        .map_err(|e| error(1, e))?
+        == "abs"
+    {
+        return Err(error(
+            1,
+            "phonon (Phase 1B): xc.negative_density = \"abs\" is incompatible with verified central finite-difference forces; use default XC screening",
+        ));
+    }
+    if config.pseudo.local_mesh().map_err(|e| error(1, e))? != dft_engine::LocalMesh::Baandi
+        || config.pseudo.radial_even_rule().map_err(|e| error(1, e))?
+            != dft_engine::RadialEvenRule::Simpson3_8
+    {
+        return Err(error(
+            1,
+            "phonon (Phase 1B): research pseudopotential conventions (pseudo.local_mesh / pseudo.radial_even_rule) are out of Phase 1B scope; use default BAANDI NC conventions",
+        ));
+    }
 
     let prim_cell = config.cell().map_err(|e| error(1, e))?;
     let prim_atoms: Vec<Atom> = config
@@ -313,6 +331,12 @@ fn execute_loaded(
         source: Source::Default,
     };
     let options = options_for(&config, selection)?;
+    if options.verification != dft_engine::model::Verification::FixedPoint {
+        return Err(error(
+            1,
+            "phonon (Phase 1B): fixed-point SCF verification is required for central finite-difference forces; remove scf.verify = \"off\"",
+        ));
+    }
     let profile = reference_profile(&config)?;
     let k_points = config.resolved_points().map_err(|e| error(1, e))?;
 

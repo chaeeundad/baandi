@@ -150,21 +150,45 @@ $$
 - Compute $\partial O / \partial \lambda$ in the augmentation sphere $\mathcal{G}_{\mathrm{aug}}(\mathbf{k})$ (with MPI row-split over `aug_range` followed by a single small $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$ `tree_sum_f64`).
 - Explicitly Hermitize $\partial O / \partial \lambda$ and assert anti-Hermitian defect $\le 10^{-10} \|\partial O\|_F$.
 - Because $\lambda_{\min}(O) > 10^{-10}$ implies $s_a \ge 10^{-5}$ and $s_a s_b (s_a + s_b) \ge 2 \times 10^{-15}$, the denominator is strictly bounded away from zero; reject fail-closed if $\min_a s_a \le 10^{-5}$ or any entry is non-finite.
-- Notice the **adjoint contraction trick** (same cost as a single $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$ matrix multiply per atom/strain component):
-  Let $A_{k} = \sum_{s,n} \sigma_s f_{nks}\, c_{nks}\, (V^s c_{nks})^\dagger$ (padded with zeros on non-Hubbard AO columns, Hermitian $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$). Then the entire Löwdin derivative contribution is:
+- **Real-trace adjoint contraction (full AO manifold, non-Hermitian $A_k$)**:
+  Keep the orthogonalized overlap vectors $c_{nks} = \tilde{\Phi}_{\mathrm{ao}}(\mathbf{k})^\dagger |\psi_{nks}\rangle = X_k \Phi_{\mathrm{ao}}(\mathbf{k})^\dagger |\psi_{nks}\rangle \in \mathbb{C}^{N_{\mathrm{ao}}}$ on the **full AO manifold**, and embed the site-block Hubbard potential $V^s = \bigoplus_I V^{Is}$ as a Hermitian $N_{\mathrm{ao}} \times N_{\mathrm{ao}}$ matrix padded with **zeros outside the Hubbard orbital indices**. Define
+  $$
+  A_k = \sum_{s,n} \sigma_s f_{nks}\, c_{nks}\, (V^s c_{nks})^\dagger = \sum_s \sigma_s N_k^s V^s \in \mathbb{C}^{N_{\mathrm{ao}} \times N_{\mathrm{ao}}},
+  \qquad
+  N_k^s = \sum_n f_{nks}\, c_{nks} c_{nks}^\dagger.
+  $$
+  Because $N_k^s$ and $V^s$ are Hermitian matrices that **do not commute in general** (e.g., whenever Hubbard orbitals overlap non-Hubbard ligands, across multiple $\mathbf{k}$-points where $N_k^s$ differs from the $\mathbf{k}$-summed $n^{Is}$, or across multi-site cells), **$A_k$ is NOT Hermitian in general**: $A_k^\dagger = \sum_s \sigma_s V^s N_k^s \ne A_k$.
+
+  Using $\Phi_{\mathrm{ao}}(\mathbf{k})^\dagger |\psi_{nks}\rangle = X_k^{-1} c_{nks}$, the Löwdin differential is $\mathrm{d}c_{nks}\big|_{\text{Löwdin}} = (\mathrm{d}X_k) X_k^{-1} c_{nks}$, so the Löwdin energy differential starts from the exact real trace:
+  $$
+  \mathrm{d}E_U^{\text{Löwdin}}
+  = \sum_{\mathbf{k}} w_{\mathbf{k}}\, 2\operatorname{Re}\sum_{s,n} \sigma_s f_{nks}\, c_{nks}^\dagger V^s (\mathrm{d}X_k) X_k^{-1} c_{nks}
+  = \sum_{\mathbf{k}} w_{\mathbf{k}}\, 2\operatorname{Re}\operatorname{Tr}\!\left[(X_k^{-1} A_k)\, \mathrm{d}X_k\right].
+  $$
+  Since $\mathrm{d}X_k = (\mathrm{d}X_k)^\dagger$ is Hermitian, $2\operatorname{Re}\operatorname{Tr}[B\,\mathrm{d}X_k] = \operatorname{Tr}[(B + B^\dagger)\,\mathrm{d}X_k] = 2\operatorname{Tr}[\operatorname{Herm}(B)\,\mathrm{d}X_k]$, which replaces the invalid anticommutator $\frac{1}{2}(X_k^{-1} A_k + A_k X_k^{-1})$ with the exact Hermitian part:
+  $$
+  \operatorname{Herm}(X_k^{-1} A_k) = \frac{1}{2}\left(X_k^{-1} A_k + A_k^\dagger X_k^{-1}\right).
+  $$
+  Substituting the symmetric spectral kernel $[W_k^\dagger (\mathrm{d}X_k) W_k]_{ab} = -[W_k^\dagger (\mathrm{d}O_k) W_k]_{ab} / (s_a s_b (s_a + s_b))$ yields:
   $$
   \frac{\partial E_U^{\text{Löwdin}}}{\partial \lambda}
-  = 2\operatorname{Re}\sum_{\mathbf{k}} w_{\mathbf{k}} \operatorname{Tr}\!\left[
-      \left(\tilde{\Phi}_{\mathrm{ao}}^\dagger \sum_{s,n}\sigma_s f_{nks} |\psi_{nks}\rangle\langle\psi_{nks}| \hat{V}_U \right)
-      \text{--- or equivalently }
-      M_k\, \frac{\partial O_k}{\partial \lambda}
-    \right],
+  = 2 \sum_{\mathbf{k}} w_{\mathbf{k}} \operatorname{Tr}\!\left[M_k\, \frac{\partial O_k}{\partial \lambda}\right]
+  = 4\operatorname{Re}\sum_{\mathbf{k}} w_{\mathbf{k}} \operatorname{Tr}\!\left[\left(\Phi_{\mathrm{ao}}(\mathbf{k})\, M_k\right)^\dagger \frac{\partial \Phi_{\mathrm{ao}}(\mathbf{k})}{\partial \lambda}\right],
   $$
-  where the symmetric Lyapunov / Sylvester weight matrix $M_k = W \tilde{M}_k W^\dagger$ with
+  where the Hermitian Lyapunov / Sylvester weight matrix $M_k = W_k \tilde{M}_k W_k^\dagger = M_k^\dagger$ with
   $$
-  (\tilde{M}_k)_{ab} = -\,\frac{\left[W^\dagger \left(X^{-1} A_k + A_k X^{-1}\right) W\right]_{ab}}{2\, s_a s_b (s_a + s_b)}
+  (\tilde{M}_k)_{ab}
+  = -\,\frac{\left[W_k^\dagger \operatorname{Herm}(X_k^{-1} A_k)\, W_k\right]_{ab}}{s_a s_b (s_a + s_b)}
+  = -\,\frac{\left[W_k^\dagger \left(X_k^{-1} A_k + A_k^\dagger X_k^{-1}\right) W_k\right]_{ab}}{2\, s_a s_b (s_a + s_b)}
   $$
-  is formed **ONCE per k-point** (independent of atom index $J$ and strain $(\alpha,\beta)$!), reducing the Löwdin force/stress work across all atoms to a single contraction with $\partial \Phi_{\mathrm{ao}}/\partial \lambda$.
+  is formed **ONCE per k-point** (independent of atom index $J$ and strain $(\alpha,\beta)$!), reducing the Löwdin force/stress work across all atoms to a single contraction with $\partial O_k/\partial\lambda$ or $\partial \Phi_{\mathrm{ao}}/\partial \lambda$.
+
+  **Sign, orientation, and negative-result notes**:
+  - **Force vs. energy-derivative sign**: The expressions above give the **energy derivative** $+\partial E_U^{\text{Löwdin}}/\partial\lambda$. Atomic forces carry the opposite sign, $F_{J\alpha}^{\text{Löwdin}} = -\,\partial E_U^{\text{Löwdin}}/\partial R_{J\alpha}$, while frozen-Miller stress carries $+1/\Omega$, $\sigma_{\alpha\beta}^{\text{Löwdin}} = +\frac{1}{\Omega}\,\partial E_U^{\text{Löwdin}}/\partial \varepsilon_{\alpha\beta}$.
+  - **Why the old anticommutator fails (retained negative result)**: Using $\frac{1}{2}(X_k^{-1} A_k + A_k X_k^{-1})$ inside the real trace drops the Hermitian commutator error $\operatorname{Herm}(X_k^{-1} A_k) - \operatorname{Herm}\!\left(\frac{1}{2}(X_k^{-1} A_k + A_k X_k^{-1})\right) = \frac{1}{4}[X_k^{-1},\, A_k - A_k^\dagger] = \frac{1}{4}\sum_s \sigma_s [X_k^{-1},\, [N_k^s, V^s]]$, which is generically nonzero whenever $[N_k^s, V^s] \ne 0$ and $O_k$ has distinct eigenvalues. Flipping the product orientation to $\operatorname{Herm}(A_k X_k^{-1}) = \frac{1}{2}(A_k X_k^{-1} + X_k^{-1} A_k^\dagger)$ doubles this error.
+  - **Numerical cross-check (pure-stdlib Python; direct spectral vs. corrected adjoint vs. 3-step central FD $\delta \in \{10^{-3}, 5\times 10^{-4}, 2.5\times 10^{-4}\}$)**:
+    1. *Minimal two-orbital counterexample* ($N_{\mathrm{ao}} = 2$: 1 Hubbard orbital $U_{\mathrm{eff}} = 0.18\text{ Ha}$ + 1 non-Hubbard ligand with unequal AO norms and complex overlap under ligand displacement $R_1$, $N_k = 1$, $\sigma_s = 2$): $\|A_k - A_k^\dagger\|_F = 1.493 \times 10^{-2}$ even though $[N_k^s, V^s]_{\mathrm{Hub}} = 0$ on the $1\times 1$ Hubbard block; direct spectral $\partial E_U^{\text{Löwdin}}/\partial R_1 = -5.687888973933443 \times 10^{-4}$ agrees with both corrected adjoint forms ($2\operatorname{Tr}[M_k\partial O_k]$ and $4\operatorname{Re}\operatorname{Tr}[(\Phi_{\mathrm{ao}}M_k)^\dagger\partial\Phi_{\mathrm{ao}}]$) to $\le 3.3 \times 10^{-19}$ and with central FD to $1.09 \times 10^{-10} \to 2.73 \times 10^{-11} \to 6.84 \times 10^{-12}$ ($O(\delta^2)$ ratios $3.999, 3.987$; full $A1+A2$ energy derivative $-3.898078459666609 \times 10^{-3}$ and force $F_1 = +3.898078459666609 \times 10^{-3}$ match central FD with ratios $4.000, 4.001$). **Retained negative result**: the old anticommutator yields $-5.030150825867892 \times 10^{-4}$ (systematic error $+6.577 \times 10^{-5}$, $11.6\%$), and the flipped orientation $\operatorname{Herm}(A_k X_k^{-1})$ yields $-4.372412677802329 \times 10^{-4}$ (error $+1.315 \times 10^{-4}$, exactly $2\times$).
+    2. *Genuinely complex noncommuting multi-$\mathbf{k}$ collinear case* ($N_G = 8$, $N_{\mathrm{ao}} = 5$: 3-orbital Hubbard block $U_{\mathrm{eff}} = 0.22\text{ Ha}$ + 2 ligands, 2 $\mathbf{k}$-points $w = [0.35, 0.65]$, 2 spins $\sigma_s = 1$, 2 fractionally occupied bands per $(\mathbf{k},s)$, complex $\Phi_{\mathrm{ao}}$ with $\|[N_k^s, V^s]_{\mathrm{Hub}}\|_F = 2.217 \times 10^{-2}$ and $\|A_k - A_k^\dagger\|_F = 3.597 \times 10^{-2}$): direct spectral $\partial E_U^{\text{Löwdin}}/\partial\lambda = +6.254159997624622 \times 10^{-3}$ matches both corrected adjoint forms to $\le 1.5 \times 10^{-17}$ and central FD to $2.42 \times 10^{-8} \to 6.04 \times 10^{-9} \to 1.51 \times 10^{-9}$ (exact $O(\delta^2)$ ratios $4.000, 4.000$; full $A1+A2$ derivative $+4.551937572654867 \times 10^{-3}$ and force $F = -4.551937572654867 \times 10^{-3}$ match central FD with ratios $4.000, 4.000$). **Retained negative result**: the old anticommutator yields $+5.836593126783629 \times 10^{-3}$ (systematic error $-4.176 \times 10^{-4}$, $6.7\%$), and flipped $\operatorname{Herm}(A_k X_k^{-1})$ yields $+5.419026255942615 \times 10^{-3}$ (error $-8.351 \times 10^{-4}$, $2\times$).
 
 ### 3.3 Term (B): PW+AO Hubbard–Pulay Contribution
 
@@ -233,5 +257,5 @@ When Stage 4a/4b is implemented, the following algebraic identities are candidat
 1. **Stationarity & gauge cancellation (sufficient condition vs. exact per-state characterization)**:
    - **1a. Sufficient condition**: Given $Q^\dagger Q = I$ and SCF stationarity $Q^\dagger (H_{\mathrm{KS}} + V_U - \varepsilon I) Q u = 0$, setting $r = (H_{\mathrm{KS}} + V_U - \varepsilon I) Q u$ implies $\chi^\dagger r^{\mathrm{comp}} = 0$, which is **sufficient** to guarantee $2\operatorname{Re}\langle \iota_{\mathrm{comp}}\chi A u_{\mathrm{AO}} \mid r \rangle = 0$ for every anti-Hermitian gauge generator $A = -A^\dagger$ ($\partial\chi/\partial\lambda = \chi A$) and every state $u$.
    - **1b. Exact per-state characterization & counterexamples to a naive `iff`**: For a fixed state with $u_{\mathrm{AO}} \ne 0$ and candidate residual $\tilde{r}$, $\bigl(\forall A = -A^\dagger,\; 2\operatorname{Re}\langle \iota_{\mathrm{comp}}\chi A u_{\mathrm{AO}} \mid \tilde{r} \rangle = 0\bigr) \iff \exists\alpha \in \mathbb{R},\; \chi^\dagger \tilde{r}^{\mathrm{comp}} = \alpha u_{\mathrm{AO}}$ (since $2\operatorname{Re}(x^\dagger A^\dagger y) = -2\operatorname{Re}\operatorname{Tr}(A\,y x^\dagger) = 0$ for all $A = -A^\dagger$ iff $y x^\dagger$ is Hermitian). In particular, omitting $V_U$ ($\tilde{r} = (H_{\mathrm{KS}} - \varepsilon I)Qu$) still gives zero in degenerate or collinear counterexamples — e.g., $V_U = 0$, $\dim(\chi)=0$, $u_{\mathrm{AO}} = 0$, $\chi^\dagger(V_U \psi)^{\mathrm{comp}} = 0$, or Hermitian $V_U = \alpha\,\iota_{\mathrm{comp}}\chi\chi^\dagger\iota_{\mathrm{comp}}^\dagger$ with $\alpha \in \mathbb{R}\setminus\{0\}$ (where $\chi^\dagger \tilde{r}^{\mathrm{comp}} = -\alpha u_{\mathrm{AO}} \in \mathbb{R}\,u_{\mathrm{AO}}$) — as well as under specific generators $A$ or multi-band cancellation, but breaks gauge invariance whenever $\chi^\dagger (V_U \psi)^{\mathrm{comp}} \notin \mathbb{R}\,u_{\mathrm{AO}}$.
-2. **Löwdin derivative identity**: For Hermitian positive-definite $O(\lambda) = W \operatorname{diag}(s_a^2) W^\dagger$ ($s_a > 0$), $X = O^{-1/2}$ satisfies $\partial X / \partial \lambda = -W \left[(W^\dagger (\partial O/\partial\lambda) W)_{ab} / (s_a s_b (s_a + s_b))\right] W^\dagger$ (inherited from `#78` / ADR 0066).
+2. **Löwdin derivative & real-trace adjoint identity**: For Hermitian positive-definite $O(\lambda) = W \operatorname{diag}(s_a^2) W^\dagger$ ($s_a > 0$), $X = O^{-1/2}$ satisfies $\partial X / \partial \lambda = -W \left[(W^\dagger (\partial O/\partial\lambda) W)_{ab} / (s_a s_b (s_a + s_b))\right] W^\dagger$ (inherited from `#78` / ADR 0066), and for any (not necessarily Hermitian) matrix $A_k \in \mathbb{C}^{N_{\mathrm{ao}} \times N_{\mathrm{ao}}}$, $2\operatorname{Re}\operatorname{Tr}[(X_k^{-1} A_k)\,\mathrm{d}X_k] = 2\operatorname{Tr}[M_k\,\mathrm{d}O_k]$ with $M_k = -W [(W^\dagger \operatorname{Herm}(X_k^{-1} A_k) W)_{ab} / (s_a s_b (s_a + s_b))] W^\dagger$ and $\operatorname{Herm}(X_k^{-1} A_k) = \frac{1}{2}(X_k^{-1} A_k + A_k^\dagger X_k^{-1})$.
 3. **Zero-AO reduction**: When $\operatorname{dim}(\chi) = 0$, $\partial Q/\partial \lambda = 0$, so the PW+AO Hubbard–Pulay term vanishes identically.

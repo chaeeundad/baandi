@@ -1454,3 +1454,131 @@ fn real_dataset_stress_matches_strain_differences() {
     }
     println!("S4b real: max |sigma - sigma_fd| {worst_all:.2e} Ha/Bohr^3");
 }
+
+// ------------------------------------------------------------------------
+// USPP/PAW symmetry preflight: time-reversal pairing against the full mesh.
+// With `symmetry.mode = "off"` BAANDI pairs k with -k (ADR 0050; used by the
+// S4c QE comparison, where QE evaluated the full mesh). This is the only
+// k-point reduction available to augmented runs; crystal symmetry stays
+// rejected (no Wigner-D symmetrization of rho_ij). Low-symmetry skewed cell
+// (P1), 3x3x1 Gamma-centred mesh: 9 points against 5 after pairing.
+// Pre-registered gates (ADR 0050 bounds): |dE| <= 1e-10 Ha (free energy for
+// Fermi-Dirac), max |dF| <= 1e-6 Ha/Bohr, max |d sigma| <= 1e-8 Ha/Bohr^3.
+
+/// Energy, forces and frozen-Miller stress of one converged state on `points`.
+fn solve_on(
+    pp: &Pseudopotential,
+    options: &ScfOptions,
+    driver: &Driver,
+    points: &[KPoint],
+) -> (f64, Vec<[f64; 3]>, [[f64; 3]; 3]) {
+    let (cell, atoms) = skewed();
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: pp,
+    }];
+    let input = || StartInput {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &potentials,
+        options,
+    };
+    let derivatives = |view: &dft_engine::forces::ForceState<'_>| {
+        let f = dft_engine::forces(view).unwrap().values;
+        let s = dft_engine::stress::frozen_stress(view).unwrap().values;
+        (f, s)
+    };
+    match driver {
+        Driver::K => {
+            let run = k_driver::run_with(
+                input(),
+                profile(),
+                points,
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            assert!(run.outcome.converged, "{}", run.exit_reason);
+            let mut outcome = run.outcome;
+            let energy = outcome.result.total_hartree();
+            let view = delivered::force_state(input(), &mut outcome).unwrap();
+            let (f, s) = derivatives(&view);
+            (energy, f, s)
+        }
+        Driver::Electronic(policy) => {
+            let mut run = electronic::run_with(
+                input(),
+                profile(),
+                points,
+                policy.clone(),
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            assert!(run.converged);
+            assert!(run.verification.as_ref().is_some_and(|v| v.passed()));
+            let energy = run.thermodynamics.free_energy_ha;
+            let view = delivered::electronic_state(input(), &mut run, &[]).unwrap();
+            let (f, s) = derivatives(&view);
+            (energy, f, s)
+        }
+    }
+}
+
+#[test]
+#[ignore = "full SCF on 9 + 5 k-points per case (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives time_reversal -- --ignored --nocapture"]
+fn augmented_time_reversal_pairing_matches_the_full_mesh() {
+    let full = dft_geometry::kpoints::monkhorst_pack([3, 3, 1], [0.; 3]).unwrap();
+    let paired = dft_geometry::kpoints::reduce_time_reversal(&full).unwrap();
+    assert_eq!((full.len(), paired.len()), (9, 5));
+    let fd = || {
+        Driver::Electronic(electronic::Policy::FermiDirac {
+            theta_ha: 0.01,
+            band_cap: 14,
+        })
+    };
+    let cases: Vec<(&str, Pseudopotential, ScfOptions, Driver)> = vec![
+        (
+            "USPP LDA fixed",
+            uspp(4., 1.0, "SLA PZ"),
+            options(6, Functional::LdaPz),
+            Driver::K,
+        ),
+        (
+            "USPP LDA Fermi-Dirac",
+            uspp(3., 1.0, "SLA PZ"),
+            options(14, Functional::LdaPz),
+            fd(),
+        ),
+        (
+            "PAW LDA fixed",
+            dataset(Kind::Paw, "SLA PZ"),
+            options(6, Functional::LdaPz),
+            Driver::K,
+        ),
+        (
+            "PAW PBE collinear FD fixed moment 2",
+            dataset(Kind::Paw, "SLA PW PBX PBC"),
+            options(14, Functional::Pbe),
+            paw_spin_driver(),
+        ),
+    ];
+    for (label, pp, o, driver) in cases {
+        let (e_full, f_full, s_full) = solve_on(&pp, &o, &driver, &full);
+        let (e_tr, f_tr, s_tr) = solve_on(&pp, &o, &driver, &paired);
+        let de = (e_tr - e_full).abs();
+        let df = f_full
+            .iter()
+            .zip(&f_tr)
+            .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]).abs()))
+            .fold(0.0_f64, f64::max);
+        let ds = (0..3)
+            .flat_map(|i| (0..3).map(move |j| (i, j)))
+            .map(|(i, j)| (s_full[i][j] - s_tr[i][j]).abs())
+            .fold(0.0_f64, f64::max);
+        println!(
+            "{label}: E_full {e_full:.12} Ha, |dE| {de:.2e} Ha, max|dF| {df:.2e} Ha/Bohr, max|dsigma| {ds:.2e} Ha/Bohr^3"
+        );
+        assert!(de <= 1e-10, "{label}: |dE| {de:e}");
+        assert!(df <= 1e-6, "{label}: max |dF| {df:e}");
+        assert!(ds <= 1e-8, "{label}: max |dsigma| {ds:e}");
+    }
+}

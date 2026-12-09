@@ -1,0 +1,462 @@
+{
+  "written_by": "Codex (OpenAI Codex, implementer and local verifier)",
+  "status": "local serial force qualification only; Draft; not MPI/QE or stress/relax qualification",
+  "tested_runtime_head": "3701e524a0fe100331671155612cd228d2a8d0bc",
+  "recorded_main": "beb16b0e393370f514897c507e8137285c2b63ac",
+  "previous_public_head": "08e8a9773818f3e12277db1169e0020cf1768b52",
+  "force_summary": {
+    "cold_SCF_runs": 85,
+    "raw_FD_rows": 36,
+    "summary": [
+      {
+        "projector": "atomic",
+        "u_ha": 0.0,
+        "atoms": [
+          1
+        ],
+        "max_error_h001": 1.7281452433896838e-06,
+        "max_error_h0005": 4.3113190221696907e-07
+      },
+      {
+        "projector": "atomic",
+        "u_ha": 0.15,
+        "atoms": [
+          0,
+          1
+        ],
+        "max_error_h001": 1.625243204374932e-06,
+        "max_error_h0005": 4.0655014679411017e-07
+      },
+      {
+        "projector": "ortho-atomic",
+        "u_ha": 0.0,
+        "atoms": [
+          1
+        ],
+        "max_error_h001": 1.7281452433896838e-06,
+        "max_error_h0005": 4.3113190221696907e-07
+      },
+      {
+        "projector": "ortho-atomic",
+        "u_ha": 0.15,
+        "atoms": [
+          0,
+          1
+        ],
+        "max_error_h001": 1.6041321536514053e-06,
+        "max_error_h0005": 4.000038010681939e-07
+      }
+    ],
+    "max_net_force_ha_bohr": 7.565066899306583e-09,
+    "max_tightening_force_change_ha_bohr": 1.009855424977113e-08
+  },
+  "fd_rows": [
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": -3.4176729374121016e-05,
+      "fd": -3.40562635869901e-05,
+      "error_ha_bohr": 1.2046578713091703e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": -3.4176729374121016e-05,
+      "fd": -3.4147029737141565e-05,
+      "error_ha_bohr": 2.9699636979450307e-08
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": -0.030482445086626824,
+      "fd": -0.030480716941383434,
+      "error_ha_bohr": 1.7281452433896838e-06
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": -0.030482445086626824,
+      "fd": -0.030482013954724607,
+      "error_ha_bohr": 4.3113190221696907e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": 6.547123015670153e-05,
+      "fd": 6.605925904068499e-05,
+      "error_ha_bohr": 5.880288839834637e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": 6.547123015670153e-05,
+      "fd": 6.561884617894975e-05,
+      "error_ha_bohr": 1.4761602224822382e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": 0.0002070336838975873,
+      "fd": 0.00020712934940547711,
+      "error_ha_bohr": 9.566550788982263e-08
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": 0.0002070336838975873,
+      "fd": 0.00020705722647562652,
+      "error_ha_bohr": 2.3542578039229423e-08
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": -0.029883082521895334,
+      "fd": -0.02988145727869096,
+      "error_ha_bohr": 1.625243204374932e-06
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": -0.029883082521895334,
+      "fd": -0.02988267597174854,
+      "error_ha_bohr": 4.0655014679411017e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": -0.0008074236404067856,
+      "fd": -0.000806808516529145,
+      "error_ha_bohr": 6.151238776406012e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": -0.0008074236404067856,
+      "fd": -0.0008072702286199274,
+      "error_ha_bohr": 1.534117868582166e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": -3.4176729374121016e-05,
+      "fd": -3.40562635869901e-05,
+      "error_ha_bohr": 1.2046578713091703e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": -3.4176729374121016e-05,
+      "fd": -3.4147029737141565e-05,
+      "error_ha_bohr": 2.9699636979450307e-08
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": -0.030482445086626824,
+      "fd": -0.030480716941383434,
+      "error_ha_bohr": 1.7281452433896838e-06
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": -0.030482445086626824,
+      "fd": -0.030482013954724607,
+      "error_ha_bohr": 4.3113190221696907e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": 6.547123015670153e-05,
+      "fd": 6.605925904068499e-05,
+      "error_ha_bohr": 5.880288839834637e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.0,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": 6.547123015670153e-05,
+      "fd": 6.561884617894975e-05,
+      "error_ha_bohr": 1.4761602224822382e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": 0.00040045769233860805,
+      "fd": 0.00040054251684296105,
+      "error_ha_bohr": 8.482450435299714e-08
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": 0.00040045769233860805,
+      "fd": 0.00040047892184702505,
+      "error_ha_bohr": 2.122950841699665e-08
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": -0.028964266544522096,
+      "fd": -0.028962662412368445,
+      "error_ha_bohr": 1.6041321536514053e-06
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": -0.028964266544522096,
+      "fd": -0.02896386654072103,
+      "error_ha_bohr": 4.000038010681939e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": -0.001244269601622493,
+      "fd": -0.0012436598495924045,
+      "error_ha_bohr": 6.097520300885322e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 1,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": -0.001244269601622493,
+      "fd": -0.0012441171662658235,
+      "error_ha_bohr": 1.5243535666955958e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": -0.00020703304577666086,
+      "fd": -0.0002071282878546299,
+      "error_ha_bohr": 9.52420779690307e-08
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": -0.00020703304577666086,
+      "fd": -0.00020705603276383044,
+      "error_ha_bohr": 2.2986987169586106e-08
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": 0.029883080876074754,
+      "fd": 0.02988145613898041,
+      "error_ha_bohr": 1.6247370943425765e-06
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": 0.029883080876074754,
+      "fd": 0.029882674564873923,
+      "error_ha_bohr": 4.063112008304004e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": 0.0008074224497478854,
+      "fd": 0.0008068071906564,
+      "error_ha_bohr": 6.152590914853878e-07
+    },
+    {
+      "projector": "atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": 0.0008074224497478854,
+      "fd": 0.0008072686824789344,
+      "error_ha_bohr": 1.537672689510888e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 0,
+      "h_bohr": 0.01,
+      "analytic": -0.00040045737360060396,
+      "fd": -0.0004005414851349087,
+      "error_ha_bohr": 8.411153430476275e-08
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 0,
+      "h_bohr": 0.005,
+      "analytic": -0.00040045737360060396,
+      "fd": -0.0004004777821364769,
+      "error_ha_bohr": 2.0408535872926733e-08
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 1,
+      "h_bohr": 0.01,
+      "analytic": 0.028964259987623985,
+      "fd": 0.028962661342291085,
+      "error_ha_bohr": 1.5986453329001893e-06
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 1,
+      "h_bohr": 0.005,
+      "analytic": 0.028964259987623985,
+      "fd": 0.028963866449771558,
+      "error_ha_bohr": 3.935378524271005e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 2,
+      "h_bohr": 0.01,
+      "analytic": 0.001244265434727711,
+      "fd": 0.0012436585123509758,
+      "error_ha_bohr": 6.069223767351042e-07
+    },
+    {
+      "projector": "ortho-atomic",
+      "u_ha": 0.15,
+      "atom": 0,
+      "axis": 2,
+      "h_bohr": 0.005,
+      "analytic": 0.001244265434727711,
+      "fd": 0.0012441157650755486,
+      "error_ha_bohr": 1.4966965216235e-07
+    }
+  ],
+  "upf_sha256": {
+    "Zn.upf": "baaf5117e5ef03b8ab97977e1e9dee10f2e241c635f027f6bd12a2e41d2b2678",
+    "O.upf": "2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11"
+  },
+  "final_binary_identity": {
+    "source_commit": "3701e524a0fe100331671155612cd228d2a8d0bc",
+    "binary_sha256": "6382be9602527be990013f43ba240118375c1f75c102856d4859b38bb6f7c90b",
+    "checks": [
+      {
+        "projector": "atomic",
+        "energy_and_forces_bit_identical": true
+      },
+      {
+        "projector": "ortho-atomic",
+        "energy_and_forces_bit_identical": true
+      }
+    ]
+  },
+  "U0_identity": [
+    {
+      "projector": "atomic",
+      "energy_bit_identical": true,
+      "all_force_components_bit_identical": true,
+      "hubbard_term_absent": true
+    },
+    {
+      "projector": "ortho-atomic",
+      "energy_bit_identical": true,
+      "all_force_components_bit_identical": true,
+      "hubbard_term_absent": true
+    }
+  ],
+  "units": "energy Ha, force Ha/Bohr, displacement Bohr",
+  "guards": "18 actual CLI negative cases passed: both projectors x verify-off/stress/symmetry/mixed-basis/solvation/embedding/strict-oracle/finite-temperature/relax",
+  "qualification_limits": [
+    "fixed collinear Nup=Ndown=13; one non-Gamma point; no magnetic-material or cutoff qualification",
+    "native MPI1/2 and same-UPF/projector/XC/U/kmesh QE7.6 not run: no local mpirun/mpicc/pw.x; no installation or HPC jobs",
+    "stress/relax remain rejected; no experimental stress or uncompiled Lean changes included",
+    "local full workspace gate failed:1541 passed,12 failed,290 ignored;10 sandbox launcher failures resolve in15/15 unsandboxed rerun;2 numerical failures match saved prior pristine-main evidence",
+    "Python248 tests:3 failures,1 skip;2 unit-literal failures match prior-main evidence; synthetic scan emits removed scf.density_residual_tolerance and fails; no fresh main runtime scan attribution"
+  ],
+  "source_provenance": {
+    "FD_binary_sha256": "115655420fb08d22b3f296c8ab01b1aa47875f6e998a61f371b3888af94d6622",
+    "FD_binary_embedded_revision": "f18ce6c366a7421d4bf4a7b32898ea567ab90a87",
+    "FD_source_content_commit": "145583966a69e947654d58a86544442f43a76987",
+    "note": "Binary built before source commit. Final3701 rebuild active centers are energy/force bit-identical; full85-run FD sweep not repeated after route-only finite-temperature rejection."
+  }
+}

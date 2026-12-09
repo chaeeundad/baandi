@@ -80,3 +80,14 @@ acceptance remain open. New scoped theorem-to-Rust map explicitly tracks this.
 Read C12 at the original #58 branch orch/codex-handoff-c4 because the current
 main handoff file contains only C1-C3. No duplicate derivative implementation
 found in current main/open PRs; #200 is PW+AO follow-up, excluded here.
+
+## Draft public CLI force checkpoint
+
+Written by: Codex (OpenAI Codex, implementer). The reviewed publication slice
+adds serial NC pure-PW force delivery and reconverged CLI regression evidence.
+See `tests/reference/hubbard/cli-force-checkpoint/validation.md` and
+`evidence.json` for exact provenance, limits and failed local gates.
+Stress/relax remain fail-closed; experimental stress and unverified Lean
+sources are excluded. MPI/QE checks remain missing. Read-only #209/#210
+coordination preserves their Hubbard rejection. No #200, paper or README
+changes; no HPC jobs or merge. PR #208 remains Draft.

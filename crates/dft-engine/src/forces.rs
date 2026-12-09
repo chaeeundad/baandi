@@ -194,6 +194,8 @@ pub struct ForceResult {
     pub local: Vec<[f64; 3]>,
     pub nonlocal: Vec<[f64; 3]>,
     pub core: Vec<[f64; 3]>,
+    /// Explicit active-U projector force; absent for inactive/U=0 models.
+    pub hubbard: Option<Vec<[f64; 3]>>,
     pub solvation: Option<Vec<[f64; 3]>>,
     pub embedding: Option<Vec<[f64; 3]>>,
     pub mm_forces: Option<Vec<[f64; 3]>>,
@@ -675,6 +677,10 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     } else {
         (None, None)
     };
+    let hubbard = hubbard_forces(state)?;
+    if hubbard.is_some() {
+        lap("hubbard", &mut timings);
+    }
     let symmetrize_clock = std::time::Instant::now();
     for term in [&mut ewald, &mut local, &mut nonlocal, &mut core] {
         symmetrize(state.cell, term, state.symmetry)?;
@@ -705,6 +711,24 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         timings,
         start,
     )?;
+    if let Some(h) = &hubbard {
+        for (total, term) in result.values.iter_mut().zip(h) {
+            for axis in 0..3 {
+                total[axis] += term[axis];
+            }
+        }
+        if result.values.iter().flatten().any(|f| !f.is_finite()) {
+            return Err(ScfError::NonFinite);
+        }
+        result.net_force = std::array::from_fn(|a| result.values.iter().map(|f| f[a]).sum());
+        result.maximum_absolute_component = result
+            .values
+            .iter()
+            .flatten()
+            .map(|v| v.abs())
+            .fold(0.0, f64::max);
+    }
+    result.hubbard = hubbard;
     if let Some(aug) = augmentation {
         add_augmentation(&mut result, aug)?;
     }
@@ -712,6 +736,162 @@ pub fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
         .timings
         .push(("symmetrize", symmetrize_clock.elapsed().as_secs_f64()));
     Ok(result)
+}
+
+/// Active-U pure-PW force admission. The shared Hubbard entry deliberately stays
+/// unavailable for mixed basis, stress and other unqualified routes.
+fn hubbard_force_delivery<'a>(
+    state: &ForceState<'a>,
+) -> Result<Option<&'a crate::refscf::hubbard::HubbardDelivery>, ScfError> {
+    let delivered = match state.electronic {
+        ElectronicState::Reference(run) => run.hubbard.as_ref(),
+        _ => None,
+    };
+    let active = state.options.hubbard.as_ref().is_some_and(|h| h.active());
+    if (active || delivered.is_some_and(|h| h.active))
+        && state.options.hubbard.as_deref() != delivered.map(|h| &h.model)
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: Hubbard model differs from the delivered state",
+        ));
+    }
+    if !active {
+        return Ok(None);
+    }
+    use dft_mpi::Collective;
+    if state.options.mixed_basis.is_some()
+        || crate::refscf::uspp::active(state.potentials)?
+        || state.options.solvation.is_some()
+        || state.options.embedding.is_some()
+        || !state.symmetry.is_empty()
+        || crate::parallel::SharedComm::active().is_some_and(|c| c.size() > 1)
+    {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: active-U requires serial NC pure PW without symmetry, solvation or embedding; other routes remain gated",
+        ));
+    }
+    let ElectronicState::Reference(run) = state.electronic else {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: active-U requires the electronic reference delivery",
+        ));
+    };
+    let h = run
+        .hubbard
+        .as_ref()
+        .filter(|h| h.active)
+        .ok_or(ScfError::InvalidInput(
+            "observables.forces: missing active Hubbard delivery",
+        ))?;
+    if !run.converged || h.n_out.spins() != run.blocks.len() {
+        return Err(ScfError::InvalidInput(
+            "observables.forces: unconverged or inconsistent Hubbard delivery",
+        ));
+    }
+    Ok(Some(h))
+}
+
+/// Explicit Hubbard force from the delivered output occupations and orbitals.
+/// Rebuilds the same full radial AO set as SCF, including non-U neighbours.
+/// Occupations in a scalar Run contain capacity two; the physics kernel uses
+/// per-spin occupations and applies that multiplicity exactly once.
+fn hubbard_forces(state: &ForceState<'_>) -> Result<Option<AtomVectors>, ScfError> {
+    use dft_numerics::linalg::{MatrixOp, gemm};
+    use dft_physics::hubbard::{self as h, AoChannel, Site, projectors};
+    let Some(delivery) = hubbard_force_delivery(state)? else {
+        return Ok(None);
+    };
+    let ElectronicState::Reference(run) = state.electronic else {
+        unreachable!("checked reference delivery")
+    };
+    let err = |e: h::HubbardError| ScfError::Numerical(format!("Hubbard forces: {e}"));
+    let la = |e: dft_numerics::linalg::LinalgError| ScfError::Numerical(e.to_string());
+    let mut channels = Vec::new();
+    let mut column_atoms = Vec::new();
+    let mut selected = Vec::new();
+    let mut sites = Vec::new();
+    for (atom, a) in state.atoms.iter().enumerate() {
+        let pp = state
+            .potentials
+            .iter()
+            .find(|p| p.label == a.species)
+            .ok_or(ScfError::InvalidInput("Hubbard forces: missing potential"))?
+            .potential;
+        for (channel, w) in pp.atomic_wavefunctions().unwrap_or(&[]).iter().enumerate() {
+            if w.l > h::MAX_L {
+                continue;
+            }
+            let offset = column_atoms.len();
+            channels.push(AoChannel {
+                atom,
+                position_cartesian_bohr: state
+                    .cell
+                    .fractional_to_cartesian_bohr(a.fractional_position),
+                potential: pp,
+                channel,
+                l: w.l,
+            });
+            column_atoms.extend(std::iter::repeat_n(atom, 2 * w.l + 1));
+            if let Some(shell) = delivery
+                .model
+                .shells
+                .iter()
+                .find(|s| s.species == a.species && s.channel == channel)
+            {
+                selected.extend(offset..column_atoms.len());
+                sites.push(Site {
+                    atom,
+                    l: w.l,
+                    u_eff_ha: shell.u_eff_ha(),
+                });
+            }
+        }
+    }
+    let mut potential = h::Occupations::for_sites(run.blocks.len(), &sites).map_err(err)?;
+    h::potential(&delivery.n_out, &sites, &mut potential).map_err(err)?;
+    let mut forces = vec![[0.; 3]; state.atoms.len()];
+    for (spin, blocks) in run.blocks.iter().enumerate() {
+        for (k, b) in blocks.iter().enumerate() {
+            let basis = state.options.basis(state.cell, b.point.fractional, 1.0)?;
+            let ao = projectors::atomic_orbital_columns(
+                &basis,
+                state.cell.volume_bohr3(),
+                &channels,
+                state.options.radial_even_rule,
+            )
+            .map_err(err)?;
+            let columns = projectors::hubbard_columns(&ao, &selected, delivery.model.projector, k)
+                .map_err(err)?
+                .columns;
+            let p =
+                gemm(&columns, MatrixOp::Adjoint, &b.orbitals, MatrixOp::Identity).map_err(la)?;
+            let weights: Vec<_> = b
+                .occupations
+                .iter()
+                .map(|f| f * b.point.weight / potential.multiplicity())
+                .collect();
+            let momenta: Vec<_> = basis.momenta().iter().map(|q| q.cartesian).collect();
+            for (atom, f) in forces.iter_mut().enumerate() {
+                for (axis, value) in f.iter_mut().enumerate() {
+                    let dao =
+                        h::forces::atomic_displacement(&ao, &momenta, &column_atoms, atom, axis)
+                            .map_err(err)?;
+                    let dc = h::forces::projector_derivative(
+                        &ao,
+                        &dao,
+                        &selected,
+                        delivery.model.projector,
+                        k,
+                    )
+                    .map_err(err)?;
+                    let dp = gemm(&dc, MatrixOp::Adjoint, &b.orbitals, MatrixOp::Identity)
+                        .map_err(la)?;
+                    *value -= h::forces::energy_derivative(&p, &dp, &potential, spin, &weights)
+                        .map_err(err)?;
+                }
+            }
+        }
+    }
+    Ok(Some(forces))
 }
 
 /// USPP-S4a: add the augmentation force to the assembled totals (net force
@@ -1148,6 +1328,7 @@ pub(crate) fn assemble_with_pulay(
         mm_forces,
         pulay,
         augmentation: None,
+        hubbard: None,
         net_force,
         maximum_absolute_component,
         elapsed: start.elapsed(),
@@ -1936,6 +2117,14 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             stress_available: true,
             reason: "analytic mixed-basis Pulay force and frozen-Miller strain derivative for atom-centered AO complement",
         });
+    }
+    if let Some(h) = hubbard_force_delivery(state)? {
+        let mut entry = hubbard_entry(true);
+        entry.force_available = true;
+        entry.energy_ha = Some(h.ledger.energy_ha);
+        entry.reason =
+            "serial NC pure-PW explicit Hubbard projector force; stress and MPI unqualified";
+        ledger.push(entry);
     }
     require_complete(&ledger).map_err(ScfError::Numerical)?;
     Ok(Validated {

@@ -2471,10 +2471,16 @@ impl Config {
         Ok(config)
     }
     fn validate_reference_scope(&self) -> Result<(), ConfigError> {
+        let is_transport = self.transport.is_some()
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
         if self.compat.reference()
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe
                 || self.collinear()
                 || self.relax.is_some()
+                || is_transport
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
         {
             return Err(ConfigError::Invalid(REFERENCE_SCOPE.into()));
@@ -2523,7 +2529,18 @@ impl Config {
             }
         }
         self.pseudo.local_mesh()?;
-        self.pseudo.radial_even_rule()?;
+        let radial_rule = self.pseudo.radial_even_rule()?;
+        let is_transport = self.transport.is_some()
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
+        if is_transport && radial_rule != dft_engine::RadialEvenRule::Simpson3_8 {
+            return Err(ConfigError::Invalid(
+                "transport T1 supports default pseudo.radial_even_rule = \"simpson_3_8\" only (nonlocal velocity uses default radial quadrature)"
+                    .into(),
+            ));
+        }
         if self.xc.prefactor()? == dft_engine::Pw92Prefactor::Original
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe || self.collinear())
         {

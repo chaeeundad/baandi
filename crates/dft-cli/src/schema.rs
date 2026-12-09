@@ -789,7 +789,7 @@ pub fn annotations() -> Vec<Key> {
             .note("compat.mode = \"reference\" sets qe_like"),
         k("pseudo.radial_even_rule", "-", "Radial quadrature rule for an even number of mesh points.")
             .allowed(&["simpson_3_8", "simpson_quadratic_end"]).d("simpson_3_8")
-            .note("compat.mode = \"reference\" sets simpson_quadratic_end"),
+            .note("compat.mode = \"reference\" sets simpson_quadratic_end; transport T1 requires simpson_3_8"),
         // [symmetry]
         k("symmetry", "-", "Crystal symmetry: k-point reduction and symmetrization (opt-in)."),
         k("symmetry.mode", "-", "off: no symmetry; auto: detect the group, project the input onto it and reduce the k mesh.").d("off"),

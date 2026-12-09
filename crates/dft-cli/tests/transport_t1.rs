@@ -595,3 +595,124 @@ mu_ev = [0.0]
     let csv = fs::read_to_string(case.0.join("out_hermite/transport.csv")).unwrap();
     assert!(csv.contains("quadrature: tricubic_hermite, subgrid: Some(4)"));
 }
+
+#[test]
+fn cli_transport_rejects_nondefault_radial_rule_across_preflight_compat_and_single_entry() {
+    let case = Case::new("radial-guard-all-paths");
+    fs::write(
+        case.0.join("metal_si.upf"),
+        synthetic_metal_upf().replace("element=\"Xx\"", "element=\"Si\""),
+    )
+    .unwrap();
+    let base_si = BASE_METAL
+        .replace("species = \"Xx\"", "species = \"Si\"")
+        .replace("Xx = \"metal.upf\"", "Si = \"metal_si.upf\"");
+
+    let run_subcmd = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+        for (key, _) in std::env::vars().filter(|(k, _)| k.starts_with("BAANDI_")) {
+            cmd.env_remove(key);
+        }
+        cmd.current_dir(&case.0);
+        cmd.args(args);
+        cmd.output().unwrap()
+    };
+
+    // 1. `baandi validate` with `[transport]` + explicit `pseudo.radial_even_rule = "simpson_quadratic_end"`
+    //    must reject up front so it never appears supported.
+    let explicit_rad = case.write_input(
+        "explicit_radial",
+        &format!(
+            "{base_si}
+[pseudo]
+radial_even_rule = \"simpson_quadratic_end\"
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+"
+        ),
+    );
+    let pre_rad = run_subcmd(&["validate", explicit_rad.to_str().unwrap()]);
+    assert!(
+        !pre_rad.status.success(),
+        "validate must reject [transport] + non-default radial_even_rule!\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&pre_rad.stdout),
+        String::from_utf8_lossy(&pre_rad.stderr)
+    );
+    let pre_rad_err = format!(
+        "{}{}",
+        String::from_utf8_lossy(&pre_rad.stdout),
+        String::from_utf8_lossy(&pre_rad.stderr)
+    );
+    assert!(
+        pre_rad_err.contains("radial_even_rule") || pre_rad_err.contains("simpson_3_8"),
+        "expected radial_even_rule reason in validate output:\n{pre_rad_err}"
+    );
+
+    // 2. `[compat] mode = "reference"` (which implies `radial_even_rule = "simpson_quadratic_end"`)
+    //    must be rejected by both `validate` and `baandi transport` before SCF.
+    let compat_ref = case.write_input(
+        "compat_reference",
+        &format!(
+            "{}
+[compat]
+mode = \"reference\"
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+",
+            base_si.replace("functional = \"lda\"", "functional = \"pbe\"")
+        ),
+    );
+    let pre_compat = run_subcmd(&["validate", compat_ref.to_str().unwrap()]);
+    assert!(
+        !pre_compat.status.success(),
+        "validate must reject [transport] + compat.mode=reference!\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&pre_compat.stdout),
+        String::from_utf8_lossy(&pre_compat.stderr)
+    );
+    let tr_compat = case.run(&compat_ref, "out_compat", &[]);
+    assert!(!tr_compat.status.success());
+    assert!(!String::from_utf8_lossy(&tr_compat.stdout).contains("SCF converged:"));
+
+    // 3. Single-entry `baandi -i <file>` with `[task] type = "transport"` + non-default radial rule
+    //    must fail before SCF without writing transport.json.
+    let single_entry = case.write_input(
+        "single_entry_radial",
+        &format!(
+            "{base_si}
+[task]
+type = \"transport\"
+[pseudo]
+radial_even_rule = \"simpson_quadratic_end\"
+[output]
+directory = \"out_single_entry\"
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+"
+        ),
+    );
+    let se_out = run_subcmd(&["-i", single_entry.to_str().unwrap()]);
+    assert!(!se_out.status.success());
+    assert!(!String::from_utf8_lossy(&se_out.stdout).contains("SCF converged:"));
+    assert!(!case.0.join("out_single_entry/transport.json").exists());
+
+    // 4. `baandi transport` on a TOML WITHOUT `[transport]` table + non-default radial rule
+    //    must still fail before SCF.
+    let no_table_rad = case.write_input(
+        "no_table_radial",
+        &format!(
+            "{base_si}
+[pseudo]
+radial_even_rule = \"simpson_quadratic_end\"
+"
+        ),
+    );
+    let nt_out = case.run(&no_table_rad, "out_no_table", &[]);
+    assert!(!nt_out.status.success());
+    assert!(!String::from_utf8_lossy(&nt_out.stdout).contains("SCF converged:"));
+}

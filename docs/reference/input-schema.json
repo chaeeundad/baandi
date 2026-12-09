@@ -4685,7 +4685,7 @@
             "default": "simpson_3_8",
             "doc": "docs/decisions/0037-radial-convention-options.md",
             "meaning": "Radial quadrature rule for an even number of mesh points.",
-            "notes": "compat.mode = \"reference\" sets simpson_quadratic_end",
+            "notes": "compat.mode = \"reference\" sets simpson_quadratic_end; transport T1 requires simpson_3_8",
             "origin": "serde",
             "path": "pseudo.radial_even_rule",
             "required": false,

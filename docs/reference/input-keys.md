@@ -381,7 +381,7 @@ Research options of the pseudopotential integration conventions (ADR 0037). See 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `pseudo.local_mesh` | string | - | `"baandi"` | `baandi`, `qe_like`, `qe_like_g0` | compat.mode = "reference" sets qe_like | Radial mesh treatment of the local potential. |
-| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end | Radial quadrature rule for an even number of mesh points. |
+| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end; transport T1 requires simpson_3_8 | Radial quadrature rule for an even number of mesh points. |
 
 ## [pseudopotentials]
 

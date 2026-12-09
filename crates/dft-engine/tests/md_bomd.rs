@@ -885,6 +885,12 @@ fn nc_pure_pw_bomd_nve_conservation_and_dt_halving() {
     );
 }
 
+/// Phase 1A qualified bit-exact split-resume test (`warm_start = false`, cold SCF per step).
+///
+/// Under the Phase 1A nuclear-only restart contract, bit-exact split-resume continuity across
+/// `MdRestart::to_json` -> `MdRestart::from_json` -> `MdDriver::from_restart` is reserved
+/// strictly for `warm_start = false` fixtures where no electronic `IonicSeed` is carried across
+/// steps.
 #[test]
 fn nc_pure_pw_bomd_exact_restart_bit_identical() {
     let cell =
@@ -970,11 +976,210 @@ fn nc_pure_pw_bomd_exact_restart_bit_identical() {
         identity.clone(),
     )
     .unwrap();
+    assert!(!d1.has_seed(), "warm_start=false must not retain IonicSeed");
     d1.run_steps(&mut eval_split, 2).unwrap();
     let json = d1.restart_snapshot().to_json().unwrap();
     let restored = MdRestart::from_json(&json).unwrap();
     let mut d2 = MdDriver::from_restart(cell, &atoms, settings, &identity, restored).unwrap();
-    d2.run_steps(&mut eval_split, 2).unwrap();
+    assert!(!d2.has_seed(), "warm_start=false must resume with no seed");
+    let resumed_frames = d2.run_steps(&mut eval_split, 2).unwrap();
 
     assert_state_bit_identical(d2.state(), &cont.final_restart.state);
+    assert_eq!(
+        resumed_frames[0].scf_iterations,
+        cont.frames[3].scf_iterations
+    );
+    assert_eq!(
+        resumed_frames[1].scf_iterations,
+        cont.frames[4].scf_iterations
+    );
+}
+
+/// Phase 1A default warm-start (`warm_start = true`) nuclear-only split-resume test.
+///
+/// Validates the documented Phase 1A nuclear-only restart contract via `MdDriver::from_restart`:
+/// - `d2.has_seed() == false` immediately after resume (`IonicSeed` is not persisted);
+/// - the first resumed step (step 3) performs a fresh (cold) SCF (`scf_iterations` increases);
+/// - `d2.has_seed() == true` immediately after step 3;
+/// - the subsequent step (step 4) re-acquires electronic warm-start (`scf_iterations` drops);
+/// - resumed energies, forces, positions, and velocities stay within predeclared tight budgets.
+#[test]
+fn nc_pure_pw_bomd_default_warm_start_resume_nuclear_only() {
+    let cell =
+        Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+    let atoms = [
+        Atom::new("Xx", [0.13, 0.21, 0.32]),
+        Atom::new("Xx", [0.61, 0.55, 0.71]),
+    ];
+    let pp = common::potential_with_atomic_start(2.0, 1.8, true, 161, "SLA PZ");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let k_points = vec![KPoint {
+        fractional: [0.0, 0.0, 0.0],
+        weight: 1.0,
+    }];
+    let opts = ScfOptions {
+        standard: Some(StandardProfile {
+            threshold_ha: 5.0e-12,
+        }),
+        verification: Verification::FixedPoint,
+        cutoff_hartree: 3.0,
+        bands: Some(4),
+        gamma_real: GammaReal::On,
+        start_density: StartDensity::Atomic,
+        start_wavefunctions: StartWavefunctions::Atomic,
+        max_iterations: 200,
+        ..ScfOptions::default()
+    };
+    let profile = Profile::from_standard_ha(5.0e-12).unwrap();
+    let mut mass_overrides = BTreeMap::new();
+    mass_overrides.insert("Xx".to_string(), 28.085);
+
+    // Default `warm_start = true` (inherited from `MdSettings::default()`) with a physical
+    // time step (`dt_fs = 0.25`) so warm-start accelerates consecutive ionic SCF solves.
+    let settings = MdSettings {
+        dt_fs: 0.25,
+        steps: 4,
+        ensemble: MdEnsemble::Nve,
+        initial_velocities: InitialVelocities::Zero,
+        remove_com_momentum: true,
+        mass_overrides_amu: mass_overrides,
+        ..MdSettings::default()
+    };
+    assert!(
+        settings.warm_start,
+        "default MdSettings must enable warm_start"
+    );
+    let identity = "nc-warm-start-nuclear-only-restart-id".to_string();
+
+    // Continuous reference run (0..=4) with in-memory warm-start throughout.
+    let mut eval_cont = NcPurePwEvaluator::new(
+        &species,
+        NcPurePwConfig {
+            options: opts.clone(),
+            profile,
+            k_points: k_points.clone(),
+            save_ionic_seed: true,
+        },
+    )
+    .unwrap();
+    let cont = run_nve(
+        cell.clone(),
+        &atoms,
+        &species,
+        settings.clone(),
+        &mut eval_cont,
+        identity.clone(),
+    )
+    .unwrap();
+
+    // Split run: 0..=2 -> JSON nuclear-only roundtrip -> from_restart -> 3..=4.
+    let mut eval_split = NcPurePwEvaluator::new(
+        &species,
+        NcPurePwConfig {
+            options: opts,
+            profile,
+            k_points,
+            save_ionic_seed: true,
+        },
+    )
+    .unwrap();
+    let mut d1 = MdDriver::new(
+        cell.clone(),
+        &atoms,
+        &species,
+        settings.clone(),
+        &mut eval_split,
+        identity.clone(),
+    )
+    .unwrap();
+    assert!(
+        d1.has_seed(),
+        "warm_start=true must capture IonicSeed after step 0"
+    );
+    d1.run_steps(&mut eval_split, 2).unwrap();
+    assert!(
+        d1.has_seed(),
+        "warm_start=true must retain IonicSeed at step 2"
+    );
+
+    let json = d1.restart_snapshot().to_json().unwrap();
+    let restored = MdRestart::from_json(&json).unwrap();
+    let mut d2 = MdDriver::from_restart(cell, &atoms, settings, &identity, restored).unwrap();
+    assert!(
+        !d2.has_seed(),
+        "Phase 1A nuclear-only from_restart must start with has_seed() == false"
+    );
+
+    // Step 3: cold SCF on first resumed step, then electronic seed is re-acquired.
+    let f3 = d2.step_nve(&mut eval_split).unwrap();
+    assert!(
+        d2.has_seed(),
+        "has_seed() must be true after completing first resumed step"
+    );
+    assert!(
+        f3.scf_iterations > cont.frames[3].scf_iterations,
+        "expected cold SCF on first resumed step (split={} vs cont={})",
+        f3.scf_iterations,
+        cont.frames[3].scf_iterations
+    );
+
+    // Step 4: warm-start re-acquisition reduces SCF iterations below cold step 3.
+    let f4 = d2.step_nve(&mut eval_split).unwrap();
+    assert!(d2.has_seed(), "has_seed() must remain true on step 4");
+    assert!(
+        f4.scf_iterations < f3.scf_iterations,
+        "expected warm-start re-acquisition on step 4 (step4={} vs cold step3={})",
+        f4.scf_iterations,
+        f3.scf_iterations
+    );
+
+    // Predeclared tight numerical budgets at standard_threshold_ha = 5e-12.
+    let max_vec3_diff = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
+        a.iter()
+            .zip(b.iter())
+            .flat_map(|(u, v)| (0..3).map(move |k| (u[k] - v[k]).abs()))
+            .fold(0.0_f64, f64::max)
+    };
+    let de_pot_3 = (f3.potential_energy_ha - cont.frames[3].potential_energy_ha).abs();
+    let df_3 = max_vec3_diff(&f3.forces_ha_bohr, &cont.frames[3].forces_ha_bohr);
+    let de_tot_3 = (f3.total_energy_ha - cont.frames[3].total_energy_ha).abs();
+    let de_tot_4 = (f4.total_energy_ha - cont.frames[4].total_energy_ha).abs();
+    let dr_4 = max_vec3_diff(
+        &f4.unwrapped_positions_bohr,
+        &cont.frames[4].unwrapped_positions_bohr,
+    );
+    let dv_3 = max_vec3_diff(
+        &f3.velocities_bohr_per_au,
+        &cont.frames[3].velocities_bohr_per_au,
+    );
+    let dv_4 = max_vec3_diff(
+        &f4.velocities_bohr_per_au,
+        &cont.frames[4].velocities_bohr_per_au,
+    );
+    println!(
+        "NC BOMD warm_start=true nuclear-only resume: scf_iters cont=({},{}) split=({},{}), |dE_pot(3)|={de_pot_3:.3e}, max|dF(3)|={df_3:.3e}, |dE_tot(3,4)|=({de_tot_3:.3e},{de_tot_4:.3e}), max|dr(4)|={dr_4:.3e}, max|dv(3,4)|=({dv_3:.3e},{dv_4:.3e})",
+        cont.frames[3].scf_iterations,
+        cont.frames[4].scf_iterations,
+        f3.scf_iterations,
+        f4.scf_iterations
+    );
+
+    // Predeclared tight numerical budgets at standard_threshold_ha = 5e-12
+    // (Hellmann-Feynman force sensitivity scales as O(sqrt(threshold_ha)) ~ 3e-6 Ha/Bohr).
+    assert!(de_pot_3 < 5.0e-12, "|dE_pot(3)|={de_pot_3:e} >= 5e-12 Ha");
+    assert!(df_3 < 2.0e-6, "max|dF(3)|={df_3:e} >= 2e-6 Ha/Bohr");
+    assert!(
+        de_tot_3.max(de_tot_4) < 2.0e-8,
+        "|dE_tot(3..4)|={:e} >= 2e-8 Ha",
+        de_tot_3.max(de_tot_4)
+    );
+    assert!(dr_4 < 2.0e-8, "max|dr(4)|={dr_4:e} >= 2e-8 Bohr");
+    assert!(
+        dv_3.max(dv_4) < 1.0e-9,
+        "max|dv(3..4)|={:e} >= 1e-9 Bohr/au",
+        dv_3.max(dv_4)
+    );
 }

@@ -1097,7 +1097,9 @@ pub fn annotations() -> Vec<Key> {
         k("md.bomd.seed", "-", "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.").d(0),
         k("md.bomd.velocities", "Bohr/a.u. or A/fs", "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).").rule("required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs"),
         k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.").d(true),
-        k("md.bomd.warm_start", "-", "Reuse the previous step's electronic seed to warm-start the next SCF.").d(true),
+        k("md.bomd.warm_start", "-", "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.")
+            .d(true)
+            .note("Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),
         k("md.bomd.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
         k("md.bomd.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
         k("md.lammps", "-", "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068)."),
@@ -1148,7 +1150,9 @@ pub fn annotations() -> Vec<Key> {
         // [task]
         k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
         k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type"),
-        k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.").d(false),
+        k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
+            .d(false)
+            .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),

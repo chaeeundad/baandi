@@ -89,7 +89,15 @@ pub struct MdSettings {
     /// Remove net center-of-mass linear momentum at initialization (for `N > 1`)
     /// and use `dof = 3N - 3` when computing instantaneous kinetic temperature.
     pub remove_com_momentum: bool,
-    /// Reuse the previous step's [`IonicSeed`] to warm-start the next SCF evaluation.
+    /// Reuse the previous step's in-memory [`IonicSeed`] to warm-start the next SCF evaluation.
+    ///
+    /// **Phase 1A nuclear-only restart contract:** `MdRestart` / `restart.json` persists
+    /// nuclear state only (`IonicSeed` is not persisted across process restarts). With the
+    /// default `warm_start = true`, resuming via [`MdDriver::from_restart`] runs a fresh
+    /// (cold) SCF on the first resumed step and then reuses the newly produced electronic seed
+    /// on subsequent steps. Bit-exact split-resume continuity is reserved strictly for
+    /// qualified `warm_start = false` fixtures (or in-memory
+    /// [`MdDriver::from_restart_with_seed`]).
     pub warm_start: bool,
     /// Explicit atomic mass overrides in unified atomic mass units (`u` / amu), keyed by species label.
     pub mass_overrides_amu: BTreeMap<String, f64>,
@@ -214,7 +222,14 @@ pub struct MdFrame {
     pub verification_coulomb_error_ha: Option<f64>,
 }
 
-/// Identity-checked restart snapshot for exact continuation of an NVE trajectory.
+/// Identity-checked nuclear-only restart snapshot of a fixed-cell NVE trajectory.
+///
+/// **Phase 1A nuclear-only restart contract:** `MdRestart` / `restart.json` persists nuclear
+/// state only (`IonicSeed` is not persisted across process restarts). With the default
+/// `warm_start = true`, resuming via [`MdDriver::from_restart`] starts the first resumed step
+/// with a fresh (cold) SCF and then reuses the electronic seed on subsequent steps. Bit-exact
+/// split-resume continuity is reserved strictly for qualified `warm_start = false` fixtures
+/// (or in-memory [`MdDriver::from_restart_with_seed`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MdRestart {
     pub version: u32,
@@ -698,7 +713,13 @@ impl MdDriver {
         })
     }
 
-    /// Resume an NVE trajectory from a verified [`MdRestart`] snapshot.
+    /// Resume an NVE trajectory from a verified nuclear-only [`MdRestart`] snapshot.
+    ///
+    /// **Phase 1A nuclear-only restart contract:** `IonicSeed` is not persisted across process
+    /// restarts, so this constructor initializes `seed = None`. With default `warm_start = true`,
+    /// the first resumed step runs a fresh (cold) SCF and then reuses the electronic seed on
+    /// subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified
+    /// `warm_start = false` fixtures (or in-memory [`MdDriver::from_restart_with_seed`]).
     ///
     /// Fails closed on version, identity, `dt_au`, atom count, mass, frame count,
     /// or finiteness mismatches.
@@ -719,7 +740,8 @@ impl MdDriver {
         )
     }
 
-    /// Same as [`MdDriver::from_restart`], optionally supplying an in-memory [`IonicSeed`].
+    /// Same as [`MdDriver::from_restart`], optionally supplying an in-memory [`IonicSeed`]
+    /// to preserve warm-start continuity in memory when `settings.warm_start` is true.
     pub fn from_restart_with_seed(
         cell: Cell,
         atoms: &[Atom],

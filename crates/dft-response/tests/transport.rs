@@ -682,9 +682,9 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
     let vol = a.powi(3);
     let sub = 8usize;
 
-    for (label, c_end, slope_end) in [
-        ("whole_band_70_320", 70.0_f64, 320.0_f64),
-        ("cell_level_50_240", 50.0_f64, 240.0_f64),
+    for (label, c_end, slope_end, expected_mid_kt) in [
+        ("whole_band_70_276", 70.0_f64, 276.0_f64, 1.0_f64),
+        ("cell_level_50_196", 50.0_f64, 196.0_f64, 1.0_f64),
     ] {
         let mut kd = Vec::with_capacity(8);
         for ix in 0..2 {
@@ -699,8 +699,8 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
                         from_band_data(
                             [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
                             1.0 / 8.0,
-                            vec![0.0, mu + c_end * kbt, mu + 200.0 * kbt],
-                            vec![[0.2, 0.25, 0.3], [2.0 * df_du, 0.0, 0.0], [0.0; 3]],
+                            vec![mu - 12.0 * kbt, mu + c_end * kbt, mu + 200.0 * kbt],
+                            vec![[0.002, 0.0025, 0.003], [2.0 * df_du, 0.0, 0.0], [0.0; 3]],
                             1e-5,
                         )
                         .unwrap(),
@@ -710,10 +710,11 @@ fn tricubic_hermite_unpruned_catches_derivative_overshoot_band_and_cell_countere
         }
         let grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd).unwrap();
 
-        // Confirm the embedded polynomial dips to -10 kBT at midpoint t = 0.5.
+        // Confirm the embedded polynomial dips to +1 kBT at midpoint t = 0.5
+        // (thermally active near mu while remaining strictly above band 0 at -2 kBT).
         let (e_mid, _) = grid.eval_at_fractional([0.25, 0.0, 0.0], 1).unwrap();
         assert!(
-            ((e_mid - mu) / kbt - (-10.0)).abs() < 1e-11,
+            ((e_mid - mu) / kbt - expected_mid_kt).abs() < 1e-11,
             "{label}: unexpected midpoint {}",
             (e_mid - mu) / kbt
         );
@@ -831,12 +832,11 @@ fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_si
     use dft_response::transport::{fermi_dirac, minus_df_de_au};
 
     // Counterexample to applying a nodal deep-gap cutoff before Hermite integration:
-    //   (E(t) - mu) / kBT = 90 - 400 * t * (1 - t)
+    //   (E(tx, ty, tz) - mu) / kBT = 90 - (400/3) * (tx(1-tx) + ty(1-ty) + tz(1-tz))
     // Nodal energies are all >= +90 kBT (nodal max thermal activity ~ 2.7e-35 < 1e-30),
     // so direct quadrature sees a deep gap and returns SingularL0.
-    // Yet each embedded Hermite segment dips to -10 kBT at t = 0.5 and crosses mu
-    // twice with nonzero velocity. Embedding three orthogonal non-degenerate bands
-    // along x, y, z produces a full-rank SPD L_0 that Hermite must evaluate accurately.
+    // Yet the single smooth 3D band dips to -10 kBT at the cell center (0.5, 0.5, 0.5)
+    // with isotropic full-rank SPD L_0 and no crossing with the upper band at +250 kBT.
     let kbt = kelvin_to_hartree(300.0);
     let mu = 0.0_f64;
     let a = 2.0 * PI;
@@ -846,28 +846,19 @@ fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_si
     let cfg = TransportPointConfig::default();
 
     let mut kd = Vec::with_capacity(8);
+    let slope_axis = (400.0 / 3.0) * kbt;
     for ix in 0..2 {
         for iy in 0..2 {
             for iz in 0..2 {
-                let dx = if ix == 0 { -400.0 * kbt } else { 400.0 * kbt };
-                let dy = if iy == 0 { -400.0 * kbt } else { 400.0 * kbt };
-                let dz = if iz == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dx = if ix == 0 { -slope_axis } else { slope_axis };
+                let dy = if iy == 0 { -slope_axis } else { slope_axis };
+                let dz = if iz == 0 { -slope_axis } else { slope_axis };
                 kd.push(
                     from_band_data(
                         [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
                         1.0 / 8.0,
-                        vec![
-                            mu + 90.0 * kbt,
-                            mu + 90.05 * kbt,
-                            mu + 90.10 * kbt,
-                            mu + 250.0 * kbt,
-                        ],
-                        vec![
-                            [2.0 * dx, 0.0, 0.0],
-                            [0.0, 2.0 * dy, 0.0],
-                            [0.0, 0.0, 2.0 * dz],
-                            [0.0; 3],
-                        ],
+                        vec![mu + 90.0 * kbt, mu + 250.0 * kbt],
+                        vec![[2.0 * dx, 2.0 * dy, 2.0 * dz], [0.0; 3]],
                         cfg.degeneracy_tolerance_ha,
                     )
                     .unwrap(),
@@ -887,14 +878,14 @@ fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_si
     //    it reaches integration, yields full-rank SPD L_0, and matches an independent
     //    unpruned reference on electron_count and all entries of L_0, L_1, L_2.
     let grid = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd).unwrap();
-    let (e_mid, _) = grid.eval_at_fractional([0.25, 0.0, 0.0], 0).unwrap();
+    let (e_mid, _) = grid.eval_at_fractional([0.25, 0.25, 0.25], 0).unwrap();
     assert!(((e_mid - mu) / kbt - (-10.0)).abs() < 1e-11);
 
     let PointStatus::Ok(got) = grid.evaluate_point_au(&kd, vol, mu, kbt, sub, cfg).unwrap() else {
         panic!("Hermite was spuriously rejected by nodal deep-gap guard!");
     };
     assert!(
-        got.solution.l0_min_eigenvalue_au > 1e-3,
+        got.solution.l0_min_eigenvalue_au > 5e-5,
         "expected substantial SPD L_0, got min_eig={:.3e}",
         got.solution.l0_min_eigenvalue_au
     );
@@ -902,7 +893,7 @@ fn tricubic_hermite_bypasses_nodal_deep_gap_cutoff_and_keeps_genuine_deep_gap_si
     let w_sub = 1.0 / ((2 * sub) * (2 * sub) * (2 * sub)) as f64;
     let mut ref_pairs = Vec::new();
     let mut ref_ne = 0.0_f64;
-    for b in 0..4 {
+    for b in 0..2 {
         for ix in 0..2 {
             for q in 0..sub {
                 let fx = (ix as f64 + (q as f64 + 0.5) / sub as f64) / 2.0;
@@ -1079,9 +1070,9 @@ fn tricubic_hermite_fermi_root_achieves_charge_neutrality_at_zero_offset() {
 fn tricubic_hermite_internal_crossing_fermi_quadrature_and_top_headroom() {
     use dft_response::transport::fermi_dirac;
 
-    // 1. Lower-band synthetic internal crossing:
-    //    All nodal energies of bands 0..3 lie at +90 kBT, while derivative overshoot
-    //    dips each band to -10 kBT inside every 2^3 cell (band 3 flat at +250 kBT).
+    // 1. Lower-band synthetic interior pocket (non-crossing):
+    //    All nodal energies of band 0 lie at +90 kBT, while derivative overshoot
+    //    dips band 0 to -10 kBT at the cell center (band 1 flat at +250 kBT).
     //    Verify that `solve_fermi_level_ha` and `evaluate_point_au` BOTH use the
     //    unpruned Hermite quadrature for target_ne = 0.5 (unlike nodal direct mode).
     let kbt = kelvin_to_hartree(300.0);
@@ -1090,26 +1081,22 @@ fn tricubic_hermite_internal_crossing_fermi_quadrature_and_top_headroom() {
     let vol = a.powi(3);
     let sub = 6usize;
     let cfg = TransportPointConfig::default();
-    let target_ne = 0.5_f64;
+    let target_ne = 0.15_f64;
 
     let mut kd = Vec::with_capacity(8);
+    let slope_axis = (400.0 / 3.0) * kbt;
     for ix in 0..2 {
         for iy in 0..2 {
             for iz in 0..2 {
-                let dx = if ix == 0 { -400.0 * kbt } else { 400.0 * kbt };
-                let dy = if iy == 0 { -400.0 * kbt } else { 400.0 * kbt };
-                let dz = if iz == 0 { -400.0 * kbt } else { 400.0 * kbt };
+                let dx = if ix == 0 { -slope_axis } else { slope_axis };
+                let dy = if iy == 0 { -slope_axis } else { slope_axis };
+                let dz = if iz == 0 { -slope_axis } else { slope_axis };
                 kd.push(
                     from_band_data(
                         [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
                         1.0 / 8.0,
-                        vec![90.0 * kbt, 90.05 * kbt, 90.10 * kbt, 250.0 * kbt],
-                        vec![
-                            [2.0 * dx, 0.0, 0.0],
-                            [0.0, 2.0 * dy, 0.0],
-                            [0.0, 0.0, 2.0 * dz],
-                            [0.0; 3],
-                        ],
+                        vec![90.0 * kbt, 250.0 * kbt],
+                        vec![[2.0 * dx, 2.0 * dy, 2.0 * dz], [0.0; 3]],
                         cfg.degeneracy_tolerance_ha,
                     )
                     .unwrap(),
@@ -1187,10 +1174,13 @@ fn tricubic_hermite_internal_crossing_fermi_quadrature_and_top_headroom() {
 
 #[test]
 fn tricubic_hermite_fermi_and_electron_count_preserve_charge_without_summation_drift() {
-    // 1. Insulator with 8 filled flat bands (-0.25..-0.20 Ha) + 1 empty band (+0.20 Ha) on
-    //    6^3 mesh with sub=6 (373,248 filled sub-points). Naive scalar f64 accumulation
-    //    drifts to 16.0 + 1.1875e-10 (> tol_n = 1.6e-11), pushing solve_fermi_level_ha
-    //    all the way from mid-gap (0.0 Ha) onto the VBM edge (~ -0.178 Ha).
+    use dft_response::transport::{FermiLevelStatus, solve_direct_fermi_level_status_ha};
+
+    // 1. Wide-gap insulator (8 filled flat bands -0.25..-0.20 Ha + 1 empty +0.20 Ha,
+    //    6^3 mesh with sub=6, 373,248 filled sub-points):
+    //    Hierarchical accumulation preserves exact N(0.0) == 16.0 (0 drift, unlike
+    //    naive f64 +1.1875e-10 drift), AND automatic Fermi solving MUST return
+    //    UnresolvedGapPlateau (never success) with explicit vbm/absolute guidance.
     let kbt = kelvin_to_hartree(300.0);
     let a = 6.0_f64;
     let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
@@ -1218,11 +1208,28 @@ fn tricubic_hermite_fermi_and_electron_count_preserve_charge_without_summation_d
         ne_midgap - target_ne
     );
 
-    let mu_fermi = grid.solve_fermi_level_ha(target_ne, kbt, sub).unwrap();
     assert!(
-        mu_fermi.abs() < 0.05,
-        "insulator Fermi root collapsed out of mid-gap due to summation drift: mu_fermi = {mu_fermi:.6} Ha ({:.3} eV)",
-        mu_fermi * HARTREE_IN_EV
+        matches!(
+            grid.solve_fermi_level_status_ha(target_ne, kbt, sub)
+                .unwrap(),
+            FermiLevelStatus::UnresolvedGapPlateau(_)
+        ),
+        "wide-gap insulator plateau must return UnresolvedGapPlateau, not Resolved"
+    );
+    assert!(
+        matches!(
+            solve_direct_fermi_level_status_ha(&kd, target_ne, kbt).unwrap(),
+            FermiLevelStatus::UnresolvedGapPlateau(_)
+        ),
+        "direct wide-gap insulator plateau must also return UnresolvedGapPlateau"
+    );
+    let err_msg = grid
+        .solve_fermi_level_ha(target_ne, kbt, sub)
+        .expect_err("solve_fermi_level_ha must refuse wide-gap plateau")
+        .to_string();
+    assert!(
+        err_msg.contains("\"vbm\"") && err_msg.contains("\"absolute\""),
+        "unresolved Fermi error must guide users to vbm/absolute, got: {err_msg}"
     );
 
     // 2. Weight-formula consistency check on (n=3, sub=7) where
@@ -1267,4 +1274,404 @@ fn tricubic_hermite_fermi_and_electron_count_preserve_charge_without_summation_d
         "electron_count mismatch between Fermi solver and evaluate_point_au: {:.3e}",
         eval3.electron_count - ne_solve
     );
+}
+
+#[test]
+fn wide_gap_symmetric_150kt_plateau_returns_unresolved_while_narrow_gap_constrains_mu() {
+    use dft_response::transport::{FermiLevelStatus, solve_direct_fermi_level_status_ha};
+
+    let kbt = kelvin_to_hartree(300.0);
+    let a = 6.0_f64;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let target_ne = 16.0_f64;
+
+    // Two distinct sample grids (6^3 sub=6 non-power-of-2; 8^3 sub=8 power-of-2):
+    for (n, sub) in [(6usize, 6usize), (8usize, 8usize)] {
+        let mesh = monkhorst_pack([n, n, n], [0.0, 0.0, 0.0]).unwrap();
+
+        // A. Symmetric +/-150 kBT wide-gap flat bands:
+        //    Rounded N(0.0) == 16.0 exactly (zero summation drift), yet N(mu) is
+        //    identically 16.0 across the +/-100 kBT mid-gap plateau in f64, so
+        //    both direct and tricubic_hermite automatic Fermi solvers MUST return
+        //    structured UnresolvedGapPlateau with explicit vbm/absolute guidance.
+        let kd_wide_sym: Vec<_> = mesh
+            .iter()
+            .map(|kp| {
+                let mut es = Vec::with_capacity(16);
+                for i in (0..8).rev() {
+                    es.push(-(150.0 + i as f64) * kbt);
+                }
+                for i in 0..8 {
+                    es.push((150.0 + i as f64) * kbt);
+                }
+                from_band_data(kp.fractional, kp.weight, es, vec![[0.0; 3]; 16], 1e-5).unwrap()
+            })
+            .collect();
+        let grid_wide =
+            TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd_wide_sym).unwrap();
+        let (ne0, _) = grid_wide.electron_count_and_dn_dmu(0.0, kbt, sub).unwrap();
+        assert_eq!(
+            ne0, target_ne,
+            "symmetric +/-150 kBT {n}^3 sub={sub} must preserve exact N(0)=16.0"
+        );
+        let st_h = grid_wide
+            .solve_fermi_level_status_ha(target_ne, kbt, sub)
+            .unwrap();
+        let FermiLevelStatus::UnresolvedGapPlateau(info_h) = st_h else {
+            panic!(
+                "symmetric +/-150 kBT {n}^3 sub={sub}: expected UnresolvedGapPlateau, got {st_h:?}"
+            );
+        };
+        assert_eq!(info_h.ne_at_minus_probe, target_ne);
+        assert_eq!(info_h.ne_at_plus_probe, target_ne);
+        let guidance = info_h.format_guidance("tricubic_hermite");
+        assert!(guidance.contains("\"vbm\"") && guidance.contains("\"absolute\""));
+
+        let st_d = solve_direct_fermi_level_status_ha(&kd_wide_sym, target_ne, kbt).unwrap();
+        assert!(
+            matches!(st_d, FermiLevelStatus::UnresolvedGapPlateau(_)),
+            "direct symmetric +/-150 kBT {n}^3: expected UnresolvedGapPlateau, got {st_d:?}"
+        );
+
+        // B. Asymmetric wide-gap flat bands (-150..-157 kBT, +150 kBT, +350 kBT):
+        //    Refuses the arbitrary bracket midpoint (+96.5 kBT) as UnresolvedGapPlateau.
+        let kd_wide_asym: Vec<_> = mesh
+            .iter()
+            .map(|kp| {
+                let mut es = Vec::with_capacity(10);
+                for i in (0..8).rev() {
+                    es.push(-(150.0 + i as f64) * kbt);
+                }
+                es.push(150.0 * kbt);
+                es.push(350.0 * kbt);
+                from_band_data(kp.fractional, kp.weight, es, vec![[0.0; 3]; 10], 1e-5).unwrap()
+            })
+            .collect();
+        let grid_asym =
+            TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd_wide_asym).unwrap();
+        assert!(
+            matches!(
+                grid_asym
+                    .solve_fermi_level_status_ha(target_ne, kbt, sub)
+                    .unwrap(),
+                FermiLevelStatus::UnresolvedGapPlateau(_)
+            ),
+            "asymmetric wide-gap {n}^3 sub={sub} must return UnresolvedGapPlateau"
+        );
+
+        // C. Resolved narrow-gap symmetric bands (+/-10 kBT, gap = 20 kBT):
+        //    N(mu) genuinely crosses 16.0 with non-degenerate slope, so both
+        //    Hermite and direct solvers return Resolved(mu) constraining BOTH
+        //    |mu - 0.0| <= 1e-10 Ha AND |N(mu) - 16.0| <= 1e-12.
+        let kd_narrow: Vec<_> = mesh
+            .iter()
+            .map(|kp| {
+                let mut es = Vec::with_capacity(16);
+                for i in (0..8).rev() {
+                    es.push(-(10.0 + i as f64) * kbt);
+                }
+                for i in 0..8 {
+                    es.push((10.0 + i as f64) * kbt);
+                }
+                from_band_data(kp.fractional, kp.weight, es, vec![[0.0; 3]; 16], 1e-5).unwrap()
+            })
+            .collect();
+        let grid_narrow =
+            TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd_narrow).unwrap();
+        let FermiLevelStatus::Resolved(mu_h) = grid_narrow
+            .solve_fermi_level_status_ha(target_ne, kbt, sub)
+            .unwrap()
+        else {
+            panic!("narrow-gap +/-10 kBT {n}^3 sub={sub} should resolve cleanly");
+        };
+        let (ne_h, _) = grid_narrow
+            .electron_count_and_dn_dmu(mu_h, kbt, sub)
+            .unwrap();
+        assert!(
+            mu_h.abs() <= 1e-10,
+            "narrow-gap +/-10 kBT {n}^3 sub={sub}: mu not constrained to 0 (got {mu_h:.3e} Ha)"
+        );
+        assert!(
+            (ne_h - target_ne).abs() <= 1e-12,
+            "narrow-gap +/-10 kBT {n}^3 sub={sub}: |N - 16| = {:.3e}",
+            (ne_h - target_ne).abs()
+        );
+        let FermiLevelStatus::Resolved(mu_d) =
+            solve_direct_fermi_level_status_ha(&kd_narrow, target_ne, kbt).unwrap()
+        else {
+            panic!("direct narrow-gap +/-10 kBT {n}^3 should resolve cleanly");
+        };
+        assert!(mu_d.abs() <= 1e-10);
+    }
+}
+
+#[test]
+fn tricubic_hermite_independent_heldout_energy_and_velocity_convergence() {
+    // Non-orthogonal triclinic lattice + smooth periodic multi-harmonic band with
+    // exact first-principles analytic energy and Cartesian group velocity:
+    //   v_cart = (1 / 2pi) * sum_j a_j * (dE / df_j).
+    let lattice = [
+        [5.4_f64, 0.8_f64, -0.3_f64],
+        [-0.5_f64, 5.1_f64, 0.9_f64],
+        [0.7_f64, -0.4_f64, 5.8_f64],
+    ];
+    let analytic = |f: [f64; 3]| -> (f64, [f64; 3]) {
+        let [u, v, w] = f.map(|x| 2.0 * PI * x);
+        let e = -0.12 * u.cos() - 0.08 * v.cos() - 0.05 * w.cos()
+            + 0.03 * (u - v).cos()
+            + 0.02 * (v + w).sin()
+            - 0.015 * (2.0 * u).cos();
+        let de_df0 = 2.0 * PI * (0.12 * u.sin() - 0.03 * (u - v).sin() + 0.03 * (2.0 * u).sin());
+        let de_df1 = 2.0 * PI * (0.08 * v.sin() + 0.03 * (u - v).sin() + 0.02 * (v + w).cos());
+        let de_df2 = 2.0 * PI * (0.05 * w.sin() + 0.02 * (v + w).cos());
+        let mut vel = [0.0_f64; 3];
+        for c in 0..3 {
+            vel[c] = (lattice[0][c] * de_df0 + lattice[1][c] * de_df1 + lattice[2][c] * de_df2)
+                / (2.0 * PI);
+        }
+        (e, vel)
+    };
+
+    // 64 deterministic off-grid held-out fractional k-points (strictly avoiding
+    // all coarse planes for both 8^3 and 16^3 meshes).
+    let alphas = [
+        0.6180339887498949_f64,
+        0.7548776662466927,
+        0.5698402909980532,
+    ];
+    let heldout: Vec<[f64; 3]> = (1..=64)
+        .map(|m| {
+            let mf = m as f64;
+            let f = [
+                (mf * alphas[0]).fract(),
+                (mf * alphas[1]).fract(),
+                (mf * alphas[2]).fract(),
+            ];
+            for &coord in &f {
+                let d16 = (coord * 16.0 - (coord * 16.0).round()).abs();
+                assert!(
+                    d16 > 1e-4,
+                    "held-out point accidentally landed on 16^3 plane"
+                );
+            }
+            f
+        })
+        .collect();
+
+    let eval_errors = |n: usize| -> (f64, f64, f64, f64) {
+        let mesh = monkhorst_pack([n, n, n], [0.0, 0.0, 0.0]).unwrap();
+        let kd: Vec<_> = mesh
+            .iter()
+            .map(|kp| {
+                let (e0, v0) = analytic(kp.fractional);
+                from_band_data(
+                    kp.fractional,
+                    kp.weight,
+                    vec![e0, 0.8],
+                    vec![v0, [0.0; 3]],
+                    1e-5,
+                )
+                .unwrap()
+            })
+            .collect();
+        let grid = TricubicHermiteGrid::from_uniform_mesh([n; 3], lattice, &kd).unwrap();
+
+        let mut e_sq = 0.0_f64;
+        let mut e_max = 0.0_f64;
+        let mut v_sq = 0.0_f64;
+        let mut v_ref_sq = 0.0_f64;
+        let mut v_max = 0.0_f64;
+        for &f in &heldout {
+            let (e_ref, v_ref) = analytic(f);
+            let (e_got, v_got) = grid.eval_at_fractional(f, 0).unwrap();
+            let de = (e_got - e_ref).abs();
+            e_sq += de * de;
+            e_max = e_max.max(de);
+            let dv2 = (v_got[0] - v_ref[0]).powi(2)
+                + (v_got[1] - v_ref[1]).powi(2)
+                + (v_got[2] - v_ref[2]).powi(2);
+            let vr2 = v_ref[0].powi(2) + v_ref[1].powi(2) + v_ref[2].powi(2);
+            v_sq += dv2;
+            v_ref_sq += vr2;
+            v_max = v_max.max(dv2.sqrt());
+        }
+        let n_h = heldout.len() as f64;
+        ((e_sq / n_h).sqrt(), e_max, (v_sq / v_ref_sq).sqrt(), v_max)
+    };
+
+    let (e_rmse_8, _e_max_8, v_rel_8, _v_max_8) = eval_errors(8);
+    let (e_rmse_16, e_max_16, v_rel_16, v_max_16) = eval_errors(16);
+
+    assert!(
+        e_rmse_16 < 1e-5 && e_max_16 < 3e-5,
+        "16^3 held-out energy error too large: rmse={e_rmse_16:.3e} Ha, max={e_max_16:.3e} Ha"
+    );
+    assert!(
+        v_rel_16 < 1e-3 && v_max_16 < 2e-3,
+        "16^3 held-out velocity error too large: rel_rmse={v_rel_16:.3e}, max={v_max_16:.3e} au"
+    );
+    assert!(
+        e_rmse_8 / e_rmse_16 > 12.0,
+        "expected ~O(h^4) held-out energy convergence from 8^3 to 16^3: {e_rmse_8:.3e} -> {e_rmse_16:.3e}"
+    );
+    assert!(
+        v_rel_8 / v_rel_16 > 6.0,
+        "expected ~O(h^3) held-out velocity convergence from 8^3 to 16^3: {v_rel_8:.3e} -> {v_rel_16:.3e}"
+    );
+}
+
+#[test]
+fn tricubic_hermite_thermal_window_internal_crossing_fails_closed_and_preserves_inactive_negatives()
+{
+    let kbt = kelvin_to_hartree(300.0);
+    let mu = 0.0_f64;
+    let a = 2.0 * PI;
+    let lattice = [[a, 0.0, 0.0], [0.0, a, 0.0], [0.0, 0.0, a]];
+    let vol = a.powi(3);
+    let cfg = TransportPointConfig::default();
+
+    // Case A: Coarse nodes are strictly non-degenerate (e_0 = -15 kBT, e_1 = +15 kBT,
+    // gap = 30 kBT >> 1e-5 Ha), yet opposing nodal slopes cause bands 0 and 1 to cross
+    // inside the cell right across mu = 0 inside the thermal window.
+    // Hermite MUST fail closed with DegenerateStates before producing transport.
+    let mut kd_cross = Vec::with_capacity(8);
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let s = if ix == 0 { 120.0 * kbt } else { -120.0 * kbt };
+                kd_cross.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![-15.0 * kbt, 15.0 * kbt, 250.0 * kbt],
+                        vec![[2.0 * s, 0.2, 0.2], [-2.0 * s, 0.2, 0.2], [0.0; 3]],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+    assert!(
+        kd_cross.iter().all(|p| p.degenerate_clusters.is_empty()),
+        "coarse nodes must have zero nodal degenerate clusters"
+    );
+    let grid_cross = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd_cross).unwrap();
+    let (e0_mid, _) = grid_cross.eval_at_fractional([0.25, 0.0, 0.0], 0).unwrap();
+    let (e1_mid, _) = grid_cross.eval_at_fractional([0.25, 0.0, 0.0], 1).unwrap();
+    assert!(
+        e1_mid < e0_mid,
+        "fixture must genuinely invert band ordering inside the cell: e0={e0_mid:.3e}, e1={e1_mid:.3e}"
+    );
+    let st_cross = grid_cross
+        .evaluate_point_au(&kd_cross, vol, mu, kbt, 6, cfg)
+        .unwrap();
+    match st_cross {
+        PointStatus::DegenerateStates(info) => {
+            assert_eq!(info.band_start, 0);
+            assert_eq!(info.band_end, 1);
+            assert_eq!(info.max_adjacent_gap_ha, 0.0);
+            assert!(info.relative_thermal_activity >= cfg.thermal_activity_rel_tol);
+        }
+        other => panic!(
+            "thermal-window internal band crossing must fail closed with DegenerateStates, got {other:?}"
+        ),
+    }
+
+    // Case B: Near-touching inside the thermal window (0 < e_1 - e_0 = 0.25 * deg_tol
+    // at exact cell midpoint t = 0.5 with sub = 5) without strict inversion must also
+    // fail closed with DegenerateStates.
+    let mut kd_touch = Vec::with_capacity(8);
+    let touch_slope = 60.0 * kbt - 0.5 * cfg.degeneracy_tolerance_ha;
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let s = if ix == 0 { touch_slope } else { -touch_slope };
+                kd_touch.push(
+                    from_band_data(
+                        [ix as f64 / 2.0, iy as f64 / 2.0, iz as f64 / 2.0],
+                        1.0 / 8.0,
+                        vec![-15.0 * kbt, 15.0 * kbt, 250.0 * kbt],
+                        vec![[2.0 * s, 0.2, 0.2], [-2.0 * s, 0.2, 0.2], [0.0; 3]],
+                        cfg.degeneracy_tolerance_ha,
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+    }
+    let grid_touch = TricubicHermiteGrid::from_uniform_mesh([2, 2, 2], lattice, &kd_touch).unwrap();
+    let st_touch = grid_touch
+        .evaluate_point_au(&kd_touch, vol, mu, kbt, 5, cfg)
+        .unwrap();
+    match st_touch {
+        PointStatus::DegenerateStates(info) => {
+            assert_eq!(info.band_start, 0);
+            assert_eq!(info.band_end, 1);
+            assert!(
+                info.max_adjacent_gap_ha > 0.0
+                    && info.max_adjacent_gap_ha <= cfg.degeneracy_tolerance_ha,
+                "expected near-touching gap in (0, tol], got {:.3e}",
+                info.max_adjacent_gap_ha
+            );
+        }
+        other => panic!(
+            "thermal-window internal near-touching must fail closed with DegenerateStates, got {other:?}"
+        ),
+    }
+
+    // Case C (preserve negative): Thermally INACTIVE internal crossing far below mu
+    // (bands 0 & 1 crossing around -150 kBT, rel_act << 1e-10) while an isolated band 2
+    // smoothly crosses mu = 0 with full-rank SPD L_0 must return Ok rather than falsely aborting.
+    let n_neg = 4usize;
+    let a_neg = 6.0_f64;
+    let lat_neg = [[a_neg, 0.0, 0.0], [0.0, a_neg, 0.0], [0.0, 0.0, a_neg]];
+    let vol_neg = a_neg.powi(3);
+    let mesh_neg = monkhorst_pack([n_neg, n_neg, n_neg], [0.0, 0.0, 0.0]).unwrap();
+    let kd_neg: Vec<_> = mesh_neg
+        .iter()
+        .map(|kp| {
+            let ix = (kp.fractional[0] * n_neg as f64).round() as usize % n_neg;
+            let deep_slope = if ix.is_multiple_of(2) {
+                120.0 * kbt
+            } else {
+                -120.0 * kbt
+            };
+            let v_deep = (a_neg / (2.0 * PI)) * (n_neg as f64) * deep_slope;
+            let [u, v, w] = kp.fractional.map(|x| 2.0 * PI * x);
+            let e_active = -0.015 * (u.cos() + v.cos() + w.cos());
+            let v_active = [
+                a_neg * 0.015 * u.sin(),
+                a_neg * 0.015 * v.sin(),
+                a_neg * 0.015 * w.sin(),
+            ];
+            from_band_data(
+                kp.fractional,
+                kp.weight,
+                vec![-165.0 * kbt, -135.0 * kbt, e_active, 250.0 * kbt],
+                vec![[v_deep, 0.0, 0.0], [-v_deep, 0.0, 0.0], v_active, [0.0; 3]],
+                cfg.degeneracy_tolerance_ha,
+            )
+            .unwrap()
+        })
+        .collect();
+    let grid_neg = TricubicHermiteGrid::from_uniform_mesh([n_neg; 3], lat_neg, &kd_neg).unwrap();
+    let (e0_deep, _) = grid_neg.eval_at_fractional([0.125, 0.0, 0.0], 0).unwrap();
+    let (e1_deep, _) = grid_neg.eval_at_fractional([0.125, 0.0, 0.0], 1).unwrap();
+    assert!(
+        e1_deep < e0_deep,
+        "deep control bands 0 & 1 must actually cross inside the cell: e0={e0_deep:.3e}, e1={e1_deep:.3e}"
+    );
+    let st_neg = grid_neg
+        .evaluate_point_au(&kd_neg, vol_neg, mu, kbt, 6, cfg)
+        .unwrap();
+    match st_neg {
+        PointStatus::Ok(eval) => {
+            assert!(eval.solution.l0_min_eigenvalue_au > 0.0);
+            assert!(eval.solution.schur_min_eigenvalue_au >= 0.0);
+        }
+        other => panic!(
+            "thermally inactive deep internal crossing must preserve Ok negative, got {other:?}"
+        ),
+    }
 }

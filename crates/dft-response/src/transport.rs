@@ -85,6 +85,27 @@ impl TransportQuadrature {
             Self::TricubicHermite { subdivisions } => Some(subdivisions),
         }
     }
+
+    /// Machine-readable qualification label separating unqualified real-material
+    /// direct summation from the tested fixed-mu tricubic Hermite path.
+    pub fn qualification_label(self) -> &'static str {
+        match self {
+            Self::Direct => "direct_unqualified_real_material",
+            Self::TricubicHermite { .. } => "tricubic_hermite_fixed_mu_tested_draft",
+        }
+    }
+
+    /// Human-readable qualification note recorded in transport provenance outputs.
+    pub fn qualification_note(self) -> &'static str {
+        match self {
+            Self::Direct => {
+                "uninterpolated full-BZ nodal sum: verified for formula/same-grid reference checks only; unqualified/unconverged for 300 K bulk real-material transport (Na 20^3->24^3 Seebeck sign flip; MgO 24^3 unconverged)"
+            }
+            Self::TricubicHermite { .. } => {
+                "opt-in unpruned periodic 3D tricubic Hermite quadrature: tested on fixed-mu bulk Na/MgO refinement and external-oracle checks (PR #185 draft; independent final sign-off pending)"
+            }
+        }
+    }
 }
 
 /// Evaluation parameters for a CRTA transport point (Hartree atomic units).
@@ -221,6 +242,61 @@ pub struct SingularL0Info {
     pub required_rcond: f64,
     pub reason: &'static str,
 }
+
+/// Diagnostic returned when automatic charge-neutral Fermi-level solving
+/// (`mu_reference = "fermi"`) hits a wide-gap floating-point plateau where
+/// `|N(mu, T) - N_e| <= electron_tol` holds across a non-trivial interval,
+/// leaving `mu_0(T)` numerically underdetermined in IEEE-754 `f64`.
+#[derive(Clone, Copy, Debug)]
+pub struct UnresolvedFermiPlateauInfo {
+    pub target_electrons: f64,
+    pub candidate_mu_ha: f64,
+    pub ne_at_candidate: f64,
+    pub dn_dmu_at_candidate_ha: f64,
+    pub probe_half_width_kt: f64,
+    pub ne_at_minus_probe: f64,
+    pub ne_at_plus_probe: f64,
+    pub electron_tol: f64,
+}
+
+impl UnresolvedFermiPlateauInfo {
+    /// Human-readable error guidance directing callers to explicit `vbm` or
+    /// `absolute` chemical-potential references on wide-gap insulators.
+    pub fn format_guidance(&self, quadrature: &str) -> String {
+        format!(
+            "unresolved automatic Fermi level on wide-gap plateau (quadrature={quadrature}, \
+             target_electrons={:.6}, candidate_mu={:.6} Ha, N(mu)={:.15}, dN/dmu={:.3e} Ha^-1, \
+             N(mu-{:.2} kBT)={:.15}, N(mu+{:.2} kBT)={:.15}, tol={:.2e}): chemical potential \
+             is numerically underdetermined in f64 even when rounded N matches; specify \
+             mu_reference = \"vbm\" or \"absolute\"",
+            self.target_electrons,
+            self.candidate_mu_ha,
+            self.ne_at_candidate,
+            self.dn_dmu_at_candidate_ha,
+            self.probe_half_width_kt,
+            self.ne_at_minus_probe,
+            self.probe_half_width_kt,
+            self.ne_at_plus_probe,
+            self.electron_tol,
+        )
+    }
+}
+
+/// Outcome of solving `N(mu_0, T) = N_e` for automatic `mu_reference = "fermi"`.
+#[derive(Clone, Copy, Debug)]
+pub enum FermiLevelStatus {
+    /// Uniquely resolved chemical potential `mu_0(T)` (Ha): `|N(mu_0) - N_e| <= tol`
+    /// and `N(mu_0 +/- probe)` strictly separate outside `tol`.
+    Resolved(f64),
+    /// Numerically underdetermined wide-gap `f64` plateau where total `N` rounds
+    /// to `N_e` across at least one probe half-width; callers must not report
+    /// success and should direct users to `mu_reference = "vbm"` or `"absolute"`.
+    UnresolvedGapPlateau(UnresolvedFermiPlateauInfo),
+}
+
+/// Half-width in `k_B T` used to certify that `N(mu_0 +/- probe)` strictly
+/// separates outside `tol_n`, rejecting flat wide-gap `f64` plateaus.
+const FERMI_PLATEAU_PROBE_HALF_WIDTH_KT: f64 = 0.05;
 
 /// Outcome of evaluating CRTA transport at one `(mu, T)` point.
 #[derive(Clone, Copy, Debug)]
@@ -1006,13 +1082,12 @@ pub fn evaluate_transport_point_au(
     }
 
     // 3. Accumulate L_0, L_1, L_2 with spin factor 2 applied exactly once,
-    //    and integrate electron count N(mu, T).
+    //    and integrate electron count N(mu, T) with compensated summation.
     let mut pairs = Vec::with_capacity(k_data.iter().map(|kd| kd.eigenvalues_ha.len()).sum());
-    let mut electron_count = 0.0_f64;
+    let (electron_count, _) = direct_electron_count_and_dn_dmu(k_data, mu_ha, kbt_ha)?;
     for kd in k_data {
         for (&e, &v) in kd.eigenvalues_ha.iter().zip(&kd.velocities_au) {
             let de = e - mu_ha;
-            electron_count += 2.0 * kd.weight * fermi_dirac(de, kbt_ha);
             let w_therm = kd.weight * minus_df_de_au(de, kbt_ha);
             if w_therm > 0.0 {
                 pairs.push((v, de, w_therm));
@@ -1029,6 +1104,189 @@ pub fn evaluate_transport_point_au(
         })),
         Err(singular) => Ok(PointStatus::SingularL0(singular)),
     }
+}
+
+/// Evaluate direct-mesh electron count `N(mu, T)` and derivative `dN/dmu`
+/// using per-band Neumaier compensated summation to avoid `O(N_k)` drift.
+pub fn direct_electron_count_and_dn_dmu(
+    k_data: &[KBandVelocities],
+    mu_ha: f64,
+    kbt_ha: f64,
+) -> Result<(f64, f64), ResponseError> {
+    if k_data.is_empty() {
+        return Err(input("transport direct: empty k-point data"));
+    }
+    if !mu_ha.is_finite() || !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+        return Err(input(
+            "transport direct: chemical potential must be finite and k_B T > 0",
+        ));
+    }
+    let bands = k_data[0].eigenvalues_ha.len();
+    if bands == 0 || k_data.iter().any(|kd| kd.eigenvalues_ha.len() != bands) {
+        return Err(input(
+            "transport direct: inconsistent or empty band counts across k points",
+        ));
+    }
+    let mut n_e = 0.0_f64;
+    let mut dn_dmu = 0.0_f64;
+    for b in 0..bands {
+        let mut sum_f = 0.0_f64;
+        let mut comp_f = 0.0_f64;
+        let mut sum_df = 0.0_f64;
+        let mut comp_df = 0.0_f64;
+        for kd in k_data {
+            let de = kd.eigenvalues_ha[b] - mu_ha;
+            let tf = kd.weight * fermi_dirac(de, kbt_ha);
+            let s_f = sum_f + tf;
+            comp_f += if sum_f.abs() >= tf.abs() {
+                (sum_f - s_f) + tf
+            } else {
+                (tf - s_f) + sum_f
+            };
+            sum_f = s_f;
+
+            let tdf = kd.weight * minus_df_de_au(de, kbt_ha);
+            let s_df = sum_df + tdf;
+            comp_df += if sum_df.abs() >= tdf.abs() {
+                (sum_df - s_df) + tdf
+            } else {
+                (tdf - s_df) + sum_df
+            };
+            sum_df = s_df;
+        }
+        n_e += 2.0 * (sum_f + comp_f);
+        dn_dmu += 2.0 * (sum_df + comp_df);
+    }
+    Ok((n_e, dn_dmu))
+}
+
+fn solve_monotone_fermi_level_status<F>(
+    e_min: f64,
+    e_max: f64,
+    target_electrons: f64,
+    kbt_ha: f64,
+    mut eval_n_dn: F,
+) -> Result<FermiLevelStatus, ResponseError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), ResponseError>,
+{
+    let mut lo = e_min - 40.0 * kbt_ha;
+    let mut hi = e_max + 40.0 * kbt_ha;
+    let mut step = 40.0 * kbt_ha;
+    for _ in 0..16 {
+        let (n_lo, _) = eval_n_dn(lo)?;
+        if n_lo <= target_electrons {
+            break;
+        }
+        lo -= step;
+        step *= 2.0;
+    }
+    step = 40.0 * kbt_ha;
+    for _ in 0..16 {
+        let (n_hi, _) = eval_n_dn(hi)?;
+        if n_hi >= target_electrons {
+            break;
+        }
+        hi += step;
+        step *= 2.0;
+    }
+
+    let tol_n = 1e-12 * target_electrons.max(1.0);
+    let polish_tol = 1e-14 * target_electrons.max(1.0);
+    let mut mu = 0.5 * (lo + hi);
+    let mut best_n = target_electrons;
+    let mut best_dn = 0.0_f64;
+    for _ in 0..120 {
+        let (n_cur, dn_dmu) = eval_n_dn(mu)?;
+        best_n = n_cur;
+        best_dn = dn_dmu;
+        let err = n_cur - target_electrons;
+        if err.abs() <= polish_tol || (hi - lo) <= 1e-14 * (1.0 + mu.abs()) {
+            break;
+        }
+        if err < 0.0 {
+            lo = mu;
+        } else {
+            hi = mu;
+        }
+        let mid = 0.5 * (lo + hi);
+        let next = if dn_dmu > 1e-30 {
+            let newton = mu - err / dn_dmu;
+            if newton > lo && newton < hi {
+                newton
+            } else {
+                mid
+            }
+        } else {
+            mid
+        };
+        mu = next;
+    }
+
+    // Certify that mu is genuinely constrained rather than sitting on a flat
+    // wide-gap f64 plateau where rounded N matches across a wide energy span.
+    let probe_ha = FERMI_PLATEAU_PROBE_HALF_WIDTH_KT * kbt_ha;
+    let (ne_at_minus_probe, _) = eval_n_dn(mu - probe_ha)?;
+    let (ne_at_plus_probe, _) = eval_n_dn(mu + probe_ha)?;
+    let left_separated = ne_at_minus_probe < target_electrons - tol_n;
+    let right_separated = ne_at_plus_probe > target_electrons + tol_n;
+    if !mu.is_finite() || !left_separated || !right_separated {
+        return Ok(FermiLevelStatus::UnresolvedGapPlateau(
+            UnresolvedFermiPlateauInfo {
+                target_electrons,
+                candidate_mu_ha: mu,
+                ne_at_candidate: best_n,
+                dn_dmu_at_candidate_ha: best_dn,
+                probe_half_width_kt: FERMI_PLATEAU_PROBE_HALF_WIDTH_KT,
+                ne_at_minus_probe,
+                ne_at_plus_probe,
+                electron_tol: tol_n,
+            },
+        ));
+    }
+    Ok(FermiLevelStatus::Resolved(mu))
+}
+
+/// Solve `N_direct(mu_0, T) = target_electrons` under direct NSCF-node
+/// quadrature, returning `UnresolvedGapPlateau` instead of a spurious plateau
+/// midpoint when `mu_0` is numerically underdetermined in `f64`.
+pub fn solve_direct_fermi_level_status_ha(
+    k_data: &[KBandVelocities],
+    target_electrons: f64,
+    kbt_ha: f64,
+) -> Result<FermiLevelStatus, ResponseError> {
+    if k_data.is_empty() {
+        return Err(input("transport direct: empty k-point data"));
+    }
+    if !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+        return Err(input(
+            "transport direct: temperature k_B T must be finite and positive",
+        ));
+    }
+    let bands = k_data[0].eigenvalues_ha.len();
+    let max_capacity = 2.0 * bands as f64;
+    if !target_electrons.is_finite() || target_electrons <= 0.0 || target_electrons >= max_capacity
+    {
+        return Err(input(format!(
+            "transport direct: target_electrons {target_electrons} must lie strictly in (0, {max_capacity})"
+        )));
+    }
+    let mut e_min = f64::INFINITY;
+    let mut e_max = f64::NEG_INFINITY;
+    for kd in k_data {
+        for &e in &kd.eigenvalues_ha {
+            e_min = e_min.min(e);
+            e_max = e_max.max(e);
+        }
+    }
+    if !e_min.is_finite() || !e_max.is_finite() {
+        return Err(numerical(
+            "transport direct: non-finite nodal energy during Fermi root bracket",
+        ));
+    }
+    solve_monotone_fermi_level_status(e_min, e_max, target_electrons, kbt_ha, |mu| {
+        direct_electron_count_and_dn_dmu(k_data, mu, kbt_ha)
+    })
 }
 
 #[inline]
@@ -1500,13 +1758,15 @@ impl TricubicHermiteGrid {
 
     /// Solve for the intrinsic chemical potential `mu_0(T)` (Ha) satisfying
     /// exact charge neutrality `N_hermite(mu_0, T) = target_electrons` under
-    /// the unpruned periodic tricubic Hermite quadrature.
-    pub fn solve_fermi_level_ha(
+    /// the unpruned periodic tricubic Hermite quadrature, returning a
+    /// structured `UnresolvedGapPlateau` status when `mu_0` is numerically
+    /// underdetermined on a wide-gap `f64` plateau.
+    pub fn solve_fermi_level_status_ha(
         &self,
         target_electrons: f64,
         kbt_ha: f64,
         subdivisions: usize,
-    ) -> Result<f64, ResponseError> {
+    ) -> Result<FermiLevelStatus, ResponseError> {
         if subdivisions == 0 {
             return Err(input(
                 "transport tricubic_hermite: subdivisions must be >= 1",
@@ -1583,54 +1843,169 @@ impl TricubicHermiteGrid {
             ));
         }
 
-        let mut lo = e_min - 40.0 * kbt_ha;
-        let mut hi = e_max + 40.0 * kbt_ha;
-        let mut step = 40.0 * kbt_ha;
-        for _ in 0..16 {
-            let (n_lo, _) = self.electron_count_and_dn_dmu(lo, kbt_ha, subdivisions)?;
-            if n_lo <= target_electrons {
-                break;
-            }
-            lo -= step;
-            step *= 2.0;
-        }
-        step = 40.0 * kbt_ha;
-        for _ in 0..16 {
-            let (n_hi, _) = self.electron_count_and_dn_dmu(hi, kbt_ha, subdivisions)?;
-            if n_hi >= target_electrons {
-                break;
-            }
-            hi += step;
-            step *= 2.0;
-        }
+        solve_monotone_fermi_level_status(e_min, e_max, target_electrons, kbt_ha, |mu| {
+            self.electron_count_and_dn_dmu(mu, kbt_ha, subdivisions)
+        })
+    }
 
-        let tol_n = 1e-12 * target_electrons.max(1.0);
-        let mut mu = 0.5 * (lo + hi);
-        for _ in 0..120 {
-            let (n_cur, dn_dmu) = self.electron_count_and_dn_dmu(mu, kbt_ha, subdivisions)?;
-            let err = n_cur - target_electrons;
-            if err.abs() <= tol_n || (hi - lo) <= 1e-14 * (1.0 + mu.abs()) {
-                return Ok(mu);
+    /// Solve for a uniquely resolved intrinsic chemical potential `mu_0(T)` (Ha)
+    /// under unpruned periodic tricubic Hermite quadrature. Refuses unresolved
+    /// wide-gap plateaus with explicit `mu_reference = "vbm"` or `"absolute"`
+    /// guidance instead of returning an arbitrary plateau point.
+    pub fn solve_fermi_level_ha(
+        &self,
+        target_electrons: f64,
+        kbt_ha: f64,
+        subdivisions: usize,
+    ) -> Result<f64, ResponseError> {
+        match self.solve_fermi_level_status_ha(target_electrons, kbt_ha, subdivisions)? {
+            FermiLevelStatus::Resolved(mu) => Ok(mu),
+            FermiLevelStatus::UnresolvedGapPlateau(info) => {
+                Err(numerical(info.format_guidance("tricubic_hermite")))
             }
-            if err < 0.0 {
-                lo = mu;
-            } else {
-                hi = mu;
-            }
-            let mid = 0.5 * (lo + hi);
-            let next = if dn_dmu > 1e-30 {
-                let newton = mu - err / dn_dmu;
-                if newton > lo && newton < hi {
-                    newton
-                } else {
-                    mid
-                }
-            } else {
-                mid
-            };
-            mu = next;
         }
-        Ok(0.5 * (lo + hi))
+    }
+
+    /// Check for thermally active adjacent-band crossings or near-degeneracies
+    /// (`e_{b+1}(k_sub) - e_b(k_sub) <= degeneracy_tolerance_ha`) on the
+    /// interpolated Hermite sub-grid inside active cells, failing closed before
+    /// producing single-band CRTA transport tensors.
+    fn check_subgrid_band_crossing(
+        &self,
+        active_cells: &[bool],
+        h_tab: &[[f64; 4]],
+        mu_ha: f64,
+        kbt_ha: f64,
+        reference_max_activity: f64,
+        config: TransportPointConfig,
+    ) -> Result<Option<PointStatus>, ResponseError> {
+        if self.bands < 2 || reference_max_activity <= 0.0 {
+            return Ok(None);
+        }
+        let [nx, ny, nz] = self.k_mesh;
+        let n_cells = nx * ny * nz;
+        let subdivisions = h_tab.len();
+        let sub_f = subdivisions as f64;
+        let mut tz_lo = vec![[[0.0_f64; 4]; 4]; subdivisions];
+        let mut tz_hi = vec![[[0.0_f64; 4]; 4]; subdivisions];
+        let mut worst: Option<DegenerateStateInfo> = None;
+
+        for b in 0..(self.bands - 1) {
+            let off_lo = b * n_cells;
+            let off_hi = (b + 1) * n_cells;
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    for iz in 0..nz {
+                        let cell = (ix * ny + iy) * nz + iz;
+                        if !active_cells[off_lo + cell] && !active_cells[off_hi + cell] {
+                            continue;
+                        }
+                        let c_lo = self.cell_corner_tensor(b, ix, iy, iz);
+                        let c_hi = self.cell_corner_tensor(b + 1, ix, iy, iz);
+                        for (s, hz) in h_tab.iter().enumerate() {
+                            for i in 0..4 {
+                                for j in 0..4 {
+                                    let r_lo = c_lo[i][j];
+                                    tz_lo[s][i][j] = r_lo[0] * hz[0]
+                                        + r_lo[1] * hz[1]
+                                        + r_lo[2] * hz[2]
+                                        + r_lo[3] * hz[3];
+                                    let r_hi = c_hi[i][j];
+                                    tz_hi[s][i][j] = r_hi[0] * hz[0]
+                                        + r_hi[1] * hz[1]
+                                        + r_hi[2] * hz[2]
+                                        + r_hi[3] * hz[3];
+                                }
+                            }
+                        }
+                        for s in 0..subdivisions {
+                            let tzs_lo = &tz_lo[s];
+                            let tzs_hi = &tz_hi[s];
+                            for (r, hy) in h_tab.iter().enumerate() {
+                                let mut yz_lo = [0.0_f64; 4];
+                                let mut yz_hi = [0.0_f64; 4];
+                                for i in 0..4 {
+                                    let rl = tzs_lo[i];
+                                    yz_lo[i] = rl[0] * hy[0]
+                                        + rl[1] * hy[1]
+                                        + rl[2] * hy[2]
+                                        + rl[3] * hy[3];
+                                    let rh = tzs_hi[i];
+                                    yz_hi[i] = rh[0] * hy[0]
+                                        + rh[1] * hy[1]
+                                        + rh[2] * hy[2]
+                                        + rh[3] * hy[3];
+                                }
+                                for (q, hx) in h_tab.iter().enumerate() {
+                                    let e_lo = yz_lo[0] * hx[0]
+                                        + yz_lo[1] * hx[1]
+                                        + yz_lo[2] * hx[2]
+                                        + yz_lo[3] * hx[3];
+                                    let e_hi = yz_hi[0] * hx[0]
+                                        + yz_hi[1] * hx[1]
+                                        + yz_hi[2] * hx[2]
+                                        + yz_hi[3] * hx[3];
+                                    if e_hi - e_lo <= config.degeneracy_tolerance_ha {
+                                        let act = thermal_activity(e_lo - mu_ha, kbt_ha)
+                                            .max(thermal_activity(e_hi - mu_ha, kbt_ha));
+                                        let rel_act = act / reference_max_activity;
+                                        if rel_act >= config.thermal_activity_rel_tol
+                                            && worst.is_none_or(|w| act > w.thermal_activity)
+                                        {
+                                            let k_fractional = [
+                                                wrap_unit(
+                                                    self.origin_frac[0]
+                                                        + (ix as f64 + (q as f64 + 0.5) / sub_f)
+                                                            / nx as f64,
+                                                ),
+                                                wrap_unit(
+                                                    self.origin_frac[1]
+                                                        + (iy as f64 + (r as f64 + 0.5) / sub_f)
+                                                            / ny as f64,
+                                                ),
+                                                wrap_unit(
+                                                    self.origin_frac[2]
+                                                        + (iz as f64 + (s as f64 + 0.5) / sub_f)
+                                                            / nz as f64,
+                                                ),
+                                            ];
+                                            let (_, v_lo) =
+                                                self.eval_at_fractional(k_fractional, b)?;
+                                            let (_, v_hi) =
+                                                self.eval_at_fractional(k_fractional, b + 1)?;
+                                            let v_spread = ((v_hi[0] - v_lo[0]).powi(2)
+                                                + (v_hi[1] - v_lo[1]).powi(2)
+                                                + (v_hi[2] - v_lo[2]).powi(2))
+                                            .sqrt();
+                                            let min_dist_kt = ((e_lo - mu_ha) / kbt_ha)
+                                                .abs()
+                                                .min(((e_hi - mu_ha) / kbt_ha).abs());
+                                            worst = Some(DegenerateStateInfo {
+                                                k_index: cell,
+                                                k_fractional,
+                                                band_start: b,
+                                                band_end: b + 1,
+                                                min_energy_ha: e_lo.min(e_hi),
+                                                max_energy_ha: e_lo.max(e_hi),
+                                                max_adjacent_gap_ha: (e_hi - e_lo).max(0.0),
+                                                degeneracy_tolerance_ha: config
+                                                    .degeneracy_tolerance_ha,
+                                                min_distance_from_mu_kt: min_dist_kt,
+                                                thermal_activity: act,
+                                                relative_thermal_activity: rel_act,
+                                                offdiag_velocity_norm_au: None,
+                                                diag_velocity_spread_au: v_spread,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(worst.map(PointStatus::DegenerateStates))
     }
 
     /// Evaluate CRTA Boltzmann transport tensors at one `(mu_ha, kbt_ha)` point
@@ -1869,6 +2244,16 @@ impl TricubicHermiteGrid {
         if let Some(status) =
             check_nodal_degeneracy(k_data, mu_ha, kbt_ha, max_domain_activity, config)
         {
+            return Ok(status);
+        }
+        if let Some(status) = self.check_subgrid_band_crossing(
+            &active_cells,
+            &h_tab,
+            mu_ha,
+            kbt_ha,
+            max_domain_activity,
+            config,
+        )? {
             return Ok(status);
         }
 

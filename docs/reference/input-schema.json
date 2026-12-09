@@ -7788,7 +7788,7 @@
           }
         },
         "mu_reference": {
-          "description": "Energy reference for mu_ev.",
+          "description": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).",
           "enum": [
             "fermi",
             "absolute",
@@ -7803,7 +7803,7 @@
             ],
             "default": "fermi",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Energy reference for mu_ev.",
+            "meaning": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).",
             "origin": "serde",
             "path": "transport.mu_reference",
             "required": false,
@@ -7812,7 +7812,7 @@
           }
         },
         "quadrature": {
-          "description": "Brillouin-zone k-space quadrature scheme.",
+          "description": "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).",
           "enum": [
             "direct",
             "tricubic_hermite"
@@ -7825,7 +7825,7 @@
             ],
             "default": "direct",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Brillouin-zone k-space quadrature scheme.",
+            "meaning": "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).",
             "origin": "serde",
             "path": "transport.quadrature",
             "required": false,

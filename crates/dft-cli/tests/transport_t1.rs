@@ -164,6 +164,16 @@ mu_reference = \"fermi\"
     assert_eq!(doc["sampling"]["k_mesh"], serde_json::json!([3, 3, 3]));
     assert_eq!(doc["sampling"]["k_points"], 27);
     assert_eq!(doc["sampling"]["bands"], 6);
+    assert_eq!(doc["sampling"]["quadrature"], "direct");
+    assert_eq!(
+        doc["sampling"]["quadrature_qualification"],
+        "direct_unqualified_real_material"
+    );
+    assert!(
+        doc["sampling"]["quadrature_qualification_note"]
+            .as_str()
+            .is_some_and(|s| s.contains("unqualified"))
+    );
     assert_eq!(doc["units"]["sigma_over_tau_s_per_m_s"], "S/(m*s)");
     assert_eq!(doc["units"]["seebeck_v_per_k"], "V/K");
     assert_eq!(doc["units"]["kappa_e_over_tau_w_per_m_k_s"], "W/(m*K*s)");
@@ -213,6 +223,7 @@ mu_reference = \"fermi\"
     // Check CSV header metadata and rows.
     let csv_text = fs::read_to_string(out_dir.join("transport.csv")).unwrap();
     assert!(csv_text.contains("# mu_reference: fermi"));
+    assert!(csv_text.contains("quadrature_qualification: direct_unqualified_real_material"));
     assert!(csv_text.contains("# input_sha256:"));
     assert!(csv_text.contains("upf_sha256:"));
     assert!(csv_text.contains("max_nscf_residual_ha:"));
@@ -575,6 +586,15 @@ mu_ev = [0.0]
     .unwrap();
     assert_eq!(doc["sampling"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["sampling"]["subgrid"], 4);
+    assert_eq!(
+        doc["sampling"]["quadrature_qualification"],
+        "tricubic_hermite_fixed_mu_tested_draft"
+    );
+    assert!(
+        doc["sampling"]["quadrature_qualification_note"]
+            .as_str()
+            .is_some_and(|s| s.contains("fixed-mu"))
+    );
     assert_eq!(doc["mu_reference"]["mode"], "fermi");
     assert_eq!(doc["mu_reference"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["applied_options"]["quadrature"], "tricubic_hermite");
@@ -593,7 +613,9 @@ mu_ev = [0.0]
             >= 0.0
     );
     let csv = fs::read_to_string(case.0.join("out_hermite/transport.csv")).unwrap();
-    assert!(csv.contains("quadrature: tricubic_hermite, subgrid: Some(4)"));
+    assert!(csv.contains(
+        "quadrature: tricubic_hermite, subgrid: Some(4), quadrature_qualification: tricubic_hermite_fixed_mu_tested_draft"
+    ));
 }
 
 #[test]
@@ -715,4 +737,183 @@ radial_even_rule = \"simpson_quadratic_end\"
     let nt_out = case.run(&no_table_rad, "out_no_table", &[]);
     assert!(!nt_out.status.success());
     assert!(!String::from_utf8_lossy(&nt_out.stdout).contains("SCF converged:"));
+}
+
+fn synthetic_insulator_upf() -> String {
+    let points = 401usize;
+    let end = 10.0_f64;
+    let r0 = 0.01_f64;
+    let dx = (1.0 + end / r0).ln() / (points - 1) as f64;
+    let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+    let rab: Vec<f64> = r.iter().map(|rv| dx * (rv + r0)).collect();
+    let vloc: Vec<f64> = r.iter().map(|&rv| -4.0 / rv.hypot(1.0)).collect();
+    let beta0: Vec<f64> = r.iter().map(|&rv| rv * (-rv * rv / 1.2).exp()).collect();
+    let beta1: Vec<f64> = r
+        .iter()
+        .map(|&rv| rv * rv * (-rv * rv / 1.5).exp())
+        .collect();
+    let dij = [0.6_f64, 0.0, 0.0, -0.5];
+    let rhoatom: Vec<f64> = r
+        .iter()
+        .map(|&rv| {
+            let a = 1.3_f64;
+            let norm = 8.0 / (a * a * a * std::f64::consts::PI.sqrt());
+            norm * rv * rv * (-rv * rv / (a * a)).exp()
+        })
+        .collect();
+    let fmt = |v: &[f64]| {
+        v.iter()
+            .map(|x| format!("{x:.16e}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    format!(
+        r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC wide-gap insulator test fixture.</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="He" pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="SLA PW" z_valence="2" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="1" l_max_rho="0" l_local="-1" mesh_size="{points}" number_of_wfc="0" number_of_proj="2" />
+<PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="{end}" zmesh="2"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH>
+<PP_LOCAL>{}</PP_LOCAL>
+<PP_NONLOCAL>
+<PP_BETA.1 index="1" angular_momentum="0" cutoff_radius="{end}" cutoff_radius_index="{points}">{}</PP_BETA.1>
+<PP_BETA.2 index="2" angular_momentum="1" cutoff_radius="{end}" cutoff_radius_index="{points}">{}</PP_BETA.2>
+<PP_DIJ>{}</PP_DIJ>
+</PP_NONLOCAL>
+<PP_RHOATOM>{}</PP_RHOATOM></UPF>"#,
+        fmt(&r),
+        fmt(&rab),
+        fmt(&vloc),
+        fmt(&beta0),
+        fmt(&beta1),
+        fmt(&dij),
+        fmt(&rhoatom),
+    )
+}
+
+#[test]
+fn cli_transport_rejects_wide_gap_fermi_plateau_with_vbm_absolute_guidance() {
+    let case = Case::new("wide-gap-fermi");
+    fs::write(case.0.join("insulator.upf"), synthetic_insulator_upf()).unwrap();
+    let input = case.write_input(
+        "insulator",
+        r#"
+[system]
+name = "T1 synthetic wide-gap cubic insulator"
+lattice_unit = "bohr"
+lattice_vectors = [[5.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 5.0]]
+
+[[system.atoms]]
+species = "He"
+fractional = [0.0, 0.0, 0.0]
+
+[pseudopotentials]
+He = "insulator.upf"
+
+[basis]
+ecutwfc_ry = 10.0
+kgrid = [2, 2, 2]
+kshift = [0.5, 0.5, 0.5]
+
+[xc]
+functional = "lda-pw"
+
+[occupations]
+mode = "fixed"
+
+[scf]
+max_iterations = 100
+
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+band_solver = "dense"
+eigen_tolerance_ha = 1e-10
+temperatures_k = [300.0]
+mu_ev = [0.0]
+mu_reference = "fermi"
+"#,
+    );
+
+    // 1. Both direct and tricubic_hermite must reject wide-gap automatic mu_reference="fermi"
+    //    fail-closed (even though rounded N matches 2.0) and guide callers to vbm/absolute.
+    for (tag, args) in [
+        ("fermi_direct", &["--quadrature", "direct"][..]),
+        (
+            "fermi_hermite",
+            &["--quadrature", "tricubic_hermite", "--subgrid", "4"][..],
+        ),
+    ] {
+        let out = case.run(&input, tag, args);
+        assert!(
+            !out.status.success(),
+            "{tag}: wide-gap automatic fermi must fail-closed!\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("unresolved automatic Fermi level")
+                && stderr.contains("vbm")
+                && stderr.contains("absolute"),
+            "{tag}: expected wide-gap plateau guidance in stderr:\n{stderr}"
+        );
+        assert!(!case.0.join(tag).join("transport.json").exists());
+        let st: Value = serde_json::from_str(
+            &fs::read_to_string(case.0.join(tag).join("transport_run_status.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(st["status"], "failed");
+        assert!(st["error"].as_str().is_some_and(
+            |e| e.contains("unresolved automatic Fermi level")
+                && e.contains("vbm")
+                && e.contains("absolute")
+        ));
+    }
+
+    // 2. Explicit mu_reference="vbm" and "absolute" succeed cleanly on the same wide-gap insulator
+    //    under tricubic_hermite (tested fixed-mu path) without spurious Fermi failure.
+    for (tag, extra) in [
+        (
+            "vbm_hermite",
+            &[
+                "--quadrature",
+                "tricubic_hermite",
+                "--subgrid",
+                "4",
+                "--mu-reference",
+                "vbm",
+                "--mu",
+                "0.0",
+            ][..],
+        ),
+        (
+            "abs_hermite",
+            &[
+                "--quadrature",
+                "tricubic_hermite",
+                "--subgrid",
+                "4",
+                "--mu-reference",
+                "absolute",
+                "--mu",
+                "0.0",
+            ][..],
+        ),
+    ] {
+        let out = case.run(&input, tag, extra);
+        assert!(
+            out.status.success(),
+            "{tag}: explicit fixed-mu reference should succeed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let doc: Value = serde_json::from_str(
+            &fs::read_to_string(case.0.join(tag).join("transport.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            doc["sampling"]["quadrature_qualification"],
+            "tricubic_hermite_fixed_mu_tested_draft"
+        );
+        assert!(doc["mu_reference"]["mode"].as_str().is_some());
+    }
 }

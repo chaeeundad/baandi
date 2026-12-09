@@ -616,8 +616,8 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 | `transport.k_mesh` | array[3] | count | [nscf].k_mesh or [basis].kgrid when absent |  |  | Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction). |
 | `transport.k_shift` | array[3] | dimensionless | `[0.0,0.0,0.0]` |  |  | Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5). |
 | `transport.mu_ev` | array | eV | `[0.0]` |  |  | Chemical potentials relative to mu_reference. |
-| `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev. |
-| `transport.quadrature` | string | - | `"direct"` | `direct`, `tricubic_hermite` |  | Brillouin-zone k-space quadrature scheme. |
+| `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators). |
+| `transport.quadrature` | string | - | `"direct"` | `direct`, `tricubic_hermite` |  | Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path). |
 | `transport.singular_rcond` | number | dimensionless | `1e-12` |  |  | Minimum reciprocal condition number lambda_min / lambda_max of L_0. |
 | `transport.subgrid` | integer >= 0 | count | default 8 for tricubic_hermite; disallowed with direct |  |  | Per-axis sub-cell subdivisions for tricubic_hermite quadrature. |
 | `transport.temperatures_k` | array | K | `[300.0]` |  |  | Evaluation temperatures (positive finite values). |

@@ -221,13 +221,13 @@ enum Command {
         /// Chemical potential(s) in eV relative to mu_reference (repeatable; overrides [transport].mu_ev).
         #[arg(long = "mu", value_delimiter = ',', allow_hyphen_values = true)]
         mu_ev: Vec<f64>,
-        /// Energy reference for --mu / [transport].mu_ev: "fermi" (charge-neutral mu_0(T) solved under the selected quadrature), "absolute", or "vbm".
+        /// Energy reference for --mu / [transport].mu_ev: "fermi" (uniquely resolved mu_0(T) under the selected quadrature; rejects wide-gap plateaus), "absolute", or "vbm".
         #[arg(long)]
         mu_reference: Option<String>,
         /// Optional JSON export of per-k NSCF eigenvalues and group velocities.
         #[arg(long)]
         export_bands: Option<PathBuf>,
-        /// Brillouin-zone quadrature: "direct" (default) or "tricubic_hermite".
+        /// Brillouin-zone quadrature: "direct" (default; uninterpolated reference sum, unqualified for 300 K real-material bulk convergence) or "tricubic_hermite" (opt-in fixed-mu tested path).
         #[arg(long)]
         quadrature: Option<String>,
         /// Per-axis sub-cell subdivisions for tricubic_hermite quadrature (default 8).

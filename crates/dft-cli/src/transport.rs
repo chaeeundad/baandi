@@ -586,13 +586,14 @@ fn execute_validated(
     .unwrap();
     writeln!(
         csv,
-        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, quadrature: {}, subgrid: {:?}, sampling: uniform full-BZ mesh (no symmetry reduction)",
+        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, quadrature: {}, subgrid: {:?}, quadrature_qualification: {}, sampling: uniform full-BZ mesh (no symmetry reduction)",
         result.k_mesh,
         k_shift,
         result.k_points,
         result.k_weight_sum,
         result.quadrature.name(),
-        result.quadrature.subdivisions()
+        result.quadrature.subdivisions(),
+        result.quadrature.qualification_label()
     )
     .unwrap();
     writeln!(
@@ -805,6 +806,8 @@ fn execute_validated(
             "k_weight_sum": result.k_weight_sum,
             "quadrature": result.quadrature.name(),
             "subgrid": result.quadrature.subdivisions(),
+            "quadrature_qualification": result.quadrature.qualification_label(),
+            "quadrature_qualification_note": result.quadrature.qualification_note(),
             "k_sampling": "uniform full-BZ mesh, no symmetry reduction",
             "bands": result.bands,
             "electrons": result.electrons,
@@ -825,7 +828,7 @@ fn execute_validated(
             "singular_rcond": result.singular_rcond,
             "max_velocity_imag_diag_au": result.max_velocity_imag_diag_au,
         },
-        "limitations": "Transport T1 scope: non-magnetic, NC pseudopotentials, pure PW, serial only, uniform full-BZ k-mesh, CRTA only (no tau prediction, no e-ph scattering, no NEGF), transport-significant (near-)degeneracies rejected",
+        "limitations": "Transport T1 scope: non-magnetic, NC pseudopotentials, pure PW, serial only, uniform full-BZ k-mesh, CRTA only (no tau prediction, no e-ph scattering, no NEGF), transport-significant (near-)degeneracies rejected; direct quadrature is unqualified for converged 300 K real-material transport (use opt-in tricubic_hermite for fixed-mu bulk convergence); wide-gap automatic mu_reference=\"fermi\" plateaus are rejected fail-closed in favor of \"vbm\" or \"absolute\"",
         "points": json_points,
     });
     ctx.selection.record(&mut meta);

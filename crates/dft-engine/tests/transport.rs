@@ -298,13 +298,80 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         "omitting nonlocal velocity must degrade FD agreement"
     );
 
-    // 2. End-to-end transport on uniform full-BZ 4x4x4 shifted mesh (avoids Gamma degeneracy).
-    let full_mesh = monkhorst_pack([4, 4, 4], [0.5, 0.5, 0.5]).unwrap();
-    let opts = TransportOptions {
+    // 2. End-to-end transport on uniform full-BZ meshes:
+    //    (a) On 4x4x4 shifted cubic direct mesh with 1 electron, shells (1/8,1/8,1/8)[8] +
+    //        (1/8,1/8,3/8)[24] = 32/64 k-points close an accidental ~72 kBT discrete k-mesh gap,
+    //        so direct automatic mu_reference="fermi" must fail-closed as an unresolved plateau
+    //        rather than returning an arbitrary midpoint; whereas tricubic_hermite on the same
+    //        4x4x4 mesh resolves the continuous metallic Fermi surface cleanly.
+    let mesh_4 = monkhorst_pack([4, 4, 4], [0.5, 0.5, 0.5]).unwrap();
+    let opts_4_direct = TransportOptions {
         bands: Some(6),
         solver: BandSolver::Dense,
         eigen_tolerance_ha: 1e-10,
         expected_k_mesh: Some([4, 4, 4]),
+        expected_k_shift: Some([0.5, 0.5, 0.5]),
+        temperatures_k: vec![300.0],
+        mu_offsets_ev: vec![0.0],
+        mu_reference: MuReference::Fermi,
+        ..TransportOptions::default()
+    };
+    let plateau_err = transport(
+        make_start(&cell, &atoms, &potentials, &options),
+        std::slice::from_ref(density),
+        &mesh_4,
+        opts_4_direct.clone(),
+    )
+    .expect_err("accidental 32/64 shell-closure gap in 4^3 direct must reject automatic fermi");
+    let plateau_msg = plateau_err.to_string();
+    assert!(
+        plateau_msg.contains("unresolved automatic Fermi level")
+            && plateau_msg.contains("vbm")
+            && plateau_msg.contains("absolute"),
+        "unexpected 4^3 direct plateau error: {plateau_msg}"
+    );
+
+    let opts_4_hermite = TransportOptions {
+        quadrature: dft_response::transport::TransportQuadrature::TricubicHermite {
+            subdivisions: 4,
+        },
+        ..opts_4_direct
+    };
+    let tr_h = transport(
+        make_start(&cell, &atoms, &potentials, &options),
+        std::slice::from_ref(density),
+        &mesh_4,
+        opts_4_hermite,
+    )
+    .unwrap();
+    assert_eq!(tr_h.k_mesh, [4, 4, 4]);
+    assert_eq!(tr_h.k_points, 64);
+    assert!(tr_h.max_residual_ha <= 1e-10);
+    match &tr_h.points[0].outcome {
+        TransportPointOutcome::Ok(t) => {
+            let sxx = t.sigma_over_tau_s_per_m_s[0][0];
+            assert!(sxx > 0.0);
+            for a in 0..3 {
+                assert!(
+                    ((t.sigma_over_tau_s_per_m_s[a][a] - sxx) / sxx).abs() < 1e-8,
+                    "hermite anisotropy on axis {a}: {} vs {sxx}",
+                    t.sigma_over_tau_s_per_m_s[a][a]
+                );
+                assert!(t.kappa_e_over_tau_w_per_m_k_s[a][a] > 0.0);
+            }
+            assert!(t.l0_solve_rel_residual < 1e-13);
+        }
+        other => panic!("expected Ok outcome on synthetic 4^3 hermite metal, got {other:?}"),
+    }
+
+    //    (b) On 3x3x3 shifted mesh (27 k-points -> 13.5 occupied, no accidental shell closure),
+    //        direct automatic mu_reference="fermi" resolves uniquely and passes isotropy/positivity.
+    let full_mesh = monkhorst_pack([3, 3, 3], [0.5, 0.5, 0.5]).unwrap();
+    let opts = TransportOptions {
+        bands: Some(6),
+        solver: BandSolver::Dense,
+        eigen_tolerance_ha: 1e-10,
+        expected_k_mesh: Some([3, 3, 3]),
         expected_k_shift: Some([0.5, 0.5, 0.5]),
         temperatures_k: vec![300.0],
         mu_offsets_ev: vec![0.0],
@@ -318,8 +385,8 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         opts.clone(),
     )
     .unwrap();
-    assert_eq!(tr.k_mesh, [4, 4, 4]);
-    assert_eq!(tr.k_points, 64);
+    assert_eq!(tr.k_mesh, [3, 3, 3]);
+    assert_eq!(tr.k_points, 27);
     assert!(tr.max_residual_ha <= 1e-10);
     assert_eq!(tr.points.len(), 1);
     match &tr.points[0].outcome {

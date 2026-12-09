@@ -982,7 +982,7 @@ pub fn annotations() -> Vec<Key> {
         k("transport", "-", "3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071)."),
         k("transport.temperatures_k", "K", "Evaluation temperatures (positive finite values).").d(json!([300.0])),
         k("transport.mu_ev", "eV", "Chemical potentials relative to mu_reference.").d(json!([0.0])),
-        k("transport.mu_reference", "-", "Energy reference for mu_ev.").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
+        k("transport.mu_reference", "-", "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
         k("transport.k_mesh", "count", "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction).").rule("[nscf].k_mesh or [basis].kgrid when absent"),
         k("transport.k_shift", "dimensionless", "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).").d(json!([0.0, 0.0, 0.0])),
         k("transport.bands", "count", "NSCF bands per k point.").rule("ceil(electrons / 2) + 8, clamped to smallest k basis"),
@@ -991,7 +991,7 @@ pub fn annotations() -> Vec<Key> {
         k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster.").d(1e-5),
         k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
         k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
-        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme.").allowed(&["direct", "tricubic_hermite"]).d("direct"),
+        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).").allowed(&["direct", "tricubic_hermite"]).d("direct"),
         k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 8 for tricubic_hermite; disallowed with direct"),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),

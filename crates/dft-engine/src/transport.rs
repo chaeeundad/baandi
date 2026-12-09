@@ -23,16 +23,13 @@ use crate::{
 };
 use dft_geometry::kpoints::KPoint;
 use dft_numerics::linalg::ComplexMatrix;
-use dft_physics::{
-    data::Array3,
-    hamiltonian::Species,
-    occupations::{Constraint, FermiDirac, Layout},
-};
+use dft_physics::{data::Array3, hamiltonian::Species};
 use dft_response::transport::{
     DEFAULT_DEGENERACY_TOLERANCE_HA, DEFAULT_SINGULAR_RCOND, DEFAULT_THERMAL_ACTIVITY_REL_TOL,
-    DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, InsufficientBandsInfo, KBandVelocities,
-    OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig, TricubicHermiteGrid,
-    evaluate_transport_point_au, extract_band_velocities, validate_uniform_full_bz_mesh,
+    DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, FermiLevelStatus, InsufficientBandsInfo,
+    KBandVelocities, OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig,
+    TricubicHermiteGrid, evaluate_transport_point_au, extract_band_velocities,
+    solve_direct_fermi_level_status_ha, validate_uniform_full_bz_mesh,
 };
 pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_units::{
@@ -63,7 +60,7 @@ impl MuReference {
     pub fn description(self) -> &'static str {
         match self {
             Self::Fermi => {
-                "relative to intrinsic Fermi-Dirac chemical potential mu_0(T) solved for charge neutrality N(mu_0, T) = N_e under the selected quadrature (direct NSCF mesh or tricubic_hermite subgrid)"
+                "relative to uniquely resolved Fermi-Dirac chemical potential mu_0(T) satisfying N(mu_0, T) = N_e under the selected quadrature (direct NSCF mesh or tricubic_hermite subgrid); wide-gap f64 plateaus where mu_0 is underdetermined are rejected fail-closed in favor of \"vbm\" or \"absolute\""
             }
             Self::Absolute => {
                 "absolute Kohn-Sham eigenvalue scale (BAANDI G=0 convention; reference_energy = 0)"
@@ -512,15 +509,7 @@ pub fn transport(
         k_band_data.push(kd);
     }
 
-    // 6. Prepare flat sorted eigenvalues & k-weights for reference Fermi-level solves.
-    let weights: Vec<f64> = points.iter().map(|p| p.weight).collect();
-    let mut flat_energies = Vec::with_capacity(points.len() * bands);
-    for kd in &k_band_data {
-        flat_energies.extend_from_slice(&kd.eigenvalues_ha);
-    }
-    let mut occ_buf = vec![0.0_f64; flat_energies.len()];
-
-    // Precompute VBM if requested (fails cleanly for metals / odd electron count).
+    // 6. Precompute VBM if requested (fails cleanly for metals / odd electron count).
     let vbm_ha = if options.mu_reference == MuReference::Vbm {
         let half = nscf.electrons / 2.0;
         if (half - half.round()).abs() > 1e-8 || half.round() < 1.0 {
@@ -573,36 +562,28 @@ pub fn transport(
         let ref_ha = match options.mu_reference {
             MuReference::Absolute => 0.0,
             MuReference::Vbm => vbm_ha.expect("validated above"),
-            MuReference::Fermi => match options.quadrature {
-                TransportQuadrature::Direct => {
-                    let layout = Layout {
-                        capacities: &[2.0],
-                        weights: &weights,
-                        bands,
-                    };
-                    let eval = FermiDirac::new(kbt_ha)
-                        .evaluate(
-                            layout,
-                            &flat_energies,
-                            nscf.electrons,
-                            Constraint::Total,
-                            &mut occ_buf,
-                        )
-                        .map_err(|e| {
-                            numerical(format!(
-                                "failed to solve intrinsic Fermi level at T={temp_k} K: {e}"
-                            ))
-                        })?;
-                    eval.roots[0]
-                        .ok_or_else(|| numerical("missing chemical potential root"))?
-                        .mu_ha
+            MuReference::Fermi => {
+                let fermi_status = match options.quadrature {
+                    TransportQuadrature::Direct => {
+                        solve_direct_fermi_level_status_ha(&k_band_data, nscf.electrons, kbt_ha)
+                            .map_err(numerical)?
+                    }
+                    TransportQuadrature::TricubicHermite { subdivisions } => hermite_grid
+                        .as_ref()
+                        .expect("built above")
+                        .solve_fermi_level_status_ha(nscf.electrons, kbt_ha, subdivisions)
+                        .map_err(numerical)?,
+                };
+                match fermi_status {
+                    FermiLevelStatus::Resolved(mu_ha) => mu_ha,
+                    FermiLevelStatus::UnresolvedGapPlateau(info) => {
+                        return Err(numerical(format!(
+                            "at T={temp_k} K: {}",
+                            info.format_guidance(options.quadrature.name())
+                        )));
+                    }
                 }
-                TransportQuadrature::TricubicHermite { subdivisions } => hermite_grid
-                    .as_ref()
-                    .expect("built above")
-                    .solve_fermi_level_ha(nscf.electrons, kbt_ha, subdivisions)
-                    .map_err(numerical)?,
-            },
+            }
         };
         let ref_ev = ref_ha * HARTREE_IN_EV;
         for &mu_rel_ev in &options.mu_offsets_ev {

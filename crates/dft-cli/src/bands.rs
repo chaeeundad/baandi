@@ -148,6 +148,12 @@ impl Context {
                 "mixed_basis: subspace/cRPA/dielectric/wannier/RPA post-processing is not supported with [mixed_basis] (ADR 0065)",
             ));
         }
+        if config.mixed_basis.is_some() && config.collinear() {
+            return Err(err(
+                1,
+                "mixed_basis: collinear spin post-processing (bands/DOS/NSCF) is not supported in S1",
+            ));
+        }
         let smearing_ha = config.finite_temperature().map_err(|e| err(1, e))?;
         if smearing_ha.is_some() && !allow_finite {
             return Err(err(

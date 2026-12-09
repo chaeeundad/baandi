@@ -70,8 +70,7 @@ use dft_solvers::{
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
 
-// Constrained-spin PW+AO qualification ported from #122; public spin path opens in S1b.
-#[cfg(test)]
+// Constrained-spin PW+AO driver (S1a port + S1b public Γ·NC·collinear activation).
 mod spin;
 
 /// Mixed-basis telemetry and native mixed-basis eigenvectors attached to `ScfResult`
@@ -380,9 +379,118 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
                     "mixed_basis does not support charged Fermi-Dirac occupations in Phase 1",
                 ));
             }
-            electronic::Policy::FixedSpin(_) | electronic::Policy::SpinFermiDirac { .. } => {
+            electronic::Policy::FixedSpin(_) => {
+                if request.points.len() != 1
+                    || request.points[0].fractional.iter().any(|x| x.abs() > 1e-12)
+                {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 supports Gamma-only single-k calculations; general k-points are deferred",
+                    ));
+                }
+                if request.symmetry.is_some() || input.options.crystal_density_group {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 requires symmetry.mode = \"off\"",
+                    ));
+                }
+                if request.derivatives.forces || request.derivatives.stress {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support forces or stress",
+                    ));
+                }
+                if input.options.hubbard.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support [hubbard]",
+                    ));
+                }
+                if input.options.strain_reference.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support strain_reference",
+                    ));
+                }
+                if !matches!(
+                    input.options.functional,
+                    Functional::LdaPw | Functional::Pbe
+                ) {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 supports LDA-PW and PBE only",
+                    ));
+                }
+                if input.options.pw92_prefactor != crate::Pw92Prefactor::Modified {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 requires default PW92 prefactor",
+                    ));
+                }
+                if matches!(
+                    input.options.mixing,
+                    crate::model::Mixing::KerkerPulay { .. }
+                ) {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not implement Kerker mixing",
+                    ));
+                }
+            }
+            electronic::Policy::SpinFermiDirac {
+                theta_ha,
+                constraint: Constraint::FixedMoment(_),
+                band_cap,
+                ..
+            } => {
+                crate::model::spin::validate_options(input.options, *theta_ha, *band_cap)?;
+                if request.points.len() != 1
+                    || request.points[0].fractional.iter().any(|x| x.abs() > 1e-12)
+                {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 supports Gamma-only single-k calculations; general k-points are deferred",
+                    ));
+                }
+                if request.symmetry.is_some() || input.options.crystal_density_group {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 requires symmetry.mode = \"off\"",
+                    ));
+                }
+                if request.derivatives.forces || request.derivatives.stress {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support forces or stress",
+                    ));
+                }
+                if input.options.hubbard.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support [hubbard]",
+                    ));
+                }
+                if input.options.strain_reference.is_some() {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not support strain_reference",
+                    ));
+                }
+                if !matches!(
+                    input.options.functional,
+                    Functional::LdaPw | Functional::Pbe
+                ) {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 supports LDA-PW and PBE only",
+                    ));
+                }
+                if input.options.pw92_prefactor != crate::Pw92Prefactor::Modified {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 requires default PW92 prefactor",
+                    ));
+                }
+                if matches!(
+                    input.options.mixing,
+                    crate::model::Mixing::KerkerPulay { .. }
+                ) {
+                    return Err(ScfError::InvalidInput(
+                        "mixed_basis collinear spin S1 does not implement Kerker mixing",
+                    ));
+                }
+            }
+            electronic::Policy::SpinFermiDirac {
+                constraint: Constraint::Total,
+                ..
+            } => {
                 return Err(ScfError::InvalidInput(
-                    "mixed_basis does not support spin-polarized calculations in Phase 1",
+                    "mixed_basis collinear spin S1 supports fixed spin occupations or Fermi-Dirac fixed total_moment only; free-moment spin is reserved for S2",
                 ));
             }
         }
@@ -2582,6 +2690,12 @@ pub(crate) async fn run_request<K: Collective>(
 ) -> Result<Run, ScfError> {
     let total_start = Instant::now();
     validate_request(&input, request)?;
+    if matches!(
+        request.policy.as_ref(),
+        Some(electronic::Policy::FixedSpin(_) | electronic::Policy::SpinFermiDirac { .. })
+    ) {
+        return spin::run_request(input, request, comm, boundary).await;
+    }
 
     let options = input.options;
     let mb_cfg = options

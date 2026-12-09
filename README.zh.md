@@ -121,9 +121,9 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI 目前能做什么
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-09 基于提交 b3bccc86 制作;如数字或措辞有出入,以英文 README.md 为准。
 
-截至 2026-11-30 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
+截至 2026-12-09 的状态,为进行计算的用户撰写。来源:`docs/feature-status.json`(本节由 `scripts/make_readme_figures.py` 生成)。
 
 **目前可用于:** 使用 LDA 或 PBE、在 Gamma 点或 k 网格上计算绝缘体周期体系的总能量、本征值和电子密度。可复现的运行:结果文件带有哈希、选项和能量审计。非极化固定占据体系的固定晶胞离子弛豫,包括一个可选的预条件 L-BFGS 优化器。受支持的非极化 PBE/LDA 范围内的隐式溶剂、固定电势(巨正则)、静电 QM/MM 与 DFT-CES(2) 计算。实验性的响应工作流:多能带 NSCF、在测试过的设置下的介电常数和 RPA 关联能,以及带 Wannier90 文件交换的局域轨道投影。
 
@@ -155,7 +155,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | Fermi-Dirac 占据与化学势 | 适用于受支持的非极化/共线模型的 Fermi–Dirac 占据与化学势,验证有限,并带有空能带检查。参考固定截断能电子 stepper 支持精确的 checkpoint v2;热启动导入和旧版 v1 FD 重启仍不可用。自由磁矩 PBE 使用 G4D oracle 回退。解析合成 oracle 与一次 Al 冒烟测试;没有与 QE 的金属比对。[证据](tests/reference/occupations/summary.json)。 |
 | 物理 | 固定上/下自旋电子数的共线自旋 | LDA-PW 与 PBE;合成解析 oracle 与零磁矩 oracle。没有经过验证的磁性材料基态;非共线与自旋轨道耦合仍不可用。[证据](crates/dft-engine/tests/collinear-evidence.json)。 |
 | 物理 | Grimme DFT-D3 色散(BJ 与零阻尼) | 可选构建(`--features dftd3`),在运行时加载官方 simple-dftd3 1.7.0 库;在 SCF 之后加到能量、力、应力和弛豫中。与 s-dftd3 程序一致到 1e-16 Ha,与有限差分一致到 1e-10 Ha/Bohr;与 QE vdw_corr='dft-d3' 的比较待进行。[ADR](docs/decisions/0048-dftd3-dispersion.md)。 |
-| 物理 | 非线性芯修正与 PseudoDojo NC 文件支持 | 独立的文件头检查与合成 NLCC oracle;Si/MgO 体相冒烟测试,与 QE 的比较待进行。数据集仍未获认证;超软赝势和 PAW 不可用。[证据](tests/reference/datasets/p13c-status.json)。 |
+| 物理 | 非线性芯修正与 PseudoDojo NC 文件支持 | 独立的文件头检查与合成 NLCC oracle;Si/MgO 体相冒烟测试,与 QE 的比较待进行。数据集仍未获认证;超软赝势和 PAW 文件另行列出。[证据](tests/reference/datasets/p13c-status.json)。 |
 | 物理 | 原子力 | NC LDA/PBE、NLCC、固定自旋和 Fermi-Dirac,来自经过验证的 standard 态(默认)或 strict 认证态;能量有限差分与独立的标量检查。不支持 DFT+U 力;与 QE 的比较待进行。[证据](tests/reference/forces/manifest.json)。 |
 | 物理 | 空间群对称性(k 点约化、密度对称化) | 可选的 k 点约化与密度对称化;完整/约化、自旋和有限温度检查。不支持磁性自旋交换;与 QE 的比较待进行。[证据](tests/reference/symmetry/evidence.json)。 |
 | 响应 | 多能带 NSCF、介电响应与 ACFDT–RPA 关联能 | 实验性的 `nscf`、`dielectric` 和 `rpa` 工作流。[R1–R3 比对](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy)适用于测试过的设置与约定。 |
@@ -167,6 +167,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 | 物理 | 应力与压强 | 来自经过验证的 standard 态(默认;应力输入默认 5e-11 Ha,暂定)或 strict 态的 NC 冻结基组应变导数;ASE 应变检查和单独的 Pulay 估计;真实 Si/MgO 材料应力无定论;与 QE 的比较待进行。[证据](tests/reference/stress/validation.json)。 |
 | 物理 | 固定晶胞离子弛豫 | BFGS(默认)、FIRE 和笛卡尔约束,使用参考 SCF 和实时热启动种子;停止规则为原子力范数([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)),默认 SCF 阈值与力容差挂钩([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。可选的 `method = "precon_lbfgs"`(带键图模型 Hessian 的预条件 L-BFGS,[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md),状态 Proposed):在 2026-11-29 的 dev08 运行中,对 Si8 变体、Si8AlP、一个水分子和 63 原子的 Si:Al/P 空位晶胞,达到 0.02 eV/A 所需的评估次数为原生 BFGS 的 0.23-0.67x,对随机扰动的 MgO8 则次数相同;墙钟时间与评估次数一致,MgO8 除外(每次运行一个核心;63 原子晶胞每次运行 4 个线程)。这只是少量算例,不是普遍加速的结论。优化器续算会恢复优化器状态,但缺少参考轨道种子,并记录一次全新的原子起始回退。CLI 自旋/FD 弛豫仍不可用。仅 Gamma 点的 MgO 不构成体相认证;与 QE 的比较待进行。[证据](tests/reference/relaxation/manifest.json);[预条件 L-BFGS 运行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
 | 物理 | 晶胞弛豫 | 变胞弛豫使用参考驱动,冻结 Miller/FFT 支撑,并在最后以名义截断能重建。历史上的合成/各向同性 Si/MgO 重建加精修证据保留其原始驱动;gen19 报告参考/旧版晶格差 6.3e-8 Bohr,压强差 2.3e-9 Ha/Bohr^3。全张量平移网格对称性和截断能收敛仍未确立。与 QE 的比较待进行。[历史证据](tests/reference/relaxation/cell/validation.json);[gen19 转述与限制](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)。 |
+| 物理 | 超软(USPP)与 PAW 赝势:SCF、力、应力与弛豫 | 支持在 LDA/PBE、共线自旋与 Fermi-Dirac 占据、k 网格和 MPI 下使用 UPF USPP 与 PAW 文件。在相同文件上,所测试的 16 次运行(Si、MgO、GaN、Fe)中,力和应力在所述阈值内与 QE 7.6 一致;见下方验证结果。PBE PAW 绝对能量未与 QE 对照验证。晶体对称性、自旋或 Fermi-Dirac 弛豫,以及与 DFT+U/溶剂化/嵌入/响应的组合,对 USPP/PAW 会被拒绝。 |
 | 多尺度 | 静电 QM/MM、DFT-CES(2) 3D 网格耦合与减法式 QM/MLIP(Track C) | 可选的 `[embedding]` 输入(带精确周期性 QM-MM Ewald 交叉求和的点电荷与高斯展宽 MM 电荷,或 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 网格及零均值 `electrostatic_potential` `.cube` 导出)、带 PBC 感知仿射连接原子投影的 Python `SubtractiveQMMM` 以及 `DftCesDriver`,在 [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md) 中被接受并于 2026-11-30 合并进 main。没有 `[embedding]` 时结果与纯平面波运行逐位相同(PseudoDojo PBE H2O |dE|=0, max|dF|=0)。在真实 PseudoDojo PBE H2O 上对照中心有限差分进行了检查(QM 力误差 7.0e-7 Ha/Bohr,展宽/点 MM 力误差 7.2e-9 与 5.7e-9 Ha/Bohr,DFT-CES(2) QM 力误差 6.3e-7 Ha/Bohr,MPI 1 与 4 个 rank 相差在 6.6e-13 Ha 以内),并有 21 个 Lean 4 证明(涵盖溶剂化、巨正则、cRPA 与嵌入共 80 条经过公理检查的命题)。在溶剂化、巨正则、symmetry!=off、应力和 strict-oracle 路径上会被拒绝;尚未与其他 QM/MM 或 DFT-CES 代码进行比较。 |
 | 基组 | 平面波与原子轨道混合(PW+AO)求解器 | 通过 `[mixed_basis]` 启用联合变分 PW+AO SCF，支持非自旋极化的 Γ 点及 k 点网格、固定或 Fermi–Dirac 占据、LDA/PBE 及 MPI k 点分布。 解析 Pulay 力和固定占据下的固定晶胞离子弛豫。与 SCF 后的 AO 投影不同，这会改变 SCF 本身的基组。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 
@@ -194,7 +195,7 @@ POSCAR 或扩展 XYZ 文件给出(`[structure] file = "POSCAR"`,示例 15)。
 
 ## 验证结果
 
-> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-01 基于提交 e2af6cfe 制作;如数字或措辞有出入,以英文 README.md 为准。
+> 本节是 [README.md](README.md) 中自动生成的英文章节(由 `scripts/make_readme_figures.py` 生成)的翻译副本,于 2026-12-09 基于提交 b3bccc86 制作;如数字或措辞有出入,以英文 README.md 为准。
 
 由 `scripts/make_readme_figures.py` 根据 `tests/reference` 中存储的证据和所链接的共线报告生成(请勿手工编辑)。参考:在远程服务器上运行的 Quantum ESPRESSO 7.6(见[验证记录](docs/validation.md))。存储的 QE 表格和截断能扫描由历史上的旧版驱动产生,而非当前的参考驱动。下面的 QE 比对只涵盖一个晶胞(Si 金刚石结构)和一个来源未经核实的赝势;它并不是关于一般材料精度的陈述。
 
@@ -413,6 +414,29 @@ Mac 开销观测,每个算例一组开/关。解析时间包括基于力的前�
 | Si | 30 | 5 | 4.036e-08 |
 
 精修后最终重建压强的最大绝对值:9.212e-11 Ha/Bohr^3(容差不变,1e-07 Ha/Bohr^3)。这验证了在所述平移网格上的各向同性弛豫,而不是在平移网格上保持完整对称性的全张量弛豫。不声称截断能收敛。没有与实验或其他代码的比较;与 QE 的比较待进行。见[用法](docs/user/cell-relaxation.md)和[验证范围](docs/validation/cell-relaxation.md)。
+
+### 超软(USPP)与 PAW:与 QE 7.6 对比的力和应力
+
+QE 7.6 与 BAANDI 使用相同的 UPF 文件(GBRV USPP、PSlibrary 1.0.0 PAW;PBE),以及相同的晶胞、原子位置、截断能、FFT 网格、能带数和 smearing,以及相同的底层 k 网格,两边都关闭晶体对称性:QE 计算了完整网格,BAANDI 在适用时使用了时间反演配对。每种材料分别运行一个原子位移(d)以及位移再加上一个包含剪切的固定应变(ds):共 16 次运行。QE 的力和应力符号已用 QE 自身能量的有限差分核对;QE 以压缩为正的应力在比较时翻转符号。阈值:力 1e-04 Ha/Bohr,应力 1e-05 Ha/Bohr^3。[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json);[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md)。
+
+| 赝势 | 材料 | 最大力差 d / ds (Ha/Bohr) | 同上,扣除 BAANDI 平均力 | 最大应力差 d / ds (Ha/Bohr^3) | 状态 |
+|---|---|---|---|---|---|
+| USPP (GBRV) | Si | 2.6e-07 / 1.0e-07 | 2.4e-07 / 4.9e-08 | 2.2e-09 / 1.2e-09 | 通过 |
+| USPP (GBRV) | MgO | 8.3e-07 / 4.6e-07 | 2.6e-07 / 2.0e-07 | 1.1e-07 / 8.7e-08 | 通过 |
+| USPP (GBRV) | GaN | 1.7e-06 / 2.4e-06 | 2.0e-07 / 1.1e-06 | 1.8e-08 / 6.2e-08 | 通过 |
+| USPP (GBRV) | Fe(自旋,Fermi-Dirac) | 1.9e-06 / 3.8e-06 | 1.8e-08 / 3.6e-08 | 3.1e-08 / 2.3e-08 | 通过 |
+| PAW (PSL 1.0.0) | Si | 1.4e-06 / 1.9e-06 | 2.0e-07 / 1.4e-07 | 4.1e-08 / 4.0e-08 | 通过 |
+| PAW (PSL 1.0.0) | MgO | 1.5e-07 / 1.3e-07 | 8.0e-08 / 8.6e-08 | 2.3e-08 / 3.2e-08 | 通过 |
+| PAW (PSL 1.0.0) | GaN | 1.0e-06 / 7.8e-07 | 1.7e-07 / 2.1e-07 | 8.0e-08 / 1.3e-07 | 通过 |
+| PAW (PSL 1.0.0) | Fe(自旋,Fermi-Dirac) | 2.2e-05 / 2.3e-05 | 4.6e-07 / 4.5e-07 | 6.0e-08 / 4.8e-08 | 通过 |
+
+力的阈值作用于未经修正的原始差值。QE 的力之和为零(最大 |sum F| 3e-18 Ha/Bohr),而 BAANDI 报告未经修正的原始解析力,其和为网格(egg-box)净力;扣除平均力的一列表明,这是差值的主要部分。Fe:两个代码得到同一铁磁态,总磁矩相差在 5.6e-05 mu_B 以内。范围:每种材料一个晶胞,无晶体对称性,无压强-体积曲线。
+
+曾尝试将 ABINIT 10.8.3(安装在同一服务器上)作为第二个代码,但无法使用:它拒绝超软 UPF 文件,只接受模守恒 UPF2 文件,因此无法读取 QE 和 BAANDI 使用的文件。没有 ABINIT 数值,也没有替代数据集。[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit)。
+
+PBE PAW 绝对能量未与 QE 对照验证:每个晶胞相差 +5.7e-04 至 +3.4e-03 Ha。一个很可能的解释是 QE 的 PBE PAW 单中心项的径向网格离散化(DEF-BAANDI-003);这一原因尚未确立,也未证明任一代码已达到网格收敛。该差值在两个几何构型下相同,相差在 2e-07 Ha 以内;在所测试的情形中,力和应力在上述阈值内一致。[`tests/reference/uspp-paw/def-baandi-003-2026-12-07`](tests/reference/uspp-paw/def-baandi-003-2026-12-07)。
+
+对 USPP/PAW 未经验证、并在输入时被拒绝的:晶体对称性;自旋极化或 Fermi-Dirac 弛豫(弛豫为固定占据的非极化计算,每一步都从新的 SCF 开始);DFT+U、色散修正、溶剂化、嵌入、混合基组、能带/DOS/NSCF、响应、RPA 和 cRPA。仅使用模守恒文件且采用双密度网格时的应力和弛豫也会被拒绝。[`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md)。
 
 ### 旧版 v1 检查点/重启等价性(合成测试用例)
 

@@ -596,6 +596,66 @@ def extended_results():
     return lines
 
 
+def uspp_paw_results():
+    """USPP-S4c: QE 7.6 forces and stress on the same UPF files, kept apart from
+    the ABINIT attempt, the absolute PBE PAW energy and the unvalidated combinations."""
+    base = "tests/reference/uspp-paw/s4c-oracles-2026-12-08"
+    spec = importlib.util.spec_from_file_location("s4c_compare", os.path.join(ROOT, base, "tools", "compare.py"))
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    summary = load(os.path.join(ROOT, base, "summary.json"))
+    errors = tool.validate(summary)
+    if errors:
+        raise ValueError("USPP-S4c summary fails validation: " + "; ".join(errors))
+    runs = summary["runs"]
+    gates = summary["gates"]
+    names = {"si": "Si", "mgo": "MgO", "gan": "GaN", "fe": "Fe (spin, Fermi-Dirac)"}
+    lines = ["### Ultrasoft (USPP) and PAW: forces and stress against QE 7.6", "",
+             f"QE 7.6 and BAANDI run on the same UPF files (GBRV USPP, PSlibrary 1.0.0 PAW; PBE), with the same cell, "
+             f"positions, cutoffs, FFT grids, band count and smearing, and the same underlying k mesh with crystal symmetry off "
+             f"on both sides: QE evaluated the full mesh, BAANDI used time-reversal pairing where applicable. "
+             f"Each material is run with one atom displaced (d) and displaced plus a fixed strain that includes shear (ds): "
+             f"{len(runs)} runs. QE's force and stress signs were checked against finite differences of QE's own energy; "
+             f"QE's compression-positive stress is compared with its sign flipped. "
+             f"Gates: forces {gates['force_ha_bohr']:.0e} Ha/Bohr, stress {gates['stress_ha_bohr3']:.0e} Ha/Bohr^3. "
+             + evidence_link(base + "/summary.json") + "; " + evidence_link(base + "/README.md") + ".", "",
+             "| Pseudopotential | Material | max force difference d / ds (Ha/Bohr) | same, BAANDI mean force removed | max stress difference d / ds (Ha/Bohr^3) | status |",
+             "|---|---|---|---|---|---|"]
+    for cls, label in (("uspp", "USPP (GBRV)"), ("paw", "PAW (PSL 1.0.0)")):
+        for system in ("si", "mgo", "gan", "fe"):
+            pair = [next(r for r in runs if r["case"] == f"{cls}-{system}" and r["geom"] == g) for g in ("d", "ds")]
+            c = [r["compare"] for r in pair]
+            ok = all(x["force_gate_pass"] and x["stress_gate_pass"] for x in c)
+            lines.append(f"| {label} | {names[system]} | {c[0]['max_abs_force_diff_ha_bohr']:.1e} / {c[1]['max_abs_force_diff_ha_bohr']:.1e} | "
+                         f"{c[0]['max_abs_force_diff_baandi_mean_removed_ha_bohr']:.1e} / {c[1]['max_abs_force_diff_baandi_mean_removed_ha_bohr']:.1e} | "
+                         f"{c[0]['max_abs_stress_diff_ha_bohr3']:.1e} / {c[1]['max_abs_stress_diff_ha_bohr3']:.1e} | {'pass' if ok else 'FAIL'} |")
+    fe = [r for r in runs if r["case"].endswith("-fe")]
+    dmom = max(abs(r["compare"]["moment_diff_mu_b"]) for r in fe)
+    qnet = max(abs(x) for r in runs for x in r["compare"]["qe_net_force_ha_bohr"])
+    paw = [r for r in runs if r["case"].startswith("paw-")]
+    de = [r["compare"]["energy_diff_ha"] for r in paw]
+    shift = max(abs(next(r for r in paw if r["case"] == c and r["geom"] == "d")["compare"]["energy_diff_ha"]
+                    - next(r for r in paw if r["case"] == c and r["geom"] == "ds")["compare"]["energy_diff_ha"])
+                for c in {r["case"] for r in paw})
+    lines += ["", f"The force gate is on the raw difference. QE's forces sum to zero (largest |sum F| {qnet:.0e} Ha/Bohr), "
+              "while BAANDI reports the raw analytic forces, whose sum is the grid (egg-box) net force; the mean-removed column "
+              "shows that this is the largest part of the difference. Fe: the same ferromagnetic state in both codes, "
+              f"total moments within {dmom:.1e} mu_B. Scope: one cell per material, no crystal symmetry, no pressure-volume curve.", "",
+              "ABINIT 10.8.3 (installed on the same server) was tried as a second code and could not be used: it rejects "
+              "ultrasoft UPF files and accepts only norm-conserving UPF2 files, so it cannot read the files QE and BAANDI use. "
+              "There is no ABINIT number and no substitute dataset. " + evidence_link(base + "/abinit") + ".", "",
+              f"Absolute PBE PAW energies are not validated against QE: they differ by {min(de):+.1e} to {max(de):+.1e} Ha per cell. "
+              "A likely explanation is the radial-mesh discretization of QE's PBE PAW one-centre term (DEF-BAANDI-003); "
+              "this cause is not established, and neither code was shown to be mesh-converged. "
+              f"The difference is the same at both geometries to {shift:.0e} Ha, and in the tested cases forces and stress "
+              "agree within the gates above. " + evidence_link("tests/reference/uspp-paw/def-baandi-003-2026-12-07") + ".", "",
+              "Not validated for USPP/PAW and rejected at input: crystal symmetry; spin-polarized or Fermi-Dirac relaxation "
+              "(relaxation is unpolarized with fixed occupations, each step starts a fresh SCF); DFT+U, dispersion, solvation, "
+              "embedding, mixed basis, band/DOS/NSCF, response, RPA and cRPA. Stress and relaxation with a dual density grid "
+              "and norm-conserving files only are also rejected. " + evidence_link("docs/decisions/0067-uspp-paw.md") + ".", ""]
+    return lines
+
+
 def reference_runtime_results():
     """Keep reference continuation/control evidence separate from legacy results."""
     cp_path = "tests/reference/checkpoint/reference-v2-results.json"
@@ -1054,6 +1114,7 @@ def block(rows, kruns, gamma, perf=None):
         lines += ["", f"Cross-platform check: the total energy on this Linux x86 build differs from the macOS Apple Silicon build by {perf['xplat']['gamma']:+.2e} Ha (Gamma) and {perf['xplat']['k444s']:+.2e} Ha (4x4x4, shifted).", ""]
     lines += extended_results()
     lines += structural_results()
+    lines += uspp_paw_results()
     checkpoint = load(os.path.join(REF, "checkpoint", "results.json"))
     lines += ["### Legacy v1 checkpoint/restart equivalence (synthetic fixtures)", "",
               f"Driver: historical legacy/oracle path, checkpoint v1. Reference: the uninterrupted BAANDI engine in the same build. "

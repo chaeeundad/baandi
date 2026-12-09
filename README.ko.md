@@ -140,9 +140,9 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 <a id="what-baandi-can-do-today"></a>
 ## BAANDI로 지금 할 수 있는 것
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-01에 기준 커밋 e2af6cfe에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-09에 기준 커밋 b3bccc86에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
-2026-11-30 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
+2026-12-09 기준 현황으로, 실제로 계산을 돌리는 사람을 위해 썼습니다. 출처: `docs/feature-status.json`(이 절은 `scripts/make_readme_figures.py`가 생성합니다).
 
 **지금 쓸 수 있는 것:** LDA나 PBE로, Gamma 또는 k 메시에서 절연성 주기계의 총에너지, 고유값, 전자 밀도. 재현 가능한 실행: 결과 파일에 해시, 옵션, 에너지 감사가 담깁니다. 비편극 고정 점유 계의 고정 셀 이온 완화(선택적으로 켜는 전처리 L-BFGS 최적화기 포함). 지원되는 비편극 PBE/LDA 영역에서의 implicit 용매, 고정 전위(grand-canonical), 정전기 QM/MM, DFT-CES(2) 계산. 실험적 응답 워크플로: 많은 밴드의 NSCF, 시험한 설정에서의 유전 상수와 RPA 상관 에너지, Wannier90 파일 교환을 포함한 국소 궤도 사영.
 
@@ -174,7 +174,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 물리 | Fermi-Dirac 점유와 화학 퍼텐셜 | 지원되는 비편극/공선 모형에 대한 Fermi–Dirac 점유와 화학 퍼텐셜. 검증은 제한적이며 빈 밴드 검사가 있습니다. Reference 고정 cutoff 전자 스테퍼는 정확한 checkpoint v2를 지원합니다. warm 가져오기와 legacy v1 FD 재시작은 여전히 불가합니다. 자유 자기모멘트 PBE는 G4D oracle 대체 경로를 씁니다. 해석적 합성 oracle과 Al 간이 실행이 있고, QE 금속 비교는 없습니다. [근거](tests/reference/occupations/summary.json). |
 | 물리 | 업/다운 전자 수를 고정한 공선 스핀 | LDA-PW와 PBE. 합성 해석해 oracle과 자기모멘트가 없는 경우의 oracle. 검증된 자성 재료 바닥 상태는 없으며, 비공선과 스핀-궤도는 여전히 불가합니다. [근거](crates/dft-engine/tests/collinear-evidence.json). |
 | 물리 | Grimme DFT-D3 분산 보정(BJ와 zero damping) | 선택적 빌드(`--features dftd3`)로, 실행 시점에 공식 simple-dftd3 1.7.0 라이브러리를 불러옵니다. SCF 후에 에너지, 힘, 응력, 완화에 더해집니다. s-dftd3 프로그램과 1e-16 Ha까지, 유한 차분과 1e-10 Ha/Bohr까지 일치합니다. QE vdw_corr='dft-d3'와의 비교는 대기 중. [ADR](docs/decisions/0048-dftd3-dispersion.md). |
-| 물리 | 비선형 core 보정과 PseudoDojo NC 파일 지원 | 독립적인 헤더 검사와 합성 NLCC oracle. Si/MgO 벌크 간이 실행, QE와의 비교는 대기 중. 데이터셋은 아직 자격을 갖추지 못했으며, ultrasoft와 PAW는 불가합니다. [근거](tests/reference/datasets/p13c-status.json). |
+| 물리 | 비선형 core 보정과 PseudoDojo NC 파일 지원 | 독립적인 헤더 검사와 합성 NLCC oracle. Si/MgO 벌크 간이 실행, QE와의 비교는 대기 중. 데이터셋은 아직 자격을 갖추지 못했으며, ultrasoft와 PAW 파일은 별도 항목에 정리되어 있습니다. [근거](tests/reference/datasets/p13c-status.json). |
 | 물리 | 원자 힘 | NC LDA/PBE, NLCC, 고정 스핀과 Fermi-Dirac. 검증된 standard 상태(기본) 또는 strict 인증 상태에서 계산. 에너지 유한 차분과 독립적인 스칼라 검사. DFT+U 힘은 미지원, QE와의 비교는 대기 중. [근거](tests/reference/forces/manifest.json). |
 | 물리 | 공간군 대칭(k점 축소, 밀도 대칭화) | 선택적으로 켜는 k점 축소와 밀도 대칭화. 전체/축소, 스핀, 유한 온도 검사. 자성 스핀 교환은 미지원, QE와의 비교는 대기 중. [근거](tests/reference/symmetry/evidence.json). |
 | 응답 | 많은 밴드의 NSCF, 유전 응답, ACFDT–RPA 상관 에너지 | 실험적 `nscf`, `dielectric`, `rpa` 워크플로. [R1–R3 비교](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy)는 시험한 설정과 규약에만 해당합니다. |
@@ -186,6 +186,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 | 물리 | 응력과 압력 | 검증된 standard 상태(기본. 응력 입력의 기본값은 5e-11 Ha, 잠정) 또는 strict 상태에서의 NC 고정 기저 변형 도함수. ASE 변형 검사와 별도의 Pulay 추정. 실제 Si/MgO 재료 응력은 판단 불가, QE와의 비교는 대기 중. [근거](tests/reference/stress/validation.json). |
 | 물리 | 고정 셀 이온 완화 | BFGS(기본), FIRE, 직교좌표 제약을 reference SCF와 실시간 warm seed로 수행합니다. 종료 조건은 원자 힘 노름이고([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md)) 기본 SCF 임계값은 힘 허용오차에 연동됩니다([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md)). 선택적으로 켜는 `method = "precon_lbfgs"`(결합 그래프 모형 Hessian을 쓰는 전처리 L-BFGS, [ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md), 상태 Proposed): 2026-11-29의 dev08 실행에서 Si8 변형들, Si8AlP, 물 분자, 63원자 Si:Al/P 빈자리 셀에서 0.02 eV/A에 도달하는 데 기본 BFGS 대비 0.23-0.67x의 계산 횟수가 필요했고, 흔든 MgO8에서는 같은 횟수였습니다. 벽시계 시간은 MgO8을 빼면 계산 횟수를 따라갔습니다(실행당 코어 하나, 63원자 셀은 실행당 4 스레드). 이는 적은 사례 집합이며 일반적인 속도 향상 주장이 아닙니다. 최적화기 재개는 최적화기 상태를 복원하지만 reference 궤도 seed가 없어서, 새 원자 시작 대체 경로를 기록합니다. CLI 스핀/FD 완화는 여전히 불가합니다. Gamma만 쓴 MgO는 벌크 자격 검증이 아니며, QE와의 비교는 대기 중. [근거](tests/reference/relaxation/manifest.json); [전처리 L-BFGS 실행](tests/reference/relax-precon/dev08-2026-11-29/). |
 | 물리 | 셀 완화 | 가변 셀 완화는 Miller/FFT 지원 범위를 고정한 reference 드라이버를 쓰고, 마지막에 명목 cutoff로 다시 짓습니다. 예전의 합성/등방 Si/MgO 재구성+다듬기 근거는 원래 드라이버 기준으로 남아 있습니다. gen19는 reference/legacy 격자 차이 6.3e-8 Bohr와 압력 차이 2.3e-9 Ha/Bohr^3를 보고합니다. 이동 메시에서의 전체 텐서 대칭과 cutoff 수렴은 아직 확립되지 않았습니다. QE와의 비교는 대기 중. [예전 근거](tests/reference/relaxation/cell/validation.json); [gen19 전달 자료와 한계](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28). |
+| 물리 | Ultrasoft(USPP)와 PAW 의사퍼텐셜: SCF, 힘, 응력, 완화 | LDA/PBE, 공선 스핀과 Fermi-Dirac 점유, k 메시, MPI에서 UPF USPP 및 PAW 파일을 쓸 수 있습니다. 같은 파일에서 시험한 16회 실행(Si, MgO, GaN, Fe)에서 힘과 응력이 명시된 게이트 안에서 QE 7.6과 일치합니다. 아래 검증 결과를 보세요. PBE PAW 절대 에너지는 QE와 대조해 검증하지 않았습니다. 결정 대칭, 스핀 또는 Fermi-Dirac 완화, DFT+U/용매/임베딩/응답 조합은 USPP/PAW에서 거부됩니다. |
 | 멀티스케일 | 정전기 QM/MM, DFT-CES(2) 3D 격자 결합 및 뺄셈식 QM/MLIP(Track C) | 선택적 `[embedding]` 입력(정확한 주기적 QM-MM Ewald 교차합을 쓰는 점 및 Gaussian 분포(smeared) MM 전하, 또는 DFT-CES(2) `rho_mm_cube` / `v_pauli_cube` 3D 격자와 영평균 `electrostatic_potential` `.cube` 내보내기), PBC를 반영하는 아핀 link-atom 사영을 갖춘 Python `SubtractiveQMMM`과 `DftCesDriver`. [ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)에서 채택되어 2026-11-30에 main에 병합되었습니다. `[embedding]`이 없으면 순수 평면파 실행과 비트 단위로 결과가 같습니다(PseudoDojo PBE H2O |dE|=0, max|dF|=0). 실제 PseudoDojo PBE H2O에서 중심 유한 차분과 대조해 확인했고(QM 힘 오차 7.0e-7 Ha/Bohr, 분포/점 MM 힘 오차 7.2e-9 및 5.7e-9 Ha/Bohr, DFT-CES(2) QM 힘 오차 6.3e-7 Ha/Bohr, MPI 1 대 4 rank 차이 6.6e-13 Ha 이내), 21개의 Lean 4 증명이 있습니다(용매 모형, grand-canonical, cRPA, embedding 전체에서 공리 검사를 거친 명제 총 80개). 용매 모형, grand-canonical, symmetry!=off, 응력, strict-oracle 경로에서는 거부되며, 다른 QM/MM이나 DFT-CES 코드와의 비교는 아직 없습니다. |
 | 기저 | 평면파와 원자궤도 혼합(PW+AO) 솔버 | `[mixed_basis]`를 켜면 평면파와 원자 오비탈을 같은 SCF에서 변분적으로 풉니다. 비스핀분극 Γ점·k점 메시, 고정·Fermi–Dirac 점유, LDA/PBE, MPI k점 분산을 지원합니다. 해석적 Pulay 힘과 고정 점유에서의 고정 셀 원자 위치 최적화. SCF 후 AO 투영과 달리 SCF 자체의 기저를 바꿉니다. [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 
@@ -213,7 +214,7 @@ CLI는 쓰지 않습니다. TOML 경로는 명시적으로 적어야 하며 환�
 
 ## 검증 결과
 
-> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-01에 기준 커밋 e2af6cfe에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
+> 이 절은 [README.md](README.md)의 자동 생성 영어 절(`scripts/make_readme_figures.py`가 생성)을 번역한 사본으로, 2026-12-09에 기준 커밋 b3bccc86에서 만들었습니다. 숫자나 표현이 다르면 영어 [README.md](README.md)가 기준입니다.
 
 `tests/reference`에 저장된 근거와 연결된 공선 스핀 보고서로부터 `scripts/make_readme_figures.py`가 생성합니다(손으로 고치지 마세요). 참조: 원격 서버에서 실행한 Quantum ESPRESSO 7.6([검증 기록](docs/validation.md) 참고). 저장된 QE 표와 cutoff 훑기는 현재 reference 드라이버가 아니라 예전 legacy 드라이버로 만든 것입니다. 아래 QE 비교는 셀 하나(Si 다이아몬드)와 출처가 확인되지 않은 의사퍼텐셜 하나만 다루며, 일반적인 재료 정확도에 대한 주장이 아닙니다.
 
@@ -432,6 +433,29 @@ Mac 비용 관찰, 사례당 켬/끔 한 쌍. 해석적 시간에는 힘 기반 
 | Si | 30 | 5 | 4.036e-08 |
 
 다듬기 뒤 재구성 후 최종 압력 크기의 최댓값: 9.212e-11 Ha/Bohr^3(바꾸지 않은 허용오차 1e-07 Ha/Bohr^3). 이는 명시된 이동 메시에서의 등방 완화를 검증한 것이지, 이동 메시에서 전체 대칭을 보존하는 전체 텐서 완화를 검증한 것이 아닙니다. cutoff 수렴은 주장하지 않습니다. 실험이나 다른 코드와의 비교는 없으며, QE와의 비교는 대기 중입니다. [사용법](docs/user/cell-relaxation.md)과 [검증 범위](docs/validation/cell-relaxation.md)를 보세요.
+
+### Ultrasoft(USPP)와 PAW: QE 7.6 대비 힘과 응력
+
+QE 7.6과 BAANDI는 같은 UPF 파일(GBRV USPP, PSlibrary 1.0.0 PAW; PBE)로, 같은 셀, 원자 위치, cutoff, FFT 격자, 밴드 수, smearing으로, 그리고 양쪽 모두 결정 대칭을 끈 같은 기본 k 메시로 실행합니다: QE는 전체 메시를 계산했고, BAANDI는 해당하는 경우 시간 반전 짝짓기를 썼습니다. 재료마다 원자 하나를 변위시킨 경우(d)와, 그 변위에 전단을 포함한 고정 변형을 더한 경우(ds)를 실행합니다: 16회 실행. QE의 힘과 응력 부호는 QE 자신의 에너지 유한 차분으로 확인했습니다. 압축을 양수로 두는 QE의 응력은 부호를 뒤집어 비교합니다. 게이트: 힘 1e-04 Ha/Bohr, 응력 1e-05 Ha/Bohr^3. [`tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json); [`tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md).
+
+| 의사퍼텐셜 | 재료 | 최대 힘 차이 d / ds (Ha/Bohr) | 같은 값, BAANDI 평균 힘 제거 | 최대 응력 차이 d / ds (Ha/Bohr^3) | 상태 |
+|---|---|---|---|---|---|
+| USPP (GBRV) | Si | 2.6e-07 / 1.0e-07 | 2.4e-07 / 4.9e-08 | 2.2e-09 / 1.2e-09 | 통과 |
+| USPP (GBRV) | MgO | 8.3e-07 / 4.6e-07 | 2.6e-07 / 2.0e-07 | 1.1e-07 / 8.7e-08 | 통과 |
+| USPP (GBRV) | GaN | 1.7e-06 / 2.4e-06 | 2.0e-07 / 1.1e-06 | 1.8e-08 / 6.2e-08 | 통과 |
+| USPP (GBRV) | Fe (스핀, Fermi-Dirac) | 1.9e-06 / 3.8e-06 | 1.8e-08 / 3.6e-08 | 3.1e-08 / 2.3e-08 | 통과 |
+| PAW (PSL 1.0.0) | Si | 1.4e-06 / 1.9e-06 | 2.0e-07 / 1.4e-07 | 4.1e-08 / 4.0e-08 | 통과 |
+| PAW (PSL 1.0.0) | MgO | 1.5e-07 / 1.3e-07 | 8.0e-08 / 8.6e-08 | 2.3e-08 / 3.2e-08 | 통과 |
+| PAW (PSL 1.0.0) | GaN | 1.0e-06 / 7.8e-07 | 1.7e-07 / 2.1e-07 | 8.0e-08 / 1.3e-07 | 통과 |
+| PAW (PSL 1.0.0) | Fe (스핀, Fermi-Dirac) | 2.2e-05 / 2.3e-05 | 4.6e-07 / 4.5e-07 | 6.0e-08 / 4.8e-08 | 통과 |
+
+힘 게이트는 보정하지 않은 원래 차이에 적용합니다. QE의 힘은 합이 영이 되지만(가장 큰 |sum F| 3e-18 Ha/Bohr), BAANDI는 보정하지 않은 해석적 힘을 그대로 보고하며 그 합은 격자(egg-box) 알짜 힘입니다. 평균 힘을 제거한 열은 이것이 차이의 대부분임을 보여 줍니다. Fe: 두 코드에서 같은 강자성 상태이며, 전체 자기 모멘트는 5.6e-05 mu_B 이내로 일치합니다. 범위: 재료마다 셀 하나, 결정 대칭 없음, 압력-부피 곡선 없음.
+
+ABINIT 10.8.3(같은 서버에 설치됨)을 두 번째 코드로 시도했지만 쓸 수 없었습니다: ultrasoft UPF 파일을 거부하고 norm-conserving UPF2 파일만 받으므로, QE와 BAANDI가 쓰는 파일을 읽을 수 없습니다. ABINIT 수치는 없으며 대체 데이터셋도 없습니다. [`tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit).
+
+PBE PAW 절대 에너지는 QE와 대조해 검증되지 않았습니다: 셀당 +5.7e-04에서 +3.4e-03 Ha만큼 다릅니다. 가능성이 높은 설명은 QE의 PBE PAW one-centre 항의 radial mesh 이산화입니다(DEF-BAANDI-003). 이 원인은 확립되지 않았으며, 어느 코드도 메시 수렴이 확인되지 않았습니다. 이 차이는 두 기하 구조에서 2e-07 Ha 이내로 같고, 시험한 경우에서 힘과 응력은 위 게이트 안에서 일치합니다. [`tests/reference/uspp-paw/def-baandi-003-2026-12-07`](tests/reference/uspp-paw/def-baandi-003-2026-12-07).
+
+USPP/PAW에서 검증되지 않았고 입력 단계에서 거부되는 것: 결정 대칭; 스핀 편극 또는 Fermi-Dirac 완화(완화는 고정 점유의 비편극 계산이며, 각 단계는 새 SCF로 시작합니다); DFT+U, 분산 보정, 용매, 임베딩, 혼합 기저, 밴드/DOS/NSCF, 응답, RPA, cRPA. norm-conserving 파일만 쓰면서 이중 밀도 격자를 쓰는 응력과 완화도 거부됩니다. [`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md).
 
 ### Legacy v1 체크포인트/재시작 동등성(합성 시험 사례)
 

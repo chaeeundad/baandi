@@ -364,7 +364,7 @@ pub(crate) fn solve_with_timings(
 ) -> Result<(Delivered, DeliveryTimings), ScfError> {
     let comm = crate::parallel::SharedComm::active();
     super::stepper::Stepper::new(move |boundary| async move {
-        solve_continuation_with_timings(input, request, comm, &boundary).await
+        solve_continuation_inner(input, request, comm, &boundary, true).await
     })
     .run_to_end()
 }
@@ -382,15 +382,16 @@ async fn solve_continuation(
     comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
 ) -> Result<Delivered, ScfError> {
-    solve_continuation_with_timings(input, request, comm, boundary)
+    solve_continuation_inner(input, request, comm, boundary, false)
         .await
         .map(|(delivered, _)| delivered)
 }
-async fn solve_continuation_with_timings(
+async fn solve_continuation_inner(
     input: StartInput<'_>,
     mut request: Request,
     comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
+    collect_timings: bool,
 ) -> Result<(Delivered, DeliveryTimings), ScfError> {
     if input.options.mixed_basis.is_some() {
         crate::mixed_basis::validate_request(&input, &request)?;
@@ -457,9 +458,11 @@ async fn solve_continuation_with_timings(
     let mut timings = DeliveryTimings::default();
     if let Run::Scalar(run) = &mut output.run {
         if !request.derivatives.deferred {
-            let prep_clock = std::time::Instant::now();
+            let prep_clock = collect_timings.then(std::time::Instant::now);
             output.derivatives.prepare(model(), &mut run.outcome)?;
-            timings.prepare_derivatives_s = Some(prep_clock.elapsed().as_secs_f64());
+            if let Some(clock) = prep_clock {
+                timings.prepare_derivatives_s = Some(clock.elapsed().as_secs_f64());
+            }
             output
                 .derivatives
                 .evaluate_forces(model(), &run.outcome.result)?;
@@ -468,11 +471,13 @@ async fn solve_continuation_with_timings(
                 .evaluate_stress(model(), &run.outcome.result)?;
         }
         if request.save_ionic_seed {
-            let seed_clock = std::time::Instant::now();
+            let seed_clock = collect_timings.then(std::time::Instant::now);
             let result = &mut run.outcome.result;
             result.materialize_orbitals()?;
             output.ionic_seed = Some(output.derivatives.ionic_seed(model(), result)?);
-            timings.ionic_seed_s = Some(seed_clock.elapsed().as_secs_f64());
+            if let Some(clock) = seed_clock {
+                timings.ionic_seed_s = Some(clock.elapsed().as_secs_f64());
+            }
         }
     }
     if let Run::Electronic(run) = &mut output.run

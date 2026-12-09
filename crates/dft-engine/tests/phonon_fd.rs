@@ -1551,3 +1551,152 @@ fn real_nc_pure_pw_periodic_finite_q_matches_direct_energy_curvature() {
         "transverse X-point eigenvalue mismatch vs direct energy curvature: fd={lam_fd_trans:e}, curv={lam_curv_trans:e}, rel={rel_trans:e}"
     );
 }
+
+#[test]
+fn untimed_phonon_paths_call_evaluate_not_evaluate_with_timings() {
+    use dft_engine::ionic::EvaluationTimings;
+    use dft_engine::phonon::run_fd_phonons_with_timings;
+
+    fn eval_harmonic_chain(cell: &Cell, atoms: &[Atom]) -> IonicEvaluation {
+        let k = 0.2_f64;
+        let n = atoms.len();
+        let mut forces = vec![[0.0_f64; 3]; n];
+        let mut energy = 0.0_f64;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let df = std::array::from_fn(|a| {
+                let d = atoms[j].fractional_position[a] - atoms[i].fractional_position[a];
+                d - d.round()
+            });
+            let dr = cell.fractional_to_cartesian_bohr(df);
+            for a in 0..3 {
+                energy += 0.5 * k * dr[a] * dr[a];
+                forces[i][a] += k * dr[a];
+                forces[j][a] -= k * dr[a];
+            }
+        }
+        eval_ok(energy, forces)
+    }
+
+    struct PanicOnTimedMock {
+        evaluate_calls: usize,
+    }
+
+    impl ForceEvaluator for PanicOnTimedMock {
+        fn evaluate(
+            &mut self,
+            cell: &Cell,
+            atoms: &[Atom],
+            _seed: Option<&IonicSeed>,
+        ) -> Result<IonicEvaluation, ScfError> {
+            self.evaluate_calls += 1;
+            Ok(eval_harmonic_chain(cell, atoms))
+        }
+
+        fn evaluate_with_timings(
+            &mut self,
+            _cell: &Cell,
+            _atoms: &[Atom],
+            _seed: Option<&IonicSeed>,
+        ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+            panic!("untimed phonon path must call evaluate, never evaluate_with_timings");
+        }
+    }
+
+    struct DispatchCountingMock {
+        evaluate_calls: usize,
+        timed_calls: usize,
+    }
+
+    impl ForceEvaluator for DispatchCountingMock {
+        fn evaluate(
+            &mut self,
+            cell: &Cell,
+            atoms: &[Atom],
+            _seed: Option<&IonicSeed>,
+        ) -> Result<IonicEvaluation, ScfError> {
+            self.evaluate_calls += 1;
+            Ok(eval_harmonic_chain(cell, atoms))
+        }
+
+        fn evaluate_with_timings(
+            &mut self,
+            cell: &Cell,
+            atoms: &[Atom],
+            _seed: Option<&IonicSeed>,
+        ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+            self.timed_calls += 1;
+            Ok((
+                eval_harmonic_chain(cell, atoms),
+                Some(EvaluationTimings {
+                    total_s: 0.125,
+                    ..EvaluationTimings::default()
+                }),
+            ))
+        }
+    }
+
+    let cell =
+        Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+    let atoms = [Atom::new("Si", [0.0, 0.0, 0.0])];
+    let mut mass_overrides_amu = BTreeMap::new();
+    mass_overrides_amu.insert("Si".to_string(), 28.085);
+    let settings = PhononSettings {
+        displacement_bohr: 0.01,
+        supercell: [2, 1, 1],
+        asr: AsrMode::Simple,
+        symmetrize_force_constants: true,
+        q_points: vec![[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]],
+        warm_start: true,
+        evaluate_equilibrium: true,
+        mass_overrides_amu,
+    };
+
+    // 1. Default run_fd_phonons must never enter evaluate_with_timings.
+    let mut strict = PanicOnTimedMock { evaluate_calls: 0 };
+    let untimed = run_fd_phonons(&mut strict, &cell, &atoms, &[], &settings).unwrap();
+    assert_eq!(strict.evaluate_calls, 1 + 6);
+
+    // 2. Default run_fd_phonons_full_supercell must also never enter evaluate_with_timings.
+    let mut strict_full = PanicOnTimedMock { evaluate_calls: 0 };
+    let untimed_full =
+        run_fd_phonons_full_supercell(&mut strict_full, &cell, &atoms, &[], &settings).unwrap();
+    assert_eq!(strict_full.evaluate_calls, 1 + 12);
+    assert_eq!(
+        untimed_full.raw_force_constants_ha_bohr2,
+        untimed.raw_force_constants_ha_bohr2
+    );
+
+    // 3. Opt-in run_fd_phonons_with_timings dispatches strictly to evaluate_with_timings
+    //    and yields bit-identical numerical results.
+    let mut counting = DispatchCountingMock {
+        evaluate_calls: 0,
+        timed_calls: 0,
+    };
+    let timed = run_fd_phonons_with_timings(&mut counting, &cell, &atoms, &[], &settings).unwrap();
+    assert_eq!(counting.evaluate_calls, 0);
+    assert_eq!(counting.timed_calls, 1 + 6);
+    assert_eq!(
+        timed.result.raw_force_constants_ha_bohr2,
+        untimed.raw_force_constants_ha_bohr2
+    );
+    assert_eq!(
+        timed.result.asr_force_constants_ha_bohr2,
+        untimed.asr_force_constants_ha_bohr2
+    );
+    for (a, b) in timed.result.q_results.iter().zip(&untimed.q_results) {
+        assert_eq!(a.asr.eigenvalues_au2, b.asr.eigenvalues_au2);
+    }
+    assert_eq!(
+        timed.timings.equilibrium.as_ref().map(|t| t.total_s),
+        Some(0.125)
+    );
+    assert_eq!(timed.timings.displacements.len(), 6);
+    assert!(
+        timed
+            .timings
+            .displacements
+            .iter()
+            .all(|d| d.timings.as_ref().map(|t| t.total_s) == Some(0.125))
+    );
+}

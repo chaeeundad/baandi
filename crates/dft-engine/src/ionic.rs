@@ -200,22 +200,13 @@ impl<'a> NcPurePwEvaluator<'a> {
     }
 }
 
-impl ForceEvaluator for NcPurePwEvaluator<'_> {
-    fn evaluate(
+impl NcPurePwEvaluator<'_> {
+    fn evaluate_inner(
         &mut self,
         cell: &Cell,
         atoms: &[Atom],
         seed: Option<&IonicSeed>,
-    ) -> Result<IonicEvaluation, ScfError> {
-        self.evaluate_with_timings(cell, atoms, seed)
-            .map(|(eval, _)| eval)
-    }
-
-    fn evaluate_with_timings(
-        &mut self,
-        cell: &Cell,
-        atoms: &[Atom],
-        seed: Option<&IonicSeed>,
+        collect_timings: bool,
     ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
         if atoms.is_empty() {
             return Err(ScfError::InvalidInput(
@@ -244,10 +235,13 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             pulay_assessment: Default::default(),
         };
 
-        let eval_clock = Instant::now();
-        let (delivered, delivery_timings) = api::solve_with_timings(input, request)?;
-        let prepare_derivatives_s = delivery_timings.prepare_derivatives_s.unwrap_or(0.0);
-        let seed_export_s = delivery_timings.ionic_seed_s.unwrap_or(0.0);
+        let eval_clock = collect_timings.then(Instant::now);
+        let (delivered, delivery_timings) = if collect_timings {
+            let (d, t) = api::solve_with_timings(input, request)?;
+            (d, Some(t))
+        } else {
+            (api::solve(input, request)?, None)
+        };
         let run = delivered.run.into_scalar()?;
         let outcome = &run.outcome;
         let result = &outcome.result;
@@ -291,56 +285,61 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             return Err(ScfError::NonFinite);
         }
 
-        let setup_phases_s: BTreeMap<String, f64> = run
-            .setup
-            .phases
-            .iter()
-            .map(|(&k, &v)| (k.to_string(), v))
-            .collect();
-        let mut scf_maps_s = 0.0;
-        let mut scf_solve_s = 0.0;
-        let mut scf_density_s = 0.0;
-        let mut scf_potential_s = 0.0;
-        let mut scf_mixing_s = 0.0;
-        let mut scf_energy_s = 0.0;
-        let mut verification_s = 0.0;
-        let mut davidson_iterations = 0usize;
-        let mut h_columns = 0usize;
-        for rec in &run.records {
-            scf_maps_s += rec.map_s;
-            scf_solve_s += rec.solve_s;
-            scf_density_s += rec.density_s;
-            scf_potential_s += rec.potential_s;
-            scf_mixing_s += rec.mixing_s;
-            scf_energy_s += rec.energy_s;
-            verification_s += rec.verification_s;
-            davidson_iterations += rec.davidson_iterations;
-            h_columns += rec.h_columns;
-        }
-        let mut force_stages_s = BTreeMap::new();
-        for &(stage, secs) in &forces.timings {
-            *force_stages_s.entry(stage.to_string()).or_insert(0.0) += secs;
-        }
-        let timings = EvaluationTimings {
-            total_s: eval_clock.elapsed().as_secs_f64(),
-            setup_s: run.start_s,
-            setup_phases_s,
-            scf_maps_s,
-            scf_solve_s,
-            scf_density_s,
-            scf_potential_s,
-            scf_mixing_s,
-            scf_energy_s,
-            verification_s,
-            verification_calls: run.verification_calls.len(),
-            davidson_iterations,
-            h_columns,
-            delivery_s: run.output_s,
-            prepare_derivatives_s,
-            forces_s: forces.elapsed.as_secs_f64(),
-            force_stages_s,
-            seed_export_s,
-            peak_payload_bytes: run.peak_payload_bytes_per_rank.first().copied(),
+        let timings = if let Some(clock) = eval_clock {
+            let delivery_timings = delivery_timings.unwrap_or_default();
+            let setup_phases_s: BTreeMap<String, f64> = run
+                .setup
+                .phases
+                .iter()
+                .map(|(&k, &v)| (k.to_string(), v))
+                .collect();
+            let mut scf_maps_s = 0.0;
+            let mut scf_solve_s = 0.0;
+            let mut scf_density_s = 0.0;
+            let mut scf_potential_s = 0.0;
+            let mut scf_mixing_s = 0.0;
+            let mut scf_energy_s = 0.0;
+            let mut verification_s = 0.0;
+            let mut davidson_iterations = 0usize;
+            let mut h_columns = 0usize;
+            for rec in &run.records {
+                scf_maps_s += rec.map_s;
+                scf_solve_s += rec.solve_s;
+                scf_density_s += rec.density_s;
+                scf_potential_s += rec.potential_s;
+                scf_mixing_s += rec.mixing_s;
+                scf_energy_s += rec.energy_s;
+                verification_s += rec.verification_s;
+                davidson_iterations += rec.davidson_iterations;
+                h_columns += rec.h_columns;
+            }
+            let mut force_stages_s = BTreeMap::new();
+            for &(stage, secs) in &forces.timings {
+                *force_stages_s.entry(stage.to_string()).or_insert(0.0) += secs;
+            }
+            Some(EvaluationTimings {
+                total_s: clock.elapsed().as_secs_f64(),
+                setup_s: run.start_s,
+                setup_phases_s,
+                scf_maps_s,
+                scf_solve_s,
+                scf_density_s,
+                scf_potential_s,
+                scf_mixing_s,
+                scf_energy_s,
+                verification_s,
+                verification_calls: run.verification_calls.len(),
+                davidson_iterations,
+                h_columns,
+                delivery_s: run.output_s,
+                prepare_derivatives_s: delivery_timings.prepare_derivatives_s.unwrap_or(0.0),
+                forces_s: forces.elapsed.as_secs_f64(),
+                force_stages_s,
+                seed_export_s: delivery_timings.ionic_seed_s.unwrap_or(0.0),
+                peak_payload_bytes: run.peak_payload_bytes_per_rank.first().copied(),
+            })
+        } else {
+            None
         };
 
         Ok((
@@ -353,8 +352,29 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
                 density_residual,
                 seed: delivered.ionic_seed,
             },
-            Some(timings),
+            timings,
         ))
+    }
+}
+
+impl ForceEvaluator for NcPurePwEvaluator<'_> {
+    fn evaluate(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<IonicEvaluation, ScfError> {
+        self.evaluate_inner(cell, atoms, seed, false)
+            .map(|(eval, _)| eval)
+    }
+
+    fn evaluate_with_timings(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+        self.evaluate_inner(cell, atoms, seed, true)
     }
 }
 

@@ -1944,8 +1944,206 @@
     },
     "md": {
       "additionalProperties": false,
-      "description": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+      "description": "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`).",
       "properties": {
+        "bomd": {
+          "additionalProperties": false,
+          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+          "properties": {
+            "dt_fs": {
+              "description": "Velocity Verlet integration time step (finite and > 0).",
+              "type": "number",
+              "x-baandi": {
+                "default": 1.0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Velocity Verlet integration time step (finite and > 0).",
+                "origin": "serde",
+                "path": "md.bomd.dt_fs",
+                "required": false,
+                "type": "number",
+                "unit": "fs"
+              }
+            },
+            "ensemble": {
+              "description": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+              "enum": [
+                "nve"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "nve"
+                ],
+                "default": "nve",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Thermodynamic ensemble (Phase 1A supports microcanonical `nve` only).",
+                "origin": "serde",
+                "path": "md.bomd.ensemble",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "initial_velocities": {
+              "description": "Initial nuclear velocity preparation mode.",
+              "enum": [
+                "zero",
+                "maxwell_boltzmann",
+                "explicit_bohr_per_au",
+                "explicit_ang_per_fs"
+              ],
+              "type": "string",
+              "x-baandi": {
+                "allowed": [
+                  "zero",
+                  "maxwell_boltzmann",
+                  "explicit_bohr_per_au",
+                  "explicit_ang_per_fs"
+                ],
+                "default": "zero",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Initial nuclear velocity preparation mode.",
+                "origin": "serde",
+                "path": "md.bomd.initial_velocities",
+                "required": false,
+                "type": "string (choice)",
+                "unit": "-"
+              }
+            },
+            "mass_overrides_amu": {
+              "additionalProperties": {
+                "description": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+                "type": "number",
+                "x-baandi": {
+                  "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                  "meaning": "Atomic mass override in unified atomic mass units (u / amu, finite and > 0).",
+                  "origin": "serde",
+                  "path": "md.bomd.mass_overrides_amu.*",
+                  "required": false,
+                  "type": "number",
+                  "unit": "u"
+                }
+              },
+              "description": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+              "properties": {},
+              "type": "object",
+              "x-baandi": {
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu).",
+                "origin": "serde",
+                "path": "md.bomd.mass_overrides_amu",
+                "required": false,
+                "type": "table (free keys)",
+                "unit": "u"
+              }
+            },
+            "remove_com_momentum": {
+              "description": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+              "type": "boolean",
+              "x-baandi": {
+                "default": true,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+                "origin": "serde",
+                "path": "md.bomd.remove_com_momentum",
+                "required": false,
+                "type": "boolean",
+                "unit": "-"
+              }
+            },
+            "seed": {
+              "description": "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 0,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.",
+                "origin": "serde",
+                "path": "md.bomd.seed",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "-"
+              }
+            },
+            "steps": {
+              "description": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default": 100,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+                "origin": "serde",
+                "path": "md.bomd.steps",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "steps"
+              }
+            },
+            "temperature_k": {
+              "description": "Target temperature for Maxwell-Boltzmann initial velocities.",
+              "type": "number",
+              "x-baandi": {
+                "default_rule": "required when initial_velocities = \"maxwell_boltzmann\"",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Target temperature for Maxwell-Boltzmann initial velocities.",
+                "origin": "serde",
+                "path": "md.bomd.temperature_k",
+                "required": false,
+                "type": "number",
+                "unit": "K"
+              }
+            },
+            "velocities": {
+              "description": "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).",
+              "items": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": "array",
+              "x-baandi": {
+                "default_rule": "required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).",
+                "origin": "serde",
+                "path": "md.bomd.velocities",
+                "required": false,
+                "type": "array",
+                "unit": "Bohr/a.u. or A/fs"
+              }
+            },
+            "warm_start": {
+              "description": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
+              "type": "boolean",
+              "x-baandi": {
+                "default": true,
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
+                "notes": "Phase 1A restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
+                "origin": "serde",
+                "path": "md.bomd.warm_start",
+                "required": false,
+                "type": "boolean",
+                "unit": "-"
+              }
+            }
+          },
+          "type": "object",
+          "x-baandi": {
+            "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Phase 1A NVE).",
+            "origin": "serde",
+            "path": "md.bomd",
+            "required": false,
+            "type": "table",
+            "unit": "-"
+          }
+        },
         "lammps": {
           "additionalProperties": false,
           "description": "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068).",
@@ -2275,7 +2473,7 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-        "meaning": "Classical MD engine configuration for `baandi ces` (ADR 0068).",
+        "meaning": "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`).",
         "origin": "serde",
         "path": "md",
         "required": false,
@@ -7586,12 +7784,13 @@
           }
         },
         "resume": {
-          "description": "relax / cell-relax: continue from restart.json in the output directory.",
+          "description": "relax / cell-relax / md: continue from restart.json in the output directory.",
           "type": "boolean",
           "x-baandi": {
             "default": false,
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
-            "meaning": "relax / cell-relax: continue from restart.json in the output directory.",
+            "meaning": "relax / cell-relax / md: continue from restart.json in the output directory.",
+            "notes": "for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement",
             "origin": "serde",
             "path": "task.resume",
             "required": false,
@@ -7605,6 +7804,7 @@
             "scf",
             "relax",
             "cell-relax",
+            "md",
             "bands",
             "dos",
             "nscf",
@@ -7620,6 +7820,7 @@
               "scf",
               "relax",
               "cell-relax",
+              "md",
               "bands",
               "dos",
               "nscf",
@@ -7632,7 +7833,7 @@
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need a [relax] table; [relax] without one of them is an error",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; neither table selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,

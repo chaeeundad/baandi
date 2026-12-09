@@ -30,8 +30,8 @@ One program, VASP-style: run `baandi` in a directory that holds `input.toml`
 (or `baandi -i FILE`) and it runs the job selected by the input's [task] table:
 
   [task]
-  type = \"scf\"         # scf (default) | relax | cell-relax | bands | dos | nscf
-  # resume = true        # relax / cell-relax: continue from restart.json
+  type = \"scf\"         # scf (default) | relax | cell-relax | md | bands | dos | nscf
+  # resume = true        # relax / cell-relax / md: continue from restart.json
   # checkpoint_dir = \"ck\" # nscf: per-k checkpoint units
 
 Every job writes a live progress stream (progress.jsonl) and a lock
@@ -96,6 +96,14 @@ enum Command {
     },
     /// Relax atomic positions (and optionally the cell) with forces from verified SCF states.
     Relax {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: PathBuf,
+        #[arg(long)]
+        resume: bool,
+    },
+    /// Run fixed-cell native Born-Oppenheimer molecular dynamics ([md.bomd], Phase 1A NVE).
+    Md {
         input: PathBuf,
         #[arg(long)]
         output_dir: PathBuf,
@@ -486,6 +494,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Dos { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
+        | Command::Md { .. }
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
@@ -523,6 +532,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Dos { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
+        | Command::Md { .. }
         | Command::RefscfCheck { .. }
         | Command::RefscfMap(_)
         | Command::Convert { .. }
@@ -690,6 +700,11 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             output_dir: resolved.output_dir,
             resume: resolved.resume,
         },
+        task::TaskType::Md => Command::Md {
+            input,
+            output_dir: resolved.output_dir,
+            resume: resolved.resume,
+        },
         task::TaskType::Bands => Command::Bands {
             input,
             output_dir: None,
@@ -747,6 +762,9 @@ fn progress_session(
         Command::Relax {
             input, output_dir, ..
         } => (input, Some(output_dir), "relax"),
+        Command::Md {
+            input, output_dir, ..
+        } => (input, Some(output_dir), "md"),
         Command::Bands { input, output_dir } => (input, output_dir.as_ref(), "bands"),
         Command::Dos { input, output_dir } => (input, output_dir.as_ref(), "dos"),
         Command::Nscf {
@@ -794,6 +812,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
             ..
         } => None,
         Command::Relax { input, .. }
+        | Command::Md { input, .. }
         | Command::Checkpoint { input, .. }
         | Command::Restart { input, .. }
         | Command::Bands { input, .. }
@@ -883,6 +902,11 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
             output_dir,
             resume,
         } => Some(dft_cli::relax::execute(input, output_dir, *resume)),
+        Command::Md {
+            input,
+            output_dir,
+            resume,
+        } => Some(dft_cli::md::execute(input, output_dir, *resume)),
         Command::Bands { input, output_dir } => Some(bands::execute(input, output_dir.as_deref())),
         Command::Dos { input, output_dir } => Some(dos::execute(input, output_dir.as_deref())),
         Command::Dielectric { input, output_dir } => {

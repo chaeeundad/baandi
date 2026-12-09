@@ -83,4 +83,5 @@ pub mod nscf_store;
 mod test_fixtures;
 
 pub mod md;
+pub mod phonon;
 pub mod relax;

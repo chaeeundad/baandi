@@ -1,0 +1,173 @@
+# USPP/PAW crystal symmetry: validation specification (2026-12-09)
+
+Status: specification and local controls only. Crystal symmetry for
+ultrasoft (USPP) and PAW runs is **not enabled**. The fail-closed guards of
+the preflight ([`uspp-paw-symmetry-preflight.md`](uspp-paw-symmetry-preflight.md),
+PR #211) are unchanged. This note defines what a future implementation must
+reproduce and how it will be checked. It makes no claim that BAANDI supports
+symmetry for augmented runs. Related: ADR 0067 (Proposed) and ADR 0050
+(symmetry and time reversal).
+
+Written by: claude-main
+
+## 1. The groups the engine prepares
+
+`refscf::symmetry::Prepared` is built from `model::PreparedSymmetry`, using
+`dft_geometry::symmetry::detect`. It holds two operation lists, and
+`Prepared::operations(crystal)` picks one:
+
+| list | source | selected when |
+|---|---|---|
+| mesh group | the k-orbit map's operations that preserve the full k mesh, antiunitary entries removed | `symmetry.density_group = "mesh"` (the default), `crystal_density_group = false` |
+| crystal group | every detected crystal operation | `symmetry.density_group = "crystal"`, `crystal_density_group = true` |
+
+Both lists are used to symmetrize the density (and the DFT+U occupations)
+on the irreducible k list `Prepared::points()`. Time reversal is separate
+from both: the `time_reversal` flag folds k and -k.
+
+For augmented runs:
+- The CLI rejects `symmetry.mode = "auto"`.
+- The engine rejects `crystal_density_group`.
+- Both drivers reject any `Prepared`, whichever group it carries.
+
+So neither group ever reaches an augmented SCF. The only k reduction left is
+time-reversal pairing with symmetry off: a reduced k list, with no
+preparation.
+
+## 2. Invariants of the augmentation occupancies
+
+The occupancies are `rho^{I,s}_ab = sum_{k,n} w f Re(conj(B_an) B_bn)`, with
+`B = P^H X`, in the channel order of `uspp::channel_layout` (projector `i`,
+then `m = -l..l`). Each projector column is
+`(-i)^l Y_lm(q) beta_i(|q|) e^{-i q.tau_I} / sqrt(Omega)`. The PAW one-centre
+term uses the same occupancies.
+
+For an operation `S = {R|t}` (`x' = R x + t`) with atom image `J = S(I)`,
+let `D(R)` be the block-diagonal real-harmonic rotation over the channels,
+with one `D^l(R)` per projector. Then:
+
+1. **Covariance:** the rotated state `psi'(r) = psi(S^-1 r)` at `k' = R k`
+   has `rho^J(psi') = D(R) rho^I(psi) D(R)^T`. The Bloch phase of a
+   lattice-vector shift cancels in the bilinear form. Improper operations
+   carry `(-1)^l` through `D^l`.
+2. **Reconstruction:** an irreducible-k run must form
+   `rho^J_sym = (1/|G|) sum_S D(R_S) rho^{S^-1(J)} D(R_S)^T`. This must
+   equal the becsum of the full star.
+3. **Idempotence:** symmetrizing an already symmetric becsum changes nothing.
+4. **Time reversal:** `psi*` at `-k` gives the same real becsum, so the
+   `Re` step is exact and pairing needs no extra operation.
+5. **Spin:** for collinear runs, each spin channel is symmetrized
+   separately. An operation with `SpinAction::Swap` must map the up block to
+   the down block. That case is not covered by the local tests below.
+6. **PAW:** `D^PAW` is a function of the becsum, so a symmetric becsum gives
+   a symmetric `D^PAW`, provided the one-centre energy is invariant under
+   `rho -> D rho D^T`. On the Lebedev angular grid this holds only to the
+   quadrature accuracy. It must be measured, not assumed (section 4, item 3).
+
+## 3. Local controls added now
+
+File `crates/dft-physics/tests/uspp_symmetry_covariance.rs`. It runs in
+0.09 s in debug and is part of `scripts/check.sh`. It uses BAANDI's own
+pieces:
+- `NonlocalOperator` projectors;
+- `accumulate_becsum`;
+- `dft_geometry::symmetry::detect`;
+- the real-harmonic `D^l` and `cartesian_rotation` already used by the DFT+U
+  symmetrizer.
+
+Fixture: a synthetic ultrasoft UPF with projectors l = 0, 1, 2 (9 channels
+per atom) in a two-atom diamond cell, Fd-3m.
+- The group has 48 operations: 24 improper and 24 that swap the atoms, so
+  fractional translations are included.
+- General k = (0.13, -0.21, 0.07), 48 plane waves, 3 deterministic
+  non-symmetric bands.
+- Gate: 1e-12 relative to the largest becsum entry.
+
+Results (Mac, debug, origin/main `ffbe9f2d` plus this change). Errors are
+relative to the largest becsum entry; controls must exceed 1e-3.
+
+| test | result | control | control result |
+|---|---|---|---|
+| Covariance (invariant 1), every operation and atom | 1.45e-15 | transposed D | 9.27e-01 |
+| Full star against symmetrized representative (invariant 2) | 3.07e-16 | identity atom map | 1.63e-01 |
+| | | no improper parity | 6.20e-02 |
+| | | unsymmetrized representative | 7.84e-01 |
+| Idempotence (invariant 3) | 8.58e-16 | | |
+| Time reversal (invariant 4) | 3.63e-16 | | |
+
+The detector's atom permutation is also checked against the image computed
+from the positions.
+
+Lesson pinned by the test: the transposed `D` gives the right full-group
+average (4.9e-16). Since `D(R)^T = D(R^-1)` and the group sum also visits
+`S^-1` (here with the same atom map), a full-mesh comparison alone cannot
+fix the orientation of `D`. An implementation must also pass the
+per-operation covariance check.
+
+The fail-closed controls already on main are unchanged:
+- `paw_scf` covers the PAW crystal density group on the k driver, and
+  `augmented_runs_reject_mesh_group_symmetry_on_every_driver` (PAW and USPP,
+  both drivers).
+- `uspp_cli` and `paw_cli` cover `symmetry.mode = "auto"`.
+
+What these controls do not cover:
+- no SCF;
+- no augmentation density `n_aug(G)` and no `D^eff`;
+- no PAW one-centre terms;
+- no spin swap;
+- no MPI distribution;
+- no real UPF file.
+
+They pin the conventions (channel order, `(-i)^l` phase, orientation of `D`,
+atom map, parity, time reversal) that every later stage relies on.
+
+## 4. Gates for a future implementation (not run here)
+
+An implementation (Wigner-D symmetrization of becsum, then `n_aug`, `D^eff`
+and `D^PAW`) must pass all of the following before any symmetry claim:
+
+1. **The controls above**, unchanged, plus a test that calls the
+   implementation's own symmetrizer: its output on a representative becsum
+   equals the full-star becsum (gate 1e-12 relative). A transposed or
+   parity-free variant must fail.
+2. **Augmentation density:** `n_aug(G)` from the symmetrized becsum
+   transforms as a scalar field: `n_aug(R G) = e^{-i (R G).t} n_aug(G)`, to
+   1e-12 relative. It must also equal the full-star `n_aug`.
+3. **PAW one-centre:** measure `|E_1c(D rho D^T) - E_1c(rho)|` and the
+   matching `D^PAW` covariance over the group on the Lebedev orders in use,
+   then set the gate from that measurement. A non-invariant grid is a
+   finding, not a reason to loosen the SCF gates.
+4. **Matched full-mesh SCF oracle (synthetic, local or H200 with approval):**
+   - Systems: synthetic USPP and PAW on
+     - fcc two-atom (Oh);
+     - the ADR 0050 tetrahedron (-43m, no inversion, so time reversal
+       matters);
+     - a hexagonal cell with a screw axis;
+     - collinear Fermi-Dirac.
+   - Arms:
+     - full mesh with symmetry off (the oracle);
+     - irreducible mesh with the mesh group;
+     - irreducible mesh with the crystal group (each with time reversal).
+   - Same cutoffs, grid, bands, threshold and start.
+   - Gates: |dE| <= 1e-10 Ha (free energy for FD), max |dF| <= 1e-6 Ha/Bohr,
+     max |dsigma| <= 1e-8 Ha/Bohr^3, becsum atom by atom <= 1e-10.
+   - Perturbed cells: a subgroup-lowering displacement (same gates), and a P1
+     cell with symmetry auto that is bit-identical to symmetry off.
+   - Forces and stress of the symmetrized state against SCF finite
+     differences, using the S4a and S4b protocols.
+5. **Real-file oracle (dev08, owner approval):** rerun the S4c Si, MgO, GaN
+   and Fe inputs with symmetry on in both BAANDI and QE 7.6. Compare with the
+   S4c symmetry-off records under the S4c gates. Only forces, stress and
+   relative energies are claimed; absolute PBE PAW energies stay unvalidated
+   (DEF-BAANDI-003).
+6. **Scope discipline:** each combination that is not lifted keeps its named
+   rejection and test. DFT+U, solvation, embedding, response and relaxation
+   with spin or FD each need their own gate.
+
+## 5. Limits of this change
+
+- Docs and tests only: no engine, CLI, tolerance, evidence or README change.
+  The NC baseline and the paper-pinned SHA are untouched.
+- No remote compute. All numbers above come from the local debug test run.
+- The PAW one-centre invariance, `n_aug` covariance and spin-swap handling
+  are specified, not tested.

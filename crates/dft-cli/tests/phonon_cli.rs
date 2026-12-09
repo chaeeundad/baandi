@@ -432,7 +432,11 @@ q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.0, 0.0]]"#;
     assert!(rows[3].contains(",true,commensurate,"));
     assert!(rows[6].contains(",false,wigner_seitz_interpolated,"));
 
-    // Public results.json stays deterministic and unchanged (no wall-clock timings).
+    // Default run keeps outputs deterministic and does not write supplemental phonon_timings.json.
+    assert!(
+        !out_dir.join("phonon_timings.json").exists(),
+        "default baandi phonon must not write supplemental phonon_timings.json without --timings"
+    );
     assert!(
         results.get("timings").is_none(),
         "public results.json must remain unchanged without wall-clock timings"
@@ -444,9 +448,100 @@ q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.0, 0.0]]"#;
         );
     }
 
-    // Verify observation-only Tier 0 timings sidecar phonon_timings.json.
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_phonon_default_and_opt_in_timings_preserve_outputs_and_progress_schema() {
+    let dir = temp_case_dir("opt_in_timings_parity");
+    write_he_upf(&dir);
+
+    let phonon_body = r#"supercell = [1, 1, 1]
+displacement_bohr = 0.01
+q_points = [[0.0, 0.0, 0.0]]"#;
+    fs::write(
+        dir.join("he_opt.toml"),
+        he_crystal_input("", "out_default", phonon_body),
+    )
+    .unwrap();
+
+    // 1. Default run (with default progress stream active): no phonon_timings.json and no
+    //    schema-changing progress events.
+    let default_out = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args(["phonon", "he_opt.toml", "--output-dir", "out_default"])
+        .output()
+        .expect("failed to execute default baandi phonon");
+    assert!(
+        default_out.status.success(),
+        "default baandi phonon failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&default_out.stdout),
+        String::from_utf8_lossy(&default_out.stderr),
+    );
+    let default_dir = dir.join("out_default");
+    assert!(
+        !default_dir.join("phonon_timings.json").exists(),
+        "default run must not emit phonon_timings.json"
+    );
+    let default_progress = fs::read_to_string(default_dir.join("progress.jsonl")).unwrap();
+    let default_events: Vec<Value> = default_progress
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(
+        default_events.iter().all(|e| e["event"] != "phonon_eval"),
+        "default progress.jsonl schema must remain unchanged"
+    );
+
+    // 2. Opt-in --timings run on the identical local fixture.
+    let timed_out = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args([
+            "phonon",
+            "he_opt.toml",
+            "--output-dir",
+            "out_timings",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute baandi phonon --timings");
+    assert!(
+        timed_out.status.success(),
+        "baandi phonon --timings failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&timed_out.stdout),
+        String::from_utf8_lossy(&timed_out.stderr),
+    );
+    let timed_dir = dir.join("out_timings");
+
+    // All four primary numerical outputs must be byte-identical between default and --timings.
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        let a = fs::read(default_dir.join(name)).unwrap();
+        let b = fs::read(timed_dir.join(name)).unwrap();
+        assert_eq!(
+            a, b,
+            "primary output {name} changed when --timings was enabled"
+        );
+    }
+
+    // Progress stream schema remains unchanged even under --timings.
+    let timed_progress = fs::read_to_string(timed_dir.join("progress.jsonl")).unwrap();
+    let timed_events: Vec<Value> = timed_progress
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(
+        timed_events.iter().all(|e| e["event"] != "phonon_eval"),
+        "progress.jsonl schema must remain unchanged under --timings"
+    );
+
+    // Supplemental phonon_timings.json contains the full Tier 0 phase breakdown.
     let timings: Value =
-        serde_json::from_slice(&fs::read(out_dir.join("phonon_timings.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(timed_dir.join("phonon_timings.json")).unwrap()).unwrap();
     assert_eq!(timings["schema"], "baandi-phonon-timings-1");
     assert!(timings["phonon_engine_s"].as_f64().unwrap() > 0.0);
     assert!(timings["supercell_setup_s"].as_f64().unwrap() >= 0.0);
@@ -471,68 +566,146 @@ q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.25, 0.0, 0.0]]"#;
 }
 
 #[test]
-fn cli_phonon_progress_stream_emits_per_evaluation_timings() {
-    let dir = temp_case_dir("progress_timings");
+fn cli_phonon_supplemental_timings_write_failure_warns_preserves_primary_and_exits_zero() {
+    let dir = temp_case_dir("timings_write_failure");
     write_he_upf(&dir);
 
     let phonon_body = r#"supercell = [1, 1, 1]
 displacement_bohr = 0.01
 q_points = [[0.0, 0.0, 0.0]]"#;
     fs::write(
-        dir.join("he_prog.toml"),
-        he_crystal_input("", "out_prog", phonon_body),
+        dir.join("he_fail.toml"),
+        he_crystal_input("", "out_clean", phonon_body),
     )
     .unwrap();
 
-    // Run without --no-progress to verify per-evaluation boundaries in progress.jsonl.
-    let out = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+    // Clean baseline for byte-for-byte primary output comparison.
+    let clean = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
         .current_dir(&dir)
-        .args(["phonon", "he_prog.toml", "--output-dir", "out_prog"])
+        .args([
+            "--no-progress",
+            "phonon",
+            "he_fail.toml",
+            "--output-dir",
+            "out_clean",
+        ])
         .output()
-        .expect("failed to execute baandi phonon");
+        .expect("failed to execute clean baseline baandi phonon");
     assert!(
-        out.status.success(),
-        "baandi phonon with progress failed:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
+        clean.status.success(),
+        "clean baseline failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&clean.stdout),
+        String::from_utf8_lossy(&clean.stderr),
     );
 
-    let progress_raw = fs::read_to_string(dir.join("out_prog/progress.jsonl")).unwrap();
-    let events: Vec<Value> = progress_raw
+    // 1. Injected write failure: pre-create a directory at out_fail/phonon_timings.json.
+    let fail_dir = dir.join("out_fail");
+    let blocker = fail_dir.join("phonon_timings.json");
+    fs::create_dir_all(&blocker).unwrap();
+
+    let fail_run = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args([
+            "phonon",
+            "he_fail.toml",
+            "--output-dir",
+            "out_fail",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute baandi phonon --timings with blocked sidecar");
+    let stderr = String::from_utf8_lossy(&fail_run.stderr);
+    assert!(
+        fail_run.status.success(),
+        "supplemental phonon_timings.json write failure must still exit 0:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&fail_run.stdout),
+        stderr,
+    );
+    assert!(
+        stderr.contains("warning:") && stderr.contains("phonon_timings.json"),
+        "expected stderr warning mentioning phonon_timings.json, got:\n{stderr}"
+    );
+    assert!(
+        blocker.is_dir(),
+        "blocked phonon_timings.json directory must remain untouched"
+    );
+    let prog_raw = fs::read_to_string(fail_dir.join("progress.jsonl")).unwrap();
+    let prog_events: Vec<Value> = prog_raw
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    let eval_events: Vec<&Value> = events
-        .iter()
-        .filter(|e| e["event"] == "phonon_eval")
-        .collect();
-    assert_eq!(
-        eval_events.len(),
-        7,
-        "expected 1 equilibrium + 6 displacements"
+    assert!(
+        prog_events.iter().any(|e| {
+            e["event"] == "warning"
+                && e["source"] == "phonon"
+                && e["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("phonon_timings.json"))
+        }),
+        "expected advisory progress warning for failed phonon_timings.json write"
     );
-    assert_eq!(eval_events[0]["kind"], "equilibrium");
-    assert_eq!(eval_events[0]["index"], 1);
-    assert_eq!(eval_events[0]["total"], 7);
-    assert!(eval_events[0]["setup_s"].as_f64().unwrap() >= 0.0);
-    assert!(eval_events[0]["scf_maps_s"].as_f64().unwrap() > 0.0);
-    assert!(eval_events[0]["forces_s"].as_f64().unwrap() > 0.0);
-    for (idx, ev) in eval_events.iter().enumerate().skip(1) {
-        assert_eq!(ev["kind"], "displacement");
-        assert_eq!(ev["index"], idx + 1);
-        assert_eq!(ev["total"], 7);
-        assert!(ev["wall_s"].as_f64().unwrap() > 0.0);
+    let clean_dir = dir.join("out_clean");
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert_eq!(
+            fs::read(clean_dir.join(name)).unwrap(),
+            fs::read(fail_dir.join(name)).unwrap(),
+            "primary output {name} must remain intact and byte-identical after supplemental write failure"
+        );
     }
+
+    // 2. Injected input-path collision: input file itself is out_collide/phonon_timings.json.
+    let collide_dir = dir.join("out_collide");
+    fs::create_dir_all(&collide_dir).unwrap();
+    let collide_input = collide_dir.join("phonon_timings.json");
+    let collide_toml = he_crystal_input("", "out_collide", phonon_body)
+        .replace("He = \"He.upf\"", "He = \"../He.upf\"");
+    fs::write(&collide_input, &collide_toml).unwrap();
+
+    let collide_run = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "phonon",
+            "out_collide/phonon_timings.json",
+            "--output-dir",
+            "out_collide",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute baandi phonon --timings with input collision");
+    let collide_stderr = String::from_utf8_lossy(&collide_run.stderr);
     assert!(
-        events
-            .iter()
-            .any(|e| e["event"] == "phase" && e["phase"] == "phonon")
+        collide_run.status.success(),
+        "supplemental phonon_timings.json collision must warn and exit 0:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&collide_run.stdout),
+        collide_stderr,
     );
     assert!(
-        events
-            .iter()
-            .any(|e| e["event"] == "phase" && e["phase"] == "output")
+        collide_stderr.contains("warning:")
+            && collide_stderr.contains("skipping supplemental phonon_timings.json"),
+        "expected stderr collision warning, got:\n{collide_stderr}"
     );
+    assert_eq!(
+        fs::read_to_string(&collide_input).unwrap(),
+        collide_toml,
+        "input file colliding with phonon_timings.json must never be overwritten"
+    );
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert!(
+            collide_dir.join(name).is_file(),
+            "primary output {name} must exist after supplemental collision"
+        );
+    }
 
     let _ = fs::remove_dir_all(&dir);
 }

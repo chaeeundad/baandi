@@ -115,6 +115,9 @@ enum Command {
         input: PathBuf,
         #[arg(long)]
         output_dir: PathBuf,
+        /// Opt-in: write supplemental observation-only `phonon_timings.json` after primary outputs.
+        #[arg(long)]
+        timings: bool,
     },
     /// Validate a proposal and record an explicit review; never edits the input.
     PreflightReview {
@@ -716,6 +719,7 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
         task::TaskType::Phonon => Command::Phonon {
             input,
             output_dir: resolved.output_dir,
+            timings: false,
         },
         task::TaskType::Bands => Command::Bands {
             input,
@@ -777,7 +781,9 @@ fn progress_session(
         Command::Md {
             input, output_dir, ..
         } => (input, Some(output_dir), "md"),
-        Command::Phonon { input, output_dir } => (input, Some(output_dir), "phonon"),
+        Command::Phonon {
+            input, output_dir, ..
+        } => (input, Some(output_dir), "phonon"),
         Command::Bands { input, output_dir } => (input, output_dir.as_ref(), "bands"),
         Command::Dos { input, output_dir } => (input, output_dir.as_ref(), "dos"),
         Command::Nscf {
@@ -921,7 +927,15 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
             output_dir,
             resume,
         } => Some(dft_cli::md::execute(input, output_dir, *resume)),
-        Command::Phonon { input, output_dir } => Some(dft_cli::phonon::execute(input, output_dir)),
+        Command::Phonon {
+            input,
+            output_dir,
+            timings,
+        } => Some(if *timings {
+            dft_cli::phonon::execute_with_timings(input, output_dir)
+        } else {
+            dft_cli::phonon::execute(input, output_dir)
+        }),
         Command::Bands { input, output_dir } => Some(bands::execute(input, output_dir.as_deref())),
         Command::Dos { input, output_dir } => Some(dos::execute(input, output_dir.as_deref())),
         Command::Dielectric { input, output_dir } => {

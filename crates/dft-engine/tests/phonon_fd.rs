@@ -50,7 +50,6 @@ fn eval_ok(energy: f64, forces: Vec<[f64; 3]>) -> IonicEvaluation {
         verification_coulomb_error_ha: Some(0.0),
         density_residual: 0.0,
         seed: None,
-        timings: None,
     }
 }
 
@@ -1307,9 +1306,46 @@ fn real_nc_pure_pw_gamma_phonon_matches_direct_energy_curvature() {
         "optical mode eigenvalue mismatch vs direct energy curvature: fd={lam_opt:e}, curv={lam_direct:e}, rel_err={rel_err:e}"
     );
 
-    // Verify Tier 0 timing instrumentation is populated cleanly on NcPurePwEvaluator
-    // without disturbing any phonon numerical result.
-    let pt = &res.timings;
+    // Verify warm-start equilibrium seed reuse agrees with cold-start displacements
+    // (no cross-contamination between displacements).
+    let mut cold_settings = settings.clone();
+    cold_settings.warm_start = false;
+    let res_cold = run_fd_phonons(&mut evaluator, &cell, &atoms, &species, &cold_settings).unwrap();
+    let lam_cold = res_cold.q_results[0].asr.eigenvalues_au2[opt_mode];
+    let warm_cold_rel = (lam_opt - lam_cold).abs() / lam_cold.abs();
+    assert!(
+        warm_cold_rel < 1.0e-4,
+        "warm-start vs cold-start optical eigenvalue mismatch: warm={lam_opt:e}, cold={lam_cold:e}, rel={warm_cold_rel:e}"
+    );
+
+    // Verify opt-in run_fd_phonons_with_timings matches run_fd_phonons bit-for-bit
+    // while populating the separate PhononTimingReport without modifying PhononResult.
+    let timed = dft_engine::phonon::run_fd_phonons_with_timings(
+        &mut evaluator,
+        &cell,
+        &atoms,
+        &species,
+        &settings,
+    )
+    .unwrap();
+    assert_eq!(
+        timed.result.equilibrium_energy_ha.unwrap().to_bits(),
+        res.equilibrium_energy_ha.unwrap().to_bits(),
+        "run_fd_phonons_with_timings must not change equilibrium energy"
+    );
+    assert_eq!(
+        timed.result.raw_force_constants_ha_bohr2, res.raw_force_constants_ha_bohr2,
+        "run_fd_phonons_with_timings must produce bit-identical raw IFCs"
+    );
+    assert_eq!(
+        timed.result.asr_force_constants_ha_bohr2, res.asr_force_constants_ha_bohr2,
+        "run_fd_phonons_with_timings must produce bit-identical ASR IFCs"
+    );
+    assert_eq!(
+        timed.result.q_results[0].asr.eigenvalues_au2, res.q_results[0].asr.eigenvalues_au2,
+        "run_fd_phonons_with_timings must produce bit-identical eigenvalues"
+    );
+    let pt = &timed.timings.timings;
     assert!(pt.total_s.is_finite() && pt.total_s > 0.0);
     assert!(pt.supercell_setup_s.is_finite() && pt.supercell_setup_s >= 0.0);
     assert!(pt.equilibrium_eval_s.is_finite() && pt.equilibrium_eval_s > 0.0);
@@ -1325,16 +1361,18 @@ fn real_nc_pure_pw_gamma_phonon_matches_direct_energy_curvature() {
                 + pt.dynamical_and_evd_s,
         "phonon timing sub-phases must not exceed total_s: {pt:?}"
     );
-    let eq_t = res
-        .equilibrium_timings
+    let eq_t = timed
+        .timings
+        .equilibrium
         .as_ref()
-        .expect("NcPurePwEvaluator must populate equilibrium_timings");
+        .expect("NcPurePwEvaluator must populate equilibrium timings");
     assert!(eq_t.total_s > 0.0 && eq_t.setup_s >= 0.0 && eq_t.scf_maps_s > 0.0);
     assert!(
         eq_t.forces_s > 0.0 && !eq_t.setup_phases_s.is_empty() && !eq_t.force_stages_s.is_empty()
     );
     assert!(eq_t.seed_export_s > 0.0, "warm_start=true exports eq seed");
-    for d in &res.displacements {
+    assert_eq!(timed.timings.displacements.len(), res.displacements.len());
+    for d in &timed.timings.displacements {
         let dt = d
             .timings
             .as_ref()
@@ -1342,18 +1380,6 @@ fn real_nc_pure_pw_gamma_phonon_matches_direct_energy_curvature() {
         assert!(dt.total_s > 0.0 && dt.scf_maps_s > 0.0 && dt.forces_s > 0.0);
         assert!(!dt.setup_phases_s.is_empty() && !dt.force_stages_s.is_empty());
     }
-
-    // Verify warm-start equilibrium seed reuse agrees with cold-start displacements
-    // (no cross-contamination between displacements).
-    let mut cold_settings = settings.clone();
-    cold_settings.warm_start = false;
-    let res_cold = run_fd_phonons(&mut evaluator, &cell, &atoms, &species, &cold_settings).unwrap();
-    let lam_cold = res_cold.q_results[0].asr.eigenvalues_au2[opt_mode];
-    let warm_cold_rel = (lam_opt - lam_cold).abs() / lam_cold.abs();
-    assert!(
-        warm_cold_rel < 1.0e-4,
-        "warm-start vs cold-start optical eigenvalue mismatch: warm={lam_opt:e}, cold={lam_cold:e}, rel={warm_cold_rel:e}"
-    );
 }
 
 #[test]

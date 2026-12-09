@@ -5,10 +5,11 @@
 //! `symmetry.mode = "off"`) via `dft_engine::phonon::run_fd_phonons`.
 //!
 //! Writes deterministic JSON and CSV outputs (`results.json`,
-//! `force_constants.json`, `phonon_gamma.csv`, `phonon_bands.csv`) plus the
-//! observation-only timing breakdown (`phonon_timings.json`) while
+//! `force_constants.json`, `phonon_gamma.csv`, `phonon_bands.csv`) while
 //! preserving all negative eigenvalues (`omega^2 < 0`) verbatim as imaginary
-//! modes (negative signed frequencies + `is_imaginary = true`).
+//! modes (negative signed frequencies + `is_imaginary = true`). Opt-in timing
+//! runs (`execute_with_timings` / `baandi phonon --timings`) additionally emit
+//! an advisory `phonon_timings.json` after all primary outputs succeed.
 
 use crate::{
     config::{Config, SymmetryMode},
@@ -17,17 +18,13 @@ use crate::{
 };
 use dft_engine::{
     SpeciesPotential,
-    ionic::{
-        EvaluationTimings, ForceEvaluator, IonicEvaluation, NcPurePwConfig, NcPurePwEvaluator,
-    },
-    model::ScfError,
+    ionic::{EvaluationTimings, NcPurePwConfig, NcPurePwEvaluator},
     phonon::{
         AsrMode, DEFAULT_ASR_MAX_ITERATIONS, DEFAULT_ASR_TOLERANCE_HA_BOHR2,
-        DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings,
+        DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings, PhononTimingReport,
         build_dynamical_matrix, diagonalize_dynamical_matrix, is_gamma_modulo_reciprocal,
-        run_fd_phonons, symmetrize_force_constants,
+        run_fd_phonons, run_fd_phonons_with_timings, symmetrize_force_constants,
     },
-    refscf::delivered::IonicSeed,
 };
 use dft_geometry::{
     Atom, Cell,
@@ -40,7 +37,6 @@ use std::{
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
-    time::Instant,
 };
 
 /// Acoustic sum rule selector for `[phonon]` TOML configuration.
@@ -230,7 +226,18 @@ pub fn execute(input: &Path, out: &Path) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
     let phonon_cfg = extract_phonon_config(text)?;
-    execute_loaded(input, out, text, &bytes, &phonon_cfg)
+    execute_loaded(input, out, text, &bytes, &phonon_cfg, false)
+}
+
+/// Opt-in wrapper around [`execute`] that additionally writes the supplemental
+/// `phonon_timings.json` breakdown strictly after all primary outputs succeed.
+/// Any collision or write failure on `phonon_timings.json` emits a warning,
+/// preserves the primary outputs, and still returns `Ok(())`.
+pub fn execute_with_timings(input: &Path, out: &Path) -> Result<(), RunError> {
+    let bytes = fs::read(input)?;
+    let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
+    let phonon_cfg = extract_phonon_config(text)?;
+    execute_loaded(input, out, text, &bytes, &phonon_cfg, true)
 }
 
 /// Execute a Phase 1B central finite-difference phonon job with an explicit
@@ -238,7 +245,7 @@ pub fn execute(input: &Path, out: &Path) -> Result<(), RunError> {
 pub fn execute_with(input: &Path, out: &Path, phonon_cfg: &PhononConfig) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
-    execute_loaded(input, out, text, &bytes, phonon_cfg)
+    execute_loaded(input, out, text, &bytes, phonon_cfg, false)
 }
 
 fn execute_loaded(
@@ -247,6 +254,7 @@ fn execute_loaded(
     text: &str,
     bytes: &[u8],
     phonon_cfg: &PhononConfig,
+    write_timings: bool,
 ) -> Result<(), RunError> {
     let config = Config::parse_at(text, input).map_err(|e| error(1, e))?;
     if config.compat.reference() {
@@ -351,7 +359,7 @@ fn execute_loaded(
     let profile = reference_profile(&config)?;
     let k_points = config.resolved_points().map_err(|e| error(1, e))?;
 
-    let evaluator = NcPurePwEvaluator::new(
+    let mut evaluator = NcPurePwEvaluator::new(
         &species,
         NcPurePwConfig {
             options,
@@ -362,22 +370,22 @@ fn execute_loaded(
     )
     .map_err(engine_error)?;
 
-    let has_equilibrium = settings.evaluate_equilibrium || settings.warm_start;
-    let expected_evaluations = usize::from(has_equilibrium) + 6 * prim_atoms.len();
-    let mut progress_eval =
-        ProgressForceEvaluator::new(evaluator, has_equilibrium, expected_evaluations);
+    let (result, timing_report) = if write_timings {
+        let run = run_fd_phonons_with_timings(
+            &mut evaluator,
+            &prim_cell,
+            &prim_atoms,
+            &species,
+            &settings,
+        )
+        .map_err(engine_error)?;
+        (run.result, Some(run.timings))
+    } else {
+        let result = run_fd_phonons(&mut evaluator, &prim_cell, &prim_atoms, &species, &settings)
+            .map_err(engine_error)?;
+        (result, None)
+    };
 
-    crate::progress::phase("phonon");
-    let result = run_fd_phonons(
-        &mut progress_eval,
-        &prim_cell,
-        &prim_atoms,
-        &species,
-        &settings,
-    )
-    .map_err(engine_error)?;
-
-    crate::progress::phase("output");
     fs::create_dir_all(out)?;
     protect_outputs(
         out,
@@ -385,7 +393,6 @@ fn execute_loaded(
         &[
             "results.json",
             "force_constants.json",
-            "phonon_timings.json",
             "phonon_gamma.csv",
             "phonon_bands.csv",
         ],
@@ -405,75 +412,41 @@ fn execute_loaded(
         pp_hashes,
     );
     let force_constants_json = build_force_constants_json(&result);
-    let timings_json = build_timings_json(&result);
     let gamma_csv = format_gamma_csv(&gamma_modes.0, &gamma_modes.1);
     let bands_csv = format_bands_csv(&result, &q_distances);
 
     write_json(&out.join("results.json"), &results_json)?;
     write_json(&out.join("force_constants.json"), &force_constants_json)?;
-    write_json(&out.join("phonon_timings.json"), &timings_json)?;
     fs::write(out.join("phonon_gamma.csv"), gamma_csv)?;
     fs::write(out.join("phonon_bands.csv"), bands_csv)?;
+
+    if let Some(report) = timing_report.as_ref() {
+        write_supplemental_timings(out, &inputs, report);
+    }
     Ok(())
 }
 
-/// CLI boundary wrapper emitting one `progress.jsonl` record per completed
-/// phonon force evaluation without adding any I/O inside `dft-engine`.
-struct ProgressForceEvaluator<E> {
-    inner: E,
-    has_equilibrium: bool,
-    expected_total: usize,
-    completed: usize,
-}
-
-impl<E> ProgressForceEvaluator<E> {
-    fn new(inner: E, has_equilibrium: bool, expected_total: usize) -> Self {
-        Self {
-            inner,
-            has_equilibrium,
-            expected_total,
-            completed: 0,
-        }
+/// Write the opt-in supplemental `phonon_timings.json` strictly after all
+/// primary phonon outputs succeed. Any input-path collision or write failure
+/// warns and leaves the completed calculation successful.
+fn write_supplemental_timings(out: &Path, inputs: &[PathBuf], report: &PhononTimingReport) {
+    let warn = |msg: &str| {
+        crate::progress::warning("phonon", msg);
+        eprintln!("warning: {msg}");
+    };
+    if let Err(err) = protect_outputs(out, inputs, &["phonon_timings.json"]) {
+        warn(&format!(
+            "skipping supplemental phonon_timings.json: {}",
+            err.cause
+        ));
+        return;
     }
-}
-
-impl<E: ForceEvaluator> ForceEvaluator for ProgressForceEvaluator<E> {
-    fn evaluate(
-        &mut self,
-        cell: &Cell,
-        atoms: &[Atom],
-        seed: Option<&IonicSeed>,
-    ) -> Result<IonicEvaluation, ScfError> {
-        let clock = Instant::now();
-        let eval = self.inner.evaluate(cell, atoms, seed)?;
-        let wall_s = clock.elapsed().as_secs_f64();
-        let index = self.completed;
-        self.completed += 1;
-        let kind = if self.has_equilibrium && index == 0 {
-            "equilibrium"
-        } else {
-            "displacement"
-        };
-        if crate::progress::active() {
-            let t = eval.timings.as_ref();
-            crate::progress::emit(
-                "phonon_eval",
-                json!({
-                    "index": index + 1,
-                    "total": self.expected_total,
-                    "kind": kind,
-                    "scf_iterations": eval.scf_iterations,
-                    "verified": eval.verified,
-                    "wall_s": wall_s,
-                    "setup_s": t.map(|x| x.setup_s),
-                    "scf_maps_s": t.map(|x| x.scf_maps_s),
-                    "verification_s": t.map(|x| x.verification_s),
-                    "forces_s": t.map(|x| x.forces_s),
-                    "seed_export_s": t.map(|x| x.seed_export_s),
-                }),
-            );
-        }
-        Ok(eval)
+    let timings_json = build_timings_json(report);
+    if let Err(err) = write_json(&out.join("phonon_timings.json"), &timings_json) {
+        warn(&format!(
+            "failed to write supplemental phonon_timings.json: {}",
+            err.cause
+        ));
     }
 }
 
@@ -634,12 +607,9 @@ fn sum_evaluation_timings<'a>(iter: impl Iterator<Item = &'a EvaluationTimings>)
     Some(obj)
 }
 
-fn build_timings_json(result: &PhononResult) -> Value {
-    let eq_json = result
-        .equilibrium_timings
-        .as_ref()
-        .map(evaluation_timings_json);
-    let disp_entries: Vec<Value> = result
+fn build_timings_json(report: &PhononTimingReport) -> Value {
+    let eq_json = report.equilibrium.as_ref().map(evaluation_timings_json);
+    let disp_entries: Vec<Value> = report
         .displacements
         .iter()
         .map(|d| {
@@ -654,14 +624,14 @@ fn build_timings_json(result: &PhononResult) -> Value {
         })
         .collect();
     let disp_sum_json = sum_evaluation_timings(
-        result
+        report
             .displacements
             .iter()
             .filter_map(|d| d.timings.as_ref()),
     );
     let all_sum_json = sum_evaluation_timings(
-        result.equilibrium_timings.iter().chain(
-            result
+        report.equilibrium.iter().chain(
+            report
                 .displacements
                 .iter()
                 .filter_map(|d| d.timings.as_ref()),
@@ -669,12 +639,12 @@ fn build_timings_json(result: &PhononResult) -> Value {
     );
     json!({
         "schema": "baandi-phonon-timings-1",
-        "phonon_engine_s": result.timings.total_s,
-        "supercell_setup_s": result.timings.supercell_setup_s,
-        "equilibrium_eval_s": result.timings.equilibrium_eval_s,
-        "displacements_eval_s": result.timings.displacements_eval_s,
-        "force_constants_s": result.timings.force_constants_s,
-        "dynamical_and_evd_s": result.timings.dynamical_and_evd_s,
+        "phonon_engine_s": report.timings.total_s,
+        "supercell_setup_s": report.timings.supercell_setup_s,
+        "equilibrium_eval_s": report.timings.equilibrium_eval_s,
+        "displacements_eval_s": report.timings.displacements_eval_s,
+        "force_constants_s": report.timings.force_constants_s,
+        "dynamical_and_evd_s": report.timings.dynamical_and_evd_s,
         "equilibrium": eq_json,
         "displacements": disp_entries,
         "displacements_sum": disp_sum_json,
@@ -941,7 +911,7 @@ fn format_bands_csv(result: &PhononResult, q_distances: &[f64]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dft_engine::phonon::{PhononTimings, SupercellMap};
+    use dft_engine::phonon::SupercellMap;
 
     fn dummy_result(asr: AsrMode, asr_converged: bool, asr_iterations: usize) -> PhononResult {
         let cell =
@@ -960,7 +930,6 @@ mod tests {
             equilibrium_energy_ha: Some(0.0),
             equilibrium_max_force_ha_bohr: Some(0.0),
             equilibrium_scf_iterations: Some(1),
-            equilibrium_timings: None,
             total_evaluations: 7,
             displacements: Vec::new(),
             raw_force_constants_ha_bohr2: vec![vec![0.0; 3]; 3],
@@ -972,7 +941,6 @@ mod tests {
             asr_iterations,
             asr_converged,
             q_results: Vec::new(),
-            timings: PhononTimings::default(),
         }
     }
 

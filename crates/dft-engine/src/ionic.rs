@@ -21,8 +21,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// Per-evaluation wall-clock breakdown and work counters (observation only;
-/// never feeds back into numerics). Populated by [`NcPurePwEvaluator`];
-/// analytic test models leave [`IonicEvaluation::timings`] as `None`.
+/// never feeds back into numerics). Populated by [`NcPurePwEvaluator`] via
+/// [`ForceEvaluator::evaluate_with_timings`]; analytic test models leave it `None`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvaluationTimings {
     /// Total wall seconds inside `ForceEvaluator::evaluate`.
@@ -82,8 +82,6 @@ pub struct IonicEvaluation {
     pub density_residual: f64,
     /// Optional electronic continuation seed for subsequent ionic steps.
     pub seed: Option<IonicSeed>,
-    /// Optional per-evaluation timing and work breakdown (observation only).
-    pub timings: Option<EvaluationTimings>,
 }
 
 /// Pure force/energy oracle contract shared by native MD and FD phonon drivers.
@@ -98,6 +96,19 @@ pub trait ForceEvaluator {
         atoms: &[Atom],
         seed: Option<&IonicSeed>,
     ) -> Result<IonicEvaluation, ScfError>;
+
+    /// Evaluate energy and forces plus optional observation-only timings.
+    ///
+    /// Defaults to calling [`Self::evaluate`] with `None` timings so existing
+    /// [`ForceEvaluator`] implementations remain source-compatible.
+    fn evaluate_with_timings(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+        self.evaluate(cell, atoms, seed).map(|eval| (eval, None))
+    }
 }
 
 /// Configuration for Phase 1 native coupling to BAANDI's NC pure-PW SCF + forces.
@@ -196,6 +207,16 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
         atoms: &[Atom],
         seed: Option<&IonicSeed>,
     ) -> Result<IonicEvaluation, ScfError> {
+        self.evaluate_with_timings(cell, atoms, seed)
+            .map(|(eval, _)| eval)
+    }
+
+    fn evaluate_with_timings(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
         if atoms.is_empty() {
             return Err(ScfError::InvalidInput(
                 "ionic evaluator: atom list must not be empty",
@@ -224,9 +245,9 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
         };
 
         let eval_clock = Instant::now();
-        let delivered = api::solve(input, request)?;
-        let prepare_derivatives_s = delivered.prepare_derivatives_s.unwrap_or(0.0);
-        let seed_export_s = delivered.ionic_seed_s.unwrap_or(0.0);
+        let (delivered, delivery_timings) = api::solve_with_timings(input, request)?;
+        let prepare_derivatives_s = delivery_timings.prepare_derivatives_s.unwrap_or(0.0);
+        let seed_export_s = delivery_timings.ionic_seed_s.unwrap_or(0.0);
         let run = delivered.run.into_scalar()?;
         let outcome = &run.outcome;
         let result = &outcome.result;
@@ -322,16 +343,18 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             peak_payload_bytes: run.peak_payload_bytes_per_rank.first().copied(),
         };
 
-        Ok(IonicEvaluation {
-            potential_energy_ha,
-            forces_ha_bohr: forces.values,
-            scf_iterations,
-            verified,
-            verification_coulomb_error_ha,
-            density_residual,
-            seed: delivered.ionic_seed,
-            timings: Some(timings),
-        })
+        Ok((
+            IonicEvaluation {
+                potential_energy_ha,
+                forces_ha_bohr: forces.values,
+                scf_iterations,
+                verified,
+                verification_coulomb_error_ha,
+                density_residual,
+                seed: delivered.ionic_seed,
+            },
+            Some(timings),
+        ))
     }
 }
 

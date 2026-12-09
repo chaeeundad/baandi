@@ -534,18 +534,49 @@ pub struct QPointPhonons {
 /// only; never affects force constants or eigenvalues).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhononTimings {
-    /// Total wall seconds inside `run_fd_phonons`.
+    /// Total wall seconds inside `run_fd_phonons_with_timings`.
     pub total_s: f64,
     /// Supercell construction, mass resolution, and Wigner-Seitz table build.
     pub supercell_setup_s: f64,
-    /// Equilibrium `ForceEvaluator::evaluate` wall seconds (`0.0` if skipped).
+    /// Equilibrium `ForceEvaluator` wall seconds (`0.0` if skipped).
     pub equilibrium_eval_s: f64,
-    /// Sum of all displaced `ForceEvaluator::evaluate` wall seconds.
+    /// Sum of all displaced `ForceEvaluator` wall seconds.
     pub displacements_eval_s: f64,
     /// Raw force-constant matrix assembly, translational expansion, and ASR.
     pub force_constants_s: f64,
     /// Dynamical matrix construction and Hermitian diagonalization across all q-points.
     pub dynamical_and_evd_s: f64,
+}
+
+/// Per-displacement timing metadata paired with [`DisplacementRecord`] inside
+/// [`PhononTimingReport`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplacementTimingRecord {
+    pub displaced_atom_index: usize,
+    pub axis: usize,
+    pub sign: i8,
+    pub scf_iterations: usize,
+    pub verified: bool,
+    pub timings: Option<EvaluationTimings>,
+}
+
+/// Full observation-only timing report returned by [`run_fd_phonons_with_timings`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhononTimingReport {
+    /// Top-level wall-clock phase timings for the phonon run.
+    pub timings: PhononTimings,
+    /// Equilibrium per-evaluation timing breakdown, if available.
+    pub equilibrium: Option<EvaluationTimings>,
+    /// Per-displacement timing breakdowns in evaluation order.
+    pub displacements: Vec<DisplacementTimingRecord>,
+}
+
+/// Additive wrapper pairing an unchanged [`PhononResult`] with its
+/// observation-only [`PhononTimingReport`].
+#[derive(Clone, Debug)]
+pub struct PhononRunWithTimings {
+    pub result: PhononResult,
+    pub timings: PhononTimingReport,
 }
 
 /// Provenance record for a single displaced-geometry evaluation.
@@ -559,8 +590,6 @@ pub struct DisplacementRecord {
     pub max_force_ha_bohr: f64,
     pub scf_iterations: usize,
     pub verified: bool,
-    /// Optional per-evaluation timing and work breakdown (observation only).
-    pub timings: Option<EvaluationTimings>,
 }
 
 /// Full output of a central finite-difference phonon calculation.
@@ -578,8 +607,6 @@ pub struct PhononResult {
     pub equilibrium_max_force_ha_bohr: Option<f64>,
     /// Equilibrium SCF iteration count, if evaluated.
     pub equilibrium_scf_iterations: Option<usize>,
-    /// Equilibrium per-evaluation timing breakdown, if available.
-    pub equilibrium_timings: Option<EvaluationTimings>,
     /// Total `ForceEvaluator` calls executed.
     pub total_evaluations: usize,
     /// Per-displacement evaluation metadata.
@@ -610,8 +637,6 @@ pub struct PhononResult {
     pub asr_converged: bool,
     /// Diagonalized phonon spectra at every requested `q`-point (both raw and post-ASR).
     pub q_results: Vec<QPointPhonons>,
-    /// Wall-clock phase timings for this phonon run (observation only).
-    pub timings: PhononTimings,
 }
 
 /// Compute `max_{p,q} |Phi[p][q] - Phi[q][p]|` for a square force-constant matrix.
@@ -978,6 +1003,21 @@ pub fn run_fd_phonons<E: ForceEvaluator>(
     run_fd_phonons_impl(
         evaluator, prim_cell, prim_atoms, potentials, settings, false,
     )
+    .map(|run| run.result)
+}
+
+/// Opt-in timing wrapper around [`run_fd_phonons`] that returns the unchanged
+/// [`PhononResult`] alongside its observation-only [`PhononTimingReport`].
+pub fn run_fd_phonons_with_timings<E: ForceEvaluator>(
+    evaluator: &mut E,
+    prim_cell: &Cell,
+    prim_atoms: &[Atom],
+    potentials: &[SpeciesPotential<'_>],
+    settings: &PhononSettings,
+) -> Result<PhononRunWithTimings, ScfError> {
+    run_fd_phonons_impl(
+        evaluator, prim_cell, prim_atoms, potentials, settings, false,
+    )
 }
 
 /// Run a central finite-difference phonon calculation displacing EVERY atom in
@@ -992,6 +1032,7 @@ pub fn run_fd_phonons_full_supercell<E: ForceEvaluator>(
     settings: &PhononSettings,
 ) -> Result<PhononResult, ScfError> {
     run_fd_phonons_impl(evaluator, prim_cell, prim_atoms, potentials, settings, true)
+        .map(|run| run.result)
 }
 
 fn run_fd_phonons_impl<E: ForceEvaluator>(
@@ -1001,7 +1042,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
     potentials: &[SpeciesPotential<'_>],
     settings: &PhononSettings,
     displace_all_supercell_atoms: bool,
-) -> Result<PhononResult, ScfError> {
+) -> Result<PhononRunWithTimings, ScfError> {
     let total_clock = Instant::now();
     let setup_clock = Instant::now();
     settings.validate()?;
@@ -1026,7 +1067,8 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         eq_seed,
     ) = if settings.evaluate_equilibrium || settings.warm_start {
         let eq_clock = Instant::now();
-        let eq = evaluator.evaluate(&map.supercell_cell, &map.supercell_atoms, None)?;
+        let (eq, eq_timings) =
+            evaluator.evaluate_with_timings(&map.supercell_cell, &map.supercell_atoms, None)?;
         equilibrium_eval_s = eq_clock.elapsed().as_secs_f64();
         if eq.forces_ha_bohr.len() != n_sc {
             return Err(ScfError::InvalidInput(
@@ -1039,7 +1081,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
             Some(eq.potential_energy_ha),
             Some(max_atomic_force_norm(&eq.forces_ha_bohr)),
             Some(eq.scf_iterations),
-            eq.timings,
+            eq_timings,
             eq_seed,
         )
     } else {
@@ -1054,6 +1096,7 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
 
     let mut raw_phi = vec![vec![0.0_f64; dim_sc]; dim_sc];
     let mut displacements = Vec::with_capacity(displaced_atoms.len() * 6);
+    let mut displacement_timings = Vec::with_capacity(displaced_atoms.len() * 6);
     let mut displacements_eval_s = 0.0_f64;
     let mut force_constants_s = 0.0_f64;
 
@@ -1073,8 +1116,11 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 *pos += shift;
             }
             let plus_clock = Instant::now();
-            let eval_plus =
-                evaluator.evaluate(&map.supercell_cell, &atoms_plus, eq_seed.as_ref())?;
+            let (eval_plus, plus_timings) = evaluator.evaluate_with_timings(
+                &map.supercell_cell,
+                &atoms_plus,
+                eq_seed.as_ref(),
+            )?;
             displacements_eval_s += plus_clock.elapsed().as_secs_f64();
             if eval_plus.forces_ha_bohr.len() != n_sc {
                 return Err(ScfError::InvalidInput(
@@ -1091,7 +1137,14 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 max_force_ha_bohr: max_atomic_force_norm(&eval_plus.forces_ha_bohr),
                 scf_iterations: eval_plus.scf_iterations,
                 verified: eval_plus.verified,
-                timings: eval_plus.timings,
+            });
+            displacement_timings.push(DisplacementTimingRecord {
+                displaced_atom_index: atom_idx,
+                axis,
+                sign: 1,
+                scf_iterations: eval_plus.scf_iterations,
+                verified: eval_plus.verified,
+                timings: plus_timings,
             });
 
             // -delta evaluation (reusing equilibrium seed only)
@@ -1104,8 +1157,11 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 *pos -= shift;
             }
             let minus_clock = Instant::now();
-            let eval_minus =
-                evaluator.evaluate(&map.supercell_cell, &atoms_minus, eq_seed.as_ref())?;
+            let (eval_minus, minus_timings) = evaluator.evaluate_with_timings(
+                &map.supercell_cell,
+                &atoms_minus,
+                eq_seed.as_ref(),
+            )?;
             displacements_eval_s += minus_clock.elapsed().as_secs_f64();
             if eval_minus.forces_ha_bohr.len() != n_sc {
                 return Err(ScfError::InvalidInput(
@@ -1122,7 +1178,14 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
                 max_force_ha_bohr: max_atomic_force_norm(&eval_minus.forces_ha_bohr),
                 scf_iterations: eval_minus.scf_iterations,
                 verified: eval_minus.verified,
-                timings: eval_minus.timings,
+            });
+            displacement_timings.push(DisplacementTimingRecord {
+                displaced_atom_index: atom_idx,
+                axis,
+                sign: -1,
+                scf_iterations: eval_minus.scf_iterations,
+                verified: eval_minus.verified,
+                timings: minus_timings,
             });
 
             let fc_row_clock = Instant::now();
@@ -1215,26 +1278,31 @@ fn run_fd_phonons_impl<E: ForceEvaluator>(
         dynamical_and_evd_s,
     };
 
-    Ok(PhononResult {
-        settings: settings.clone(),
-        supercell_map: map,
-        prim_masses_amu,
-        prim_masses_me,
-        equilibrium_energy_ha,
-        equilibrium_max_force_ha_bohr,
-        equilibrium_scf_iterations,
-        equilibrium_timings,
-        total_evaluations,
-        displacements,
-        raw_force_constants_ha_bohr2: raw_phi,
-        asr_force_constants_ha_bohr2: asr_phi,
-        asymmetry_max_ha_bohr2,
-        asr_residual_before_ha_bohr2,
-        asr_residual_after_ha_bohr2,
-        asr_asymmetry_after_ha_bohr2,
-        asr_iterations,
-        asr_converged,
-        q_results,
-        timings,
+    Ok(PhononRunWithTimings {
+        result: PhononResult {
+            settings: settings.clone(),
+            supercell_map: map,
+            prim_masses_amu,
+            prim_masses_me,
+            equilibrium_energy_ha,
+            equilibrium_max_force_ha_bohr,
+            equilibrium_scf_iterations,
+            total_evaluations,
+            displacements,
+            raw_force_constants_ha_bohr2: raw_phi,
+            asr_force_constants_ha_bohr2: asr_phi,
+            asymmetry_max_ha_bohr2,
+            asr_residual_before_ha_bohr2,
+            asr_residual_after_ha_bohr2,
+            asr_asymmetry_after_ha_bohr2,
+            asr_iterations,
+            asr_converged,
+            q_results,
+        },
+        timings: PhononTimingReport {
+            timings,
+            equilibrium: equilibrium_timings,
+            displacements: displacement_timings,
+        },
     })
 }

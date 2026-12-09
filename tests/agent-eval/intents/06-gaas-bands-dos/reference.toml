@@ -1,0 +1,36 @@
+# I6 reference: GaAs zinc blende, PBE, SCF on 6x6x6 then the fcc band path and a DOS.
+[structure]
+name = "GaAs zinc blende"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.825, 2.825], [2.825, 0.0, 2.825], [2.825, 2.825, 0.0]]
+coordinates = "fractional"
+atoms = """
+Ga  0.00  0.00  0.00
+As  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Ga = "/absolute/path/to/pseudo/Ga.upf"
+As = "/absolute/path/to/pseudo/As.upf"
+
+[basis]
+ecutwfc_ry = 80.0
+kgrid = [6, 6, 6]
+
+[xc]
+functional = "pbe"
+
+[symmetry]
+mode = "auto"
+
+[bands]
+preset = "fcc"
+nbands = 24
+
+[dos]
+dos_kgrid = [12, 12, 12]
+sigma_ev = 0.05
+nbands = 24
+
+[task]
+type = "bands"

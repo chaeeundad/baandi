@@ -2528,14 +2528,45 @@ impl Config {
                 return Err(ConfigError::Invalid("symmetry.density_group=crystal does not support spin, forces, stress or relaxation".into()));
             }
         }
-        self.pseudo.local_mesh()?;
-        let radial_rule = self.pseudo.radial_even_rule()?;
+        let local_mesh = self.pseudo.local_mesh()?;
+        let radial_even_rule = self.pseudo.radial_even_rule()?;
+        let mut research_pseudo = Vec::new();
+        if local_mesh != dft_engine::LocalMesh::Baandi {
+            research_pseudo.push(format!("pseudo.local_mesh={}", local_mesh.name()));
+        }
+        if radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
+            research_pseudo.push(format!(
+                "pseudo.radial_even_rule={}",
+                radial_even_rule.name()
+            ));
+        }
+        if !research_pseudo.is_empty() {
+            let mut derivatives = Vec::new();
+            if self.output.as_ref().is_some_and(|o| o.forces) {
+                derivatives.push("output.forces");
+            }
+            if self.output.as_ref().is_some_and(|o| o.stress) {
+                derivatives.push("output.stress");
+            }
+            if self.relax.is_some() {
+                derivatives.push("relax");
+            }
+            if !derivatives.is_empty() {
+                return Err(ConfigError::Invalid(format!(
+                    "research pseudo conventions ({}) do not support analytic derivatives ({}); \
+                     use default pseudo.local_mesh=baandi and pseudo.radial_even_rule=simpson_3_8, \
+                     or disable forces/stress/relax",
+                    research_pseudo.join(", "),
+                    derivatives.join(", ")
+                )));
+            }
+        }
         let is_transport = self.transport.is_some()
             || self
                 .task
                 .as_ref()
                 .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
-        if is_transport && radial_rule != dft_engine::RadialEvenRule::Simpson3_8 {
+        if is_transport && radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
             return Err(ConfigError::Invalid(
                 "transport T1 supports default pseudo.radial_even_rule = \"simpson_3_8\" only (nonlocal velocity uses default radial quadrature)"
                     .into(),
@@ -2689,13 +2720,10 @@ impl Config {
                 "symmetry.mode: {WHAT} is not supported with symmetry.mode = \"auto\" in USPP-S2a; set symmetry.mode = \"off\""
             ));
         }
-        if self.wants_stress() {
-            return invalid(format!(
-                "output: stress is not available with a {WHAT} in USPP-S2a"
-            ));
-        }
+        // USPP-S4b: stress and relaxation with a dual grid are available for
+        // ultrasoft / PAW runs; the norm-conserving case is rejected after the
+        // pseudopotentials are read (`validate_nc_dual_grid_derivatives`).
         for (present, key) in [
-            (self.relax.is_some(), "relax"),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),
@@ -2726,6 +2754,27 @@ impl Config {
         }
         Ok(())
     }
+    /// USPP-S4b: a dual density grid supports stress and relaxation only
+    /// with an ultrasoft or PAW species (validated in USPP-S4b); call when no
+    /// augmented species is present.
+    pub fn validate_nc_dual_grid_derivatives(&self) -> Result<(), ConfigError> {
+        if !self.dual_density_grid() {
+            return Ok(());
+        }
+        const WHAT: &str =
+            "dual density grid (basis.ecutrho_ry > 4 * ecutwfc_ry or basis.smooth_fft_grid)";
+        if self.wants_stress() {
+            return Err(ConfigError::Invalid(format!(
+                "output: stress is not available with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
+            )));
+        }
+        if self.relax.is_some() {
+            return Err(ConfigError::Invalid(format!(
+                "relax: [relax] is not supported with a {WHAT} and norm-conserving pseudopotentials only (available with USPP/PAW since USPP-S4b)"
+            )));
+        }
+        Ok(())
+    }
     /// USPP-S2c (ADR 0067, design 9): the scope of ultrasoft SCF in stage S2.
     /// Unpolarized, `symmetry.mode = "off"`, fixed or Fermi-Dirac
     /// occupations, Gamma and k meshes (Gamma on the complex k path), serial
@@ -2740,13 +2789,10 @@ impl Config {
         }
         // USPP-S3: collinear spin (fixed sector or Fermi-Dirac) runs on the
         // reference spin/FD driver with per-channel D^eff and becsum.
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
-            return invalid(format!(
-                "output: forces and stress with {WHAT} are not available (derivative ledger rows uspp_overlap, uspp_augmentation; stage S4)"
-            ));
-        }
+        // USPP-S4a/S4b: forces, stress and fixed-/variable-cell relaxation
+        // are available (relaxation itself requires unpolarized fixed
+        // occupations, as for norm-conserving runs).
         for (present, key) in [
-            (self.relax.is_some(), "relax"),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),
@@ -2825,9 +2871,6 @@ impl Config {
         let Some(h) = &self.hubbard else {
             return Ok(());
         };
-        if self.mixed_basis.is_some() {
-            return invalid("hubbard: cannot be combined with [mixed_basis] in DFTU-1".into());
-        }
         h.validate(&labels).map_err(ConfigError::Invalid)?;
         let fd = self.finite_temperature()?.is_some();
         if !(self.collinear() || fd) {

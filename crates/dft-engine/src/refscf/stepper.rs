@@ -49,7 +49,7 @@ pub struct StepReport {
 }
 
 impl StepReport {
-    pub(super) fn new(
+    pub(crate) fn new(
         iteration: usize,
         kind: StepKind,
         dr2_ry: f64,
@@ -74,7 +74,7 @@ impl StepReport {
     }
 }
 
-pub(super) enum Visit<'a, 'b> {
+pub(crate) enum Visit<'a, 'b> {
     Checkpoint(&'a mut super::checkpoint::Exchange<'b>),
     Policy(super::runtime::PolicyPatch),
 }
@@ -82,7 +82,7 @@ pub(super) enum Visit<'a, 'b> {
 type StateResponse = Result<(Vec<u8>, usize), ScfError>;
 
 #[derive(Default)]
-pub(super) struct Boundary {
+pub(crate) struct Boundary {
     report: Cell<Option<StepReport>>,
     initialized: Cell<bool>,
     request: RefCell<Option<Option<Vec<u8>>>>,

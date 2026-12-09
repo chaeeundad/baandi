@@ -21,7 +21,6 @@ use dft_engine::{
         api::{Derivatives, Request, solve},
         electronic::Policy,
         profile::{Preconditioning, Profile},
-        symmetry,
     },
     refstart::StartInput,
 };
@@ -491,7 +490,7 @@ fn l3_4_electron_conservation_and_bregman_audit() {
         force
             .ledger
             .iter()
-            .any(|e| e.term_id == "pulay" && e.active && e.force_available && !e.stress_available),
+            .any(|e| e.term_id == "pulay" && e.active && e.force_available && e.stress_available),
         "force ledger must include active pulay entry"
     );
 }
@@ -817,7 +816,21 @@ fn l3_7_fail_closed_guards() {
         "embedding",
     );
 
-    // 4. Symmetry
+    // 4. crystal_density_group without symmetry must still fail closed.
+    let mut opts_crystal = make_options(
+        ecut_pw,
+        5,
+        thresh,
+        None,
+        Some(MixedBasisConfig::new(ecut_aug)),
+    );
+    opts_crystal.crystal_density_group = true;
+    run_expect_err(
+        &opts_crystal,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "crystal_density_group without symmetry",
+    );
+
     let opts_base = make_options(
         ecut_pw,
         5,
@@ -825,18 +838,19 @@ fn l3_7_fail_closed_guards() {
         None,
         Some(MixedBasisConfig::new(ecut_aug)),
     );
-    let mut req_sym = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_sym.symmetry = Some(
-        symmetry::Prepared::new(&fix.cell, &fix.atoms, &gamma_kpoints(), 1e-6, false).unwrap(),
-    );
-    run_expect_err(&opts_base, req_sym, "symmetry");
 
     // 5. Stress (both via Request.derivatives.stress AND direct dft_engine::stress())
-    let mut req_stress = Request::new(scf_profile(thresh), gamma_kpoints());
-    req_stress.derivatives.stress = true;
-    run_expect_err(&opts_base, req_stress, "request.derivatives.stress");
+    // 5. strain_reference without grid_override must fail closed; frozen_stress succeeds on valid state.
+    let mut opts_bad_strain = opts_base.clone();
+    opts_bad_strain.strain_reference = Some(Box::new(fix.cell.clone()));
+    opts_bad_strain.grid_override = None;
+    run_expect_err(
+        &opts_bad_strain,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "strain_reference without grid_override",
+    );
 
-    let (run_ok, _) = run_scalar_with_forces(
+    let (mut run_ok, force_ok) = run_scalar_with_forces(
         &fix.cell,
         &fix.atoms,
         &species,
@@ -853,10 +867,105 @@ fn l3_7_fail_closed_guards() {
         density_floor: None,
         symmetry: &[],
     };
+    let s_res =
+        dft_engine::stress::frozen_stress(&state).expect("mixed_basis frozen_stress must succeed");
     assert!(
-        dft_engine::stress(&state).is_err(),
-        "direct dft_engine::stress must reject mixed_basis"
+        s_res
+            .ledger
+            .iter()
+            .any(|e| e.term_id == "pulay" && e.active && e.stress_available),
+        "stress ledger must report pulay available"
     );
+
+    let _scope = test_run_config().enter();
+    // Native orbital channel identity is checked independently of the public
+    // spin-policy guard: scalar forces AND scalar stress must never silently take an up channel.
+    let original = run_ok
+        .outcome
+        .result
+        .mixed_basis
+        .as_ref()
+        .unwrap()
+        .orbitals_mixed
+        .clone();
+    let scalar = original.unpolarized().unwrap().to_vec();
+    let invalid_deliveries = [
+        (
+            dft_engine::mixed_basis::MixedBasisOrbitals::from_collinear(
+                scalar.clone(),
+                scalar.clone(),
+            )
+            .unwrap(),
+            "collinear native orbitals",
+        ),
+        (
+            dft_engine::mixed_basis::MixedBasisOrbitals::from_unpolarized(vec![
+                scalar[0].clone(),
+                scalar[0].clone(),
+            ])
+            .unwrap(),
+            "k-point count",
+        ),
+    ];
+    for (native, expected) in invalid_deliveries {
+        run_ok
+            .outcome
+            .result
+            .mixed_basis
+            .as_mut()
+            .unwrap()
+            .orbitals_mixed = native;
+        let state = dft_engine::ForceState {
+            cell: &fix.cell,
+            atoms: &fix.atoms,
+            potentials: &species,
+            options: &opts_base,
+            electronic: dft_engine::ElectronicState::Fixed(&run_ok.outcome.result),
+            density_floor: None,
+            symmetry: &[],
+        };
+        let force_err = dft_engine::forces(&state).unwrap_err().to_string();
+        assert!(
+            force_err.contains(expected),
+            "unexpected force rejection: {force_err}"
+        );
+        let stress_err = dft_engine::stress::frozen_stress(&state)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            stress_err.contains(expected),
+            "unexpected stress rejection: {stress_err}"
+        );
+    }
+    run_ok
+        .outcome
+        .result
+        .mixed_basis
+        .as_mut()
+        .unwrap()
+        .orbitals_mixed = original;
+    let restored = dft_engine::forces(&dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_base,
+        electronic: dft_engine::ElectronicState::Fixed(&run_ok.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    })
+    .unwrap();
+    for (a, b) in restored
+        .values
+        .iter()
+        .flatten()
+        .zip(force_ok.values.iter().flatten())
+    {
+        assert_eq!(
+            a.to_bits(),
+            b.to_bits(),
+            "scalar force changed after native storage round-trip"
+        );
+    }
 
     // 6. Spin & Grand-Canonical policies
     let mut req_spin = Request::new(scf_profile(thresh), gamma_kpoints());
@@ -930,6 +1039,32 @@ fn l3_7_fail_closed_guards() {
         "expected truncated modes to be active"
     );
     assert!(f_dk.pulay.is_some());
+
+    // 8. Non-default radial_even_rule fails closed in both SCF and forces (preserves Simpson3_8 default)
+    let mut opts_quad = opts_base.clone();
+    opts_quad.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
+    run_expect_err(
+        &opts_quad,
+        Request::new(scf_profile(thresh), gamma_kpoints()),
+        "non-default radial_even_rule in SCF",
+    );
+    let mut opts_quad_force = opts_trunc_dk.clone();
+    opts_quad_force.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
+    let state_quad = dft_engine::ForceState {
+        cell: &fix.cell,
+        atoms: &fix.atoms,
+        potentials: &species,
+        options: &opts_quad_force,
+        electronic: dft_engine::ElectronicState::Fixed(&run_dk.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let err_quad = dft_engine::forces(&state_quad)
+        .expect_err("mixed_basis forces must reject non-default radial_even_rule fail-closed");
+    assert!(
+        err_quad.to_string().contains("research pseudo conventions"),
+        "unexpected error for non-default radial_even_rule in forces: {err_quad}"
+    );
 }
 
 #[test]
@@ -1233,15 +1368,16 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     let (run_nc, _) =
         run_scalar_with_forces(&cell, &atoms, &sp_nc, &opts_nc, gamma_kpoints(), 1e-8);
 
-    // Clear stored mixed_basis and inject finite huge value (1e200) ONLY on rank 1's assigned band (band 1):
-    // passes `forces::validate`, then overflows to Inf inside `force_terms::nonlocal` ONLY on rank 1.
+    // Clear stored mixed_basis and inject finite f64::MAX ONLY on rank 1's band 1:
+    // passes `forces::validate`, then overflows i * q_alpha * psi to Inf inside rank-1's local
+    // nonlocal projection before the collective reduction, exercising single-rank error agreement.
     let mut res_nc = run_nc.outcome.result;
     let saved_mb = res_nc.mixed_basis.take();
     let saved_col1 = res_nc.k_points[0].solution.eigenvectors.column(1).to_vec();
     if rank == 1 {
         let col = res_nc.k_points[0].solution.eigenvectors.column_mut(1);
         for v in col.iter_mut() {
-            *v = dft_physics::data::Complex64::new(1e200, 0.0);
+            *v = dft_physics::data::Complex64::new(f64::MAX, 0.0);
         }
     }
     parallel::set_communicator(Some(Arc::new(comm.clone())));
@@ -1345,7 +1481,7 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     comm.barrier()
         .expect("communicator must stay synchronized after rank-1 project_block failure");
 
-    // --- Subcase 3: single-rank failure inside `pulay_forces_at_k` via rank-1 NaN in `stored_mixed` ---
+    // --- Subcase 3: single-rank Pulay shape failure via an incompatible retained space ---
     res_nc.k_points[0]
         .solution
         .eigenvectors
@@ -1354,7 +1490,12 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     res_nc.mixed_basis = saved_mb;
     if rank == 1 {
         let mb = res_nc.mixed_basis.as_mut().expect("mixed_basis stored");
-        mb.orbitals_mixed[0].column_mut(1)[0] = dft_physics::data::Complex64::new(f64::NAN, 0.0);
+        let mut blocks = mb.orbitals_mixed.unpolarized().unwrap().to_vec();
+        // A finite block is valid storage but has the wrong retained-space shape here.
+        blocks[0] = dft_physics::data::ComplexMatrix::zeros(blocks[0].rows() + 1, blocks[0].cols())
+            .unwrap();
+        mb.orbitals_mixed =
+            dft_engine::mixed_basis::MixedBasisOrbitals::from_unpolarized(blocks).unwrap();
     }
     parallel::set_communicator(Some(Arc::new(comm.clone())));
     let state_pulay = dft_engine::ForceState {
@@ -1379,8 +1520,9 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     );
     if rank == 1 {
         assert!(
-            !err_pulay.contains("failed on another MPI rank"),
-            "rank 1 must report its own Pulay failure, got: {err_pulay}"
+            err_pulay.contains("shape mismatch")
+                && !err_pulay.contains("failed on another MPI rank"),
+            "rank 1 must report its own Pulay shape failure, got: {err_pulay}"
         );
     } else {
         assert!(
@@ -1390,6 +1532,36 @@ fn verify_single_rank_force_faults<K: dft_mpi::Collective + Clone + Send + Sync 
     }
     comm.barrier()
         .expect("communicator must stay synchronized after rank-1 Pulay failure");
+
+    // --- Subcase 4: the scalar path rejects an invalid native k count on rank 1 ---
+    let mb = res_nc.mixed_basis.as_mut().expect("mixed_basis stored");
+    if rank == 1 {
+        let blocks = mb.orbitals_mixed.unpolarized().unwrap().to_vec();
+        mb.orbitals_mixed = dft_engine::mixed_basis::MixedBasisOrbitals::from_unpolarized(
+            [blocks.clone(), blocks].concat(),
+        )
+        .unwrap();
+    }
+    parallel::set_communicator(Some(Arc::new(comm.clone())));
+    let state_count = dft_engine::ForceState {
+        electronic: dft_engine::ElectronicState::Fixed(&res_nc),
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &sp_nc,
+        options: &opts_nc,
+        density_floor: None,
+        symmetry: &[],
+    };
+    let result_count = dft_engine::forces(&state_count);
+    parallel::set_communicator(None);
+    let err_count = result_count.expect_err("all ranks must reject a rank-local k-count error");
+    assert!(err_count.to_string().contains(if rank == 1 {
+        "k-point count"
+    } else {
+        "mixed_basis force state failed on another MPI rank"
+    }));
+    comm.barrier()
+        .expect("communicator must stay synchronized after rank-1 k-count failure");
 }
 
 #[test]

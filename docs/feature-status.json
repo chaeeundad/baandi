@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-30",
+ "updated": "2026-12-09",
  "legend": {
   "done": "Works today",
   "progress": "Being built now",
@@ -148,7 +148,7 @@
    "status": "done",
    "area": "Physics",
    "feature": "Nonlinear core correction and PseudoDojo NC file support",
-   "note": "Independent header checks and synthetic NLCC oracles; Si/MgO bulk smoke, comparison with QE pending. Datasets remain unqualified; ultrasoft and PAW unavailable. [Evidence](tests/reference/datasets/p13c-status.json)."
+   "note": "Independent header checks and synthetic NLCC oracles; Si/MgO bulk smoke, comparison with QE pending. Datasets remain unqualified; ultrasoft and PAW files are listed separately. [Evidence](tests/reference/datasets/p13c-status.json)."
   },
   {
    "status": "done",
@@ -239,6 +239,12 @@
    "area": "Physics",
    "feature": "Cell relaxation",
    "note": "Variable-cell relaxation uses the reference driver with frozen Miller/FFT support and a final nominal-cutoff rebuild. Historical synthetic/isotropic Si/MgO rebuild-plus-polish evidence retains its original driver; gen19 reports reference/legacy lattice difference 6.3e-8 Bohr and pressure difference 2.3e-9 Ha/Bohr^3. Full-tensor shifted-mesh symmetry and cutoff convergence remain unestablished. Comparison with QE pending. [Historical evidence](tests/reference/relaxation/cell/validation.json); [gen19 relay and limits](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)."
+  },
+  {
+   "status": "done",
+   "area": "Physics",
+   "feature": "Ultrasoft (USPP) and PAW pseudopotentials: SCF, forces, stress and relaxation",
+   "note": "UPF USPP and PAW files with LDA/PBE, collinear spin and Fermi-Dirac occupations, k meshes and MPI. Forces and stress agree with QE 7.6 on the same files within the stated gates in the 16 tested runs (Si, MgO, GaN, Fe); see the validation results below. Absolute PBE PAW energies are not validated against QE. Crystal symmetry, spin or Fermi-Dirac relaxation and the DFT+U/solvation/embedding/response combinations are rejected for USPP/PAW."
   },
   {
    "status": "planned",

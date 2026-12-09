@@ -534,12 +534,26 @@ impl Workspace {
         let lock_alive = lock
             .as_ref()
             .is_some_and(|l| matches!(progress::liveness(l), progress::Liveness::Alive));
-        let worker_state: Option<WorkerState> = fs::read(run_dir.join(WORKER_STATE_FILE))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
+        let read_worker_state = || -> Option<WorkerState> {
+            fs::read(run_dir.join(WORKER_STATE_FILE))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+        };
+        let mut worker_state = read_worker_state();
         let worker_alive = worker_state
             .as_ref()
             .is_some_and(|w| progress::pid_alive(w.pid));
+        // The worker writes its final state (blocked, cancelled, completed, ...) before it
+        // exits. A `queued`/`running` state read just before that write, followed by the
+        // liveness check seeing the exit, would be misreported as "worker exited while
+        // queued" (issue #176); re-read once the exit has been observed.
+        if !worker_alive
+            && worker_state
+                .as_ref()
+                .is_some_and(|w| matches!(w.status.as_str(), "queued" | "running"))
+        {
+            worker_state = read_worker_state();
+        }
         let solver_alive = worker_state
             .as_ref()
             .and_then(|w| w.solver_pid)

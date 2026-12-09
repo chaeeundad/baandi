@@ -1,0 +1,3 @@
+ &input
+   title='Ni', zed=28., rel=1, config='[Ar] 4s2 4p0 3d8', iswitch=1, dft='PBE', xmin=-7.0, dx=0.003125, rmax=100.0
+ /

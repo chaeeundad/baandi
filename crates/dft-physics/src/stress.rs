@@ -51,7 +51,7 @@ fn integrate_prefix(mesh: &RadialMesh, values: Vec<f64>) -> Result<f64, RadialEr
         RadialMesh::new(mesh.r()[..n].to_vec(), mesh.rab()[..n].to_vec())?.integrate(&values)
     }
 }
-fn bessel_prime(l: usize, x: f64) -> Result<f64, RadialError> {
+pub(crate) fn bessel_prime(l: usize, x: f64) -> Result<f64, RadialError> {
     if x == 0. {
         return Ok(if l == 1 { 1. / 3. } else { 0. });
     }
@@ -214,7 +214,7 @@ impl Poly {
         }
     }
 }
-fn harmonic(l: usize, m: isize, q: [f64; 3]) -> (f64, [f64; 3]) {
+pub(crate) fn harmonic(l: usize, m: isize, q: [f64; 3]) -> (f64, [f64; 3]) {
     let a = m.unsigned_abs();
     let one = Complex64::new(1., 0.);
     let zero = Complex64::default();

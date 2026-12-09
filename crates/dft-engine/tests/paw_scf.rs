@@ -1229,15 +1229,15 @@ fn paw_unsupported_combinations_fail_closed() {
     .unwrap_or_default();
     println!("S3 rejection: {m}");
     assert!(m.contains("symmetry"), "{m}");
-    // Forces and stress: the PAW one-centre derivative row is unavailable.
+    // USPP-S4a/S4b: the PAW one-centre force and stress rows are available
+    // (through D^PAW).
     let ledger = dft_engine::forces::derivative_ledger_with_paw(true);
     assert!(
         ledger
             .iter()
-            .any(|e| e.term_id == "paw_one_center" && !e.force_available && !e.stress_available)
+            .any(|e| e.term_id == "paw_one_center" && e.force_available && e.stress_available)
     );
-    let m = dft_engine::forces::require_complete(&ledger).unwrap_err();
-    assert!(m.contains("paw_one_center"), "{m}");
+    assert!(dft_engine::forces::require_complete(&ledger).is_ok());
 }
 
 // ------------------------------------------------------------------------
@@ -1749,5 +1749,59 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
                 assert!(result.is_ok_and(|(c, _)| c), "{label} at {ecutrho} Ha");
             }
         }
+    }
+}
+
+// ------------------------------------------------------------------------
+// USPP/PAW symmetry preflight (ADR 0067; crystal symmetry not implemented):
+// a prepared symmetry with the default mesh density group
+// (`crystal_density_group = false`) must fail closed on every driver, not
+// only the crystal density group. Without the Wigner-D symmetrization of
+// rho_ij an irreducible k list would give an unsymmetrized becsum. The
+// options keep ecutrho = 4 ecutwfc so the dual-grid guard does not mask the
+// symmetry guard.
+#[test]
+fn augmented_runs_reject_mesh_group_symmetry_on_every_driver() {
+    use dft_engine::refscf::symmetry::Prepared;
+    let (_, cell, atoms) = cells().remove(0);
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.5, 0.5, 0.5]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    assert!(prepared.points().len() < full.len(), "fixture must reduce");
+    let o = ScfOptions {
+        density_cutoff_hartree: Some(6.0),
+        crystal_density_group: false,
+        ..options(6)
+    };
+    for (label, kind) in [("PAW", Kind::Paw), ("USPP", Kind::UsLimit)] {
+        let pp = dataset(kind, "SLA PZ");
+        let species = [SpeciesPotential {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let input = || StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &o,
+        };
+        let k = k_driver::run_prepared(input(), Profile::default(), &prepared)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        let e = electronic::run_prepared(
+            input(),
+            Profile::default(),
+            &prepared,
+            electronic::Policy::FermiDirac {
+                theta_ha: 0.01,
+                band_cap: 10,
+            },
+        )
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        println!("{label} k driver: {k}\n{label} spin/FD driver: {e}");
+        assert!(k.contains("symmetry"), "{label} k driver: {k:?}");
+        assert!(e.contains("symmetry"), "{label} spin/FD driver: {e:?}");
     }
 }

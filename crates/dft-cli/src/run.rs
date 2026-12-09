@@ -118,14 +118,14 @@ fn uspp_json(config: &Config, u: &dft_engine::refscf::uspp::UsppReport) -> Value
         "augmentation_charge_e": u.augmentation_charge,
         "kept_hx": u.kept_hx,
         "path": "complex k reference path (Gamma included, ADR 0067 decision 3); generalized Davidson H x = eps S x",
-        "derivatives": "forces and stress unavailable (uspp_overlap, uspp_augmentation; stage S4)",
+        "derivatives": "forces and stress available (uspp_overlap, uspp_augmentation; USPP-S4a/S4b); relaxation with unpolarized fixed occupations",
     });
     // USPP-S3: additive PAW record (present only when a PAW species is).
     if let (Some(p), Value::Object(m)) = (&u.paw, &mut out) {
         m.insert("stage".into(), json!("USPP-S3"));
         m.insert(
             "derivatives".into(),
-            json!("forces and stress unavailable (uspp_overlap, uspp_augmentation, paw_one_center; stage S4)"),
+            json!("forces and stress available (uspp_overlap, uspp_augmentation, paw_one_center; USPP-S4a/S4b); relaxation with unpolarized fixed occupations"),
         );
         m.insert(
             "paw".into(),
@@ -356,7 +356,9 @@ fn reference_options(config: &Config) -> Result<ScfOptions, RunError> {
         cutoff_hartree: config.basis.ecutwfc_ry / 2.0,
         density_cutoff_hartree: config.basis.ecutrho_ry.map(|r| r / 2.0),
         smooth_grid_override: config.basis.smooth_fft_grid,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid
@@ -465,7 +467,9 @@ fn oracle_options(config: &Config, path: crate::config::ScfPath) -> Result<ScfOp
         pw92_prefactor: config.xc.prefactor().map_err(|e| error(1, e.to_string()))?,
         allow_functional_override: config.xc.allow_functional_override,
         cutoff_hartree: config.basis.ecutwfc_ry / 2.,
-        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto {
+        grid_override: if config.symmetry.mode == crate::config::SymmetryMode::Auto
+            && config.mixed_basis.is_none()
+        {
             Some(config.prepare().map_err(|e| error(1, e))?.grid.dims())
         } else {
             config.basis.fft_grid
@@ -2251,6 +2255,11 @@ fn execute_mode_inner(
     let uspp = potentials
         .iter()
         .any(|(_, p)| p.class() != dft_upf::PseudopotentialClass::NormConserving);
+    if !uspp {
+        config
+            .validate_nc_dual_grid_derivatives()
+            .map_err(|e| error(1, e))?;
+    }
     if uspp {
         if !reference {
             return Err(error(
@@ -2353,18 +2362,19 @@ fn execute_mode_inner(
                 .finite_temperature()
                 .map_err(|e| error(1, e))?
                 .is_some());
-    // DFT+U (ADR 0066) and site-resolved starting magnetization: the
-    // reference spin/FD driver only; every other route rejects.
-    if config.hubbard.is_some() || config.starting_magnetization().is_some() {
+    // DFT+U (ADR 0066): the reference spin/FD driver only; every other route rejects.
+    if let Some(h) = &config.hubbard {
         if !electronic_route || mode.observe || mode.agent {
             return Err(error(1, crate::hubbard_out::ROUTE));
         }
-        if let Some(h) = &config.hubbard {
-            opts.hubbard = Some(Box::new(
-                crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
-            ));
-        }
-        opts.starting_magnetization = config.starting_magnetization().map(Box::new);
+        opts.hubbard = Some(Box::new(
+            crate::hubbard_out::model(h, &refs).map_err(|e| error(1, e))?,
+        ));
+    }
+    // Site-resolved starting magnetization: supported on both the reference
+    // spin/FD driver and the strict-oracle collinear driver (spin_run / finite_run).
+    if let Some(m) = config.starting_magnetization() {
+        opts.starting_magnetization = Some(Box::new(m));
     }
     if electronic_route {
         let _delivery = DeliveryScope::enter(&config, mode, reference);
@@ -2799,6 +2809,11 @@ fn execute_mode_inner(
         );
     }
     let ngrid = r.density.len();
+    let actual_fft_grid: [usize; 3] = r
+        .density
+        .shape()
+        .try_into()
+        .unwrap_or_else(|_| prepared.grid.dims());
     let bands = r.occupations.len();
     let npw = prepared.wavefunctions.vectors().len();
     let volume = prepared.cell.volume_bohr3();
@@ -2809,7 +2824,7 @@ fn execute_mode_inner(
         })
     });
     let integral = r.density.iter().sum::<f64>() * volume / ngrid as f64;
-    let density_meta = json!({"schema_version":1,"fft_grid":prepared.grid.dims(),"lattice_columns_bohr":cell,"volume_bohr3":volume,
+    let density_meta = json!({"schema_version":1,"fft_grid":actual_fft_grid,"lattice_columns_bohr":cell,"volume_bohr3":volume,
         "units":"electrons per Bohr^3","ordering":"C: (i*n2+j)*n3+k; k fastest","endianness":"little","dtype":"f64",
         "normalization":{"expected_electrons":electrons,"integral_electrons":integral},"sha256":phase(reference, &mut output_seconds, "density_hash", || launch::timed("density_sha256", || sha256(&density_bytes)))});
     let history: Vec<_> = launch::timed("history_json", || {
@@ -2874,7 +2889,7 @@ fn execute_mode_inner(
         "cell":{"lattice_columns_bohr":cell,"volume_bohr3":volume,"reciprocal_columns_inverse_bohr":prepared.cell.reciprocal_columns_inverse_bohr()},
         "atoms":config.system.atoms.iter().map(|a|json!({"species":a.species,"fractional":a.fractional,"cartesian_bohr":prepared.cell.fractional_to_cartesian_bohr(a.fractional)})).collect::<Vec<_>>(),
         "cutoff":{"ecutwfc_ry":config.basis.ecutwfc_ry,"ecutwfc_ha":opts.cutoff_hartree},
-        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":prepared.grid.dims(),"fft_grid_overridden":prepared.grid.overridden()},
+        "basis":{"n_plane_waves":npw,"n_density_g":prepared.density.vectors().len(),"fft_grid":actual_fft_grid,"fft_grid_overridden":prepared.grid.overridden()},
         "electrons":electrons,"bands":bands,"occupations":r.occupations,"xc":opts.functional.name(),"scf":options_json(&opts),
         "convergence":{"converged":outcome.converged,"iterations":r.history.len(),"last_iteration":last,"history":history,
             "work":{
@@ -4668,6 +4683,10 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     }
     if let Some(pulay) = &f.pulay {
         per_term["pulay"] = json!(pulay);
+    }
+    // USPP-S4a: additive, present only with an ultrasoft or PAW species.
+    if let Some(augmentation) = &f.augmentation {
+        per_term["augmentation"] = json!(augmentation);
     }
     let mut out = json!({"status":"available", "units":f.units,"frame":"cartesian_input_atom_order",
         "quantity":f.quantity,"values":f.values,
@@ -6846,6 +6865,7 @@ mod tests {
             embedding: None,
             mm_forces: None,
             pulay: None,
+            augmentation: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,
             elapsed: std::time::Duration::ZERO,

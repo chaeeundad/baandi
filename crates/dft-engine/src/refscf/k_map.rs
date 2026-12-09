@@ -13,6 +13,7 @@ use crate::{
 use dft_geometry::Cell;
 use dft_mpi::Collective;
 use dft_solvers::{ref_davidson, ref_davidson_complex};
+use std::sync::Arc;
 use std::time::Instant;
 pub(super) struct PerK {
     pub eigenvalues: Vec<f64>,
@@ -150,34 +151,38 @@ pub(super) fn evaluate<K: Collective>(
         .map(|p| super::k_pool::DensityExchange::new(p, op_dims, op_axis, 1));
     let solved = (|| -> Result<_, ScfError> {
         let mut vectors = Vec::new();
-        let mut products = Vec::new();
         let mut terms = Vec::new();
+        let mut op_potentials: [Option<Arc<[f64]>>; 3] = [None, None, None];
         let nk_local = state.blocks.len();
         for k in 0..nk_local {
-            let mut op_potential = Vec::new();
-            if let Some(full) = full_potential.as_mut() {
-                op_potential.extend_from_slice(full.for_operator(
-                    state.blocks[k].operator.first_axis(),
-                    kc.rank(),
-                    kc.size(),
-                )?);
+            let axis = state.blocks[k].operator.first_axis();
+            let op_potential = if let Some(cached) = &op_potentials[axis] {
+                Arc::clone(cached)
             } else {
-                let mut planes = crate::grid_dist::PlaneMap::new(
-                    op_dims,
-                    comm.rank(),
-                    comm.size(),
-                    op_axis,
-                    state.blocks[k].operator.first_axis(),
-                );
-                planes.a_to_b(comm, &potential, &mut op_potential)?;
-            }
+                let mut buf = Vec::new();
+                if let Some(full) = full_potential.as_mut() {
+                    buf.extend_from_slice(full.for_operator(axis, kc.rank(), kc.size())?);
+                } else {
+                    let mut planes = crate::grid_dist::PlaneMap::new(
+                        op_dims,
+                        comm.rank(),
+                        comm.size(),
+                        op_axis,
+                        axis,
+                    );
+                    planes.a_to_b(comm, &potential, &mut buf)?;
+                }
+                let shared: Arc<[f64]> = Arc::from(buf);
+                op_potentials[axis] = Some(Arc::clone(&shared));
+                shared
+            };
             let op = &mut state.blocks[k].operator;
             let epoch = op
                 .owned_epoch()
                 .unwrap_or(0)
                 .checked_add(1)
                 .ok_or(ScfError::InvalidInput("k potential epoch overflow"))?;
-            op.set_owned_potential(&op_potential, epoch)
+            op.set_shared_potential(Arc::clone(&op_potential), epoch)
                 .map_err(numerical)?;
             // USPP-S2c: the generalized operator's preconditioner diagonal.
             let diagonal: Vec<_> = match state.uspp.as_deref_mut() {
@@ -251,7 +256,7 @@ pub(super) fn evaluate<K: Collective>(
             let weight = state.blocks[k].point.weight;
             let weights: Vec<_> = occupations.iter().map(|f| f * weight).collect();
             let op = &mut state.blocks[k].operator;
-            let hx = solve.hx.as_ref().expect("HX requested");
+            let hx = solve.hx.take().expect("HX requested");
             // USPP-S2c: generalized residual H x - eps S x.
             let metric = uspp_sx.as_ref().unwrap_or(&solve.eigenvectors);
             let local: Vec<_> = (0..bands)
@@ -319,7 +324,8 @@ pub(super) fn evaluate<K: Collective>(
                     *a += b;
                 }
             }
-            kept.retain_with_slabs(k, state, &solve.eigenvectors, hx, &op_potential, slab_bands);
+            let x = Arc::new(solve.eigenvectors);
+            kept.retain_with_slabs(k, state, &x, hx, op_potential, slab_bands);
             timings.density += clock.elapsed();
             terms.push(KTerms {
                 per_k: PerK {
@@ -334,19 +340,18 @@ pub(super) fn evaluate<K: Collective>(
                 warm,
                 becsum,
             });
-            vectors.push(solve.eigenvectors);
-            products.push(solve.hx.unwrap());
+            vectors.push(x);
         }
-        Ok((vectors, products, terms))
+        Ok((vectors, terms))
     })();
     // Without pools every rank holds every k (the rows are distributed); with
     // pools the per-k records of all ranks arrive in global k order.
-    let (vectors, products, terms) = match &state.pool {
+    let (vectors, terms) = match &state.pool {
         None => solved?,
         Some(pool) => {
-            let (vectors, products, terms) = match solved {
-                Ok((v, p, t)) => (v, p, Ok(t)),
-                Err(e) => (Vec::new(), Vec::new(), Err(e)),
+            let (vectors, terms) = match solved {
+                Ok((v, t)) => (v, Ok(t)),
+                Err(e) => (Vec::new(), Err(e)),
             };
             let terms = super::k_pool::allgather(comm, terms, pool.leader())?;
             if terms.len() != pool.nk {
@@ -359,7 +364,7 @@ pub(super) fn evaluate<K: Collective>(
                 std::slice::from_mut(&mut density),
             )?;
             timings.density += clock.elapsed();
-            (vectors, products, terms)
+            (vectors, terms)
         }
     };
     // USPP-S2a: the smooth-grid band density enters the dense field layer.
@@ -501,7 +506,7 @@ pub(super) fn evaluate<K: Collective>(
             return Ok(Map {
                 solve: Solution {
                     eigenvectors: KOrbitals(vectors),
-                    hx: Some(KOrbitals(products)),
+                    hx: None,
                     per_k,
                 },
                 warm_start,
@@ -594,7 +599,7 @@ pub(super) fn evaluate<K: Collective>(
     Ok(Map {
         solve: Solution {
             eigenvectors: KOrbitals(vectors),
-            hx: Some(KOrbitals(products)),
+            hx: None,
             per_k,
         },
         warm_start,

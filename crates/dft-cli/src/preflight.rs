@@ -161,20 +161,6 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
             "remove either [mixed_basis] or occupations.chemical_potential_ha/ev",
         ));
     }
-    if config.symmetry.mode != crate::config::SymmetryMode::Off {
-        return Err(fail(
-            "symmetry.mode",
-            "[mixed_basis] requires symmetry.mode = \"off\" in Phase 1 (ADR 0065)",
-            "set symmetry.mode = \"off\" (or remove [symmetry])",
-        ));
-    }
-    if config.wants_stress() {
-        return Err(fail(
-            "output.stress",
-            "mixed_basis analytic stress is unavailable in Phase 1 (ADR 0065)",
-            "disable output.stress and variable-cell relaxation",
-        ));
-    }
     if crate::driver_select::requested(config).driver == crate::driver_select::Driver::StrictOracle
     {
         return Err(fail(
@@ -593,6 +579,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
     let mut elements = BTreeMap::new();
     let mut atomic_counts = std::collections::BTreeMap::new();
     let mut atomic_fallback = None;
+    let mut augmented_any = false;
     for (label, path) in &config.pseudopotentials {
         let segment = if label
             .bytes()
@@ -653,6 +640,7 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         drop(span);
         if p.class() != dft_upf::PseudopotentialClass::NormConserving {
             config.validate_uspp_scope()?;
+            augmented_any = true;
         }
         let identity = config.species_identity.get(label);
         let element = identity.and_then(|i| i.element.as_deref()).unwrap_or(label);
@@ -775,6 +763,9 @@ pub fn check(config: &Config, input: &Path) -> Result<Report, ConfigError> {
         }
         elements.insert(label, p.element().trim().to_owned());
         charges.insert(label, p.z_valence());
+    }
+    if !augmented_any {
+        config.validate_nc_dual_grid_derivatives()?;
     }
     let electrons: f64 = config
         .system

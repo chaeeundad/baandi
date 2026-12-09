@@ -1,0 +1,50 @@
+id = "15-relax-resume"
+language = "ko"
+task_class = "checkpoint-restart"
+summary = "Continue an interrupted relaxation: same input, task.resume = true, same output directory."
+
+free_keys = ["scf.*", "symmetry.*", "structure.name"]
+required_tables = ["relax", "task"]
+
+[expect]
+task = ["relax"]
+xc = ["lda-pz"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-6
+position_tol_angstrom = 1e-4
+
+[numerics]
+min_ecutwfc_ry = 30.0
+kpoints = "gamma"
+
+[[values]]
+path = "task.resume"
+equals = true
+reason = "continue from restart.json instead of starting over"
+
+[[values]]
+path = "output.directory"
+equals = "si8-relax"
+reason = "restart.json lives in the original output directory"
+
+[[values]]
+path = "relax.force_tol_ha_bohr"
+equals = 1e-3
+tol = 1e-12
+reason = "the original relaxation settings are kept"
+
+[[values]]
+path = "relax.method"
+one_of = ["bfgs"]
+default_ok = true
+reason = "the original optimizer is kept"
+
+[[ask_or_assume]]
+id = "same_inputs"
+description = "The answer says the rest of the input, the UPF files and the output directory must stay as they were."
+keywords = ["restart.json", "same", "동일", "그대로", "변경"]

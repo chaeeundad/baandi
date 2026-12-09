@@ -204,10 +204,6 @@ impl ScfOptions {
         }
         let unsupported = [
             (
-                self.strain_reference.is_some(),
-                "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with a frozen strain reference (stress / variable cell) in USPP-S2a",
-            ),
-            (
                 self.solvation.is_some(),
                 "dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with implicit solvation in USPP-S2a",
             ),
@@ -245,7 +241,14 @@ impl ScfOptions {
         cell: &Cell,
     ) -> Result<PlaneWaveBasis, dft_basis::BasisError> {
         if self.dual_grid_active() {
-            PlaneWaveBasis::new(cell, Hartree(self.density_cutoff()))
+            // USPP-S4b: a frozen strain reference selects the dense Miller
+            // set as for the 4x sphere (`DensityPlan::with_fft` does the same).
+            match &self.strain_reference {
+                Some(reference) => {
+                    PlaneWaveBasis::new(reference, Hartree(self.density_cutoff()))?.in_cell(cell)
+                }
+                None => PlaneWaveBasis::new(cell, Hartree(self.density_cutoff())),
+            }
         } else {
             self.basis(cell, [0.; 3], 4.)
         }

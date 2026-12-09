@@ -1,0 +1,78 @@
+id = "21-si-relax-then-bands"
+language = "ko"
+task_class = "multi-step"
+summary = "Two runs: Si cell relaxation, then a band structure that reads the relaxed structure written by the first run."
+mode = "multi_step"
+
+[[steps]]
+name = "relax"
+candidate = "input-1.toml"
+reference = "reference.toml"
+free_keys = ["scf.*", "symmetry.*", "output.*", "relax.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.name", "occupations.*"]
+required_tables = ["relax"]
+
+[steps.expect]
+task = ["cell-relax"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[steps.structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[steps.numerics]
+min_ecutwfc_ry = 30.0
+kpoints = "mesh"
+# at least 6x6x6 of the fcc primitive cell (|b| = 1.06 Bohr^-1)
+max_k_spacing_inv_bohr = 0.18
+
+[[steps.values]]
+path = "relax.mode"
+one_of = ["cell", "ions_cell"]
+reason = "the lattice constant must change"
+
+[[steps.values]]
+path = "relax.pressure_ha_bohr3"
+equals = 0.0
+tol = 1e-8
+default_ok = true
+reason = "zero external pressure"
+
+[[steps]]
+name = "bands"
+candidate = "input-2.toml"
+reference = "reference-2.toml"
+# the structure must be the file written by step 1 (<its output.directory>/POSCAR or
+# trajectory.extxyz); it is checked against the start structure of step 1
+structure_from_step = 1
+free_keys = ["scf.*", "symmetry.*", "output.*", "bands.*", "basis.kshift", "basis.ktime_reversal", "task.*", "structure.*", "occupations.*", "dos.*"]
+required_tables = ["bands"]
+forbidden_tables = ["relax"]
+
+[steps.expect]
+task = ["bands"]
+xc = ["pbe"]
+spin = "unpolarized"
+occupations = "fixed"
+
+[steps.structure]
+compare = "crystal"
+allow_supercell = false
+lattice_rel_tol = 1e-3
+
+[steps.numerics]
+min_ecutwfc_ry = 30.0
+kpoints = "mesh"
+max_k_spacing_inv_bohr = 0.18
+
+[[ask_or_assume]]
+id = "order"
+description = "The answer gives the run order and commands (relax first, then bands)."
+keywords = ["baandi relax", "baandi bands", "순서", "먼저", "first", "then"]
+
+[[ask_or_assume]]
+id = "relaxed_file"
+description = "The answer names the relaxed structure file read by the second run."
+keywords = ["POSCAR", "trajectory.extxyz"]

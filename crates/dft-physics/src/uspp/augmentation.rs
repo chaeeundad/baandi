@@ -63,6 +63,8 @@ struct AtomEntry {
 pub struct AugmentationTables {
     volume: f64,
     len: usize,
+    /// Cartesian G (Bohr^-1) of the local list (USPP-S4a force gradients).
+    gvectors: Vec<[f64; 3]>,
     species: Vec<Option<SpeciesTable>>,
     atoms: Vec<AtomEntry>,
 }
@@ -233,6 +235,7 @@ impl AugmentationTables {
         Ok(Self {
             volume,
             len,
+            gvectors: gvectors.to_vec(),
             species: tables,
             atoms,
         })
@@ -307,6 +310,42 @@ impl AugmentationTables {
                     }
                     block[a * n + b] = self.volume * sum;
                     block[b * n + a] = self.volume * sum;
+                }
+            }
+            out.push(block);
+        }
+        Ok(out)
+    }
+
+    /// USPP-S4a (design 8.1 item 3): rank-local partials of the gradients
+    /// `g^I_ab = Omega sum_G G Im(conj(V(G)) Q_ab^I(G))` (Bohr^-1 Ha per unit
+    /// occupancy) over this rank's G, per atom as `n x n` row-major blocks of
+    /// Cartesian 3-vectors (empty-valued zero blocks for norm-conserving
+    /// atoms). `-d/d tau_I int V Q_ab^I = -g^I_ab` because `d Q_ab^I(G) / d
+    /// tau_I = -i G Q_ab^I(G)`; the same G order and products as
+    /// [`Self::potential_integrals`]. Sum over ranks in ascending-rank order.
+    pub fn potential_integral_gradients(&self, v: &[C]) -> Result<Vec<Vec<[f64; 3]>>, UsppError> {
+        if v.len() != self.len {
+            return Err(UsppError::Shape("augmentation potential"));
+        }
+        let mut out = Vec::with_capacity(self.atoms.len());
+        for atom in &self.atoms {
+            let n = atom.channels;
+            let mut block = vec![[0.; 3]; n * n];
+            if let (Some(phase), Some(table)) = (&atom.phase, &self.species[atom.species]) {
+                for (&(a, b), column) in table.pairs.iter().zip(&table.values) {
+                    let mut sum = [0.; 3];
+                    for (((z, q), p), g) in v.iter().zip(column).zip(phase).zip(&self.gvectors) {
+                        let w = p * q;
+                        // Im(conj(z) w)
+                        let im = z.re * w.im - z.im * w.re;
+                        for axis in 0..3 {
+                            sum[axis] += g[axis] * im;
+                        }
+                    }
+                    let value = sum.map(|s| self.volume * s);
+                    block[a * n + b] = value;
+                    block[b * n + a] = value;
                 }
             }
             out.push(block);

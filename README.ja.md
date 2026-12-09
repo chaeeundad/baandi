@@ -104,9 +104,9 @@ target/release/baandi run "$input" --output-dir results/si
 <a id="what-baandi-can-do-today"></a>
 ## BAANDIで現在できること
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット e2af6cfe をもとに 2026-12-01 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット b3bccc86 をもとに 2026-12-09 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
-2026-11-30 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
+2026-12-09 時点の状況。計算を実行する人向けに書かれています。出典: `docs/feature-status.json`(このセクションは `scripts/make_readme_figures.py` が生成します)。
 
 **現在使える用途:** LDAまたはPBEによる、Gammaまたはkメッシュ上の絶縁体周期系の全エネルギー、固有値、電子密度。再現可能な実行: 結果ファイルにはハッシュ、オプション、エネルギー監査が記録されます。非分極・固定占有系の固定セルのイオン緩和(オプトインの前処理付きL-BFGSオプティマイザを含む)。対応する非分極PBE/LDAセクターでのimplicit solvent、固定電位(grand-canonical)、静電QM/MM、およびDFT-CES(2)計算。実験的な応答ワークフロー: 多バンドNSCF、テスト済みの設定での誘電率とRPA相関エネルギー、Wannier90ファイル交換を伴う局在軌道射影。
 
@@ -138,7 +138,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 物理 | Fermi-Dirac占有と化学ポテンシャル | 対応する非分極/共線モデルのFermi–Dirac占有と化学ポテンシャル。検証は限定的で、空バンドのチェックあり。リファレンスの固定カットオフ電子ステッパーは厳密なチェックポイント v2 に対応。ウォームインポートとレガシー v1 のFD再開は使えない。自由モーメントPBEはG4Dオラクルのフォールバックを使う。解析的な合成オラクルとAlのスモーク実行のみで、QEとの金属の比較はない。[証拠](tests/reference/occupations/summary.json)。 |
 | 物理 | アップ/ダウン電子数を固定した共線スピン | LDA-PWとPBE。合成の解析的オラクルとゼロモーメントのオラクル。検証済みの磁性材料の基底状態はない。非共線とスピン軌道は使えない。[証拠](crates/dft-engine/tests/collinear-evidence.json)。 |
 | 物理 | Grimme DFT-D3分散補正(BJおよびゼロ減衰) | オプションのビルド(`--features dftd3`)で、公式のsimple-dftd3 1.7.0ライブラリを実行時に読み込む。SCFの後でエネルギー、力、応力、緩和に加算。s-dftd3プログラムと 1e-16 Ha まで、有限差分と 1e-10 Ha/Bohr まで一致。QE vdw_corr='dft-d3' との比較は未実施。[ADR](docs/decisions/0048-dftd3-dispersion.md)。 |
-| 物理 | 非線形内殻補正とPseudoDojo NCファイル対応 | 独立したヘッダチェックと合成NLCCオラクル。Si/MgOのバルクのスモーク実行、QEとの比較は未実施。データセットは未認定のまま。ultrasoftとPAWは使えない。[証拠](tests/reference/datasets/p13c-status.json)。 |
+| 物理 | 非線形内殻補正とPseudoDojo NCファイル対応 | 独立したヘッダチェックと合成NLCCオラクル。Si/MgOのバルクのスモーク実行、QEとの比較は未実施。データセットは未認定のまま。ultrasoftとPAWのファイルは別の行に記載。[証拠](tests/reference/datasets/p13c-status.json)。 |
 | 物理 | 原子に働く力 | NC LDA/PBE、NLCC、固定スピンとFermi-Dirac。検証済みのstandard状態(既定)または厳密認証済みの状態から計算。エネルギーの有限差分と独立したスカラーのチェック。DFT+Uの力は非対応。QEとの比較は未実施。[証拠](tests/reference/forces/manifest.json)。 |
 | 物理 | 空間群の対称性(k点の縮約、密度の対称化) | オプトインのk点縮約と密度の対称化。全/縮約、スピン、有限温度のチェック。磁気的なスピン入れ替えは非対応。QEとの比較は未実施。[証拠](tests/reference/symmetry/evidence.json)。 |
 | 応答 | 多バンドNSCF、誘電応答、ACFDT–RPA相関エネルギー | 実験的な `nscf`、`dielectric`、`rpa` ワークフロー。[R1–R3 の比較](#rpa-building-blocks-many-bands-dielectric-constant-correlation-energy)は、テストした設定と規約に適用される。 |
@@ -150,6 +150,7 @@ target/release/baandi run "$input" --output-dir results/si
 | 物理 | 応力と圧力 | 検証済みのstandard状態(既定。応力の入力は既定で 5e-11 Ha、暫定)または厳密な状態からの、NC凍結基底での歪み微分。ASEによる歪みチェックと別個のPulay推定。実材料のSi/MgOの応力は結論が出ていない。QEとの比較は未実施。[証拠](tests/reference/stress/validation.json)。 |
 | 物理 | 固定セルのイオン緩和 | BFGS(既定)、FIRE、デカルト座標の拘束。リファレンスSCFと実行中のウォームシードを使う。停止規則は原子力のノルム([ADR 0056](docs/decisions/0056-relax-stop-rule-and-fire-units.md))で、SCF閾値の既定値は力の許容値に連動([ADR 0057](docs/decisions/0057-relax-force-tied-scf-threshold.md))。オプトインの `method = "precon_lbfgs"`(結合グラフのモデルヘシアンを用いる前処理付きL-BFGS、[ADR 0058](docs/decisions/0058-precon-lbfgs-ionic-optimizer.md)、状態 Proposed): 2026-11-29 のdev08の実行では、Si8の変種、Si8AlP、水分子、63 原子のSi:Al/P空孔セルで 0.02 eV/A に到達するのに、ネイティブBFGSの 0.23-0.67x の評価回数で済み、ランダムに揺らしたMgO8では同じ回数だった。経過時間はMgO8を除いて評価回数に追従した(実行ごとに一コア、63 原子のセルでは実行ごとに 4 スレッド)。これは少数のケースであり、一般的な高速化の主張ではない。オプティマイザの再開はオプティマイザの状態を復元するが、リファレンスの軌道シードを欠き、新たな原子初期配置へのフォールバックを記録する。CLIでのスピン/FD緩和は使えない。Gammaのみ のMgOはバルクの認定ではない。QEとの比較は未実施。[証拠](tests/reference/relaxation/manifest.json)、[前処理付きL-BFGSの実行](tests/reference/relax-precon/dev08-2026-11-29/)。 |
 | 物理 | セル緩和 | 可変セル緩和は、Miller/FFTの台を凍結したリファレンスドライバーを使い、最後に公称カットオフで再構築する。歴史的な合成/等方的Si/MgOの再構築+仕上げの証拠は元のドライバーのまま。gen19 はリファレンス/レガシーの格子の差 6.3e-8 Bohr、圧力の差 2.3e-9 Ha/Bohr^3 を報告。シフトメッシュでの全テンソルの対称性とカットオフ収束は未確立。QEとの比較は未実施。[歴史的な証拠](tests/reference/relaxation/cell/validation.json)、[gen19 の中継結果と制約](docs/decisions/0047-reference-driver-single-path.md#evidence-gen14gen28)。 |
+| 物理 | ultrasoft(USPP)とPAW擬ポテンシャル: SCF、力、応力、緩和 | LDA/PBE、共線スピンとFermi-Dirac占有、kメッシュ、MPIでのUPF USPPおよびPAWファイル。同じファイルで、試験した 16 回の実行(Si、MgO、GaN、Fe)において、力と応力は記載したゲートの範囲内でQE 7.6と一致。下の検証結果を参照。PBE PAWの絶対エネルギーはQEに対して検証されていない。結晶対称性、スピンまたはFermi-Diracの緩和、DFT+U/溶媒和/埋め込み/応答との組み合わせは、USPP/PAWでは拒否される。 |
 | マルチスケール | 静電QM/MM、DFT-CES(2) 3Dグリッド結合、減算型QM/MLIP(Track C) | オプションの `[embedding]` 入力(厳密な周期的QM-MM Ewald交差和を伴う点MM電荷およびガウス広がりMM電荷、またはDFT-CES(2)の `rho_mm_cube` / `v_pauli_cube` 3Dグリッドとゼロ平均の `electrostatic_potential` `.cube` エクスポート)、PBC対応のアフィンリンク原子射影を備えたPythonの `SubtractiveQMMM` と `DftCesDriver`。[ADR 0064](docs/decisions/0064-qmmm-dft-ces-and-subtractive-embedding-seam.md)で受理され、2026-11-30 にmainへ統合。`[embedding]` がなければ、結果は純粋な平面波の実行とビット単位で同一(PseudoDojo PBE H2Oで |dE|=0、max|dF|=0)。実擬ポテンシャルを用いたPseudoDojo PBE H2Oで中心有限差分と照合(QM力の誤差 7.0e-7 Ha/Bohr、ガウス広がり/点MM力の誤差 7.2e-9 および 5.7e-9 Ha/Bohr、DFT-CES(2) QM力の誤差 6.3e-7 Ha/Bohr、MPI 1 対 4 ランクの差 6.6e-13 Ha 以内)し、21 個のLean 4による証明(溶媒和、grand-canonical、cRPA、埋め込みの全体で合計 80 個の公理チェック済み命題)あり。溶媒和、grand-canonical、symmetry!=off、応力、厳密オラクルのパスでは拒否される。他のQM/MMコードやDFT-CESコードとの比較はまだない。 |
 | 基底 | 平面波と原子軌道の混合(PW+AO)ソルバー | `[mixed_basis]` による結合変分 PW+AO SCF。非スピン分極の Γ点・k点メッシュ、固定または Fermi–Dirac 占有、LDA/PBE、MPI の k 点分散に対応。 解析的 Pulay 力と、固定占有での固定セル原子位置緩和。SCF 後の AO 射影と異なり、SCF の基底そのものを変える。 [ADR 0065](docs/decisions/0065-pw-ao-mixed-basis-solver-seam.md). |
 
@@ -177,7 +178,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 ## 検証結果
 
-> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット e2af6cfe をもとに 2026-12-01 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
+> このセクションは、README.md の自動生成された英語セクション(`scripts/make_readme_figures.py` が生成)を翻訳した写しで、ベースコミット b3bccc86 をもとに 2026-12-09 に作成しました。数値や表現が異なる場合は英語版の [README.md](README.md) が正です。
 
 `tests/reference` に保存された証拠とリンク先の共線スピンの報告から、`scripts/make_readme_figures.py` が生成します(手で編集しないでください)。参照: リモートサーバーで実行したQuantum ESPRESSO 7.6([検証記録](docs/validation.md)を参照)。保存されているQEの表とカットオフスキャンは、現在のリファレンスドライバーではなく、歴史的なレガシードライバーで生成されたものです。下記のQEとの比較は一つのセル(Siダイヤモンド構造)と、由来が未確認の一つの擬ポテンシャルを対象としたもので、一般的な材料の精度についての主張ではありません。
 
@@ -396,6 +397,29 @@ Macでのコストの観測値、ケースごとにオン/オフ一組。解析�
 | Si | 30 | 5 | 4.036e-08 |
 
 仕上げ後の再構築後の最終圧力の最大の大きさ: 9.212e-11 Ha/Bohr^3(許容値は変更なしの 1e-07 Ha/Bohr^3)。これは記載したシフトメッシュでの等方的緩和を検証するもので、シフトメッシュ上で完全な対称性を保つ全テンソルの緩和を検証するものではありません。カットオフ収束は主張しません。実験や他のコードとの比較はなく、QEとの比較も未実施です。[使い方](docs/user/cell-relaxation.md)と[検証の範囲](docs/validation/cell-relaxation.md)を参照してください。
+
+### ultrasoft(USPP)とPAW: QE 7.6との力と応力の比較
+
+QE 7.6とBAANDIを、同じUPFファイル(GBRV USPP、PSlibrary 1.0.0 PAW、PBE)、同じセル、原子位置、カットオフ、FFTグリッド、バンド数、smearing、そして両側とも結晶対称性をオフにした同じ基礎のkメッシュで実行します。QEはメッシュ全体を評価し、BAANDIは該当する場合に時間反転のペアリングを使いました。各物質について、原子を一つ変位させた場合(d)と、その変位にせん断を含む固定ひずみを加えた場合(ds)を実行します: 16 回の実行。QEの力と応力の符号は、QE自身のエネルギーの有限差分で確認しました。圧縮を正とするQEの応力は、符号を反転して比較します。ゲート: 力 1e-04 Ha/Bohr、応力 1e-05 Ha/Bohr^3。[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json)、[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/README.md)。
+
+| 擬ポテンシャル | 物質 | 力の差の最大値 d / ds (Ha/Bohr) | 同、BAANDIの平均力を除去 | 応力の差の最大値 d / ds (Ha/Bohr^3) | 状態 |
+|---|---|---|---|---|---|
+| USPP (GBRV) | Si | 2.6e-07 / 1.0e-07 | 2.4e-07 / 4.9e-08 | 2.2e-09 / 1.2e-09 | 合格 |
+| USPP (GBRV) | MgO | 8.3e-07 / 4.6e-07 | 2.6e-07 / 2.0e-07 | 1.1e-07 / 8.7e-08 | 合格 |
+| USPP (GBRV) | GaN | 1.7e-06 / 2.4e-06 | 2.0e-07 / 1.1e-06 | 1.8e-08 / 6.2e-08 | 合格 |
+| USPP (GBRV) | Fe(スピン、Fermi-Dirac) | 1.9e-06 / 3.8e-06 | 1.8e-08 / 3.6e-08 | 3.1e-08 / 2.3e-08 | 合格 |
+| PAW (PSL 1.0.0) | Si | 1.4e-06 / 1.9e-06 | 2.0e-07 / 1.4e-07 | 4.1e-08 / 4.0e-08 | 合格 |
+| PAW (PSL 1.0.0) | MgO | 1.5e-07 / 1.3e-07 | 8.0e-08 / 8.6e-08 | 2.3e-08 / 3.2e-08 | 合格 |
+| PAW (PSL 1.0.0) | GaN | 1.0e-06 / 7.8e-07 | 1.7e-07 / 2.1e-07 | 8.0e-08 / 1.3e-07 | 合格 |
+| PAW (PSL 1.0.0) | Fe(スピン、Fermi-Dirac) | 2.2e-05 / 2.3e-05 | 4.6e-07 / 4.5e-07 | 6.0e-08 / 4.8e-08 | 合格 |
+
+力のゲートは補正前の生の差に適用します。QEの力は和がゼロになります(|sum F| の最大値 3e-18 Ha/Bohr)が、BAANDIは補正前の解析的な力をそのまま報告し、その和はグリッドによる(egg-box)正味の力です。平均力を除去した列は、これが差の大部分であることを示しています。Fe: 両コードで同じ強磁性状態で、全磁気モーメントは 5.6e-05 mu_B 以内で一致します。範囲: 物質ごとに一つのセル、結晶対称性なし、圧力-体積曲線なし。
+
+ABINIT 10.8.3(同じサーバーにインストール済み)を二つ目のコードとして試しましたが、使えませんでした。ultrasoftのUPFファイルを拒否し、ノルム保存のUPF2ファイルしか受け付けないため、QEとBAANDIが使うファイルを読めません。ABINITの数値はなく、代わりのデータセットもありません。[`tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit`](tests/reference/uspp-paw/s4c-oracles-2026-12-08/abinit)。
+
+PBE PAWの絶対エネルギーはQEに対して検証されていません。セルあたり +5.7e-04 から +3.4e-03 Ha の差があります。可能性が高い説明は、QEのPBE PAWの一中心項における動径メッシュの離散化です(DEF-BAANDI-003)。この原因は確立されておらず、どちらのコードもメッシュについて収束していることは示されていません。この差は二つの構造の間で 2e-07 Ha まで同じであり、試験したケースでは力と応力は上記のゲートの範囲内で一致します。[`tests/reference/uspp-paw/def-baandi-003-2026-12-07`](tests/reference/uspp-paw/def-baandi-003-2026-12-07)。
+
+USPP/PAWで検証されておらず、入力時に拒否されるもの: 結晶対称性。スピン分極またはFermi-Diracの緩和(緩和は固定占有の非分極計算で、各ステップは新しいSCFから始まります)。DFT+U、分散補正、溶媒和、埋め込み、混合基底、バンド/DOS/NSCF、応答、RPA、cRPA。ノルム保存ファイルのみで、密度に二重グリッドを使う応力と緩和も拒否されます。[`docs/decisions/0067-uspp-paw.md`](docs/decisions/0067-uspp-paw.md)。
 
 ### レガシー v1 のチェックポイント/再開の等価性(合成フィクスチャ)
 

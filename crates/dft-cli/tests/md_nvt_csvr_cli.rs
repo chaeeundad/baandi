@@ -1,8 +1,8 @@
 //! Predeclared Stage B CLI verification gates for fixed-cell canonical NVT
 //! Bussi-Donadio-Parrinello CSVR dynamics (`ensemble = "nvt_csvr"`, NO NPT / barostats):
 //!
-//! - **Gate B1 (CLI `v2` checkpoint & transactional SCF safety):**
-//!   Analytic NVT CSVR split/resume via `execute_with_evaluator` (`v2` `restart.json`),
+//! - **Gate B1 (CLI `v3` checkpoint & transactional SCF safety):**
+//!   Analytic NVT CSVR split/resume via `execute_with_evaluator` (`v3` `restart.json`),
 //!   including forced stop (`max_steps_this_run`), mid-step SCF failure rollback (leaving
 //!   `thermostat_rng_state`, `thermostat_heat_ha`, `conserved_quantity_ha`, and streams
 //!   bit-identical), and bit-identical recovery of `restart.json`, `md.csv`,
@@ -25,8 +25,8 @@
 mod common;
 
 use dft_cli::md::{
-    BomdConfig, Ensemble, InitialVelocityMode, MAX_RESTART_BYTES, execute_with_evaluator,
-    format_md_csv_header,
+    BomdConfig, Ensemble, InitialVelocityMode, MAX_RESTART_BYTES, MD_CLI_RESTART_VERSION,
+    execute_with_evaluator, format_md_csv_header,
 };
 use dft_engine::{
     ionic::{ForceEvaluator, IonicEvaluation},
@@ -99,20 +99,23 @@ impl ForceEvaluator for AnharmonicDiatomicEvaluator {
     }
 }
 
-fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
+fn load_v3_restart(restart_path: &Path) -> (String, String, Value) {
     let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
     let checksum = env["sha256"].as_str().unwrap().to_owned();
     let payload_str = env["payload"].as_str().unwrap().to_owned();
     assert_eq!(checksum, dft_cli::run::sha256(payload_str.as_bytes()));
     let payload: Value = serde_json::from_str(&payload_str).unwrap();
-    assert_eq!(payload["version"].as_u64(), Some(2));
+    assert_eq!(
+        payload["version"].as_u64(),
+        Some(MD_CLI_RESTART_VERSION as u64)
+    );
     assert!(payload.get("frames").is_none());
     (checksum, payload_str, payload)
 }
 
-fn retarget_v2_checkpoint(full_restart: &Path, split_restart: &Path, expected_step: u64) {
-    let (_, _, full_payload) = load_v2_restart(full_restart);
-    let (_, _, mut split_payload) = load_v2_restart(split_restart);
+fn retarget_v3_checkpoint(full_restart: &Path, split_restart: &Path, expected_step: u64) {
+    let (_, _, full_payload) = load_v3_restart(full_restart);
+    let (_, _, mut split_payload) = load_v3_restart(split_restart);
     assert_eq!(split_payload["state"]["step"].as_u64(), Some(expected_step));
     assert_eq!(
         split_payload["frames_completed"].as_u64(),
@@ -205,7 +208,7 @@ fn gate_b1_cli_v2_checkpoint_nvt_csvr_split_resume_and_scf_failure_rollback() {
         true,
     )
     .unwrap();
-    let (_, _, split5_payload) = load_v2_restart(&split_dir.join("restart.json"));
+    let (_, _, split5_payload) = load_v3_restart(&split_dir.join("restart.json"));
     assert_eq!(split5_payload["state"]["step"].as_u64(), Some(5));
     assert!(
         split5_payload["state"]["thermostat_rng_state"]
@@ -252,7 +255,7 @@ fn gate_b1_cli_v2_checkpoint_nvt_csvr_split_resume_and_scf_failure_rollback() {
     )
     .unwrap_err();
     assert_eq!(err.code, 3);
-    let (_, _, fail5_payload) = load_v2_restart(&fail_dir.join("restart.json"));
+    let (_, _, fail5_payload) = load_v3_restart(&fail_dir.join("restart.json"));
     assert_eq!(fail5_payload["status"].as_str(), Some("failed"));
     assert_eq!(fail5_payload["state"], split5_payload["state"]);
 
@@ -487,7 +490,7 @@ fn gate_b5_nc_pure_pw_h2_cli_nvt_csvr_sanity_and_bit_exact_split_resume() {
     );
     let full_dir = root.join("full");
     let split_dir = root.join("split");
-    retarget_v2_checkpoint(
+    retarget_v3_checkpoint(
         &full_dir.join("restart.json"),
         &split_dir.join("restart.json"),
         3,
@@ -500,9 +503,9 @@ fn gate_b5_nc_pure_pw_h2_cli_nvt_csvr_sanity_and_bit_exact_split_resume() {
     );
 
     // 3. Verify 100% bit-exact split-resume across restart.json, md.csv, trajectory.extxyz, results.json.
-    let (full_sha, full_payload, full_restart) = load_v2_restart(&full_dir.join("restart.json"));
+    let (full_sha, full_payload, full_restart) = load_v3_restart(&full_dir.join("restart.json"));
     let (split_sha, split_payload, split_restart) =
-        load_v2_restart(&split_dir.join("restart.json"));
+        load_v3_restart(&split_dir.join("restart.json"));
     assert_eq!(full_sha, split_sha, "restart.json sha256 mismatch");
     assert_eq!(full_payload, split_payload, "restart.json payload mismatch");
     assert_eq!(
@@ -597,6 +600,325 @@ fn gate_b5_nc_pure_pw_h2_cli_nvt_csvr_sanity_and_bit_exact_split_resume() {
 
     println!(
         "Gate B5 PASS (NC pure-PW H2 NVT CSVR sanity, T=300 K, tau=10 fs, dt=0.25 fs, steps=6): all 7 frames SCF-verified, max|P_com|={max_pcom:.3e} au, Q_thermostat={last_heat:.4e} Ha, max|dH_tilde|={max_dh:.4e} Ha, split@3 --resume bit_exact=true"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn compute_cli_identity_sha256(
+    input_bytes: &[u8],
+    md_config: &BomdConfig,
+    upf_bytes: &[u8],
+) -> String {
+    let exe_sha = dft_cli::run::sha256(&fs::read(env!("CARGO_BIN_EXE_dft-cli")).unwrap());
+    let mut identity_bytes = input_bytes.to_vec();
+    identity_bytes.extend(exe_sha.as_bytes());
+    identity_bytes.extend(std::env::consts::ARCH.as_bytes());
+    identity_bytes.extend(std::env::consts::OS.as_bytes());
+    identity_bytes.extend(serde_json::to_vec(md_config).unwrap());
+    identity_bytes.extend(dft_cli::run::sha256(upf_bytes).as_bytes());
+    dft_cli::run::sha256(&identity_bytes)
+}
+
+#[test]
+fn cli_rejects_v2_restart_preserving_hashes_and_17col_csv_and_verifies_same_binary_v3_resume() {
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-v2-vs-v3-cli-regression-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    let upf_bytes = upf.as_bytes();
+    fs::write(root.join("H.upf"), upf_bytes).unwrap();
+
+    let nve_extra =
+        "ensemble = \"nve\"\ninitial_velocities = \"zero\"\nremove_com_momentum = false\n";
+    let nvt_extra = concat!(
+        "ensemble = \"nvt_csvr\"\n",
+        "initial_velocities = \"zero\"\n",
+        "remove_com_momentum = false\n",
+        "thermostat_temperature_k = 300.0\n",
+        "thermostat_tau_fs = 10.0\n",
+        "thermostat_seed = 7\n",
+    );
+    let nve_toml = build_h2_nvt_input(3, nve_extra);
+    let nvt_toml = build_h2_nvt_input(3, nvt_extra);
+    fs::write(root.join("nve.toml"), &nve_toml).unwrap();
+    fs::write(root.join("nvt.toml"), &nvt_toml).unwrap();
+
+    let nve_cfg = BomdConfig {
+        ensemble: Ensemble::Nve,
+        dt_fs: 0.25,
+        steps: 3,
+        initial_velocities: InitialVelocityMode::Zero,
+        remove_com_momentum: false,
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+
+    // --- Part A: Authentic Stage A (#212) v2 output dir (17-column CSV, pre-NVT payload) ---
+    let v2_dir = root.join("v2_out");
+    fs::create_dir_all(&v2_dir).unwrap();
+
+    let csv_17col = concat!(
+        "step,time_fs,time_au,potential_energy_ha,kinetic_energy_ha,total_energy_ha,energy_drift_ha,potential_energy_ev,kinetic_energy_ev,total_energy_ev,temperature_k,com_px_au,com_py_au,com_pz_au,com_p_norm_au,scf_iterations,verified\n",
+        "0,0.00000000000000000e0,0.00000000000000000e0,-1.00000000000000000e0,0.00000000000000000e0,-1.00000000000000000e0,0.00000000000000000e0,-2.72113862459880008e1,0.00000000000000000e0,-2.72113862459880008e1,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,4,true\n",
+        "1,2.50000000000000000e-1,1.03353433364102750e1,-1.00000000000000000e0,0.00000000000000000e0,-1.00000000000000000e0,0.00000000000000000e0,-2.72113862459880008e1,0.00000000000000000e0,-2.72113862459880008e1,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,0.00000000000000000e0,4,true\n",
+    );
+    let xyz_v2 = concat!(
+        "2\n",
+        "Lattice=\"4.23341772000000000e0 0.0 0.0 0.0 4.23341772000000000e0 0.0 0.0 0.0 4.23341772000000000e0\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy=-2.72113862459880008e1 kinetic_energy=0.0 total_energy=-2.72113862459880008e1 temperature=0.0 time=0.0 step=0 pbc=\"T T T\"\n",
+        "H 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0\n",
+        "H 1.14302278440000000e0 9.73686075600000000e-1 8.04349366800000000e-1 0.0 0.0 0.0 0.0 0.0 0.0\n",
+        "2\n",
+        "Lattice=\"4.23341772000000000e0 0.0 0.0 0.0 4.23341772000000000e0 0.0 0.0 0.0 4.23341772000000000e0\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy=-2.72113862459880008e1 kinetic_energy=0.0 total_energy=-2.72113862459880008e1 temperature=0.0 time=2.5e-1 step=1 pbc=\"T T T\"\n",
+        "H 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0\n",
+        "H 1.14302278440000000e0 9.73686075600000000e-1 8.04349366800000000e-1 0.0 0.0 0.0 0.0 0.0 0.0\n",
+    );
+    fs::write(v2_dir.join("md.csv"), csv_17col).unwrap();
+    fs::write(v2_dir.join("trajectory.extxyz"), xyz_v2).unwrap();
+
+    // Even if identity_sha256 matched, version 2 MUST be rejected BEFORE strict v3 payload decode.
+    let nve_identity = compute_cli_identity_sha256(nve_toml.as_bytes(), &nve_cfg, upf_bytes);
+    let v2_payload = json!({
+        "version": 2,
+        "identity_sha256": nve_identity,
+        "dt_au": "4024abb245f8c398",
+        "state": {
+            "step": 1,
+            "time_au": "4024abb245f8c398",
+            "unwrapped_positions_bohr": [
+                ["0000000000000000", "0000000000000000", "0000000000000000"],
+                ["400147ae147ae148", "3ffd70a3d70a3d71", "3ff851eb851eb852"]
+            ],
+            "fractional_positions": [
+                ["0000000000000000", "0000000000000000", "0000000000000000"],
+                ["3fd147ae147ae148", "3fcd70a3d70a3d71", "3fc851eb851eb852"]
+            ],
+            "velocities_bohr_per_au": [
+                ["0000000000000000", "0000000000000000", "0000000000000000"],
+                ["0000000000000000", "0000000000000000", "0000000000000000"]
+            ],
+            "forces_ha_bohr": [
+                ["0000000000000000", "0000000000000000", "0000000000000000"],
+                ["0000000000000000", "0000000000000000", "0000000000000000"]
+            ],
+            "masses_amu": ["3ff020c49ba5e354", "3ff020c49ba5e354"],
+            "potential_energy_ha": "bff0000000000000",
+            "kinetic_energy_ha": "0000000000000000",
+            "total_energy_ha": "bff0000000000000",
+            "temperature_k": "0000000000000000",
+            "com_momentum_au": ["0000000000000000", "0000000000000000", "0000000000000000"],
+            "scf_iterations": 4,
+            "verified": true,
+            "verification_coulomb_error_ha": "3d3c25c268497682"
+        },
+        "initial_total_energy_ha": "bff0000000000000",
+        "frames_completed": 2,
+        "running_stats": {
+            "count": 2,
+            "initial_total_energy_ha": "bff0000000000000",
+            "final_total_energy_ha": "bff0000000000000",
+            "max_abs_energy_drift_ha": "0000000000000000",
+            "sum_sq_energy_drift_ha": "0000000000000000",
+            "sum_temperature_k": "0000000000000000",
+            "max_com_momentum_norm_au": "0000000000000000"
+        },
+        "streams": {
+            "md_csv_bytes": csv_17col.len() as u64,
+            "md_csv_sha256": dft_cli::run::sha256(csv_17col.as_bytes()),
+            "extxyz_bytes": xyz_v2.len() as u64,
+            "extxyz_sha256": dft_cli::run::sha256(xyz_v2.as_bytes())
+        },
+        "status": "running"
+    })
+    .to_string();
+    let v2_envelope = json!({
+        "sha256": dft_cli::run::sha256(v2_payload.as_bytes()),
+        "payload": v2_payload,
+    });
+    fs::write(
+        v2_dir.join("restart.json"),
+        serde_json::to_vec(&v2_envelope).unwrap(),
+    )
+    .unwrap();
+
+    let before_restart = fs::read(v2_dir.join("restart.json")).unwrap();
+    let before_csv = fs::read(v2_dir.join("md.csv")).unwrap();
+    let before_xyz = fs::read(v2_dir.join("trajectory.extxyz")).unwrap();
+    let before_restart_sha = dft_cli::run::sha256(&before_restart);
+    let before_csv_sha = dft_cli::run::sha256(&before_csv);
+    let before_xyz_sha = dft_cli::run::sha256(&before_xyz);
+
+    for (label, input_name) in [
+        ("v2_resume_as_nve", "nve.toml"),
+        ("v2_resume_as_nvt", "nvt.toml"),
+    ] {
+        let out = run_baandi_md(&root, input_name, "v2_out", true);
+        assert!(
+            !out.status.success(),
+            "{label}: expected fail-closed rejection of v2 checkpoint"
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{label}: expected exit code 1, got {:?}",
+            out.status.code()
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("version 2")
+                && stderr.contains("version 3")
+                && stderr.contains("17-column")
+                && stderr.contains("19-column")
+                && stderr.contains("original version 2 binary")
+                && stderr.contains("fresh output directory"),
+            "{label}: expected actionable v2 vs v3 diagnostic (not raw serde decode error), got:\n{stderr}"
+        );
+        assert!(
+            !stderr.contains("missing field"),
+            "{label}: version check must precede strict serde payload decode, got:\n{stderr}"
+        );
+
+        // Verify restart.json, md.csv, and trajectory.extxyz hashes AND 17-column row widths are untouched.
+        let after_restart = fs::read(v2_dir.join("restart.json")).unwrap();
+        let after_csv = fs::read(v2_dir.join("md.csv")).unwrap();
+        let after_xyz = fs::read(v2_dir.join("trajectory.extxyz")).unwrap();
+        assert_eq!(
+            dft_cli::run::sha256(&after_restart),
+            before_restart_sha,
+            "{label}: restart.json hash mutated"
+        );
+        assert_eq!(
+            dft_cli::run::sha256(&after_csv),
+            before_csv_sha,
+            "{label}: md.csv hash mutated"
+        );
+        assert_eq!(
+            dft_cli::run::sha256(&after_xyz),
+            before_xyz_sha,
+            "{label}: trajectory.extxyz hash mutated"
+        );
+        let csv_text = std::str::from_utf8(&after_csv).unwrap();
+        let lines: Vec<&str> = csv_text.lines().collect();
+        assert_eq!(lines.len(), 3, "{label}: expected 1 header + 2 data rows");
+        for (idx, row) in lines.iter().enumerate() {
+            assert_eq!(
+                row.split(',').count(),
+                17,
+                "{label}: md.csv line {idx} row width mutated from 17 columns"
+            );
+        }
+    }
+
+    // --- Part B: Same-binary v3 resume via real `baandi md` binary (zero DFT SCF) + strict identity hash ---
+    let v3_nve_toml = build_h2_nvt_input(1, nve_extra);
+    fs::write(root.join("nve_v3_1step.toml"), &v3_nve_toml).unwrap();
+    let v3_cfg = BomdConfig {
+        ensemble: Ensemble::Nve,
+        dt_fs: 0.25,
+        steps: 1,
+        initial_velocities: InitialVelocityMode::Zero,
+        remove_com_momentum: false,
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+    let v3_identity = compute_cli_identity_sha256(v3_nve_toml.as_bytes(), &v3_cfg, upf_bytes);
+
+    let cell =
+        Cell::from_user_rows_bohr([[8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]]).unwrap();
+    let atoms = [
+        Atom::new("H", [0.0, 0.0, 0.0]),
+        Atom::new("H", [0.27, 0.23, 0.19]),
+    ];
+    let v3_dir = root.join("v3_out");
+    let mut eval = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell,
+        &atoms,
+        &["H", "H"],
+        &[],
+        &v3_cfg,
+        &mut eval,
+        &v3_dir,
+        &v3_identity,
+        &json!({"synthetic": true}),
+        false,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // Mark status = "running" while keeping exact v3 payload/watermarks and verify same-binary CLI --resume succeeds.
+    let (_, _, mut v3_payload) = load_v3_restart(&v3_dir.join("restart.json"));
+    assert_eq!(v3_payload["version"].as_u64(), Some(3));
+    assert_eq!(v3_payload["state"]["step"].as_u64(), Some(1));
+    v3_payload["status"] = json!("running");
+    let v3_payload_str = serde_json::to_string(&v3_payload).unwrap();
+    fs::write(
+        v3_dir.join("restart.json"),
+        serde_json::to_vec(&json!({
+            "sha256": dft_cli::run::sha256(v3_payload_str.as_bytes()),
+            "payload": v3_payload_str,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let v3_csv_before = fs::read(v3_dir.join("md.csv")).unwrap();
+    let v3_xyz_before = fs::read(v3_dir.join("trajectory.extxyz")).unwrap();
+    for (idx, row) in std::str::from_utf8(&v3_csv_before)
+        .unwrap()
+        .lines()
+        .enumerate()
+    {
+        assert_eq!(
+            row.split(',').count(),
+            19,
+            "v3 NVE md.csv line {idx} must have 19 columns"
+        );
+    }
+
+    let out_v3 = run_baandi_md(&root, "nve_v3_1step.toml", "v3_out", true);
+    assert!(
+        out_v3.status.success(),
+        "same-binary v3 --resume failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out_v3.stdout),
+        String::from_utf8_lossy(&out_v3.stderr)
+    );
+    let (_, _, resumed_payload) = load_v3_restart(&v3_dir.join("restart.json"));
+    assert_eq!(resumed_payload["version"].as_u64(), Some(3));
+    assert_eq!(resumed_payload["status"].as_str(), Some("completed"));
+    assert_eq!(fs::read(v3_dir.join("md.csv")).unwrap(), v3_csv_before);
+    assert_eq!(
+        fs::read(v3_dir.join("trajectory.extxyz")).unwrap(),
+        v3_xyz_before
+    );
+
+    // Strict input/executable identity hash check: changing 1 comment line in input must fail closed without mutation.
+    let modified_toml = format!("{v3_nve_toml}\n# altered input\n");
+    fs::write(root.join("nve_v3_modified.toml"), &modified_toml).unwrap();
+    let v3_restart_after = fs::read(v3_dir.join("restart.json")).unwrap();
+    let out_mismatch = run_baandi_md(&root, "nve_v3_modified.toml", "v3_out", true);
+    assert!(!out_mismatch.status.success());
+    assert_eq!(out_mismatch.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out_mismatch.stderr).contains("identity SHA-256 mismatch"),
+        "expected strict identity SHA-256 mismatch, got:\n{}",
+        String::from_utf8_lossy(&out_mismatch.stderr)
+    );
+    assert_eq!(
+        fs::read(v3_dir.join("restart.json")).unwrap(),
+        v3_restart_after
+    );
+    assert_eq!(fs::read(v3_dir.join("md.csv")).unwrap(), v3_csv_before);
+    assert_eq!(
+        fs::read(v3_dir.join("trajectory.extxyz")).unwrap(),
+        v3_xyz_before
     );
 
     let _ = fs::remove_dir_all(&root);

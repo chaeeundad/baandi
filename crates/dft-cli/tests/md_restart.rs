@@ -83,7 +83,7 @@ fn decode_vec3_list_hex(v: &Value) -> Vec<[f64; 3]> {
         .collect()
 }
 
-fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
+fn load_v3_restart(restart_path: &Path) -> (String, String, Value) {
     let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
     let checksum = env["sha256"].as_str().unwrap().to_owned();
     let payload_str = env["payload"].as_str().unwrap().to_owned();
@@ -91,22 +91,22 @@ fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
     let payload: Value = serde_json::from_str(&payload_str).unwrap();
     assert_eq!(
         payload["version"].as_u64(),
-        Some(2),
-        "expected v2 restart.json"
+        Some(dft_cli::md::MD_CLI_RESTART_VERSION as u64),
+        "expected v3 restart.json"
     );
     assert!(
         payload.get("frames").is_none(),
-        "v2 restart.json must not embed a frames array"
+        "v3 restart.json must not embed a frames array"
     );
     (checksum, payload_str, payload)
 }
 
 /// Retarget ONLY `identity_sha256` and `status = "running"` on a genuine step-2
-/// `v2` `restart.json` so it can be resumed with the `steps = 4` input file without
+/// `v3` `restart.json` so it can be resumed with the `steps = 4` input file without
 /// touching any nuclear state floats, running stats, or stream watermarks.
-fn retarget_step2_v2_checkpoint(full_restart: &Path, split_restart: &Path) {
-    let (_, _, full_payload) = load_v2_restart(full_restart);
-    let (_, _, mut split_payload) = load_v2_restart(split_restart);
+fn retarget_step2_v3_checkpoint(full_restart: &Path, split_restart: &Path) {
+    let (_, _, full_payload) = load_v3_restart(full_restart);
+    let (_, _, mut split_payload) = load_v3_restart(split_restart);
 
     assert_eq!(split_payload["state"]["step"].as_u64(), Some(2));
     assert_eq!(split_payload["frames_completed"].as_u64(), Some(3));
@@ -298,7 +298,7 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     run_baandi_md(&case_dir, "input_split2.toml", "split", false);
     let full_dir = case_dir.join("full");
     let split_dir = case_dir.join("split");
-    retarget_step2_v2_checkpoint(
+    retarget_step2_v3_checkpoint(
         &full_dir.join("restart.json"),
         &split_dir.join("restart.json"),
     );
@@ -337,9 +337,9 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     );
 
     let (full_sha, full_payload, full_restart_json) =
-        load_v2_restart(&full_dir.join("restart.json"));
+        load_v3_restart(&full_dir.join("restart.json"));
     let (split_sha, split_payload, split_restart_json) =
-        load_v2_restart(&split_dir.join("restart.json"));
+        load_v3_restart(&split_dir.join("restart.json"));
     assert_eq!(full_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(split_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(full_restart_json["frames_completed"].as_u64(), Some(5));

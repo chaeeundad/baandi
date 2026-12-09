@@ -75,7 +75,16 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      - Cumulative thermostat heat transfer `thermostat_heat_ha` and Bussi effective
        conserved quantity `conserved_quantity_ha = total_energy_ha - thermostat_heat_ha`
        tracked across `MdState`, `MdFrame`, `MdSummary`/`MdSummaryAccumulator`,
-       bounded `v2` `restart.json`, `md.csv`, `trajectory.extxyz`, and `results.json`.
+       bounded `v3` `restart.json` (`MD_CLI_RESTART_VERSION = 3`), 19-column `md.csv`
+       (even in `NVE`), `trajectory.extxyz`, and `results.json`.
+     - **Distinct `v3` checkpoint version & strict `v2` fail-closed rejection:**
+       because Stage B adds thermostat/conserved fields to `restart.json` and expands
+       `md.csv` from 17 columns (`v2`) to 19 columns (`v3`) even in `NVE`,
+       `load_restart_with_limit` checks `header.version` before strict payload decoding
+       and rejects `v1` and `v2` checkpoints fail-closed without mutating `restart.json`,
+       `md.csv`, or `trajectory.extxyz` (no automatic migration, mixed-width append, or
+       conversion to `NVT`). In-flight `v2` runs must retain their original `v2` binary
+       and input; any future migration requires a new output segment and separate approval.
      - Transactional SCF safety: mid-step SCF failure leaves `MdState` (including
        `thermostat_rng_state` and `thermostat_heat_ha`) and `IonicSeed` bit-identical.
      - Predeclared Stage B gates (B1–B5): exact RNG split/resume & transactional SCF

@@ -1056,7 +1056,7 @@ fn corruption_and_fail_closed_matrix_preserves_existing_streams() {
         MAX_RESTART_BYTES,
         &|dir| {
             let p = dir.join("restart.json");
-            let bad_payload = "{\"version\":2,\"corrupt\":true}";
+            let bad_payload = format!("{{\"version\":{MD_CLI_RESTART_VERSION},\"corrupt\":true}}");
             let env = json!({
                 "sha256": dft_cli::run::sha256(bad_payload.as_bytes()),
                 "payload": bad_payload,
@@ -1113,6 +1113,41 @@ fn corruption_and_fail_closed_matrix_preserves_existing_streams() {
             fs::write(&p, serde_json::to_vec(&env).unwrap()).unwrap();
         },
         "version 1",
+    );
+
+    // 12. Legacy version 2 (Stage A 17-column NVE CSV / pre-NVT) restart.json rejection
+    //     before strict payload decoding without mutating anything.
+    run_fail_closed(
+        "legacy_v2_rejection",
+        &cfg,
+        id,
+        MAX_RESTART_BYTES,
+        &|dir| {
+            let p = dir.join("restart.json");
+            let v2_payload = json!({
+                "version": 2,
+                "identity_sha256": id,
+                "dt_au": "4034abb245f8c398",
+                "state": {},
+                "initial_total_energy_ha": "0000000000000000",
+                "frames_completed": 6,
+                "running_stats": {},
+                "streams": {
+                    "md_csv_bytes": 1,
+                    "md_csv_sha256": dft_cli::run::sha256(b"x"),
+                    "extxyz_bytes": 1,
+                    "extxyz_sha256": dft_cli::run::sha256(b"y"),
+                },
+                "status": "running",
+            })
+            .to_string();
+            let env = json!({
+                "sha256": dft_cli::run::sha256(v2_payload.as_bytes()),
+                "payload": v2_payload,
+            });
+            fs::write(&p, serde_json::to_vec(&env).unwrap()).unwrap();
+        },
+        "version 2",
     );
 
     let _ = fs::remove_dir_all(&root);

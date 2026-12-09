@@ -1,18 +1,22 @@
 //! Fixed-cell native Born-Oppenheimer molecular dynamics CLI driver (Stage A/B: NVE
-//! and fixed-cell NVT Bussi-Donadio-Parrinello CSVR with bounded `O(N_atoms)` `v2`
+//! and fixed-cell NVT Bussi-Donadio-Parrinello CSVR with bounded `O(N_atoms)` `v3`
 //! checkpointing and crash-safe append-only streaming; NO NPT / barostats).
 //!
 //! File I/O, restart persistence, CSV/extxyz/JSON trajectory output, and input
 //! parsing live strictly here; numerical integration stays pure in `dft_engine::md`.
 //!
-//! **Checkpoint contract (`MD_CLI_RESTART_VERSION = 2`):**
-//! - `restart.json` stores only the latest accepted nuclear state (`MdState`),
-//!   incremental `MdSummaryAccumulator` running statistics, and byte/SHA-256
-//!   watermarks for `md.csv` and `trajectory.extxyz` (`O(N_atoms)` size, no
-//!   embedded `frames` array).
-//! - Legacy `version 1` full-history `restart.json` files are rejected fail-closed
-//!   with an explicit migration error (`version 1` vs `version 2`) and are never
-//!   silently mutated or rewritten.
+//! **Checkpoint contract (`MD_CLI_RESTART_VERSION = 3`):**
+//! - `restart.json` stores only the latest accepted nuclear state (`MdState`,
+//!   including NVT-CSVR `thermostat_rng_state`, `thermostat_heat_ha`, and
+//!   `conserved_quantity_ha`), incremental `MdSummaryAccumulator` running
+//!   statistics, and byte/SHA-256 watermarks for 19-column `md.csv` and
+//!   `trajectory.extxyz` (`O(N_atoms)` size, no embedded `frames` array).
+//! - Legacy `version 1` (full-history) and `version 2` (17-column NVE CSV /
+//!   pre-NVT payload) `restart.json` files are rejected fail-closed before strict
+//!   payload decoding with an actionable diagnostic and are never silently
+//!   mutated, auto-migrated, mixed-width appended, or converted to NVT. In-flight
+//!   `v2` runs must retain their original `v2` binary and input; any future
+//!   migration requires a new output segment and separate approval.
 //! - Nuclear-only restart contract: `IonicSeed` is not persisted across process
 //!   restarts; with default `warm_start = true`, resuming via `--resume` executes a
 //!   fresh (cold) SCF on the first resumed step and re-acquires the electronic seed
@@ -47,11 +51,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// CLI checkpoint schema version (`v2`: bounded `O(N_atoms)` state + running stats + stream watermarks).
+/// CLI checkpoint schema version (`v3`: bounded `O(N_atoms)` NVE/NVT-CSVR state + running stats + 19-column CSV / extxyz watermarks).
 ///
-/// Legacy `version 1` full-history `restart.json` checkpoints are rejected fail-closed
-/// without mutation.
-pub const MD_CLI_RESTART_VERSION: u32 = 2;
+/// Legacy `version 1` (full-history) and `version 2` (17-column NVE CSV / pre-NVT)
+/// `restart.json` checkpoints are rejected fail-closed before strict payload decoding
+/// without mutation. In-flight `v2` runs must retain their original `v2` binary and
+/// input; any future migration requires a new output segment and separate approval.
+pub const MD_CLI_RESTART_VERSION: u32 = 3;
 
 /// Maximum serialized byte size of the `restart.json` envelope (`512 MiB`).
 ///
@@ -117,7 +123,7 @@ pub struct BomdConfig {
     pub thermostat_seed: Option<u64>,
     /// Reuse the previous step's in-memory electronic [`IonicSeed`] to warm-start the next SCF.
     ///
-    /// **Nuclear-only restart contract:** `restart.json` (`v2`) persists nuclear state only
+    /// **Nuclear-only restart contract:** `restart.json` (`v3`) persists nuclear state only
     /// (`IonicSeed` is not persisted across process restarts). With default `warm_start = true`,
     /// resuming via `--resume` runs a fresh (cold) SCF on the first resumed step and then reuses
     /// the electronic seed on subsequent steps. Bit-exact split-resume continuity is reserved
@@ -368,7 +374,7 @@ fn decode_vec3_list(list: &[[F64Bits; 3]]) -> Vec<[f64; 3]> {
 }
 
 // ---------------------------------------------------------------------------
-// Bounded O(N_atoms) v2 checkpoint DTOs & results.json DTO
+// Bounded O(N_atoms) v3 checkpoint DTOs & results.json DTO
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -514,7 +520,7 @@ struct StreamWatermarks {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RestartRecordV2 {
+struct RestartRecordV3 {
     version: u32,
     identity_sha256: String,
     dt_au: F64Bits,
@@ -526,7 +532,7 @@ struct RestartRecordV2 {
     status: String,
 }
 
-impl RestartRecordV2 {
+impl RestartRecordV3 {
     fn to_engine(&self) -> MdRestart {
         MdRestart {
             version: MD_RESTART_VERSION,
@@ -685,7 +691,7 @@ where
     Ok(())
 }
 
-fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError> {
+fn encode_restart_envelope(record: &RestartRecordV3) -> Result<Vec<u8>, RunError> {
     let payload = serde_json::to_string(record).map_err(|e| error(5, e))?;
     let envelope = RestartEnvelope {
         sha256: sha256(payload.as_bytes()),
@@ -696,7 +702,7 @@ fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError
 
 fn save_restart_with_limit_sync_hook<F>(
     path: &Path,
-    record: &RestartRecordV2,
+    record: &RestartRecordV3,
     max_bytes: u64,
     sync: bool,
     sync_parent: &mut F,
@@ -720,14 +726,14 @@ where
 #[cfg(test)]
 fn save_restart_with_limit(
     path: &Path,
-    record: &RestartRecordV2,
+    record: &RestartRecordV3,
     max_bytes: u64,
 ) -> Result<(), RunError> {
     save_restart_with_limit_sync_hook(path, record, max_bytes, true, &mut sync_parent_dir_os)
         .map_err(AtomicWriteError::into_run_error)
 }
 
-fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV2, RunError> {
+fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV3, RunError> {
     let meta = fs::symlink_metadata(path).map_err(|e| {
         error(
             1,
@@ -768,7 +774,13 @@ fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV
     if header.version == 1 {
         return Err(error(
             1,
-            "md restart: legacy version 1 full-history restart.json is incompatible with bounded checkpoint version 2; legacy version 1 files are not auto-migrated or modified — start a fresh output directory",
+            "md restart: legacy version 1 full-history restart.json is incompatible with bounded checkpoint version 3; legacy version 1 files are not auto-migrated or modified — start a fresh output directory",
+        ));
+    }
+    if header.version == 2 {
+        return Err(error(
+            1,
+            "md restart: version 2 restart.json (17-column NVE md.csv / pre-NVT payload) is incompatible with version 3 (19-column md.csv with thermostat_heat_ha and conserved_quantity_ha); version 2 files are not auto-migrated, mixed-width appended, or converted to NVT — retain the original version 2 binary and input to continue an in-flight v2 trajectory, or start a fresh output directory (any future migration requires a new output segment and separate approval)",
         ));
     }
     if header.version != MD_CLI_RESTART_VERSION {
@@ -780,13 +792,13 @@ fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV
             ),
         ));
     }
-    let record: RestartRecordV2 =
+    let record: RestartRecordV3 =
         serde_json::from_str(&envelope.payload).map_err(|e| error(1, e))?;
-    validate_restart_record_v2(&record)?;
+    validate_restart_record_v3(&record)?;
     Ok(record)
 }
 
-fn validate_restart_record_v2(record: &RestartRecordV2) -> Result<(), RunError> {
+fn validate_restart_record_v3(record: &RestartRecordV3) -> Result<(), RunError> {
     if record.version != MD_CLI_RESTART_VERSION {
         return Err(error(
             1,
@@ -1296,13 +1308,13 @@ impl StreamState {
 // Checkpoint + lightweight results.json v2 writers
 // ---------------------------------------------------------------------------
 
-fn build_restart_record_v2(
+fn build_restart_record_v3(
     snap: &MdRestart,
     accumulator: &MdSummaryAccumulator,
     streams: StreamWatermarks,
     status: &str,
-) -> Result<RestartRecordV2, RunError> {
-    let record = RestartRecordV2 {
+) -> Result<RestartRecordV3, RunError> {
+    let record = RestartRecordV3 {
         version: MD_CLI_RESTART_VERSION,
         identity_sha256: snap.identity_sha256.clone(),
         dt_au: F64Bits::from_finite(snap.dt_au)?,
@@ -1313,7 +1325,7 @@ fn build_restart_record_v2(
         streams,
         status: status.to_string(),
     };
-    validate_restart_record_v2(&record)?;
+    validate_restart_record_v3(&record)?;
     Ok(record)
 }
 
@@ -1444,7 +1456,7 @@ where
     F: FnMut(&Path, &Path) -> std::io::Result<()>,
 {
     let snap = driver.restart_snapshot();
-    let restart_record = build_restart_record_v2(&snap, accumulator, watermarks.clone(), status)?;
+    let restart_record = build_restart_record_v3(&snap, accumulator, watermarks.clone(), status)?;
     save_restart_with_limit_sync_hook(
         restart_path,
         &restart_record,
@@ -1512,21 +1524,22 @@ fn validate_output_dir(
     Ok(())
 }
 
-/// Core bounded-checkpoint (`v2`) and append-only streamed MD execution driver.
+/// Core bounded-checkpoint (`v3`) and append-only streamed MD execution driver.
 ///
 /// Used directly by both the production `baandi md` CLI (`execute`) and integration
 /// tests with analytic or mock [`ForceEvaluator`] implementations.
 ///
 /// - Enforces two-phase commit per step: stream append -> bounded atomic `restart.json`
-///   -> lightweight `results.json` (`schema_version = 2`).
+///   (`version = 3`) -> lightweight `results.json` (`schema_version = 2`).
 /// - On pre-rename checkpoint failure (definitely not published, e.g. oversized envelope
 ///   or temp write/sync error), rolls back both stream files to their previous watermarks
 ///   and preserves the previous readable `restart.json` and `results.json`.
 /// - If `restart.json` has already been renamed (or publication state is uncertain, e.g.
 ///   parent-directory sync failure after rename), preserves both stream files intact and
 ///   returns a durability error so `--resume` can verify prefixes and recover cleanly.
-/// - On `--resume`, fails closed on `v1` checkpoints, checksum/identity mismatches,
-///   truncated streams, or corrupted prefix bytes before any truncation occurs.
+/// - On `--resume`, fails closed on `v1`/`v2` checkpoints before strict payload decoding,
+///   checksum/identity mismatches, truncated streams, or corrupted prefix bytes before
+///   any truncation occurs.
 #[allow(clippy::too_many_arguments)]
 pub fn execute_with_evaluator<E: ForceEvaluator>(
     cell: Cell,
@@ -1682,7 +1695,7 @@ where
         let snap0 = driver.restart_snapshot();
         let watermarks0 = streams.watermarks();
         let restart0 =
-            build_restart_record_v2(&snap0, &accumulator, watermarks0.clone(), initial_status)?;
+            build_restart_record_v3(&snap0, &accumulator, watermarks0.clone(), initial_status)?;
         if let Err(err) = save_restart_with_limit_sync_hook(
             &restart_path,
             &restart0,
@@ -1773,7 +1786,7 @@ where
                 let snap = driver.restart_snapshot();
                 let watermarks = streams.watermarks();
                 let restart_record =
-                    build_restart_record_v2(&snap, &next_accumulator, watermarks.clone(), status)?;
+                    build_restart_record_v3(&snap, &next_accumulator, watermarks.clone(), status)?;
                 if let Err(err) = save_restart_with_limit_sync_hook(
                     &restart_path,
                     &restart_record,
@@ -1863,21 +1876,24 @@ fn extract_bomd_config_from_toml(text: &str) -> Result<BomdConfig, RunError> {
 
 /// Run fixed-cell native Born-Oppenheimer MD from a BAANDI TOML input file.
 ///
-/// Reads `[md.bomd]` (or defaults when omitted) and writes bounded `v2`
+/// Reads `[md.bomd]` (or defaults when omitted) and writes bounded `v3`
 /// `restart.json`, lightweight `results.json` (`schema_version = 2`), and
-/// crash-safe append-only `md.csv` and `trajectory.extxyz` into `out`.
+/// crash-safe append-only 19-column `md.csv` and `trajectory.extxyz` into `out`.
 ///
-/// **Nuclear-only restart contract (`v2`):** When `resume` is true, validates
-/// `out/restart.json` (`version = 2`, failing closed without mutation on legacy
-/// `version 1` files), verifies `[0..watermark]` SHA-256 prefixes of both stream
-/// files before truncating any torn trailing bytes, and continues from the latest
-/// accepted nuclear state (`IonicSeed` is not persisted across process restarts).
-/// With default `warm_start = true`, the first resumed step runs a fresh (cold)
-/// SCF and then reuses the electronic seed on subsequent steps; bit-exact
-/// split-resume continuity is reserved strictly for qualified `warm_start = false`
-/// fixtures. Both writer and reader enforce [`MAX_RESTART_BYTES`] (`512 MiB`)
-/// before atomic replacement so an oversized checkpoint preserves the previous
-/// readable state and stream watermarks.
+/// **Nuclear-only restart contract (`v3`):** When `resume` is true, validates
+/// `out/restart.json` (`version = 3`, failing closed before strict payload
+/// decoding without mutation on legacy `version 1` full-history or `version 2`
+/// 17-column NVE CSV checkpoints; in-flight `v2` runs retain their original
+/// `v2` binary/input, and any future migration requires a new output segment
+/// and separate approval), verifies `[0..watermark]` SHA-256 prefixes of both
+/// stream files before truncating any torn trailing bytes, and continues from
+/// the latest accepted nuclear state (`IonicSeed` is not persisted across
+/// process restarts). With default `warm_start = true`, the first resumed step
+/// runs a fresh (cold) SCF and then reuses the electronic seed on subsequent
+/// steps; bit-exact split-resume continuity is reserved strictly for qualified
+/// `warm_start = false` fixtures. Both writer and reader enforce
+/// [`MAX_RESTART_BYTES`] (`512 MiB`) before atomic replacement so an oversized
+/// checkpoint preserves the previous readable state and stream watermarks.
 pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
@@ -2292,7 +2308,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         }
     }
 
-    fn serialized_envelope_len(record: &RestartRecordV2) -> u64 {
+    fn serialized_envelope_len(record: &RestartRecordV3) -> u64 {
         encode_restart_envelope(record).unwrap().len() as u64
     }
 
@@ -2374,7 +2390,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         );
     }
 
-    fn assert_restart_record_bit_identical(a: &RestartRecordV2, b: &RestartRecordV2) {
+    fn assert_restart_record_bit_identical(a: &RestartRecordV3, b: &RestartRecordV3) {
         assert_eq!(a.version, b.version);
         assert_eq!(a.identity_sha256, b.identity_sha256);
         assert_eq!(a.dt_au.to_bits(), b.dt_au.to_bits());
@@ -2437,12 +2453,12 @@ kpoints = [[0.0, 0.0, 0.0]]
         (driver0, acc0, driver1, acc1)
     }
 
-    fn make_restart_record_v2(
+    fn make_restart_record_v3(
         driver: &MdDriver,
         acc: &MdSummaryAccumulator,
         bytes: u64,
         status: &str,
-    ) -> RestartRecordV2 {
+    ) -> RestartRecordV3 {
         let snap = driver.restart_snapshot();
         let watermarks = StreamWatermarks {
             md_csv_bytes: bytes,
@@ -2450,13 +2466,13 @@ kpoints = [[0.0, 0.0, 0.0]]
             extxyz_bytes: bytes,
             extxyz_sha256: sha256(b"xyz-prefix"),
         };
-        build_restart_record_v2(&snap, acc, watermarks, status).unwrap()
+        build_restart_record_v3(&snap, acc, watermarks, status).unwrap()
     }
 
     #[test]
     fn restart_limit_exact_boundary_and_reader_off_by_one() {
         assert_eq!(MAX_RESTART_BYTES, 512 * 1024 * 1024);
-        assert_eq!(MD_CLI_RESTART_VERSION, 2);
+        assert_eq!(MD_CLI_RESTART_VERSION, 3);
         let dir =
             std::env::temp_dir().join(format!("baandi-md-limit-exact-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2464,7 +2480,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, _, _) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
         let exact_len = serialized_envelope_len(&record0);
 
         // (a) Exact boundary: write succeeds and reopens bit-identically.
@@ -2496,8 +2512,8 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, driver1, acc1) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
-        let record1 = make_restart_record_v2(&driver1, &acc1, 1420, "completed");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
+        let record1 = make_restart_record_v3(&driver1, &acc1, 1420, "completed");
         let len0 = serialized_envelope_len(&record0);
         let len1 = serialized_envelope_len(&record1);
         assert!(len1 > len0, "expected step-1 checkpoint to exceed step-0");
@@ -2674,14 +2690,94 @@ kpoints = [[0.0, 0.0, 0.0]]
         let err = load_restart_with_limit(&path, MAX_RESTART_BYTES).unwrap_err();
         assert_eq!(err.code, 1);
         assert!(
-            err.cause.contains("version 1") && err.cause.contains("version 2"),
-            "expected explicit version 1 vs version 2 migration error, got: {}",
+            err.cause.contains("version 1") && err.cause.contains("version 3"),
+            "expected explicit version 1 vs version 3 migration error, got: {}",
             err.cause
         );
         assert_eq!(
             fs::read(&path).unwrap(),
             raw,
             "legacy v1 restart.json must not be mutated"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_v2_restart_is_rejected_before_strict_decode_without_mutation() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-legacy-v2-reject-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart.json");
+
+        // Authentic Stage A (#212) v2 payload shape: omits v3 NVT/conserved fields
+        // (`thermostat_heat_ha`, `conserved_quantity_ha`, `thermostat_rng_state`,
+        // `initial_conserved_quantity_ha`, etc.), so strict RestartRecordV3 decoding
+        // would fail with a raw serde missing-field error unless version is checked first.
+        let v2_payload = json!({
+            "version": 2,
+            "identity_sha256": "stage-a-v2-id",
+            "dt_au": "4034abb245f8c398",
+            "state": {
+                "step": 1,
+                "time_au": "4034abb245f8c398",
+                "unwrapped_positions_bohr": [["4014000000000000", "4014000000000000", "4014000000000000"]],
+                "fractional_positions": [["3fe0000000000000", "3fe0000000000000", "3fe0000000000000"]],
+                "velocities_bohr_per_au": [["0000000000000000", "0000000000000000", "0000000000000000"]],
+                "forces_ha_bohr": [["0000000000000000", "0000000000000000", "0000000000000000"]],
+                "masses_amu": ["3ff020c49ba5e354"],
+                "potential_energy_ha": "bff8000000000000",
+                "kinetic_energy_ha": "0000000000000000",
+                "total_energy_ha": "bff8000000000000",
+                "temperature_k": "0000000000000000",
+                "com_momentum_au": ["0000000000000000", "0000000000000000", "0000000000000000"],
+                "scf_iterations": 4,
+                "verified": true,
+                "verification_coulomb_error_ha": "3d3c25c268497682"
+            },
+            "initial_total_energy_ha": "bff8000000000000",
+            "frames_completed": 2,
+            "running_stats": {
+                "count": 2,
+                "initial_total_energy_ha": "bff8000000000000",
+                "final_total_energy_ha": "bff8000000000000",
+                "max_abs_energy_drift_ha": "0000000000000000",
+                "sum_sq_energy_drift_ha": "0000000000000000",
+                "sum_temperature_k": "0000000000000000",
+                "max_com_momentum_norm_au": "0000000000000000"
+            },
+            "streams": {
+                "md_csv_bytes": 420,
+                "md_csv_sha256": sha256(b"v2-csv-prefix"),
+                "extxyz_bytes": 420,
+                "extxyz_sha256": sha256(b"v2-xyz-prefix")
+            },
+            "status": "running"
+        })
+        .to_string();
+        let envelope = json!({
+            "sha256": sha256(v2_payload.as_bytes()),
+            "payload": v2_payload,
+        });
+        let raw = serde_json::to_vec(&envelope).unwrap();
+        fs::write(&path, &raw).unwrap();
+
+        let err = load_restart_with_limit(&path, MAX_RESTART_BYTES).unwrap_err();
+        assert_eq!(err.code, 1);
+        assert!(
+            err.cause.contains("version 2")
+                && err.cause.contains("version 3")
+                && err.cause.contains("17-column")
+                && err.cause.contains("19-column")
+                && err.cause.contains("original version 2 binary"),
+            "expected actionable version 2 vs version 3 diagnostic (not raw serde error), got: {}",
+            err.cause
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            raw,
+            "v2 restart.json must not be mutated"
         );
 
         let _ = fs::remove_dir_all(&dir);
@@ -2698,7 +2794,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, _, _) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
         let len0 = serialized_envelope_len(&record0);
 
         // (a) Pre-rename size-limit rejection -> Definitely NotPublished.

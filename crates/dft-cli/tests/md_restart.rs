@@ -14,12 +14,16 @@
 #[allow(dead_code)]
 mod common;
 
+use dft_cli::md::MD_LOCK_FILE;
 use dft_units::{BOHR_IN_ANGSTROM, HARTREE_IN_EV, dynamics::ang_per_fs_to_bohr_per_au};
 use serde_json::{Value, json};
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::Write as _,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 struct FrameValues {
@@ -591,6 +595,475 @@ fn baandi_md_split_resume_cold_bit_exact_and_default_warm_start_matrix() {
             r.exact_outputs,
         );
     }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn try_read_v2_restart_payload(restart_path: &Path) -> Option<Value> {
+    let raw = fs::read(restart_path).ok()?;
+    let env: Value = serde_json::from_slice(&raw).ok()?;
+    let checksum = env.get("sha256")?.as_str()?;
+    let payload_str = env.get("payload")?.as_str()?;
+    if checksum != dft_cli::run::sha256(payload_str.as_bytes()) {
+        return None;
+    }
+    let payload: Value = serde_json::from_str(payload_str).ok()?;
+    if payload.get("version")?.as_u64() != Some(2) {
+        return None;
+    }
+    Some(payload)
+}
+
+struct ChildKillGuard(Option<std::process::Child>);
+
+impl ChildKillGuard {
+    fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        self.0.as_mut().expect("child already reaped").try_wait()
+    }
+
+    fn wait(&mut self) -> std::process::ExitStatus {
+        let mut child = self.0.take().expect("child already reaped");
+        child.wait().expect("failed to wait for child")
+    }
+
+    fn kill_and_reap(&mut self) -> std::process::ExitStatus {
+        let mut child = self.0.take().expect("child already reaped");
+        let _ = child.kill();
+        child.wait().expect("failed to reap child after SIGKILL")
+    }
+}
+
+impl Drop for ChildKillGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn run_baandi_md_no_progress(
+    work_dir: &Path,
+    input_name: &str,
+    out_name: &str,
+    resume: bool,
+) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+    cmd.current_dir(work_dir)
+        .args(["md", input_name, "--output-dir", out_name, "--no-progress"]);
+    if resume {
+        cmd.arg("--resume");
+    }
+    cmd.output().expect("failed to execute baandi md")
+}
+
+#[test]
+fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
+    // End-to-end multi-process writer lock regression for #212:
+    //   1. Deterministic lock-held check on an established checkpoint (with --no-progress,
+    //      both fresh and --resume, plus a simulated torn tail in md.csv) proves a losing
+    //      process fails closed (exit 5) BEFORE inspecting, truncating, or mutating any byte.
+    //   2. Genuine two-process same-directory overlap (--no-progress, including a symlinked
+    //      directory alias) proves an active `baandi md` writer blocks competing fresh and
+    //      --resume processes while still alive and finishes bit-identically to reference.
+    //   3. Genuine mid-run SIGKILL leaves `.baandi-md.lock` on disk, and an immediate
+    //      `--no-progress --resume` acquires the kernel lock without any stale-lock error
+    //      and completes bit-identically to the uninterrupted reference.
+    let root = std::env::temp_dir().join(format!("baandi-md-two-proc-lock-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    let target_steps: u64 = 6;
+    // Higher cutoff (8.0 Ry) gives ~0.15-0.3s per SCF step so real two-process overlap
+    // and mid-run SIGKILL tests have generous deterministic margin while staying fast.
+    let input_full = build_h2_input("1e-9", target_steps as usize, Some(false))
+        .replace("ecutwfc_ry = 4.0", "ecutwfc_ry = 8.0");
+    let input_step2 = build_h2_input("1e-9", 2, Some(false));
+    fs::write(root.join("input_full.toml"), &input_full).unwrap();
+    fs::write(root.join("input_step2.toml"), &input_step2).unwrap();
+
+    // Uninterrupted reference for steps 0..=6 (with --no-progress).
+    let ref_out = run_baandi_md_no_progress(&root, "input_full.toml", "ref", false);
+    assert!(
+        ref_out.status.success(),
+        "reference run failed:\n{}",
+        String::from_utf8_lossy(&ref_out.stderr)
+    );
+    let ref_dir = root.join("ref");
+    let ref_files: Vec<(&str, Vec<u8>)> = [
+        "restart.json",
+        "results.json",
+        "md.csv",
+        "trajectory.extxyz",
+    ]
+    .iter()
+    .map(|&name| (name, fs::read(ref_dir.join(name)).unwrap()))
+    .collect();
+
+    // --- Part 1: Deterministic lock-held check on an established checkpoint + torn tail ---
+    let est_out = run_baandi_md_no_progress(&root, "input_step2.toml", "established", false);
+    assert!(
+        est_out.status.success(),
+        "established checkpoint run failed:\n{}",
+        String::from_utf8_lossy(&est_out.stderr)
+    );
+    let est_dir = root.join("established");
+    // Append an uncommitted torn tail to md.csv: a lock-blocked --resume contender must NOT truncate it.
+    {
+        let mut csv = OpenOptions::new()
+            .append(true)
+            .open(est_dir.join("md.csv"))
+            .unwrap();
+        csv.write_all(b"3,uncommitted-torn-tail-must-stay-untouched")
+            .unwrap();
+        csv.sync_all().unwrap();
+    }
+    let est_hashes_before: Vec<(&str, String)> = [
+        "restart.json",
+        "results.json",
+        "md.csv",
+        "trajectory.extxyz",
+    ]
+    .iter()
+    .map(|&name| {
+        (
+            name,
+            dft_cli::run::sha256(&fs::read(est_dir.join(name)).unwrap()),
+        )
+    })
+    .collect();
+
+    #[cfg(unix)]
+    let est_alias = {
+        let alias = root.join("established_alias");
+        std::os::unix::fs::symlink(&est_dir, &alias).unwrap();
+        alias
+    };
+
+    // Hold the kernel exclusive lock on `established/.baandi-md.lock` from this test process
+    // while spawning real `baandi md --no-progress` child processes targeting the same directory.
+    let lock_holder = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(est_dir.join(MD_LOCK_FILE))
+        .unwrap();
+    lock_holder.try_lock().unwrap();
+
+    let mut contenders: Vec<(&str, &str, bool)> = vec![
+        ("established_fresh_no_progress", "established", false),
+        ("established_resume_no_progress", "established", true),
+    ];
+    #[cfg(unix)]
+    {
+        let _ = &est_alias;
+        contenders.push((
+            "established_alias_resume_no_progress",
+            "established_alias",
+            true,
+        ));
+    }
+    for (label, out_name, resume) in contenders {
+        let out = run_baandi_md_no_progress(&root, "input_step2.toml", out_name, resume);
+        assert!(
+            !out.status.success(),
+            "{label}: expected lock rejection while lock is held"
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(5),
+            "{label}: expected exit code 5, got {:?}\nstderr:\n{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("already locked by another active writer"),
+            "{label}: unexpected lock error:\n{stderr}"
+        );
+        for (fname, expected_sha) in &est_hashes_before {
+            let actual_sha = dft_cli::run::sha256(&fs::read(est_dir.join(fname)).unwrap());
+            assert_eq!(
+                &actual_sha, expected_sha,
+                "{label}: {fname} was mutated (or torn tail truncated) while locked"
+            );
+        }
+    }
+    drop(lock_holder);
+
+    // --- Part 2: Genuine two-process same-directory overlap (--no-progress) ---
+    let mut overlap_verified = false;
+    let mut overlap_notes: Vec<String> = Vec::new();
+    for attempt in 0..5usize {
+        let live_name = format!("live_{attempt}");
+        let live_dir = root.join(&live_name);
+        let restart_path = live_dir.join("restart.json");
+        let stdout_log = root.join(format!("{live_name}.stdout.log"));
+        let stderr_log = root.join(format!("{live_name}.stderr.log"));
+
+        #[cfg(unix)]
+        let alias_name = format!("live_alias_{attempt}");
+        #[cfg(unix)]
+        {
+            fs::create_dir_all(&live_dir).unwrap();
+            std::os::unix::fs::symlink(&live_dir, root.join(&alias_name)).unwrap();
+        }
+
+        let child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+            .current_dir(&root)
+            .args([
+                "md",
+                "input_full.toml",
+                "--output-dir",
+                &live_name,
+                "--no-progress",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
+            .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()))
+            .spawn()
+            .expect("failed to spawn primary baandi md writer");
+        let mut primary = ChildKillGuard::new(child);
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut saw_active_step = false;
+        while Instant::now() < deadline {
+            if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
+                let step = payload["state"]["step"].as_u64().unwrap_or(0);
+                let status = payload["status"].as_str().unwrap_or("");
+                if step < target_steps && status == "running" {
+                    saw_active_step = true;
+                    break;
+                }
+            }
+            if primary.try_wait().unwrap().is_some() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        if !saw_active_step {
+            let status = primary.wait();
+            assert!(
+                status.success(),
+                "attempt {attempt}: primary writer failed unexpectedly:\n{}",
+                fs::read_to_string(&stderr_log).unwrap_or_default()
+            );
+            overlap_notes.push(format!(
+                "attempt {attempt}: primary finished before step 0 observed"
+            ));
+            continue;
+        }
+
+        // Launch real competing `baandi md --no-progress` contenders concurrently while primary is active.
+        let contender_resume_child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+            .current_dir(&root)
+            .args([
+                "md",
+                "input_full.toml",
+                "--output-dir",
+                &live_name,
+                "--no-progress",
+                "--resume",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn competing --resume contender");
+        #[cfg(unix)]
+        let contender_alias_child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+            .current_dir(&root)
+            .args([
+                "md",
+                "input_full.toml",
+                "--output-dir",
+                &alias_name,
+                "--no-progress",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("failed to spawn competing symlink fresh contender");
+
+        let contender_resume = contender_resume_child
+            .wait_with_output()
+            .expect("failed to collect competing --resume output");
+        #[cfg(unix)]
+        let contender_alias_fresh = contender_alias_child
+            .wait_with_output()
+            .expect("failed to collect competing symlink fresh output");
+
+        // Confirm primary is STILL alive after contenders returned (deterministic overlap).
+        let primary_still_alive = primary.try_wait().unwrap().is_none();
+        let primary_status = primary.wait();
+        assert!(
+            primary_status.success(),
+            "attempt {attempt}: primary writer failed:\n{}",
+            fs::read_to_string(&stderr_log).unwrap_or_default()
+        );
+
+        if !primary_still_alive {
+            overlap_notes.push(format!(
+                "attempt {attempt}: primary finished before contenders completed"
+            ));
+            continue;
+        }
+
+        assert_eq!(
+            contender_resume.status.code(),
+            Some(5),
+            "competing --resume --no-progress must fail with exit 5, stderr:\n{}",
+            String::from_utf8_lossy(&contender_resume.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&contender_resume.stderr)
+                .contains("already locked by another active writer"),
+            "unexpected competing --resume stderr:\n{}",
+            String::from_utf8_lossy(&contender_resume.stderr)
+        );
+
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                contender_alias_fresh.status.code(),
+                Some(5),
+                "competing symlink fresh --no-progress must fail with exit 5, stderr:\n{}",
+                String::from_utf8_lossy(&contender_alias_fresh.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&contender_alias_fresh.stderr)
+                    .contains("already locked by another active writer"),
+                "unexpected competing symlink fresh stderr:\n{}",
+                String::from_utf8_lossy(&contender_alias_fresh.stderr)
+            );
+        }
+
+        // Primary's outputs must match uninterrupted reference bit-for-bit.
+        for (fname, expected_bytes) in &ref_files {
+            assert_eq!(
+                &fs::read(live_dir.join(fname)).unwrap(),
+                expected_bytes,
+                "live {fname} diverged after blocked competing writer"
+            );
+        }
+        overlap_verified = true;
+        break;
+    }
+    assert!(
+        overlap_verified,
+        "failed to observe deterministic two-process overlap across bounded retries: {overlap_notes:?}"
+    );
+
+    // --- Part 3: Real SIGKILL crash leaves `.baandi-md.lock` on disk; immediate --resume succeeds ---
+    let mut crash_recovered = false;
+    let mut crash_notes: Vec<String> = Vec::new();
+    for attempt in 0..5usize {
+        let crash_name = format!("crash_{attempt}");
+        let crash_dir = root.join(&crash_name);
+        let restart_path = crash_dir.join("restart.json");
+        let stdout_log = root.join(format!("{crash_name}.stdout.log"));
+        let stderr_log = root.join(format!("{crash_name}.stderr.log"));
+
+        let child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+            .current_dir(&root)
+            .args([
+                "md",
+                "input_full.toml",
+                "--output-dir",
+                &crash_name,
+                "--no-progress",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
+            .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()))
+            .spawn()
+            .expect("failed to spawn crash-test baandi md child");
+        let mut guard = ChildKillGuard::new(child);
+
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut saw_interior = false;
+        while Instant::now() < deadline {
+            if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
+                let step = payload["state"]["step"].as_u64().unwrap_or(0);
+                let status = payload["status"].as_str().unwrap_or("");
+                if step >= 1 && step < target_steps && status == "running" {
+                    saw_interior = true;
+                    break;
+                }
+            }
+            if guard.try_wait().unwrap().is_some() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        if !saw_interior {
+            let status = guard.wait();
+            assert!(
+                status.success(),
+                "crash attempt {attempt} failed:\n{}",
+                fs::read_to_string(&stderr_log).unwrap_or_default()
+            );
+            crash_notes.push(format!("attempt {attempt}: finished before interior step"));
+            continue;
+        }
+
+        let kill_status = guard.kill_and_reap();
+        if kill_status.success() {
+            crash_notes.push(format!(
+                "attempt {attempt}: raced to clean exit before SIGKILL"
+            ));
+            continue;
+        }
+        let Some(stopped) = try_read_v2_restart_payload(&restart_path) else {
+            crash_notes.push(format!("attempt {attempt}: restart unreadable after kill"));
+            continue;
+        };
+        let stopped_step = stopped["state"]["step"].as_u64().unwrap_or(target_steps);
+        if stopped_step >= target_steps || stopped["status"].as_str() != Some("running") {
+            crash_notes.push(format!(
+                "attempt {attempt}: stopped after step {stopped_step}"
+            ));
+            continue;
+        }
+
+        // Lock file remains on disk, yet immediate --no-progress --resume must acquire it cleanly.
+        assert!(
+            crash_dir.join(MD_LOCK_FILE).exists(),
+            ".baandi-md.lock should remain on disk after SIGKILL"
+        );
+        let resumed = run_baandi_md_no_progress(&root, "input_full.toml", &crash_name, true);
+        assert!(
+            resumed.status.success(),
+            "post-SIGKILL --resume --no-progress failed (stale lock?):\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&resumed.stdout),
+            String::from_utf8_lossy(&resumed.stderr)
+        );
+        for (fname, expected_bytes) in &ref_files {
+            assert_eq!(
+                &fs::read(crash_dir.join(fname)).unwrap(),
+                expected_bytes,
+                "post-SIGKILL resumed {fname} diverged from reference"
+            );
+        }
+        crash_recovered = true;
+        break;
+    }
+    assert!(
+        crash_recovered,
+        "failed to verify post-SIGKILL lock recovery across bounded retries: {crash_notes:?}"
+    );
 
     let _ = fs::remove_dir_all(&root);
 }

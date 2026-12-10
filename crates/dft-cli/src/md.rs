@@ -62,6 +62,13 @@ pub const MAX_RESTART_BYTES: u64 = 512 * 1024 * 1024;
 /// Fixed chunk size (`64 KiB`) used for streaming `O(1)`-RAM prefix SHA-256 verification on resume.
 const STREAM_HASH_CHUNK_BYTES: usize = 64 * 1024;
 
+/// Advisory kernel-backed exclusive writer lock file inside each resolved MD output directory.
+///
+/// Acquired before inspecting or mutating any MD artifacts (independent of progress UI /
+/// `--no-progress`) and held through all stream appends and checkpoint commits. Never unlinked
+/// on drop: OS kernel release on exit or crash avoids both stale locks and unlink races.
+pub const MD_LOCK_FILE: &str = ".baandi-md.lock";
+
 /// Thermodynamic ensemble selector for `[bomd]` / native `[md]`.
 ///
 /// Phase 1A / Stage A supports microcanonical `nve` only; unknown variants fail closed at parse time.
@@ -1059,16 +1066,28 @@ fn open_and_verify_prefix(
 
 impl StreamState {
     fn create_fresh(out_dir: &Path, cell: &Cell, n_atoms: usize) -> Result<Self, RunError> {
+        let csv_path = out_dir.join("md.csv");
+        let xyz_path = out_dir.join("trajectory.extxyz");
         let csv_file = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
-            .open(out_dir.join("md.csv"))?;
-        let xyz_file = fs::OpenOptions::new()
+            .open(&csv_path)?;
+        let xyz_file = match fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create_new(true)
-            .open(out_dir.join("trajectory.extxyz"))?;
+            .open(&xyz_path)
+        {
+            Ok(file) => file,
+            Err(err) => {
+                // Remove ONLY the freshly created `md.csv` owned by this failed pre-commit attempt;
+                // never touch `trajectory.extxyz` (which may be prior user output).
+                drop(csv_file);
+                let _ = fs::remove_file(&csv_path);
+                return Err(err.into());
+            }
+        };
         Ok(Self {
             csv: SingleStream {
                 file: csv_file,
@@ -1343,21 +1362,143 @@ where
 }
 
 // ---------------------------------------------------------------------------
-// Output directory safety & core execution engine
+// Output directory writer lock, safety checks & core execution engine
 // ---------------------------------------------------------------------------
+
+/// Per-resolved-output-directory exclusive writer lock held across MD inspection,
+/// stream appends, and checkpoint commits (independent of progress UI / `--no-progress`).
+///
+/// Backed by the OS kernel advisory exclusive file lock (`File::try_lock`), so:
+/// - A second concurrent writer targeting the same canonical directory (including via
+///   symlinks or relative paths) fails closed immediately without mutating artifacts.
+/// - Process crash (`SIGKILL`) or power loss automatically releases the kernel lock.
+/// - The lock file is intentionally left on disk (never unlinked on drop) to prevent
+///   both stale-lock errors after crashes and Unix unlink-and-recreate lock races.
+struct OutputDirLock {
+    _file: fs::File,
+}
+
+impl OutputDirLock {
+    fn acquire(
+        out_dir: &Path,
+        resume: bool,
+        protected_inputs: &[PathBuf],
+    ) -> Result<(PathBuf, Self), RunError> {
+        if resume {
+            if !out_dir.exists() {
+                return Err(error(
+                    1,
+                    format!(
+                        "md restart: unable to read {}: output directory does not exist",
+                        out_dir.join("restart.json").display()
+                    ),
+                ));
+            }
+        } else {
+            fs::create_dir_all(out_dir)?;
+        }
+        let resolved_dir = fs::canonicalize(out_dir)?;
+        if !resolved_dir.is_dir() {
+            return Err(error(
+                5,
+                format!(
+                    "md lock: output path {} is not a directory",
+                    resolved_dir.display()
+                ),
+            ));
+        }
+        let lock_path = resolved_dir.join(MD_LOCK_FILE);
+        if let Ok(meta) = fs::symlink_metadata(&lock_path) {
+            if !meta.is_file()
+                || meta.file_type().is_symlink()
+                || (!protected_inputs.is_empty()
+                    && protected_inputs.contains(&fs::canonicalize(&lock_path)?))
+            {
+                return Err(error(
+                    5,
+                    "refusing nonregular md lock file or input overwrite",
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.nlink() > 1 {
+                    return Err(error(5, "refusing hard-linked md lock file"));
+                }
+            }
+        }
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| {
+                error(
+                    5,
+                    format!("md lock: unable to open {}: {e}", lock_path.display()),
+                )
+            })?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(error(5, "refusing nonregular md lock file"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let link_meta = fs::symlink_metadata(&lock_path)?;
+            if link_meta.file_type().is_symlink()
+                || !link_meta.is_file()
+                || link_meta.nlink() > 1
+                || meta.nlink() > 1
+                || meta.dev() != link_meta.dev()
+                || meta.ino() != link_meta.ino()
+            {
+                return Err(error(
+                    5,
+                    "refusing nonregular, symlinked, or hard-linked md lock file",
+                ));
+            }
+        }
+        match file.try_lock() {
+            Ok(()) => {
+                let _ = file.set_len(0);
+                let _ = file.seek(SeekFrom::Start(0));
+                let _ = writeln!(file, "pid={}", std::process::id());
+                let _ = file.flush();
+                Ok((resolved_dir, Self { _file: file }))
+            }
+            Err(fs::TryLockError::WouldBlock) => Err(error(
+                5,
+                format!(
+                    "md lock: output directory {} is already locked by another active writer ({}); wait for the active run to finish or choose a different output directory",
+                    resolved_dir.display(),
+                    lock_path.display()
+                ),
+            )),
+            Err(fs::TryLockError::Error(err)) => Err(error(
+                5,
+                format!(
+                    "md lock: failed to acquire exclusive lock on {}: {err}",
+                    lock_path.display()
+                ),
+            )),
+        }
+    }
+}
 
 fn validate_output_dir(
     out_dir: &Path,
     resume: bool,
     protected_inputs: &[PathBuf],
 ) -> Result<(), RunError> {
-    fs::create_dir_all(out_dir)?;
     let output_names = [
         "restart.json",
         "results.json",
         "md.csv",
         "trajectory.extxyz",
     ];
+    let has_restart = fs::symlink_metadata(out_dir.join("restart.json")).is_ok();
     for name in output_names {
         let path = out_dir.join(name);
         if let Ok(meta) = fs::symlink_metadata(&path) {
@@ -1376,9 +1517,15 @@ fn validate_output_dir(
                 }
             }
             if !resume {
+                if has_restart {
+                    return Err(error(
+                        5,
+                        "md outputs already exist; use a new directory or --resume",
+                    ));
+                }
                 return Err(error(
                     5,
-                    "md outputs already exist; use a new directory or --resume",
+                    "md outputs already exist without restart.json (incomplete initial run or prior user files); refusing to overwrite or delete — inspect/clean manually or use a new directory",
                 ));
             }
         }
@@ -1497,6 +1644,10 @@ where
         return Err(error(1, "md: elements length must match atom count"));
     }
     let engine_settings = md_config.to_engine_settings(atoms.len())?;
+    // Acquire the exclusive per-resolved-directory writer lock BEFORE inspecting or
+    // mutating any artifacts, and hold `_dir_lock` through all stream/checkpoint commits.
+    let (resolved_out_dir, _dir_lock) = OutputDirLock::acquire(out_dir, resume, protected_inputs)?;
+    let out_dir = resolved_out_dir.as_path();
     validate_output_dir(out_dir, resume, protected_inputs)?;
 
     let restart_path = out_dir.join("restart.json");
@@ -1555,8 +1706,21 @@ where
         };
         let snap0 = driver.restart_snapshot();
         let watermarks0 = streams.watermarks();
-        let restart0 =
-            build_restart_record_v2(&snap0, &accumulator, watermarks0.clone(), initial_status)?;
+        let restart0 = match build_restart_record_v2(
+            &snap0,
+            &accumulator,
+            watermarks0.clone(),
+            initial_status,
+        ) {
+            Ok(rec) => rec,
+            Err(err) => {
+                let _ = streams.rollback(prev0, sync_every_step);
+                drop(streams);
+                let _ = fs::remove_file(out_dir.join("md.csv"));
+                let _ = fs::remove_file(out_dir.join("trajectory.extxyz"));
+                return Err(err);
+            }
+        };
         if let Err(err) = save_restart_with_limit_sync_hook(
             &restart_path,
             &restart0,
@@ -2953,6 +3117,265 @@ kpoints = [[0.0, 0.0, 0.0]]
                 );
             }
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn partial_initial_stream_creation_cleans_owned_csv_without_deleting_prior_xyz() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-partial-stream-init-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+
+        // Pre-populate a prior user trajectory.extxyz without md.csv.
+        let prior_xyz = b"PRIOR USER TRAJECTORY DATA - DO NOT DELETE\n";
+        fs::write(dir.join("trajectory.extxyz"), prior_xyz).unwrap();
+
+        let err = StreamState::create_fresh(&dir, &cell, 1)
+            .err()
+            .expect("create_fresh must fail when trajectory.extxyz already exists");
+        assert_eq!(err.code, 5);
+        assert!(
+            !dir.join("md.csv").exists(),
+            "freshly created md.csv owned by the failed pre-commit attempt must be cleaned up"
+        );
+        assert_eq!(
+            fs::read(dir.join("trajectory.extxyz")).unwrap(),
+            prior_xyz,
+            "prior user trajectory.extxyz must never be deleted or modified"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn orphan_stream_without_restart_refuses_fresh_and_resume_without_deleting_user_output() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-orphan-stream-guard-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 2,
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": "orphan-stream-guard"});
+
+        for (case_name, orphan_file, sentinel) in [
+            (
+                "orphan_csv",
+                "md.csv",
+                b"prior user csv content\n".as_slice(),
+            ),
+            (
+                "orphan_xyz",
+                "trajectory.extxyz",
+                b"prior user extxyz content\n".as_slice(),
+            ),
+        ] {
+            let run_dir = dir.join(case_name);
+            fs::create_dir_all(&run_dir).unwrap();
+            fs::write(run_dir.join(orphan_file), sentinel).unwrap();
+
+            // Fresh run must fail closed with explicit safe recovery guidance and never delete the file.
+            let mut eval_fresh = HarmonicTestEvaluator;
+            let err_fresh = execute_with_evaluator(
+                cell.clone(),
+                &atoms,
+                &["H"],
+                &[],
+                &md_cfg,
+                &mut eval_fresh,
+                &run_dir,
+                "orphan-guard-id",
+                &provenance,
+                false,
+                None,
+                MAX_RESTART_BYTES,
+                true,
+            )
+            .unwrap_err();
+            assert_eq!(err_fresh.code, 5, "{case_name}: expected exit code 5");
+            assert!(
+                err_fresh.cause.contains("without restart.json")
+                    && err_fresh.cause.contains("refusing to overwrite or delete"),
+                "{case_name}: unexpected orphan guidance: {}",
+                err_fresh.cause
+            );
+            assert_eq!(
+                fs::read(run_dir.join(orphan_file)).unwrap(),
+                sentinel,
+                "{case_name}: fresh run must not delete or modify prior user file"
+            );
+            assert!(!run_dir.join("restart.json").exists());
+
+            // Resume on the same orphan directory must also fail closed without mutating the orphan.
+            let mut eval_resume = HarmonicTestEvaluator;
+            let err_resume = execute_with_evaluator(
+                cell.clone(),
+                &atoms,
+                &["H"],
+                &[],
+                &md_cfg,
+                &mut eval_resume,
+                &run_dir,
+                "orphan-guard-id",
+                &provenance,
+                true,
+                None,
+                MAX_RESTART_BYTES,
+                true,
+            )
+            .unwrap_err();
+            assert_eq!(err_resume.code, 1, "{case_name}: expected exit code 1");
+            assert_eq!(
+                fs::read(run_dir.join(orphan_file)).unwrap(),
+                sentinel,
+                "{case_name}: resume must not delete or modify prior user file"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_dir_lock_blocks_concurrent_writer_and_symlink_alias_and_recovers_after_drop() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-output-dir-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let real_dir = dir.join("real_run");
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 3,
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": "output-dir-lock"});
+
+        // Establish a step-1 checkpoint first.
+        let mut init_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut init_eval,
+            &real_dir,
+            "lock-test-id",
+            &provenance,
+            false,
+            Some(1),
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+
+        #[cfg(unix)]
+        let alias_dir = {
+            let alias = dir.join("alias_run");
+            std::os::unix::fs::symlink(&real_dir, &alias).unwrap();
+            alias
+        };
+
+        let snapshot_before: Vec<(&str, Vec<u8>)> = [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ]
+        .iter()
+        .map(|&name| (name, fs::read(real_dir.join(name)).unwrap()))
+        .collect();
+
+        // Hold the lock directly and confirm concurrent fresh & resume attempts fail closed.
+        let (_resolved, lock) = OutputDirLock::acquire(&real_dir, true, &[]).unwrap();
+        for (label, target_dir, resume) in [
+            ("direct_fresh", real_dir.as_path(), false),
+            ("direct_resume", real_dir.as_path(), true),
+            #[cfg(unix)]
+            ("symlink_resume", alias_dir.as_path(), true),
+        ] {
+            let mut eval = HarmonicTestEvaluator;
+            let err = execute_with_evaluator(
+                cell.clone(),
+                &atoms,
+                &["H"],
+                &[],
+                &md_cfg,
+                &mut eval,
+                target_dir,
+                "lock-test-id",
+                &provenance,
+                resume,
+                None,
+                MAX_RESTART_BYTES,
+                true,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, 5, "{label}: expected exit code 5");
+            assert!(
+                err.cause
+                    .contains("already locked by another active writer"),
+                "{label}: unexpected lock error: {}",
+                err.cause
+            );
+            for (name, bytes) in &snapshot_before {
+                assert_eq!(
+                    &fs::read(real_dir.join(name)).unwrap(),
+                    bytes,
+                    "{label}: {name} was mutated despite lock rejection"
+                );
+            }
+        }
+
+        // Releasing the lock (leaving `.baandi-md.lock` on disk) allows immediate resume.
+        drop(lock);
+        assert!(real_dir.join(MD_LOCK_FILE).exists());
+        let mut resume_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell,
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut resume_eval,
+            &real_dir,
+            "lock-test-id",
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+        let final_cp =
+            load_restart_with_limit(&real_dir.join("restart.json"), MAX_RESTART_BYTES).unwrap();
+        assert_eq!(final_cp.state.step, 3);
+        assert_eq!(final_cp.status, "completed");
 
         let _ = fs::remove_dir_all(&dir);
     }

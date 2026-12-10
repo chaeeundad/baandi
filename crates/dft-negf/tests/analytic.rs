@@ -212,3 +212,57 @@ fn decimation_fails_closed_at_band_centre_and_agrees_elsewhere() {
         assert!((a - b).abs() <= 1e-8, "E = {e}: decimation {a} modes {b}");
     }
 }
+
+/// Review of PR #223 (fixture by the reviewer): two channels whose crossings at
+/// E = 0 coincide in k with opposite slopes. A count based on the number of
+/// eigenvalues below E cancels them; the mode-velocity count must give 2.
+#[test]
+fn coincident_opposite_slope_crossings_are_counted() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let ph = C64::from_polar(1.0, 0.123);
+    let h01 = Mat::from_fn(2, 2, |i, j| match (i, j) {
+        (0, 0) => ph,
+        (1, 1) => ph * -0.7,
+        _ => C64::new(0.0, 0.0),
+    });
+    let lead = Lead {
+        h00: Mat::zeros(2, 2),
+        h01: h01.clone(),
+    };
+    let sys = TwoTerminalSystem {
+        device: Mat::zeros(2, 2),
+        left: lead.clone(),
+        v_left_device: h01.clone(),
+        right: lead.clone(),
+        v_device_right: h01,
+        energy_unit: "t".into(),
+    };
+    assert_eq!(open_channels(&lead, 0.0).unwrap(), 2);
+    let p = transmission_at(&sys, 0.0, &SolverSettings::default()).unwrap();
+    assert_eq!(p.open_channels_left, 2);
+    assert_eq!(p.open_channels_right, 2);
+    assert!(
+        (p.transmission - 1.99999999757).abs() <= 1e-6,
+        "T = {}",
+        p.transmission
+    );
+}
+
+/// Review of PR #223: the single-energy entry point validates its input.
+#[test]
+fn single_energy_entry_point_validates() {
+    let s = SolverSettings::default();
+    let mut shape = fixtures::chain_with_device(1.0, &[0.0]);
+    shape.v_left_device = Mat::zeros(1, 3);
+    assert!(matches!(
+        transmission_at(&shape, 0.3, &s),
+        Err(GreensError::Shape { .. })
+    ));
+    let mut herm = fixtures::chain_with_device(1.0, &[0.0, 0.0]);
+    herm.device[(0, 1)] = C64::new(0.0, 0.7);
+    herm.device[(1, 0)] = C64::new(0.0, 0.7);
+    assert!(matches!(
+        transmission_at(&herm, 0.3, &s),
+        Err(GreensError::NotHermitian { .. })
+    ));
+}

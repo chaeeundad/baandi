@@ -33,7 +33,7 @@ Self-energies on the device: Sigma_L = V_LD^dagger g_L V_LD, Sigma_R = V_DR g_R 
 
 - Surface Green functions: Lopez Sancho, Lopez Sancho and Rubio decimation (J. Phys. F 15, 851 (1985)), written from the published recursion. Convergence when the Frobenius norms of both effective hoppings fall below `decimation_tol` times the norm of the bare hopping. Failure to converge within `max_decimation_steps` is an error, never a value.
 - Dense LU solves (faer) for g, G. After every solve the residual ||A X - I||_F / sqrt(n) is checked against `solve_residual_tol`; a larger residual or any non-finite entry is an error.
-- Open-channel count N_X(E) for each lead, computed independently of the Green functions: number of right-moving Bloch states of the lead at E, i.e. sign changes of eigenvalue branches of H00 + H01 e^{ik} + H01^dagger e^{-ik} counted on a uniform k grid as crossings with positive slope, refined by bisection. Used for the conservation checks only.
+- Open-channel count N_X(E) for each lead, computed independently of the Green functions (method changed by amendment 3): right-moving propagating Bloch modes from the lead's quadratic eigenproblem, with velocities diagonalised within each degenerate group. Used for the conservation checks only.
 
 ## Default settings (**frozen** until an amendment)
 
@@ -65,6 +65,10 @@ Independent oracle (Kwant, external, script `scripts/negf/kwant_oracle.py`):
 Observation: with eta = 1e-9 the decimation of a uniform 1D chain (t = -1) returned g(E = 0) = -0.0784i instead of -0.9999999995i, after 33 steps with the hopping-norm criterion satisfied (remaining ratio 4e-23). At E = 1 it was correct to 1e-15, and at eta = 1e-6 the E = 0 error was 3.6e-5. The convergence criterion alone does not detect the loss of precision at the band centre.
 
 Change: (a) every surface Green function must satisfy its own Dyson equation, ||(z - h00 - t g t^H) g - I||_F / sqrt(n) <= 1e-8 (new setting `dyson_tol`), otherwise a typed error; (b) the default method is the Bloch-mode solution (companion eigenproblem of the lead, n modes with |lambda| < 1 selected, g = (z - h00 - t F)^-1), which reproduces the closed form at E = 0 to 5e-16; decimation is kept as a selectable method and as an internal cross-check, and is used automatically only when the outward hopping is singular. The band-centre case is a regression test: decimation must fail closed there, and both methods must agree to 1e-8 at generic energies. No gate tolerance was changed.
+
+### 3 (2026-12-10, after review of PR #223): open-channel count and input validation
+
+Review finding: the original count (drops of the number of eigenvalues below E on a k grid) cancels two crossings that coincide in k with opposite slopes. Reviewer fixture: two-orbital leads with zero on-site blocks and H01 = exp(0.123i) diag(1, -0.7) for leads and contacts, one zero device cell; at E = 0 each lead has 2 right-moving channels and T = 1.99999999757 (eta = 1e-9), while the old count gave 0 at any k mesh. New method: the generalized eigenproblem A v = l B v with A = [[0, I], [-H01^H, E - H00]], B = [[I, 0], [0, H01]] (no inverse of H01), modes with abs(l) = 1 within 1e-6, numerically degenerate l grouped (1e-7), velocity form V = i (l U^H H01 U - conj(l) U^H H01^H U) diagonalised in an orthonormalised basis of each group, right-moving if v > 1e-6 abs(H01)_F (exact band-edge pairs, whose splitting is of order sqrt(machine epsilon), count as closed), and an error if right- and left-moving counts differ. The reviewer fixture is now a regression test (2 channels each side, abs(T - 1.99999999757) <= 1e-6). Second finding: `transmission_at` now validates its input like the grid entry point; direct-call regressions for shape and Hermiticity added. All earlier gates rerun unchanged: analytic, Kwant (development and holdout, channel counts identical) and TBtrans pass with the same worst errors.
 
 ## Results (2026-12-10, dft-negf on branch negf/phase1-two-terminal)
 

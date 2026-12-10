@@ -26,7 +26,7 @@ fn main() {
         "model": {"kind": "matched 1D chain, one impurity site", "hopping": -t, "impurity_onsite": u},
         "energy_unit": sys.energy_unit,
         "solver": {"eta": s.eta, "surface_method": format!("{:?}", s.surface_method), "dyson_tol": s.dyson_tol,
-                   "solve_residual_tol": s.decimation.solve_residual_tol, "channel_k_points": s.channel_k_points},
+                   "solve_residual_tol": s.decimation.solve_residual_tol},
         "crate": "dft-negf", "version": env!("CARGO_PKG_VERSION"),
         "points": rows,
     });

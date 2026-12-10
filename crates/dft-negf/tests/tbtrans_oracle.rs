@@ -44,11 +44,11 @@ fn real_system(f: &Value) -> TwoTerminalSystem {
     }
 }
 
-fn near_edge(sys: &TwoTerminalSystem, e: f64, k: usize) -> bool {
+fn near_edge(sys: &TwoTerminalSystem, e: f64) -> bool {
     let c = |x: f64| {
         (
-            open_channels(&sys.left, x, k).unwrap(),
-            open_channels(&sys.right, x, k).unwrap(),
+            open_channels(&sys.left, x).unwrap(),
+            open_channels(&sys.right, x).unwrap(),
         )
     };
     let mid = c(e);
@@ -69,7 +69,7 @@ fn compare(select_holdout: bool) -> (f64, f64, usize) {
                 continue;
             }
             let e = p["energy"].as_f64().unwrap();
-            if near_edge(&sys, e, s.channel_k_points) {
+            if near_edge(&sys, e) {
                 continue;
             }
             let r = transmission_at(&sys, e, &s).unwrap();

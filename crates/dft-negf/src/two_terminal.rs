@@ -38,8 +38,6 @@ pub struct SolverSettings {
     pub eta: f64,
     pub decimation: DecimationSettings,
     pub hermiticity_tol: f64,
-    /// k points used to count open channels of a lead.
-    pub channel_k_points: usize,
     /// Surface Green function method.
     pub surface_method: SurfaceMethod,
     /// Gate on the surface Dyson residual.
@@ -65,7 +63,6 @@ impl Default for SolverSettings {
                 solve_residual_tol: 1e-9,
             },
             hermiticity_tol: 1e-12,
-            channel_k_points: 4096,
             surface_method: SurfaceMethod::Auto,
             dyson_tol: 1e-8,
         }
@@ -113,33 +110,124 @@ pub fn validate(sys: &TwoTerminalSystem, s: &SolverSettings) -> Result<(), Green
     Ok(())
 }
 
-/// Number of right-moving Bloch states of a lead at energy `e`, counted from
-/// the lead band structure (independent of the Green functions).
-pub fn open_channels(lead: &Lead, e: f64, k_points: usize) -> Result<usize, GreensError> {
+/// Number of right-moving propagating Bloch states of a lead at real energy `e`.
+///
+/// Independent of the Green functions. Solves the lead's quadratic eigenproblem
+/// `h01 l^2 u - (e - h00) l u + h01^H u = 0` as the generalized problem
+/// A v = l B v with v = [u; l u] (no inverse of `h01` needed), keeps the modes
+/// with |l| = 1 within 1e-6, groups numerically degenerate l, and diagonalises the
+/// velocity form `V = i (l U^H h01 U - conj(l) U^H h01^H U)` on each group in an
+/// orthonormalised basis, so that coincident crossings with opposite slopes are
+/// counted separately. A mode counts as right-moving if its velocity exceeds
+/// 1e-6 times the norm of `h01` (at an exact band edge the degenerate pair has
+/// velocity of order sqrt(machine epsilon) and is counted as closed). Returns an error if the numbers of right- and
+/// left-moving modes differ (they must agree at a real energy).
+pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
-    let count_below = |k: f64| -> Result<usize, GreensError> {
-        let ph = C64::from_polar(1.0, k);
-        let hk = Mat::from_fn(n, n, |i, j| {
-            lead.h00[(i, j)] + lead.h01[(i, j)] * ph + lead.h01[(j, i)].conj() * ph.conj()
-        });
-        Ok(hermitian_eigenvalues(&hk)?
-            .into_iter()
-            .filter(|&x| x < e)
-            .count())
-    };
-    let m = k_points.max(16);
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let mut prev = count_below(-std::f64::consts::PI)?;
-    let mut drops = 0usize;
-    for i in 1..=m {
-        let k = -std::f64::consts::PI + two_pi * (i as f64) / (m as f64);
-        let cur = count_below(k)?;
-        if cur < prev {
-            drops += prev - cur;
+    let t = &lead.h01;
+    let td = adjoint(t);
+    let zero = C64::new(0.0, 0.0);
+    let one = C64::new(1.0, 0.0);
+    let a = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
+        (true, true) => zero,
+        (true, false) => {
+            if j - n == i {
+                one
+            } else {
+                zero
+            }
         }
-        prev = cur;
+        (false, true) => -td[(i - n, j)],
+        (false, false) => (if i == j { C64::new(e, 0.0) } else { zero }) - lead.h00[(i - n, j - n)],
+    });
+    let b = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
+        (true, true) => {
+            if i == j {
+                one
+            } else {
+                zero
+            }
+        }
+        (false, false) => t[(i - n, j - n)],
+        _ => zero,
+    });
+    let ge = a
+        .generalized_eigen(&b)
+        .map_err(|_| GreensError::SolveFailed {
+            what: "lead mode generalized eigenproblem",
+            residual: f64::NAN,
+            tolerance: 0.0,
+        })?;
+    let (sa, sb, vecs) = (ge.S_a().column_vector(), ge.S_b().column_vector(), ge.U());
+    let mut prop: Vec<(C64, usize)> = Vec::new();
+    for k in 0..2 * n {
+        if sb[k].norm() <= 1e-14 * sa[k].norm().max(1.0) {
+            continue; // infinite eigenvalue (singular h01)
+        }
+        let l = sa[k] / sb[k];
+        if (l.norm() - 1.0).abs() < 1e-6 {
+            prop.push((l, k));
+        }
     }
-    Ok(drops)
+    let scale = greens::frobenius(t).max(f64::MIN_POSITIVE);
+    let (mut right, mut left) = (0usize, 0usize);
+    let mut used = vec![false; prop.len()];
+    for i in 0..prop.len() {
+        if used[i] {
+            continue;
+        }
+        let group: Vec<usize> = (i..prop.len())
+            .filter(|&j| !used[j] && (prop[j].0 - prop[i].0).norm() < 1e-7)
+            .collect();
+        for &j in &group {
+            used[j] = true;
+        }
+        let l = prop[i].0;
+        let m = group.len();
+        let u = Mat::from_fn(n, m, |r, c| vecs[(r, prop[group[c]].1)]);
+        // Orthonormal basis of span(U) from the eigen-decomposition of S = U^H U.
+        let s = &adjoint(&u) * &u;
+        let sh = Mat::from_fn(m, m, |r, c| (s[(r, c)] + s[(c, r)].conj()) * 0.5);
+        let evd =
+            sh.self_adjoint_eigen(faer::Side::Lower)
+                .map_err(|_| GreensError::SolveFailed {
+                    what: "mode overlap eigenproblem",
+                    residual: f64::NAN,
+                    tolerance: 0.0,
+                })?;
+        let (sv, q) = (evd.S().column_vector(), evd.U());
+        let smax = (0..m).map(|r| sv[r].re).fold(0.0f64, f64::max);
+        let keep: Vec<usize> = (0..m).filter(|&r| sv[r].re > 1e-10 * smax).collect();
+        let w = Mat::from_fn(n, keep.len(), |r, c| {
+            let kk = keep[c];
+            let mut acc = zero;
+            for p in 0..m {
+                acc += u[(r, p)] * q[(p, kk)];
+            }
+            acc / sv[kk].re.sqrt()
+        });
+        let wh = adjoint(&w);
+        let x = &wh * t * &w;
+        let y = &wh * &td * &w;
+        let v = Mat::from_fn(keep.len(), keep.len(), |r, c| {
+            C64::new(0.0, 1.0) * (l * x[(r, c)] - l.conj() * y[(r, c)])
+        });
+        for vel in hermitian_eigenvalues(&v)? {
+            if vel > 1e-6 * scale {
+                right += 1;
+            } else if vel < -1e-6 * scale {
+                left += 1;
+            }
+        }
+    }
+    if right != left {
+        return Err(GreensError::SolveFailed {
+            what: "open-channel count (right- and left-moving modes differ)",
+            residual: right as f64 - left as f64,
+            tolerance: 0.0,
+        });
+    }
+    Ok(right)
 }
 
 /// Surface Green function used by the solver: Bloch modes when the outward
@@ -201,6 +289,7 @@ pub fn transmission_at(
     energy: f64,
     s: &SolverSettings,
 ) -> Result<TransmissionPoint, GreensError> {
+    validate(sys, s)?;
     let ze = RetardedEnergy::new(energy, s.eta)?;
     let z = ze.z();
     // Left lead: surface cell -1 couples outward to -2 by <-1|H|-2> = H_L01^H.
@@ -225,8 +314,8 @@ pub fn transmission_at(
         transmission: t_lr.re,
         transmission_reverse: t_rl.re,
         transmission_imag: t_lr.im,
-        open_channels_left: open_channels(&sys.left, energy, s.channel_k_points)?,
-        open_channels_right: open_channels(&sys.right, energy, s.channel_k_points)?,
+        open_channels_left: open_channels(&sys.left, energy)?,
+        open_channels_right: open_channels(&sys.right, energy)?,
         ward_relative_error: ward,
         min_eig_gamma_left: min_hermitian_eigenvalue(&gamma_l)?,
         min_eig_gamma_right: min_hermitian_eigenvalue(&gamma_r)?,

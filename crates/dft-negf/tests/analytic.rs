@@ -346,3 +346,24 @@ fn narrow_band_off_diagonal_hopping_is_counted() {
     assert_eq!((p.open_channels_left, p.open_channels_right), (2, 2));
     assert!(p.transmission <= 2.0 + 1e-6, "T = {}", p.transmission);
 }
+
+/// Fourth review of PR #223 (reviewer fixture): a band-edge pair and a separate
+/// slow open mode share a Bloch factor. H00 = diag(-2, 2, 0),
+/// H01 = diag(1, 1, i 1e-8), E = 0: expected one right-moving channel.
+#[test]
+fn edge_pair_does_not_mask_open_mode_in_same_group() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let h00 = Mat::from_fn(3, 3, |i, j| {
+        if i == j {
+            C64::new([-2.0, 2.0, 0.0][i], 0.0)
+        } else {
+            C64::new(0.0, 0.0)
+        }
+    });
+    let h01 = Mat::from_fn(3, 3, |i, j| match (i, j) {
+        (0, 0) | (1, 1) => C64::new(1.0, 0.0),
+        (2, 2) => C64::new(0.0, 1e-8),
+        _ => C64::new(0.0, 0.0),
+    });
+    assert_eq!(open_channels(&Lead { h00, h01 }, 0.0).unwrap(), 1);
+}

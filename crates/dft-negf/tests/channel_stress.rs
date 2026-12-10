@@ -93,11 +93,21 @@ fn run(edges: bool) -> (usize, Vec<String>, usize) {
         let sc = 10f64.powf(24.0 * r.next() - 12.0);
         let h00 = &u * &d0 * &ud;
         let h01 = &u * &d1 * &ud;
+        // random common energy offset (E and H00 shifted together), up to 1e3 in
+        // units of the band scale: only E - H00 may matter
+        let off = (2.0 * r.next() - 1.0) * 1e3 * sc;
         let lead = Lead {
-            h00: Mat::from_fn(n, n, |i, j| h00[(i, j)] * sc),
+            h00: Mat::from_fn(n, n, |i, j| {
+                h00[(i, j)] * sc
+                    + if i == j {
+                        C64::new(off, 0.0)
+                    } else {
+                        C64::new(0.0, 0.0)
+                    }
+            }),
             h01: Mat::from_fn(n, n, |i, j| h01[(i, j)] * sc),
         };
-        match open_channels(&lead, e * sc) {
+        match open_channels(&lead, e * sc + off) {
             Ok(c) if c == want => {}
             Err(_) => unresolved_n += 1,
             other => bad.push(format!("case {case} n {n}: {other:?} vs {want}")),

@@ -186,22 +186,38 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     if !e.is_finite() {
         return Err(GreensError::NonFinite { what: "energy" });
     }
-    // The count is invariant under a positive rescaling of the energy unit; work
-    // in units of the largest energy scale so the pencil (identity blocks next to
-    // energy-valued blocks) is well scaled (review of PR #223).
-    let unit = greens::frobenius(&lead.h01)
-        .max(greens::frobenius(&lead.h00))
-        .max(e.abs());
+    // Only Delta = E I - H00 and H01 enter the pencil. Form Delta in the input
+    // units first (normalising E and H00 separately can round away their
+    // difference, review of PR #223), then divide Delta and H01 by their largest
+    // norm: the count is invariant under a common energy offset and a positive
+    // rescaling of the energy unit.
+    let delta = Mat::from_fn(n, n, |r, c| {
+        (if r == c {
+            C64::new(e, 0.0)
+        } else {
+            C64::new(0.0, 0.0)
+        }) - lead.h00[(r, c)]
+    });
+    if delta
+        .col_iter()
+        .any(|col| col.iter().any(|z| !(z.re.is_finite() && z.im.is_finite())))
+    {
+        return Err(GreensError::NonFinite {
+            what: "E - H00 (overflow)",
+        });
+    }
+    let unit = greens::frobenius(&lead.h01).max(greens::frobenius(&delta));
     if !(unit > 0.0 && unit.is_finite()) {
         return Err(unresolved(
-            "open-channel count unresolved (zero lead Hamiltonian and energy)",
+            "open-channel count unresolved (zero or non-finite pencil coefficients)",
             unit,
             0.0,
         ));
     }
-    let h00s = Mat::from_fn(n, n, |r, c| lead.h00[(r, c)] / unit);
+    // Scaled lead with E' = 0 and H00' = -Delta / unit, so that E' - H00' = Delta / unit exactly.
+    let h00s = Mat::from_fn(n, n, |r, c| -delta[(r, c)] / unit);
     let t = &Mat::from_fn(n, n, |r, c| lead.h01[(r, c)] / unit);
-    let e = e / unit;
+    let e = 0.0;
     let lead = &Lead {
         h00: h00s,
         h01: t.clone(),

@@ -602,3 +602,63 @@ fn open_channels_validates_input() {
         Err(GreensError::Shape { .. })
     ));
 }
+
+/// Review of PR #223 on f0aa300d: a common energy offset (E and H00 shifted
+/// together) must not change the certified count; only E - H00 enters.
+#[test]
+fn channel_count_is_invariant_under_energy_offset() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let s1 = |x: f64| Mat::from_fn(1, 1, |_, _| C64::new(x, 0.0));
+    for t in [1e-16, 1e-8, 1.0, 1e8] {
+        for off in [0.0, 1.0, -3.7, 1e3, 2f64.powi(54), -1e12] {
+            // band centre, inside the band and outside the band, all relative to the offset
+            for (x, want) in [(0.0, 1), (1.3, 1), (2.001, 0)] {
+                let e = off + x * t;
+                let lead = Lead {
+                    h00: s1(off),
+                    h01: s1(t),
+                };
+                // what the input actually encodes after rounding
+                let ratio = (e - off) / (2.0 * t);
+                let truth = if ratio.abs() < 1.0 { 1 } else { 0 };
+                match open_channels(&lead, e) {
+                    Ok(c) => {
+                        assert_eq!(c, truth, "t {t:e}, offset {off:e}, x {x} (nominal {want})")
+                    }
+                    Err(err) => assert!(
+                        ratio.abs() > 0.999 && ratio.abs() < 1.001,
+                        "t {t:e}, offset {off:e}, x {x}: unresolved away from an edge: {err}"
+                    ),
+                }
+            }
+        }
+    }
+    // reviewer's cases: H01 = 1e-16, H00 = E = 1 (band centre) and H01 = 1, H00 = E = 2^54
+    for (t, e) in [(1e-16, 1.0), (1.0, 2f64.powi(54))] {
+        let lead = Lead {
+            h00: s1(e),
+            h01: s1(t),
+        };
+        assert_eq!(
+            open_channels(&lead, e).unwrap(),
+            1,
+            "t {t:e}, H00 = E = {e:e}"
+        );
+    }
+    // d = 2^-52, E = 1.3125, H00 = E - d, H01 = 9d/16: (E - H00)/(2 H01) = 8/9, in band
+    let d = 2f64.powi(-52);
+    let lead = Lead {
+        h00: s1(1.3125 - d),
+        h01: s1(9.0 * d / 16.0),
+    };
+    assert_eq!(open_channels(&lead, 1.3125).unwrap(), 1);
+    // overflow of E - H00 is a typed error
+    let lead = Lead {
+        h00: s1(-f64::MAX),
+        h01: s1(1.0),
+    };
+    assert!(matches!(
+        open_channels(&lead, f64::MAX),
+        Err(GreensError::NonFinite { .. })
+    ));
+}

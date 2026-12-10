@@ -266,3 +266,46 @@ fn single_energy_entry_point_validates() {
         Err(GreensError::NotHermitian { .. })
     ));
 }
+
+/// Second review of PR #223 (reviewer fixture): a slow but resolvable mode
+/// (hopping 1e-8) must be counted, so that T <= min(N_L, N_R) holds.
+#[test]
+fn slow_resolvable_mode_is_counted() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let h01 = Mat::from_fn(2, 2, |i, j| match (i, j) {
+        (0, 0) => C64::new(1.0, 0.0),
+        (1, 1) => C64::new(1e-8, 0.0),
+        _ => C64::new(0.0, 0.0),
+    });
+    let lead = Lead {
+        h00: Mat::zeros(2, 2),
+        h01: h01.clone(),
+    };
+    let sys = TwoTerminalSystem {
+        device: Mat::zeros(2, 2),
+        left: lead.clone(),
+        v_left_device: h01.clone(),
+        right: lead.clone(),
+        v_device_right: h01,
+        energy_unit: "t".into(),
+    };
+    assert_eq!(open_channels(&lead, 0.0).unwrap(), 2);
+    let s = SolverSettings {
+        eta: 1e-12,
+        ..SolverSettings::default()
+    };
+    let p = transmission_at(&sys, 0.0, &s).unwrap();
+    assert_eq!((p.open_channels_left, p.open_channels_right), (2, 2));
+    assert!(p.transmission <= 2.0 + 1e-9, "T = {}", p.transmission);
+}
+
+/// Exact band-edge control: at E = +-2|t| of a single chain the degenerate
+/// pair counts as closed (0 channels), not as an error and not as open.
+#[test]
+fn exact_band_edge_counts_closed() {
+    use dft_negf::two_terminal::open_channels;
+    let sys = fixtures::chain_with_device(1.0, &[0.0]);
+    assert_eq!(open_channels(&sys.left, 2.0).unwrap(), 0);
+    assert_eq!(open_channels(&sys.left, -2.0).unwrap(), 0);
+    assert_eq!(open_channels(&sys.left, 1.999).unwrap(), 1);
+}

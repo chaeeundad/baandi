@@ -110,6 +110,12 @@ pub fn validate(sys: &TwoTerminalSystem, s: &SolverSettings) -> Result<(), Green
     Ok(())
 }
 
+/// A propagating mode is open if |v| / (2 |H01 u|) >= this ratio.
+pub const CHANNEL_OPEN_RATIO: f64 = 1e-4;
+/// A propagating mode is closed (band-edge pair) if the ratio is <= this value;
+/// ratios in between are reported as an unresolved count (typed error).
+pub const CHANNEL_CLOSED_RATIO: f64 = 1e-6;
+
 /// Number of right-moving propagating Bloch states of a lead at real energy `e`.
 ///
 /// Independent of the Green functions. Solves the lead's quadratic eigenproblem
@@ -118,9 +124,10 @@ pub fn validate(sys: &TwoTerminalSystem, s: &SolverSettings) -> Result<(), Green
 /// with |l| = 1 within 1e-6, groups numerically degenerate l, and diagonalises the
 /// velocity form `V = i (l U^H h01 U - conj(l) U^H h01^H U)` on each group in an
 /// orthonormalised basis, so that coincident crossings with opposite slopes are
-/// counted separately. A mode counts as right-moving if its velocity exceeds
-/// 1e-6 times the norm of `h01` (at an exact band edge the degenerate pair has
-/// velocity of order sqrt(machine epsilon) and is counted as closed). Returns an error if the numbers of right- and
+/// counted separately. Each velocity is compared with the mode's own hopping
+/// scale |h01 u|: open if the ratio is >= `CHANNEL_OPEN_RATIO`, closed (exact
+/// band-edge pair, ratio of order sqrt(machine epsilon)) if <= `CHANNEL_CLOSED_RATIO`,
+/// and a typed error in between. Also an error if the numbers of right- and
 /// left-moving modes differ (they must agree at a real energy).
 pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
@@ -169,7 +176,6 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             prop.push((l, k));
         }
     }
-    let scale = greens::frobenius(t).max(f64::MIN_POSITIVE);
     let (mut right, mut left) = (0usize, 0usize);
     let mut used = vec![false; prop.len()];
     for i in 0..prop.len() {
@@ -212,11 +218,38 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         let v = Mat::from_fn(keep.len(), keep.len(), |r, c| {
             C64::new(0.0, 1.0) * (l * x[(r, c)] - l.conj() * y[(r, c)])
         });
-        for vel in hermitian_eigenvalues(&v)? {
-            if vel > 1e-6 * scale {
-                right += 1;
-            } else if vel < -1e-6 * scale {
-                left += 1;
+        let k = keep.len();
+        let vh = Mat::from_fn(k, k, |r, c| (v[(r, c)] + v[(c, r)].conj()) * 0.5);
+        let vevd =
+            vh.self_adjoint_eigen(faer::Side::Lower)
+                .map_err(|_| GreensError::SolveFailed {
+                    what: "mode velocity eigenproblem",
+                    residual: f64::NAN,
+                    tolerance: 0.0,
+                })?;
+        let (vel, cvec) = (vevd.S().column_vector(), vevd.U());
+        for r in 0..k {
+            // Velocity relative to the mode's own hopping scale |H01 u| (u normalised):
+            // a slow but resolvable mode (weak hopping) has a ratio of order one, an
+            // exact band-edge pair has a ratio of order sqrt(machine epsilon).
+            let u_r = Mat::from_fn(n, 1, |i, _| {
+                (0..k).map(|c| w[(i, c)] * cvec[(c, r)]).sum::<C64>()
+            });
+            let hop = greens::frobenius(&(t * &u_r));
+            let speed = vel[r].re;
+            let ratio = if hop > 0.0 {
+                speed.abs() / (2.0 * hop)
+            } else {
+                0.0
+            };
+            if ratio >= CHANNEL_OPEN_RATIO {
+                if speed > 0.0 { right += 1 } else { left += 1 }
+            } else if ratio > CHANNEL_CLOSED_RATIO {
+                return Err(GreensError::SolveFailed {
+                    what: "open-channel count unresolved (mode velocity between closed and open thresholds)",
+                    residual: ratio,
+                    tolerance: CHANNEL_OPEN_RATIO,
+                });
             }
         }
     }

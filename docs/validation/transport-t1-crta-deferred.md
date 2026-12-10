@@ -2,7 +2,7 @@
 
 - **PR**: `#185` (`feat/transport-crta-t1`) — **Draft**
 - **Merged base**: `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
-- **Scope**: 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial CRTA linearized Boltzmann transport (`sigma/tau`, `S`, `kappa_e/tau`).
+- **Scope**: 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial CRTA linearized Boltzmann transport (`sigma/tau`, `S`, `kappa_e/tau`). Default `quadrature = "tricubic_hermite"` (`subgrid = 12`) is the qualified route for tested fixed-$\mu$ bulk bcc Na and n-type rocksalt MgO only; `quadrature = "direct"` is opt-in diagnostic/unconverged only (never supported production accuracy); p-type MgO / degenerate VBM and unverified radial integration rules (`pseudo.local_mesh != "baandi"`, `pseudo.radial_even_rule != "simpson_3_8"`, `compat.mode = "reference"`) remain fail-closed.
 - **Pre-registered thresholds (unchanged)**:
   - Consecutive NSCF mesh refinement (fixed $\mu$, common energy zero, `300 K`): $|\Delta(\sigma/\tau)| \le 2\%$, $|\Delta(\kappa_e/\tau)| \le 2\%$, $|\Delta S| \le 1\ \mu\text{V/K}$.
   - Matched-$\mu$ independent reference comparison: $|\Delta(\sigma/\tau)| \le 3\%$, $|\Delta(\kappa_e/\tau)| \le 3\%$, $|\Delta S| \le 2\ \mu\text{V/K}$.
@@ -24,7 +24,7 @@
    - Wide-gap `f64` plateaus (including Rocksalt MgO `4.28 eV` and symmetric `+/- 150 k_B T` flat bands) return `FermiLevelStatus::UnresolvedGapPlateau` and fail closed in engine/CLI without writing `transport.json`, directing callers to `mu_reference = "vbm"` or `"absolute"`.
    - Explicit `mu_reference = "vbm"` and `"absolute"` succeed cleanly on the same wide-gap inputs, and narrow-gap symmetric `+/- 10 k_B T` bands resolve uniquely (`|mu| <= 1e-10 Ha`, `|N - 16| <= 1e-12`).
 3. **Additional T1 code guards & regressions**:
-   - Non-default `pseudo.radial_even_rule != "simpson_3_8"` and `[compat] mode = "reference"` are rejected up front across config validation, `baandi validate`, single-entry `baandi -i`, and `baandi transport`.
+   - Unverified radial integration rules (`pseudo.local_mesh != "baandi"`, `pseudo.radial_even_rule != "simpson_3_8"`, and `[compat] mode = "reference"`) are rejected fail-closed up front across config validation, `baandi validate`, single-entry `baandi -i`, `baandi transport`, and `dft_engine::transport`.
    - `TricubicHermiteGrid` uses hierarchical cell-to-band electron-count summation, enforces sub-grid top-band thermal headroom, and fails closed with `PointStatus::DegenerateStates` before producing transport on thermally active sub-grid adjacent-band crossings/near-touching while preserving `Ok` on thermally inactive deep crossings.
    - Independent off-grid held-out `(E, v)` convergence (`8^3 -> 16^3` triclinic multi-harmonic band, 64 off-grid fractional points) verifies `16^3` energy RMSE `< 1e-5 Ha`, relative velocity RMSE `< 1e-3`, `> 12x` energy and `> 6x` velocity error reduction.
 
@@ -85,7 +85,7 @@ The prior `Na 24^3` `BoltzTraP2` comparison (`-5.6533 uV/K` at `lpfac = 5` vs `-
 | **Canonical `BoltzTraP2`** (`lpfac_full = 5`, `M = 256^3`, IBZ `E` only) | `7.336742e20 / -3.2719 / 5.380532e15` | **`7.358315e20 / -3.1164 / 5.392638e15`** (native `207^3`, `100k`: `-3.121`) | **`+0.294% / +0.225% / +0.156 uV/K`** (PASS) | **`+0.308% / +0.304% / -0.155 uV/K`** (PASS, common-input) | **`4.602 meV / 2.96%`** |
 | **Indep. 3D Periodic Cubic B-Spline** (`sub = 12`, full-BZ `E` only) | `7.429847e20 / -3.5344 / 5.444000e15` | **`7.377045e20 / -3.4625 / 5.407537e15`** | **`-0.711% / -0.670% / +0.072 uV/K`** (PASS) | **`+0.054% / +0.028% / +0.191 uV/K`** (PASS, common-input) | `11.867 meV / 11.30%` |
 | **Indep. Exact Full-BZ Trig FFT** (`240^3`, zero `lpfac`, `E` only) | `7.510837e20 / -3.6294 / 5.496624e15` | **`7.377001e20 / -3.6255 / 5.409756e15`** | **`-1.781% / -1.579% / +0.003 uV/K`** (PASS) | **`+0.054% / -0.015% / +0.355 uV/K`** (PASS, common-input) | `21.420 meV / 16.12%` |
-| **BAANDI `direct`** (uninterpolated diagnostic) | `6.605215e20 / +38.2564 / 4.455443e15` | `6.351614e20 / -12.7941 / 5.180970e15` | `-3.84% / +16.28% / -51.05 uV/K` (**FAIL**, diagnostic only) | **FAIL** (`direct_unqualified_real_material`) | N/A |
+| **BAANDI `direct`** (opt-in uninterpolated diagnostic) | `6.605215e20 / +38.2564 / 4.455443e15` | `6.351614e20 / -12.7941 / 5.180970e15` | `-3.84% / +16.28% / -51.05 uV/K` (**FAIL**, diagnostic only) | **FAIL** (`direct_diagnostic_unconverged_unqualified`) | N/A |
 
 - **Separation of claims & smallest next verification steps (not launched):**
   1. **Grid convergence (cleared on archived `20^3 -> 24^3`):** All four smooth interpolants clear `<= 2%` and `<= 1 uV/K` on `20^3 -> 24^3`, while `direct` remains unconverged (`FAIL`).
@@ -100,7 +100,7 @@ The prior `Na 24^3` `BoltzTraP2` comparison (`-5.6533 uV/K` at `lpfac = 5` vs `-
 - **Owner**: Transport T1/T2 implementation owner (with independent replay verification before any qualification promotion).
 - **Fixtures**: Bulk bcc Na (`40 Ry` PBE, `300 K`, $\mu = 1.620060\text{ eV}$) and rocksalt MgO (`40 Ry` PBE, `300 K`, $\mu = \text{CBM} - 0.05 / +0.15\text{ eV}$).
 - **Baseline & Root-Cause Diagnosis**:
-  - `quadrature = "direct"` is explicitly labeled `direct_unqualified_real_material` (diagnostic / same-grid formula reference only).
+  - `quadrature = "direct"` is opt-in only and explicitly labeled `direct_diagnostic_unconverged_unqualified` (`diagnostic_only = true`; formula / same-grid reference only, never supported production accuracy).
   - **Na (`300 K`, $v_F \approx 0.485\text{ au}$)**:
 
 | Mesh | $N_k$ | Active pts (`|de|<=4 kBT`) | Active pts (`|de|<=8 kBT`) | Unique shells (`|de|<=8 kBT`) | $\Delta k$ (`Bohr^-1`) | $v_F \Delta k / (k_B T)$ |
@@ -128,7 +128,7 @@ The prior `Na 24^3` `BoltzTraP2` comparison (`-5.6533 uV/K` at `lpfac = 5` vs `-
 - **Exit Gates (keep `direct` diagnostic until ALL pass)**:
   1. Consecutive NSCF mesh refinement on both Na and MgO at fixed $\mu$ (`300 K`, common energy zero): $|\Delta(\sigma/\tau)| \le 2\%$, $|\Delta(\kappa_e/\tau)| \le 2\%$, $|\Delta S| \le 1\ \mu\text{V/K}$.
   2. Matched-$\mu$ independent reference comparison on both Na and MgO: $|\Delta(\sigma/\tau)| \le 3\%$, $|\Delta(\kappa_e/\tau)| \le 3\%$, $|\Delta S| \le 2\ \mu\text{V/K}$.
-  3. Independent replay sign-off before changing `qualification_label` from `direct_unqualified_real_material`.
+  3. Independent replay sign-off before changing `qualification_label` from `direct_diagnostic_unconverged_unqualified`.
 
 ---
 

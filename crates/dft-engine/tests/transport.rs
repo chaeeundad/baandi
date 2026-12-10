@@ -299,11 +299,19 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
     );
 
     // 2. End-to-end transport on uniform full-BZ meshes:
-    //    (a) On 4x4x4 shifted cubic direct mesh with 1 electron, shells (1/8,1/8,1/8)[8] +
+    //    (a) Verify `TransportOptions::default()` uses qualified `TricubicHermite` (subdivisions = 12)
+    //        rather than diagnostic `Direct`.
+    assert_eq!(
+        TransportOptions::default().quadrature,
+        dft_response::transport::TransportQuadrature::TricubicHermite {
+            subdivisions: dft_response::transport::DEFAULT_TRICUBIC_SUBDIVISIONS,
+        }
+    );
+    //    (b) On 4x4x4 shifted cubic direct mesh with 1 electron, shells (1/8,1/8,1/8)[8] +
     //        (1/8,1/8,3/8)[24] = 32/64 k-points close an accidental ~72 kBT discrete k-mesh gap,
-    //        so direct automatic mu_reference="fermi" must fail-closed as an unresolved plateau
-    //        rather than returning an arbitrary midpoint; whereas tricubic_hermite on the same
-    //        4x4x4 mesh resolves the continuous metallic Fermi surface cleanly.
+    //        so explicit diagnostic direct automatic mu_reference="fermi" must fail-closed as an
+    //        unresolved plateau rather than returning an arbitrary midpoint; whereas tricubic_hermite
+    //        on the same 4x4x4 mesh resolves the continuous metallic Fermi surface cleanly.
     let mesh_4 = monkhorst_pack([4, 4, 4], [0.5, 0.5, 0.5]).unwrap();
     let opts_4_direct = TransportOptions {
         bands: Some(6),
@@ -314,6 +322,7 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         temperatures_k: vec![300.0],
         mu_offsets_ev: vec![0.0],
         mu_reference: MuReference::Fermi,
+        quadrature: dft_response::transport::TransportQuadrature::Direct,
         ..TransportOptions::default()
     };
     let plateau_err = transport(
@@ -364,8 +373,9 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         other => panic!("expected Ok outcome on synthetic 4^3 hermite metal, got {other:?}"),
     }
 
-    //    (b) On 3x3x3 shifted mesh (27 k-points -> 13.5 occupied, no accidental shell closure),
-    //        direct automatic mu_reference="fermi" resolves uniquely and passes isotropy/positivity.
+    //    (c) On 3x3x3 shifted mesh (27 k-points -> 13.5 occupied, no accidental shell closure),
+    //        both default tricubic_hermite and explicit diagnostic direct resolve uniquely and pass
+    //        isotropy/positivity.
     let full_mesh = monkhorst_pack([3, 3, 3], [0.5, 0.5, 0.5]).unwrap();
     let opts = TransportOptions {
         bands: Some(6),
@@ -376,6 +386,7 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         temperatures_k: vec![300.0],
         mu_offsets_ev: vec![0.0],
         mu_reference: MuReference::Fermi,
+        quadrature: dft_response::transport::TransportQuadrature::Direct,
         ..TransportOptions::default()
     };
     let tr = transport(
@@ -475,7 +486,21 @@ fn synthetic_nc_metal_velocity_fd_transport_and_scope_guards() {
         .is_err()
     );
 
-    // 7. Reject non-default radial_even_rule (projector_k_gradient uses default Simpson3_8).
+    // 7. Reject unverified radial integration rules (both non-default local_mesh and radial_even_rule).
+    let mut non_default_local = options.clone();
+    non_default_local.local_mesh = dft_engine::LocalMesh::QeLike;
+    let err_local = transport(
+        make_start(&cell, &atoms, &potentials, &non_default_local),
+        std::slice::from_ref(density),
+        &full_mesh,
+        opts_any.clone(),
+    )
+    .expect_err("non-default local_mesh must be rejected");
+    assert!(
+        err_local.to_string().contains("local_mesh"),
+        "unexpected error: {err_local}"
+    );
+
     let mut non_default_radial = options.clone();
     non_default_radial.radial_even_rule = dft_engine::RadialEvenRule::SimpsonQuadraticEnd;
     let err_rad = transport(

@@ -787,7 +787,7 @@ pub fn annotations() -> Vec<Key> {
             .allowed(&["none", "reference"]).d("none"),
         k("pseudo", "-", "Research options of the pseudopotential integration conventions (ADR 0037)."),
         k("pseudo.local_mesh", "-", "Radial mesh treatment of the local potential.").allowed(&["baandi", "qe_like", "qe_like_g0"]).d("baandi")
-            .note("compat.mode = \"reference\" sets qe_like"),
+            .note("compat.mode = \"reference\" sets qe_like; transport T1 requires baandi"),
         k("pseudo.radial_even_rule", "-", "Radial quadrature rule for an even number of mesh points.")
             .allowed(&["simpson_3_8", "simpson_quadratic_end"]).d("simpson_3_8")
             .note("compat.mode = \"reference\" sets simpson_quadratic_end; transport T1 requires simpson_3_8"),
@@ -980,20 +980,20 @@ pub fn annotations() -> Vec<Key> {
         k("crpa.occupation_floor", "dimensionless", "Occupation floor of the left band list, as a fraction of the channel maximum (0 = every f > 0).")
             .d(1e-12),
         // [transport]
-        k("transport", "-", "3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071)."),
+        k("transport", "-", "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed)."),
         k("transport.temperatures_k", "K", "Evaluation temperatures (positive finite values).").d(json!([300.0])),
         k("transport.mu_ev", "eV", "Chemical potentials relative to mu_reference.").d(json!([0.0])),
-        k("transport.mu_reference", "-", "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
-        k("transport.k_mesh", "count", "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction).").rule("[nscf].k_mesh or [basis].kgrid when absent"),
+        k("transport.mu_reference", "-", "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
+        k("transport.k_mesh", "count", "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).").rule("[nscf].k_mesh or [basis].kgrid when absent"),
         k("transport.k_shift", "dimensionless", "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).").d(json!([0.0, 0.0, 0.0])),
         k("transport.bands", "count", "NSCF bands per k point.").rule("ceil(electrons / 2) + 8, clamped to smallest k basis"),
         k("transport.band_solver", "-", "NSCF eigensolver.").allowed(&["dense", "davidson", "chebyshev"]).d("dense"),
         k("transport.eigen_tolerance_ha", "Ha", "Fresh NSCF residual certificate per band.").d(1e-10),
-        k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster.").d(1e-5),
+        k("transport.degeneracy_tolerance_ha", "Ha", "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).").d(1e-5),
         k("transport.thermal_window_kt", "dimensionless", "Required headroom (e_top - mu) / (k_B T) above mu.").d(20.0),
         k("transport.singular_rcond", "dimensionless", "Minimum reciprocal condition number lambda_min / lambda_max of L_0.").d(1e-12),
-        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).").allowed(&["direct", "tricubic_hermite"]).d("direct"),
-        k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 8 for tricubic_hermite; disallowed with direct"),
+        k("transport.quadrature", "-", "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).").allowed(&["tricubic_hermite", "direct"]).d("tricubic_hermite"),
+        k("transport.subgrid", "count", "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.").rule("default 12 for tricubic_hermite; disallowed with direct"),
         // [relax]
         k("relax", "-", "Ionic and variable-cell relaxation (tasks relax, cell-relax)."),
         k("relax.method", "-", "Optimizer (precon_lbfgs: ions mode only).").d(r("method")),

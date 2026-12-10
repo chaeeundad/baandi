@@ -158,22 +158,50 @@ mu_reference = \"fermi\"
     assert_eq!(json_text, results_text);
     let doc: Value = serde_json::from_str(&json_text).unwrap();
 
-    // Check required provenance fields.
+    // Check required provenance fields: default mode is qualified tricubic_hermite (subgrid=12)
+    // for tested fixed-mu 3D non-magnetic NC pure-PW bcc Na and n-type MgO only.
     assert_eq!(doc["kind"], "baandi_transport_crta_t1");
     assert_eq!(doc["mu_reference"]["mode"], "fermi");
+    assert_eq!(doc["mu_reference"]["quadrature"], "tricubic_hermite");
     assert_eq!(doc["sampling"]["k_mesh"], serde_json::json!([3, 3, 3]));
     assert_eq!(doc["sampling"]["k_points"], 27);
     assert_eq!(doc["sampling"]["bands"], 6);
-    assert_eq!(doc["sampling"]["quadrature"], "direct");
+    assert_eq!(doc["sampling"]["quadrature"], "tricubic_hermite");
+    assert_eq!(doc["sampling"]["subgrid"], 12);
     assert_eq!(
         doc["sampling"]["quadrature_qualification"],
-        "direct_unqualified_real_material"
+        "tricubic_hermite_qualified_tested_na_ntype_mgo_only"
     );
+    assert_eq!(
+        doc["sampling"]["qualified_scope"],
+        "tested_fixed_mu_3d_nonmagnetic_nc_pw_na_and_ntype_mgo_only"
+    );
+    assert_eq!(doc["sampling"]["diagnostic_only"], false);
     assert!(
         doc["sampling"]["quadrature_qualification_note"]
             .as_str()
-            .is_some_and(|s| s.contains("unqualified"))
+            .is_some_and(|s| s.contains("Na") && s.contains("MgO"))
     );
+    assert_eq!(doc["applied_options"]["quadrature"], "tricubic_hermite");
+    assert_eq!(doc["applied_options"]["subgrid"], 12);
+    assert_eq!(doc["guards"]["local_mesh"], "baandi");
+    assert_eq!(doc["guards"]["radial_even_rule"], "simpson_3_8");
+    assert_eq!(
+        doc["guards"]["degeneracy_guard"],
+        "fail_closed_nodal_and_subgrid_active_window"
+    );
+    let st_ok: Value = serde_json::from_str(
+        &fs::read_to_string(out_dir.join("transport_run_status.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(st_ok["status"], "completed");
+    assert_eq!(
+        st_ok["quadrature_qualification"],
+        "tricubic_hermite_qualified_tested_na_ntype_mgo_only"
+    );
+    assert_eq!(st_ok["diagnostic_only"], false);
+    assert_eq!(st_ok["applied_options"]["quadrature"], "tricubic_hermite");
+    assert_eq!(st_ok["applied_options"]["subgrid"], 12);
     assert_eq!(doc["units"]["sigma_over_tau_s_per_m_s"], "S/(m*s)");
     assert_eq!(doc["units"]["seebeck_v_per_k"], "V/K");
     assert_eq!(doc["units"]["kappa_e_over_tau_w_per_m_k_s"], "W/(m*K*s)");
@@ -223,7 +251,14 @@ mu_reference = \"fermi\"
     // Check CSV header metadata and rows.
     let csv_text = fs::read_to_string(out_dir.join("transport.csv")).unwrap();
     assert!(csv_text.contains("# mu_reference: fermi"));
-    assert!(csv_text.contains("quadrature_qualification: direct_unqualified_real_material"));
+    assert!(csv_text.contains(
+        "quadrature: tricubic_hermite, subgrid: Some(12), quadrature_qualification: tricubic_hermite_qualified_tested_na_ntype_mgo_only, diagnostic_only: false"
+    ));
+    assert!(
+        csv_text.contains(
+            "# qualified_scope: tested_fixed_mu_3d_nonmagnetic_nc_pw_na_and_ntype_mgo_only"
+        )
+    );
     assert!(csv_text.contains("# input_sha256:"));
     assert!(csv_text.contains("upf_sha256:"));
     assert!(csv_text.contains("max_nscf_residual_ha:"));
@@ -288,7 +323,8 @@ k_mesh = [2, 2, 2]
         "stderr: {stderr}"
     );
 
-    // 3. Abort with diagnostic on transport-significant degeneracy (forced via large tol).
+    // 3. Abort with diagnostic on transport-significant degeneracy (forced via large tol)
+    //    under BOTH default tricubic_hermite and explicit diagnostic direct.
     let deg_in = case.write_input(
         "deg",
         &format!(
@@ -301,14 +337,29 @@ degeneracy_tolerance_ha = 10.0
 "
         ),
     );
-    let out = case.run(&deg_in, "out_deg", &[]);
-    assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("degeneracy") && stderr.contains("out of scope"),
-        "stderr: {stderr}"
-    );
-    assert!(!case.0.join("out_deg/transport.json").exists());
+    for (tag, extra) in [
+        ("out_deg_default_hermite", &[][..]),
+        ("out_deg_direct", &["--quadrature", "direct"][..]),
+    ] {
+        let out = case.run(&deg_in, tag, extra);
+        assert!(!out.status.success(), "{tag}: degeneracy must abort");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("degeneracy") && stderr.contains("out of scope"),
+            "{tag} stderr: {stderr}"
+        );
+        assert!(!case.0.join(tag).join("transport.json").exists());
+        let st: Value = serde_json::from_str(
+            &fs::read_to_string(case.0.join(tag).join("transport_run_status.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(st["status"], "failed");
+        assert!(
+            st["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("degeneracy"))
+        );
+    }
 }
 
 #[test]
@@ -588,12 +639,17 @@ mu_ev = [0.0]
     assert_eq!(doc["sampling"]["subgrid"], 4);
     assert_eq!(
         doc["sampling"]["quadrature_qualification"],
-        "tricubic_hermite_fixed_mu_tested_draft"
+        "tricubic_hermite_qualified_tested_na_ntype_mgo_only"
     );
+    assert_eq!(
+        doc["sampling"]["qualified_scope"],
+        "tested_fixed_mu_3d_nonmagnetic_nc_pw_na_and_ntype_mgo_only"
+    );
+    assert_eq!(doc["sampling"]["diagnostic_only"], false);
     assert!(
         doc["sampling"]["quadrature_qualification_note"]
             .as_str()
-            .is_some_and(|s| s.contains("fixed-mu"))
+            .is_some_and(|s| s.contains("fixed-mu") && s.contains("Na") && s.contains("MgO"))
     );
     assert_eq!(doc["mu_reference"]["mode"], "fermi");
     assert_eq!(doc["mu_reference"]["quadrature"], "tricubic_hermite");
@@ -614,8 +670,136 @@ mu_ev = [0.0]
     );
     let csv = fs::read_to_string(case.0.join("out_hermite/transport.csv")).unwrap();
     assert!(csv.contains(
-        "quadrature: tricubic_hermite, subgrid: Some(4), quadrature_qualification: tricubic_hermite_fixed_mu_tested_draft"
+        "quadrature: tricubic_hermite, subgrid: Some(4), quadrature_qualification: tricubic_hermite_qualified_tested_na_ntype_mgo_only, diagnostic_only: false"
     ));
+
+    // 3. Explicit diagnostic opt-in (`--quadrature direct`) on 3^3 metal succeeds with
+    //    unmistakable diagnostic/unconverged provenance and stderr warning (never production).
+    let input_3 = case.write_input(
+        "metal_direct_diag",
+        &format!(
+            "{BASE_METAL}
+[transport]
+k_mesh = [3, 3, 3]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+band_solver = \"dense\"
+temperatures_k = [300.0]
+mu_ev = [0.0]
+"
+        ),
+    );
+    let diag = case.run(&input_3, "out_direct_diag", &["--quadrature", "direct"]);
+    assert!(
+        diag.status.success(),
+        "explicit diagnostic direct failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&diag.stdout),
+        String::from_utf8_lossy(&diag.stderr)
+    );
+    let diag_stderr = String::from_utf8_lossy(&diag.stderr);
+    assert!(
+        diag_stderr.contains("diagnostic/unconverged")
+            && diag_stderr.contains("NOT supported production accuracy"),
+        "explicit direct must emit diagnostic warning on stderr:\n{diag_stderr}"
+    );
+    let diag_doc: Value = serde_json::from_str(
+        &fs::read_to_string(case.0.join("out_direct_diag/transport.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(diag_doc["sampling"]["quadrature"], "direct");
+    assert!(diag_doc["sampling"]["subgrid"].is_null());
+    assert_eq!(
+        diag_doc["sampling"]["quadrature_qualification"],
+        "direct_diagnostic_unconverged_unqualified"
+    );
+    assert_eq!(
+        diag_doc["sampling"]["qualified_scope"],
+        "diagnostic_unconverged_formula_and_same_grid_only_not_for_production"
+    );
+    assert_eq!(diag_doc["sampling"]["diagnostic_only"], true);
+    assert_eq!(diag_doc["applied_options"]["quadrature"], "direct");
+    assert!(diag_doc["applied_options"]["subgrid"].is_null());
+    assert_eq!(diag_doc["points"][0]["status"], "ok");
+    let diag_st: Value = serde_json::from_str(
+        &fs::read_to_string(case.0.join("out_direct_diag/transport_run_status.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(diag_st["status"], "completed");
+    assert_eq!(
+        diag_st["quadrature_qualification"],
+        "direct_diagnostic_unconverged_unqualified"
+    );
+    assert_eq!(diag_st["diagnostic_only"], true);
+    let diag_csv = fs::read_to_string(case.0.join("out_direct_diag/transport.csv")).unwrap();
+    assert!(diag_csv.contains(
+        "quadrature: direct, subgrid: None, quadrature_qualification: direct_diagnostic_unconverged_unqualified, diagnostic_only: true"
+    ));
+    assert!(diag_csv.contains(
+        "# qualified_scope: diagnostic_unconverged_formula_and_same_grid_only_not_for_production"
+    ));
+
+    // 4. Default tricubic_hermite rejects k_mesh with dimension < 2 before SCF and in `validate`.
+    let mesh1_in = case.write_input(
+        "mesh_1x2x2",
+        &format!(
+            "{BASE_METAL}
+[transport]
+k_mesh = [1, 2, 2]
+bands = 6
+"
+        ),
+    );
+    let mesh1_out = case.run(&mesh1_in, "out_mesh1", &[]);
+    assert!(!mesh1_out.status.success());
+    assert!(!String::from_utf8_lossy(&mesh1_out.stdout).contains("SCF converged:"));
+    let mesh1_err = String::from_utf8_lossy(&mesh1_out.stderr);
+    assert!(
+        mesh1_err.contains("k_mesh dimensions >= 2"),
+        "expected k_mesh >= 2 error:\n{mesh1_err}"
+    );
+
+    // 5. `baandi validate` rejects invalid [transport] quadrature/subgrid/k_mesh combinations up front.
+    for (tag, extra) in [
+        (
+            "val_bad_quad",
+            "[transport]\nquadrature = \"tetrahedron\"\n",
+        ),
+        (
+            "val_direct_subgrid",
+            "[transport]\nquadrature = \"direct\"\nsubgrid = 4\n",
+        ),
+        ("val_zero_subgrid", "[transport]\nsubgrid = 0\n"),
+        ("val_mesh1", "[transport]\nk_mesh = [1, 2, 2]\n"),
+    ] {
+        let p = case.write_input(tag, &format!("{BASE_METAL}{extra}"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+        cmd.current_dir(&case.0)
+            .args(["validate", p.to_str().unwrap()]);
+        let out = cmd.output().unwrap();
+        assert!(
+            !out.status.success(),
+            "validate {tag} should fail!\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // 6. `baandi transport --help` explicitly documents default tricubic_hermite (tested Na/n-type MgO only)
+    //    and diagnostic/unconverged direct opt-in.
+    let help = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
+        .args(["transport", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let help_txt = String::from_utf8_lossy(&help.stdout);
+    assert!(
+        help_txt.contains("tricubic_hermite")
+            && help_txt.contains("Na")
+            && help_txt.contains("MgO")
+            && help_txt.contains("diagnostic/unconverged")
+            && help_txt.contains("default 12"),
+        "transport --help missing explicit scope/defaults:\n{help_txt}"
+    );
 }
 
 #[test]
@@ -724,7 +908,7 @@ bands = 6
     assert!(!case.0.join("out_single_entry/transport.json").exists());
 
     // 4. `baandi transport` on a TOML WITHOUT `[transport]` table + non-default radial rule
-    //    must still fail before SCF.
+    //    must still fail before SCF (under both default tricubic_hermite and explicit direct).
     let no_table_rad = case.write_input(
         "no_table_radial",
         &format!(
@@ -734,9 +918,53 @@ radial_even_rule = \"simpson_quadratic_end\"
 "
         ),
     );
-    let nt_out = case.run(&no_table_rad, "out_no_table", &[]);
-    assert!(!nt_out.status.success());
-    assert!(!String::from_utf8_lossy(&nt_out.stdout).contains("SCF converged:"));
+    for (tag, extra) in [
+        ("out_no_table", &[][..]),
+        ("out_no_table_direct", &["--quadrature", "direct"][..]),
+    ] {
+        let nt_out = case.run(&no_table_rad, tag, extra);
+        assert!(!nt_out.status.success());
+        assert!(!String::from_utf8_lossy(&nt_out.stdout).contains("SCF converged:"));
+    }
+
+    // 5. Unverified `pseudo.local_mesh` (`qe_like` / `qe_like_g0`) must also fail closed across
+    //    `baandi validate`, single-entry `baandi -i`, and `baandi transport` before SCF.
+    for local_mesh in ["qe_like", "qe_like_g0"] {
+        let lm_in = case.write_input(
+            &format!("local_mesh_{local_mesh}"),
+            &format!(
+                "{base_si}
+[task]
+type = \"transport\"
+[pseudo]
+local_mesh = \"{local_mesh}\"
+[output]
+directory = \"out_lm_{local_mesh}\"
+[transport]
+k_mesh = [2, 2, 2]
+k_shift = [0.5, 0.5, 0.5]
+bands = 6
+"
+            ),
+        );
+        let pre_lm = run_subcmd(&["validate", lm_in.to_str().unwrap()]);
+        assert!(
+            !pre_lm.status.success(),
+            "validate must reject [transport] + pseudo.local_mesh={local_mesh}"
+        );
+        let se_lm = run_subcmd(&["-i", lm_in.to_str().unwrap()]);
+        assert!(!se_lm.status.success());
+        assert!(!String::from_utf8_lossy(&se_lm.stdout).contains("SCF converged:"));
+        assert!(
+            !case
+                .0
+                .join(format!("out_lm_{local_mesh}/transport.json"))
+                .exists()
+        );
+        let tr_lm = case.run(&lm_in, &format!("out_tr_lm_{local_mesh}"), &[]);
+        assert!(!tr_lm.status.success());
+        assert!(!String::from_utf8_lossy(&tr_lm.stdout).contains("SCF converged:"));
+    }
 }
 
 fn synthetic_insulator_upf() -> String {
@@ -833,9 +1061,11 @@ mu_reference = "fermi"
 "#,
     );
 
-    // 1. Both direct and tricubic_hermite must reject wide-gap automatic mu_reference="fermi"
+    // 1. Default tricubic_hermite (omitting --quadrature), explicit tricubic_hermite, and
+    //    explicit diagnostic direct must all reject wide-gap automatic mu_reference="fermi"
     //    fail-closed (even though rounded N matches 2.0) and guide callers to vbm/absolute.
     for (tag, args) in [
+        ("fermi_default_hermite", &[][..]),
         ("fermi_direct", &["--quadrature", "direct"][..]),
         (
             "fermi_hermite",
@@ -912,8 +1142,9 @@ mu_reference = "fermi"
         .unwrap();
         assert_eq!(
             doc["sampling"]["quadrature_qualification"],
-            "tricubic_hermite_fixed_mu_tested_draft"
+            "tricubic_hermite_qualified_tested_na_ntype_mgo_only"
         );
+        assert_eq!(doc["sampling"]["diagnostic_only"], false);
         assert!(doc["mu_reference"]["mode"].as_str().is_some());
     }
 }

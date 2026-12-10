@@ -111,7 +111,9 @@ pub struct TransportOptions {
     /// Relative thermal activity floor for declaring a degeneracy significant
     /// (default `1e-10`).
     pub thermal_activity_rel_tol: f64,
-    /// Brillouin-zone quadrature method (`Direct` default, or `TricubicHermite`).
+    /// Brillouin-zone quadrature method (`TricubicHermite` default with
+    /// `subdivisions = 12` for tested fixed-mu 3D non-magnetic NC pure-PW bcc Na
+    /// and n-type MgO only; `Direct` is opt-in diagnostic/unconverged only).
     pub quadrature: TransportQuadrature,
 }
 
@@ -130,7 +132,7 @@ impl Default for TransportOptions {
             thermal_window_kt: DEFAULT_THERMAL_WINDOW_KT,
             singular_rcond: DEFAULT_SINGULAR_RCOND,
             thermal_activity_rel_tol: DEFAULT_THERMAL_ACTIVITY_REL_TOL,
-            quadrature: TransportQuadrature::Direct,
+            quadrature: TransportQuadrature::default(),
         }
     }
 }
@@ -320,6 +322,11 @@ pub fn transport(
     if input.options.hubbard.is_some() {
         return Err(invalid(
             "transport T1 does not support DFT+U [hubbard] (out of scope for T1)",
+        ));
+    }
+    if input.options.local_mesh != crate::LocalMesh::Baandi {
+        return Err(invalid(
+            "transport T1 supports default pseudo.local_mesh = \"baandi\" only (unverified radial integration rules are rejected fail-closed)",
         ));
     }
     if input.options.radial_even_rule != crate::RadialEvenRule::Simpson3_8 {

@@ -58,10 +58,23 @@ pub struct CliOverrides {
     /// Optional path to write per-k NSCF eigenvalues and velocities as JSON
     /// (for independent external comparisons such as BoltzTraP2).
     pub export_bands: Option<std::path::PathBuf>,
-    /// Optional quadrature override: "direct" or "tricubic_hermite".
+    /// Optional quadrature override: "tricubic_hermite" (default) or "direct" (diagnostic only).
     pub quadrature: Option<String>,
-    /// Optional per-axis subgrid subdivisions for `tricubic_hermite`.
+    /// Optional per-axis subgrid subdivisions for `tricubic_hermite` (default 12).
     pub subgrid: Option<usize>,
+}
+
+fn quadrature_provenance(
+    quadrature_name: &str,
+    subgrid: Option<usize>,
+) -> Option<TransportQuadrature> {
+    match quadrature_name {
+        "direct" => Some(TransportQuadrature::Direct),
+        "tricubic_hermite" => Some(TransportQuadrature::TricubicHermite {
+            subdivisions: subgrid.unwrap_or(DEFAULT_TRICUBIC_SUBDIVISIONS),
+        }),
+        _ => None,
+    }
 }
 
 fn mat3_json(m: &[[f64; 3]; 3]) -> Value {
@@ -151,15 +164,21 @@ pub fn execute(
         .quadrature
         .as_deref()
         .or(section.quadrature.as_deref())
-        .unwrap_or("direct")
+        .unwrap_or("tricubic_hermite")
         .to_owned();
-    let effective_subgrid = overrides.subgrid.or(section.subgrid);
+    let requested_subgrid = overrides.subgrid.or(section.subgrid);
+    let effective_applied_subgrid = if effective_quadrature_name == "tricubic_hermite" {
+        Some(requested_subgrid.unwrap_or(DEFAULT_TRICUBIC_SUBDIVISIONS))
+    } else {
+        requested_subgrid
+    };
+    let prov_quad = quadrature_provenance(&effective_quadrature_name, requested_subgrid);
     let applied_options = json!({
         "temperatures_k": effective_temperatures_k,
         "mu_ev": effective_mu_ev,
         "mu_reference": effective_mu_ref_name,
         "quadrature": effective_quadrature_name,
-        "subgrid": effective_subgrid,
+        "subgrid": effective_applied_subgrid,
         "k_mesh": section
             .k_mesh
             .or_else(|| ctx.config.nscf.as_ref().and_then(|n| n.k_mesh))
@@ -186,6 +205,7 @@ pub fn execute(
             .export_bands
             .as_ref()
             .map(|p| p.display().to_string()),
+        "local_mesh": ctx.options.local_mesh.name(),
         "radial_even_rule": ctx.options.radial_even_rule.name(),
     });
 
@@ -199,7 +219,7 @@ pub fn execute(
         &effective_mu_ref_name,
         &effective_solver_name,
         &effective_quadrature_name,
-        effective_subgrid,
+        requested_subgrid,
     );
     match run_outcome {
         Ok(()) => {
@@ -211,6 +231,9 @@ pub fn execute(
                 "exit_code": 0,
                 "error": Value::Null,
                 "input_sha256": ctx.input_hash,
+                "quadrature_qualification": prov_quad.map(TransportQuadrature::qualification_label),
+                "qualified_scope": prov_quad.map(TransportQuadrature::qualified_scope),
+                "diagnostic_only": prov_quad.map(TransportQuadrature::is_diagnostic_only),
                 "applied_options": applied_options,
                 "output_files": ["transport.csv", "transport.json", "results.json"],
             });
@@ -229,6 +252,9 @@ pub fn execute(
                 "exit_code": run_err.code,
                 "error": run_err.cause,
                 "input_sha256": ctx.input_hash,
+                "quadrature_qualification": prov_quad.map(TransportQuadrature::qualification_label),
+                "qualified_scope": prov_quad.map(TransportQuadrature::qualified_scope),
+                "diagnostic_only": prov_quad.map(TransportQuadrature::is_diagnostic_only),
                 "applied_options": applied_options,
                 "previous_results_preserved": true,
             });
@@ -293,6 +319,15 @@ fn execute_validated(
         return Err(err(
             1,
             "transport T1 does not support [hubbard] (DFT+U out of scope)",
+        ));
+    }
+    if ctx.options.local_mesh != dft_engine::LocalMesh::Baandi {
+        return Err(err(
+            1,
+            format!(
+                "transport T1 supports default pseudo.local_mesh = \"baandi\" only (got {:?}; unverified radial integration rules are rejected fail-closed)",
+                ctx.options.local_mesh.name()
+            ),
         ));
     }
     if ctx.options.radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
@@ -396,7 +431,7 @@ fn execute_validated(
                 return Err(err(
                     1,
                     format!(
-                        "transport: quadrature = \"tricubic_hermite\" requires k_mesh dimensions >= 2 (got {k_mesh:?})"
+                        "transport: quadrature = \"tricubic_hermite\" requires k_mesh dimensions >= 2 (got {k_mesh:?}); use explicit quadrature = \"direct\" only for diagnostic/same-grid checks"
                     ),
                 ));
             }
@@ -405,7 +440,7 @@ fn execute_validated(
         other => {
             return Err(err(
                 1,
-                format!("transport.quadrature = {other:?}: use \"direct\" or \"tricubic_hermite\""),
+                format!("transport.quadrature = {other:?}: use \"tricubic_hermite\" or \"direct\""),
             ));
         }
     };
@@ -474,7 +509,7 @@ fn execute_validated(
 
     println!(
         "transport (CRTA T1): uniform full-BZ mesh {:?} (shift {:?}, {} k points), solver {}, \
-         eigen_tol {:.2e} Ha, {} T x {} mu points (mu_reference={})",
+         eigen_tol {:.2e} Ha, {} T x {} mu points (mu_reference={}, quadrature={}, subgrid={:?}, qualification={})",
         k_mesh,
         k_shift,
         points.len(),
@@ -482,8 +517,18 @@ fn execute_validated(
         options.eigen_tolerance_ha,
         options.temperatures_k.len(),
         options.mu_offsets_ev.len(),
-        mu_reference.name()
+        mu_reference.name(),
+        options.quadrature.name(),
+        options.quadrature.subdivisions(),
+        options.quadrature.qualification_label()
     );
+    if options.quadrature.is_diagnostic_only() {
+        eprintln!(
+            "warning: transport quadrature=\"direct\" is diagnostic/unconverged for 300 K bulk \
+             real-material transport and is NOT supported production accuracy; use default \
+             quadrature=\"tricubic_hermite\" for the tested fixed-mu Na/n-type MgO route"
+        );
+    }
 
     let potentials: Vec<_> = ctx
         .potentials
@@ -586,14 +631,21 @@ fn execute_validated(
     .unwrap();
     writeln!(
         csv,
-        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, quadrature: {}, subgrid: {:?}, quadrature_qualification: {}, sampling: uniform full-BZ mesh (no symmetry reduction)",
+        "# k_mesh: {:?}, k_shift: {:?}, k_points: {}, k_weight_sum: {:.16}, quadrature: {}, subgrid: {:?}, quadrature_qualification: {}, diagnostic_only: {}, sampling: uniform full-BZ mesh (no symmetry reduction)",
         result.k_mesh,
         k_shift,
         result.k_points,
         result.k_weight_sum,
         result.quadrature.name(),
         result.quadrature.subdivisions(),
-        result.quadrature.qualification_label()
+        result.quadrature.qualification_label(),
+        result.quadrature.is_diagnostic_only()
+    )
+    .unwrap();
+    writeln!(
+        csv,
+        "# qualified_scope: {}",
+        result.quadrature.qualified_scope()
     )
     .unwrap();
     writeln!(
@@ -807,6 +859,8 @@ fn execute_validated(
             "quadrature": result.quadrature.name(),
             "subgrid": result.quadrature.subdivisions(),
             "quadrature_qualification": result.quadrature.qualification_label(),
+            "qualified_scope": result.quadrature.qualified_scope(),
+            "diagnostic_only": result.quadrature.is_diagnostic_only(),
             "quadrature_qualification_note": result.quadrature.qualification_note(),
             "k_sampling": "uniform full-BZ mesh, no symmetry reduction",
             "bands": result.bands,
@@ -824,11 +878,14 @@ fn execute_validated(
         },
         "guards": {
             "degeneracy_tolerance_hartree": result.degeneracy_tolerance_ha,
+            "degeneracy_guard": "fail_closed_nodal_and_subgrid_active_window",
             "thermal_window_kt": result.thermal_window_kt,
             "singular_rcond": result.singular_rcond,
             "max_velocity_imag_diag_au": result.max_velocity_imag_diag_au,
+            "local_mesh": ctx.options.local_mesh.name(),
+            "radial_even_rule": ctx.options.radial_even_rule.name(),
         },
-        "limitations": "Transport T1 scope: non-magnetic, NC pseudopotentials, pure PW, serial only, uniform full-BZ k-mesh, CRTA only (no tau prediction, no e-ph scattering, no NEGF), transport-significant (near-)degeneracies rejected; direct quadrature is unqualified for converged 300 K real-material transport (use opt-in tricubic_hermite for fixed-mu bulk convergence); wide-gap automatic mu_reference=\"fermi\" plateaus are rejected fail-closed in favor of \"vbm\" or \"absolute\"",
+        "limitations": "Transport T1 scope: 3D bulk, non-magnetic, NC pseudopotentials, pure PW, serial only, uniform full-BZ k-mesh, CRTA only (no tau prediction, no e-ph scattering, no NEGF). Default quadrature=\"tricubic_hermite\" (subgrid=12) is the qualified route for tested fixed-mu bulk bcc Na and n-type rocksalt MgO only (not general all-material production; independent replay sign-off pending). Opt-in quadrature=\"direct\" is diagnostic/unconverged for 300 K bulk real-material transport (formula/same-grid reference only; NOT supported production accuracy). p-type MgO / thermally active degenerate states (nodal and subgrid crossings), wide-gap automatic mu_reference=\"fermi\" plateaus (use \"vbm\" or \"absolute\"), and unverified radial integration rules (pseudo.local_mesh != \"baandi\", pseudo.radial_even_rule != \"simpson_3_8\", compat.mode = \"reference\") are rejected fail-closed.",
         "points": json_points,
     });
     ctx.selection.record(&mut meta);

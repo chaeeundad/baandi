@@ -2,8 +2,10 @@
 
 - **Base commit:** `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
 - **Specification:** ADR 0071 ([`docs/decisions/0071-transport-crta-t1.md`](../decisions/0071-transport-crta-t1.md))
-- **Scope:** Non-magnetic, norm-conserving (NC), pure plane-wave, serial high-precision NSCF -> CRTA linearized Boltzmann transport (`baandi transport`) on a uniform full-BZ k-mesh (default `quadrature = "direct"` uninterpolated full-BZ sum; opt-in `quadrature = "tricubic_hermite"` periodic 3D tricubic Hermite k-space quadrature reusing exact NSCF eigenvalues and Hellmann–Feynman velocities).
-- **Out of scope / unsupported in T1:** Collinear/non-collinear spin, USPP/PAW, `[mixed_basis]`, `[solvation]`, `[embedding]`, `[hubbard]`, fixed-$\mu$ grand-canonical SCF, non-default `[pseudo]` quadrature (`radial_even_rule != "simpson_3_8"`), MPI multi-rank execution, band-plot k-paths, symmetry-reduced k-meshes, transport-significant degeneracies/near-degeneracies, electron–phonon scattering, NEGF, and relaxation-time $\tau$ prediction.
+- **Scope:** 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial high-precision NSCF -> CRTA linearized Boltzmann transport (`baandi transport`) on a uniform full-BZ k-mesh.
+  - **Default qualified route (`quadrature = "tricubic_hermite"`, `subgrid = 12`):** Unpruned periodic 3D $C^1$ tricubic Hermite k-space quadrature reusing exact NSCF eigenvalues and Hellmann–Feynman velocities; **qualified for tested fixed-$\mu$ bulk bcc Na and n-type rocksalt MgO only** (not general all-material production; independent replay sign-off pending).
+  - **Diagnostic opt-in (`quadrature = "direct"`):** Uninterpolated full-BZ nodal sum retained strictly for formula and same-grid reference checks; **unconverged at 300 K on real bulk materials and must not be advertised as supported production accuracy**.
+- **Out of scope / unsupported in T1 (enforced fail-closed):** Collinear/non-collinear spin, USPP/PAW, `[mixed_basis]`, `[solvation]`, `[embedding]`, `[hubbard]`, fixed-$\mu$ grand-canonical SCF, unverified pseudopotential radial integration rules (`pseudo.local_mesh != "baandi"`, `pseudo.radial_even_rule != "simpson_3_8"`, `compat.mode = "reference"`), MPI multi-rank execution, band-plot k-paths, symmetry-reduced k-meshes, p-type MgO / transport-significant degeneracies or sub-grid crossings, wide-gap automatic `mu_reference = "fermi"` plateaus, electron–phonon scattering, NEGF, and relaxation-time $\tau$ prediction.
 
 ---
 
@@ -56,7 +58,7 @@ $((1,0,0), -1)$, $((1,1,0), 1)$, $((0,1,0), 2)$, $((0,0,1), -1)$, $((0,0,1), 1)$
 Verified in `dft-response/tests/transport.rs`, `dft-engine/tests/transport.rs`, and `dft-cli/tests/transport_t1.rs`:
 - Rejects band-plot k-paths (zero weights, 1D non-uniform equal-weight path, multi-segment $\Gamma \to X \to M$, `[bands]` without `[transport].k_mesh`).
 - Rejects time-reversal-reduced k-meshes and weights not summing to 1.
-- Rejects spin-polarized densities, USPP/PAW, `[mixed_basis]`, `[solvation]`, `[embedding]`, `[hubbard]`, non-default `[pseudo] radial_even_rule != "simpson_3_8"`, invalid `T <= 0` up front before SCF, and MPI `ranks > 1`.
+- Rejects spin-polarized densities, USPP/PAW, `[mixed_basis]`, `[solvation]`, `[embedding]`, `[hubbard]`, unverified radial integration rules (`pseudo.local_mesh != "baandi"`, `pseudo.radial_even_rule != "simpson_3_8"`, `compat.mode = "reference"`), invalid `T <= 0` up front before SCF, and MPI `ranks > 1`.
 - Reports explicit `insufficient_bands` / `singular_l0` reason with `null` JSON / empty CSV numeric fields instead of numbers (including deep mid-gap insulator points where `max_activity < 1e-30`).
 - Aborts with full diagnostic on transport-significant degeneracies while permitting thermally inactive deep-core / high-empty degeneracies (such as Na $2p$ at $-25\text{ eV}$).
 
@@ -191,20 +193,20 @@ To avoid conflating Fermi-level shift (`1.603474` vs `1.620060 eV`) with transpo
 
 BAANDI Transport T1's **reference implementation**—NC velocity operator with nonlocal commutator (`7.37e-11` Richardson FD), certified NSCF (`< 1e-10 Ha`), Onsager moment assembly, Cholesky linear solve $L_0 X = L_1$, Lean squared-sum Schur complement kernel (`accumulate_schur_squared_sum_from_pairs`), SI conversions (`< 1e-11` vs independent Python oracle), analytic 3D parabolic band (`< 5e-5` discretization error), anisotropic matrix order/transpose test (`< 1e-14`), Lean 4.36 real-algebra proofs, and fail-closed scope/degeneracy/band-window/singularity guards—is verified cleanly.
 
-Real-material testing on bulk bcc Na (`8^3..24^3`) and Rocksalt MgO (`8^3..20^3`) confirms that default uninterpolated `quadrature = "direct"` summation does not converge room-temperature metallic Seebeck or light-effective-mass semiconductor pockets on serial full-BZ meshes.
+Real-material testing on bulk bcc Na (`8^3..24^3`) and Rocksalt MgO (`8^3..24^3`) confirms that uninterpolated `quadrature = "direct"` summation does not converge room-temperature metallic Seebeck or light-effective-mass semiconductor pockets on serial full-BZ meshes. Consequently, `tricubic_hermite` (`subgrid = 12`) is the explicit default qualified route for tested fixed-$\mu$ Na and n-type MgO only, while `direct` is retained strictly as an opt-in diagnostic/same-grid reference mode.
 
 ---
 
 ## 5. Mode Separation, Fixed-$\mu$ `tricubic_hermite` Verification, and Wide-Gap `fermi` Contract
 
-To prevent conflating uninterpolated formula-reference runs with converged bulk transport—or confusing rounded wide-gap electron counts with a uniquely resolved chemical potential—PR `#185` (Draft) explicitly separates quadrature qualification and automatic Fermi-level resolution in both provenance metadata (`sampling.quadrature_qualification`) and fail-closed guards:
+To prevent conflating uninterpolated formula-reference runs with converged bulk transport—or confusing rounded wide-gap electron counts with a uniquely resolved chemical potential—PR `#185` (Draft) makes defaults, CLI help, schema, and provenance metadata (`sampling.quadrature_qualification`, `sampling.qualified_scope`, `sampling.diagnostic_only`) explicit and fail-closed:
 
-### 5.1 Qualification Separation (`direct` vs Opt-In Fixed-$\mu$ `tricubic_hermite`)
+### 5.1 Qualification Separation (Default `tricubic_hermite` vs Diagnostic Opt-In `direct`)
 
-| Mode (`transport.quadrature`) | Provenance Label (`quadrature_qualification`) | Scope & Current Verification Status (PR `#185` Draft) |
-| --- | --- | --- |
-| `direct` (default) | `direct_unqualified_real_material` | **Formula / same-grid reference only; unqualified for 300 K real-material bulk convergence.** On Na (`20^3 -> 24^3`, fixed $\mu = 1.620060\text{ eV}$), $S$ flips sign (`+38.26 -> -12.79 uV/K`); on MgO (`16^3 -> 24^3`), $\sigma/\tau$ remains unconverged (`1.142e16` vs `5.193e16` continuum at `-0.05 eV`). |
-| `tricubic_hermite` (opt-in) | `tricubic_hermite_fixed_mu_tested_draft` | **Tested on fixed-$\mu$ bulk refinement and external-oracle checks (Draft).** Reuses exact NSCF $(\varepsilon_{nk}, \mathbf{v}_{nk})$ on an unpruned periodic $C^1$ tricubic Hermite sub-grid with hierarchical compensated electron-count summation, sub-grid top-band headroom enforcement, and fail-closed sub-grid thermal-window internal-crossing detection. |
+| Mode (`transport.quadrature`) | Provenance Label (`quadrature_qualification`) | `diagnostic_only` | Scope & Current Verification Status (PR `#185` Draft) |
+| --- | --- | :---: | --- |
+| `tricubic_hermite` (**default**, `subgrid = 12`) | `tricubic_hermite_qualified_tested_na_ntype_mgo_only` | `false` | **Qualified route for tested 3D non-magnetic NC pure-PW fixed-$\mu$ bulk bcc Na and n-type rocksalt MgO only (not general all-material production; independent replay sign-off pending).** Reuses exact NSCF $(\varepsilon_{nk}, \mathbf{v}_{nk})$ on an unpruned periodic $C^1$ tricubic Hermite sub-grid with hierarchical electron-count summation, sub-grid top-band headroom enforcement, and fail-closed nodal + sub-grid thermal-window crossing detection. |
+| `direct` (**opt-in diagnostic only**) | `direct_diagnostic_unconverged_unqualified` | `true` | **Diagnostic / formula & same-grid reference only; NOT supported production accuracy for 300 K bulk real-material transport.** Emits explicit stderr warning and `diagnostic_only = true` provenance. On Na (`20^3 -> 24^3`, fixed $\mu = 1.620060\text{ eV}$), $S$ flips sign (`+38.26 -> -12.79 uV/K`); on MgO (`16^3 -> 24^3`), $\sigma/\tau$ remains unconverged (`1.142e16` vs `5.193e16` continuum at `-0.05 eV`). |
 
 ### 5.2 Summary of Fixed-$\mu$ Bulk `tricubic_hermite` Results (`300 K`, Same `G = 0` Zero)
 
@@ -227,5 +229,5 @@ Full tables, provenance hashes, and deferred gates are recorded in [`docs/valida
 See [`docs/validation/transport-t1-crta-deferred.md`](transport-t1-crta-deferred.md) for the complete deferred-item specification (owner roles, fixtures, baseline, and entry/exit gates) covering:
 
 1. **Independent replay & independent-DFT boundary for Na $S$**: Implementation-side offline common-input replay now isolates the prior `BoltzTraP2` `~3.57–3.63 uV/K` spread to `lpfac * N_IBZ` FFT under-sampling and achieves `-0.155 uV/K` agreement under canonical `BoltzTraP2` (`nkpt = lpfac * N_full_BZ`), but **independent validator replay** (and optional independent-DFT code parity) has not yet signed off on the archived `Na 24^3` + canonical `BoltzTraP2` matrix.
-2. **Deferred Item (A)**: `direct` quadrature convergence before optimization (`direct` remains diagnostic `direct_unqualified_real_material` until full-BZ unapproximated direct sums meet all Na/MgO gates).
+2. **Deferred Item (A)**: `direct` quadrature convergence before optimization (`direct` remains opt-in diagnostic `direct_diagnostic_unconverged_unqualified` until full-BZ unapproximated direct sums meet all Na/MgO gates).
 3. **Deferred Item (B)**: p-type MgO / O 2p degenerate manifolds (basis-invariant degenerate-subspace velocity treatment verified for unitary rotation invariance and independent near-VBM reference agreement before relaxing the T1 degeneracy guard).

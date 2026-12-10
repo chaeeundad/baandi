@@ -2586,11 +2586,16 @@ impl Config {
                 .task
                 .as_ref()
                 .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
-        if is_transport && radial_even_rule != dft_engine::RadialEvenRule::Simpson3_8 {
-            return Err(ConfigError::Invalid(
-                "transport T1 supports default pseudo.radial_even_rule = \"simpson_3_8\" only (nonlocal velocity uses default radial quadrature)"
-                    .into(),
-            ));
+        if is_transport && !research_pseudo.is_empty() {
+            return Err(ConfigError::Invalid(format!(
+                "transport T1 supports default pseudo.local_mesh = \"baandi\" and \
+                 pseudo.radial_even_rule = \"simpson_3_8\" only (got {}; unverified radial \
+                 integration rules are rejected fail-closed)",
+                research_pseudo.join(", ")
+            )));
+        }
+        if let Some(tr) = &self.transport {
+            tr.validate()?;
         }
         if self.xc.prefactor()? == dft_engine::Pw92Prefactor::Original
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe || self.collinear())
@@ -3749,10 +3754,104 @@ pub struct Transport {
     pub thermal_window_kt: Option<f64>,
     /// Minimum reciprocal condition number `lambda_min / lambda_max` of `L_0` (default `1e-12`).
     pub singular_rcond: Option<f64>,
-    /// Brillouin-zone k-space quadrature: "direct" (default) or "tricubic_hermite".
+    /// Brillouin-zone k-space quadrature: `"tricubic_hermite"` (default; qualified
+    /// route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO
+    /// only) or `"direct"` (diagnostic/unconverged uninterpolated sum; formula and
+    /// same-grid reference only, not supported production accuracy).
     pub quadrature: Option<String>,
-    /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"` (default `8`).
+    /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"`
+    /// (default `12`; disallowed with `quadrature = "direct"`).
     pub subgrid: Option<usize>,
+}
+
+impl Transport {
+    /// Fail-closed preflight validation of `[transport]` table fields so
+    /// `baandi validate` and single-entry `baandi -i` reject invalid transport
+    /// mode/option combinations before SCF.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        if let Some(temps) = &self.temperatures_k
+            && (temps.is_empty() || temps.iter().any(|t| !t.is_finite() || *t <= 0.0))
+        {
+            return invalid(
+                "transport.temperatures_k must be non-empty, finite, and strictly positive (K)"
+                    .into(),
+            );
+        }
+        if let Some(mus) = &self.mu_ev
+            && (mus.is_empty() || mus.iter().any(|m| !m.is_finite()))
+        {
+            return invalid("transport.mu_ev must be non-empty and finite (eV)".into());
+        }
+        if let Some(mu_ref) = self.mu_reference.as_deref()
+            && dft_engine::transport::MuReference::parse(mu_ref).is_none()
+        {
+            return invalid(format!(
+                "transport.mu_reference = {mu_ref:?}: use \"fermi\", \"absolute\", or \"vbm\""
+            ));
+        }
+        if let Some(solver) = self.band_solver.as_deref()
+            && dft_engine::refscf::nscf::BandSolver::parse(solver).is_none()
+        {
+            return invalid(format!(
+                "transport.band_solver = {solver:?}: use dense, davidson, or chebyshev"
+            ));
+        }
+        let quad = self.quadrature.as_deref().unwrap_or("tricubic_hermite");
+        match quad {
+            "tricubic_hermite" => {
+                if let Some(0) = self.subgrid {
+                    return invalid(
+                        "transport.subgrid must be >= 1 for quadrature = \"tricubic_hermite\""
+                            .into(),
+                    );
+                }
+                if let Some(k_mesh) = self.k_mesh
+                    && k_mesh.iter().any(|&n| n < 2)
+                {
+                    return invalid(format!(
+                        "transport: quadrature = \"tricubic_hermite\" requires k_mesh dimensions >= 2 (got {k_mesh:?}); use explicit quadrature = \"direct\" only for diagnostic/same-grid checks"
+                    ));
+                }
+            }
+            "direct" => {
+                if self.subgrid.is_some() {
+                    return invalid(
+                        "transport.subgrid is only supported with quadrature = \"tricubic_hermite\""
+                            .into(),
+                    );
+                }
+            }
+            other => {
+                return invalid(format!(
+                    "transport.quadrature = {other:?}: use \"tricubic_hermite\" or \"direct\""
+                ));
+            }
+        }
+        if let Some(tol) = self.eigen_tolerance_ha
+            && (!tol.is_finite() || tol <= 0.0)
+        {
+            return invalid("transport.eigen_tolerance_ha must be finite and positive".into());
+        }
+        if let Some(tol) = self.degeneracy_tolerance_ha
+            && (!tol.is_finite() || tol < 0.0)
+        {
+            return invalid(
+                "transport.degeneracy_tolerance_ha must be finite and non-negative".into(),
+            );
+        }
+        if let Some(win) = self.thermal_window_kt
+            && (!win.is_finite() || win <= 0.0)
+        {
+            return invalid("transport.thermal_window_kt must be finite and positive".into());
+        }
+        if let Some(rc) = self.singular_rcond
+            && (!rc.is_finite() || rc <= 0.0 || rc >= 1.0)
+        {
+            return invalid("transport.singular_rcond must lie strictly in (0, 1)".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

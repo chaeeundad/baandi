@@ -224,7 +224,9 @@ enum Command {
     },
     /// SCF followed by 3D bulk linearized Boltzmann electronic transport in CRTA
     /// ([transport] table; Transport T1): outputs sigma/tau, Seebeck S, and
-    /// kappa_e/tau 3x3 tensors as CSV and JSON.
+    /// kappa_e/tau 3x3 tensors as CSV and JSON. Default quadrature is
+    /// tricubic_hermite (qualified for tested 3D non-magnetic NC pure-PW fixed-mu
+    /// bcc Na and n-type MgO only); direct is diagnostic/unconverged opt-in only.
     Transport {
         input: PathBuf,
         #[arg(long)]
@@ -241,10 +243,10 @@ enum Command {
         /// Optional JSON export of per-k NSCF eigenvalues and group velocities.
         #[arg(long)]
         export_bands: Option<PathBuf>,
-        /// Brillouin-zone quadrature: "direct" (default; uninterpolated reference sum, unqualified for 300 K real-material bulk convergence) or "tricubic_hermite" (opt-in fixed-mu tested path).
+        /// Brillouin-zone quadrature: "tricubic_hermite" (default; qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only) or "direct" (diagnostic/unconverged uninterpolated sum; formula/same-grid reference only, NOT supported production accuracy).
         #[arg(long)]
         quadrature: Option<String>,
-        /// Per-axis sub-cell subdivisions for tricubic_hermite quadrature (default 8).
+        /// Per-axis sub-cell subdivisions for tricubic_hermite quadrature (default 12; disallowed with direct).
         #[arg(long)]
         subgrid: Option<usize>,
     },

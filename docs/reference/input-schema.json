@@ -5166,7 +5166,7 @@
             "default": "baandi",
             "doc": "docs/decisions/0037-radial-convention-options.md",
             "meaning": "Radial mesh treatment of the local potential.",
-            "notes": "compat.mode = \"reference\" sets qe_like",
+            "notes": "compat.mode = \"reference\" sets qe_like; transport T1 requires baandi",
             "origin": "serde",
             "path": "pseudo.local_mesh",
             "required": false,
@@ -8165,7 +8165,7 @@
     },
     "transport": {
       "additionalProperties": false,
-      "description": "3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071).",
+      "description": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
       "properties": {
         "band_solver": {
           "description": "NSCF eigensolver.",
@@ -8207,12 +8207,12 @@
           }
         },
         "degeneracy_tolerance_ha": {
-          "description": "Eigenvalue spacing below which adjacent bands form a degenerate cluster.",
+          "description": "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).",
           "type": "number",
           "x-baandi": {
             "default": 0.00001,
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Eigenvalue spacing below which adjacent bands form a degenerate cluster.",
+            "meaning": "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).",
             "origin": "serde",
             "path": "transport.degeneracy_tolerance_ha",
             "required": false,
@@ -8235,7 +8235,7 @@
           }
         },
         "k_mesh": {
-          "description": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction).",
+          "description": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
           "items": {
             "minimum": 0,
             "type": "integer"
@@ -8246,7 +8246,7 @@
           "x-baandi": {
             "default_rule": "[nscf].k_mesh or [basis].kgrid when absent",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction).",
+            "meaning": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
             "origin": "serde",
             "path": "transport.k_mesh",
             "required": false,
@@ -8297,7 +8297,7 @@
           }
         },
         "mu_reference": {
-          "description": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).",
+          "description": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).",
           "enum": [
             "fermi",
             "absolute",
@@ -8312,7 +8312,7 @@
             ],
             "default": "fermi",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for wide-gap insulators).",
+            "meaning": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).",
             "origin": "serde",
             "path": "transport.mu_reference",
             "required": false,
@@ -8321,20 +8321,20 @@
           }
         },
         "quadrature": {
-          "description": "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).",
+          "description": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
           "enum": [
-            "direct",
-            "tricubic_hermite"
+            "tricubic_hermite",
+            "direct"
           ],
           "type": "string",
           "x-baandi": {
             "allowed": [
-              "direct",
-              "tricubic_hermite"
+              "tricubic_hermite",
+              "direct"
             ],
-            "default": "direct",
+            "default": "tricubic_hermite",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
-            "meaning": "Brillouin-zone k-space quadrature scheme (direct: uninterpolated reference sum, unqualified for 300 K bulk real-material convergence; tricubic_hermite: opt-in fixed-mu tested path).",
+            "meaning": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
             "origin": "serde",
             "path": "transport.quadrature",
             "required": false,
@@ -8361,7 +8361,7 @@
           "minimum": 0,
           "type": "integer",
           "x-baandi": {
-            "default_rule": "default 8 for tricubic_hermite; disallowed with direct",
+            "default_rule": "default 12 for tricubic_hermite; disallowed with direct",
             "doc": "docs/decisions/0071-transport-crta-t1.md",
             "meaning": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
             "origin": "serde",
@@ -8408,7 +8408,7 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/decisions/0071-transport-crta-t1.md",
-        "meaning": "3D bulk linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071).",
+        "meaning": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
         "origin": "serde",
         "path": "transport",
         "required": false,

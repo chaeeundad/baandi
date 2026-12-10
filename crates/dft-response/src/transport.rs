@@ -56,19 +56,30 @@ pub const DEEP_GAP_ACTIVITY_FLOOR: f64 = 1e-30;
 /// `<u_n | dH_k/dk_a | u_n>` (Ha * Bohr) for a Hermitian velocity operator.
 pub const MAX_VELOCITY_IMAG_DIAG_AU: f64 = 1e-9;
 
-/// Default per-axis sub-cell subdivisions for [`TransportQuadrature::TricubicHermite`].
-pub const DEFAULT_TRICUBIC_SUBDIVISIONS: usize = 8;
+/// Default per-axis sub-cell subdivisions for [`TransportQuadrature::TricubicHermite`]
+/// (matches the `sub = 12` setting verified on bulk bcc Na and n-type rocksalt MgO).
+pub const DEFAULT_TRICUBIC_SUBDIVISIONS: usize = 12;
 
 /// Brillouin-zone k-space quadrature scheme for CRTA transport moments.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportQuadrature {
-    /// Direct uniform sum over the NSCF full-BZ k-mesh points.
-    #[default]
+    /// Uninterpolated uniform sum over the NSCF full-BZ k-mesh points
+    /// (diagnostic/same-grid reference only; unconverged for 300 K bulk real materials).
     Direct,
     /// Periodic 3D tricubic Hermite interpolation using exact NSCF eigenvalues
     /// `e_{nk}` and Hellmann-Feynman velocities `v_{nk} = d e_{nk} / dk`,
     /// evaluated on a midpoint-centered `subdivisions^3` sub-grid per k-cell.
+    /// Default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu
+    /// bcc Na and n-type rocksalt MgO only.
     TricubicHermite { subdivisions: usize },
+}
+
+impl Default for TransportQuadrature {
+    fn default() -> Self {
+        Self::TricubicHermite {
+            subdivisions: DEFAULT_TRICUBIC_SUBDIVISIONS,
+        }
+    }
 }
 
 impl TransportQuadrature {
@@ -86,12 +97,29 @@ impl TransportQuadrature {
         }
     }
 
-    /// Machine-readable qualification label separating unqualified real-material
-    /// direct summation from the tested fixed-mu tricubic Hermite path.
+    /// True when the quadrature mode is diagnostic/unconverged only and must
+    /// never be treated as supported production accuracy for real materials.
+    pub fn is_diagnostic_only(self) -> bool {
+        matches!(self, Self::Direct)
+    }
+
+    /// Machine-readable qualification label separating diagnostic/unconverged
+    /// direct summation from the qualified tricubic Hermite route for tested
+    /// Na and n-type MgO only.
     pub fn qualification_label(self) -> &'static str {
         match self {
-            Self::Direct => "direct_unqualified_real_material",
-            Self::TricubicHermite { .. } => "tricubic_hermite_fixed_mu_tested_draft",
+            Self::Direct => "direct_diagnostic_unconverged_unqualified",
+            Self::TricubicHermite { .. } => "tricubic_hermite_qualified_tested_na_ntype_mgo_only",
+        }
+    }
+
+    /// Machine-readable scope boundary recorded in transport provenance outputs.
+    pub fn qualified_scope(self) -> &'static str {
+        match self {
+            Self::Direct => "diagnostic_unconverged_formula_and_same_grid_only_not_for_production",
+            Self::TricubicHermite { .. } => {
+                "tested_fixed_mu_3d_nonmagnetic_nc_pw_na_and_ntype_mgo_only"
+            }
         }
     }
 
@@ -99,10 +127,10 @@ impl TransportQuadrature {
     pub fn qualification_note(self) -> &'static str {
         match self {
             Self::Direct => {
-                "uninterpolated full-BZ nodal sum: verified for formula/same-grid reference checks only; unqualified/unconverged for 300 K bulk real-material transport (Na 20^3->24^3 Seebeck sign flip; MgO 24^3 unconverged)"
+                "diagnostic/unconverged uninterpolated full-BZ nodal sum: formula and same-grid reference checks only; NOT supported production accuracy for 300 K bulk real-material transport (Na 20^3->24^3 Seebeck sign flip; MgO 24^3 unconverged)"
             }
             Self::TricubicHermite { .. } => {
-                "opt-in unpruned periodic 3D tricubic Hermite quadrature: tested on fixed-mu bulk Na/MgO refinement and external-oracle checks (PR #185 draft; independent final sign-off pending)"
+                "default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu CRTA bulk bcc Na and n-type rocksalt MgO only (unpruned periodic C^1 tricubic Hermite; p-type/degenerate VBM and unverified radial rules rejected fail-closed; not general all-material production; independent replay sign-off pending)"
             }
         }
     }

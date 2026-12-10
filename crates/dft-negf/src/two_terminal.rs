@@ -109,11 +109,14 @@ pub fn validate(sys: &TwoTerminalSystem, s: &SolverSettings) -> Result<(), Green
     Ok(())
 }
 
-/// A propagating mode is open if |v| / (2 |H01 u|) >= this ratio.
-pub const CHANNEL_OPEN_RATIO: f64 = 1e-4;
-/// A propagating mode is closed (band-edge pair) if the ratio is <= this value;
-/// ratios in between are reported as an unresolved count (typed error).
-pub const CHANNEL_CLOSED_RATIO: f64 = 1e-6;
+/// Velocity noise floor, relative to the Frobenius norm of the lead hopping.
+/// Velocities above it are counted by their sign; at or below it a mode is
+/// closed only if its degenerate group is numerically defective (band-edge
+/// Jordan pair), otherwise the count is a typed error.
+pub const CHANNEL_VELOCITY_FLOOR: f64 = 1e-10;
+/// Velocity threshold, relative to |h01|, inside a numerically defective
+/// (band-edge) group; the Jordan splitting is of order sqrt(machine epsilon).
+pub const CHANNEL_EDGE_VELOCITY: f64 = 1e-6;
 
 /// Number of right-moving propagating Bloch states of a lead at real energy `e`.
 ///
@@ -123,11 +126,12 @@ pub const CHANNEL_CLOSED_RATIO: f64 = 1e-6;
 /// with |l| = 1 within 1e-6, groups numerically degenerate l, and diagonalises the
 /// velocity form `V = i (l U^H h01 U - conj(l) U^H h01^H U)` on each group in an
 /// orthonormalised basis, so that coincident crossings with opposite slopes are
-/// counted separately. Each velocity is compared with the mode's own hopping
-/// scale |h01 u|: open if the ratio is >= `CHANNEL_OPEN_RATIO`, closed (exact
-/// band-edge pair, ratio of order sqrt(machine epsilon)) if <= `CHANNEL_CLOSED_RATIO`,
-/// and a typed error in between. Also an error if the numbers of right- and
-/// left-moving modes differ (they must agree at a real energy).
+/// counted separately. A velocity above `CHANNEL_VELOCITY_FLOOR` times |h01|
+/// is counted by its sign, however narrow the band. A velocity at the floor
+/// counts as closed only when its group is numerically defective (the Jordan
+/// pair of an exact band edge); otherwise the count is a typed error, never a
+/// silent undercount. Also an error if the numbers of right- and left-moving
+/// modes differ (they must agree at a real energy).
 pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
     let t = &lead.h01;
@@ -165,6 +169,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             tolerance: 0.0,
         })?;
     let (sa, sb, vecs) = (ge.S_a().column_vector(), ge.S_b().column_vector(), ge.U());
+    let scale = greens::frobenius(t).max(f64::MIN_POSITIVE);
     let mut prop: Vec<(C64, usize)> = Vec::new();
     for k in 0..2 * n {
         if sb[k].norm() <= 1e-14 * sa[k].norm().max(1.0) {
@@ -226,28 +231,29 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
                     residual: f64::NAN,
                     tolerance: 0.0,
                 })?;
-        let (vel, cvec) = (vevd.S().column_vector(), vevd.U());
+        let vel = vevd.S().column_vector();
+        // Closure needs evidence of a band edge: a numerically defective group
+        // (a Jordan pair at an edge has nearly parallel eigenvectors, so the
+        // orthonormalised group has lower rank than the number of modes).
+        // A full-rank group with a velocity at the noise floor is unresolved.
+        let defective = k < m;
+        // In a defective group the surviving direction carries the splitting of
+        // the Jordan pair, of order sqrt(machine epsilon) times |h01|; velocities
+        // below CHANNEL_EDGE_VELOCITY there are the band-edge pair (closed).
+        let floor = if defective {
+            CHANNEL_EDGE_VELOCITY
+        } else {
+            CHANNEL_VELOCITY_FLOOR
+        } * scale;
         for r in 0..k {
-            // Velocity relative to the mode's own hopping scale |H01 u| (u normalised):
-            // a slow but resolvable mode (weak hopping) has a ratio of order one, an
-            // exact band-edge pair has a ratio of order sqrt(machine epsilon).
-            let u_r = Mat::from_fn(n, 1, |i, _| {
-                (0..k).map(|c| w[(i, c)] * cvec[(c, r)]).sum::<C64>()
-            });
-            let hop = greens::frobenius(&(t * &u_r));
             let speed = vel[r].re;
-            let ratio = if hop > 0.0 {
-                speed.abs() / (2.0 * hop)
-            } else {
-                0.0
-            };
-            if ratio >= CHANNEL_OPEN_RATIO {
+            if speed.abs() > floor {
                 if speed > 0.0 { right += 1 } else { left += 1 }
-            } else if ratio > CHANNEL_CLOSED_RATIO {
+            } else if !defective {
                 return Err(GreensError::SolveFailed {
-                    what: "open-channel count unresolved (mode velocity between closed and open thresholds)",
-                    residual: ratio,
-                    tolerance: CHANNEL_OPEN_RATIO,
+                    what: "open-channel count unresolved (zero velocity without a band-edge pair)",
+                    residual: speed,
+                    tolerance: floor,
                 });
             }
         }

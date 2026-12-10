@@ -309,3 +309,40 @@ fn exact_band_edge_counts_closed() {
     assert_eq!(open_channels(&sys.left, -2.0).unwrap(), 0);
     assert_eq!(open_channels(&sys.left, 1.999).unwrap(), 1);
 }
+
+/// Third review of PR #223 (reviewer fixture): a narrow band with a large
+/// mode hopping norm. H01 = [[0, 1], [d, 0]], d = 5e-7, E = sqrt(1 + d^2) is
+/// mid-band with two right- and two left-moving modes per lead; small velocity
+/// alone must not be read as a band edge.
+#[test]
+fn narrow_band_off_diagonal_hopping_is_counted() {
+    use dft_negf::two_terminal::{Lead, SurfaceMethod, open_channels};
+    let d = 5e-7;
+    let h01 = Mat::from_fn(2, 2, |i, j| match (i, j) {
+        (0, 1) => C64::new(1.0, 0.0),
+        (1, 0) => C64::new(d, 0.0),
+        _ => C64::new(0.0, 0.0),
+    });
+    let lead = Lead {
+        h00: Mat::zeros(2, 2),
+        h01: h01.clone(),
+    };
+    let sys = TwoTerminalSystem {
+        device: Mat::zeros(2, 2),
+        left: lead.clone(),
+        v_left_device: h01.clone(),
+        right: lead.clone(),
+        v_device_right: h01,
+        energy_unit: "t".into(),
+    };
+    let e = (1.0f64 + d * d).sqrt();
+    assert_eq!(open_channels(&lead, e).unwrap(), 2);
+    let s = SolverSettings {
+        eta: 5e-11,
+        surface_method: SurfaceMethod::Decimation,
+        ..SolverSettings::default()
+    };
+    let p = transmission_at(&sys, e, &s).unwrap();
+    assert_eq!((p.open_channels_left, p.open_channels_right), (2, 2));
+    assert!(p.transmission <= 2.0 + 1e-6, "T = {}", p.transmission);
+}

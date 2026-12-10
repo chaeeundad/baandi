@@ -25,7 +25,8 @@ fn channel_counts_match_band_structure_on_random_leads() {
         "/../../tests/reference/negf/kwant_channels_v1.json"
     );
     let d: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
-    let (mut n, mut bad, mut kwant_disagree) = (0usize, Vec::new(), 0usize);
+    let (mut n, mut bad, mut kwant_disagree, mut unresolved_n) =
+        (0usize, Vec::new(), 0usize, 0usize);
     for (li, l) in d["leads"].as_array().unwrap().iter().enumerate() {
         let lead = Lead {
             h00: mat(&l["h00"]),
@@ -39,13 +40,14 @@ fn channel_counts_match_band_structure_on_random_leads() {
             }
             match open_channels(&lead, e) {
                 Ok(c) if c == want => {}
+                Err(_) => unresolved_n += 1,
                 other => bad.push(format!("lead {li} E = {e}: {other:?} vs {want}")),
             }
             n += 1;
         }
     }
     println!(
-        "{n} points, {} mismatches vs band count; Kwant disagrees with the band count at {kwant_disagree} points",
+        "{n} points, {} wrong certified counts vs band count, {unresolved_n} unresolved; Kwant disagrees with the band count at {kwant_disagree} points",
         bad.len()
     );
     assert!(n > 500);

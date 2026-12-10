@@ -78,8 +78,11 @@ pub struct TransmissionPoint {
     pub transmission_reverse: f64,
     /// Imaginary part of the Caroli trace (must vanish).
     pub transmission_imag: f64,
-    pub open_channels_left: usize,
-    pub open_channels_right: usize,
+    /// Certified open-channel counts (diagnostic); `None` when unresolved.
+    pub open_channels_left: Option<usize>,
+    pub open_channels_right: Option<usize>,
+    /// Why a channel count is `None`, if it is.
+    pub channel_note: Option<String>,
     /// |Tr[Gamma_L A] - Tr[Gamma_L G (Gamma_L+Gamma_R) G^H]| / max(|Tr[Gamma_L A]|, 1e-30).
     pub ward_relative_error: f64,
     pub min_eig_gamma_left: f64,
@@ -110,38 +113,118 @@ pub fn validate(sys: &TwoTerminalSystem, s: &SolverSettings) -> Result<(), Green
 }
 
 /// Velocity noise floor, relative to the Frobenius norm of the lead hopping.
-/// Velocities above it are counted by their sign; at or below it a mode is
-/// closed only if its degenerate group is numerically defective (band-edge
-/// Jordan pair), otherwise the count is a typed error.
 pub const CHANNEL_VELOCITY_FLOOR: f64 = 1e-10;
-/// Singular-value threshold, relative to |Q(l)|, for the mode null space of
-/// a Bloch factor l (Q(l) = h01 l^2 - (e - h00) l + h01^H).
-pub const CHANNEL_NULL_TOL: f64 = 1e-6;
-/// Required ratio between the first excluded and the last kept null singular
-/// value when more directions than modes fall below `CHANNEL_NULL_TOL`.
-pub const CHANNEL_NULL_GAP: f64 = 1e3;
+/// Pencil roots within this distance of the unit circle are candidates.
+pub const CHANNEL_CANDIDATE: f64 = 1e-4;
+/// After refinement on the unit circle, a root whose scaled residual
+/// sigma_min(Q(e^{i theta}) W) is at or below max(this value, 100 eps cond(M))
+/// is propagating (M = stacked terms; weak directions inherit the rounding of
+/// strong ones) ...
+pub const CHANNEL_ON_CIRCLE: f64 = 1e-10;
+/// ... and at or above max(this value, 1e3 times the propagating threshold)
+/// evanescent; in between, the count is unresolved.
+pub const CHANNEL_OFF_CIRCLE: f64 = 1e-7;
+/// Refined unit-circle roots closer than this (in angle) form one cluster. The
+/// residual of a double root is quadratic, so roots of a band edge, of two
+/// distinct modes very near an edge, and of an evanescent pair hugging the circle
+/// cannot be told apart below about sqrt(`CHANNEL_ON_CIRCLE`); such clusters are
+/// certified only when they are an exact degeneracy (null-space dimension equal to
+/// the number of roots), otherwise unresolved.
+pub const CHANNEL_CLUSTER_ANGLE: f64 = 1e-4;
+/// Scaled singular-value threshold of the mode null space at a Bloch factor.
+pub const CHANNEL_NULL_TOL: f64 = 1e-8;
 
-/// Number of right-moving propagating Bloch states of a lead at real energy `e`.
-///
-/// Independent of the Green functions. Solves the lead's quadratic eigenproblem
-/// `h01 l^2 u - (e - h00) l u + h01^H u = 0` as the generalized problem
-/// A v = l B v with v = [u; l u] (no inverse of `h01` needed), keeps the modes
-/// with |l| = 1 within 1e-6, groups numerically degenerate l, and diagonalises the
-/// velocity form `V = i (l U^H h01 U - conj(l) U^H h01^H U)` on each group in an
-/// orthonormalised basis, so that coincident crossings with opposite slopes are
-/// counted separately. For each group the mode subspace is the null space of
-/// Q(l) (`CHANNEL_NULL_TOL`); its dimension g and the algebraic multiplicity m
-/// give the number of band-edge Jordan pairs, m - g, which must equal the number
-/// of zero-velocity directions in the null space (else a typed error). Every
-/// other direction is counted by the sign of its velocity, however small above
-/// `CHANNEL_VELOCITY_FLOOR` times |h01|, so an edge pair cannot mask an open mode
-/// of the same Bloch factor. Also an error if right- and left-moving counts differ.
+/// Scaled singular values (ascending, with their column index) and right
+/// singular vectors of Q(l) W.
+type ScaledSvd = (Vec<(f64, usize)>, Mat<C64>);
+
+fn unresolved(what: &'static str, residual: f64, tolerance: f64) -> GreensError {
+    GreensError::SolveFailed {
+        what,
+        residual,
+        tolerance,
+    }
+}
+
+/// Certified number of right-moving propagating Bloch states of a lead at real
+/// energy `e`, or a typed error when the count cannot be certified in double
+/// precision. It never returns a count it has not certified; the solver treats
+/// the count as a diagnostic (`TransmissionPoint::open_channels_*` is `None`
+/// when unresolved). Design note amendment 7. Steps:
+/// 1. Eigenvalues of the pencil of `h01 l^2 u - (e - h00) l u + h01^H u = 0`
+///    (generalized problem, no inverse of `h01`, eigenvectors not used).
+/// 2. Candidates within `CHANNEL_CANDIDATE` of the unit circle. Each is refined
+///    on the circle by minimising f(theta) = sigma_min(Q(e^{i theta}) W) in a
+///    window that excludes the other candidates, with Q(l) = h01 l^2 - (e - h00) l +
+///    h01^H and W scaling every direction by the stacked terms [h01; e - h00; h01^H]
+///    (thin SVD; weak bands keep their relative precision). f <= `CHANNEL_ON_CIRCLE`
+///    (raised by the metric condition): on the circle; f >= `CHANNEL_OFF_CIRCLE`:
+///    evanescent; else unresolved.
+/// 3. Refined on-circle roots within `CHANNEL_CLUSTER_ANGLE` form one cluster of m roots.
+/// 4. Per cluster: null space of the scaled Q at the cluster angle (dimension g,
+///    `CHANNEL_NULL_TOL`). Only g = m (no Jordan structure) is certified; a band edge
+///    or any near-coincidence with g < m is unresolved. Each direction counts by the
+///    sign of its velocity in `V = i (l W^H h01 W - conj(l) W^H h01^H W)` (orthonormal
+///    W); a velocity at the noise floor is unresolved.
+/// 5. Right- and left-moving counts must agree.
 pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
     let t = &lead.h01;
     let td = adjoint(t);
     let zero = C64::new(0.0, 0.0);
     let one = C64::new(1.0, 0.0);
+    let scale = greens::frobenius(t).max(f64::MIN_POSITIVE);
+    let ediff = Mat::from_fn(n, n, |r, c| {
+        (if r == c { C64::new(e, 0.0) } else { zero }) - lead.h00[(r, c)]
+    });
+    let mstack = Mat::from_fn(3 * n, n, |r, c| match r / n {
+        0 => t[(r, c)],
+        1 => ediff[(r - n, c)],
+        _ => td[(r - 2 * n, c)],
+    });
+    let msvd = mstack
+        .thin_svd()
+        .map_err(|_| unresolved("mode metric SVD", f64::NAN, 0.0))?;
+    let ms: Vec<f64> = (0..n).map(|r| msvd.S().column_vector()[r].re).collect();
+    let mmax = ms
+        .iter()
+        .cloned()
+        .fold(0.0f64, f64::max)
+        .max(f64::MIN_POSITIVE);
+    if ms.iter().any(|&x| x <= 1e-14 * mmax) {
+        return Err(unresolved(
+            "open-channel count unresolved (lead direction with no hopping and no energy offset)",
+            ms.iter().cloned().fold(f64::INFINITY, f64::min) / mmax,
+            1e-14,
+        ));
+    }
+    let mv = msvd.V();
+    let w0 = Mat::from_fn(n, n, |r, c| mv[(r, c)] / ms[c]);
+    // Rounding floor of the scaled residual: a weak direction (small metric
+    // singular value) inherits the rounding of the strong ones, amplified by the
+    // metric condition number.
+    let mmin = ms.iter().cloned().fold(f64::INFINITY, f64::min);
+    let floor_res = 100.0 * f64::EPSILON * (mmax / mmin);
+    let on_circle = CHANNEL_ON_CIRCLE.max(floor_res);
+    let off_circle = CHANNEL_OFF_CIRCLE.max(1e3 * on_circle);
+    let q_of = |l: C64| {
+        Mat::from_fn(n, n, |r, c| {
+            t[(r, c)] * l * l - ediff[(r, c)] * l + td[(r, c)]
+        })
+    };
+    let scaled = |l: C64| -> Result<ScaledSvd, GreensError> {
+        let qw = &q_of(l) * &w0;
+        let svd = qw
+            .svd()
+            .map_err(|_| unresolved("mode null-space SVD", f64::NAN, 0.0))?;
+        let mut s: Vec<(f64, usize)> = (0..n).map(|r| (svd.S().column_vector()[r].re, r)).collect();
+        s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        Ok((s, svd.V().to_owned()))
+    };
+    let fmin = |theta: f64| -> Result<f64, GreensError> {
+        Ok(scaled(C64::from_polar(1.0, theta))?.0[0].0)
+    };
+    // 1. Pencil eigenvalues.
     let a = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
         (true, true) => zero,
         (true, false) => {
@@ -152,7 +235,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             }
         }
         (false, true) => -td[(i - n, j)],
-        (false, false) => (if i == j { C64::new(e, 0.0) } else { zero }) - lead.h00[(i - n, j - n)],
+        (false, false) => ediff[(i - n, j - n)],
     });
     let b = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
         (true, true) => {
@@ -167,130 +250,118 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     });
     let ge = a
         .generalized_eigen(&b)
-        .map_err(|_| GreensError::SolveFailed {
-            what: "lead mode generalized eigenproblem",
-            residual: f64::NAN,
-            tolerance: 0.0,
-        })?;
+        .map_err(|_| unresolved("lead mode generalized eigenproblem", f64::NAN, 0.0))?;
     let (sa, sb) = (ge.S_a().column_vector(), ge.S_b().column_vector());
-    let scale = greens::frobenius(t).max(f64::MIN_POSITIVE);
-    let mut prop: Vec<(C64, usize)> = Vec::new();
+    let mut cand: Vec<C64> = Vec::new();
     for k in 0..2 * n {
-        if sb[k].norm() <= 1e-14 * sa[k].norm().max(1.0) {
+        if !(sa[k].re.is_finite()
+            && sa[k].im.is_finite()
+            && sb[k].re.is_finite()
+            && sb[k].im.is_finite())
+        {
+            return Err(unresolved(
+                "lead pencil eigenvalue not finite",
+                f64::NAN,
+                0.0,
+            ));
+        }
+        if sa[k].norm() == 0.0 && sb[k].norm() == 0.0 {
+            return Err(unresolved("singular lead pencil", 0.0, 0.0));
+        }
+        if sb[k].norm() <= 1e-14 * sa[k].norm() {
             continue; // infinite eigenvalue (singular h01)
         }
         let l = sa[k] / sb[k];
-        if (l.norm() - 1.0).abs() < 1e-6 {
-            prop.push((l, k));
+        if (l.norm() - 1.0).abs() < CHANNEL_CANDIDATE {
+            cand.push(l);
+        }
+    }
+    // 2. Refine each candidate on the unit circle (golden section on its window).
+    let mut on_roots: Vec<f64> = Vec::new();
+    for (i, &l) in cand.iter().enumerate() {
+        let theta0 = l.arg();
+        let nearest = cand
+            .iter()
+            .enumerate()
+            .filter(|&(j, _)| j != i)
+            .map(|(_, x)| (x / x.norm() - l / l.norm()).norm())
+            .filter(|&d| d > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        let w = (10.0 * (l.norm() - 1.0).abs())
+            .max(1e-7)
+            .min(0.5 * nearest)
+            .min(1e-6);
+        let (mut lo, mut hi) = (theta0 - w, theta0 + w);
+        let g = 0.5 * (5f64.sqrt() - 1.0);
+        let (mut x1, mut x2) = (hi - g * (hi - lo), lo + g * (hi - lo));
+        let (mut f1, mut f2) = (fmin(x1)?, fmin(x2)?);
+        for _ in 0..80 {
+            if f1 <= f2 {
+                hi = x2;
+                x2 = x1;
+                f2 = f1;
+                x1 = hi - g * (hi - lo);
+                f1 = fmin(x1)?;
+            } else {
+                lo = x1;
+                x1 = x2;
+                f1 = f2;
+                x2 = lo + g * (hi - lo);
+                f2 = fmin(x2)?;
+            }
+        }
+        let (theta, f) = if f1 <= f2 { (x1, f1) } else { (x2, f2) };
+        let f0 = fmin(theta0)?;
+        let (theta, f) = if f0 < f { (theta0, f0) } else { (theta, f) };
+        if f <= on_circle {
+            on_roots.push(theta);
+        } else if f < off_circle {
+            return Err(unresolved(
+                "open-channel count unresolved (root neither certified propagating nor evanescent)",
+                f,
+                off_circle,
+            ));
+        }
+    }
+    // 3. Group refined angles.
+    let ang = |a: f64, b: f64| {
+        let d = (a - b).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d)
+    };
+    let mut groups: Vec<(f64, usize)> = Vec::new();
+    for &th in &on_roots {
+        match groups
+            .iter_mut()
+            .find(|g| ang(g.0, th) < CHANNEL_CLUSTER_ANGLE)
+        {
+            Some(g) => g.1 += 1,
+            None => groups.push((th, 1)),
         }
     }
     let (mut right, mut left) = (0usize, 0usize);
-    let mut used = vec![false; prop.len()];
-    for i in 0..prop.len() {
-        if used[i] {
-            continue;
-        }
-        let group: Vec<usize> = (i..prop.len())
-            .filter(|&j| !used[j] && (prop[j].0 - prop[i].0).norm() < CHANNEL_NULL_TOL)
+    for &(theta, m) in &groups {
+        let l = C64::from_polar(1.0, theta);
+        // 4. Null space and velocities.
+        let (sv, vv) = scaled(l)?;
+        let null: Vec<usize> = sv
+            .iter()
+            .filter(|x| x.0 <= CHANNEL_NULL_TOL)
+            .map(|x| x.1)
             .collect();
-        for &j in &group {
-            used[j] = true;
+        let g = null.len();
+        if g != m {
+            return Err(unresolved(
+                "open-channel count unresolved (near-coincident roots: band edge or unresolved degeneracy)",
+                g as f64,
+                m as f64,
+            ));
         }
-        // Bloch factor of the group, put on the unit circle.
-        let l0 = group.iter().map(|&j| prop[j].0).sum::<C64>() / group.len() as f64;
-        let l = l0 / l0.norm();
-        let m = group.len(); // algebraic multiplicity
-        // Mode subspace = null space of Q(l) = h01 l^2 - (e - h00) l + h01^H,
-        // from Q^H Q (eigenvectors of the pencil are not used: they can be
-        // non-finite when h01 is nearly singular).
-        let q = Mat::from_fn(n, n, |r, c| {
-            t[(r, c)] * l * l
-                - (if r == c { C64::new(e, 0.0) } else { zero } - lead.h00[(r, c)]) * l
-                + td[(r, c)]
-        });
-        // Scale-aware null space: minimise |Q w|^2 / |M w|^2 with M stacking the
-        // three terms of Q (h01 l^2, (e - h00) l, h01^H), so a weak band is judged
-        // against its own magnitude, not against the strongest band of the lead.
-        let ediff = Mat::from_fn(n, n, |r, c| {
-            (if r == c { C64::new(e, 0.0) } else { zero }) - lead.h00[(r, c)]
-        });
-        // Singular value decompositions (not normal equations), so a weak band
-        // keeps its relative precision instead of being squared below rounding.
-        let mstack = Mat::from_fn(3 * n, n, |r, c| match r / n {
-            0 => t[(r, c)],
-            1 => ediff[(r - n, c)],
-            _ => td[(r - 2 * n, c)],
-        });
-        let msvd = mstack.thin_svd().map_err(|_| GreensError::SolveFailed {
-            what: "mode metric SVD",
-            residual: f64::NAN,
-            tolerance: 0.0,
-        })?;
-        let (ms, mv) = (msvd.S().column_vector(), msvd.V());
-        let ms: Vec<f64> = (0..n).map(|r| ms[r].re).collect();
-        let mmax = (0..n)
-            .map(|r| ms[r])
-            .fold(0.0f64, f64::max)
-            .max(f64::MIN_POSITIVE);
-        if (0..n).any(|r| ms[r] <= 1e-14 * mmax) {
-            return Err(GreensError::SolveFailed {
-                what: "open-channel count unresolved (lead orbital with zero hopping at its on-site energy)",
-                residual: f64::NAN,
-                tolerance: 0.0,
-            });
-        }
-        // W0 = V diag(1/s): every column has unit size under the metric M.
-        let w0 = Mat::from_fn(n, n, |r, c| mv[(r, c)] / ms[c]);
-        let qw = &q * &w0;
-        let qsvd = qw.svd().map_err(|_| GreensError::SolveFailed {
-            what: "mode null-space SVD",
-            residual: f64::NAN,
-            tolerance: 0.0,
-        })?;
-        let (qs, qv) = (qsvd.S().column_vector(), qsvd.V());
-        let qs: Vec<f64> = (0..n).map(|r| qs[r].re).collect();
-        let mut null: Vec<usize> = (0..n).filter(|&r| qs[r] <= CHANNEL_NULL_TOL).collect();
-        null.sort_by(|&a, &b| {
-            qs[a]
-                .partial_cmp(&qs[b])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        // A band edge near this Bloch factor is quadratic in the distance, so its
-        // direction can fall below the tolerance although its modes belong to a
-        // neighbouring group. Keep the m smallest only if they are separated from
-        // the rest by a clear gap; otherwise the count is unresolved.
-        if null.len() > m {
-            let (inside, outside) = (qs[null[m - 1]], qs[null[m]]);
-            if outside < CHANNEL_NULL_GAP * inside.max(f64::MIN_POSITIVE) {
-                return Err(GreensError::SolveFailed {
-                    what: "open-channel count unresolved (no gap between mode and near-mode directions)",
-                    residual: outside / inside.max(f64::MIN_POSITIVE),
-                    tolerance: CHANNEL_NULL_GAP,
-                });
-            }
-            null.truncate(m);
-        }
-        let g = null.len(); // geometric multiplicity
-        if g == 0 || g > m {
-            return Err(GreensError::SolveFailed {
-                what: "open-channel count unresolved (mode null space inconsistent with multiplicity)",
-                residual: g as f64,
-                tolerance: m as f64,
-            });
-        }
-        // Each band-edge Jordan pair lowers the geometric multiplicity by one and
-        // contributes one zero-velocity direction to the null space.
-        let pairs = m - g;
         let raw = Mat::from_fn(n, g, |r, c| {
-            (0..n).map(|p| w0[(r, p)] * qv[(p, null[c])]).sum::<C64>()
+            (0..n).map(|p| w0[(r, p)] * vv[(p, null[c])]).sum::<C64>()
         });
-        // Orthonormal basis of the null directions from a thin SVD (an overlap
-        // matrix would be ill-conditioned when weak and strong bands mix).
-        let rsvd = raw.thin_svd().map_err(|_| GreensError::SolveFailed {
-            what: "mode basis SVD",
-            residual: f64::NAN,
-            tolerance: 0.0,
-        })?;
+        let rsvd = raw
+            .thin_svd()
+            .map_err(|_| unresolved("mode basis SVD", f64::NAN, 0.0))?;
         let rs: Vec<f64> = (0..g).map(|r| rsvd.S().column_vector()[r].re).collect();
         let rmax = rs
             .iter()
@@ -298,11 +369,11 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             .fold(0.0f64, f64::max)
             .max(f64::MIN_POSITIVE);
         if rs.iter().any(|&x| x <= 1e-13 * rmax) {
-            return Err(GreensError::SolveFailed {
-                what: "open-channel count unresolved (mode basis is rank deficient)",
-                residual: rs.iter().cloned().fold(f64::INFINITY, f64::min) / rmax,
-                tolerance: 1e-13,
-            });
+            return Err(unresolved(
+                "open-channel count unresolved (mode basis is rank deficient)",
+                rs.iter().cloned().fold(f64::INFINITY, f64::min) / rmax,
+                1e-13,
+            ));
         }
         let w = rsvd.U().to_owned();
         let wh = adjoint(&w);
@@ -315,39 +386,33 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         });
         let vel: Vec<f64> = vh
             .self_adjoint_eigen(faer::Side::Lower)
-            .map_err(|_| GreensError::SolveFailed {
-                what: "mode velocity eigenproblem",
-                residual: f64::NAN,
-                tolerance: 0.0,
-            })?
+            .map_err(|_| unresolved("mode velocity eigenproblem", f64::NAN, 0.0))?
             .S()
             .column_vector()
             .iter()
             .map(|z| z.re)
             .collect();
         let floor = CHANNEL_VELOCITY_FLOOR * scale;
-        let zero_v = vel.iter().filter(|v| v.abs() <= floor).count();
-        if zero_v != pairs {
-            return Err(GreensError::SolveFailed {
-                what: "open-channel count unresolved (zero-velocity directions do not match band-edge pairs)",
-                residual: zero_v as f64,
-                tolerance: pairs as f64,
-            });
-        }
         for v in vel {
             if v > floor {
                 right += 1;
             } else if v < -floor {
                 left += 1;
+            } else {
+                return Err(unresolved(
+                    "open-channel count unresolved (zero velocity of a propagating mode)",
+                    v,
+                    floor,
+                ));
             }
         }
     }
     if right != left {
-        return Err(GreensError::SolveFailed {
-            what: "open-channel count (right- and left-moving modes differ)",
-            residual: right as f64 - left as f64,
-            tolerance: 0.0,
-        });
+        return Err(unresolved(
+            "open-channel count unresolved (right- and left-moving modes differ)",
+            right as f64 - left as f64,
+            0.0,
+        ));
     }
     Ok(right)
 }
@@ -431,13 +496,19 @@ pub fn transmission_at(
     let lhs = real_trace(&(&gamma_l * &a)).re;
     let rhs = real_trace(&(&gamma_l * &g * &(&gamma_l + &gamma_r) * &ga)).re;
     let ward = (lhs - rhs).abs() / lhs.abs().max(1e-30);
+    let chl = open_channels(&sys.left, energy);
+    let chr = open_channels(&sys.right, energy);
     let out = TransmissionPoint {
         energy,
         transmission: t_lr.re,
         transmission_reverse: t_rl.re,
         transmission_imag: t_lr.im,
-        open_channels_left: open_channels(&sys.left, energy)?,
-        open_channels_right: open_channels(&sys.right, energy)?,
+        open_channels_left: chl.as_ref().ok().copied(),
+        open_channels_right: chr.as_ref().ok().copied(),
+        channel_note: match (&chl, &chr) {
+            (Err(x), _) | (_, Err(x)) => Some(x.to_string()),
+            _ => None,
+        },
         ward_relative_error: ward,
         min_eig_gamma_left: min_hermitian_eigenvalue(&gamma_l)?,
         min_eig_gamma_right: min_hermitian_eigenvalue(&gamma_r)?,

@@ -40,10 +40,9 @@ fn unitary(n: usize, r: &mut Lcg) -> Mat<C64> {
     Mat::from_fn(n, n, |i, j| cols[j][i])
 }
 
-#[test]
-fn mixed_degeneracy_counts_are_exact() {
+fn run(edges: bool) -> (usize, Vec<String>, usize) {
     let mut r = Lcg(223);
-    let (mut cases, mut bad) = (0usize, Vec::new());
+    let (mut cases, mut bad, mut unresolved_n) = (0usize, Vec::new(), 0usize);
     for case in 0..300 {
         let n = 2 + case % 4;
         let e = [0.0, 0.5, -1.25][case % 3];
@@ -51,7 +50,11 @@ fn mixed_degeneracy_counts_are_exact() {
         let mut tt = vec![0.0; n];
         let mut want = 0usize;
         for a in 0..n {
-            let kind = (case + a) % 5;
+            let kind = if edges {
+                (case + a) % 5
+            } else {
+                [1, 2, 4][(case + a) % 3]
+            };
             let t = match kind {
                 0 => 1.0,                               // exact edge (below or above)
                 1 => 0.5 + r.next(),                    // open
@@ -90,19 +93,37 @@ fn mixed_degeneracy_counts_are_exact() {
             h00: &u * &d0 * &ud,
             h01: &u * &d1 * &ud,
         };
-        if std::env::var("NEGF_CASE")
-            .map(|v| v == case.to_string())
-            .unwrap_or(false)
-        {
-            eprintln!("eps={eps:?} t={tt:?} e={e}");
-            let _ = open_channels(&lead, e);
-        }
         match open_channels(&lead, e) {
             Ok(c) if c == want => {}
+            Err(_) => unresolved_n += 1,
             other => bad.push(format!("case {case} n {n}: {other:?} vs {want}")),
         }
         cases += 1;
     }
-    println!("{cases} cases, {} mismatches", bad.len());
+    (cases, bad, unresolved_n)
+}
+
+/// With exact band edges in every lead: never a wrong certified count (most are
+/// unresolved by design, since an exact edge cannot be certified).
+#[test]
+fn mixed_degeneracy_counts_are_never_wrong() {
+    let (cases, bad, unresolved_n) = run(true);
+    println!(
+        "with exact edges: {cases} cases, {} wrong certified counts, {unresolved_n} unresolved",
+        bad.len()
+    );
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Without exact edges (open, slow open down to |t| = 1e-8, closed bands): the
+/// count must be certified and exact.
+#[test]
+fn generic_rotated_leads_are_resolved_and_exact() {
+    let (cases, bad, unresolved_n) = run(false);
+    println!(
+        "without edges: {cases} cases, {} wrong certified counts, {unresolved_n} unresolved",
+        bad.len()
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert_eq!(unresolved_n, 0);
 }

@@ -66,8 +66,8 @@ fn compare(select_holdout: bool) -> (f64, f64, usize, usize) {
             let rk = p["reflection_left"].as_f64().unwrap();
             wt = wt.max((r.transmission - tk).abs());
             wr = wr.max((r.transmission - (nl - rk)).abs());
-            if r.open_channels_left as u64 != p["open_left"].as_u64().unwrap()
-                || r.open_channels_right as u64 != p["open_right"].as_u64().unwrap()
+            if r.open_channels_left.map(|x| x as u64) != p["open_left"].as_u64()
+                || r.open_channels_right.map(|x| x as u64) != p["open_right"].as_u64()
             {
                 chan += 1;
             }

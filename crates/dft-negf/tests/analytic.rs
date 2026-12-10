@@ -23,7 +23,13 @@ fn check_relations(pts: &[dft_negf::two_terminal::TransmissionPoint], edges: &[f
         if edges.iter().any(|e| (p.energy - e).abs() < 0.05) {
             continue; // band edges are reported, not gated (design note 7)
         }
-        let nmax = p.open_channels_left.min(p.open_channels_right) as f64;
+        let nmax = match (p.open_channels_left, p.open_channels_right) {
+            (Some(a), Some(b)) => a.min(b) as f64,
+            _ => panic!(
+                "channel count unresolved at a non-edge point E = {}: {:?}",
+                p.energy, p.channel_note
+            ),
+        };
         assert!(
             p.transmission >= -1e-9,
             "T < 0 at E = {}: {}",
@@ -83,7 +89,7 @@ fn matched_chain_unit_transmission_in_band() {
                 p.energy,
                 p.transmission
             );
-            assert_eq!(p.open_channels_left, 1);
+            assert_eq!(p.open_channels_left, Some(1));
         } else if p.energy.abs() >= 2.0 * t + 0.05 {
             assert!(
                 p.transmission <= 1e-6,
@@ -91,7 +97,7 @@ fn matched_chain_unit_transmission_in_band() {
                 p.energy,
                 p.transmission
             );
-            assert_eq!(p.open_channels_left, 0);
+            assert_eq!(p.open_channels_left, Some(0));
         }
     }
     check_relations(&pts, &[-2.0 * t, 2.0 * t]);
@@ -239,8 +245,8 @@ fn coincident_opposite_slope_crossings_are_counted() {
     };
     assert_eq!(open_channels(&lead, 0.0).unwrap(), 2);
     let p = transmission_at(&sys, 0.0, &SolverSettings::default()).unwrap();
-    assert_eq!(p.open_channels_left, 2);
-    assert_eq!(p.open_channels_right, 2);
+    assert_eq!(p.open_channels_left, Some(2));
+    assert_eq!(p.open_channels_right, Some(2));
     assert!(
         (p.transmission - 1.99999999757).abs() <= 1e-6,
         "T = {}",
@@ -295,19 +301,28 @@ fn slow_resolvable_mode_is_counted() {
         ..SolverSettings::default()
     };
     let p = transmission_at(&sys, 0.0, &s).unwrap();
-    assert_eq!((p.open_channels_left, p.open_channels_right), (2, 2));
+    assert_eq!(
+        (p.open_channels_left, p.open_channels_right),
+        (Some(2), Some(2))
+    );
     assert!(p.transmission <= 2.0 + 1e-9, "T = {}", p.transmission);
 }
 
-/// Exact band-edge control: at E = +-2|t| of a single chain the degenerate
-/// pair counts as closed (0 channels), not as an error and not as open.
+/// Exact band-edge control: at E = +-2|t| of a single chain the two roots form a
+/// double root that cannot be certified in double precision (it is
+/// indistinguishable from two distinct modes a few ulp inside the band), so the
+/// count must be unresolved, never a number; just inside the band it is 1.
 #[test]
-fn exact_band_edge_counts_closed() {
+fn exact_band_edge_is_unresolved_not_miscounted() {
     use dft_negf::two_terminal::open_channels;
     let sys = fixtures::chain_with_device(1.0, &[0.0]);
-    assert_eq!(open_channels(&sys.left, 2.0).unwrap(), 0);
-    assert_eq!(open_channels(&sys.left, -2.0).unwrap(), 0);
+    assert!(open_channels(&sys.left, 2.0).is_err());
+    assert!(open_channels(&sys.left, -2.0).is_err());
     assert_eq!(open_channels(&sys.left, 1.999).unwrap(), 1);
+    assert_eq!(open_channels(&sys.left, 2.001).unwrap(), 0);
+    // the solver still returns T at the edge, with the count marked unresolved
+    let p = transmission_at(&sys, 2.0, &SolverSettings::default()).unwrap();
+    assert!(p.open_channels_left.is_none() && p.channel_note.is_some());
 }
 
 /// Third review of PR #223 (reviewer fixture): a narrow band with a large
@@ -343,7 +358,10 @@ fn narrow_band_off_diagonal_hopping_is_counted() {
         ..SolverSettings::default()
     };
     let p = transmission_at(&sys, e, &s).unwrap();
-    assert_eq!((p.open_channels_left, p.open_channels_right), (2, 2));
+    assert_eq!(
+        (p.open_channels_left, p.open_channels_right),
+        (Some(2), Some(2))
+    );
     assert!(p.transmission <= 2.0 + 1e-6, "T = {}", p.transmission);
 }
 
@@ -365,5 +383,63 @@ fn edge_pair_does_not_mask_open_mode_in_same_group() {
         (2, 2) => C64::new(0.0, 1e-8),
         _ => C64::new(0.0, 0.0),
     });
-    assert_eq!(open_channels(&Lead { h00, h01 }, 0.0).unwrap(), 1);
+    // exact count 1, or unresolved (a band-edge pair shares the Bloch factor);
+    // never 0 (review of PR #223)
+    match open_channels(&Lead { h00, h01 }, 0.0) {
+        Ok(c) => assert_eq!(c, 1),
+        Err(e) => println!("mixed edge/slow fixture unresolved: {e}"),
+    }
+}
+
+/// Counterexamples from the gpt-6-astra review of 0a45671a: the count must be
+/// exact or a typed error, never a wrong value.
+#[test]
+fn astra_counterexamples_are_exact_or_unresolved() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let c = |re: f64, im: f64| C64::new(re, im);
+    type Case = (&'static str, Mat<C64>, Mat<C64>, f64, usize);
+    let cases: Vec<Case> = vec![
+        // open scalar chain 2^-44 inside its band edge
+        (
+            "near-edge chain",
+            Mat::from_fn(1, 1, |_, _| c(0.0, 0.0)),
+            Mat::from_fn(1, 1, |_, _| c(1.0, 0.0)),
+            2.0 - 2f64.powi(-44),
+            1,
+        ),
+        // small avoided-crossing gap, evanescent roots 2.5e-7 from the unit circle
+        (
+            "gap 5e-7",
+            Mat::from_fn(2, 2, |i, j| if i != j { c(5e-7, 0.0) } else { c(0.0, 0.0) }),
+            Mat::from_fn(2, 2, |i, j| match (i, j) {
+                (0, 0) => c(0.0, 1.0),
+                (1, 1) => c(0.0, -1.0),
+                _ => c(0.0, 0.0),
+            }),
+            0.0,
+            0,
+        ),
+        // separated evanescent roots sharing an approximate null direction
+        (
+            "evanescent pairs",
+            Mat::from_fn(2, 2, |i, j| match (i, j) {
+                (0, 0) => c(0.001, 0.0),
+                (1, 1) => c(0.004, 0.0),
+                _ => c(0.00200000225, 0.0),
+            }),
+            Mat::from_fn(2, 2, |i, j| match (i, j) {
+                (0, 0) => c(0.0, 1.0),
+                (1, 1) => c(0.0, -4.0),
+                _ => c(0.0, 0.0),
+            }),
+            0.0,
+            0,
+        ),
+    ];
+    for (name, h00, h01, e, want) in cases {
+        match open_channels(&Lead { h00, h01 }, e) {
+            Ok(got) => assert_eq!(got, want, "{name}: wrong certified count"),
+            Err(err) => println!("{name}: unresolved ({err})"),
+        }
+    }
 }

@@ -75,6 +75,10 @@ Change: (a) every surface Green function must satisfy its own Dyson equation, ||
 | fail-closed: decimation cap, non-Hermitian block, eta <= 0, NaN, shape mismatch, empty grid, band-centre decimation | pass (typed errors) |
 | Kwant 1.5.0, development set (74 non-edge points, 3 fixtures incl. asymmetric two-channel ladder with complex hoppings) | worst abs dT 1.07e-8; worst abs(T - (N_L - R_LL)) 1.07e-8; open-channel counts identical |
 | Kwant holdout (57 points: index = 3 mod 7 and the second Peierls coupling set), evaluated once after development | worst abs dT 2.0e-8; conservation 2.0e-8; channel counts identical |
+| TBtrans (SIESTA 5.4.2, conda-forge; Green-function NEGF), real parts of the three fixture block sets, development set (75 non-edge points) | worst abs dT 6.6e-8 (T_LR and T_RL) |
+| TBtrans holdout (60 points), evaluated once | worst abs dT 5.4e-8 |
 | `scripts/check.sh dft-negf` (Mac) | build, test, fmt, clippy, production-check, production-clippy: PASS |
+
+TBtrans reads real TSHS matrices, so it is run on the real parts of the fixture blocks; complex (Peierls) conventions are covered by Kwant only. TBtrans needs at least two tri-diagonal parts in its device region, so one extra electrode cell per side is kept inside its device (the same infinite system). Band edges for the TBtrans comparison are identified from this crate's own channel counts at E +- 0.049. Amendment 2 (2026-12-10): TBtrans added as a second external oracle at the PI's suggestion, with the same gate; no tolerance changed.
 
 Band-edge points (Kwant mode count changes within +-0.049) are excluded from the gates and kept in the reference file.

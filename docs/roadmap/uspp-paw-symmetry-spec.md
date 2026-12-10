@@ -225,12 +225,61 @@ those.
 
 1. The symmetrizer itself and gates 1 and 4: an implementation decision,
    on hold.
-2. Spin-swap handling of becsum. It is untested, and it matters only once
-   spin-flip operations are in scope.
+2. Spin-swap handling inside a real symmetrizer. Section 7 now pins the
+   convention, but no symmetrizer exists yet.
 3. The real-file symmetry-on oracle (gate 5). It needs dev08, with owner
    approval.
 4. Warm-start relaxation of augmented runs.
 5. ADR 0067 Accepted.
 6. An absolute PBE PAW energy claim. Blocked by DEF-BAANDI-003: neither
    code has been shown to be radial-mesh converged.
+
+## 7. Guards and conventions added after the reconciliation (2026-12-10)
+
+Written by: claude-main
+
+Crystal symmetry for USPP/PAW is still not enabled. This section adds one
+fail-closed guard and two tests.
+
+- **Force/stress guard.** `forces::validate` is the check that
+  `dft_engine::forces` and `stress::frozen_stress` both run first. It now
+  rejects a non-empty `ForceState::symmetry` when any species is ultrasoft
+  or PAW.
+  - Before this change, an engine caller could pass a symmetry list with an
+    augmented state, and both calls succeeded. The test shows this: with the
+    guard disabled it fails.
+  - The CLI could not reach this path, because `symmetry.mode = "auto"` is
+    already rejected there.
+  - Norm-conserving states never take the new branch.
+  - Test: `augmented_forces_and_stress_reject_a_symmetry_list` in
+    `dft-engine/tests/uspp_paw_derivatives.rs`. It covers USPP on the k
+    driver, PAW on the k driver and PAW on the Fermi-Dirac driver, and
+    checks that the same states without a symmetry list still evaluate.
+- **Spin exchange (PAW one-centre).** Test:
+  `paw_onecentre_spin_exchange_operations_swap_d_per_spin`. It applies an
+  operation with `SpinAction::Swap`: `rho'_up = M^T rho_down M` and
+  `rho'_down = M^T rho_up M`, on a magnetized state (`|rho_up - rho_down|`
+  of 8.0e-2).
+  - Operations: E', C4z', C3[111]' and inversion', with LDA (PW) and PBE on
+    L194.
+  - Largest `|dE|`: 2.7e-15.
+  - Largest error of `D'` against the swapped and rotated `D`: 2.5e-15.
+  - Largest relative change of the contraction: 1.1e-14.
+  - Control (rotation without the spin exchange): 1.8e-2 to 1.9e-2.
+  - Gates: 1e-12, and the control must exceed 1e-3.
+  - At the becsum level the exchange only swaps which spin block is which,
+    so no separate becsum test is added.
+- **Unsupported sections in the CLI.** Test:
+  `augmented_unsupported_sections_fail_closed_by_name` in
+  `dft-cli/tests/paw_cli.rs`. Under `baandi validate`, these sections are
+  rejected by name by `validate_uspp_scope`, both for genuine PAW and for
+  the same file read as ultrasoft: `[bands]`, `[nscf]`, `[hubbard]`,
+  `[solvation]`, `[phonon]`, `[md.bomd]` and `[rpa]`.
+  - Two cases are left out, because another check answers first:
+    - `[dispersion]`: rejected for lack of the D3 build feature, so the
+      result would depend on the build.
+    - The fixed chemical potential: it needs `[solvation]`, which this
+      scope rejects first.
+  - The `baandi phonon` and `baandi md` paths also reject USPP/PAW files
+    directly.
 

@@ -161,11 +161,13 @@ fn unresolved(what: &'static str, residual: f64, tolerance: f64) -> GreensError 
 ///    (raised by the metric condition): on the circle; f >= `CHANNEL_OFF_CIRCLE`:
 ///    evanescent; else unresolved.
 /// 3. Refined on-circle roots within `CHANNEL_CLUSTER_ANGLE` form one cluster of m roots.
-/// 4. Per cluster: null space of the scaled Q at the cluster angle (dimension g,
-///    `CHANNEL_NULL_TOL`). Only g = m (no Jordan structure) is certified; a band edge
-///    or any near-coincidence with g < m is unresolved. Each direction counts by the
-///    sign of its velocity in `V = i (l W^H h01 W - conj(l) W^H h01^H W)` (orthonormal
-///    W); a velocity at the noise floor is unresolved.
+/// 4. Only isolated roots (clusters of one, with a one-dimensional null space of
+///    the scaled Q, `CHANNEL_NULL_TOL`) are certified: an evanescent root of a
+///    Hermitian lead has its partner 1/conj(l) beside it near the circle, so a
+///    singleton cannot be an evanescent pair; clusters (band edges, degeneracies,
+///    near-circle evanescent pairs) are unresolved. Each certified mode counts by
+///    the sign of its velocity `V = i (l w^H h01 w - conj(l) w^H h01^H w)`; a velocity
+///    at the noise floor is unresolved.
 /// 5. Right- and left-moving counts must agree.
 pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
@@ -349,9 +351,15 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             .map(|x| x.1)
             .collect();
         let g = null.len();
-        if g != m {
+        // Only an isolated root is certified. For a Hermitian lead an evanescent
+        // root l comes with its partner 1/conj(l); near the unit circle the two
+        // refine to the same angle and form a cluster, as do band-edge pairs and
+        // exact or near degeneracies. None of these can be certified in floating
+        // point (an avoided crossing with a gap below the rounding level looks
+        // like an exact degeneracy), so every cluster with m >= 2 is unresolved.
+        if m != 1 || g != 1 {
             return Err(unresolved(
-                "open-channel count unresolved (near-coincident roots: band edge or unresolved degeneracy)",
+                "open-channel count unresolved (degenerate or near-coincident roots: band edge, degeneracy or near-circle evanescent pair)",
                 g as f64,
                 m as f64,
             ));

@@ -131,6 +131,9 @@ pub const CHANNEL_OFF_CIRCLE: f64 = 1e-7;
 /// certified only when they are an exact degeneracy (null-space dimension equal to
 /// the number of roots), otherwise unresolved.
 pub const CHANNEL_CLUSTER_ANGLE: f64 = 1e-4;
+/// Largest accepted scaled backward error sigma_min(Q(l) W) / (1 + |l|^2) of a
+/// pencil eigenvalue with 1e-2 <= |l| <= 1e2.
+pub const CHANNEL_BACKWARD_ERROR: f64 = 1e-8;
 /// Scaled singular-value threshold of the mode null space at a Bloch factor.
 pub const CHANNEL_NULL_TOL: f64 = 1e-8;
 
@@ -171,7 +174,38 @@ fn unresolved(what: &'static str, residual: f64, tolerance: f64) -> GreensError 
 /// 5. Right- and left-moving counts must agree.
 pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let n = lead.h00.nrows();
-    let t = &lead.h01;
+    check_shape("lead on-site block", &lead.h00, n, n)?;
+    check_shape("lead hopping block", &lead.h01, n, n)?;
+    if n == 0 {
+        return Err(GreensError::Shape {
+            what: "lead on-site block",
+            expected: (1, 1),
+            found: (0, 0),
+        });
+    }
+    if !e.is_finite() {
+        return Err(GreensError::NonFinite { what: "energy" });
+    }
+    // The count is invariant under a positive rescaling of the energy unit; work
+    // in units of the largest energy scale so the pencil (identity blocks next to
+    // energy-valued blocks) is well scaled (review of PR #223).
+    let unit = greens::frobenius(&lead.h01)
+        .max(greens::frobenius(&lead.h00))
+        .max(e.abs());
+    if !(unit > 0.0 && unit.is_finite()) {
+        return Err(unresolved(
+            "open-channel count unresolved (zero lead Hamiltonian and energy)",
+            unit,
+            0.0,
+        ));
+    }
+    let h00s = Mat::from_fn(n, n, |r, c| lead.h00[(r, c)] / unit);
+    let t = &Mat::from_fn(n, n, |r, c| lead.h01[(r, c)] / unit);
+    let e = e / unit;
+    let lead = &Lead {
+        h00: h00s,
+        h01: t.clone(),
+    };
     let td = adjoint(t);
     let zero = C64::new(0.0, 0.0);
     let one = C64::new(1.0, 0.0);
@@ -274,7 +308,21 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
             continue; // infinite eigenvalue (singular h01)
         }
         let l = sa[k] / sb[k];
-        if (l.norm() - 1.0).abs() < CHANNEL_CANDIDATE {
+        // A root missed because of an inaccurate eigenvalue would turn into a wrong
+        // certified count: every eigenvalue in 1e-2 <= |l| <= 1e2 must satisfy its
+        // own equation to a small scaled backward error.
+        let r = l.norm();
+        if (1e-2..=1e2).contains(&r) {
+            let be = scaled(l)?.0[0].0 / (1.0 + r * r);
+            if be > CHANNEL_BACKWARD_ERROR {
+                return Err(unresolved(
+                    "open-channel count unresolved (inaccurate pencil eigenvalue)",
+                    be,
+                    CHANNEL_BACKWARD_ERROR,
+                ));
+            }
+        }
+        if (r - 1.0).abs() < CHANNEL_CANDIDATE {
             cand.push(l);
         }
     }

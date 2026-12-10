@@ -502,3 +502,103 @@ fn astra_counterexamples_are_exact_or_unresolved() {
         }
     }
 }
+
+/// Review of PR #223: the certified count must not depend on the energy unit.
+/// Scalar chain at its band centre (1 channel) and just outside its band
+/// (0 channels), and a rotated two-band lead, at scales 1e-16 ... 1e16.
+#[test]
+fn channel_count_is_invariant_under_energy_rescaling() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let s1 = |x: f64| Mat::from_fn(1, 1, |_, _| C64::new(x, 0.0));
+    for scale in [1e-16, 1e-8, 1.0, 1e8, 1e16] {
+        let lead = Lead {
+            h00: s1(0.0),
+            h01: s1(scale),
+        };
+        assert_eq!(
+            open_channels(&lead, 0.0).unwrap(),
+            1,
+            "scale {scale:e}, band centre"
+        );
+        assert_eq!(
+            open_channels(&lead, 2.001 * scale).unwrap(),
+            0,
+            "scale {scale:e}, outside"
+        );
+        assert_eq!(
+            open_channels(&lead, 1.3 * scale).unwrap(),
+            1,
+            "scale {scale:e}, in band"
+        );
+        // rotated two-band lead: bands eps_a + 2 t_a cos k with (eps, t) = (0, 1), (0.4, 0.5)
+        let (c, s) = (0.6f64, 0.8f64);
+        let u = Mat::from_fn(2, 2, |i, j| C64::new([[c, -s], [s, c]][i][j], 0.0));
+        let ut = Mat::from_fn(2, 2, |i, j| u[(j, i)]);
+        let d0 = Mat::from_fn(2, 2, |i, j| {
+            if i == j {
+                C64::new([0.0, 0.4][i] * scale, 0.0)
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        let d1 = Mat::from_fn(2, 2, |i, j| {
+            if i == j {
+                C64::new([1.0, 0.5][i] * scale, 0.0)
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        let lead2 = Lead {
+            h00: &u * &d0 * &ut,
+            h01: &u * &d1 * &ut,
+        };
+        assert_eq!(
+            open_channels(&lead2, 0.2 * scale).unwrap(),
+            2,
+            "scale {scale:e}, two bands"
+        );
+        assert_eq!(
+            open_channels(&lead2, 1.6 * scale).unwrap(),
+            1,
+            "scale {scale:e}, one band"
+        );
+    }
+}
+
+/// Review of PR #223: direct calls validate shapes and finiteness.
+#[test]
+fn open_channels_validates_input() {
+    use dft_negf::two_terminal::{Lead, open_channels};
+    let bad = Lead {
+        h00: Mat::zeros(1, 1),
+        h01: Mat::zeros(0, 0),
+    };
+    assert!(matches!(
+        open_channels(&bad, 0.0),
+        Err(GreensError::Shape { .. })
+    ));
+    let nan = Lead {
+        h00: Mat::from_fn(1, 1, |_, _| C64::new(f64::NAN, 0.0)),
+        h01: Mat::from_fn(1, 1, |_, _| C64::new(1.0, 0.0)),
+    };
+    assert!(matches!(
+        open_channels(&nan, 0.0),
+        Err(GreensError::NonFinite { .. })
+    ));
+    let ok = Lead {
+        h00: Mat::zeros(1, 1),
+        h01: Mat::from_fn(1, 1, |_, _| C64::new(1.0, 0.0)),
+    };
+    assert!(matches!(
+        open_channels(&ok, f64::NAN),
+        Err(GreensError::NonFinite { .. })
+    ));
+    let empty = Lead {
+        h00: Mat::zeros(0, 0),
+        h01: Mat::zeros(0, 0),
+    };
+    assert!(matches!(
+        open_channels(&empty, 0.0),
+        Err(GreensError::Shape { .. })
+    ));
+}

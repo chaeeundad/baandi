@@ -89,11 +89,15 @@ fn run(edges: bool) -> (usize, Vec<String>, usize) {
                 C64::new(0.0, 0.0)
             }
         });
+        // random energy unit 1e-12 ... 1e12: the count must not depend on it
+        let sc = 10f64.powf(24.0 * r.next() - 12.0);
+        let h00 = &u * &d0 * &ud;
+        let h01 = &u * &d1 * &ud;
         let lead = Lead {
-            h00: &u * &d0 * &ud,
-            h01: &u * &d1 * &ud,
+            h00: Mat::from_fn(n, n, |i, j| h00[(i, j)] * sc),
+            h01: Mat::from_fn(n, n, |i, j| h01[(i, j)] * sc),
         };
-        match open_channels(&lead, e) {
+        match open_channels(&lead, e * sc) {
             Ok(c) if c == want => {}
             Err(_) => unresolved_n += 1,
             other => bad.push(format!("case {case} n {n}: {other:?} vs {want}")),

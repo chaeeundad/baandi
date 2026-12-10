@@ -1228,3 +1228,371 @@ fn cli_genuine_interior_stop_and_untouched_same_binary_resume_nvt_csvr() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn copy_md_outputs(src: &Path, dst: &Path) {
+    let _ = fs::remove_dir_all(dst);
+    fs::create_dir_all(dst).unwrap();
+    for name in [
+        "restart.json",
+        "results.json",
+        "md.csv",
+        "trajectory.extxyz",
+    ] {
+        let from = src.join(name);
+        if from.exists() {
+            fs::copy(from, dst.join(name)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn nvt_csvr_checkpoint_rng_state_invariants_and_torn_tail_recovery() {
+    // Lightweight local Stage B (#213) coverage (analytic evaluator, warm_start = false;
+    // does NOT claim warm_start = true electronic-seed parity):
+    //   1. NVT-CSVR / NVE checkpoint RNG & conserved-quantity schema invariants fail closed
+    //      without mutating any stream or checkpoint file.
+    //   2. NVT-CSVR torn-tail recovery (uncommitted step-6 bytes on both 19-col md.csv and
+    //      thermostat-annotated trajectory.extxyz + missing results.json) preserves the exact
+    //      persisted `thermostat_rng_state` and completes bit-identically to uninterrupted ref.
+    //   3. Multi-stop NVT-CSVR resume chain (0 -> 3 -> 7 -> 12) advances `thermostat_rng_state`
+    //      strictly at each leg and reproduces the continuous 0..=12 trajectory bit-for-bit.
+    use std::io::Write as _;
+
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-nvt-rng-invariants-torn-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let cell =
+        Cell::from_user_rows_bohr([[14.0, 0.0, 0.0], [0.0, 14.0, 0.0], [0.0, 0.0, 14.0]]).unwrap();
+    let atoms = [
+        Atom::new("C", cell.cartesian_bohr_to_fractional([5.6, 7.0, 7.0])),
+        Atom::new("O", cell.cartesian_bohr_to_fractional([8.2, 7.0, 7.0])),
+    ];
+    let elements = ["C", "O"];
+    let nvt_cfg = BomdConfig {
+        ensemble: Ensemble::NvtCsvr,
+        dt_fs: 0.4,
+        steps: 12,
+        initial_velocities: InitialVelocityMode::MaxwellBoltzmann,
+        temperature_k: Some(300.0),
+        seed: Some(123),
+        remove_com_momentum: true,
+        thermostat_temperature_k: Some(300.0),
+        thermostat_tau_fs: Some(10.0),
+        thermostat_seed: Some(424242),
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+    let nve_cfg = BomdConfig {
+        ensemble: Ensemble::Nve,
+        dt_fs: 0.4,
+        steps: 12,
+        initial_velocities: InitialVelocityMode::MaxwellBoltzmann,
+        temperature_k: Some(300.0),
+        seed: Some(123),
+        remove_com_momentum: true,
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+    let provenance = json!({"gate": "nvt-rng-invariants-and-torn-tail"});
+    let id = "nvt-rng-invariants-id";
+
+    // Continuous 0..=12 NVT reference.
+    let ref_dir = root.join("ref");
+    let mut ref_eval = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &nvt_cfg,
+        &mut ref_eval,
+        &ref_dir,
+        id,
+        &provenance,
+        false,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // Base NVT checkpoint at step 5.
+    let step5_dir = root.join("step5_nvt");
+    let mut s5_eval = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &nvt_cfg,
+        &mut s5_eval,
+        &step5_dir,
+        id,
+        &provenance,
+        false,
+        Some(5),
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+    let (_, _, step5_payload) = load_v3_restart(&step5_dir.join("restart.json"));
+    let rng_step5 = step5_payload["state"]["thermostat_rng_state"]
+        .as_u64()
+        .expect("step-5 NVT checkpoint must persist thermostat_rng_state");
+
+    // Base NVE checkpoint at step 5 (for cross-ensemble thermostatted-state rejection checks).
+    let step5_nve_dir = root.join("step5_nve");
+    let mut s5_nve_eval = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &nve_cfg,
+        &mut s5_nve_eval,
+        &step5_nve_dir,
+        id,
+        &provenance,
+        false,
+        Some(5),
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // --- 1. Fail-closed NVT/NVE RNG & conserved-quantity checkpoint invariant checks ---
+    type PayloadMutator = fn(&mut Value);
+    let invariant_cases: [(&str, bool, PayloadMutator, &str); 6] = [
+        (
+            "nvt_missing_rng_state",
+            true,
+            |p| p["state"]["thermostat_rng_state"] = Value::Null,
+            "require persisted thermostat_rng_state",
+        ),
+        (
+            "nvt_running_stats_heat_mismatch",
+            true,
+            |p| p["running_stats"]["thermostat_heat_ha"] = json!("3ff0000000000000"),
+            "running_stats.thermostat_heat_ha does not match",
+        ),
+        (
+            "nvt_running_stats_conserved_mismatch",
+            true,
+            |p| p["running_stats"]["final_conserved_quantity_ha"] = json!("3ff0000000000000"),
+            "running_stats.final_conserved_quantity_ha does not match",
+        ),
+        (
+            "nvt_conserved_identity_mismatch",
+            true,
+            |p| {
+                p["state"]["conserved_quantity_ha"] = json!("3ff0000000000000");
+                p["running_stats"]["initial_conserved_quantity_ha"] = json!("3ff0000000000000");
+                p["running_stats"]["final_conserved_quantity_ha"] = json!("3ff0000000000000");
+            },
+            "conserved_quantity_ha is inconsistent",
+        ),
+        (
+            "nve_with_thermostat_rng_state",
+            false,
+            |p| p["state"]["thermostat_rng_state"] = json!(99u64),
+            "NVE settings cannot resume a thermostatted checkpoint",
+        ),
+        (
+            "nve_with_nonzero_thermostat_heat",
+            false,
+            |p| {
+                p["state"]["thermostat_heat_ha"] = json!("3f847ae147ae147b");
+                p["running_stats"]["thermostat_heat_ha"] = json!("3f847ae147ae147b");
+            },
+            "NVE settings cannot resume a thermostatted checkpoint",
+        ),
+    ];
+
+    for (name, use_nvt, mutate, needle) in invariant_cases {
+        let dir = root.join(name);
+        let (base_dir, cfg) = if use_nvt {
+            (&step5_dir, &nvt_cfg)
+        } else {
+            (&step5_nve_dir, &nve_cfg)
+        };
+        copy_md_outputs(base_dir, &dir);
+        let restart_path = dir.join("restart.json");
+        let env: Value = serde_json::from_slice(&fs::read(&restart_path).unwrap()).unwrap();
+        let mut payload: Value = serde_json::from_str(env["payload"].as_str().unwrap()).unwrap();
+        mutate(&mut payload);
+        let payload_str = serde_json::to_string(&payload).unwrap();
+        fs::write(
+            &restart_path,
+            serde_json::to_vec(&json!({
+                "sha256": dft_cli::run::sha256(payload_str.as_bytes()),
+                "payload": payload_str,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let before: Vec<(&str, Vec<u8>)> = [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ]
+        .iter()
+        .map(|&f| (f, fs::read(dir.join(f)).unwrap()))
+        .collect();
+
+        let mut eval = AnharmonicDiatomicEvaluator::new(None);
+        let err = execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &elements,
+            &[],
+            cfg,
+            &mut eval,
+            &dir,
+            id,
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .expect_err(&format!("{name}: expected fail-closed rejection"));
+        assert_eq!(err.code, 1, "{name}: expected exit code 1, got {err:?}");
+        assert!(
+            err.cause.contains(needle),
+            "{name}: error {:?} did not contain {:?}",
+            err.cause,
+            needle
+        );
+        for (fname, expected) in before {
+            assert_eq!(
+                fs::read(dir.join(fname)).unwrap(),
+                expected,
+                "{name}: {fname} mutated on fail-closed error"
+            );
+        }
+    }
+
+    // --- 2. NVT-CSVR torn-tail recovery preserving exact persisted RNG state ---
+    let torn_dir = root.join("nvt_torn_tail");
+    copy_md_outputs(&step5_dir, &torn_dir);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(torn_dir.join("md.csv"))
+        .unwrap()
+        .write_all(b"6,2.40000000000000000e0,torn-nvt-row")
+        .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(torn_dir.join("trajectory.extxyz"))
+        .unwrap()
+        .write_all(b"2\nLattice=\"torn-nvt-xyz\" thermostat_heat=0.0")
+        .unwrap();
+    fs::remove_file(torn_dir.join("results.json")).unwrap();
+
+    let mut torn_eval = AnharmonicDiatomicEvaluator::new(None);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &nvt_cfg,
+        &mut torn_eval,
+        &torn_dir,
+        id,
+        &provenance,
+        true,
+        None,
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    // --- 3. Multi-stop NVT-CSVR chain (0 -> 3 -> 7 -> 12) verifying strict RNG progression ---
+    let chain_dir = root.join("nvt_chain");
+    let mut leg_rngs = Vec::new();
+    for (leg_idx, (resume, max_steps, expected_step)) in [
+        (false, Some(3), 3u64),
+        (true, Some(4), 7u64),
+        (true, None, 12u64),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut leg_eval = AnharmonicDiatomicEvaluator::new(None);
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &elements,
+            &[],
+            &nvt_cfg,
+            &mut leg_eval,
+            &chain_dir,
+            id,
+            &provenance,
+            resume,
+            max_steps,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("NVT chain leg {leg_idx} failed: {e:?}"));
+        let (_, _, leg_payload) = load_v3_restart(&chain_dir.join("restart.json"));
+        assert_eq!(leg_payload["state"]["step"].as_u64(), Some(expected_step));
+        let rng_now = leg_payload["state"]["thermostat_rng_state"]
+            .as_u64()
+            .unwrap();
+        if let Some(&prev_rng) = leg_rngs.last() {
+            assert_ne!(
+                rng_now, prev_rng,
+                "NVT chain leg {leg_idx}: thermostat_rng_state failed to advance"
+            );
+        }
+        leg_rngs.push(rng_now);
+    }
+
+    let ref_restart = fs::read(ref_dir.join("restart.json")).unwrap();
+    let ref_csv = fs::read(ref_dir.join("md.csv")).unwrap();
+    let ref_xyz = fs::read(ref_dir.join("trajectory.extxyz")).unwrap();
+    let ref_results: Value =
+        serde_json::from_slice(&fs::read(ref_dir.join("results.json")).unwrap()).unwrap();
+    let (_, _, ref_payload) = load_v3_restart(&ref_dir.join("restart.json"));
+    let final_rng = ref_payload["state"]["thermostat_rng_state"]
+        .as_u64()
+        .unwrap();
+    assert_ne!(final_rng, rng_step5);
+
+    for (label, dir) in [
+        ("nvt_torn_tail", &torn_dir),
+        ("nvt_chain_0_3_7_12", &chain_dir),
+    ] {
+        assert_eq!(
+            fs::read(dir.join("restart.json")).unwrap(),
+            ref_restart,
+            "{label}: restart.json mismatch"
+        );
+        assert_eq!(
+            fs::read(dir.join("md.csv")).unwrap(),
+            ref_csv,
+            "{label}: md.csv mismatch"
+        );
+        assert_eq!(
+            fs::read(dir.join("trajectory.extxyz")).unwrap(),
+            ref_xyz,
+            "{label}: trajectory.extxyz mismatch"
+        );
+        let res: Value =
+            serde_json::from_slice(&fs::read(dir.join("results.json")).unwrap()).unwrap();
+        assert_eq!(res, ref_results, "{label}: results.json mismatch");
+    }
+
+    println!(
+        "NVT-CSVR RNG checkpoint & torn-tail PASS (warm_start=false): 6/6 fail-closed RNG/conserved invariants, torn-tail recovery (rng {rng_step5} -> {final_rng}), and 3-leg chain (0->3->7->12, rngs={leg_rngs:?}) bit-exact"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

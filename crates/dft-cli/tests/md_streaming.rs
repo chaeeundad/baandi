@@ -1152,3 +1152,523 @@ fn corruption_and_fail_closed_matrix_preserves_existing_streams() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+struct AnharmonicPairClusterEvaluator {
+    r0_bohr: f64,
+    k_ha_bohr2: f64,
+    g4_ha_bohr4: f64,
+}
+
+impl ForceEvaluator for AnharmonicPairClusterEvaluator {
+    fn evaluate(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        _seed: Option<&IonicSeed>,
+    ) -> Result<IonicEvaluation, ScfError> {
+        // Translationally invariant all-pairs quartic anharmonic cluster (exact Newton's 3rd law
+        // so COM momentum is conserved and anharmonic coupling tests genuine symplectic O(dt^2) drift).
+        let mut energy = 0.0;
+        let mut forces = vec![[0.0; 3]; atoms.len()];
+        for i in 0..atoms.len() {
+            for j in (i + 1)..atoms.len() {
+                let mut df = [
+                    atoms[j].fractional_position[0] - atoms[i].fractional_position[0],
+                    atoms[j].fractional_position[1] - atoms[i].fractional_position[1],
+                    atoms[j].fractional_position[2] - atoms[i].fractional_position[2],
+                ];
+                for c in &mut df {
+                    *c -= c.round();
+                }
+                let dr = cell.fractional_to_cartesian_bohr(df);
+                let dist = (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]).sqrt();
+                let u = dist - self.r0_bohr;
+                energy += 0.5 * self.k_ha_bohr2 * u * u + 0.25 * self.g4_ha_bohr4 * u.powi(4);
+                let coeff = -(self.k_ha_bohr2 * u + self.g4_ha_bohr4 * u.powi(3)) / dist;
+                let fij = [coeff * dr[0], coeff * dr[1], coeff * dr[2]];
+                for a in 0..3 {
+                    forces[j][a] += fij[a];
+                    forces[i][a] -= fij[a];
+                }
+            }
+        }
+        Ok(IonicEvaluation {
+            potential_energy_ha: energy,
+            forces_ha_bohr: forces,
+            scf_iterations: 3,
+            verified: true,
+            verification_coulomb_error_ha: Some(1.0e-13),
+            density_residual: 0.0,
+            seed: None,
+        })
+    }
+}
+
+fn half_window_energy_drifts_from_csv(csv_path: &Path) -> (f64, f64, f64, f64) {
+    let reader = BufReader::with_capacity(64 * 1024, File::open(csv_path).unwrap());
+    let mut drifts = Vec::new();
+    let mut e0 = None;
+    for (idx, line_res) in reader.lines().enumerate() {
+        let line = line_res.unwrap();
+        if idx == 0 {
+            continue;
+        }
+        let etot: f64 = line.split(',').nth(5).unwrap().parse().unwrap();
+        let ref_e0 = *e0.get_or_insert(etot);
+        drifts.push(etot - ref_e0);
+    }
+    let mid = drifts.len() / 2;
+    let window_stats = |slice: &[f64]| -> (f64, f64) {
+        let max_abs = slice.iter().map(|d| d.abs()).fold(0.0_f64, f64::max);
+        let rms = (slice.iter().map(|d| d * d).sum::<f64>() / slice.len() as f64).sqrt();
+        (max_abs, rms)
+    };
+    let (max1, rms1) = window_stats(&drifts[..mid]);
+    let (max2, rms2) = window_stats(&drifts[mid..]);
+    (max1, max2, rms1, rms2)
+}
+
+#[test]
+fn long_run_nve_energy_drift_and_timestep_halving_gate() {
+    // Reproducible local long-run NVE symplectic conservation gate (fixed horizon T = 2,000 fs
+    // across dt = 1.00, 0.50, 0.25 fs => 2,000 / 4,000 / 8,000 steps; warm_start = false):
+    // verifies O(dt^2) timestep-halving ratios (~4.0) for both max and RMS energy drift,
+    // bounded first-vs-second half drift (no secular energy growth), COM momentum conservation,
+    // bounded checkpoint sizes, and exact CSV summary parity.
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-long-nve-drift-gate-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let cell =
+        Cell::from_user_rows_bohr([[24.0, 0.0, 0.0], [0.0, 24.0, 0.0], [0.0, 0.0, 24.0]]).unwrap();
+    let atoms = vec![
+        Atom::new("Si", cell.cartesian_bohr_to_fractional([9.2, 9.5, 9.8])),
+        Atom::new("Si", cell.cartesian_bohr_to_fractional([14.4, 9.7, 9.3])),
+        Atom::new("Si", cell.cartesian_bohr_to_fractional([11.8, 14.3, 9.6])),
+        Atom::new("Si", cell.cartesian_bohr_to_fractional([11.9, 11.4, 14.2])),
+    ];
+    let elements = vec!["Si"; 4];
+    let horizon_fs = 2_000.0;
+    let dts = [1.0_f64, 0.5_f64, 0.25_f64];
+
+    let mut max_drifts = Vec::with_capacity(dts.len());
+    let mut rms_drifts = Vec::with_capacity(dts.len());
+
+    for &dt_fs in &dts {
+        let steps = (horizon_fs / dt_fs).round() as usize;
+        let run_dir = root.join(format!("dt_{steps}"));
+        let cfg = BomdConfig {
+            dt_fs,
+            steps,
+            initial_velocities: InitialVelocityMode::MaxwellBoltzmann,
+            temperature_k: Some(300.0),
+            seed: Some(20261210),
+            remove_com_momentum: true,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let mut eval = AnharmonicPairClusterEvaluator {
+            r0_bohr: 4.8,
+            k_ha_bohr2: 0.04,
+            g4_ha_bohr4: 0.03,
+        };
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &elements,
+            &[],
+            &cfg,
+            &mut eval,
+            &run_dir,
+            &format!("long-nve-dt-{dt_fs}"),
+            &json!({"gate": "long-run-nve-drift-dt-halving", "dt_fs": dt_fs}),
+            false,
+            None,
+            MAX_RESTART_BYTES,
+            false,
+        )
+        .unwrap();
+
+        assert!(fs::metadata(run_dir.join("restart.json")).unwrap().len() < 32 * 1024);
+        assert!(fs::metadata(run_dir.join("results.json")).unwrap().len() < 32 * 1024);
+        verify_stream_monotonic_and_summary(&run_dir, steps, 4, "Si");
+
+        let res: Value =
+            serde_json::from_slice(&fs::read(run_dir.join("results.json")).unwrap()).unwrap();
+        let max_d = res["md"]["summary"]["max_abs_energy_drift_ha"]
+            .as_f64()
+            .unwrap();
+        let rms_d = res["md"]["summary"]["rms_energy_drift_ha"]
+            .as_f64()
+            .unwrap();
+        let max_pcom = res["md"]["summary"]["max_com_momentum_norm_au"]
+            .as_f64()
+            .unwrap();
+        // Machine-precision COM conservation for 4 Si atoms (M_total ~ 2.05e5 m_e) over up to 8,000 steps:
+        // |P_com| < 1e-11 au corresponds to |v_com| < 5e-17 Bohr/au (pure IEEE-754 rounding).
+        assert!(
+            max_pcom < 1.0e-11,
+            "dt={dt_fs}: COM momentum drifted to {max_pcom:e} au"
+        );
+        assert!(
+            max_d > 0.0 && rms_d > 0.0,
+            "dt={dt_fs}: expected non-zero symplectic energy oscillation"
+        );
+
+        let (max1, max2, rms1, rms2) = half_window_energy_drifts_from_csv(&run_dir.join("md.csv"));
+        assert!(
+            max2 <= 1.25 * max1.max(1.0e-15),
+            "dt={dt_fs}: secular max energy drift growth detected (first_half={max1:e}, second_half={max2:e})"
+        );
+        assert!(
+            rms2 <= 1.25 * rms1.max(1.0e-15),
+            "dt={dt_fs}: secular RMS energy drift growth detected (first_half={rms1:e}, second_half={rms2:e})"
+        );
+
+        println!(
+            "Long-run NVE gate (dt={dt_fs:.2} fs, steps={steps}, T={horizon_fs:.0} fs): max|dE|={max_d:.4e} Ha, rms(dE)={rms_d:.4e} Ha, half_ratio=(max={:.3}, rms={:.3}), max|P_com|={max_pcom:.3e} au",
+            max2 / max1,
+            rms2 / rms1
+        );
+        max_drifts.push(max_d);
+        rms_drifts.push(rms_d);
+    }
+
+    let max_ratio_01 = max_drifts[0] / max_drifts[1];
+    let max_ratio_12 = max_drifts[1] / max_drifts[2];
+    let rms_ratio_01 = rms_drifts[0] / rms_drifts[1];
+    let rms_ratio_12 = rms_drifts[1] / rms_drifts[2];
+    for (label, ratio) in [
+        ("max_drift(1.0/0.5)", max_ratio_01),
+        ("max_drift(0.5/0.25)", max_ratio_12),
+        ("rms_drift(1.0/0.5)", rms_ratio_01),
+        ("rms_drift(0.5/0.25)", rms_ratio_12),
+    ] {
+        assert!(
+            (3.6..=4.4).contains(&ratio),
+            "expected O(dt^2) halving ratio near 4.0 for {label}, got {ratio:.4}"
+        );
+    }
+    println!(
+        "Long-run NVE dt-halving PASS: max_ratios=({max_ratio_01:.3}, {max_ratio_12:.3}), rms_ratios=({rms_ratio_01:.3}, {rms_ratio_12:.3})"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn restart_schema_invariants_fail_closed_without_mutation() {
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-restart-schema-invariants-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let (cell, atoms, eq_frac, elements, cfg) = build_4_atom_fixture();
+    let provenance = json!({"gate": "schema-invariants"});
+    let id = "schema-invariants-id";
+
+    let base_dir = root.join("base");
+    let mut base_eval = HarmonicLatticeEvaluator::new(eq_frac.clone(), 0.05);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut base_eval,
+        &base_dir,
+        id,
+        &provenance,
+        false,
+        Some(4),
+        MAX_RESTART_BYTES,
+        true,
+    )
+    .unwrap();
+
+    type PayloadMutator = fn(&mut Value);
+    let cases: [(&str, PayloadMutator, &str); 10] = [
+        (
+            "unsupported_future_version",
+            |p| p["version"] = json!(99),
+            "unsupported restart schema version 99",
+        ),
+        (
+            "frames_completed_mismatch",
+            |p| p["frames_completed"] = json!(999),
+            "frames_completed is inconsistent with state.step",
+        ),
+        (
+            "running_stats_count_mismatch",
+            |p| p["running_stats"]["count"] = json!(1),
+            "running_stats.count does not match frames_completed",
+        ),
+        (
+            "running_stats_initial_energy_mismatch",
+            |p| {
+                p["running_stats"]["initial_total_energy_ha"] = json!("3ff0000000000000");
+            },
+            "running_stats.initial_total_energy_ha does not match",
+        ),
+        (
+            "running_stats_final_energy_mismatch",
+            |p| {
+                p["running_stats"]["final_total_energy_ha"] = json!("3ff0000000000000");
+            },
+            "running_stats.final_total_energy_ha does not match",
+        ),
+        (
+            "zero_csv_watermark",
+            |p| p["streams"]["md_csv_bytes"] = json!(0),
+            "stream byte watermarks must be strictly positive",
+        ),
+        (
+            "malformed_sha256_watermark",
+            |p| p["streams"]["extxyz_sha256"] = json!("not-a-valid-sha256"),
+            "64-character lowercase hex digests",
+        ),
+        (
+            "invalid_status_enum",
+            |p| p["status"] = json!("paused"),
+            "invalid status field",
+        ),
+        (
+            "nonfinite_nan_f64_bits",
+            |p| p["dt_au"] = json!("7ff8000000000000"),
+            "non-finite",
+        ),
+        (
+            "nonfinite_inf_f64_bits",
+            |p| p["initial_total_energy_ha"] = json!("7ff0000000000000"),
+            "non-finite",
+        ),
+    ];
+
+    for (name, mutate, expected_needle) in cases {
+        let dir = root.join(name);
+        copy_dir_files(&base_dir, &dir);
+        let restart_path = dir.join("restart.json");
+        let env: Value = serde_json::from_slice(&fs::read(&restart_path).unwrap()).unwrap();
+        let mut payload: Value = serde_json::from_str(env["payload"].as_str().unwrap()).unwrap();
+        mutate(&mut payload);
+        let payload_str = serde_json::to_string(&payload).unwrap();
+        let new_env = json!({
+            "sha256": dft_cli::run::sha256(payload_str.as_bytes()),
+            "payload": payload_str,
+        });
+        fs::write(&restart_path, serde_json::to_vec(&new_env).unwrap()).unwrap();
+
+        let before: Vec<(&str, Vec<u8>)> = [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ]
+        .iter()
+        .map(|&f| (f, fs::read(dir.join(f)).unwrap()))
+        .collect();
+
+        let mut eval = HarmonicLatticeEvaluator::new(eq_frac.clone(), 0.05);
+        let err = execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &elements,
+            &[],
+            &cfg,
+            &mut eval,
+            &dir,
+            id,
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .expect_err(&format!("{name}: expected schema invariant rejection"));
+        assert_eq!(err.code, 1, "{name}: expected exit code 1, got {err:?}");
+        assert!(
+            err.cause.contains(expected_needle),
+            "{name}: error {:?} did not contain {:?}",
+            err.cause,
+            expected_needle
+        );
+        for (fname, expected_bytes) in before {
+            assert_eq!(
+                fs::read(dir.join(fname)).unwrap(),
+                expected_bytes,
+                "{name}: {fname} mutated on schema rejection"
+            );
+        }
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn torn_tail_multi_chunk_prefix_and_idempotent_recovery() {
+    // Exercises multi-chunk (> 64 KiB) streaming prefix verification in `open_and_verify_prefix`,
+    // half-truncated recovery crash idempotency, and cross-chunk (> 64 KiB offset) corruption rejection.
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-multichunk-torn-tail-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let (cell, atoms, eq_frac, elements) = build_32_atom_lattice();
+    let cfg = BomdConfig {
+        dt_fs: 0.5,
+        steps: 30,
+        initial_velocities: InitialVelocityMode::MaxwellBoltzmann,
+        temperature_k: Some(300.0),
+        seed: Some(77),
+        remove_com_momentum: true,
+        warm_start: false,
+        ..BomdConfig::default()
+    };
+    let provenance = json!({"gate": "multichunk-torn-tail"});
+    let id = "multichunk-torn-tail-id";
+
+    // Uninterrupted 30-step reference.
+    let ref_dir = root.join("ref");
+    let mut ref_eval = HarmonicLatticeEvaluator::new(eq_frac.clone(), 0.05);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut ref_eval,
+        &ref_dir,
+        id,
+        &provenance,
+        false,
+        None,
+        MAX_RESTART_BYTES,
+        false,
+    )
+    .unwrap();
+
+    // Stop at step 20 (32 atoms * 21 frames => trajectory.extxyz > 140 KiB, crossing > 2x 64 KiB chunks).
+    let step20_dir = root.join("step20");
+    let mut step20_eval = HarmonicLatticeEvaluator::new(eq_frac.clone(), 0.05);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut step20_eval,
+        &step20_dir,
+        id,
+        &provenance,
+        false,
+        Some(20),
+        MAX_RESTART_BYTES,
+        false,
+    )
+    .unwrap();
+    let xyz_len_20 = fs::metadata(step20_dir.join("trajectory.extxyz"))
+        .unwrap()
+        .len();
+    assert!(
+        xyz_len_20 > 128 * 1024,
+        "expected multi-chunk (> 128 KiB) trajectory.extxyz at step 20, got {xyz_len_20} B"
+    );
+
+    // Case 1: Torn tails on BOTH streams beyond > 128 KiB prefix + missing results.json -> bit-exact recovery.
+    let recover_dir = root.join("recover_both");
+    copy_dir_files(&step20_dir, &recover_dir);
+    append_bytes(&recover_dir.join("md.csv"), b"21,partial-uncommitted-csv");
+    append_bytes(
+        &recover_dir.join("trajectory.extxyz"),
+        b"32\nLattice=\"uncommitted-xyz-tail\nSi 0 0 0",
+    );
+    fs::remove_file(recover_dir.join("results.json")).unwrap();
+
+    let mut rec_eval = HarmonicLatticeEvaluator::new(eq_frac.clone(), 0.05);
+    execute_with_evaluator(
+        cell.clone(),
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut rec_eval,
+        &recover_dir,
+        id,
+        &provenance,
+        true,
+        None,
+        MAX_RESTART_BYTES,
+        false,
+    )
+    .unwrap();
+    verify_stream_monotonic_and_summary(&recover_dir, 30, 32, "Si");
+    assert_eq!(
+        fs::read(recover_dir.join("md.csv")).unwrap(),
+        fs::read(ref_dir.join("md.csv")).unwrap()
+    );
+    assert_eq!(
+        fs::read(recover_dir.join("trajectory.extxyz")).unwrap(),
+        fs::read(ref_dir.join("trajectory.extxyz")).unwrap()
+    );
+    assert_eq!(
+        fs::read(recover_dir.join("restart.json")).unwrap(),
+        fs::read(ref_dir.join("restart.json")).unwrap()
+    );
+
+    // Case 2: Flip 1 byte in the SECOND 64 KiB chunk (offset 70_000 < watermark) while md.csv has
+    // a torn tail -> must fail closed and leave md.csv's torn tail untouched (zero partial truncation).
+    let corrupt_chunk2_dir = root.join("corrupt_chunk2");
+    copy_dir_files(&step20_dir, &corrupt_chunk2_dir);
+    let mut xyz_data = fs::read(corrupt_chunk2_dir.join("trajectory.extxyz")).unwrap();
+    assert!(xyz_data.len() > 70_000);
+    xyz_data[70_000] ^= 0x01;
+    fs::write(corrupt_chunk2_dir.join("trajectory.extxyz"), &xyz_data).unwrap();
+    append_bytes(
+        &corrupt_chunk2_dir.join("md.csv"),
+        b"21,torn-tail-must-stay-untouched",
+    );
+    let csv_before = fs::read(corrupt_chunk2_dir.join("md.csv")).unwrap();
+
+    let mut bad_eval = HarmonicLatticeEvaluator::new(eq_frac, 0.05);
+    let err = execute_with_evaluator(
+        cell,
+        &atoms,
+        &elements,
+        &[],
+        &cfg,
+        &mut bad_eval,
+        &corrupt_chunk2_dir,
+        id,
+        &provenance,
+        true,
+        None,
+        MAX_RESTART_BYTES,
+        false,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, 1);
+    assert!(
+        err.cause.contains("prefix SHA-256 mismatch"),
+        "expected cross-chunk prefix SHA-256 mismatch, got: {}",
+        err.cause
+    );
+    assert_eq!(
+        fs::read(corrupt_chunk2_dir.join("md.csv")).unwrap(),
+        csv_before,
+        "md.csv torn tail must not be truncated when trajectory.extxyz chunk-2 prefix hash fails"
+    );
+    assert_eq!(
+        fs::read(corrupt_chunk2_dir.join("trajectory.extxyz")).unwrap(),
+        xyz_data,
+        "corrupted trajectory.extxyz must not be mutated"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

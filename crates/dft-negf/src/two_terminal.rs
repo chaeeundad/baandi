@@ -3,8 +3,7 @@
 
 use crate::greens::{
     self, DecimationSettings, GreensError, RetardedEnergy, adjoint, broadening, check_hermitian,
-    check_shape, hermitian_eigenvalues, min_hermitian_eigenvalue, resolvent, spectral,
-    surface_green, trace,
+    check_shape, min_hermitian_eigenvalue, resolvent, spectral, surface_green, trace,
 };
 use faer::Mat;
 use num_complex::Complex64 as C64;

@@ -700,6 +700,15 @@ name = "dft-mpi"
 version = "0.1.0"
 
 [[package]]
+name = "dft-negf"
+version = "0.1.0"
+dependencies = [
+ "faer",
+ "num-complex",
+ "serde_json",
+]
+
+[[package]]
 name = "dft-numerics"
 version = "0.1.0"
 dependencies = [

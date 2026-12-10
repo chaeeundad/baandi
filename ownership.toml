@@ -32,6 +32,8 @@ unsafe_allowed = true   # src/ffi.rs only
 [crates.dft-lammps]     # Runtime liblammps C API adapter and 4-tier library_path resolver for DFT-CES/DFT-CES2 (ADR 0068)
 deps = []
 unsafe_allowed = true   # src/ffi.rs only
+[crates.dft-negf]       # Two-terminal NEGF transport, issue #222 Phase 1; greens.rs is physics-agnostic and reusable
+deps = []
 [crates.dft-cli]        # I/O only, no numerics
 deps = ["dft-engine", "dft-units", "dft-geometry", "dft-basis", "dft-upf", "dft-physics", "dft-solvers", "dft-numerics", "dft-dispersion", "dft-lammps"]   # direct deps on lower crates allowed until dft-engine exists; dft-dispersion optional (feature dftd3)
 [crates.baandi-mcp]    # MCP stdio adapter (ADRs 0028, 0029); serde/serde_json only, no SDK or async runtime

@@ -15,6 +15,7 @@ members = [
     "crates/dft-dispersion",
     "crates/dft-lammps",
     "crates/dft-response",
+    "crates/dft-negf",
     "crates/baandi-mcp",
     "crates/baandi-py",
 ]

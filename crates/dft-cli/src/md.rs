@@ -113,7 +113,8 @@ pub struct BomdConfig {
     pub initial_velocities: InitialVelocityMode,
     /// Target temperature in Kelvin (required for `initial_velocities = "maxwell_boltzmann"`).
     pub temperature_k: Option<f64>,
-    /// Deterministic PRNG seed for `maxwell_boltzmann` initialization (default `0`).
+    /// Deterministic PRNG seed for `maxwell_boltzmann` initialization (default `0`,
+    /// domain-separated from `thermostat_seed`).
     pub seed: Option<u64>,
     /// Explicit per-atom Cartesian velocities for `explicit_bohr_per_au` or `explicit_ang_per_fs`.
     pub velocities: Option<Vec<[f64; 3]>>,
@@ -124,9 +125,10 @@ pub struct BomdConfig {
     /// rejected for `"nve"`).
     pub thermostat_temperature_k: Option<f64>,
     /// CSVR thermostat relaxation time constant in femtoseconds (required & finite `> 0`
-    /// for `ensemble = "nvt_csvr"`, rejected for `"nve"`).
+    /// with `exp(-dt/(2*tau)) < 1` in `f64` for `ensemble = "nvt_csvr"`, rejected for `"nve"`).
     pub thermostat_tau_fs: Option<f64>,
-    /// Deterministic PRNG seed for `ensemble = "nvt_csvr"` (defaults to `0`, rejected for `"nve"`).
+    /// Deterministic PRNG seed for `ensemble = "nvt_csvr"` (defaults to `0`,
+    /// domain-separated from `seed`, rejected for `"nve"`).
     pub thermostat_seed: Option<u64>,
     /// Reuse the previous step's in-memory electronic [`IonicSeed`] to warm-start the next SCF.
     ///

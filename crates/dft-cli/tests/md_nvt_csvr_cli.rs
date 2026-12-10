@@ -26,7 +26,7 @@ mod common;
 
 use dft_cli::md::{
     BomdConfig, Ensemble, InitialVelocityMode, MAX_RESTART_BYTES, MD_CLI_RESTART_VERSION,
-    execute_with_evaluator, format_md_csv_header,
+    MD_LOCK_FILE, execute_with_evaluator, format_md_csv_header,
 };
 use dft_engine::{
     ionic::{ForceEvaluator, IonicEvaluation},
@@ -1593,6 +1593,332 @@ fn nvt_csvr_checkpoint_rng_state_invariants_and_torn_tail_recovery() {
     println!(
         "NVT-CSVR RNG checkpoint & torn-tail PASS (warm_start=false): 6/6 fail-closed RNG/conserved invariants, torn-tail recovery (rng {rng_step5} -> {final_rng}), and 3-leg chain (0->3->7->12, rngs={leg_rngs:?}) bit-exact"
     );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn run_baandi_md_no_progress(
+    work_dir: &Path,
+    input_name: &str,
+    out_name: &str,
+    resume: bool,
+) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
+    cmd.current_dir(work_dir)
+        .args(["md", input_name, "--output-dir", out_name, "--no-progress"]);
+    if resume {
+        cmd.arg("--resume");
+    }
+    cmd.output().expect("failed to execute baandi md")
+}
+
+#[test]
+fn cli_nvt_csvr_domain_separated_default_and_equal_seeds_and_split_resume() {
+    // End-to-end #213 regression using the real `baandi md --no-progress` binary on H2
+    // (warm_start = false; does not claim warm_start = true parity):
+    //   1. Default omitted seeds (`seed` omitted, `thermostat_seed` omitted -> both 0):
+    //      deterministic across repeated runs, domain-derived thermostat RNG state, and
+    //      split/resume at step 2 restores persisted thermostat_rng_state without reseeding.
+    //   2. Explicit identical seeds (`seed = 42`, `thermostat_seed = 42`):
+    //      step-0 MB velocities match `(seed = 42, thermostat_seed = 99)` bit-for-bit while
+    //      step-1 thermostat dynamics diverge, and split/resume at step 2 is 100% bit-exact.
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-nvt-domain-sep-cli-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    let cases = [
+        (
+            "default_omitted_seeds",
+            concat!(
+                "ensemble = \"nvt_csvr\"\n",
+                "initial_velocities = \"maxwell_boltzmann\"\n",
+                "temperature_k = 300.0\n",
+                "remove_com_momentum = true\n",
+                "thermostat_temperature_k = 300.0\n",
+                "thermostat_tau_fs = 10.0\n",
+            ),
+            0u64,
+        ),
+        (
+            "explicit_equal_seeds_42",
+            concat!(
+                "ensemble = \"nvt_csvr\"\n",
+                "initial_velocities = \"maxwell_boltzmann\"\n",
+                "temperature_k = 300.0\n",
+                "seed = 42\n",
+                "remove_com_momentum = true\n",
+                "thermostat_temperature_k = 300.0\n",
+                "thermostat_tau_fs = 10.0\n",
+                "thermostat_seed = 42\n",
+            ),
+            42u64,
+        ),
+    ];
+
+    for (label, extra, raw_seed) in cases {
+        let full_toml = format!("{label}_full.toml");
+        let step2_toml = format!("{label}_step2.toml");
+        fs::write(root.join(&full_toml), build_h2_nvt_input(4, extra)).unwrap();
+        fs::write(root.join(&step2_toml), build_h2_nvt_input(2, extra)).unwrap();
+
+        let full_name = format!("{label}_full");
+        let repeat_name = format!("{label}_repeat");
+        let split_name = format!("{label}_split");
+
+        let out_full = run_baandi_md_no_progress(&root, &full_toml, &full_name, false);
+        assert!(
+            out_full.status.success(),
+            "{label} full failed:\n{}",
+            String::from_utf8_lossy(&out_full.stderr)
+        );
+        let out_repeat = run_baandi_md_no_progress(&root, &full_toml, &repeat_name, false);
+        assert!(
+            out_repeat.status.success(),
+            "{label} repeat failed:\n{}",
+            String::from_utf8_lossy(&out_repeat.stderr)
+        );
+
+        let full_dir = root.join(&full_name);
+        let repeat_dir = root.join(&repeat_name);
+        for fname in [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ] {
+            assert_eq!(
+                fs::read(full_dir.join(fname)).unwrap(),
+                fs::read(repeat_dir.join(fname)).unwrap(),
+                "{label}: repeated run {fname} not deterministic"
+            );
+        }
+
+        // Split at step 2 and resume to step 4 (warm_start = false) without reseeding RNG.
+        let out_s2 = run_baandi_md_no_progress(&root, &step2_toml, &split_name, false);
+        assert!(
+            out_s2.status.success(),
+            "{label} step2 failed:\n{}",
+            String::from_utf8_lossy(&out_s2.stderr)
+        );
+        let split_dir = root.join(&split_name);
+        let (_, _, step2_payload) = load_v3_restart(&split_dir.join("restart.json"));
+        let step2_rng = step2_payload["state"]["thermostat_rng_state"]
+            .as_u64()
+            .unwrap();
+        assert_ne!(step2_rng, raw_seed);
+
+        retarget_v3_checkpoint(
+            &full_dir.join("restart.json"),
+            &split_dir.join("restart.json"),
+            2,
+        );
+        let out_res = run_baandi_md_no_progress(&root, &full_toml, &split_name, true);
+        assert!(
+            out_res.status.success(),
+            "{label} resume failed:\n{}",
+            String::from_utf8_lossy(&out_res.stderr)
+        );
+
+        for fname in [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ] {
+            assert_eq!(
+                fs::read(split_dir.join(fname)).unwrap(),
+                fs::read(full_dir.join(fname)).unwrap(),
+                "{label}: split/resume {fname} mismatch (warm_start = false)"
+            );
+        }
+        let (_, _, final_payload) = load_v3_restart(&split_dir.join("restart.json"));
+        let final_rng = final_payload["state"]["thermostat_rng_state"]
+            .as_u64()
+            .unwrap();
+        assert_ne!(final_rng, step2_rng);
+    }
+
+    // Decoupling check on CLI: seed = 42, thermostat_seed = 99 has identical step-0 CSV row
+    // (MB init) to seed = 42, thermostat_seed = 42, and diverges on step 1.
+    let alt_extra = concat!(
+        "ensemble = \"nvt_csvr\"\n",
+        "initial_velocities = \"maxwell_boltzmann\"\n",
+        "temperature_k = 300.0\n",
+        "seed = 42\n",
+        "remove_com_momentum = true\n",
+        "thermostat_temperature_k = 300.0\n",
+        "thermostat_tau_fs = 10.0\n",
+        "thermostat_seed = 99\n",
+    );
+    fs::write(root.join("alt_seed.toml"), build_h2_nvt_input(2, alt_extra)).unwrap();
+    let out_alt = run_baandi_md_no_progress(&root, "alt_seed.toml", "alt_seed", false);
+    assert!(
+        out_alt.status.success(),
+        "alt_seed failed:\n{}",
+        String::from_utf8_lossy(&out_alt.stderr)
+    );
+    let eq_csv = fs::read_to_string(root.join("explicit_equal_seeds_42_full/md.csv")).unwrap();
+    let alt_csv = fs::read_to_string(root.join("alt_seed/md.csv")).unwrap();
+    let eq_lines: Vec<&str> = eq_csv.lines().collect();
+    let alt_lines: Vec<&str> = alt_csv.lines().collect();
+    assert_eq!(
+        eq_lines[1], alt_lines[1],
+        "step-0 MB initialization row must match when only thermostat_seed changes"
+    );
+    assert_ne!(
+        eq_lines[2], alt_lines[2],
+        "step-1 thermostat row must diverge when thermostat_seed changes"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cli_nvt_csvr_weak_coupling_boundary_and_inherited_writer_lock_no_progress() {
+    use std::io::Write as _;
+
+    let root = std::env::temp_dir().join(format!(
+        "baandi-md-nvt-weak-and-lock-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+
+    let upf =
+        common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
+    fs::write(root.join("H.upf"), upf).unwrap();
+
+    // 1. Weak-coupling exp(-dt/(2*tau)) rounding boundary via real CLI:
+    //    - dt_fs = 0.25, thermostat_tau_fs = 1e16 => exp(-0.125/1e16) == 1.0 in f64 => fail closed (exit 1)
+    //      BEFORE step 0 or stream creation.
+    let bad_extra = concat!(
+        "ensemble = \"nvt_csvr\"\n",
+        "initial_velocities = \"maxwell_boltzmann\"\n",
+        "temperature_k = 300.0\n",
+        "seed = 7\n",
+        "remove_com_momentum = true\n",
+        "thermostat_temperature_k = 300.0\n",
+        "thermostat_tau_fs = 1e16\n",
+        "thermostat_seed = 7\n",
+    );
+    fs::write(root.join("weak_bad.toml"), build_h2_nvt_input(2, bad_extra)).unwrap();
+    let out_bad = run_baandi_md_no_progress(&root, "weak_bad.toml", "weak_bad_out", false);
+    assert!(!out_bad.status.success());
+    assert_eq!(out_bad.status.code(), Some(1));
+    let stderr_bad = String::from_utf8_lossy(&out_bad.stderr);
+    assert!(
+        stderr_bad.contains("rounds to 1.0"),
+        "expected weak-coupling rounding diagnostic, got:\n{stderr_bad}"
+    );
+    assert!(!root.join("weak_bad_out/restart.json").exists());
+    assert!(!root.join("weak_bad_out/md.csv").exists());
+
+    //    - dt_fs = 0.25, thermostat_tau_fs = 1e15 => exp(-0.125/1e15) < 1.0 in f64 => succeeds cleanly.
+    let ok_extra = bad_extra.replace("thermostat_tau_fs = 1e16", "thermostat_tau_fs = 1e15");
+    fs::write(root.join("weak_ok.toml"), build_h2_nvt_input(2, &ok_extra)).unwrap();
+    let out_ok = run_baandi_md_no_progress(&root, "weak_ok.toml", "weak_ok_out", false);
+    assert!(
+        out_ok.status.success(),
+        "weak_ok failed:\n{}",
+        String::from_utf8_lossy(&out_ok.stderr)
+    );
+    let (_, _, ok_payload) = load_v3_restart(&root.join("weak_ok_out/restart.json"));
+    assert_eq!(ok_payload["state"]["step"].as_u64(), Some(2));
+    assert_eq!(ok_payload["status"].as_str(), Some("completed"));
+
+    // 2. Verify inherited #212 per-directory writer lock on NVT-CSVR (`--no-progress`):
+    //    Append a torn tail to established 19-col `md.csv`, hold `.baandi-md.lock` from this
+    //    process, and prove competing fresh & --resume `--no-progress` contenders (including a
+    //    Unix symlink alias) fail with exit 5 without mutating v3 `restart.json`, `thermostat_rng_state`,
+    //    `results.json`, 19-col `md.csv` (torn tail intact), or `trajectory.extxyz`.
+    let est_dir = root.join("weak_ok_out");
+    {
+        let mut csv = fs::OpenOptions::new()
+            .append(true)
+            .open(est_dir.join("md.csv"))
+            .unwrap();
+        csv.write_all(b"3,uncommitted-nvt-torn-tail-must-stay-untouched")
+            .unwrap();
+        csv.sync_all().unwrap();
+    }
+    let before_hashes: Vec<(&str, String)> = [
+        "restart.json",
+        "results.json",
+        "md.csv",
+        "trajectory.extxyz",
+    ]
+    .iter()
+    .map(|&name| {
+        (
+            name,
+            dft_cli::run::sha256(&fs::read(est_dir.join(name)).unwrap()),
+        )
+    })
+    .collect();
+
+    #[cfg(unix)]
+    let est_alias = {
+        let alias = root.join("weak_ok_alias");
+        std::os::unix::fs::symlink(&est_dir, &alias).unwrap();
+        alias
+    };
+
+    let lock_holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(est_dir.join(MD_LOCK_FILE))
+        .unwrap();
+    lock_holder.try_lock().unwrap();
+
+    let mut cases: Vec<(&str, &str, bool)> = vec![
+        ("nvt_fresh_no_progress", "weak_ok_out", false),
+        ("nvt_resume_no_progress", "weak_ok_out", true),
+    ];
+    #[cfg(unix)]
+    {
+        let _ = &est_alias;
+        cases.push(("nvt_alias_resume_no_progress", "weak_ok_alias", true));
+    }
+    for (label, out_name, resume) in cases {
+        let out = run_baandi_md_no_progress(&root, "weak_ok.toml", out_name, resume);
+        assert!(!out.status.success(), "{label}: expected lock rejection");
+        assert_eq!(out.status.code(), Some(5), "{label}: expected exit code 5");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains("already locked by another active writer"),
+            "{label}: unexpected stderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for (fname, expected_sha) in &before_hashes {
+            let actual = dft_cli::run::sha256(&fs::read(est_dir.join(fname)).unwrap());
+            assert_eq!(
+                &actual, expected_sha,
+                "{label}: {fname} mutated while locked"
+            );
+        }
+    }
+    drop(lock_holder);
+
+    // After releasing the lock (leaving `.baandi-md.lock` on disk), `--resume --no-progress`
+    // acquires the lock cleanly and recovers the torn tail without stale-lock error.
+    let out_after = run_baandi_md_no_progress(&root, "weak_ok.toml", "weak_ok_out", true);
+    assert!(
+        out_after.status.success(),
+        "NVT --resume --no-progress failed after lock release:\n{}",
+        String::from_utf8_lossy(&out_after.stderr)
+    );
+    let cleaned_csv = fs::read_to_string(est_dir.join("md.csv")).unwrap();
+    assert!(!cleaned_csv.contains("uncommitted-nvt-torn-tail"));
+    assert_eq!(cleaned_csv.lines().count(), 4); // header + steps 0..=2
 
     let _ = fs::remove_dir_all(&root);
 }

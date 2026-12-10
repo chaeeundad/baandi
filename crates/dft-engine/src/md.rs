@@ -176,6 +176,19 @@ impl MdSettings {
                         "md: converted thermostat tau_au must be finite and strictly positive",
                     ));
                 }
+                let dt_half_au = 0.5 * dt_au;
+                let ratio = -dt_half_au / tau_au;
+                let c = ratio.exp();
+                let one_minus_c = -ratio.exp_m1();
+                if !c.is_finite()
+                    || !(0.0..1.0).contains(&c)
+                    || !one_minus_c.is_finite()
+                    || one_minus_c <= 0.0
+                {
+                    return Err(ScfError::InvalidInput(
+                        "md: thermostat tau_fs is too large relative to dt_fs (half-step decay factor exp(-dt/(2*tau)) rounds to 1.0 in f64); use a smaller thermostat_tau_fs or ensemble = \"nve\"",
+                    ));
+                }
             }
         }
         match &self.initial_velocities {
@@ -588,6 +601,19 @@ pub fn remove_com_velocity(masses_amu: &[f64], velocities_bohr_per_au: &mut [[f6
     }
 }
 
+/// Domain-separation tags for deriving independent `SplitMix64` initial states
+/// from user seeds so Maxwell-Boltzmann velocity initialization and CSVR
+/// thermostat trajectories never share a PRNG stream even when `seed` and
+/// `thermostat_seed` are both omitted (default `0`) or explicitly equal.
+const RNG_DOMAIN_MB_INIT: u64 = 0x4d42_5f49_4e49_5431; // "MB_INIT1"
+const RNG_DOMAIN_CSVR_THERMOSTAT: u64 = 0x4353_5652_5f54_4852; // "CSVR_THR"
+
+#[inline]
+fn derive_domain_seed(domain: u64, user_seed: u64) -> u64 {
+    let mut mixer = SplitMix64::new(user_seed ^ domain);
+    mixer.next_u64()
+}
+
 /// Deterministic stateless SplitMix64 PRNG with Box-Muller Gaussian and exact chi-squared
 /// sampling (zero external dependencies, zero unpersisted Box-Muller spare state).
 struct SplitMix64 {
@@ -871,7 +897,7 @@ pub fn sample_maxwell_boltzmann_velocities(
         return Ok(vec![[0.0; 3]; n]);
     }
     let kbt_ha = kelvin_to_ha(temperature_k);
-    let mut rng = SplitMix64::new(seed);
+    let mut rng = SplitMix64::new(derive_domain_seed(RNG_DOMAIN_MB_INIT, seed));
     let mut velocities = vec![[0.0_f64; 3]; n];
     let mut flat = Vec::with_capacity(3 * n);
     for _ in 0..(3 * n).div_ceil(2) {
@@ -1101,7 +1127,9 @@ impl MdDriver {
         let com_momentum = com_momentum_au(&masses_amu, &velocities_bohr_per_au);
         let thermostat_rng_state = match settings.ensemble {
             MdEnsemble::Nve => None,
-            MdEnsemble::NvtCsvr { seed, .. } => Some(seed),
+            MdEnsemble::NvtCsvr { seed, .. } => {
+                Some(derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, seed))
+            }
         };
 
         let state = MdState {
@@ -2437,5 +2465,72 @@ mod tests {
         let mut bad = acc.clone();
         bad.sum_sq_conserved_drift_ha = -1.0e-12;
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn rng_domain_separation_distinguishes_mb_init_and_csvr_thermostat_for_equal_and_default_seeds()
+    {
+        for user_seed in [0u64, 1, 42, 20261210, u64::MAX] {
+            let mb_state = derive_domain_seed(RNG_DOMAIN_MB_INIT, user_seed);
+            let thr_state = derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, user_seed);
+            assert_ne!(
+                mb_state, thr_state,
+                "seed={user_seed}: MB init and CSVR thermostat initial RNG states collided"
+            );
+            assert_ne!(
+                thr_state, user_seed,
+                "seed={user_seed}: CSVR thermostat RNG state must be domain-derived"
+            );
+            let mut mb_rng = SplitMix64::new(mb_state);
+            let mut thr_rng = SplitMix64::new(thr_state);
+            assert_ne!(
+                mb_rng.next_normal_pair(),
+                thr_rng.next_normal_pair(),
+                "seed={user_seed}: MB init and CSVR thermostat first Gaussian variates collided"
+            );
+        }
+        // Distinct user seeds within the same domain map injectively (SplitMix64 bijection).
+        assert_ne!(
+            derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, 0),
+            derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, 1)
+        );
+        assert_ne!(
+            derive_domain_seed(RNG_DOMAIN_MB_INIT, 0),
+            derive_domain_seed(RNG_DOMAIN_MB_INIT, 1)
+        );
+    }
+
+    #[test]
+    fn weak_coupling_exp_rounding_boundary_validated_before_stepping() {
+        let make = |dt_fs: f64, tau_fs: f64| MdSettings {
+            dt_fs,
+            steps: 4,
+            ensemble: MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs,
+                seed: 0,
+            },
+            initial_velocities: InitialVelocities::Zero,
+            remove_com_momentum: false,
+            warm_start: false,
+            mass_overrides_amu: BTreeMap::new(),
+        };
+
+        // Strictly below the f64 exp(-dt/(2*tau)) rounding boundary (|ratio| > 2^-53 => c < 1.0): valid.
+        assert!(make(1.0, 4.0e15).validate(2).is_ok());
+
+        // At / above the f64 exp(-dt/(2*tau)) rounding boundary (|ratio| < 2^-54 => c == 1.0, or tau_au overflow): fail closed.
+        for bad_tau in [1.0e16, 1.0e18, 1.0e308] {
+            let err = make(1.0, bad_tau)
+                .validate(2)
+                .expect_err(&format!("expected rejection for dt=1.0, tau={bad_tau:e}"));
+            match err {
+                ScfError::InvalidInput(msg) => assert!(
+                    msg.contains("rounds to 1.0") || msg.contains("tau_au"),
+                    "tau={bad_tau:e}: unexpected error message: {msg}"
+                ),
+                other => panic!("tau={bad_tau:e}: expected InvalidInput, got {other:?}"),
+            }
+        }
     }
 }

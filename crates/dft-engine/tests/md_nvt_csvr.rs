@@ -1541,3 +1541,253 @@ fn supplement_harmonic_configurational_variance_sokal() {
         "pooled <V_total> out of 3-sigma: z={z_v_total:+.2}"
     );
 }
+
+struct CountingHarmonicEvaluator {
+    center_bohr: [f64; 3],
+    k_ha_bohr2: f64,
+    calls: usize,
+}
+
+impl ForceEvaluator for CountingHarmonicEvaluator {
+    fn evaluate(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        _seed: Option<&IonicSeed>,
+    ) -> Result<IonicEvaluation, ScfError> {
+        self.calls += 1;
+        let center_frac = cell.cartesian_bohr_to_fractional(self.center_bohr);
+        let mut energy = 0.0;
+        let mut forces = Vec::with_capacity(atoms.len());
+        for atom in atoms {
+            let df = std::array::from_fn(|a| {
+                let d = atom.fractional_position[a] - center_frac[a];
+                d - d.round()
+            });
+            let dr = cell.fractional_to_cartesian_bohr(df);
+            energy += 0.5 * self.k_ha_bohr2 * (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]);
+            forces.push([
+                -self.k_ha_bohr2 * dr[0],
+                -self.k_ha_bohr2 * dr[1],
+                -self.k_ha_bohr2 * dr[2],
+            ]);
+        }
+        Ok(IonicEvaluation {
+            potential_energy_ha: energy,
+            forces_ha_bohr: forces,
+            scf_iterations: 0,
+            verified: true,
+            verification_coulomb_error_ha: None,
+            density_residual: 0.0,
+            seed: None,
+        })
+    }
+}
+
+#[test]
+fn gate_b6_rng_domain_separation_no_reseed_on_resume_and_weak_coupling_boundary() {
+    let (cell, atoms, masses) = build_tetrahedron_fixture();
+
+    // 1. Domain separation for both default (0, 0) and explicit identical (42, 42) seeds,
+    //    plus exact split/resume without reseeding the persisted thermostat_rng_state.
+    for equal_seed in [0u64, 42u64] {
+        let settings = MdSettings {
+            dt_fs: 0.5,
+            steps: 10,
+            ensemble: MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs: 10.0,
+                seed: equal_seed,
+            },
+            initial_velocities: InitialVelocities::MaxwellBoltzmann {
+                temperature_k: 300.0,
+                seed: equal_seed,
+                remove_com_momentum: true,
+            },
+            remove_com_momentum: true,
+            warm_start: false,
+            mass_overrides_amu: masses.clone(),
+        };
+
+        let mut eval_full = CoupledAnharmonicClusterEvaluator::free_cluster();
+        let mut full_driver = MdDriver::new(
+            cell.clone(),
+            &atoms,
+            &[],
+            settings.clone(),
+            &mut eval_full,
+            format!("domain-sep-{equal_seed}"),
+        )
+        .unwrap();
+        let initial_thr_rng = full_driver
+            .state()
+            .thermostat_rng_state
+            .expect("NVT CSVR must initialize thermostat_rng_state");
+        let step0_velocities = full_driver.state().velocities_bohr_per_au.clone();
+        assert_ne!(
+            initial_thr_rng, equal_seed,
+            "seed={equal_seed}: initial thermostat_rng_state must be domain-derived, not raw user seed"
+        );
+        let full_frames = full_driver.run_steps(&mut eval_full, 10).unwrap();
+
+        // Split at step 4 -> serialize MdRestart JSON -> restore via MdDriver::from_restart
+        // and prove persisted thermostat_rng_state is restored verbatim (NEVER reseeded).
+        let mut eval_p1 = CoupledAnharmonicClusterEvaluator::free_cluster();
+        let mut split_driver = MdDriver::new(
+            cell.clone(),
+            &atoms,
+            &[],
+            settings.clone(),
+            &mut eval_p1,
+            format!("domain-sep-{equal_seed}"),
+        )
+        .unwrap();
+        split_driver.run_steps(&mut eval_p1, 4).unwrap();
+        let step4_rng = split_driver.state().thermostat_rng_state.unwrap();
+        assert_ne!(step4_rng, initial_thr_rng);
+        let snap_json = split_driver.restart_snapshot().to_json().unwrap();
+        let parsed = MdRestart::from_json(&snap_json).unwrap();
+        let mut resumed_driver = MdDriver::from_restart(
+            cell.clone(),
+            &atoms,
+            settings.clone(),
+            &format!("domain-sep-{equal_seed}"),
+            parsed,
+        )
+        .unwrap();
+        assert_eq!(
+            resumed_driver.state().thermostat_rng_state,
+            Some(step4_rng),
+            "seed={equal_seed}: from_restart must restore persisted thermostat_rng_state verbatim without reseeding"
+        );
+        let mut eval_p2 = CoupledAnharmonicClusterEvaluator::free_cluster();
+        let resumed_frames = resumed_driver.run_steps(&mut eval_p2, 6).unwrap();
+        assert_state_bit_identical(full_driver.state(), resumed_driver.state());
+        assert_eq!(
+            resumed_frames.last().unwrap().total_energy_ha.to_bits(),
+            full_frames.last().unwrap().total_energy_ha.to_bits()
+        );
+
+        // Decoupling check: changing ONLY thermostat_seed preserves identical step-0 MB velocities
+        // while producing a distinct step-1 thermostat kick.
+        let mut alt_settings = settings.clone();
+        alt_settings.ensemble = MdEnsemble::NvtCsvr {
+            temperature_k: 300.0,
+            tau_fs: 10.0,
+            seed: equal_seed.wrapping_add(1),
+        };
+        let mut eval_alt = CoupledAnharmonicClusterEvaluator::free_cluster();
+        let mut alt_driver = MdDriver::new(
+            cell.clone(),
+            &atoms,
+            &[],
+            alt_settings,
+            &mut eval_alt,
+            format!("domain-sep-alt-{equal_seed}"),
+        )
+        .unwrap();
+        assert_eq!(
+            alt_driver.state().velocities_bohr_per_au,
+            step0_velocities,
+            "seed={equal_seed}: changing thermostat_seed must not alter MB initial velocities"
+        );
+        let alt_step1 = alt_driver.step(&mut eval_alt).unwrap();
+        assert_ne!(
+            alt_step1.thermostat_heat_ha.to_bits(),
+            full_frames[0].thermostat_heat_ha.to_bits(),
+            "seed={equal_seed}: distinct thermostat_seed must diverge on step 1"
+        );
+    }
+
+    // 2. Very weak coupling exp(-dt / (2 * tau)) rounding boundary:
+    //    - Just below the f64 rounding threshold (`c < 1.0`): accepts & runs cleanly with finite state.
+    //    - At / above the threshold (`c == 1.0` in f64): fails closed in MdDriver::new BEFORE any
+    //      force evaluation (`eval.calls == 0`).
+    let single_cell =
+        Cell::from_user_rows_bohr([[20.0, 0.0, 0.0], [0.0, 20.0, 0.0], [0.0, 0.0, 20.0]]).unwrap();
+    let single_atom = [Atom::new("H", [0.51, 0.50, 0.50])];
+    let ok_weak = MdSettings {
+        dt_fs: 1.0,
+        steps: 5,
+        ensemble: MdEnsemble::NvtCsvr {
+            temperature_k: 300.0,
+            tau_fs: 4.0e15, // ratio = -0.5 / 4e15 = -1.25e-16 < -2^-53 => c < 1.0 across libm
+            seed: 7,
+        },
+        initial_velocities: InitialVelocities::MaxwellBoltzmann {
+            temperature_k: 300.0,
+            seed: 7,
+            remove_com_momentum: false,
+        },
+        remove_com_momentum: false,
+        warm_start: false,
+        mass_overrides_amu: BTreeMap::new(),
+    };
+    let mut ok_eval = CountingHarmonicEvaluator {
+        center_bohr: [10.0, 10.0, 10.0],
+        k_ha_bohr2: 0.05,
+        calls: 0,
+    };
+    let mut ok_driver = MdDriver::new(
+        single_cell.clone(),
+        &single_atom,
+        &[],
+        ok_weak,
+        &mut ok_eval,
+        "weak-coupling-ok".to_string(),
+    )
+    .unwrap();
+    let ok_frames = ok_driver.run_steps(&mut ok_eval, 5).unwrap();
+    assert_eq!(ok_eval.calls, 6);
+    for f in &ok_frames {
+        assert!(f.total_energy_ha.is_finite());
+        assert!(f.thermostat_heat_ha.is_finite());
+        assert!(f.conserved_quantity_ha.is_finite());
+    }
+
+    for bad_tau in [1.0e16, 1.0e18, 1.0e308] {
+        let bad_weak = MdSettings {
+            dt_fs: 1.0,
+            steps: 5,
+            ensemble: MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs: bad_tau,
+                seed: 7,
+            },
+            initial_velocities: InitialVelocities::MaxwellBoltzmann {
+                temperature_k: 300.0,
+                seed: 7,
+                remove_com_momentum: false,
+            },
+            remove_com_momentum: false,
+            warm_start: false,
+            mass_overrides_amu: BTreeMap::new(),
+        };
+        let mut bad_eval = CountingHarmonicEvaluator {
+            center_bohr: [10.0, 10.0, 10.0],
+            k_ha_bohr2: 0.05,
+            calls: 0,
+        };
+        let err = MdDriver::new(
+            single_cell.clone(),
+            &single_atom,
+            &[],
+            bad_weak,
+            &mut bad_eval,
+            format!("weak-coupling-bad-{bad_tau:e}"),
+        )
+        .err()
+        .expect("expected weak-coupling boundary rejection");
+        assert_eq!(
+            bad_eval.calls, 0,
+            "tau={bad_tau:e}: weak-coupling boundary must fail BEFORE any force evaluation"
+        );
+        match err {
+            ScfError::InvalidInput(msg) => assert!(
+                msg.contains("rounds to 1.0") || msg.contains("tau_au"),
+                "tau={bad_tau:e}: unexpected error: {msg}"
+            ),
+            other => panic!("tau={bad_tau:e}: expected InvalidInput, got {other:?}"),
+        }
+    }
+}

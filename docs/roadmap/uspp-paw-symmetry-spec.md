@@ -169,5 +169,68 @@ and `D^PAW`) must pass all of the following before any symmetry claim:
 - Docs and tests only: no engine, CLI, tolerance, evidence or README change.
   The NC baseline and the paper-pinned SHA are untouched.
 - No remote compute. All numbers above come from the local debug test run.
-- The PAW one-centre invariance, `n_aug` covariance and spin-swap handling
-  are specified, not tested.
+- When this note was first merged (PR #214), the PAW one-centre invariance,
+  `n_aug` covariance and spin-swap handling were specified, not tested.
+  Section 6 records what was closed afterwards.
+
+## 6. Reconciliation on main `927b6ee8` (2026-12-10)
+
+Written by: claude-main
+
+Crystal symmetry for USPP/PAW is still not enabled. The guards of PR #211
+are unchanged.
+
+**Closed by local synthetic tests (no SCF):**
+
+| spec item | test | worst error | controls (must fail) |
+|---|---|---|---|
+| becsum covariance and full star (section 3) | `uspp_symmetry_covariance.rs`, PR #214 | 1.45e-15, 3.07e-16 | transposed D 9.27e-1; identity atom map 1.63e-1; no parity 6.20e-2 |
+| gate 3: PAW one-centre E and `D^PAW` per operation | `paw_one_center.rs`, PR #215 | dE 3.1e-15; D covariance 2.5e-15 (L194, LDA and PBE) | missing off-diagonal factor 1.1e-1; transposed D at least 1.7e-2 |
+| gate 2: `n_aug` and `int V Q` (`D^eff`) per operation | `augmentation_density_and_potential_integrals_are_covariant_per_operation` (this change) | `n_aug` 1.21e-15; `D^eff` 3.97e-15; contraction 2.09e-15 (48 ops, 339 G) | transposed D 2.48e-1 (28 ops with R^2 != 1); identity atom map 4.76e-1 (24 ops) |
+| gate 2: full-star `n_aug` | `augmentation_density_of_the_full_star_is_a_symmetric_scalar_field` (this change) | invariance 5.34e-16; vs symmetrized 3.55e-16 | unsymmetrized representative 4.62e-1 |
+
+All errors are relative to the largest entry. Gates are 1e-12 (round-off
+only, exact identities). These pin conventions in BAANDI's own
+`AugmentationTables`. They do not run a symmetrizer, because none exists.
+
+**Energy accuracy, kept separate.** Recomputed from
+`tests/reference/uspp-paw/s4c-oracles-2026-12-08/summary.json` (BAANDI
+free energy minus QE 7.6 `etot`). The values match the table in the
+preflight note to its printed digits.
+
+- **Absolute energy:**
+  - USPP: 1.5e-7 to 1.4e-5 Ha per cell. Recorded, not a gate.
+  - PBE PAW: 5.7e-4 to 3.4e-3 Ha per cell. **Not validated.** The same
+    offset appears for `d` and `ds` to 1e-6 Ha.
+  - The ADR 0067 decision (option A) still holds: absolute PAW is accepted
+    only on LDA (1.2e-6 to 1.4e-6 Ha per atom) and on the one-centre
+    oracle. PBE PAW absolute energy against QE is recorded, not gated
+    (DEF-BAANDI-003).
+- **Relative energy** (`ds` minus `d`, same code, same files): at most
+  1.6e-7 Ha in all 8 cases. The QE energy changes themselves are 2.9e-5
+  to 1.0e-3 Ha. No relative-energy gate was pre-registered, so this is
+  recorded as consistent, not as a passed gate.
+- **Forces and stress** (the S4c gates, 16/16 pass): forces at most
+  2.30e-5 Ha/Bohr raw and 1.06e-6 with BAANDI's mean force removed.
+  Stress at most 1.30e-7 Ha/Bohr^3.
+- All S4c runs use symmetry off on the full k mesh, so none of these
+  numbers is a symmetry result.
+
+**Provenance note.** The S4c `summary.json` records the BAANDI commit as
+`unknown`, because the binary was built from `git archive`. The README in
+that directory names the commit (`41a8cea4`) and the binary sha256. Use
+those.
+
+**Still open, all blocked on owner decisions:**
+
+1. The symmetrizer itself and gates 1 and 4: an implementation decision,
+   on hold.
+2. Spin-swap handling of becsum. It is untested, and it matters only once
+   spin-flip operations are in scope.
+3. The real-file symmetry-on oracle (gate 5). It needs dev08, with owner
+   approval.
+4. Warm-start relaxation of augmented runs.
+5. ADR 0067 Accepted.
+6. An absolute PBE PAW energy claim. Blocked by DEF-BAANDI-003: neither
+   code has been shown to be radial-mesh converged.
+

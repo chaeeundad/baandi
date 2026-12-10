@@ -22,7 +22,13 @@
 //!    operations; an identity atom map and a parity-free `D` for improper
 //!    operations break (2). The transposed `D` cannot break (2): `D(R)^T =
 //!    D(R^-1)` and the full group sum visits `S^-1` with the same atom map
-//!    in this fixture, so orientation must be pinned per operation.
+//!    in this fixture, so orientation must be pinned per operation;
+//! 5. augmentation density and `D^eff` (spec section 4, gate 2, local
+//!    synthetic part): `n_aug` built by `AugmentationTables::density` from
+//!    `D rho D^T` equals the rotated scalar field `exp(-i G.t) n_aug(R^-1 G)`,
+//!    `int V' Q^{S(I)} = D (int V Q^I) D^T` for the rotated potential, and
+//!    the full-star `n_aug` is invariant; transposed-`D` (operations with
+//!    `R^2 != 1`), identity-atom-map and unsymmetrized controls fail.
 //!
 //! Synthetic UPF text only (projectors l = 0, 1, 2), never a real
 //! pseudopotential. Exact arithmetic up to round-off: gates 1e-12 relative to
@@ -524,4 +530,212 @@ fn time_reversed_partner_has_the_same_becsum() {
         / scale;
     println!("time reversal: max |rho(psi*, -k) - rho(psi, k)| / max|rho| = {e:.2e}");
     assert!(e <= GATE, "{e:e}");
+}
+
+// ---------------------------------------------------------------------------
+// Spec section 4, gate 2 (local synthetic part): the augmentation density
+// `n_aug(G) = sum_I sum_ab rho_ab^I Q_ab^I(G)` built by BAANDI's
+// `AugmentationTables` from Wigner-D rotated occupancies must transform as a
+// scalar field, and the dual map `V -> int V Q_ab^I` (the `D^eff` update)
+// must rotate as `D M D^T`. For `S = {R|t}`, `f'(r) = f(S^-1 r)` has
+// `f'(G) = exp(-i G.t) f(R^-1 G)`. A Gamma-centred sphere of G is closed
+// under the point group, so `R^-1 G` is in the list.
+// ---------------------------------------------------------------------------
+
+/// Gamma-centred G sphere (Cartesian, Bohr^-1) closed under the point group.
+const DENSE_CUTOFF: f64 = 4.0 * CUTOFF;
+
+fn dense_gvectors(cell: &Cell) -> Vec<[f64; 3]> {
+    PlaneWaveBasis::at_k(cell, Hartree(DENSE_CUTOFF), [0.; 3])
+        .unwrap()
+        .momenta()
+        .iter()
+        .map(|g| g.cartesian)
+        .collect()
+}
+
+fn g_index(list: &[[f64; 3]], q: [f64; 3]) -> usize {
+    list.iter()
+        .position(|g| (0..3).all(|i| (g[i] - q[i]).abs() < 1e-9))
+        .expect("rotated G in the closed sphere")
+}
+
+/// `f'(G_j) = exp(-i G_j.t) f(R^-1 G_j)` for one operation.
+fn rotate_field(list: &[[f64; 3]], op: &Op, f: &[C]) -> Vec<C> {
+    let inverse: [[f64; 3]; 3] =
+        std::array::from_fn(|i| std::array::from_fn(|j| op.rotation[j][i]));
+    list.iter()
+        .map(|&g| {
+            let phase = C::from_polar(1., -(0..3).map(|x| g[x] * op.translation[x]).sum::<f64>());
+            phase * f[g_index(list, mat3(&inverse, g))]
+        })
+        .collect()
+}
+
+/// Occupancies of the image state: `rho'^{S(I)} = D rho^I D^T` (or with an
+/// identity atom map / transposed `D` for the controls).
+fn rotated_blocks(
+    s: &Setup,
+    op: &Op,
+    rho: &[Vec<f64>],
+    transpose: bool,
+    permute: bool,
+) -> Vec<Vec<f64>> {
+    let d = channel_d(&op.rotation, op.det, true);
+    let mut out = vec![vec![0.; s.nc * s.nc]; rho.len()];
+    for (i, block) in rho.iter().enumerate() {
+        let j = if permute { op.image[i] } else { i };
+        out[j] = rotate(&d, block, s.nc, transpose);
+    }
+    out
+}
+
+fn tables(s: &Setup, g: &[[f64; 3]]) -> dft_physics::uspp::AugmentationTables {
+    let a = s.cell.lattice_columns_bohr();
+    let positions: Vec<[f64; 3]> = s
+        .atoms
+        .iter()
+        .map(|at| mat3(&a, at.fractional_position))
+        .collect();
+    let species = [Species {
+        potential: &s.pp,
+        positions_bohr: &positions,
+    }];
+    dft_physics::uspp::AugmentationTables::new(&species, g, s.cell.volume_bohr3()).unwrap()
+}
+
+fn density(t: &dft_physics::uspp::AugmentationTables, n: usize, rho: &[Vec<f64>]) -> Vec<C> {
+    let mut out = vec![C::default(); n];
+    t.density(rho, &mut out).unwrap();
+    out
+}
+
+fn max_c(v: &[C]) -> f64 {
+    v.iter().fold(0.0_f64, |m, z| m.max(z.norm()))
+}
+fn max_diff_c(a: &[C], b: &[C]) -> f64 {
+    a.iter()
+        .zip(b)
+        .fold(0.0_f64, |m, (x, y)| m.max((x - y).norm()))
+}
+
+#[test]
+fn augmentation_density_and_potential_integrals_are_covariant_per_operation() {
+    let s = setup();
+    let g = dense_gvectors(&s.cell);
+    let t = tables(&s, &g);
+    assert!(t.augmented(0) && t.augmented(1));
+    let n = density(&t, g.len(), &s.rho);
+    let n_scale = max_c(&n);
+    // A deterministic potential with no symmetry.
+    let v: Vec<C> = g
+        .iter()
+        .enumerate()
+        .map(|(i, q)| {
+            C::new(((i * 5 + 3) as f64).sin(), ((i * 11 + 1) as f64).cos())
+                / (1. + q.iter().map(|x| x * x).sum::<f64>())
+        })
+        .collect();
+    let m = t.potential_integrals(&v).unwrap();
+    let m_scale = m.iter().map(|b| max_abs(b)).fold(0., f64::max);
+    let contraction = |m: &[Vec<f64>], r: &[Vec<f64>]| -> f64 {
+        m.iter()
+            .zip(r)
+            .map(|(a, b)| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>())
+            .sum()
+    };
+    let e0 = contraction(&m, &s.rho);
+    let (mut worst_n, mut worst_m, mut worst_e) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut min_transposed, mut min_unpermuted) = (f64::INFINITY, f64::INFINITY);
+    let (mut higher_order, mut swapping) = (0, 0);
+    for op in &s.ops {
+        // n_aug of the rotated occupancies = rotated n_aug.
+        let expected = rotate_field(&g, op, &n);
+        let rho_r = rotated_blocks(&s, op, &s.rho, false, true);
+        let e_n = max_diff_c(&density(&t, g.len(), &rho_r), &expected) / n_scale;
+        worst_n = worst_n.max(e_n);
+        // Dual: int V' Q^{S(I)} = D (int V Q^I) D^T.
+        let v_r = rotate_field(&g, op, &v);
+        let m_r = t.potential_integrals(&v_r).unwrap();
+        let m_expected = rotated_blocks(&s, op, &m, false, true);
+        let e_m = m_r
+            .iter()
+            .zip(&m_expected)
+            .map(|(a, b)| max_diff(a, b))
+            .fold(0., f64::max)
+            / m_scale;
+        worst_m = worst_m.max(e_m);
+        // int V' n'_aug = int V n_aug through the packed contraction.
+        let e_e = (contraction(&m_r, &rho_r) - e0).abs() / e0.abs();
+        worst_e = worst_e.max(e_e);
+        assert!(
+            e_n <= GATE && e_m <= GATE && e_e <= GATE,
+            "{:?}: {e_n:e} {e_m:e} {e_e:e}",
+            op.raw.rotation
+        );
+        // Controls. A transposed D equals D(R^-1); it is wrong only when
+        // R^2 != 1 (an involution is its own inverse, see the module note).
+        let involution = (0..3).all(|i| {
+            (0..3).all(|j| {
+                let r2: f64 = (0..3).map(|k| op.rotation[i][k] * op.rotation[k][j]).sum();
+                (r2 - if i == j { 1. } else { 0. }).abs() < 1e-12
+            })
+        });
+        if !involution {
+            higher_order += 1;
+            let bad = rotated_blocks(&s, op, &s.rho, true, true);
+            min_transposed =
+                min_transposed.min(max_diff_c(&density(&t, g.len(), &bad), &expected) / n_scale);
+        }
+        if op.image[0] != 0 {
+            swapping += 1;
+            let bad = rotated_blocks(&s, op, &s.rho, false, false);
+            min_unpermuted =
+                min_unpermuted.min(max_diff_c(&density(&t, g.len(), &bad), &expected) / n_scale);
+        }
+    }
+    println!(
+        "n_aug covariance over {} ops on {} G: {worst_n:.2e}; D^eff (int V Q) covariance {worst_m:.2e}; contraction {worst_e:.2e}; controls (min over ops): transposed D {min_transposed:.2e} ({higher_order} ops with R^2 != 1), identity atom map {min_unpermuted:.2e} ({swapping} swapping ops)",
+        s.ops.len(),
+        g.len()
+    );
+    assert!(higher_order > 0 && swapping > 0);
+    assert!(
+        min_transposed > 1e-3,
+        "transposed control not detected: {min_transposed:e}"
+    );
+    assert!(
+        min_unpermuted > 1e-3,
+        "atom-map control not detected: {min_unpermuted:e}"
+    );
+}
+
+#[test]
+fn augmentation_density_of_the_full_star_is_a_symmetric_scalar_field() {
+    let s = setup();
+    let g = dense_gvectors(&s.cell);
+    let t = tables(&s, &g);
+    let star = density(&t, g.len(), &star_becsum(&s));
+    let from_symmetrized = density(&t, g.len(), &symmetrized(&s, false, true, true));
+    let representative = density(&t, g.len(), &s.rho);
+    let scale = max_c(&star);
+    let invariance = |f: &[C]| {
+        s.ops
+            .iter()
+            .map(|op| max_diff_c(&rotate_field(&g, op, f), f))
+            .fold(0.0_f64, f64::max)
+            / scale
+    };
+    let star_inv = invariance(&star);
+    let matched = max_diff_c(&star, &from_symmetrized) / scale;
+    let rep_inv = invariance(&representative);
+    println!(
+        "full-star n_aug: invariance {star_inv:.2e}, vs n_aug of the symmetrized representative {matched:.2e}; control: representative n_aug invariance {rep_inv:.2e}"
+    );
+    assert!(star_inv <= GATE, "{star_inv:e}");
+    assert!(matched <= GATE, "{matched:e}");
+    assert!(
+        rep_inv > 1e-3,
+        "unsymmetrized control not detected: {rep_inv:e}"
+    );
 }

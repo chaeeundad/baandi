@@ -3133,8 +3133,13 @@ fn finish_kpoints<K: Collective>(
                     dft_numerics::switches::Id::REFSCF_START_RANDOM_AMPLITUDE,
                 )
                 .unwrap_or(0.05);
-                // Uniform entries on [-1, 1)^2 have E|z|^2 = 2/3: unit expected norm.
-                let scale = amplitude * (1.5 / basis.vectors().len() as f64).sqrt();
+                // Smooth spectrum: entry weight 1 / (1 + |k+G|^2) (Bohr^-2), so the
+                // component has no more high-|k+G| content than a low-lying state.
+                // Uniform entries on [-1, 1)^2 have E|z|^2 = 2/3; the weights are
+                // normalized over the whole k basis (unit expected norm).
+                let weight = |g: usize| 1. / (1. + basis.momenta()[g].norm_squared);
+                let total: f64 = (0..basis.momenta().len()).map(|g| weight(g).powi(2)).sum();
+                let scale = amplitude * (1.5 / total).sqrt();
                 let k_seed = point
                     .fractional
                     .iter()
@@ -3144,7 +3149,7 @@ fn finish_kpoints<K: Collective>(
                 let top = bands - 1;
                 let mut v: Vec<C> = x.column(top).to_vec();
                 for (a, &r) in v.iter_mut().zip(&rows) {
-                    *a += start_noise(k_seed, r, top) * scale;
+                    *a += start_noise(k_seed, r, top) * (scale * weight(r));
                 }
                 for _ in 0..2 {
                     for j in 0..top {

@@ -3000,7 +3000,15 @@ fn start_random_trace_several_cells() {
                     } else {
                         options(bands)
                     };
-                    match run_k(&cell, &atoms, &pp, &o, &points, Profile::default(), &serial()) {
+                    match run_k(
+                        &cell,
+                        &atoms,
+                        &pp,
+                        &o,
+                        &points,
+                        Profile::default(),
+                        &serial(),
+                    ) {
                         Ok(run) => {
                             let r = &run.outcome.result;
                             let g = r

@@ -16,6 +16,7 @@
 
 After Rayleigh-Ritz and the truncation, the highest kept column gets `amplitude * r` (amplitude from `BAANDI_REFSCF_START_RANDOM_AMPLITUDE`, default 0.05) and is re-orthonormalized against the other columns:
 - `r` has unit expected norm over the whole k basis.
+- Its entries are weighted by 1 / (1 + |k+G|^2), a smooth spectrum (version 4).
 - Each entry is a splitmix64 function of the k point's bits, the global basis index and the column. The start is therefore independent of ranks, threads and pools.
 - It applies only when the top band is empty in the lowest filling: (bands - 1) times the band capacity holds every electron.
 - When the start H X is kept, it is recomputed by one block H application.
@@ -91,6 +92,30 @@ After Rayleigh-Ritz and the truncation, the highest kept column gets `amplitude 
 - The switch exposes it at 6 bands.
 - This synthetic slab with fixed occupations at Gamma has no well-converging solution at these settings. The test's own comment notes its fragility.
 - The switch is therefore not the cause of this failure. A test that passes only by missing states would need a changed fixture, which is a separate decision. No gate is relaxed.
+
+## Trace 2: the Q = 0 and NC runs, and the smooth spectrum (version 4)
+
+**Version 3 (white spectrum).** Skewed k list, 6 bands:
+- Switch off converges to -4.142208936802 Ha, and so does 12 bands.
+- Switch on stops with XC negative density.
+- So no state was missing: this was a side effect of the white-spectrum component. It passes at amplitude 1e-6.
+
+**Version 4: entries weighted by 1 / (1 + |k+G|^2).**
+- Every Q = 0 and NC arm converges to the switch-off energy, equal in all printed digits.
+- `start_random_scan` still removes all three known misses at every amplitude (|dF| <= 8.9e-11 Ha).
+
+**Default-on suite with version 4:** 6 tests change outcome, down from 10.
+
+| test | classification |
+|---|---|
+| `uspp_scf_converges_conserves_charge_on_several_cells`, `paw_scf_converges_and_conserves_charge_on_several_cells` | slab Gamma: the main result misses states (trace 1) |
+| `g4e_vacuum` | at threshold 1e-8 Ry the energy is 1.14e-8 Ha from the legacy oracle (gate 5e-9; switch off 4.9e-10). The tight-threshold arms are not reached because the loose arm fails first. Open: is this only a later stop at a loose threshold? |
+| `symmetric_start_filters_density_sphere` | one atom, 2 bands, Gamma, symmetry on: the cold run does not converge in 100 maps. Open |
+| `l3_8_crystal_symmetry_invariance` (solvation) | sym against nosym force difference 3.0e-8 Ha/Bohr (gate 1e-8) |
+| `l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity` | \|dN_e\| 1.1e-8 (gate 1e-9) between two band schedules |
+
+- The last two compare two SCF runs at the standard stopping rule with gates tighter than that rule's accuracy. They pass on main because both arms follow nearly the same trajectory.
+- Making them start-independent would mean a tighter SCF threshold inside those tests. That changes the tests, not the gates, and is a user decision.
 
 ## Open before any default change (generality rule)
 

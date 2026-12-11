@@ -115,7 +115,7 @@ enum Command {
         input: PathBuf,
         #[arg(long)]
         output_dir: PathBuf,
-        /// Opt-in: write supplemental observation-only `phonon_timings.json` after primary outputs.
+        /// Opt-in: write supplemental observation-only `phonon_timings.json` to a newly created file after primary outputs (refuses existing paths without overwriting).
         #[arg(long)]
         timings: bool,
     },

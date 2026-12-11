@@ -709,3 +709,301 @@ q_points = [[0.0, 0.0, 0.0]]"#;
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn has_sidecar_temp_residue(dir: &Path) -> bool {
+    fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with(".phonon_timings.json.tmp.")
+    })
+}
+
+#[test]
+fn cli_phonon_timings_sidecar_exclusive_ownership_and_collision_safety() {
+    let dir = temp_case_dir("timings_exclusive_ownership");
+    write_he_upf(&dir);
+
+    let phonon_body = r#"supercell = [1, 1, 1]
+displacement_bohr = 0.01
+q_points = [[0.0, 0.0, 0.0]]"#;
+    fs::write(
+        dir.join("he_sidecar.toml"),
+        he_crystal_input("", "out_clean", phonon_body),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("he_task.toml"),
+        he_crystal_input(
+            "[task]\ntype = \"phonon\"\n\n",
+            "out_task_default",
+            phonon_body,
+        ),
+    )
+    .unwrap();
+
+    // Baseline default run (timing off) for byte-identical scientific output checks.
+    let clean = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "phonon",
+            "he_sidecar.toml",
+            "--output-dir",
+            "out_clean",
+        ])
+        .output()
+        .expect("failed to execute baseline baandi phonon");
+    assert!(
+        clean.status.success(),
+        "baseline baandi phonon failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&clean.stdout),
+        String::from_utf8_lossy(&clean.stderr),
+    );
+    let clean_dir = dir.join("out_clean");
+    assert!(!clean_dir.join("phonon_timings.json").exists());
+
+    // 1. Pre-existing regular file at phonon_timings.json is refused and never truncated.
+    let existing_dir = dir.join("out_existing_file");
+    fs::create_dir_all(&existing_dir).unwrap();
+    let existing_sidecar = existing_dir.join("phonon_timings.json");
+    let sentinel = b"{\"sentinel\":\"existing-sidecar-must-not-be-truncated\"}\n";
+    fs::write(&existing_sidecar, sentinel).unwrap();
+
+    let existing_run = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args([
+            "phonon",
+            "he_sidecar.toml",
+            "--output-dir",
+            "out_existing_file",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute baandi phonon --timings on existing sidecar");
+    let existing_stderr = String::from_utf8_lossy(&existing_run.stderr);
+    assert!(
+        existing_run.status.success(),
+        "existing sidecar collision must warn and exit 0:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&existing_run.stdout),
+        existing_stderr,
+    );
+    assert!(
+        existing_stderr.contains("warning:")
+            && existing_stderr.contains("phonon_timings.json")
+            && existing_stderr.contains("path collision"),
+        "expected clear path-collision warning on stderr, got:\n{existing_stderr}"
+    );
+    assert_eq!(
+        fs::read(&existing_sidecar).unwrap(),
+        sentinel,
+        "pre-existing phonon_timings.json must remain byte-for-byte unchanged"
+    );
+    assert!(
+        !has_sidecar_temp_residue(&existing_dir),
+        "no staging temp files may remain after collision"
+    );
+    let existing_progress = fs::read_to_string(existing_dir.join("progress.jsonl")).unwrap();
+    let existing_events: Vec<Value> = existing_progress
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(
+        existing_events.iter().any(|e| {
+            e["event"] == "warning"
+                && e["source"] == "phonon"
+                && e["message"].as_str().is_some_and(|m| {
+                    m.contains("phonon_timings.json") && m.contains("path collision")
+                })
+        }),
+        "expected path-collision warning in progress.jsonl"
+    );
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert_eq!(
+            fs::read(clean_dir.join(name)).unwrap(),
+            fs::read(existing_dir.join(name)).unwrap(),
+            "primary output {name} changed on existing sidecar collision"
+        );
+    }
+
+    // 2. Repeated --timings run in the same scratch directory creates the file on run 1,
+    //    then refuses and preserves run 1's file unchanged on run 2.
+    let repeat_dir = dir.join("out_repeat");
+    let repeat_1 = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "phonon",
+            "he_sidecar.toml",
+            "--output-dir",
+            "out_repeat",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute first baandi phonon --timings");
+    assert!(repeat_1.status.success());
+    let first_sidecar_bytes = fs::read(repeat_dir.join("phonon_timings.json")).unwrap();
+    let first_parsed: Value = serde_json::from_slice(&first_sidecar_bytes).unwrap();
+    assert_eq!(first_parsed["schema"], "baandi-phonon-timings-1");
+    assert!(!has_sidecar_temp_residue(&repeat_dir));
+
+    let repeat_2 = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "phonon",
+            "he_sidecar.toml",
+            "--output-dir",
+            "out_repeat",
+            "--timings",
+        ])
+        .output()
+        .expect("failed to execute second baandi phonon --timings");
+    let repeat_2_stderr = String::from_utf8_lossy(&repeat_2.stderr);
+    assert!(repeat_2.status.success());
+    assert!(
+        repeat_2_stderr.contains("warning:")
+            && repeat_2_stderr.contains("phonon_timings.json")
+            && repeat_2_stderr.contains("path collision"),
+        "expected path-collision warning on repeated --timings run, got:\n{repeat_2_stderr}"
+    );
+    assert_eq!(
+        fs::read(repeat_dir.join("phonon_timings.json")).unwrap(),
+        first_sidecar_bytes,
+        "repeated --timings run must preserve the original phonon_timings.json unchanged"
+    );
+    assert!(!has_sidecar_temp_residue(&repeat_dir));
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert_eq!(
+            fs::read(clean_dir.join(name)).unwrap(),
+            fs::read(repeat_dir.join(name)).unwrap(),
+            "primary output {name} changed on repeated --timings run"
+        );
+    }
+
+    // 3. Symlink at phonon_timings.json pointing to primary output results.json must never
+    //    truncate or overwrite results.json.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        let link_dir = dir.join("out_symlink_primary");
+        fs::create_dir_all(&link_dir).unwrap();
+        let link_path = link_dir.join("phonon_timings.json");
+        symlink("results.json", &link_path).unwrap();
+
+        let link_run = Command::new(env!("CARGO_BIN_EXE_baandi"))
+            .current_dir(&dir)
+            .args([
+                "--no-progress",
+                "phonon",
+                "he_sidecar.toml",
+                "--output-dir",
+                "out_symlink_primary",
+                "--timings",
+            ])
+            .output()
+            .expect("failed to execute baandi phonon --timings with symlink to primary output");
+        let link_stderr = String::from_utf8_lossy(&link_run.stderr);
+        assert!(link_run.status.success());
+        assert!(
+            link_stderr.contains("warning:")
+                && link_stderr.contains("phonon_timings.json")
+                && link_stderr.contains("path collision"),
+            "expected path-collision warning for symlink to results.json, got:\n{link_stderr}"
+        );
+        assert!(
+            fs::symlink_metadata(&link_path)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "symlink at phonon_timings.json must remain untouched"
+        );
+        for name in [
+            "results.json",
+            "force_constants.json",
+            "phonon_gamma.csv",
+            "phonon_bands.csv",
+        ] {
+            assert_eq!(
+                fs::read(clean_dir.join(name)).unwrap(),
+                fs::read(link_dir.join(name)).unwrap(),
+                "primary output {name} must not be truncated when phonon_timings.json symlinks to it"
+            );
+        }
+        assert!(!has_sidecar_temp_residue(&link_dir));
+    }
+
+    // 4. Timing off works cleanly both when phonon_timings.json pre-exists (untouched, no
+    //    warning) and via bare `baandi -i` (no sidecar emitted).
+    let off_dir = dir.join("out_timing_off_existing");
+    fs::create_dir_all(&off_dir).unwrap();
+    let off_sidecar = off_dir.join("phonon_timings.json");
+    fs::write(&off_sidecar, sentinel).unwrap();
+
+    let off_run = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args([
+            "--no-progress",
+            "phonon",
+            "he_sidecar.toml",
+            "--output-dir",
+            "out_timing_off_existing",
+        ])
+        .output()
+        .expect("failed to execute default baandi phonon with pre-existing sidecar");
+    let off_stderr = String::from_utf8_lossy(&off_run.stderr);
+    assert!(off_run.status.success());
+    assert!(
+        !off_stderr.contains("phonon_timings.json"),
+        "default run without --timings must not warn about pre-existing phonon_timings.json:\n{off_stderr}"
+    );
+    assert_eq!(
+        fs::read(&off_sidecar).unwrap(),
+        sentinel,
+        "default run without --timings must leave pre-existing phonon_timings.json untouched"
+    );
+    for name in [
+        "results.json",
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert_eq!(
+            fs::read(clean_dir.join(name)).unwrap(),
+            fs::read(off_dir.join(name)).unwrap(),
+            "primary output {name} changed when timing was off"
+        );
+    }
+
+    let task_run = Command::new(env!("CARGO_BIN_EXE_baandi"))
+        .current_dir(&dir)
+        .args(["--no-progress", "-i", "he_task.toml"])
+        .output()
+        .expect("failed to execute baandi -i for [task] type = phonon");
+    assert!(task_run.status.success());
+    let task_dir = dir.join("out_task_default");
+    assert!(!task_dir.join("phonon_timings.json").exists());
+    for name in [
+        "force_constants.json",
+        "phonon_gamma.csv",
+        "phonon_bands.csv",
+    ] {
+        assert_eq!(
+            fs::read(clean_dir.join(name)).unwrap(),
+            fs::read(task_dir.join(name)).unwrap(),
+            "bare baandi -i output {name} diverged from baandi phonon"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

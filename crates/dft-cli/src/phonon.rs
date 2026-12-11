@@ -9,7 +9,9 @@
 //! preserving all negative eigenvalues (`omega^2 < 0`) verbatim as imaginary
 //! modes (negative signed frequencies + `is_imaginary = true`). Opt-in timing
 //! runs (`execute_with_timings` / `baandi phonon --timings`) additionally emit
-//! an advisory `phonon_timings.json` after all primary outputs succeed.
+//! an advisory `phonon_timings.json` via atomic exclusive creation strictly
+//! after all primary outputs succeed, refusing any pre-existing destination
+//! path without truncating or overwriting it.
 
 use crate::{
     config::{Config, SymmetryMode},
@@ -35,9 +37,14 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
-    fs,
+    fs::{self, OpenOptions},
+    io::{self, Write as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+const TIMINGS_SIDECAR_NAME: &str = "phonon_timings.json";
+static NEXT_SIDECAR_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Acoustic sum rule selector for `[phonon]` TOML configuration.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -230,9 +237,21 @@ pub fn execute(input: &Path, out: &Path) -> Result<(), RunError> {
 }
 
 /// Opt-in wrapper around [`execute`] that additionally writes the supplemental
-/// `phonon_timings.json` breakdown strictly after all primary outputs succeed.
-/// Any collision or write failure on `phonon_timings.json` emits a warning,
-/// preserves the primary outputs, and still returns `Ok(())`.
+/// `phonon_timings.json` breakdown to a newly created file strictly after all
+/// primary outputs succeed.
+///
+/// The sidecar is published via atomic exclusive creation (never truncating or
+/// overwriting an existing file, symlink, directory, input, or primary output).
+/// Any path collision or write failure on `phonon_timings.json` emits a warning
+/// on stderr and the progress stream, preserves both the primary outputs and
+/// any pre-existing path untouched, and still returns `Ok(())`.
+///
+/// **Compatibility tradeoff:** Unlike the four primary outputs (which preserve
+/// the existing Phase 1B in-place overwrite flow), re-running
+/// `baandi phonon --timings` into an output directory that already contains
+/// `phonon_timings.json` will refuse to overwrite the sidecar and warn instead.
+/// Use a fresh `--output-dir` (or remove the previous sidecar explicitly) to
+/// capture a new timing report.
 pub fn execute_with_timings(input: &Path, out: &Path) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
@@ -427,27 +446,169 @@ fn execute_loaded(
 }
 
 /// Write the opt-in supplemental `phonon_timings.json` strictly after all
-/// primary phonon outputs succeed. Any input-path collision or write failure
-/// warns and leaves the completed calculation successful.
+/// primary phonon outputs succeed, creating a brand-new destination only.
+/// Any input-path collision, pre-existing destination path, or write failure
+/// warns and leaves both the primary outputs and any existing path untouched.
 fn write_supplemental_timings(out: &Path, inputs: &[PathBuf], report: &PhononTimingReport) {
     let warn = |msg: &str| {
         crate::progress::warning("phonon", msg);
         eprintln!("warning: {msg}");
     };
-    if let Err(err) = protect_outputs(out, inputs, &["phonon_timings.json"]) {
+    if let Err(err) = protect_outputs(out, inputs, &[TIMINGS_SIDECAR_NAME]) {
         warn(&format!(
-            "skipping supplemental phonon_timings.json: {}",
+            "skipping supplemental {TIMINGS_SIDECAR_NAME}: {}",
             err.cause
         ));
         return;
     }
     let timings_json = build_timings_json(report);
-    if let Err(err) = write_json(&out.join("phonon_timings.json"), &timings_json) {
-        warn(&format!(
-            "failed to write supplemental phonon_timings.json: {}",
-            err.cause
-        ));
+    let dest = out.join(TIMINGS_SIDECAR_NAME);
+    match write_json_exclusive_new(&dest, &timings_json) {
+        Ok(()) => {}
+        Err(ExclusiveWriteError::AlreadyExists(path)) => {
+            warn(&format!(
+                "skipping supplemental {TIMINGS_SIDECAR_NAME}: path collision: destination {} already exists; existing path left unchanged",
+                path.display()
+            ));
+        }
+        Err(ExclusiveWriteError::Serialize(err)) => {
+            warn(&format!(
+                "failed to serialize supplemental {TIMINGS_SIDECAR_NAME}: {err}"
+            ));
+        }
+        Err(ExclusiveWriteError::Io(err)) => {
+            warn(&format!(
+                "failed to write supplemental {TIMINGS_SIDECAR_NAME}: {err}"
+            ));
+        }
     }
+}
+
+#[derive(Debug)]
+enum ExclusiveWriteError {
+    AlreadyExists(PathBuf),
+    Serialize(serde_json::Error),
+    Io(io::Error),
+}
+
+/// Serialize `value` and publish it exclusively to a newly created `dest` path.
+///
+/// Prefers staging into a private sibling temp file (`create_new`) followed by
+/// atomic exclusive `hard_link` publication and temp cleanup so `dest` never
+/// appears half-written and no pre-existing file, symlink, directory, or hard
+/// link at `dest` is ever truncated or overwritten. Falls back to direct
+/// kernel-atomic `OpenOptions::create_new(true)` only when the filesystem
+/// disallows hard links.
+fn write_json_exclusive_new(dest: &Path, value: &Value) -> Result<(), ExclusiveWriteError> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(ExclusiveWriteError::Serialize)?;
+    write_bytes_exclusive_new(dest, &bytes)
+}
+
+fn write_bytes_exclusive_new(dest: &Path, bytes: &[u8]) -> Result<(), ExclusiveWriteError> {
+    // Fast-path collision check without following symlinks (detects regular
+    // files, directories, symlinks including dangling symlinks, and hard links
+    // before touching the directory with any staging file).
+    match fs::symlink_metadata(dest) {
+        Ok(_) => return Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf())),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(ExclusiveWriteError::Io(err)),
+    }
+
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let pid = std::process::id();
+    let mut tmp_path = None;
+    let mut tmp_file = None;
+    for _ in 0..64 {
+        let seq = NEXT_SIDECAR_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{TIMINGS_SIDECAR_NAME}.tmp.{pid}.{seq}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                tmp_path = Some(candidate);
+                tmp_file = Some(file);
+                break;
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(ExclusiveWriteError::Io(err)),
+        }
+    }
+    let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
+        (Some(path), Some(file)) => (path, file),
+        _ => {
+            return Err(ExclusiveWriteError::Io(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "failed to allocate unique staging file for supplemental timings",
+            )));
+        }
+    };
+
+    let stage_result = (|| -> io::Result<()> {
+        tmp_file.write_all(bytes)?;
+        tmp_file.sync_all()
+    })();
+    drop(tmp_file);
+    if let Err(err) = stage_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(ExclusiveWriteError::Io(err));
+    }
+
+    match fs::hard_link(&tmp_path, dest) {
+        Ok(()) => {
+            let _ = fs::remove_file(&tmp_path);
+            if let Ok(dir) = fs::File::open(parent) {
+                let _ = dir.sync_all();
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf()))
+        }
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            let _ = fs::remove_file(&tmp_path);
+            write_bytes_create_new(dest, bytes)
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(ExclusiveWriteError::Io(err))
+        }
+    }
+}
+
+fn write_bytes_create_new(dest: &Path, bytes: &[u8]) -> Result<(), ExclusiveWriteError> {
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(dest) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf()));
+        }
+        Err(err) => return Err(ExclusiveWriteError::Io(err)),
+    };
+    let write_result = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    drop(file);
+    if let Err(err) = write_result {
+        let _ = fs::remove_file(dest);
+        return Err(ExclusiveWriteError::Io(err));
+    }
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
 }
 
 fn protect_outputs(dir: &Path, inputs: &[PathBuf], names: &[&str]) -> Result<(), RunError> {
@@ -983,5 +1144,157 @@ mod tests {
         assert_eq!(fc["asr_status"], "not_converged");
         assert_eq!(fc["asr_warning"].as_str(), Some(warn.as_str()));
         assert!(fc["asr_asymmetry_after_ha_bohr2"].is_number());
+    }
+
+    fn sidecar_test_dir(label: &str) -> PathBuf {
+        let seq = NEXT_SIDECAR_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "baandi_phonon_sidecar_unit_{label}_{}_{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn has_temp_sidecar_files(dir: &Path) -> bool {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(&format!(".{TIMINGS_SIDECAR_NAME}.tmp."))
+            })
+    }
+
+    #[test]
+    fn exclusive_sidecar_creates_new_file_atomically_without_temp_residue() {
+        let dir = sidecar_test_dir("new_file");
+        let dest = dir.join(TIMINGS_SIDECAR_NAME);
+        let payload = json!({
+            "schema": "baandi-phonon-timings-1",
+            "phonon_engine_s": 0.25,
+        });
+
+        write_json_exclusive_new(&dest, &payload).expect("fresh sidecar destination must succeed");
+        let parsed: Value = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
+        assert_eq!(parsed, payload);
+        assert!(
+            !has_temp_sidecar_files(&dir),
+            "no staging temp files may remain after sidecar creation"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exclusive_sidecar_refuses_existing_file_dir_and_symlinks_without_truncation() {
+        let dir = sidecar_test_dir("collisions");
+        let payload = json!({"schema": "baandi-phonon-timings-1"});
+
+        // 1. Pre-existing regular file must never be truncated or modified.
+        let existing_file = dir.join("existing.json");
+        let sentinel = b"{\"sentinel\":\"preserve-me\"}\n";
+        fs::write(&existing_file, sentinel).unwrap();
+        assert!(matches!(
+            write_json_exclusive_new(&existing_file, &payload),
+            Err(ExclusiveWriteError::AlreadyExists(_))
+        ));
+        assert_eq!(fs::read(&existing_file).unwrap(), sentinel);
+
+        // 2. Pre-existing directory must be refused without modification.
+        let existing_dir = dir.join("existing_dir");
+        fs::create_dir_all(&existing_dir).unwrap();
+        assert!(matches!(
+            write_json_exclusive_new(&existing_dir, &payload),
+            Err(ExclusiveWriteError::AlreadyExists(_))
+        ));
+        assert!(existing_dir.is_dir());
+
+        // 3. Pre-existing symlinks (live and dangling) must never be followed or truncated.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            let target = dir.join("primary_results.json");
+            let target_sentinel = b"{\"primary\":true}\n";
+            fs::write(&target, target_sentinel).unwrap();
+            let live_link = dir.join("link_to_primary.json");
+            symlink(&target, &live_link).unwrap();
+            assert!(matches!(
+                write_json_exclusive_new(&live_link, &payload),
+                Err(ExclusiveWriteError::AlreadyExists(_))
+            ));
+            assert!(
+                fs::symlink_metadata(&live_link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(fs::read(&target).unwrap(), target_sentinel);
+
+            let dangling_target = dir.join("never_created.json");
+            let dangling_link = dir.join("dangling_link.json");
+            symlink(&dangling_target, &dangling_link).unwrap();
+            assert!(matches!(
+                write_json_exclusive_new(&dangling_link, &payload),
+                Err(ExclusiveWriteError::AlreadyExists(_))
+            ));
+            assert!(
+                fs::symlink_metadata(&dangling_link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert!(!dangling_target.exists());
+        }
+
+        assert!(!has_temp_sidecar_files(&dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exclusive_sidecar_atomic_race_allows_single_winner() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = sidecar_test_dir("atomic_race");
+        let dest = Arc::new(dir.join(TIMINGS_SIDECAR_NAME));
+        let n_threads = 4usize;
+        let barrier = Arc::new(Barrier::new(n_threads));
+
+        let mut handles = Vec::with_capacity(n_threads);
+        for id in 0..n_threads {
+            let dest = Arc::clone(&dest);
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let payload = json!({
+                    "schema": "baandi-phonon-timings-1",
+                    "winner": id,
+                });
+                barrier.wait();
+                (id, write_json_exclusive_new(&dest, &payload))
+            }));
+        }
+
+        let mut winners = Vec::new();
+        let mut collisions = 0usize;
+        for handle in handles {
+            let (id, res) = handle.join().unwrap();
+            match res {
+                Ok(()) => winners.push(id),
+                Err(ExclusiveWriteError::AlreadyExists(_)) => collisions += 1,
+                Err(other) => panic!("unexpected exclusive write error in race test: {other:?}"),
+            }
+        }
+        assert_eq!(winners.len(), 1, "exactly one racer may create the sidecar");
+        assert_eq!(collisions, n_threads - 1);
+
+        let parsed: Value = serde_json::from_slice(&fs::read(dest.as_ref()).unwrap()).unwrap();
+        assert_eq!(parsed["winner"], json!(winners[0]));
+        assert!(!has_temp_sidecar_files(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -260,3 +260,54 @@ Before evaluating any native DFPT output, the two independent reference oracles 
 | $-\frac{1}{2}L$ TA / LA / LO / TO | `0.9999998734` / `1.0000000000` / `1.0000000000` / `0.9999997968` | — | **PASS** |
 
 All 17/17 DFPT-vs-QE multiplets (`min = 0.99999897`) and 6/6 DFPT-vs-FD multiplets (`min = 0.99999999`) pass the pre-registered `>= 0.9999` subspace-overlap gate by more than two orders of magnitude in $(1 - \sigma_{\min})$.
+
+---
+
+## 5. Matched `20 Ry` Matrix Audit & Single-Variable Cutoff / $k$-Mesh Refinement Ladders (`d0750fa5`)
+
+To verify full raw/pre-ASR matrix-level agreement across basis and Brillouin-zone refinement and empirically diagnose the zone-boundary imaginary TA modes observed on the coarse `2x2x2` mesh, we executed a matched pair of single-variable refinement ladders on the exact pinned candidate commit `d0750fa55417e6e4b1a8eec61b7b56684d73450a` against black-box QE 7.6 `pw.x` + `ph.x` + `dynmat.x` on `dev08`.
+
+Full structured JSON receipt (inputs/hashes, raw $6\times 6$ complex $C(q)$ and $D(q)$ max/Frobenius diffs, raw Hermiticity, raw $\Gamma$ ASR, $q/-q$, complex $C_{0,3}(\pm 0.25,0,0)$, signed frequencies, and all multiplet subspace overlaps): [`tests/reference/phonon_dfpt/si_ladder_receipt.json`](../../tests/reference/phonon_dfpt/si_ladder_receipt.json).
+
+### Provenance & Exact Parameter Lock
+- **BAANDI DFPT (`d0750fa5`):** Prebuilt `--release` binary `~/baandi-validation/work/dfpt-228-v7-cli/target/release/baandi` (SHA-256 `c27819d978e76e6088d2ce2c35502e64c0c0c6591ba3c0c778df168a04f59f8f`), EC2 `taskset -c 0-1` (2 cores, `RAYON_NUM_THREADS=2 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`), scratch dir `~/baandi-validation/work/dfpt-228-v8-ladder` (`si16_k222` archived from `dfpt-228-v7-cli`).
+- **QE 7.6 black-box oracle (`dev08`):** `/scr/mino/oracles/qe-7.6/bin/{pw.x,ph.x,dynmat.x}`, `OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, serial 1-rank, scratch dir `/scr/mino/dfpt-228-qe-ladder` (`conv_thr = 1e-14 Ry`, `tr2_ph = 1e-16`, `nosym = .true., noinv = .true.`).
+- **Fixed physical parameters across all 4 ladder points:** `Si.pz-vbc.UPF` (SHA-256 `e8d933754cd51c6bb4b2a809151f89e0647e53d878bab88d26e1b5a5d68d5217`, NOT committed), `a = 10.26 Bohr`, `m_Si = 28.085 amu`, `lda-pz`, `symmetry = off`, unshifted Gamma-centered $k$-mesh, matched FFT grid (`[20]^3` at `16 Ry`, `[24]^3` at `20 Ry`, explicit cubic alias-free `[27]^3` at `30 Ry` because $L$/$X$ shifted density spheres require $m \in [-12, 13]$).
+
+### 5.1 Raw / Pre-ASR Full $6\times 6$ Complex Matrix & Diagnostic Comparison Across All 4 Ladder Points
+
+| Case (`ecut`, grid, `kgrid`) | $q$ label | $\max\|C^{\text{B}}-C^{\text{Q}}\|$ ($\text{Ha/Bohr}^2$) | $\max\|D^{\text{B}}-D^{\text{Q}}\|$ ($\text{a.u.}^{-2}$) | BAANDI raw Herm. ($\text{Ha/Bohr}^2$) | Raw $\Gamma$ ASR: BAANDI / QE ($\text{Ha/Bohr}^2$) | Non-$\Gamma$ / raw $\max\|\Delta\nu\|$ ($\text{cm}^{-1}$) | $\min\sigma_i$ (all multiplets) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `16 Ry`, `[20]^3`, `[2,2,2]` | $\Gamma$ | `2.49e-07` | `4.86e-12` | `4.01e-11` | `2.154e-05` / `2.199e-05` | `0.000` (raw opt) / `0.018` (ASR) | `0.99999897` |
+| `16 Ry`, `[20]^3`, `[2,2,2]` | $L / X / \pm\frac{1}{2}L$ | `1.03e-06` / `2.73e-06` / `4.14e-07` | `2.02e-11` / `5.33e-11` / `8.08e-12` | $\le 2.14\times 10^{-10}$ | $q/-q = 6.70\times 10^{-11}$ | `0.0025` / `0.0043` / `0.0012` | $\ge 0.99999965$ |
+| **`20 Ry`, `[24]^3`, `[2,2,2]`** | $\Gamma$ | `2.98e-07` | `5.82e-12` | `8.93e-12` | `1.597e-05` / `1.628e-05` | `0.000` (raw opt) / `0.014` (ASR) | `0.99999929` |
+| **`20 Ry`, `[24]^3`, `[2,2,2]`** | $L / X / \pm\frac{1}{2}L$ | `1.17e-06` / `2.75e-06` / `1.05e-06` | `2.28e-11` / `5.38e-11` / `2.05e-11` | $\le 2.93\times 10^{-10}$ | $q/-q = 2.33\times 10^{-10}$ | `0.0023` / `0.0046` / `0.0021` | $\ge 0.99999951$ |
+| **`30 Ry`, `[27]^3`, `[2,2,2]`** | $\Gamma$ | `3.62e-07` | `7.07e-12` | `2.76e-11` | `7.840e-06` / `7.855e-06` | `0.000` (raw opt) / `0.005` (ASR) | `0.99999963` |
+| **`30 Ry`, `[27]^3`, `[2,2,2]`** | $L / X / \pm\frac{1}{2}L$ | `2.11e-06` / `4.52e-06` / `1.99e-06` | `4.12e-11` / `8.83e-11` / `3.89e-11` | $\le 1.72\times 10^{-10}$ | $q/-q = 9.87\times 10^{-12}$ | `0.0074` / `0.0081` / `0.0076` | $\ge 0.99999954$ |
+| **`20 Ry`, `[24]^3`, `[4,4,4]`** | $\Gamma$ | `2.69e-07` | `5.25e-12` | `6.55e-12` | `9.271e-06` / `9.595e-06` | `0.000` (raw opt) / `0.009` (ASR) | `0.99999975` |
+| **`20 Ry`, `[24]^3`, `[4,4,4]`** | $L / X / \pm\frac{1}{2}L$ | `7.51e-07` / `1.02e-06` / `4.30e-07` | `1.47e-11` / `1.99e-11` / `8.39e-12` | $\le 4.13\times 10^{-10}$ | $q/-q = 3.86\times 10^{-11}$ | `0.0038` / `0.0016` / `0.0016` | $\ge 0.99999942$ |
+
+- **SCF energy agreement across all 4 cases:** $|E^{\text{BAANDI}}_{\text{SCF}} - E^{\text{QE}}_{\text{SCF}}| \in [2.552, 2.568] \times 10^{-6}\ \text{Ha}$ (constant $\sim 2.56\ \mu\text{Ha}$ UPF radial-quadrature offset).
+- **Occupied-state gauge leakage across all 4 cases:** $\le 2.05 \times 10^{-16}$.
+- **Non-TRIM complex phase verification ($q = \pm(0.25, 0, 0)$):** $C_{0,3}(+0.25, 0, 0)$ agrees in both real and imaginary parts (positive $\operatorname{Im} C_{0,3}$ matching C-type QE; exact complex conjugate at $-q$ with $q/-q \le 2.33 \times 10^{-10}\ \text{Ha/Bohr}^2$):
+  - `20 Ry, k=[2,2,2]`: BAANDI `-0.11040774 + 0.02365362i` vs QE `-0.11040790 + 0.02365371i`
+  - `30 Ry, k=[2,2,2]`: BAANDI `-0.11137284 + 0.02394626i` vs QE `-0.11137260 + 0.02394573i`
+  - `20 Ry, k=[4,4,4]`: BAANDI `-0.10253338 + 0.03118268i` vs QE `-0.10253324 + 0.03118308i`
+
+### 5.2 Empirical Refinement Findings: Cutoff-Only vs $k$-Mesh-Only Evolution of Signed Frequencies ($\text{cm}^{-1}$)
+
+| Ladder Branch | Case (`ecut`, `kgrid`) | Wall (s) | $\Gamma$ raw acoustic | $\Gamma$ optical $T_{2g}$ (raw / ASR) | $L$ TA (x2) | $L$ LA / LO / TO (x2) | $X$ TA (x2) | $X$ $X_1$ (x2) / TO (x2) | $\pm\frac{1}{2}L$ TA / LA / LO / TO | Imag. modes ($L, X$) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Cutoff (fixed `k=[2,2,2]`)** | `16 Ry`, `[2,2,2]` | `22.3` | `4.502` | `581.898` / `581.898` | **`-59.950`** | `355.262 / 421.938 / 470.515` | **`-179.952`** | `356.049 / 411.244` | `116.108 / 278.834 / 469.418 / 533.442` | `2` at $L$, `2` at $X$ |
+| **Cutoff (fixed `k=[2,2,2]`)** | `20 Ry`, `[2,2,2]` | `27.8` | `3.876` | `571.786` / `571.786` | **`-72.730`** | `341.199 / 415.772 / 457.143` | **`-189.406`** | `344.702 / 396.601` | `121.162 / 277.730 / 461.965 / 525.336` | `2` at $L$, `2` at $X$ |
+| **Cutoff (fixed `k=[2,2,2]`)** | `30 Ry`, `[2,2,2]` | `46.7` | `2.320` | `574.257` / `574.257` | **`-69.589`** | `344.511 / 417.072 / 459.854` | **`-185.796`** | `347.346 / 399.854` | `121.438 / 278.679 / 463.831 / 527.759` | `2` at $L$, `2` at $X$ |
+| **$k$-mesh (fixed `20 Ry`)** | `20 Ry`, `[4,4,4]` | `202.1` | `2.953` | `508.961` / `508.961` | **`+104.252`** | `378.088 / 391.048 / 475.896` | **`+138.003`** | `396.469 / 440.889` | `93.383 / 224.783 / 480.578 / 486.898` | **`0` at $L$, `0` at $X$** |
+
+**Empirical conclusions from the matched single-variable ladders:**
+1. **Cutoff refinement alone (`16 -> 20 -> 30 Ry` at fixed `kgrid = [2, 2, 2]`):**
+   - Monotonically reduces the raw $\Gamma$ FFT egg-box residual by $2.75\times$ (`2.154e-5 -> 1.597e-5 -> 7.840e-6 Ha/Bohr^2`; raw acoustic `4.502 -> 3.876 -> 2.320 cm^-1`), closely tracked by QE (`2.199e-5 -> 1.628e-5 -> 7.855e-6 Ha/Bohr^2`).
+   - Does **not** remove the zone-boundary imaginary TA modes at $L$ (`-59.95 -> -72.73 -> -69.59 cm^-1`) or $X$ (`-179.95 -> -189.41 -> -185.80 cm^-1`) in either BAANDI DFPT or QE 7.6 `ph.x`.
+2. **$k$-mesh refinement alone (`k = [2, 2, 2] -> [4, 4, 4]` at fixed `ecutwfc = 20.0 Ry`):**
+   - Completely eliminates all imaginary modes at both $L$ and $X$ (`L` TA: `-72.73 -> +104.25 cm^-1`; `X` TA: `-189.41 -> +138.00 cm^-1`; $\Gamma$ optical: `571.79 -> 508.96 cm^-1`) in both BAANDI DFPT and QE 7.6 `ph.x`, empirically proving that the `2x2x2` unshifted imaginary TA doublets are strictly a coarse Brillouin-zone sampling artifact rather than a cutoff or DFPT solver defect.
+3. **Matrix-level BAANDI vs QE parity across all 20 `(ecut, kgrid, q)` points (120 modes, 720 complex entries):**
+   - Raw $6\times 6$ complex matrix differences stay within $\max |C^{\text{B}} - C^{\text{Q}}| \le 4.52 \times 10^{-6}\ \text{Ha/Bohr}^2$ and $\max |D^{\text{B}} - D^{\text{Q}}| \le 8.83 \times 10^{-11}\ \text{a.u.}^{-2}$; raw non-$\Gamma$ frequencies agree to $\le 0.0081\ \text{cm}^{-1}$ ($\le 0.0038\ \text{cm}^{-1}$ on the converged `20 Ry, 4x4x4` mesh); and all 68 degenerate/non-degenerate mode multiplets across all 4 ladder cases achieve subspace overlap $\min\sigma_i \ge 0.99999897$ (vs pre-registered $\ge 0.9999$ gate).

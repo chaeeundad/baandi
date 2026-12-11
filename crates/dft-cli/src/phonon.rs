@@ -7,7 +7,11 @@
 //! Writes deterministic JSON and CSV outputs (`results.json`,
 //! `force_constants.json`, `phonon_gamma.csv`, `phonon_bands.csv`) while
 //! preserving all negative eigenvalues (`omega^2 < 0`) verbatim as imaginary
-//! modes (negative signed frequencies + `is_imaginary = true`).
+//! modes (negative signed frequencies + `is_imaginary = true`). Opt-in timing
+//! runs (`execute_with_timings` / `baandi phonon --timings`) additionally emit
+//! an advisory `phonon_timings.json` via atomic exclusive creation strictly
+//! after all primary outputs succeed, refusing any pre-existing destination
+//! path without truncating or overwriting it.
 
 use crate::{
     config::{Config, SymmetryMode},
@@ -16,12 +20,12 @@ use crate::{
 };
 use dft_engine::{
     SpeciesPotential,
-    ionic::{NcPurePwConfig, NcPurePwEvaluator},
+    ionic::{EvaluationTimings, NcPurePwConfig, NcPurePwEvaluator},
     phonon::{
         AsrMode, DEFAULT_ASR_MAX_ITERATIONS, DEFAULT_ASR_TOLERANCE_HA_BOHR2,
-        DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings,
+        DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings, PhononTimingReport,
         build_dynamical_matrix, diagonalize_dynamical_matrix, is_gamma_modulo_reciprocal,
-        run_fd_phonons, symmetrize_force_constants,
+        run_fd_phonons, run_fd_phonons_with_timings, symmetrize_force_constants,
     },
 };
 use dft_geometry::{
@@ -33,9 +37,14 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
-    fs,
+    fs::{self, OpenOptions},
+    io::{self, Write as _},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+const TIMINGS_SIDECAR_NAME: &str = "phonon_timings.json";
+static NEXT_SIDECAR_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Acoustic sum rule selector for `[phonon]` TOML configuration.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -224,7 +233,30 @@ pub fn execute(input: &Path, out: &Path) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
     let phonon_cfg = extract_phonon_config(text)?;
-    execute_loaded(input, out, text, &bytes, &phonon_cfg)
+    execute_loaded(input, out, text, &bytes, &phonon_cfg, false)
+}
+
+/// Opt-in wrapper around [`execute`] that additionally writes the supplemental
+/// `phonon_timings.json` breakdown to a newly created file strictly after all
+/// primary outputs succeed.
+///
+/// The sidecar is published via atomic exclusive creation (never truncating or
+/// overwriting an existing file, symlink, directory, input, or primary output).
+/// Any path collision or write failure on `phonon_timings.json` emits a warning
+/// on stderr and the progress stream, preserves both the primary outputs and
+/// any pre-existing path untouched, and still returns `Ok(())`.
+///
+/// **Compatibility tradeoff:** Unlike the four primary outputs (which preserve
+/// the existing Phase 1B in-place overwrite flow), re-running
+/// `baandi phonon --timings` into an output directory that already contains
+/// `phonon_timings.json` will refuse to overwrite the sidecar and warn instead.
+/// Use a fresh `--output-dir` (or remove the previous sidecar explicitly) to
+/// capture a new timing report.
+pub fn execute_with_timings(input: &Path, out: &Path) -> Result<(), RunError> {
+    let bytes = fs::read(input)?;
+    let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
+    let phonon_cfg = extract_phonon_config(text)?;
+    execute_loaded(input, out, text, &bytes, &phonon_cfg, true)
 }
 
 /// Execute a Phase 1B central finite-difference phonon job with an explicit
@@ -232,7 +264,7 @@ pub fn execute(input: &Path, out: &Path) -> Result<(), RunError> {
 pub fn execute_with(input: &Path, out: &Path, phonon_cfg: &PhononConfig) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
-    execute_loaded(input, out, text, &bytes, phonon_cfg)
+    execute_loaded(input, out, text, &bytes, phonon_cfg, false)
 }
 
 fn execute_loaded(
@@ -241,6 +273,7 @@ fn execute_loaded(
     text: &str,
     bytes: &[u8],
     phonon_cfg: &PhononConfig,
+    write_timings: bool,
 ) -> Result<(), RunError> {
     let config = Config::parse_at(text, input).map_err(|e| error(1, e))?;
     if config.compat.reference() {
@@ -356,8 +389,21 @@ fn execute_loaded(
     )
     .map_err(engine_error)?;
 
-    let result = run_fd_phonons(&mut evaluator, &prim_cell, &prim_atoms, &species, &settings)
+    let (result, timing_report) = if write_timings {
+        let run = run_fd_phonons_with_timings(
+            &mut evaluator,
+            &prim_cell,
+            &prim_atoms,
+            &species,
+            &settings,
+        )
         .map_err(engine_error)?;
+        (run.result, Some(run.timings))
+    } else {
+        let result = run_fd_phonons(&mut evaluator, &prim_cell, &prim_atoms, &species, &settings)
+            .map_err(engine_error)?;
+        (result, None)
+    };
 
     fs::create_dir_all(out)?;
     protect_outputs(
@@ -392,6 +438,176 @@ fn execute_loaded(
     write_json(&out.join("force_constants.json"), &force_constants_json)?;
     fs::write(out.join("phonon_gamma.csv"), gamma_csv)?;
     fs::write(out.join("phonon_bands.csv"), bands_csv)?;
+
+    if let Some(report) = timing_report.as_ref() {
+        write_supplemental_timings(out, &inputs, report);
+    }
+    Ok(())
+}
+
+/// Write the opt-in supplemental `phonon_timings.json` strictly after all
+/// primary phonon outputs succeed, creating a brand-new destination only.
+/// Any input-path collision, pre-existing destination path, or write failure
+/// warns and leaves both the primary outputs and any existing path untouched.
+fn write_supplemental_timings(out: &Path, inputs: &[PathBuf], report: &PhononTimingReport) {
+    let warn = |msg: &str| {
+        crate::progress::warning("phonon", msg);
+        eprintln!("warning: {msg}");
+    };
+    if let Err(err) = protect_outputs(out, inputs, &[TIMINGS_SIDECAR_NAME]) {
+        warn(&format!(
+            "skipping supplemental {TIMINGS_SIDECAR_NAME}: {}",
+            err.cause
+        ));
+        return;
+    }
+    let timings_json = build_timings_json(report);
+    let dest = out.join(TIMINGS_SIDECAR_NAME);
+    match write_json_exclusive_new(&dest, &timings_json) {
+        Ok(()) => {}
+        Err(ExclusiveWriteError::AlreadyExists(path)) => {
+            warn(&format!(
+                "skipping supplemental {TIMINGS_SIDECAR_NAME}: path collision: destination {} already exists; existing path left unchanged",
+                path.display()
+            ));
+        }
+        Err(ExclusiveWriteError::Serialize(err)) => {
+            warn(&format!(
+                "failed to serialize supplemental {TIMINGS_SIDECAR_NAME}: {err}"
+            ));
+        }
+        Err(ExclusiveWriteError::Io(err)) => {
+            warn(&format!(
+                "failed to write supplemental {TIMINGS_SIDECAR_NAME}: {err}"
+            ));
+        }
+    }
+}
+
+#[derive(Debug)]
+enum ExclusiveWriteError {
+    AlreadyExists(PathBuf),
+    Serialize(serde_json::Error),
+    Io(io::Error),
+}
+
+/// Serialize `value` and publish it exclusively to a newly created `dest` path.
+///
+/// Prefers staging into a private sibling temp file (`create_new`) followed by
+/// atomic exclusive `hard_link` publication and temp cleanup so `dest` never
+/// appears half-written and no pre-existing file, symlink, directory, or hard
+/// link at `dest` is ever truncated or overwritten. Falls back to direct
+/// kernel-atomic `OpenOptions::create_new(true)` only when the filesystem
+/// disallows hard links.
+fn write_json_exclusive_new(dest: &Path, value: &Value) -> Result<(), ExclusiveWriteError> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(ExclusiveWriteError::Serialize)?;
+    write_bytes_exclusive_new(dest, &bytes)
+}
+
+fn write_bytes_exclusive_new(dest: &Path, bytes: &[u8]) -> Result<(), ExclusiveWriteError> {
+    // Fast-path collision check without following symlinks (detects regular
+    // files, directories, symlinks including dangling symlinks, and hard links
+    // before touching the directory with any staging file).
+    match fs::symlink_metadata(dest) {
+        Ok(_) => return Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf())),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(ExclusiveWriteError::Io(err)),
+    }
+
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let pid = std::process::id();
+    let mut tmp_path = None;
+    let mut tmp_file = None;
+    for _ in 0..64 {
+        let seq = NEXT_SIDECAR_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".{TIMINGS_SIDECAR_NAME}.tmp.{pid}.{seq}"));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                tmp_path = Some(candidate);
+                tmp_file = Some(file);
+                break;
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(ExclusiveWriteError::Io(err)),
+        }
+    }
+    let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
+        (Some(path), Some(file)) => (path, file),
+        _ => {
+            return Err(ExclusiveWriteError::Io(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "failed to allocate unique staging file for supplemental timings",
+            )));
+        }
+    };
+
+    let stage_result = (|| -> io::Result<()> {
+        tmp_file.write_all(bytes)?;
+        tmp_file.sync_all()
+    })();
+    drop(tmp_file);
+    if let Err(err) = stage_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(ExclusiveWriteError::Io(err));
+    }
+
+    match fs::hard_link(&tmp_path, dest) {
+        Ok(()) => {
+            let _ = fs::remove_file(&tmp_path);
+            if let Ok(dir) = fs::File::open(parent) {
+                let _ = dir.sync_all();
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf()))
+        }
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            let _ = fs::remove_file(&tmp_path);
+            write_bytes_create_new(dest, bytes)
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(ExclusiveWriteError::Io(err))
+        }
+    }
+}
+
+fn write_bytes_create_new(dest: &Path, bytes: &[u8]) -> Result<(), ExclusiveWriteError> {
+    let mut file = match OpenOptions::new().write(true).create_new(true).open(dest) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(ExclusiveWriteError::AlreadyExists(dest.to_path_buf()));
+        }
+        Err(err) => return Err(ExclusiveWriteError::Io(err)),
+    };
+    let write_result = (|| -> io::Result<()> {
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    drop(file);
+    if let Err(err) = write_result {
+        let _ = fs::remove_file(dest);
+        return Err(ExclusiveWriteError::Io(err));
+    }
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Ok(dir) = fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 
@@ -483,6 +699,118 @@ fn resolve_gamma_modes(
     )?;
     let asr = diagonalize_dynamical_matrix(&d_asr)?;
     Ok((raw, asr))
+}
+
+fn evaluation_timings_json(t: &EvaluationTimings) -> Value {
+    json!({
+        "total_s": t.total_s,
+        "setup_s": t.setup_s,
+        "setup_phases_s": t.setup_phases_s,
+        "scf_maps_s": t.scf_maps_s,
+        "scf_solve_s": t.scf_solve_s,
+        "scf_density_s": t.scf_density_s,
+        "scf_potential_s": t.scf_potential_s,
+        "scf_mixing_s": t.scf_mixing_s,
+        "scf_energy_s": t.scf_energy_s,
+        "verification_s": t.verification_s,
+        "verification_calls": t.verification_calls,
+        "davidson_iterations": t.davidson_iterations,
+        "h_columns": t.h_columns,
+        "delivery_s": t.delivery_s,
+        "prepare_derivatives_s": t.prepare_derivatives_s,
+        "forces_s": t.forces_s,
+        "force_stages_s": t.force_stages_s,
+        "seed_export_s": t.seed_export_s,
+        "peak_payload_bytes": t.peak_payload_bytes,
+    })
+}
+
+fn sum_evaluation_timings<'a>(iter: impl Iterator<Item = &'a EvaluationTimings>) -> Option<Value> {
+    let mut count = 0usize;
+    let mut sum = EvaluationTimings::default();
+    let mut max_payload: Option<usize> = None;
+    for t in iter {
+        count += 1;
+        sum.total_s += t.total_s;
+        sum.setup_s += t.setup_s;
+        for (k, &v) in &t.setup_phases_s {
+            *sum.setup_phases_s.entry(k.clone()).or_insert(0.0) += v;
+        }
+        sum.scf_maps_s += t.scf_maps_s;
+        sum.scf_solve_s += t.scf_solve_s;
+        sum.scf_density_s += t.scf_density_s;
+        sum.scf_potential_s += t.scf_potential_s;
+        sum.scf_mixing_s += t.scf_mixing_s;
+        sum.scf_energy_s += t.scf_energy_s;
+        sum.verification_s += t.verification_s;
+        sum.verification_calls += t.verification_calls;
+        sum.davidson_iterations += t.davidson_iterations;
+        sum.h_columns += t.h_columns;
+        sum.delivery_s += t.delivery_s;
+        sum.prepare_derivatives_s += t.prepare_derivatives_s;
+        sum.forces_s += t.forces_s;
+        for (k, &v) in &t.force_stages_s {
+            *sum.force_stages_s.entry(k.clone()).or_insert(0.0) += v;
+        }
+        sum.seed_export_s += t.seed_export_s;
+        if let Some(p) = t.peak_payload_bytes {
+            max_payload = Some(max_payload.map_or(p, |cur| cur.max(p)));
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    sum.peak_payload_bytes = max_payload;
+    let mut obj = evaluation_timings_json(&sum);
+    if let Some(map) = obj.as_object_mut() {
+        map.insert("evaluation_count".to_string(), json!(count));
+    }
+    Some(obj)
+}
+
+fn build_timings_json(report: &PhononTimingReport) -> Value {
+    let eq_json = report.equilibrium.as_ref().map(evaluation_timings_json);
+    let disp_entries: Vec<Value> = report
+        .displacements
+        .iter()
+        .map(|d| {
+            json!({
+                "displaced_atom_index": d.displaced_atom_index,
+                "axis": d.axis,
+                "sign": d.sign,
+                "scf_iterations": d.scf_iterations,
+                "verified": d.verified,
+                "timings": d.timings.as_ref().map(evaluation_timings_json),
+            })
+        })
+        .collect();
+    let disp_sum_json = sum_evaluation_timings(
+        report
+            .displacements
+            .iter()
+            .filter_map(|d| d.timings.as_ref()),
+    );
+    let all_sum_json = sum_evaluation_timings(
+        report.equilibrium.iter().chain(
+            report
+                .displacements
+                .iter()
+                .filter_map(|d| d.timings.as_ref()),
+        ),
+    );
+    json!({
+        "schema": "baandi-phonon-timings-1",
+        "phonon_engine_s": report.timings.total_s,
+        "supercell_setup_s": report.timings.supercell_setup_s,
+        "equilibrium_eval_s": report.timings.equilibrium_eval_s,
+        "displacements_eval_s": report.timings.displacements_eval_s,
+        "force_constants_s": report.timings.force_constants_s,
+        "dynamical_and_evd_s": report.timings.dynamical_and_evd_s,
+        "equilibrium": eq_json,
+        "displacements": disp_entries,
+        "displacements_sum": disp_sum_json,
+        "all_evaluations_sum": all_sum_json,
+    })
 }
 
 fn mode_set_json(modes: &PhononModeSet) -> Value {
@@ -816,5 +1144,157 @@ mod tests {
         assert_eq!(fc["asr_status"], "not_converged");
         assert_eq!(fc["asr_warning"].as_str(), Some(warn.as_str()));
         assert!(fc["asr_asymmetry_after_ha_bohr2"].is_number());
+    }
+
+    fn sidecar_test_dir(label: &str) -> PathBuf {
+        let seq = NEXT_SIDECAR_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "baandi_phonon_sidecar_unit_{label}_{}_{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn has_temp_sidecar_files(dir: &Path) -> bool {
+        fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(&format!(".{TIMINGS_SIDECAR_NAME}.tmp."))
+            })
+    }
+
+    #[test]
+    fn exclusive_sidecar_creates_new_file_atomically_without_temp_residue() {
+        let dir = sidecar_test_dir("new_file");
+        let dest = dir.join(TIMINGS_SIDECAR_NAME);
+        let payload = json!({
+            "schema": "baandi-phonon-timings-1",
+            "phonon_engine_s": 0.25,
+        });
+
+        write_json_exclusive_new(&dest, &payload).expect("fresh sidecar destination must succeed");
+        let parsed: Value = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
+        assert_eq!(parsed, payload);
+        assert!(
+            !has_temp_sidecar_files(&dir),
+            "no staging temp files may remain after sidecar creation"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exclusive_sidecar_refuses_existing_file_dir_and_symlinks_without_truncation() {
+        let dir = sidecar_test_dir("collisions");
+        let payload = json!({"schema": "baandi-phonon-timings-1"});
+
+        // 1. Pre-existing regular file must never be truncated or modified.
+        let existing_file = dir.join("existing.json");
+        let sentinel = b"{\"sentinel\":\"preserve-me\"}\n";
+        fs::write(&existing_file, sentinel).unwrap();
+        assert!(matches!(
+            write_json_exclusive_new(&existing_file, &payload),
+            Err(ExclusiveWriteError::AlreadyExists(_))
+        ));
+        assert_eq!(fs::read(&existing_file).unwrap(), sentinel);
+
+        // 2. Pre-existing directory must be refused without modification.
+        let existing_dir = dir.join("existing_dir");
+        fs::create_dir_all(&existing_dir).unwrap();
+        assert!(matches!(
+            write_json_exclusive_new(&existing_dir, &payload),
+            Err(ExclusiveWriteError::AlreadyExists(_))
+        ));
+        assert!(existing_dir.is_dir());
+
+        // 3. Pre-existing symlinks (live and dangling) must never be followed or truncated.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            let target = dir.join("primary_results.json");
+            let target_sentinel = b"{\"primary\":true}\n";
+            fs::write(&target, target_sentinel).unwrap();
+            let live_link = dir.join("link_to_primary.json");
+            symlink(&target, &live_link).unwrap();
+            assert!(matches!(
+                write_json_exclusive_new(&live_link, &payload),
+                Err(ExclusiveWriteError::AlreadyExists(_))
+            ));
+            assert!(
+                fs::symlink_metadata(&live_link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert_eq!(fs::read(&target).unwrap(), target_sentinel);
+
+            let dangling_target = dir.join("never_created.json");
+            let dangling_link = dir.join("dangling_link.json");
+            symlink(&dangling_target, &dangling_link).unwrap();
+            assert!(matches!(
+                write_json_exclusive_new(&dangling_link, &payload),
+                Err(ExclusiveWriteError::AlreadyExists(_))
+            ));
+            assert!(
+                fs::symlink_metadata(&dangling_link)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            assert!(!dangling_target.exists());
+        }
+
+        assert!(!has_temp_sidecar_files(&dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exclusive_sidecar_atomic_race_allows_single_winner() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = sidecar_test_dir("atomic_race");
+        let dest = Arc::new(dir.join(TIMINGS_SIDECAR_NAME));
+        let n_threads = 4usize;
+        let barrier = Arc::new(Barrier::new(n_threads));
+
+        let mut handles = Vec::with_capacity(n_threads);
+        for id in 0..n_threads {
+            let dest = Arc::clone(&dest);
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let payload = json!({
+                    "schema": "baandi-phonon-timings-1",
+                    "winner": id,
+                });
+                barrier.wait();
+                (id, write_json_exclusive_new(&dest, &payload))
+            }));
+        }
+
+        let mut winners = Vec::new();
+        let mut collisions = 0usize;
+        for handle in handles {
+            let (id, res) = handle.join().unwrap();
+            match res {
+                Ok(()) => winners.push(id),
+                Err(ExclusiveWriteError::AlreadyExists(_)) => collisions += 1,
+                Err(other) => panic!("unexpected exclusive write error in race test: {other:?}"),
+            }
+        }
+        assert_eq!(winners.len(), 1, "exactly one racer may create the sidecar");
+        assert_eq!(collisions, n_threads - 1);
+
+        let parsed: Value = serde_json::from_slice(&fs::read(dest.as_ref()).unwrap()).unwrap();
+        assert_eq!(parsed["winner"], json!(winners[0]));
+        assert!(!has_temp_sidecar_files(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

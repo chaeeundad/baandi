@@ -7,10 +7,9 @@ GOAL: Stop the cold k start from leaving out a whole symmetry component of a sta
 OWNED_FILES:
 - crates/dft-engine/src/refstart.rs (k start only)
 - crates/dft-numerics/src/switches.rs (two new switches)
-- crates/dft-engine/tests/start_completeness.rs (new)
 - tickets/START-COMPLETENESS-227.md
 - docs/design/start-completeness.md (new)
-- docs/performance/switch-retirement.md (one row per switch)
+- crates/dft-engine/tests/paw_scf.rs (the diagnostic scan; its fixture helpers live there)
 
 READ_ONLY_CONTEXT:
 - issue #227
@@ -25,10 +24,13 @@ PHYSICS_CONVENTIONS: docs/physics-conventions.md (unchanged; no physics changes)
 
 IMPLEMENTATION_STEPS:
 1. Add a choice switch `REFSCF_START_RANDOM` (off|on, default off) and a number switch `REFSCF_START_RANDOM_AMPLITUDE` (default 0.05, valid range (0, 1]).
-2. When the switch is on, each candidate column of the complex k start (atomic columns and kinetic complements) gets a perturbation before the two-pass MGS:
-   - The perturbation is `amplitude * ||column|| * r`, where `r` is a unit-variance pseudo-random vector over the whole k basis.
-   - Each entry of `r` is a pure function of (global basis index g, column index, the bits of the k point's fractional coordinates), through splitmix64. It therefore does not depend on the rank count, thread count or pool layout.
-   - Rayleigh-Ritz and the truncation to `bands` are unchanged. The kept block now has a nonzero component in every symmetry sector.
+2. When the switch is on, after Rayleigh-Ritz and the truncation, the highest kept column of the complex k start gets a perturbation.
+   - The perturbation is `amplitude * r`, where `r` has unit expected norm over the whole k basis.
+   - Each entry of `r` is a pure function of (k point bits, global basis index, column index), through splitmix64.
+   - The column is then re-orthonormalized against the others, so the rank is kept.
+   - It applies only when the top band is empty in the lowest filling (bands - 1 hold all electrons), so the start density is unchanged.
+   - When the start H X is kept, it is recomputed by one block application.
+   (Design history and the reasons: docs/design/start-completeness.md.)
 3. The Gamma real start (`start`) and supplied or seeded starts are unchanged in this ticket (follow-up after measurement).
 4. Tests, all EC2 or H200 builds (no Mac cargo):
    - P4 USPP 12-band fixture, symmetry off: switch off reproduces the 5.09e-5 Ha miss; switch on reaches the 16-band reference within 1e-10 Ha.

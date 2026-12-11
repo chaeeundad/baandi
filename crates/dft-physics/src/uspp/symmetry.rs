@@ -22,15 +22,23 @@
 //! Fail closed: operations with `SpinAction::Swap` or `antiunitary = true`
 //! are rejected (no symmetrizer path for them has been verified), as are a
 //! set that is not closed under composition, duplicates, a broken atom
-//! permutation, an atom image with a different channel layout, and `l > 3`.
-//! The input becsum must be finite and symmetric (real Hermitian).
+//! permutation, an atom image with a different channel layout, `l > 3`,
+//! more than [`MAX_CHANNELS_PER_ATOM`] channels on one atom, integer
+//! overflow in the group arithmetic, and a Cartesian rotation that is not
+//! finite and orthogonal. Supported `l` and the channel count are checked
+//! before any dimension arithmetic or allocation. The input becsum must be
+//! finite and symmetric (real Hermitian).
 use crate::hubbard::rotation::{cartesian_rotation, real_harmonic_rotation};
 use dft_geometry::symmetry::{SpinAction, SymmetryOperation};
 use thiserror::Error;
 
 /// Largest projector angular momentum with a real-harmonic `D^l`.
 pub const MAX_PROJECTOR_L: usize = 3;
-/// Orthogonality tolerance of the Cartesian rotation `A R A^-1`.
+/// Largest number of channels `nc = sum (2l + 1)` on one atom. Real
+/// USPP/PAW files have at most a few tens; the cap bounds the `nc x nc`
+/// allocations of [`channel_rotation`] and the packed becsum.
+pub const MAX_CHANNELS_PER_ATOM: usize = 1024;
+/// Orthogonality tolerance of the Cartesian rotation (`R^T R = I`).
 const ORTHOGONALITY_TOL: f64 = 1e-10;
 /// Relative symmetry tolerance of an input becsum block.
 const SYMMETRY_TOL: f64 = 1e-12;
@@ -43,19 +51,61 @@ fn fail<T>(msg: impl Into<String>) -> Result<T, BecsumSymmetryError> {
     Err(BecsumSymmetryError(msg.into()))
 }
 
-/// Block-diagonal channel rotation `D(R)` (row-major `nc x nc`) of one atom
-/// with projector angular momenta `ls`, for a Cartesian orthogonal `R`.
-pub fn channel_rotation(
-    ls: &[usize],
-    rotation_cartesian: &[[f64; 3]; 3],
-) -> Result<Vec<f64>, BecsumSymmetryError> {
-    let nc: usize = ls.iter().map(|l| 2 * l + 1).sum();
-    let mut out = vec![0.; nc * nc];
-    let mut at = 0;
+/// Channel count `nc = sum (2l + 1)` of one atom. Every `l` is checked
+/// against [`MAX_PROJECTOR_L`] before any arithmetic, and `nc` against
+/// [`MAX_CHANNELS_PER_ATOM`] with checked additions, so no input can
+/// overflow or trigger a large allocation. An empty `ls` (an atom without
+/// projectors) has `nc = 0`.
+fn channel_count(ls: &[usize]) -> Result<usize, BecsumSymmetryError> {
+    let mut nc = 0_usize;
     for &l in ls {
         if l > MAX_PROJECTOR_L {
             return fail(format!("projector l = {l} > {MAX_PROJECTOR_L}"));
         }
+        nc += 2 * l + 1;
+        if nc > MAX_CHANNELS_PER_ATOM {
+            return fail(format!(
+                "more than {MAX_CHANNELS_PER_ATOM} channels on one atom"
+            ));
+        }
+    }
+    Ok(nc)
+}
+
+/// `R` is finite and orthogonal (`R^T R = I` to [`ORTHOGONALITY_TOL`]).
+fn check_orthogonal(r: &[[f64; 3]; 3]) -> Result<(), BecsumSymmetryError> {
+    if r.iter().flatten().any(|v| !v.is_finite()) {
+        return fail("Cartesian rotation is not finite");
+    }
+    let orthogonal = (0..3).all(|p| {
+        (0..3).all(|q| {
+            let s: f64 = (0..3).map(|k| r[k][p] * r[k][q]).sum();
+            (s - if p == q { 1. } else { 0. }).abs() <= ORTHOGONALITY_TOL
+        })
+    });
+    if !orthogonal {
+        return fail("Cartesian rotation is not orthogonal");
+    }
+    Ok(())
+}
+
+/// Block-diagonal channel rotation `D(R)` (row-major `nc x nc`) of one atom
+/// with projector angular momenta `ls`.
+///
+/// Contract: every `l <= MAX_PROJECTOR_L`, at most
+/// [`MAX_CHANNELS_PER_ATOM`] channels, and `R` finite and orthogonal
+/// (proper or improper); otherwise `Err`, before any allocation. An empty
+/// `ls` gives `Ok(vec![])` (the `0 x 0` rotation of an atom without
+/// projectors), after the same check of `R`.
+pub fn channel_rotation(
+    ls: &[usize],
+    rotation_cartesian: &[[f64; 3]; 3],
+) -> Result<Vec<f64>, BecsumSymmetryError> {
+    let nc = channel_count(ls)?;
+    check_orthogonal(rotation_cartesian)?;
+    let mut out = vec![0.; nc * nc];
+    let mut at = 0;
+    for &l in ls {
         let d = 2 * l + 1;
         let block = real_harmonic_rotation(l, rotation_cartesian)
             .map_err(|e| BecsumSymmetryError(e.to_string()))?;
@@ -81,14 +131,26 @@ pub struct BecsumSymmetrizer {
     ops: Vec<PreparedOp>,
 }
 
-fn int_det(r: &[[i32; 3]; 3]) -> i64 {
-    let r = |i: usize, j: usize| i64::from(r[i][j]);
+/// Exact: a product of three `i32` is below `2^93`, far inside `i128`.
+fn int_det(r: &[[i32; 3]; 3]) -> i128 {
+    let r = |i: usize, j: usize| i128::from(r[i][j]);
     r(0, 0) * (r(1, 1) * r(2, 2) - r(1, 2) * r(2, 1))
         - r(0, 1) * (r(1, 0) * r(2, 2) - r(1, 2) * r(2, 0))
         + r(0, 2) * (r(1, 0) * r(2, 1) - r(1, 1) * r(2, 0))
 }
-fn int_mul(a: &[[i32; 3]; 3], b: &[[i32; 3]; 3]) -> [[i32; 3]; 3] {
-    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+/// Integer product, `None` if an entry leaves `i32` (sums of three
+/// products of `i32` are exact in `i128`).
+fn int_mul(a: &[[i32; 3]; 3], b: &[[i32; 3]; 3]) -> Option<[[i32; 3]; 3]> {
+    let mut out = [[0_i32; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            let v: i128 = (0..3)
+                .map(|k| i128::from(a[i][k]) * i128::from(b[k][j]))
+                .sum();
+            out[i][j] = i32::try_from(v).ok()?;
+        }
+    }
+    Some(out)
 }
 
 impl BecsumSymmetrizer {
@@ -103,6 +165,19 @@ impl BecsumSymmetrizer {
         let atoms = atom_ls.len();
         if atoms == 0 || operations.is_empty() {
             return fail("no atoms or empty group");
+        }
+        // Supported l and channel counts first: every later size is bounded.
+        let mut channels = Vec::with_capacity(atoms);
+        let mut offsets = Vec::with_capacity(atoms);
+        let mut total = 0_usize;
+        for (a, ls) in atom_ls.iter().enumerate() {
+            let n =
+                channel_count(ls).map_err(|e| BecsumSymmetryError(format!("atom {a}: {}", e.0)))?;
+            offsets.push(total);
+            total = total
+                .checked_add(n * n)
+                .ok_or_else(|| BecsumSymmetryError("packed becsum length overflows".into()))?;
+            channels.push(n);
         }
         for (i, o) in operations.iter().enumerate() {
             if o.spin_action != SpinAction::Identity {
@@ -148,7 +223,9 @@ impl BecsumSymmetrizer {
         }
         for a in operations {
             for b in operations {
-                let r = int_mul(&a.rotation, &b.rotation);
+                let Some(r) = int_mul(&a.rotation, &b.rotation) else {
+                    return fail("integer overflow in the composition of two rotations");
+                };
                 let p: Vec<usize> = b
                     .atom_permutation
                     .iter()
@@ -162,33 +239,13 @@ impl BecsumSymmetrizer {
                 }
             }
         }
-        let channels: Vec<usize> = atom_ls
-            .iter()
-            .map(|ls| ls.iter().map(|l| 2 * l + 1).sum())
-            .collect();
-        let offsets = channels
-            .iter()
-            .scan(0, |at, n| {
-                let o = *at;
-                *at += n * n;
-                Some(o)
-            })
-            .collect();
         let mut ops = Vec::with_capacity(operations.len());
         for (i, o) in operations.iter().enumerate() {
             let r = cartesian_rotation(lattice_columns, &o.rotation)
                 .map_err(|e| BecsumSymmetryError(e.to_string()))?;
-            let orthogonal = (0..3).all(|p| {
-                (0..3).all(|q| {
-                    let s: f64 = (0..3).map(|k| r[k][p] * r[k][q]).sum();
-                    (s - if p == q { 1. } else { 0. }).abs() <= ORTHOGONALITY_TOL
-                })
-            });
-            if !orthogonal {
-                return fail(format!(
-                    "operation {i}: Cartesian rotation is not orthogonal for this lattice"
-                ));
-            }
+            check_orthogonal(&r).map_err(|e| {
+                BecsumSymmetryError(format!("operation {i}: {} for this lattice", e.0))
+            })?;
             let mut cache: Vec<(Vec<usize>, Vec<f64>)> = Vec::new();
             let mut d = Vec::with_capacity(atoms);
             for ls in atom_ls {

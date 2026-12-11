@@ -330,6 +330,23 @@ It fails closed on any of:
 - `l > 3`, or a non-orthogonal Cartesian rotation;
 - a becsum of the wrong length, not finite, or not symmetric.
 
+Hardening after the #225 pre-merge review:
+
+- `channel_rotation` and `BecsumSymmetrizer::new` check every `l <= 3`
+  and at most 1024 channels per atom, with checked sums, before any
+  dimension arithmetic or allocation. `l = usize::MAX` returns `Err`;
+  it used to panic.
+- `channel_rotation` itself rejects a non-finite or non-orthogonal `R`.
+  A shear used to be accepted.
+- An empty `ls` (an atom without projectors) gives the explicit `0 x 0`
+  rotation, and `0 x 0` becsum blocks.
+- The integer group arithmetic is exact:
+  - the determinant is computed in `i128`;
+  - compositions are computed in `i128` and checked back into `i32`;
+  - a composition outside `i32` returns `Err` instead of overflowing.
+- Tests: `channel_rotation_rejects_shears_extreme_l_and_oversize_layouts`
+  and `symmetrizer_rejects_extreme_layouts_and_integer_overflow_without_panicking`.
+
 **Tests (Mac, debug).** Gate: 1e-12 relative. A control passes when its
 error exceeds 1e-3.
 

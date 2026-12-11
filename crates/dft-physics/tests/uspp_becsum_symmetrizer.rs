@@ -457,3 +457,117 @@ fn unsupported_or_inconsistent_inputs_fail_closed() {
         "finite",
     );
 }
+
+/// Pre-merge review of #225: the public rotation helper validates `l`, the
+/// channel count and the rotation before any dimension arithmetic or
+/// allocation; extreme input returns `Err` instead of panicking.
+#[test]
+fn channel_rotation_rejects_shears_extreme_l_and_oversize_layouts() {
+    let id = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let shear = [[1., 0.25, 0.], [0., 1., 0.], [0., 0., 1.]];
+    let scaled = [[2., 0., 0.], [0., 2., 0.], [0., 0., 2.]];
+    let nan = [[f64::NAN, 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let inf = [[f64::INFINITY, 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+    let msg = |r: Result<Vec<f64>, _>| -> String {
+        match r {
+            Ok(_) => panic!("accepted"),
+            Err(dft_physics::uspp::symmetry::BecsumSymmetryError(m)) => m,
+        }
+    };
+    for (label, ls, r, needle) in [
+        ("shear", vec![1], shear, "orthogonal"),
+        ("scaled", vec![0], scaled, "orthogonal"),
+        ("NaN", vec![1], nan, "finite"),
+        ("infinite", vec![1], inf, "finite"),
+        ("l = usize::MAX", vec![usize::MAX], id, "l = "),
+        ("l = 4", vec![4], id, "l = 4"),
+        (
+            "l = usize::MAX after valid l",
+            vec![0, 1, usize::MAX],
+            id,
+            "l = ",
+        ),
+        ("too many channels", vec![3; 147], id, "channels"),
+        ("empty ls with a shear", vec![], shear, "orthogonal"),
+    ] {
+        let m = msg(channel_rotation(&ls, &r));
+        assert!(m.contains(needle), "{label}: {m}");
+        println!("{label}: {m}");
+    }
+    // Explicit contract: no projectors, no channels.
+    assert_eq!(channel_rotation(&[], &id).unwrap(), Vec::<f64>::new());
+    // Normal cases are unchanged: identity bit for bit, inversion parity.
+    let ls = [0, 1, 2, 3];
+    let n = nc(&ls);
+    let d = channel_rotation(&ls, &id).unwrap();
+    for i in 0..n {
+        for j in 0..n {
+            assert_eq!(d[i * n + j], if i == j { 1. } else { 0. });
+        }
+    }
+    let inv = channel_rotation(&ls, &[[-1., 0., 0.], [0., -1., 0.], [0., 0., -1.]]).unwrap();
+    let mut at = 0;
+    for &l in &ls {
+        for m in 0..2 * l + 1 {
+            let sign = if l % 2 == 0 { 1. } else { -1. };
+            assert!((inv[(at + m) * n + at + m] - sign).abs() <= GATE);
+        }
+        at += 2 * l + 1;
+    }
+}
+
+#[test]
+fn symmetrizer_rejects_extreme_layouts_and_integer_overflow_without_panicking() {
+    let (cell, atoms) = hcp();
+    let a = cell.lattice_columns_bohr();
+    let ops = detect(&cell, &atoms, 1e-6).unwrap();
+    let err = |ls: &[Vec<usize>], ops: &[SymmetryOperation]| {
+        BecsumSymmetrizer::new(&a, ls, ops).err().map(|e| e.0)
+    };
+    for (label, ls, needle) in [
+        (
+            "l = usize::MAX",
+            vec![vec![usize::MAX], vec![usize::MAX]],
+            "l = ",
+        ),
+        (
+            "too many channels",
+            vec![vec![3; 147], vec![3; 147]],
+            "channels",
+        ),
+    ] {
+        let m = err(&ls, &ops).unwrap_or_else(|| panic!("{label}: accepted"));
+        assert!(m.contains(needle), "{label}: {m}");
+        println!("{label}: {m}");
+    }
+    // Unimodular integer rotations whose product leaves i32.
+    let mut big = identity_op(2);
+    big.rotation = [[1, i32::MAX, 0], [0, 1, 0], [0, 0, 1]];
+    let m = err(&[vec![0], vec![0]], &[identity_op(2), big]).expect("overflow accepted");
+    assert!(m.contains("overflow"), "{m}");
+    println!("composition overflow: {m}");
+    // Extreme entries in the determinant: exact in i128, not unimodular.
+    let mut wide = identity_op(2);
+    wide.rotation = [
+        [i32::MIN, i32::MAX, 0],
+        [i32::MAX, i32::MIN, 0],
+        [0, 0, i32::MIN],
+    ];
+    let m = err(&[vec![0], vec![0]], &[identity_op(2), wide]).expect("accepted");
+    assert!(m.contains("unimodular"), "{m}");
+    println!("extreme determinant: {m}");
+    // Atoms without projectors: zero-size blocks, explicit contract.
+    let s = BecsumSymmetrizer::new(&a, &[vec![], vec![]], &ops).unwrap();
+    assert_eq!(s.packed_len(), 0);
+    assert_eq!(s.symmetrize(&[]).unwrap(), Vec::<f64>::new());
+    // A species without projectors next to one with projectors.
+    let (cell, atoms) = cubic_two_species();
+    let atom_ls = vec![vec![0, 1, 2], vec![]];
+    let cops = detect(&cell, &atoms, 1e-6).unwrap();
+    let s = BecsumSymmetrizer::new(&cell.lattice_columns_bohr(), &atom_ls, &cops).unwrap();
+    let rho = random_blocks(&atom_ls, 13);
+    let out = s.symmetrize(&rho).unwrap();
+    let invariant = invariance_error(&cell, &atom_ls, &cops, &out);
+    println!("mixed empty layout: invariance {invariant:.2e}");
+    assert!(invariant <= GATE, "{invariant:e}");
+}

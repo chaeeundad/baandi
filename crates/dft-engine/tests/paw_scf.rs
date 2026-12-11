@@ -1753,55 +1753,309 @@ fn original_sharp_synthetic_set_fails_closed_in_the_xc_audit() {
 }
 
 // ------------------------------------------------------------------------
-// USPP/PAW symmetry preflight (ADR 0067; crystal symmetry not implemented):
-// a prepared symmetry with the default mesh density group
-// (`crystal_density_group = false`) must fail closed on every driver, not
-// only the crystal density group. Without the Wigner-D symmetrization of
-// rho_ij an irreducible k list would give an unsymmetrized becsum. The
-// options keep ecutrho = 4 ecutwfc so the dual-grid guard does not mask the
-// symmetry guard.
+// USPP/PAW crystal symmetry (spec section 9): Wigner-D rho_ij average wired
+// into the unpolarized SCF; collinear spin and the dual grid fail closed.
+/// Symmetry gates swap a process-global control; run them one at a time.
+static SYMMETRY_RUNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Spec `docs/roadmap/uspp-paw-symmetry-spec.md` section 9 (local
+/// synthetic gate). An unpolarized USPP/PAW run on the irreducible k list
+/// with the Wigner-D becsum average reproduces the full-mesh symmetry-off
+/// run with the same FFT grid, cutoffs, bands, threshold and start.
+///
+/// Fermi-Dirac gate on the slab cell (P4/mmm-like, polar C4v sites where
+/// the s-p_z block of rho_ij is allowed, a mirror swapping the atoms):
+/// |dF| <= 1e-10 Ha for the mesh and crystal groups. Negative controls: a
+/// wrong average (identity atom map, parity-free rotations) must miss the
+/// full mesh by more than 1e-6 on both kinds; skipping the average must miss
+/// it on PAW (`D^PAW[rho_ij]`) and must NOT change the USPP state (`n_aug` is
+/// linear and covariant and `D^eff` does not depend on rho_ij). The
+/// augmentation charge and the PAW `rho_out` are reported with the noise
+/// floor of the full mesh itself (the same run with the k list reversed).
+fn symmetry_gate(kind: Kind, label: &str) {
+    use dft_engine::refscf::{
+        symmetry::Prepared,
+        uspp::becsum_symmetry_control::{Control, with},
+    };
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, cell, atoms) = cells().remove(2);
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    assert!(prepared.points().len() < full.len(), "fixture must reduce");
+    let pp = dataset(kind, "SLA PZ");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    // 14 bands: a too small band count lets a symmetric start subspace miss
+    // a degenerate state the full mesh finds (spec section 9 finding).
+    let fd = electronic::Policy::FermiDirac {
+        theta_ha: 0.01,
+        band_cap: 14,
+    };
+    struct Out {
+        f: f64,
+        aug: f64,
+        rho: Vec<Vec<f64>>,
+    }
+    let of = |r: &electronic::Run| -> Out {
+        assert!(r.converged, "{label}: not converged");
+        let u = r.uspp_report().expect("USPP report");
+        Out {
+            f: r.thermodynamics.free_energy_ha,
+            aug: u.augmentation_charge,
+            rho: u
+                .paw
+                .as_ref()
+                .map(|p| p.rho_out[0].clone())
+                .unwrap_or_default(),
+        }
+    };
+    let rho_diff = |a: &Out, b: &Out| {
+        a.rho
+            .iter()
+            .flatten()
+            .zip(b.rho.iter().flatten())
+            .fold(0.0_f64, |m, (x, y)| m.max((x - y).abs()))
+    };
+    let base0 = ScfOptions {
+        cutoff_hartree: 5.0,
+        density_cutoff_hartree: Some(20.0),
+        bands: Some(14),
+        ..options(6)
+    };
+    let fd_sym = |base: &ScfOptions, crystal: bool| {
+        let o = ScfOptions {
+            crystal_density_group: crystal,
+            ..base.clone()
+        };
+        electronic::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
+            tight(),
+            &prepared,
+            fd.clone(),
+            &serial(),
+        )
+    };
+    let grid = fd_sym(&base0, true)
+        .map(|r| r.uspp_report().expect("USPP report").dense_grid)
+        .unwrap();
+    let base = ScfOptions {
+        grid_override: Some(grid),
+        ..base0
+    };
+    let off = run_e(&cell, &atoms, &pp, &base, &full, tight(), fd.clone()).unwrap();
+    assert_eq!(off.uspp_report().unwrap().dense_grid, grid, "same grid");
+    let reference = of(&off);
+    let reversed: Vec<KPoint> = full.iter().rev().cloned().collect();
+    let floor = of(&run_e(&cell, &atoms, &pp, &base, &reversed, tight(), fd.clone()).unwrap());
+    println!(
+        "{label} slab: grid {grid:?}, {} of {} k, |G| mesh {} crystal {}; full-mesh noise floor (k list reversed): |dF| {:.2e}, |d aug| {:.2e}, max |d rho_out| {:.2e}",
+        prepared.points().len(),
+        full.len(),
+        prepared.operations(false).len(),
+        prepared.operations(true).len(),
+        (floor.f - reference.f).abs(),
+        (floor.aug - reference.aug).abs(),
+        rho_diff(&floor, &reference)
+    );
+    for (group, crystal) in [("mesh", false), ("crystal", true)] {
+        let got = of(&fd_sym(&base, crystal).unwrap());
+        let df = (got.f - reference.f).abs();
+        println!(
+            "{label} FD {group} group: F {:.13} vs full mesh {:.13}; |dF| {df:.2e} Ha, |d aug| {:.2e}, max |d rho_out| {:.2e}",
+            got.f,
+            reference.f,
+            (got.aug - reference.aug).abs(),
+            rho_diff(&got, &reference)
+        );
+        assert!(df <= 1e-10, "{label} {group}: |dF| {df:e}");
+    }
+    for control in [Control::Skip, Control::IdentityAtomMap, Control::NoParity] {
+        match with(control, || fd_sym(&base, true)) {
+            Err(e) => println!("{label} control {control:?}: rejected ({e})"),
+            Ok(r) => {
+                let got = of(&r);
+                let d = (got.f - reference.f)
+                    .abs()
+                    .max((got.aug - reference.aug).abs())
+                    .max(rho_diff(&got, &reference));
+                println!("{label} control {control:?}: max deviation {d:.2e}");
+                if kind == Kind::UsLimit && control == Control::Skip {
+                    // USPP: n_aug is linear and covariant and D^eff does not
+                    // depend on rho_ij, so the projected density already
+                    // carries the average: skipping it must not matter.
+                    assert!(d <= 1e-6, "{label}: USPP state changed by Skip: {d:e}");
+                } else {
+                    assert!(d > 1e-6, "{label} control {control:?} not detected: {d:e}");
+                }
+            }
+        }
+    }
+}
+
+/// The fixed-occupation k driver with symmetry on an insulating fcc fixture
+/// (one atom per cell, a = 12 Bohr, z = 2, the s-derived band occupied; the
+/// diamond-structure fixture cannot be insulating at an even band count below
+/// four because of the X-point pairing and the Gamma p triplet; the test
+/// asserts the gap on the full mesh so a metallic fixture cannot pass with a
+/// symmetry-broken reference): |dE| <= 1e-10 Ha against the full mesh.
+fn k_driver_symmetry_gate(kind: Kind, label: &str) {
+    use dft_engine::refscf::symmetry::Prepared;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 12.0;
+    let cell = Cell::from_user_rows_bohr([
+        [0.0, a / 2.0, a / 2.0],
+        [a / 2.0, 0.0, a / 2.0],
+        [a / 2.0, a / 2.0, 0.0],
+    ])
+    .unwrap();
+    let atoms = vec![Atom::new("Xx", [0.0; 3])];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let base0 = ScfOptions {
+        cutoff_hartree: 4.0,
+        density_cutoff_hartree: Some(16.0),
+        bands: Some(6),
+        ..options(6)
+    };
+    let k_sym = |base: &ScfOptions, crystal: bool| {
+        let o = ScfOptions {
+            crystal_density_group: crystal,
+            ..base.clone()
+        };
+        k_driver::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
+            tight(),
+            &prepared,
+            &serial(),
+        )
+    };
+    let grid = k_sym(&base0, true)
+        .map(|r| {
+            r.outcome
+                .result
+                .uspp_report()
+                .expect("USPP report")
+                .dense_grid
+        })
+        .unwrap();
+    let base = ScfOptions {
+        grid_override: Some(grid),
+        ..base0
+    };
+    let reference = run_k(&cell, &atoms, &pp, &base, &full, tight(), &serial()).unwrap();
+    assert!(reference.outcome.converged, "{label} k full mesh");
+    let ks = &reference.outcome.result.k_points;
+    let homo = ks
+        .iter()
+        .map(|k| k.solution.eigenvalues[0])
+        .fold(f64::MIN, f64::max);
+    let lumo = ks
+        .iter()
+        .map(|k| k.solution.eigenvalues[1])
+        .fold(f64::MAX, f64::min);
+    println!(
+        "{label} k fixture gap on the full mesh: {:.4} Ha",
+        lumo - homo
+    );
+    assert!(lumo - homo > 0.02, "{label}: k fixture is not insulating");
+    let e0 = reference.outcome.result.energy.total_hartree();
+    let a0 = reference
+        .outcome
+        .result
+        .uspp_report()
+        .unwrap()
+        .augmentation_charge;
+    for (group, crystal) in [("mesh", false), ("crystal", true)] {
+        let r = k_sym(&base, crystal).unwrap();
+        assert!(r.outcome.converged, "{label} k {group}");
+        let e = r.outcome.result.energy.total_hartree();
+        let a = r.outcome.result.uspp_report().unwrap().augmentation_charge;
+        println!(
+            "{label} k driver fcc one atom z=2 {group} group ({} of {} k): E {e:.13} vs full mesh {e0:.13}; |dE| {:.2e} Ha, |d aug| {:.2e}",
+            prepared.points().len(),
+            full.len(),
+            (e - e0).abs(),
+            (a - a0).abs()
+        );
+        assert!(
+            (e - e0).abs() <= 1e-10,
+            "{label} k {group}: |dE| {:e}",
+            (e - e0).abs()
+        );
+    }
+}
+
 #[test]
-fn augmented_runs_reject_mesh_group_symmetry_on_every_driver() {
+fn uspp_symmetry_reproduces_the_full_mesh() {
+    symmetry_gate(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_symmetry_reproduces_the_full_mesh() {
+    symmetry_gate(Kind::Paw, "PAW");
+}
+
+#[test]
+fn uspp_symmetry_k_driver_reproduces_the_full_mesh() {
+    k_driver_symmetry_gate(Kind::UsLimit, "USPP");
+}
+
+#[test]
+fn paw_symmetry_k_driver_reproduces_the_full_mesh() {
+    k_driver_symmetry_gate(Kind::Paw, "PAW");
+}
+
+/// Collinear spin with crystal symmetry stays rejected for USPP/PAW.
+#[test]
+fn augmented_symmetry_rejects_collinear_spin() {
     use dft_engine::refscf::symmetry::Prepared;
     let (_, cell, atoms) = cells().remove(0);
     let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.5, 0.5, 0.5]).unwrap();
-    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
-    assert!(prepared.points().len() < full.len(), "fixture must reduce");
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, false).unwrap();
     let o = ScfOptions {
         density_cutoff_hartree: Some(6.0),
-        crystal_density_group: false,
-        ..options(6)
+        functional: Functional::LdaPw,
+        ..options(8)
     };
     for (label, kind) in [("PAW", Kind::Paw), ("USPP", Kind::UsLimit)] {
-        let pp = dataset(kind, "SLA PZ");
+        let pp = dataset(kind, "SLA PW");
         let species = [SpeciesPotential {
             label: "Xx",
             potential: &pp,
         }];
-        let input = || StartInput {
-            cell: &cell,
-            atoms: &atoms,
-            potentials: &species,
-            options: &o,
-        };
-        let k = k_driver::run_prepared(input(), Profile::default(), &prepared)
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        let e = electronic::run_prepared(
-            input(),
+        let m = electronic::run_prepared_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &o,
+            },
             Profile::default(),
             &prepared,
-            electronic::Policy::FermiDirac {
-                theta_ha: 0.01,
-                band_cap: 10,
-            },
+            polarized(),
+            &serial(),
         )
         .err()
         .map(|e| e.to_string())
         .unwrap_or_default();
-        println!("{label} k driver: {k}\n{label} spin/FD driver: {e}");
-        assert!(k.contains("symmetry"), "{label} k driver: {k:?}");
-        assert!(e.contains("symmetry"), "{label} spin/FD driver: {e:?}");
+        println!("{label} collinear + symmetry: {m}");
+        assert!(m.contains("unpolarized runs only"), "{label}: {m:?}");
     }
 }

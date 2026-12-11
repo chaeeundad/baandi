@@ -408,3 +408,92 @@ Controls: identity atom map 0.163, transposed `D` 0.927, parity-free `D`
    forces, stress and relative energies. Absolute PBE PAW energies stay
    unvalidated (DEF-BAANDI-003). Fe (magnetic) waits for item 1's spin
    path.
+
+## 9. SCF wiring, unpolarized only (2026-12-11)
+
+Branch `claude-main/uspp-paw-sym-scf` on main `27ae0c42`. Item 1 of the
+section 8 list, nonmagnetic part only, with a local synthetic gate.
+
+**What changed.**
+
+- `refscf/uspp.rs`: `install_symmetry` builds a `BecsumSymmetrizer` from the
+  prepared operations. The projector table orders atoms by species (in
+  `input.potentials` order) and then by input order; the atom permutations
+  of the prepared group refer to input order and are translated. `augment`
+  replaces the k-summed becsum by its group average before `n_aug` and,
+  for PAW, before `D^PAW` and the one-centre ledger use it. The engine-level
+  "crystal symmetry not supported" rejection is removed.
+- `refscf/k_driver.rs`, `refscf/electronic.rs`: both drivers install the
+  symmetrizer after the density symmetry workspace is built. A spin-
+  polarized augmented run with symmetry fails closed ("supported on
+  unpolarized runs only"). Seeded starts stay rejected.
+- Still rejected: collinear spin, the dual grid with symmetry, seeded
+  starts, forces and stress (the #224 guard), and the CLI
+  (`symmetry.mode = auto` with USPP/PAW is still refused at input
+  validation). The CLI is opened only after the real-file oracle (section 8
+  item 4).
+- A hidden, process-global test control (`becsum_symmetry_control`: skip the
+  average, identity atom map, parity-free rotations) exists for the negative
+  controls only.
+
+**Why the average matters for PAW only.** `n_aug` is linear in becsum and
+covariant, and the soft density is projected onto the group after `augment`,
+so for USPP the projected density already carries the average and `D^eff`
+depends only on the potential. Skipping the average therefore cannot change
+a USPP state; a wrong average (wrong atom map or rotation) does, because its
+`n_aug` is not the image of the right one. PAW `D^PAW[rho_ij]` and the
+one-centre energy depend on rho_ij directly, so skipping the average is
+visible there.
+
+**Gate (H200, 4 pinned cores, Rust 1.99.1 offline, debug build).**
+Synthetic USPP-limit and PAW datasets of `paw_scf.rs`, LDA (SLA PZ).
+
+| test | fixture | result |
+|---|---|---|
+| Fermi-Dirac driver, USPP | slab cell (two atoms, polar sites, mirror swaps them), MP 2x2x1 (3 of 4 k), 5 / 20 Ha, 14 bands, theta 0.01 Ha, grid 12x12x24 | mesh and crystal group: \|dF\| 1.4e-13 Ha; \|d aug\| 5.2e-9 (full-mesh floor 1.7e-9) |
+| Fermi-Dirac driver, PAW | same | \|dF\| 1.3e-13 Ha; \|d aug\| 3.7e-9; max \|d rho_out\| 5.8e-9 |
+| controls, USPP | same | skip: 5.2e-9 (no change, as derived); identity atom map 1.1e-4; parity-free 1.1e-4 |
+| controls, PAW | same | skip 1.4e-3; identity atom map 5.9e-3; parity-free 5.9e-3 |
+| k driver (fixed occupations), USPP | fcc one atom, a = 12 Bohr, z = 2, MP 2x2x2 (3 of 8 k), 4 / 16 Ha, gap 0.087 Ha on the full mesh | \|dE\| 2.7e-14 Ha |
+| k driver, PAW | same | \|dE\| 3.6e-14 Ha, gap 0.076 Ha |
+| spin + symmetry | both kinds, both drivers | rejected |
+
+Gate rule: \|dF\| or \|dE\| <= 1e-10 Ha against the full-mesh symmetry-off
+run with the same FFT grid (taken from the symmetry run), cutoffs, bands,
+threshold and start. Wrong averages must miss by more than 1e-6; skip must
+miss on PAW and must not change USPP by more than 1e-6. Also run on H200:
+`cargo fmt --check`, `cargo clippy -p dft-engine --all-targets -D warnings`,
+and the `paw_scf` (14 passed, 4 ignored), `uspp_scf`, `uspp_paw_derivatives`
+and dft-engine lib `uspp`/`symmetry` tests, all exit 0.
+
+**Findings on the way (not caused by this change).**
+
+1. *Too few bands on a symmetric start.* fcc diamond-like fixture, 10 bands,
+   Fermi-Dirac: the symmetry run converged to a state 1.15e-2 Ha (USPP) and
+   9.4e-3 Ha (PAW) above the full mesh. Its Gamma spectrum lacked the
+   doubly degenerate state at 0.653 Ha that the full mesh found. With 14
+   bands both runs give the same spectrum and agree to 1e-13 Ha. The first
+   three maps agreed to 1e-7 Ha, so the wiring was not at fault. A
+   symmetric start subspace can miss a whole irreducible representation that
+   the full mesh picks up through numerical noise. The coverage check did
+   not flag it at 10 bands. The eigensolver start and coverage rule should
+   be looked at separately; NC did not show it on this fixture.
+2. *Fixed occupations on a degenerate HOMO.* The diamond-like fcc fixture
+   with z = 2 per atom (two occupied bands) has a partly filled Gamma p
+   triplet and paired X bands. The full-mesh k-driver reference broke the
+   cubic symmetry (split Gamma levels, 3e-3 to 8e-3 Ha below the symmetric
+   state). That is a legitimate lower fixed-occupation state, not a symmetry
+   bug, and the gate now asserts a positive full-mesh gap first.
+3. *NC on a shifted mesh.* On the fcc fixture with an MP 2x2x2 mesh shifted
+   by one half, NC symmetry on missed the full mesh by 7.1e-5 Ha in a first
+   run and by 1.9e-5 Ha at 3 Ha cutoff with 10 bands, while the unshifted
+   mesh agrees to 1e-13 Ha. NC code is untouched by this change. It was
+   run with 10 bands only, so finding 1 is not yet excluded; it needs its
+   own look (band count first, then the irreducible weights or the group
+   of a shifted mesh).
+
+**Not done here.** Transposed-`D` control; P1 cell with symmetry auto
+bit-identical to symmetry off (the P1 fixture failed the band-coverage check
+at 10 bands for both arms); collinear spin; the dual grid; forces and
+stress; the CLI; the real-file oracle (section 8 item 4, dev08, needs
+owner approval).

@@ -1089,18 +1089,21 @@ pub fn annotations() -> Vec<Key> {
             .d(dft_physics::embedding::DEFAULT_EWALD_TAIL_TARGET),
         // [md], [md.lammps] & [md.bomd]
         k("md", "-", "Molecular dynamics configuration (`[md.lammps]` for `baandi ces`, `[md.bomd]` for native `baandi md`)."),
-        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE)."),
-        k("md.bomd.ensemble", "-", "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).").d("nve"),
-        k("md.bomd.dt_fs", "fs", "Velocity Verlet integration time step (finite and > 0).").d(1.0),
-        k("md.bomd.steps", "steps", "Number of Velocity Verlet propagation steps (total frames = steps + 1).").d(100),
+        k("md.bomd", "-", "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, bounded v3 NVE and fixed-cell NVT CSVR)."),
+        k("md.bomd.ensemble", "-", "Thermodynamic ensemble: microcanonical `nve` or fixed-cell canonical Bussi-Donadio-Parrinello CSVR `nvt_csvr` (NPT/barostats are deferred).").d("nve"),
+        k("md.bomd.dt_fs", "fs", "Integration time step (finite and > 0).").d(1.0),
+        k("md.bomd.steps", "steps", "Number of propagation steps (total frames = steps + 1).").d(100),
         k("md.bomd.initial_velocities", "-", "Initial nuclear velocity preparation mode.").d("zero"),
         k("md.bomd.temperature_k", "K", "Target temperature for Maxwell-Boltzmann initial velocities.").rule("required when initial_velocities = \"maxwell_boltzmann\""),
         k("md.bomd.seed", "-", "Deterministic PRNG seed for Maxwell-Boltzmann initial velocities.").d(0),
         k("md.bomd.velocities", "Bohr/a.u. or A/fs", "Explicit per-atom Cartesian velocities (one [vx, vy, vz] per atom).").rule("required when initial_velocities is explicit_bohr_per_au or explicit_ang_per_fs"),
-        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.").d(true),
+        k("md.bomd.remove_com_momentum", "-", "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature and CSVR active DOF.").d(true),
+        k("md.bomd.thermostat_temperature_k", "K", "Target bath temperature for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").").rule("required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
+        k("md.bomd.thermostat_tau_fs", "fs", "CSVR thermostat relaxation time constant tau for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").").rule("required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
+        k("md.bomd.thermostat_seed", "-", "Deterministic SplitMix64 PRNG seed for fixed-cell canonical NVT CSVR dynamics (rejected for ensemble = \"nve\").").rule("0 when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\""),
         k("md.bomd.warm_start", "-", "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.")
             .d(true)
-            .note("restart.json (version 2, bounded O(N_atoms) latest state + running summary + md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),
+            .note("restart.json (version 3, bounded O(N_atoms) latest state + running summary + 19-column md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures"),
         k("md.bomd.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
         k("md.bomd.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
         k("md.lammps", "-", "Runtime-loaded LAMMPS shared library and MD sampling settings (ADR 0068)."),
@@ -1180,7 +1183,7 @@ pub fn annotations() -> Vec<Key> {
         k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
-            .note("for md, restart.json uses bounded O(N_atoms) schema version 2 (latest nuclear state, running summary statistics, and byte/SHA-256 watermarks for append-only md.csv and trajectory.extxyz; no embedded frame history) bounded at 512 MiB before atomic replacement; legacy version 1 full-history restart.json files are rejected fail-closed without mutation; IonicSeed is not persisted across process restarts, so default md.bomd.warm_start = true runs a cold SCF on the first resumed step and re-acquires warm-start on subsequent steps, while warm_start = false is bit-exact across split/resume"),
+            .note("for md, restart.json uses bounded O(N_atoms) schema version 3 (latest nuclear state including thermostat RNG/heat, running summary statistics, and byte/SHA-256 watermarks for append-only 19-column md.csv and trajectory.extxyz; no embedded frame history) bounded at 512 MiB before atomic replacement; legacy version 1 (full-history) and version 2 (17-column NVE CSV / pre-NVT) restart.json files are rejected fail-closed before strict payload decoding without mutation, auto-migration, mixed-width append, or conversion to NVT — in-flight v2 runs retain their original v2 binary and input, and any future migration requires a new output segment and separate approval; IonicSeed is not persisted across process restarts, so default md.bomd.warm_start = true runs a cold SCF on the first resumed step and re-acquires warm-start on subsequent steps, while warm_start = false is bit-exact across split/resume"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),

@@ -1948,15 +1948,15 @@
       "properties": {
         "bomd": {
           "additionalProperties": false,
-          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE).",
+          "description": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, bounded v3 NVE and fixed-cell NVT CSVR).",
           "properties": {
             "dt_fs": {
-              "description": "Velocity Verlet integration time step (finite and > 0).",
+              "description": "Integration time step (finite and > 0).",
               "type": "number",
               "x-baandi": {
                 "default": 1.0,
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-                "meaning": "Velocity Verlet integration time step (finite and > 0).",
+                "meaning": "Integration time step (finite and > 0).",
                 "origin": "serde",
                 "path": "md.bomd.dt_fs",
                 "required": false,
@@ -1965,18 +1965,20 @@
               }
             },
             "ensemble": {
-              "description": "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).",
+              "description": "Thermodynamic ensemble: microcanonical `nve` or fixed-cell canonical Bussi-Donadio-Parrinello CSVR `nvt_csvr` (NPT/barostats are deferred).",
               "enum": [
-                "nve"
+                "nve",
+                "nvt_csvr"
               ],
               "type": "string",
               "x-baandi": {
                 "allowed": [
-                  "nve"
+                  "nve",
+                  "nvt_csvr"
                 ],
                 "default": "nve",
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-                "meaning": "Thermodynamic ensemble (microcanonical `nve` only; NVT/NPT are deferred to Stage B+).",
+                "meaning": "Thermodynamic ensemble: microcanonical `nve` or fixed-cell canonical Bussi-Donadio-Parrinello CSVR `nvt_csvr` (NPT/barostats are deferred).",
                 "origin": "serde",
                 "path": "md.bomd.ensemble",
                 "required": false,
@@ -2038,12 +2040,12 @@
               }
             },
             "remove_com_momentum": {
-              "description": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+              "description": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature and CSVR active DOF.",
               "type": "boolean",
               "x-baandi": {
                 "default": true,
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-                "meaning": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature.",
+                "meaning": "Remove net center-of-mass momentum at initialization (for N > 1) and use dof = 3N - 3 for temperature and CSVR active DOF.",
                 "origin": "serde",
                 "path": "md.bomd.remove_com_momentum",
                 "required": false,
@@ -2067,13 +2069,13 @@
               }
             },
             "steps": {
-              "description": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+              "description": "Number of propagation steps (total frames = steps + 1).",
               "minimum": 0,
               "type": "integer",
               "x-baandi": {
                 "default": 100,
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-                "meaning": "Number of Velocity Verlet propagation steps (total frames = steps + 1).",
+                "meaning": "Number of propagation steps (total frames = steps + 1).",
                 "origin": "serde",
                 "path": "md.bomd.steps",
                 "required": false,
@@ -2090,6 +2092,49 @@
                 "meaning": "Target temperature for Maxwell-Boltzmann initial velocities.",
                 "origin": "serde",
                 "path": "md.bomd.temperature_k",
+                "required": false,
+                "type": "number",
+                "unit": "K"
+              }
+            },
+            "thermostat_seed": {
+              "description": "Deterministic SplitMix64 PRNG seed for fixed-cell canonical NVT CSVR dynamics (rejected for ensemble = \"nve\").",
+              "minimum": 0,
+              "type": "integer",
+              "x-baandi": {
+                "default_rule": "0 when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\"",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Deterministic SplitMix64 PRNG seed for fixed-cell canonical NVT CSVR dynamics (rejected for ensemble = \"nve\").",
+                "origin": "serde",
+                "path": "md.bomd.thermostat_seed",
+                "required": false,
+                "type": "integer >= 0",
+                "unit": "-"
+              }
+            },
+            "thermostat_tau_fs": {
+              "description": "CSVR thermostat relaxation time constant tau for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").",
+              "type": "number",
+              "x-baandi": {
+                "default_rule": "required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\"",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "CSVR thermostat relaxation time constant tau for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").",
+                "origin": "serde",
+                "path": "md.bomd.thermostat_tau_fs",
+                "required": false,
+                "type": "number",
+                "unit": "fs"
+              }
+            },
+            "thermostat_temperature_k": {
+              "description": "Target bath temperature for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").",
+              "type": "number",
+              "x-baandi": {
+                "default_rule": "required when ensemble = \"nvt_csvr\"; rejected for ensemble = \"nve\"",
+                "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
+                "meaning": "Target bath temperature for fixed-cell canonical NVT CSVR dynamics (finite and > 0; rejected for ensemble = \"nve\").",
+                "origin": "serde",
+                "path": "md.bomd.thermostat_temperature_k",
                 "required": false,
                 "type": "number",
                 "unit": "K"
@@ -2124,7 +2169,7 @@
                 "default": true,
                 "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
                 "meaning": "Reuse the previous step's in-memory electronic seed to warm-start the next SCF.",
-                "notes": "restart.json (version 2, bounded O(N_atoms) latest state + running summary + md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
+                "notes": "restart.json (version 3, bounded O(N_atoms) latest state + running summary + 19-column md.csv/trajectory.extxyz stream watermarks) is nuclear-only (IonicSeed is not persisted across process restarts): default warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures",
                 "origin": "serde",
                 "path": "md.bomd.warm_start",
                 "required": false,
@@ -2136,7 +2181,7 @@
           "type": "object",
           "x-baandi": {
             "doc": "docs/decisions/0068-rust-dft-ces-and-lammps-library-loading.md",
-            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, Stage A bounded v2 NVE).",
+            "meaning": "Native fixed-cell Born-Oppenheimer molecular dynamics settings (`baandi md`, bounded v3 NVE and fixed-cell NVT CSVR).",
             "origin": "serde",
             "path": "md.bomd",
             "required": false,
@@ -8096,7 +8141,7 @@
             "default": false,
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "relax / cell-relax / md: continue from restart.json in the output directory.",
-            "notes": "for md, restart.json uses bounded O(N_atoms) schema version 2 (latest nuclear state, running summary statistics, and byte/SHA-256 watermarks for append-only md.csv and trajectory.extxyz; no embedded frame history) bounded at 512 MiB before atomic replacement; legacy version 1 full-history restart.json files are rejected fail-closed without mutation; IonicSeed is not persisted across process restarts, so default md.bomd.warm_start = true runs a cold SCF on the first resumed step and re-acquires warm-start on subsequent steps, while warm_start = false is bit-exact across split/resume",
+            "notes": "for md, restart.json uses bounded O(N_atoms) schema version 3 (latest nuclear state including thermostat RNG/heat, running summary statistics, and byte/SHA-256 watermarks for append-only 19-column md.csv and trajectory.extxyz; no embedded frame history) bounded at 512 MiB before atomic replacement; legacy version 1 (full-history) and version 2 (17-column NVE CSV / pre-NVT) restart.json files are rejected fail-closed before strict payload decoding without mutation, auto-migration, mixed-width append, or conversion to NVT — in-flight v2 runs retain their original v2 binary and input, and any future migration requires a new output segment and separate approval; IonicSeed is not persisted across process restarts, so default md.bomd.warm_start = true runs a cold SCF on the first resumed step and re-acquires warm-start on subsequent steps, while warm_start = false is bit-exact across split/resume",
             "origin": "serde",
             "path": "task.resume",
             "required": false,

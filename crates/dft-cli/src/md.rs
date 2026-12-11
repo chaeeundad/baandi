@@ -1,17 +1,22 @@
-//! Fixed-cell native Born-Oppenheimer molecular dynamics CLI driver (Stage A: NVE
-//! with bounded `O(N_atoms)` `v2` checkpointing and crash-safe append-only streaming).
+//! Fixed-cell native Born-Oppenheimer molecular dynamics CLI driver (Stage A/B: NVE
+//! and fixed-cell NVT Bussi-Donadio-Parrinello CSVR with bounded `O(N_atoms)` `v3`
+//! checkpointing and crash-safe append-only streaming; NO NPT / barostats).
 //!
 //! File I/O, restart persistence, CSV/extxyz/JSON trajectory output, and input
 //! parsing live strictly here; numerical integration stays pure in `dft_engine::md`.
 //!
-//! **Checkpoint contract (`MD_CLI_RESTART_VERSION = 2`):**
-//! - `restart.json` stores only the latest accepted nuclear state (`MdState`),
-//!   incremental `MdSummaryAccumulator` running statistics, and byte/SHA-256
-//!   watermarks for `md.csv` and `trajectory.extxyz` (`O(N_atoms)` size, no
-//!   embedded `frames` array).
-//! - Legacy `version 1` full-history `restart.json` files are rejected fail-closed
-//!   with an explicit migration error (`version 1` vs `version 2`) and are never
-//!   silently mutated or rewritten.
+//! **Checkpoint contract (`MD_CLI_RESTART_VERSION = 3`):**
+//! - `restart.json` stores only the latest accepted nuclear state (`MdState`,
+//!   including NVT-CSVR `thermostat_rng_state`, `thermostat_heat_ha`, and
+//!   `conserved_quantity_ha`), incremental `MdSummaryAccumulator` running
+//!   statistics, and byte/SHA-256 watermarks for 19-column `md.csv` and
+//!   `trajectory.extxyz` (`O(N_atoms)` size, no embedded `frames` array).
+//! - Legacy `version 1` (full-history) and `version 2` (17-column NVE CSV /
+//!   pre-NVT payload) `restart.json` files are rejected fail-closed before strict
+//!   payload decoding with an actionable diagnostic and are never silently
+//!   mutated, auto-migrated, mixed-width appended, or converted to NVT. In-flight
+//!   `v2` runs must retain their original `v2` binary and input; any future
+//!   migration requires a new output segment and separate approval.
 //! - Nuclear-only restart contract: `IonicSeed` is not persisted across process
 //!   restarts; with default `warm_start = true`, resuming via `--resume` executes a
 //!   fresh (cold) SCF on the first resumed step and re-acquires the electronic seed
@@ -33,7 +38,7 @@ use dft_engine::{
 use dft_geometry::{Atom, Cell};
 use dft_units::{
     BOHR_IN_ANGSTROM, HARTREE_IN_EV,
-    dynamics::{au_to_fs, bohr_per_au_to_ang_per_fs, ha_per_bohr_to_ev_per_ang},
+    dynamics::{au_to_fs, bohr_per_au_to_ang_per_fs, fs_to_au, ha_per_bohr_to_ev_per_ang},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -46,11 +51,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// CLI checkpoint schema version (`v2`: bounded `O(N_atoms)` state + running stats + stream watermarks).
+/// CLI checkpoint schema version (`v3`: bounded `O(N_atoms)` NVE/NVT-CSVR state + running stats + 19-column CSV / extxyz watermarks).
 ///
-/// Legacy `version 1` full-history `restart.json` checkpoints are rejected fail-closed
-/// without mutation.
-pub const MD_CLI_RESTART_VERSION: u32 = 2;
+/// Legacy `version 1` (full-history) and `version 2` (17-column NVE CSV / pre-NVT)
+/// `restart.json` checkpoints are rejected fail-closed before strict payload decoding
+/// without mutation. In-flight `v2` runs must retain their original `v2` binary and
+/// input; any future migration requires a new output segment and separate approval.
+pub const MD_CLI_RESTART_VERSION: u32 = 3;
 
 /// Maximum serialized byte size of the `restart.json` envelope (`512 MiB`).
 ///
@@ -71,20 +78,14 @@ pub const MD_LOCK_FILE: &str = ".baandi-md.lock";
 
 /// Thermodynamic ensemble selector for `[bomd]` / native `[md]`.
 ///
-/// Phase 1A / Stage A supports microcanonical `nve` only; unknown variants fail closed at parse time.
+/// Supports fixed-cell microcanonical `nve` and canonical Bussi-Donadio-Parrinello
+/// CSVR `nvt_csvr`; NPT / barostats and unknown variants fail closed at parse time.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Ensemble {
     #[default]
     Nve,
-}
-
-impl Ensemble {
-    pub fn to_engine(self) -> MdEnsemble {
-        match self {
-            Self::Nve => MdEnsemble::Nve,
-        }
-    }
+    NvtCsvr,
 }
 
 /// Initial nuclear velocity mode for `[bomd]` / native `[md]`.
@@ -102,26 +103,36 @@ pub enum InitialVelocityMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BomdConfig {
-    /// Thermodynamic ensemble (`"nve"` in Phase 1A / Stage A).
+    /// Thermodynamic ensemble (`"nve"` or fixed-cell `"nvt_csvr"`; NPT is unsupported).
     pub ensemble: Ensemble,
     /// Integration time step in femtoseconds (must be finite and `> 0`).
     pub dt_fs: f64,
-    /// Number of Velocity Verlet propagation steps (total frames = `steps + 1`).
+    /// Number of propagation steps (total frames = `steps + 1`).
     pub steps: usize,
     /// Initial velocity preparation mode.
     pub initial_velocities: InitialVelocityMode,
     /// Target temperature in Kelvin (required for `initial_velocities = "maxwell_boltzmann"`).
     pub temperature_k: Option<f64>,
-    /// Deterministic PRNG seed for `maxwell_boltzmann` initialization (default `0`).
+    /// Deterministic PRNG seed for `maxwell_boltzmann` initialization (default `0`,
+    /// domain-separated from `thermostat_seed`).
     pub seed: Option<u64>,
     /// Explicit per-atom Cartesian velocities for `explicit_bohr_per_au` or `explicit_ang_per_fs`.
     pub velocities: Option<Vec<[f64; 3]>>,
     /// Remove net center-of-mass linear momentum at initialization (for `N > 1`)
-    /// and use `dof = 3N - 3` for instantaneous kinetic temperature.
+    /// and use `dof = 3N - 3` for instantaneous kinetic temperature and CSVR active DOF.
     pub remove_com_momentum: bool,
+    /// Target bath temperature in Kelvin (required & finite `> 0` for `ensemble = "nvt_csvr"`,
+    /// rejected for `"nve"`).
+    pub thermostat_temperature_k: Option<f64>,
+    /// CSVR thermostat relaxation time constant in femtoseconds (required & finite `> 0`
+    /// with `exp(-dt/(2*tau)) < 1` in `f64` for `ensemble = "nvt_csvr"`, rejected for `"nve"`).
+    pub thermostat_tau_fs: Option<f64>,
+    /// Deterministic PRNG seed for `ensemble = "nvt_csvr"` (defaults to `0`,
+    /// domain-separated from `seed`, rejected for `"nve"`).
+    pub thermostat_seed: Option<u64>,
     /// Reuse the previous step's in-memory electronic [`IonicSeed`] to warm-start the next SCF.
     ///
-    /// **Nuclear-only restart contract:** `restart.json` (`v2`) persists nuclear state only
+    /// **Nuclear-only restart contract:** `restart.json` (`v3`) persists nuclear state only
     /// (`IonicSeed` is not persisted across process restarts). With default `warm_start = true`,
     /// resuming via `--resume` runs a fresh (cold) SCF on the first resumed step and then reuses
     /// the electronic seed on subsequent steps. Bit-exact split-resume continuity is reserved
@@ -142,6 +153,9 @@ impl Default for BomdConfig {
             seed: None,
             velocities: None,
             remove_com_momentum: true,
+            thermostat_temperature_k: None,
+            thermostat_tau_fs: None,
+            thermostat_seed: None,
             warm_start: true,
             mass_overrides_amu: BTreeMap::new(),
         }
@@ -151,6 +165,36 @@ impl Default for BomdConfig {
 impl BomdConfig {
     /// Validate and lower CLI settings into pure engine [`MdSettings`].
     pub fn to_engine_settings(&self, n_atoms: usize) -> Result<MdSettings, RunError> {
+        let ensemble = match self.ensemble {
+            Ensemble::Nve => {
+                if self.thermostat_temperature_k.is_some()
+                    || self.thermostat_tau_fs.is_some()
+                    || self.thermostat_seed.is_some()
+                {
+                    return Err(error(
+                        1,
+                        "md: thermostat_temperature_k, thermostat_tau_fs, and thermostat_seed are not allowed with ensemble = \"nve\"",
+                    ));
+                }
+                MdEnsemble::Nve
+            }
+            Ensemble::NvtCsvr => {
+                let temperature_k = self.thermostat_temperature_k.ok_or_else(|| {
+                    error(
+                        1,
+                        "md: ensemble = \"nvt_csvr\" requires thermostat_temperature_k",
+                    )
+                })?;
+                let tau_fs = self.thermostat_tau_fs.ok_or_else(|| {
+                    error(1, "md: ensemble = \"nvt_csvr\" requires thermostat_tau_fs")
+                })?;
+                MdEnsemble::NvtCsvr {
+                    temperature_k,
+                    tau_fs,
+                    seed: self.thermostat_seed.unwrap_or(0),
+                }
+            }
+        };
         let initial_velocities = match self.initial_velocities {
             InitialVelocityMode::Zero => {
                 if self.temperature_k.is_some() || self.velocities.is_some() {
@@ -214,7 +258,7 @@ impl BomdConfig {
         let settings = MdSettings {
             dt_fs: self.dt_fs,
             steps: self.steps,
-            ensemble: self.ensemble.to_engine(),
+            ensemble,
             initial_velocities,
             remove_com_momentum: self.remove_com_momentum,
             warm_start: self.warm_start,
@@ -339,7 +383,7 @@ fn decode_vec3_list(list: &[[F64Bits; 3]]) -> Vec<[f64; 3]> {
 }
 
 // ---------------------------------------------------------------------------
-// Bounded O(N_atoms) v2 checkpoint DTOs & results.json DTO
+// Bounded O(N_atoms) v3 checkpoint DTOs & results.json DTO
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -355,6 +399,9 @@ struct MdStateRecord {
     potential_energy_ha: F64Bits,
     kinetic_energy_ha: F64Bits,
     total_energy_ha: F64Bits,
+    thermostat_heat_ha: F64Bits,
+    conserved_quantity_ha: F64Bits,
+    thermostat_rng_state: Option<u64>,
     temperature_k: F64Bits,
     com_momentum_au: [F64Bits; 3],
     scf_iterations: usize,
@@ -379,6 +426,9 @@ impl MdStateRecord {
             potential_energy_ha: F64Bits::from_finite(s.potential_energy_ha)?,
             kinetic_energy_ha: F64Bits::from_finite(s.kinetic_energy_ha)?,
             total_energy_ha: F64Bits::from_finite(s.total_energy_ha)?,
+            thermostat_heat_ha: F64Bits::from_finite(s.thermostat_heat_ha)?,
+            conserved_quantity_ha: F64Bits::from_finite(s.conserved_quantity_ha)?,
+            thermostat_rng_state: s.thermostat_rng_state,
             temperature_k: F64Bits::from_finite(s.temperature_k)?,
             com_momentum_au: encode_vec3(s.com_momentum_au)?,
             scf_iterations: s.scf_iterations,
@@ -402,6 +452,9 @@ impl MdStateRecord {
             potential_energy_ha: self.potential_energy_ha.get(),
             kinetic_energy_ha: self.kinetic_energy_ha.get(),
             total_energy_ha: self.total_energy_ha.get(),
+            thermostat_heat_ha: self.thermostat_heat_ha.get(),
+            conserved_quantity_ha: self.conserved_quantity_ha.get(),
+            thermostat_rng_state: self.thermostat_rng_state,
             temperature_k: self.temperature_k.get(),
             com_momentum_au: decode_vec3(self.com_momentum_au),
             scf_iterations: self.scf_iterations,
@@ -421,6 +474,11 @@ struct MdRunningStatsRecord {
     sum_sq_energy_drift_ha: F64Bits,
     sum_temperature_k: F64Bits,
     max_com_momentum_norm_au: F64Bits,
+    thermostat_heat_ha: F64Bits,
+    initial_conserved_quantity_ha: F64Bits,
+    final_conserved_quantity_ha: F64Bits,
+    max_abs_conserved_drift_ha: F64Bits,
+    sum_sq_conserved_drift_ha: F64Bits,
 }
 
 impl MdRunningStatsRecord {
@@ -434,6 +492,11 @@ impl MdRunningStatsRecord {
             sum_sq_energy_drift_ha: F64Bits::from_finite(acc.sum_sq_energy_drift_ha)?,
             sum_temperature_k: F64Bits::from_finite(acc.sum_temperature_k)?,
             max_com_momentum_norm_au: F64Bits::from_finite(acc.max_com_momentum_norm_au)?,
+            thermostat_heat_ha: F64Bits::from_finite(acc.thermostat_heat_ha)?,
+            initial_conserved_quantity_ha: F64Bits::from_finite(acc.initial_conserved_quantity_ha)?,
+            final_conserved_quantity_ha: F64Bits::from_finite(acc.final_conserved_quantity_ha)?,
+            max_abs_conserved_drift_ha: F64Bits::from_finite(acc.max_abs_conserved_drift_ha)?,
+            sum_sq_conserved_drift_ha: F64Bits::from_finite(acc.sum_sq_conserved_drift_ha)?,
         })
     }
 
@@ -446,6 +509,11 @@ impl MdRunningStatsRecord {
             sum_sq_energy_drift_ha: self.sum_sq_energy_drift_ha.get(),
             sum_temperature_k: self.sum_temperature_k.get(),
             max_com_momentum_norm_au: self.max_com_momentum_norm_au.get(),
+            thermostat_heat_ha: self.thermostat_heat_ha.get(),
+            initial_conserved_quantity_ha: self.initial_conserved_quantity_ha.get(),
+            final_conserved_quantity_ha: self.final_conserved_quantity_ha.get(),
+            max_abs_conserved_drift_ha: self.max_abs_conserved_drift_ha.get(),
+            sum_sq_conserved_drift_ha: self.sum_sq_conserved_drift_ha.get(),
         }
     }
 }
@@ -461,7 +529,7 @@ struct StreamWatermarks {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RestartRecordV2 {
+struct RestartRecordV3 {
     version: u32,
     identity_sha256: String,
     dt_au: F64Bits,
@@ -473,7 +541,7 @@ struct RestartRecordV2 {
     status: String,
 }
 
-impl RestartRecordV2 {
+impl RestartRecordV3 {
     fn to_engine(&self) -> MdRestart {
         MdRestart {
             version: MD_RESTART_VERSION,
@@ -513,6 +581,8 @@ struct MdFrameRecord {
     kinetic_energy_ha: f64,
     total_energy_ha: f64,
     energy_drift_ha: f64,
+    thermostat_heat_ha: f64,
+    conserved_quantity_ha: f64,
     temperature_k: f64,
     com_momentum_au: [f64; 3],
     scf_iterations: usize,
@@ -534,6 +604,8 @@ impl From<&MdFrame> for MdFrameRecord {
             kinetic_energy_ha: f.kinetic_energy_ha,
             total_energy_ha: f.total_energy_ha,
             energy_drift_ha: f.energy_drift_ha,
+            thermostat_heat_ha: f.thermostat_heat_ha,
+            conserved_quantity_ha: f.conserved_quantity_ha,
             temperature_k: f.temperature_k,
             com_momentum_au: f.com_momentum_au,
             scf_iterations: f.scf_iterations,
@@ -628,7 +700,7 @@ where
     Ok(())
 }
 
-fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError> {
+fn encode_restart_envelope(record: &RestartRecordV3) -> Result<Vec<u8>, RunError> {
     let payload = serde_json::to_string(record).map_err(|e| error(5, e))?;
     let envelope = RestartEnvelope {
         sha256: sha256(payload.as_bytes()),
@@ -639,7 +711,7 @@ fn encode_restart_envelope(record: &RestartRecordV2) -> Result<Vec<u8>, RunError
 
 fn save_restart_with_limit_sync_hook<F>(
     path: &Path,
-    record: &RestartRecordV2,
+    record: &RestartRecordV3,
     max_bytes: u64,
     sync: bool,
     sync_parent: &mut F,
@@ -663,14 +735,14 @@ where
 #[cfg(test)]
 fn save_restart_with_limit(
     path: &Path,
-    record: &RestartRecordV2,
+    record: &RestartRecordV3,
     max_bytes: u64,
 ) -> Result<(), RunError> {
     save_restart_with_limit_sync_hook(path, record, max_bytes, true, &mut sync_parent_dir_os)
         .map_err(AtomicWriteError::into_run_error)
 }
 
-fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV2, RunError> {
+fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV3, RunError> {
     let meta = fs::symlink_metadata(path).map_err(|e| {
         error(
             1,
@@ -711,7 +783,13 @@ fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV
     if header.version == 1 {
         return Err(error(
             1,
-            "md restart: legacy version 1 full-history restart.json is incompatible with bounded checkpoint version 2; legacy version 1 files are not auto-migrated or modified — start a fresh output directory",
+            "md restart: legacy version 1 full-history restart.json is incompatible with bounded checkpoint version 3; legacy version 1 files are not auto-migrated or modified — start a fresh output directory",
+        ));
+    }
+    if header.version == 2 {
+        return Err(error(
+            1,
+            "md restart: version 2 restart.json (17-column NVE md.csv / pre-NVT payload) is incompatible with version 3 (19-column md.csv with thermostat_heat_ha and conserved_quantity_ha); version 2 files are not auto-migrated, mixed-width appended, or converted to NVT — retain the original version 2 binary and input to continue an in-flight v2 trajectory, or start a fresh output directory (any future migration requires a new output segment and separate approval)",
         ));
     }
     if header.version != MD_CLI_RESTART_VERSION {
@@ -723,13 +801,13 @@ fn load_restart_with_limit(path: &Path, max_bytes: u64) -> Result<RestartRecordV
             ),
         ));
     }
-    let record: RestartRecordV2 =
+    let record: RestartRecordV3 =
         serde_json::from_str(&envelope.payload).map_err(|e| error(1, e))?;
-    validate_restart_record_v2(&record)?;
+    validate_restart_record_v3(&record)?;
     Ok(record)
 }
 
-fn validate_restart_record_v2(record: &RestartRecordV2) -> Result<(), RunError> {
+fn validate_restart_record_v3(record: &RestartRecordV3) -> Result<(), RunError> {
     if record.version != MD_CLI_RESTART_VERSION {
         return Err(error(
             1,
@@ -763,6 +841,18 @@ fn validate_restart_record_v2(record: &RestartRecordV2) -> Result<(), RunError> 
         return Err(error(
             1,
             "md restart: running_stats.final_total_energy_ha does not match state.total_energy_ha",
+        ));
+    }
+    if record.running_stats.thermostat_heat_ha != record.state.thermostat_heat_ha {
+        return Err(error(
+            1,
+            "md restart: running_stats.thermostat_heat_ha does not match state.thermostat_heat_ha",
+        ));
+    }
+    if record.running_stats.final_conserved_quantity_ha != record.state.conserved_quantity_ha {
+        return Err(error(
+            1,
+            "md restart: running_stats.final_conserved_quantity_ha does not match state.conserved_quantity_ha",
         ));
     }
     record
@@ -815,10 +905,12 @@ fn write_extxyz_frame_with_lattice(
     writeln!(out, "{}", elements.len()).unwrap();
     writeln!(
         out,
-        "Lattice=\"{lattice_str}\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy={:.17e} kinetic_energy={:.17e} total_energy={:.17e} temperature={:.17e} time={:.17e} step={} pbc=\"T T T\"",
+        "Lattice=\"{lattice_str}\" Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3 energy={:.17e} kinetic_energy={:.17e} total_energy={:.17e} thermostat_heat={:.17e} conserved_quantity={:.17e} temperature={:.17e} time={:.17e} step={} pbc=\"T T T\"",
         frame.potential_energy_ha * HARTREE_IN_EV,
         frame.kinetic_energy_ha * HARTREE_IN_EV,
         frame.total_energy_ha * HARTREE_IN_EV,
+        frame.thermostat_heat_ha * HARTREE_IN_EV,
+        frame.conserved_quantity_ha * HARTREE_IN_EV,
         frame.temperature_k,
         frame.time_fs,
         frame.step,
@@ -853,7 +945,7 @@ fn write_extxyz_frame_with_lattice(
 /// - `Lattice` and `pos`: Angstrom
 /// - `vel`: Angstrom / fs
 /// - `forces`: eV / Angstrom
-/// - `energy` (potential), `kinetic_energy`, `total_energy`: eV
+/// - `energy` (potential), `kinetic_energy`, `total_energy`, `thermostat_heat`, `conserved_quantity`: eV
 /// - `temperature`: K
 /// - `time`: fs
 pub fn format_extxyz_frame(cell: &Cell, elements: &[&str], frame: &MdFrame) -> String {
@@ -876,7 +968,7 @@ pub fn format_extxyz(cell: &Cell, elements: &[&str], frames: &[MdFrame]) -> Stri
 
 /// Header row for `md.csv` including trailing newline.
 pub fn format_md_csv_header() -> &'static str {
-    "step,time_fs,time_au,potential_energy_ha,kinetic_energy_ha,total_energy_ha,energy_drift_ha,potential_energy_ev,kinetic_energy_ev,total_energy_ev,temperature_k,com_px_au,com_py_au,com_pz_au,com_p_norm_au,scf_iterations,verified\n"
+    "step,time_fs,time_au,potential_energy_ha,kinetic_energy_ha,total_energy_ha,energy_drift_ha,potential_energy_ev,kinetic_energy_ev,total_energy_ev,temperature_k,com_px_au,com_py_au,com_pz_au,com_p_norm_au,scf_iterations,verified,thermostat_heat_ha,conserved_quantity_ha\n"
 }
 
 fn write_md_csv_row(out: &mut String, f: &MdFrame) {
@@ -886,7 +978,7 @@ fn write_md_csv_row(out: &mut String, f: &MdFrame) {
     .sqrt();
     writeln!(
         out,
-        "{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{}",
+        "{},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{:.17e},{},{},{:.17e},{:.17e}",
         f.step,
         f.time_fs,
         f.time_au,
@@ -904,6 +996,8 @@ fn write_md_csv_row(out: &mut String, f: &MdFrame) {
         p_norm,
         f.scf_iterations,
         f.verified,
+        f.thermostat_heat_ha,
+        f.conserved_quantity_ha,
     )
     .unwrap();
 }
@@ -1235,13 +1329,13 @@ impl StreamState {
 // Checkpoint + lightweight results.json v2 writers
 // ---------------------------------------------------------------------------
 
-fn build_restart_record_v2(
+fn build_restart_record_v3(
     snap: &MdRestart,
     accumulator: &MdSummaryAccumulator,
     streams: StreamWatermarks,
     status: &str,
-) -> Result<RestartRecordV2, RunError> {
-    let record = RestartRecordV2 {
+) -> Result<RestartRecordV3, RunError> {
+    let record = RestartRecordV3 {
         version: MD_CLI_RESTART_VERSION,
         identity_sha256: snap.identity_sha256.clone(),
         dt_au: F64Bits::from_finite(snap.dt_au)?,
@@ -1252,7 +1346,7 @@ fn build_restart_record_v2(
         streams,
         status: status.to_string(),
     };
-    validate_restart_record_v2(&record)?;
+    validate_restart_record_v3(&record)?;
     Ok(record)
 }
 
@@ -1275,42 +1369,88 @@ where
 {
     let summary = accumulator.summary().map_err(crate::run::engine_error)?;
     let latest_frame_record = MdFrameRecord::from(latest_frame);
+    let integrator = match driver.settings().ensemble {
+        MdEnsemble::Nve => "velocity_verlet",
+        MdEnsemble::NvtCsvr { .. } => "obabo_csvr",
+    };
+    let mut md_obj = serde_json::Map::new();
+    md_obj.insert("status".to_string(), json!(status));
+    md_obj.insert(
+        "ensemble".to_string(),
+        json!(driver.settings().ensemble.as_str()),
+    );
+    md_obj.insert("integrator".to_string(), json!(integrator));
+    md_obj.insert("dt_fs".to_string(), json!(driver.settings().dt_fs));
+    md_obj.insert("dt_au".to_string(), json!(driver.dt_au()));
+    md_obj.insert(
+        "steps_requested".to_string(),
+        json!(driver.settings().steps),
+    );
+    md_obj.insert("steps_completed".to_string(), json!(driver.state().step));
+    md_obj.insert(
+        "frames_completed".to_string(),
+        json!(driver.frames_completed()),
+    );
+    md_obj.insert(
+        "elapsed_time_fs".to_string(),
+        json!(au_to_fs(driver.state().time_au)),
+    );
+    md_obj.insert("masses_amu".to_string(), json!(driver.state().masses_amu));
+    md_obj.insert("species".to_string(), json!(driver.species()));
+    md_obj.insert("elements".to_string(), json!(elements));
+    if let MdEnsemble::NvtCsvr {
+        temperature_k,
+        tau_fs,
+        seed,
+    } = driver.settings().ensemble
+    {
+        md_obj.insert(
+            "thermostat".to_string(),
+            json!({
+                "kind": "csvr",
+                "splitting": "obabo",
+                "temperature_k": temperature_k,
+                "tau_fs": tau_fs,
+                "tau_au": fs_to_au(tau_fs),
+                "seed": seed,
+                "rng_state": driver.state().thermostat_rng_state,
+            }),
+        );
+    }
+    md_obj.insert(
+        "summary".to_string(),
+        json!({
+            "initial_total_energy_ha": summary.initial_total_energy_ha,
+            "final_total_energy_ha": summary.final_total_energy_ha,
+            "max_abs_energy_drift_ha": summary.max_abs_energy_drift_ha,
+            "rms_energy_drift_ha": summary.rms_energy_drift_ha,
+            "mean_temperature_k": summary.mean_temperature_k,
+            "max_com_momentum_norm_au": summary.max_com_momentum_norm_au,
+            "thermostat_heat_ha": summary.thermostat_heat_ha,
+            "initial_conserved_quantity_ha": summary.initial_conserved_quantity_ha,
+            "final_conserved_quantity_ha": summary.final_conserved_quantity_ha,
+            "max_abs_conserved_drift_ha": summary.max_abs_conserved_drift_ha,
+            "rms_conserved_drift_ha": summary.rms_conserved_drift_ha,
+        }),
+    );
+    md_obj.insert("latest_frame".to_string(), json!(latest_frame_record));
+    md_obj.insert(
+        "streams".to_string(),
+        json!({
+            "md_csv": "md.csv",
+            "trajectory_extxyz": "trajectory.extxyz",
+            "md_csv_bytes": watermarks.md_csv_bytes,
+            "md_csv_sha256": watermarks.md_csv_sha256,
+            "extxyz_bytes": watermarks.extxyz_bytes,
+            "extxyz_sha256": watermarks.extxyz_sha256,
+        }),
+    );
+    md_obj.insert("settings".to_string(), json!(md_config));
     let results = json!({
         "schema_version": 2,
         "calculation_type": "bomd",
         "provenance": provenance,
-        "md": {
-            "status": status,
-            "ensemble": driver.settings().ensemble.as_str(),
-            "integrator": "velocity_verlet",
-            "dt_fs": driver.settings().dt_fs,
-            "dt_au": driver.dt_au(),
-            "steps_requested": driver.settings().steps,
-            "steps_completed": driver.state().step,
-            "frames_completed": driver.frames_completed(),
-            "elapsed_time_fs": au_to_fs(driver.state().time_au),
-            "masses_amu": driver.state().masses_amu,
-            "species": driver.species(),
-            "elements": elements,
-            "summary": {
-                "initial_total_energy_ha": summary.initial_total_energy_ha,
-                "final_total_energy_ha": summary.final_total_energy_ha,
-                "max_abs_energy_drift_ha": summary.max_abs_energy_drift_ha,
-                "rms_energy_drift_ha": summary.rms_energy_drift_ha,
-                "mean_temperature_k": summary.mean_temperature_k,
-                "max_com_momentum_norm_au": summary.max_com_momentum_norm_au,
-            },
-            "latest_frame": latest_frame_record,
-            "streams": {
-                "md_csv": "md.csv",
-                "trajectory_extxyz": "trajectory.extxyz",
-                "md_csv_bytes": watermarks.md_csv_bytes,
-                "md_csv_sha256": watermarks.md_csv_sha256,
-                "extxyz_bytes": watermarks.extxyz_bytes,
-                "extxyz_sha256": watermarks.extxyz_sha256,
-            },
-            "settings": md_config,
-        }
+        "md": Value::Object(md_obj),
     });
     let bytes = serde_json::to_vec_pretty(&results).map_err(|e| error(5, e))?;
     atomic_write_with_sync_hook(&out_dir.join("results.json"), &bytes, sync, sync_parent)
@@ -1337,7 +1477,7 @@ where
     F: FnMut(&Path, &Path) -> std::io::Result<()>,
 {
     let snap = driver.restart_snapshot();
-    let restart_record = build_restart_record_v2(&snap, accumulator, watermarks.clone(), status)?;
+    let restart_record = build_restart_record_v3(&snap, accumulator, watermarks.clone(), status)?;
     save_restart_with_limit_sync_hook(
         restart_path,
         &restart_record,
@@ -1533,21 +1673,22 @@ fn validate_output_dir(
     Ok(())
 }
 
-/// Core bounded-checkpoint (`v2`) and append-only streamed MD execution driver.
+/// Core bounded-checkpoint (`v3`) and append-only streamed MD execution driver.
 ///
 /// Used directly by both the production `baandi md` CLI (`execute`) and integration
 /// tests with analytic or mock [`ForceEvaluator`] implementations.
 ///
 /// - Enforces two-phase commit per step: stream append -> bounded atomic `restart.json`
-///   -> lightweight `results.json` (`schema_version = 2`).
+///   (`version = 3`) -> lightweight `results.json` (`schema_version = 2`).
 /// - On pre-rename checkpoint failure (definitely not published, e.g. oversized envelope
 ///   or temp write/sync error), rolls back both stream files to their previous watermarks
 ///   and preserves the previous readable `restart.json` and `results.json`.
 /// - If `restart.json` has already been renamed (or publication state is uncertain, e.g.
 ///   parent-directory sync failure after rename), preserves both stream files intact and
 ///   returns a durability error so `--resume` can verify prefixes and recover cleanly.
-/// - On `--resume`, fails closed on `v1` checkpoints, checksum/identity mismatches,
-///   truncated streams, or corrupted prefix bytes before any truncation occurs.
+/// - On `--resume`, fails closed on `v1`/`v2` checkpoints before strict payload decoding,
+///   checksum/identity mismatches, truncated streams, or corrupted prefix bytes before
+///   any truncation occurs.
 #[allow(clippy::too_many_arguments)]
 pub fn execute_with_evaluator<E: ForceEvaluator>(
     cell: Cell,
@@ -1706,7 +1847,7 @@ where
         };
         let snap0 = driver.restart_snapshot();
         let watermarks0 = streams.watermarks();
-        let restart0 = match build_restart_record_v2(
+        let restart0 = match build_restart_record_v3(
             &snap0,
             &accumulator,
             watermarks0.clone(),
@@ -1789,7 +1930,7 @@ where
         if max_steps_this_run.is_some_and(|limit| steps_taken_this_run >= limit) {
             break;
         }
-        match driver.step_nve(evaluator) {
+        match driver.step(evaluator) {
             Ok(frame) => {
                 steps_taken_this_run += 1;
                 let mut next_accumulator = accumulator.clone();
@@ -1811,7 +1952,7 @@ where
                 let snap = driver.restart_snapshot();
                 let watermarks = streams.watermarks();
                 let restart_record =
-                    build_restart_record_v2(&snap, &next_accumulator, watermarks.clone(), status)?;
+                    build_restart_record_v3(&snap, &next_accumulator, watermarks.clone(), status)?;
                 if let Err(err) = save_restart_with_limit_sync_hook(
                     &restart_path,
                     &restart_record,
@@ -1901,21 +2042,24 @@ fn extract_bomd_config_from_toml(text: &str) -> Result<BomdConfig, RunError> {
 
 /// Run fixed-cell native Born-Oppenheimer MD from a BAANDI TOML input file.
 ///
-/// Reads `[md.bomd]` (or defaults when omitted) and writes bounded `v2`
+/// Reads `[md.bomd]` (or defaults when omitted) and writes bounded `v3`
 /// `restart.json`, lightweight `results.json` (`schema_version = 2`), and
-/// crash-safe append-only `md.csv` and `trajectory.extxyz` into `out`.
+/// crash-safe append-only 19-column `md.csv` and `trajectory.extxyz` into `out`.
 ///
-/// **Nuclear-only restart contract (`v2`):** When `resume` is true, validates
-/// `out/restart.json` (`version = 2`, failing closed without mutation on legacy
-/// `version 1` files), verifies `[0..watermark]` SHA-256 prefixes of both stream
-/// files before truncating any torn trailing bytes, and continues from the latest
-/// accepted nuclear state (`IonicSeed` is not persisted across process restarts).
-/// With default `warm_start = true`, the first resumed step runs a fresh (cold)
-/// SCF and then reuses the electronic seed on subsequent steps; bit-exact
-/// split-resume continuity is reserved strictly for qualified `warm_start = false`
-/// fixtures. Both writer and reader enforce [`MAX_RESTART_BYTES`] (`512 MiB`)
-/// before atomic replacement so an oversized checkpoint preserves the previous
-/// readable state and stream watermarks.
+/// **Nuclear-only restart contract (`v3`):** When `resume` is true, validates
+/// `out/restart.json` (`version = 3`, failing closed before strict payload
+/// decoding without mutation on legacy `version 1` full-history or `version 2`
+/// 17-column NVE CSV checkpoints; in-flight `v2` runs retain their original
+/// `v2` binary/input, and any future migration requires a new output segment
+/// and separate approval), verifies `[0..watermark]` SHA-256 prefixes of both
+/// stream files before truncating any torn trailing bytes, and continues from
+/// the latest accepted nuclear state (`IonicSeed` is not persisted across
+/// process restarts). With default `warm_start = true`, the first resumed step
+/// runs a fresh (cold) SCF and then reuses the electronic seed on subsequent
+/// steps; bit-exact split-resume continuity is reserved strictly for qualified
+/// `warm_start = false` fixtures. Both writer and reader enforce
+/// [`MAX_RESTART_BYTES`] (`512 MiB`) before atomic replacement so an oversized
+/// checkpoint preserves the previous readable state and stream watermarks.
 pub fn execute(input: &Path, out: &Path, resume: bool) -> Result<(), RunError> {
     let bytes = fs::read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| error(1, e))?;
@@ -2121,9 +2265,58 @@ mod tests {
         assert_eq!(cfg.initial_velocities, InitialVelocityMode::Zero);
         assert!(cfg.to_engine_settings(2).is_ok());
 
-        // Reject unsupported ensemble at TOML parse time (fail closed).
+        // Reject unsupported ensembles at TOML parse time (fail closed, no NPT).
         assert!(toml::from_str::<BomdConfig>("ensemble = \"nvt\"").is_err());
+        assert!(toml::from_str::<BomdConfig>("ensemble = \"npt\"").is_err());
         assert!(toml::from_str::<BomdConfig>("unknown_key = 1").is_err());
+
+        // Reject thermostat bath params under NVE.
+        for bad_nve in [
+            "thermostat_temperature_k = 300.0",
+            "thermostat_tau_fs = 10.0",
+            "thermostat_seed = 42",
+        ] {
+            let parsed: BomdConfig = toml::from_str(bad_nve).unwrap();
+            assert!(
+                parsed.to_engine_settings(2).is_err(),
+                "expected error for {bad_nve}"
+            );
+        }
+
+        // NVT CSVR requires positive finite temperature and tau; seed defaults to 0.
+        let nvt_missing_temp: BomdConfig =
+            toml::from_str("ensemble = \"nvt_csvr\"\nthermostat_tau_fs = 10.0").unwrap();
+        assert!(nvt_missing_temp.to_engine_settings(2).is_err());
+
+        let nvt_missing_tau: BomdConfig =
+            toml::from_str("ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0").unwrap();
+        assert!(nvt_missing_tau.to_engine_settings(2).is_err());
+
+        let nvt_bad_tau: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = 300.0\nthermostat_tau_fs = 0.0",
+        )
+        .unwrap();
+        assert!(nvt_bad_tau.to_engine_settings(2).is_err());
+
+        let nvt_bad_temp: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\nthermostat_temperature_k = -5.0\nthermostat_tau_fs = 10.0",
+        )
+        .unwrap();
+        assert!(nvt_bad_temp.to_engine_settings(2).is_err());
+
+        let nvt_ok: BomdConfig = toml::from_str(
+            "ensemble = \"nvt_csvr\"\ndt_fs = 0.5\nsteps = 10\nthermostat_temperature_k = 300.0\nthermostat_tau_fs = 10.0",
+        )
+        .unwrap();
+        let nvt_settings = nvt_ok.to_engine_settings(2).unwrap();
+        assert_eq!(
+            nvt_settings.ensemble,
+            MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs: 10.0,
+                seed: 0,
+            }
+        );
 
         // Maxwell-Boltzmann requires temperature_k.
         let mb_missing: BomdConfig =
@@ -2154,6 +2347,8 @@ mod tests {
             kinetic_energy_ha: 0.25,
             total_energy_ha: -1.25,
             energy_drift_ha: 0.0,
+            thermostat_heat_ha: 0.0,
+            conserved_quantity_ha: -1.25,
             temperature_k: 300.0,
             com_momentum_au: [0.0, 0.0, 0.0],
             scf_iterations: 5,
@@ -2181,6 +2376,8 @@ mod tests {
         assert_eq!(xyz_lines[0], "1");
         assert!(xyz_lines[1].contains("Properties=species:S:1:pos:R:3:vel:R:3:forces:R:3"));
         assert!(xyz_lines[1].contains("energy="));
+        assert!(xyz_lines[1].contains("thermostat_heat="));
+        assert!(xyz_lines[1].contains("conserved_quantity="));
         assert!(xyz_lines[1].contains("pbc=\"T T T\""));
         assert!(xyz_lines[2].starts_with("Si "));
 
@@ -2277,7 +2474,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         }
     }
 
-    fn serialized_envelope_len(record: &RestartRecordV2) -> u64 {
+    fn serialized_envelope_len(record: &RestartRecordV3) -> u64 {
         encode_restart_envelope(record).unwrap().len() as u64
     }
 
@@ -2335,6 +2532,15 @@ kpoints = [[0.0, 0.0, 0.0]]
         );
         assert_eq!(a.kinetic_energy_ha.to_bits(), b.kinetic_energy_ha.to_bits());
         assert_eq!(a.total_energy_ha.to_bits(), b.total_energy_ha.to_bits());
+        assert_eq!(
+            a.thermostat_heat_ha.to_bits(),
+            b.thermostat_heat_ha.to_bits()
+        );
+        assert_eq!(
+            a.conserved_quantity_ha.to_bits(),
+            b.conserved_quantity_ha.to_bits()
+        );
+        assert_eq!(a.thermostat_rng_state, b.thermostat_rng_state);
         assert_eq!(a.temperature_k.to_bits(), b.temperature_k.to_bits());
         for k in 0..3 {
             assert_eq!(
@@ -2350,7 +2556,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         );
     }
 
-    fn assert_restart_record_bit_identical(a: &RestartRecordV2, b: &RestartRecordV2) {
+    fn assert_restart_record_bit_identical(a: &RestartRecordV3, b: &RestartRecordV3) {
         assert_eq!(a.version, b.version);
         assert_eq!(a.identity_sha256, b.identity_sha256);
         assert_eq!(a.dt_au.to_bits(), b.dt_au.to_bits());
@@ -2413,12 +2619,12 @@ kpoints = [[0.0, 0.0, 0.0]]
         (driver0, acc0, driver1, acc1)
     }
 
-    fn make_restart_record_v2(
+    fn make_restart_record_v3(
         driver: &MdDriver,
         acc: &MdSummaryAccumulator,
         bytes: u64,
         status: &str,
-    ) -> RestartRecordV2 {
+    ) -> RestartRecordV3 {
         let snap = driver.restart_snapshot();
         let watermarks = StreamWatermarks {
             md_csv_bytes: bytes,
@@ -2426,13 +2632,13 @@ kpoints = [[0.0, 0.0, 0.0]]
             extxyz_bytes: bytes,
             extxyz_sha256: sha256(b"xyz-prefix"),
         };
-        build_restart_record_v2(&snap, acc, watermarks, status).unwrap()
+        build_restart_record_v3(&snap, acc, watermarks, status).unwrap()
     }
 
     #[test]
     fn restart_limit_exact_boundary_and_reader_off_by_one() {
         assert_eq!(MAX_RESTART_BYTES, 512 * 1024 * 1024);
-        assert_eq!(MD_CLI_RESTART_VERSION, 2);
+        assert_eq!(MD_CLI_RESTART_VERSION, 3);
         let dir =
             std::env::temp_dir().join(format!("baandi-md-limit-exact-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2440,7 +2646,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, _, _) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
         let exact_len = serialized_envelope_len(&record0);
 
         // (a) Exact boundary: write succeeds and reopens bit-identically.
@@ -2472,8 +2678,8 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, driver1, acc1) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
-        let record1 = make_restart_record_v2(&driver1, &acc1, 1420, "completed");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
+        let record1 = make_restart_record_v3(&driver1, &acc1, 1420, "completed");
         let len0 = serialized_envelope_len(&record0);
         let len1 = serialized_envelope_len(&record1);
         assert!(len1 > len0, "expected step-1 checkpoint to exceed step-0");
@@ -2650,14 +2856,94 @@ kpoints = [[0.0, 0.0, 0.0]]
         let err = load_restart_with_limit(&path, MAX_RESTART_BYTES).unwrap_err();
         assert_eq!(err.code, 1);
         assert!(
-            err.cause.contains("version 1") && err.cause.contains("version 2"),
-            "expected explicit version 1 vs version 2 migration error, got: {}",
+            err.cause.contains("version 1") && err.cause.contains("version 3"),
+            "expected explicit version 1 vs version 3 migration error, got: {}",
             err.cause
         );
         assert_eq!(
             fs::read(&path).unwrap(),
             raw,
             "legacy v1 restart.json must not be mutated"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_v2_restart_is_rejected_before_strict_decode_without_mutation() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-legacy-v2-reject-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("restart.json");
+
+        // Authentic Stage A (#212) v2 payload shape: omits v3 NVT/conserved fields
+        // (`thermostat_heat_ha`, `conserved_quantity_ha`, `thermostat_rng_state`,
+        // `initial_conserved_quantity_ha`, etc.), so strict RestartRecordV3 decoding
+        // would fail with a raw serde missing-field error unless version is checked first.
+        let v2_payload = json!({
+            "version": 2,
+            "identity_sha256": "stage-a-v2-id",
+            "dt_au": "4034abb245f8c398",
+            "state": {
+                "step": 1,
+                "time_au": "4034abb245f8c398",
+                "unwrapped_positions_bohr": [["4014000000000000", "4014000000000000", "4014000000000000"]],
+                "fractional_positions": [["3fe0000000000000", "3fe0000000000000", "3fe0000000000000"]],
+                "velocities_bohr_per_au": [["0000000000000000", "0000000000000000", "0000000000000000"]],
+                "forces_ha_bohr": [["0000000000000000", "0000000000000000", "0000000000000000"]],
+                "masses_amu": ["3ff020c49ba5e354"],
+                "potential_energy_ha": "bff8000000000000",
+                "kinetic_energy_ha": "0000000000000000",
+                "total_energy_ha": "bff8000000000000",
+                "temperature_k": "0000000000000000",
+                "com_momentum_au": ["0000000000000000", "0000000000000000", "0000000000000000"],
+                "scf_iterations": 4,
+                "verified": true,
+                "verification_coulomb_error_ha": "3d3c25c268497682"
+            },
+            "initial_total_energy_ha": "bff8000000000000",
+            "frames_completed": 2,
+            "running_stats": {
+                "count": 2,
+                "initial_total_energy_ha": "bff8000000000000",
+                "final_total_energy_ha": "bff8000000000000",
+                "max_abs_energy_drift_ha": "0000000000000000",
+                "sum_sq_energy_drift_ha": "0000000000000000",
+                "sum_temperature_k": "0000000000000000",
+                "max_com_momentum_norm_au": "0000000000000000"
+            },
+            "streams": {
+                "md_csv_bytes": 420,
+                "md_csv_sha256": sha256(b"v2-csv-prefix"),
+                "extxyz_bytes": 420,
+                "extxyz_sha256": sha256(b"v2-xyz-prefix")
+            },
+            "status": "running"
+        })
+        .to_string();
+        let envelope = json!({
+            "sha256": sha256(v2_payload.as_bytes()),
+            "payload": v2_payload,
+        });
+        let raw = serde_json::to_vec(&envelope).unwrap();
+        fs::write(&path, &raw).unwrap();
+
+        let err = load_restart_with_limit(&path, MAX_RESTART_BYTES).unwrap_err();
+        assert_eq!(err.code, 1);
+        assert!(
+            err.cause.contains("version 2")
+                && err.cause.contains("version 3")
+                && err.cause.contains("17-column")
+                && err.cause.contains("19-column")
+                && err.cause.contains("original version 2 binary"),
+            "expected actionable version 2 vs version 3 diagnostic (not raw serde error), got: {}",
+            err.cause
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            raw,
+            "v2 restart.json must not be mutated"
         );
 
         let _ = fs::remove_dir_all(&dir);
@@ -2674,7 +2960,7 @@ kpoints = [[0.0, 0.0, 0.0]]
         let path = dir.join("restart.json");
 
         let (driver0, acc0, _, _) = make_driver_and_steps();
-        let record0 = make_restart_record_v2(&driver0, &acc0, 420, "running");
+        let record0 = make_restart_record_v3(&driver0, &acc0, 420, "running");
         let len0 = serialized_envelope_len(&record0);
 
         // (a) Pre-rename size-limit rejection -> Definitely NotPublished.

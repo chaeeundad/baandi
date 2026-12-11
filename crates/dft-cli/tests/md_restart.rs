@@ -87,7 +87,7 @@ fn decode_vec3_list_hex(v: &Value) -> Vec<[f64; 3]> {
         .collect()
 }
 
-fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
+fn load_v3_restart(restart_path: &Path) -> (String, String, Value) {
     let env: Value = serde_json::from_slice(&fs::read(restart_path).unwrap()).unwrap();
     let checksum = env["sha256"].as_str().unwrap().to_owned();
     let payload_str = env["payload"].as_str().unwrap().to_owned();
@@ -95,22 +95,22 @@ fn load_v2_restart(restart_path: &Path) -> (String, String, Value) {
     let payload: Value = serde_json::from_str(&payload_str).unwrap();
     assert_eq!(
         payload["version"].as_u64(),
-        Some(2),
-        "expected v2 restart.json"
+        Some(dft_cli::md::MD_CLI_RESTART_VERSION as u64),
+        "expected v3 restart.json"
     );
     assert!(
         payload.get("frames").is_none(),
-        "v2 restart.json must not embed a frames array"
+        "v3 restart.json must not embed a frames array"
     );
     (checksum, payload_str, payload)
 }
 
 /// Retarget ONLY `identity_sha256` and `status = "running"` on a genuine step-2
-/// `v2` `restart.json` so it can be resumed with the `steps = 4` input file without
+/// `v3` `restart.json` so it can be resumed with the `steps = 4` input file without
 /// touching any nuclear state floats, running stats, or stream watermarks.
-fn retarget_step2_v2_checkpoint(full_restart: &Path, split_restart: &Path) {
-    let (_, _, full_payload) = load_v2_restart(full_restart);
-    let (_, _, mut split_payload) = load_v2_restart(split_restart);
+fn retarget_step2_v3_checkpoint(full_restart: &Path, split_restart: &Path) {
+    let (_, _, full_payload) = load_v3_restart(full_restart);
+    let (_, _, mut split_payload) = load_v3_restart(split_restart);
 
     assert_eq!(split_payload["state"]["step"].as_u64(), Some(2));
     assert_eq!(split_payload["frames_completed"].as_u64(), Some(3));
@@ -140,11 +140,19 @@ fn load_streamed_frames(dir: &Path) -> Vec<FrameValues> {
     let mut frames = Vec::new();
     for csv_row in csv_lines {
         let cols: Vec<&str> = csv_row.split(',').collect();
-        assert_eq!(cols.len(), 17, "unexpected md.csv column count: {csv_row}");
+        assert_eq!(cols.len(), 19, "unexpected md.csv column count: {csv_row}");
         let step: usize = cols[0].parse().unwrap();
         let potential_energy_ha: f64 = cols[3].parse().unwrap();
         let total_energy_ha: f64 = cols[5].parse().unwrap();
         let scf_iterations: usize = cols[15].parse().unwrap();
+        let thermostat_heat_ha: f64 = cols[17].parse().unwrap();
+        let conserved_quantity_ha: f64 = cols[18].parse().unwrap();
+        assert_eq!(thermostat_heat_ha, 0.0, "NVE thermostat_heat_ha must be 0");
+        assert_eq!(
+            conserved_quantity_ha.to_bits(),
+            total_energy_ha.to_bits(),
+            "NVE conserved_quantity_ha must match total_energy_ha"
+        );
 
         let natoms: usize = xyz_lines
             .next()
@@ -294,7 +302,7 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     run_baandi_md(&case_dir, "input_split2.toml", "split", false);
     let full_dir = case_dir.join("full");
     let split_dir = case_dir.join("split");
-    retarget_step2_v2_checkpoint(
+    retarget_step2_v3_checkpoint(
         &full_dir.join("restart.json"),
         &split_dir.join("restart.json"),
     );
@@ -333,9 +341,9 @@ fn run_case(root: &Path, spec: &CaseSpec) -> CaseReport {
     );
 
     let (full_sha, full_payload, full_restart_json) =
-        load_v2_restart(&full_dir.join("restart.json"));
+        load_v3_restart(&full_dir.join("restart.json"));
     let (split_sha, split_payload, split_restart_json) =
-        load_v2_restart(&split_dir.join("restart.json"));
+        load_v3_restart(&split_dir.join("restart.json"));
     assert_eq!(full_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(split_restart_json["state"]["step"].as_u64(), Some(4));
     assert_eq!(full_restart_json["frames_completed"].as_u64(), Some(5));
@@ -608,7 +616,7 @@ fn try_read_v2_restart_payload(restart_path: &Path) -> Option<Value> {
         return None;
     }
     let payload: Value = serde_json::from_str(payload_str).ok()?;
-    if payload.get("version")?.as_u64() != Some(2) {
+    if payload.get("version")?.as_u64() != Some(dft_cli::md::MD_CLI_RESTART_VERSION as u64) {
         return None;
     }
     Some(payload)

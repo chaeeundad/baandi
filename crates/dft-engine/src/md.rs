@@ -1,16 +1,22 @@
-//! Native fixed-cell Born-Oppenheimer molecular dynamics (Phase 1A: microcanonical NVE).
+//! Native fixed-cell Born-Oppenheimer molecular dynamics (microcanonical NVE and
+//! canonical NVT via Bussi-Donadio-Parrinello CSVR thermostat).
 //!
 //! All internal numerical integration is strictly in Hartree atomic units
 //! (`Bohr`, `Hartree`, `m_e = 1`, `hbar = 1`, `t_au = hbar / E_h`).
 //! This module is pure numerical Rust with no file I/O, logging, or `unsafe`.
 //!
-//! Integrator: symplectic, time-reversible Velocity Verlet:
-//! 1. `v(t + dt/2) = v(t) + (dt / 2) * F(t) / m`
-//! 2. `r_unwrapped(t + dt) = r_unwrapped(t) + dt * v(t + dt/2)`
-//!    with wrapped fractional coordinates in `[0, 1)` passed to [`ForceEvaluator`]
-//! 3. `F(t + dt) = evaluator.evaluate(cell, next_atoms, seed)`
-//!    (transactional: on `Err`, `MdState` and `IonicSeed` remain bit-identical to step `t`)
-//! 4. `v(t + dt) = v(t + dt/2) + (dt / 2) * F(t + dt) / m`
+//! Integrators:
+//! - **NVE:** symplectic, time-reversible Velocity Verlet (`BAB`):
+//!   1. `v(t + dt/2) = v(t) + (dt / 2) * F(t) / m`
+//!   2. `r_unwrapped(t + dt) = r_unwrapped(t) + dt * v(t + dt/2)`
+//!      with wrapped fractional coordinates in `[0, 1)` passed to [`ForceEvaluator`]
+//!   3. `F(t + dt) = evaluator.evaluate(cell, next_atoms, seed)`
+//!      (transactional: on `Err`, `MdState` and `IonicSeed` remain bit-identical to step `t`)
+//!   4. `v(t + dt) = v(t + dt/2) + (dt / 2) * F(t + dt) / m`
+//! - **NVT CSVR:** symmetric `OBABO` operator splitting combining Bussi-Donadio-Parrinello
+//!   (2007, J. Chem. Phys. 126, 014101) stochastic velocity rescaling half-steps (`dt / 2`)
+//!   around Velocity Verlet (`dt`), tracking cumulative thermostat heat `Q_thermostat` and
+//!   the Bussi effective conserved quantity `H_tilde = E_tot - Q_thermostat`.
 
 use crate::{
     ionic::{ForceEvaluator, resolve_atomic_masses_amu},
@@ -28,22 +34,34 @@ use std::fmt::Write as _;
 /// Schema version for [`MdRestart`] snapshots.
 pub const MD_RESTART_VERSION: u32 = 1;
 
-/// Supported thermodynamic ensembles for native BOMD.
+/// Supported thermodynamic ensembles for native fixed-cell BOMD.
 ///
-/// Phase 1A implements microcanonical (`NVE`) dynamics only; unknown variants fail closed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Supports microcanonical (`Nve`) and fixed-cell canonical Bussi-Donadio-Parrinello
+/// CSVR (`NvtCsvr`) dynamics; variable-cell NPT / barostats and unknown variants fail closed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum MdEnsemble {
     #[default]
     Nve,
+    /// Fixed-cell canonical (`NVT`) Bussi-Donadio-Parrinello CSVR thermostat
+    /// with symmetric OBABO operator splitting.
+    NvtCsvr {
+        temperature_k: f64,
+        tau_fs: f64,
+        seed: u64,
+    },
 }
 
 impl MdEnsemble {
-    /// Parse an ensemble name strictly, failing closed on unsupported variants.
+    /// Parse a parameter-free ensemble name strictly, failing closed on parameterized
+    /// or unsupported variants (`nvt_csvr` requires explicit bath parameters; `npt` is unsupported).
     pub fn parse(label: &str) -> Result<Self, ScfError> {
         match label.trim().to_ascii_lowercase().as_str() {
             "nve" => Ok(Self::Nve),
+            "nvt_csvr" => Err(ScfError::InvalidInput(
+                "md: ensemble \"nvt_csvr\" requires thermostat_temperature_k and thermostat_tau_fs",
+            )),
             _ => Err(ScfError::InvalidInput(
-                "md: unsupported ensemble (Phase 1A supports \"nve\" only)",
+                "md: unsupported ensemble (supported: \"nve\", \"nvt_csvr\"; NPT/barostats are not supported)",
             )),
         }
     }
@@ -51,6 +69,7 @@ impl MdEnsemble {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Nve => "nve",
+            Self::NvtCsvr { .. } => "nvt_csvr",
         }
     }
 }
@@ -134,6 +153,44 @@ impl MdSettings {
                 "md: converted dt_au must be finite and strictly positive",
             ));
         }
+        match self.ensemble {
+            MdEnsemble::Nve => {}
+            MdEnsemble::NvtCsvr {
+                temperature_k,
+                tau_fs,
+                ..
+            } => {
+                if !temperature_k.is_finite() || temperature_k <= 0.0 {
+                    return Err(ScfError::InvalidInput(
+                        "md: thermostat temperature_k must be finite and strictly positive",
+                    ));
+                }
+                if !tau_fs.is_finite() || tau_fs <= 0.0 {
+                    return Err(ScfError::InvalidInput(
+                        "md: thermostat tau_fs must be finite and strictly positive",
+                    ));
+                }
+                let tau_au = fs_to_au(tau_fs);
+                if !tau_au.is_finite() || tau_au <= 0.0 {
+                    return Err(ScfError::InvalidInput(
+                        "md: converted thermostat tau_au must be finite and strictly positive",
+                    ));
+                }
+                let dt_half_au = 0.5 * dt_au;
+                let ratio = -dt_half_au / tau_au;
+                let c = ratio.exp();
+                let one_minus_c = -ratio.exp_m1();
+                if !c.is_finite()
+                    || !(0.0..1.0).contains(&c)
+                    || !one_minus_c.is_finite()
+                    || one_minus_c <= 0.0
+                {
+                    return Err(ScfError::InvalidInput(
+                        "md: thermostat tau_fs is too large relative to dt_fs (half-step decay factor exp(-dt/(2*tau)) rounds to 1.0 in f64); use a smaller thermostat_tau_fs or ensemble = \"nve\"",
+                    ));
+                }
+            }
+        }
         match &self.initial_velocities {
             InitialVelocities::Zero => {}
             InitialVelocities::ExplicitBohrPerAu(v) | InitialVelocities::ExplicitAngPerFs(v) => {
@@ -194,6 +251,9 @@ pub struct MdState {
     pub potential_energy_ha: f64,
     pub kinetic_energy_ha: f64,
     pub total_energy_ha: f64,
+    pub thermostat_heat_ha: f64,
+    pub conserved_quantity_ha: f64,
+    pub thermostat_rng_state: Option<u64>,
     pub temperature_k: f64,
     pub com_momentum_au: [f64; 3],
     pub scf_iterations: usize,
@@ -215,6 +275,8 @@ pub struct MdFrame {
     pub kinetic_energy_ha: f64,
     pub total_energy_ha: f64,
     pub energy_drift_ha: f64,
+    pub thermostat_heat_ha: f64,
+    pub conserved_quantity_ha: f64,
     pub temperature_k: f64,
     pub com_momentum_au: [f64; 3],
     pub scf_iterations: usize,
@@ -251,6 +313,11 @@ pub struct MdSummary {
     pub rms_energy_drift_ha: f64,
     pub mean_temperature_k: f64,
     pub max_com_momentum_norm_au: f64,
+    pub thermostat_heat_ha: f64,
+    pub initial_conserved_quantity_ha: f64,
+    pub final_conserved_quantity_ha: f64,
+    pub max_abs_conserved_drift_ha: f64,
+    pub rms_conserved_drift_ha: f64,
 }
 
 impl MdSummary {
@@ -263,14 +330,20 @@ impl MdSummary {
         };
         let last = frames.last().expect("non-empty frames");
         let e0 = first.total_energy_ha;
+        let h0 = first.conserved_quantity_ha;
         let mut max_abs_drift = 0.0_f64;
         let mut sum_sq_drift = 0.0_f64;
+        let mut max_abs_conserved_drift = 0.0_f64;
+        let mut sum_sq_conserved_drift = 0.0_f64;
         let mut sum_temp = 0.0_f64;
         let mut max_pcom = 0.0_f64;
         for frame in frames {
             let drift = frame.total_energy_ha - e0;
             max_abs_drift = max_abs_drift.max(drift.abs());
             sum_sq_drift += drift * drift;
+            let c_drift = frame.conserved_quantity_ha - h0;
+            max_abs_conserved_drift = max_abs_conserved_drift.max(c_drift.abs());
+            sum_sq_conserved_drift += c_drift * c_drift;
             sum_temp += frame.temperature_k;
             let p_norm = (frame.com_momentum_au[0].powi(2)
                 + frame.com_momentum_au[1].powi(2)
@@ -288,6 +361,11 @@ impl MdSummary {
             rms_energy_drift_ha: (sum_sq_drift / n).sqrt(),
             mean_temperature_k: sum_temp / n,
             max_com_momentum_norm_au: max_pcom,
+            thermostat_heat_ha: last.thermostat_heat_ha,
+            initial_conserved_quantity_ha: h0,
+            final_conserved_quantity_ha: last.conserved_quantity_ha,
+            max_abs_conserved_drift_ha: max_abs_conserved_drift,
+            rms_conserved_drift_ha: (sum_sq_conserved_drift / n).sqrt(),
         })
     }
 }
@@ -305,6 +383,11 @@ pub struct MdSummaryAccumulator {
     pub sum_sq_energy_drift_ha: f64,
     pub sum_temperature_k: f64,
     pub max_com_momentum_norm_au: f64,
+    pub thermostat_heat_ha: f64,
+    pub initial_conserved_quantity_ha: f64,
+    pub final_conserved_quantity_ha: f64,
+    pub max_abs_conserved_drift_ha: f64,
+    pub sum_sq_conserved_drift_ha: f64,
 }
 
 impl MdSummaryAccumulator {
@@ -322,12 +405,18 @@ impl MdSummaryAccumulator {
             sum_sq_energy_drift_ha: 0.0,
             sum_temperature_k: frame.temperature_k,
             max_com_momentum_norm_au: p_norm,
+            thermostat_heat_ha: frame.thermostat_heat_ha,
+            initial_conserved_quantity_ha: frame.conserved_quantity_ha,
+            final_conserved_quantity_ha: frame.conserved_quantity_ha,
+            max_abs_conserved_drift_ha: 0.0,
+            sum_sq_conserved_drift_ha: 0.0,
         }
     }
 
     /// Fold one accepted subsequent trajectory frame into the running statistics.
     pub fn record(&mut self, frame: &MdFrame) {
         let drift = frame.total_energy_ha - self.initial_total_energy_ha;
+        let c_drift = frame.conserved_quantity_ha - self.initial_conserved_quantity_ha;
         self.count = self.count.saturating_add(1);
         self.final_total_energy_ha = frame.total_energy_ha;
         self.max_abs_energy_drift_ha = self.max_abs_energy_drift_ha.max(drift.abs());
@@ -338,6 +427,10 @@ impl MdSummaryAccumulator {
             + frame.com_momentum_au[2].powi(2))
         .sqrt();
         self.max_com_momentum_norm_au = self.max_com_momentum_norm_au.max(p_norm);
+        self.thermostat_heat_ha = frame.thermostat_heat_ha;
+        self.final_conserved_quantity_ha = frame.conserved_quantity_ha;
+        self.max_abs_conserved_drift_ha = self.max_abs_conserved_drift_ha.max(c_drift.abs());
+        self.sum_sq_conserved_drift_ha += c_drift * c_drift;
     }
 
     /// Validate all numerical and structural invariants of the accumulator (fail closed).
@@ -353,6 +446,11 @@ impl MdSummaryAccumulator {
             || !self.sum_sq_energy_drift_ha.is_finite()
             || !self.sum_temperature_k.is_finite()
             || !self.max_com_momentum_norm_au.is_finite()
+            || !self.thermostat_heat_ha.is_finite()
+            || !self.initial_conserved_quantity_ha.is_finite()
+            || !self.final_conserved_quantity_ha.is_finite()
+            || !self.max_abs_conserved_drift_ha.is_finite()
+            || !self.sum_sq_conserved_drift_ha.is_finite()
         {
             return Err(ScfError::NonFinite);
         }
@@ -360,6 +458,8 @@ impl MdSummaryAccumulator {
             || self.sum_sq_energy_drift_ha < 0.0
             || self.sum_temperature_k < 0.0
             || self.max_com_momentum_norm_au < 0.0
+            || self.max_abs_conserved_drift_ha < 0.0
+            || self.sum_sq_conserved_drift_ha < 0.0
         {
             return Err(ScfError::InvalidInput(
                 "md: summary accumulator contains negative non-negative metric",
@@ -369,6 +469,13 @@ impl MdSummaryAccumulator {
         if last_drift > self.max_abs_energy_drift_ha {
             return Err(ScfError::InvalidInput(
                 "md: summary accumulator max_abs_energy_drift_ha is smaller than final drift",
+            ));
+        }
+        let last_conserved_drift =
+            (self.final_conserved_quantity_ha - self.initial_conserved_quantity_ha).abs();
+        if last_conserved_drift > self.max_abs_conserved_drift_ha {
+            return Err(ScfError::InvalidInput(
+                "md: summary accumulator max_abs_conserved_drift_ha is smaller than final conserved drift",
             ));
         }
         Ok(())
@@ -387,6 +494,11 @@ impl MdSummaryAccumulator {
             rms_energy_drift_ha: (self.sum_sq_energy_drift_ha / n).sqrt(),
             mean_temperature_k: self.sum_temperature_k / n,
             max_com_momentum_norm_au: self.max_com_momentum_norm_au,
+            thermostat_heat_ha: self.thermostat_heat_ha,
+            initial_conserved_quantity_ha: self.initial_conserved_quantity_ha,
+            final_conserved_quantity_ha: self.final_conserved_quantity_ha,
+            max_abs_conserved_drift_ha: self.max_abs_conserved_drift_ha,
+            rms_conserved_drift_ha: (self.sum_sq_conserved_drift_ha / n).sqrt(),
         })
     }
 }
@@ -489,7 +601,21 @@ pub fn remove_com_velocity(masses_amu: &[f64], velocities_bohr_per_au: &mut [[f6
     }
 }
 
-/// Deterministic SplitMix64 PRNG with Box-Muller Gaussian sampling (zero external dependencies).
+/// Domain-separation tags for deriving independent `SplitMix64` initial states
+/// from user seeds so Maxwell-Boltzmann velocity initialization and CSVR
+/// thermostat trajectories never share a PRNG stream even when `seed` and
+/// `thermostat_seed` are both omitted (default `0`) or explicitly equal.
+const RNG_DOMAIN_MB_INIT: u64 = 0x4d42_5f49_4e49_5431; // "MB_INIT1"
+const RNG_DOMAIN_CSVR_THERMOSTAT: u64 = 0x4353_5652_5f54_4852; // "CSVR_THR"
+
+#[inline]
+fn derive_domain_seed(domain: u64, user_seed: u64) -> u64 {
+    let mut mixer = SplitMix64::new(user_seed ^ domain);
+    mixer.next_u64()
+}
+
+/// Deterministic stateless SplitMix64 PRNG with Box-Muller Gaussian and exact chi-squared
+/// sampling (zero external dependencies, zero unpersisted Box-Muller spare state).
 struct SplitMix64 {
     state: u64,
 }
@@ -497,6 +623,10 @@ struct SplitMix64 {
 impl SplitMix64 {
     fn new(seed: u64) -> Self {
         Self { state: seed }
+    }
+
+    fn state(&self) -> u64 {
+        self.state
     }
 
     fn next_u64(&mut self) -> u64 {
@@ -521,6 +651,222 @@ impl SplitMix64 {
         let theta = TAU * u2;
         (r * theta.cos(), r * theta.sin())
     }
+
+    /// Single standard normal `N(0, 1)` with zero unpersisted spare state.
+    fn next_normal(&mut self) -> f64 {
+        self.next_normal_pair().0
+    }
+
+    /// Exact chi-squared sample `chi^2(k) ~ 2 * Gamma(k / 2, 1)` via:
+    /// - `k = 0`: `0.0`
+    /// - `k = 1`: `Z^2`
+    /// - `k = 2`: `-2 ln(U)` (exact exponential distribution)
+    /// - `k >= 3`: Marsaglia-Tsang Gamma(`k / 2`, 1) multiplied by `2` (`shape = k / 2 >= 1.5 > 1`).
+    fn sample_chi_squared(&mut self, dof: usize) -> f64 {
+        match dof {
+            0 => 0.0,
+            1 => {
+                let z = self.next_normal();
+                z * z
+            }
+            2 => {
+                let u = self.next_uniform_open();
+                -2.0 * u.ln()
+            }
+            k => {
+                let shape = 0.5 * (k as f64);
+                let d = shape - (1.0 / 3.0);
+                let c = 1.0 / (9.0 * d).sqrt();
+                loop {
+                    let x = self.next_normal();
+                    let v0 = 1.0 + c * x;
+                    if v0 <= 0.0 {
+                        continue;
+                    }
+                    let v = v0 * v0 * v0;
+                    let u = self.next_uniform_open();
+                    let x2 = x * x;
+                    if u < 1.0 - 0.0331 * x2 * x2 {
+                        return 2.0 * d * v;
+                    }
+                    if u.ln() < 0.5 * x2 + d * (1.0 - v + v.ln()) {
+                        return 2.0 * d * v;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Pure Bussi-Donadio-Parrinello (2007, Appendix A) CSVR one-step kinetic-energy
+/// rescaling kernel for `k_current > 0`.
+///
+/// Given current kinetic energy `k_current`, active degrees of freedom `dof >= 1`,
+/// decay factor `c in [0, 1)`, `one_minus_c = 1 - c`, thermal energy `k_b_t > 0`, and
+/// stateless PRNG `rng`, returns `(alpha, k_new)` where `alpha` follows the exact
+/// sum-of-squares form and Bussi sign rule (`alpha = sqrt(a^2 + s * sum_sq).copysign(a)`).
+fn csvr_rescale_kernel(
+    k_current: f64,
+    dof: usize,
+    c: f64,
+    one_minus_c: f64,
+    k_b_t: f64,
+    rng: &mut SplitMix64,
+) -> Result<(f64, f64), ScfError> {
+    if dof == 0 || !k_current.is_finite() || k_current <= 0.0 {
+        return Err(ScfError::InvalidInput(
+            "md csvr: k_current must be finite and > 0 and dof >= 1",
+        ));
+    }
+    if !c.is_finite() || !(0.0..1.0).contains(&c) || !one_minus_c.is_finite() || one_minus_c <= 0.0
+    {
+        return Err(ScfError::InvalidInput(
+            "md csvr: decay factor c must be in [0, 1)",
+        ));
+    }
+    if !k_b_t.is_finite() || k_b_t <= 0.0 {
+        return Err(ScfError::InvalidInput(
+            "md csvr: k_b_t must be finite and strictly positive",
+        ));
+    }
+    let r1 = rng.next_normal();
+    let sum_sq = rng.sample_chi_squared(dof - 1);
+    let s = one_minus_c * 0.5 * k_b_t / k_current;
+    if !s.is_finite() || s < 0.0 {
+        return Err(ScfError::NonFinite);
+    }
+    let a = c.sqrt() + s.sqrt() * r1;
+    let alpha_sq = a * a + s * sum_sq;
+    let alpha = alpha_sq.sqrt().copysign(a);
+    let k_new = alpha_sq * k_current;
+    if !alpha.is_finite() || !k_new.is_finite() {
+        return Err(ScfError::NonFinite);
+    }
+    Ok((alpha, k_new))
+}
+
+/// Deterministic force-free single-step Bussi-Donadio-Parrinello CSVR kinetic-energy
+/// transition using the exact production PRNG and `chi^2(dof - 1)` rescaling kernel.
+///
+/// Advances `*rng_state` in place and returns `(alpha, k_new)`.
+pub fn csvr_sample_one_step_kinetic_energy(
+    k_current: f64,
+    dof: usize,
+    c: f64,
+    k_b_t: f64,
+    rng_state: &mut u64,
+) -> Result<(f64, f64), ScfError> {
+    let mut rng = SplitMix64::new(*rng_state);
+    let res = csvr_rescale_kernel(k_current, dof, c, 1.0 - c, k_b_t, &mut rng)?;
+    *rng_state = rng.state();
+    Ok(res)
+}
+
+/// Apply one Bussi-Donadio-Parrinello (2007, J. Chem. Phys. 126, 014101) CSVR
+/// stochastic velocity rescaling half-step (`dt_half_au`), returning the exact
+/// kinetic-energy transfer `dQ = K_after - K_before` in Hartree.
+fn apply_csvr_half_step(
+    masses_amu: &[f64],
+    velocities: &mut [[f64; 3]],
+    dt_half_au: f64,
+    tau_au: f64,
+    temperature_k: f64,
+    effective_remove_com: bool,
+    rng: &mut SplitMix64,
+) -> Result<f64, ScfError> {
+    let n = masses_amu.len();
+    let dof = degrees_of_freedom(n, effective_remove_com);
+    if dof == 0 {
+        return Ok(0.0);
+    }
+    let ratio = -dt_half_au / tau_au;
+    let c = ratio.exp();
+    let one_minus_c = -ratio.exp_m1();
+    let k_b_t = kelvin_to_ha(temperature_k);
+
+    let k_before_total = kinetic_energy_ha(masses_amu, velocities);
+    if !k_before_total.is_finite() || k_before_total < 0.0 {
+        return Err(ScfError::NonFinite);
+    }
+
+    // When COM momentum removal is active (N > 1), project velocities strictly into the
+    // (3N - 3)-dimensional internal subspace before rescaling so floating-point rounding
+    // and periodic FFT grid (egg-box) force residuals never accumulate COM drift or bias
+    // internal kinetic energy. Any tiny removed K_com is accounted in `k_after - k_before_total`.
+    if effective_remove_com && n > 1 {
+        remove_com_velocity(masses_amu, velocities);
+    }
+
+    let k_before = kinetic_energy_ha(masses_amu, velocities);
+    if !k_before.is_finite() || k_before < 0.0 {
+        return Err(ScfError::NonFinite);
+    }
+
+    let can_rescale = k_before > 0.0 && (one_minus_c * 0.5 * k_b_t / k_before).is_finite();
+
+    if can_rescale {
+        let (alpha, _) = csvr_rescale_kernel(k_before, dof, c, one_minus_c, k_b_t, rng)?;
+        for v in velocities.iter_mut() {
+            v[0] *= alpha;
+            v[1] *= alpha;
+            v[2] *= alpha;
+        }
+    } else {
+        // Exact zero-kinetic-energy edge case (e.g., initial_velocities = "zero"):
+        // sample a random isotropic direction in the active N_f-dimensional mass-weighted
+        // velocity subspace (COM-projected when effective_remove_com && N > 1) with exact
+        // target kinetic energy K_new = (1 - c) * 0.5 * k_B T * (r1^2 + sum_sq).
+        let r1 = rng.next_normal();
+        let sum_sq = rng.sample_chi_squared(dof - 1);
+        let k_new = one_minus_c * 0.5 * k_b_t * (r1 * r1 + sum_sq);
+        if !k_new.is_finite() || k_new < 0.0 {
+            return Err(ScfError::NonFinite);
+        }
+        if k_new == 0.0 {
+            for v in velocities.iter_mut() {
+                *v = [0.0, 0.0, 0.0];
+            }
+        } else {
+            loop {
+                let mut flat = Vec::with_capacity(3 * n);
+                for _ in 0..(3 * n).div_ceil(2) {
+                    let (z0, z1) = rng.next_normal_pair();
+                    flat.push(z0);
+                    if flat.len() < 3 * n {
+                        flat.push(z1);
+                    }
+                }
+                for (i, (&m_amu, v)) in masses_amu.iter().zip(velocities.iter_mut()).enumerate() {
+                    let inv_sqrt_m = 1.0 / amu_to_me(m_amu).sqrt();
+                    v[0] = flat[3 * i] * inv_sqrt_m;
+                    v[1] = flat[3 * i + 1] * inv_sqrt_m;
+                    v[2] = flat[3 * i + 2] * inv_sqrt_m;
+                }
+                if effective_remove_com && n > 1 {
+                    remove_com_velocity(masses_amu, velocities);
+                }
+                let k_dir = kinetic_energy_ha(masses_amu, velocities);
+                if k_dir.is_finite() && k_dir > 0.0 {
+                    let scale = (k_new / k_dir).sqrt();
+                    if !scale.is_finite() {
+                        return Err(ScfError::NonFinite);
+                    }
+                    for v in velocities.iter_mut() {
+                        v[0] *= scale;
+                        v[1] *= scale;
+                        v[2] *= scale;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    let k_after = kinetic_energy_ha(masses_amu, velocities);
+    if !k_after.is_finite() {
+        return Err(ScfError::NonFinite);
+    }
+    Ok(k_after - k_before_total)
 }
 
 /// Sample deterministic Maxwell-Boltzmann nuclear velocities in `Bohr / a.u.`,
@@ -551,7 +897,7 @@ pub fn sample_maxwell_boltzmann_velocities(
         return Ok(vec![[0.0; 3]; n]);
     }
     let kbt_ha = kelvin_to_ha(temperature_k);
-    let mut rng = SplitMix64::new(seed);
+    let mut rng = SplitMix64::new(derive_domain_seed(RNG_DOMAIN_MB_INIT, seed));
     let mut velocities = vec![[0.0_f64; 3]; n];
     let mut flat = Vec::with_capacity(3 * n);
     for _ in 0..(3 * n).div_ceil(2) {
@@ -668,6 +1014,8 @@ fn validate_state_invariants(state: &MdState, expected_atoms: usize) -> Result<(
         || !state.kinetic_energy_ha.is_finite()
         || state.kinetic_energy_ha < 0.0
         || !state.total_energy_ha.is_finite()
+        || !state.thermostat_heat_ha.is_finite()
+        || !state.conserved_quantity_ha.is_finite()
         || !state.temperature_k.is_finite()
         || state.temperature_k < 0.0
         || state.com_momentum_au.iter().any(|x| !x.is_finite())
@@ -777,6 +1125,12 @@ impl MdDriver {
         let temperature_k =
             instantaneous_temperature_k(kinetic_ha, atoms.len(), effective_remove_com);
         let com_momentum = com_momentum_au(&masses_amu, &velocities_bohr_per_au);
+        let thermostat_rng_state = match settings.ensemble {
+            MdEnsemble::Nve => None,
+            MdEnsemble::NvtCsvr { seed, .. } => {
+                Some(derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, seed))
+            }
+        };
 
         let state = MdState {
             step: 0,
@@ -789,6 +1143,9 @@ impl MdDriver {
             potential_energy_ha: eval.potential_energy_ha,
             kinetic_energy_ha: kinetic_ha,
             total_energy_ha: total_ha,
+            thermostat_heat_ha: 0.0,
+            conserved_quantity_ha: total_ha,
+            thermostat_rng_state,
             temperature_k,
             com_momentum_au: com_momentum,
             scf_iterations: eval.scf_iterations,
@@ -880,6 +1237,32 @@ impl MdDriver {
             ));
         }
         validate_state_invariants(&restart.state, atoms.len())?;
+        match settings.ensemble {
+            MdEnsemble::Nve => {
+                if restart.state.thermostat_rng_state.is_some()
+                    || restart.state.thermostat_heat_ha != 0.0
+                {
+                    return Err(ScfError::InvalidInput(
+                        "md restart: NVE settings cannot resume a thermostatted checkpoint",
+                    ));
+                }
+            }
+            MdEnsemble::NvtCsvr { .. } => {
+                if restart.state.thermostat_rng_state.is_none() {
+                    return Err(ScfError::InvalidInput(
+                        "md restart: NVT CSVR settings require persisted thermostat_rng_state",
+                    ));
+                }
+            }
+        }
+        let expected_conserved = restart.state.total_energy_ha - restart.state.thermostat_heat_ha;
+        let scale =
+            restart.state.total_energy_ha.abs() + restart.state.thermostat_heat_ha.abs() + 1.0;
+        if (restart.state.conserved_quantity_ha - expected_conserved).abs() > 1.0e-12 * scale {
+            return Err(ScfError::InvalidInput(
+                "md restart: conserved_quantity_ha is inconsistent with total_energy_ha - thermostat_heat_ha",
+            ));
+        }
 
         let species: Vec<String> = atoms.iter().map(|a| a.species.clone()).collect();
         let kept_seed = if settings.warm_start { seed } else { None };
@@ -946,6 +1329,8 @@ impl MdDriver {
             kinetic_energy_ha: self.state.kinetic_energy_ha,
             total_energy_ha: self.state.total_energy_ha,
             energy_drift_ha: self.state.total_energy_ha - self.initial_total_energy_ha,
+            thermostat_heat_ha: self.state.thermostat_heat_ha,
+            conserved_quantity_ha: self.state.conserved_quantity_ha,
             temperature_k: self.state.temperature_k,
             com_momentum_au: self.state.com_momentum_au,
             scf_iterations: self.state.scf_iterations,
@@ -980,25 +1365,62 @@ impl MdDriver {
             com_momentum_au(&self.state.masses_amu, &self.state.velocities_bohr_per_au);
     }
 
-    /// Advance the trajectory by one symplectic Velocity Verlet step.
+    /// Advance the trajectory by one propagation step according to `self.settings.ensemble`:
+    /// - `MdEnsemble::Nve`: symplectic Velocity Verlet (`BAB`).
+    /// - `MdEnsemble::NvtCsvr`: symmetric `OBABO` operator splitting (half-step CSVR `dt/2`,
+    ///   Velocity Verlet `dt`, half-step CSVR `dt/2`).
     ///
     /// **Transactional guarantee:** If `evaluator.evaluate(...)` returns `Err(e)` or
-    /// produces invalid/non-finite output, neither `self.state` nor `self.seed` is
-    /// mutated; both remain bit-identical to the pre-step state.
-    pub fn step_nve<E: ForceEvaluator>(&mut self, evaluator: &mut E) -> Result<MdFrame, ScfError> {
+    /// produces invalid/non-finite output, neither `self.state` (including
+    /// `thermostat_rng_state` and `thermostat_heat_ha`) nor `self.seed` is mutated;
+    /// both remain bit-identical to the pre-step state.
+    pub fn step<E: ForceEvaluator>(&mut self, evaluator: &mut E) -> Result<MdFrame, ScfError> {
         let n = self.species.len();
         let dt = self.dt_au;
         let half_dt = 0.5 * dt;
+        let effective_remove_com = self.settings.effective_remove_com_momentum();
 
-        // 1. Half-step velocity update and full-step unwrapped position update (staged locally).
+        // 0. Optional pre-Verlet half-step CSVR thermostat (O1, staged locally).
+        let (staged_v_pre, dq1, mut staged_rng) = match self.settings.ensemble {
+            MdEnsemble::Nve => (None, 0.0_f64, None),
+            MdEnsemble::NvtCsvr {
+                temperature_k,
+                tau_fs,
+                ..
+            } => {
+                let rng_seed = self
+                    .state
+                    .thermostat_rng_state
+                    .ok_or(ScfError::InvalidInput(
+                        "md: missing thermostat_rng_state for NVT CSVR ensemble",
+                    ))?;
+                let mut rng = SplitMix64::new(rng_seed);
+                let mut v_pre = self.state.velocities_bohr_per_au.clone();
+                let tau_au = fs_to_au(tau_fs);
+                let dq = apply_csvr_half_step(
+                    &self.state.masses_amu,
+                    &mut v_pre,
+                    half_dt,
+                    tau_au,
+                    temperature_k,
+                    effective_remove_com,
+                    &mut rng,
+                )?;
+                (Some(v_pre), dq, Some(rng))
+            }
+        };
+        let v_start: &[[f64; 3]] = staged_v_pre
+            .as_deref()
+            .unwrap_or(&self.state.velocities_bohr_per_au);
+
+        // 1. Half-step velocity update (B1) and full-step unwrapped position update (A), staged locally.
         let mut v_half = Vec::with_capacity(n);
         let mut next_unwrapped = Vec::with_capacity(n);
         let mut next_fractional = Vec::with_capacity(n);
         let mut next_atoms = Vec::with_capacity(n);
 
-        for i in 0..n {
+        for (i, &v0) in v_start.iter().enumerate() {
             let inv_m = 1.0 / amu_to_me(self.state.masses_amu[i]);
-            let v0 = self.state.velocities_bohr_per_au[i];
             let f0 = self.state.forces_ha_bohr[i];
             let r0 = self.state.unwrapped_positions_bohr[i];
 
@@ -1021,7 +1443,7 @@ impl MdDriver {
             next_atoms.push(Atom::new(self.species[i].as_str(), frac1));
         }
 
-        // 2. Evaluate forces at r(t + dt). On error, self.state and self.seed are untouched.
+        // 2. Evaluate forces at r(t + dt). On error, self.state (incl. RNG & heat) and self.seed are untouched.
         let seed_ref = if self.settings.warm_start {
             self.seed.as_ref()
         } else {
@@ -1039,7 +1461,7 @@ impl MdDriver {
             return Err(ScfError::NonFinite);
         }
 
-        // 3. Second half-step velocity update (still staged locally).
+        // 3. Second half-step velocity update (B2, still staged locally).
         let mut next_velocities = Vec::with_capacity(n);
         for ((&m_amu, &vh), &f1) in self
             .state
@@ -1060,7 +1482,36 @@ impl MdDriver {
             next_velocities.push(v1);
         }
 
-        // 4. Compute exact conserved & thermal observables.
+        // 4. Optional post-Verlet half-step CSVR thermostat (O2, staged locally).
+        let (next_heat, next_rng_state) = match self.settings.ensemble {
+            MdEnsemble::Nve => (0.0_f64, None),
+            MdEnsemble::NvtCsvr {
+                temperature_k,
+                tau_fs,
+                ..
+            } => {
+                let rng = staged_rng
+                    .as_mut()
+                    .expect("staged_rng initialized for NvtCsvr");
+                let tau_au = fs_to_au(tau_fs);
+                let dq2 = apply_csvr_half_step(
+                    &self.state.masses_amu,
+                    &mut next_velocities,
+                    half_dt,
+                    tau_au,
+                    temperature_k,
+                    effective_remove_com,
+                    rng,
+                )?;
+                let heat = self.state.thermostat_heat_ha + dq1 + dq2;
+                if !heat.is_finite() {
+                    return Err(ScfError::NonFinite);
+                }
+                (heat, Some(rng.state()))
+            }
+        };
+
+        // 5. Compute exact conserved & thermal observables.
         let next_step = self
             .state
             .step
@@ -1069,7 +1520,7 @@ impl MdDriver {
         let next_time_au = (next_step as f64) * dt;
         let kinetic_ha = kinetic_energy_ha(&self.state.masses_amu, &next_velocities);
         let total_ha = eval.potential_energy_ha + kinetic_ha;
-        let effective_remove_com = self.settings.effective_remove_com_momentum();
+        let conserved_ha = total_ha - next_heat;
         let temperature_k = instantaneous_temperature_k(kinetic_ha, n, effective_remove_com);
         let com_momentum = com_momentum_au(&self.state.masses_amu, &next_velocities);
 
@@ -1084,6 +1535,9 @@ impl MdDriver {
             potential_energy_ha: eval.potential_energy_ha,
             kinetic_energy_ha: kinetic_ha,
             total_energy_ha: total_ha,
+            thermostat_heat_ha: next_heat,
+            conserved_quantity_ha: conserved_ha,
+            thermostat_rng_state: next_rng_state,
             temperature_k,
             com_momentum_au: com_momentum,
             scf_iterations: eval.scf_iterations,
@@ -1092,7 +1546,7 @@ impl MdDriver {
         };
         validate_state_invariants(&next_state, n)?;
 
-        // 5. Transactional commit.
+        // 6. Transactional commit.
         self.state = next_state;
         self.seed = if self.settings.warm_start {
             eval.seed
@@ -1103,7 +1557,20 @@ impl MdDriver {
         Ok(self.current_frame())
     }
 
-    /// Run `steps` additional Velocity Verlet steps, returning the newly produced frames.
+    /// Advance a microcanonical NVE trajectory by one symplectic Velocity Verlet step.
+    ///
+    /// Fails closed if `self.settings.ensemble` is not [`MdEnsemble::Nve`]; callers
+    /// using thermostatted ensembles should call [`MdDriver::step`].
+    pub fn step_nve<E: ForceEvaluator>(&mut self, evaluator: &mut E) -> Result<MdFrame, ScfError> {
+        if self.settings.ensemble != MdEnsemble::Nve {
+            return Err(ScfError::InvalidInput(
+                "md: step_nve requires MdEnsemble::Nve; use MdDriver::step for thermostatted ensembles",
+            ));
+        }
+        self.step(evaluator)
+    }
+
+    /// Run `steps` additional propagation steps, returning the newly produced frames.
     pub fn run_steps<E: ForceEvaluator>(
         &mut self,
         evaluator: &mut E,
@@ -1111,14 +1578,15 @@ impl MdDriver {
     ) -> Result<Vec<MdFrame>, ScfError> {
         let mut frames = Vec::with_capacity(steps);
         for _ in 0..steps {
-            frames.push(self.step_nve(evaluator)?);
+            frames.push(self.step(evaluator)?);
         }
         Ok(frames)
     }
 }
 
-/// Run a complete fixed-cell NVE Born-Oppenheimer MD trajectory from step 0 through `settings.steps`.
-pub fn run_nve<E: ForceEvaluator>(
+/// Run a complete fixed-cell Born-Oppenheimer MD trajectory (`Nve` or `NvtCsvr`)
+/// from step 0 through `settings.steps`.
+pub fn run_trajectory<E: ForceEvaluator>(
     cell: Cell,
     atoms: &[Atom],
     potentials: &[SpeciesPotential<'_>],
@@ -1138,7 +1606,7 @@ pub fn run_nve<E: ForceEvaluator>(
     let mut frames = Vec::with_capacity(total_steps + 1);
     frames.push(driver.current_frame());
     for _ in 0..total_steps {
-        frames.push(driver.step_nve(evaluator)?);
+        frames.push(driver.step(evaluator)?);
     }
     let summary = MdSummary::from_frames(&frames)?;
     let final_restart = driver.restart_snapshot();
@@ -1147,6 +1615,33 @@ pub fn run_nve<E: ForceEvaluator>(
         summary,
         final_restart,
     })
+}
+
+/// Run a complete fixed-cell NVE Born-Oppenheimer MD trajectory from step 0 through `settings.steps`.
+///
+/// Fails closed if `settings.ensemble` is not [`MdEnsemble::Nve`]; use [`run_trajectory`]
+/// for thermostatted ensembles.
+pub fn run_nve<E: ForceEvaluator>(
+    cell: Cell,
+    atoms: &[Atom],
+    potentials: &[SpeciesPotential<'_>],
+    settings: MdSettings,
+    evaluator: &mut E,
+    identity_sha256: String,
+) -> Result<MdTrajectory, ScfError> {
+    if settings.ensemble != MdEnsemble::Nve {
+        return Err(ScfError::InvalidInput(
+            "md: run_nve requires MdEnsemble::Nve; use run_trajectory for thermostatted ensembles",
+        ));
+    }
+    run_trajectory(
+        cell,
+        atoms,
+        potentials,
+        settings,
+        evaluator,
+        identity_sha256,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,6 +1686,15 @@ impl MdRestart {
         push_json_f64(&mut out, self.state.kinetic_energy_ha)?;
         out.push_str(",\"total_energy_ha\":");
         push_json_f64(&mut out, self.state.total_energy_ha)?;
+        out.push_str(",\"thermostat_heat_ha\":");
+        push_json_f64(&mut out, self.state.thermostat_heat_ha)?;
+        out.push_str(",\"conserved_quantity_ha\":");
+        push_json_f64(&mut out, self.state.conserved_quantity_ha)?;
+        out.push_str(",\"thermostat_rng_state\":");
+        match self.state.thermostat_rng_state {
+            Some(s) => write!(out, "{s}").unwrap(),
+            None => out.push_str("null"),
+        }
         out.push_str(",\"temperature_k\":");
         push_json_f64(&mut out, self.state.temperature_k)?;
         out.push_str(",\"com_momentum_au\":");
@@ -1496,6 +2000,16 @@ impl<'a> JsonCursor<'a> {
         Ok(Some(val))
     }
 
+    fn parse_opt_u64(&mut self) -> Result<Option<u64>, ScfError> {
+        let tok = self.take_token()?;
+        if tok == "null" {
+            return Ok(None);
+        }
+        tok.parse()
+            .map(Some)
+            .map_err(|_| ScfError::InvalidInput("md restart json: invalid optional u64"))
+    }
+
     fn parse_u32(&mut self) -> Result<u32, ScfError> {
         let tok = self.take_token()?;
         tok.parse()
@@ -1586,6 +2100,10 @@ fn parse_state(p: &mut JsonCursor<'_>) -> Result<MdState, ScfError> {
     let mut potential_energy_ha = None;
     let mut kinetic_energy_ha = None;
     let mut total_energy_ha = None;
+    let mut thermostat_heat_ha = None;
+    let mut conserved_quantity_ha = None;
+    let mut thermostat_rng_state = None;
+    let mut seen_rng_state = false;
     let mut temperature_k = None;
     let mut com_momentum_au = None;
     let mut scf_iterations = None;
@@ -1608,6 +2126,12 @@ fn parse_state(p: &mut JsonCursor<'_>) -> Result<MdState, ScfError> {
                 "potential_energy_ha" => potential_energy_ha = Some(p.parse_f64()?),
                 "kinetic_energy_ha" => kinetic_energy_ha = Some(p.parse_f64()?),
                 "total_energy_ha" => total_energy_ha = Some(p.parse_f64()?),
+                "thermostat_heat_ha" => thermostat_heat_ha = Some(p.parse_f64()?),
+                "conserved_quantity_ha" => conserved_quantity_ha = Some(p.parse_f64()?),
+                "thermostat_rng_state" => {
+                    seen_rng_state = true;
+                    thermostat_rng_state = p.parse_opt_u64()?;
+                }
                 "temperature_k" => temperature_k = Some(p.parse_f64()?),
                 "com_momentum_au" => com_momentum_au = Some(p.parse_vec3()?),
                 "scf_iterations" => scf_iterations = Some(p.parse_usize()?),
@@ -1639,6 +2163,11 @@ fn parse_state(p: &mut JsonCursor<'_>) -> Result<MdState, ScfError> {
             "md restart json: missing verification_coulomb_error_ha",
         ));
     }
+    if !seen_rng_state {
+        return Err(ScfError::InvalidInput(
+            "md restart json: missing thermostat_rng_state",
+        ));
+    }
     Ok(MdState {
         step: step.ok_or(ScfError::InvalidInput("md restart json: missing step"))?,
         time_au: time_au.ok_or(ScfError::InvalidInput("md restart json: missing time_au"))?,
@@ -1666,6 +2195,13 @@ fn parse_state(p: &mut JsonCursor<'_>) -> Result<MdState, ScfError> {
         total_energy_ha: total_energy_ha.ok_or(ScfError::InvalidInput(
             "md restart json: missing total_energy_ha",
         ))?,
+        thermostat_heat_ha: thermostat_heat_ha.ok_or(ScfError::InvalidInput(
+            "md restart json: missing thermostat_heat_ha",
+        ))?,
+        conserved_quantity_ha: conserved_quantity_ha.ok_or(ScfError::InvalidInput(
+            "md restart json: missing conserved_quantity_ha",
+        ))?,
+        thermostat_rng_state,
         temperature_k: temperature_k.ok_or(ScfError::InvalidInput(
             "md restart json: missing temperature_k",
         ))?,
@@ -1730,13 +2266,72 @@ mod tests {
         assert_eq!(MdEnsemble::parse("nve").unwrap(), MdEnsemble::Nve);
         assert_eq!(MdEnsemble::parse("NVE").unwrap(), MdEnsemble::Nve);
         assert!(MdEnsemble::parse("nvt").is_err());
+        assert!(MdEnsemble::parse("nvt_csvr").is_err());
         assert!(MdEnsemble::parse("npt").is_err());
         assert!(MdEnsemble::parse("").is_err());
+        assert_eq!(MdEnsemble::Nve.as_str(), "nve");
+        assert_eq!(
+            MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs: 10.0,
+                seed: 7,
+            }
+            .as_str(),
+            "nvt_csvr"
+        );
+    }
+
+    #[test]
+    fn chi_squared_sampler_matches_exact_moments_and_is_stateless() {
+        assert_eq!(SplitMix64::new(1).sample_chi_squared(0), 0.0);
+        for dof in [1usize, 2, 3, 4, 8, 9, 11, 20] {
+            let mut rng = SplitMix64::new(1000 + dof as u64);
+            let n = 100_000usize;
+            let mut sum = 0.0;
+            let mut sum2 = 0.0;
+            let mut sum3 = 0.0;
+            for _ in 0..n {
+                let x = rng.sample_chi_squared(dof);
+                assert!(x.is_finite() && x >= 0.0);
+                sum += x;
+                sum2 += x * x;
+                sum3 += x * x * x;
+            }
+            let mean = sum / n as f64;
+            let var = sum2 / n as f64 - mean * mean;
+            let m3 = sum3 / n as f64 - 3.0 * mean * var - mean * mean * mean;
+            let exact_mean = dof as f64;
+            let exact_var = 2.0 * (dof as f64);
+            let exact_m3 = 8.0 * (dof as f64);
+            let se_mean = (exact_var / n as f64).sqrt();
+            // Var(S^2) = (mu_4 - mu_2^2) / n where mu_4 = 12*k*(k + 4) -> mu_4 - 4*k^2 = 8*k*(k + 6)
+            let se_var = ((8.0 * exact_mean * (exact_mean + 6.0)) / n as f64).sqrt();
+            assert!(
+                (mean - exact_mean).abs() < 4.0 * se_mean,
+                "dof={dof}: mean={mean} vs {exact_mean} (se={se_mean})"
+            );
+            assert!(
+                (var - exact_var).abs() < 4.0 * se_var,
+                "dof={dof}: var={var} vs {exact_var} (se={se_var})"
+            );
+            assert!(
+                (m3 - exact_m3).abs() < 0.15 * exact_m3.max(1.0),
+                "dof={dof}: m3={m3} vs {exact_m3}"
+            );
+
+            // Stateless checkpoint check: restoring from saved u64 state reproduces exact sequence.
+            let saved_state = rng.state();
+            let next_a = rng.sample_chi_squared(dof);
+            let mut restored = SplitMix64::new(saved_state);
+            let next_b = restored.sample_chi_squared(dof);
+            assert_eq!(next_a.to_bits(), next_b.to_bits());
+            assert_eq!(rng.state(), restored.state());
+        }
     }
 
     #[test]
     fn summary_accumulator_matches_from_frames_and_validates() {
-        let make_frame = |step: usize, e_tot: f64, temp: f64, pcom: [f64; 3]| MdFrame {
+        let make_frame = |step: usize, e_tot: f64, heat: f64, temp: f64, pcom: [f64; 3]| MdFrame {
             step,
             time_au: step as f64 * 10.0,
             time_fs: au_to_fs(step as f64 * 10.0),
@@ -1748,6 +2343,8 @@ mod tests {
             kinetic_energy_ha: 0.1,
             total_energy_ha: e_tot,
             energy_drift_ha: 0.0,
+            thermostat_heat_ha: heat,
+            conserved_quantity_ha: e_tot - heat,
             temperature_k: temp,
             com_momentum_au: pcom,
             scf_iterations: 4,
@@ -1756,11 +2353,29 @@ mod tests {
         };
 
         let frames = vec![
-            make_frame(0, -10.500000, 295.0, [1.0e-14, -2.0e-14, 0.5e-14]),
-            make_frame(1, -10.499850, 310.25, [-3.0e-14, 1.0e-14, 2.0e-14]),
-            make_frame(2, -10.500320, 289.75, [0.0, -4.0e-14, 3.0e-14]),
-            make_frame(3, -10.499910, 305.50, [2.0e-14, 2.0e-14, -1.0e-14]),
-            make_frame(4, -10.500115, 298.125, [-1.5e-14, 0.5e-14, 1.5e-14]),
+            make_frame(0, -10.500000, 0.0, 295.0, [1.0e-14, -2.0e-14, 0.5e-14]),
+            make_frame(
+                1,
+                -10.499850,
+                0.000140,
+                310.25,
+                [-3.0e-14, 1.0e-14, 2.0e-14],
+            ),
+            make_frame(2, -10.500320, -0.000310, 289.75, [0.0, -4.0e-14, 3.0e-14]),
+            make_frame(
+                3,
+                -10.499910,
+                0.000095,
+                305.50,
+                [2.0e-14, 2.0e-14, -1.0e-14],
+            ),
+            make_frame(
+                4,
+                -10.500115,
+                -0.000120,
+                298.125,
+                [-1.5e-14, 0.5e-14, 1.5e-14],
+            ),
         ];
 
         // Single-frame agreement.
@@ -1800,6 +2415,31 @@ mod tests {
                 sum_ref.max_com_momentum_norm_au
             ) < 1.0e-14
         );
+        assert!(rel(sum_acc.thermostat_heat_ha, sum_ref.thermostat_heat_ha) < 1.0e-14);
+        assert!(
+            rel(
+                sum_acc.initial_conserved_quantity_ha,
+                sum_ref.initial_conserved_quantity_ha
+            ) < 1.0e-14
+        );
+        assert!(
+            rel(
+                sum_acc.final_conserved_quantity_ha,
+                sum_ref.final_conserved_quantity_ha
+            ) < 1.0e-14
+        );
+        assert!(
+            rel(
+                sum_acc.max_abs_conserved_drift_ha,
+                sum_ref.max_abs_conserved_drift_ha
+            ) < 1.0e-14
+        );
+        assert!(
+            rel(
+                sum_acc.rms_conserved_drift_ha,
+                sum_ref.rms_conserved_drift_ha
+            ) < 1.0e-14
+        );
 
         // Fail-closed validation checks.
         let mut bad = acc.clone();
@@ -1817,5 +2457,80 @@ mod tests {
         let mut bad = acc.clone();
         bad.max_abs_energy_drift_ha = 0.0;
         assert!(bad.validate().is_err());
+
+        let mut bad = acc.clone();
+        bad.max_abs_conserved_drift_ha = 0.0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = acc.clone();
+        bad.sum_sq_conserved_drift_ha = -1.0e-12;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn rng_domain_separation_distinguishes_mb_init_and_csvr_thermostat_for_equal_and_default_seeds()
+    {
+        for user_seed in [0u64, 1, 42, 20261210, u64::MAX] {
+            let mb_state = derive_domain_seed(RNG_DOMAIN_MB_INIT, user_seed);
+            let thr_state = derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, user_seed);
+            assert_ne!(
+                mb_state, thr_state,
+                "seed={user_seed}: MB init and CSVR thermostat initial RNG states collided"
+            );
+            assert_ne!(
+                thr_state, user_seed,
+                "seed={user_seed}: CSVR thermostat RNG state must be domain-derived"
+            );
+            let mut mb_rng = SplitMix64::new(mb_state);
+            let mut thr_rng = SplitMix64::new(thr_state);
+            assert_ne!(
+                mb_rng.next_normal_pair(),
+                thr_rng.next_normal_pair(),
+                "seed={user_seed}: MB init and CSVR thermostat first Gaussian variates collided"
+            );
+        }
+        // Distinct user seeds within the same domain map injectively (SplitMix64 bijection).
+        assert_ne!(
+            derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, 0),
+            derive_domain_seed(RNG_DOMAIN_CSVR_THERMOSTAT, 1)
+        );
+        assert_ne!(
+            derive_domain_seed(RNG_DOMAIN_MB_INIT, 0),
+            derive_domain_seed(RNG_DOMAIN_MB_INIT, 1)
+        );
+    }
+
+    #[test]
+    fn weak_coupling_exp_rounding_boundary_validated_before_stepping() {
+        let make = |dt_fs: f64, tau_fs: f64| MdSettings {
+            dt_fs,
+            steps: 4,
+            ensemble: MdEnsemble::NvtCsvr {
+                temperature_k: 300.0,
+                tau_fs,
+                seed: 0,
+            },
+            initial_velocities: InitialVelocities::Zero,
+            remove_com_momentum: false,
+            warm_start: false,
+            mass_overrides_amu: BTreeMap::new(),
+        };
+
+        // Strictly below the f64 exp(-dt/(2*tau)) rounding boundary (|ratio| > 2^-53 => c < 1.0): valid.
+        assert!(make(1.0, 4.0e15).validate(2).is_ok());
+
+        // At / above the f64 exp(-dt/(2*tau)) rounding boundary (|ratio| < 2^-54 => c == 1.0, or tau_au overflow): fail closed.
+        for bad_tau in [1.0e16, 1.0e18, 1.0e308] {
+            let err = make(1.0, bad_tau)
+                .validate(2)
+                .expect_err(&format!("expected rejection for dt=1.0, tau={bad_tau:e}"));
+            match err {
+                ScfError::InvalidInput(msg) => assert!(
+                    msg.contains("rounds to 1.0") || msg.contains("tau_au"),
+                    "tau={bad_tau:e}: unexpected error message: {msg}"
+                ),
+                other => panic!("tau={bad_tau:e}: expected InvalidInput, got {other:?}"),
+            }
+        }
     }
 }

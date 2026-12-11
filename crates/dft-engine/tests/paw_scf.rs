@@ -2631,3 +2631,171 @@ fn p4_reference_band_diagnostic() {
         }
     }
 }
+
+/// Spec section 10.6 (diagnostic, #[ignore]): the P4 USPP 12-band
+/// discrepancy (symmetry off misses a partly occupied Gamma state on EC2).
+/// nbands, physical inputs, cutoffs, grid and threshold fixed. Reports:
+/// (1) both arms at 12 bands, per-map free energy, final Gamma eigenvalues,
+/// occupations and residuals; (2) the Gamma start subspace that both arms
+/// build (atomic columns, Rayleigh-Ritz, lowest `bands` kept) for the full
+/// list and for the irreducible list, at 12 and 16 bands, and whether the
+/// 12-band start is identical bit for bit between the two lists; (3) the
+/// plain-metric weight of the missing state (taken from the converged
+/// 16-band symmetry-off run) in each start subspace.
+#[test]
+#[ignore = "diagnostic: spec section 10.6, run with --ignored --nocapture"]
+fn p4_twelve_band_start_isolation() {
+    use dft_engine::refscf::symmetry::Prepared;
+    use dft_engine::refstart::start_kpoints;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(Kind::UsLimit, 2., "SLA PZ", None)).unwrap();
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let opts = |bands: usize| ScfOptions {
+        cutoff_hartree: 3.0,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(bands),
+        grid_override: Some([15, 15, 9]),
+        ..options(6)
+    };
+    let fmt = |v: &[f64]| v.iter().map(|e| format!("{e:.5}")).collect::<Vec<_>>().join(" ");
+    let gamma_block = |r: &electronic::Run| -> usize {
+        r.blocks[0]
+            .iter()
+            .position(|b| b.point.fractional == [0.; 3])
+            .expect("Gamma")
+    };
+    // (1) Both arms at 12 bands, and the 16-band symmetry-off control.
+    let mut target: Option<Vec<dft_physics::data::Complex64>> = None;
+    for (arm, bands, sym) in [
+        ("sym off", 12usize, false),
+        ("sym on", 12, true),
+        ("sym off (16-band control)", 16, false),
+    ] {
+        let o = opts(bands);
+        let mut r = fd_arm(
+            &cell,
+            &atoms,
+            &pp,
+            &o,
+            &full,
+            sym.then_some((&prepared, true)),
+            bands,
+        )
+        .unwrap();
+        println!(
+            "[run] {arm}, {bands} bands: F {:.13} Ha, converged {}, maps {}, coverage misses {}",
+            r.thermodynamics.free_energy_ha,
+            r.converged,
+            r.history.len(),
+            r.coverage_misses.len()
+        );
+        let trace: Vec<String> = r
+            .history
+            .iter()
+            .map(|h| format!("{:.10}", h.free_energy_ha))
+            .collect();
+        println!("    per-map F: {}", trace.join(" "));
+        let g = gamma_block(&r);
+        let b = &r.blocks[0][g];
+        println!("    Gamma eps {}", fmt(&b.eigenvalues_ha));
+        println!("    Gamma occ {}", fmt(&b.occupations));
+        println!(
+            "    Gamma res {}",
+            b.residuals_ha
+                .iter()
+                .map(|v| format!("{v:.1e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        if bands == 16 {
+            r.materialize_orbitals().unwrap();
+            let b = &r.blocks[0][g];
+            let j = b
+                .eigenvalues_ha
+                .iter()
+                .position(|e| (e - 0.65531).abs() < 2e-4)
+                .expect("0.65531 state in the 16-band run");
+            let v = b.orbitals.column(j).to_vec();
+            let n = v.iter().map(|c| c.norm_sqr()).sum::<f64>().sqrt();
+            target = Some(v.iter().map(|c| c / n).collect());
+            println!("    target: band {j} at {:.6} Ha", b.eigenvalues_ha[j]);
+        }
+    }
+    let target = target.unwrap();
+    // (2)+(3) The start subspaces.
+    let mut twelve: Vec<(String, Vec<dft_physics::data::Complex64>)> = Vec::new();
+    for (list, points) in [("full list", full.clone()), ("irreducible list", prepared.points().to_vec())] {
+        for bands in [12usize, 16] {
+            let o = opts(bands);
+            let s = start_kpoints(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &o,
+                },
+                &points,
+                &serial(),
+            )
+            .unwrap();
+            let g = s
+                .blocks
+                .iter()
+                .position(|b| b.point.fractional == [0.; 3])
+                .expect("Gamma start");
+            let xg = &s.orbitals.0[g];
+            assert_eq!(xg.rows(), target.len(), "same Gamma basis");
+            let weight: f64 = (0..xg.cols())
+                .map(|j| {
+                    xg.column(j)
+                        .iter()
+                        .zip(&target)
+                        .map(|(a, b)| a.conj() * b)
+                        .sum::<dft_physics::data::Complex64>()
+                        .norm_sqr()
+                })
+                .sum();
+            let gram_defect = (0..xg.cols())
+                .flat_map(|i| (0..xg.cols()).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let d: dft_physics::data::Complex64 =
+                        xg.column(i).iter().zip(xg.column(j)).map(|(a, b)| a.conj() * b).sum();
+                    (d - if i == j { 1.0 } else { 0.0 }).norm()
+                })
+                .fold(0.0_f64, f64::max);
+            println!(
+                "[start] {list}, {bands} bands: atomic columns {}, Gamma start {} x {}, orthonormality defect {gram_defect:.1e}, weight of the missing state {weight:.3e}",
+                s.common.memory.atomic_columns,
+                xg.rows(),
+                xg.cols()
+            );
+            if bands == 12 {
+                let flat: Vec<_> = (0..xg.cols()).flat_map(|j| xg.column(j).to_vec()).collect();
+                twelve.push((list.to_string(), flat));
+            }
+        }
+    }
+    let (a, b) = (&twelve[0].1, &twelve[1].1);
+    let max_diff = a
+        .iter()
+        .zip(b)
+        .fold(0.0_f64, |m, (p, q)| m.max((p - q).norm()));
+    println!(
+        "[start] 12-band Gamma start, full vs irreducible list: bitwise equal {}, max |diff| {max_diff:.1e}",
+        a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
+    );
+}

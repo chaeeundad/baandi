@@ -642,3 +642,73 @@ by this branch and stays a separately tagged control. It was seen only at
 10 bands. Section 10.1 shows a band-count and start-subspace effect on the
 symmetric path, so that factor must be excluded before any further
 conclusion; the next step is the same run with 14 bands.
+
+### 10.6 P4 USPP 12-band discrepancy: start-subspace isolation (EC2)
+
+**Run.** Test `p4_twelve_band_start_isolation` (`#[ignore]`), on f785aa38
+plus the diagnostic overlay (source tar sha256 `f1d6138b…9b39`, overlay
+`0040e011…93a6`).
+- Machine: EC2 x86_64, Rust 1.99.1 debug build, cores 0-3. Test binary
+  `paw_scf-4377c698812b9113`, sha256 `0d94f044…9207`.
+- Log: `ec2-logs/start-isolation-f785aa38.log`.
+- Fixed inputs: nbands 12, the P4 USPP fixture, 3 / 12 Ha, FFT [15,15,9],
+  threshold 1e-13 Ry, theta 0.01 Ha.
+
+**Reproduction.** Same F as the earlier EC2 runs, to all printed digits:
+
+| arm | F (Ha) |
+|---|---|
+| symmetry off, 12 bands | -2.6265915819915 |
+| symmetry on, 12 bands | -2.6266425127234 |
+| symmetry off, 16 bands (control) | -2.6266425127239 |
+
+**Start subspace.** Both arms build the Gamma start the same way: 16
+atomic columns, then Rayleigh-Ritz with the start Hamiltonian, keeping
+the lowest `nbands` vectors. Results:
+- The 12-band Gamma start is bitwise identical for the full and the
+  irreducible k list.
+- The plain-metric weight of the missing state (Gamma 0.65531 Ha, taken
+  from the converged 16-band run) is 4.9e-17 in the 12-band start and
+  2.5e-3 in the 16-band start.
+- The 16-band start spans the whole 16-column atomic space, so it contains
+  the 12-band start.
+
+**Trajectories.** The two 12-band arms follow the same per-map free energy
+to about 1e-9 Ha through map 9, both at -2.6265915820, a self-consistent
+state without the 0.655 level.
+- *Symmetry off:* stays there and stops at map 12. Final Gamma residuals
+  are at most 1.2e-3 (top band) and 4.7e-5 below it, with no coverage
+  miss.
+- *Symmetry on:* moves at map 10 to -2.6266425011 and converges at map 19
+  with the 0.655 level present (occupation 0.020).
+
+**What is shown.**
+- The 12-band start has no component on the missing state, and it is the
+  same start in both arms.
+- With a start orthogonal to a state and an operator that keeps it
+  orthogonal, the eigensolver cannot find that state. Both arms stay in
+  the same wrong state until map 9.
+- The 16-band start contains the 12-band start and adds the component
+  (2.5e-3), and the state is then found. That separates the start
+  subspace from the band count as the entry point of the state.
+- The full and irreducible lists build the same start, so the symmetry
+  wiring of #226 does not cause the discrepancy.
+
+**What is not shown.**
+- Why the symmetry-on arm escapes at map 10 while the symmetry-off arm
+  does not. Likely round-off growth along a different path; H200's
+  symmetry-off run also escaped. Not traced.
+- The D-coupling direction was not tracked, and residuals were logged only
+  for the final map.
+
+**Classification.** A general start-completeness defect, not a #226 defect:
+- The k start keeps the lowest Ritz vectors of the atomic space and can
+  drop a whole symmetry component of a partly occupied state.
+- The coverage check does not see it (0 misses), because it only judges
+  the states that were found.
+
+Same mechanism as section 10.1. No fix here: a change to the general start
+path is product scope beyond #226 and needs its own ticket and its own
+multi-system evidence. Candidates: keep the full atomic span, add a
+symmetry-breaking complement, or add a per-representation coverage check.
+The 16-band fixture stays a control, not a fix.

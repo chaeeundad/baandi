@@ -827,6 +827,13 @@ fn pulay_scan(
     prepared: Option<&crate::refscf::symmetry::Prepared>,
     mut result: StressResult,
 ) -> Result<StressResult, ScfError> {
+    if state.options.mixed_basis.is_some()
+        && crate::mixed_basis::hubbard_stress::is_active_hubbard_state(state)
+    {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard stress supports frozen-Miller analytic stress (PulayAssessmentMode::Off) only; cutoff-scan Pulay assessment is not supported",
+        ));
+    }
     let start = std::time::Instant::now();
     let c = state.options.cutoff_hartree;
     let steps = [0.05 * c, 0.10 * c];

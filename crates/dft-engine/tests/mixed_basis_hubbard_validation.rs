@@ -316,9 +316,10 @@ fn validation_public_and_direct_active_u_guards_fail_closed() {
     for projector in [ProjectorKind::Atomic, ProjectorKind::OrthoAtomic] {
         let label = projector.name();
         let hub = hubbard_model(0.24, 0.04, projector);
-        let opts = make_opts(2.0, Some(mb.clone()), Some(hub), None, None, thresh);
+        let opts = make_opts(2.0, Some(mb.clone()), Some(hub.clone()), None, None, thresh);
 
-        // 1. Public api::solve: forces=true, stress=true, and forces+stress (vc-relax shape).
+        // 1. Qualified nonmagnetic NC FD symmetry=off PW+AO active-U now succeeds via
+        //    public api::solve (forces, stress, forces+stress) with PulayAssessmentMode::Off.
         for (forces_flag, stress_flag, case_name) in [
             (true, false, "api::solve(forces=true)"),
             (false, true, "api::solve(stress=true)"),
@@ -335,7 +336,7 @@ fn validation_public_and_direct_active_u_guards_fail_closed() {
                 deferred: false,
                 pulay_assessment: PulayAssessmentMode::Off,
             };
-            let err = api::solve(
+            let del = api::solve(
                 StartInput {
                     cell: &cell,
                     atoms: &atoms,
@@ -344,15 +345,13 @@ fn validation_public_and_direct_active_u_guards_fail_closed() {
                 },
                 req,
             )
-            .err()
-            .unwrap_or_else(|| panic!("{label}: {case_name} must fail closed"));
-            assert!(
-                err.to_string().contains("hubbard"),
-                "{label}: {case_name} error must name hubbard, got: {err}"
-            );
+            .unwrap_or_else(|e| panic!("{label}: qualified {case_name} must succeed: {e}"));
+            assert_eq!(del.derivatives.forces.is_some(), forces_flag);
+            assert_eq!(del.derivatives.stress.is_some(), stress_flag);
         }
 
-        // 2. Direct library calls on a converged active-U state: forces, frozen_stress, stress, stress_with.
+        // 2. Direct library calls on a converged qualified active-U PW+AO state match staged paths,
+        //    while CutoffScan, stripped-options, Verification::Off, and pure-PW STILL fail closed!
         let run = solve_electronic(&cell, &atoms, &species, &opts, kpts.clone(), thresh);
         let state = ForceState {
             cell: &cell,
@@ -364,56 +363,72 @@ fn validation_public_and_direct_active_u_guards_fail_closed() {
             symmetry: &[],
         };
 
-        let f_err = dft_engine::forces(&state)
-            .expect_err("direct dft_engine::forces must fail closed on active-U");
-        assert!(
-            f_err.to_string().contains("hubbard"),
-            "{label}: direct forces error must name hubbard, got: {f_err}"
-        );
+        let f_dir = dft_engine::forces(&state).expect("qualified direct forces must succeed");
+        let f_stg = staged_hubbard_forces_for_qualification(&state).expect("staged forces");
+        assert_eq!(f_dir.values, f_stg.values);
 
-        let fs_err =
-            frozen_stress(&state).expect_err("direct frozen_stress must fail closed on active-U");
-        assert!(
-            fs_err
-                .to_string()
-                .contains("observables.stress: incomplete derivative coverage: hubbard"),
-            "{label}: direct frozen_stress unexpected error: {fs_err}"
-        );
+        let fs_dir = frozen_stress(&state).expect("qualified direct frozen_stress must succeed");
+        let sw_dir = stress_with(&state, None, PulayAssessmentMode::Off)
+            .expect("qualified direct stress_with(Off) must succeed");
+        let s_stg = staged_hubbard_stress_for_qualification(&state).expect("staged stress");
+        assert_eq!(fs_dir.values, s_stg.stress.values);
+        assert_eq!(sw_dir.values, s_stg.stress.values);
 
-        let s_err = stress(&state).expect_err("direct stress must fail closed on active-U");
+        let s_err = stress(&state)
+            .expect_err("CutoffScan direct stress must remain fail-closed on active-U PW+AO");
         assert!(
-            s_err
-                .to_string()
-                .contains("observables.stress: incomplete derivative coverage: hubbard"),
-            "{label}: direct stress unexpected error: {s_err}"
-        );
-
-        let sw_err = stress_with(&state, None, PulayAssessmentMode::Off)
-            .expect_err("direct stress_with must fail closed on active-U");
-        assert!(
-            sw_err
-                .to_string()
-                .contains("observables.stress: incomplete derivative coverage: hubbard"),
-            "{label}: direct stress_with unexpected error: {sw_err}"
+            s_err.to_string().to_lowercase().contains("hubbard"),
+            "{label}: CutoffScan stress error must name hubbard, got: {s_err}"
         );
 
         // 3. Defense-in-depth: stripping options.hubbard while passing an active-U delivered
-        //    Reference state must STILL fail closed on frozen_stress.
+        //    Reference state must STILL fail closed on both forces and frozen_stress.
         let mut opts_stripped = opts.clone();
         opts_stripped.hubbard = None;
         let state_stripped = StressState {
             options: &opts_stripped,
             ..state
         };
+        let stripped_f_err = dft_engine::forces(&state_stripped)
+            .expect_err("forces must fail closed even when options.hubbard is stripped");
+        assert!(
+            stripped_f_err.to_string().contains("hubbard"),
+            "{label}: stripped-options forces unexpected error: {stripped_f_err}"
+        );
         let stripped_err = frozen_stress(&state_stripped)
             .expect_err("frozen_stress must fail closed even when options.hubbard is stripped");
         assert!(
             stripped_err.to_string().contains("hubbard"),
             "{label}: stripped-options frozen_stress unexpected error: {stripped_err}"
         );
+
+        // 4. Pure-PW active-U MUST remain strictly fail-closed pending #78/#208.
+        let opts_pw = make_opts(2.0, None, Some(hub), None, None, thresh);
+        let run_pw = solve_electronic(&cell, &atoms, &species, &opts_pw, kpts.clone(), thresh);
+        let state_pw = ForceState {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_pw,
+            electronic: ElectronicState::Reference(&run_pw),
+            density_floor: None,
+            symmetry: &[],
+        };
+        assert!(
+            dft_engine::forces(&state_pw)
+                .expect_err("pure-PW active-U forces must remain fail-closed")
+                .to_string()
+                .contains("hubbard")
+        );
+        assert!(
+            frozen_stress(&state_pw)
+                .expect_err("pure-PW active-U frozen_stress must remain fail-closed")
+                .to_string()
+                .contains("hubbard")
+        );
     }
     println!(
-        "VALIDATION[E7 Guards]: PASS (api::solve forces/stress/vc-relax, direct forces, frozen_stress, stress, stress_with, stripped-options)"
+        "VALIDATION[E7 Guards]: PASS (qualified PW+AO public/direct parity + fail-closed CutoffScan, stripped-options, pure-PW)"
     );
 }
 

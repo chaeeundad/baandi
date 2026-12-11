@@ -325,10 +325,33 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
     if let Some(hub) = input.options.hubbard.as_deref() {
         hub.validate(input.potentials)?;
         if hub.active() && (request.derivatives.forces || request.derivatives.stress) {
-            let ledger = crate::forces::derivative_ledger_with_hubbard(true);
-            let message =
-                crate::forces::require_complete(&ledger).expect_err("hubbard derivatives gated");
-            return Err(ScfError::Numerical(message));
+            let qualified = matches!(request.policy, Some(electronic::Policy::FermiDirac { .. }))
+                && request.symmetry.is_none()
+                && !input.options.crystal_density_group
+                && !crate::refscf::uspp::active(input.potentials)?
+                && input.options.solvation.is_none()
+                && input.options.embedding.is_none()
+                && input.options.starting_magnetization.is_none()
+                && input.options.standard.is_some()
+                && input.options.verification == crate::Verification::FixedPoint
+                && matches!(
+                    hub.projector,
+                    ProjectorKind::Atomic | ProjectorKind::OrthoAtomic
+                );
+            if !qualified {
+                let ledger = crate::forces::derivative_ledger_with_hubbard(true);
+                let message = crate::forces::require_complete(&ledger)
+                    .expect_err("unqualified hubbard derivatives gated");
+                return Err(ScfError::Numerical(message));
+            }
+            if request.derivatives.stress
+                && request.derivatives.pulay_assessment
+                    == crate::stress::PulayAssessmentMode::CutoffScan
+            {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis + hubbard stress supports frozen-Miller analytic stress (PulayAssessmentMode::Off) only; cutoff-scan Pulay assessment is not supported",
+                ));
+            }
         }
     }
     if input.options.starting_magnetization.is_some() {
@@ -4459,10 +4482,40 @@ pub(crate) async fn run_request<K: Collective>(
 /// (`ewald + local + nonlocal + core`) plus exact Pulay force (`pulay_forces_at_k`).
 pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
     if hubbard_stress::is_active_hubbard_state(state) {
-        let ledger = crate::forces::derivative_ledger_with_hubbard(true);
-        let message =
-            crate::forces::require_complete(&ledger).expect_err("hubbard forces are gated");
-        return Err(ScfError::Numerical(message));
+        hubbard_stress::validate_qualified_pwao_hubbard_derivatives(state)?;
+        let mut validated = crate::forces::validate(state)?;
+        let res = hubbard_forces::staged_hubbard_forces_for_qualification(state)?;
+        let hub_energy_ha = match &state.electronic {
+            ElectronicState::Reference(r) => r.hubbard.as_ref().map(|h| h.ledger.energy_ha),
+            _ => None,
+        };
+        validated
+            .ledger
+            .push(hubbard_stress::qualified_hubbard_ledger_entry(
+                hub_energy_ha,
+            ));
+        return Ok(ForceResult {
+            verification: validated.verification,
+            ledger: validated.ledger,
+            units: "Ha/Bohr",
+            quantity: validated.quantity,
+            values: res.values,
+            ewald: res.ewald,
+            local: res.local,
+            nonlocal: res.nonlocal,
+            core: res.core,
+            solvation: None,
+            embedding: None,
+            mm_forces: None,
+            pulay: Some(res.pulay),
+            hubbard: Some(res.hubbard_projector),
+            augmentation: None,
+            net_force: res.net_force,
+            maximum_absolute_component: res.maximum_absolute_component,
+            elapsed: res.elapsed,
+            band_passes: res.band_passes,
+            timings: vec![("pwao_hubbard_forces", res.elapsed.as_secs_f64())],
+        });
     }
     let start = Instant::now();
     let validated = crate::forces::validate(state)?;
@@ -4851,7 +4904,10 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
 /// Public stress and `frozen_stress` remain strictly fail-closed for active `U`
 /// pending `#78/#208` pure-PW DFT+U derivative qualification and Stage 4a/4b gates.
 pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
-    hubbard_stress::reject_active_hubbard_public_stress(state)?;
+    if hubbard_stress::is_active_hubbard_state(state) {
+        hubbard_stress::validate_qualified_pwao_hubbard_derivatives(state)?;
+        return stress_inner(state, true).map(|r| r.stress);
+    }
     stress_inner(state, false).map(|r| r.stress)
 }
 

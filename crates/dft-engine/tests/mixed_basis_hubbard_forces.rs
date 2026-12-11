@@ -280,7 +280,9 @@ fn public_and_direct_active_u_force_guards_remain_fail_closed() {
         let hub = hubbard_model(0.18, 0.03, projector);
         let opts = build_options(2.5, mb.clone(), Some(hub), thresh);
 
-        // 1. Public api::solve(..., forces = true) must fail closed with "hubbard".
+        // 1. Qualified nonmagnetic NC FD symmetry=off PW+AO active-U now succeeds via
+        //    public api::solve(..., forces = true) and direct dft_engine::forces(&ForceState),
+        //    matching staged_hubbard_forces_for_qualification bit-for-bit (Lane C3 / #200).
         let mut req = Request::new(scf_profile(thresh), kpts.clone());
         req.policy = Some(Policy::FermiDirac {
             theta_ha: 0.015,
@@ -292,7 +294,7 @@ fn public_and_direct_active_u_force_guards_remain_fail_closed() {
             deferred: false,
             pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
         };
-        let err_api = api::solve(
+        let delivered = api::solve(
             StartInput {
                 cell: &cell,
                 atoms: &atoms,
@@ -301,16 +303,15 @@ fn public_and_direct_active_u_force_guards_remain_fail_closed() {
             },
             req,
         )
-        .err()
-        .expect("public api::solve forces=true must fail closed for active U");
-        assert!(
-            err_api.to_string().to_lowercase().contains("hubbard"),
-            "api::solve active-U force error must mention hubbard ({projector:?}): {err_api}"
-        );
+        .expect("qualified PW+AO active-U api::solve forces=true must succeed");
+        let f_api = delivered
+            .derivatives
+            .forces
+            .expect("api::solve must deliver forces");
+        assert!(f_api.hubbard.is_some());
 
-        // 2. Direct dft_engine::forces(&ForceState) must ALSO fail closed with "hubbard".
         let run = solve_fd_electronic(&cell, &atoms, &species, &opts, kpts.clone(), thresh);
-        let err_direct = dft_engine::forces(&ForceState {
+        let state = ForceState {
             cell: &cell,
             atoms: &atoms,
             potentials: &species,
@@ -318,11 +319,77 @@ fn public_and_direct_active_u_force_guards_remain_fail_closed() {
             electronic: ElectronicState::Reference(&run),
             density_floor: None,
             symmetry: &[],
+        };
+        let f_direct =
+            dft_engine::forces(&state).expect("qualified PW+AO direct forces must succeed");
+        let f_staged = staged_hubbard_forces_for_qualification(&state).expect("staged forces");
+        for (a, b) in f_direct.values.iter().zip(&f_staged.values) {
+            for axis in 0..3 {
+                assert_eq!(a[axis], b[axis], "direct vs staged force parity ({projector:?})");
+            }
+        }
+        for (a, b) in f_api.values.iter().zip(&f_direct.values) {
+            for axis in 0..3 {
+                assert!(
+                    (a[axis] - b[axis]).abs() < 1e-12,
+                    "api::solve vs direct force parity ({projector:?})"
+                );
+            }
+        }
+
+        // 2. Unqualified active-U force paths MUST STILL fail closed with "hubbard":
+        //    (a) Verification::Off on PW+AO; (b) stripped options.hubbard; (c) pure-PW (mixed_basis = None).
+        let mut opts_unver = opts.clone();
+        opts_unver.verification = Verification::Off;
+        let err_unver = dft_engine::forces(&ForceState {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_unver,
+            electronic: ElectronicState::Reference(&run),
+            density_floor: None,
+            symmetry: &[],
         })
-        .expect_err("direct dft_engine::forces must fail closed for active U");
+        .expect_err("Verification::Off PW+AO active-U direct forces must fail closed");
         assert!(
-            err_direct.to_string().to_lowercase().contains("hubbard"),
-            "direct dft_engine::forces active-U error must mention hubbard ({projector:?}): {err_direct}"
+            err_unver.to_string().to_lowercase().contains("hubbard"),
+            "Verification::Off error must mention hubbard ({projector:?}): {err_unver}"
+        );
+
+        let mut opts_stripped = opts.clone();
+        opts_stripped.hubbard = None;
+        let err_stripped = dft_engine::forces(&ForceState {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_stripped,
+            electronic: ElectronicState::Reference(&run),
+            density_floor: None,
+            symmetry: &[],
+        })
+        .expect_err("stripped options.hubbard direct forces must fail closed");
+        assert!(
+            err_stripped.to_string().to_lowercase().contains("hubbard"),
+            "stripped options error must mention hubbard ({projector:?}): {err_stripped}"
+        );
+
+        let mut opts_pure_pw = opts.clone();
+        opts_pure_pw.mixed_basis = None;
+        let run_pure_pw =
+            solve_fd_electronic(&cell, &atoms, &species, &opts_pure_pw, kpts.clone(), thresh);
+        let err_pure_pw = dft_engine::forces(&ForceState {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_pure_pw,
+            electronic: ElectronicState::Reference(&run_pure_pw),
+            density_floor: None,
+            symmetry: &[],
+        })
+        .expect_err("pure-PW active-U direct forces must remain fail-closed pending #78/#208");
+        assert!(
+            err_pure_pw.to_string().to_lowercase().contains("hubbard"),
+            "pure-PW active-U force error must mention hubbard ({projector:?}): {err_pure_pw}"
         );
     }
 }

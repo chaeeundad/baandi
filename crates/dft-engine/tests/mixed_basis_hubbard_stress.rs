@@ -281,7 +281,9 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
     let hub = hubbard_model(0.15, 0.0, ProjectorKind::OrthoAtomic, HubbardMixing::Joint);
     let opts = make_opts(2.0, mb, Some(hub), None, None, thresh);
 
-    // 1. Public api::solve(..., stress=true) must fail closed with "hubbard".
+    // 1. Qualified nonmagnetic NC FD symmetry=off PW+AO active-U now succeeds via
+    //    public api::solve(..., stress=true, PulayAssessmentMode::Off) and direct
+    //    frozen_stress / stress_with(..., Off), matching staged_hubbard_stress bit-for-bit.
     let mut req_s = Request::new(scf_profile(thresh), kpts.clone());
     req_s.policy = Some(Policy::FermiDirac {
         theta_ha: 0.015,
@@ -293,7 +295,7 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
         deferred: false,
         pulay_assessment: PulayAssessmentMode::Off,
     };
-    let err_api = api::solve(
+    let del_s = api::solve(
         StartInput {
             cell: &cell,
             atoms: &atoms,
@@ -302,14 +304,10 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
         },
         req_s,
     )
-    .err()
-    .expect("public api::solve(..., stress=true) with active U must fail closed");
-    assert!(
-        err_api.to_string().contains("hubbard"),
-        "expected 'hubbard' in public api::solve stress error, got: {err_api}"
-    );
+    .expect("qualified PW+AO active-U api::solve(..., stress=true) must succeed");
+    assert!(del_s.derivatives.stress.is_some());
 
-    // 1b. Public api::solve(..., forces=true, stress=true) (vc-relax shape) must also fail closed.
+    // 1b. Public api::solve(..., forces=true, stress=true, Off) (vc-relax shape) also succeeds.
     let mut req_vc = Request::new(scf_profile(thresh), kpts.clone());
     req_vc.policy = Some(Policy::FermiDirac {
         theta_ha: 0.015,
@@ -321,7 +319,7 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
         deferred: false,
         pulay_assessment: PulayAssessmentMode::Off,
     };
-    let err_vc = api::solve(
+    let del_vc = api::solve(
         StartInput {
             cell: &cell,
             atoms: &atoms,
@@ -330,16 +328,13 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
         },
         req_vc,
     )
-    .err()
-    .expect("public api::solve(..., forces=true, stress=true) with active U must fail closed");
-    assert!(
-        err_vc.to_string().contains("hubbard"),
-        "expected 'hubbard' in public vc-relax/stress error, got: {err_vc}"
-    );
+    .expect("qualified PW+AO active-U api::solve(forces+stress) must succeed");
+    assert!(del_vc.derivatives.forces.is_some() && del_vc.derivatives.stress.is_some());
 
-    // 2. Converge an active-U mixed-basis state (energy-only), then verify direct
-    //    dft_engine::stress::{frozen_stress, stress, stress_with} ALL fail closed.
-    let converged = solve_electronic(&cell, &atoms, &species, &opts, kpts, thresh);
+    // 2. Direct frozen_stress and stress_with(Off) match staged_hubbard_stress bit-for-bit,
+    //    while CutoffScan / stress(&state), stripped options, Verification::Off, and pure-PW
+    //    remain strictly fail-closed!
+    let converged = solve_electronic(&cell, &atoms, &species, &opts, kpts.clone(), thresh);
     let state = StressState {
         cell: &cell,
         atoms: &atoms,
@@ -350,32 +345,62 @@ fn active_hubbard_public_and_direct_stress_guards_fail_closed() {
         symmetry: &[],
     };
 
-    let err_frozen = frozen_stress(&state)
-        .expect_err("direct frozen_stress on active-U mixed_basis must fail closed");
-    let frozen_msg = err_frozen.to_string();
-    assert!(
-        frozen_msg.contains("observables.stress: incomplete derivative coverage: hubbard"),
-        "unexpected direct frozen_stress error: {frozen_msg}"
-    );
-
-    let err_stress =
-        stress(&state).expect_err("direct stress on active-U mixed_basis must fail closed");
-    let stress_msg = err_stress.to_string();
-    assert!(
-        stress_msg.contains("observables.stress: incomplete derivative coverage: hubbard"),
-        "unexpected direct stress error: {stress_msg}"
-    );
-
-    for mode in [PulayAssessmentMode::Off, PulayAssessmentMode::CutoffScan] {
-        let err_with = stress_with(&state, None, mode)
-            .expect_err("direct stress_with on active-U mixed_basis must fail closed");
-        assert!(
-            err_with
-                .to_string()
-                .contains("observables.stress: incomplete derivative coverage: hubbard"),
-            "unexpected direct stress_with({mode:?}) error: {err_with}"
-        );
+    let s_frozen = frozen_stress(&state).expect("qualified PW+AO frozen_stress must succeed");
+    let s_off = stress_with(&state, None, PulayAssessmentMode::Off)
+        .expect("qualified PW+AO stress_with(Off) must succeed");
+    let s_staged =
+        staged_hubbard_stress_for_qualification(&state).expect("staged stress must succeed");
+    for a in 0..3 {
+        for b in 0..3 {
+            assert_eq!(s_frozen.values[a][b], s_staged.stress.values[a][b]);
+            assert_eq!(s_off.values[a][b], s_staged.stress.values[a][b]);
+        }
     }
+
+    let err_scan =
+        stress(&state).expect_err("active-U PW+AO CutoffScan stress must remain fail-closed");
+    assert!(
+        err_scan.to_string().to_lowercase().contains("hubbard"),
+        "unexpected CutoffScan stress error: {err_scan}"
+    );
+    let err_with_scan = stress_with(&state, None, PulayAssessmentMode::CutoffScan)
+        .expect_err("active-U PW+AO stress_with(CutoffScan) must remain fail-closed");
+    assert!(
+        err_with_scan.to_string().to_lowercase().contains("hubbard"),
+        "unexpected stress_with(CutoffScan) error: {err_with_scan}"
+    );
+
+    let mut opts_stripped = opts.clone();
+    opts_stripped.hubbard = None;
+    let err_stripped = frozen_stress(&StressState {
+        options: &opts_stripped,
+        ..state
+    })
+    .expect_err("stripped options.hubbard frozen_stress must fail closed");
+    assert!(
+        err_stripped
+            .to_string()
+            .contains("observables.stress: incomplete derivative coverage: hubbard"),
+        "unexpected stripped frozen_stress error: {err_stripped}"
+    );
+
+    let mut opts_pure_pw = opts.clone();
+    opts_pure_pw.mixed_basis = None;
+    let pure_pw_run = solve_electronic(&cell, &atoms, &species, &opts_pure_pw, kpts, thresh);
+    let err_pure_pw = frozen_stress(&StressState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_pure_pw,
+        electronic: ElectronicState::Reference(&pure_pw_run),
+        density_floor: None,
+        symmetry: &[],
+    })
+    .expect_err("pure-PW active-U frozen_stress must remain fail-closed pending #78/#208");
+    assert!(
+        err_pure_pw.to_string().to_lowercase().contains("hubbard"),
+        "unexpected pure-PW frozen_stress error: {err_pure_pw}"
+    );
 }
 
 #[test]

@@ -62,11 +62,9 @@ pub(crate) fn is_active_hubbard_state(state: &ForceState<'_>) -> bool {
     opts_active || delivered_active
 }
 
-/// Explicit direct-call active-U rejection guard for public `mixed_basis::stress`
-/// (and therefore `dft_engine::stress::frozen_stress` and `dft_engine::stress::stress`).
-///
-/// Fails closed with `"observables.stress: incomplete derivative coverage: hubbard"`
-/// via `crate::forces::derivative_ledger_with_hubbard(true)`.
+/// Explicit direct-call active-U rejection guard for unqualified `mixed_basis::stress`
+/// calls (preserving `#218` fail-closed coverage for any state outside the Lane B
+/// verified nonmagnetic NC FD `symmetry=off` PW+AO scope).
 pub(crate) fn reject_active_hubbard_public_stress(state: &ForceState<'_>) -> Result<(), ScfError> {
     if !is_active_hubbard_state(state) {
         return Ok(());
@@ -90,19 +88,132 @@ pub(crate) fn reject_active_hubbard_public_stress(state: &ForceState<'_>) -> Res
     )))
 }
 
-/// Ledger entry appended ONLY on the explicit staged Stage-4b qualification path.
-pub(crate) fn staged_hubbard_ledger_entry() -> DerivativeEntry {
+/// Strict fail-closed qualification gate for public PW+AO active-`U` forces and
+/// frozen-Miller stress (Lane C3 / #200).
+///
+/// Admits ONLY the Lane-B-verified scope:
+/// - `mixed_basis.is_some()` (pure-PW remains gated pending `#78/#208`),
+/// - norm-conserving pseudopotentials only (USPP/PAW rejected),
+/// - nonmagnetic unpolarized `ElectronicState::Reference` with `Policy::FermiDirac`
+///   (collinear spin, grand-canonical, charged FD, and legacy fixed states rejected),
+/// - `symmetry.is_empty()` (`symmetry.mode = "off"`),
+/// - no `solvation`, `embedding`, `starting_magnetization`, or `used_radial_cache`,
+/// - `options.standard.is_some()` and `options.verification == Verification::FixedPoint`,
+/// - BOTH `r.converged && r.verification.passed()` AND `r.hubbard.verification.passed()`,
+/// - `options.hubbard` present, active, valid, and `Atomic` or `OrthoAtomic`.
+pub(crate) fn validate_qualified_pwao_hubbard_derivatives(
+    state: &ForceState<'_>,
+) -> Result<(), ScfError> {
+    let Some(mb_cfg) = state.options.mixed_basis.as_deref() else {
+        return reject_active_hubbard_public_stress(state);
+    };
+    mb_cfg
+        .validate(state.options.cutoff_hartree)
+        .map_err(|e| ScfError::Numerical(format!("mixed_basis + hubbard: {e}")))?;
+
+    let Some(hub) = state.options.hubbard.as_deref() else {
+        // Defense-in-depth: delivered state has active Hubbard while options.hubbard was stripped.
+        return reject_active_hubbard_public_stress(state);
+    };
+    if !hub.active() {
+        return reject_active_hubbard_public_stress(state);
+    }
+    hub.validate(state.potentials)?;
+    if !matches!(
+        hub.projector,
+        ProjectorKind::Atomic | ProjectorKind::OrthoAtomic
+    ) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives support Atomic and OrthoAtomic projectors only",
+        ));
+    }
+    if crate::refscf::uspp::active(state.potentials)? {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives support norm-conserving pseudopotentials only (USPP/PAW rejected)",
+        ));
+    }
+    if !state.symmetry.is_empty() || state.options.crystal_density_group {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require symmetry.mode = \"off\"",
+        ));
+    }
+    if state.options.solvation.is_some()
+        || state.options.embedding.is_some()
+        || state.options.starting_magnetization.is_some()
+    {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives do not support solvation, embedding, or starting_magnetization",
+        ));
+    }
+    if state.options.standard.is_none()
+        || state.options.verification != crate::Verification::FixedPoint
+    {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require standard profile with Verification::FixedPoint",
+        ));
+    }
+    let ElectronicState::Reference(r) = &state.electronic else {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require a verified Reference FermiDirac electronic state",
+        ));
+    };
+    if r.density.len() != 1 || r.blocks.len() != 1 {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives support nonmagnetic unpolarized states only (collinear spin rejected)",
+        ));
+    }
+    if !matches!(
+        r.policy,
+        crate::refscf::electronic::Policy::FermiDirac { .. }
+    ) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives support unpolarized FermiDirac occupations only",
+        ));
+    }
+    if r.mixed_basis
+        .as_deref()
+        .is_some_and(|m| m.used_radial_cache)
+    {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require direct-quadrature SCF (radial cache unsupported)",
+        ));
+    }
+    if !r.converged || !r.verification.as_ref().is_some_and(|v| v.passed()) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require a converged SCF state with passed FixedPoint verification",
+        ));
+    }
+    let Some(h_del) = r.hubbard.as_ref() else {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require delivered Hubbard state",
+        ));
+    };
+    if !h_del.active || !h_del.verification.as_ref().is_some_and(|v| v.passed()) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives require passed Hubbard fixed-point verification",
+        ));
+    }
+    Ok(())
+}
+
+/// Ledger entry appended for qualified PW+AO DFT+U analytic derivatives (Lane C3 / #200).
+pub(crate) fn qualified_hubbard_ledger_entry(energy_ha: Option<f64>) -> DerivativeEntry {
     DerivativeEntry {
         active: true,
-        energy_ha: None,
+        energy_ha,
         included_in: "E",
         dependencies: Vec::new(),
         term_id: "hubbard",
         owner: "physics::mixed_basis_hubbard",
-        force_available: false,
+        force_available: true,
         stress_available: true,
-        reason: "staged PW+AO DFT+U frozen-Miller strain derivative (qualification only; gated pending #78/#208 and Stage 4a/4b)",
+        reason: "qualified nonmagnetic NC PW+AO DFT+U analytic projector force, Pulay V_U residual, and frozen-Miller strain derivative (#200)",
     }
+}
+
+/// Ledger entry appended ONLY on the explicit staged Stage-4b qualification path.
+pub(crate) fn staged_hubbard_ledger_entry() -> DerivativeEntry {
+    qualified_hubbard_ledger_entry(None)
 }
 
 /// Precomputed per-run Hubbard state for staged PW+AO frozen-Miller stress evaluation.

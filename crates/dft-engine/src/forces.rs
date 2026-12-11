@@ -198,6 +198,9 @@ pub struct ForceResult {
     pub embedding: Option<Vec<[f64; 3]>>,
     pub mm_forces: Option<Vec<[f64; 3]>>,
     pub pulay: Option<Vec<[f64; 3]>>,
+    /// PW+AO DFT+U (Lane C3 / #200): Hubbard projector derivative force
+    /// (direct atomic + Loewdin overlap response; `None` without active `U`).
+    pub hubbard: Option<Vec<[f64; 3]>>,
     /// USPP-S4a: the augmentation force `-int V_eff dQ/dR` (`None` without an
     /// ultrasoft or PAW species). With it, `nonlocal` is the generalized
     /// nonlocal + overlap force with `D^eff - eps q`.
@@ -1147,6 +1150,7 @@ pub(crate) fn assemble_with_pulay(
         embedding,
         mm_forces,
         pulay,
+        hubbard: None,
         augmentation: None,
         net_force,
         maximum_absolute_component,
@@ -1932,6 +1936,20 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             let mut entry = paw_entry(true);
             entry.energy_ha = paw.as_ref().map(|p| p.one_center_total_ha);
             ledger.push(entry);
+        }
+    }
+    if state.options.mixed_basis.is_none() {
+        let pure_pw_hub_active = state
+            .options
+            .hubbard
+            .as_deref()
+            .is_some_and(crate::refscf::hubbard::HubbardModel::active)
+            || matches!(
+                &state.electronic,
+                ElectronicState::Reference(r) if r.hubbard.as_ref().is_some_and(|h| h.active)
+            );
+        if pure_pw_hub_active {
+            ledger.push(hubbard_entry(true));
         }
     }
     if state.options.mixed_basis.is_some() {

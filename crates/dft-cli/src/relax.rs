@@ -267,6 +267,37 @@ fn verification_summary(state: &dft_engine::ScfResult, opts: &ScfOptions) -> Opt
         "h_vectors":v.attempts.iter().map(|a| a.operator_applications).sum::<usize>(),
     }))
 }
+fn electronic_verification_summary(
+    run: &dft_engine::refscf::electronic::Run,
+    opts: &ScfOptions,
+) -> Option<Value> {
+    let p = opts.standard?;
+    if opts.verification == dft_engine::Verification::Off {
+        return Some(json!({
+            "mode":"off", "status":"unverified", "passed":false,
+            "threshold_ha":p.threshold_ha, "attempts":0,
+            "coulomb_error_ha":null, "residual_bound_ha":null,
+            "strict_criteria_met":null, "h_vectors":0,
+        }));
+    }
+    let v = run.verification.as_ref()?;
+    let last = v.attempts.last();
+    let mut rec = json!({
+        "mode":"fixed_point","passed":v.passed(),"threshold_ha":p.threshold_ha,
+        "attempts":v.attempts.len(),
+        "coulomb_error_ha":last.map(|a| a.coulomb_error_ha),
+        "residual_bound_ha":last.and_then(|a| a.residual_bound_ha),
+        "strict_criteria_met":last.map(|a| a.strict_criteria_met),
+        "h_vectors":v.attempts.iter().map(|a| a.operator_applications).sum::<usize>(),
+    });
+    if let Some(h) = &run.hubbard {
+        rec["hubbard_active"] = json!(h.active);
+        rec["hubbard_passed"] = json!(h.verification.as_ref().is_some_and(|hv| hv.passed()));
+        rec["hubbard_occupation_residual"] = json!(h.occupation_residual);
+        rec["hubbard_energy_ha"] = json!(h.ledger.energy_ha);
+    }
+    Some(rec)
+}
 /// Largest Euclidean norm of the per-atom triples of a flat Cartesian vector.
 fn max_atom_norm(v: &[f64]) -> f64 {
     v.chunks(3)
@@ -568,6 +599,203 @@ impl Context {
         )
         .map(|(frame, density, _)| (frame, density))
     }
+    fn evaluate_pwao_hubbard_electronic(
+        &self,
+        positions: Vec<f64>,
+        length: f64,
+        settings: &Settings,
+    ) -> Result<Evaluated, RunError> {
+        let atoms = self.atoms();
+        let refs = self.refs();
+        let points = self.config.resolved_points().map_err(|e| error(1, e))?;
+        let electrons: f64 = atoms
+            .iter()
+            .map(|a| {
+                refs.iter()
+                    .find(|p| p.label == a.species)
+                    .map_or(0.0, |p| p.potential.z_valence())
+            })
+            .sum();
+        let theta_ha = self
+            .config
+            .finite_temperature()
+            .map_err(|e| error(1, e))?
+            .ok_or_else(|| error(1, "PW+AO +U relaxation requires Fermi-Dirac occupations"))?;
+        let band_cap = self
+            .config
+            .fd_channel_target(electrons)
+            .and_then(|n| self.config.fd_band_count(n))
+            .map_err(|e| error(1, e))?;
+        let mut request = dft_engine::refscf::api::Request::new(
+            crate::run::reference_profile(&self.config)?,
+            points,
+        );
+        request.policy = Some(dft_engine::refscf::electronic::Policy::FermiDirac {
+            theta_ha,
+            band_cap,
+        });
+        request.derivatives.forces = true;
+        request.derivatives.stress = settings.mode != cell::Mode::Ions;
+        request.derivatives.deferred = true;
+        request.derivatives.pulay_assessment = dft_engine::PulayAssessmentMode::Off;
+
+        let mut delivery = crate::progress::solve(
+            dft_engine::refstart::StartInput {
+                cell: &self.cell,
+                atoms: &atoms,
+                potentials: &refs,
+                options: &self.opts,
+            },
+            request,
+        )
+        .map_err(|e| error(4, e))?;
+        let mut el_run = delivery.run.into_electronic().map_err(|e| error(4, e))?;
+
+        // Hard per-step verification gate (no unverified step, no fallback, no disabling U).
+        if !el_run.converged {
+            return Err(error(4, "SCF unconverged; relaxation step rejected"));
+        }
+        if !el_run.verification.as_ref().is_some_and(|v| v.passed()) {
+            return Err(error(
+                4,
+                "SCF fixed-point verification did not pass; relaxation step rejected",
+            ));
+        }
+        if self
+            .opts
+            .hubbard
+            .as_deref()
+            .is_some_and(dft_engine::refscf::hubbard::HubbardModel::active)
+        {
+            let Some(h) = el_run.hubbard.as_ref() else {
+                return Err(error(
+                    4,
+                    "Hubbard delivery missing on active-U relaxation step",
+                ));
+            };
+            if !h.active || !h.verification.as_ref().is_some_and(|v| v.passed()) {
+                return Err(error(
+                    4,
+                    "Hubbard fixed-point verification did not pass; relaxation step rejected",
+                ));
+            }
+        }
+
+        let make_input = || dft_engine::refstart::StartInput {
+            cell: &self.cell,
+            atoms: &atoms,
+            potentials: &refs,
+            options: &self.opts,
+        };
+        delivery
+            .derivatives
+            .prepare_electronic(make_input(), &mut el_run)
+            .map_err(|e| error(4, e))?;
+        delivery
+            .derivatives
+            .evaluate_forces_electronic(make_input(), &el_run)
+            .map_err(|e| error(4, e))?;
+        let mut forces = delivery
+            .derivatives
+            .forces
+            .take()
+            .expect("requested reference forces");
+
+        let dispersion =
+            crate::run::dispersion_term(&self.config, &self.cell, &atoms, &refs)?;
+        if let Some(d) = &dispersion {
+            crate::run::add_dispersion_forces(&mut forces, d);
+        }
+        let mut ext_energy_ha = 0.0_f64;
+        if let Some(ext) = &self.external_ionic_forces {
+            for ((dst_f, &f_ext), (pos_chunk, &r_ref)) in
+                forces.values.iter_mut().zip(ext.forces_ha_bohr.iter()).zip(
+                    positions
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .zip(ext.reference_positions_bohr.iter()),
+                )
+            {
+                for a in 0..3 {
+                    dst_f[a] += f_ext[a];
+                    ext_energy_ha -= f_ext[a] * (pos_chunk[a] - r_ref[a]);
+                }
+            }
+        }
+        let mut projected: Vec<_> = forces.values.iter().flatten().copied().collect();
+        settings.project(&mut projected);
+
+        let mut pulay_assessment = None;
+        let stress_ha_bohr3 = if settings.mode != cell::Mode::Ions {
+            delivery
+                .derivatives
+                .evaluate_stress_electronic(make_input(), &el_run)
+                .map_err(|e| error(4, e))?;
+            let mut stress = delivery
+                .derivatives
+                .stress
+                .take()
+                .expect("requested reference stress");
+            if let Some(d) = &dispersion {
+                crate::run::add_dispersion_stress(&mut stress, d);
+            }
+            if self.opts.strain_reference.is_none() {
+                pulay_assessment = Some(json!({
+                    "status":"not_evaluated",
+                    "reason":crate::run::PULAY_NOT_EVALUATED,
+                }));
+            }
+            Some(stress.symmetric)
+        } else {
+            None
+        };
+
+        // Variational potential for Fermi-Dirac forces (-dF/dR) and frozen-Miller
+        // stress (+(1/Omega) dF/deps) is the Mermin free energy F = E - TS.
+        let free_energy_ha = el_run.thermodynamics.free_energy_ha;
+        let scf_h_vectors = el_run
+            .history
+            .iter()
+            .flat_map(|h| h.calls.iter())
+            .map(|(_, _, c)| c.h_columns)
+            .sum::<usize>()
+            + el_run
+                .verification_calls
+                .iter()
+                .map(|(_, _, c)| c.h_columns)
+                .sum::<usize>();
+        let frame = Frame {
+            cell_columns_bohr: (settings.mode != cell::Mode::Ions)
+                .then(|| self.cell.lattice_columns_bohr()),
+            stress_ha_bohr3,
+            pulay_assessment,
+            positions,
+            fractional: self
+                .config
+                .system
+                .atoms
+                .iter()
+                .map(|a| a.fractional)
+                .collect(),
+            energy_ha: dispersion
+                .as_ref()
+                .map_or(free_energy_ha, |d| free_energy_ha + d.energy_ha)
+                + ext_energy_ha,
+            forces_ha_bohr: forces.values,
+            max_force_ha_bohr: projected.iter().map(|v| v.abs()).fold(0., f64::max),
+            max_force_norm_ha_bohr: max_atom_norm(&projected),
+            step_length_bohr: length,
+            scf_iterations: el_run.history.len(),
+            provenance: "fresh".into(),
+            scf_h_vectors: Some(scf_h_vectors),
+            start_fallback: None,
+            start_clipped_fraction: None,
+            verification: electronic_verification_summary(&el_run, &self.opts),
+            optimizer: None,
+        };
+        Ok((frame, el_run.density[0].iter().copied().collect(), None))
+    }
     /// `predicted`: bonding density d and start kind for a C3 start
     /// n_at(R_new) + d (used only with a warm transfer); `atomic`: also return
     /// n_at at these positions for the predictor history.
@@ -581,6 +809,15 @@ impl Context {
         settings: &Settings,
     ) -> Result<Evaluated, RunError> {
         let reference = self.selection.reference();
+        if reference
+            && self
+                .config
+                .finite_temperature()
+                .map_err(|e| error(1, e))?
+                .is_some()
+        {
+            return self.evaluate_pwao_hubbard_electronic(positions, length, settings);
+        }
         let mut reference_derivatives = None;
         let (state, n_at, provenance, start_fallback, start_clipped_fraction) = if reference {
             let atoms = self.atoms();
@@ -1118,15 +1355,22 @@ pub(crate) fn execute_with_external_forces(
     // ionic or cell step on the standard path with the fixed-point
     // verification; forces and stress come from the verified step.
     let scf_path = config.scf_path().map_err(|e| error(1, e))?;
-    if config
+    let finite_t = config
         .finite_temperature()
         .map_err(|e| error(1, e))?
-        .is_some()
-        || config.collinear()
-    {
+        .is_some();
+    let pwao_hubbard_fd =
+        config.mixed_basis.is_some() && config.hubbard.is_some() && !config.collinear() && finite_t;
+    if config.collinear() || (finite_t && !pwao_hubbard_fd) {
         return Err(error(
             1,
-            "relax currently requires unpolarized fixed occupations",
+            "relax currently requires unpolarized fixed occupations (or qualified nonmagnetic NC FD PW+AO +U)",
+        ));
+    }
+    if pwao_hubbard_fd && config.symmetry.mode != crate::config::SymmetryMode::Off {
+        return Err(error(
+            1,
+            "mixed_basis + hubbard relaxation requires symmetry.mode = \"off\"",
         ));
     }
     let cell = config.cell().map_err(|e| error(1, e))?;
@@ -1208,6 +1452,33 @@ pub(crate) fn execute_with_external_forces(
         selection.reference(),
     );
     let mut opts = crate::run::options_for(&config, selection)?;
+    if let Some(h) = &config.hubbard {
+        if !selection.reference() {
+            return Err(error(
+                1,
+                "mixed_basis + hubbard relaxation requires the production reference SCF driver (strict_oracle unsupported)",
+            ));
+        }
+        if augmented {
+            return Err(error(
+                1,
+                "mixed_basis + hubbard relaxation supports norm-conserving pseudopotentials only (USPP/PAW rejected)",
+            ));
+        }
+        if opts.standard.is_none() || opts.verification != dft_engine::Verification::FixedPoint {
+            return Err(error(
+                1,
+                "mixed_basis + hubbard relaxation requires standard profile with Verification::FixedPoint (verify = \"off\" rejected)",
+            ));
+        }
+        let sp_refs: Vec<SpeciesPotential<'_>> = potentials
+            .iter()
+            .map(|(label, potential)| SpeciesPotential { label, potential })
+            .collect();
+        opts.hubbard = Some(Box::new(
+            crate::hubbard_out::model(h, &sp_refs).map_err(|e| error(1, e))?,
+        ));
+    }
     if augmented {
         // USPP-S4b: as `baandi run` (ADR 0067 decision 3), ultrasoft / PAW
         // steps run on the reference driver's complex k path. Each step

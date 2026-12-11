@@ -71,6 +71,27 @@ After Rayleigh-Ritz and the truncation, the highest kept column gets `amplitude 
 - Or do they make the slab Gamma and XC-negative-density paths harder to converge?
 - `fd_buffer` keeps F to 9e-15 but moves mu by 3e-8 Ha. That points to the eigenvalue of a less converged buffer band, not to a missed state.
 
+## Trace 1: the several-cell USPP and PAW runs (EC2, `start_random_trace_several_cells`)
+
+**Setup.** Every cell (fcc, skewed, slab) at Gamma and on the k list, at the test's 6 bands and at 12 bands, with the switch off and on.
+
+**fcc, skewed and slab k list (all bands, both switches).**
+- On and off agree to the standard class (at most 1.3e-9 Ha).
+- The Gamma eigenvalues agree to 1e-5 Ha or better.
+- No missed state.
+
+**Slab at Gamma: the passing result on main is not the ground state.**
+
+| case | switch off, 6 bands | switch off, 12 bands | switch on |
+|---|---|---|---|
+| USPP | converges to -3.637115 Ha | does not converge in 80 maps; reaches -4.0484 Ha, with a different spectrum (lowest level +0.0089 against -0.0559) | 12 bands: also does not converge, reaching -4.0503 Ha |
+| PAW | converges to -4.694016 Ha | fails with XC negative density | 12 bands: reaches -5.1920 Ha in 220 maps, then a singular mixing history |
+
+- With 12 bands, switch off already leaves the 6-band result. So the 6-band slab-Gamma state on main is a symmetry-restricted wrong state, 0.4 to 0.5 Ha above what more bands reach. It is the same defect as #227, inside an existing fixture.
+- The switch exposes it at 6 bands.
+- This synthetic slab with fixed occupations at Gamma has no well-converging solution at these settings. The test's own comment notes its fragility.
+- The switch is therefore not the cause of this failure. A test that passes only by missing states would need a changed fixture, which is a separate decision. No gate is relaxed.
+
 ## Open before any default change (generality rule)
 
 - Trace each of the 10 outcomes above. Never relax a gate.

@@ -1,0 +1,40 @@
+start 2026-12-11T11:02:08+00:00 source ab1a2c62 + 16-band P4 fixture
+fmt_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+clippy_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.34s
+     Running tests/paw_scf.rs (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+test paw_p1_symmetry_matches_symmetry_off ... PAW P1 (time reversal false): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -5.8853581863014 off -5.8853581863015, |dF| 2.31e-14 Ha, bitwise equal false
+PAW P1 (time reversal true): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -5.8853581863014 off -5.8853581863015, |dF| 2.31e-14 Ha, bitwise equal false
+PAW P-1 (time reversal true): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.3193685906254 off -5.3193685906253, |dF| 7.28e-14 Ha, bitwise equal false
+ok
+test paw_transposed_wigner_d_is_detected ... PAW P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+PAW P4 discriminability: 4 operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element 5.000e-1
+PAW P4 On: F -1.3491376193798 vs full mesh -1.3491376193803, |dF| 4.60e-13 Ha (converged true)
+PAW P4 TransposeD: F -1.3495333968848 vs full mesh -1.3491376193803, |dF| 3.96e-4 Ha (converged true)
+PAW P4 IdentityAtomMap: F -1.3495930540947 vs full mesh -1.3491376193803, |dF| 4.55e-4 Ha (converged true)
+PAW slab (information): TransposeD vs production |dF| 0.00e0 Ha
+ok
+test uspp_p1_symmetry_matches_symmetry_off ... USPP P1 (time reversal false): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -6.9919055015667 off -6.9919055015667, |dF| 3.11e-14 Ha, bitwise equal false
+USPP P1 (time reversal true): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -6.9919055015667 off -6.9919055015667, |dF| 3.11e-14 Ha, bitwise equal false
+USPP P-1 (time reversal true): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.9669761403881 off -5.9669761403878, |dF| 3.92e-13 Ha, bitwise equal false
+ok
+test uspp_transposed_wigner_d_is_detected ... USPP P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+USPP P4 discriminability: 4 operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element 5.000e-1
+USPP P4 On: F -2.6266425127246 vs full mesh -2.6266425127239, |dF| 7.78e-13 Ha (converged true)
+USPP P4 TransposeD: F -2.6269635479499 vs full mesh -2.6266425127239, |dF| 3.21e-4 Ha (converged true)
+USPP P4 IdentityAtomMap: F -2.6269600178961 vs full mesh -2.6266425127239, |dF| 3.18e-4 Ha (converged true)
+USPP slab (information): TransposeD vs production |dF| 0.00e0 Ha
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 77.39s
+
+test_rc=0
+end 2026-12-11T11:03:38+00:00

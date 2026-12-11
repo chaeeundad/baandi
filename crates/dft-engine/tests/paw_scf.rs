@@ -2384,7 +2384,10 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
     let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
     let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
     let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
-    let bands = 12;
+    // 16 bands: at 12 the full mesh can miss the partly occupied Gamma
+    // state at 0.655 Ha (USPP; machine-dependent, spec section 10.3) and
+    // both arms miss a 0.711 Ha state (PAW).
+    let bands = 16;
     let base0 = ScfOptions {
         cutoff_hartree: 3.0,
         density_cutoff_hartree: Some(12.0),
@@ -2563,4 +2566,68 @@ fn uspp_transposed_wigner_d_is_detected() {
 #[test]
 fn paw_transposed_wigner_d_is_detected() {
     transposed_d_is_detected(Kind::Paw, "PAW");
+}
+
+/// Spec section 10.3 (diagnostic, #[ignore]): the P4 fixture's USPP
+/// full-mesh symmetry-off reference converged to different states on two
+/// machines at 12 bands. Prints, for 12 and 16 bands, the symmetry-off and
+/// symmetry-on free energies and the Gamma eigenvalues and occupations.
+#[test]
+#[ignore = "diagnostic: spec section 10.3, run with --ignored --nocapture"]
+fn p4_reference_band_diagnostic() {
+    use dft_engine::refscf::symmetry::Prepared;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    for (label, kind) in [("USPP", Kind::UsLimit), ("PAW", Kind::Paw)] {
+        let pp = dft_upf::parse_upf_any_class(&text(kind, 2., "SLA PZ", None)).unwrap();
+        for bands in [12usize, 16] {
+            let base = ScfOptions {
+                cutoff_hartree: 3.0,
+                density_cutoff_hartree: Some(12.0),
+                bands: Some(bands),
+                grid_override: Some([15, 15, 9]),
+                ..options(6)
+            };
+            for (arm, sym) in [("full mesh, sym off", false), ("crystal group", true)] {
+                let p = sym.then_some((&prepared, true));
+                match fd_arm(&cell, &atoms, &pp, &base, &full, p, bands) {
+                    Err(e) => println!("{label} {bands} bands {arm}: error {e}"),
+                    Ok(r) => {
+                        println!(
+                            "{label} {bands} bands {arm}: F {:.13} Ha, converged {}, maps {}, coverage misses {}",
+                            r.thermodynamics.free_energy_ha,
+                            r.converged,
+                            r.history.len(),
+                            r.coverage_misses.len()
+                        );
+                        for b in &r.blocks[0] {
+                            let f = |v: &[f64]| {
+                                v.iter()
+                                    .map(|e| format!("{e:.5}"))
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            };
+                            println!(
+                                "    k {:?} w {:.3} eps {}\n        occ {}",
+                                b.point.fractional,
+                                b.point.weight,
+                                f(&b.eigenvalues_ha),
+                                f(&b.occupations)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

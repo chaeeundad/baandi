@@ -17,6 +17,8 @@ mod common;
 use dft_cli::md::MD_LOCK_FILE;
 use dft_units::{BOHR_IN_ANGSTROM, HARTREE_IN_EV, dynamics::ang_per_fs_to_bohr_per_au};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt as _;
 use std::{
     fs::{self, OpenOptions},
     io::Write as _,
@@ -253,13 +255,28 @@ steps = {steps}
 }
 
 fn run_baandi_md(work_dir: &Path, input_name: &str, out_name: &str, resume: bool) {
+    let tag = if resume { "resume" } else { "fresh" };
+    let log_prefix = format!("{out_name}_{tag}");
+    let stdout_log = work_dir.join(format!("{log_prefix}.stdout.log"));
+    let stderr_log = work_dir.join(format!("{log_prefix}.stderr.log"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
     cmd.current_dir(work_dir)
-        .args(["md", input_name, "--output-dir", out_name]);
+        .args(["md", input_name, "--output-dir", out_name])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
+        .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()));
     if resume {
         cmd.arg("--resume");
     }
-    let output = cmd.output().expect("failed to execute baandi md");
+    let child = cmd.spawn().expect("failed to execute baandi md");
+    let mut guard = ChildKillGuard::new(child);
+    let output = collect_child_with_timeout(
+        &mut guard,
+        &stdout_log,
+        &stderr_log,
+        Duration::from_secs(120),
+        &format!("baandi md ({out_name}, resume={resume})"),
+    );
     assert!(
         output.status.success(),
         "baandi md ({out_name}, resume={resume}) failed with {:?}\nstdout:\n{}\nstderr:\n{}",
@@ -614,25 +631,63 @@ fn try_read_v2_restart_payload(restart_path: &Path) -> Option<Value> {
     Some(payload)
 }
 
-struct ChildKillGuard(Option<std::process::Child>);
+struct ChildKillGuard {
+    child: Option<std::process::Child>,
+    exited: Option<std::process::ExitStatus>,
+}
 
 impl ChildKillGuard {
     fn new(child: std::process::Child) -> Self {
-        Self(Some(child))
+        Self {
+            child: Some(child),
+            exited: None,
+        }
+    }
+
+    #[cfg(unix)]
+    fn id(&self) -> Option<u32> {
+        self.child.as_ref().map(std::process::Child::id)
     }
 
     fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
-        self.0.as_mut().expect("child already reaped").try_wait()
+        if let Some(status) = self.exited {
+            return Ok(Some(status));
+        }
+        let Some(child) = self.child.as_mut() else {
+            return Ok(None);
+        };
+        match child.try_wait()? {
+            Some(status) => {
+                self.child = None;
+                self.exited = Some(status);
+                Ok(Some(status))
+            }
+            None => Ok(None),
+        }
     }
 
-    fn wait(&mut self) -> std::process::ExitStatus {
-        let mut child = self.0.take().expect("child already reaped");
-        child.wait().expect("failed to wait for child")
+    fn wait_with_timeout(&mut self, timeout: Duration) -> Option<std::process::ExitStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.try_wait().expect("failed to poll child process") {
+                return Some(status);
+            }
+            if self.child.is_none() {
+                return self.exited;
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[cfg(unix)]
     fn pause(&self) -> bool {
-        let pid = self.0.as_ref().expect("child already reaped").id();
+        let Some(child) = self.child.as_ref() else {
+            return false;
+        };
+        let pid = child.id();
         Command::new("kill")
             .args(["-STOP", &pid.to_string()])
             .status()
@@ -640,44 +695,172 @@ impl ChildKillGuard {
     }
 
     #[cfg(unix)]
-    fn resume(&self) {
-        let pid = self.0.as_ref().expect("child already reaped").id();
-        let status = Command::new("kill")
+    fn resume(&self) -> bool {
+        let Some(child) = self.child.as_ref() else {
+            return false;
+        };
+        let pid = child.id();
+        match Command::new("kill")
             .args(["-CONT", &pid.to_string()])
             .status()
-            .expect("failed to send SIGCONT to primary writer");
-        assert!(status.success(), "kill -CONT {pid} failed");
+        {
+            Ok(status) if status.success() => true,
+            Ok(status) => {
+                eprintln!("warning: kill -CONT {pid} exited with {status}");
+                false
+            }
+            Err(err) => {
+                eprintln!("warning: failed to invoke kill -CONT {pid}: {err}");
+                false
+            }
+        }
     }
 
     fn kill_and_reap(&mut self) -> std::process::ExitStatus {
-        let mut child = self.0.take().expect("child already reaped");
+        if let Some(status) = self.exited {
+            return status;
+        }
+        let mut child = self.child.take().expect("child already reaped");
         let _ = child.kill();
-        child.wait().expect("failed to reap child after SIGKILL")
+        let status = child.wait().expect("failed to reap child after SIGKILL");
+        self.exited = Some(status);
+        status
     }
 }
 
 impl Drop for ChildKillGuard {
     fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
+        if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
 }
 
-fn run_baandi_md_no_progress(
+#[cfg(unix)]
+enum StopWaitResult {
+    Stopped,
+    Exited(std::process::ExitStatus),
+    TimedOut(String),
+}
+
+#[cfg(unix)]
+fn wait_until_stopped(primary: &mut ChildKillGuard, timeout: Duration) -> StopWaitResult {
+    let Some(pid) = primary.id() else {
+        return match primary
+            .try_wait()
+            .expect("failed to inspect child status before SIGSTOP wait")
+        {
+            Some(status) => StopWaitResult::Exited(status),
+            None => StopWaitResult::TimedOut("missing pid".to_string()),
+        };
+    };
+    let pid_str = pid.to_string();
+    let deadline = Instant::now() + timeout;
+    let mut last_stat = String::new();
+    while Instant::now() < deadline {
+        if let Some(status) = primary
+            .try_wait()
+            .expect("failed to poll primary child during SIGSTOP")
+        {
+            return StopWaitResult::Exited(status);
+        }
+        if let Ok(out) = Command::new("ps")
+            .args(["-p", &pid_str, "-o", "stat="])
+            .output()
+            && out.status.success()
+        {
+            let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            if stat.starts_with('T') {
+                return StopWaitResult::Stopped;
+            }
+            last_stat = stat;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    if let Some(status) = primary
+        .try_wait()
+        .expect("failed to poll primary child after SIGSTOP timeout")
+    {
+        return StopWaitResult::Exited(status);
+    }
+    StopWaitResult::TimedOut(last_stat)
+}
+
+fn spawn_baandi_md_no_progress(
     work_dir: &Path,
     input_name: &str,
     out_name: &str,
     resume: bool,
-) -> std::process::Output {
+    log_prefix: &str,
+) -> (ChildKillGuard, PathBuf, PathBuf) {
+    let stdout_log = work_dir.join(format!("{log_prefix}.stdout.log"));
+    let stderr_log = work_dir.join(format!("{log_prefix}.stderr.log"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
     cmd.current_dir(work_dir)
-        .args(["md", input_name, "--output-dir", out_name, "--no-progress"]);
+        .args(["md", input_name, "--output-dir", out_name, "--no-progress"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
+        .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()));
     if resume {
         cmd.arg("--resume");
     }
-    cmd.output().expect("failed to execute baandi md")
+    let child = cmd
+        .spawn()
+        .unwrap_or_else(|e| panic!("failed to spawn baandi md ({log_prefix}): {e}"));
+    (ChildKillGuard::new(child), stdout_log, stderr_log)
+}
+
+fn collect_child_with_timeout(
+    guard: &mut ChildKillGuard,
+    stdout_log: &Path,
+    stderr_log: &Path,
+    timeout: Duration,
+    label: &str,
+) -> std::process::Output {
+    let Some(status) = guard.wait_with_timeout(timeout) else {
+        let _ = guard.kill_and_reap();
+        let stdout = fs::read_to_string(stdout_log).unwrap_or_default();
+        let stderr = fs::read_to_string(stderr_log).unwrap_or_default();
+        panic!(
+            "{label} timed out after {timeout:?} (killed & reaped)\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+    };
+    let stdout = fs::read(stdout_log).unwrap_or_default();
+    let stderr = fs::read(stderr_log).unwrap_or_default();
+    std::process::Output {
+        status,
+        stdout,
+        stderr,
+    }
+}
+
+fn run_baandi_md_no_progress_timeout(
+    work_dir: &Path,
+    input_name: &str,
+    out_name: &str,
+    resume: bool,
+    timeout: Duration,
+    log_prefix: &str,
+) -> std::process::Output {
+    let (mut guard, stdout_log, stderr_log) =
+        spawn_baandi_md_no_progress(work_dir, input_name, out_name, resume, log_prefix);
+    collect_child_with_timeout(&mut guard, &stdout_log, &stderr_log, timeout, log_prefix)
+}
+
+fn assert_no_progress_artifacts(dir: &Path, context: &str) {
+    assert!(
+        !dir.join(dft_cli::progress::LOCK).exists(),
+        "{context}: unexpected {} found under --no-progress in {}",
+        dft_cli::progress::LOCK,
+        dir.display()
+    );
+    assert!(
+        !dir.join(dft_cli::progress::FILE).exists(),
+        "{context}: unexpected {} found under --no-progress in {}",
+        dft_cli::progress::FILE,
+        dir.display()
+    );
 }
 
 #[test]
@@ -685,7 +868,9 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
     // End-to-end multi-process writer lock regression for #212:
     //   1. Deterministic lock-held check on an established checkpoint (with --no-progress,
     //      both fresh and --resume, plus a simulated torn tail in md.csv) proves a losing
-    //      process fails closed (exit 5) BEFORE inspecting, truncating, or mutating any byte.
+    //      process fails closed (exit 5) BEFORE inspecting, truncating, or mutating any byte,
+    //      followed by a missing-lock negative control proving the exact same command succeeds
+    //      and truncates the torn tail once `.baandi-md.lock` is released and removed.
     //   2. Genuine two-process same-directory overlap (--no-progress, including a symlinked
     //      directory alias) proves an active `baandi md` writer blocks competing fresh and
     //      --resume processes while still alive and finishes bit-identically to reference.
@@ -709,14 +894,25 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
     fs::write(root.join("input_full.toml"), &input_full).unwrap();
     fs::write(root.join("input_step2.toml"), &input_step2).unwrap();
 
-    // Uninterrupted reference for steps 0..=6 (with --no-progress).
-    let ref_out = run_baandi_md_no_progress(&root, "input_full.toml", "ref", false);
+    let run_timeout = Duration::from_secs(120);
+    let contender_timeout = Duration::from_secs(60);
+
+    // Uninterrupted reference for steps 0..=8 (with --no-progress).
+    let ref_out = run_baandi_md_no_progress_timeout(
+        &root,
+        "input_full.toml",
+        "ref",
+        false,
+        run_timeout,
+        "ref_run",
+    );
     assert!(
         ref_out.status.success(),
         "reference run failed:\n{}",
         String::from_utf8_lossy(&ref_out.stderr)
     );
     let ref_dir = root.join("ref");
+    assert_no_progress_artifacts(&ref_dir, "reference run");
     let ref_files: Vec<(&str, Vec<u8>)> = [
         "restart.json",
         "results.json",
@@ -728,13 +924,21 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
     .collect();
 
     // --- Part 1: Deterministic lock-held check on an established checkpoint + torn tail ---
-    let est_out = run_baandi_md_no_progress(&root, "input_step2.toml", "established", false);
+    let est_out = run_baandi_md_no_progress_timeout(
+        &root,
+        "input_step2.toml",
+        "established",
+        false,
+        run_timeout,
+        "established_init",
+    );
     assert!(
         est_out.status.success(),
         "established checkpoint run failed:\n{}",
         String::from_utf8_lossy(&est_out.stderr)
     );
     let est_dir = root.join("established");
+    assert_no_progress_artifacts(&est_dir, "established init");
     // Append an uncommitted torn tail to md.csv: a lock-blocked --resume contender must NOT truncate it.
     {
         let mut csv = OpenOptions::new()
@@ -745,6 +949,14 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             .unwrap();
         csv.sync_all().unwrap();
     }
+    assert_eq!(
+        fs::read_to_string(est_dir.join("md.csv"))
+            .unwrap()
+            .lines()
+            .count(),
+        5,
+        "expected header + steps 0..=2 + torn tail (5 lines) before lock test"
+    );
     let est_hashes_before: Vec<(&str, String)> = [
         "restart.json",
         "results.json",
@@ -792,7 +1004,14 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         ));
     }
     for (label, out_name, resume) in contenders {
-        let out = run_baandi_md_no_progress(&root, "input_step2.toml", out_name, resume);
+        let out = run_baandi_md_no_progress_timeout(
+            &root,
+            "input_step2.toml",
+            out_name,
+            resume,
+            contender_timeout,
+            label,
+        );
         assert!(
             !out.status.success(),
             "{label}: expected lock rejection while lock is held"
@@ -816,8 +1035,58 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
                 "{label}: {fname} was mutated (or torn tail truncated) while locked"
             );
         }
+        assert_no_progress_artifacts(&est_dir, label);
     }
     drop(lock_holder);
+
+    // Safe negative control (missing/unheld lock): remove `.baandi-md.lock` and invoke the
+    // exact same `--no-progress --resume` command. Without the held lock it must exit 0 and
+    // truncate the torn tail, proving Part 1's lock assertions would immediately fail without
+    // `.baandi-md.lock`.
+    fs::remove_file(est_dir.join(MD_LOCK_FILE)).unwrap();
+    assert!(
+        !est_dir.join(MD_LOCK_FILE).exists(),
+        "expected .baandi-md.lock to be removed before missing-lock negative control"
+    );
+    let unlocked_out = run_baandi_md_no_progress_timeout(
+        &root,
+        "input_step2.toml",
+        "established",
+        true,
+        run_timeout,
+        "established_unlocked_negative_control",
+    );
+    assert_eq!(
+        unlocked_out.status.code(),
+        Some(0),
+        "missing-lock negative control expected exit 0, got {:?}\nstdout:\n{}\nstderr:\n{}",
+        unlocked_out.status.code(),
+        String::from_utf8_lossy(&unlocked_out.stdout),
+        String::from_utf8_lossy(&unlocked_out.stderr)
+    );
+    let est_csv_sha_before = est_hashes_before
+        .iter()
+        .find(|(name, _)| *name == "md.csv")
+        .map(|(_, sha)| sha.as_str())
+        .unwrap();
+    let est_csv_after_bytes = fs::read(est_dir.join("md.csv")).unwrap();
+    let est_csv_sha_after = dft_cli::run::sha256(&est_csv_after_bytes);
+    assert_ne!(
+        est_csv_sha_after.as_str(),
+        est_csv_sha_before,
+        "missing-lock negative control must change md.csv SHA-256 by truncating the torn tail"
+    );
+    let est_csv_after_text = String::from_utf8(est_csv_after_bytes).unwrap();
+    assert!(
+        !est_csv_after_text.contains("uncommitted-torn-tail"),
+        "missing-lock negative control must truncate the torn tail:\n{est_csv_after_text}"
+    );
+    assert_eq!(
+        est_csv_after_text.lines().count(),
+        4,
+        "missing-lock negative control expected header + steps 0..=2 (4 lines), got:\n{est_csv_after_text}"
+    );
+    assert_no_progress_artifacts(&est_dir, "established post-unlock negative control");
 
     // --- Part 2: Genuine two-process same-directory overlap (--no-progress) ---
     let mut overlap_verified = false;
@@ -826,8 +1095,6 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         let live_name = format!("live_{attempt}");
         let live_dir = root.join(&live_name);
         let restart_path = live_dir.join("restart.json");
-        let stdout_log = root.join(format!("{live_name}.stdout.log"));
-        let stderr_log = root.join(format!("{live_name}.stderr.log"));
 
         #[cfg(unix)]
         let alias_name = format!("live_alias_{attempt}");
@@ -837,24 +1104,12 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             std::os::unix::fs::symlink(&live_dir, root.join(&alias_name)).unwrap();
         }
 
-        let child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
-            .current_dir(&root)
-            .args([
-                "md",
-                "input_full.toml",
-                "--output-dir",
-                &live_name,
-                "--no-progress",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
-            .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()))
-            .spawn()
-            .expect("failed to spawn primary baandi md writer");
-        let mut primary = ChildKillGuard::new(child);
+        let (mut primary, _primary_stdout_log, primary_stderr_log) =
+            spawn_baandi_md_no_progress(&root, "input_full.toml", &live_name, false, &live_name);
 
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut saw_active_step = false;
+        let mut early_exit_status = None;
         while Instant::now() < deadline {
             if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
                 let step = payload["state"]["step"].as_u64().unwrap_or(0);
@@ -864,18 +1119,26 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
                     break;
                 }
             }
-            if primary.try_wait().unwrap().is_some() {
+            if let Some(status) = primary.try_wait().unwrap() {
+                early_exit_status = Some(status);
                 break;
             }
             thread::sleep(Duration::from_millis(2));
         }
 
         if !saw_active_step {
-            let status = primary.wait();
+            let status = early_exit_status.or_else(|| primary.try_wait().unwrap());
+            let Some(status) = status else {
+                let _ = primary.kill_and_reap();
+                panic!(
+                    "attempt {attempt}: timed out waiting for active step (primary still alive; killed & reaped)\nstderr:\n{}",
+                    fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+                );
+            };
             assert!(
                 status.success(),
                 "attempt {attempt}: primary writer failed unexpectedly:\n{}",
-                fs::read_to_string(&stderr_log).unwrap_or_default()
+                fs::read_to_string(&primary_stderr_log).unwrap_or_default()
             );
             overlap_notes.push(format!(
                 "attempt {attempt}: primary finished before step 0 observed"
@@ -883,38 +1146,66 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             continue;
         }
 
-        // On Unix, pause the active primary writer with SIGSTOP so the two-process overlap
-        // is strictly deterministic regardless of contender binary-hashing latency on CI.
+        // On Unix, pause the active primary writer with SIGSTOP and wait until the OS confirms
+        // the process is quiesced in stopped ('T') state before snapshotting files or spawning
+        // contenders, eliminating both overlap-timing and mid-write races.
         #[cfg(unix)]
-        {
+        let mid_hashes_before: Vec<(&str, String)> = {
             if !primary.pause() {
-                let status = primary.wait();
+                let status = primary.try_wait().unwrap().unwrap_or_else(|| {
+                    let _ = primary.kill_and_reap();
+                    panic!(
+                        "attempt {attempt}: kill -STOP failed while primary still alive\nstderr:\n{}",
+                        fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+                    );
+                });
                 assert!(
                     status.success(),
                     "attempt {attempt}: primary writer failed before SIGSTOP:\n{}",
-                    fs::read_to_string(&stderr_log).unwrap_or_default()
+                    fs::read_to_string(&primary_stderr_log).unwrap_or_default()
                 );
                 overlap_notes.push(format!(
                     "attempt {attempt}: primary exited before SIGSTOP landed"
                 ));
                 continue;
             }
-            thread::sleep(Duration::from_millis(10));
-            if primary.try_wait().unwrap().is_some() {
-                let status = primary.wait();
-                assert!(
-                    status.success(),
-                    "attempt {attempt}: primary writer failed around SIGSTOP:\n{}",
-                    fs::read_to_string(&stderr_log).unwrap_or_default()
-                );
-                overlap_notes.push(format!(
-                    "attempt {attempt}: primary finished before SIGSTOP took effect"
-                ));
-                continue;
+            match wait_until_stopped(&mut primary, Duration::from_secs(10)) {
+                StopWaitResult::Stopped => {}
+                StopWaitResult::Exited(status) => {
+                    assert!(
+                        status.success(),
+                        "attempt {attempt}: primary writer failed around SIGSTOP:\n{}",
+                        fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+                    );
+                    overlap_notes.push(format!(
+                        "attempt {attempt}: primary finished before SIGSTOP took effect"
+                    ));
+                    continue;
+                }
+                StopWaitResult::TimedOut(last_stat) => {
+                    let _ = primary.kill_and_reap();
+                    panic!(
+                        "attempt {attempt}: timed out waiting for primary writer to enter stopped ('T') state after SIGSTOP (last ps stat={last_stat:?})\nstderr:\n{}",
+                        fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+                    );
+                }
             }
-        }
 
-        let mid_hashes_before: Vec<(&str, String)> =
+            // Independently verify the kernel exclusive lock on `live_dir/.baandi-md.lock` is
+            // actively held by the paused primary process.
+            {
+                let probe_lock = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(live_dir.join(MD_LOCK_FILE))
+                    .expect("expected live .baandi-md.lock while primary is paused");
+                assert!(
+                    matches!(probe_lock.try_lock(), Err(fs::TryLockError::WouldBlock)),
+                    "attempt {attempt}: independent try_lock probe on live .baandi-md.lock must return WouldBlock while primary is paused"
+                );
+            }
+            assert_no_progress_artifacts(&live_dir, "paused live_dir before contenders");
+
             ["restart.json", "md.csv", "trajectory.extxyz"]
                 .iter()
                 .map(|&name| {
@@ -923,47 +1214,44 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
                         dft_cli::run::sha256(&fs::read(live_dir.join(name)).unwrap()),
                     )
                 })
-                .collect();
+                .collect()
+        };
 
-        // Launch real competing `baandi md --no-progress` contenders concurrently while primary holds the lock.
-        let contender_resume_child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
-            .current_dir(&root)
-            .args([
-                "md",
+        // Launch real competing `baandi md --no-progress` contenders concurrently while primary
+        // holds the lock, with every child wrapped in `ChildKillGuard` + bounded timeout.
+        let (mut contender_resume_guard, contender_resume_stdout, contender_resume_stderr) =
+            spawn_baandi_md_no_progress(
+                &root,
                 "input_full.toml",
-                "--output-dir",
                 &live_name,
-                "--no-progress",
-                "--resume",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("failed to spawn competing --resume contender");
+                true,
+                &format!("{live_name}_contender_resume"),
+            );
         #[cfg(unix)]
-        let contender_alias_child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
-            .current_dir(&root)
-            .args([
-                "md",
+        let (mut contender_alias_guard, contender_alias_stdout, contender_alias_stderr) =
+            spawn_baandi_md_no_progress(
+                &root,
                 "input_full.toml",
-                "--output-dir",
                 &alias_name,
-                "--no-progress",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("failed to spawn competing symlink fresh contender");
+                false,
+                &format!("{live_name}_contender_alias_fresh"),
+            );
 
-        let contender_resume = contender_resume_child
-            .wait_with_output()
-            .expect("failed to collect competing --resume output");
+        let contender_resume = collect_child_with_timeout(
+            &mut contender_resume_guard,
+            &contender_resume_stdout,
+            &contender_resume_stderr,
+            contender_timeout,
+            &format!("{live_name}_contender_resume"),
+        );
         #[cfg(unix)]
-        let contender_alias_fresh = contender_alias_child
-            .wait_with_output()
-            .expect("failed to collect competing symlink fresh output");
+        let contender_alias_fresh = collect_child_with_timeout(
+            &mut contender_alias_guard,
+            &contender_alias_stdout,
+            &contender_alias_stderr,
+            contender_timeout,
+            &format!("{live_name}_contender_alias_fresh"),
+        );
 
         // Confirm primary is STILL alive after contenders returned (deterministic overlap)
         // and that no mid-run checkpoint or stream bytes changed while paused.
@@ -977,17 +1265,29 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
                     "live mid-run {fname} was mutated while primary held the lock"
                 );
             }
-            primary.resume();
+            assert_no_progress_artifacts(&live_dir, "paused live_dir after contenders");
+            if !primary.resume() && primary.try_wait().unwrap().is_none() {
+                let _ = primary.kill_and_reap();
+                panic!(
+                    "attempt {attempt}: failed to resume paused primary writer with SIGCONT\nstderr:\n{}",
+                    fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+                );
+            }
         }
-        #[cfg(not(unix))]
-        let _ = &mid_hashes_before;
 
-        let primary_status = primary.wait();
+        let Some(primary_status) = primary.wait_with_timeout(run_timeout) else {
+            let _ = primary.kill_and_reap();
+            panic!(
+                "attempt {attempt}: primary writer timed out after {run_timeout:?} (killed & reaped)\nstderr:\n{}",
+                fs::read_to_string(&primary_stderr_log).unwrap_or_default()
+            );
+        };
         assert!(
             primary_status.success(),
             "attempt {attempt}: primary writer failed:\n{}",
-            fs::read_to_string(&stderr_log).unwrap_or_default()
+            fs::read_to_string(&primary_stderr_log).unwrap_or_default()
         );
+        assert_no_progress_artifacts(&live_dir, "completed live_dir");
 
         if !primary_still_alive {
             overlap_notes.push(format!(
@@ -1048,27 +1348,13 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         let crash_name = format!("crash_{attempt}");
         let crash_dir = root.join(&crash_name);
         let restart_path = crash_dir.join("restart.json");
-        let stdout_log = root.join(format!("{crash_name}.stdout.log"));
-        let stderr_log = root.join(format!("{crash_name}.stderr.log"));
 
-        let child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
-            .current_dir(&root)
-            .args([
-                "md",
-                "input_full.toml",
-                "--output-dir",
-                &crash_name,
-                "--no-progress",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(fs::File::create(&stdout_log).unwrap()))
-            .stderr(Stdio::from(fs::File::create(&stderr_log).unwrap()))
-            .spawn()
-            .expect("failed to spawn crash-test baandi md child");
-        let mut guard = ChildKillGuard::new(child);
+        let (mut guard, _crash_stdout_log, crash_stderr_log) =
+            spawn_baandi_md_no_progress(&root, "input_full.toml", &crash_name, false, &crash_name);
 
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut saw_interior = false;
+        let mut early_exit_status = None;
         while Instant::now() < deadline {
             if let Some(payload) = try_read_v2_restart_payload(&restart_path) {
                 let step = payload["state"]["step"].as_u64().unwrap_or(0);
@@ -1078,18 +1364,26 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
                     break;
                 }
             }
-            if guard.try_wait().unwrap().is_some() {
+            if let Some(status) = guard.try_wait().unwrap() {
+                early_exit_status = Some(status);
                 break;
             }
             thread::sleep(Duration::from_millis(2));
         }
 
         if !saw_interior {
-            let status = guard.wait();
+            let status = early_exit_status.or_else(|| guard.try_wait().unwrap());
+            let Some(status) = status else {
+                let _ = guard.kill_and_reap();
+                panic!(
+                    "crash attempt {attempt}: timed out waiting for interior step (child still alive; killed & reaped)\nstderr:\n{}",
+                    fs::read_to_string(&crash_stderr_log).unwrap_or_default()
+                );
+            };
             assert!(
                 status.success(),
                 "crash attempt {attempt} failed:\n{}",
-                fs::read_to_string(&stderr_log).unwrap_or_default()
+                fs::read_to_string(&crash_stderr_log).unwrap_or_default()
             );
             crash_notes.push(format!("attempt {attempt}: finished before interior step"));
             continue;
@@ -1102,30 +1396,55 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             ));
             continue;
         }
-        let Some(stopped) = try_read_v2_restart_payload(&restart_path) else {
-            crash_notes.push(format!("attempt {attempt}: restart unreadable after kill"));
-            continue;
-        };
-        let stopped_step = stopped["state"]["step"].as_u64().unwrap_or(target_steps);
+        #[cfg(unix)]
+        assert_eq!(
+            kill_status.signal(),
+            Some(9),
+            "crash attempt {attempt}: expected SIGKILL (signal 9), got status {kill_status:?} (code={:?})\nstderr:\n{}",
+            kill_status.code(),
+            fs::read_to_string(&crash_stderr_log).unwrap_or_default()
+        );
+        let stopped = try_read_v2_restart_payload(&restart_path).unwrap_or_else(|| {
+            panic!(
+                "crash attempt {attempt}: restart.json must remain cleanly readable after SIGKILL"
+            )
+        });
+        let stopped_step = stopped["state"]["step"]
+            .as_u64()
+            .expect("restart.json missing state.step after SIGKILL");
+        assert!(
+            stopped_step >= 1,
+            "crash attempt {attempt}: expected stopped_step >= 1 after observing interior step, got {stopped_step}"
+        );
         if stopped_step >= target_steps || stopped["status"].as_str() != Some("running") {
             crash_notes.push(format!(
-                "attempt {attempt}: stopped after step {stopped_step}"
+                "attempt {attempt}: SIGKILL landed during final teardown (step={stopped_step}, status={:?})",
+                stopped["status"]
             ));
             continue;
         }
+        assert_no_progress_artifacts(&crash_dir, "post-SIGKILL crash_dir");
 
         // Lock file remains on disk, yet immediate --no-progress --resume must acquire it cleanly.
         assert!(
             crash_dir.join(MD_LOCK_FILE).exists(),
             ".baandi-md.lock should remain on disk after SIGKILL"
         );
-        let resumed = run_baandi_md_no_progress(&root, "input_full.toml", &crash_name, true);
+        let resumed = run_baandi_md_no_progress_timeout(
+            &root,
+            "input_full.toml",
+            &crash_name,
+            true,
+            run_timeout,
+            &format!("{crash_name}_resume"),
+        );
         assert!(
             resumed.status.success(),
             "post-SIGKILL --resume --no-progress failed (stale lock?):\nstdout:\n{}\nstderr:\n{}",
             String::from_utf8_lossy(&resumed.stdout),
             String::from_utf8_lossy(&resumed.stderr)
         );
+        assert_no_progress_artifacts(&crash_dir, "post-resume crash_dir");
         for (fname, expected_bytes) in &ref_files {
             assert_eq!(
                 &fs::read(crash_dir.join(fname)).unwrap(),

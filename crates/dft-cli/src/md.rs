@@ -1634,7 +1634,7 @@ fn execute_with_evaluator_with_dir_sync<E, F>(
     max_steps_this_run: Option<usize>,
     max_restart_bytes: u64,
     sync_every_step: bool,
-    mut sync_parent: F,
+    sync_parent: F,
 ) -> Result<(), RunError>
 where
     E: ForceEvaluator,
@@ -1647,7 +1647,49 @@ where
     // Acquire the exclusive per-resolved-directory writer lock BEFORE inspecting or
     // mutating any artifacts, and hold `_dir_lock` through all stream/checkpoint commits.
     let (resolved_out_dir, _dir_lock) = OutputDirLock::acquire(out_dir, resume, protected_inputs)?;
-    let out_dir = resolved_out_dir.as_path();
+    execute_with_evaluator_locked_body(
+        cell,
+        atoms,
+        elements,
+        species,
+        md_config,
+        engine_settings,
+        evaluator,
+        resolved_out_dir.as_path(),
+        identity,
+        provenance,
+        protected_inputs,
+        resume,
+        max_steps_this_run,
+        max_restart_bytes,
+        sync_every_step,
+        sync_parent,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_with_evaluator_locked_body<E, F>(
+    cell: Cell,
+    atoms: &[Atom],
+    elements: &[&str],
+    species: &[SpeciesPotential<'_>],
+    md_config: &BomdConfig,
+    engine_settings: MdSettings,
+    evaluator: &mut E,
+    out_dir: &Path,
+    identity: &str,
+    provenance: &Value,
+    protected_inputs: &[PathBuf],
+    resume: bool,
+    max_steps_this_run: Option<usize>,
+    max_restart_bytes: u64,
+    sync_every_step: bool,
+    mut sync_parent: F,
+) -> Result<(), RunError>
+where
+    E: ForceEvaluator,
+    F: FnMut(&Path, &Path) -> std::io::Result<()>,
+{
     validate_output_dir(out_dir, resume, protected_inputs)?;
 
     let restart_path = out_dir.join("restart.json");
@@ -3376,6 +3418,303 @@ kpoints = [[0.0, 0.0, 0.0]]
             load_restart_with_limit(&real_dir.join("restart.json"), MAX_RESTART_BYTES).unwrap();
         assert_eq!(final_cp.state.step, 3);
         assert_eq!(final_cp.status, "completed");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_with_evaluator_without_lock_for_negative_control<E: ForceEvaluator>(
+        cell: Cell,
+        atoms: &[Atom],
+        elements: &[&str],
+        species: &[SpeciesPotential<'_>],
+        md_config: &BomdConfig,
+        evaluator: &mut E,
+        out_dir: &Path,
+        identity: &str,
+        provenance: &Value,
+        resume: bool,
+        max_steps_this_run: Option<usize>,
+        max_restart_bytes: u64,
+        sync_every_step: bool,
+    ) -> Result<(), RunError> {
+        if elements.len() != atoms.len() {
+            return Err(error(1, "md: elements length must match atom count"));
+        }
+        let engine_settings = md_config.to_engine_settings(atoms.len())?;
+        if !resume {
+            fs::create_dir_all(out_dir)?;
+        }
+        let resolved_out_dir = fs::canonicalize(out_dir)?;
+        execute_with_evaluator_locked_body(
+            cell,
+            atoms,
+            elements,
+            species,
+            md_config,
+            engine_settings,
+            evaluator,
+            resolved_out_dir.as_path(),
+            identity,
+            provenance,
+            &[],
+            resume,
+            max_steps_this_run,
+            max_restart_bytes,
+            sync_every_step,
+            sync_parent_dir_os,
+        )
+    }
+
+    #[test]
+    fn missing_lock_negative_control_allows_concurrent_resume_to_mutate_streams() {
+        let dir = std::env::temp_dir().join(format!(
+            "baandi-md-missing-lock-neg-ctrl-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let real_dir = dir.join("real_run");
+        let cell =
+            Cell::from_user_rows_bohr([[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]])
+                .unwrap();
+        let atoms = [Atom::new("H", [0.52, 0.5, 0.5])];
+        let md_cfg = BomdConfig {
+            dt_fs: 0.5,
+            steps: 3,
+            remove_com_momentum: false,
+            warm_start: false,
+            ..BomdConfig::default()
+        };
+        let provenance = json!({"test": "missing-lock-negative-control"});
+
+        // Establish a step-1 checkpoint (header + steps 0, 1 in md.csv).
+        let mut init_eval = HarmonicTestEvaluator;
+        execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut init_eval,
+            &real_dir,
+            "neg-ctrl-lock-id",
+            &provenance,
+            false,
+            Some(1),
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+
+        // Append an uncommitted torn tail to md.csv so mutation/truncation is unambiguously observable.
+        {
+            let mut csv = fs::OpenOptions::new()
+                .append(true)
+                .open(real_dir.join("md.csv"))
+                .unwrap();
+            csv.write_all(b"2,uncommitted-torn-tail-negative-control")
+                .unwrap();
+            csv.sync_all().unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(real_dir.join("md.csv"))
+                .unwrap()
+                .lines()
+                .count(),
+            4,
+            "expected header + step 0 + step 1 + torn tail (4 lines)"
+        );
+
+        let snapshot_before: Vec<(&str, Vec<u8>)> = [
+            "restart.json",
+            "results.json",
+            "md.csv",
+            "trajectory.extxyz",
+        ]
+        .iter()
+        .map(|&name| (name, fs::read(real_dir.join(name)).unwrap()))
+        .collect();
+
+        // Hold the kernel exclusive lock on `real_dir/.baandi-md.lock`.
+        let (_resolved, held_lock) = OutputDirLock::acquire(&real_dir, true, &[]).unwrap();
+
+        // Positive control (WITH lock): production `execute_with_evaluator` fails closed with exit 5
+        // and leaves every artifact byte-for-byte untouched (including the torn tail).
+        let mut locked_eval = HarmonicTestEvaluator;
+        let err = execute_with_evaluator(
+            cell.clone(),
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut locked_eval,
+            &real_dir,
+            "neg-ctrl-lock-id",
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(err.code, 5, "expected exit code 5 while lock is held");
+        assert!(
+            err.cause
+                .contains("already locked by another active writer"),
+            "unexpected lock error: {}",
+            err.cause
+        );
+        for (name, expected) in &snapshot_before {
+            assert_eq!(
+                &fs::read(real_dir.join(name)).unwrap(),
+                expected,
+                "WITH lock: {name} must not be mutated"
+            );
+        }
+
+        // Negative control (WITHOUT lock, while `held_lock` is STILL held): bypassing
+        // `OutputDirLock::acquire` succeeds, truncates the torn tail, and advances `restart.json`
+        // to step 3 — proving the no-mutation invariant fails immediately without the lock.
+        let mut unlocked_eval = HarmonicTestEvaluator;
+        execute_with_evaluator_without_lock_for_negative_control(
+            cell,
+            &atoms,
+            &["H"],
+            &[],
+            &md_cfg,
+            &mut unlocked_eval,
+            &real_dir,
+            "neg-ctrl-lock-id",
+            &provenance,
+            true,
+            None,
+            MAX_RESTART_BYTES,
+            true,
+        )
+        .unwrap();
+
+        let csv_before = snapshot_before
+            .iter()
+            .find(|(name, _)| *name == "md.csv")
+            .map(|(_, bytes)| bytes.as_slice())
+            .unwrap();
+        let csv_after = fs::read(real_dir.join("md.csv")).unwrap();
+        assert_ne!(
+            csv_after.as_slice(),
+            csv_before,
+            "WITHOUT lock: md.csv must be mutated (torn tail truncated + new steps appended)"
+        );
+        let csv_after_text = String::from_utf8(csv_after).unwrap();
+        assert!(
+            !csv_after_text.contains("uncommitted-torn-tail-negative-control"),
+            "WITHOUT lock: torn tail should have been truncated:\n{csv_after_text}"
+        );
+        assert_eq!(
+            csv_after_text.lines().count(),
+            5,
+            "WITHOUT lock: expected header + steps 0..=3 (5 lines), got:\n{csv_after_text}"
+        );
+        let final_cp =
+            load_restart_with_limit(&real_dir.join("restart.json"), MAX_RESTART_BYTES).unwrap();
+        assert_eq!(final_cp.state.step, 3);
+        assert_eq!(final_cp.status, "completed");
+
+        drop(held_lock);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_dir_lock_rejects_symlink_and_hardlink_lock_file() {
+        let dir =
+            std::env::temp_dir().join(format!("baandi-md-lock-link-guards-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // 1. Symlinked `.baandi-md.lock` pointing to an existing regular file must fail closed
+        //    without truncating or mutating the target file.
+        let sym_dir = dir.join("symlink_case");
+        fs::create_dir_all(&sym_dir).unwrap();
+        let sym_target = dir.join("symlink_target.txt");
+        let sym_sentinel = b"SYMLINK-TARGET-MUST-NOT-BE-TOUCHED\n";
+        fs::write(&sym_target, sym_sentinel).unwrap();
+        std::os::unix::fs::symlink(&sym_target, sym_dir.join(MD_LOCK_FILE)).unwrap();
+
+        let err = OutputDirLock::acquire(&sym_dir, false, &[])
+            .err()
+            .expect("symlinked .baandi-md.lock must be rejected");
+        assert_eq!(err.code, 5, "symlink lock rejection must use exit code 5");
+        assert!(
+            err.cause.contains("nonregular"),
+            "unexpected symlink lock error: {}",
+            err.cause
+        );
+        assert_eq!(
+            fs::read(&sym_target).unwrap(),
+            sym_sentinel,
+            "symlink target must not be truncated or overwritten"
+        );
+
+        // 2. Dangling symlink `.baandi-md.lock` must fail closed without creating the target.
+        let dangling_dir = dir.join("dangling_symlink_case");
+        fs::create_dir_all(&dangling_dir).unwrap();
+        let dangling_target = dir.join("dangling_target_must_not_exist.txt");
+        std::os::unix::fs::symlink(&dangling_target, dangling_dir.join(MD_LOCK_FILE)).unwrap();
+
+        let err = OutputDirLock::acquire(&dangling_dir, false, &[])
+            .err()
+            .expect("dangling symlink .baandi-md.lock must be rejected");
+        assert_eq!(
+            err.code, 5,
+            "dangling symlink lock rejection must use exit code 5"
+        );
+        assert!(
+            err.cause.contains("nonregular"),
+            "unexpected dangling symlink lock error: {}",
+            err.cause
+        );
+        assert!(
+            !dangling_target.exists(),
+            "dangling symlink target must not be created"
+        );
+
+        // 3. Hard-linked `.baandi-md.lock` must fail closed without touching the linked file.
+        let hard_dir = dir.join("hardlink_case");
+        fs::create_dir_all(&hard_dir).unwrap();
+        let hard_target = dir.join("hardlink_target.txt");
+        let hard_sentinel = b"HARDLINK-TARGET-MUST-NOT-BE-TOUCHED\n";
+        fs::write(&hard_target, hard_sentinel).unwrap();
+        fs::hard_link(&hard_target, hard_dir.join(MD_LOCK_FILE)).unwrap();
+
+        let err = OutputDirLock::acquire(&hard_dir, false, &[])
+            .err()
+            .expect("hard-linked .baandi-md.lock must be rejected");
+        assert_eq!(err.code, 5, "hardlink lock rejection must use exit code 5");
+        assert!(
+            err.cause.contains("hard-linked"),
+            "unexpected hardlink lock error: {}",
+            err.cause
+        );
+        assert_eq!(
+            fs::read(&hard_target).unwrap(),
+            hard_sentinel,
+            "hardlink target must not be truncated or overwritten"
+        );
+
+        // 4. Directory at `.baandi-md.lock` (non-regular) must also fail closed.
+        let dir_case = dir.join("directory_lock_case");
+        fs::create_dir_all(dir_case.join(MD_LOCK_FILE)).unwrap();
+        let err = OutputDirLock::acquire(&dir_case, false, &[])
+            .err()
+            .expect("directory .baandi-md.lock must be rejected");
+        assert_eq!(err.code, 5, "directory lock rejection must use exit code 5");
+        assert!(
+            err.cause.contains("nonregular"),
+            "unexpected directory lock error: {}",
+            err.cause
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,9 +1,10 @@
-//! Phase 2a/2b NEGF bulk and supercell device transport CLI adapters and
-//! Wannier90 `*_hr.dat` / `*_htB.dat` file I/O (issue #222, ADR 0017 & ADR 0072).
+//! Phase 2a/2b/3 NEGF bulk, supercell device, and fixed-H finite-bias I–V CLI
+//! adapters and Wannier90 `*_hr.dat` / `*_htB.dat` file I/O (issue #222,
+//! ADR 0017 & ADR 0072).
 //!
-//! All file parsing, formatting, and energy unit conversions (`eV <-> Ha` via
-//! `dft_units`) live here; `crates/dft-negf` stays pure numerical core with zero
-//! file I/O, serde, or logging.
+//! All file parsing, formatting, and energy/SI unit conversions (`eV <-> Ha`,
+//! 2019 SI `e, h, k_B` via `dft_units`) live here; `crates/dft-negf` stays pure
+//! numerical core with zero file I/O, serde, or logging.
 
 use clap::{Args, ValueEnum};
 use dft_engine::response::subspace::RealSpaceHamiltonian as SubspaceRealSpaceHamiltonian;
@@ -11,13 +12,18 @@ use dft_negf::device_junction::{
     AlignmentMode, DeviceJunctionSpec, DeviceMapping, EnergyFrame, InterfaceTolerances, LeadGauge,
     WrapAroundPolicy, device_transmission,
 };
+use dft_negf::landauer_iv::{
+    DEFAULT_ABS_TOL, DEFAULT_MAX_EVALUATIONS, DEFAULT_REL_TOL, DEFAULT_TAIL_MULTIPLIER,
+    LandauerIvConfig, device_landauer_iv,
+};
 use dft_negf::principal_layer::{
     DEFAULT_HERMITICITY_TOL, HoppingBlock, PackingPolicy, PrincipalLayerLead, RealSpaceHamiltonian,
     TransportAxis, TransverseMesh, build_principal_layer, bulk_transmission,
     folded_band_parity_error,
 };
 use dft_negf::two_terminal::SolverSettings;
-use dft_units::{EnergyUnit, from_hartree, to_hartree};
+use dft_units::dynamics::{ELEMENTARY_CHARGE_C, PLANCK_H_J_S, kelvin_to_ha};
+use dft_units::{EnergyUnit, HARTREE_IN_EV, from_hartree, to_hartree};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -1182,6 +1188,427 @@ pub fn execute_device(args: &NegfDeviceArgs) -> Result<(), String> {
         rpt.max_delta_range_left.max(rpt.max_delta_range_right),
         rpt.max_delta_wrap,
         result.points.len(),
+        args.output_dir.display()
+    );
+    Ok(())
+}
+
+/// CLI arguments for `baandi negf-iv` (P3 fixed-H finite-bias Landauer–Büttiker I–V).
+#[derive(Args, Clone, Debug)]
+pub struct NegfIvArgs {
+    /// Left bulk lead Wannier90 `*_hr.dat` file (energies in eV; converted to Ha internally).
+    #[arg(long)]
+    pub left_hr: PathBuf,
+    /// Right bulk lead Wannier90 `*_hr.dat` file (energies in eV; converted to Ha internally).
+    #[arg(long)]
+    pub right_hr: PathBuf,
+    /// Device supercell Wannier90 `*_hr.dat` file (energies in eV; converted to Ha internally).
+    #[arg(long)]
+    pub device_hr: PathBuf,
+    /// Output directory for `negf_iv.json` and `negf_iv.csv`.
+    #[arg(long)]
+    pub output_dir: PathBuf,
+    /// Equilibrium Fermi energy `E_F` in eV (in the selected `--energy-frame`).
+    #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+    pub ef_ev: f64,
+    /// Comma-separated applied biases `dmu = e V` in eV (mutually exclusive with `--v-min-ev`/`--v-max-ev`).
+    #[arg(long, allow_hyphen_values = true)]
+    pub bias_ev: Option<String>,
+    /// Minimum bias in eV for a uniform bias sweep (default `-0.5`).
+    #[arg(long, allow_hyphen_values = true, default_value_t = -0.5)]
+    pub v_min_ev: f64,
+    /// Maximum bias in eV for a uniform bias sweep (default `+0.5`).
+    #[arg(long, allow_hyphen_values = true, default_value_t = 0.5)]
+    pub v_max_ev: f64,
+    /// Number of uniform bias points when `--bias-ev` is not supplied (default `5`).
+    #[arg(long, default_value_t = 5)]
+    pub v_points: usize,
+    /// Symmetric lead temperature in Kelvin (default `300.0`; `0.0` uses exact zero-T step window).
+    #[arg(long, allow_hyphen_values = true, default_value_t = 300.0)]
+    pub temp_k: f64,
+    /// Optional left-lead temperature override in Kelvin (for thermoelectric `T_L != T_R`).
+    #[arg(long, allow_hyphen_values = true)]
+    pub temp_left_k: Option<f64>,
+    /// Optional right-lead temperature override in Kelvin (for thermoelectric `T_L != T_R`).
+    #[arg(long, allow_hyphen_values = true)]
+    pub temp_right_k: Option<f64>,
+    /// Dimensionless bias split `alpha_V in [0, 1]` (default `0.5` symmetric).
+    #[arg(long, allow_hyphen_values = true, default_value_t = 0.5)]
+    pub bias_split: f64,
+    /// Spin degeneracy `g_s in {1, 2}` (default `2` for spin-unpolarized).
+    #[arg(long, default_value_t = 2)]
+    pub spin_degeneracy: u8,
+    /// Primitive lattice transport axis index: 0 (a_0), 1 (a_1), or 2 (a_2).
+    #[arg(long, default_value_t = 2)]
+    pub axis: usize,
+    /// Uniform Gamma-centered transverse k_perp mesh formatted as `N0xN1` (e.g. `1x1`, `4x4`).
+    #[arg(long, default_value = "1x1")]
+    pub k_perp: String,
+    /// Retarded energy broadening eta in Hartree (default `1e-9`).
+    #[arg(long, default_value_t = 1e-9)]
+    pub eta: f64,
+    /// Inter-supercell wrap-around policy (`zero-all` or `cut-periodic`).
+    #[arg(long, value_enum, default_value_t = WrapPolicyArg::ZeroAll)]
+    pub wrap_policy: WrapPolicyArg,
+    /// Energy reference frame for `--ef-ev` (`device` or `left-lead`).
+    #[arg(long, value_enum, default_value_t = EnergyFrameArg::Device)]
+    pub energy_frame: EnergyFrameArg,
+    /// Interface tolerance preset (`dft` or `exact`; individual `--tol-*` flags override).
+    #[arg(long, value_enum, default_value_t = TolerancePresetArg::Dft)]
+    pub preset: TolerancePresetArg,
+    /// Override `tol_h00` relative outer-buffer on-site mismatch tolerance.
+    #[arg(long)]
+    pub tol_h00: Option<f64>,
+    /// Override `tol_h01` relative outer-buffer interlayer hopping mismatch tolerance.
+    #[arg(long)]
+    pub tol_h01: Option<f64>,
+    /// Override `tol_range` relative outer-buffer locality tolerance.
+    #[arg(long)]
+    pub tol_range: Option<f64>,
+    /// Override `tol_wrap` relative inter-supercell wrap-around tolerance.
+    #[arg(long)]
+    pub tol_wrap: Option<f64>,
+    /// Override relative Hermiticity validation tolerance for H(R) == H(-R)^H.
+    #[arg(long)]
+    pub hermiticity_tol: Option<f64>,
+    /// Optional fail-closed guard requiring `|Delta E_L - Delta E_R| <= tol` in Ha.
+    #[arg(long)]
+    pub require_symmetric_shift: Option<f64>,
+    /// Optional explicit 0-based orbital index list for `left_outer_pl` (comma-separated).
+    #[arg(long, requires_all = ["left_inner", "right_inner", "right_outer"])]
+    pub left_outer: Option<String>,
+    /// Optional explicit 0-based orbital index list for `left_inner_pl` (comma-separated).
+    #[arg(long, requires_all = ["left_outer", "right_inner", "right_outer"])]
+    pub left_inner: Option<String>,
+    /// Optional explicit 0-based orbital index list for `central_region` (comma-separated).
+    #[arg(long, requires_all = ["left_outer", "left_inner", "right_inner", "right_outer"])]
+    pub central: Option<String>,
+    /// Optional explicit 0-based orbital index list for `right_inner_pl` (comma-separated).
+    #[arg(long, requires_all = ["left_outer", "left_inner", "right_outer"])]
+    pub right_inner: Option<String>,
+    /// Optional explicit 0-based orbital index list for `right_outer_pl` (comma-separated).
+    #[arg(long, requires_all = ["left_outer", "left_inner", "right_inner"])]
+    pub right_outer: Option<String>,
+    /// Adaptive quadrature absolute tolerance in Hartree (default `1e-12`).
+    #[arg(long, default_value_t = DEFAULT_ABS_TOL)]
+    pub abs_tol: f64,
+    /// Adaptive quadrature relative tolerance (default `1e-10`).
+    #[arg(long, default_value_t = DEFAULT_REL_TOL)]
+    pub rel_tol: f64,
+    /// Thermal tail multiplier `W >= 10.0` (default `40.0`).
+    #[arg(long, default_value_t = DEFAULT_TAIL_MULTIPLIER)]
+    pub tail_multiplier: f64,
+    /// Maximum quadrature evaluations per integral before failing closed (default `8192`).
+    #[arg(long, default_value_t = DEFAULT_MAX_EVALUATIONS)]
+    pub max_evaluations: usize,
+    /// Opt-in principal-layer truncation cell cap (must be paired with `--max-dropped-norm`).
+    #[arg(long, requires = "max_dropped_norm")]
+    pub max_layer_cells: Option<usize>,
+    /// Opt-in maximum allowed dropped hopping norm in Ha (must be paired with `--max-layer-cells`).
+    #[arg(long, requires = "max_layer_cells")]
+    pub max_dropped_norm: Option<f64>,
+}
+
+/// Execute `baandi negf-iv`, writing `negf_iv.json` and `negf_iv.csv` with
+/// explicit `model = "fixed_h_landauer_non_self_consistent"` provenance.
+pub fn execute_iv(args: &NegfIvArgs) -> Result<(), String> {
+    let axis = TransportAxis::from_index(args.axis).map_err(|e| e.to_string())?;
+    let (k_dims, k_mesh) = parse_k_perp_mesh(&args.k_perp)?;
+    let biases_ev = parse_energy_grid_values(
+        args.bias_ev.as_deref(),
+        args.v_min_ev,
+        args.v_max_ev,
+        args.v_points,
+    )?;
+    if !args.ef_ev.is_finite() {
+        return Err(format!("invalid --ef-ev: {}", args.ef_ev));
+    }
+    let temp_left_k = args.temp_left_k.unwrap_or(args.temp_k);
+    let temp_right_k = args.temp_right_k.unwrap_or(args.temp_k);
+    if !temp_left_k.is_finite() || temp_left_k < 0.0 {
+        return Err(format!("invalid left temperature (K): {temp_left_k}"));
+    }
+    if !temp_right_k.is_finite() || temp_right_k < 0.0 {
+        return Err(format!("invalid right temperature (K): {temp_right_k}"));
+    }
+    let packing = match (args.max_layer_cells, args.max_dropped_norm) {
+        (Some(max_layer_cells), Some(max_dropped_norm)) => PackingPolicy::Truncated {
+            max_layer_cells,
+            max_dropped_norm,
+        },
+        (None, None) => PackingPolicy::default(),
+        _ => {
+            return Err(
+                "--max-layer-cells and --max-dropped-norm must be supplied together".to_string(),
+            );
+        }
+    };
+
+    let mut tolerances = match args.preset {
+        TolerancePresetArg::Exact => InterfaceTolerances::exact(),
+        TolerancePresetArg::Dft => InterfaceTolerances::dft_default(),
+    };
+    if let Some(v) = args.tol_h00 {
+        tolerances.tol_h00 = v;
+    }
+    if let Some(v) = args.tol_h01 {
+        tolerances.tol_h01 = v;
+    }
+    if let Some(v) = args.tol_range {
+        tolerances.tol_range = v;
+    }
+    if let Some(v) = args.tol_wrap {
+        tolerances.tol_wrap = v;
+    }
+    if let Some(v) = args.hermiticity_tol {
+        tolerances.hermiticity_tol = v;
+    }
+    tolerances.validate().map_err(|e| e.to_string())?;
+
+    let left_parsed = read_hr_dat_file(&args.left_hr, tolerances.hermiticity_tol)
+        .map_err(|e| format!("left lead {}: {e}", args.left_hr.display()))?;
+    let right_parsed = read_hr_dat_file(&args.right_hr, tolerances.hermiticity_tol)
+        .map_err(|e| format!("right lead {}: {e}", args.right_hr.display()))?;
+    let device_parsed = read_hr_dat_file(&args.device_hr, tolerances.hermiticity_tol)
+        .map_err(|e| format!("device supercell {}: {e}", args.device_hr.display()))?;
+
+    let mapping = match (
+        &args.left_outer,
+        &args.left_inner,
+        &args.right_inner,
+        &args.right_outer,
+    ) {
+        (Some(lo), Some(li), Some(ri), Some(ro)) => DeviceMapping {
+            left_outer_pl: parse_index_list("left-outer", lo)?,
+            left_inner_pl: parse_index_list("left-inner", li)?,
+            central_region: match &args.central {
+                Some(c) => parse_index_list("central", c)?,
+                None => Vec::new(),
+            },
+            right_inner_pl: parse_index_list("right-inner", ri)?,
+            right_outer_pl: parse_index_list("right-outer", ro)?,
+        },
+        (None, None, None, None) => {
+            let pl_l = build_principal_layer(
+                &left_parsed.hamiltonian,
+                axis,
+                [0.0, 0.0],
+                packing,
+                tolerances.hermiticity_tol,
+            )
+            .map_err(|e| format!("left lead principal-layer build failed: {e}"))?;
+            let pl_r = build_principal_layer(
+                &right_parsed.hamiltonian,
+                axis,
+                [0.0, 0.0],
+                packing,
+                tolerances.hermiticity_tol,
+            )
+            .map_err(|e| format!("right lead principal-layer build failed: {e}"))?;
+            DeviceMapping::contiguous(
+                pl_l.layer_dim(),
+                pl_r.layer_dim(),
+                device_parsed.hamiltonian.num_wann,
+            )
+            .map_err(|e| format!("default contiguous DeviceMapping failed: {e}"))?
+        }
+        _ => {
+            return Err(
+                "explicit mapping requires all four of --left-outer, --left-inner, --right-inner, --right-outer"
+                    .to_string(),
+            );
+        }
+    };
+
+    let wrap_policy = match args.wrap_policy {
+        WrapPolicyArg::ZeroAll => WrapAroundPolicy::ZeroAllInterSupercell,
+        WrapPolicyArg::CutPeriodic => WrapAroundPolicy::CutPeriodicBoundary,
+    };
+    let energy_frame = match args.energy_frame {
+        EnergyFrameArg::Device => EnergyFrame::DeviceSupercell,
+        EnergyFrameArg::LeftLead => EnergyFrame::LeftLead,
+    };
+
+    let spec = DeviceJunctionSpec {
+        left_lead: &left_parsed.hamiltonian,
+        right_lead: &right_parsed.hamiltonian,
+        device_supercell: &device_parsed.hamiltonian,
+        axis,
+        mapping,
+        wrap_policy,
+        left_packing: packing,
+        right_packing: packing,
+        left_gauge: LeadGauge::Identity,
+        right_gauge: LeadGauge::Identity,
+        alignment: AlignmentMode::AutoScalar {
+            require_symmetric_shift: args.require_symmetric_shift,
+        },
+        tolerances,
+        energy_frame,
+    };
+
+    let ef_ha = to_hartree(args.ef_ev, EnergyUnit::ElectronVolt);
+    let kt_left_ha = kelvin_to_ha(temp_left_k);
+    let kt_right_ha = kelvin_to_ha(temp_right_k);
+    let biases_ha: Vec<f64> = biases_ev
+        .iter()
+        .map(|&v| to_hartree(v, EnergyUnit::ElectronVolt))
+        .collect();
+    let iv_config = LandauerIvConfig {
+        fermi_energy: ef_ha,
+        kt_left: kt_left_ha,
+        kt_right: kt_right_ha,
+        bias_split: args.bias_split,
+        spin_degeneracy: args.spin_degeneracy,
+        tail_multiplier: args.tail_multiplier,
+        abs_tol: args.abs_tol,
+        rel_tol: args.rel_tol,
+        max_evaluations: args.max_evaluations,
+        breakpoints: Vec::new(),
+    };
+    let solver_settings = SolverSettings {
+        eta: args.eta,
+        hermiticity_tol: tolerances.hermiticity_tol,
+        ..SolverSettings::default()
+    };
+
+    let result = device_landauer_iv(&spec, &k_mesh, &biases_ha, &iv_config, &solver_settings)
+        .map_err(|e| format!("negf-iv solve failed: {e}"))?;
+
+    fs::create_dir_all(&args.output_dir).map_err(|e| {
+        format!(
+            "failed to create output directory {}: {e}",
+            args.output_dir.display()
+        )
+    })?;
+
+    // Exact 2019 SI single-spin conductance quantum e^2 / h (S) from dft_units::dynamics.
+    let g0_single_s = (ELEMENTARY_CHARGE_C * ELEMENTARY_CHARGE_C) / PLANCK_H_J_S;
+
+    let mut csv = format!(
+        "# baandi negf-iv (P3, ADR 0072); model={}; SI current (A) and conductance (S) via exact 2019 SI e^2/h\nbias_ev,bias_ha,energy_integral_ha,current_au,current_si_a,conductance_e2_over_h,conductance_au,conductance_si_s,current_error_estimate,conductance_error_estimate\n",
+        result.model
+    );
+    let mut points_json = Vec::with_capacity(result.points.len());
+    for (idx, p) in result.points.iter().enumerate() {
+        let bias_ev = biases_ev[idx];
+        let current_si_a = p.current_e_over_h * g0_single_s * HARTREE_IN_EV;
+        let conductance_si_s = p.conductance_e2_over_h * g0_single_s;
+        writeln!(
+            csv,
+            "{:.12e},{:.12e},{:.12e},{:.12e},{:.12e},{:.12e},{:.12e},{:.12e},{:.6e},{:.6e}",
+            bias_ev,
+            p.bias,
+            p.energy_integral,
+            p.current_au,
+            current_si_a,
+            p.conductance_e2_over_h,
+            p.conductance_au,
+            conductance_si_s,
+            p.current_error_estimate,
+            p.conductance_error_estimate,
+        )
+        .unwrap();
+        points_json.push(json!({
+            "bias_ev": bias_ev,
+            "bias_ha": p.bias,
+            "mu_left_ev": from_hartree(p.mu_left, EnergyUnit::ElectronVolt),
+            "mu_right_ev": from_hartree(p.mu_right, EnergyUnit::ElectronVolt),
+            "energy_integral_ha": p.energy_integral,
+            "current_e_over_h_ha": p.current_e_over_h,
+            "current_au": p.current_au,
+            "current_si_a": current_si_a,
+            "dj_ddmu": p.dj_ddmu,
+            "conductance_e2_over_h": p.conductance_e2_over_h,
+            "conductance_au": p.conductance_au,
+            "conductance_si_s": conductance_si_s,
+            "current_error_estimate": p.current_error_estimate,
+            "conductance_error_estimate": p.conductance_error_estimate,
+            "current_evaluations": p.current_evaluations,
+            "conductance_evaluations": p.conductance_evaluations,
+            "window_ha": p.window,
+        }));
+    }
+    fs::write(args.output_dir.join("negf_iv.csv"), csv)
+        .map_err(|e| format!("failed to write negf_iv.csv: {e}"))?;
+
+    let rpt = result.alignment_report;
+    let wrap_str = match wrap_policy {
+        WrapAroundPolicy::ZeroAllInterSupercell => "zero-all",
+        WrapAroundPolicy::CutPeriodicBoundary => "cut-periodic",
+    };
+    let frame_str = match energy_frame {
+        EnergyFrame::DeviceSupercell => "device",
+        EnergyFrame::LeftLead => "left-lead",
+    };
+    let linear_json = result.linear_conductance.as_ref().map(|lc| {
+        json!({
+            "fermi_energy_ha": lc.fermi_energy,
+            "kt_ha": lc.kt,
+            "dj_ddmu": lc.dj_ddmu,
+            "conductance_e2_over_h": lc.conductance_e2_over_h,
+            "conductance_au": lc.conductance_au,
+            "conductance_si_s": lc.conductance_e2_over_h * g0_single_s,
+            "error_estimate": lc.error_estimate,
+            "evaluations": lc.evaluations,
+        })
+    });
+    let report = json!({
+        "kind": "baandi_negf_iv_p3",
+        "model": result.model,
+        "left_hr_file": args.left_hr.display().to_string(),
+        "right_hr_file": args.right_hr.display().to_string(),
+        "device_hr_file": args.device_hr.display().to_string(),
+        "energy_unit": result.energy_unit,
+        "energy_frame": frame_str,
+        "wrap_policy": wrap_str,
+        "axis": result.axis.index(),
+        "k_perp_dims": k_dims,
+        "k_perp_count": result.k_mesh.len(),
+        "eta_ha": args.eta,
+        "fermi_energy_ev": args.ef_ev,
+        "fermi_energy_ha": ef_ha,
+        "temp_left_k": temp_left_k,
+        "temp_right_k": temp_right_k,
+        "kt_left_ha": kt_left_ha,
+        "kt_right_ha": kt_right_ha,
+        "bias_split": args.bias_split,
+        "spin_degeneracy": args.spin_degeneracy,
+        "conductance_quantum_single_spin_s": g0_single_s,
+        "alignment": {
+            "delta_e_left": rpt.delta_e_left,
+            "delta_e_right": rpt.delta_e_right,
+            "max_delta_h00": rpt.max_delta_h00_left.max(rpt.max_delta_h00_right),
+            "max_delta_h01": rpt.max_delta_h01_left.max(rpt.max_delta_h01_right),
+            "max_delta_range": rpt.max_delta_range_left.max(rpt.max_delta_range_right),
+            "max_delta_wrap": rpt.max_delta_wrap,
+        },
+        "truncation": {
+            "exact": rpt.exact_packing_left && rpt.exact_packing_right,
+            "exact_left": rpt.exact_packing_left,
+            "exact_right": rpt.exact_packing_right,
+            "max_dropped_frobenius_left_ha": rpt.max_dropped_frobenius_left,
+            "max_dropped_spectral_sum_left_ha": rpt.max_dropped_spectral_sum_left,
+            "max_dropped_frobenius_right_ha": rpt.max_dropped_frobenius_right,
+            "max_dropped_spectral_sum_right_ha": rpt.max_dropped_spectral_sum_right,
+            "note": "Dropped hopping norms bound Bloch band error (Weyl), NOT transmission error."
+        },
+        "linear_conductance": linear_json,
+        "points": points_json,
+    });
+    let json_text = serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("failed to serialize negf_iv.json: {e}"))?
+        + "\n";
+    fs::write(args.output_dir.join("negf_iv.json"), json_text)
+        .map_err(|e| format!("failed to write negf_iv.json: {e}"))?;
+
+    println!(
+        "negf-iv complete [{}]: {} biases, T_L={} K, T_R={} K, g_s={} -> {}",
+        result.model,
+        result.points.len(),
+        temp_left_k,
+        temp_right_k,
+        args.spin_degeneracy,
         args.output_dir.display()
     );
     Ok(())

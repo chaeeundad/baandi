@@ -312,6 +312,8 @@ enum Command {
     NegfBulk(dft_cli::negf::NegfBulkArgs),
     /// Compute two-terminal device-junction NEGF transmission from separate lead & supercell `*_hr.dat` files (Issue #222, P2b).
     NegfDevice(Box<dft_cli::negf::NegfDeviceArgs>),
+    /// Compute fixed-H (non-self-consistent) Landauer–Büttiker finite-bias I–V & dI/dV from verified P2b `*_hr.dat` files (Issue #222, P3).
+    NegfIv(Box<dft_cli::negf::NegfIvArgs>),
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -427,6 +429,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         Command::NegfDevice(args) => {
             return dft_cli::negf::execute_device(args).map_err(Into::into);
         }
+        Command::NegfIv(args) => {
+            return dft_cli::negf::execute_iv(args).map_err(Into::into);
+        }
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -499,6 +504,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Setup { .. }
         | Command::NegfBulk(_)
         | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -540,6 +546,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Setup { .. }
         | Command::NegfBulk(_)
         | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -870,6 +877,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Setup { .. }
         | Command::NegfBulk(_)
         | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Pseudo { .. }
         | Command::Hi(_)
         | Command::Mcp(_)

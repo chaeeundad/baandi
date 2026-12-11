@@ -1,4 +1,4 @@
-//! dft-negf: native two-terminal coherent transport (issue #222, Phases 1, 2a & 2b).
+//! dft-negf: native two-terminal coherent transport (issue #222, Phases 1, 2a, 2b & 3).
 //!
 //! `greens` holds physics-agnostic Green-function numerics (retarded energy,
 //! checked resolvent, broadening, surface decimation) written so that other
@@ -8,9 +8,13 @@
 //! drives `k_perp`-averaged zero-bias bulk transmission; `device_junction`
 //! aligns and verifies separate-supercell two-terminal devices against bulk
 //! leads (single scalar alignment, outer `H00`/`H01` matching, wrap-around
-//! isolation). No I/O, serde or logging here.
+//! isolation); `landauer_iv` evaluates fixed-Hamiltonian (non-self-consistent)
+//! Landauer–Büttiker finite-bias current `I(V, T_L, T_R)` and differential
+//! conductance `dI/dV` via adaptive Gauss–Legendre quadrature. No I/O, serde
+//! or logging here.
 
 pub mod device_junction;
 pub mod greens;
+pub mod landauer_iv;
 pub mod principal_layer;
 pub mod two_terminal;

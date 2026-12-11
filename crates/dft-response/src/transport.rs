@@ -1591,6 +1591,14 @@ impl TricubicHermiteGrid {
                         "transport tricubic_hermite: non-finite eigenvalue or velocity",
                     ));
                 }
+                if b > 0 && e < kd.eigenvalues_ha[b - 1] {
+                    return Err(input(format!(
+                        "transport tricubic_hermite: nodal eigenvalues must be in ascending order at k={idx:?} (band {b}: {} < band {}: {})",
+                        e,
+                        b - 1,
+                        kd.eigenvalues_ha[b - 1]
+                    )));
+                }
                 e_val[b][flat] = e;
                 fx[b][flat] = dot3(b_cols[0], v) / (nx as f64);
                 fy[b][flat] = dot3(b_cols[1], v) / (ny as f64);
@@ -3694,4 +3702,394 @@ impl TricubicHermiteGrid {
             min_top_headroom_kt: min_headroom_kt,
         }))
     }
+}
+
+/// Maximum permitted Hermiticity defect `max_{i,j} |V_a(i,j) - conj(V_a(j,i))|`
+/// (scaled by `max(1, max |V|)`) for a degenerate-subspace velocity matrix
+/// passed to [`subspace_velocity_trace_tensor`].
+pub const MAX_SUBSPACE_VELOCITY_HERMITICITY_ERR_AU: f64 = 1e-9;
+
+/// Maximum permitted imaginary part of `Tr[V_a V_b]` (scaled by
+/// `max(1, d * max(|V|)^2)`) in [`subspace_velocity_trace_tensor`].
+pub const MAX_SUBSPACE_TRACE_IMAG_TOL_AU: f64 = 1e-9;
+
+/// Maximum permitted negative rounding excursion `lambda_min / max(|lambda_max|, 1)`
+/// when auditing positive semidefiniteness of `W_{ab} = Re Tr[V_a V_b]`.
+pub const MAX_SUBSPACE_PSD_TOL: f64 = 1e-11;
+
+/// Detailed result and Hermiticity/symmetry/PSD audit diagnostics from
+/// [`subspace_velocity_trace_tensor_detailed`].
+#[derive(Clone, Copy, Debug)]
+pub struct SubspaceVelocityTraceDiagnostics {
+    /// Symmetric positive semidefinite velocity trace tensor `W_{ab} = Re Tr[V_a V_b]`
+    /// in `(Ha * Bohr)^2`.
+    pub tensor: [[f64; 3]; 3],
+    /// Subspace degeneracy dimension `d >= 1`.
+    pub dimension: usize,
+    /// Observed maximum Hermiticity defect `max_{a,i,j} |V_a(i,j) - conj(V_a(j,i))|`.
+    pub max_hermiticity_err_au: f64,
+    /// Observed maximum `|Im Tr[V_a V_b]|` across all `(a, b)`.
+    pub max_trace_imag_au: f64,
+    /// Observed maximum pre-symmetrization asymmetry `|Re Tr[V_a V_b] - Re Tr[V_b V_a]|`.
+    pub max_asymmetry_au: f64,
+    /// Unclamped minimum eigenvalue of `tensor` from `symmetric_eigh`.
+    pub min_eigenvalue_au: f64,
+    /// Maximum eigenvalue of `tensor` from `symmetric_eigh`.
+    pub max_eigenvalue_au: f64,
+}
+
+/// One degenerate-subspace cluster contribution for opt-in T2 basis-invariant
+/// CRTA transport assembly ([`solve_subspace_crta`]).
+///
+/// Opt-in Deferred Item B building block only: does NOT alter or relax any T1
+/// default path or `PointStatus::DegenerateStates` guard.
+#[derive(Clone, Debug)]
+pub struct SubspaceClusterTerm {
+    /// Degenerate cluster energy `e_cluster` in Hartree.
+    pub energy_ha: f64,
+    /// Brillouin-zone k-point weight `w_k >= 0` (summing to 1 over the full BZ).
+    pub k_weight: f64,
+    /// Full `d x d` Hermitian velocity matrices `[V_x, V_y, V_z]` inside the
+    /// degenerate subspace in Hartree atomic units (`Ha * Bohr`).
+    pub velocity_matrices: [ComplexMatrix; 3],
+}
+
+/// Compute the basis-invariant degenerate-subspace velocity trace tensor
+/// `W_{ab} = Re Tr[V_a V_b]` (`(Ha * Bohr)^2`) together with explicit
+/// Hermiticity, imaginary-part, symmetry, and PSD audit diagnostics.
+///
+/// Formal Level-1 guarantees (`BaandiMath.Transport`):
+/// - Unitary invariance (`subspaceVelocityTrace_unitary_invariant`):
+///   `Tr((U^H V_a U)(U^H V_b U)) = Tr(V_a V_b)` for all `U in U(d)`.
+/// - Hermitian reality & symmetry (`trace_hermitian_mul_im_zero`,
+///   `subspaceVelocityTrace_symm`): `Im Tr[V_a V_b] = 0` and `W_{ab} = W_{ba}`.
+/// - Positive semidefiniteness (`subspaceVelocityTrace_psd`):
+///   `u^T W u = Tr((sum_a u_a V_a)^2) >= 0` for all `u in R^3`.
+/// - Diagonal reduction (`subspaceVelocityTrace_diagonal`): for diagonal
+///   `V_a = diag(v_{m,a})`, `W_{ab} = sum_m v_{m,a} v_{m,b}`.
+///
+/// Standalone Deferred Item B (Transport T2) building block: does NOT relax or
+/// bypass any existing T1 `PointStatus::DegenerateStates` guard.
+pub fn subspace_velocity_trace_tensor_detailed(
+    v_sub: &[ComplexMatrix; 3],
+) -> Result<SubspaceVelocityTraceDiagnostics, ResponseError> {
+    let d = v_sub[0].rows();
+    if d == 0 {
+        return Err(input(
+            "transport subspace: velocity matrix dimension must be >= 1",
+        ));
+    }
+    for (axis, mat) in v_sub.iter().enumerate() {
+        if mat.rows() != d || mat.cols() != d {
+            return Err(input(format!(
+                "transport subspace: V_{axis} has shape {}x{}, expected {d}x{d}",
+                mat.rows(),
+                mat.cols()
+            )));
+        }
+        mat.validate_finite().map_err(numerical)?;
+    }
+
+    let mut scale = 0.0_f64;
+    for mat in v_sub {
+        for &z in mat.as_slice() {
+            let n = z.norm();
+            if !n.is_finite() {
+                return Err(numerical(
+                    "transport subspace: non-finite velocity matrix norm",
+                ));
+            }
+            if n > scale {
+                scale = n;
+            }
+        }
+    }
+
+    let herm_tol = MAX_SUBSPACE_VELOCITY_HERMITICITY_ERR_AU * scale.max(1.0);
+    let mut global_max_herm_err = 0.0_f64;
+    for (axis, mat) in v_sub.iter().enumerate() {
+        let mut max_herm_err = 0.0_f64;
+        for i in 0..d {
+            for j in i..d {
+                let err = (mat[(i, j)] - mat[(j, i)].conj()).norm();
+                if !err.is_finite() {
+                    return Err(numerical(format!(
+                        "transport subspace: non-finite Hermiticity defect in V_{axis}"
+                    )));
+                }
+                if err > max_herm_err {
+                    max_herm_err = err;
+                }
+            }
+        }
+        if max_herm_err > herm_tol {
+            return Err(input(format!(
+                "transport subspace: V_{axis} violates Hermiticity (max |V - V^H| = {max_herm_err:.3e} > {herm_tol:.3e})"
+            )));
+        }
+        global_max_herm_err = global_max_herm_err.max(max_herm_err);
+    }
+
+    let trace_scale = ((d as f64) * scale * scale).max(1.0);
+    let imag_tol = MAX_SUBSPACE_TRACE_IMAG_TOL_AU * trace_scale;
+    let mut raw = [[0.0_f64; 3]; 3];
+    let mut max_trace_imag_au = 0.0_f64;
+    for a in 0..3 {
+        for b in 0..3 {
+            let mut tr_re = 0.0_f64;
+            let mut tr_im = 0.0_f64;
+            for i in 0..d {
+                for j in 0..d {
+                    let prod = v_sub[a][(i, j)] * v_sub[b][(j, i)];
+                    tr_re += prod.re;
+                    tr_im += prod.im;
+                }
+            }
+            if !tr_re.is_finite() || !tr_im.is_finite() {
+                return Err(numerical(format!(
+                    "transport subspace: non-finite Tr[V_{a} V_{b}]"
+                )));
+            }
+            let imag_abs = tr_im.abs();
+            if imag_abs > imag_tol {
+                return Err(numerical(format!(
+                    "transport subspace: Tr[V_{a} V_{b}] has non-negligible imaginary part {tr_im:.3e} (limit {imag_tol:.3e})"
+                )));
+            }
+            max_trace_imag_au = max_trace_imag_au.max(imag_abs);
+            raw[a][b] = tr_re;
+        }
+    }
+
+    let mut w = raw;
+    let mut max_asymmetry_au = 0.0_f64;
+    for a in 0..3 {
+        for b in (a + 1)..3 {
+            let asym = (raw[a][b] - raw[b][a]).abs();
+            if asym > imag_tol {
+                return Err(numerical(format!(
+                    "transport subspace: Tr[V_{a} V_{b}] asymmetry {asym:.3e} exceeds {imag_tol:.3e}"
+                )));
+            }
+            max_asymmetry_au = max_asymmetry_au.max(asym);
+            let avg = 0.5 * (raw[a][b] + raw[b][a]);
+            w[a][b] = avg;
+            w[b][a] = avg;
+        }
+    }
+
+    let w_mat = mat3_to_real_matrix(&w)?;
+    let (evals, _) = symmetric_eigh(&w_mat).map_err(numerical)?;
+    let min_ev = evals[0];
+    let max_ev = evals[2];
+    let psd_tol = MAX_SUBSPACE_PSD_TOL * max_ev.abs().max(1.0);
+    if !min_ev.is_finite() || !max_ev.is_finite() || min_ev < -psd_tol {
+        return Err(numerical(format!(
+            "transport subspace: velocity trace tensor W failed PSD audit (lambda_min = {min_ev:.3e}, lambda_max = {max_ev:.3e}, tol = -{psd_tol:.3e})"
+        )));
+    }
+
+    Ok(SubspaceVelocityTraceDiagnostics {
+        tensor: w,
+        dimension: d,
+        max_hermiticity_err_au: global_max_herm_err,
+        max_trace_imag_au,
+        max_asymmetry_au,
+        min_eigenvalue_au: min_ev,
+        max_eigenvalue_au: max_ev,
+    })
+}
+
+/// Compute the basis-invariant degenerate-subspace velocity trace tensor
+/// `W_{ab} = Re Tr[V_a V_b]` (`(Ha * Bohr)^2`) after fail-closed Hermiticity,
+/// imaginary-trace, symmetry, and PSD verification.
+///
+/// See [`subspace_velocity_trace_tensor_detailed`] for full diagnostics and
+/// Level-1 Lean 4 guarantees. Standalone Deferred Item B building block only;
+/// does NOT relax any existing T1 `PointStatus::DegenerateStates` guard.
+pub fn subspace_velocity_trace_tensor(
+    v_sub: &[ComplexMatrix; 3],
+) -> Result<[[f64; 3]; 3], ResponseError> {
+    Ok(subspace_velocity_trace_tensor_detailed(v_sub)?.tensor)
+}
+
+/// Opt-in Deferred Item B helper: accumulate symmetric 3x3 Onsager transport
+/// moments `L_0, L_1, L_2` from basis-invariant degenerate-subspace velocity
+/// trace tensors `W_{ab} = Re Tr[V_a V_b]`.
+///
+/// Each term is `(w_tensor, delta_ha, weight)` with `delta_ha = e_cluster - mu`
+/// and `weight = w_k * (-df/de) >= 0`. Does NOT modify or relax any T1 default
+/// path or `PointStatus::DegenerateStates` guard.
+pub fn accumulate_subspace_onsager(
+    terms: &[([[f64; 3]; 3], f64, f64)],
+    prefactor: f64,
+) -> Result<OnsagerMomentsAu, ResponseError> {
+    if !prefactor.is_finite() || prefactor <= 0.0 {
+        return Err(input(
+            "transport subspace: moment prefactor must be finite and positive",
+        ));
+    }
+    let mut l0 = [[0.0_f64; 3]; 3];
+    let mut l1 = [[0.0_f64; 3]; 3];
+    let mut l2 = [[0.0_f64; 3]; 3];
+    for &(w_tensor, delta, weight) in terms {
+        if !delta.is_finite() || !weight.is_finite() || weight < 0.0 {
+            return Err(input(
+                "transport subspace: non-finite energy offset or negative thermal weight",
+            ));
+        }
+        let mut max_abs = 0.0_f64;
+        for row in &w_tensor {
+            for &val in row {
+                if !val.is_finite() {
+                    return Err(input(
+                        "transport subspace: non-finite entry in velocity trace tensor",
+                    ));
+                }
+                max_abs = max_abs.max(val.abs());
+            }
+        }
+        let sym_tol = 1e-12 * max_abs.max(1.0);
+        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+            let asym = (w_tensor[a][b] - w_tensor[b][a]).abs();
+            if asym > sym_tol {
+                return Err(input(format!(
+                    "transport subspace: velocity trace tensor is asymmetric (|W_{a}{b} - W_{b}{a}| = {asym:.3e} > {sym_tol:.3e})"
+                )));
+            }
+        }
+        if weight == 0.0 {
+            continue;
+        }
+        let w0 = weight;
+        let w1 = weight * delta;
+        let w2 = w1 * delta;
+        for a in 0..3 {
+            for b in a..3 {
+                let wab = 0.5 * (w_tensor[a][b] + w_tensor[b][a]);
+                l0[a][b] += w0 * wab;
+                l1[a][b] += w1 * wab;
+                l2[a][b] += w2 * wab;
+            }
+        }
+    }
+    for a in 0..3 {
+        for b in a..3 {
+            l0[a][b] *= prefactor;
+            l1[a][b] *= prefactor;
+            l2[a][b] *= prefactor;
+            if a != b {
+                l0[b][a] = l0[a][b];
+                l1[b][a] = l1[a][b];
+                l2[b][a] = l2[a][b];
+            }
+        }
+    }
+    Ok(OnsagerMomentsAu { l0, l1, l2 })
+}
+
+/// Opt-in Deferred Item B solver: assemble basis-invariant Onsager moments
+/// `L_0, L_1, L_2`, solve `L_0 X = L_1` via Cholesky factorization, and compute
+/// the Schur complement `K = T * kappa_e / tau` directly via the Lean-verified
+/// Hermitian squared-trace identity (`BaandiMath.Transport.subspaceSchurComplement_psd`).
+///
+/// Explicitly opt-in T2 building block only: MUST NOT be used to relax T1's
+/// default fail-closed `PointStatus::DegenerateStates` guard until Deferred Item B
+/// Exit Gates 2 and 3 (independent near-VBM p-type MgO verification) pass.
+pub fn solve_subspace_crta(
+    clusters: &[SubspaceClusterTerm],
+    volume_bohr3: f64,
+    mu_ha: f64,
+    kbt_ha: f64,
+    singular_rcond: f64,
+) -> Result<Result<OnsagerSolutionAu, SingularL0Info>, ResponseError> {
+    if !volume_bohr3.is_finite() || volume_bohr3 <= 0.0 {
+        return Err(input(
+            "transport subspace: cell volume must be finite and positive",
+        ));
+    }
+    if !mu_ha.is_finite() || !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+        return Err(input(
+            "transport subspace: chemical potential must be finite and k_B T > 0",
+        ));
+    }
+    let prefactor = 2.0 / volume_bohr3;
+    let mut trace_terms = Vec::with_capacity(clusters.len());
+    for cluster in clusters {
+        let energy = cluster.energy_ha;
+        let kw = cluster.k_weight;
+        if !energy.is_finite() || !kw.is_finite() || kw < 0.0 {
+            return Err(input(
+                "transport subspace: cluster energy must be finite and k_weight >= 0",
+            ));
+        }
+        let w_tensor = subspace_velocity_trace_tensor(&cluster.velocity_matrices)?;
+        let delta = cluster.energy_ha - mu_ha;
+        let weight = cluster.k_weight * minus_df_de_au(delta, kbt_ha);
+        trace_terms.push((w_tensor, delta, weight));
+    }
+    let moments = accumulate_subspace_onsager(&trace_terms, prefactor)?;
+    let mut solution = match solve_onsager_moments(moments, singular_rcond)? {
+        Ok(sol) => sol,
+        Err(singular) => return Ok(Err(singular)),
+    };
+
+    // Accumulate Schur complement K = (2 / Omega) sum_c w_c (-df/de)_c Re Tr[R_{c,a} R_{c,b}]
+    // where R_{c,a} = delta_c V_{c,a} - sum_g X_{g,a} V_{c,g} is Hermitian, matching
+    // `BaandiMath.Transport.subspaceSchurComplement_psd` without L_2 - L_1 X cancellation.
+    let x_ha = solution.x_ha;
+    let mut raw_k = [[0.0_f64; 3]; 3];
+    for (cluster, &(_, delta, weight)) in clusters.iter().zip(trace_terms.iter()) {
+        if weight == 0.0 {
+            continue;
+        }
+        let d = cluster.velocity_matrices[0].rows();
+        let mut r_sub = [
+            ComplexMatrix::zeros(d, d).map_err(numerical)?,
+            ComplexMatrix::zeros(d, d).map_err(numerical)?,
+            ComplexMatrix::zeros(d, d).map_err(numerical)?,
+        ];
+        for (a, r_mat) in r_sub.iter_mut().enumerate() {
+            for i in 0..d {
+                for j in 0..d {
+                    let mut val = cluster.velocity_matrices[a][(i, j)] * delta;
+                    for (v_g, x_g) in cluster.velocity_matrices.iter().zip(x_ha.iter()) {
+                        val -= v_g[(i, j)] * x_g[a];
+                    }
+                    r_mat[(i, j)] = val;
+                }
+            }
+        }
+        let w_res = subspace_velocity_trace_tensor(&r_sub)?;
+        for a in 0..3 {
+            for b in 0..3 {
+                raw_k[a][b] += weight * w_res[a][b];
+            }
+        }
+    }
+    for row in &mut raw_k {
+        for val in row {
+            *val *= prefactor;
+        }
+    }
+    let mut max_asym = 0.0_f64;
+    let mut schur_k_au = raw_k;
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        max_asym = max_asym.max((raw_k[i][j] - raw_k[j][i]).abs());
+        let avg = 0.5 * (raw_k[i][j] + raw_k[j][i]);
+        schur_k_au[i][j] = avg;
+        schur_k_au[j][i] = avg;
+    }
+    if schur_k_au.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(numerical(
+            "transport subspace: non-finite Schur squared-trace tensor",
+        ));
+    }
+    let k_mat = mat3_to_real_matrix(&schur_k_au)?;
+    let (k_evals, _) = symmetric_eigh(&k_mat).map_err(numerical)?;
+    solution.schur_k_au = schur_k_au;
+    solution.schur_max_asymmetry_au = max_asym;
+    solution.schur_min_eigenvalue_au = k_evals[0];
+
+    Ok(Ok(solution))
 }

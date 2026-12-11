@@ -1,0 +1,35 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'paw-mgo-sym'
+  outdir = './tmp_qe'
+  pseudo_dir = '/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/qe/../pseudo'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 2
+  ntyp = 2
+  ecutwfc = 150.0
+  ecutrho = 600
+  nbnd = 12
+  occupations = 'fixed'
+  nr1 = 45, nr2 = 45, nr3 = 45
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Mg 24.305 Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF
+  O 15.999 O.pbe-n-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS bohr
+  0.000000000000 3.979763218462 3.979763218462
+  3.979763218462 0.000000000000 3.979763218462
+  3.979763218462 3.979763218462 0.000000000000
+ATOMIC_POSITIONS crystal
+  Mg 0.000000000000000 0.000000000000000 0.000000000000000
+  O 0.500000000000000 0.500000000000000 0.500000000000000
+K_POINTS automatic
+  2 2 2 0 0 0

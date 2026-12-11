@@ -712,3 +712,26 @@ path is product scope beyond #226 and needs its own ticket and its own
 multi-system evidence. Candidates: keep the full atomic span, add a
 symmetry-breaking complement, or add a per-representation coverage check.
 The 16-band fixture stays a control, not a fix.
+
+### 10.8 Real-UPF parity on EC2 (2026-12-11)
+
+**Method.** The section 10.4 harness ran unmodified at bb294cf8 on all six
+S4c cases (USPP and PAW: Si, MgO and GaN). The UPF files match the S4c
+hashes. Settings: PBE, unpolarized, fixed occupations, unshifted 2x2x2.
+
+**Gate result.** All six pass the locked gate: both arms converged, and
+|dE| ranges from 8.9e-15 to 2.2e-12 Ha.
+
+**Diagnostics** (companion rerun; information, not a gate):
+- No missing states between the arms.
+- Equal gaps on both arms, and no unconverged bands.
+- PAW GaN: levels agree to only 3.2e-7 Ha and augmentation charges to
+  1.4e-6. The energy still agrees, because its error is quadratic in the
+  density error.
+
+**QE 7.6** (same files and grid; separate evidence):
+- QE symmetry on and off agree at print resolution.
+- The BAANDI minus QE offsets equal the known S4c offsets: USPP 3e-7 to
+  1.4e-5 Ha, PAW 5.7e-4 to 3.4e-3 Ha (DEF-BAANDI-003).
+
+Record: `tests/reference/uspp-paw/sym-scf-2026-12-11/ec2-realupf/README.md`.

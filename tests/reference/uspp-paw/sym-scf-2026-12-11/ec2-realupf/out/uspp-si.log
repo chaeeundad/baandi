@@ -1,0 +1,33 @@
+start 2026-12-11T11:32:18+00:00 case uspp-si core 8 binary_sha256 86976cf8402f525be5adac3435374d8cbe643a97e09522c52ddd678f127f084b commit bb294cf85faeaf950fd28e108f892c2e297f0bf3
+upf: si_pbe_v1.uspp.F.UPF: OK mg_pbe_v1.4.uspp.F.UPF: OK o_pbe_v1.2.uspp.F.UPF: OK ga_pbe_v1.4.uspp.F.UPF: OK n_pbe_v1.2.uspp.F.UPF: OK Si.pbe-n-kjpaw_psl.1.0.0.UPF: OK Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF: OK O.pbe-n-kjpaw_psl.1.0.0.UPF: OK Ga.pbe-dn-kjpaw_psl.1.0.0.UPF: OK N.pbe-n-kjpaw_psl.1.0.0.UPF: OK 
+
+running 1 test
+test real_upf_symmetry_matches_full_mesh ... {"case":"uspp-si","ecutwfc_ry":80,"ecutrho_ry":320,"grid":[48,48,48],"bands":8,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-9.5028006059950,"e_full_ha":-9.5028006059950,"abs_de_ha":8.882e-15,"aug_sym":0.024178753851,"aug_full":0.024178753851,"wall_sym_s":7.3,"wall_full_s":4.2}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.49s
+
+	Command being timed: "taskset -c 8 /home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target/release/deps/uspp_paw_symmetry_real-4f33889123d2db54 --ignored --nocapture --test-threads=1 real_upf_symmetry_matches_full_mesh"
+	User time (seconds): 11.23
+	System time (seconds): 0.26
+	Percent of CPU this job got: 100%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:11.49
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 230788
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 177903
+	Voluntary context switches: 4
+	Involuntary context switches: 20
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+rc=0 end 2026-12-11T11:32:30+00:00

@@ -1,0 +1,1 @@
+{"case":"paw-si","ecutwfc_ry":90,"ecutrho_ry":360,"grid":[48,48,48],"bands":8,"k_sym":3,"k_full":8,"group_order":48,"converged":[true,true],"e_sym_ha":-46.6313664061776,"e_full_ha":-46.6313664061777,"abs_de_ha":1.137e-13,"aug_sym":-0.265463952212,"aug_full":-0.265463952212,"wall_sym_s":63.0,"wall_full_s":32.9}

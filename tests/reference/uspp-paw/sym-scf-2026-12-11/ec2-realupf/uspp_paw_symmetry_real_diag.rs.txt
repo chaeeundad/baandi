@@ -1,0 +1,263 @@
+//! Diagnostics companion of `uspp_paw_symmetry_real.rs` (spec section 10.4,
+//! #226 real-UPF validation). It does NOT decide the gate: the unmodified
+//! harness does. This file reruns the same arms (same cases, inputs and
+//! options, copied from the harness) and prints, per arm and k point, the
+//! eigenvalues, residuals and per-band convergence flags, the occupied/empty
+//! gap, the map count, the start kind and the spectral-completeness report,
+//! plus a cross-arm check for states present in one arm and absent in the
+//! other at the shared k points (false-convergence flag).
+//!
+//! `#[ignore]`; needs `BAANDI_SYM_REAL_UPF_DIR` and `BAANDI_SYM_REAL_CASES`.
+
+use dft_engine::{
+    Functional, GammaReal, ScfOptions, SpeciesPotential,
+    refscf::{driver::Run, k_driver, metric::Serial, profile::Profile, symmetry::Prepared},
+    refstart::StartInput,
+};
+use dft_geometry::{Atom, Cell, kpoints};
+
+const BOHR_PER_ANGSTROM: f64 = 1.0 / 0.529177210903;
+
+type CaseRow = (
+    [[f64; 3]; 3],
+    Vec<(&'static str, [f64; 3])>,
+    Vec<(&'static str, &'static str)>,
+    f64,
+    usize,
+);
+
+fn fcc(a: f64) -> [[f64; 3]; 3] {
+    [[0., a / 2., a / 2.], [a / 2., 0., a / 2.], [a / 2., a / 2., 0.]]
+}
+
+fn wurtzite(a: f64, c: f64) -> [[f64; 3]; 3] {
+    [[a, 0., 0.], [-a / 2., a * 3f64.sqrt() / 2., 0.], [0., 0., c]]
+}
+
+/// Same table as the harness (lattice rows bohr, atoms, files, S4c ecutrho
+/// Ry, electrons).
+fn case(name: &str) -> Option<CaseRow> {
+    let si = fcc(10.2612128567);
+    let mgo = fcc(4.212 * BOHR_PER_ANGSTROM);
+    let gan = wurtzite(3.189 * BOHR_PER_ANGSTROM, 5.185 * BOHR_PER_ANGSTROM);
+    let u = 0.377;
+    let gan_atoms = vec![
+        ("Ga", [1. / 3., 2. / 3., 0.]),
+        ("Ga", [2. / 3., 1. / 3., 0.5]),
+        ("N", [1. / 3., 2. / 3., u]),
+        ("N", [2. / 3., 1. / 3., 0.5 + u]),
+    ];
+    let si_atoms = vec![("Si", [0.; 3]), ("Si", [0.25; 3])];
+    let mgo_atoms = vec![("Mg", [0.; 3]), ("O", [0.5; 3])];
+    Some(match name {
+        "uspp-si" => (si, si_atoms, vec![("Si", "si_pbe_v1.uspp.F.UPF")], 320., 8),
+        "paw-si" => (si, si_atoms, vec![("Si", "Si.pbe-n-kjpaw_psl.1.0.0.UPF")], 360., 8),
+        "uspp-mgo" => (
+            mgo,
+            mgo_atoms,
+            vec![("Mg", "mg_pbe_v1.4.uspp.F.UPF"), ("O", "o_pbe_v1.2.uspp.F.UPF")],
+            400.,
+            16,
+        ),
+        "paw-mgo" => (
+            mgo,
+            mgo_atoms,
+            vec![
+                ("Mg", "Mg.pbe-spnl-kjpaw_psl.1.0.0.UPF"),
+                ("O", "O.pbe-n-kjpaw_psl.1.0.0.UPF"),
+            ],
+            600.,
+            16,
+        ),
+        "uspp-gan" => (
+            gan,
+            gan_atoms,
+            vec![("Ga", "ga_pbe_v1.4.uspp.F.UPF"), ("N", "n_pbe_v1.2.uspp.F.UPF")],
+            320.,
+            48,
+        ),
+        "paw-gan" => (
+            gan,
+            gan_atoms,
+            vec![
+                ("Ga", "Ga.pbe-dn-kjpaw_psl.1.0.0.UPF"),
+                ("N", "N.pbe-n-kjpaw_psl.1.0.0.UPF"),
+            ],
+            400.,
+            36,
+        ),
+        _ => return None,
+    })
+}
+
+fn report(name: &str, arm: &str, r: &Run, nocc: usize) -> Vec<([f64; 3], Vec<f64>)> {
+    let res = &r.outcome.result;
+    let mut homo = f64::MIN;
+    let mut lumo = f64::MAX;
+    let mut max_occ_res = 0.0_f64;
+    let mut max_res = 0.0_f64;
+    let mut unconverged = 0;
+    let mut spectra = Vec::new();
+    for k in &res.k_points {
+        let s = &k.solution;
+        homo = homo.max(s.eigenvalues[nocc - 1]);
+        lumo = lumo.min(s.eigenvalues[nocc]);
+        max_occ_res = s.residuals[..nocc].iter().fold(max_occ_res, |m, v| m.max(*v));
+        max_res = s.residuals.iter().fold(max_res, |m, v| m.max(*v));
+        unconverged += s.converged.iter().filter(|c| !**c).count();
+        println!(
+            "  [{name} {arm}] k {:?} w {:.4}: eps {}",
+            k.point.fractional,
+            k.point.weight,
+            s.eigenvalues
+                .iter()
+                .map(|e| format!("{e:.6}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        if let Some(c) = &s.spectral_completeness {
+            println!(
+                "  [{name} {arm}]     per-k spectral completeness {} passed {} retries {} max discrepancy {:.1e}",
+                c.method, c.passed, c.retries, c.maximum_discrepancy
+            );
+        }
+        println!(
+            "  [{name} {arm}]     res {}",
+            s.residuals
+                .iter()
+                .map(|e| format!("{e:.1e}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        spectra.push((k.point.fractional, s.eigenvalues.clone()));
+    }
+    println!(
+        "[diag] {name} {arm}: converged {}, maps {}, start orbitals {:?}, spectral completeness {}, occupied bands {nocc}, HOMO {homo:.6} LUMO {lumo:.6} gap {:.6} Ha, max occupied residual {max_occ_res:.1e}, max residual {max_res:.1e}, per-band unconverged flags {unconverged}, stall diagnostics {}",
+        r.outcome.converged,
+        res.history.len(),
+        r.start_report.orbitals,
+        res.spectral_completeness
+            .as_ref()
+            .map_or("none".into(), |s| format!("passed {} retries {}", s.passed, s.retries)),
+        lumo - homo,
+        r.stalls.len()
+    );
+    spectra
+}
+
+#[test]
+#[ignore = "real UPF files needed; diagnostics companion of spec section 10.4"]
+fn real_upf_symmetry_diagnostics() {
+    let dir = std::env::var("BAANDI_SYM_REAL_UPF_DIR").expect("BAANDI_SYM_REAL_UPF_DIR");
+    let names = std::env::var("BAANDI_SYM_REAL_CASES").expect("BAANDI_SYM_REAL_CASES");
+    for name in names.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (rows, atom_rows, files, ecutrho_ry, electrons) =
+            case(name).unwrap_or_else(|| panic!("unknown case {name}"));
+        let cell = Cell::from_user_rows_bohr(rows).unwrap();
+        let atoms: Vec<Atom> = atom_rows.iter().map(|(s, f)| Atom::new(*s, *f)).collect();
+        let pps: Vec<_> = files
+            .iter()
+            .map(|(_, f)| {
+                let t = std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
+                dft_upf::parse_upf_any_class(&t).unwrap()
+            })
+            .collect();
+        let species: Vec<SpeciesPotential> = files
+            .iter()
+            .zip(&pps)
+            .map(|((label, _), p)| SpeciesPotential {
+                label,
+                potential: p,
+            })
+            .collect();
+        let ecutwfc_ha = ecutrho_ry / 8.;
+        let bands = electrons / 2 + 4;
+        let full = kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+        let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+        let profile = Profile {
+            threshold_ry: 1e-12,
+            ..Profile::default()
+        };
+        let base0 = ScfOptions {
+            cutoff_hartree: ecutwfc_ha,
+            density_cutoff_hartree: Some(4. * ecutwfc_ha),
+            bands: Some(bands),
+            functional: Functional::Pbe,
+            gamma_real: GammaReal::Off,
+            max_iterations: 200,
+            ..Default::default()
+        };
+        let run_sym = |base: &ScfOptions| {
+            let o = ScfOptions {
+                crystal_density_group: true,
+                ..base.clone()
+            };
+            k_driver::run_prepared_with(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &species,
+                    options: &o,
+                },
+                profile,
+                &prepared,
+                &Serial,
+            )
+            .unwrap()
+        };
+        let grid = run_sym(&base0)
+            .outcome
+            .result
+            .uspp_report()
+            .unwrap()
+            .dense_grid;
+        let base = ScfOptions {
+            grid_override: Some(grid),
+            ..base0
+        };
+        let sym = run_sym(&base);
+        let off = k_driver::run_with(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &base,
+            },
+            profile,
+            &full,
+            &Serial,
+        )
+        .unwrap();
+        let nocc = electrons / 2;
+        println!(
+            "[diag] {name}: grid {grid:?}, bands {bands}, |G| {}, k {} of {}",
+            prepared.operations(true).len(),
+            prepared.points().len(),
+            full.len()
+        );
+        let a = report(name, "sym on ", &sym, nocc);
+        let b = report(name, "sym off", &off, nocc);
+        // Shared k points: states (below the top computed level of both
+        // arms) present in one arm and absent (> 1e-5 Ha away) in the other.
+        let mut worst = 0.0_f64;
+        let mut flags = 0;
+        for (k, ea) in &a {
+            if let Some((_, eb)) = b.iter().find(|(kb, _)| kb == k) {
+                let top = ea.last().unwrap().min(*eb.last().unwrap());
+                for (x, y) in [(ea, eb), (eb, ea)] {
+                    for e in x.iter().filter(|e| **e < top - 1e-6) {
+                        let d = y.iter().fold(f64::MAX, |m, v| m.min((v - e).abs()));
+                        worst = worst.max(d);
+                        if d > 1e-5 {
+                            flags += 1;
+                            println!("[flag] {name} k {k:?}: level {e:.6} Ha has no partner within 1e-5 in the other arm (nearest {d:.2e})");
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "[diag] {name}: shared-k spectra, worst level mismatch {worst:.2e} Ha, missing-state flags {flags}"
+        );
+    }
+}

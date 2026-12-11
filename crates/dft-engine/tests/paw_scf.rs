@@ -2671,7 +2671,12 @@ fn p4_twelve_band_start_isolation() {
         grid_override: Some([15, 15, 9]),
         ..options(6)
     };
-    let fmt = |v: &[f64]| v.iter().map(|e| format!("{e:.5}")).collect::<Vec<_>>().join(" ");
+    let fmt = |v: &[f64]| {
+        v.iter()
+            .map(|e| format!("{e:.5}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let gamma_block = |r: &electronic::Run| -> usize {
         r.blocks[0]
             .iter()
@@ -2738,7 +2743,10 @@ fn p4_twelve_band_start_isolation() {
     let target = target.unwrap();
     // (2)+(3) The start subspaces.
     let mut twelve: Vec<(String, Vec<dft_physics::data::Complex64>)> = Vec::new();
-    for (list, points) in [("full list", full.clone()), ("irreducible list", prepared.points().to_vec())] {
+    for (list, points) in [
+        ("full list", full.clone()),
+        ("irreducible list", prepared.points().to_vec()),
+    ] {
         for bands in [12usize, 16] {
             let o = opts(bands);
             let s = start_kpoints(
@@ -2772,8 +2780,12 @@ fn p4_twelve_band_start_isolation() {
             let gram_defect = (0..xg.cols())
                 .flat_map(|i| (0..xg.cols()).map(move |j| (i, j)))
                 .map(|(i, j)| {
-                    let d: dft_physics::data::Complex64 =
-                        xg.column(i).iter().zip(xg.column(j)).map(|(a, b)| a.conj() * b).sum();
+                    let d: dft_physics::data::Complex64 = xg
+                        .column(i)
+                        .iter()
+                        .zip(xg.column(j))
+                        .map(|(a, b)| a.conj() * b)
+                        .sum();
                     (d - if i == j { 1.0 } else { 0.0 }).norm()
                 })
                 .fold(0.0_f64, f64::max);
@@ -2796,6 +2808,9 @@ fn p4_twelve_band_start_isolation() {
         .fold(0.0_f64, |m, (p, q)| m.max((p - q).norm()));
     println!(
         "[start] 12-band Gamma start, full vs irreducible list: bitwise equal {}, max |diff| {max_diff:.1e}",
-        a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
     );
 }

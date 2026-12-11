@@ -153,7 +153,7 @@ lattice_vectors = [[6.3, 0.25, -0.10], [0.15, 6.1, 0.20], [-0.08, 0.12, 6.4]]\n\
 [[system.atoms]]\nspecies = 'M'\nfractional = [0.08, 0.10, 0.06]\n\
 [[system.atoms]]\nspecies = 'O'\nfractional = [0.56, 0.46, 0.52]\n\
 [pseudopotentials]\nM = {{ path = 'metal.upf', element = 'H' }}\nO = {{ path = 'anion.upf', element = 'H' }}\n\
-[basis]\necutwfc_ry = 4.0\nkpoints = [[0.125, -0.175, 0.075]]\n\
+[basis]\necutwfc_ry = 4.0\nkpoints = [[0.125, -0.175, 0.075, 1.0]]\n\
 [xc]\nfunctional = 'lda-pw'\n\
 [occupations]\nmode = 'fermi_dirac'\nsmearing_ha = 0.015\nband_cap = 8\n\
 [scf]\nmax_iterations = 200\nstandard_threshold_ha = 1e-10\nmixing_beta = 0.35\n\

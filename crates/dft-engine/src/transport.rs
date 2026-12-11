@@ -28,8 +28,8 @@ use dft_response::transport::{
     DEFAULT_DEGENERACY_TOLERANCE_HA, DEFAULT_SINGULAR_RCOND, DEFAULT_THERMAL_ACTIVITY_REL_TOL,
     DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, FermiLevelStatus, InsufficientBandsInfo,
     KBandVelocities, OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig,
-    TricubicHermiteGrid, evaluate_transport_point_au, extract_band_velocities,
-    solve_direct_fermi_level_status_ha, validate_uniform_full_bz_mesh,
+    TricubicHermiteGrid, UncertifiedCrossingInfo, evaluate_transport_point_au,
+    extract_band_velocities, solve_direct_fermi_level_status_ha, validate_uniform_full_bz_mesh,
 };
 pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_units::{
@@ -173,6 +173,10 @@ pub enum TransportPointOutcome {
         info: DegenerateStateInfo,
         reason: String,
     },
+    UncertifiedBandCrossing {
+        info: UncertifiedCrossingInfo,
+        reason: String,
+    },
     SingularL0 {
         info: SingularL0Info,
         reason: String,
@@ -261,6 +265,31 @@ fn format_degenerate_states(info: &DegenerateStateInfo, mu_abs_ev: f64, temp_k: 
         info.min_distance_from_mu_kt,
         info.relative_thermal_activity,
         info.diag_velocity_spread_au
+    )
+}
+
+fn format_uncertified_crossing(
+    info: &UncertifiedCrossingInfo,
+    mu_abs_ev: f64,
+    temp_k: f64,
+) -> String {
+    format!(
+        "uncertified band-crossing exclusion (fail-closed) at T={temp_k} K, mu={mu_abs_ev:.6} eV: \
+         k_index={} frac={:?} bands {}..={} (1-based), certified gap enclosure [{:.3e}, {:.3e}] Ha \
+         (tol {:.3e} Ha), activity_ub={:.3e} (rel_ub={:.3e}), boxes_evaluated={}, max_depth={}: \
+         continuous Bernstein certification exhausted its budget without certifying safe separation \
+         or confirming a degenerate witness",
+        info.k_index,
+        info.k_fractional,
+        info.band_start + 1,
+        info.band_end + 1,
+        info.min_gap_lower_bound_ha,
+        info.min_gap_upper_bound_ha,
+        info.degeneracy_tolerance_ha,
+        info.max_activity_upper_bound,
+        info.relative_activity_upper_bound,
+        info.boxes_evaluated,
+        info.max_depth_reached,
     )
 }
 
@@ -649,6 +678,12 @@ pub fn transport(
                     reason: format_degenerate_states(&info, mu_abs_ev, temp_k),
                     info,
                 },
+                PointStatus::UncertifiedBandCrossing(info) => {
+                    TransportPointOutcome::UncertifiedBandCrossing {
+                        reason: format_uncertified_crossing(&info, mu_abs_ev, temp_k),
+                        info,
+                    }
+                }
                 PointStatus::SingularL0(info) => TransportPointOutcome::SingularL0 {
                     reason: format_singular_l0(&info, mu_abs_ev, temp_k),
                     info,
@@ -687,4 +722,32 @@ pub fn transport(
         points: records,
         k_band_data,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uncertified_crossing_formatter_is_distinct_from_confirmed_degeneracy() {
+        let uncert = UncertifiedCrossingInfo {
+            k_index: 3,
+            k_fractional: [0.25, 0.5, 0.75],
+            band_start: 1,
+            band_end: 2,
+            min_gap_lower_bound_ha: -1.0e-6,
+            min_gap_upper_bound_ha: 2.0e-5,
+            degeneracy_tolerance_ha: 1.0e-5,
+            max_activity_upper_bound: 0.9,
+            relative_activity_upper_bound: 0.9,
+            boxes_evaluated: 4,
+            max_depth_reached: 2,
+        };
+        let msg = format_uncertified_crossing(&uncert, 0.0, 300.0);
+        assert!(msg.contains("uncertified band-crossing exclusion"));
+        assert!(msg.contains("fail-closed"));
+        assert!(msg.contains("boxes_evaluated=4"));
+        assert!(msg.contains("max_depth=2"));
+        assert!(!msg.contains("transport-significant (near-)degeneracy out of scope"));
+    }
 }

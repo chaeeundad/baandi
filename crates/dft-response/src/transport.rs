@@ -60,6 +60,32 @@ pub const MAX_VELOCITY_IMAG_DIAG_AU: f64 = 1e-9;
 /// (matches the `sub = 12` setting verified on bulk bcc Na and n-type rocksalt MgO).
 pub const DEFAULT_TRICUBIC_SUBDIVISIONS: usize = 12;
 
+/// Default maximum binary subdivision depth per k-cell for continuous Bernstein
+/// interval band-crossing certification (`2^-30` resolution along a single axis).
+pub const DEFAULT_CROSSING_CERT_MAX_DEPTH: usize = 30;
+
+/// Default maximum sub-boxes evaluated per `(band_pair, cell)` during continuous
+/// Bernstein band-crossing certification before failing closed as unresolved.
+pub const DEFAULT_CROSSING_CERT_MAX_BOXES: usize = 4096;
+
+/// Budget controlling adaptive Bernstein subdivision during continuous
+/// adjacent-band crossing certification. Exhausting either limit on an
+/// uncertified box fails closed with [`PointStatus::UncertifiedBandCrossing`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrossingCertBudget {
+    pub max_depth: usize,
+    pub max_boxes: usize,
+}
+
+impl Default for CrossingCertBudget {
+    fn default() -> Self {
+        Self {
+            max_depth: DEFAULT_CROSSING_CERT_MAX_DEPTH,
+            max_boxes: DEFAULT_CROSSING_CERT_MAX_BOXES,
+        }
+    }
+}
+
 /// Brillouin-zone k-space quadrature scheme for CRTA transport moments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportQuadrature {
@@ -261,6 +287,26 @@ pub struct DegenerateStateInfo {
     pub diag_velocity_spread_au: f64,
 }
 
+/// Diagnostic returned when continuous Bernstein interval certification of
+/// adjacent-band separation and thermal-window exclusion exhausts its budget
+/// (or hits floating-point uncertainty) without either certifying the cell safe
+/// or locating a concrete degenerate/crossing witness. Distinct from both `Ok`
+/// and confirmed `DegenerateStates`.
+#[derive(Clone, Copy, Debug)]
+pub struct UncertifiedCrossingInfo {
+    pub k_index: usize,
+    pub k_fractional: [f64; 3],
+    pub band_start: usize,
+    pub band_end: usize,
+    pub min_gap_lower_bound_ha: f64,
+    pub min_gap_upper_bound_ha: f64,
+    pub degeneracy_tolerance_ha: f64,
+    pub max_activity_upper_bound: f64,
+    pub relative_activity_upper_bound: f64,
+    pub boxes_evaluated: usize,
+    pub max_depth_reached: usize,
+}
+
 /// Diagnostic when `L_0` is zero, indefinite, singular, or ill-conditioned.
 #[derive(Clone, Copy, Debug)]
 pub struct SingularL0Info {
@@ -333,6 +379,7 @@ pub enum PointStatus {
     Ok(TransportEvaluationAu),
     InsufficientBands(InsufficientBandsInfo),
     DegenerateStates(DegenerateStateInfo),
+    UncertifiedBandCrossing(UncertifiedCrossingInfo),
     SingularL0(SingularL0Info),
 }
 
@@ -981,6 +1028,11 @@ fn check_point_inputs_and_headroom(
             "transport: chemical potential must be finite and temperature k_B T > 0",
         ));
     }
+    if !config.degeneracy_tolerance_ha.is_finite() || config.degeneracy_tolerance_ha < 0.0 {
+        return Err(input(
+            "transport: degeneracy_tolerance_ha must be finite and non-negative",
+        ));
+    }
     if !config.thermal_window_kt.is_finite() || config.thermal_window_kt <= 0.0 {
         return Err(input(
             "transport: thermal_window_kt must be finite and positive",
@@ -989,6 +1041,14 @@ fn check_point_inputs_and_headroom(
     if !config.thermal_activity_rel_tol.is_finite() || config.thermal_activity_rel_tol <= 0.0 {
         return Err(input(
             "transport: thermal_activity_rel_tol must be finite and positive",
+        ));
+    }
+    if !config.singular_rcond.is_finite()
+        || config.singular_rcond <= 0.0
+        || config.singular_rcond >= 1.0
+    {
+        return Err(input(
+            "transport: singular_rcond must lie strictly in (0, 1)",
         ));
     }
 
@@ -1893,153 +1953,994 @@ impl TricubicHermiteGrid {
             }
         }
     }
+}
 
-    /// Check for thermally active adjacent-band crossings or near-degeneracies
-    /// (`e_{b+1}(k_sub) - e_b(k_sub) <= degeneracy_tolerance_ha`) on the
-    /// interpolated Hermite sub-grid inside active cells, failing closed before
-    /// producing single-band CRTA transport tensors.
-    fn check_subgrid_band_crossing(
+/// IEEE-754 binary64 unit roundoff `u = 2^-53`.
+const UNIT_ROUNDOFF: f64 = 0.5 * f64::EPSILON;
+
+type CornerTensor3 = [[[f64; 4]; 4]; 4];
+type Bernstein3 = [[[f64; 4]; 4]; 4];
+
+#[inline]
+fn wrap_unit_exact(x: f64) -> f64 {
+    let y = x - x.floor();
+    if y >= 1.0 || y == 0.0 { 0.0 } else { y }
+}
+
+/// Conservative certified lower bound on `thermal_activity(e - mu_ha, kbt_ha)`
+/// given a computed energy `e_hat` with certified error bound `|e - e_hat| <= err_e`.
+///
+/// Uses the strict quasiconcavity of `A(a) = (1 + a^2) * 4 * e^{-a} / (1 + e^{-a})^2`
+/// on `[0, inf)` (rises from `1` at `a = 0` to a single peak near `a* ~= 2.185`,
+/// then strictly decreases): its exact minimum over any closed `[a_lo, a_hi]`
+/// is `min(A(a_lo), A(a_hi))`.
+fn thermal_activity_lower_bound(e_hat: f64, err_e: f64, mu_ha: f64, kbt_ha: f64) -> f64 {
+    if !e_hat.is_finite()
+        || !err_e.is_finite()
+        || err_e < 0.0
+        || !mu_ha.is_finite()
+        || !kbt_ha.is_finite()
+        || kbt_ha <= 0.0
+    {
+        return 0.0;
+    }
+    let raw_de = (e_hat - mu_ha).abs();
+    let sub_err = 2.0 * UNIT_ROUNDOFF * (e_hat.abs() + mu_ha.abs()) + f64::MIN_POSITIVE;
+    let de_lo = (raw_de - err_e - sub_err).max(0.0);
+    let de_hi = raw_de + err_e + sub_err;
+    let a_lo = ((de_lo / kbt_ha) * (1.0 - 8.0 * UNIT_ROUNDOFF) - f64::MIN_POSITIVE).max(0.0);
+    let a_hi = (de_hi / kbt_ha) * (1.0 + 8.0 * UNIT_ROUNDOFF) + f64::MIN_POSITIVE;
+    if !a_lo.is_finite() || !a_hi.is_finite() || a_hi > 700.0 {
+        return 0.0;
+    }
+    let eval_a = |a: f64| -> f64 {
+        let t = (-a).exp();
+        let d = 1.0 + t;
+        (1.0 + a * a) * (4.0 * t / (d * d))
+    };
+    let min_val = eval_a(a_lo).min(eval_a(a_hi));
+    if !min_val.is_finite() {
+        return 0.0;
+    }
+    (min_val * (1.0 - 16.0 * UNIT_ROUNDOFF) - f64::MIN_POSITIVE).max(0.0)
+}
+
+/// Conservative certified upper bound on `sup_{e in [b_min - err, b_max + err]} A((e - mu)/kBT)`
+/// via the globally monotone non-increasing envelope `E(s) = 4 (1 + s^2) e^{-s}`
+/// (`E'(s) = -4 (s - 1)^2 e^{-s} <= 0` for all `s >= 0`, and `A(a) <= E(a)` for all `a >= 0`).
+///
+/// Snaps to `0.0` only for `s_lo > 701.0` so `fl(|e - mu|/kBT) > 700.0` is
+/// strictly guaranteed without relying on rounding near the `700.0` cutoff.
+fn thermal_activity_upper_bound(
+    b_min: f64,
+    b_max: f64,
+    err: f64,
+    mu_ha: f64,
+    kbt_ha: f64,
+) -> Result<f64, ResponseError> {
+    if !b_min.is_finite()
+        || !b_max.is_finite()
+        || !err.is_finite()
+        || err < 0.0
+        || !mu_ha.is_finite()
+        || !kbt_ha.is_finite()
+        || kbt_ha <= 0.0
+    {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite input to thermal activity enclosure",
+        ));
+    }
+    let lo_pad = 2.0 * UNIT_ROUNDOFF * (b_min.abs() + err) + f64::MIN_POSITIVE;
+    let hi_pad = 2.0 * UNIT_ROUNDOFF * (b_max.abs() + err) + f64::MIN_POSITIVE;
+    let lo = (b_min - err) - lo_pad;
+    let hi = (b_max + err) + hi_pad;
+    if !lo.is_finite() || !hi.is_finite() {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite energy interval in thermal activity enclosure",
+        ));
+    }
+    let dist_ha = if mu_ha < lo {
+        let raw = lo - mu_ha;
+        let round_err = 2.0 * UNIT_ROUNDOFF * (lo.abs() + mu_ha.abs()) + f64::MIN_POSITIVE;
+        (raw - round_err).max(0.0)
+    } else if mu_ha > hi {
+        let raw = mu_ha - hi;
+        let round_err = 2.0 * UNIT_ROUNDOFF * (hi.abs() + mu_ha.abs()) + f64::MIN_POSITIVE;
+        (raw - round_err).max(0.0)
+    } else {
+        0.0
+    };
+    let s_lo = ((dist_ha / kbt_ha) * (1.0 - 4.0 * UNIT_ROUNDOFF) - f64::MIN_POSITIVE).max(0.0);
+    if !s_lo.is_finite() {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite scaled distance in thermal activity enclosure",
+        ));
+    }
+    if s_lo > 701.0 {
+        return Ok(0.0);
+    }
+    let env = 4.0 * (1.0 + s_lo * s_lo) * (-s_lo).exp();
+    let ub = env * (1.0 + 16.0 * UNIT_ROUNDOFF) + f64::MIN_POSITIVE;
+    if !ub.is_finite() {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite thermal activity upper bound",
+        ));
+    }
+    Ok(ub)
+}
+
+#[inline]
+fn hermite_to_bernstein_1d(h: [f64; 4]) -> [f64; 4] {
+    [h[0], h[0] + h[2] / 3.0, h[1] - h[3] / 3.0, h[1]]
+}
+
+#[inline]
+fn tensor_max_abs(t: &CornerTensor3) -> Result<f64, ResponseError> {
+    let mut max_abs = 0.0_f64;
+    for plane in t {
+        for row in plane {
+            for &v in row {
+                if !v.is_finite() {
+                    return Err(numerical(
+                        "transport tricubic_hermite: non-finite corner tensor entry",
+                    ));
+                }
+                let a = v.abs();
+                if a > max_abs {
+                    max_abs = a;
+                }
+            }
+        }
+    }
+    Ok(max_abs)
+}
+
+fn hermite_to_bernstein_3d(c: &CornerTensor3) -> Result<(Bernstein3, f64, f64), ResponseError> {
+    let max_c = tensor_max_abs(c)?;
+    let mut tmp_z = [[[0.0_f64; 4]; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            tmp_z[i][j] = hermite_to_bernstein_1d(c[i][j]);
+        }
+    }
+    let mut tmp_yz = [[[0.0_f64; 4]; 4]; 4];
+    for i in 0..4 {
+        for k in 0..4 {
+            let col = hermite_to_bernstein_1d([
+                tmp_z[i][0][k],
+                tmp_z[i][1][k],
+                tmp_z[i][2][k],
+                tmp_z[i][3][k],
+            ]);
+            for j in 0..4 {
+                tmp_yz[i][j][k] = col[j];
+            }
+        }
+    }
+    let mut b = [[[0.0_f64; 4]; 4]; 4];
+    for j in 0..4 {
+        for k in 0..4 {
+            let col = hermite_to_bernstein_1d([
+                tmp_yz[0][j][k],
+                tmp_yz[1][j][k],
+                tmp_yz[2][j][k],
+                tmp_yz[3][j][k],
+            ]);
+            for i in 0..4 {
+                if !col[i].is_finite() {
+                    return Err(numerical(
+                        "transport tricubic_hermite: non-finite Bernstein control point",
+                    ));
+                }
+                b[i][j][k] = col[i];
+            }
+        }
+    }
+    let err = 32.0 * UNIT_ROUNDOFF * max_c + f64::MIN_POSITIVE;
+    if !err.is_finite() {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite Bernstein conversion error bound",
+        ));
+    }
+    Ok((b, err, max_c))
+}
+
+fn gap_bernstein_3d(
+    c_lo: &CornerTensor3,
+    c_hi: &CornerTensor3,
+    max_c_lo: f64,
+    max_c_hi: f64,
+) -> Result<(CornerTensor3, Bernstein3, f64), ResponseError> {
+    let mut c_gap = [[[0.0_f64; 4]; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            for k in 0..4 {
+                let d = c_hi[i][j][k] - c_lo[i][j][k];
+                if !d.is_finite() {
+                    return Err(numerical(
+                        "transport tricubic_hermite: non-finite gap corner tensor entry",
+                    ));
+                }
+                c_gap[i][j][k] = d;
+            }
+        }
+    }
+    let (d_gap, _, _) = hermite_to_bernstein_3d(&c_gap)?;
+    // Conservatively bound conversion rounding AND full band energy-difference cancellation.
+    let err_gap = 64.0 * UNIT_ROUNDOFF * (max_c_lo + max_c_hi) + f64::MIN_POSITIVE;
+    if !err_gap.is_finite() {
+        return Err(numerical(
+            "transport tricubic_hermite: non-finite gap error bound",
+        ));
+    }
+    Ok((c_gap, d_gap, err_gap))
+}
+
+#[inline]
+fn bernstein_min_max_abs(b: &Bernstein3) -> Result<(f64, f64, f64), ResponseError> {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    let mut max_abs = 0.0_f64;
+    for plane in b {
+        for row in plane {
+            for &v in row {
+                if !v.is_finite() {
+                    return Err(numerical(
+                        "transport tricubic_hermite: non-finite Bernstein control value",
+                    ));
+                }
+                if v < lo {
+                    lo = v;
+                }
+                if v > hi {
+                    hi = v;
+                }
+                let a = v.abs();
+                if a > max_abs {
+                    max_abs = a;
+                }
+            }
+        }
+    }
+    Ok((lo, hi, max_abs))
+}
+
+#[inline]
+fn de_casteljau_mid_1d(p: [f64; 4]) -> ([f64; 4], [f64; 4]) {
+    // Use `0.5 * a + 0.5 * b` to prevent intermediate overflow on extreme scales.
+    let m01 = 0.5 * p[0] + 0.5 * p[1];
+    let m12 = 0.5 * p[1] + 0.5 * p[2];
+    let m23 = 0.5 * p[2] + 0.5 * p[3];
+    let m012 = 0.5 * m01 + 0.5 * m12;
+    let m123 = 0.5 * m12 + 0.5 * m23;
+    let mid = 0.5 * m012 + 0.5 * m123;
+    ([p[0], m01, m012, mid], [mid, m123, m23, p[3]])
+}
+
+fn bernstein_split_axis(b: &Bernstein3, axis: usize) -> (Bernstein3, Bernstein3) {
+    let mut left = [[[0.0_f64; 4]; 4]; 4];
+    let mut right = [[[0.0_f64; 4]; 4]; 4];
+    match axis {
+        0 => {
+            for j in 0..4 {
+                for k in 0..4 {
+                    let (l, r) =
+                        de_casteljau_mid_1d([b[0][j][k], b[1][j][k], b[2][j][k], b[3][j][k]]);
+                    for i in 0..4 {
+                        left[i][j][k] = l[i];
+                        right[i][j][k] = r[i];
+                    }
+                }
+            }
+        }
+        1 => {
+            for i in 0..4 {
+                for k in 0..4 {
+                    let (l, r) =
+                        de_casteljau_mid_1d([b[i][0][k], b[i][1][k], b[i][2][k], b[i][3][k]]);
+                    for j in 0..4 {
+                        left[i][j][k] = l[j];
+                        right[i][j][k] = r[j];
+                    }
+                }
+            }
+        }
+        _ => {
+            for i in 0..4 {
+                for j in 0..4 {
+                    let (l, r) = de_casteljau_mid_1d(b[i][j]);
+                    left[i][j] = l;
+                    right[i][j] = r;
+                }
+            }
+        }
+    }
+    (left, right)
+}
+
+fn bernstein_axis_variations(b: &Bernstein3) -> [f64; 3] {
+    let mut v0 = 0.0_f64;
+    let mut v1 = 0.0_f64;
+    let mut v2 = 0.0_f64;
+    for i in 0..4 {
+        for j in 0..4 {
+            for k in 0..4 {
+                if i < 3 {
+                    v0 = v0.max((b[i + 1][j][k] - b[i][j][k]).abs());
+                }
+                if j < 3 {
+                    v1 = v1.max((b[i][j + 1][k] - b[i][j][k]).abs());
+                }
+                if k < 3 {
+                    v2 = v2.max((b[i][j][k + 1] - b[i][j][k]).abs());
+                }
+            }
+        }
+    }
+    [v0, v1, v2]
+}
+
+fn eval_cell_local_energy(c: &CornerTensor3, t: [f64; 3]) -> f64 {
+    let hx = hermite_basis(t[0]);
+    let hy = hermite_basis(t[1]);
+    let hz = hermite_basis(t[2]);
+    let mut e = 0.0_f64;
+    for i in 0..4 {
+        let mut yz = 0.0_f64;
+        for j in 0..4 {
+            let r = c[i][j];
+            let z = r[0] * hz[0] + r[1] * hz[1] + r[2] * hz[2] + r[3] * hz[3];
+            yz += z * hy[j];
+        }
+        e += yz * hx[i];
+    }
+    e
+}
+
+fn max_nodal_thermal_activity_lower_bound(
+    k_data: &[KBandVelocities],
+    mu_ha: f64,
+    kbt_ha: f64,
+) -> f64 {
+    let mut best = 0.0_f64;
+    for kd in k_data {
+        for &e in &kd.eigenvalues_ha {
+            let raw = thermal_activity(e - mu_ha, kbt_ha);
+            if raw > best {
+                best = best.max(thermal_activity_lower_bound(e, 0.0, mu_ha, kbt_ha));
+            }
+        }
+    }
+    best
+}
+
+struct CertBox {
+    b_lo: Bernstein3,
+    b_hi: Bernstein3,
+    d_gap: Bernstein3,
+    err_lo: f64,
+    err_hi: f64,
+    err_gap: f64,
+    t0: [f64; 3],
+    t1: [f64; 3],
+    depth: usize,
+}
+
+struct DeepGapBox {
+    b: Bernstein3,
+    err: f64,
+    t0: [f64; 3],
+    t1: [f64; 3],
+    depth: usize,
+}
+
+impl TricubicHermiteGrid {
+    fn eval_cell_local_energy_vel(&self, c: &CornerTensor3, t: [f64; 3]) -> (f64, [f64; 3]) {
+        let hx = hermite_basis(t[0]);
+        let dhx = hermite_dbasis(t[0]);
+        let hy = hermite_basis(t[1]);
+        let dhy = hermite_dbasis(t[1]);
+        let hz = hermite_basis(t[2]);
+        let dhz = hermite_dbasis(t[2]);
+
+        let mut e = 0.0_f64;
+        let mut du = 0.0_f64;
+        let mut dv = 0.0_f64;
+        let mut dw = 0.0_f64;
+        for i in 0..4 {
+            let mut yz_e = 0.0_f64;
+            let mut yz_dv = 0.0_f64;
+            let mut yz_dw = 0.0_f64;
+            for j in 0..4 {
+                let row = c[i][j];
+                let z_e = row[0] * hz[0] + row[1] * hz[1] + row[2] * hz[2] + row[3] * hz[3];
+                let z_dw = row[0] * dhz[0] + row[1] * dhz[1] + row[2] * dhz[2] + row[3] * dhz[3];
+                yz_e += z_e * hy[j];
+                yz_dv += z_e * dhy[j];
+                yz_dw += z_dw * hy[j];
+            }
+            e += yz_e * hx[i];
+            du += yz_e * dhx[i];
+            dv += yz_dv * hx[i];
+            dw += yz_dw * hx[i];
+        }
+        (e, self.grad_to_velocity(du, dv, dw))
+    }
+
+    #[inline]
+    fn cell_local_to_fractional(&self, ix: usize, iy: usize, iz: usize, t: [f64; 3]) -> [f64; 3] {
+        let [nx, ny, nz] = self.k_mesh;
+        [
+            wrap_unit_exact(self.origin_frac[0] + (ix as f64 + t[0]) / nx as f64),
+            wrap_unit_exact(self.origin_frac[1] + (iy as f64 + t[1]) / ny as f64),
+            wrap_unit_exact(self.origin_frac[2] + (iz as f64 + t[2]) / nz as f64),
+        ]
+    }
+
+    /// Adaptive Bernstein verifier invoked only when sampled `ref_act_lo < DEEP_GAP_ACTIVITY_FLOOR`.
+    ///
+    /// Returns `(deep_gap_certified, updated_ref_act_lo)`:
+    /// - If every `(band, cell)` is certified `E(s_lo) < DEEP_GAP_ACTIVITY_FLOOR`, returns `(true, ref_act_lo)`.
+    /// - If any concrete probe point has `thermal_activity_lower_bound >= DEEP_GAP_ACTIVITY_FLOOR`,
+    ///   stops early and returns `(false, updated_ref_act_lo)` (catching spectator-less hidden crossings).
+    /// - If budget runs out without certifying deep gap, returns `(false, ref_act_lo)` so callers
+    ///   never falsely declare a deep gap.
+    fn certify_deep_gap_or_find_activity(
         &self,
-        active_cells: &[bool],
-        h_tab: &[[f64; 4]],
         mu_ha: f64,
         kbt_ha: f64,
-        reference_max_activity: f64,
-        config: TransportPointConfig,
-    ) -> Result<Option<PointStatus>, ResponseError> {
-        if self.bands < 2 || reference_max_activity <= 0.0 {
-            return Ok(None);
-        }
+        mut ref_act_lo: f64,
+        budget: CrossingCertBudget,
+    ) -> Result<(bool, f64), ResponseError> {
         let [nx, ny, nz] = self.k_mesh;
-        let n_cells = nx * ny * nz;
-        let subdivisions = h_tab.len();
-        let sub_f = subdivisions as f64;
-        let mut tz_lo = vec![[[0.0_f64; 4]; 4]; subdivisions];
-        let mut tz_hi = vec![[[0.0_f64; 4]; 4]; subdivisions];
-        let mut worst: Option<DegenerateStateInfo> = None;
+        let global_split_cap = budget.max_boxes.saturating_mul(16).max(budget.max_boxes);
+        let mut total_splits = 0usize;
+        let mut deep_gap_certified = true;
+        let mut stack: Vec<DeepGapBox> = Vec::with_capacity(64);
 
-        for b in 0..(self.bands - 1) {
-            let off_lo = b * n_cells;
-            let off_hi = (b + 1) * n_cells;
+        for b in 0..self.bands {
             for ix in 0..nx {
                 for iy in 0..ny {
                     for iz in 0..nz {
-                        let cell = (ix * ny + iy) * nz + iz;
-                        if !active_cells[off_lo + cell] && !active_cells[off_hi + cell] {
+                        let c = self.cell_corner_tensor(b, ix, iy, iz);
+                        let (b_net, err, max_c) = hermite_to_bernstein_3d(&c)?;
+                        let (b_min, b_max, _) = bernstein_min_max_abs(&b_net)?;
+                        let act_ub =
+                            thermal_activity_upper_bound(b_min, b_max, err, mu_ha, kbt_ha)?;
+                        if act_ub < DEEP_GAP_ACTIVITY_FLOOR {
                             continue;
                         }
-                        let c_lo = self.cell_corner_tensor(b, ix, iy, iz);
-                        let c_hi = self.cell_corner_tensor(b + 1, ix, iy, iz);
-                        for (s, hz) in h_tab.iter().enumerate() {
-                            for i in 0..4 {
-                                for j in 0..4 {
-                                    let r_lo = c_lo[i][j];
-                                    tz_lo[s][i][j] = r_lo[0] * hz[0]
-                                        + r_lo[1] * hz[1]
-                                        + r_lo[2] * hz[2]
-                                        + r_lo[3] * hz[3];
-                                    let r_hi = c_hi[i][j];
-                                    tz_hi[s][i][j] = r_hi[0] * hz[0]
-                                        + r_hi[1] * hz[1]
-                                        + r_hi[2] * hz[2]
-                                        + r_hi[3] * hz[3];
-                                }
+                        let eval_err = 256.0 * UNIT_ROUNDOFF * max_c + f64::MIN_POSITIVE;
+                        stack.clear();
+                        stack.push(DeepGapBox {
+                            b: b_net,
+                            err,
+                            t0: [0.0, 0.0, 0.0],
+                            t1: [1.0, 1.0, 1.0],
+                            depth: 0,
+                        });
+                        let mut cell_boxes = 0usize;
+                        while let Some(bx) = stack.pop() {
+                            cell_boxes += 1;
+                            let (lo, hi, max_abs) = bernstein_min_max_abs(&bx.b)?;
+                            let ub = thermal_activity_upper_bound(lo, hi, bx.err, mu_ha, kbt_ha)?;
+                            if ub < DEEP_GAP_ACTIVITY_FLOOR {
+                                continue;
                             }
-                        }
-                        for s in 0..subdivisions {
-                            let tzs_lo = &tz_lo[s];
-                            let tzs_hi = &tz_hi[s];
-                            for (r, hy) in h_tab.iter().enumerate() {
-                                let mut yz_lo = [0.0_f64; 4];
-                                let mut yz_hi = [0.0_f64; 4];
-                                for i in 0..4 {
-                                    let rl = tzs_lo[i];
-                                    yz_lo[i] = rl[0] * hy[0]
-                                        + rl[1] * hy[1]
-                                        + rl[2] * hy[2]
-                                        + rl[3] * hy[3];
-                                    let rh = tzs_hi[i];
-                                    yz_hi[i] = rh[0] * hy[0]
-                                        + rh[1] * hy[1]
-                                        + rh[2] * hy[2]
-                                        + rh[3] * hy[3];
-                                }
-                                for (q, hx) in h_tab.iter().enumerate() {
-                                    let e_lo = yz_lo[0] * hx[0]
-                                        + yz_lo[1] * hx[1]
-                                        + yz_lo[2] * hx[2]
-                                        + yz_lo[3] * hx[3];
-                                    let e_hi = yz_hi[0] * hx[0]
-                                        + yz_hi[1] * hx[1]
-                                        + yz_hi[2] * hx[2]
-                                        + yz_hi[3] * hx[3];
-                                    if e_hi - e_lo <= config.degeneracy_tolerance_ha {
-                                        let act = thermal_activity(e_lo - mu_ha, kbt_ha)
-                                            .max(thermal_activity(e_hi - mu_ha, kbt_ha));
-                                        let rel_act = act / reference_max_activity;
-                                        if rel_act >= config.thermal_activity_rel_tol
-                                            && worst.is_none_or(|w| act > w.thermal_activity)
-                                        {
-                                            let k_fractional = [
-                                                wrap_unit(
-                                                    self.origin_frac[0]
-                                                        + (ix as f64 + (q as f64 + 0.5) / sub_f)
-                                                            / nx as f64,
-                                                ),
-                                                wrap_unit(
-                                                    self.origin_frac[1]
-                                                        + (iy as f64 + (r as f64 + 0.5) / sub_f)
-                                                            / ny as f64,
-                                                ),
-                                                wrap_unit(
-                                                    self.origin_frac[2]
-                                                        + (iz as f64 + (s as f64 + 0.5) / sub_f)
-                                                            / nz as f64,
-                                                ),
-                                            ];
-                                            let (_, v_lo) =
-                                                self.eval_at_fractional(k_fractional, b)?;
-                                            let (_, v_hi) =
-                                                self.eval_at_fractional(k_fractional, b + 1)?;
-                                            let v_spread = ((v_hi[0] - v_lo[0]).powi(2)
-                                                + (v_hi[1] - v_lo[1]).powi(2)
-                                                + (v_hi[2] - v_lo[2]).powi(2))
-                                            .sqrt();
-                                            let min_dist_kt = ((e_lo - mu_ha) / kbt_ha)
-                                                .abs()
-                                                .min(((e_hi - mu_ha) / kbt_ha).abs());
-                                            worst = Some(DegenerateStateInfo {
-                                                k_index: cell,
-                                                k_fractional,
-                                                band_start: b,
-                                                band_end: b + 1,
-                                                min_energy_ha: e_lo.min(e_hi),
-                                                max_energy_ha: e_lo.max(e_hi),
-                                                max_adjacent_gap_ha: (e_hi - e_lo).max(0.0),
-                                                degeneracy_tolerance_ha: config
-                                                    .degeneracy_tolerance_ha,
-                                                min_distance_from_mu_kt: min_dist_kt,
-                                                thermal_activity: act,
-                                                relative_thermal_activity: rel_act,
-                                                offdiag_velocity_norm_au: None,
-                                                diag_velocity_spread_au: v_spread,
-                                            });
-                                        }
+                            let mid = [
+                                0.5 * bx.t0[0] + 0.5 * bx.t1[0],
+                                0.5 * bx.t0[1] + 0.5 * bx.t1[1],
+                                0.5 * bx.t0[2] + 0.5 * bx.t1[2],
+                            ];
+                            let e_mid = eval_cell_local_energy(&c, mid);
+                            let act_lo =
+                                thermal_activity_lower_bound(e_mid, eval_err, mu_ha, kbt_ha);
+                            if act_lo > ref_act_lo {
+                                ref_act_lo = act_lo;
+                            }
+                            if ref_act_lo >= DEEP_GAP_ACTIVITY_FLOOR {
+                                return Ok((false, ref_act_lo));
+                            }
+                            if bx.depth == 0 {
+                                for probe in [
+                                    [0.0, 0.0, 0.0],
+                                    [0.0, 0.5, 0.5],
+                                    [1.0, 0.5, 0.5],
+                                    [0.5, 0.0, 0.5],
+                                    [0.5, 1.0, 0.5],
+                                    [0.5, 0.5, 0.0],
+                                    [0.5, 0.5, 1.0],
+                                ] {
+                                    let ep = eval_cell_local_energy(&c, probe);
+                                    let ap =
+                                        thermal_activity_lower_bound(ep, eval_err, mu_ha, kbt_ha);
+                                    if ap > ref_act_lo {
+                                        ref_act_lo = ap;
+                                    }
+                                    if ref_act_lo >= DEEP_GAP_ACTIVITY_FLOOR {
+                                        return Ok((false, ref_act_lo));
                                     }
                                 }
+                            }
+                            let vars = bernstein_axis_variations(&bx.b);
+                            let max_var = vars[0].max(vars[1]).max(vars[2]);
+                            if max_var == 0.0
+                                || bx.depth >= budget.max_depth
+                                || cell_boxes >= budget.max_boxes
+                                || total_splits >= global_split_cap
+                            {
+                                deep_gap_certified = false;
+                                break;
+                            }
+                            let mut axis = 0usize;
+                            if vars[1] > vars[axis] {
+                                axis = 1;
+                            }
+                            if vars[2] > vars[axis] {
+                                axis = 2;
+                            }
+                            let (bl, br) = bernstein_split_axis(&bx.b, axis);
+                            let child_err =
+                                bx.err + 4.0 * UNIT_ROUNDOFF * max_abs + f64::MIN_POSITIVE;
+                            if !child_err.is_finite() {
+                                deep_gap_certified = false;
+                                break;
+                            }
+                            let mut t_mid = bx.t1;
+                            t_mid[axis] = mid[axis];
+                            let mut t_mid_r = bx.t0;
+                            t_mid_r[axis] = mid[axis];
+                            let left_box = DeepGapBox {
+                                b: bl,
+                                err: child_err,
+                                t0: bx.t0,
+                                t1: t_mid,
+                                depth: bx.depth + 1,
+                            };
+                            let right_box = DeepGapBox {
+                                b: br,
+                                err: child_err,
+                                t0: t_mid_r,
+                                t1: bx.t1,
+                                depth: bx.depth + 1,
+                            };
+                            let (l_min, l_max, _) = bernstein_min_max_abs(&left_box.b)?;
+                            let (r_min, r_max, _) = bernstein_min_max_abs(&right_box.b)?;
+                            let l_ub = thermal_activity_upper_bound(
+                                l_min, l_max, child_err, mu_ha, kbt_ha,
+                            )?;
+                            let r_ub = thermal_activity_upper_bound(
+                                r_min, r_max, child_err, mu_ha, kbt_ha,
+                            )?;
+                            total_splits += 1;
+                            // Push higher-activity child on top (DFS explores suspicious region first).
+                            if l_ub >= r_ub {
+                                stack.push(right_box);
+                                stack.push(left_box);
+                            } else {
+                                stack.push(left_box);
+                                stack.push(right_box);
                             }
                         }
                     }
                 }
             }
         }
-        Ok(worst.map(PointStatus::DegenerateStates))
+        Ok((deep_gap_certified, ref_act_lo))
+    }
+
+    /// Certify continuous adjacent-band separation and thermal-window exclusion
+    /// across EVERY `(b, b + 1)` pair and EVERY uniform periodic k-cell using
+    /// 3D Bernstein interval enclosures and adaptive de Casteljau subdivision.
+    ///
+    /// Does **not** consult sampled `active_cells` flags or quadrature midpoints.
+    /// Returns:
+    /// - `Ok(None)` ONLY when every `(band_pair, cell)` is soundly certified
+    ///   either strictly separated (`e_{b+1} - e_b > degeneracy_tolerance_ha`)
+    ///   or thermally inactive across BOTH bands.
+    /// - `Ok(Some(PointStatus::DegenerateStates(_)))` when a concrete thermally
+    ///   active crossing or near-degenerate witness is located.
+    /// - `Ok(Some(PointStatus::UncertifiedBandCrossing(_)))` when subdivision
+    ///   budget/depth or floating-point precision runs out without certifying
+    ///   the cell safe or confirming a concrete witness.
+    pub fn certify_band_crossings_with_budget(
+        &self,
+        mu_ha: f64,
+        kbt_ha: f64,
+        mut ref_act_lo: f64,
+        config: TransportPointConfig,
+        budget: CrossingCertBudget,
+    ) -> Result<Option<PointStatus>, ResponseError> {
+        if !mu_ha.is_finite() || !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: chemical potential must be finite and k_B T > 0",
+            ));
+        }
+        if !config.degeneracy_tolerance_ha.is_finite() || config.degeneracy_tolerance_ha < 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: degeneracy_tolerance_ha must be finite and non-negative",
+            ));
+        }
+        if !config.thermal_activity_rel_tol.is_finite() || config.thermal_activity_rel_tol <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: thermal_activity_rel_tol must be finite and positive",
+            ));
+        }
+        if !ref_act_lo.is_finite() || ref_act_lo < 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: reference activity lower bound must be finite and non-negative",
+            ));
+        }
+        if budget.max_boxes == 0 {
+            return Err(input(
+                "transport tricubic_hermite: crossing certification max_boxes must be >= 1",
+            ));
+        }
+        if self.bands < 2 {
+            return Ok(None);
+        }
+
+        let [nx, ny, nz] = self.k_mesh;
+        let tol = config.degeneracy_tolerance_ha;
+        let tol_upper = tol + 4.0 * UNIT_ROUNDOFF * tol.abs() + f64::MIN_POSITIVE;
+        let global_split_cap = budget.max_boxes.saturating_mul(16).max(budget.max_boxes);
+        let mut total_splits = 0usize;
+        let mut worst_deg: Option<DegenerateStateInfo> = None;
+        let mut first_uncert: Option<UncertifiedCrossingInfo> = None;
+        let mut stack: Vec<CertBox> = Vec::with_capacity(64);
+
+        for b in 0..(self.bands - 1) {
+            for ix in 0..nx {
+                for iy in 0..ny {
+                    for iz in 0..nz {
+                        let cell = (ix * ny + iy) * nz + iz;
+                        let c_lo = self.cell_corner_tensor(b, ix, iy, iz);
+                        let c_hi = self.cell_corner_tensor(b + 1, ix, iy, iz);
+                        let (b_lo, err_lo, max_c_lo) = hermite_to_bernstein_3d(&c_lo)?;
+                        let (b_hi, err_hi, max_c_hi) = hermite_to_bernstein_3d(&c_hi)?;
+                        let (c_gap, d_gap, err_gap) =
+                            gap_bernstein_3d(&c_lo, &c_hi, max_c_lo, max_c_hi)?;
+
+                        // Fast-path root exclusion BEFORE any witness probe (sound & O(1)):
+                        // (a) Certified positive gap across entire cell.
+                        let (d_min0, d_max0, _) = bernstein_min_max_abs(&d_gap)?;
+                        if d_min0 - err_gap > tol_upper {
+                            continue;
+                        }
+                        // (b) Certified thermal inactivity across BOTH bands on entire cell.
+                        let (lo_min0, lo_max0, _) = bernstein_min_max_abs(&b_lo)?;
+                        let (hi_min0, hi_max0, _) = bernstein_min_max_abs(&b_hi)?;
+                        let act_ub0 =
+                            thermal_activity_upper_bound(lo_min0, lo_max0, err_lo, mu_ha, kbt_ha)?
+                                .max(thermal_activity_upper_bound(
+                                    hi_min0, hi_max0, err_hi, mu_ha, kbt_ha,
+                                )?);
+                        let eff_ref0 = ref_act_lo.max(DEEP_GAP_ACTIVITY_FLOOR);
+                        let active_thresh0 = (config.thermal_activity_rel_tol
+                            * eff_ref0
+                            * (1.0 - 8.0 * UNIT_ROUNDOFF)
+                            - f64::MIN_POSITIVE)
+                            .max(0.0);
+                        if act_ub0 == 0.0 || act_ub0 < active_thresh0 {
+                            continue;
+                        }
+                        if let Some(w) = worst_deg
+                            && act_ub0 <= w.thermal_activity
+                        {
+                            continue;
+                        }
+
+                        // Cell is not excluded at root: run adaptive Bernstein subdivision
+                        // with exact cell-local witness probes.
+                        let eval_err_lo = 256.0 * UNIT_ROUNDOFF * max_c_lo + f64::MIN_POSITIVE;
+                        let eval_err_hi = 256.0 * UNIT_ROUNDOFF * max_c_hi + f64::MIN_POSITIVE;
+                        stack.clear();
+                        stack.push(CertBox {
+                            b_lo,
+                            b_hi,
+                            d_gap,
+                            err_lo,
+                            err_hi,
+                            err_gap,
+                            t0: [0.0, 0.0, 0.0],
+                            t1: [1.0, 1.0, 1.0],
+                            depth: 0,
+                        });
+                        let mut cell_boxes = 0usize;
+                        let mut cell_max_depth = 0usize;
+                        let mut cell_confirmed = false;
+
+                        while let Some(bx) = stack.pop() {
+                            cell_boxes += 1;
+                            if bx.depth > cell_max_depth {
+                                cell_max_depth = bx.depth;
+                            }
+                            let (d_min, d_max, d_abs) = bernstein_min_max_abs(&bx.d_gap)?;
+                            if d_min - bx.err_gap > tol_upper {
+                                continue;
+                            }
+                            let (lo_min, lo_max, lo_abs) = bernstein_min_max_abs(&bx.b_lo)?;
+                            let (hi_min, hi_max, hi_abs) = bernstein_min_max_abs(&bx.b_hi)?;
+                            let act_ub = thermal_activity_upper_bound(
+                                lo_min, lo_max, bx.err_lo, mu_ha, kbt_ha,
+                            )?
+                            .max(thermal_activity_upper_bound(
+                                hi_min, hi_max, bx.err_hi, mu_ha, kbt_ha,
+                            )?);
+                            let eff_ref = ref_act_lo.max(DEEP_GAP_ACTIVITY_FLOOR);
+                            let active_thresh = (config.thermal_activity_rel_tol
+                                * eff_ref
+                                * (1.0 - 8.0 * UNIT_ROUNDOFF)
+                                - f64::MIN_POSITIVE)
+                                .max(0.0);
+                            if act_ub == 0.0 || act_ub < active_thresh {
+                                continue;
+                            }
+                            if let Some(w) = worst_deg
+                                && act_ub <= w.thermal_activity
+                            {
+                                continue;
+                            }
+
+                            // Probe exact cell-local center (and at root: corner + 6 face centers)
+                            // to confirm concrete crossing/near-degeneracy witnesses.
+                            let mid = [
+                                0.5 * bx.t0[0] + 0.5 * bx.t1[0],
+                                0.5 * bx.t0[1] + 0.5 * bx.t1[1],
+                                0.5 * bx.t0[2] + 0.5 * bx.t1[2],
+                            ];
+                            let root_probes: [[f64; 3]; 8] = [
+                                mid,
+                                [0.0, 0.0, 0.0],
+                                [0.0, 0.5, 0.5],
+                                [1.0, 0.5, 0.5],
+                                [0.5, 0.0, 0.5],
+                                [0.5, 1.0, 0.5],
+                                [0.5, 0.5, 0.0],
+                                [0.5, 0.5, 1.0],
+                            ];
+                            let probes: &[[f64; 3]] = if bx.depth == 0 {
+                                &root_probes[..]
+                            } else {
+                                std::slice::from_ref(&mid)
+                            };
+                            let mut mid_gap = f64::INFINITY;
+                            let mut mid_act = 0.0_f64;
+                            for (p_idx, &probe) in probes.iter().enumerate() {
+                                let gap_p = eval_cell_local_energy(&c_gap, probe);
+                                let e_lo_p = eval_cell_local_energy(&c_lo, probe);
+                                let e_hi_p = eval_cell_local_energy(&c_hi, probe);
+                                if !gap_p.is_finite() || !e_lo_p.is_finite() || !e_hi_p.is_finite()
+                                {
+                                    return Err(numerical(
+                                        "transport tricubic_hermite: non-finite witness evaluation",
+                                    ));
+                                }
+                                let act_lo_p = thermal_activity_lower_bound(
+                                    e_lo_p,
+                                    eval_err_lo,
+                                    mu_ha,
+                                    kbt_ha,
+                                )
+                                .max(thermal_activity_lower_bound(
+                                    e_hi_p,
+                                    eval_err_hi,
+                                    mu_ha,
+                                    kbt_ha,
+                                ));
+                                if act_lo_p > ref_act_lo {
+                                    ref_act_lo = act_lo_p;
+                                }
+                                let act_raw_p = thermal_activity(e_lo_p - mu_ha, kbt_ha)
+                                    .max(thermal_activity(e_hi_p - mu_ha, kbt_ha));
+                                if p_idx == 0 {
+                                    mid_gap = gap_p;
+                                    mid_act = act_raw_p;
+                                }
+                                let witness_ref = ref_act_lo.max(act_raw_p);
+                                if gap_p <= tol
+                                    && witness_ref >= DEEP_GAP_ACTIVITY_FLOOR
+                                    && act_raw_p >= config.thermal_activity_rel_tol * witness_ref
+                                {
+                                    let (_, v_lo) = self.eval_cell_local_energy_vel(&c_lo, probe);
+                                    let (_, v_hi) = self.eval_cell_local_energy_vel(&c_hi, probe);
+                                    let v_spread = ((v_hi[0] - v_lo[0]).powi(2)
+                                        + (v_hi[1] - v_lo[1]).powi(2)
+                                        + (v_hi[2] - v_lo[2]).powi(2))
+                                    .sqrt();
+                                    let min_dist_kt = ((e_lo_p - mu_ha) / kbt_ha)
+                                        .abs()
+                                        .min(((e_hi_p - mu_ha) / kbt_ha).abs());
+                                    let rel_act = act_raw_p / witness_ref;
+                                    let info = DegenerateStateInfo {
+                                        k_index: cell,
+                                        k_fractional: self
+                                            .cell_local_to_fractional(ix, iy, iz, probe),
+                                        band_start: b,
+                                        band_end: b + 1,
+                                        min_energy_ha: e_lo_p.min(e_hi_p),
+                                        max_energy_ha: e_lo_p.max(e_hi_p),
+                                        max_adjacent_gap_ha: gap_p.max(0.0),
+                                        degeneracy_tolerance_ha: tol,
+                                        min_distance_from_mu_kt: min_dist_kt,
+                                        thermal_activity: act_raw_p,
+                                        relative_thermal_activity: rel_act,
+                                        offdiag_velocity_norm_au: None,
+                                        diag_velocity_spread_au: v_spread,
+                                    };
+                                    if worst_deg
+                                        .is_none_or(|w| info.thermal_activity > w.thermal_activity)
+                                    {
+                                        worst_deg = Some(info);
+                                    }
+                                    cell_confirmed = true;
+                                    break;
+                                }
+                            }
+                            if cell_confirmed {
+                                break;
+                            }
+
+                            // Choose split axis by Bernstein control-net variation (never split a
+                            // zero-variation axis; immediately report unresolved if constant).
+                            let vg = bernstein_axis_variations(&bx.d_gap);
+                            let v_lo_a = bernstein_axis_variations(&bx.b_lo);
+                            let v_hi_a = bernstein_axis_variations(&bx.b_hi);
+                            let vb = [
+                                v_lo_a[0].max(v_hi_a[0]),
+                                v_lo_a[1].max(v_hi_a[1]),
+                                v_lo_a[2].max(v_hi_a[2]),
+                            ];
+                            let max_vg = vg[0].max(vg[1]).max(vg[2]);
+                            let max_vb = vb[0].max(vb[1]).max(vb[2]);
+
+                            let record_uncert =
+                                |first_uncert: &mut Option<UncertifiedCrossingInfo>| {
+                                    if first_uncert.is_none() {
+                                        let denom = ref_act_lo.max(DEEP_GAP_ACTIVITY_FLOOR);
+                                        *first_uncert = Some(UncertifiedCrossingInfo {
+                                            k_index: cell,
+                                            k_fractional: self
+                                                .cell_local_to_fractional(ix, iy, iz, mid),
+                                            band_start: b,
+                                            band_end: b + 1,
+                                            min_gap_lower_bound_ha: d_min - bx.err_gap,
+                                            min_gap_upper_bound_ha: d_max + bx.err_gap,
+                                            degeneracy_tolerance_ha: tol,
+                                            max_activity_upper_bound: act_ub,
+                                            relative_activity_upper_bound: act_ub / denom,
+                                            boxes_evaluated: cell_boxes,
+                                            max_depth_reached: cell_max_depth,
+                                        });
+                                    }
+                                };
+
+                            if (max_vg == 0.0 && max_vb == 0.0)
+                                || bx.depth >= budget.max_depth
+                                || cell_boxes >= budget.max_boxes
+                                || total_splits >= global_split_cap
+                            {
+                                record_uncert(&mut first_uncert);
+                                break;
+                            }
+
+                            let eff_ref_now = ref_act_lo.max(DEEP_GAP_ACTIVITY_FLOOR);
+                            let mid_active =
+                                mid_act >= config.thermal_activity_rel_tol * eff_ref_now;
+                            let axis = if mid_active && max_vg > 0.0 {
+                                // Box center is already thermally active: tighten gap variation.
+                                let mut a = 0usize;
+                                if vg[1] > vg[a] {
+                                    a = 1;
+                                }
+                                if vg[2] > vg[a] {
+                                    a = 2;
+                                }
+                                a
+                            } else if mid_gap <= tol_upper && max_vb > 0.0 {
+                                // Box center is already near-degenerate: tighten energy variation.
+                                let mut a = 0usize;
+                                if vb[1] > vb[a] {
+                                    a = 1;
+                                }
+                                if vb[2] > vb[a] {
+                                    a = 2;
+                                }
+                                a
+                            } else {
+                                let mut best_a = 0usize;
+                                let mut best_score = -1.0_f64;
+                                for a in 0..3 {
+                                    let s_g = if max_vg > 0.0 { vg[a] / max_vg } else { 0.0 };
+                                    let s_b = if max_vb > 0.0 { vb[a] / max_vb } else { 0.0 };
+                                    let score = s_g + s_b;
+                                    if score > best_score {
+                                        best_score = score;
+                                        best_a = a;
+                                    }
+                                }
+                                best_a
+                            };
+
+                            let (b_lo_l, b_lo_r) = bernstein_split_axis(&bx.b_lo, axis);
+                            let (b_hi_l, b_hi_r) = bernstein_split_axis(&bx.b_hi, axis);
+                            let (d_gap_l, d_gap_r) = bernstein_split_axis(&bx.d_gap, axis);
+                            let child_err_lo =
+                                bx.err_lo + 4.0 * UNIT_ROUNDOFF * lo_abs + f64::MIN_POSITIVE;
+                            let child_err_hi =
+                                bx.err_hi + 4.0 * UNIT_ROUNDOFF * hi_abs + f64::MIN_POSITIVE;
+                            let child_err_gap = bx.err_gap
+                                + 4.0 * UNIT_ROUNDOFF * (d_abs + lo_abs + hi_abs)
+                                + f64::MIN_POSITIVE;
+                            if !child_err_lo.is_finite()
+                                || !child_err_hi.is_finite()
+                                || !child_err_gap.is_finite()
+                            {
+                                record_uncert(&mut first_uncert);
+                                break;
+                            }
+                            let mut t_left_1 = bx.t1;
+                            t_left_1[axis] = mid[axis];
+                            let mut t_right_0 = bx.t0;
+                            t_right_0[axis] = mid[axis];
+                            let left = CertBox {
+                                b_lo: b_lo_l,
+                                b_hi: b_hi_l,
+                                d_gap: d_gap_l,
+                                err_lo: child_err_lo,
+                                err_hi: child_err_hi,
+                                err_gap: child_err_gap,
+                                t0: bx.t0,
+                                t1: t_left_1,
+                                depth: bx.depth + 1,
+                            };
+                            let right = CertBox {
+                                b_lo: b_lo_r,
+                                b_hi: b_hi_r,
+                                d_gap: d_gap_r,
+                                err_lo: child_err_lo,
+                                err_hi: child_err_hi,
+                                err_gap: child_err_gap,
+                                t0: t_right_0,
+                                t1: bx.t1,
+                                depth: bx.depth + 1,
+                            };
+                            let (l_dmin, _, _) = bernstein_min_max_abs(&left.d_gap)?;
+                            let (r_dmin, _, _) = bernstein_min_max_abs(&right.d_gap)?;
+                            total_splits += 1;
+                            // DFS: push more suspicious child (smaller gap lower bound) on top.
+                            if l_dmin <= r_dmin {
+                                stack.push(right);
+                                stack.push(left);
+                            } else {
+                                stack.push(left);
+                                stack.push(right);
+                            }
+                        }
+                        if first_uncert.is_some()
+                            && worst_deg.is_none()
+                            && total_splits >= global_split_cap
+                        {
+                            return Ok(first_uncert.map(PointStatus::UncertifiedBandCrossing));
+                        }
+                        let _ = d_max0;
+                    }
+                }
+            }
+        }
+        if let Some(deg) = worst_deg {
+            return Ok(Some(PointStatus::DegenerateStates(deg)));
+        }
+        if let Some(uncert) = first_uncert {
+            return Ok(Some(PointStatus::UncertifiedBandCrossing(uncert)));
+        }
+        Ok(None)
     }
 
     /// Evaluate CRTA Boltzmann transport tensors at one `(mu_ha, kbt_ha)` point
-    /// using midpoint-centered `subdivisions^3` quadrature per uniform k-cell
-    /// and the same Lean-verified squared-sum `kappa_e / tau` kernel as direct
-    /// summation.
+    /// using midpoint-centered `subdivisions^3` quadrature per uniform k-cell,
+    /// the Lean-verified squared-sum `kappa_e / tau` kernel, and continuous
+    /// Bernstein interval certification of adjacent-band separation/exclusion.
     pub fn evaluate_point_au(
         &self,
         k_data: &[KBandVelocities],
@@ -2049,9 +2950,38 @@ impl TricubicHermiteGrid {
         subdivisions: usize,
         config: TransportPointConfig,
     ) -> Result<PointStatus, ResponseError> {
+        self.evaluate_point_au_with_cert_budget(
+            k_data,
+            volume_bohr3,
+            mu_ha,
+            kbt_ha,
+            subdivisions,
+            config,
+            CrossingCertBudget::default(),
+        )
+    }
+
+    /// Same as [`Self::evaluate_point_au`] with an explicit [`CrossingCertBudget`]
+    /// controlling continuous Bernstein subdivision depth and box limits.
+    #[allow(clippy::too_many_arguments)]
+    pub fn evaluate_point_au_with_cert_budget(
+        &self,
+        k_data: &[KBandVelocities],
+        volume_bohr3: f64,
+        mu_ha: f64,
+        kbt_ha: f64,
+        subdivisions: usize,
+        config: TransportPointConfig,
+        cert_budget: CrossingCertBudget,
+    ) -> Result<PointStatus, ResponseError> {
         if subdivisions == 0 {
             return Err(input(
                 "transport tricubic_hermite: subdivisions must be >= 1",
+            ));
+        }
+        if cert_budget.max_boxes == 0 {
+            return Err(input(
+                "transport tricubic_hermite: crossing certification max_boxes must be >= 1",
             ));
         }
         let mut min_headroom_kt =
@@ -2075,6 +3005,7 @@ impl TricubicHermiteGrid {
         let n_cells_usize = nx * ny * nz;
         let mut electron_count = 0.0_f64;
         let mut max_subgrid_activity = 0.0_f64;
+        let mut max_subgrid_activity_lo = 0.0_f64;
         let required_top_ha = mu_ha + config.thermal_window_kt * kbt_ha;
         let mut min_top_subgrid_ha = f64::INFINITY;
         let mut min_top_subgrid_loc = (0usize, [0.0_f64; 3]);
@@ -2082,9 +3013,9 @@ impl TricubicHermiteGrid {
         let mut l1 = [[0.0_f64; 3]; 3];
         let mut l2 = [[0.0_f64; 3]; 3];
         // Compact 1-byte-per-cell bitmask recording cells where Pass 1 actually
-        // observed at least one `minus_df_de_au > 0.0` sub-point, so Pass 2
-        // streams squared-sum `K` in O(1) memory without storing a multi-GB
-        // `pairs` Vec. Pass 1 itself is 100% unpruned over every band & cell.
+        // observed at least one `minus_df_de_au > 0.0` sub-point, used ONLY to
+        // stream Pass 2 squared-sum `K` in O(1) memory (NEVER used to skip
+        // continuous crossing certification). Pass 1 itself is 100% unpruned.
         let mut active_cells = vec![false; self.bands * n_cells_usize];
 
         // Completely unpruned Pass 1 over every band and every cell: nodal/corner
@@ -2116,6 +3047,7 @@ impl TricubicHermiteGrid {
                         }
                         let mut cell_f = 0.0_f64;
                         let mut dtz_ready = false;
+                        let mut cell_eval_err = 0.0_f64;
                         for s in 0..subdivisions {
                             let tzs = &tz[s];
                             for r in 0..subdivisions {
@@ -2141,31 +3073,26 @@ impl TricubicHermiteGrid {
                                         min_top_subgrid_ha = e_sub;
                                         min_top_subgrid_loc = (
                                             (ix * ny + iy) * nz + iz,
-                                            [
-                                                wrap_unit(
-                                                    self.origin_frac[0]
-                                                        + (ix as f64 + (q as f64 + 0.5) / sub_f)
-                                                            / nx as f64,
-                                                ),
-                                                wrap_unit(
-                                                    self.origin_frac[1]
-                                                        + (iy as f64 + (r as f64 + 0.5) / sub_f)
-                                                            / ny as f64,
-                                                ),
-                                                wrap_unit(
-                                                    self.origin_frac[2]
-                                                        + (iz as f64 + (s as f64 + 0.5) / sub_f)
-                                                            / nz as f64,
-                                                ),
-                                            ],
+                                            self.cell_local_to_fractional(
+                                                ix,
+                                                iy,
+                                                iz,
+                                                [
+                                                    (q as f64 + 0.5) / sub_f,
+                                                    (r as f64 + 0.5) / sub_f,
+                                                    (s as f64 + 0.5) / sub_f,
+                                                ],
+                                            ),
                                         );
                                     }
                                     let de = e_sub - mu_ha;
                                     cell_f += fermi_dirac(de, kbt_ha);
                                     let df = minus_df_de_au(de, kbt_ha);
                                     if df > 0.0 {
-                                        max_subgrid_activity =
-                                            max_subgrid_activity.max(thermal_activity(de, kbt_ha));
+                                        let raw_act = thermal_activity(de, kbt_ha);
+                                        if raw_act > max_subgrid_activity {
+                                            max_subgrid_activity = raw_act;
+                                        }
                                         if !dtz_ready {
                                             for ss in 0..subdivisions {
                                                 let dhz = dh_tab[ss];
@@ -2179,9 +3106,23 @@ impl TricubicHermiteGrid {
                                                     }
                                                 }
                                             }
+                                            let max_c = tensor_max_abs(&c)?;
+                                            cell_eval_err =
+                                                256.0 * UNIT_ROUNDOFF * max_c + f64::MIN_POSITIVE;
                                             dtz_ready = true;
                                             active_cells[band_off + (ix * ny + iy) * nz + iz] =
                                                 true;
+                                        }
+                                        if raw_act > max_subgrid_activity_lo {
+                                            let act_lo = thermal_activity_lower_bound(
+                                                e_sub,
+                                                cell_eval_err,
+                                                mu_ha,
+                                                kbt_ha,
+                                            );
+                                            if act_lo > max_subgrid_activity_lo {
+                                                max_subgrid_activity_lo = act_lo;
+                                            }
                                         }
                                         if !row_deriv_ready {
                                             let dhy = dh_tab[r];
@@ -2255,33 +3196,35 @@ impl TricubicHermiteGrid {
             }
         }
 
-        // Classify deep-gap inactivity using the actual interpolated subgrid
-        // domain (not nodal energies alone, which do not bound a Hermite
-        // polynomial when endpoint derivatives are large).
-        let max_nodal_activity = max_nodal_thermal_activity(k_data, mu_ha, kbt_ha);
-        let max_domain_activity = max_subgrid_activity.max(max_nodal_activity);
-        if max_domain_activity < DEEP_GAP_ACTIVITY_FLOOR {
+        // Certify deep-gap inactivity continuously via Bernstein envelopes before
+        // returning point-level SingularL0, preventing spectator-less steep bands
+        // that dip into the thermal window between midpoints from bypassing guards.
+        let max_nodal_activity_lo = max_nodal_thermal_activity_lower_bound(k_data, mu_ha, kbt_ha);
+        let mut ref_act_lo = max_subgrid_activity_lo.max(max_nodal_activity_lo);
+        let mut deep_gap_certified = false;
+        if ref_act_lo < DEEP_GAP_ACTIVITY_FLOOR {
+            let (certified, updated_ref) =
+                self.certify_deep_gap_or_find_activity(mu_ha, kbt_ha, ref_act_lo, cert_budget)?;
+            deep_gap_certified = certified;
+            ref_act_lo = updated_ref;
+        }
+        if ref_act_lo < DEEP_GAP_ACTIVITY_FLOOR && deep_gap_certified {
             return Ok(PointStatus::SingularL0(SingularL0Info {
                 l0_min_eigenvalue_au: 0.0,
                 l0_max_eigenvalue_au: 0.0,
                 rcond: 0.0,
                 required_rcond: config.singular_rcond,
-                reason: "no thermally active carriers near mu on interpolated Hermite domain (max thermal activity < 1e-30, deep inside band gap)",
+                reason: "no thermally active carriers near mu on interpolated Hermite domain (certified thermal activity < 1e-30, deep inside band gap)",
             }));
         }
-        if let Some(status) =
-            check_nodal_degeneracy(k_data, mu_ha, kbt_ha, max_domain_activity, config)
-        {
+        let max_nodal_activity = max_nodal_thermal_activity(k_data, mu_ha, kbt_ha);
+        let nodal_ref = ref_act_lo.max(max_subgrid_activity.max(max_nodal_activity));
+        if let Some(status) = check_nodal_degeneracy(k_data, mu_ha, kbt_ha, nodal_ref, config) {
             return Ok(status);
         }
-        if let Some(status) = self.check_subgrid_band_crossing(
-            &active_cells,
-            &h_tab,
-            mu_ha,
-            kbt_ha,
-            max_domain_activity,
-            config,
-        )? {
+        if let Some(status) =
+            self.certify_band_crossings_with_budget(mu_ha, kbt_ha, ref_act_lo, config, cert_budget)?
+        {
             return Ok(status);
         }
 

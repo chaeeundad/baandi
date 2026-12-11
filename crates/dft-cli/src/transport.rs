@@ -548,13 +548,15 @@ fn execute_validated(
     )
     .map_err(|e| err(4, e))?;
 
-    // If any requested point encountered transport-significant (near-)degeneracy,
-    // abort with a full diagnostic rather than silently emitting individual-band values.
-    if let Some(deg) = result.points.iter().find_map(|p| match &p.outcome {
-        TransportPointOutcome::DegenerateStates { reason, .. } => Some(reason.as_str()),
+    // If any requested point encountered transport-significant (near-)degeneracy
+    // or failed continuous Bernstein crossing certification, abort fail-closed
+    // with a full diagnostic rather than silently emitting single-band values.
+    if let Some(reason) = result.points.iter().find_map(|p| match &p.outcome {
+        TransportPointOutcome::DegenerateStates { reason, .. }
+        | TransportPointOutcome::UncertifiedBandCrossing { reason, .. } => Some(reason.as_str()),
         _ => None,
     }) {
-        return Err(err(4, deg));
+        return Err(err(4, reason));
     }
 
     // Optional band/velocity dump for independent verification (e.g. BoltzTraP2).
@@ -799,7 +801,10 @@ fn execute_validated(
                     },
                 }));
             }
-            TransportPointOutcome::DegenerateStates { .. } => unreachable!("aborted above"),
+            TransportPointOutcome::DegenerateStates { .. }
+            | TransportPointOutcome::UncertifiedBandCrossing { .. } => {
+                unreachable!("aborted above")
+            }
         }
     }
 

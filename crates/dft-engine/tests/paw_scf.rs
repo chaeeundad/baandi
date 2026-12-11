@@ -2434,8 +2434,11 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
     assert!(order4 > 0, "{label}: fixture lost its fourfold axis");
     // Discriminability on the detected group, before any SCF: (a) some
     // site permutation is not an involution, and (b) the production and the
-    // transposed symmetrizer give different site blocks for a p_x seed on
-    // site 0 (channels l = 0, 0, 1: index 4 is m = +1).
+    // transposed symmetrizer give different site blocks for an s-p_x seed on
+    // site 0 (channels l = 0, 0, 1: index 0 is s, index 4 is m = +1). A
+    // quadratic p-p seed cannot discriminate an in-plane C4: there
+    // R^-1 = -R in the plane, so R M R^T = R^-1 M R^-T (measured 2.8e-17
+    // with a p_x p_x seed); the s-p block is linear in R.
     let cycles = ops
         .iter()
         .filter(|o| {
@@ -2473,7 +2476,8 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
     let bad = BecsumSymmetrizer::new(&lattice, &atom_ls, &transposed).unwrap();
     let nc = 5;
     let mut seed = vec![0.0; good.packed_len()];
-    seed[4 * nc + 4] = 1.0;
+    seed[4] = 1.0;
+    seed[4 * nc] = 1.0;
     let (sg, sb) = (
         good.symmetrize(&seed).unwrap(),
         bad.symmetrize(&seed).unwrap(),
@@ -2483,7 +2487,7 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
         .zip(&sb)
         .fold(0.0_f64, |m, (x, y)| m.max((x - y).abs()));
     println!(
-        "{label} P4 discriminability: {cycles} operations with a non-involutive site permutation; p_x seed, max |production - transposed| block element {gap:.3e}"
+        "{label} P4 discriminability: {cycles} operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element {gap:.3e}"
     );
     assert!(
         gap > 1e-3,

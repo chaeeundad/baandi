@@ -52,7 +52,7 @@ use dft_physics::{
     mixed_basis::{
         AoEnrichmentMode, MixedBasisError, MixedBasisHamiltonian, MixedBasisKReport,
         MixedBasisRadialCache, MixedBasisReport, MixedBasisSpace, MixedBasisSpecies,
-        pulay_stress_at_k,
+        pulay_stress_at_k_with_extra_v_psi,
     },
     mixed_basis_distributed::{
         DistributedMixedBasisHamiltonian, nonlocal_and_pulay_forces_at_k_distributed,
@@ -72,6 +72,16 @@ use std::time::{Duration, Instant};
 
 // Constrained-spin PW+AO driver (S1a port + S1b public Γ·NC·collinear activation).
 mod spin;
+// Staged Stage-4b PW+AO DFT+U frozen-Miller stress qualification path (#200).
+pub mod hubbard_stress;
+pub use hubbard_stress::StagedHubbardStressResult;
+// Staged qualification PW+AO DFT+U analytic force wiring (#200, gated pending #78/#208).
+pub mod hubbard_forces;
+pub use hubbard_forces::{
+    StagedHubbardForceOptions, StagedHubbardForceResult, StagedHubbardGaugeSummary,
+    StagedHubbardKGaugeDiagnostic, staged_hubbard_forces_for_qualification,
+    staged_hubbard_forces_for_qualification_with_options,
+};
 
 /// Mixed-basis telemetry and native mixed-basis eigenvectors attached to `ScfResult`
 /// and `electronic::Run` when `ScfOptions::mixed_basis` is active.
@@ -4448,12 +4458,7 @@ pub(crate) async fn run_request<K: Collective>(
 /// Exact analytic mixed-basis forces: Hellmann–Feynman on the augmentation grid
 /// (`ewald + local + nonlocal + core`) plus exact Pulay force (`pulay_forces_at_k`).
 pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
-    if state
-        .options
-        .hubbard
-        .as_deref()
-        .is_some_and(HubbardModel::active)
-    {
+    if hubbard_stress::is_active_hubbard_state(state) {
         let ledger = crate::forces::derivative_ledger_with_hubbard(true);
         let message =
             crate::forces::require_complete(&ledger).expect_err("hubbard forces are gated");
@@ -4842,7 +4847,35 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
 /// Hellmann-Feynman augmentation-basis stress (kinetic, local, nonlocal, Hartree,
 /// XC, NLCC core, Ewald) plus exact analytic mixed-basis Pulay stress
 /// (including exact Daleckii-Krein truncation correction when enabled).
+///
+/// Public stress and `frozen_stress` remain strictly fail-closed for active `U`
+/// pending `#78/#208` pure-PW DFT+U derivative qualification and Stage 4a/4b gates.
 pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
+    hubbard_stress::reject_active_hubbard_public_stress(state)?;
+    stress_inner(state, false).map(|r| r.stress)
+}
+
+/// Staged Stage-4b qualification entry point for PW+AO DFT+U frozen-Miller analytic stress.
+///
+/// **NOT FOR PRODUCTION USE**: public `api::solve(..., stress=true)`, `vc-relax`,
+/// `dft_engine::stress::frozen_stress`, and `dft_engine::stress::stress` remain strictly
+/// fail-closed for active `U` pending `#78/#208` pure-PW DFT+U qualification, Stage 4a
+/// forces qualification, and Stage 4b stress qualification (#200 §4).
+pub fn staged_hubbard_stress_for_qualification(
+    state: &ForceState<'_>,
+) -> Result<hubbard_stress::StagedHubbardStressResult, ScfError> {
+    stress_inner(state, true)
+}
+
+fn stress_inner(
+    state: &ForceState<'_>,
+    allow_staged_hubbard: bool,
+) -> Result<hubbard_stress::StagedHubbardStressResult, ScfError> {
+    if !allow_staged_hubbard {
+        hubbard_stress::reject_active_hubbard_public_stress(state)?;
+    }
+    let hubbard_active = allow_staged_hubbard && hubbard_stress::is_active_hubbard_state(state);
+
     let start = Instant::now();
     let validated = crate::forces::validate(state)?;
     let mut timings = vec![("validate", start.elapsed().as_secs_f64())];
@@ -5055,13 +5088,30 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
     let ewald = ewald::stress(cell, &ions, EwaldOptions::default())?;
     lap("ewald", &mut timings);
 
-    // 5. Kinetic, nonlocal, and exact analytic mixed-basis Pulay stress per k-point.
+    // Prebuild augmentation bases per k-point (shared by Hubbard context and k-loop).
+    let bases_aug: Vec<PlaneWaveBasis> = blocks
+        .iter()
+        .map(|&(point, _, _)| {
+            basis_at_cutoff(state.options, cell, point.fractional, mb_cfg.ecut_aug_ha)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut hubbard_ctx = if hubbard_active {
+        Some(hubbard_stress::HubbardStressContext::build(
+            state, &blocks, &bases_aug,
+        )?)
+    } else {
+        None
+    };
+
+    // 5. Kinetic, nonlocal, exact analytic mixed-basis Pulay, and (staged) Hubbard stress per k-point.
     let threads = state.options.threads.max(1);
     let pool = WorkerPool::new(threads)
         .map_err(|e| ScfError::Numerical(format!("mixed_basis stress worker pool: {e}")))?;
     let mut kinetic = [[0.0_f64; 3]; 3];
     let mut nonlocal = [[0.0_f64; 3]; 3];
     let mut pulay = [[0.0_f64; 3]; 3];
+    let mut hubbard = [[0.0_f64; 3]; 3];
+    let mut gauge_max_chi_dag_r_comp_norm = 0.0_f64;
     let mut band_passes = 0usize;
     let tables = crate::forces::projector_tables(state, &species, blocks.len(), true)?;
     let per_atom = crate::forces::tables_per_atom(&species, &tables);
@@ -5072,39 +5122,33 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
         }
     };
 
-    for (ik, &(point, psi_aug, occupations)) in blocks.iter().enumerate() {
+    for (ik, (&(point, psi_aug, occupations), basis_aug)) in
+        blocks.iter().zip(&bases_aug).enumerate()
+    {
         let basis_pw = basis_at_cutoff(
             state.options,
             cell,
             point.fractional,
             state.options.cutoff_hartree,
         )?;
-        let basis_aug = basis_at_cutoff(state.options, cell, point.fractional, mb_cfg.ecut_aug_ha)?;
-        let grid_aug = FftGridSpec::new(&basis_aug, &density_basis_aug, Some(dims))?;
+        let grid_aug = FftGridSpec::new(basis_aug, &density_basis_aug, Some(dims))?;
         let space = if let Some(comm) = active_comm.as_ref() {
             MixedBasisSpace::new_distributed(
                 comm,
                 cell,
                 &basis_pw,
-                &basis_aug,
+                basis_aug,
                 state.atoms,
                 &mb_species,
                 mb_cfg,
             )
             .map_err(mb_err)?
         } else {
-            MixedBasisSpace::new(
-                cell,
-                &basis_pw,
-                &basis_aug,
-                state.atoms,
-                &mb_species,
-                mb_cfg,
-            )
-            .map_err(mb_err)?
+            MixedBasisSpace::new(cell, &basis_pw, basis_aug, state.atoms, &mb_species, mb_cfg)
+                .map_err(mb_err)?
         };
 
-        let nl_aug = NonlocalOperator::new(&basis_aug, volume, &species)?;
+        let nl_aug = NonlocalOperator::new(basis_aug, volume, &species)?;
         let active: Vec<usize> = occupations
             .iter()
             .enumerate()
@@ -5112,13 +5156,30 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
             .collect();
 
         if let Some(comm) = active_comm.as_ref() {
+            if let Some(ctx) = hubbard_ctx.as_ref() {
+                let aug_range =
+                    owned_aug_rows_range(basis_aug.vectors().len(), comm.rank(), comm.size());
+                let h_part = ctx.projector_strain_stress_at_k_distributed(
+                    comm,
+                    ik,
+                    basis_aug,
+                    aug_range,
+                    volume,
+                    psi_aug,
+                    occupations,
+                    point.weight,
+                    state.options.radial_even_rule,
+                )?;
+                add_tensor(&mut hubbard, &h_part);
+            }
+
             let counts = dft_mpi::block_counts(active.len(), comm.size());
             let disps = dft_mpi::block_displacements(&counts);
             let r = comm.rank();
             let mine = &active[disps[r]..disps[r] + counts[r]];
 
-            type LocalStressTriple = ([[f64; 3]; 3], [[f64; 3]; 3], [[f64; 3]; 3]);
-            let local_res = (|| -> Result<LocalStressTriple, ScfError> {
+            type LocalStressQuad = ([[f64; 3]; 3], [[f64; 3]; 3], [[f64; 3]; 3], f64);
+            let local_res = (|| -> Result<LocalStressQuad, ScfError> {
                 if !mine.is_empty() {
                     let mut psi_mine = ComplexMatrix::zeros(psi_aug.rows(), mine.len())
                         .map_err(|e| ScfError::Numerical(e.to_string()))?;
@@ -5133,12 +5194,12 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                     }
                     let cols_mine: Vec<&[Complex64]> =
                         (0..mine.len()).map(|j| psi_mine.column(j)).collect();
-                    let k_part = kinetic::stress(&basis_aug, &cols_mine, &w_mine, volume)?;
+                    let k_part = kinetic::stress(basis_aug, &cols_mine, &w_mine, volume)?;
                     let (_, nl_part) = stress_terms::nonlocal_k_derivatives(
-                        &basis_aug, volume, &species, &per_atom, &psi_mine, &w_mine, true,
+                        basis_aug, volume, &species, &per_atom, &psi_mine, &w_mine, true,
                     )?;
                     let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
+                        Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff.clone(), nl_aug)?
                             .with_band_pool(threads, pool.clone())?;
                     let u_mine = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
                         let mut u = ComplexMatrix::zeros(stored.rows(), mine.len())
@@ -5150,9 +5211,15 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                     } else {
                         space.project_block(&psi_mine).map_err(mb_err)?
                     };
-                    let p_part = pulay_stress_at_k(
+                    let v_u_psi_mine = if let Some(ctx) = hubbard_ctx.as_mut() {
+                        Some(ctx.apply_v_u_aug(ik, &psi_mine)?)
+                    } else {
+                        None
+                    };
+                    let (p_part, gauge_part) = pulay_stress_at_k_with_extra_v_psi(
                         &space,
                         &ham_aug,
+                        v_u_psi_mine.as_ref(),
                         cell,
                         state.atoms,
                         &mb_species,
@@ -5163,16 +5230,17 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                         point.weight,
                     )
                     .map_err(mb_err)?;
-                    Ok((k_part, nl_part, p_part))
+                    Ok((k_part, nl_part, p_part, gauge_part.max_chi_dag_r_comp_norm))
                 } else if !active.is_empty() {
                     // Still validate TruncationForcePolicy on empty-band ranks so all ranks agree.
                     let ham_aug =
-                        Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
+                        Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff.clone(), nl_aug)?;
                     let u_zero = ComplexMatrix::zeros(space.n_mixed(), 1)
                         .map_err(|e| ScfError::Numerical(e.to_string()))?;
-                    let p_part = pulay_stress_at_k(
+                    let (p_part, _) = pulay_stress_at_k_with_extra_v_psi(
                         &space,
                         &ham_aug,
+                        None,
                         cell,
                         state.atoms,
                         &mb_species,
@@ -5183,13 +5251,14 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                         point.weight,
                     )
                     .map_err(mb_err)?;
-                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], p_part))
+                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], p_part, 0.0))
                 } else {
-                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], [[0.0; 3]; 3]))
+                    Ok(([[0.0; 3]; 3], [[0.0; 3]; 3], [[0.0; 3]; 3], 0.0))
                 }
             })();
 
-            let (k_loc, nl_loc, p_loc) = agree_local_result(comm, local_res, "mixed_basis stress")?;
+            let (k_loc, nl_loc, p_loc, gauge_loc) =
+                agree_local_result(comm, local_res, "mixed_basis stress")?;
             let mut send = Vec::with_capacity(27);
             send.extend(k_loc.iter().flatten().copied());
             send.extend(nl_loc.iter().flatten().copied());
@@ -5204,17 +5273,26 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                     pulay[a][b] += recv[18 + 3 * a + b];
                 }
             }
+            let ones = vec![1usize; comm.size()];
+            let mut all_gauges = vec![0.0_f64; comm.size()];
+            comm.allgatherv_f64(&[gauge_loc], &ones, &mut all_gauges)
+                .map_err(|e| {
+                    ScfError::Numerical(format!("mixed_basis stress gauge gather: {e}"))
+                })?;
+            for &g in &all_gauges {
+                gauge_max_chi_dag_r_comp_norm = gauge_max_chi_dag_r_comp_norm.max(g);
+            }
         } else {
             let w_occ: Vec<f64> = occupations.iter().map(|&f| f * point.weight).collect();
             let cols: Vec<&[Complex64]> = (0..psi_aug.cols()).map(|j| psi_aug.column(j)).collect();
-            let k_part = kinetic::stress(&basis_aug, &cols, &w_occ, volume)?;
+            let k_part = kinetic::stress(basis_aug, &cols, &w_occ, volume)?;
             add_tensor(&mut kinetic, &k_part);
             let (_, nl_part) = stress_terms::nonlocal_k_derivatives(
-                &basis_aug, volume, &species, &per_atom, psi_aug, &w_occ, true,
+                basis_aug, volume, &species, &per_atom, psi_aug, &w_occ, true,
             )?;
             add_tensor(&mut nonlocal, &nl_part);
 
-            let ham_aug = Hamiltonian::new_with_grid(&basis_aug, grid_aug, v_eff.clone(), nl_aug)?
+            let ham_aug = Hamiltonian::new_with_grid(basis_aug, grid_aug, v_eff.clone(), nl_aug)?
                 .with_band_pool(threads, pool.clone())?;
             let u_mixed_owned;
             let u_mixed = if let Some(stored) = stored_mixed.and_then(|s| s.get(ik)) {
@@ -5223,9 +5301,25 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
                 u_mixed_owned = space.project_block(psi_aug).map_err(mb_err)?;
                 &u_mixed_owned
             };
-            let p_part = pulay_stress_at_k(
+            let v_u_psi = if let Some(ctx) = hubbard_ctx.as_mut() {
+                let h_part = ctx.projector_strain_stress_at_k(
+                    ik,
+                    basis_aug,
+                    volume,
+                    psi_aug,
+                    occupations,
+                    point.weight,
+                    state.options.radial_even_rule,
+                )?;
+                add_tensor(&mut hubbard, &h_part);
+                Some(ctx.apply_v_u_aug(ik, psi_aug)?)
+            } else {
+                None
+            };
+            let (p_part, gauge_part) = pulay_stress_at_k_with_extra_v_psi(
                 &space,
                 &ham_aug,
+                v_u_psi.as_ref(),
                 cell,
                 state.atoms,
                 &mb_species,
@@ -5237,6 +5331,8 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
             )
             .map_err(mb_err)?;
             add_tensor(&mut pulay, &p_part);
+            gauge_max_chi_dag_r_comp_norm =
+                gauge_max_chi_dag_r_comp_norm.max(gauge_part.max_chi_dag_r_comp_norm);
         }
         band_passes += occupations.len();
     }
@@ -5253,6 +5349,9 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
         ("entropy", [[0.0; 3]; 3]),
         ("pulay", pulay),
     ];
+    if hubbard_active {
+        parts.push(("hubbard", hubbard));
+    }
     let mut raw = [[0.0; 3]; 3];
     for (_, part) in &parts {
         add_tensor(&mut raw, part);
@@ -5280,6 +5379,10 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
     if values.iter().flatten().any(|v| !v.is_finite()) {
         return Err(ScfError::NonFinite);
     }
+    let hubbard_projector_stress = parts
+        .iter()
+        .find(|(name, _)| *name == "hubbard")
+        .map_or([[0.0; 3]; 3], |(_, t)| *t);
 
     let mut ledger = validated.ledger;
     for entry in &mut ledger {
@@ -5309,6 +5412,13 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
             "complete NC frozen-Miller strain derivative"
         };
     }
+    if hubbard_active {
+        if let Some(entry) = ledger.iter_mut().find(|e| e.term_id == "hubbard") {
+            *entry = hubbard_stress::staged_hubbard_ledger_entry();
+        } else {
+            ledger.push(hubbard_stress::staged_hubbard_ledger_entry());
+        }
+    }
     let missing: Vec<_> = ledger
         .iter()
         .filter(|e| e.active && !e.stress_available)
@@ -5321,7 +5431,7 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
         )));
     }
 
-    Ok(crate::stress::StressResult {
+    let stress = crate::stress::StressResult {
         verification: validated.verification,
         units: "Ha/Bohr^3",
         quantity: validated.quantity,
@@ -5340,6 +5450,13 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
         band_passes,
         precondition_force_band_passes: 0,
         timings,
+    };
+
+    Ok(hubbard_stress::StagedHubbardStressResult {
+        stress,
+        gauge_max_chi_dag_r_comp_norm,
+        hubbard_projector_stress,
+        hubbard_active,
     })
 }
 

@@ -529,7 +529,15 @@ fn optionb_normal_path_non_impact_and_fail_closed_guards() {
     assert!(run_unver.converged);
 
     // 2. Ordinary api::solve non-Hubbard FixedPoint (parity flag = false)
-    let opts_nohub = make_options(4.5, None, None, None, nbands, 1e-11, Verification::FixedPoint);
+    let opts_nohub = make_options(
+        4.5,
+        None,
+        None,
+        None,
+        nbands,
+        1e-11,
+        Verification::FixedPoint,
+    );
     let del_nohub = api::solve(
         StartInput {
             cell: &cell,
@@ -707,7 +715,10 @@ fn optionb_simulated_mpi_np2_parity() {
             .zip(pol_m.polished_eigenvalues_per_k())
             .flat_map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()))
             .fold(0.0_f64, f64::max);
-        assert!(max_de <= 1e-11, "rank {rank} eigenvalue mismatch: {max_de:.3e}");
+        assert!(
+            max_de <= 1e-11,
+            "rank {rank} eigenvalue mismatch: {max_de:.3e}"
+        );
         let dn = max_frob(pol_ser.n_polish(), pol_m.n_polish());
         assert!(dn <= 1e-11, "rank {rank} n_polish mismatch: {dn:.3e}");
     }

@@ -3858,6 +3858,628 @@ pub(crate) fn pulay_forces_from_contractions(
     Ok(forces)
 }
 
+/// Skew-Hermitian gauge-invariance diagnostic for a complement Pulay residual
+/// $r_{\mathrm{comp}}$ at one $\mathbf{k}$-point (#200 §§3.3, 5.1).
+///
+/// Separately reports:
+/// - the **sufficient** SCF stationarity residual $\chi^\dagger r^{\mathrm{comp}} = 0$ (§5.1a), and
+/// - the **exact per-state** skew-Hermitian gauge leakage
+///   $\|y_n u_{\mathrm{AO},n}^\dagger - u_{\mathrm{AO},n} y_n^\dagger\|_F$ with
+///   $y_n = \chi^\dagger r_n^{\mathrm{comp}}$ (§5.1b), avoiding any false converse
+///   when $y_n = \alpha u_{\mathrm{AO},n}$ ($\alpha \in \mathbb{R}$).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PulayGaugeDiagnostic {
+    /// $\max_{n : f_n > 0} \|\chi^\dagger r_n^{\mathrm{comp}}\|_2$ (Ha).
+    pub max_chi_dag_r_norm: f64,
+    /// $\max_{n : f_n > 0} \sup_{\|A\|_F = 1,\, A = -A^\dagger}
+    /// |2\operatorname{Re}\langle \chi A u_{\mathrm{AO},n} \mid r_n^{\mathrm{comp}} \rangle|$ (Ha).
+    pub max_skew_gauge_leakage: f64,
+    /// Weighted sum $\sum_{n : f_n > 0} w_k f_n \|y_n u_{\mathrm{AO},n}^\dagger - u_{\mathrm{AO},n} y_n^\dagger\|_F$ (Ha).
+    pub weighted_skew_gauge_leakage: f64,
+}
+
+/// Compute [`PulayGaugeDiagnostic`] from the pre-reduced projection
+/// $Y = \chi^\dagger r_{\mathrm{comp}}$ (`n_ao_kept × nb`) and mixed-basis orbitals `u_mixed`.
+pub fn pulay_gauge_diagnostic_from_chi_projection(
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    chi_dag_r: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+) -> Result<PulayGaugeDiagnostic, MixedBasisError> {
+    let nb = u_mixed.cols();
+    if u_mixed.rows() != space.n_mixed()
+        || chi_dag_r.rows() != space.n_ao_kept
+        || chi_dag_r.cols() != nb
+        || occupations.len() != nb
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_gauge_diagnostic shape mismatch: u={}x{}, chi_dag_r={}x{}, n_mixed={}, n_ao_kept={}, occ={}",
+            u_mixed.rows(),
+            nb,
+            chi_dag_r.rows(),
+            chi_dag_r.cols(),
+            space.n_mixed(),
+            space.n_ao_kept,
+            occupations.len(),
+        )));
+    }
+    if !weight_k.is_finite()
+        || weight_k < 0.0
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+        || chi_dag_r
+            .as_slice()
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        || u_mixed
+            .as_slice()
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_gauge_diagnostic received non-finite input".into(),
+        ));
+    }
+
+    let mut diag = PulayGaugeDiagnostic::default();
+    if space.n_ao_kept == 0 || nb == 0 {
+        return Ok(diag);
+    }
+
+    for (n, &f_n) in occupations.iter().enumerate() {
+        if f_n == 0.0 {
+            continue;
+        }
+        let x = &u_mixed.column(n)[space.n_pw..];
+        let y = chi_dag_r.column(n);
+        let mut x_norm2 = 0.0_f64;
+        let mut y_norm2 = 0.0_f64;
+        let mut xy = Complex64::default();
+        for (&xj, &yj) in x.iter().zip(y.iter()) {
+            x_norm2 += xj.norm_sqr();
+            y_norm2 += yj.norm_sqr();
+            xy += xj.conj() * yj;
+        }
+        let y_norm = y_norm2.sqrt();
+        // ||y x^dag - x y^dag||_F^2 = 2 ||x||^2 ||y||^2 - 2 Re[(x^dag y)^2].
+        let leak_sq = (2.0 * x_norm2 * y_norm2 - 2.0 * (xy * xy).re).max(0.0);
+        let leak = leak_sq.sqrt();
+        if !y_norm.is_finite() || !leak.is_finite() {
+            return Err(MixedBasisError::NonFinite(
+                "pulay_gauge_diagnostic produced non-finite norm".into(),
+            ));
+        }
+        diag.max_chi_dag_r_norm = diag.max_chi_dag_r_norm.max(y_norm);
+        diag.max_skew_gauge_leakage = diag.max_skew_gauge_leakage.max(leak);
+        diag.weighted_skew_gauge_leakage += weight_k * f_n * leak;
+    }
+    Ok(diag)
+}
+
+/// Compute [`PulayGaugeDiagnostic`] directly from a full complement residual
+/// `r_comp` (`n_comp × nb`).
+pub fn pulay_gauge_diagnostic(
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    r_comp: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+) -> Result<PulayGaugeDiagnostic, MixedBasisError> {
+    let nb = u_mixed.cols();
+    if r_comp.rows() != space.comp_to_aug.len() || r_comp.cols() != nb {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_gauge_diagnostic r_comp shape mismatch: {}x{}, expected {}x{}",
+            r_comp.rows(),
+            r_comp.cols(),
+            space.comp_to_aug.len(),
+            nb,
+        )));
+    }
+    if space.n_ao_kept == 0 || nb == 0 {
+        return pulay_gauge_diagnostic_from_chi_projection(
+            space,
+            u_mixed,
+            &ComplexMatrix::zeros(space.n_ao_kept, nb)?,
+            occupations,
+            weight_k,
+        );
+    }
+    let chi_dag_r = gemm(&space.chi, MatrixOp::Adjoint, r_comp, MatrixOp::Identity)?;
+    pulay_gauge_diagnostic_from_chi_projection(space, u_mixed, &chi_dag_r, occupations, weight_k)
+}
+
+/// Compute the MPI-reduced complement projection $\chi^\dagger r_{\mathrm{comp}}$ (`n_ao_kept × nb`)
+/// from rank-owned complement rows `comp_hits` (indices into `0..space.n_comp()`).
+pub fn chi_projection_from_owned_comp_residual_distributed<K: Collective>(
+    comm: &K,
+    space: &MixedBasisSpace,
+    comp_hits: &[usize],
+    r_comp_owned: &ComplexMatrix,
+) -> Result<ComplexMatrix, MixedBasisError> {
+    let nb = r_comp_owned.cols();
+    let n_comp = space.comp_to_aug.len();
+    let local_res = (|| -> Result<ComplexMatrix, MixedBasisError> {
+        if r_comp_owned.rows() != comp_hits.len() {
+            return Err(MixedBasisError::Shape(format!(
+                "chi_projection_from_owned_comp_residual_distributed rows {} != comp_hits {}",
+                r_comp_owned.rows(),
+                comp_hits.len(),
+            )));
+        }
+        if comp_hits.iter().any(|&ic| ic >= n_comp) {
+            return Err(MixedBasisError::Shape(
+                "chi_projection_from_owned_comp_residual_distributed comp_hit out of range".into(),
+            ));
+        }
+        if space.n_ao_kept == 0 || nb == 0 || comp_hits.is_empty() {
+            return ComplexMatrix::zeros(space.n_ao_kept, nb).map_err(MixedBasisError::from);
+        }
+        let mut chi_sub = ComplexMatrix::zeros(comp_hits.len(), space.n_ao_kept)?;
+        for j in 0..space.n_ao_kept {
+            let src = space.chi.column(j);
+            let dst = chi_sub.column_mut(j);
+            for (r, &ic) in comp_hits.iter().enumerate() {
+                dst[r] = src[ic];
+            }
+        }
+        gemm(
+            &chi_sub,
+            MatrixOp::Adjoint,
+            r_comp_owned,
+            MatrixOp::Identity,
+        )
+        .map_err(MixedBasisError::from)
+    })();
+
+    if comm.size() > 1 {
+        let mut err_flag = [0.0_f64];
+        comm.tree_sum_f64(&[f64::from(local_res.is_err())], &mut err_flag)
+            .map_err(|e| MixedBasisError::Shape(format!("chi_projection agree: {e}")))?;
+        let local = local_res?;
+        if err_flag[0] != 0.0 {
+            return Err(MixedBasisError::Shape(
+                "chi_projection_from_owned_comp_residual_distributed failed on another MPI rank"
+                    .into(),
+            ));
+        }
+        let send_f: Vec<f64> = local.as_slice().iter().flat_map(|z| [z.re, z.im]).collect();
+        let mut recv_f = vec![0.0_f64; send_f.len()];
+        comm.tree_sum_f64(&send_f, &mut recv_f)
+            .map_err(|e| MixedBasisError::Shape(format!("chi_projection tree_sum: {e}")))?;
+        let data: Vec<Complex64> = recv_f
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Complex64::new(pair[0], pair[1]))
+            .collect();
+        ComplexMatrix::new(space.n_ao_kept, nb, data).map_err(MixedBasisError::from)
+    } else {
+        local_res
+    }
+}
+
+/// Evaluate exact raw Pulay + Daleckii–Krein forces from an arbitrary full complement residual
+/// `r_comp` (`n_comp × nb`), supporting both full combined residuals
+/// $(\hat{H}_{\mathrm{KS}} + \hat{V}_U - \varepsilon)\psi^{\mathrm{comp}}$ and linear additive
+/// residual terms such as $\eta_U^{\mathrm{comp}} = (\hat{V}_U \psi)^{\mathrm{comp}}$.
+pub fn pulay_forces_from_comp_residual(
+    space: &MixedBasisSpace,
+    u_mixed: &ComplexMatrix,
+    r_comp: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+    policy: TruncationForcePolicy,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    let n_comp = space.comp_to_aug.len();
+    if u_mixed.rows() != space.n_mixed()
+        || r_comp.rows() != n_comp
+        || r_comp.cols() != nb
+        || occupations.len() != nb
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_forces_from_comp_residual shape mismatch: u={}x{}, r_comp={}x{}, n_mixed={}, n_comp={}, occ={}",
+            u_mixed.rows(),
+            nb,
+            r_comp.rows(),
+            r_comp.cols(),
+            space.n_mixed(),
+            n_comp,
+            occupations.len(),
+        )));
+    }
+    if !weight_k.is_finite()
+        || weight_k < 0.0
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+        || r_comp
+            .as_slice()
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_forces_from_comp_residual received invalid weight, occupation, or residual"
+                .into(),
+        ));
+    }
+
+    if space.n_ao_raw == 0 || n_comp == 0 || nb == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+    let dropped_active = validate_pulay_truncation(space, policy)?;
+    if space.n_ao_kept == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    let mut proj_axes_vec = Vec::with_capacity(3);
+    for axis in [0usize, 1, 2] {
+        for (n, &f_n) in occupations.iter().enumerate() {
+            if f_n == 0.0 {
+                q_r_comp.column_mut(n).fill(Complex64::default());
+                continue;
+            }
+            let r_col = r_comp.column(n);
+            let dst = q_r_comp.column_mut(n);
+            for ic in 0..n_comp {
+                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
+            }
+        }
+        proj_axes_vec.push(gemm(
+            &space.phi_comp,
+            MatrixOp::Adjoint,
+            &q_r_comp,
+            MatrixOp::Identity,
+        )?);
+    }
+    let proj_axes: [ComplexMatrix; 3] = proj_axes_vec.try_into().map_err(|_| {
+        MixedBasisError::Shape(
+            "pulay_forces_from_comp_residual internal axis count mismatch".into(),
+        )
+    })?;
+
+    let drop_overlaps = if !dropped_active.is_empty() {
+        let n_drop = dropped_active.len();
+        let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
+        for (jb, &b) in dropped_active.iter().enumerate() {
+            v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
+        }
+        let psi_drop = gemm(
+            &space.phi_comp,
+            MatrixOp::Identity,
+            &v_drop,
+            MatrixOp::Identity,
+        )?;
+        Some(gemm(
+            &psi_drop,
+            MatrixOp::Adjoint,
+            r_comp,
+            MatrixOp::Identity,
+        )?)
+    } else {
+        None
+    };
+
+    pulay_forces_from_contractions(
+        space,
+        u_mixed,
+        occupations,
+        weight_k,
+        &dropped_active,
+        &proj_axes,
+        drop_overlaps.as_ref(),
+    )
+}
+
+/// MPI-distributed Pulay force evaluation from rank-owned complement residual rows `comp_hits`
+/// (indices into `0..space.n_comp()`), reducing `proj_axes` and optional Daleckii–Krein
+/// `drop_overlaps` across ranks via `tree_sum_f64` before calling [`pulay_forces_from_contractions`].
+#[allow(clippy::too_many_arguments)]
+pub fn pulay_forces_from_owned_comp_residual_distributed<K: Collective>(
+    comm: &K,
+    space: &MixedBasisSpace,
+    comp_hits: &[usize],
+    u_mixed: &ComplexMatrix,
+    r_comp_owned: &ComplexMatrix,
+    occupations: &[f64],
+    weight_k: f64,
+    policy: TruncationForcePolicy,
+) -> Result<Vec<[f64; 3]>, MixedBasisError> {
+    let nb = u_mixed.cols();
+    let n_comp = space.comp_to_aug.len();
+    let local_check: Result<(), MixedBasisError> = (|| {
+        if u_mixed.rows() != space.n_mixed()
+            || r_comp_owned.rows() != comp_hits.len()
+            || r_comp_owned.cols() != nb
+            || occupations.len() != nb
+            || comp_hits.iter().any(|&ic| ic >= n_comp)
+        {
+            return Err(MixedBasisError::Shape(format!(
+                "pulay_forces_from_owned_comp_residual_distributed shape mismatch: u={}x{}, r_owned={}x{}, comp_hits={}, n_mixed={}, n_comp={}, occ={}",
+                u_mixed.rows(),
+                nb,
+                r_comp_owned.rows(),
+                r_comp_owned.cols(),
+                comp_hits.len(),
+                space.n_mixed(),
+                n_comp,
+                occupations.len(),
+            )));
+        }
+        if !weight_k.is_finite()
+            || weight_k < 0.0
+            || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+            || r_comp_owned
+                .as_slice()
+                .iter()
+                .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        {
+            return Err(MixedBasisError::NonFinite(
+                "pulay_forces_from_owned_comp_residual_distributed received non-finite input"
+                    .into(),
+            ));
+        }
+        Ok(())
+    })();
+    if comm.size() > 1 {
+        let mut err_flag = [0.0_f64];
+        comm.tree_sum_f64(&[f64::from(local_check.is_err())], &mut err_flag)
+            .map_err(|e| MixedBasisError::Shape(format!("pulay_owned validation agree: {e}")))?;
+        local_check?;
+        if err_flag[0] != 0.0 {
+            return Err(MixedBasisError::Shape(
+                "pulay_forces_from_owned_comp_residual_distributed validation failed on another MPI rank"
+                    .into(),
+            ));
+        }
+    } else {
+        local_check?;
+    }
+
+    if space.n_ao_raw == 0 || n_comp == 0 || nb == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+    let dropped_active = validate_pulay_truncation(space, policy)?;
+    if space.n_ao_kept == 0 {
+        return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
+    }
+
+    let n_ao_raw = space.n_ao_raw;
+    let n_drop = dropped_active.len();
+    let local_contractions =
+        (|| -> Result<([ComplexMatrix; 3], Option<ComplexMatrix>), MixedBasisError> {
+            if comp_hits.is_empty() {
+                let zeros = [
+                    ComplexMatrix::zeros(n_ao_raw, nb)?,
+                    ComplexMatrix::zeros(n_ao_raw, nb)?,
+                    ComplexMatrix::zeros(n_ao_raw, nb)?,
+                ];
+                let drop_z = if n_drop > 0 {
+                    Some(ComplexMatrix::zeros(n_drop, nb)?)
+                } else {
+                    None
+                };
+                return Ok((zeros, drop_z));
+            }
+
+            let n_hits = comp_hits.len();
+            let mut phi_sub = ComplexMatrix::zeros(n_hits, n_ao_raw)?;
+            for mu in 0..n_ao_raw {
+                let src = space.phi_comp.column(mu);
+                let dst = phi_sub.column_mut(mu);
+                for (r, &ic) in comp_hits.iter().enumerate() {
+                    dst[r] = src[ic];
+                }
+            }
+
+            let mut q_r = ComplexMatrix::zeros(n_hits, nb)?;
+            let mut proj_vec = Vec::with_capacity(3);
+            for axis in [0usize, 1, 2] {
+                for (n, &f_n) in occupations.iter().enumerate() {
+                    if f_n == 0.0 {
+                        q_r.column_mut(n).fill(Complex64::default());
+                        continue;
+                    }
+                    let r_col = r_comp_owned.column(n);
+                    let dst = q_r.column_mut(n);
+                    for (r, &ic) in comp_hits.iter().enumerate() {
+                        dst[r] = r_col[r] * space.comp_momenta[ic][axis];
+                    }
+                }
+                proj_vec.push(gemm(&phi_sub, MatrixOp::Adjoint, &q_r, MatrixOp::Identity)?);
+            }
+            let proj_arr: [ComplexMatrix; 3] = proj_vec.try_into().map_err(|_| {
+                MixedBasisError::Shape("pulay_owned internal axis count mismatch".into())
+            })?;
+
+            let drop_loc = if n_drop > 0 {
+                let mut v_drop = ComplexMatrix::zeros(n_ao_raw, n_drop)?;
+                for (jb, &b) in dropped_active.iter().enumerate() {
+                    v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
+                }
+                let psi_drop_sub = gemm(&phi_sub, MatrixOp::Identity, &v_drop, MatrixOp::Identity)?;
+                Some(gemm(
+                    &psi_drop_sub,
+                    MatrixOp::Adjoint,
+                    r_comp_owned,
+                    MatrixOp::Identity,
+                )?)
+            } else {
+                None
+            };
+            Ok((proj_arr, drop_loc))
+        })();
+
+    let (proj_global, drop_global) = if comm.size() > 1 {
+        let mut err_flag = [0.0_f64];
+        comm.tree_sum_f64(&[f64::from(local_contractions.is_err())], &mut err_flag)
+            .map_err(|e| MixedBasisError::Shape(format!("pulay_owned contract agree: {e}")))?;
+        let local = local_contractions?;
+        if err_flag[0] != 0.0 {
+            return Err(MixedBasisError::Shape(
+                "pulay_forces_from_owned_comp_residual_distributed failed on another MPI rank"
+                    .into(),
+            ));
+        }
+        let block_len = n_ao_raw * nb;
+        let drop_len = n_drop * nb;
+        let mut send_f = Vec::with_capacity(2 * (3 * block_len + drop_len));
+        for mat in &local.0 {
+            for z in mat.as_slice() {
+                send_f.push(z.re);
+                send_f.push(z.im);
+            }
+        }
+        if let Some(dmat) = local.1.as_ref() {
+            for z in dmat.as_slice() {
+                send_f.push(z.re);
+                send_f.push(z.im);
+            }
+        }
+        let mut recv_f = vec![0.0_f64; send_f.len()];
+        comm.tree_sum_f64(&send_f, &mut recv_f)
+            .map_err(|e| MixedBasisError::Shape(format!("pulay_owned tree_sum: {e}")))?;
+        let recv_c: Vec<Complex64> = recv_f
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| Complex64::new(pair[0], pair[1]))
+            .collect();
+        let p0 = ComplexMatrix::new(n_ao_raw, nb, recv_c[..block_len].to_vec())?;
+        let p1 = ComplexMatrix::new(n_ao_raw, nb, recv_c[block_len..2 * block_len].to_vec())?;
+        let p2 = ComplexMatrix::new(n_ao_raw, nb, recv_c[2 * block_len..3 * block_len].to_vec())?;
+        let d_opt = if n_drop > 0 {
+            Some(ComplexMatrix::new(
+                n_drop,
+                nb,
+                recv_c[3 * block_len..].to_vec(),
+            )?)
+        } else {
+            None
+        };
+        ([p0, p1, p2], d_opt)
+    } else {
+        local_contractions?
+    };
+
+    pulay_forces_from_contractions(
+        space,
+        u_mixed,
+        occupations,
+        weight_k,
+        &dropped_active,
+        &proj_global,
+        drop_global.as_ref(),
+    )
+}
+
+/// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
+/// with an optional extra augmentation-space potential action on the complement shell
+/// `extra_r_comp` (`n_comp × nb`, e.g., $(\hat{V}_U \psi)^{\mathrm{comp}}$ for PW+AO DFT+U),
+/// returning both the exact single-pass Pulay force and the [`PulayGaugeDiagnostic`]
+/// for the combined residual $r_{\mathrm{comp}} = (\hat{H}_{\mathrm{aug}} - \varepsilon)\psi^{\mathrm{comp}} + \text{extra\_r\_comp}$
+/// (#200 §§3.3, 5.1).
+#[allow(clippy::too_many_arguments)]
+pub fn pulay_forces_at_k_with_extra_residual(
+    space: &MixedBasisSpace,
+    ham_aug: &Hamiltonian,
+    u_mixed: &ComplexMatrix,
+    eigenvalues: &[f64],
+    occupations: &[f64],
+    weight_k: f64,
+    policy: TruncationForcePolicy,
+    extra_r_comp: Option<&ComplexMatrix>,
+) -> Result<(Vec<[f64; 3]>, PulayGaugeDiagnostic), MixedBasisError> {
+    let nb = u_mixed.cols();
+    let n_comp = space.comp_to_aug.len();
+    if u_mixed.rows() != space.n_mixed()
+        || eigenvalues.len() != nb
+        || occupations.len() != nb
+        || ham_aug.dimension() != space.n_aug()
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_forces_at_k_with_extra_residual shape mismatch: u={}x{}, n_mixed={}, evals={}, occ={}, ham={}/{}",
+            u_mixed.rows(),
+            nb,
+            space.n_mixed(),
+            eigenvalues.len(),
+            occupations.len(),
+            ham_aug.dimension(),
+            space.n_aug()
+        )));
+    }
+    if let Some(extra) = extra_r_comp
+        && (extra.rows() != n_comp || extra.cols() != nb)
+    {
+        return Err(MixedBasisError::Shape(format!(
+            "pulay_forces_at_k_with_extra_residual extra_r_comp shape mismatch: {}x{}, expected {}x{}",
+            extra.rows(),
+            extra.cols(),
+            n_comp,
+            nb,
+        )));
+    }
+    if !weight_k.is_finite()
+        || weight_k < 0.0
+        || eigenvalues.iter().any(|x| !x.is_finite())
+        || occupations.iter().any(|x| !x.is_finite() || *x < 0.0)
+        || extra_r_comp.is_some_and(|e| {
+            e.as_slice()
+                .iter()
+                .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        })
+    {
+        return Err(MixedBasisError::NonFinite(
+            "pulay_forces_at_k_with_extra_residual received invalid weight, eigenvalue, occupation, or residual"
+                .into(),
+        ));
+    }
+
+    if space.n_ao_raw == 0 || n_comp == 0 || nb == 0 {
+        return Ok((
+            vec![[0.0_f64; 3]; space.n_atoms],
+            PulayGaugeDiagnostic::default(),
+        ));
+    }
+    let _dropped = validate_pulay_truncation(space, policy)?;
+    if space.n_ao_kept == 0 {
+        return Ok((
+            vec![[0.0_f64; 3]; space.n_atoms],
+            PulayGaugeDiagnostic::default(),
+        ));
+    }
+
+    // Lift and apply H_aug ONCE to obtain r_comp = (H_aug - eps) psi_aug + extra_r_comp.
+    let psi_aug = space.lift_block(u_mixed)?;
+    let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
+    ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
+
+    let mut r_comp = ComplexMatrix::zeros(n_comp, nb)?;
+    for n in 0..nb {
+        if occupations[n] == 0.0 {
+            continue;
+        }
+        let eps = eigenvalues[n];
+        let psi_col = psi_aug.column(n);
+        let h_col = h_psi_aug.column(n);
+        let r_col = r_comp.column_mut(n);
+        if let Some(extra) = extra_r_comp {
+            let e_col = extra.column(n);
+            for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
+                r_col[ic] = h_col[iaug] - eps * psi_col[iaug] + e_col[ic];
+            }
+        } else {
+            for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
+                r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+            }
+        }
+    }
+
+    let gauge = pulay_gauge_diagnostic(space, u_mixed, &r_comp, occupations, weight_k)?;
+    let forces =
+        pulay_forces_from_comp_residual(space, u_mixed, &r_comp, occupations, weight_k, policy)?;
+    Ok((forces, gauge))
+}
+
 /// Evaluate exact analytic mixed-basis Pulay forces at a single Bloch wavevector $\mathbf{k}$
 /// (ADR 0065 §3).
 ///
@@ -3911,7 +4533,7 @@ pub fn pulay_forces_at_k(
         return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
     }
 
-    let dropped_active = validate_pulay_truncation(space, policy)?;
+    let _dropped_active = validate_pulay_truncation(space, policy)?;
 
     if space.n_ao_kept == 0 {
         return Ok(vec![[0.0_f64; 3]; space.n_atoms]);
@@ -3937,62 +4559,7 @@ pub fn pulay_forces_at_k(
         }
     }
 
-    let mut q_r_comp = ComplexMatrix::zeros(n_comp, nb)?;
-    let mut proj_axes_vec = Vec::with_capacity(3);
-    for axis in [0usize, 1, 2] {
-        for (n, &f_n) in occupations.iter().enumerate() {
-            if f_n == 0.0 {
-                q_r_comp.column_mut(n).fill(Complex64::default());
-                continue;
-            }
-            let r_col = r_comp.column(n);
-            let dst = q_r_comp.column_mut(n);
-            for ic in 0..n_comp {
-                dst[ic] = r_col[ic] * space.comp_momenta[ic][axis];
-            }
-        }
-        proj_axes_vec.push(gemm(
-            &space.phi_comp,
-            MatrixOp::Adjoint,
-            &q_r_comp,
-            MatrixOp::Identity,
-        )?);
-    }
-    let proj_axes: [ComplexMatrix; 3] = proj_axes_vec.try_into().map_err(|_| {
-        MixedBasisError::Shape("pulay_forces_at_k internal axis count mismatch".into())
-    })?;
-
-    let drop_overlaps = if !dropped_active.is_empty() {
-        let n_drop = dropped_active.len();
-        let mut v_drop = ComplexMatrix::zeros(space.n_ao_raw, n_drop)?;
-        for (jb, &b) in dropped_active.iter().enumerate() {
-            v_drop.column_mut(jb).copy_from_slice(space.v_all.column(b));
-        }
-        let psi_drop = gemm(
-            &space.phi_comp,
-            MatrixOp::Identity,
-            &v_drop,
-            MatrixOp::Identity,
-        )?;
-        Some(gemm(
-            &psi_drop,
-            MatrixOp::Adjoint,
-            &r_comp,
-            MatrixOp::Identity,
-        )?)
-    } else {
-        None
-    };
-
-    pulay_forces_from_contractions(
-        space,
-        u_mixed,
-        occupations,
-        weight_k,
-        &dropped_active,
-        &proj_axes,
-        drop_overlaps.as_ref(),
-    )
+    pulay_forces_from_comp_residual(space, u_mixed, &r_comp, occupations, weight_k, policy)
 }
 
 /// Assemble the momentum-gradient matrices $D^\beta(\mathbf{q}, \mu) =
@@ -4140,6 +4707,21 @@ fn assemble_atomic_momentum_gradients(
     Ok(d_phi)
 }
 
+/// Diagnostic summary of the #200 §3.3 gauge-stationarity condition
+/// $\chi^\dagger r^{\mathrm{comp}} = 0$ during frozen-Miller mixed-basis Pulay stress evaluation.
+///
+/// By SCF stationarity $Q_k^\dagger (\hat{H}_{\mathrm{KS}} + \hat{V}_U - \varepsilon_{nks}) Q_k u_{nks} = 0$,
+/// including $\hat{V}_U |\psi_{nks}\rangle$ in the complement residual $r^{\mathrm{comp}}$ drives
+/// $\chi^\dagger r^{\mathrm{comp}} \to 0$, which is sufficient for exact first-order skew-Hermitian
+/// gauge cancellation $2\operatorname{Re}\langle \iota_{\mathrm{comp}}\chi \Omega_{\mathrm{gauge}} u^{\mathrm{AO}} | r \rangle = 0$.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PulayStressGaugeDiagnostic {
+    /// Maximum Euclidean norm $\max_{n : f_n > 0} \|\chi^\dagger r_n^{\mathrm{comp}}\|_2$.
+    pub max_chi_dag_r_comp_norm: f64,
+    /// Occupation-weighted RMS norm across occupied bands.
+    pub rms_chi_dag_r_comp_norm: f64,
+}
+
 /// Evaluate the exact frozen-Miller analytic mixed-basis Pulay stress tensor at a single
 /// Bloch wavevector $\mathbf{k}$, in tensile-positive $\mathrm{Ha}/\mathrm{Bohr}^3$.
 ///
@@ -4165,6 +4747,41 @@ pub fn pulay_stress_at_k(
     occupations: &[f64],
     weight_k: f64,
 ) -> Result<[[f64; 3]; 3], MixedBasisError> {
+    pulay_stress_at_k_with_extra_v_psi(
+        space,
+        ham_aug,
+        None,
+        cell,
+        atoms,
+        species,
+        config,
+        u_mixed,
+        eigenvalues,
+        occupations,
+        weight_k,
+    )
+    .map(|(stress, _)| stress)
+}
+
+/// Evaluate the exact frozen-Miller analytic mixed-basis Pulay stress tensor at a single
+/// Bloch wavevector $\mathbf{k}$, optionally adding an augmentation-space potential action
+/// `extra_v_psi_aug` (e.g., $\hat{V}_U(\mathbf{k}) |\psi_{nks}\rangle$ for DFT+U, #200 §3.3)
+/// into the complement residual $r_{\mathrm{comp}} = [(\hat{H}_{\mathrm{aug}} + \hat{V}_{\mathrm{extra}} - \varepsilon)\psi_{\mathrm{aug}}]^{\mathrm{comp}}$,
+/// and returning the $\chi^\dagger r_{\mathrm{comp}}$ gauge-stationarity diagnostic.
+#[allow(clippy::too_many_arguments)]
+pub fn pulay_stress_at_k_with_extra_v_psi(
+    space: &MixedBasisSpace,
+    ham_aug: &Hamiltonian,
+    extra_v_psi_aug: Option<&ComplexMatrix>,
+    cell: &Cell,
+    atoms: &[Atom],
+    species: &[MixedBasisSpecies<'_>],
+    config: &MixedBasisConfig,
+    u_mixed: &ComplexMatrix,
+    eigenvalues: &[f64],
+    occupations: &[f64],
+    weight_k: f64,
+) -> Result<([[f64; 3]; 3], PulayStressGaugeDiagnostic), MixedBasisError> {
     let nb = u_mixed.cols();
     if u_mixed.rows() != space.n_mixed()
         || eigenvalues.len() != nb
@@ -4185,6 +4802,26 @@ pub fn pulay_stress_at_k(
             space.n_atoms,
         )));
     }
+    if let Some(extra) = extra_v_psi_aug {
+        if extra.rows() != space.n_aug() || extra.cols() != nb {
+            return Err(MixedBasisError::Shape(format!(
+                "pulay_stress_at_k_with_extra_v_psi extra_v_psi_aug shape mismatch: {}x{} != {}x{}",
+                extra.rows(),
+                extra.cols(),
+                space.n_aug(),
+                nb,
+            )));
+        }
+        if extra
+            .as_slice()
+            .iter()
+            .any(|z| !z.re.is_finite() || !z.im.is_finite())
+        {
+            return Err(MixedBasisError::NonFinite(
+                "pulay_stress_at_k_with_extra_v_psi received non-finite extra_v_psi_aug".into(),
+            ));
+        }
+    }
     let volume = cell.volume_bohr3();
     if !volume.is_finite()
         || volume <= 0.0
@@ -4200,16 +4837,17 @@ pub fn pulay_stress_at_k(
 
     let mut stress = [[0.0_f64; 3]; 3];
     if space.n_ao_raw == 0 || space.comp_to_aug.is_empty() || nb == 0 {
-        return Ok(stress);
+        return Ok((stress, PulayStressGaugeDiagnostic::default()));
     }
 
     let dropped_active = validate_pulay_truncation(space, config.truncation_force_policy)?;
 
     if space.n_ao_kept == 0 {
-        return Ok(stress);
+        return Ok((stress, PulayStressGaugeDiagnostic::default()));
     }
 
-    // Lift and apply H_aug ONCE to obtain the complement residual r_comp = (H_aug - eps) psi_aug.
+    // Lift and apply H_aug ONCE to obtain the complement residual
+    // r_comp = [(H_aug + V_extra - eps) psi_aug]^comp.
     let psi_aug = space.lift_block(u_mixed)?;
     let mut h_psi_aug = ComplexMatrix::zeros(psi_aug.rows(), nb)?;
     ham_aug.apply_block(&psi_aug, &mut h_psi_aug)?;
@@ -4223,11 +4861,39 @@ pub fn pulay_stress_at_k(
         let eps = eigenvalues[n];
         let psi_col = psi_aug.column(n);
         let h_col = h_psi_aug.column(n);
+        let extra_col = extra_v_psi_aug.map(|m| m.column(n));
         let r_col = r_comp.column_mut(n);
         for (ic, &iaug) in space.comp_to_aug.iter().enumerate() {
-            r_col[ic] = h_col[iaug] - eps * psi_col[iaug];
+            let extra = extra_col.map_or(Complex64::default(), |col| col[iaug]);
+            r_col[ic] = h_col[iaug] + extra - eps * psi_col[iaug];
         }
     }
+
+    // §3.3 gauge-stationarity diagnostic: ||chi^dag r^comp||_2 over occupied bands.
+    let chi_r = gemm(&space.chi, MatrixOp::Adjoint, &r_comp, MatrixOp::Identity)?;
+    let mut max_chi_dag_r_comp_norm = 0.0_f64;
+    let mut occ_sum = 0.0_f64;
+    let mut weighted_sq = 0.0_f64;
+    for (n, &f_n) in occupations.iter().enumerate() {
+        if f_n == 0.0 {
+            continue;
+        }
+        let norm_sq: f64 = chi_r.column(n).iter().map(|z| z.norm_sqr()).sum();
+        let norm = norm_sq.sqrt();
+        if norm > max_chi_dag_r_comp_norm {
+            max_chi_dag_r_comp_norm = norm;
+        }
+        occ_sum += f_n;
+        weighted_sq += f_n * norm_sq;
+    }
+    let gauge = PulayStressGaugeDiagnostic {
+        max_chi_dag_r_comp_norm,
+        rms_chi_dag_r_comp_norm: if occ_sum > 0.0 {
+            (weighted_sq / occ_sum).sqrt()
+        } else {
+            0.0
+        },
+    };
 
     // Extract AO coordinates u_ao (n_ao_kept × nb) and raw AO coordinates d_raw = x_orth * u_ao.
     let mut u_ao = ComplexMatrix::zeros(space.n_ao_kept, nb)?;
@@ -4360,12 +5026,15 @@ pub fn pulay_stress_at_k(
         }
     }
 
-    if stress.iter().flatten().any(|v| !v.is_finite()) {
+    if stress.iter().flatten().any(|v| !v.is_finite())
+        || !gauge.max_chi_dag_r_comp_norm.is_finite()
+        || !gauge.rms_chi_dag_r_comp_norm.is_finite()
+    {
         return Err(MixedBasisError::NonFinite(
             "pulay_stress_at_k produced non-finite stress".into(),
         ));
     }
-    Ok(stress)
+    Ok((stress, gauge))
 }
 
 #[cfg(test)]

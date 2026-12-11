@@ -1,0 +1,15 @@
+start 2026-12-11T19:31:59+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T19:31:59+09:00
+lock-acquired 2026-12-11T19:31:59+09:00
+test paw_p1_symmetry_matches_symmetry_off ... PAW P1 (time reversal false): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -5.8853581863014 off -5.8853581863016, |dF| 1.57e-13 Ha, bitwise equal false
+PAW P1 (time reversal true): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -5.8853581863014 off -5.8853581863016, |dF| 1.57e-13 Ha, bitwise equal false
+test uspp_p1_symmetry_matches_symmetry_off ... USPP P1 (time reversal false): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -6.9919055015670 off -6.9919055015670, |dF| 1.24e-14 Ha, bitwise equal false
+USPP P1 (time reversal true): |G| 1, 8 of 8 k, grid [12, 12, 12]: F on -6.9919055015670 off -6.9919055015670, |dF| 1.24e-14 Ha, bitwise equal false
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 81.19s
+t1_rc=0
+iso_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T19:34:10+09:00
+flock_rc=0
+end 2026-12-11T19:34:10+09:00

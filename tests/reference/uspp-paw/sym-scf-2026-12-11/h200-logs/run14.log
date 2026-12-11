@@ -1,0 +1,49 @@
+start 2026-12-11T18:11:15+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:11:15+09:00
+lock-acquired 2026-12-11T18:11:15+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 20.08s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+test paw_symmetry_k_driver_reproduces_the_full_mesh ... PAW k driver fcc z=2 mesh group (3 of 8 k): E -1.2146216941790 vs full mesh -1.2179240010922; |dE| 3.30e-3 Ha, |d aug| 1.29e-3
+
+thread 'paw_symmetry_k_driver_reproduces_the_full_mesh' (1956488) panicked at crates/dft-engine/tests/paw_scf.rs:1961:9:
+PAW k mesh: |dE| 3.3023069132278593e-3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test paw_symmetry_reproduces_the_full_mesh ... 
+thread 'paw_symmetry_reproduces_the_full_mesh' (1956665) panicked at crates/dft-engine/tests/paw_scf.rs:1849:10:
+called `Result::unwrap()` on an `Err` value: Numerical("XC library: map: XC channel total minimum -6.09166812287844370e-4 Bohr^-3 at grid point 90; screened charge 2.57048651543710259e-3 e exceeds fraction 0.0001 of 8.00000000000000000e0 e, or nonfinite input; hint: NLCC core_density Fourier truncation contributes 4.567e-3 e of negative ringing (valence negative charge: 2.014e-3 e); raise [basis] ecutrho_ry (or ecutwfc_ry) to reduce vacuum NLCC ringing")
+FAILED
+test uspp_symmetry_k_driver_reproduces_the_full_mesh ... USPP k driver fcc z=2 mesh group (3 of 8 k): E -1.7629193700681 vs full mesh -1.7711032035894; |dE| 8.18e-3 Ha, |d aug| 1.59e-3
+
+thread 'uspp_symmetry_k_driver_reproduces_the_full_mesh' (1956666) panicked at crates/dft-engine/tests/paw_scf.rs:1961:9:
+USPP k mesh: |dE| 8.183833521298478e-3
+FAILED
+test uspp_symmetry_reproduces_the_full_mesh ... 
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1956667) panicked at crates/dft-engine/tests/paw_scf.rs:1849:10:
+called `Result::unwrap()` on an `Err` value: Numerical("XC library: map: XC channel total minimum -5.99504498278280017e-4 Bohr^-3 at grid point 900; screened charge 2.46053276252516506e-3 e exceeds fraction 0.0001 of 8.00000000000000000e0 e, or nonfinite input; hint: NLCC core_density Fourier truncation contributes 1.108e-5 e of negative ringing (valence negative charge: 2.501e-3 e); raise [basis] ecutrho_ry (or ecutwfc_ry) to reduce vacuum NLCC ringing")
+FAILED
+
+failures:
+
+failures:
+    paw_symmetry_k_driver_reproduces_the_full_mesh
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_k_driver_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 19 filtered out; finished in 12.57s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:11:48+09:00
+flock_rc=0
+end 2026-12-11T18:11:48+09:00

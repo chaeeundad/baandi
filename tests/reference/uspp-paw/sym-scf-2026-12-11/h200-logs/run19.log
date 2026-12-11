@@ -1,0 +1,48 @@
+start 2026-12-11T18:18:39+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:18:39+09:00
+lock-acquired 2026-12-11T18:18:40+09:00
+fmt_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+    Checking dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 14.58s
+clippy_rc=0
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 14s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 18 tests
+test augmented_symmetry_rejects_collinear_spin ... ok
+test paw_joint_and_lagged_mixing_reach_the_same_state ... ok
+test paw_one_centre_rank_distribution_is_bit_identical ... ignored, 26 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_one_centre_rank_distribution_is_bit_identical
+test paw_output_energy_only_is_bit_identical_in_the_scf ... ignored, 14 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_output_energy_only_is_bit_identical_in_the_scf
+test paw_pbe_c_polarized_path_is_bit_identical_in_the_scf ... ignored, 28 s in debug (H200); release: cargo test --release -p dft-engine --test paw_scf -- --ignored paw_pbe_c_polarized_path_is_bit_identical_in_the_scf
+test original_sharp_synthetic_set_fails_closed_in_the_xc_audit ... ok
+test paw_one_center_derivative_at_the_converged_occupancy ... ok
+test paw_scf_converges_and_conserves_charge_on_several_cells ... ok
+test paw_ranks_pools_and_threads_agree ... ok
+test paw_symmetry_k_driver_reproduces_the_full_mesh ... ok
+test paw_unsupported_combinations_fail_closed ... ok
+test paw_uspp_limit_reproduces_the_uspp_scf ... ok
+test real_si_paw_one_center_decomposition ... ignored, needs BAANDI_PAW_SI_UPF (PSL 1.0.0 Si PAW, sha256 8f630aad...); diagnostic
+test paw_symmetry_reproduces_the_full_mesh ... ok
+test uspp_symmetry_k_driver_reproduces_the_full_mesh ... ok
+test uspp_symmetry_reproduces_the_full_mesh ... ok
+test paw_fermi_dirac_and_collinear_spin ... ok
+test paw_scf_obeys_hellmann_feynman_in_the_bare_coupling has been running for over 60 seconds
+test paw_scf_obeys_hellmann_feynman_in_the_bare_coupling ... ok
+
+test result: ok. 14 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 149.38s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:22:45+09:00
+flock_rc=0
+end 2026-12-11T18:22:45+09:00

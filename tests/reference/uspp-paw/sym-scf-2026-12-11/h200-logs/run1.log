@@ -1,0 +1,285 @@
+start 2026-12-11T17:26:23+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:26:23+09:00
+lock-acquired 2026-12-11T17:26:23+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling autocfg v1.5.1
+   Compiling libm v0.2.16
+   Compiling bytemuck v1.25.2
+   Compiling memchr v2.8.3
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.9
+   Compiling rand_core v0.6.4
+   Compiling rand v0.8.8
+   Compiling cfg-if v1.0.5
+   Compiling syn v2.0.119
+   Compiling num-complex v0.4.6
+   Compiling version_check v0.9.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling libc v0.2.191
+   Compiling crossbeam-utils v0.8.23
+   Compiling synstructure v0.14.0
+   Compiling serde_core v1.0.229
+   Compiling paste v1.0.15
+   Compiling num-integer v0.1.47
+   Compiling find-msvc-tools v0.1.15
+   Compiling crossbeam-epoch v0.9.21
+   Compiling shlex v2.0.1
+   Compiling cc v1.11.0
+   Compiling aho-corasick v1.1.5
+   Compiling either v1.19.0
+   Compiling crossbeam-deque v0.8.8
+   Compiling regex-syntax v0.8.12
+   Compiling nano-gemm-codegen v0.2.1
+   Compiling regex-automata v0.4.19
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling thiserror v2.0.21
+   Compiling zerovec-derive v0.11.7
+   Compiling thiserror-impl v2.0.21
+   Compiling regex v1.13.2
+   Compiling syn v1.0.109
+   Compiling rayon-core v1.13.0
+   Compiling zerofrom v0.1.8
+   Compiling bitflags v2.13.2
+   Compiling yoke v0.8.4
+   Compiling zerovec v0.11.9
+   Compiling raw-cpuid v11.6.0
+   Compiling displaydoc v0.2.7
+   Compiling serde_derive v1.0.229
+   Compiling psm v0.1.24
+   Compiling pulp v0.22.3
+   Compiling once_cell v1.21.4
+   Compiling semver v1.0.28
+   Compiling rustc_version v0.4.1
+   Compiling stacker v0.1.25
+   Compiling pulp-wasm-simd-flag v0.1.1
+   Compiling scopeguard v1.2.0
+   Compiling typenum v1.20.1
+   Compiling reborrow v0.5.5
+   Compiling lock_api v0.4.14
+   Compiling rayon v1.12.0
+   Compiling heapless v0.7.17
+   Compiling matrixmultiply v0.3.11
+   Compiling pest_stack_guard v1.0.0
+   Compiling dyn-stack-macros v0.1.3
+   Compiling byteorder v1.5.0
+   Compiling dyn-stack v0.13.2
+   Compiling spin v0.9.9
+   Compiling tinystr v0.8.5
+   Compiling utf_types v1.0.0
+   Compiling writeable v0.6.4
+   Compiling rawpointer v0.2.1
+   Compiling litemap v0.8.3
+   Compiling serde v1.0.229
+   Compiling smallvec v1.16.4
+   Compiling icu_locale_core v2.4.0
+   Compiling utf8_iter v1.1.0
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling ucd-trie v0.1.7
+   Compiling zerocopy v0.8.63
+   Compiling getrandom v0.3.4
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling seq-macro v0.3.6
+   Compiling hash32 v0.2.1
+   Compiling pest v2.9.5
+   Compiling icu_collections v2.4.0
+   Compiling gemm-common v0.19.0
+   Compiling icu_provider v2.4.0
+   Compiling cobs v0.3.0
+   Compiling approx v0.5.1
+   Compiling nano-gemm-core v0.2.1
+   Compiling pest_meta v2.9.5
+   Compiling proc-macro-error-attr v1.0.4
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling darling_core v0.24.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling icu_normalizer v2.4.0
+   Compiling interpol v0.2.1
+   Compiling icu_properties v2.4.0
+   Compiling rand_core v0.9.5
+   Compiling postcard v1.1.3
+   Compiling pest_generator v2.9.5
+   Compiling equator-macro v0.4.2
+   Compiling nalgebra-macros v0.3.0
+   Compiling nano-gemm-c64 v0.2.1
+   Compiling nano-gemm-f32 v0.2.1
+   Compiling nano-gemm-c32 v0.2.1
+   Compiling nano-gemm-f64 v0.2.1
+   Compiling num-rational v0.4.2
+   Compiling crossbeam-channel v0.5.17
+   Compiling crossbeam-queue v0.3.14
+   Compiling proc-macro-error v1.0.4
+   Compiling quick-xml v0.41.0
+   Compiling iana-time-zone v0.1.65
+   Compiling zmij v1.0.23
+   Compiling defer v0.2.1
+   Compiling heck v0.5.0
+   Compiling linked-hash-map v0.5.6
+   Compiling lru-cache v0.1.2
+   Compiling private-gemm-x86 v0.1.22
+   Compiling strum_macros v0.27.2
+   Compiling phonenumber v0.3.10+9.0.33
+   Compiling crossbeam v0.8.5
+   Compiling equator v0.4.2
+   Compiling pest_derive v2.9.5
+   Compiling rand_chacha v0.9.0
+   Compiling idna_adapter v1.2.2
+   Compiling uom v0.38.0
+   Compiling equator-macro v0.2.1
+   Compiling darling_macro v0.24.1
+   Compiling num-bigint v0.4.8
+   Compiling atomic-wait v1.1.0
+   Compiling safe_arch v1.2.0
+   Compiling safe_arch v0.7.4
+   Compiling utf8parse v0.2.2
+   Compiling lazy_static v1.5.1
+   Compiling tinyvec v1.13.3
+   Compiling unic-char-range v0.9.0
+   Compiling regex-syntax v0.6.29
+   Compiling minimal-lexical v0.2.1
+   Compiling oncemutex v0.1.1
+   Compiling serde_json v1.0.154
+   Compiling unic-common v0.9.0
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.2
+   Compiling unic-ucd-version v0.9.0
+   Compiling regex-cache v0.2.1
+   Compiling nom v7.1.3
+   Compiling dft-units v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-units)
+   Compiling unic-char-property v0.9.0
+   Compiling strum v0.27.2
+   Compiling unicode-normalization v0.1.26
+   Compiling anstyle-parse v1.0.0
+   Compiling wide v0.7.33
+   Compiling py_literal v0.4.0
+   Compiling wide v1.7.1
+   Compiling spindle v0.2.6
+   Compiling equator v0.2.2
+   Compiling darling v0.24.1
+   Compiling idna v1.1.0
+   Compiling rand v0.9.5
+   Compiling chrono v0.4.45
+   Compiling gemm-f32 v0.19.0
+   Compiling gemm-c32 v0.19.0
+   Compiling gemm-f64 v0.19.0
+   Compiling gemm-c64 v0.19.0
+   Compiling qd v0.8.0
+   Compiling num_cpus v1.17.0
+   Compiling fnv v1.0.7
+   Compiling anyhow v1.0.104
+   Compiling anstyle v1.0.14
+   Compiling strength_reduce v0.2.4
+   Compiling jiff-core v0.1.1
+   Compiling log v0.4.35
+   Compiling equivalent v1.0.3
+   Compiling anstyle-query v1.1.5
+   Compiling equator-macro v0.6.0
+   Compiling generativity v1.2.1
+   Compiling unicode-bidi v0.3.18
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling hashbrown v0.17.1
+   Compiling itoa v1.0.18
+   Compiling colorchoice v1.0.5
+   Compiling indexmap v2.14.2
+   Compiling anstream v1.0.0
+   Compiling equator v0.6.0
+   Compiling idna v0.5.0
+   Compiling jiff v0.2.38
+   Compiling faer-traits v0.24.0
+   Compiling env_filter v2.0.0
+   Compiling transpose v0.2.3
+   Compiling gemm v0.19.0
+   Compiling validify_derive v2.0.0
+   Compiling nano-gemm v0.2.2
+   Compiling simba v0.10.2
+   Compiling rand_distr v0.5.1
+   Compiling url v2.5.8
+   Compiling serde_with_macros v3.24.0
+   Compiling simba v0.9.1
+   Compiling npyz v0.8.4
+   Compiling unic-ucd-common v0.9.0
+   Compiling card-validate v2.4.0
+   Compiling ndarray v0.17.2
+   Compiling exmex v0.21.0
+   Compiling primal-check v0.3.4
+   Compiling dft-mpi v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-mpi)
+   Compiling rustfft v6.4.1
+   Compiling validify v2.0.0
+   Compiling serde_with v3.24.0
+   Compiling nalgebra v0.34.2
+   Compiling faer v0.24.4
+   Compiling nalgebra v0.35.0
+   Compiling env_logger v0.11.11
+   Compiling quick-xml v0.39.4
+   Compiling dft-geometry v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-geometry)
+   Compiling upf v0.1.1
+   Compiling num-dual v0.13.7
+   Compiling xcx v0.3.1
+   Compiling dft-upf v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-upf)
+   Compiling dft-basis v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-basis)
+   Compiling dft-numerics v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-numerics)
+   Compiling dft-solvers v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-solvers)
+   Compiling dft-physics v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5m 15s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+S3 rejection: InvalidInput("reference spin XC requires lda-pw or pbe: legacy polarized lda-pz unavailable")
+S3 rejection: InvalidInput("dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"")
+test paw_unsupported_combinations_fail_closed ... ok
+PAW collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+USPP collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+test augmented_symmetry_rejects_collinear_spin ... ok
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1889599) panicked at crates/dft-engine/tests/paw_scf.rs:1796:9:
+USPP: reference SCF: singular history A at mixing iteration 10: eigenvalues [2.5074840285929823e-18, 1.4168858677036086e-1] Ry, condition 5.650627687142885e16; no regularization applied
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test uspp_symmetry_reproduces_the_full_mesh ... FAILED
+PAW mesh group (2 of 8 k, |G| = 48): E -4.1903550846702 vs full mesh -4.1903228899632; |dE| 3.22e-5 Ha, |d aug| 1.06e-4, max |d rho_out| 3.97e-3
+
+thread 'paw_symmetry_reproduces_the_full_mesh' (1889597) panicked at crates/dft-engine/tests/paw_scf.rs:1842:9:
+PAW mesh: |dE| 3.219470693593962e-5
+test paw_symmetry_reproduces_the_full_mesh ... FAILED
+
+failures:
+
+failures:
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 12 filtered out; finished in 3.71s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 9.14s
+     Running tests/uspp_paw_derivatives.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/uspp_paw_derivatives-f1f14f842ab6de94)
+
+running 1 test
+USPP k driver: forces and stress rejected with a symmetry list
+PAW k driver: forces and stress rejected with a symmetry list
+PAW Fermi-Dirac driver: forces and stress rejected with a symmetry list
+test augmented_forces_and_stress_reject_a_symmetry_list ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 5.11s
+
+deriv_rc=0
+timeout_rc=0
+lock-release 2026-12-11T17:31:57+09:00
+flock_rc=0
+end 2026-12-11T17:31:57+09:00

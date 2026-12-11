@@ -1,0 +1,82 @@
+start 2026-12-11T18:08:15+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:08:15+09:00
+lock-acquired 2026-12-11T18:08:15+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 18.22s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 5 tests
+test augmented_symmetry_rejects_collinear_spin ... PAW collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+USPP collinear + symmetry: InvalidInput("USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"")
+ok
+test diag_symmetry_baselines ... shift 0: irreducible: [KPoint { fractional: [0.0, 0.0, 0.0], weight: 0.125 }, KPoint { fractional: [0.0, 0.0, -0.5], weight: 0.5 }, KPoint { fractional: [0.0, -0.5, -0.5], weight: 0.375 }]
+shift 0 NC full mesh off : F -4.3797024119054 conv true aug None
+shift 0 NC irreducible off: F -4.3817043386132 conv true aug None
+shift 0 NC symmetry On    : F -4.3797024119051 conv true aug None
+shift 0 NC symmetry Skip  : F -4.3797024119051 conv true aug None
+shift 0 NC symmetry IdMap : F -4.3797024119051 conv true aug None
+shift 0 USPP full mesh off : F -5.0353061721884 conv true aug Some(0.23697741257296018)
+shift 0 USPP irreducible off: F -5.0349696680151 conv true aug Some(0.23738887554339785)
+shift 0 USPP symmetry On    : F -5.0353061721887 conv true aug Some(0.2369772526263078)
+shift 0 USPP symmetry Skip  : F -5.0353061721892 conv true aug Some(0.2369772526248199)
+shift 0 USPP symmetry IdMap : F -5.0353061721886 conv true aug Some(0.23697725262828184)
+shift 0.5: irreducible: [KPoint { fractional: [0.25, 0.25, 0.25], weight: 0.25 }, KPoint { fractional: [0.25, 0.25, -0.25], weight: 0.75 }]
+shift 0.5 NC full mesh off : F -4.4807192637419 conv true aug None
+shift 0.5 NC irreducible off: F -4.4802265215390 conv true aug None
+shift 0.5 NC symmetry On    : F -4.4806998684415 conv true aug None
+shift 0.5 NC symmetry Skip  : F -4.4806998684415 conv true aug None
+shift 0.5 NC symmetry IdMap : F -4.4806998684415 conv true aug None
+shift 0.5 USPP full mesh off : F -5.1438403727369 conv true aug Some(0.24764980826571634)
+shift 0.5 USPP irreducible off: F -5.1415630494314 conv true aug Some(0.24703933599235078)
+shift 0.5 USPP symmetry On    : F -5.1439501113550 conv true aug Some(0.24727358131609048)
+shift 0.5 USPP symmetry Skip  : F -5.1439501113547 conv true aug Some(0.24727358137587124)
+shift 0.5 USPP symmetry IdMap : F -5.1439501113551 conv true aug Some(0.2472735771979414)
+ok
+test paw_symmetry_reproduces_the_full_mesh ... PAW: FFT grid [12, 12, 12], 3 of 8 k, |G| mesh 48 crystal 48
+PAW FD mesh group: F -4.3260977276427 vs full mesh -4.3260977276423; |dF| 3.69e-13 Ha, |d aug| 5.52e-9, max over F/aug/rho_out 5.52e-9 (converged true)
+PAW FD crystal group: F -4.3260977276427 vs full mesh -4.3260977276423; |dF| 3.69e-13 Ha, |d aug| 5.52e-9, max over F/aug/rho_out 5.52e-9 (converged true)
+PAW FD control Skip: max deviation 5.09e-3 (converged true)
+PAW FD control IdentityAtomMap: max deviation 3.33e-8 (converged true)
+PAW FD control NoParity: max deviation 5.51e-9 (converged true)
+PAW k driver mesh group: E -4.2745365137278 vs full mesh -4.3056080972801; max deviation 3.11e-2 (converged true / true)
+PAW k driver crystal group: E -4.2745365137278 vs full mesh -4.3056080972801; max deviation 3.11e-2 (converged true / true)
+
+thread 'paw_symmetry_reproduces_the_full_mesh' (1953596) panicked at crates/dft-engine/tests/paw_scf.rs:1938:5:
+PAW: ["FD mesh: 5.515691570145975e-9", "FD crystal: 5.515691570145975e-9", "control IdentityAtomMap not detected: 3.3277307465162664e-8", "control NoParity not detected: 5.513766332398973e-9", "k driver mesh: 3.1071583552297888e-2", "k driver crystal: 3.1071583552297888e-2"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test paw_unsupported_combinations_fail_closed ... S3 rejection: InvalidInput("reference spin XC requires lda-pw or pbe: legacy polarized lda-pz unavailable")
+S3 rejection: InvalidInput("dual density grid (ecutrho_ry > 4 * ecutwfc_ry or smooth_fft_grid) is not supported with crystal symmetry in USPP-S2a; set symmetry.mode = \"off\"")
+ok
+test uspp_symmetry_reproduces_the_full_mesh ... USPP: FFT grid [12, 12, 12], 3 of 8 k, |G| mesh 48 crystal 48
+USPP FD mesh group: F -5.0353061721891 vs full mesh -5.0353061721892; |dF| 3.64e-14 Ha, |d aug| 1.77e-8, max over F/aug/rho_out 1.77e-8 (converged true)
+USPP FD crystal group: F -5.0353061721891 vs full mesh -5.0353061721892; |dF| 3.64e-14 Ha, |d aug| 1.77e-8, max over F/aug/rho_out 1.77e-8 (converged true)
+USPP FD control Skip: max deviation 1.77e-8 (converged true)
+USPP FD control IdentityAtomMap: max deviation 1.77e-8 (converged true)
+USPP FD control NoParity: max deviation 1.77e-8 (converged true)
+USPP k driver mesh group: E -4.9806997448309 vs full mesh -5.0156595607528; max deviation 3.50e-2 (converged true / true)
+USPP k driver crystal group: E -4.9806997448309 vs full mesh -5.0156595607528; max deviation 3.50e-2 (converged true / true)
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1953844) panicked at crates/dft-engine/tests/paw_scf.rs:1938:5:
+USPP: ["FD mesh: 1.769007276775092e-8", "FD crystal: 1.769007276775092e-8", "k driver mesh: 3.495981592188091e-2", "k driver crystal: 3.495981592188091e-2"]
+FAILED
+
+failures:
+
+failures:
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 16 filtered out; finished in 21.80s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:08:55+09:00
+flock_rc=0
+end 2026-12-11T18:08:55+09:00

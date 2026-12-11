@@ -398,6 +398,10 @@ pub mod becsum_symmetry_control {
         IdentityAtomMap,
         /// Improper operations without their parity (`R -> det(R) R`).
         NoParity,
+        /// Transposed Wigner-D blocks: `D(R)^T = D(R^-1)` paired with the
+        /// atom map of `R` (hidden by the group sum when every operation is
+        /// an involution or fixes the atoms it moves; see spec section 10).
+        TransposeD,
     }
     static MODE: AtomicU8 = AtomicU8::new(0);
     fn code(c: Control) -> u8 {
@@ -406,6 +410,7 @@ pub mod becsum_symmetry_control {
             Control::Skip => 1,
             Control::IdentityAtomMap => 2,
             Control::NoParity => 3,
+            Control::TransposeD => 4,
         }
     }
     /// Run `f` with `mode`, restoring the previous mode.
@@ -420,6 +425,7 @@ pub mod becsum_symmetry_control {
             1 => Control::Skip,
             2 => Control::IdentityAtomMap,
             3 => Control::NoParity,
+            4 => Control::TransposeD,
             _ => Control::On,
         }
     }
@@ -486,6 +492,19 @@ pub(crate) fn install_symmetry(
                     - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
                     + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
                 o.rotation = r.map(|row| row.map(|v| v * det.signum()));
+            }
+            if control == Control::TransposeD {
+                // Integer inverse of a unimodular matrix: adj(R) / det(R).
+                let r = o.rotation;
+                let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+                    - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+                    + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+                let c = |i: usize, j: usize| {
+                    let (a, b) = ((i + 1) % 3, (i + 2) % 3);
+                    let (x, y) = ((j + 1) % 3, (j + 2) % 3);
+                    r[a][x] * r[b][y] - r[a][y] * r[b][x]
+                };
+                o.rotation = std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) * det));
             }
             o
         })

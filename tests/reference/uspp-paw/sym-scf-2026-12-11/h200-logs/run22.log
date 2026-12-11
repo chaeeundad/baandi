@@ -1,0 +1,25 @@
+start 2026-12-11T19:25:39+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T19:25:40+09:00
+lock-acquired 2026-12-11T19:25:40+09:00
+test paw_p1_symmetry_matches_symmetry_off ... PAW P1 (time reversal false): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.3193685906252 off -5.3193685906257, |dF| 5.17e-13 Ha, bitwise equal false
+PAW P1 (time reversal true): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.3193685906252 off -5.3193685906257, |dF| 5.17e-13 Ha, bitwise equal false
+test paw_transposed_wigner_d_is_detected ... PAW P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+PAW P4 On: F -1.3491272251613 vs full mesh -1.3491272251609, |dF| 3.74e-13 Ha (converged true)
+PAW P4 TransposeD: F -1.3495333967124 vs full mesh -1.3491272251609, |dF| 4.06e-4 Ha (converged true)
+PAW P4 IdentityAtomMap: F -1.3495826845088 vs full mesh -1.3491272251609, |dF| 4.55e-4 Ha (converged true)
+PAW slab (information): TransposeD vs production |dF| 0.00e0 Ha
+test uspp_p1_symmetry_matches_symmetry_off ... USPP P1 (time reversal false): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.9669761403879 off -5.9669761403882, |dF| 2.91e-13 Ha, bitwise equal false
+USPP P1 (time reversal true): |G| 2, 8 of 8 k, grid [50, 25, 100]: F on -5.9669761403879 off -5.9669761403882, |dF| 2.91e-13 Ha, bitwise equal false
+test uspp_transposed_wigner_d_is_detected ... USPP P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+USPP P4 On: F -2.6266425127242 vs full mesh -2.6266425127245, |dF| 3.13e-13 Ha (converged true)
+USPP P4 TransposeD: F -2.6269126681107 vs full mesh -2.6266425127245, |dF| 2.70e-4 Ha (converged true)
+USPP P4 IdentityAtomMap: F -2.6269600179081 vs full mesh -2.6266425127245, |dF| 3.18e-4 Ha (converged true)
+USPP slab (information): TransposeD vs production |dF| 0.00e0 Ha
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 151.96s
+t1_rc=0
+iso_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T19:30:08+09:00
+flock_rc=0
+end 2026-12-11T19:30:08+09:00

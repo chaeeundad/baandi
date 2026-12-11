@@ -32,9 +32,9 @@ use dft_engine::{
     phonon::{
         AsrMode, DEFAULT_ASR_MAX_ITERATIONS, DEFAULT_ASR_TOLERANCE_HA_BOHR2,
         DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings, PhononTimingReport,
-        apply_asr_detailed,
-        build_dynamical_matrix, diagonalize_dynamical_matrix, is_gamma_modulo_reciprocal,
-        run_fd_phonons, run_fd_phonons_with_timings, symmetrize_force_constants,
+        apply_asr_detailed, build_dynamical_matrix, diagonalize_dynamical_matrix,
+        is_gamma_modulo_reciprocal, run_fd_phonons, run_fd_phonons_with_timings,
+        symmetrize_force_constants,
     },
     refscf::profile::Profile,
 };

@@ -9,6 +9,8 @@ Run: python3 -I scripts/tests/test_agent_guide.py -v
   card is linked from the guide README;
 - every relative link (and Markdown anchor) in the guide, the skill and
   llms.txt resolves;
+- CLI task coverage, selected versioned input values and defaults, and the
+  standalone MCP tool inventory agree with the capability reference;
 - the agent-facing corpus (guide README, recipe cards, recipe inputs, skill)
   stays within the size budget;
 - optional: with BAANDI_BIN (a built baandi) and BAANDI_PSEUDO_DIRS (directories
@@ -34,6 +36,8 @@ INPUTS = RECIPES / "inputs"
 SKILL = ROOT / "skills" / "baandi" / "SKILL.md"
 LLMS = ROOT / "llms.txt"
 SCHEMA = ROOT / "docs" / "reference" / "input-schema.json"
+CAPABILITIES = ROOT / "docs" / "reference" / "agent-capabilities.md"
+MCP_TOOLS = ROOT / "crates" / "baandi-mcp" / "schemas" / "tools.json"
 PLACEHOLDER = "/absolute/path/to/pseudo/"
 # Agent-facing corpus: guide README, recipe cards, recipe inputs and the skill.
 BUDGET_BYTES = 40_000
@@ -317,7 +321,7 @@ class AgentGuideTest(unittest.TestCase):
                 self.assertIn(f.name, linked, f"no recipe card links inputs/{f.name}")
 
     def test_relative_links_resolve(self):
-        for md in guide_markdown() + [LLMS]:
+        for md in guide_markdown() + [LLMS, CAPABILITIES]:
             text = md.read_text()
             targets = LINK.findall(text)
             for target in targets:
@@ -329,6 +333,48 @@ class AgentGuideTest(unittest.TestCase):
                     self.assertTrue(dest.exists(), f"{target} does not resolve")
                     if frag and dest.suffix == ".md":
                         self.assertIn(frag, anchors(dest), f"anchor #{frag} missing in {dest.name}")
+
+    def test_capability_reference_covers_all_cli_tasks(self):
+        schema = json.loads(SCHEMA.read_text())
+        expected = schema["properties"]["task"]["properties"]["type"]["enum"]
+        text = CAPABILITIES.read_text()
+        table = text.split("## CLI task types", 1)[1].split("\n## ", 1)[0]
+        documented = re.findall(r"^\| `([a-z-]+)` \|", table, re.M)
+        self.assertCountEqual(documented, expected, "update the CLI capability table")
+
+    def test_agent_capability_choices_and_defaults(self):
+        # Deliberate public snapshot: a schema addition, removal, or default
+        # change requires revisiting CLI/MCP scope in the reference before merge.
+        schema = json.loads(SCHEMA.read_text())
+        choices = {
+            ("phonon", "method"): ({"finite_difference", "dfpt"}, "finite_difference"),
+            ("md", "bomd", "ensemble"): ({"nve"}, "nve"),
+            ("hubbard", "projector"): ({"atomic", "ortho-atomic"}, "ortho-atomic"),
+            ("scf", "driver"): ({"reference"}, "reference"),
+        }
+        for path, (values, default) in choices.items():
+            with self.subTest(path=".".join(path)):
+                entry = schema
+                for key in path:
+                    entry = entry["properties"][key]
+                self.assertCountEqual(entry["enum"], values)
+                self.assertEqual(entry["x-baandi"]["default"], default)
+
+    def test_capability_reference_covers_standalone_mcp_tools(self):
+        expected = [tool["name"] for tool in json.loads(MCP_TOOLS.read_text())]
+        text = CAPABILITIES.read_text()
+        adapter = text.split("**`baandi-mcp` standalone", 1)[1].split("\n## ", 1)[0]
+        documented = re.findall(r"`([a-z][a-z_]+)`", adapter)
+        self.assertCountEqual(documented, expected, "update the standalone adapter inventory")
+
+    def test_agent_entry_points_link_scope_and_do_not_deny_supported_families(self):
+        for p in (GUIDE / "README.md", SKILL, LLMS):
+            with self.subTest(file=p.name):
+                text = p.read_text().lower()
+                self.assertIn("agent-capabilities.md", text)
+                self.assertNotRegex(text, r"phonons, molecular dynamics")
+                self.assertNotRegex(text, r"(?:ultrasoft|paw).*reader only")
+                self.assertNotIn("their scf is not available", text)
 
     def test_size_budget(self):
         files = guide_markdown() + sorted(INPUTS.iterdir())

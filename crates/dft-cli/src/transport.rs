@@ -767,6 +767,47 @@ fn execute_validated(
                     },
                 }));
             }
+            TransportPointOutcome::UncertifiedTopBandHeadroom { info, reason } => {
+                unavailable_count += 1;
+                writeln!(
+                    csv,
+                    "{:.12e},{:.12e},{:.12e},{:.12e},uncertified_top_band_headroom,{}{}",
+                    pt.temperature_k,
+                    pt.mu_relative_ev,
+                    pt.mu_absolute_ev,
+                    pt.reference_energy_ev,
+                    csv_escape(reason),
+                    ",".repeat(27)
+                )
+                .unwrap();
+                println!("transport unavailable (uncertified_top_band_headroom): {reason}");
+                json_points.push(json!({
+                    "temperature_k": pt.temperature_k,
+                    "mu_relative_ev": pt.mu_relative_ev,
+                    "mu_absolute_ev": pt.mu_absolute_ev,
+                    "mu_absolute_hartree": pt.mu_absolute_ha,
+                    "reference_energy_ev": pt.reference_energy_ev,
+                    "reference_energy_hartree": pt.reference_energy_ha,
+                    "status": "uncertified_top_band_headroom",
+                    "reason": reason,
+                    "sigma_over_tau_s_per_m_s": Value::Null,
+                    "seebeck_v_per_k": Value::Null,
+                    "kappa_e_over_tau_w_per_m_k_s": Value::Null,
+                    "diagnostics": {
+                        "k_index": info.k_index,
+                        "k_fractional": info.k_fractional,
+                        "min_top_lower_bound_hartree": info.min_top_lower_bound_ha,
+                        "min_top_lower_bound_ev": info.min_top_lower_bound_ha * HARTREE_IN_EV,
+                        "min_top_upper_bound_hartree": info.min_top_upper_bound_ha,
+                        "min_top_upper_bound_ev": info.min_top_upper_bound_ha * HARTREE_IN_EV,
+                        "required_energy_hartree": info.required_energy_ha,
+                        "required_energy_ev": info.required_energy_ha * HARTREE_IN_EV,
+                        "required_window_kt": info.required_window_kt,
+                        "boxes_evaluated": info.boxes_evaluated,
+                        "max_depth_reached": info.max_depth_reached,
+                    },
+                }));
+            }
             TransportPointOutcome::SingularL0 { info, reason } => {
                 unavailable_count += 1;
                 writeln!(

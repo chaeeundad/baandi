@@ -268,6 +268,23 @@ pub struct InsufficientBandsInfo {
     pub required_window_kt: f64,
 }
 
+/// Diagnostic returned when continuous Bernstein interval certification of
+/// highest-band thermal-window headroom (`e_top(k) >= mu + thermal_window_kt * k_B T`)
+/// exhausts its budget (or hits floating-point rounding uncertainty) without
+/// either certifying the cell safe or locating a concrete `InsufficientBands`
+/// witness. Distinct from both `Ok` and confirmed `InsufficientBands`.
+#[derive(Clone, Copy, Debug)]
+pub struct UncertifiedTopBandInfo {
+    pub k_index: usize,
+    pub k_fractional: [f64; 3],
+    pub min_top_lower_bound_ha: f64,
+    pub min_top_upper_bound_ha: f64,
+    pub required_energy_ha: f64,
+    pub required_window_kt: f64,
+    pub boxes_evaluated: usize,
+    pub max_depth_reached: usize,
+}
+
 /// Diagnostic when a degenerate or near-degenerate band cluster carries
 /// transport-significant thermal weight.
 #[derive(Clone, Copy, Debug)]
@@ -378,6 +395,7 @@ const FERMI_PLATEAU_PROBE_HALF_WIDTH_KT: f64 = 0.05;
 pub enum PointStatus {
     Ok(TransportEvaluationAu),
     InsufficientBands(InsufficientBandsInfo),
+    UncertifiedTopBandHeadroom(UncertifiedTopBandInfo),
     DegenerateStates(DegenerateStateInfo),
     UncertifiedBandCrossing(UncertifiedCrossingInfo),
     SingularL0(SingularL0Info),
@@ -2334,6 +2352,14 @@ struct DeepGapBox {
     depth: usize,
 }
 
+struct TopHeadroomBox {
+    b: Bernstein3,
+    err: f64,
+    t0: [f64; 3],
+    t1: [f64; 3],
+    depth: usize,
+}
+
 impl TricubicHermiteGrid {
     fn eval_cell_local_energy_vel(&self, c: &CornerTensor3, t: [f64; 3]) -> (f64, [f64; 3]) {
         let hx = hermite_basis(t[0]);
@@ -2937,6 +2963,290 @@ impl TricubicHermiteGrid {
         Ok(None)
     }
 
+    /// Certify continuous highest-band thermal-window headroom
+    /// (`e_top(k) >= mu + thermal_window_kt * k_B T`) across EVERY uniform
+    /// periodic k-cell using 3D Bernstein interval enclosures and adaptive
+    /// de Casteljau subdivision.
+    ///
+    /// Does **not** consult quadrature midpoints or sampled active-cell flags.
+    /// Returns:
+    /// - `Ok(Ok(certified_min_headroom_kt))` ONLY when every periodic cell of
+    ///   `top_band = self.bands - 1` is soundly certified above the required
+    ///   thermal-window energy with explicit outward floating-point margins.
+    /// - `Ok(Err(PointStatus::InsufficientBands(_)))` when a concrete witness
+    ///   point is confirmed strictly below the required thermal-window energy.
+    /// - `Ok(Err(PointStatus::UncertifiedTopBandHeadroom(_)))` when subdivision
+    ///   budget/depth or floating-point rounding margin runs out without
+    ///   certifying safety or confirming a concrete witness.
+    pub fn certify_top_band_headroom_with_budget(
+        &self,
+        mu_ha: f64,
+        kbt_ha: f64,
+        config: TransportPointConfig,
+        budget: CrossingCertBudget,
+    ) -> Result<Result<f64, PointStatus>, ResponseError> {
+        if !mu_ha.is_finite() || !kbt_ha.is_finite() || kbt_ha <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: chemical potential must be finite and k_B T > 0",
+            ));
+        }
+        if !config.thermal_window_kt.is_finite() || config.thermal_window_kt <= 0.0 {
+            return Err(input(
+                "transport tricubic_hermite: thermal_window_kt must be finite and positive",
+            ));
+        }
+        if budget.max_boxes == 0 {
+            return Err(input(
+                "transport tricubic_hermite: top-band headroom certification max_boxes must be >= 1",
+            ));
+        }
+        let window_ha = config.thermal_window_kt * kbt_ha;
+        let required_top_ha = mu_ha + window_ha;
+        if !window_ha.is_finite() || !required_top_ha.is_finite() {
+            return Err(numerical(
+                "transport tricubic_hermite: non-finite required top-band energy",
+            ));
+        }
+        let req_pad = 4.0 * UNIT_ROUNDOFF * (mu_ha.abs() + window_ha.abs()) + f64::MIN_POSITIVE;
+        let req_upper = required_top_ha + req_pad;
+        let req_lower = required_top_ha - req_pad;
+        if !req_upper.is_finite() || !req_lower.is_finite() {
+            return Err(numerical(
+                "transport tricubic_hermite: non-finite top-band threshold rounding envelope",
+            ));
+        }
+
+        let top_band = self.bands - 1;
+        let [nx, ny, nz] = self.k_mesh;
+        let global_split_cap = budget.max_boxes.saturating_mul(16).max(budget.max_boxes);
+        let mut total_splits = 0usize;
+        let mut certified_min_top_ha = f64::INFINITY;
+        let mut worst_insuff: Option<InsufficientBandsInfo> = None;
+        let mut first_uncert: Option<UncertifiedTopBandInfo> = None;
+        let mut stack: Vec<TopHeadroomBox> = Vec::with_capacity(64);
+
+        'cells: for ix in 0..nx {
+            for iy in 0..ny {
+                for iz in 0..nz {
+                    let cell = (ix * ny + iy) * nz + iz;
+                    let c = self.cell_corner_tensor(top_band, ix, iy, iz);
+                    let (b_net, err, max_c) = hermite_to_bernstein_3d(&c)?;
+                    let (b_min0, _, _) = bernstein_min_max_abs(&b_net)?;
+                    let lo_pad0 = 2.0 * UNIT_ROUNDOFF * (b_min0.abs() + err) + f64::MIN_POSITIVE;
+                    let bx_lo0 = (b_min0 - err) - lo_pad0;
+                    if !bx_lo0.is_finite() {
+                        return Err(numerical(
+                            "transport tricubic_hermite: non-finite top-band Bernstein lower bound",
+                        ));
+                    }
+                    // O(1) sound fast-path: entire cell certified above required headroom.
+                    if bx_lo0 >= req_upper {
+                        if bx_lo0 < certified_min_top_ha {
+                            certified_min_top_ha = bx_lo0;
+                        }
+                        continue;
+                    }
+                    // If a worse concrete InsufficientBands witness was already confirmed,
+                    // any cell whose lower bound cannot beat it can be skipped soundly.
+                    if let Some(w) = worst_insuff
+                        && bx_lo0 >= w.top_energy_ha
+                    {
+                        continue;
+                    }
+
+                    let eval_err = 256.0 * UNIT_ROUNDOFF * max_c + f64::MIN_POSITIVE;
+                    if !eval_err.is_finite() {
+                        return Err(numerical(
+                            "transport tricubic_hermite: non-finite top-band evaluation error bound",
+                        ));
+                    }
+                    stack.clear();
+                    stack.push(TopHeadroomBox {
+                        b: b_net,
+                        err,
+                        t0: [0.0, 0.0, 0.0],
+                        t1: [1.0, 1.0, 1.0],
+                        depth: 0,
+                    });
+                    let mut cell_boxes = 0usize;
+                    let mut cell_max_depth = 0usize;
+
+                    while let Some(bx) = stack.pop() {
+                        cell_boxes += 1;
+                        if bx.depth > cell_max_depth {
+                            cell_max_depth = bx.depth;
+                        }
+                        let (b_min, b_max, max_abs) = bernstein_min_max_abs(&bx.b)?;
+                        let lo_pad =
+                            2.0 * UNIT_ROUNDOFF * (b_min.abs() + bx.err) + f64::MIN_POSITIVE;
+                        let hi_pad =
+                            2.0 * UNIT_ROUNDOFF * (b_max.abs() + bx.err) + f64::MIN_POSITIVE;
+                        let bx_lo = (b_min - bx.err) - lo_pad;
+                        let bx_hi = (b_max + bx.err) + hi_pad;
+                        if !bx_lo.is_finite() || !bx_hi.is_finite() {
+                            return Err(numerical(
+                                "transport tricubic_hermite: non-finite top-band Bernstein enclosure",
+                            ));
+                        }
+                        if bx_lo >= req_upper {
+                            if bx_lo < certified_min_top_ha {
+                                certified_min_top_ha = bx_lo;
+                            }
+                            continue;
+                        }
+                        if let Some(w) = worst_insuff
+                            && bx_lo >= w.top_energy_ha
+                        {
+                            continue;
+                        }
+
+                        let mid = [
+                            0.5 * bx.t0[0] + 0.5 * bx.t1[0],
+                            0.5 * bx.t0[1] + 0.5 * bx.t1[1],
+                            0.5 * bx.t0[2] + 0.5 * bx.t1[2],
+                        ];
+                        let root_probes: [[f64; 3]; 8] = [
+                            mid,
+                            [0.0, 0.0, 0.0],
+                            [0.0, 0.5, 0.5],
+                            [1.0, 0.5, 0.5],
+                            [0.5, 0.0, 0.5],
+                            [0.5, 1.0, 0.5],
+                            [0.5, 0.5, 0.0],
+                            [0.5, 0.5, 1.0],
+                        ];
+                        let probes: &[[f64; 3]] = if bx.depth == 0 {
+                            &root_probes[..]
+                        } else {
+                            std::slice::from_ref(&mid)
+                        };
+                        let mut box_confirmed = false;
+                        for &probe in probes {
+                            let e_p = eval_cell_local_energy(&c, probe);
+                            if !e_p.is_finite() {
+                                return Err(numerical(
+                                    "transport tricubic_hermite: non-finite top-band witness evaluation",
+                                ));
+                            }
+                            if e_p + eval_err < req_lower {
+                                let info = InsufficientBandsInfo {
+                                    k_index: cell,
+                                    k_fractional: self.cell_local_to_fractional(ix, iy, iz, probe),
+                                    top_energy_ha: e_p,
+                                    required_energy_ha: required_top_ha,
+                                    headroom_kt: (e_p - mu_ha) / kbt_ha,
+                                    required_window_kt: config.thermal_window_kt,
+                                };
+                                if worst_insuff.is_none_or(|w| info.top_energy_ha < w.top_energy_ha)
+                                {
+                                    worst_insuff = Some(info);
+                                }
+                                box_confirmed = true;
+                            }
+                        }
+                        if box_confirmed {
+                            break;
+                        }
+
+                        let vars = bernstein_axis_variations(&bx.b);
+                        let max_var = vars[0].max(vars[1]).max(vars[2]);
+                        if max_var == 0.0
+                            || bx.depth >= budget.max_depth
+                            || cell_boxes >= budget.max_boxes
+                            || total_splits >= global_split_cap
+                        {
+                            if first_uncert.is_none() {
+                                first_uncert = Some(UncertifiedTopBandInfo {
+                                    k_index: cell,
+                                    k_fractional: self.cell_local_to_fractional(ix, iy, iz, mid),
+                                    min_top_lower_bound_ha: bx_lo,
+                                    min_top_upper_bound_ha: bx_hi,
+                                    required_energy_ha: required_top_ha,
+                                    required_window_kt: config.thermal_window_kt,
+                                    boxes_evaluated: cell_boxes,
+                                    max_depth_reached: cell_max_depth,
+                                });
+                            }
+                            break;
+                        }
+                        let mut axis = 0usize;
+                        if vars[1] > vars[axis] {
+                            axis = 1;
+                        }
+                        if vars[2] > vars[axis] {
+                            axis = 2;
+                        }
+                        let (bl, br) = bernstein_split_axis(&bx.b, axis);
+                        let child_err = bx.err + 4.0 * UNIT_ROUNDOFF * max_abs + f64::MIN_POSITIVE;
+                        if !child_err.is_finite() {
+                            if first_uncert.is_none() {
+                                first_uncert = Some(UncertifiedTopBandInfo {
+                                    k_index: cell,
+                                    k_fractional: self.cell_local_to_fractional(ix, iy, iz, mid),
+                                    min_top_lower_bound_ha: bx_lo,
+                                    min_top_upper_bound_ha: bx_hi,
+                                    required_energy_ha: required_top_ha,
+                                    required_window_kt: config.thermal_window_kt,
+                                    boxes_evaluated: cell_boxes,
+                                    max_depth_reached: cell_max_depth,
+                                });
+                            }
+                            break;
+                        }
+                        let mut t_left_1 = bx.t1;
+                        t_left_1[axis] = mid[axis];
+                        let mut t_right_0 = bx.t0;
+                        t_right_0[axis] = mid[axis];
+                        let left = TopHeadroomBox {
+                            b: bl,
+                            err: child_err,
+                            t0: bx.t0,
+                            t1: t_left_1,
+                            depth: bx.depth + 1,
+                        };
+                        let right = TopHeadroomBox {
+                            b: br,
+                            err: child_err,
+                            t0: t_right_0,
+                            t1: bx.t1,
+                            depth: bx.depth + 1,
+                        };
+                        let (l_min, _, _) = bernstein_min_max_abs(&left.b)?;
+                        let (r_min, _, _) = bernstein_min_max_abs(&right.b)?;
+                        total_splits += 1;
+                        // DFS: push smaller-b_min child on top to locate dips immediately.
+                        if l_min <= r_min {
+                            stack.push(right);
+                            stack.push(left);
+                        } else {
+                            stack.push(left);
+                            stack.push(right);
+                        }
+                    }
+                    if total_splits >= global_split_cap
+                        && (worst_insuff.is_some() || first_uncert.is_some())
+                    {
+                        break 'cells;
+                    }
+                }
+            }
+        }
+
+        if let Some(insuff) = worst_insuff {
+            return Ok(Err(PointStatus::InsufficientBands(insuff)));
+        }
+        if let Some(uncert) = first_uncert {
+            return Ok(Err(PointStatus::UncertifiedTopBandHeadroom(uncert)));
+        }
+        let certified_headroom_kt = (certified_min_top_ha - mu_ha) / kbt_ha;
+        if !certified_headroom_kt.is_finite() {
+            return Err(numerical(
+                "transport tricubic_hermite: non-finite certified top-band headroom",
+            ));
+        }
+        Ok(Ok(certified_headroom_kt))
+    }
+
     /// Evaluate CRTA Boltzmann transport tensors at one `(mu_ha, kbt_ha)` point
     /// using midpoint-centered `subdivisions^3` quadrature per uniform k-cell,
     /// the Lean-verified squared-sum `kappa_e / tau` kernel, and continuous
@@ -2989,6 +3299,12 @@ impl TricubicHermiteGrid {
                 Ok(h) => h,
                 Err(status) => return Ok(status),
             };
+        let certified_headroom_kt =
+            match self.certify_top_band_headroom_with_budget(mu_ha, kbt_ha, config, cert_budget)? {
+                Ok(h) => h,
+                Err(status) => return Ok(status),
+            };
+        min_headroom_kt = min_headroom_kt.min(certified_headroom_kt);
 
         let [nx, ny, nz] = self.k_mesh;
         let sub_f = subdivisions as f64;

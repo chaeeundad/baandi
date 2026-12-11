@@ -28,8 +28,9 @@ use dft_response::transport::{
     DEFAULT_DEGENERACY_TOLERANCE_HA, DEFAULT_SINGULAR_RCOND, DEFAULT_THERMAL_ACTIVITY_REL_TOL,
     DEFAULT_THERMAL_WINDOW_KT, DegenerateStateInfo, FermiLevelStatus, InsufficientBandsInfo,
     KBandVelocities, OnsagerMomentsAu, PointStatus, SingularL0Info, TransportPointConfig,
-    TricubicHermiteGrid, UncertifiedCrossingInfo, evaluate_transport_point_au,
-    extract_band_velocities, solve_direct_fermi_level_status_ha, validate_uniform_full_bz_mesh,
+    TricubicHermiteGrid, UncertifiedCrossingInfo, UncertifiedTopBandInfo,
+    evaluate_transport_point_au, extract_band_velocities, solve_direct_fermi_level_status_ha,
+    validate_uniform_full_bz_mesh,
 };
 pub use dft_response::transport::{DEFAULT_TRICUBIC_SUBDIVISIONS, TransportQuadrature};
 use dft_units::{
@@ -169,6 +170,10 @@ pub enum TransportPointOutcome {
         info: InsufficientBandsInfo,
         reason: String,
     },
+    UncertifiedTopBandHeadroom {
+        info: UncertifiedTopBandInfo,
+        reason: String,
+    },
     DegenerateStates {
         info: DegenerateStateInfo,
         reason: String,
@@ -242,6 +247,31 @@ fn format_insufficient_bands(info: &InsufficientBandsInfo, mu_abs_ev: f64, temp_
         info.required_energy_ha,
         info.headroom_kt,
         info.required_window_kt
+    )
+}
+
+fn format_uncertified_top_band_headroom(
+    info: &UncertifiedTopBandInfo,
+    mu_abs_ev: f64,
+    temp_k: f64,
+) -> String {
+    format!(
+        "uncertified top-band thermal headroom (fail-closed) at T={temp_k} K, mu={mu_abs_ev:.6} eV: \
+         k_index={} frac={:?} certified top-band enclosure [{:.6}, {:.6}] eV ([{:.6}, {:.6}] Ha), \
+         required={:.6} eV ({:.6} Ha, {:.2} kBT), boxes_evaluated={}, max_depth={}: \
+         continuous Bernstein certification exhausted its budget or precision margin without \
+         certifying safe headroom or confirming an insufficient-bands witness",
+        info.k_index,
+        info.k_fractional,
+        info.min_top_lower_bound_ha * HARTREE_IN_EV,
+        info.min_top_upper_bound_ha * HARTREE_IN_EV,
+        info.min_top_lower_bound_ha,
+        info.min_top_upper_bound_ha,
+        info.required_energy_ha * HARTREE_IN_EV,
+        info.required_energy_ha,
+        info.required_window_kt,
+        info.boxes_evaluated,
+        info.max_depth_reached,
     )
 }
 
@@ -674,6 +704,12 @@ pub fn transport(
                     reason: format_insufficient_bands(&info, mu_abs_ev, temp_k),
                     info,
                 },
+                PointStatus::UncertifiedTopBandHeadroom(info) => {
+                    TransportPointOutcome::UncertifiedTopBandHeadroom {
+                        reason: format_uncertified_top_band_headroom(&info, mu_abs_ev, temp_k),
+                        info,
+                    }
+                }
                 PointStatus::DegenerateStates(info) => TransportPointOutcome::DegenerateStates {
                     reason: format_degenerate_states(&info, mu_abs_ev, temp_k),
                     info,
@@ -749,5 +785,25 @@ mod tests {
         assert!(msg.contains("boxes_evaluated=4"));
         assert!(msg.contains("max_depth=2"));
         assert!(!msg.contains("transport-significant (near-)degeneracy out of scope"));
+    }
+
+    #[test]
+    fn uncertified_top_band_formatter_is_distinct_from_insufficient_bands() {
+        let uncert = UncertifiedTopBandInfo {
+            k_index: 2,
+            k_fractional: [0.25, 0.0, 0.0],
+            min_top_lower_bound_ha: 0.0189,
+            min_top_upper_bound_ha: 0.0191,
+            required_energy_ha: 0.0190,
+            required_window_kt: 20.0,
+            boxes_evaluated: 5,
+            max_depth_reached: 2,
+        };
+        let msg = format_uncertified_top_band_headroom(&uncert, 0.0, 300.0);
+        assert!(msg.contains("uncertified top-band thermal headroom"));
+        assert!(msg.contains("fail-closed"));
+        assert!(msg.contains("boxes_evaluated=5"));
+        assert!(msg.contains("max_depth=2"));
+        assert!(!msg.contains("insufficient bands for thermal window"));
     }
 }

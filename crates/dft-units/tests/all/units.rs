@@ -26,6 +26,24 @@ fn codata_2018_and_definitions() {
     assert_eq!(Angstrom::from(Bohr(1.)).0, BOHR_IN_ANGSTROM);
     assert_eq!(ElectronVolt::from(Hartree(1.)).0, HARTREE_IN_EV);
     assert_eq!(Hartree::from(Rydberg(30.)).0, 15.);
+    assert!(((BOHR_IN_METER - BOHR_IN_ANGSTROM * 1e-10) / BOHR_IN_METER).abs() < 1e-14);
+    assert!(
+        ((HARTREE_IN_JOULE - HARTREE_IN_EV * ELEMENTARY_CHARGE_C) / HARTREE_IN_JOULE).abs() < 1e-11
+    );
+    assert!((BOLTZMANN_EV_PER_K - 8.617_333_262e-5).abs() < 1e-13);
+    assert!(
+        ((kelvin_to_hartree(300.0) * HARTREE_IN_EV) - 300.0 * BOLTZMANN_EV_PER_K).abs() < 1e-12
+    );
+    // Check atomic velocity = alpha * c ~ 2.18769126364e6 m/s.
+    assert!(((VELOCITY_AU_IN_M_PER_S - 2.187_691_263_64e6) / 2.187_691_263_64e6).abs() < 1e-9);
+    // Check sigma/tau factor = e^2 / (m_e * a_0^3) with CODATA 2018 m_e.
+    let me_kg = 9.109_383_701_5e-31_f64;
+    let independent_sigma = ELEMENTARY_CHARGE_C.powi(2) / (me_kg * BOHR_IN_METER.powi(3));
+    assert!(((SIGMA_OVER_TAU_AU_TO_SI / independent_sigma) - 1.0).abs() < 1e-9);
+    // Check Lorenz identity: T_KAPPA / SIGMA_OVER_TAU = (E_h / e)^2.
+    let ratio = T_KAPPA_OVER_TAU_AU_TO_SI / SIGMA_OVER_TAU_AU_TO_SI;
+    let eh_over_e_sq = (HARTREE_IN_JOULE / ELEMENTARY_CHARGE_C).powi(2);
+    assert!(((ratio / eh_over_e_sq) - 1.0).abs() < 1e-14);
 }
 #[test]
 fn all_pairs_round_trip() {

@@ -423,8 +423,8 @@ Research options of the pseudopotential integration conventions (ADR 0037). See 
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
-| `pseudo.local_mesh` | string | - | `"baandi"` | `baandi`, `qe_like`, `qe_like_g0` | compat.mode = "reference" sets qe_like | Radial mesh treatment of the local potential. |
-| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end | Radial quadrature rule for an even number of mesh points. |
+| `pseudo.local_mesh` | string | - | `"baandi"` | `baandi`, `qe_like`, `qe_like_g0` | compat.mode = "reference" sets qe_like; transport T1 requires baandi | Radial mesh treatment of the local potential. |
+| `pseudo.radial_even_rule` | string | - | `"simpson_3_8"` | `simpson_3_8`, `simpson_quadratic_end` | compat.mode = "reference" sets simpson_quadratic_end; transport T1 requires simpson_3_8 | Radial quadrature rule for an even number of mesh points. |
 
 ## [pseudopotentials]
 
@@ -644,7 +644,27 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `transport` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
+
+## [transport]
+
+3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed). See [docs/decisions/0073-transport-crta-t1.md](../../docs/decisions/0073-transport-crta-t1.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `transport.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | NSCF eigensolver. |
+| `transport.bands` | integer >= 0 | count | ceil(electrons / 2) + 8, clamped to smallest k basis |  |  | NSCF bands per k point. |
+| `transport.degeneracy_tolerance_ha` | number | Ha | `0.00001` |  |  | Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM). |
+| `transport.eigen_tolerance_ha` | number | Ha | `1e-10` |  |  | Fresh NSCF residual certificate per band. |
+| `transport.k_mesh` | array[3] | count | [nscf].k_mesh or [basis].kgrid when absent |  |  | Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite). |
+| `transport.k_shift` | array[3] | dimensionless | `[0.0,0.0,0.0]` |  |  | Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5). |
+| `transport.mu_ev` | array | eV | `[0.0]` |  |  | Chemical potentials relative to mu_reference. |
+| `transport.mu_reference` | string | - | `"fermi"` | `fermi`, `absolute`, `vbm` |  | Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs). |
+| `transport.quadrature` | string | - | `"tricubic_hermite"` | `tricubic_hermite`, `direct` |  | Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy). |
+| `transport.singular_rcond` | number | dimensionless | `1e-12` |  |  | Minimum reciprocal condition number lambda_min / lambda_max of L_0. |
+| `transport.subgrid` | integer >= 0 | count | default 12 for tricubic_hermite; disallowed with direct |  |  | Per-axis sub-cell subdivisions for tricubic_hermite quadrature. |
+| `transport.temperatures_k` | array | K | `[300.0]` |  |  | Evaluation temperatures (positive finite values). |
+| `transport.thermal_window_kt` | number | dimensionless | `20.0` |  |  | Required headroom (e_top - mu) / (k_B T) above mu. |
 
 ## [xc]
 

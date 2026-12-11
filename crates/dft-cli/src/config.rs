@@ -79,6 +79,8 @@ pub struct Config {
     pub subspace: Option<Subspace>,
     /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0063; uses `[subspace]`).
     pub crpa: Option<Crpa>,
+    /// Transport T1: 3D bulk linearized Boltzmann CRTA transport (`baandi transport`, ADR 0073).
+    pub transport: Option<Transport>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
     /// Native central finite-difference phonon settings (`[phonon]`, Phase 1B, `baandi phonon`).
@@ -2479,10 +2481,16 @@ impl Config {
         self.md.as_ref().is_some_and(|m| m.bomd.is_some())
     }
     fn validate_reference_scope(&self) -> Result<(), ConfigError> {
+        let is_transport = self.transport.is_some()
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
         if self.compat.reference()
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe
                 || self.collinear()
                 || self.relax.is_some()
+                || is_transport
                 || self.has_bomd()
                 || self.phonon.is_some()
                 || self.output.as_ref().is_some_and(|o| o.forces || o.stress))
@@ -2572,6 +2580,22 @@ impl Config {
                     derivatives.join(", ")
                 )));
             }
+        }
+        let is_transport = self.transport.is_some()
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|t| t.kind == crate::task::TaskType::Transport);
+        if is_transport && !research_pseudo.is_empty() {
+            return Err(ConfigError::Invalid(format!(
+                "transport T1 supports default pseudo.local_mesh = \"baandi\" and \
+                 pseudo.radial_even_rule = \"simpson_3_8\" only (got {}; unverified radial \
+                 integration rules are rejected fail-closed)",
+                research_pseudo.join(", ")
+            )));
+        }
+        if let Some(tr) = &self.transport {
+            tr.validate()?;
         }
         if self.xc.prefactor()? == dft_engine::Pw92Prefactor::Original
             && (self.xc.functional.engine() != dft_engine::Functional::Pbe || self.collinear())
@@ -2744,6 +2768,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
             (self.hubbard.is_some(), "hubbard"),
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
@@ -2814,6 +2839,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
             (self.hubbard.is_some(), "hubbard"),
             (self.solvation.is_some(), "solvation"),
             (self.embedding.is_some(), "embedding"),
@@ -2905,6 +2931,7 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.transport.is_some(), "transport"),
         ] {
             if present {
                 return invalid(format!(
@@ -3697,6 +3724,134 @@ pub struct Crpa {
     /// maximum occupation; default 1e-12, 0 = exhaustive f > 0; inactive for
     /// fixed occupations; ADR 0063 amendment item 7).
     pub occupation_floor: Option<f64>,
+}
+/// `[transport]` (Transport T1, ADR 0073): 3D bulk linearized Boltzmann
+/// electronic transport in the constant relaxation time approximation (CRTA)
+/// from verified serial NC pure-PW NSCF bands on a uniform full-BZ k-mesh.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Transport {
+    /// Temperatures in Kelvin (positive finite values; default `[300.0]`).
+    pub temperatures_k: Option<Vec<f64>>,
+    /// Chemical potentials in eV relative to `mu_reference` (default `[0.0]`).
+    pub mu_ev: Option<Vec<f64>>,
+    /// Energy reference for `mu_ev`: "fermi" (default), "absolute", or "vbm".
+    pub mu_reference: Option<String>,
+    /// Uniform full-BZ k-mesh `[nx, ny, nz]` (no symmetry reduction).
+    /// Falls back to `[nscf].k_mesh` or `[basis].kgrid` when absent.
+    pub k_mesh: Option<[usize; 3]>,
+    /// Optional Monkhorst-Pack shift `[sx, sy, sz]` (`0.0` or `0.5`; default `[0.0, 0.0, 0.0]`).
+    pub k_shift: Option<[f64; 3]>,
+    /// NSCF bands per k point (default `ceil(electrons / 2) + 8`, clamped to k basis).
+    pub bands: Option<usize>,
+    /// NSCF eigensolver: "dense" (default), "davidson", or "chebyshev".
+    pub band_solver: Option<String>,
+    /// Fresh NSCF residual certificate in Ha (default `1e-10`).
+    pub eigen_tolerance_ha: Option<f64>,
+    /// Eigenvalue gap (Ha) below which adjacent bands form a degenerate cluster (default `1e-5`).
+    pub degeneracy_tolerance_ha: Option<f64>,
+    /// Required headroom `(e_top - mu) / (k_B T)` above `mu` (default `20.0`).
+    pub thermal_window_kt: Option<f64>,
+    /// Minimum reciprocal condition number `lambda_min / lambda_max` of `L_0` (default `1e-12`).
+    pub singular_rcond: Option<f64>,
+    /// Brillouin-zone k-space quadrature: `"tricubic_hermite"` (default; qualified
+    /// route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO
+    /// only) or `"direct"` (diagnostic/unconverged uninterpolated sum; formula and
+    /// same-grid reference only, not supported production accuracy).
+    pub quadrature: Option<String>,
+    /// Per-axis sub-cell subdivisions for `quadrature = "tricubic_hermite"`
+    /// (default `12`; disallowed with `quadrature = "direct"`).
+    pub subgrid: Option<usize>,
+}
+
+impl Transport {
+    /// Fail-closed preflight validation of `[transport]` table fields so
+    /// `baandi validate` and single-entry `baandi -i` reject invalid transport
+    /// mode/option combinations before SCF.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        let invalid = |m: String| Err(ConfigError::Invalid(m));
+        if let Some(temps) = &self.temperatures_k
+            && (temps.is_empty() || temps.iter().any(|t| !t.is_finite() || *t <= 0.0))
+        {
+            return invalid(
+                "transport.temperatures_k must be non-empty, finite, and strictly positive (K)"
+                    .into(),
+            );
+        }
+        if let Some(mus) = &self.mu_ev
+            && (mus.is_empty() || mus.iter().any(|m| !m.is_finite()))
+        {
+            return invalid("transport.mu_ev must be non-empty and finite (eV)".into());
+        }
+        if let Some(mu_ref) = self.mu_reference.as_deref()
+            && dft_engine::transport::MuReference::parse(mu_ref).is_none()
+        {
+            return invalid(format!(
+                "transport.mu_reference = {mu_ref:?}: use \"fermi\", \"absolute\", or \"vbm\""
+            ));
+        }
+        if let Some(solver) = self.band_solver.as_deref()
+            && dft_engine::refscf::nscf::BandSolver::parse(solver).is_none()
+        {
+            return invalid(format!(
+                "transport.band_solver = {solver:?}: use dense, davidson, or chebyshev"
+            ));
+        }
+        let quad = self.quadrature.as_deref().unwrap_or("tricubic_hermite");
+        match quad {
+            "tricubic_hermite" => {
+                if let Some(0) = self.subgrid {
+                    return invalid(
+                        "transport.subgrid must be >= 1 for quadrature = \"tricubic_hermite\""
+                            .into(),
+                    );
+                }
+                if let Some(k_mesh) = self.k_mesh
+                    && k_mesh.iter().any(|&n| n < 2)
+                {
+                    return invalid(format!(
+                        "transport: quadrature = \"tricubic_hermite\" requires k_mesh dimensions >= 2 (got {k_mesh:?}); use explicit quadrature = \"direct\" only for diagnostic/same-grid checks"
+                    ));
+                }
+            }
+            "direct" => {
+                if self.subgrid.is_some() {
+                    return invalid(
+                        "transport.subgrid is only supported with quadrature = \"tricubic_hermite\""
+                            .into(),
+                    );
+                }
+            }
+            other => {
+                return invalid(format!(
+                    "transport.quadrature = {other:?}: use \"tricubic_hermite\" or \"direct\""
+                ));
+            }
+        }
+        if let Some(tol) = self.eigen_tolerance_ha
+            && (!tol.is_finite() || tol <= 0.0)
+        {
+            return invalid("transport.eigen_tolerance_ha must be finite and positive".into());
+        }
+        if let Some(tol) = self.degeneracy_tolerance_ha
+            && (!tol.is_finite() || tol < 0.0)
+        {
+            return invalid(
+                "transport.degeneracy_tolerance_ha must be finite and non-negative".into(),
+            );
+        }
+        if let Some(win) = self.thermal_window_kt
+            && (!win.is_finite() || win <= 0.0)
+        {
+            return invalid("transport.thermal_window_kt must be finite and positive".into());
+        }
+        if let Some(rc) = self.singular_rcond
+            && (!rc.is_finite() || rc <= 0.0 || rc >= 1.0)
+        {
+            return invalid("transport.singular_rcond must lie strictly in (0, 1)".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

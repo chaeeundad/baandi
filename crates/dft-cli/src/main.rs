@@ -14,6 +14,8 @@ mod refscf_map;
 mod rpa;
 #[path = "subspace.rs"]
 mod subspace;
+#[path = "transport.rs"]
+mod transport;
 #[path = "wannier.rs"]
 mod wannier;
 use dft_cli::checkpoint_io;
@@ -222,6 +224,34 @@ enum Command {
         input: PathBuf,
         #[arg(long)]
         output_dir: Option<PathBuf>,
+    },
+    /// SCF followed by 3D bulk linearized Boltzmann electronic transport in CRTA
+    /// ([transport] table; Transport T1): outputs sigma/tau, Seebeck S, and
+    /// kappa_e/tau 3x3 tensors as CSV and JSON. Default quadrature is
+    /// tricubic_hermite (qualified for tested 3D non-magnetic NC pure-PW fixed-mu
+    /// bcc Na and n-type MgO only); direct is diagnostic/unconverged opt-in only.
+    Transport {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Evaluation temperature(s) in Kelvin (repeatable; overrides [transport].temperatures_k).
+        #[arg(long = "temperature", value_delimiter = ',')]
+        temperatures_k: Vec<f64>,
+        /// Chemical potential(s) in eV relative to mu_reference (repeatable; overrides [transport].mu_ev).
+        #[arg(long = "mu", value_delimiter = ',', allow_hyphen_values = true)]
+        mu_ev: Vec<f64>,
+        /// Energy reference for --mu / [transport].mu_ev: "fermi" (uniquely resolved mu_0(T) under the selected quadrature; rejects wide-gap plateaus), "absolute", or "vbm".
+        #[arg(long)]
+        mu_reference: Option<String>,
+        /// Optional JSON export of per-k NSCF eigenvalues and group velocities.
+        #[arg(long)]
+        export_bands: Option<PathBuf>,
+        /// Brillouin-zone quadrature: "tricubic_hermite" (default; qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only) or "direct" (diagnostic/unconverged uninterpolated sum; formula/same-grid reference only, NOT supported production accuracy).
+        #[arg(long)]
+        quadrature: Option<String>,
+        /// Per-axis sub-cell subdivisions for tricubic_hermite quadrature (default 12; disallowed with direct).
+        #[arg(long)]
+        subgrid: Option<usize>,
     },
     /// Describe every input key (type, unit, default, allowed values, rules):
     /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
@@ -501,6 +531,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
+        | Command::Transport { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -540,6 +571,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
+        | Command::Transport { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -757,6 +789,16 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             seedname: None,
             nnkp: None,
         },
+        task::TaskType::Transport => Command::Transport {
+            input,
+            output_dir: None,
+            temperatures_k: Vec::new(),
+            mu_ev: Vec::new(),
+            mu_reference: None,
+            export_bands: None,
+            quadrature: None,
+            subgrid: None,
+        },
     };
     Ok(Resolved {
         command,
@@ -798,6 +840,9 @@ fn progress_session(
         Command::WannierExport {
             input, output_dir, ..
         } => (input, output_dir.as_ref(), "wannier-export"),
+        Command::Transport {
+            input, output_dir, ..
+        } => (input, output_dir.as_ref(), "transport"),
         _ => return Ok(None),
     };
     if no_progress || dft_cli::parallel::rank() > 0 {
@@ -843,6 +888,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Crpa { input, .. }
         | Command::WannierExport { input, .. }
         | Command::Dos { input, .. }
+        | Command::Transport { input, .. }
         | Command::Run { input, .. }
         | Command::Validate { input, .. }
         | Command::Grid { input }
@@ -973,6 +1019,27 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
             input,
             output_dir.as_deref(),
             checkpoint_dir.as_deref(),
+        )),
+        Command::Transport {
+            input,
+            output_dir,
+            temperatures_k,
+            mu_ev,
+            mu_reference,
+            export_bands,
+            quadrature,
+            subgrid,
+        } => Some(transport::execute(
+            input,
+            output_dir.as_deref(),
+            &transport::CliOverrides {
+                temperatures_k: temperatures_k.clone(),
+                mu_ev: mu_ev.clone(),
+                mu_reference: mu_reference.clone(),
+                export_bands: export_bands.clone(),
+                quadrature: quadrature.clone(),
+                subgrid: *subgrid,
+            },
         )),
         _ => None,
     };

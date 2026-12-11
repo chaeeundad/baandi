@@ -25,6 +25,7 @@ as `ces`, `hi`, `mcp`, `inspect-upf` and `validate` are not task types.
 | `subspace` | Localized-orbital populations and Hamiltonian. |
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
+| `transport` | Bulk 3D NC pure-PW CRTA linearized Boltzmann transport (`tricubic_hermite` default for tested fixed-μ Na and n-type MgO; opt-in diagnostic `direct`; not device NEGF). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2

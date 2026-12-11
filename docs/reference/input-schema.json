@@ -5302,7 +5302,7 @@
             "default": "baandi",
             "doc": "docs/decisions/0037-radial-convention-options.md",
             "meaning": "Radial mesh treatment of the local potential.",
-            "notes": "compat.mode = \"reference\" sets qe_like",
+            "notes": "compat.mode = \"reference\" sets qe_like; transport T1 requires baandi",
             "origin": "serde",
             "path": "pseudo.local_mesh",
             "required": false,
@@ -5325,7 +5325,7 @@
             "default": "simpson_3_8",
             "doc": "docs/decisions/0037-radial-convention-options.md",
             "meaning": "Radial quadrature rule for an even number of mesh points.",
-            "notes": "compat.mode = \"reference\" sets simpson_quadratic_end",
+            "notes": "compat.mode = \"reference\" sets simpson_quadratic_end; transport T1 requires simpson_3_8",
             "origin": "serde",
             "path": "pseudo.radial_even_rule",
             "required": false,
@@ -8255,7 +8255,8 @@
             "rpa",
             "subspace",
             "wannier-export",
-            "crpa"
+            "crpa",
+            "transport"
           ],
           "type": "string",
           "x-baandi": {
@@ -8272,7 +8273,8 @@
               "rpa",
               "subspace",
               "wannier-export",
-              "crpa"
+              "crpa",
+              "transport"
             ],
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
@@ -8292,6 +8294,259 @@
         "meaning": "Job run by a bare `baandi` (alias subcommands ignore it).",
         "origin": "serde",
         "path": "task",
+        "required": false,
+        "type": "table",
+        "unit": "-"
+      }
+    },
+    "transport": {
+      "additionalProperties": false,
+      "description": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
+      "properties": {
+        "band_solver": {
+          "description": "NSCF eigensolver.",
+          "enum": [
+            "dense",
+            "davidson",
+            "chebyshev"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "dense",
+              "davidson",
+              "chebyshev"
+            ],
+            "default": "dense",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "NSCF eigensolver.",
+            "origin": "serde",
+            "path": "transport.band_solver",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "bands": {
+          "description": "NSCF bands per k point.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default_rule": "ceil(electrons / 2) + 8, clamped to smallest k basis",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "NSCF bands per k point.",
+            "origin": "serde",
+            "path": "transport.bands",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "degeneracy_tolerance_ha": {
+          "description": "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.00001,
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).",
+            "origin": "serde",
+            "path": "transport.degeneracy_tolerance_ha",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "eigen_tolerance_ha": {
+          "description": "Fresh NSCF residual certificate per band.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Fresh NSCF residual certificate per band.",
+            "origin": "serde",
+            "path": "transport.eigen_tolerance_ha",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "k_mesh": {
+          "description": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "[nscf].k_mesh or [basis].kgrid when absent",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
+            "origin": "serde",
+            "path": "transport.k_mesh",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
+          }
+        },
+        "k_shift": {
+          "description": "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).",
+            "origin": "serde",
+            "path": "transport.k_shift",
+            "required": false,
+            "type": "array[3]",
+            "unit": "dimensionless"
+          }
+        },
+        "mu_ev": {
+          "description": "Chemical potentials relative to mu_reference.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              0.0
+            ],
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Chemical potentials relative to mu_reference.",
+            "origin": "serde",
+            "path": "transport.mu_ev",
+            "required": false,
+            "type": "array",
+            "unit": "eV"
+          }
+        },
+        "mu_reference": {
+          "description": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).",
+          "enum": [
+            "fermi",
+            "absolute",
+            "vbm"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "fermi",
+              "absolute",
+              "vbm"
+            ],
+            "default": "fermi",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).",
+            "origin": "serde",
+            "path": "transport.mu_reference",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "quadrature": {
+          "description": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
+          "enum": [
+            "tricubic_hermite",
+            "direct"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "tricubic_hermite",
+              "direct"
+            ],
+            "default": "tricubic_hermite",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
+            "origin": "serde",
+            "path": "transport.quadrature",
+            "required": false,
+            "type": "string",
+            "unit": "-"
+          }
+        },
+        "singular_rcond": {
+          "description": "Minimum reciprocal condition number lambda_min / lambda_max of L_0.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-12,
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Minimum reciprocal condition number lambda_min / lambda_max of L_0.",
+            "origin": "serde",
+            "path": "transport.singular_rcond",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "subgrid": {
+          "description": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default_rule": "default 12 for tricubic_hermite; disallowed with direct",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
+            "origin": "serde",
+            "path": "transport.subgrid",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "temperatures_k": {
+          "description": "Evaluation temperatures (positive finite values).",
+          "items": {
+            "type": "number"
+          },
+          "type": "array",
+          "x-baandi": {
+            "default": [
+              300.0
+            ],
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Evaluation temperatures (positive finite values).",
+            "origin": "serde",
+            "path": "transport.temperatures_k",
+            "required": false,
+            "type": "array",
+            "unit": "K"
+          }
+        },
+        "thermal_window_kt": {
+          "description": "Required headroom (e_top - mu) / (k_B T) above mu.",
+          "type": "number",
+          "x-baandi": {
+            "default": 20.0,
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
+            "meaning": "Required headroom (e_top - mu) / (k_B T) above mu.",
+            "origin": "serde",
+            "path": "transport.thermal_window_kt",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        }
+      },
+      "type": "object",
+      "x-baandi": {
+        "doc": "docs/decisions/0073-transport-crta-t1.md",
+        "meaning": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
+        "origin": "serde",
+        "path": "transport",
         "required": false,
         "type": "table",
         "unit": "-"

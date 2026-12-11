@@ -42,6 +42,8 @@ pub enum TaskType {
     WannierExport,
     /// SCF followed by the constrained RPA tensors (`baandi crpa`, R4B-CRPA).
     Crpa,
+    /// SCF followed by 3D bulk CRTA Boltzmann electronic transport (`baandi transport`, Transport T1).
+    Transport,
 }
 impl TaskType {
     pub fn name(self) -> &'static str {
@@ -59,6 +61,7 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
         }
     }
     /// The alias subcommand that runs this task.
@@ -76,6 +79,7 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Transport => "transport",
         }
     }
 }
@@ -290,6 +294,11 @@ mod tests {
                 "[task]\ntype='crpa'\n[subspace]\n[crpa]\n",
                 TaskType::Crpa,
                 "crpa",
+            ),
+            (
+                "[task]\ntype='transport'\n[transport]\n",
+                TaskType::Transport,
+                "transport",
             ),
         ];
         for (extra, task, alias) in cases {

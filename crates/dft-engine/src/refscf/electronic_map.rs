@@ -956,7 +956,7 @@ pub(super) fn evaluate<K: Collective>(
                                             (hx[(i, j)]
                                                 - solution.eigenvalues[j]
                                                     * solution.eigenvectors[(i, j)])
-                                            .norm_sqr()
+                                                .norm_sqr()
                                         })
                                         .sum()
                                 })

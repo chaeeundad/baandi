@@ -459,7 +459,8 @@ fn optionb_ultratight_staged_zero_ao_b2_parity_under_immutable_1e9_gates() {
         for ik in 0..path_k.len() {
             for b in 0..nbands {
                 let ep = res_pw.nscf.channels[0][ik].eigenvalues[b];
-                single_de = single_de.max((ep - res_mb_same.nscf.channels[0][ik].eigenvalues[b]).abs());
+                single_de =
+                    single_de.max((ep - res_mb_same.nscf.channels[0][ik].eigenvalues[b]).abs());
                 two_de = two_de.max((ep - res_mb_two.nscf.channels[0][ik].eigenvalues[b]).abs());
             }
         }
@@ -471,9 +472,18 @@ fn optionb_ultratight_staged_zero_ao_b2_parity_under_immutable_1e9_gates() {
         let two_detot =
             (pol_pw.scf_energy().total_hartree() - pol_mb.scf_energy().total_hartree()).abs();
 
-        assert!(single_de <= 1e-10, "{label}: single_de={single_de:.3e} > 1e-10");
-        assert!(single_dn <= 1e-10, "{label}: single_dn={single_dn:.3e} > 1e-10");
-        assert!(two_detot <= 1e-9, "{label}: two_detot={two_detot:.3e} > 1e-9");
+        assert!(
+            single_de <= 1e-10,
+            "{label}: single_de={single_de:.3e} > 1e-10"
+        );
+        assert!(
+            single_dn <= 1e-10,
+            "{label}: single_dn={single_dn:.3e} > 1e-10"
+        );
+        assert!(
+            two_detot <= 1e-9,
+            "{label}: two_detot={two_detot:.3e} > 1e-9"
+        );
         assert!(two_de <= 1e-9, "{label}: two_de={two_de:.3e} > 1e-9");
         assert!(two_dn <= 1e-9, "{label}: two_dn={two_dn:.3e} > 1e-9");
     }

@@ -110,7 +110,7 @@ enum Command {
         #[arg(long)]
         resume: bool,
     },
-    /// Compute central finite-difference phonons ([phonon], Phase 1B).
+    /// Compute harmonic phonons ([phonon]): central finite differences (default) or opt-in DFPT.
     Phonon {
         input: PathBuf,
         #[arg(long)]

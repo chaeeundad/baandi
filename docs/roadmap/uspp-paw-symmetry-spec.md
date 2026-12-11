@@ -283,3 +283,128 @@ fail-closed guard and two tests.
   - The `baandi phonon` and `baandi md` paths also reject USPP/PAW files
     directly.
 
+
+## 8. First symmetrizer building block (2026-12-11)
+
+Written by: claude-main
+
+Crystal symmetry for USPP/PAW is still **not enabled**. Nothing in the SCF,
+force, stress, relaxation or CLI path calls the new code. The PR #211 and
+#224 guards and the symmetry-off defaults are unchanged.
+
+**Convention audit (main `d20cc3aa`).** Every convention the symmetrizer
+needs was already pinned on main, and they agree:
+
+- Atom map: `SymmetryOperation::atom_permutation[a] = S(a)` for
+  `x' = R x + t` modulo lattice vectors. `detect` builds it this way, and
+  `uspp_symmetry_covariance.rs` checks it against positions. Lattice and
+  fractional translations enter the becsum only through this map, because
+  the Bloch phase cancels in the bilinear form.
+- Channel order: `uspp::channel_layout` (projector `i`, then `m = -l..l`).
+  Blocks are packed per atom, row-major, as in `accumulate_becsum`.
+- `D(R)`: block-diagonal, with one real-harmonic `D^l(R)` per projector
+  (`hubbard::rotation::real_harmonic_rotation`). The Cartesian `R` comes
+  from `cartesian_rotation`. Inversion parity `(-1)^l` is carried by
+  `D^l(R)` itself. Orientation: `rho^{S(I)} = D rho^I D^T` (section 3).
+- Hermiticity: the becsum is real symmetric. USPP `Q`/`D^eff` and the PAW
+  one-centre `D`/energy are covariant under the same `D` (section 6), so
+  a symmetric becsum feeds symmetric downstream terms. Those terms are not
+  symmetrized separately.
+- Spin exchange (`SpinAction::Swap`) and antiunitary operations: no
+  symmetrizer path has been verified for them, so they are **rejected**.
+
+**Code.** `dft_physics::uspp::symmetry`:
+
+- `channel_rotation(ls, R)`.
+- `BecsumSymmetrizer::new(lattice, atom_ls, operations)` and
+  `symmetrize(packed)`. This is the pure group average
+  `rho^J = (1/|G|) sum_S D(R_S) rho^{S^-1(J)} D(R_S)^T` for one spin
+  channel. Its output is mirrored, so it is exactly symmetric.
+
+It fails closed on any of:
+
+- spin swap or an antiunitary operation;
+- an empty set, a missing identity, a duplicate, or a set not closed under
+  composition;
+- a broken permutation, or an image atom with another channel layout;
+- `l > 3`, or a non-orthogonal Cartesian rotation;
+- a becsum of the wrong length, not finite, or not symmetric.
+
+Hardening after the #225 pre-merge review:
+
+- `channel_rotation` and `BecsumSymmetrizer::new` check every `l <= 3`
+  and at most 1024 channels per atom, with checked sums, before any
+  dimension arithmetic or allocation. `l = usize::MAX` returns `Err`;
+  it used to panic.
+- `channel_rotation` itself rejects a non-finite or non-orthogonal `R`.
+  A shear used to be accepted.
+- An empty `ls` (an atom without projectors) gives the explicit `0 x 0`
+  rotation, and `0 x 0` becsum blocks.
+- The integer group arithmetic is exact:
+  - the determinant is computed in `i128`;
+  - compositions are computed in `i128` and checked back into `i32`;
+  - a composition outside `i32` returns `Err` instead of overflowing.
+- Tests: `channel_rotation_rejects_shears_extreme_l_and_oversize_layouts`
+  and `symmetrizer_rejects_extreme_layouts_and_integer_overflow_without_panicking`.
+
+**Tests (Mac, debug).** Gate: 1e-12 relative. A control passes when its
+error exceeds 1e-3.
+
+`tests/uspp_becsum_symmetrizer.rs` (6 tests, 0.06 s) uses synthetic blocks
+on two cells:
+- hcp, P6_3/mmc: 24 ops, 12 of which swap the atoms with a fractional
+  translation; non-orthogonal lattice;
+- a cubic cell with two species, Pm-3m: 48 ops, different layouts, `l` up
+  to 3.
+
+| property | worst | control |
+|---|---|---|
+| identity group | bit-identical | |
+| `D(R1 R2) = D(R1) D(R2)` | 1.33e-15 | reversed order 1.73 |
+| `D(R^-1) = D(R)^T`; orthogonality | 5.6e-16; 1.3e-15 | |
+| inversion `D = (-1)^l` | 6.7e-16 | |
+| translation group `{E, T}`: atom average | 0 | |
+| invariance of the output (hcp / cubic) | 1.9e-15 / 1.1e-15 | unsymmetrized input 1.51 / 1.84 |
+| idempotence | 1.3e-15 | |
+| trace per projector pair; charge `sum q rho` | 2.3e-15; 9.3e-15 | |
+| hcp invariance with the identity atom map | | 0.57 |
+| the 13 rejection cases | all rejected by name | |
+
+`uspp_symmetry_covariance.rs` gains
+`implementation_symmetrizer_reproduces_the_full_star_becsum`. This is
+gate 1 of section 4, run with the implementation on diamond (48 ops).
+
+| check | result |
+|---|---|
+| vs full star of rotated wavefunctions | 3.07e-16 |
+| vs the test's own average | 1.23e-16 |
+| idempotence | 1.10e-15 |
+| per-operation covariance of `channel_rotation` | 1.45e-15 |
+
+Controls: identity atom map 0.163, transposed `D` 0.927, parity-free `D`
+0.736.
+
+**Future gates, separate changes, none run here:**
+
+1. **Wiring (local):** irreducible-k becsum, then `symmetrize`, then
+   `n_aug`, `D^eff` and `D^PAW` in the k driver and the electronic driver,
+   for nonmagnetic runs only. Collinear spin is symmetrized per channel,
+   and only while every operation has `SpinAction::Identity`. Spin swap
+   and magnetic groups stay rejected until they have their own verified
+   path.
+2. **Matched synthetic SCF (local, or H200 with owner approval):** the
+   section 4 item 4 matrix on the same synthetic UPF. Arms: full mesh with
+   symmetry off; the mesh group; the crystal group. Gates:
+   `|dE| <= 1e-10` Ha, becsum `<= 1e-10`, forces `<= 1e-6` Ha/Bohr, stress
+   `<= 1e-8` Ha/Bohr^3. The #224 force/stress guard is lifted only in the
+   change that passes these.
+3. **Independent negative controls in every SCF gate:** a transposed `D`,
+   an identity atom map, a parity-free `D` and an unsymmetrized becsum must
+   each break the agreement with the full mesh. Also, a P1 cell with
+   `symmetry = auto` must be bit-identical to symmetry off.
+4. **Same-UPF real-file oracle (dev08, owner approval):** S4c Si, MgO and
+   GaN (nonmagnetic), symmetry on against symmetry off in BAANDI. It also
+   needs a matched QE 7.6 symmetry-on run with identical inputs. Claimed:
+   forces, stress and relative energies. Absolute PBE PAW energies stay
+   unvalidated (DEF-BAANDI-003). Fe (magnetic) waits for item 1's spin
+   path.

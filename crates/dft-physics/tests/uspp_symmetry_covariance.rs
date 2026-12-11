@@ -508,6 +508,64 @@ fn full_star_becsum_equals_the_symmetrized_representative_and_controls_fail() {
     assert!(idempotent <= GATE, "{idempotent:e}");
 }
 
+/// Spec section 4 gate 1 with the implementation itself
+/// (`uspp::symmetry::BecsumSymmetrizer`): its group average of the
+/// representative's becsum equals the becsum of the full star of rotated
+/// wavefunctions, its `channel_rotation` is covariant per operation, and
+/// wrong transforms fail (transposed or parity-free `D` per operation,
+/// identity atom map in the full-star comparison).
+#[test]
+fn implementation_symmetrizer_reproduces_the_full_star_becsum() {
+    use dft_physics::uspp::symmetry::{BecsumSymmetrizer, channel_rotation};
+    let s = setup();
+    let a = s.cell.lattice_columns_bohr();
+    let atom_ls = vec![LS.to_vec(); s.atoms.len()];
+    let raw: Vec<SymmetryOperation> = s.ops.iter().map(|o| o.raw.clone()).collect();
+    let sym = BecsumSymmetrizer::new(&a, &atom_ls, &raw).unwrap();
+    let packed: Vec<f64> = s.rho.concat();
+    let full: Vec<f64> = star_becsum(&s).concat();
+    let scale = max_abs(&full);
+    let out = sym.symmetrize(&packed).unwrap();
+    let good = max_diff(&out, &full) / scale;
+    let independent = max_diff(&out, &symmetrized(&s, false, true, true).concat()) / scale;
+    let idempotent = max_diff(&sym.symmetrize(&out).unwrap(), &out) / scale;
+    let mut identity_map = raw.clone();
+    for o in &mut identity_map {
+        o.atom_permutation = (0..s.atoms.len()).collect();
+    }
+    let unpermuted = BecsumSymmetrizer::new(&a, &atom_ls, &identity_map)
+        .map(|z| max_diff(&z.symmetrize(&packed).unwrap(), &full) / scale);
+    // Per-operation covariance with the implementation's D(R).
+    let (mut cov, mut transposed, mut no_parity) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let rscale = s.rho.iter().map(|r| max_abs(r)).fold(0., f64::max);
+    for op in &s.ops {
+        let (b, c) = rotated(&s.cell, op, &s.basis, &s.c);
+        let rho_rot = becsum(&s.cell, &s.atoms, &s.pp, &b, &c);
+        let d = channel_rotation(&LS, &op.rotation).unwrap();
+        let proper: [[f64; 3]; 3] =
+            std::array::from_fn(|i| std::array::from_fn(|j| op.rotation[i][j] * op.det));
+        let dp = channel_rotation(&LS, &proper).unwrap();
+        for (i, rho) in s.rho.iter().enumerate() {
+            let target = &rho_rot[op.image[i]];
+            cov = cov.max(max_diff(target, &rotate(&d, rho, s.nc, false)) / rscale);
+            transposed = transposed.max(max_diff(target, &rotate(&d, rho, s.nc, true)) / rscale);
+            no_parity = no_parity.max(max_diff(target, &rotate(&dp, rho, s.nc, false)) / rscale);
+        }
+    }
+    println!(
+        "implementation: full star {good:.2e}, vs test-side average {independent:.2e}, idempotence {idempotent:.2e}, per-op covariance {cov:.2e}; controls: identity atom map {unpermuted:?}, D^T {transposed:.2e}, no parity {no_parity:.2e}"
+    );
+    for e in [good, independent, idempotent, cov] {
+        assert!(e <= GATE, "{e:e}");
+    }
+    // The identity-map set is either rejected or gives the wrong average.
+    if let Ok(e) = unpermuted {
+        assert!(e > 1e-3, "identity atom map not detected: {e:e}");
+    }
+    assert!(transposed > 1e-3, "{transposed:e}");
+    assert!(no_parity > 1e-3, "{no_parity:e}");
+}
+
 #[test]
 fn time_reversed_partner_has_the_same_becsum() {
     let s = setup();

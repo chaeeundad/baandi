@@ -117,6 +117,92 @@ After Rayleigh-Ritz and the truncation, the highest kept column gets `amplitude 
 - The last two compare two SCF runs at the standard stopping rule with gates tighter than that rule's accuracy. They pass on main because both arms follow nearly the same trajectory.
 - Making them start-independent would mean a tighter SCF threshold inside those tests. That changes the tests, not the gates, and is a user decision.
 
+## Trace 3: the four remaining default-on outcomes (EC2, version 4, base 667bb358 + diff sha 5ccf1f56)
+
+The diagnostics are `start_random_trace_g4e` (`tests/refscf.rs`), `seeded_symmetry_tests::start_random_trace_two_band_symmetric_start` (`src/refscf/api.rs`), `start_random_trace_l3_8` (`tests/solvation_scf.rs`) and `start_random_trace_l3_7_band_growth` (`tests/gc_dft_scf.rs`). All are `#[ignore]`.
+- They change no test and no gate.
+- The tighter SCF thresholds exist only inside these diagnostics.
+
+### `g4e_vacuum`: missed empty states, plus the loose stop
+
+Switch off misses empty states that switch on finds:
+
+| channel | lowest four levels, switch off (Ha) | lowest four levels, switch on (Ha) |
+|---|---|---|
+| up | -0.11313, 0.11896, 0.13205, 0.13205 | -0.11313, **0.07291**, 0.11905, 0.13205 |
+| down | -0.06957, 0.19155, 0.19155, 0.19155 | -0.06956, **0.12012**, 0.12012, 0.17655 |
+
+The occupied level agrees.
+
+|E - legacy oracle| by threshold:
+
+| threshold (Ry) | switch off (Ha) | switch on (Ha) |
+|---|---|---|
+| 1e-8 | 4.9e-10 | 1.14e-8 |
+| 1e-10 | 1.9e-11 | 9.7e-12 |
+| 1e-12 | 1.7e-13 | 9.0e-14 |
+
+- The converged states are the same: switch on agrees with the oracle to 9e-14 Ha at 1e-12 Ry.
+- The test's failing arm is the loose 1e-8 Ry stop. There the switch-on run stops after 6 maps with a delivered error of 1.14e-8 Ha, 2.3 times its 5e-9 Ha gate.
+- **Classification:** revealed missed empty states (main), plus a loose-threshold stop whose delivered error exceeds the threshold on this start. The second part is a stopping-estimator question, open.
+
+### `symmetric_start_filters_density_sphere`: missed empty states, plus a breakdown on the symmetric path
+
+One atom at Gamma. Missed empty states:
+- With symmetry off and the switch off, the run misses the empty 0.584544 Ha triplet at 2, 3 and 4 bands; its second level is 0.967668.
+- Every switch-on run finds the triplet.
+- The occupied 0.050181 Ha and the energy agree in every converging arm. The largest gap is 1.6e-9 Ha, inside the standard class.
+
+Breakdown with symmetry on:
+
+| bands | switch on, amplitudes 1e-6, 0.05, 0.1 |
+|---|---|
+| 2 | "singular history A" at maps 7 to 8 (condition 1e16 to 1e19), for every amplitude |
+| 3 | fails at 0.1 only |
+| 4 | converges at every amplitude |
+
+- The failing cases are those where the last band cuts through the degenerate triplet and the top column is not symmetric.
+- **Classification:** revealed missed empty states (symmetry off on main), plus a real side effect of the switch on the symmetric path when the band boundary splits a degenerate multiplet. It is independent of the amplitude. Root cause open. It must be resolved before any default change.
+
+### `l3_8_crystal_symmetry_invariance`: SCF convergence of the forces
+
+Independent control with the switch off: changing only the band count (4 to 8) moves the force by 5.0e-8 Ha/Bohr at the test's 5e-13 Ha threshold. The energies agree to 4e-13 Ha.
+
+| threshold | case | max force difference to the 4-band switch-off reference (Ha/Bohr) |
+|---|---|---|
+| 5e-13 Ha (test) | switch on | up to 1.7e-7 |
+| 5e-16 Ha (isolated) | switch off, 8 bands | 4.4e-11 |
+| 5e-16 Ha (isolated) | switch on | 2.6e-9 to 5.7e-9 |
+| 5e-16 Ha (isolated) | switch on, sym against nosym | 1.6e-9 (4 bands), 4.7e-9 (8 bands) |
+
+- At 5e-16 Ha the sym/nosym force differences in the last row are below the 1e-8 gate.
+- On main, the test's 2.7e-15 sym/nosym agreement comes from identical trajectories, not from converged forces.
+- **Classification:** the SCF at the test threshold is not converged in the forces to 1e-8. It is not a missed state.
+
+### `l3_7` part (b): automatic band growth against fixed bands
+
+|N_e(auto) - N_e(fixed)| at threshold 5e-17 Ha:
+
+| switch | \|dN_e\| | gate |
+|---|---|---|
+| off | 5.6e-10 | 1e-9 |
+| on | 1.03e-9 | 1e-9 |
+
+- Omega agrees to 4.2e-12 Ha in all four arms.
+- The arm that moves is automatic growth: 9.4e-10 from the switch-off fixed-cap arm. The fixed-cap arm moves by only 8.5e-11.
+- The threshold cannot usefully be tightened further.
+- **Classification:** the gate sits at the floor of this two-run comparison. The switch-off pair already uses about half of it. It is not a missed state.
+
+## Classification of the default-on outcomes (version 4)
+
+| test | cause |
+|---|---|
+| uspp/paw several cells (slab Gamma) | main misses states (trace 1) |
+| `g4e_vacuum` | main misses empty states; the loose stop exceeds its threshold on the new start (open) |
+| `symmetric_start_filters_density_sphere` | main misses empty states (nosym); **switch side effect** on the symmetric path when the band boundary splits a degenerate multiplet (open, blocking) |
+| `l3_8_crystal_symmetry_invariance` | forces not converged to 1e-8 at the test threshold (control: band count alone moves them 5e-8) |
+| `l3_7` band growth | gate at the noise floor of the two-run comparison (control: switch off already 5.6e-10 of 1e-9) |
+
 ## Open before any default change (generality rule)
 
 - Trace each of the 10 outcomes above. Never relax a gate.

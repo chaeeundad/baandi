@@ -1451,3 +1451,95 @@ fn l3_10_fail_closed_stress_and_model_identity() {
         );
     }
 }
+
+/// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): the L3-8 solvated
+/// dimer, symmetry off and on, start switch off and on, at the test's 4 bands
+/// and at 8 bands. Prints energy, forces and the first k point's eigenvalues,
+/// and the force difference of every arm to the 4-band nosym switch-off arm.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+fn start_random_trace_l3_8() {
+    let length_bohr = 9.5;
+    let cell = Cell::from_user_rows_bohr([
+        [length_bohr, 0.0, 0.0],
+        [0.0, length_bohr, 0.0],
+        [0.0, 0.0, length_bohr],
+    ])
+    .unwrap();
+    let atoms = vec![
+        Atom::new("Xx", [0.42, 0.5, 0.5]),
+        Atom::new("Xx", [0.58, 0.5, 0.5]),
+    ];
+    let pp = common::potential_with_atomic_start(2.0, 0.95, false, 161, "SLA PZ");
+    let species = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let full_points = monkhorst_pack([2, 2, 2], [0.5, 0.5, 0.5]).unwrap();
+    let solv = water_solvation(78.4, 0.15, 5.4e-6, 0.60, 1.0e-13, true);
+    // 5e-13 Ha is the test's threshold; 5e-16 Ha is the isolated tighter run.
+    for threshold_ha in [5.0e-13, 5.0e-16] {
+        let profile = solvation_profile(threshold_ha);
+        let mut reference: Option<Vec<[f64; 3]>> = None;
+        for bands in [4usize, 8] {
+            let opts = base_options(
+                5.0,
+                bands,
+                threshold_ha,
+                GammaReal::Off,
+                Functional::LdaPz,
+                Some(solv),
+            );
+            for symmetric in [false, true] {
+                for start in ["off", "on"] {
+                    let _scope = RunConfig::from_pairs(&[
+                        ("xc_screen_negative", "off"),
+                        ("refscf_start_random", start),
+                    ])
+                    .unwrap()
+                    .enter();
+                    let mut req = Request::new(profile, full_points.clone());
+                    if symmetric {
+                        req.symmetry = Some(
+                            symmetry::Prepared::new(&cell, &atoms, &full_points, 1.0e-7, true)
+                                .unwrap(),
+                        );
+                    }
+                    req.derivatives.forces = true;
+                    let out = solve(
+                        StartInput {
+                            cell: &cell,
+                            atoms: &atoms,
+                            potentials: &species,
+                            options: &opts,
+                        },
+                        req,
+                    )
+                    .unwrap();
+                    let f = out.derivatives.forces.unwrap();
+                    let r = out.run.into_scalar().unwrap();
+                    let df = reference
+                        .as_ref()
+                        .map_or(0.0, |base| max_force_diff(&f.values, base));
+                    if reference.is_none() {
+                        reference = Some(f.values.clone());
+                    }
+                    let eps = r.outcome.result.k_points[0]
+                        .solution
+                        .eigenvalues
+                        .iter()
+                        .map(|e| format!("{e:.8}"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    println!(
+                        "[trace l3_8] threshold {threshold_ha:e} bands {bands} symmetry {symmetric} start {start}: converged {}, maps {}, E {:.13} Ha, F_x(atom 0) {:.10} Ha/Bohr, max|F - F_ref| {df:.3e}; eps {eps}",
+                        r.outcome.converged,
+                        r.records.len(),
+                        r.outcome.result.total_hartree(),
+                        f.values[0][0]
+                    );
+                }
+            }
+        }
+    }
+}

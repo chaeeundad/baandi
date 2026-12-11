@@ -827,4 +827,92 @@ mod seeded_symmetry_tests {
             ))
         ));
     }
+
+    /// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): the cold solve
+    /// of `symmetric_start_filters_density_sphere` (one atom, Gamma, standard
+    /// profile) with the start switch off and on, at 2, 4 and 6 bands, with
+    /// the symmetry on and off. Prints the outcome, exit reason, maps, energy
+    /// and eigenvalues, and the last maps' energies of non-converged runs.
+    #[test]
+    #[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+    fn start_random_trace_two_band_symmetric_start() {
+        let cell = Cell::from_user_rows_bohr([[5., 0., 0.], [0., 5., 0.], [0., 0., 5.]]).unwrap();
+        let atoms = [Atom::new("Xx", [0.125; 3])];
+        let pp = crate::pool_fixture::potential_with_atomic_start(2., 1.0, true, 161, "SLA PZ");
+        let potentials = [SpeciesPotential {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let points = vec![KPoint {
+            fractional: [0.; 3],
+            weight: 1.,
+        }];
+        for bands in [2usize, 3, 4] {
+            for symmetric in [true, false] {
+                for (start, amplitude) in [
+                    ("off", "0.05"),
+                    ("on", "1e-6"),
+                    ("on", "0.05"),
+                    ("on", "0.1"),
+                ] {
+                    let _scope = dft_numerics::switches::RunConfig::from_pairs(&[
+                        ("refscf_start_random", start),
+                        ("refscf_start_random_amplitude", amplitude),
+                    ])
+                    .unwrap()
+                    .enter();
+                    let options = ScfOptions {
+                        cutoff_hartree: 2.,
+                        bands: Some(bands),
+                        max_iterations: 100,
+                        ..Default::default()
+                    };
+                    let mut request = Request::new(Profile::default(), points.clone());
+                    if symmetric {
+                        request.symmetry = Some(
+                            symmetry::Prepared::new(&cell, &atoms, &points, 1e-7, false).unwrap(),
+                        );
+                    }
+                    let input = StartInput {
+                        cell: &cell,
+                        atoms: &atoms,
+                        potentials: &potentials,
+                        options: &options,
+                    };
+                    match solve(input, request).and_then(|s| s.run.into_scalar()) {
+                        Ok(run) => {
+                            let r = &run.outcome.result;
+                            let eps = r.k_points[0]
+                                .solution
+                                .eigenvalues
+                                .iter()
+                                .map(|e| format!("{e:.6}"))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            let tail: Vec<String> = r
+                                .history
+                                .iter()
+                                .map(|h| {
+                                    format!(
+                                        "{}:dr {:.2e} eig {:.2e}",
+                                        h.iteration, h.density_residual, h.max_eigen_residual
+                                    )
+                                })
+                                .collect();
+                            println!(
+                                "[trace 2band] bands {bands} symmetry {symmetric} start {start} amplitude {amplitude}: converged {}, maps {}, E {:.12} Ha, exit {}; eps {eps}; history {tail:?}",
+                                run.outcome.converged,
+                                r.history.len(),
+                                r.total_hartree(),
+                                run.exit_reason
+                            );
+                        }
+                        Err(e) => println!(
+                            "[trace 2band] bands {bands} symmetry {symmetric} start {start} amplitude {amplitude}: ERROR {e}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
 }

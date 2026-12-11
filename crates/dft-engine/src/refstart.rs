@@ -43,6 +43,24 @@ pub(crate) fn validate_strain_grid(options: &ScfOptions) -> Result<(), ScfError>
     Ok(())
 }
 
+/// splitmix64 finalizer (START-COMPLETENESS-227 start perturbation).
+fn start_noise_mix(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// Deterministic start perturbation entry: a pure function of the k seed,
+/// the global basis index and the column index (independent of ranks,
+/// threads and pools); real and imaginary parts uniform on [-1, 1).
+fn start_noise(k_seed: u64, global_row: usize, column: usize) -> C {
+    let a = start_noise_mix(k_seed ^ start_noise_mix(global_row as u64 ^ ((column as u64) << 40)));
+    let b = start_noise_mix(a);
+    let unit = |u: u64| (u >> 11) as f64 * (2.0 / (1u64 << 53) as f64) - 1.0;
+    C::new(unit(a), unit(b))
+}
+
 // Atomic data are optional initial guesses, independent of the NC operator.
 fn atomic_orbitals(
     p: &dft_upf::Pseudopotential,
@@ -3013,7 +3031,33 @@ fn finish_kpoints<K: Collective>(
                     .map(|&r| C::new(f64::from(r == g), 0.))
                     .collect::<Vec<_>>()
             });
-            for mut col in columns.into_iter().chain(complements) {
+            // START-COMPLETENESS-227 (switch, default off): a deterministic
+            // pseudo-random component in every candidate column, so the kept
+            // Ritz block is not exactly orthogonal to a symmetry sector.
+            let perturb = dft_numerics::switches::on(
+                dft_numerics::switches::Id::REFSCF_START_RANDOM,
+            )
+            .then(|| {
+                let amplitude = dft_numerics::switches::number(
+                    dft_numerics::switches::Id::REFSCF_START_RANDOM_AMPLITUDE,
+                )
+                .unwrap_or(0.05);
+                // Uniform entries on [-1, 1)^2 have E|z|^2 = 2/3.
+                amplitude * (1.5 / basis.vectors().len() as f64).sqrt()
+            });
+            let k_seed = point
+                .fractional
+                .iter()
+                .fold(0x5157_4152_5453_3237_u64, |h, f| {
+                    start_noise_mix(h ^ f.to_bits())
+                });
+            for (index, mut col) in columns.into_iter().chain(complements).enumerate() {
+                if let Some(scale) = perturb {
+                    let norm = sum(kc, &[col.iter().map(|z| z.norm_sqr()).sum()])?[0].sqrt();
+                    for (a, &r) in col.iter_mut().zip(rows_ref) {
+                        *a += start_noise(k_seed, r, index) * (scale * norm);
+                    }
+                }
                 for _ in 0..2 {
                     for j in 0..q.cols() {
                         let z: C = q

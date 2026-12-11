@@ -2814,3 +2814,162 @@ fn p4_twelve_band_start_isolation() {
                 .all(|(p, q)| p.re.to_bits() == q.re.to_bits() && p.im.to_bits() == q.im.to_bits())
     );
 }
+
+/// START-COMPLETENESS-227 (issue #227; diagnostic and amplitude scan,
+/// `#[ignore]`, release: cargo test --release -p dft-engine --test paw_scf
+/// -- --ignored --nocapture start_random_scan). The known start-completeness
+/// misses with the `REFSCF_START_RANDOM` switch off and on at several
+/// amplitudes, against references taken with more bands (switch off):
+/// (a) the P4 USPP 12-band fixture (spec 10.6/10.7), symmetry off and on,
+/// reference 16 bands; (b) the fcc 10-band USPP and PAW arms of spec 10.1
+/// (full mesh, symmetry off, and the crystal group), reference 14 bands.
+/// Asserts only what spec 10.7 established: switch off reproduces the P4
+/// miss (> 1e-6 Ha) and switch on at the default amplitude removes it
+/// (<= 1e-10 Ha on both arms). Everything else is printed for the
+/// amplitude decision.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 amplitude scan, run in release with --ignored --nocapture"]
+fn start_random_scan() {
+    use dft_engine::refscf::symmetry::Prepared;
+    use dft_numerics::switches::RunConfig;
+    let _serial = SYMMETRY_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    let scope = |amp: Option<f64>| match amp {
+        None => RunConfig::from_pairs(&[("refscf_start_random", "off")]).unwrap(),
+        Some(a) => RunConfig::from_pairs(&[
+            ("refscf_start_random", "on"),
+            ("refscf_start_random_amplitude", &format!("{a}")),
+        ])
+        .unwrap(),
+    };
+    let amplitudes = [None, Some(1e-3), Some(1e-2), Some(5e-2), Some(1e-1)];
+    let label = |a: Option<f64>| a.map_or("off".to_string(), |a| format!("on {a:.0e}"));
+    // (a) P4 USPP.
+    let a = 8.0;
+    let cell = Cell::from_user_rows_bohr([[a, 0., 0.], [0., a, 0.], [0., 0., 6.]]).unwrap();
+    let (x, y, z) = (0.25, 0.1, 0.5);
+    let atoms = vec![
+        Atom::new("Xx", [x, y, z]),
+        Atom::new("Xx", [1. - y, x, z]),
+        Atom::new("Xx", [1. - x, 1. - y, z]),
+        Atom::new("Xx", [y, 1. - x, z]),
+    ];
+    let full = dft_geometry::kpoints::monkhorst_pack([2, 2, 1], [0.; 3]).unwrap();
+    let prepared = Prepared::new(&cell, &atoms, &full, 1e-7, true).unwrap();
+    let pp = dft_upf::parse_upf_any_class(&text(Kind::UsLimit, 2., "SLA PZ", None)).unwrap();
+    let opts = |bands: usize| ScfOptions {
+        cutoff_hartree: 3.0,
+        density_cutoff_hartree: Some(12.0),
+        bands: Some(bands),
+        grid_override: Some([15, 15, 9]),
+        ..options(6)
+    };
+    let p4 = |bands: usize, sym: bool, amp: Option<f64>| {
+        let _g = scope(amp).enter();
+        fd_arm(
+            &cell,
+            &atoms,
+            &pp,
+            &opts(bands),
+            &full,
+            sym.then_some((&prepared, true)),
+            bands,
+        )
+        .unwrap()
+    };
+    let f_ref = p4(16, false, None).thermodynamics.free_energy_ha;
+    println!("[P4 USPP] reference 16 bands, sym off, switch off: F {f_ref:.13} Ha");
+    let mut p4_df = Vec::new();
+    for amp in amplitudes {
+        let r16 = p4(16, false, amp);
+        println!(
+            "[P4 USPP] {} | 16 bands sym off: |dF| {:.2e}, maps {}",
+            label(amp),
+            (r16.thermodynamics.free_energy_ha - f_ref).abs(),
+            r16.history.len()
+        );
+        for sym in [false, true] {
+            let r = p4(12, sym, amp);
+            let g = r.blocks[0]
+                .iter()
+                .find(|b| b.point.fractional == [0.; 3])
+                .unwrap();
+            let found = g.eigenvalues_ha.iter().any(|e| (e - 0.65531).abs() < 2e-4);
+            let df = (r.thermodynamics.free_energy_ha - f_ref).abs();
+            println!(
+                "[P4 USPP] {} | 12 bands sym {}: |dF| {df:.2e}, converged {}, maps {}, coverage misses {}, Gamma 0.6553 state {}",
+                label(amp),
+                if sym { "on " } else { "off" },
+                r.converged,
+                r.history.len(),
+                r.coverage_misses.len(),
+                if found { "present" } else { "ABSENT" }
+            );
+            p4_df.push((amp, sym, df));
+        }
+    }
+    // (b) fcc 10 bands (spec 10.1).
+    let (_, fcc, fcc_atoms) = cells().remove(0);
+    let mesh = dft_geometry::kpoints::monkhorst_pack([2, 2, 2], [0.; 3]).unwrap();
+    let fcc_prepared = Prepared::new(&fcc, &fcc_atoms, &mesh, 1e-7, true).unwrap();
+    for (kind_label, kind) in [("USPP", Kind::UsLimit), ("PAW", Kind::Paw)] {
+        let pp = dataset(kind, "SLA PZ");
+        let run = |bands: usize, group: bool, amp: Option<f64>| {
+            let _g = scope(amp).enter();
+            let o = ScfOptions {
+                cutoff_hartree: 3.0,
+                density_cutoff_hartree: Some(12.0),
+                grid_override: Some([12; 3]),
+                bands: Some(bands),
+                ..options(6)
+            };
+            fd_arm(
+                &fcc,
+                &fcc_atoms,
+                &pp,
+                &o,
+                &mesh,
+                group.then_some((&fcc_prepared, true)),
+                bands,
+            )
+        };
+        let f14 = run(14, false, None).unwrap().thermodynamics.free_energy_ha;
+        println!("[fcc {kind_label}] reference 14 bands, sym off, switch off: F {f14:.13} Ha");
+        for amp in amplitudes {
+            for group in [false, true] {
+                match run(10, group, amp) {
+                    Ok(r) => println!(
+                        "[fcc {kind_label}] {} | 10 bands {}: |dF| {:.2e}, converged {}, maps {}, coverage misses {}",
+                        label(amp),
+                        if group {
+                            "crystal group"
+                        } else {
+                            "full mesh, sym off"
+                        },
+                        (r.thermodynamics.free_energy_ha - f14).abs(),
+                        r.converged,
+                        r.history.len(),
+                        r.coverage_misses.len()
+                    ),
+                    Err(e) => println!("[fcc {kind_label}] {} | 10 bands: error {e}", label(amp)),
+                }
+            }
+        }
+    }
+    let get = |amp: Option<f64>, sym: bool| {
+        p4_df
+            .iter()
+            .find(|(a, s, _)| *a == amp && *s == sym)
+            .unwrap()
+            .2
+    };
+    assert!(
+        get(None, false) > 1e-6,
+        "switch off no longer reproduces the P4 miss"
+    );
+    for sym in [false, true] {
+        assert!(
+            get(Some(5e-2), sym) <= 1e-10,
+            "switch on (0.05) leaves the P4 miss, sym {sym}"
+        );
+    }
+}

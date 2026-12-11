@@ -347,6 +347,10 @@ table! {
         "G4E: screen XC-only small/signed vacuum densities with a screened-charge budget; accepted ADR 0046";
     REFSCF_CANONICAL_CLUSTER: Kind::Choice { allowed: ON_OFF, default: "off" }, "off", "on, off",
         "G4G research: canonical coordinates within roundoff-degenerate Ritz clusters; default off";
+    REFSCF_START_RANDOM: Kind::Choice { allowed: ON_OFF, default: "off" }, "off", "on, off",
+        "START-COMPLETENESS-227 research: add a deterministic pseudo-random component (a pure function of the global basis index, the column and the k point) to every column of the complex k start before the orthonormalization, so the kept Ritz block has a component in every symmetry sector (issue #227); default off pending the multi-system measurement";
+    REFSCF_START_RANDOM_AMPLITUDE: Kind::Number { default: Some(0.05), valid: |v| v > 0. && v <= 1. }, "0.05", "number in (0, 1]",
+        "START-COMPLETENESS-227: amplitude of the start perturbation relative to each column's norm (only with REFSCF_START_RANDOM=on)";
     REFSCF_SPIN_PULAY: Kind::Choice { allowed: ON_OFF, default: "off" }, "off", "on, off",
         "G4G research: per-channel real-space Pulay replaces the Broyden proposal (serial fixed-sector only); default off pending dev08 O run";
     K_FIRST_EMPTY_RULE: Kind::Choice { allowed: ON_OFF, default: "off" }, "off", "on, off",

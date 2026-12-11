@@ -2143,17 +2143,39 @@ fn ten_band_counterexample_isolation() {
     };
     let kinetic_only = |kind: Kind| {
         let t = text(kind, 4., "SLA PZ", None);
-        let (a, b) = (t.find("<PP_PSWFC>").unwrap(), t.find("</PP_PSWFC>").unwrap());
-        let t = format!("{}<PP_PSWFC></PP_PSWFC>{}", &t[..a], &t[b + "</PP_PSWFC>".len()..])
-            .replace("number_of_wfc=\"2\" number_of_proj", "number_of_wfc=\"0\" number_of_proj");
+        let (a, b) = (
+            t.find("<PP_PSWFC>").unwrap(),
+            t.find("</PP_PSWFC>").unwrap(),
+        );
+        let t = format!(
+            "{}<PP_PSWFC></PP_PSWFC>{}",
+            &t[..a],
+            &t[b + "</PP_PSWFC>".len()..]
+        )
+        .replace(
+            "number_of_wfc=\"2\" number_of_proj",
+            "number_of_wfc=\"0\" number_of_proj",
+        );
         dft_upf::parse_upf_any_class(&t).unwrap()
     };
     let cases = [
-        ("NC", "kinetic start (no PP_PSWFC)", nc_common::potential(4., 1., true, 401)),
+        (
+            "NC",
+            "kinetic start (no PP_PSWFC)",
+            nc_common::potential(4., 1., true, 401),
+        ),
         ("USPP", "atomic s,p start", dataset(Kind::UsLimit, "SLA PZ")),
-        ("USPP", "kinetic start (PP_PSWFC emptied)", kinetic_only(Kind::UsLimit)),
+        (
+            "USPP",
+            "kinetic start (PP_PSWFC emptied)",
+            kinetic_only(Kind::UsLimit),
+        ),
         ("PAW", "atomic s,p start", dataset(Kind::Paw, "SLA PZ")),
-        ("PAW", "kinetic start (PP_PSWFC emptied)", kinetic_only(Kind::Paw)),
+        (
+            "PAW",
+            "kinetic start (PP_PSWFC emptied)",
+            kinetic_only(Kind::Paw),
+        ),
     ];
     for (label, start, pp) in cases {
         {
@@ -2169,7 +2191,13 @@ fn ten_band_counterexample_isolation() {
                 ("full mesh, sym off", 10, None, false, Control::On),
                 ("crystal group", 10, Some(true), false, Control::On),
                 ("mesh group", 10, Some(false), false, Control::On),
-                ("crystal group, avg skipped", 10, Some(true), false, Control::Skip),
+                (
+                    "crystal group, avg skipped",
+                    10,
+                    Some(true),
+                    false,
+                    Control::Skip,
+                ),
                 ("irreducible list, sym off", 10, None, true, Control::On),
                 ("crystal group", 14, Some(true), false, Control::On),
             ];
@@ -2273,8 +2301,21 @@ fn p1_symmetry_matches_symmetry_off(kind: Kind, label: &str) {
     ] {
         let atoms = atoms.as_slice();
         let prepared = Prepared::new(&cell, atoms, &full, 1e-7, tr).unwrap();
-        assert_eq!(prepared.operations(true).len(), order, "{label} {name}: group order");
-        let on0 = fd_arm(&cell, atoms, &pp, &base0, &full, Some((&prepared, true)), 14).unwrap();
+        assert_eq!(
+            prepared.operations(true).len(),
+            order,
+            "{label} {name}: group order"
+        );
+        let on0 = fd_arm(
+            &cell,
+            atoms,
+            &pp,
+            &base0,
+            &full,
+            Some((&prepared, true)),
+            14,
+        )
+        .unwrap();
         let grid = on0.uspp_report().expect("USPP report").dense_grid;
         let base = ScfOptions {
             grid_override: Some(grid),
@@ -2295,7 +2336,11 @@ fn p1_symmetry_matches_symmetry_off(kind: Kind, label: &str) {
             (a - b).abs(),
             a.to_bits() == b.to_bits()
         );
-        assert!((a - b).abs() <= 1e-10, "{label} {name} tr {tr}: |dF| {:e}", (a - b).abs());
+        assert!(
+            (a - b).abs() <= 1e-10,
+            "{label} {name} tr {tr}: |dF| {:e}",
+            (a - b).abs()
+        );
     }
 }
 
@@ -2346,7 +2391,16 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
         bands: Some(bands),
         ..options(6)
     };
-    let on0 = fd_arm(&cell, &atoms, &pp, &base0, &full, Some((&prepared, true)), bands).unwrap();
+    let on0 = fd_arm(
+        &cell,
+        &atoms,
+        &pp,
+        &base0,
+        &full,
+        Some((&prepared, true)),
+        bands,
+    )
+    .unwrap();
     let grid = on0.uspp_report().expect("USPP report").dense_grid;
     let base = ScfOptions {
         grid_override: Some(grid),
@@ -2389,7 +2443,10 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
             (0..p.len()).any(|a| p[p[a]] != a)
         })
         .count();
-    assert!(cycles > 0, "{label}: every site permutation is an involution");
+    assert!(
+        cycles > 0,
+        "{label}: every site permutation is an involution"
+    );
     let atom_ls = vec![vec![0usize, 0, 1]; atoms.len()];
     let lattice = cell.lattice_columns_bohr();
     let inverse = |r: [[i32; 3]; 3]| -> [[i32; 3]; 3] {
@@ -2417,7 +2474,10 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
     let nc = 5;
     let mut seed = vec![0.0; good.packed_len()];
     seed[4 * nc + 4] = 1.0;
-    let (sg, sb) = (good.symmetrize(&seed).unwrap(), bad.symmetrize(&seed).unwrap());
+    let (sg, sb) = (
+        good.symmetrize(&seed).unwrap(),
+        bad.symmetrize(&seed).unwrap(),
+    );
     let gap = sg
         .iter()
         .zip(&sb)
@@ -2425,15 +2485,29 @@ fn transposed_d_is_detected(kind: Kind, label: &str) {
     println!(
         "{label} P4 discriminability: {cycles} operations with a non-involutive site permutation; p_x seed, max |production - transposed| block element {gap:.3e}"
     );
-    assert!(gap > 1e-3, "{label}: transposed symmetrizer not discriminable: {gap:e}");
-    assert!(prepared.points().len() < full.len(), "{label}: fixture must reduce");
+    assert!(
+        gap > 1e-3,
+        "{label}: transposed symmetrizer not discriminable: {gap:e}"
+    );
+    assert!(
+        prepared.points().len() < full.len(),
+        "{label}: fixture must reduce"
+    );
     for (control, expect_match) in [
         (Control::On, true),
         (Control::TransposeD, false),
         (Control::IdentityAtomMap, false),
     ] {
         let r = with(control, || {
-            fd_arm(&cell, &atoms, &pp, &base, &full, Some((&prepared, true)), bands)
+            fd_arm(
+                &cell,
+                &atoms,
+                &pp,
+                &base,
+                &full,
+                Some((&prepared, true)),
+                bands,
+            )
         });
         match r {
             Err(e) => {
@@ -2486,4 +2560,3 @@ fn uspp_transposed_wigner_d_is_detected() {
 fn paw_transposed_wigner_d_is_detected() {
     transposed_d_is_detected(Kind::Paw, "PAW");
 }
-

@@ -47,11 +47,19 @@ struct Case {
 }
 
 fn fcc(a: f64) -> [[f64; 3]; 3] {
-    [[0., a / 2., a / 2.], [a / 2., 0., a / 2.], [a / 2., a / 2., 0.]]
+    [
+        [0., a / 2., a / 2.],
+        [a / 2., 0., a / 2.],
+        [a / 2., a / 2., 0.],
+    ]
 }
 
 fn wurtzite(a: f64, c: f64) -> [[f64; 3]; 3] {
-    [[a, 0., 0.], [-a / 2., a * 3f64.sqrt() / 2., 0.], [0., 0., c]]
+    [
+        [a, 0., 0.],
+        [-a / 2., a * 3f64.sqrt() / 2., 0.],
+        [0., 0., c],
+    ]
 }
 
 fn case(name: &str) -> Option<Case> {
@@ -86,7 +94,10 @@ fn case(name: &str) -> Option<Case> {
             name: "uspp-mgo",
             rows: mgo,
             atoms: vec![("Mg", [0.; 3]), ("O", [0.5; 3])],
-            files: vec![("Mg", "mg_pbe_v1.4.uspp.F.UPF"), ("O", "o_pbe_v1.2.uspp.F.UPF")],
+            files: vec![
+                ("Mg", "mg_pbe_v1.4.uspp.F.UPF"),
+                ("O", "o_pbe_v1.2.uspp.F.UPF"),
+            ],
             ecutrho_ry: 400.,
             electrons: 16,
         },
@@ -105,7 +116,10 @@ fn case(name: &str) -> Option<Case> {
             name: "uspp-gan",
             rows: gan,
             atoms: gan_atoms,
-            files: vec![("Ga", "ga_pbe_v1.4.uspp.F.UPF"), ("N", "n_pbe_v1.2.uspp.F.UPF")],
+            files: vec![
+                ("Ga", "ga_pbe_v1.4.uspp.F.UPF"),
+                ("N", "n_pbe_v1.2.uspp.F.UPF"),
+            ],
             ecutrho_ry: 320.,
             electrons: 48,
         },
@@ -151,7 +165,7 @@ fn real_upf_symmetry_matches_full_mesh() {
             .iter()
             .zip(&pps)
             .map(|((label, _), p)| SpeciesPotential {
-                label: *label,
+                label,
                 potential: p,
             })
             .collect();

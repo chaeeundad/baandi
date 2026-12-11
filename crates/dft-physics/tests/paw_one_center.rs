@@ -909,6 +909,78 @@ fn paw_onecentre_directional_derivative_is_covariant_per_operation() {
     }
 }
 
+/// Spin-exchange operations (`SpinAction::Swap`, antiferromagnetic
+/// symmetry; `docs/roadmap/uspp-paw-symmetry-spec.md`). A symmetrizer that
+/// handles a spin-swapping operation must map spin up of the image to the
+/// rotated spin down of the source: `rho'_up = M^T rho_down M`,
+/// `rho'_down = M^T rho_up M`. Checked on a magnetized collinear state: the
+/// one-centre energy is invariant, `D^PAW` follows with the spins exchanged,
+/// and the directional contraction is unchanged. Control: rotating without
+/// the exchange gives a different `D^PAW` per spin (the magnetization
+/// matters). No production symmetrizer exists; this pins the convention.
+#[test]
+fn paw_onecentre_spin_exchange_operations_swap_d_per_spin() {
+    let ls = [0, 0, 1, 2];
+    let inversion = [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]];
+    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let ops: Vec<(&str, [[f64; 3]; 3])> = vec![
+        ("E'", identity),
+        ("C4z'", rotation([0.0, 0.0, 1.0], 0.5 * PI)),
+        ("C3[111]'", rotation([1.0, 1.0, 1.0], 2.0 * PI / 3.0)),
+        ("inversion'", inversion),
+    ];
+    for xc in [PawXc::LdaPw, PawXc::Pbe] {
+        let oc = PawOneCenter::new(
+            &sphere(&ls, 0.02, 600),
+            xc,
+            AngularGrid::lebedev(LebedevOrder::L194),
+        )
+        .unwrap();
+        let nb = oc.channel_count();
+        let rho = vec![rho_matrix(nb, 1), rho_matrix(nb, 2)];
+        let dir = vec![direction(nb, 0.3), direction(nb, 2.1)];
+        let base = eval(&oc, &rho);
+        let magnetization = max_abs_diff(&rho[0], &rho[1]);
+        let d_split = max_abs_diff(&base.d_paw_per_spin[0], &base.d_paw_per_spin[1]);
+        assert!(
+            magnetization > 1e-2 && d_split > 1e-3,
+            "{xc:?}: not magnetized"
+        );
+        let base_contraction = packed_contraction(&base.d_paw_per_spin, &dir, nb, 2.0);
+        for (name, rot) in &ops {
+            let m = channel_rotation(&oc, rot);
+            let swap = |v: &[Vec<f64>]| vec![congruence(&m, &v[1], nb), congruence(&m, &v[0], nb)];
+            let r = eval(&oc, &swap(&rho));
+            let de = (r.total_ha - base.total_ha).abs();
+            let expected = swap(&base.d_paw_per_spin);
+            let dd = (0..2)
+                .map(|s| max_abs_diff(&r.d_paw_per_spin[s], &expected[s]))
+                .fold(0.0_f64, f64::max);
+            let contraction = packed_contraction(&r.d_paw_per_spin, &swap(&dir), nb, 2.0);
+            let dc = (contraction - base_contraction).abs() / base_contraction.abs();
+            // Control: the spatial part only, spins not exchanged.
+            let no_swap = (0..2)
+                .map(|s| {
+                    max_abs_diff(
+                        &r.d_paw_per_spin[s],
+                        &congruence(&m, &base.d_paw_per_spin[s], nb),
+                    )
+                })
+                .fold(0.0_f64, f64::max);
+            eprintln!(
+                "{xc:?} {name}: |dE| {de:.2e}, max|D' - swap(M^T D M)| {dd:.2e}, contraction rel {dc:.2e}; control without the exchange {no_swap:.2e} (|rho_up - rho_down| {magnetization:.2e})"
+            );
+            assert!(de <= 1e-12, "{name}: {de:e}");
+            assert!(dd <= 1e-12, "{name}: {dd:e}");
+            assert!(dc <= 1e-12, "{name}: {dc:e}");
+            assert!(
+                no_swap > 1e-3,
+                "{name}: missing exchange not detected {no_swap:e}"
+            );
+        }
+    }
+}
+
 // ------------------------------------------------ Lebedev convergence
 /// Pre-registered gate (design 11.3 item 3): 110 vs 194 vs 302 points differ
 /// by < 1e-9 Ha on nonspherical d/f densities. MEASURED FAILING on this

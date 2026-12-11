@@ -1,0 +1,10 @@
+start 2026-12-11T18:23:02+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:23:02+09:00
+lock-acquired 2026-12-11T18:23:02+09:00
+bash: line 4: panicked; echo it_rc=${PIPESTATUS[0]}; cargo test --offline -p dft-engine --lib -- uspp symmetry --test-threads=4 2>&1 | grep -E test: command not found
+bash: line 4: panicked: command not found
+bash: line 5: $'FAILED; echo lib_rc=${PIPESTATUS[0]};\n    echo skip-deriv': command not found
+timeout_rc=127
+lock-release 2026-12-11T18:23:26+09:00
+flock_rc=0
+end 2026-12-11T18:23:26+09:00

@@ -1,0 +1,41 @@
+start 2026-12-11T18:03:12+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:03:12+09:00
+lock-acquired 2026-12-11T18:03:12+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 14.17s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 1 test
+test diag_symmetry_plumbing ... fd coverage: iteration 2: transient map misses the empty-state criterion at 10 bands (edge fraction 1.376e-9, edge electrons 8.835e-10); checked again at delivery
+fd coverage: iteration 2: transient map misses the empty-state criterion at 10 bands (edge fraction 1.376e-9, edge electrons 8.835e-10); checked again at delivery
+P1 skewed |G|=2 k 8/8 NC: F sym -5.0769654593604 full -5.0769654674628 |dF| 8.10e-9 grid None
+fd coverage: iteration 1: transient map misses the empty-state criterion at 10 bands (edge fraction 1.436e-8, edge electrons 4.609e-9); checked again at delivery
+fd coverage: delivered map at 10 bands: top-band occupation fraction 1.169e-8 (limit 1e-8), edge electrons 3.660e-9 (limit 1e-10 N)
+fd coverage: iteration 1: transient map misses the empty-state criterion at 10 bands (edge fraction 1.440e-8, edge electrons 4.576e-9); checked again at delivery
+fd coverage: delivered map at 10 bands: top-band occupation fraction 1.169e-8 (limit 1e-8), edge electrons 3.660e-9 (limit 1e-10 N)
+P1 skewed USPP: sym Some(InvalidInput("occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study")) / full Some(InvalidInput("occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study"))
+fd coverage: iteration 1: transient map misses the empty-state criterion at 10 bands (edge fraction 1.838e-8, edge electrons 5.748e-9); checked again at delivery
+fd coverage: delivered map at 10 bands: top-band occupation fraction 6.191e-9 (limit 1e-8), edge electrons 2.378e-9 (limit 1e-10 N)
+fd coverage: iteration 1: transient map misses the empty-state criterion at 10 bands (edge fraction 1.838e-8, edge electrons 5.776e-9); checked again at delivery
+fd coverage: delivered map at 10 bands: top-band occupation fraction 6.191e-9 (limit 1e-8), edge electrons 2.378e-9 (limit 1e-10 N)
+P1 skewed PAW: sym Some(InvalidInput("occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study")) / full Some(InvalidInput("occupations.bands: insufficient empty-state coverage at explicit cap; increase cap and repeat the convergence study"))
+fcc no TR |G|=48 k 3/8 NC: F sym -4.3797024119056 full -4.3797024119052 |dF| 3.98e-13 grid None
+fcc no TR |G|=48 k 3/8 USPP: F sym -5.0238019432131 full -5.0353061721891 |dF| 1.15e-2 grid Some([12, 12, 12])
+fcc no TR |G|=48 k 3/8 PAW: F sym -4.3166934136336 full -4.3260977276427 |dF| 9.40e-3 grid Some([12, 12, 12])
+fcc TR |G|=48 k 3/8 NC: F sym -4.3797024119056 full -4.3797024119052 |dF| 3.98e-13 grid None
+fcc TR |G|=48 k 3/8 USPP: F sym -5.0238019432131 full -5.0353061721891 |dF| 1.15e-2 grid Some([12, 12, 12])
+fcc TR |G|=48 k 3/8 PAW: F sym -4.3166934136336 full -4.3260977276427 |dF| 9.40e-3 grid Some([12, 12, 12])
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 35.82s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:04:02+09:00
+flock_rc=0
+end 2026-12-11T18:04:02+09:00

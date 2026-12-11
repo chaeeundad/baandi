@@ -1,0 +1,34 @@
+start 2026-12-11T11:43:37+00:00 case paw-mgo core 15 binary_sha256 247b3ce09211c91c0b7e8a36a6f7b4bc9cae99c0e869856ff706cf34811011b5 base bb294cf8 + diag test f69a3e67
+
+running 1 test
+test real_upf_symmetry_diagnostics ... [diag] paw-mgo: grid [45, 45, 45], bands 12, |G| 48, k 3 of 8
+  [paw-mgo sym on ] k [0.0, 0.0, 0.0] w 0.1250: eps -2.377671 -1.154806 -1.154806 -1.154806 -0.331613 0.304655 0.304655 0.304655 0.469722 0.871665 0.871665 0.871665
+  [paw-mgo sym on ]     res 3.3e-10 2.4e-10 2.0e-10 2.1e-10 7.3e-10 4.3e-9 4.7e-9 5.1e-9 7.3e-10 7.1e-9 1.1e-8 5.6e-8
+  [paw-mgo sym on ] k [0.0, 0.0, -0.5] w 0.5000: eps -2.377356 -1.157898 -1.155126 -1.155126 -0.281421 0.128082 0.279659 0.279659 0.583790 0.764648 0.889987 0.889987
+  [paw-mgo sym on ]     res 8.3e-10 1.4e-10 1.5e-10 1.5e-10 7.6e-10 4.0e-9 6.9e-9 4.8e-9 6.0e-10 3.3e-9 8.3e-10 8.3e-10
+  [paw-mgo sym on ] k [0.0, -0.5, -0.5] w 0.3750: eps -2.377254 -1.157438 -1.155845 -1.155845 -0.272801 0.149186 0.252944 0.252944 0.627206 0.656703 0.782550 0.992680
+  [paw-mgo sym on ]     res 2.1e-10 2.5e-10 4.8e-10 4.9e-10 8.1e-10 4.3e-9 3.2e-9 3.6e-9 7.4e-10 8.4e-10 3.2e-9 2.4e-9
+[diag] paw-mgo sym on : converged true, maps 110, start orbitals AtomicWithKineticCompletion, spectral completeness none, occupied bands 8, HOMO 0.304655 LUMO 0.469722 gap 0.165066 Ha, max occupied residual 6.9e-9, max residual 5.6e-8, per-band unconverged flags 0, stall diagnostics 0
+  [paw-mgo sym off] k [0.0, 0.0, 0.0] w 0.1250: eps -2.377671 -1.154806 -1.154806 -1.154806 -0.331613 0.304655 0.304655 0.304655 0.469722 0.871665 0.871665 0.871665
+  [paw-mgo sym off]     res 4.4e-8 1.6e-8 1.2e-8 1.2e-8 4.1e-9 2.4e-9 2.5e-9 2.3e-9 7.4e-9 1.1e-9 8.9e-10 9.7e-10
+  [paw-mgo sym off] k [0.0, 0.0, -0.5] w 0.1250: eps -2.377356 -1.157898 -1.155126 -1.155126 -0.281421 0.128082 0.279659 0.279659 0.583790 0.764648 0.889987 0.889987
+  [paw-mgo sym off]     res 3.9e-8 3.9e-9 1.1e-8 6.6e-9 1.1e-9 1.7e-8 7.1e-9 4.1e-9 1.2e-9 1.1e-8 1.7e-9 8.8e-9
+  [paw-mgo sym off] k [0.0, -0.5, 0.0] w 0.1250: eps -2.377356 -1.157898 -1.155126 -1.155126 -0.281421 0.128082 0.279659 0.279659 0.583790 0.764648 0.889987 0.889987
+  [paw-mgo sym off]     res 1.1e-6 7.3e-9 7.7e-9 1.3e-8 1.3e-9 1.3e-7 7.5e-8 1.5e-8 1.2e-9 5.4e-8 2.2e-8 8.1e-9
+  [paw-mgo sym off] k [0.0, -0.5, -0.5] w 0.1250: eps -2.377254 -1.157438 -1.155845 -1.155845 -0.272801 0.149186 0.252944 0.252944 0.627206 0.656703 0.782550 0.992680
+  [paw-mgo sym off]     res 6.9e-8 7.2e-9 1.9e-8 2.3e-8 2.3e-9 1.5e-9 1.5e-9 6.1e-9 1.0e-9 7.1e-9 4.6e-9 6.2e-9
+  [paw-mgo sym off] k [-0.5, 0.0, 0.0] w 0.1250: eps -2.377356 -1.157898 -1.155126 -1.155126 -0.281421 0.128082 0.279659 0.279659 0.583790 0.764648 0.889987 0.889987
+  [paw-mgo sym off]     res 6.2e-8 2.9e-9 6.2e-9 1.0e-8 9.1e-10 3.1e-8 8.9e-9 8.1e-9 8.8e-10 5.1e-8 2.4e-8 7.1e-9
+  [paw-mgo sym off] k [-0.5, 0.0, -0.5] w 0.1250: eps -2.377254 -1.157438 -1.155845 -1.155845 -0.272801 0.149186 0.252944 0.252944 0.627206 0.656703 0.782550 0.992680
+  [paw-mgo sym off]     res 5.9e-8 5.6e-9 1.5e-8 1.4e-8 2.0e-9 1.8e-9 2.9e-9 3.2e-9 9.4e-10 7.3e-9 4.5e-9 4.2e-9
+  [paw-mgo sym off] k [-0.5, -0.5, 0.0] w 0.1250: eps -2.377254 -1.157438 -1.155845 -1.155845 -0.272801 0.149186 0.252944 0.252944 0.627206 0.656703 0.782550 0.992680
+  [paw-mgo sym off]     res 8.9e-8 6.1e-9 1.6e-8 1.7e-8 2.2e-9 1.9e-9 3.7e-9 5.3e-9 1.0e-9 6.6e-9 6.2e-9 7.4e-9
+  [paw-mgo sym off] k [-0.5, -0.5, -0.5] w 0.1250: eps -2.377356 -1.157898 -1.155126 -1.155126 -0.281421 0.128082 0.279659 0.279659 0.583790 0.764648 0.889987 0.889987
+  [paw-mgo sym off]     res 3.6e-8 3.1e-9 1.3e-8 1.5e-8 1.1e-9 1.8e-8 1.1e-8 7.6e-9 1.3e-9 1.5e-8 5.1e-9 7.5e-9
+[diag] paw-mgo sym off: converged true, maps 63, start orbitals AtomicWithKineticCompletion, spectral completeness none, occupied bands 8, HOMO 0.304655 LUMO 0.469722 gap 0.165066 Ha, max occupied residual 1.1e-6, max residual 1.1e-6, per-band unconverged flags 0, stall diagnostics 0
+[diag] paw-mgo: shared-k spectra, worst level mismatch 1.16e-8 Ha, missing-state flags 0
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 325.14s
+
+rc=0 end 2026-12-11T11:49:02+00:00

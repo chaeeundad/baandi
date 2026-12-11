@@ -338,3 +338,234 @@ pub fn agree_error<K: dft_mpi::Collective>(
     }
     Ok(())
 }
+
+/// Functional selector for the analytic LDA exchange-correlation kernel `f_xc`.
+/// Non-LDA variants (e.g. [`XcFunctional::Pbe`]) are rejected fail-closed by
+/// [`lda_fxc_on_grid`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum XcFunctional {
+    /// Slater exchange (`alpha = 2/3`) + Perdew-Zunger 1981 correlation.
+    LdaPz,
+    /// Slater exchange (`alpha = 2/3`) + Perdew-Wang 1992 unpolarized correlation.
+    LdaPw,
+    /// PBE GGA (unsupported by the Phase 1 analytic LDA kernel).
+    Pbe,
+}
+
+/// Exact analytic LDA-PZ exchange-correlation kernel `f_xc(n) = d v_xc / d n`
+/// in `Ha * Bohr^3` for spin-unpolarized density `n` in `Bohr^-3`.
+///
+/// Matches [`lda_pz`] exactly, including `DENSITY_THRESHOLD` (`1e-10 Bohr^-3`,
+/// at/below which `v_xc` and `f_xc` vanish) and both Perdew-Zunger branches
+/// (`r_s >= 1` and `r_s < 1`). Returns `NaN` for non-finite inputs.
+pub fn lda_pz_fxc(density: f64) -> f64 {
+    if !density.is_finite() {
+        return f64::NAN;
+    }
+    if density <= DENSITY_THRESHOLD {
+        return 0.0;
+    }
+    let n_cbrt = density.cbrt();
+    let rs = (3.0 / (4.0 * PI)).cbrt() / n_cbrt;
+    // v_x(n) = -(3/pi)^(1/3) n^(1/3) => f_x(n) = dv_x/dn = v_x / (3 n).
+    let f_x = -(3.0 / PI).cbrt() * n_cbrt / (3.0 * density);
+    let (ec_p, ec_pp) = if rs >= 1.0 {
+        let s = rs.sqrt();
+        let d = 1.0 + 1.0529 * s + 0.3334 * rs;
+        let dp = 1.0529 / (2.0 * s) + 0.3334;
+        let dpp = -1.0529 / (4.0 * rs * s);
+        let d2 = d * d;
+        (0.1423 * dp / d2, -0.1423 / d2 * (2.0 * dp * dp / d - dpp))
+    } else {
+        let ln_rs = rs.ln();
+        (
+            0.0311 / rs + 0.0020 * (ln_rs + 1.0) - 0.0116,
+            -0.0311 / (rs * rs) + 0.0020 / rs,
+        )
+    };
+    // v_c = eps_c - (rs/3) eps_c', drs/dn = -rs/(3n)
+    // => f_c = dv_c/dn = (rs / (9 n)) * (rs * eps_c'' - 2 * eps_c').
+    let f_c = (rs / (9.0 * density)) * (rs * ec_pp - 2.0 * ec_p);
+    f_x + f_c
+}
+
+/// Exact analytic LDA-PW92 exchange-correlation kernel `f_xc(n) = d v_xc / d n`
+/// in `Ha * Bohr^3` for spin-unpolarized density `n` in `Bohr^-3`.
+///
+/// Matches [`crate::spin::unpolarized_pw`] (`xcx::FunctionalId::LdaX` +
+/// `xcx::FunctionalId::LdaCPw`, Perdew & Wang, PRB 45, 13244 (1992), Table I)
+/// and vanishes at/below `DENSITY_THRESHOLD` (`1e-10 Bohr^-3`). Returns `NaN`
+/// for non-finite inputs.
+pub fn lda_pw_fxc(density: f64) -> f64 {
+    if !density.is_finite() {
+        return f64::NAN;
+    }
+    if density <= DENSITY_THRESHOLD {
+        return 0.0;
+    }
+    const A: f64 = 0.031091;
+    const A1: f64 = 0.21370;
+    const B1: f64 = 7.5957;
+    const B2: f64 = 3.5876;
+    const B3: f64 = 1.6382;
+    const B4: f64 = 0.49294;
+
+    let n_cbrt = density.cbrt();
+    let rs = (3.0 / (4.0 * PI)).cbrt() / n_cbrt;
+    let f_x = -(3.0 / PI).cbrt() * n_cbrt / (3.0 * density);
+
+    let s = rs.sqrt();
+    let q = 2.0 * A * (B1 * s + B2 * rs + B3 * rs * s + B4 * rs * rs);
+    let qp = 2.0 * A * (0.5 * B1 / s + B2 + 1.5 * B3 * s + 2.0 * B4 * rs);
+    let qpp = 2.0 * A * (-0.25 * B1 / (rs * s) + 0.75 * B3 / s + 2.0 * B4);
+    let log_term = (1.0 / q).ln_1p();
+    let p = q * (q + 1.0);
+    let lp = -qp / p;
+    let lpp = -qpp / p + (2.0 * q + 1.0) * qp * qp / (p * p);
+    let f = 1.0 + A1 * rs;
+    let ec_p = -2.0 * A * (A1 * log_term + f * lp);
+    let ec_pp = -2.0 * A * (2.0 * A1 * lp + f * lpp);
+    let f_c = (rs / (9.0 * density)) * (rs * ec_pp - 2.0 * ec_p);
+    f_x + f_c
+}
+
+/// Evaluate the analytic LDA kernel `f_xc(n) = d v_xc / d n` (`Ha * Bohr^3`) on
+/// a density grid slice. Rejects non-LDA functionals fail-closed and applies
+/// the same density validation/screening contract as [`evaluate`].
+pub fn lda_fxc_on_grid(
+    functional: XcFunctional,
+    density: &[f64],
+) -> Result<Vec<f64>, PhysicsError> {
+    let eval: fn(f64) -> f64 = match functional {
+        XcFunctional::LdaPz => lda_pz_fxc,
+        XcFunctional::LdaPw => lda_pw_fxc,
+        XcFunctional::Pbe => {
+            return Err(PhysicsError::Xc(
+                "analytic LDA f_xc kernel does not support PBE; only LdaPz and LdaPw are supported"
+                    .into(),
+            ));
+        }
+    };
+    let screening = screen_negative();
+    let mut out = Vec::with_capacity(density.len());
+    for &n in density {
+        let n_eff = if screening && n.is_finite() {
+            screened_argument(n)
+        } else {
+            checked_density(n)?
+        };
+        let fxc = eval(n_eff);
+        if !fxc.is_finite() {
+            return Err(PhysicsError::Unrepresentable);
+        }
+        out.push(fxc);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod fxc_tests {
+    use super::*;
+    use crate::spin::unpolarized_pw;
+    use ndarray::Array3;
+
+    fn central_4th_order(f: impl Fn(f64) -> f64, x: f64, h: f64) -> f64 {
+        (-f(x + 2.0 * h) + 8.0 * f(x + h) - 8.0 * f(x - h) + f(x - 2.0 * h)) / (12.0 * h)
+    }
+
+    #[test]
+    fn lda_pz_fxc_matches_central_fd_across_both_branches() {
+        let mut densities: Vec<f64> = (0..=80)
+            .map(|i| 10.0_f64.powf(-6.0 + 8.0 * (i as f64) / 80.0))
+            .collect();
+        // Explicitly bracket both sides of the rs = 1 branch boundary (n_join = 3/(4 pi) ~ 0.2387324).
+        let n_join = 3.0 / (4.0 * PI);
+        densities.extend([n_join * 0.995, n_join * 1.005]);
+
+        let mut max_rel = 0.0_f64;
+        for n in densities {
+            let h = n * 1e-4;
+            // Skip if the 4-point stencil crosses the rs = 1 join.
+            let rs_lo = (3.0 / (4.0 * PI * (n + 2.0 * h))).cbrt();
+            let rs_hi = (3.0 / (4.0 * PI * (n - 2.0 * h))).cbrt();
+            if rs_lo < 1.0 && rs_hi >= 1.0 {
+                continue;
+            }
+            let fd = central_4th_order(|x| lda_pz(x).unwrap().v_xc(), n, h);
+            let exact = lda_pz_fxc(n);
+            let rel = (exact - fd).abs() / fd.abs();
+            max_rel = max_rel.max(rel);
+            assert!(
+                rel < 1e-9,
+                "PZ f_xc mismatch at n={n:.6e}: exact={exact:.16e}, fd={fd:.16e}, rel={rel:.3e}"
+            );
+        }
+        assert!(max_rel < 1e-9, "max PZ rel={max_rel:.3e}");
+    }
+
+    #[test]
+    fn lda_pw_fxc_matches_central_fd_of_unpolarized_pw() {
+        let densities: Vec<f64> = (0..=80)
+            .map(|i| 10.0_f64.powf(-6.0 + 8.0 * (i as f64) / 80.0))
+            .collect();
+        let v_pw = |n: f64| {
+            let grid = Array3::from_elem([1, 1, 1], n);
+            unpolarized_pw(&grid, 1.0).unwrap().potential[[0, 0, 0]]
+        };
+        let mut max_rel = 0.0_f64;
+        for n in densities {
+            let h = n * 1e-4;
+            let fd = central_4th_order(v_pw, n, h);
+            let exact = lda_pw_fxc(n);
+            let rel = (exact - fd).abs() / fd.abs();
+            max_rel = max_rel.max(rel);
+            assert!(
+                rel < 1e-9,
+                "PW92 f_xc mismatch at n={n:.6e}: exact={exact:.16e}, fd={fd:.16e}, rel={rel:.3e}"
+            );
+        }
+        assert!(max_rel < 1e-9, "max PW92 rel={max_rel:.3e}");
+    }
+
+    #[test]
+    fn lda_fxc_thresholds_and_fail_closed_guards() {
+        let off = dft_numerics::switches::RunConfig::from_pairs(&[("xc_screen_negative", "off")])
+            .unwrap();
+        let _scope = off.enter();
+
+        for n in [-1e-14, 0.0, 1e-12, DENSITY_THRESHOLD] {
+            assert_eq!(lda_pz_fxc(n), 0.0);
+            assert_eq!(lda_pw_fxc(n), 0.0);
+        }
+        assert!(lda_pz_fxc(f64::NAN).is_nan());
+        assert!(lda_pw_fxc(f64::INFINITY).is_nan());
+
+        let grid = [0.0, 1e-10, 0.05, 0.5, 5.0];
+        let pz = lda_fxc_on_grid(XcFunctional::LdaPz, &grid).unwrap();
+        let pw = lda_fxc_on_grid(XcFunctional::LdaPw, &grid).unwrap();
+        assert_eq!(pz.len(), grid.len());
+        assert_eq!(pw.len(), grid.len());
+        assert_eq!(pz[0], 0.0);
+        assert_eq!(pz[1], 0.0);
+        assert!(pz[2] < 0.0 && pw[2] < 0.0);
+        for ((&n, &pzv), &pwv) in grid.iter().zip(&pz).zip(&pw) {
+            assert_eq!(pzv, lda_pz_fxc(n));
+            assert_eq!(pwv, lda_pw_fxc(n));
+        }
+
+        // Non-LDA functional rejected cleanly.
+        assert!(matches!(
+            lda_fxc_on_grid(XcFunctional::Pbe, &grid),
+            Err(PhysicsError::Xc(_))
+        ));
+        // Invalid negative or nonfinite density rejected cleanly.
+        assert!(matches!(
+            lda_fxc_on_grid(XcFunctional::LdaPz, &[-1e-5]),
+            Err(PhysicsError::Density(_))
+        ));
+        assert!(matches!(
+            lda_fxc_on_grid(XcFunctional::LdaPw, &[f64::NAN]),
+            Err(PhysicsError::Density(_))
+        ));
+    }
+}

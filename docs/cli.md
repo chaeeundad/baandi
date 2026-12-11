@@ -2005,3 +2005,97 @@ path, and checkpoints/restart. PAW stays rejected until stage S3.
 `max_s_orthonormality_defect` (largest `max |X^H S X - I|` of the delivered
 map), `augmentation_charge_e` (`sum rho_ij q_ij`), `kept_hx`, `path` and
 `derivatives`. Norm-conserving results are unchanged (no `uspp` key).
+
+## Native phonon DFPT (`[phonon] method = "dfpt"`, Issue #228)
+
+Native linear-response phonon calculations (Density Functional Perturbation
+Theory, [ADR 0071](decisions/0071-phonon-dfpt-linear-response.md)) are exposed
+as an opt-in method inside `[phonon]`. The default remains
+`method = "finite_difference"` (Phase 1B / #210 supercell central finite
+differences) so existing phonon inputs and outputs are unchanged.
+
+Both entry points work identically:
+- `baandi phonon input.toml --output-dir out_dfpt`
+- `baandi -i input.toml` (with `[task] type = "phonon"` and `[output] directory = "out_dfpt"`)
+- `baandi validate input.toml` checks DFPT input syntax, keys, and Phase 1 scope without running SCF.
+
+```toml
+[task]
+type = "phonon"
+
+[basis]
+ecutwfc_ry = 16.0
+kgrid = [2, 2, 2]
+
+[xc]
+functional = "lda-pz"
+
+[output]
+directory = "out_si_dfpt"
+
+[phonon]
+method = "dfpt"                      # default: "finite_difference"
+asr = "simple"                       # "none" | "simple" (default) | "iterative"
+q_points = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0]]
+# q_grid = [2, 2, 2]                 # optional uniform Gamma-centered q-mesh (mutually exclusive with q_path)
+# dfpt_sternheimer_tol = 1e-11       # Ha; default 1e-11
+# dfpt_scf_tol = 1e-10               # Ha; default 1e-10
+# dfpt_max_iterations = 100          # default 100
+# dfpt_mixing_beta = 0.7             # (0, 1]; default 0.7
+# dfpt_max_cg_iterations = 300       # default 300
+```
+
+### Keys and defaults
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `phonon.method` | `"finite_difference"` | `"finite_difference"` (#210 supercell FD) or `"dfpt"` (#228 primitive-cell DFPT). |
+| `phonon.q_grid` | absent | Uniform Gamma-centered primitive fractional q-mesh `[nq1, nq2, nq3]` (`nq_i >= 1`, DFPT only; mutually exclusive with `phonon.q_path`). |
+| `phonon.q_points` | `[[0, 0, 0]]` | Explicit primitive fractional wavevectors (ignored when `q_grid` or `q_path` is set). |
+| `phonon.q_path` | absent | Piecewise high-symmetry reciprocal path (mutually exclusive with `q_grid`). |
+| `phonon.asr` | `"simple"` | Acoustic sum rule projection applied to `asr` modes at Gamma (`"none"`, `"simple"`, `"iterative"`). Raw pre-ASR spectra and residuals are always reported separately. |
+| `phonon.dfpt_sternheimer_tol` | `1e-11` | Preconditioned CG projected-residual tolerance in Ha (DFPT only). |
+| `phonon.dfpt_scf_tol` | `1e-10` | Self-consistent induced-potential L2 tolerance in Ha (DFPT only). |
+| `phonon.dfpt_max_iterations` | `100` | Maximum self-consistent DFPT iterations per `(q, kappa, alpha)` mode (DFPT only). |
+| `phonon.dfpt_mixing_beta` | `0.7` | Anderson/Broyden response mixing parameter `beta in (0, 1]` (DFPT only). |
+| `phonon.dfpt_max_cg_iterations` | `300` | Maximum preconditioned CG iterations per Sternheimer solve (DFPT only). |
+
+When `scf.standard_threshold_ha` is omitted under `method = "dfpt"`, the
+ground-state SCF threshold tightens automatically to `1e-12 Ry` (`5e-13 Ha`) so
+that linear-response matrices achieve clean Hermiticity; an explicit
+`scf.standard_threshold_ha` always takes precedence. Uniform `[basis] kgrid`
+meshes are automatically expanded to the full unreduced time-reversal-symmetric
+Monkhorst-Pack mesh required by DFPT.
+
+### Phase 1 supported scope and fail-closed rejections
+
+Supported in Phase 1:
+- Serial single-rank CPU (`ranks == 1`).
+- Spin-unpolarized, fixed integer insulating occupations (`indirect_gap_ha > 1e-4 Ha`).
+- Norm-conserving pure plane-wave UPF v2 pseudopotentials without NLCC.
+- `xc.functional = "lda-pz"` or `"lda-pw"`.
+- `symmetry.mode = "off"` with a time-reversal-symmetric k-mesh (`-k mod Z^3` present with matching weight).
+- Nonpolar harmonic dynamical matrices at arbitrary primitive wavevectors `q` (no macroscopic LO-TO Born-charge / dielectric splitting at `q -> 0`).
+
+Rejected fail-closed **before any SCF run and with zero output files created**:
+- `phonon.q_grid` or any `phonon.dfpt_*` key when `phonon.method = "finite_difference"`.
+- `baandi phonon --timings` (`#217` finite-difference timing sidecar) with `method = "dfpt"`.
+- `phonon.supercell != [1, 1, 1]` with `method = "dfpt"`.
+- Non-LDA XC functionals (e.g. `pbe`), collinear spin, or finite-temperature smearing.
+- `symmetry.mode != "off"`, asymmetric explicit `kpoints`, or `scf.verify = "off"`.
+- USPP/PAW pseudopotentials, NLCC (`core_correction = "T"`), DFT+U (`[hubbard]`), dispersion (`[dispersion]`), solvation (`[solvation]`), embedding (`[embedding]`), PW+AO mixed basis (`[mixed_basis]`), dual density grids (`ecutrho_ry > 4 * ecutwfc_ry` or `smooth_fft_grid`), research pseudo conventions, or multi-rank MPI (`ranks > 1`).
+- Specifying both `phonon.q_grid` and `phonon.q_path`.
+
+Fixed-occupation inputs whose converged ground-state SCF has a vanishing band gap (`indirect_gap_ha <= 1e-4 Ha`) are likewise rejected fail-closed before any DFPT solve with zero output files written.
+
+### Output files (`method = "dfpt"`)
+
+- `results.json`:
+  - `task = "phonon"`, `method = "dfpt"`.
+  - `provenance`: `input_sha256` and per-species `pseudopotentials_sha256`.
+  - `summary`: `scf_energy_ha`, `scf_iterations`, `band_gap_ha`, `q_point_count`, `raw_hermiticity_max_ha_bohr2`, `raw_asr_residual_ha_bohr2`, `raw_gamma_imag_max_ha_bohr2`, `asr_residual_after_ha_bohr2`, `asr_iterations`, `asr_converged`, `asr_status`, `asr_warning`, `q_minus_q_max_diff_ha_bohr2`, `q_minus_q_dynmat_max_diff_au2`, `max_scf_residual_l2`, `max_sternheimer_residual_ha`, `max_occupied_leakage`.
+  - `gamma`: `{ "raw": PhononModeSet, "asr": PhononModeSet }` when Gamma is in `q_points`, or `null` otherwise.
+  - `q_results[]`: per-q-point `q_fractional`, `q_wrapped`, `is_gamma`, `q_kind = "dfpt_direct"`, `reused_kq_count`, `extra_kq_count`, `combined_indirect_gap_ha`, `mode_iterations`, `max_scf_residual_l2`, `max_sternheimer_residual_ha`, `max_occupied_leakage`, `raw_hermiticity_max_ha_bohr2`, `raw_asr_residual_ha_bohr2`, `q_minus_q_max_diff_ha_bohr2`, plus both `raw` and `asr` `PhononModeSet` objects. Negative eigenvalues (`omega^2 < 0`) are preserved verbatim as negative signed frequencies with `is_imaginary = true`.
+- `dynamical_matrices.json`: raw complex C-type `raw_force_constants_ha_bohr2` (`C(q)` in `Ha/Bohr^2`), mass-weighted `raw_dynamical_matrix_au2` (`D(q)` in `a.u.^-2`), electronic response and Ewald splits, on-site local/nonlocal tensors, raw Hermiticity / raw Gamma ASR / `q/-q` defects, and post-ASR `asr_force_constants_ha_bohr2` / `asr_dynamical_matrix_au2` at Gamma (`null` at non-Gamma `q`). Complex entries are `[re, im]`.
+- `phonon_gamma.csv`: written when Gamma is present in `q_points`, with the same `raw_*` and `asr_*` columns as finite-difference runs.
+- `phonon_bands.csv`: all requested `q_points` and modes (`q_kind = "dfpt_direct"`, matching the 18-column finite-difference CSV layout).

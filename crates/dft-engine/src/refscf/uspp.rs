@@ -24,7 +24,7 @@
 //! counterpart of `int V_eff n_aug` on the same G list).
 //!
 //! Disabled on this path: kept H X (reported `disabled: uspp_paw`), RMM, the
-//! real-Gamma driver (Gamma runs on the complex k path), symmetry, DFT+U,
+//! real-Gamma driver (Gamma runs on the complex k path), DFT+U,
 //! solvation, embedding, mixed basis, checkpoints, strict oracle, forces and
 //! stress (derivative ledger rows `uspp_overlap`, `uspp_augmentation`,
 //! `paw_one_center` unavailable).
@@ -35,6 +35,14 @@
 //! before its solves, [`select_channel`]) and PAW datasets
 //! ([`super::paw::PawState`]: `D^eff += D^PAW[rho_in]`, the one-centre ledger
 //! taken at `rho_out` in [`finish_map`]).
+//!
+//! Crystal symmetry (spec `docs/roadmap/uspp-paw-symmetry-spec.md` section
+//! 9): on an unpolarized run with a prepared group, [`install_symmetry`]
+//! builds a `BecsumSymmetrizer` on the projector-table atom order, and
+//! [`augment`] replaces the irreducible-k becsum sum by its Wigner-D group
+//! average before `n_aug`, `D^eff` and the PAW one-centre terms use it. The
+//! soft density is projected by the existing density symmetrizer. Collinear
+//! spin, the dual grid, seeded starts, forces and stress stay rejected.
 use super::numerical;
 use crate::{
     model::{ScfError, ScfOptions},
@@ -49,7 +57,7 @@ use dft_physics::{
     hamiltonian::{NonlocalOperator, Species},
     uspp::{
         AugmentationTables, DistributedGeneralizedComplexHamiltonian, UsppSpeciesTables,
-        accumulate_becsum, pack_blocks, unpack_blocks,
+        accumulate_becsum, pack_blocks, symmetry::BecsumSymmetrizer, unpack_blocks,
     },
 };
 use dft_solvers::{ref_davidson, ref_davidson_complex, ref_davidson_generalized};
@@ -98,10 +106,6 @@ pub(crate) fn validate(options: &ScfOptions, channels: usize) -> Result<(), ScfE
         (
             channels > 2,
             "USPP/PAW: only unpolarized and collinear spin are supported",
-        ),
-        (
-            options.crystal_density_group,
-            "USPP (S2): crystal symmetry is not supported with ultrasoft pseudopotentials; set symmetry.mode = \"off\"",
         ),
         (
             options.hubbard.is_some(),
@@ -245,6 +249,9 @@ pub struct UsppState {
     map_defect: f64,
     /// PAW one-centre state (`None` without a PAW species).
     pub paw: Option<super::paw::PawState>,
+    /// Wigner-D becsum group average of a symmetry run (projector-table
+    /// atom order); `None` with symmetry off.
+    symmetrizer: Option<BecsumSymmetrizer>,
 }
 
 impl UsppState {
@@ -331,6 +338,7 @@ impl UsppState {
             becsum: vec![becsum; spins],
             map_defect: 0.,
             paw,
+            symmetrizer: None,
         })
     }
     /// The run record with the PAW part of the delivered map.
@@ -371,6 +379,158 @@ impl UsppState {
             .map(|(r, q)| r.iter().zip(q).map(|(a, b)| a * b).sum::<f64>())
             .sum()
     }
+}
+
+/// Negative controls of the symmetry gate tests (process-global, default
+/// [`Control::On`]; read once when a symmetry run installs its
+/// symmetrizer). Tests that set it serialize their symmetry runs. The
+/// switch (`with`) and its global state exist only with the
+/// `symmetry-test-controls` feature, which only this crate's own test
+/// builds enable (self dev-dependency); in every other build `current()` is
+/// the constant [`Control::On`], so production cannot read a test setting.
+#[doc(hidden)]
+pub mod becsum_symmetry_control {
+    #[cfg(feature = "symmetry-test-controls")]
+    use std::sync::atomic::{AtomicU8, Ordering};
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Control {
+        /// The production group average.
+        On,
+        /// Skip the becsum average (soft density still projected).
+        Skip,
+        /// Every operation with the identity atom map.
+        IdentityAtomMap,
+        /// Improper operations without their parity (`R -> det(R) R`).
+        NoParity,
+        /// Transposed Wigner-D blocks: `D(R)^T = D(R^-1)` paired with the
+        /// atom map of `R` (hidden by the group sum when every operation is
+        /// an involution or fixes the atoms it moves; see spec section 10).
+        TransposeD,
+    }
+    #[cfg(feature = "symmetry-test-controls")]
+    static MODE: AtomicU8 = AtomicU8::new(0);
+    #[cfg(feature = "symmetry-test-controls")]
+    fn code(c: Control) -> u8 {
+        match c {
+            Control::On => 0,
+            Control::Skip => 1,
+            Control::IdentityAtomMap => 2,
+            Control::NoParity => 3,
+            Control::TransposeD => 4,
+        }
+    }
+    /// Run `f` with `mode`, restoring the previous mode.
+    #[cfg(feature = "symmetry-test-controls")]
+    pub fn with<R>(mode: Control, f: impl FnOnce() -> R) -> R {
+        let old = MODE.swap(code(mode), Ordering::SeqCst);
+        let out = f();
+        MODE.store(old, Ordering::SeqCst);
+        out
+    }
+    /// Without the test feature: always the production average.
+    #[cfg(not(feature = "symmetry-test-controls"))]
+    pub(crate) fn current() -> Control {
+        Control::On
+    }
+    #[cfg(feature = "symmetry-test-controls")]
+    pub(crate) fn current() -> Control {
+        match MODE.load(Ordering::SeqCst) {
+            1 => Control::Skip,
+            2 => Control::IdentityAtomMap,
+            3 => Control::NoParity,
+            4 => Control::TransposeD,
+            _ => Control::On,
+        }
+    }
+}
+
+/// Build the becsum symmetrizer of a symmetry run. `atoms` and `operations`
+/// are in input order (`atom_permutation[a] = S(a)`); the projector table
+/// orders atoms by species (`potentials` order), then input order. Only
+/// unpolarized runs: collinear spin is rejected by name.
+pub(crate) fn install_symmetry(
+    uspp: &mut UsppState,
+    cell: &Cell,
+    atoms: &[dft_geometry::Atom],
+    potentials: &[crate::SpeciesPotential<'_>],
+    operations: &[dft_geometry::symmetry::SymmetryOperation],
+) -> Result<(), ScfError> {
+    use becsum_symmetry_control::{Control, current};
+    if uspp.becsum.len() != 1 {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"",
+        ));
+    }
+    // Projector-table order: species of `potentials`, then input order.
+    let mut order = Vec::with_capacity(atoms.len());
+    let mut atom_ls = Vec::with_capacity(atoms.len());
+    for p in potentials {
+        let ls: Vec<usize> = p.potential.projectors().iter().map(|q| q.l()).collect();
+        for (a, atom) in atoms.iter().enumerate() {
+            if atom.species == p.label {
+                order.push(a);
+                atom_ls.push(ls.clone());
+            }
+        }
+    }
+    if order.len() != atoms.len() || order.len() != uspp.channels.len() {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW symmetry: atoms and projector table disagree",
+        ));
+    }
+    let mut table_of = vec![0; atoms.len()];
+    for (t, &a) in order.iter().enumerate() {
+        table_of[a] = t;
+    }
+    let control = current();
+    let ops: Vec<_> = operations
+        .iter()
+        .map(|o| {
+            let mut o = o.clone();
+            if o.atom_permutation.len() == atoms.len() {
+                o.atom_permutation = order
+                    .iter()
+                    .map(|&a| {
+                        if control == Control::IdentityAtomMap {
+                            table_of[a]
+                        } else {
+                            table_of[o.atom_permutation[a]]
+                        }
+                    })
+                    .collect();
+            }
+            if control == Control::NoParity {
+                let r = o.rotation;
+                let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+                    - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+                    + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+                o.rotation = r.map(|row| row.map(|v| v * det.signum()));
+            }
+            if control == Control::TransposeD {
+                // Integer inverse of a unimodular matrix: adj(R) / det(R).
+                let r = o.rotation;
+                let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+                    - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+                    + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+                let c = |i: usize, j: usize| {
+                    let (a, b) = ((i + 1) % 3, (i + 2) % 3);
+                    let (x, y) = ((j + 1) % 3, (j + 2) % 3);
+                    r[a][x] * r[b][y] - r[a][y] * r[b][x]
+                };
+                o.rotation = std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) * det));
+            }
+            o
+        })
+        .collect();
+    let symmetrizer = BecsumSymmetrizer::new(&cell.lattice_columns_bohr(), &atom_ls, &ops)
+        .map_err(|e| ScfError::Numerical(format!("USPP/PAW symmetry: {e}")))?;
+    if symmetrizer.packed_len() != uspp.becsum_len() {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW symmetry: becsum layout disagrees with the projector table",
+        ));
+    }
+    uspp.symmetrizer = (control != Control::Skip).then_some(symmetrizer);
+    Ok(())
 }
 
 /// Step 1: `D^eff,s = D^0 + int V_eff^s Q (+ D^PAW,s[rho_in])` from the dense
@@ -540,6 +700,12 @@ pub(super) fn augment<'a, K: Collective>(
         for (a, b) in total.iter_mut().zip(c) {
             *a += b;
         }
+    }
+    // Symmetry run: the irreducible-k sum becomes the full-star becsum.
+    if let Some(sym) = state.uspp.as_deref().and_then(|u| u.symmetrizer.as_ref()) {
+        total = sym
+            .symmetrize(&total)
+            .map_err(|e| ScfError::Numerical(format!("USPP/PAW symmetry: {e}")))?;
     }
     let coefficient_len = state.common.fields.reciprocal_indices().len();
     let uspp = state.uspp.as_deref_mut().expect("USPP state");

@@ -46,7 +46,7 @@ fn simpson(f: impl Fn(f64) -> f64) -> f64 {
     s * h / 3.
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     /// Genuine PAW: multipole-matched compensation charges, distinct cores.
     Paw,
@@ -323,4 +323,77 @@ fn free_moment_collinear_fd_pbe_paw_runs_on_the_reference_driver() {
     assert_eq!(r["convergence"]["converged"], true);
     assert!(r["energies"]["paw"].is_object());
     std::fs::remove_dir_all(d).unwrap();
+}
+
+/// USPP/PAW scope (`Config::validate_uspp_scope`, ADR 0067): every feature
+/// section outside the released scope is rejected by name before any
+/// computation, for genuine PAW and for the same file read as ultrasoft.
+/// Complements `paw_outside_the_s3_scope_fails_closed_by_name` (symmetry and
+/// dos) with the sections that had no CLI rejection test. `[dispersion]` is
+/// left out: without the D3 build feature it is rejected earlier, for that
+/// reason, so the result would depend on the build. A fixed chemical
+/// potential needs `[solvation]`, which this scope rejects first.
+#[test]
+fn augmented_unsupported_sections_fail_closed_by_name() {
+    let cases: [(&str, &str); 7] = [
+        (
+            "[bands]\npreset='cubic'\n",
+            "bands: [bands] is not supported",
+        ),
+        (
+            "[nscf]\nk_mesh=[1,1,1]\nbands=8\n",
+            "nscf: [nscf] is not supported",
+        ),
+        (
+            "[spin]\nmode='collinear'\n[[hubbard.site]]\nspecies='Si'\nl=1\nu_ev=2.0\n",
+            "hubbard: [hubbard] is not supported",
+        ),
+        (
+            "[solvation]\nepsilon_bulk = 78.4\n",
+            "solvation: [solvation] is not supported",
+        ),
+        ("[phonon]\n", "phonon: [phonon] is not supported"),
+        ("[md.bomd]\n", "md.bomd: [md.bomd] is not supported"),
+        ("[rpa]\n", "rpa: [rpa] is not supported"),
+    ];
+    for kind in [Kind::Paw, Kind::UsLimit] {
+        let d = dir(if kind == Kind::Paw {
+            "scope-paw"
+        } else {
+            "scope-us"
+        });
+        std::fs::write(d.join("synthetic.upf"), text(kind, 4., "SLA PZ", None)).unwrap();
+        for (extra, needle) in cases {
+            // Single grid (ecutrho absent): the USPP/PAW scope check itself
+            // answers (with a dual grid the S2a dual-grid checks answer
+            // first, as in `uspp_outside_the_s2_scope_fails_closed_by_name`).
+            let mut single = SKEWED.replace("ecutrho_ry=24.0\n", "");
+            if extra.contains("hubbard") {
+                // DFT+U needs the spin driver, which needs lda-pw or pbe.
+                single = single.replace(
+                    "functional='lda-pz'",
+                    "functional='pbe'\nallow_functional_override=true",
+                );
+            }
+            std::fs::write(d.join("input.toml"), format!("{single}{extra}")).unwrap();
+            let out = cli(&d, &["validate", "input.toml"]);
+            let all = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            println!(
+                "{kind:?} [{extra:?}]: {}",
+                all.lines()
+                    .find(|l| l.contains(needle))
+                    .unwrap_or("NOT FOUND")
+            );
+            assert!(
+                !out.status.success() || all.contains("\"valid\": false"),
+                "{extra}: {all}"
+            );
+            assert!(all.contains(needle), "{kind:?} {extra}: {all}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

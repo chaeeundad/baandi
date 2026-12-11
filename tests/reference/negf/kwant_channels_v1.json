@@ -1,0 +1,8860 @@
+{
+ "generator": "scripts/negf/kwant_channels.py",
+ "kwant_version": "1.5.0",
+ "leads": [
+  {
+   "h00": {
+    "re": [
+     [
+      -0.28750311549991653,
+      0.6831925431588016
+     ],
+     [
+      0.6831925431588016,
+      -0.9663649979126516
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.22027001777265443
+     ],
+     [
+      -0.22027001777265443,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.6758867237242426,
+      -0.4356456273486338
+     ],
+     [
+      -0.25808829236913194,
+      0.6565531394649513
+     ]
+    ],
+    "im": [
+     [
+      0.34536862780645594,
+      -0.3931458827843713
+     ],
+     [
+      -1.3276931770474105,
+      1.1207042265183682
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      1.243252451494583,
+      0.9328592797686547,
+      -0.10148915685682683,
+      -0.487314760684863
+     ],
+     [
+      0.9328592797686547,
+      1.478738717537291,
+      0.3573479078000359,
+      0.45141420655287406
+     ],
+     [
+      -0.10148915685682683,
+      0.3573479078000359,
+      0.09524220225057463,
+      1.257452634133771
+     ],
+     [
+      -0.487314760684863,
+      0.45141420655287406,
+      1.257452634133771,
+      -0.34736417626600286
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.17075770060711215,
+      0.3830247105078871,
+      0.09560942800838079
+     ],
+     [
+      -0.17075770060711215,
+      0.0,
+      -0.35594170347167925,
+      0.35691317546706947
+     ],
+     [
+      -0.3830247105078871,
+      0.35594170347167925,
+      0.0,
+      0.4238818056749396
+     ],
+     [
+      -0.09560942800838079,
+      -0.35691317546706947,
+      -0.4238818056749396,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.6660809625041596,
+      0.9424179663519927,
+      0.6999863315087504,
+      0.0
+     ],
+     [
+      -0.5350412363716943,
+      -0.011727636509285475,
+      -0.354187068129617,
+      0.0
+     ],
+     [
+      0.43589338718987014,
+      0.238037658367293,
+      -0.33223602367088506,
+      0.0
+     ],
+     [
+      -0.9648415342308181,
+      0.5084056077630053,
+      0.10065735230744073,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.38732272124049943,
+      -0.1764876464337255,
+      0.14565409994513223,
+      0.0
+     ],
+     [
+      -1.061714505170132,
+      -0.22564533627527353,
+      -0.5187631872631319,
+      0.0
+     ],
+     [
+      1.177152846143737,
+      -1.4594445743220124,
+      -0.87434919191106,
+      0.0
+     ],
+     [
+      -0.6895950623896717,
+      1.772368422631386,
+      -1.616370089388039,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      1.6941959150692287,
+      1.7226412578332133,
+      0.15695625150387443,
+      0.5471360359615633
+     ],
+     [
+      1.7226412578332133,
+      -0.8981812678217225,
+      -0.21065277251585013,
+      1.039300653045117
+     ],
+     [
+      0.15695625150387443,
+      -0.21065277251585013,
+      -1.0866076675036092,
+      1.1530086407211007
+     ],
+     [
+      0.5471360359615633,
+      1.039300653045117,
+      1.1530086407211007,
+      0.23277901268265416
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.9944787187259625,
+      0.8851319629998193,
+      -0.3512917725245429
+     ],
+     [
+      0.9944787187259625,
+      0.0,
+      0.08701143742429494,
+      -0.39648359236919734
+     ],
+     [
+      -0.8851319629998193,
+      -0.08701143742429494,
+      0.0,
+      1.0301453175220392
+     ],
+     [
+      0.3512917725245429,
+      0.39648359236919734,
+      -1.0301453175220392,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.24350136488393984,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      -0.0,
+      -0.00483058344896199,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -3.113984958059718e-05,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.4898290843214223e-06
+     ]
+    ],
+    "im": [
+     [
+      0.15915389277989425,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -0.0041149530807628384,
+      -0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -0.0,
+      3.748807659450475e-05,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      -0.0,
+      -2.9905277076489146e-07
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.3834769378559065
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.4960303387042056
+     ]
+    ],
+    "im": [
+     [
+      1.191392538937862
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.18254426673661353,
+      -0.5412718853462009
+     ],
+     [
+      -0.5412718853462009,
+      -1.5506529156959803
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.3308395352863805
+     ],
+     [
+      -0.3308395352863805,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.7767618799593788,
+      -0.42651291549847914
+     ],
+     [
+      1.2977104133081352,
+      -0.9177241062690226
+     ]
+    ],
+    "im": [
+     [
+      -1.0370431481881002,
+      -0.661747318163533
+     ],
+     [
+      0.11797558192493966,
+      -0.12749031776800598
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -0.690508648808423,
+      -0.05303710277996587
+     ],
+     [
+      -0.05303710277996587,
+      -0.7567881717224314
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.36116793530120095
+     ],
+     [
+      -0.36116793530120095,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.17492795647369236,
+      0.0
+     ],
+     [
+      -1.2222367857264917,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.6930921738709325,
+      0.0
+     ],
+     [
+      -0.41800168471925314,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -2.087717589165573,
+      0.11222908146578373
+     ],
+     [
+      0.11222908146578373,
+      -0.18831620646749084
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.30620770581938406
+     ],
+     [
+      -0.30620770581938406,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.32538574097117556,
+      -0.0
+     ],
+     [
+      0.0,
+      1.0642515093477476e-06
+     ]
+    ],
+    "im": [
+     [
+      -1.5162388767449433,
+      0.0
+     ],
+     [
+      0.0,
+      -2.6240329232551508e-06
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -1.1476497077890129,
+      -0.16130572933316056,
+      -0.48631524945109494,
+      -0.9009713165830178
+     ],
+     [
+      -0.16130572933316056,
+      0.6361262897667942,
+      -0.5753109413279969,
+      -0.6480555946687192
+     ],
+     [
+      -0.48631524945109494,
+      -0.5753109413279969,
+      -0.501843561622897,
+      -0.3964587713628962
+     ],
+     [
+      -0.9009713165830178,
+      -0.6480555946687192,
+      -0.3964587713628962,
+      -0.5312658738341676
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.9192050800508055,
+      0.25370274912641255,
+      0.5499389765452642
+     ],
+     [
+      -0.9192050800508055,
+      0.0,
+      0.696332326254421,
+      0.6559944948987702
+     ],
+     [
+      -0.25370274912641255,
+      -0.696332326254421,
+      0.0,
+      -0.37140831332007723
+     ],
+     [
+      -0.5499389765452642,
+      -0.6559944948987702,
+      0.37140831332007723,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1e-06,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1e-06
+     ],
+     [
+      1e-06,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.08935238755152104,
+      -0.6582492615171457,
+      -0.13222732753165858,
+      -0.6175922787916598
+     ],
+     [
+      -0.6582492615171457,
+      2.1393540622130307,
+      0.5037392134425063,
+      1.6261112714557444
+     ],
+     [
+      -0.13222732753165858,
+      0.5037392134425063,
+      0.21927983052311964,
+      0.7677241006710864
+     ],
+     [
+      -0.6175922787916598,
+      1.6261112714557444,
+      0.7677241006710864,
+      -0.30734580407803364
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.28101825726623403,
+      -0.08415888883555467,
+      0.8991840679064702
+     ],
+     [
+      0.28101825726623403,
+      0.0,
+      -0.2774598090602797,
+      -0.4108772206332134
+     ],
+     [
+      0.08415888883555467,
+      0.2774598090602797,
+      0.0,
+      0.46303375221566745
+     ],
+     [
+      -0.8991840679064702,
+      0.4108772206332134,
+      -0.46303375221566745,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.7436741311948352,
+      -0.07258760283320889,
+      -0.09464768829682181,
+      1.1924722650527366
+     ],
+     [
+      -0.7111970334781998,
+      1.0494662244895254,
+      -1.2738235169187433,
+      -2.293256150217302
+     ],
+     [
+      -0.1809564577924909,
+      -0.7576532099649012,
+      1.3667393016466938,
+      -1.036052902600234
+     ],
+     [
+      0.40886370651884896,
+      0.288765560380634,
+      -0.8412868923534068,
+      -0.7983839253849084
+     ]
+    ],
+    "im": [
+     [
+      -1.394011835430995,
+      -0.9312764519252746,
+      1.6383871808093868,
+      0.1809978521916054
+     ],
+     [
+      0.01956015963982614,
+      -1.8377504314985402,
+      -0.9741636584068922,
+      0.30036410295562654
+     ],
+     [
+      0.019065224544143652,
+      0.042200655245691984,
+      0.04565009383382811,
+      0.423601040616806
+     ],
+     [
+      1.0130773538810776,
+      -0.11673863671946413,
+      1.011928790258912,
+      -1.3294443435261476
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 3,
+     "right_movers_kwant": 3
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.3762441349805215,
+      0.012458026094333219
+     ],
+     [
+      0.012458026094333219,
+      -0.3659785652437918
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.6389474514633638
+     ],
+     [
+      0.6389474514633638,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.9970725517658616,
+      0.0
+     ],
+     [
+      1.3292168277533087,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      1.8951896491108053,
+      0.0
+     ],
+     [
+      0.5595138940738498,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -1.330820366193861
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.8732969566917209
+     ]
+    ],
+    "im": [
+     [
+      -0.4298186236687335
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.4021647079858398,
+      -0.08928839069596539,
+      0.8864170976593818
+     ],
+     [
+      -0.08928839069596539,
+      0.2359133841030185,
+      0.6801973711143466
+     ],
+     [
+      0.8864170976593818,
+      0.6801973711143466,
+      -0.92484961621082
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.04562013236948104,
+      -0.6576883703431244
+     ],
+     [
+      -0.04562013236948104,
+      0.0,
+      0.7518491641047717
+     ],
+     [
+      0.6576883703431244,
+      -0.7518491641047717,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1e-06
+     ],
+     [
+      1e-06,
+      0.0,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.3240875663756241
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.7456107709932255
+     ]
+    ],
+    "im": [
+     [
+      0.6518196071263278
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.8670672524275632,
+      0.1365164352591713,
+      1.0266834802775757,
+      0.5076256200506861
+     ],
+     [
+      0.1365164352591713,
+      0.27669677899084066,
+      -0.7834767432639891,
+      -0.8585800635733332
+     ],
+     [
+      1.0266834802775757,
+      -0.7834767432639891,
+      -1.7684219114633835,
+      0.14306921923029695
+     ],
+     [
+      0.5076256200506861,
+      -0.8585800635733332,
+      0.14306921923029695,
+      -0.6820985647036475
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.023518189601412692,
+      0.11019131504177532,
+      -0.15263392813152143
+     ],
+     [
+      0.023518189601412692,
+      0.0,
+      -0.9312717371390431,
+      0.4548450490909876
+     ],
+     [
+      -0.11019131504177532,
+      0.9312717371390431,
+      0.0,
+      -0.7904018669963403
+     ],
+     [
+      0.15263392813152143,
+      -0.4548450490909876,
+      0.7904018669963403,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -1.1226635930312174,
+      1.0691215803019378,
+      0.9559694572191217,
+      0.0
+     ],
+     [
+      -0.6652999389933075,
+      0.019572116492642212,
+      -0.014794445624093272,
+      0.0
+     ],
+     [
+      1.4650057059958355,
+      2.055084547891553,
+      -1.6144236526623181,
+      0.0
+     ],
+     [
+      1.428647560170482,
+      -0.10163189563359311,
+      0.3214623122848498,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      -0.6151745655563311,
+      1.1218826455056614,
+      0.4461768622274961,
+      0.0
+     ],
+     [
+      0.5645445948336549,
+      0.7908520566245741,
+      -1.007899733904749,
+      0.0
+     ],
+     [
+      -0.1321048916393519,
+      -0.00926983691168439,
+      -0.979277646967844,
+      0.0
+     ],
+     [
+      -0.8890626981187358,
+      1.2377911414144436,
+      -0.5232238179828413,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -0.3112220005795882
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      1.182216113423547
+     ]
+    ],
+    "im": [
+     [
+      0.37408852443492535
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -1.5703756647691296,
+      -0.6656529085080287
+     ],
+     [
+      -0.6656529085080287,
+      -0.7376708560852043
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.23109145955773164
+     ],
+     [
+      0.23109145955773164,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0,
+      1.0
+     ],
+     [
+      1e-06,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -0.2536356761594363,
+      -1.6577903522857487,
+      -0.5177846308704891
+     ],
+     [
+      -1.6577903522857487,
+      -0.9966714690828539,
+      -0.5031454386371432
+     ],
+     [
+      -0.5177846308704891,
+      -0.5031454386371432,
+      2.4190908218343656
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      1.3483947341102034,
+      -0.3798498025285736
+     ],
+     [
+      -1.3483947341102034,
+      0.0,
+      -0.40817679184739475
+     ],
+     [
+      0.3798498025285736,
+      0.40817679184739475,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.4379976686524038,
+      0.32295637609267136,
+      0.6505440155942377
+     ],
+     [
+      0.21104588276546524,
+      -0.6548219706160124,
+      0.2870695084480212
+     ],
+     [
+      1.1259341051873517,
+      -2.111299555027928,
+      -1.1348092347778769
+     ]
+    ],
+    "im": [
+     [
+      -0.285636667586437,
+      -0.40055122507487345,
+      -0.19984752644923928
+     ],
+     [
+      -0.6862145477620458,
+      -0.20590579203115356,
+      -0.0911529900711339
+     ],
+     [
+      1.1729121277360917,
+      -0.1457706948597164,
+      0.10356568185687497
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -0.48019831932166085
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.3141606529063545,
+      1.4214244319140343,
+      0.03651459779207733
+     ],
+     [
+      1.4214244319140343,
+      -1.031362354435425,
+      0.15873508989950458
+     ],
+     [
+      0.03651459779207733,
+      0.15873508989950458,
+      -0.08216407217678283
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.37025629867300647,
+      -0.27601491529970495
+     ],
+     [
+      0.37025629867300647,
+      0.0,
+      -0.368541137800132
+     ],
+     [
+      0.27601491529970495,
+      0.368541137800132,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.3885191166838134,
+      0.0,
+      0.0
+     ],
+     [
+      -0.0,
+      0.0006514395246089393,
+      0.0
+     ],
+     [
+      -0.0,
+      0.0,
+      -7.152423317854402e-07
+     ]
+    ],
+    "im": [
+     [
+      -2.731251119605646,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -1.515838133783057e-05,
+      0.0
+     ],
+     [
+      0.0,
+      -0.0,
+      1.8312671636249198e-07
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.0681153696397607
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.38986545090542113
+     ]
+    ],
+    "im": [
+     [
+      0.4714743667584134
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      0.4065320343936393,
+      -0.6116371312153404,
+      0.6299518234267739,
+      -0.27370867700195683
+     ],
+     [
+      -0.6116371312153404,
+      0.11377658764801954,
+      -0.5122629968164343,
+      1.304858716971229
+     ],
+     [
+      0.6299518234267739,
+      -0.5122629968164343,
+      -0.5666202275810536,
+      0.6191604005467817
+     ],
+     [
+      -0.27370867700195683,
+      1.304858716971229,
+      0.6191604005467817,
+      1.269129006842509
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      -0.15509016611301185,
+      0.22171759067949415,
+      -0.6732047615054378
+     ],
+     [
+      0.15509016611301185,
+      0.0,
+      -0.00019491648187117128,
+      -0.20849235355766715
+     ],
+     [
+      -0.22171759067949415,
+      0.00019491648187117128,
+      0.0,
+      0.3907785519144269
+     ],
+     [
+      0.6732047615054378,
+      0.20849235355766715,
+      -0.3907785519144269,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.08428680696957823,
+      1.131087611520609,
+      1.5875734810597348,
+      -0.9781316787266549
+     ],
+     [
+      0.8465895386106908,
+      -0.6089664659710268,
+      -0.06186041555204558,
+      0.2576087826518613
+     ],
+     [
+      -0.36842937885102606,
+      0.5187175249666686,
+      -0.5352367396228375,
+      -0.6430564695253308
+     ],
+     [
+      0.19586328030355757,
+      -0.334651113593601,
+      -0.1666704035723259,
+      1.1938195711836939
+     ]
+    ],
+    "im": [
+     [
+      0.6880224355831207,
+      0.3485553294270672,
+      -1.5526294274031935,
+      -0.5665245974454443
+     ],
+     [
+      -0.19556691683561045,
+      -0.12160899869466264,
+      0.8772076786432969,
+      0.6558620285031815
+     ],
+     [
+      0.5262994507001065,
+      -0.13062306600121346,
+      0.3184425583365847,
+      0.2464426667960433
+     ],
+     [
+      -0.4399887766561055,
+      -0.7815034841841325,
+      -0.11830804012235702,
+      0.3328609140846068
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 2,
+     "right_movers_kwant": 2
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -2.1305786247519802
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      1.505718850164077,
+      -0.5823549665615819
+     ],
+     [
+      -0.5823549665615819,
+      -1.4622327822256387
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.8350662675256053
+     ],
+     [
+      -0.8350662675256053,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      -0.7933035693826515,
+      -0.0
+     ],
+     [
+      0.0,
+      -2.931490238621161e-07
+     ]
+    ],
+    "im": [
+     [
+      -0.3706131515207893,
+      0.0
+     ],
+     [
+      -0.0,
+      1.061404277813175e-06
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  },
+  {
+   "h00": {
+    "re": [
+     [
+      -1.2483909718777426,
+      -0.8314583135953371,
+      -0.05468905965368953,
+      1.4847264786285643
+     ],
+     [
+      -0.8314583135953371,
+      -0.20858302885038227,
+      -0.6942363133676012,
+      0.1961019000464297
+     ],
+     [
+      -0.05468905965368953,
+      -0.6942363133676012,
+      -1.2708637261145403,
+      -0.6414146851012116
+     ],
+     [
+      1.4847264786285643,
+      0.1961019000464297,
+      -0.6414146851012116,
+      -0.6237889950553416
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.23543765023263352,
+      -0.6516868889051265,
+      0.6700662882235147
+     ],
+     [
+      -0.23543765023263352,
+      0.0,
+      -0.3545220376950043,
+      -1.3011631582779746
+     ],
+     [
+      0.6516868889051265,
+      0.3545220376950043,
+      0.0,
+      0.9904487755440848
+     ],
+     [
+      -0.6700662882235147,
+      1.3011631582779746,
+      -0.9904487755440848,
+      0.0
+     ]
+    ]
+   },
+   "h01": {
+    "re": [
+     [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1e-06,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1e-06
+     ],
+     [
+      1e-06,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ],
+    "im": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "points": [
+    {
+     "energy": -6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.6,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.2,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.8,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -3.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -3.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -3.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.8,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -2.4,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -2.1999999999999997,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -1.7999999999999998,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.5999999999999996,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.3999999999999995,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.1999999999999993,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -1.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.7999999999999998,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": -0.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": -0.39999999999999947,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": -0.1999999999999993,
+     "right_movers_bands": 1,
+     "right_movers_kwant": null
+    },
+    {
+     "energy": 0.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 0.20000000000000018,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.40000000000000036,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 0.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.2000000000000002,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.6000000000000005,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 1.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.0,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.200000000000001,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.4000000000000004,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 1
+    },
+    {
+     "energy": 2.5999999999999996,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 2.8000000000000007,
+     "right_movers_bands": 1,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.4000000000000004,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.6000000000000014,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 3.8000000000000007,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 4.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.200000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.4,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.600000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 5.800000000000001,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    },
+    {
+     "energy": 6.0,
+     "right_movers_bands": 0,
+     "right_movers_kwant": 0
+    }
+   ]
+  }
+ ]
+}

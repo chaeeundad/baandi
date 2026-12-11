@@ -1,4 +1,4 @@
-//! `baandi transport` (Transport T1, ADR 0071): 3D bulk linearized Boltzmann
+//! `baandi transport` (Transport T1, ADR 0073): 3D bulk linearized Boltzmann
 //! electronic transport in the constant relaxation time approximation (CRTA)
 //! from verified serial NC pure-PW NSCF eigenstates on a uniform full-BZ k-mesh.
 //!

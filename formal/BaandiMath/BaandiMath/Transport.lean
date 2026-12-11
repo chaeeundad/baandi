@@ -5,7 +5,7 @@ import BaandiMath.GrandCanonical
 
 Machine-checked Lean 4 + Mathlib proofs of the exact algebraic and operator-order
 properties of the CRTA linearized Boltzmann transport moments and tensors under
-explicitly stated hypotheses (ADR 0071, `crates/dft-response/src/transport.rs`):
+explicitly stated hypotheses (ADR 0073, `crates/dft-response/src/transport.rs`):
 
 1. **Overflow-safe Fermi–Dirac derivative kernel (`minusDfDe`)**:
    - Exact equivalence between the `exp(-|x|)` branch-free formula

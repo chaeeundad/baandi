@@ -79,7 +79,7 @@ pub struct Config {
     pub subspace: Option<Subspace>,
     /// R4B-CRPA: constrained RPA tensors (`baandi crpa`, ADR 0063; uses `[subspace]`).
     pub crpa: Option<Crpa>,
-    /// Transport T1: 3D bulk linearized Boltzmann CRTA transport (`baandi transport`, ADR 0071).
+    /// Transport T1: 3D bulk linearized Boltzmann CRTA transport (`baandi transport`, ADR 0073).
     pub transport: Option<Transport>,
     pub dos: Option<Dos>,
     pub relax: Option<crate::relax::Settings>,
@@ -2647,7 +2647,7 @@ impl Config {
         let cell = self.cell()?;
         if let Some(phonon) = &self.phonon {
             phonon
-                .to_engine_settings(&cell)
+                .validate_config(self, &cell)
                 .map_err(|err| ConfigError::Invalid(err.cause))?;
         }
         self.symmetry_map()?;
@@ -3725,7 +3725,7 @@ pub struct Crpa {
     /// fixed occupations; ADR 0063 amendment item 7).
     pub occupation_floor: Option<f64>,
 }
-/// `[transport]` (Transport T1, ADR 0071): 3D bulk linearized Boltzmann
+/// `[transport]` (Transport T1, ADR 0073): 3D bulk linearized Boltzmann
 /// electronic transport in the constant relaxation time approximation (CRTA)
 /// from verified serial NC pure-PW NSCF bands on a uniform full-BZ k-mesh.
 #[derive(Debug, Default, Deserialize)]

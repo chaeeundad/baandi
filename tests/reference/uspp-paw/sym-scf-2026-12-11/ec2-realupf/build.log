@@ -1,0 +1,9 @@
+start 2026-12-11T11:30:29+00:00 commit bb294cf85faeaf950fd28e108f892c2e297f0bf3 dirty 0 rustc 1.99.1 (58cf8f9c3 2026-10-13)
+   Compiling dft-physics v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src/crates/dft-physics)
+   Compiling dft-response v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src/crates/dft-response)
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/src/crates/dft-engine)
+    Finished `release` profile [optimized] target(s) in 1m 24s
+  Executable tests/uspp_paw_symmetry_real.rs (/home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target/release/deps/uspp_paw_symmetry_real-4f33889123d2db54)
+build_rc=0
+86976cf8402f525be5adac3435374d8cbe643a97e09522c52ddd678f127f084b  /home/ec2-user/baandi-validation/work/claude-main-realupf-bb294cf8/target/release/deps/uspp_paw_symmetry_real-4f33889123d2db54
+end 2026-12-11T11:31:54+00:00

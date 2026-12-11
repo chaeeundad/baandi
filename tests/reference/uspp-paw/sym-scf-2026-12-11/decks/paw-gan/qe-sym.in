@@ -1,0 +1,37 @@
+&CONTROL
+  calculation = 'scf'
+  prefix = 'paw-gan-sym'
+  outdir = './tmp_qe'
+  pseudo_dir = '<PSEUDO_DIR>'
+  verbosity = 'high'
+  disk_io = 'low'
+/
+&SYSTEM
+  ibrav = 0
+  nat = 4
+  ntyp = 2
+  ecutwfc = 100.0
+  ecutrho = 400
+  nbnd = 22
+  occupations = 'fixed'
+  nr1 = <NR1>, nr2 = <NR2>, nr3 = <NR3>
+/
+&ELECTRONS
+  conv_thr = 1.0d-12
+  electron_maxstep = 300
+  mixing_beta = 0.5
+/
+ATOMIC_SPECIES
+  Ga 69.723 Ga.pbe-dn-kjpaw_psl.1.0.0.UPF
+  N 14.007 N.pbe-n-kjpaw_psl.1.0.0.UPF
+CELL_PARAMETERS bohr
+  6.026336611432 0.000000000000 0.000000000000
+  -3.013168305716 5.218960597256 0.000000000000
+  0.000000000000 0.000000000000 9.798229956185
+ATOMIC_POSITIONS crystal
+  Ga 0.333333333333333 0.666666666666667 0.000000000000000
+  Ga 0.666666666666667 0.333333333333333 0.500000000000000
+  N 0.333333333333333 0.666666666666667 0.377000000000000
+  N 0.666666666666667 0.333333333333333 0.877000000000000
+K_POINTS automatic
+  2 2 2 0 0 0

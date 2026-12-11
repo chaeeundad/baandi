@@ -357,27 +357,34 @@ Numerical and path switches by registry name (environment > input > default). Se
 
 ## [phonon]
 
-Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off). See [docs/roadmap/md-phonons-plan.md](../../docs/roadmap/md-phonons-plan.md).
+Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off). See [docs/roadmap/md-phonons-plan.md](../../docs/roadmap/md-phonons-plan.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `phonon.asr` | string (choice) | - | `"simple"` | `none`, `simple`, `iterative` |  | Acoustic sum rule projection mode (`none`, `simple`, or `iterative`). |
 | `phonon.asr_max_iterations` | integer >= 0 | count | `200` |  | if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = "not_converged", and a non-null asr_warning | Maximum iterations when `phonon.asr = "iterative"`. |
 | `phonon.asr_tolerance` | number | Ha/Bohr^2 | `1e-12` |  |  | Residual tolerance when `phonon.asr = "iterative"`. |
-| `phonon.displacement_bohr` | number | Bohr | `0.01` |  |  | Cartesian central finite-difference displacement amplitude (finite and > 0). |
-| `phonon.evaluate_equilibrium` | boolean | - | `true` |  |  | Evaluate equilibrium forces and energy at delta = 0 before displacements. |
+| `phonon.dfpt_max_cg_iterations` | integer >= 0 | count | `300` |  | rejected fail-closed when phonon.method = "finite_difference" | Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only). |
+| `phonon.dfpt_max_iterations` | integer >= 0 | count | `100` |  | rejected fail-closed when phonon.method = "finite_difference" | Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only). |
+| `phonon.dfpt_mixing_beta` | number | dimensionless | `0.7` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only). |
+| `phonon.dfpt_scf_tol` | number | Ha | `1e-10` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only). |
+| `phonon.dfpt_sternheimer_tol` | number | Ha | `1e-11` |  | rejected fail-closed when phonon.method = "finite_difference" | DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only). |
+| `phonon.displacement_bohr` | number | Bohr | `0.01` |  |  | Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference). |
+| `phonon.evaluate_equilibrium` | boolean | - | `true` |  |  | Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference). |
 | `phonon.mass_overrides_amu` | table (free keys) | u |  |  |  | Explicit per-species atomic mass overrides in unified atomic mass units (u / amu). |
 | `phonon.mass_overrides_amu.*` | number | u |  |  |  | Atomic mass override in unified atomic mass units (u / amu, finite and > 0). |
-| `phonon.q_path` | array | - | absent: evaluate phonon.q_points |  | non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
+| `phonon.method` | string (choice) | - | `"finite_difference"` | `finite_difference`, `dfpt` |  | Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators). |
+| `phonon.q_grid` | array[3] | count | absent: evaluate phonon.q_path or phonon.q_points |  | not with `phonon.q_path`; rejected fail-closed when phonon.method = "finite_difference" | Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path). |
+| `phonon.q_path` | array | - | absent: evaluate phonon.q_grid or phonon.q_points |  | not with `phonon.q_grid`; for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell | Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates. |
 | `phonon.q_path[].break_before` | boolean | - | `false` |  |  | Start a new disconnected path segment at this vertex. |
 | `phonon.q_path[].fractional` | array[3] | fractional | required |  |  | Fractional reciprocal-space coordinates of the vertex. |
 | `phonon.q_path[].label` | string | - | required |  |  | High-symmetry point label (e.g. G, X, L). |
 | `phonon.q_path_intervals` | integer >= 0 | count | `20` |  |  | Subdivisions per connected segment when `phonon.q_path` is provided. |
 | `phonon.q_path_spacing` | number | Bohr^-1 | absent: use phonon.q_path_intervals |  |  | Optional maximum reciprocal spacing when `phonon.q_path` is provided. |
-| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  | with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set). |
-| `phonon.supercell` | array[3] | count | `[1,1,1]` |  | [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
-| `phonon.symmetrize_force_constants` | boolean | - | `true` |  |  | Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded). |
-| `phonon.warm_start` | boolean | - | `true` |  |  | Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements. |
+| `phonon.q_points` | array | fractional | `[[0.0,0.0,0.0]]` |  | for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly | Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set). |
+| `phonon.supercell` | array[3] | count | `[1,1,1]` |  | for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell | Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1). |
+| `phonon.symmetrize_force_constants` | boolean | - | `true` |  |  | Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded). |
+| `phonon.warm_start` | boolean | - | `true` |  |  | Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference). |
 
 ## [preflight]
 
@@ -641,7 +648,7 @@ Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/00
 
 ## [transport]
 
-3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed). See [docs/decisions/0071-transport-crta-t1.md](../../docs/decisions/0071-transport-crta-t1.md).
+3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed). See [docs/decisions/0073-transport-crta-t1.md](../../docs/decisions/0073-transport-crta-t1.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|

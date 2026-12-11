@@ -4518,7 +4518,17 @@
     },
     "phonon": {
       "additionalProperties": false,
-      "description": "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off).",
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "q_grid",
+              "q_path"
+            ]
+          }
+        }
+      ],
+      "description": "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off).",
       "properties": {
         "asr": {
           "description": "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).",
@@ -4574,13 +4584,90 @@
             "unit": "Ha/Bohr^2"
           }
         },
+        "dfpt_max_cg_iterations": {
+          "description": "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 300,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_max_cg_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "dfpt_max_iterations": {
+          "description": "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 100,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_max_iterations",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "dfpt_mixing_beta": {
+          "description": "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.7,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_mixing_beta",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "dfpt_scf_tol": {
+          "description": "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_scf_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "dfpt_sternheimer_tol": {
+          "description": "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-11,
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.dfpt_sternheimer_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Ha"
+          }
+        },
         "displacement_bohr": {
-          "description": "Cartesian central finite-difference displacement amplitude (finite and > 0).",
+          "description": "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).",
           "type": "number",
           "x-baandi": {
             "default": 0.01,
             "doc": "docs/roadmap/md-phonons-plan.md",
-            "meaning": "Cartesian central finite-difference displacement amplitude (finite and > 0).",
+            "meaning": "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).",
             "origin": "serde",
             "path": "phonon.displacement_bohr",
             "required": false,
@@ -4589,12 +4676,12 @@
           }
         },
         "evaluate_equilibrium": {
-          "description": "Evaluate equilibrium forces and energy at delta = 0 before displacements.",
+          "description": "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).",
           "type": "boolean",
           "x-baandi": {
             "default": true,
             "doc": "docs/roadmap/md-phonons-plan.md",
-            "meaning": "Evaluate equilibrium forces and energy at delta = 0 before displacements.",
+            "meaning": "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).",
             "origin": "serde",
             "path": "phonon.evaluate_equilibrium",
             "required": false,
@@ -4627,6 +4714,52 @@
             "required": false,
             "type": "table (free keys)",
             "unit": "u"
+          }
+        },
+        "method": {
+          "description": "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).",
+          "enum": [
+            "finite_difference",
+            "dfpt"
+          ],
+          "type": "string",
+          "x-baandi": {
+            "allowed": [
+              "finite_difference",
+              "dfpt"
+            ],
+            "default": "finite_difference",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "meaning": "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).",
+            "origin": "serde",
+            "path": "phonon.method",
+            "required": false,
+            "type": "string (choice)",
+            "unit": "-"
+          }
+        },
+        "q_grid": {
+          "description": "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: evaluate phonon.q_path or phonon.q_points",
+            "doc": "docs/roadmap/md-phonons-plan.md",
+            "exclusive_with": [
+              "phonon.q_path"
+            ],
+            "meaning": "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).",
+            "notes": "rejected fail-closed when phonon.method = \"finite_difference\"",
+            "origin": "serde",
+            "path": "phonon.q_grid",
+            "required": false,
+            "type": "array[3]",
+            "unit": "count"
           }
         },
         "q_path": {
@@ -4688,10 +4821,13 @@
           },
           "type": "array",
           "x-baandi": {
-            "default_rule": "absent: evaluate phonon.q_points",
+            "default_rule": "absent: evaluate phonon.q_grid or phonon.q_points",
             "doc": "docs/roadmap/md-phonons-plan.md",
+            "exclusive_with": [
+              "phonon.q_grid"
+            ],
             "meaning": "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.",
-            "notes": "non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv",
+            "notes": "for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell",
             "origin": "serde",
             "path": "phonon.q_path",
             "required": false,
@@ -4729,7 +4865,7 @@
           }
         },
         "q_points": {
-          "description": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).",
+          "description": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).",
           "items": {
             "items": {
               "type": "number"
@@ -4748,8 +4884,8 @@
               ]
             ],
             "doc": "docs/roadmap/md-phonons-plan.md",
-            "meaning": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).",
-            "notes": "with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated",
+            "meaning": "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).",
+            "notes": "for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly",
             "origin": "serde",
             "path": "phonon.q_points",
             "required": false,
@@ -4774,7 +4910,7 @@
             ],
             "doc": "docs/roadmap/md-phonons-plan.md",
             "meaning": "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).",
-            "notes": "[basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call",
+            "notes": "for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell",
             "origin": "serde",
             "path": "phonon.supercell",
             "required": false,
@@ -4783,12 +4919,12 @@
           }
         },
         "symmetrize_force_constants": {
-          "description": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).",
+          "description": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).",
           "type": "boolean",
           "x-baandi": {
             "default": true,
             "doc": "docs/roadmap/md-phonons-plan.md",
-            "meaning": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).",
+            "meaning": "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).",
             "origin": "serde",
             "path": "phonon.symmetrize_force_constants",
             "required": false,
@@ -4797,12 +4933,12 @@
           }
         },
         "warm_start": {
-          "description": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.",
+          "description": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).",
           "type": "boolean",
           "x-baandi": {
             "default": true,
             "doc": "docs/roadmap/md-phonons-plan.md",
-            "meaning": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.",
+            "meaning": "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).",
             "origin": "serde",
             "path": "phonon.warm_start",
             "required": false,
@@ -4814,7 +4950,7 @@
       "type": "object",
       "x-baandi": {
         "doc": "docs/roadmap/md-phonons-plan.md",
-        "meaning": "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off).",
+        "meaning": "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off).",
         "origin": "serde",
         "path": "phonon",
         "required": false,
@@ -8165,7 +8301,7 @@
     },
     "transport": {
       "additionalProperties": false,
-      "description": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
+      "description": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
       "properties": {
         "band_solver": {
           "description": "NSCF eigensolver.",
@@ -8182,7 +8318,7 @@
               "chebyshev"
             ],
             "default": "dense",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "NSCF eigensolver.",
             "origin": "serde",
             "path": "transport.band_solver",
@@ -8197,7 +8333,7 @@
           "type": "integer",
           "x-baandi": {
             "default_rule": "ceil(electrons / 2) + 8, clamped to smallest k basis",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "NSCF bands per k point.",
             "origin": "serde",
             "path": "transport.bands",
@@ -8211,7 +8347,7 @@
           "type": "number",
           "x-baandi": {
             "default": 0.00001,
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Eigenvalue spacing below which adjacent bands form a degenerate cluster (fail-closed in thermal window, including p-type/degenerate VBM).",
             "origin": "serde",
             "path": "transport.degeneracy_tolerance_ha",
@@ -8225,7 +8361,7 @@
           "type": "number",
           "x-baandi": {
             "default": 1e-10,
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Fresh NSCF residual certificate per band.",
             "origin": "serde",
             "path": "transport.eigen_tolerance_ha",
@@ -8245,7 +8381,7 @@
           "type": "array",
           "x-baandi": {
             "default_rule": "[nscf].k_mesh or [basis].kgrid when absent",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Uniform full-BZ k mesh [nx, ny, nz] (no symmetry reduction; each dimension >= 2 for default tricubic_hermite).",
             "origin": "serde",
             "path": "transport.k_mesh",
@@ -8268,7 +8404,7 @@
               0.0,
               0.0
             ],
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Monkhorst-Pack shift [sx, sy, sz] (each 0.0 or 0.5).",
             "origin": "serde",
             "path": "transport.k_shift",
@@ -8287,7 +8423,7 @@
             "default": [
               0.0
             ],
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Chemical potentials relative to mu_reference.",
             "origin": "serde",
             "path": "transport.mu_ev",
@@ -8311,7 +8447,7 @@
               "vbm"
             ],
             "default": "fermi",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).",
             "origin": "serde",
             "path": "transport.mu_reference",
@@ -8333,7 +8469,7 @@
               "direct"
             ],
             "default": "tricubic_hermite",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Brillouin-zone k-space quadrature scheme (tricubic_hermite: default qualified route for tested 3D non-magnetic NC pure-PW fixed-mu bcc Na and n-type MgO only; direct: diagnostic/unconverged uninterpolated sum for formula and same-grid reference only, not supported production accuracy).",
             "origin": "serde",
             "path": "transport.quadrature",
@@ -8347,7 +8483,7 @@
           "type": "number",
           "x-baandi": {
             "default": 1e-12,
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Minimum reciprocal condition number lambda_min / lambda_max of L_0.",
             "origin": "serde",
             "path": "transport.singular_rcond",
@@ -8362,7 +8498,7 @@
           "type": "integer",
           "x-baandi": {
             "default_rule": "default 12 for tricubic_hermite; disallowed with direct",
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Per-axis sub-cell subdivisions for tricubic_hermite quadrature.",
             "origin": "serde",
             "path": "transport.subgrid",
@@ -8381,7 +8517,7 @@
             "default": [
               300.0
             ],
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Evaluation temperatures (positive finite values).",
             "origin": "serde",
             "path": "transport.temperatures_k",
@@ -8395,7 +8531,7 @@
           "type": "number",
           "x-baandi": {
             "default": 20.0,
-            "doc": "docs/decisions/0071-transport-crta-t1.md",
+            "doc": "docs/decisions/0073-transport-crta-t1.md",
             "meaning": "Required headroom (e_top - mu) / (k_B T) above mu.",
             "origin": "serde",
             "path": "transport.thermal_window_kt",
@@ -8407,8 +8543,8 @@
       },
       "type": "object",
       "x-baandi": {
-        "doc": "docs/decisions/0071-transport-crta-t1.md",
-        "meaning": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
+        "doc": "docs/decisions/0073-transport-crta-t1.md",
+        "meaning": "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed).",
         "origin": "serde",
         "path": "transport",
         "required": false,

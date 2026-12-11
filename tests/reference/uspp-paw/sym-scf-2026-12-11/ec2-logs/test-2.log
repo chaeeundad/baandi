@@ -1,0 +1,36 @@
+start 2026-12-11T10:59:17+00:00 source 9b8bf168 + s-p_x seed fix
+warning: crates/dft-cli/Cargo.toml: file `/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 5.40s
+     Running tests/paw_scf.rs (/home/ec2-user/baandi-validation/work/claude-main-symscf-8c694888/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 2 tests
+test paw_transposed_wigner_d_is_detected ... PAW P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+PAW P4 discriminability: 4 operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element 5.000e-1
+PAW P4 On: F -1.3491272251610 vs full mesh -1.3491272251609, |dF| 1.52e-13 Ha (converged true)
+PAW P4 TransposeD: F -1.3495230314636 vs full mesh -1.3491272251609, |dF| 3.96e-4 Ha (converged true)
+PAW P4 IdentityAtomMap: F -1.3495826840920 vs full mesh -1.3491272251609, |dF| 4.55e-4 Ha (converged true)
+PAW slab (information): TransposeD vs production |dF| 0.00e0 Ha
+ok
+test uspp_transposed_wigner_d_is_detected ... USPP P4 fixture: |G| 8 (4 operations of order > 2), 3 of 4 k, grid [15, 15, 9]
+USPP P4 discriminability: 4 operations with a non-involutive site permutation; s-p_x seed, max |production - transposed| block element 5.000e-1
+USPP P4 On: F -2.6266425127234 vs full mesh -2.6265915819915, |dF| 5.09e-5 Ha (converged true)
+
+thread 'uspp_transposed_wigner_d_is_detected' (57298) panicked at crates/dft-engine/tests/paw_scf.rs:2528:21:
+USPP P4: |dF| 5.09307318679042e-5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    uspp_transposed_wigner_d_is_detected
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 21 filtered out; finished in 17.12s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+test_rc=101
+end 2026-12-11T10:59:39+00:00

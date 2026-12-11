@@ -569,7 +569,7 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
     ("crpa", "docs/decisions/0063-crpa-conventions.md", None),
     (
         "transport",
-        "docs/decisions/0071-transport-crta-t1.md",
+        "docs/decisions/0073-transport-crta-t1.md",
         None,
     ),
     ("relax", "docs/user/relaxation.md", None),
@@ -980,7 +980,7 @@ pub fn annotations() -> Vec<Key> {
         k("crpa.occupation_floor", "dimensionless", "Occupation floor of the left band list, as a fraction of the channel maximum (0 = every f > 0).")
             .d(1e-12),
         // [transport]
-        k("transport", "-", "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0071; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed)."),
+        k("transport", "-", "3D bulk non-magnetic NC pure-PW linearized Boltzmann electronic transport in CRTA (task transport, ADR 0073; default tricubic_hermite qualified for tested fixed-mu bcc Na and n-type MgO only; p-type/degenerate VBM and unverified radial rules rejected fail-closed)."),
         k("transport.temperatures_k", "K", "Evaluation temperatures (positive finite values).").d(json!([300.0])),
         k("transport.mu_ev", "eV", "Chemical potentials relative to mu_reference.").d(json!([0.0])),
         k("transport.mu_reference", "-", "Energy reference for mu_ev (fermi solves uniquely resolved mu_0(T) under the selected quadrature and rejects wide-gap f64 plateaus; use vbm or absolute for fixed-mu semiconductor runs).").allowed(&["fermi", "absolute", "vbm"]).d("fermi"),
@@ -1169,32 +1169,54 @@ pub fn annotations() -> Vec<Key> {
         k("ces.pauli_species[].repulsion_a_au", "Ha*Bohr^3", "Pauli repulsion amplitude a_b in atomic units (>= 0)."),
         k("ces.pauli_species[].polarizability_alpha_bohr3", "Bohr^3", "Isotropic atomic polarizability alpha_b (>= 0)."),
         // [phonon]
-        k("phonon", "-", "Central finite-difference phonon settings (`baandi phonon`, Phase 1B, symmetry off)."),
-        k("phonon.displacement_bohr", "Bohr", "Cartesian central finite-difference displacement amplitude (finite and > 0).").d(dft_engine::phonon::DEFAULT_DISPLACEMENT_BOHR),
+        k("phonon", "-", "Native phonon settings (`baandi phonon`, Phase 1B central FD default or opt-in Phase 1 DFPT, symmetry off)."),
+        k("phonon.method", "-", "Phonon calculation method: `finite_difference` (default #210 supercell central FD) or `dfpt` (opt-in #228 primitive-cell linear response for NC pure-PW LDA insulators).")
+            .d("finite_difference"),
+        k("phonon.displacement_bohr", "Bohr", "Cartesian central finite-difference displacement amplitude (finite and > 0; used by finite_difference).").d(dft_engine::phonon::DEFAULT_DISPLACEMENT_BOHR),
         k("phonon.supercell", "count", "Supercell replication factors [N1, N2, N3] along primitive lattice vectors (each >= 1).")
             .d(json!([1, 1, 1]))
-            .note("[basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`), not automatically folded from the primitive cell; [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3) and rejects non-Gamma q_points / q_path before any force call"),
+            .note("for finite_difference, [basis] kgrid / kpoints are interpreted in the supercell reciprocal basis (`supercell_reciprocal`) and [1, 1, 1] supports only Gamma modulo integer reciprocal vectors (q in Z^3); for dfpt, supercell must be [1, 1, 1] because arbitrary q-points are solved directly on the primitive cell"),
         k("phonon.asr", "-", "Acoustic sum rule projection mode (`none`, `simple`, or `iterative`).").d("simple"),
         k("phonon.asr_max_iterations", "count", "Maximum iterations when `phonon.asr = \"iterative\"`.")
             .d(dft_engine::phonon::DEFAULT_ASR_MAX_ITERATIONS)
             .note("if iterative ASR reaches asr_max_iterations without converging below asr_tolerance, outputs explicitly report asr_converged = false, asr_status = \"not_converged\", and a non-null asr_warning"),
         k("phonon.asr_tolerance", "Ha/Bohr^2", "Residual tolerance when `phonon.asr = \"iterative\"`.").d(dft_engine::phonon::DEFAULT_ASR_TOLERANCE_HA_BOHR2),
-        k("phonon.symmetrize_force_constants", "-", "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (raw asymmetry is always recorded).").d(true),
-        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path is set).")
+        k("phonon.symmetrize_force_constants", "-", "Symmetrize force constants 0.5*(Phi + Phi^T) before dynamical-matrix assembly (finite_difference; raw asymmetry is always recorded).").d(true),
+        k("phonon.q_points", "fractional", "Explicit fractional wavevectors in the primitive reciprocal lattice (ignored when q_path or q_grid is set).")
             .d(json!([[0.0, 0.0, 0.0]]))
-            .note("with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; non-Gamma q requires a supercell with N_i > 1; every q-point is labeled commensurate vs wigner_seitz_interpolated"),
+            .note("for finite_difference with supercell = [1, 1, 1], only Gamma modulo integer reciprocal vectors (q in Z^3) is accepted; for dfpt, arbitrary primitive fractional q-points are solved directly"),
+        k("phonon.q_grid", "count", "Optional uniform Gamma-centered primitive fractional q-mesh [nq1, nq2, nq3] (each >= 1; DFPT only, mutually exclusive with q_path).")
+            .excl(&["phonon.q_path"])
+            .rule("absent: evaluate phonon.q_path or phonon.q_points")
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         k("phonon.q_path", "-", "Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.")
-            .rule("absent: evaluate phonon.q_points")
-            .note("non-Gamma path points are rejected fail-closed before any force evaluation when supercell = [1, 1, 1]; path points are labeled commensurate vs wigner_seitz_interpolated in results.json and phonon_bands.csv"),
+            .excl(&["phonon.q_grid"])
+            .rule("absent: evaluate phonon.q_grid or phonon.q_points")
+            .note("for finite_difference with supercell = [1, 1, 1], non-Gamma path points are rejected fail-closed before any force evaluation; for dfpt, every point along the path is solved directly on the primitive cell"),
         k("phonon.q_path[].label", "-", "High-symmetry point label (e.g. G, X, L)."),
         k("phonon.q_path[].fractional", "fractional", "Fractional reciprocal-space coordinates of the vertex."),
         k("phonon.q_path[].break_before", "-", "Start a new disconnected path segment at this vertex.").d(false),
         k("phonon.q_path_intervals", "count", "Subdivisions per connected segment when `phonon.q_path` is provided.").d(20),
         k("phonon.q_path_spacing", "Bohr^-1", "Optional maximum reciprocal spacing when `phonon.q_path` is provided.").rule("absent: use phonon.q_path_intervals"),
-        k("phonon.warm_start", "-", "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements.").d(true),
-        k("phonon.evaluate_equilibrium", "-", "Evaluate equilibrium forces and energy at delta = 0 before displacements.").d(true),
+        k("phonon.warm_start", "-", "Reuse the equilibrium electronic seed for every +-delta displacement without cross-contaminating displacements (finite_difference).").d(true),
+        k("phonon.evaluate_equilibrium", "-", "Evaluate equilibrium forces and energy at delta = 0 before displacements (finite_difference).").d(true),
         k("phonon.mass_overrides_amu", "u", "Explicit per-species atomic mass overrides in unified atomic mass units (u / amu)."),
         k("phonon.mass_overrides_amu.*", "u", "Atomic mass override in unified atomic mass units (u / amu, finite and > 0)."),
+        k("phonon.dfpt_sternheimer_tol", "Ha", "DFPT Sternheimer preconditioned CG projected-residual tolerance (finite and > 0; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_TOLERANCE)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_scf_tol", "Ha", "DFPT self-consistent induced-potential L2 convergence tolerance (finite and > 0; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_SCF_TOLERANCE)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_max_iterations", "count", "Maximum self-consistent DFPT iterations per (q, kappa, alpha) mode (>= 1; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_MAX_ITERATIONS)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_mixing_beta", "dimensionless", "DFPT Anderson/Broyden linear-response mixing damping parameter beta in (0, 1] (DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_DFPT_MIXING_BETA)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
+        k("phonon.dfpt_max_cg_iterations", "count", "Maximum preconditioned CG iterations per DFPT Sternheimer solve (>= 1; DFPT only).")
+            .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_MAX_ITERATIONS)
+            .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
         k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
         k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type"),

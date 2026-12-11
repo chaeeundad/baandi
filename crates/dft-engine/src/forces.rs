@@ -1550,6 +1550,16 @@ pub(crate) fn validate(state: &ForceState<'_>) -> Result<Validated, ScfError> {
             "observables.forces: ultrasoft/PAW states come from the reference drivers only",
         ));
     }
+    // USPP/PAW symmetry guard (docs/roadmap/uspp-paw-symmetry-spec.md): the
+    // reference drivers reject any prepared symmetry for augmented runs, so
+    // a non-empty operation list here did not come from a symmetry-off SCF.
+    // Fail closed instead of symmetrizing augmentation and one-centre terms
+    // without a Wigner-D symmetrization of rho_ij.
+    if augmented && !state.symmetry.is_empty() {
+        return Err(ScfError::InvalidInput(
+            "USPP/PAW: forces and stress do not support crystal symmetry with ultrasoft or PAW pseudopotentials (no Wigner-D symmetrization of rho_ij); set symmetry.mode = \"off\"",
+        ));
+    }
     // Dual-grid forces use the dense density sphere (`density_sphere`) for
     // local/core (and augmentation) terms and the smooth wavefunction sphere
     // for nonlocal terms; a norm-conserving dual-grid stress stays gated in

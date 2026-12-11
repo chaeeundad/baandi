@@ -1,4 +1,4 @@
-# ADR 0071: 3D Bulk Linearized Boltzmann Electronic Transport in CRTA (Transport T1)
+# ADR 0073: 3D Bulk Linearized Boltzmann Electronic Transport in CRTA (Transport T1)
 
 - **Status:** Accepted (Transport T1; Draft PR `#185` scope amendment)
 - **Date:** 2026-12-04 (updated 2026-12-10 for explicit mode qualification and fail-closed radial-rule / wide-gap contracts)

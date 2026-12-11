@@ -80,6 +80,17 @@ pub struct Delivered {
     pub ionic_seed: Option<IonicSeed>,
 }
 
+/// Crate-internal timing side-channel for derivative preparation and seed
+/// export, keeping [`Delivered`] source-compatible for all external consumers.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct DeliveryTimings {
+    /// Wall seconds spent preparing derivatives (orbital materialization and
+    /// model checks) when immediate delivery runs; `None` if deferred or skipped.
+    pub(crate) prepare_derivatives_s: Option<f64>,
+    /// Wall seconds spent exporting the continuation `IonicSeed`; `None` if not saved.
+    pub(crate) ionic_seed_s: Option<f64>,
+}
+
 /// Optional results plus the checked symmetry retained for deferred delivery.
 /// Fields contain results immediately for ordinary solve requests. For deferred
 /// requests each evaluator fills its field once; the caller may then take it.
@@ -345,6 +356,19 @@ pub fn solve(input: StartInput<'_>, request: Request) -> Result<Delivered, ScfEr
     stepper(input, request).run_to_end()
 }
 
+/// Crate-internal variant of [`solve`] that returns derivative-preparation and
+/// seed-export wall seconds alongside [`Delivered`].
+pub(crate) fn solve_with_timings(
+    input: StartInput<'_>,
+    request: Request,
+) -> Result<(Delivered, DeliveryTimings), ScfError> {
+    let comm = crate::parallel::SharedComm::active();
+    super::stepper::Stepper::new(move |boundary| async move {
+        solve_continuation_inner(input, request, comm, &boundary, true).await
+    })
+    .run_to_end()
+}
+
 /// Incremental facade with the same dispatch and derivative delivery as solve.
 pub fn stepper(input: StartInput<'_>, request: Request) -> super::stepper::Stepper<'_, Delivered> {
     let comm = crate::parallel::SharedComm::active();
@@ -354,10 +378,21 @@ pub fn stepper(input: StartInput<'_>, request: Request) -> super::stepper::Stepp
 }
 async fn solve_continuation(
     input: StartInput<'_>,
-    mut request: Request,
+    request: Request,
     comm: Option<crate::parallel::SharedComm>,
     boundary: &super::stepper::Boundary,
 ) -> Result<Delivered, ScfError> {
+    solve_continuation_inner(input, request, comm, boundary, false)
+        .await
+        .map(|(delivered, _)| delivered)
+}
+async fn solve_continuation_inner(
+    input: StartInput<'_>,
+    mut request: Request,
+    comm: Option<crate::parallel::SharedComm>,
+    boundary: &super::stepper::Boundary,
+    collect_timings: bool,
+) -> Result<(Delivered, DeliveryTimings), ScfError> {
     if input.options.mixed_basis.is_some() {
         crate::mixed_basis::validate_request(&input, &request)?;
     }
@@ -420,9 +455,14 @@ async fn solve_continuation(
         },
         ionic_seed: None,
     };
+    let mut timings = DeliveryTimings::default();
     if let Run::Scalar(run) = &mut output.run {
         if !request.derivatives.deferred {
+            let prep_clock = collect_timings.then(std::time::Instant::now);
             output.derivatives.prepare(model(), &mut run.outcome)?;
+            if let Some(clock) = prep_clock {
+                timings.prepare_derivatives_s = Some(clock.elapsed().as_secs_f64());
+            }
             output
                 .derivatives
                 .evaluate_forces(model(), &run.outcome.result)?;
@@ -431,9 +471,13 @@ async fn solve_continuation(
                 .evaluate_stress(model(), &run.outcome.result)?;
         }
         if request.save_ionic_seed {
+            let seed_clock = collect_timings.then(std::time::Instant::now);
             let result = &mut run.outcome.result;
             result.materialize_orbitals()?;
             output.ionic_seed = Some(output.derivatives.ionic_seed(model(), result)?);
+            if let Some(clock) = seed_clock {
+                timings.ionic_seed_s = Some(clock.elapsed().as_secs_f64());
+            }
         }
     }
     if let Run::Electronic(run) = &mut output.run
@@ -447,7 +491,7 @@ async fn solve_continuation(
             .derivatives
             .evaluate_stress_electronic(model(), run)?;
     }
-    Ok(output)
+    Ok((output, timings))
 }
 
 async fn run_request<K: dft_mpi::Collective>(

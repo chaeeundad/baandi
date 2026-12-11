@@ -18,6 +18,52 @@ use crate::{
 };
 use dft_geometry::{Atom, Cell, kpoints::KPoint};
 use std::collections::BTreeMap;
+use std::time::Instant;
+
+/// Per-evaluation wall-clock breakdown and work counters (observation only;
+/// never feeds back into numerics). Populated by [`NcPurePwEvaluator`] via
+/// [`ForceEvaluator::evaluate_with_timings`]; analytic test models leave it `None`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvaluationTimings {
+    /// Total wall seconds inside `ForceEvaluator::evaluate`.
+    pub total_s: f64,
+    /// Engine startup wall seconds before the first SCF map (`driver::Run::start_s`).
+    pub setup_s: f64,
+    /// Per-phase startup breakdown (`driver::Run::setup.phases`).
+    pub setup_phases_s: BTreeMap<String, f64>,
+    /// Sum of `Record::map_s` across all SCF iterations (includes `verification_s`).
+    pub scf_maps_s: f64,
+    /// Sum of `Record::solve_s` (Davidson solves) across all SCF iterations.
+    pub scf_solve_s: f64,
+    /// Sum of `Record::density_s` across all SCF iterations.
+    pub scf_density_s: f64,
+    /// Sum of `Record::potential_s` across all SCF iterations.
+    pub scf_potential_s: f64,
+    /// Sum of `Record::mixing_s` across all SCF iterations.
+    pub scf_mixing_s: f64,
+    /// Sum of `Record::energy_s` across all SCF iterations.
+    pub scf_energy_s: f64,
+    /// Sum of `Record::verification_s` across all SCF iterations.
+    pub verification_s: f64,
+    /// Total fixed-point verification solve calls (`driver::Run::verification_calls.len()`).
+    pub verification_calls: usize,
+    /// Total Davidson iterations across ordinary SCF maps.
+    pub davidson_iterations: usize,
+    /// Total H|psi> columns applied across ordinary SCF maps.
+    pub h_columns: usize,
+    /// Driver delivery/output wall seconds (`driver::Run::output_s`).
+    pub delivery_s: f64,
+    /// Derivative preparation (orbital materialization and model check) wall seconds.
+    pub prepare_derivatives_s: f64,
+    /// Post-SCF analytic force wall seconds (`ForceResult::elapsed`).
+    pub forces_s: f64,
+    /// Per-stage force breakdown (`ForceResult::timings`).
+    pub force_stages_s: BTreeMap<String, f64>,
+    /// Continuation seed export wall seconds (`delivered::ionic_seed`), `0.0` if disabled.
+    pub seed_export_s: f64,
+    /// Conservative named-array payload envelope on rank 0 in bytes.
+    pub peak_payload_bytes: Option<usize>,
+}
 
 /// Verified energy and Hellmann-Feynman forces at a single ionic configuration.
 #[derive(Clone)]
@@ -50,6 +96,19 @@ pub trait ForceEvaluator {
         atoms: &[Atom],
         seed: Option<&IonicSeed>,
     ) -> Result<IonicEvaluation, ScfError>;
+
+    /// Evaluate energy and forces plus optional observation-only timings.
+    ///
+    /// Defaults to calling [`Self::evaluate`] with `None` timings so existing
+    /// [`ForceEvaluator`] implementations remain source-compatible.
+    fn evaluate_with_timings(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+        self.evaluate(cell, atoms, seed).map(|eval| (eval, None))
+    }
 }
 
 /// Configuration for Phase 1 native coupling to BAANDI's NC pure-PW SCF + forces.
@@ -141,13 +200,14 @@ impl<'a> NcPurePwEvaluator<'a> {
     }
 }
 
-impl ForceEvaluator for NcPurePwEvaluator<'_> {
-    fn evaluate(
+impl NcPurePwEvaluator<'_> {
+    fn evaluate_inner(
         &mut self,
         cell: &Cell,
         atoms: &[Atom],
         seed: Option<&IonicSeed>,
-    ) -> Result<IonicEvaluation, ScfError> {
+        collect_timings: bool,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
         if atoms.is_empty() {
             return Err(ScfError::InvalidInput(
                 "ionic evaluator: atom list must not be empty",
@@ -175,7 +235,13 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             pulay_assessment: Default::default(),
         };
 
-        let delivered = api::solve(input, request)?;
+        let eval_clock = collect_timings.then(Instant::now);
+        let (delivered, delivery_timings) = if collect_timings {
+            let (d, t) = api::solve_with_timings(input, request)?;
+            (d, Some(t))
+        } else {
+            (api::solve(input, request)?, None)
+        };
         let run = delivered.run.into_scalar()?;
         let outcome = &run.outcome;
         let result = &outcome.result;
@@ -219,15 +285,96 @@ impl ForceEvaluator for NcPurePwEvaluator<'_> {
             return Err(ScfError::NonFinite);
         }
 
-        Ok(IonicEvaluation {
-            potential_energy_ha,
-            forces_ha_bohr: forces.values,
-            scf_iterations,
-            verified,
-            verification_coulomb_error_ha,
-            density_residual,
-            seed: delivered.ionic_seed,
-        })
+        let timings = if let Some(clock) = eval_clock {
+            let delivery_timings = delivery_timings.unwrap_or_default();
+            let setup_phases_s: BTreeMap<String, f64> = run
+                .setup
+                .phases
+                .iter()
+                .map(|(&k, &v)| (k.to_string(), v))
+                .collect();
+            let mut scf_maps_s = 0.0;
+            let mut scf_solve_s = 0.0;
+            let mut scf_density_s = 0.0;
+            let mut scf_potential_s = 0.0;
+            let mut scf_mixing_s = 0.0;
+            let mut scf_energy_s = 0.0;
+            let mut verification_s = 0.0;
+            let mut davidson_iterations = 0usize;
+            let mut h_columns = 0usize;
+            for rec in &run.records {
+                scf_maps_s += rec.map_s;
+                scf_solve_s += rec.solve_s;
+                scf_density_s += rec.density_s;
+                scf_potential_s += rec.potential_s;
+                scf_mixing_s += rec.mixing_s;
+                scf_energy_s += rec.energy_s;
+                verification_s += rec.verification_s;
+                davidson_iterations += rec.davidson_iterations;
+                h_columns += rec.h_columns;
+            }
+            let mut force_stages_s = BTreeMap::new();
+            for &(stage, secs) in &forces.timings {
+                *force_stages_s.entry(stage.to_string()).or_insert(0.0) += secs;
+            }
+            Some(EvaluationTimings {
+                total_s: clock.elapsed().as_secs_f64(),
+                setup_s: run.start_s,
+                setup_phases_s,
+                scf_maps_s,
+                scf_solve_s,
+                scf_density_s,
+                scf_potential_s,
+                scf_mixing_s,
+                scf_energy_s,
+                verification_s,
+                verification_calls: run.verification_calls.len(),
+                davidson_iterations,
+                h_columns,
+                delivery_s: run.output_s,
+                prepare_derivatives_s: delivery_timings.prepare_derivatives_s.unwrap_or(0.0),
+                forces_s: forces.elapsed.as_secs_f64(),
+                force_stages_s,
+                seed_export_s: delivery_timings.ionic_seed_s.unwrap_or(0.0),
+                peak_payload_bytes: run.peak_payload_bytes_per_rank.first().copied(),
+            })
+        } else {
+            None
+        };
+
+        Ok((
+            IonicEvaluation {
+                potential_energy_ha,
+                forces_ha_bohr: forces.values,
+                scf_iterations,
+                verified,
+                verification_coulomb_error_ha,
+                density_residual,
+                seed: delivered.ionic_seed,
+            },
+            timings,
+        ))
+    }
+}
+
+impl ForceEvaluator for NcPurePwEvaluator<'_> {
+    fn evaluate(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<IonicEvaluation, ScfError> {
+        self.evaluate_inner(cell, atoms, seed, false)
+            .map(|(eval, _)| eval)
+    }
+
+    fn evaluate_with_timings(
+        &mut self,
+        cell: &Cell,
+        atoms: &[Atom],
+        seed: Option<&IonicSeed>,
+    ) -> Result<(IonicEvaluation, Option<EvaluationTimings>), ScfError> {
+        self.evaluate_inner(cell, atoms, seed, true)
     }
 }
 

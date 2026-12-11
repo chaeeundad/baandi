@@ -1,7 +1,7 @@
 # Transport T1 Validation Report: 3D Bulk CRTA Linearized Boltzmann Transport
 
 - **Base commit:** `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
-- **Specification:** ADR 0071 ([`docs/decisions/0071-transport-crta-t1.md`](../decisions/0071-transport-crta-t1.md))
+- **Specification:** ADR 0073 ([`docs/decisions/0073-transport-crta-t1.md`](../decisions/0073-transport-crta-t1.md))
 - **Scope:** 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial high-precision NSCF -> CRTA linearized Boltzmann transport (`baandi transport`) on a uniform full-BZ k-mesh.
   - **Default qualified route (`quadrature = "tricubic_hermite"`, `subgrid = 12`):** Unpruned periodic 3D $C^1$ tricubic Hermite k-space quadrature reusing exact NSCF eigenvalues and Hellmann–Feynman velocities; **qualified for tested fixed-$\mu$ bulk bcc Na and n-type rocksalt MgO only** (not general all-material production; independent replay sign-off pending).
   - **Diagnostic opt-in (`quadrature = "direct"`):** Uninterpolated full-BZ nodal sum retained strictly for formula and same-grid reference checks; **unconverged at 300 K on real bulk materials and must not be advertised as supported production accuracy**.

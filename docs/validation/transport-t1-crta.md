@@ -1,6 +1,6 @@
 # Transport T1 Validation Report: 3D Bulk CRTA Linearized Boltzmann Transport
 
-- **Base commit:** `927b6ee8` (`main`, including `#199`, `#209`, `#210`; originally branched from `96d06ba4`)
+- **Base commit:** `0d9c45d9` (`main`, reconciled in `ac921885`; prior validation base `927b6ee8`, originally branched from `96d06ba4`; independent audit in [`docs/research/transport-185-review.md`](../research/transport-185-review.md))
 - **Specification:** ADR 0073 ([`docs/decisions/0073-transport-crta-t1.md`](../decisions/0073-transport-crta-t1.md))
 - **Scope:** 3D bulk, non-magnetic, norm-conserving (NC), pure plane-wave, serial high-precision NSCF -> CRTA linearized Boltzmann transport (`baandi transport`) on a uniform full-BZ k-mesh.
   - **Default qualified route (`quadrature = "tricubic_hermite"`, `subgrid = 12`):** Unpruned periodic 3D $C^1$ tricubic Hermite k-space quadrature reusing exact NSCF eigenvalues and Hellmann–Feynman velocities; **qualified for tested fixed-$\mu$ bulk bcc Na and n-type rocksalt MgO only** (not general all-material production; independent replay sign-off pending).
@@ -222,7 +222,7 @@ Full tables, provenance hashes, and deferred gates are recorded in [`docs/valida
 ### 5.3 Wide-Gap Automatic `mu_reference = "fermi"` & Sub-Grid Crossing Contracts
 
 - **Wide-gap `mu_reference = "fermi"` fail-closed rejection**: On wide-gap insulators (such as Rocksalt MgO, gap `4.28 eV ~= 166 k_B T` at 300 K, or synthetic `+/- 150 k_B T` flat bands), IEEE-754 `f64` rounds $N(\mu, T)$ identically to $N_e$ across an entire mid-gap plateau. Both `direct` and `tricubic_hermite` solvers now return `FermiLevelStatus::UnresolvedGapPlateau`—and fail closed in engine/CLI without writing `transport.json`—whenever $N(\mu \pm 0.05\,k_B T)$ fails to strictly separate outside `1e-12 * max(N_e, 1)`, directing callers to `mu_reference = "vbm"` or `"absolute"`.
-- **Sub-grid internal band-crossing fail-closed guard**: `TricubicHermiteGrid::evaluate_point_au` checks active cells on the interpolated sub-grid and fails closed with `PointStatus::DegenerateStates` before producing transport if adjacent bands cross (`e_{b+1} < e_b`) or approach within `degeneracy_tolerance_ha` inside the active thermal window, while preserving `Ok` for thermally inactive crossings.
+- **Continuous Bernstein crossing & top-band headroom certificates (`f6284d92`):** `TricubicHermiteGrid::evaluate_point_au` uses exact 3D cubic Bernstein convex-hull enclosures with adaptive de Casteljau midpoint subdivision and IEEE-754 rounding margins to certify both adjacent-band separation (`certify_band_crossings_with_budget`) and continuous top-band thermal headroom (`certify_top_band_headroom_with_budget`) across every cell in $[0, 1]^3$ — catching active crossings and top-band dips between sample points independent of quadrature subdivisions while preserving `Ok` for thermally inactive deep crossings.
 
 ### 5.4 Remaining Blockers & Deferred Scope (PR `#185` Remains Draft)
 
@@ -231,3 +231,49 @@ See [`docs/validation/transport-t1-crta-deferred.md`](transport-t1-crta-deferred
 1. **Independent replay & independent-DFT boundary for Na $S$**: Implementation-side offline common-input replay now isolates the prior `BoltzTraP2` `~3.57–3.63 uV/K` spread to `lpfac * N_IBZ` FFT under-sampling and achieves `-0.155 uV/K` agreement under canonical `BoltzTraP2` (`nkpt = lpfac * N_full_BZ`), but **independent validator replay** (and optional independent-DFT code parity) has not yet signed off on the archived `Na 24^3` + canonical `BoltzTraP2` matrix.
 2. **Deferred Item (A)**: `direct` quadrature convergence before optimization (`direct` remains opt-in diagnostic `direct_diagnostic_unconverged_unqualified` until full-BZ unapproximated direct sums meet all Na/MgO gates).
 3. **Deferred Item (B)**: p-type MgO / O 2p degenerate manifolds (basis-invariant degenerate-subspace velocity treatment verified for unitary rotation invariance and independent near-VBM reference agreement before relaxing the T1 degeneracy guard).
+
+---
+
+## 6. Post-Main-Sync Live Verification Receipt (`ac921885`)
+
+After reconciling Draft PR `#185` (`f6284d92`) with `main` (`0d9c45d9`, including `#231` DFPT, `#223` NEGF Phase 1, `#217` phonon `--timings`, `#226` USPP/PAW symmetry) in fast-forward-compatible merge commit `ac921885` (ADR renamed `0071 -> 0073`, schema regenerated, independent audit in [`docs/research/transport-185-review.md`](../research/transport-185-review.md)), the full verification stack was re-executed live:
+
+- **Lean 4 (`dev08`, `leanprover/lean4:v4.36.0`):** `LEAN_CHECK_PASS toolchain=leanprover/lean4:v4.36.0 project=/scr/mino/boltz-185-lean.SCxogk/formal/BaandiMath axioms_checked=183 exit_code=0` (11 `.lean` files including both `BaandiMath.PhononDfpt` and `BaandiMath.Transport`; `[propext, Classical.choice, Quot.sound]` only, zero `sorry`/`admit`/custom axioms).
+- **Full EC2 Linux suite (`rustc 1.99.1`, `~/baandi-validation/work/boltz-185-v1`, `taskset -c 2-3`, `logs/reconcile_v1.log`, exit `0`):** `cargo fmt --all -- --check`, default and `--no-default-features` `clippy -D warnings`, `dft-units` (`3/3`), `dft-numerics` (`59/59`), `dft-response` (`transport` `15/15`, `hermite_cert_counterexamples` `9/9`, `hermite_top_headroom_counterexamples` `8/8`), `dft-engine` (`transport` `1/1`, `phonon_dfpt` `7/7`, `phonon_fd` `12/12`), `dft-cli` (`transport_t1` `7/7`, `schema` `11/11`, `phonon_cli` `6/6`, `phonon_dfpt_cli` `3/3`, `reference_runtime` `6/6`), `dft-negf` (`22/22`), and all 4 CI Python regressions (`test_qmmm_oracles.py` `5/5`, `check_readme_translations.py` `5/5`, `test_readme_translations.py` `7/7`, `test_readme_figures.py ReadmeEvidence` `12/12`).
+- **External PseudoDojo NC-SR-04 PBE UPFs (read-only on EC2; never committed):**
+  - `Na.upf` SHA-256 `9451b6a1be0db8045279837afd86635a030ebbd1499275565df434053fbfbbb5`
+  - `Mg.upf` SHA-256 `15cdd9380687a47a1f4bc4ab5fe1f0c6d9c50891350fd8534c8f292b3ce0be14`
+  - `O.upf` SHA-256 `2a543889f6522e2a1f94e2c2ff1477e61cb89f25c67b27c54940e8263ec6fb11`
+
+### 6.1 Live `bulk_na` (`60 Ry`, `--release`, EC2 `/tmp/bci-boltz-real.Zhkpub`)
+
+Command: `DFT_NC_DIR=<read-only-upf-dir> cargo test --release -p dft-engine --test transport bulk_na -- --ignored --nocapture` (`exit 0`, `1 passed`):
+- SCF: `E_tot = -45.7000246545 Ha` (`7` iterations).
+- Hellmann–Feynman velocity FD (14 non-degenerate bands, identical PW Miller set): `nl_share = 4.524e-2`, central FD `6.133e-7`, Richardson $O(h^4)$ `6.141e-11`, local-only `4.524e-2`.
+- `tricubic_hermite` (`300 K`, intrinsic $E_F$): `8^3` (`Ef = 1.648054 eV`, `max_res = 9.94e-11 Ha`): `7.791575e20 / -4.1867 uV/K / 5.684305e15`; `12^3` (`1.621701 eV`, `9.99e-11 Ha`): `7.395484e20 / -3.6953 uV/K / 5.419350e15`; `16^3` (`1.618560 eV`, `9.99e-11 Ha`): `7.271393e20 / -3.4300 uV/K / 5.329475e15`.
+
+### 6.2 Live `40 Ry` bcc Na & Rocksalt MgO Refinement (`baandi --no-progress transport`, `300 K`)
+
+- **bcc Na** (`a = 4.225 A`, `40 Ry` PBE, `8^3` shifted SCF `mode = "fermi_dirac"`, `smearing_ev = 0.1`, `band_cap = 12`, `bands = 10`, `davidson`, `eigen_tol = 1e-10 Ha`, $\Omega = 254.475951\text{ Bohr}^3$, bit-identical `E_scf = -45.31861604189171 Ha` and `scf_density_sha256 = 60baaf49084986368ae3acc24435a82e1f99a6b7b639840e0f7c0b45a46fa124` across all meshes, `max_res <= 9.999e-11 Ha`, fixed absolute $\mu = 1.620060\text{ eV}$).
+- **Rocksalt MgO** (`a = 4.212 A`, `40 Ry` PBE, `6^3` shifted SCF, `bands = 12`, `dense`, `eigen_tol = 1e-10 Ha`, $\Omega = 126.067081\text{ Bohr}^3$, bit-identical `E_scf = -75.37021019343676 Ha` and `scf_density_sha256 = fa9acacfbe128784dc1b96785688da2a1ae15660e2a09f65089a03a3da4edede` across all meshes, `max_res <= 5.045e-14 Ha`, `CBM(Gamma) = 12.619627541890964 eV`, fixed absolute $\mu = \text{CBM} - 0.05 / +0.15\text{ eV}$).
+
+| System & Fixed $\mu$ (`300 K`) | `16^3` (`hermite`, `sub=12`) $\sigma/\tau$ / $S$ / $\kappa_e/\tau$ | `20^3` (`hermite`, `sub=12`) $\sigma/\tau$ / $S$ / $\kappa_e/\tau$ | `24^3` (`hermite`, `sub=12`) $\sigma/\tau$ / $S$ / $\kappa_e/\tau$ | `20^3 -> 24^3` Refinement (Gate `<= 2%`, `<= 1 uV/K`) | `20^3` `direct` (Diagnostic) |
+| --- | --- | --- | --- | --- | --- |
+| **bcc Na** (`1.620060 eV`) | `7.426715e20 / -3.4661 / 5.444664e15` | `7.392901e20 / -3.3322 / 5.418114e15` | `7.380950e20 / -3.2713 / 5.408993e15` | **`-0.162% / -0.168% / +0.061 uV/K`** (PASS) | `6.605215e20 / +38.2564 / 4.455443e15` |
+| **MgO** (`CBM - 0.05 eV`) | `4.937328e16 / -387.7519 / 2.772659e11` | `5.034991e16 / -387.7709 / 2.826080e11` | `5.099070e16 / -387.5979 / 2.855644e11` | **`+1.273% / +1.046% / +0.173 uV/K`** (PASS) | `2.282730e15 / -879.6844 / 2.156312e09` |
+| **MgO** (`CBM + 0.15 eV`) | `3.933966e18 / -69.4709 / 2.675215e13` | `4.012178e18 / -69.2571 / 2.721954e13` | `4.046622e18 / -68.8195 / 2.740204e13` | **`+0.858% / +0.670% / +0.438 uV/K`** (PASS) | `4.372974e18 / -215.6771 / 4.804892e12` |
+
+All live `20^3`, `24^3`, and `direct` numbers reproduce [`docs/validation/transport-t1-crta-deferred.md`](transport-t1-crta-deferred.md) to all 7 printed digits.
+
+### 6.3 Independent Python (`numpy 1.21.1`) Fixed-`T`/`mu`/Norm Integral Replay (`20^3`)
+
+Evaluated independently from exported `bands_na_20.json` and `bands_mgo_20.json` using SI 2019 CODATA constants, exact cell volume $\Omega$, verified uniform weight normalization (`math.fsum(w) == 1.0`), squared-sum Schur complement, and an independent pure-`numpy` 64-term periodic $C^1$ tricubic Hermite (`sub = 12`) evaluator:
+
+| Dataset & Mode (`20^3`, `300 K`) | Max Rel Diff $\sigma/\tau$ | Max Rel Diff $S$ | Max Rel Diff $\kappa_e/\tau$ |
+| --- | ---: | ---: | ---: |
+| **bcc Na** (`1.620060 eV`, `direct`) | `9.327e-15` | `8.325e-15` | `5.274e-15` |
+| **bcc Na** (`1.620060 eV`, `tricubic_hermite`, `sub=12`) | `3.987e-12` | `3.363e-12` | `4.943e-12` |
+| **MgO** (`CBM - 0.05 eV`, `direct`) | `4.778e-16` | `6.162e-16` | `6.634e-16` |
+| **MgO** (`CBM + 0.15 eV`, `direct`) | `2.342e-16` | `7.540e-16` | `6.097e-16` |
+| **MgO** (`CBM - 0.05 eV`, `tricubic_hermite`, `sub=12`) | `1.452e-13` | `3.551e-14` | `2.453e-13` |
+| **MgO** (`CBM + 0.15 eV`, `tricubic_hermite`, `sub=12`) | `1.499e-13` | `1.100e-13` | `1.504e-13` |

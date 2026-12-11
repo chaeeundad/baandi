@@ -54,6 +54,13 @@ pub enum Policy {
         band_cap: usize,
     },
     FixedSpin(SpinSector),
+    /// Staged D1(a) fixed-occupation unpolarized insulator policy (rejected by
+    /// public `electronic::run`/`api::solve`; only admitted through
+    /// `frozen_hubbard::solve_fixed_insulator_hubbard_staged`).
+    #[doc(hidden)]
+    FixedUnpolarizedStaged {
+        occupied_bands: usize,
+    },
     SpinFermiDirac {
         sector: SpinSector,
         theta_ha: f64,
@@ -73,7 +80,10 @@ impl Policy {
     pub fn channels(&self) -> usize {
         if matches!(
             self,
-            Self::FermiDirac { .. } | Self::FermiDiracCharged { .. } | Self::GrandCanonical { .. }
+            Self::FermiDirac { .. }
+                | Self::FermiDiracCharged { .. }
+                | Self::GrandCanonical { .. }
+                | Self::FixedUnpolarizedStaged { .. }
         ) {
             1
         } else {
@@ -118,12 +128,13 @@ impl Policy {
                 constraint,
                 ..
             } => Some((*theta_ha, *constraint)),
-            Self::FixedSpin(_) => None,
+            Self::FixedSpin(_) | Self::FixedUnpolarizedStaged { .. } => None,
         }
     }
     pub(super) fn fixed_count(&self, s: usize) -> usize {
         match self {
             Self::FixedSpin(sector) => [sector.n_up, sector.n_down][s],
+            Self::FixedUnpolarizedStaged { occupied_bands } if s == 0 => *occupied_bands,
             _ => 0,
         }
     }
@@ -329,6 +340,7 @@ fn occupation_identity(policy: &Policy) -> crate::force_identity::OccupationIden
             None,
         ),
         Policy::FixedSpin(sector) => (None, Some(sector), None, None),
+        Policy::FixedUnpolarizedStaged { .. } => (None, None, None, None),
         Policy::SpinFermiDirac {
             sector,
             theta_ha,
@@ -762,14 +774,61 @@ fn run_inner<K: Collective>(
     prepared: Option<&super::symmetry::Prepared>,
     trace: Option<&mut Trace>,
 ) -> Result<Run, ScfError> {
+    if matches!(policy, Policy::FixedUnpolarizedStaged { .. }) {
+        return Err(ScfError::InvalidInput(
+            "fixed-occupation unpolarized SCF is staged only; use frozen_hubbard::solve_fixed_insulator_hubbard_staged",
+        ));
+    }
     Stepper::new(move |boundary| async move {
-        run_continuation(
-            input, profile, points, policy, None, comm, prepared, trace, &boundary,
+        run_continuation_inner(
+            input,
+            profile,
+            points,
+            policy,
+            None,
+            comm,
+            prepared,
+            trace,
+            &boundary,
+            false,
+            StagedFixedInsulatorParity::default(),
         )
         .await
     })
     .run_to_end()
 }
+
+/// Internal-only opt-in controls for staged pure-PW fixed-occupation insulator
+/// active-Hubbard SCF parity with `mixed_basis.rs` (`ultra_tight_std`).
+/// Defaults to `false` everywhere; never exposed on public `ScfOptions`, `Request`, or CLI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StagedFixedInsulatorParity {
+    /// Enforce `mixed_basis.rs`-matched linear `density_l2 <= density_tol` (`Bohr^-3/2`),
+    /// occupied-band residual polishing, Broyden history conditioning, verification
+    /// HF/band-form audit gates, and retention of the freshly verified `Map`.
+    pub(crate) ultratight_density_parity: bool,
+}
+
+/// Staged D1(a) fixed-occupation unpolarized insulator active-Hubbard SCF entry
+/// point (pure-PW).
+pub(crate) fn run_fixed_unpolarized_insulator_staged<K: Collective>(
+    input: StartInput<'_>,
+    profile: Profile,
+    points: &[KPoint],
+    occupied_bands: usize,
+    parity: StagedFixedInsulatorParity,
+    comm: &K,
+) -> Result<Run, ScfError> {
+    let policy = Policy::FixedUnpolarizedStaged { occupied_bands };
+    Stepper::new(move |boundary| async move {
+        run_continuation_inner(
+            input, profile, points, policy, None, comm, None, None, &boundary, true, parity,
+        )
+        .await
+    })
+    .run_to_end()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_continuation<K: Collective>(
     input: StartInput<'_>,
@@ -779,9 +838,44 @@ pub(super) async fn run_continuation<K: Collective>(
     growth: Option<BandGrowth>,
     comm: &K,
     prepared: Option<&super::symmetry::Prepared>,
-    mut trace: Option<&mut Trace>,
+    trace: Option<&mut Trace>,
     boundary: &Boundary,
 ) -> Result<Run, ScfError> {
+    run_continuation_inner(
+        input,
+        profile,
+        points,
+        policy,
+        growth,
+        comm,
+        prepared,
+        trace,
+        boundary,
+        false,
+        StagedFixedInsulatorParity::default(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_continuation_inner<K: Collective>(
+    input: StartInput<'_>,
+    profile: Profile,
+    points: &[KPoint],
+    policy: Policy,
+    growth: Option<BandGrowth>,
+    comm: &K,
+    prepared: Option<&super::symmetry::Prepared>,
+    mut trace: Option<&mut Trace>,
+    boundary: &Boundary,
+    allow_staged_fixed_unpolarized: bool,
+    staged_parity: StagedFixedInsulatorParity,
+) -> Result<Run, ScfError> {
+    if matches!(policy, Policy::FixedUnpolarizedStaged { .. }) && !allow_staged_fixed_unpolarized {
+        return Err(ScfError::InvalidInput(
+            "fixed-occupation unpolarized SCF is staged only; use frozen_hubbard::solve_fixed_insulator_hubbard_staged",
+        ));
+    }
     let config = RunConfig::current();
     // GT1 (ADR 0050): per-channel time reversal is valid for collinear
     // non-SOC models; off restores the former rejection.
@@ -920,6 +1014,11 @@ pub(super) async fn run_continuation<K: Collective>(
                 .checked_add(options.extra_bands)
                 .ok_or(ScfError::InvalidInput("band overflow"))?,
         ),
+        Policy::FixedUnpolarizedStaged { occupied_bands } => options.bands.unwrap_or(
+            occupied_bands
+                .checked_add(options.extra_bands)
+                .ok_or(ScfError::InvalidInput("band overflow"))?,
+        ),
     };
     if growth.is_some() && (policy.finite().is_none() || options.bands.is_some() || trace.is_some())
     {
@@ -983,6 +1082,19 @@ pub(super) async fn run_continuation<K: Collective>(
         Policy::SpinGrandCanonical { sector, .. } => {
             sector.validate(electrons)?;
             sector.initial_moment_seed.unwrap_or(0.)
+        }
+        Policy::FixedUnpolarizedStaged { occupied_bands } => {
+            if (electrons - 2.0 * *occupied_bands as f64).abs() > 1e-10 {
+                return Err(ScfError::InvalidInput(
+                    "fixed_insulator_hubbard: occupied_bands does not match valence electrons",
+                ));
+            }
+            if bands <= *occupied_bands {
+                return Err(ScfError::InvalidInput(
+                    "fixed_insulator_hubbard: at least one empty band is required",
+                ));
+            }
+            0.
         }
         _ => 0.,
     };
@@ -1152,12 +1264,32 @@ pub(super) async fn run_continuation<K: Collective>(
     } else {
         None
     };
+    let staged_fixed_insulator_ultratight = allow_staged_fixed_unpolarized
+        && staged_parity.ultratight_density_parity
+        && matches!(policy, Policy::FixedUnpolarizedStaged { .. })
+        && opts.verification == Verification::FixedPoint;
+    let staged_threshold_ha = opts
+        .standard
+        .map_or(0.5 * profile.threshold_ry, |s| s.threshold_ha);
+    let staged_raw_energy_tol = opts
+        .energy_tolerance
+        .min(staged_threshold_ha)
+        .min(0.5 * profile.threshold_ry);
+    // Exact mirror of mixed_basis.rs:3320-3327 (units: density_l2 in Bohr^-3/2).
+    let staged_density_tol = opts
+        .density_tolerance
+        .min((staged_raw_energy_tol * 100.0).min(1e-8))
+        .max(1e-12);
+    let staged_final_eig_tol = opts
+        .eigen_tolerance
+        .min((staged_raw_energy_tol * 10.0).min(1e-9))
+        .max(1e-12);
     let spin_fd = matches!(
         policy,
         Policy::SpinFermiDirac { .. } | Policy::SpinGrandCanonical { .. }
     );
     let stiffness = spin_fd;
-    if spin_fd || grand_canonical {
+    if spin_fd || grand_canonical || staged_fixed_insulator_ultratight {
         mixer.condition_history();
     }
     // DFT+U (ADR 0066): run-owned Hubbard state (`None` without [hubbard]).
@@ -1264,6 +1396,7 @@ pub(super) async fn run_continuation<K: Collective>(
     let mut verification_calls = Vec::new();
     let mut ethr = 1e-2;
     let mut previous = f64::INFINITY;
+    let mut prev_density_l2 = 1.0_f64;
     let guard = config.on(Id::STANDARD_RESIDUAL_GUARD);
     let diagnostic = config.on(Id::DAVIDSON_STAGES);
     let mut completed = 0usize;
@@ -1526,7 +1659,12 @@ pub(super) async fn run_continuation<K: Collective>(
         let mut redo = false;
         let mut reported_columns = 0;
         let mut verification_grew = false;
-        let (mut step, y, f, dr2) = loop {
+        let strict_occ_res_tol = if staged_fixed_insulator_ultratight && prev_density_l2 < 1e-3 {
+            Some((prev_density_l2 * 1e-2).clamp((0.05 * staged_final_eig_tol).min(1e-11), 1e-6))
+        } else {
+            None
+        };
+        let (step, y, f, dr2) = loop {
             let xc_stage = dft_physics::xc::screening_scope("map", false, xc_budget);
             // GB2: the ordinary map is never rejected for coverage; a miss is
             // judged below once its residual is known (growth only at a
@@ -1548,6 +1686,7 @@ pub(super) async fn run_continuation<K: Collective>(
                 bands,
                 previous_occupations.as_deref(),
                 hubbard.as_mut(),
+                strict_occ_res_tol,
             );
             let step = match step {
                 Err(ScfError::InvalidInput(m)) if growth.is_some() && m == map::COVERAGE => {
@@ -1707,9 +1846,16 @@ pub(super) async fn run_continuation<K: Collective>(
         };
         let ordinary_trace = trace.as_ref().map(|t| t.used - 1);
         previous = dr2;
+        let density_l2 = if staged_fixed_insulator_ultratight {
+            density_l2_unpolarized(comm, &n[0], &step.density[0], dv)?
+        } else {
+            0.0
+        };
         let valid = valid(&step, &policy, target_n);
         let stopped = dr2 < profile.threshold_ry
             && (!guard || step.guard < profile.threshold_ry / 2.)
+            && (!staged_fixed_insulator_ultratight
+                || (iteration >= 2 && density_l2 <= staged_density_tol))
             && valid;
         if stopped {
             delivered_coverage(&step, comm, bands, false)?;
@@ -1727,21 +1873,26 @@ pub(super) async fn run_continuation<K: Collective>(
             ethr,
             calls.iter().map(|(_, _, c)| c.h_columns).sum::<usize>() - reported_columns,
         );
-        let skipped = stopped && use_predictor && verification.is_some() && {
-            let prediction = if response_predictor && predictor.observed.is_none() {
-                // GV1: no attempt yet; the secant output-response estimate.
-                mixer
-                    .predict_output_residual(comm, &mut metric, &x, &f)?
-                    .map(|v| v / 2.)
-            } else {
-                predictor.predict(dr2)
+        let skipped = stopped
+            && !staged_fixed_insulator_ultratight
+            && use_predictor
+            && verification.is_some()
+            && {
+                let prediction = if response_predictor && predictor.observed.is_none() {
+                    // GV1: no attempt yet; the secant output-response estimate.
+                    mixer
+                        .predict_output_residual(comm, &mut metric, &x, &f)?
+                        .map(|v| v / 2.)
+                } else {
+                    predictor.predict(dr2)
+                };
+                predictor.skip_with(prediction, profile.threshold_ry / 2., dr2, skip_run)
             };
-            predictor.skip_with(prediction, profile.threshold_ry / 2., dr2, skip_run)
-        };
         let mut passed = stopped && !skipped;
         let mut hub_verification = None;
         let mut hub_lagged_error = 0.;
         let mut fed = None;
+        let mut verified_step: Option<Map> = None;
         if passed && let Some(report) = &mut verification {
             boundary.emit(map_report).await;
             let start = Instant::now();
@@ -1770,6 +1921,8 @@ pub(super) async fn run_continuation<K: Collective>(
                 let out = p.rho_out.clone();
                 (std::mem::replace(&mut p.rho_in, out.clone()), out)
             });
+            let verify_strict_res = staged_fixed_insulator_ultratight
+                .then(|| (0.05 * staged_final_eig_tol).clamp(1e-12, 1e-11));
             let before = bands;
             let mut shortfall = map::Shortfall::default();
             let fresh = loop {
@@ -1797,6 +1950,7 @@ pub(super) async fn run_continuation<K: Collective>(
                         None
                     },
                     hubbard.as_mut(),
+                    verify_strict_res,
                 ) {
                     Err(ScfError::InvalidInput(m)) if growth.is_some() && m == map::COVERAGE => {
                         grow(
@@ -1917,10 +2071,22 @@ pub(super) async fn run_continuation<K: Collective>(
                     .map(|(a, b)| (a.mu_ha - b.mu_ha).abs())
                     .fold(0., f64::max)
             });
+            let hf_ok = if staged_fixed_insulator_ultratight {
+                let hf_gate = (10.0 * staged_threshold_ha).max(1e-9);
+                let ver_d_hf = (fresh.energy.total_hartree() - fresh.energy.harris_foulkes).abs();
+                let ver_d_band = (fresh.energy.total_hartree() - fresh.energy.band_form).abs();
+                ver_d_hf.is_finite()
+                    && ver_d_hf <= hf_gate
+                    && ver_d_band.is_finite()
+                    && ver_d_band <= hf_gate
+            } else {
+                true
+            };
             passed = error < profile.threshold_ry / 2.
                 && (!guard || fresh.guard < profile.threshold_ry / 2.)
                 && valid_map(&fresh, &policy, target_n)
-                && hub_verified;
+                && hub_verified
+                && hf_ok;
             // GV1: a band-count change inside the attempt leaves the pair
             // consistent (both densities are full densities), so it is kept.
             if !passed && feed != super::driver::VerifyFeed::Off && pulay.is_none() {
@@ -1963,6 +2129,9 @@ pub(super) async fn run_continuation<K: Collective>(
                 moment_change: (policy.channels() == 2)
                     .then_some((step.moment - fresh.moment).abs()),
             });
+            if staged_fixed_insulator_ultratight && passed {
+                verified_step = Some(fresh);
+            }
         }
         let mut mixing = Diagnostics::default();
         let mut history_conditioning = ConditioningDiagnostics::default();
@@ -2042,12 +2211,13 @@ pub(super) async fn run_continuation<K: Collective>(
             let mut proposal = inverse(&mut plan, comm, &next[..nd], policy.channels())?;
             if let Some(mixers) = &mut pulay {
                 use dft_solvers::mixing::DensityMixer;
+                let cap_mult = if policy.channels() == 1 { 2.0 } else { 1.0 };
                 for s in 0..policy.channels() {
                     proposal[s] = mixers[s]
                         .mix(
                             &n[s],
                             &step.density[s],
-                            policy.fixed_count(s) as f64 / volume,
+                            cap_mult * policy.fixed_count(s) as f64 / volume,
                         )
                         .map_err(super::numerical)?;
                 }
@@ -2202,15 +2372,23 @@ pub(super) async fn run_continuation<K: Collective>(
             map_report.stall = Some(diagnostic);
             stalls.push(diagnostic);
         }
+        if staged_fixed_insulator_ultratight {
+            prev_density_l2 = density_l2;
+        }
         map_report.safe_point = true;
         if passed || iteration == opts.max_iterations {
+            let (mut delivered_step, delivered_verified) =
+                match (staged_fixed_insulator_ultratight && passed, verified_step) {
+                    (true, Some(fresh)) => (fresh, true),
+                    _ => (step, false),
+                };
             // The last map of an exhausted budget is delivered too.
-            delivered_coverage(&step, comm, bands, false)?;
+            delivered_coverage(&delivered_step, comm, bands, delivered_verified)?;
             boundary.publish(map_report);
             let mut densities = Vec::new();
             let mut blocks = Vec::new();
-            for (s, channel) in step.blocks.iter_mut().enumerate() {
-                densities.push(states[s].fields.gather(comm, &step.density[s])?);
+            for (s, channel) in delivered_step.blocks.iter_mut().enumerate() {
+                densities.push(states[s].fields.gather(comm, &delivered_step.density[s])?);
                 let first = states[s].pool.as_ref().map_or(0, |p| p.local().start);
                 let local = states[s].blocks.len();
                 // GK18B: a pooled run whose caller does not read the orbitals
@@ -2276,7 +2454,7 @@ pub(super) async fn run_continuation<K: Collective>(
             if let Some(p) = prepared {
                 identity.symmetry = p.operations(opts.crystal_density_group).to_vec();
             }
-            let hubbard = match (&hubbard, &step.hubbard) {
+            let hubbard = match (&hubbard, &delivered_step.hubbard) {
                 (Some(h), Some(o)) => Some(h.deliver(
                     o,
                     profile.threshold_ry / 2.,
@@ -2305,19 +2483,22 @@ pub(super) async fn run_continuation<K: Collective>(
                 blocks,
                 thermodynamics: if let Some(mu_ha) = policy.fixed_mu() {
                     ThermodynamicLedger::grand_canonical(
-                        step.energy.total_hartree(),
-                        step.entropy(),
+                        delivered_step.energy.total_hartree(),
+                        delivered_step.entropy(),
                         mu_ha,
-                        step.electron_count(),
+                        delivered_step.electron_count(),
                     )
                 } else {
-                    ThermodynamicLedger::new(step.energy.total_hartree(), step.entropy())
+                    ThermodynamicLedger::new(
+                        delivered_step.energy.total_hartree(),
+                        delivered_step.entropy(),
+                    )
                 },
-                energy: step.energy,
-                occupations: step.evaluation,
-                channel_electrons: step.charges,
-                moment_mu_b: step.moment,
-                absolute_moment_mu_b: step.absolute_moment,
+                energy: delivered_step.energy,
+                occupations: delivered_step.evaluation,
+                channel_electrons: delivered_step.charges,
+                moment_mu_b: delivered_step.moment,
+                absolute_moment_mu_b: delivered_step.absolute_moment,
                 history,
                 verification,
                 verification_calls,
@@ -2448,6 +2629,7 @@ fn precondition_grand_canonical<K: Collective>(
             false,
             None,
             bands,
+            None,
             None,
             None,
         )?;
@@ -2732,6 +2914,20 @@ fn inverse<K: Collective>(
         total.iter().zip(&spin).map(|(n, m)| (n + m) / 2.).collect(),
         total.iter().zip(&spin).map(|(n, m)| (n - m) / 2.).collect(),
     ])
+}
+fn density_l2_unpolarized<K: Collective>(
+    comm: &K,
+    input: &[f64],
+    output: &[f64],
+    dv: f64,
+) -> Result<f64, ScfError> {
+    let mut local = 0.0_f64;
+    for (&a, &b) in input.iter().zip(output) {
+        let d = b - a;
+        local += d * d;
+    }
+    let sums = map::sum(comm, &[local])?;
+    Ok((dv * sums[0]).sqrt())
 }
 fn distances<K: Collective>(
     comm: &K,

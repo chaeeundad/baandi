@@ -23,6 +23,7 @@ dft-numerics = { path = "../dft-numerics" }
 dft-mpi = { path = "../dft-mpi" }
 dft-response = { path = "../dft-response" }
 dft-units = { path = "../dft-units" }
+sha2.workspace = true
 
 [[test]]
 name = "capacity_trajectory"

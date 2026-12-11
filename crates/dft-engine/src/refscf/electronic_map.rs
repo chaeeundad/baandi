@@ -658,6 +658,7 @@ pub(super) fn evaluate<K: Collective>(
     bands: usize,
     previous_occupations: Option<&[Vec<Vec<f64>>]>,
     mut hubbard: Option<&mut super::hubbard::Hubbard>,
+    strict_occ_res_tol: Option<f64>,
 ) -> Result<Map, ScfError> {
     // DFT+U (ADR 0066): V(n_in) and the operator couplings of this map.
     if let Some(h) = hubbard.as_deref_mut().filter(|h| h.active) {
@@ -890,19 +891,90 @@ pub(super) fn evaluate<K: Collective>(
                         .map_err(numerical)?
                     };
                 }
-                let hx = solution.hx.take().expect("requested HX");
+                let mut hx = solution.hx.take().expect("requested HX");
                 // USPP-S2c: generalized residual H x - eps S x.
-                let metric = uspp_sx.as_ref().unwrap_or(&solution.eigenvectors);
-                let local: Vec<_> = (0..bands)
-                    .map(|j| {
-                        (0..dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op).len())
-                            .map(|i| {
-                                (hx[(i, j)] - solution.eigenvalues[j] * metric[(i, j)]).norm_sqr()
-                            })
-                            .sum()
-                    })
-                    .collect();
-                let residuals = sum(&kc, &local)?.into_iter().map(f64::sqrt).collect();
+                let rows_len =
+                    dft_solvers::ref_davidson_complex::DistributedComplexOperator::local_rows(&*op)
+                        .len();
+                let mut residuals: Vec<f64> = {
+                    let metric = uspp_sx.as_ref().unwrap_or(&solution.eigenvectors);
+                    let local: Vec<_> = (0..bands)
+                        .map(|j| {
+                            (0..rows_len)
+                                .map(|i| {
+                                    (hx[(i, j)] - solution.eigenvalues[j] * metric[(i, j)])
+                                        .norm_sqr()
+                                })
+                                .sum()
+                        })
+                        .collect();
+                    sum(&kc, &local)?.into_iter().map(f64::sqrt).collect()
+                };
+                if let Some(res_tol) = strict_occ_res_tol
+                    && uspp_box.is_none()
+                    && res_tol.is_finite()
+                    && res_tol > 0.
+                {
+                    let occ_limit = policy.fixed_count(s).clamp(1, bands);
+                    let mut max_occ_res = residuals[..occ_limit]
+                        .iter()
+                        .copied()
+                        .fold(0.0_f64, f64::max);
+                    if max_occ_res > res_tol {
+                        // Scoped opt-in polish for ultratight staged fixed-insulator pure-PW
+                        // parity with mixed_basis.rs (`ultra_tight_std`): drive occupied
+                        // residual norms below `res_tol` using existing ref_davidson_complex
+                        // without modifying global solver logic or default callers (`None`).
+                        let mut polish_opts =
+                            ref_davidson::Options::new(width, f64::MIN_POSITIVE, occ_limit);
+                        polish_opts.first_step = false;
+                        polish_opts.return_hx = true;
+                        polish_opts.profile = diagnostics;
+                        for _ in 0..4 {
+                            let prev_max = max_occ_res;
+                            solution = ref_davidson_complex::solve_with_initial_hx(
+                                &kc,
+                                op,
+                                &solution.eigenvectors,
+                                &diagonal,
+                                polish_opts,
+                                Some(&hx),
+                            )
+                            .map_err(numerical)?;
+                            calls.push(super::k_driver::solve_record(
+                                &mut solution,
+                                k,
+                                ethr,
+                                false,
+                                diagnostics,
+                            ));
+                            hx = solution.hx.take().expect("requested HX");
+                            let local_p: Vec<_> = (0..bands)
+                                .map(|j| {
+                                    (0..rows_len)
+                                        .map(|i| {
+                                            (hx[(i, j)]
+                                                - solution.eigenvalues[j]
+                                                    * solution.eigenvectors[(i, j)])
+                                            .norm_sqr()
+                                        })
+                                        .sum()
+                                })
+                                .collect();
+                            residuals = sum(&kc, &local_p)?.into_iter().map(f64::sqrt).collect();
+                            max_occ_res = residuals[..occ_limit]
+                                .iter()
+                                .copied()
+                                .fold(0.0_f64, f64::max);
+                            if max_occ_res <= res_tol
+                                || !max_occ_res.is_finite()
+                                || max_occ_res >= prev_max * 0.99
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
                 let solved_arc = Arc::new(solution.eigenvectors);
                 kept[s].retain(k, state, &solved_arc, hx, op_potential);
                 let mut eigenvalues = solution.eigenvalues;
@@ -990,9 +1062,10 @@ pub(super) fn evaluate<K: Collective>(
         }
         Some(evaluation)
     } else {
+        let occ_fill = if ns == 1 { 2. } else { 1. };
         for (s, channel) in blocks.iter_mut().enumerate() {
             for block in channel {
-                block.occupations[..policy.fixed_count(s)].fill(1.);
+                block.occupations[..policy.fixed_count(s)].fill(occ_fill);
             }
         }
         None

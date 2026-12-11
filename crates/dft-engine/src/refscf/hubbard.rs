@@ -312,6 +312,31 @@ pub(super) struct KTerm {
     reduced: Vec<f64>,
 }
 impl KTerm {
+    pub(super) fn new(op: HubbardOperator<PlaneWaveProjectors>) -> Self {
+        Self {
+            op,
+            partial: Vec::new(),
+            reduced: Vec::new(),
+        }
+    }
+    pub(super) fn set_coupling(&mut self, v: &Occupations, spin: usize) -> Result<(), ScfError> {
+        self.op.set_coupling(v, spin).map_err(hub)
+    }
+    pub(super) fn ensure_capacity(&mut self, capacity: usize) -> Result<(), ScfError> {
+        self.op.ensure_capacity(capacity).map_err(hub)
+    }
+    pub(super) fn project_global<K: Collective>(
+        &mut self,
+        comm: &K,
+        x: &ComplexMatrix,
+    ) -> Result<ComplexMatrix, ScfError> {
+        let mut p = ComplexMatrix::zeros(self.op.count(), x.cols()).map_err(numerical)?;
+        if x.cols() > 0 && self.op.count() > 0 {
+            self.op.project_fixed(x, &mut p).map_err(hub)?;
+            Self::reduce(&mut self.partial, &mut self.reduced, comm, &mut p).map_err(hub)?;
+        }
+        Ok(p)
+    }
     fn reduce<K: Collective>(
         partial: &mut Vec<f64>,
         reduced: &mut Vec<f64>,

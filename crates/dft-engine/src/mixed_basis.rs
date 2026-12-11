@@ -307,6 +307,14 @@ fn basis_at_cutoff(
 
 /// Fail-closed Phase 1 compatibility validation for `ScfOptions::mixed_basis` (ADR 0065 §4).
 pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Result<(), ScfError> {
+    validate_request_inner(input, request, false)
+}
+
+fn validate_request_inner(
+    input: &StartInput<'_>,
+    request: &Request,
+    allow_staged_fixed_hubbard: bool,
+) -> Result<(), ScfError> {
     let Some(cfg) = input.options.mixed_basis.as_deref() else {
         return Ok(());
     };
@@ -314,6 +322,11 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
 
     if let Some(hub) = input.options.hubbard.as_deref() {
         hub.validate(input.potentials)?;
+        if request.policy.is_none() && !allow_staged_fixed_hubbard {
+            return Err(ScfError::InvalidInput(
+                "hubbard: mixed_basis fixed-occupation unpolarized active-U SCF is staged only (use Fermi-Dirac or frozen_hubbard::solve_fixed_insulator_hubbard_staged)",
+            ));
+        }
         if hub.active() && (request.derivatives.forces || request.derivatives.stress) {
             let ledger = crate::forces::derivative_ledger_with_hubbard(true);
             let message =
@@ -377,6 +390,11 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
             electronic::Policy::FermiDiracCharged { .. } => {
                 return Err(ScfError::InvalidInput(
                     "mixed_basis does not support charged Fermi-Dirac occupations in Phase 1",
+                ));
+            }
+            electronic::Policy::FixedUnpolarizedStaged { .. } => {
+                return Err(ScfError::InvalidInput(
+                    "fixed-occupation unpolarized active-U SCF is staged only; use frozen_hubbard::solve_fixed_insulator_hubbard_staged",
                 ));
             }
             electronic::Policy::FixedSpin(_) => {
@@ -2682,19 +2700,80 @@ fn evaluate_ks_map<K: Collective>(
 }
 
 /// Top-level mixed-basis SCF entry point dispatched from `refscf::api::run_request`.
+pub(crate) fn run_fixed_unpolarized_insulator_hubbard_staged<K: Collective>(
+    input: StartInput<'_>,
+    profile: crate::refscf::profile::Profile,
+    points: &[KPoint],
+    comm: &K,
+) -> Result<crate::refscf::frozen_hubbard::FixedInsulatorHubbardRun, ScfError> {
+    let mut request = Request::new(profile, points.to_vec());
+    let (run, hubbard_delivery) =
+        crate::refscf::stepper::Stepper::new(move |boundary| async move {
+            run_request_inner(input, &mut request, comm, &boundary, true).await
+        })
+        .run_to_end()?;
+    let Run::Scalar(scalar_run) = run else {
+        return Err(ScfError::Numerical(
+            "mixed_basis fixed_insulator_hubbard: expected scalar fixed-occupation delivery".into(),
+        ));
+    };
+    let hubbard = hubbard_delivery.ok_or(ScfError::Numerical(
+        "mixed_basis fixed_insulator_hubbard: missing HubbardDelivery".into(),
+    ))?;
+    let scf = scalar_run.outcome.result;
+    let occupied = scf.occupations.iter().filter(|&&f| f > 0.0).count();
+    let electrons: f64 = scf.occupations.iter().sum();
+    let eigenvalues_per_k: Vec<Vec<f64>> = scf
+        .k_points
+        .iter()
+        .map(|k| k.solution.eigenvalues.clone())
+        .collect();
+    let occupations_per_k = vec![scf.occupations.clone(); scf.k_points.len()];
+    Ok(crate::refscf::frozen_hubbard::FixedInsulatorHubbardRun {
+        converged: scalar_run.outcome.converged,
+        is_mixed_basis: true,
+        density: vec![scf.density],
+        points: points.to_vec(),
+        eigenvalues_per_k,
+        occupations_per_k,
+        occupied_bands: occupied,
+        electrons,
+        vbm_ha: 0.0,
+        cbm_ha: 0.0,
+        gap_ha: 0.0,
+        direct_gap_ha: 0.0,
+        energy: scf.energy,
+        hubbard,
+    })
+}
+
 pub(crate) async fn run_request<K: Collective>(
     input: StartInput<'_>,
     request: &mut Request,
     comm: &K,
     boundary: &crate::refscf::stepper::Boundary,
 ) -> Result<Run, ScfError> {
+    let (run, _) = run_request_inner(input, request, comm, boundary, false).await?;
+    Ok(run)
+}
+
+async fn run_request_inner<K: Collective>(
+    input: StartInput<'_>,
+    request: &mut Request,
+    comm: &K,
+    boundary: &crate::refscf::stepper::Boundary,
+    allow_staged_fixed_hubbard: bool,
+) -> Result<(Run, Option<HubbardDelivery>), ScfError> {
     let total_start = Instant::now();
-    validate_request(&input, request)?;
+    validate_request_inner(&input, request, allow_staged_fixed_hubbard)?;
     if matches!(
         request.policy.as_ref(),
         Some(electronic::Policy::FixedSpin(_) | electronic::Policy::SpinFermiDirac { .. })
     ) {
-        return spin::run_request(input, request, comm, boundary).await;
+        return Ok((
+            spin::run_request(input, request, comm, boundary).await?,
+            None,
+        ));
     }
 
     let options = input.options;
@@ -4331,8 +4410,13 @@ pub(crate) async fn run_request<K: Collective>(
             hubbard: hubbard_delivery,
             mixed_basis: Some(Box::new(mb_result)),
         };
-        return Ok(Run::Electronic(Box::new(el_run)));
+        return Ok((Run::Electronic(Box::new(el_run)), None));
     }
+
+    let hubbard_delivery = match (&mb_hub, &delivered.hub_out) {
+        (Some(h), Some(o)) => Some(h.deliver(o, hub_verification, hub_history)?),
+        _ => None,
+    };
 
     // Fixed insulating scalar delivery.
     let fixed_occ_vec = fixed_occ.expect("fixed occupations");
@@ -4442,7 +4526,7 @@ pub(crate) async fn run_request<K: Collective>(
         peak_payload_bytes_per_rank: Vec::new(),
     };
 
-    Ok(Run::Scalar(Box::new(run)))
+    Ok((Run::Scalar(Box::new(run)), hubbard_delivery))
 }
 
 /// Exact analytic mixed-basis forces: Hellmann–Feynman on the augmentation grid

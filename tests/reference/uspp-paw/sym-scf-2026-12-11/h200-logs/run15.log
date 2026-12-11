@@ -1,0 +1,78 @@
+start 2026-12-11T18:12:25+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:12:25+09:00
+lock-acquired 2026-12-11T18:12:25+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 19.52s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 4 tests
+test paw_symmetry_k_driver_reproduces_the_full_mesh ... PAW k driver fcc z=2 mesh group (3 of 8 k): E -1.2146216941790 vs full mesh -1.2179240010922; |dE| 3.30e-3 Ha, |d aug| 1.29e-3
+  sym  k [0.0, 0.0, 0.0] w 0.125: 0.06997 0.64116 0.64116 0.68243 0.70105 0.88919 1.11606 1.11606
+  sym  k [0.0, 0.0, -0.5] w 0.500: 0.31125 0.49746 0.58052 0.58052 0.68161 0.68666 0.76216 0.76216
+  sym  k [0.0, -0.5, -0.5] w 0.375: 0.40479 0.40479 0.61857 0.61857 0.74442 0.74442 1.02082 1.02082
+  full k [0.0, 0.0, 0.0] w 0.125: 0.06855 0.62551 0.62925 0.63929 0.63976 0.63976 0.68034 0.70140
+  full k [0.0, 0.0, -0.5] w 0.125: 0.31011 0.49523 0.57771 0.57962 0.68053 0.68837 0.76075 0.76251
+  full k [0.0, -0.5, 0.0] w 0.125: 0.31011 0.49523 0.57771 0.57962 0.68053 0.68837 0.76075 0.76251
+  full k [0.0, -0.5, -0.5] w 0.125: 0.40229 0.40229 0.61872 0.61872 0.74377 0.74377 0.82555 0.82555
+  full k [-0.5, 0.0, 0.0] w 0.125: 0.31011 0.49523 0.57771 0.57962 0.68053 0.68837 0.76075 0.76251
+  full k [-0.5, 0.0, -0.5] w 0.125: 0.40365 0.40365 0.61848 0.61848 0.74372 0.74372 0.82273 0.82273
+  full k [-0.5, -0.5, 0.0] w 0.125: 0.40365 0.40365 0.61848 0.61848 0.74372 0.74372 0.82273 0.82273
+  full k [-0.5, -0.5, -0.5] w 0.125: 0.31011 0.49523 0.57771 0.57962 0.68053 0.68837 0.76075 0.76251
+
+thread 'paw_symmetry_k_driver_reproduces_the_full_mesh' (1957788) panicked at crates/dft-engine/tests/paw_scf.rs:1966:9:
+PAW k mesh: |dE| 3.3023069132278593e-3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test paw_symmetry_reproduces_the_full_mesh ... PAW slab: grid [12, 12, 24], 3 of 4 k, |G| mesh 16 crystal 16; full-mesh noise floor (k list reversed): |dF| 3.12e-13, |d aug| 1.19e-15, max |d rho_out| 3.56e-14
+PAW FD mesh group: F -4.9229074603848 vs full mesh -4.9229074603847; |dF| 1.31e-13 Ha, |d aug| 3.70e-9, max |d rho_out| 5.83e-9
+PAW FD crystal group: F -4.9229074603848 vs full mesh -4.9229074603847; |dF| 1.31e-13 Ha, |d aug| 3.70e-9, max |d rho_out| 5.83e-9
+PAW control Skip: max deviation 1.44e-3
+PAW control IdentityAtomMap: max deviation 5.93e-3
+PAW control NoParity: max deviation 5.93e-3
+ok
+test uspp_symmetry_k_driver_reproduces_the_full_mesh ... USPP k driver fcc z=2 mesh group (3 of 8 k): E -1.7629193700681 vs full mesh -1.7711032035894; |dE| 8.18e-3 Ha, |d aug| 1.59e-3
+  sym  k [0.0, 0.0, 0.0] w 0.125: 0.04406 0.61590 0.61590 0.65518 0.66247 0.84067 1.07656 1.07656
+  sym  k [0.0, 0.0, -0.5] w 0.500: 0.28168 0.46983 0.54774 0.54774 0.63634 0.64766 0.71444 0.71444
+  sym  k [0.0, -0.5, -0.5] w 0.375: 0.37330 0.37330 0.57883 0.57883 0.70635 0.70635 0.98489 0.98489
+  full k [0.0, 0.0, 0.0] w 0.125: 0.04352 0.58233 0.58351 0.61477 0.61493 0.61493 0.65401 0.66356
+  full k [0.0, 0.0, -0.5] w 0.125: 0.28136 0.46836 0.54667 0.54725 0.63856 0.64740 0.71462 0.71523
+  full k [0.0, -0.5, 0.0] w 0.125: 0.28136 0.46836 0.54667 0.54725 0.63856 0.64740 0.71462 0.71523
+  full k [0.0, -0.5, -0.5] w 0.125: 0.37281 0.37281 0.57937 0.57937 0.70653 0.70653 0.77828 0.77828
+  full k [-0.5, 0.0, 0.0] w 0.125: 0.28136 0.46836 0.54667 0.54725 0.63856 0.64740 0.71462 0.71523
+  full k [-0.5, 0.0, -0.5] w 0.125: 0.37241 0.37241 0.57960 0.57960 0.70657 0.70657 0.77916 0.77916
+  full k [-0.5, -0.5, 0.0] w 0.125: 0.37281 0.37281 0.57937 0.57937 0.70653 0.70653 0.77828 0.77828
+  full k [-0.5, -0.5, -0.5] w 0.125: 0.28136 0.46836 0.54667 0.54725 0.63856 0.64740 0.71462 0.71523
+
+thread 'uspp_symmetry_k_driver_reproduces_the_full_mesh' (1958235) panicked at crates/dft-engine/tests/paw_scf.rs:1966:9:
+USPP k mesh: |dE| 8.183833521298478e-3
+FAILED
+test uspp_symmetry_reproduces_the_full_mesh ... USPP slab: grid [12, 12, 24], 3 of 4 k, |G| mesh 16 crystal 16; full-mesh noise floor (k list reversed): |dF| 6.22e-15, |d aug| 1.74e-9, max |d rho_out| 0.00e0
+USPP FD mesh group: F -5.6108763812109 vs full mesh -5.6108763812110; |dF| 1.44e-13 Ha, |d aug| 5.20e-9, max |d rho_out| 0.00e0
+USPP FD crystal group: F -5.6108763812109 vs full mesh -5.6108763812110; |dF| 1.44e-13 Ha, |d aug| 5.20e-9, max |d rho_out| 0.00e0
+USPP control Skip: max deviation 5.20e-9
+USPP control IdentityAtomMap: max deviation 1.13e-4
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1958236) panicked at crates/dft-engine/tests/paw_scf.rs:1893:21:
+USPP: USPP state changed by IdentityAtomMap: 1.1319590146730008e-4
+FAILED
+
+failures:
+
+failures:
+    paw_symmetry_k_driver_reproduces_the_full_mesh
+    uspp_symmetry_k_driver_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 19 filtered out; finished in 31.31s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:13:16+09:00
+flock_rc=0
+end 2026-12-11T18:13:16+09:00

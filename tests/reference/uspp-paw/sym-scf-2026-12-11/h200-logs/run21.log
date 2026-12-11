@@ -1,0 +1,38 @@
+start 2026-12-11T18:23:41+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T18:23:41+09:00
+lock-acquired 2026-12-11T18:23:41+09:00
+test augmented_force_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test augmented_stress_pass_is_rank_count_independent ... ignored, full SCF per simulated rank (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test augmented_time_reversal_pairing_matches_the_full_mesh ... ignored, full SCF on 9 + 5 k-points per case (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives time_reversal -- --ignored --nocapture
+test net_force_is_the_rigid_translation_derivative_and_falls_with_ecutrho ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_collinear_pbe_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_collinear_pbe_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test paw_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test paw_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test real_dataset_stress_matches_strain_differences ... ignored, real GBRV/PSL datasets from S4B_PSEUDO_GBRV / S4B_PSEUDO_PSL (dev08); release: see the section comment
+test uspp_fermi_dirac_forces_match_free_energy_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_fermi_dirac_stress_matches_free_energy_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_lda_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_lda_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test uspp_pbe_forces_match_scf_finite_differences ... ignored, full-SCF finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives -- --ignored
+test uspp_pbe_stress_matches_scf_strain_differences ... ignored, full-SCF strain finite differences (minutes in debug); release: cargo test --release -p dft-engine --test uspp_paw_derivatives stress -- --ignored
+test norm_conserving_forces_carry_no_augmentation_term ... ok
+test augmented_forces_and_stress_reject_a_symmetry_list ... ok
+test result: ok. 2 passed; 0 failed; 15 ignored; 0 measured; 0 filtered out; finished in 4.97s
+test qij_audit ... ignored, needs real UPF files given by USPP_QIJ_AUDIT_UPF
+test qij_source_switch_default_integral_and_stored_consistent ... ok
+test dual_grid_matches_single_dense_grid ... ok
+test unsupported_combinations_fail_closed ... ok
+test fermi_dirac_uspp_converges_and_conserves_charge ... ok
+test q_zero_dataset_reproduces_the_norm_conserving_scf ... ok
+test ranks_pools_and_threads_agree ... ok
+test uspp_scf_converges_conserves_charge_on_several_cells ... ok
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.89s
+it_rc=0
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 99 filtered out; finished in 0.31s
+lib_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T18:25:00+09:00
+flock_rc=0
+end 2026-12-11T18:25:00+09:00

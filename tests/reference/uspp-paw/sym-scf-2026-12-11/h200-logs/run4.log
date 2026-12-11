@@ -1,0 +1,31 @@
+start 2026-12-11T17:48:04+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:48:04+09:00
+lock-acquired 2026-12-11T17:48:04+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 17.11s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 1 test
+irreducible: [KPoint { fractional: [0.25, 0.25, 0.25], weight: 0.25 }, KPoint { fractional: [0.25, 0.25, -0.25], weight: 0.75 }]
+NC full mesh off : F -4.1651371609196 conv true aug None
+NC irreducible off: F -4.1643865665755 conv true aug None
+NC symmetry On    : F -4.1652083794328 conv true aug None
+NC symmetry Skip  : F -4.1652083794328 conv true aug None
+USPP full mesh off : F -4.8857920775856 conv true aug Some(0.306635872465163)
+USPP irreducible off: F -4.8835258568465 conv true aug Some(0.3064966403362561)
+USPP symmetry On    : F -4.8862897805795 conv true aug Some(0.30589101960940046)
+USPP symmetry Skip  : F -4.8862897805795 conv true aug Some(0.30589101960940324)
+test diag_symmetry_baselines ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.55s
+
+paw_scf_rc=0
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T17:48:22+09:00
+flock_rc=0
+end 2026-12-11T17:48:22+09:00

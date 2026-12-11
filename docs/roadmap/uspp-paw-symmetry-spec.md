@@ -408,3 +408,330 @@ Controls: identity atom map 0.163, transposed `D` 0.927, parity-free `D`
    forces, stress and relative energies. Absolute PBE PAW energies stay
    unvalidated (DEF-BAANDI-003). Fe (magnetic) waits for item 1's spin
    path.
+
+## 9. SCF wiring, unpolarized only (2026-12-11)
+
+Branch `claude-main/uspp-paw-sym-scf` on main `27ae0c42`. Item 1 of the
+section 8 list, nonmagnetic part only, with a local synthetic gate.
+
+**What changed.**
+
+- `refscf/uspp.rs`: `install_symmetry` builds a `BecsumSymmetrizer` from the
+  prepared operations. The projector table orders atoms by species (in
+  `input.potentials` order) and then by input order; the atom permutations
+  of the prepared group refer to input order and are translated. `augment`
+  replaces the k-summed becsum by its group average before `n_aug` and,
+  for PAW, before `D^PAW` and the one-centre ledger use it. The engine-level
+  "crystal symmetry not supported" rejection is removed.
+- `refscf/k_driver.rs`, `refscf/electronic.rs`: both drivers install the
+  symmetrizer after the density symmetry workspace is built. A spin-
+  polarized augmented run with symmetry fails closed ("supported on
+  unpolarized runs only"). Seeded starts stay rejected.
+- Still rejected: collinear spin, the dual grid with symmetry, seeded
+  starts, forces and stress (the #224 guard), and the CLI
+  (`symmetry.mode = auto` with USPP/PAW is still refused at input
+  validation). The CLI is opened only after the real-file oracle (section 8
+  item 4).
+- A hidden, process-global test control (`becsum_symmetry_control`: skip the
+  average, identity atom map, parity-free rotations) exists for the negative
+  controls only.
+
+**Why the average matters for PAW only.** `n_aug` is linear in becsum and
+covariant, and the soft density is projected onto the group after `augment`,
+so for USPP the projected density already carries the average and `D^eff`
+depends only on the potential. Skipping the average therefore cannot change
+a USPP state; a wrong average (wrong atom map or rotation) does, because its
+`n_aug` is not the image of the right one. PAW `D^PAW[rho_ij]` and the
+one-centre energy depend on rho_ij directly, so skipping the average is
+visible there.
+
+**Gate (H200, 4 pinned cores, Rust 1.99.1 offline, debug build).**
+Synthetic USPP-limit and PAW datasets of `paw_scf.rs`, LDA (SLA PZ).
+
+| test | fixture | result |
+|---|---|---|
+| Fermi-Dirac driver, USPP | slab cell (two atoms, polar sites, mirror swaps them), MP 2x2x1 (3 of 4 k), 5 / 20 Ha, 14 bands, theta 0.01 Ha, grid 12x12x24 | mesh and crystal group: \|dF\| 1.4e-13 Ha; \|d aug\| 5.2e-9 (full-mesh floor 1.7e-9) |
+| Fermi-Dirac driver, PAW | same | \|dF\| 1.3e-13 Ha; \|d aug\| 3.7e-9; max \|d rho_out\| 5.8e-9 |
+| controls, USPP | same | skip: 5.2e-9 (no change, as derived); identity atom map 1.1e-4; parity-free 1.1e-4 |
+| controls, PAW | same | skip 1.4e-3; identity atom map 5.9e-3; parity-free 5.9e-3 |
+| k driver (fixed occupations), USPP | fcc one atom, a = 12 Bohr, z = 2, MP 2x2x2 (3 of 8 k), 4 / 16 Ha, gap 0.087 Ha on the full mesh | \|dE\| 2.7e-14 Ha |
+| k driver, PAW | same | \|dE\| 3.6e-14 Ha, gap 0.076 Ha |
+| spin + symmetry | both kinds, both drivers | rejected |
+
+Gate rule: \|dF\| or \|dE\| <= 1e-10 Ha against the full-mesh symmetry-off
+run with the same FFT grid (taken from the symmetry run), cutoffs, bands,
+threshold and start. Wrong averages must miss by more than 1e-6; skip must
+miss on PAW and must not change USPP by more than 1e-6. Also run on H200:
+`cargo fmt --check`, `cargo clippy -p dft-engine --all-targets -D warnings`,
+and the `paw_scf` (14 passed, 4 ignored), `uspp_scf`, `uspp_paw_derivatives`
+and dft-engine lib `uspp`/`symmetry` tests, all exit 0.
+
+**Findings on the way (not caused by this change).**
+
+1. *Too few bands on a symmetric start.* fcc diamond-like fixture, 10 bands,
+   Fermi-Dirac: the symmetry run converged to a state 1.15e-2 Ha (USPP) and
+   9.4e-3 Ha (PAW) above the full mesh. Its Gamma spectrum lacked the
+   doubly degenerate state at 0.653 Ha that the full mesh found. With 14
+   bands both runs give the same spectrum and agree to 1e-13 Ha. The first
+   three maps agreed to 1e-7 Ha, so the wiring was not at fault. A
+   symmetric start subspace can miss a whole irreducible representation that
+   the full mesh picks up through numerical noise. The coverage check did
+   not flag it at 10 bands. The eigensolver start and coverage rule should
+   be looked at separately; NC did not show it on this fixture.
+2. *Fixed occupations on a degenerate HOMO.* The diamond-like fcc fixture
+   with z = 2 per atom (two occupied bands) has a partly filled Gamma p
+   triplet and paired X bands. The full-mesh k-driver reference broke the
+   cubic symmetry (split Gamma levels, 3e-3 to 8e-3 Ha below the symmetric
+   state). That is a legitimate lower fixed-occupation state, not a symmetry
+   bug, and the gate now asserts a positive full-mesh gap first.
+3. *NC on a shifted mesh.* On the fcc fixture with an MP 2x2x2 mesh shifted
+   by one half, NC symmetry on missed the full mesh by 7.1e-5 Ha in a first
+   run and by 1.9e-5 Ha at 3 Ha cutoff with 10 bands, while the unshifted
+   mesh agrees to 1e-13 Ha. NC code is untouched by this change. It was
+   run with 10 bands only, so finding 1 is not yet excluded; it needs its
+   own look (band count first, then the irreducible weights or the group
+   of a shifted mesh).
+
+**Not done here.** Transposed-`D` control; P1 cell with symmetry auto
+bit-identical to symmetry off (the P1 fixture failed the band-coverage check
+at 10 bands for both arms); collinear spin; the dual grid; forces and
+stress; the CLI; the real-file oracle (section 8 item 4, dev08, needs
+owner approval).
+
+## 10. Follow-up of the #226 review (2026-12-11)
+
+Evidence: `tests/reference/uspp-paw/sym-scf-2026-12-11/`. Synthetic and
+unpolarized only. Every number below comes from bounded H200 runs (4 pinned
+cores, debug build) unless marked otherwise.
+
+### 10.1 The augmented 10-band Fermi-Dirac counterexample
+
+Test: `ten_band_counterexample_isolation` (`paw_scf.rs`, `#[ignore]`). Same
+inputs and tolerances as section 9 finding 1: fcc fixture, MP 2x2x2
+unshifted, 3 / 12 Ha, FFT 12^3, theta 0.01 Ha, threshold 1e-13 Ry. One
+factor is varied at a time. H200 command:
+`cargo test -p dft-engine --test paw_scf -- ten_band_counterexample_isolation --ignored --nocapture --test-threads=1`.
+
+| dataset start | arm | 10 bands F (Ha) | Gamma states of the 14-band full mesh missing |
+|---|---|---|---|
+| USPP, atomic s,p | full mesh, symmetry off | -5.035306172189 (25 maps) | none |
+| USPP, atomic s,p | crystal group / mesh group | -5.023801943213 (12 maps) | 0.65291 x2 (doublet), and states above |
+| USPP, atomic s,p | crystal group, average skipped | -5.023801943213 | same as above |
+| USPP, atomic s,p | crystal group, 14 bands | -5.035306172189 | none |
+| USPP, PP_PSWFC emptied (kinetic start) | crystal group / mesh group / skipped | -5.035306172189 (14 maps) | none |
+| PAW, atomic s,p | crystal / mesh group | -4.316693413634 | the whole Gamma spectrum shifted |
+| PAW, atomic s,p | crystal group, average skipped | -4.326076391813 | none (2.1e-5 Ha off: unsymmetrized rho_ij) |
+| PAW, PP_PSWFC emptied | crystal / mesh group | -4.326097727642 | none (full mesh -4.326097727642) |
+| NC (no PP_PSWFC) | every arm | -4.379702411906 | none |
+
+Coverage misses were 0 and every arm converged. Residuals are in the log.
+
+**Reading.**
+- With the start built from the dataset's atomic s and p orbitals, the
+  10-band symmetry run converges to a state without the doubly degenerate
+  Gamma level. This happens with or without the becsum average and with
+  either group.
+- The same dataset with PP_PSWFC emptied gives a lowest-kinetic
+  plane-wave start. With that start the symmetry run at 10 bands
+  reproduces the full mesh to 1e-12 Ha.
+- So the factor is the start subspace under an exactly symmetric operator,
+  not this wiring. With a symmetrized density the Hamiltonian commutes with
+  the group. Davidson expansion by the kinetic preconditioner also preserves
+  irreducible components. A representation that is absent from the start
+  therefore never enters. The full mesh lets it in through the asymmetry of
+  its unsymmetrized density (25 maps instead of 11). The PAW
+  skipped-average arm escapes for the same reason.
+- This is a general symmetry-path risk, not specific to USPP/PAW: an NC
+  dataset with atomic orbitals and few empty bands could hit it too. It
+  needs its own ticket, for example a symmetry-breaking or
+  kinetic-completed start, or a per-representation coverage check. It is
+  not fixed here.
+
+Not done: a seeded random start. This path does not read
+`free_electron_initial_guess`, so the first run's "seeded" arm was
+identical to the default (kept as
+`isolation-run1-seeded-arm-ineffective.log`).
+
+### 10.2 P1 symmetry on against symmetry off (`*_p1_symmetry_matches_symmetry_off`)
+
+The section 9 "skewed" fixture is P-1, not P1 (|G| = 2, inversion). A third
+atom at (0.37, 0.88, 0.02) makes it P1, and the test asserts |G| = 1. The
+unshifted 2x2x2 mesh has only time-reversal-invariant points, so the k list
+stays the full mesh.
+
+| case | \|dF\| (Ha) | bitwise equal |
+|---|---|---|
+| USPP P1, without and with time reversal | 1.2e-14 | no |
+| PAW P1, without and with time reversal | 1.6e-13 | no |
+
+Bitwise equality does not hold, because the identity projector's FFT round
+trip changes the last bits of the density. The gate is \|dF\| <= 1e-10 Ha.
+The P-1 arm was added to the test after these runs and has not been run
+yet.
+
+### 10.3 Transposed Wigner-D at SCF level (`*_transposed_wigner_d_is_detected`)
+
+**Why the slab fixture cannot be used.** Reindexing the complete group sum
+by g -> g^-1 shows that transposing every D while keeping the atom map gives
+the same average whenever every site permutation is its own inverse. This
+holds for any group with at most two sites, fourfold axes included. On the
+section 9 slab the transposed control changed F by exactly 0, so no
+positive fixture with two sites asserts transpose detection.
+
+**The discriminating fixture.** A tetragonal P4 cell with four atoms on
+general positions forming one fourfold orbit; the site permutations are
+4-cycles. The detected group has |G| = 8 with 4 operations of order > 2,
+and 3 of 4 k points.
+
+| kind | production \|dF\| (Ha) | transposed D | identity atom map |
+|---|---|---|---|
+| USPP | 3.1e-13 | 2.7e-4 | 3.2e-4 |
+| PAW | 3.7e-13 | 4.1e-4 | 4.6e-4 |
+
+**Check added after these runs (not yet run).** Before the SCF arms, the
+test now asserts two things on the detected group:
+- some site permutation is not an involution;
+- the production and the transposed `BecsumSymmetrizer` give different
+  site blocks for a p_x seed on site 0 (max element > 1e-3).
+
+A three-site C3 orbit, with p_x -> p_y -> p_z and expected error 1/3, would
+be an equivalent closed-form fixture. It is recorded as an option, not
+implemented.
+
+### 10.4 Real-file oracle (prepared, not launched)
+
+**Harness.** `crates/dft-engine/tests/uspp_paw_symmetry_real.rs`
+(`#[ignore]`, reads UPF files from `BAANDI_SYM_REAL_UPF_DIR`). The QE decks
+come from `tests/reference/uspp-paw/sym-scf-2026-12-11/tools/mk_sym_decks.py`.
+
+**Cases.** uspp-si, paw-si, uspp-mgo, paw-mgo, uspp-gan, paw-gan, all on
+ideal S4c structures, PBE from the files, unpolarized, fixed occupations,
+nbnd = nelec/2 + 4, unshifted MP 2x2x2.
+
+**Limits.**
+- Single grid only, because the dual grid is still rejected with symmetry.
+  ecutrho stays at the S4c value and ecutwfc = ecutrho / 4 (80 to 150 Ry,
+  above S4c's 40 to 60 Ry).
+- No displaced or strained geometries, and no Fe (collinear spin is
+  excluded).
+- The gate is BAANDI symmetry on against the BAANDI full mesh,
+  \|dE\| <= 1e-10 Ha.
+- QE symmetry on against nosym, and BAANDI minus QE, are information only
+  (the PBE PAW one-centre offset of DEF-BAANDI-003 stays).
+- The QE decks take BAANDI's dense FFT grid through the `<NR1..3>`
+  placeholders.
+
+**Resource estimate (not measured).**
+- Basis: about 2,000 to 5,000 plane waves per k, 8 to 28 bands, 3 to 8 k
+  points.
+- Compute: 12 BAANDI runs (sym and full for each case) in release mode,
+  plus 12 QE runs. Expected under one hour on 8 dev08 cores; disk under
+  1 GB.
+- Needs: the S4c UPF set on dev08 (sha256 in `s4c-oracles-2026-12-08/dev08/upf.sha256`) and owner approval.
+
+**Compile status.** The harness has not compiled successfully yet. The last
+H200 build failed on one type error (`Atom::new(s, ..)` with `s: &&str`).
+The fix is in the source but has not been compiled. The same build error
+stopped the clippy gate. `paw_scf` passed 18 tests with 5 ignored, and fmt
+passed.
+
+### 10.5 Shifted-mesh NC (separate control, not a regression of #226)
+
+The NC mismatch on the half-shifted mesh (section 9 finding 3) is untouched
+by this branch and stays a separately tagged control. It was seen only at
+10 bands. Section 10.1 shows a band-count and start-subspace effect on the
+symmetric path, so that factor must be excluded before any further
+conclusion; the next step is the same run with 14 bands.
+
+### 10.6 P4 USPP 12-band discrepancy: start-subspace isolation (EC2)
+
+**Run.** Test `p4_twelve_band_start_isolation` (`#[ignore]`), on f785aa38
+plus the diagnostic overlay (source tar sha256 `f1d6138b…9b39`, overlay
+`0040e011…93a6`).
+- Machine: EC2 x86_64, Rust 1.99.1 debug build, cores 0-3. Test binary
+  `paw_scf-4377c698812b9113`, sha256 `0d94f044…9207`.
+- Log: `ec2-logs/start-isolation-f785aa38.log`.
+- Fixed inputs: nbands 12, the P4 USPP fixture, 3 / 12 Ha, FFT [15,15,9],
+  threshold 1e-13 Ry, theta 0.01 Ha.
+
+**Reproduction.** Same F as the earlier EC2 runs, to all printed digits:
+
+| arm | F (Ha) |
+|---|---|
+| symmetry off, 12 bands | -2.6265915819915 |
+| symmetry on, 12 bands | -2.6266425127234 |
+| symmetry off, 16 bands (control) | -2.6266425127239 |
+
+**Start subspace.** Both arms build the Gamma start the same way: 16
+atomic columns, then Rayleigh-Ritz with the start Hamiltonian, keeping
+the lowest `nbands` vectors. Results:
+- The 12-band Gamma start is bitwise identical for the full and the
+  irreducible k list.
+- The plain-metric weight of the missing state (Gamma 0.65531 Ha, taken
+  from the converged 16-band run) is 4.9e-17 in the 12-band start and
+  2.5e-3 in the 16-band start.
+- The 16-band start spans the whole 16-column atomic space, so it contains
+  the 12-band start.
+
+**Trajectories.** The two 12-band arms follow the same per-map free energy
+to about 1e-9 Ha through map 9, both at -2.6265915820, a self-consistent
+state without the 0.655 level.
+- *Symmetry off:* stays there and stops at map 12. Final Gamma residuals
+  are at most 1.2e-3 (top band) and 4.7e-5 below it, with no coverage
+  miss.
+- *Symmetry on:* moves at map 10 to -2.6266425011 and converges at map 19
+  with the 0.655 level present (occupation 0.020).
+
+**What is shown.**
+- The 12-band start has no component on the missing state, and it is the
+  same start in both arms.
+- With a start orthogonal to a state and an operator that keeps it
+  orthogonal, the eigensolver cannot find that state. Both arms stay in
+  the same wrong state until map 9.
+- The 16-band start contains the 12-band start and adds the component
+  (2.5e-3), and the state is then found. That separates the start
+  subspace from the band count as the entry point of the state.
+- The full and irreducible lists build the same start, so the symmetry
+  wiring of #226 does not cause the discrepancy.
+
+**What is not shown.**
+- Why the symmetry-on arm escapes at map 10 while the symmetry-off arm
+  does not. Likely round-off growth along a different path; H200's
+  symmetry-off run also escaped. Not traced.
+- The D-coupling direction was not tracked, and residuals were logged only
+  for the final map.
+
+**Classification.** A general start-completeness defect, not a #226 defect:
+- The k start keeps the lowest Ritz vectors of the atomic space and can
+  drop a whole symmetry component of a partly occupied state.
+- The coverage check does not see it (0 misses), because it only judges
+  the states that were found.
+
+Same mechanism as section 10.1. No fix here: a change to the general start
+path is product scope beyond #226 and needs its own ticket and its own
+multi-system evidence. Candidates: keep the full atomic span, add a
+symmetry-breaking complement, or add a per-representation coverage check.
+The 16-band fixture stays a control, not a fix.
+
+### 10.8 Real-UPF parity on EC2 (2026-12-11)
+
+**Method.** The section 10.4 harness ran unmodified at bb294cf8 on all six
+S4c cases (USPP and PAW: Si, MgO and GaN). The UPF files match the S4c
+hashes. Settings: PBE, unpolarized, fixed occupations, unshifted 2x2x2.
+
+**Gate result.** All six pass the locked gate: both arms converged, and
+|dE| ranges from 8.9e-15 to 2.2e-12 Ha.
+
+**Diagnostics** (companion rerun; information, not a gate):
+- No missing states between the arms.
+- Equal gaps on both arms, and no unconverged bands.
+- PAW GaN: levels agree to only 3.2e-7 Ha and augmentation charges to
+  1.4e-6. The energy still agrees, because its error is quadratic in the
+  density error.
+
+**QE 7.6** (same files and grid; separate evidence):
+- QE symmetry on and off agree at print resolution.
+- The BAANDI minus QE offsets equal the known S4c offsets: USPP 3e-7 to
+  1.4e-5 Ha, PAW 5.7e-4 to 3.4e-3 Ha (DEF-BAANDI-003).
+
+Record: `tests/reference/uspp-paw/sym-scf-2026-12-11/ec2-realupf/README.md`.

@@ -796,15 +796,12 @@ pub(super) async fn run_continuation<K: Collective>(
     let clock = Instant::now();
     let mut profile = profile.validate()?;
     let opts = input.options;
-    // USPP/PAW symmetry preflight: any prepared symmetry (also the mesh
-    // density group, where `crystal_density_group` is false and
-    // `uspp::validate` does not see it) would run an irreducible k list
-    // without the Wigner-D symmetrization of rho_ij. Fail closed, as the k
-    // driver does; time-reversal pairing (a reduced k list, no preparation)
-    // stays available.
-    if prepared.is_some() && super::uspp::active(input.potentials)? {
+    // USPP/PAW symmetry preflight: the Wigner-D becsum average (spec
+    // section 9) covers unpolarized runs only; collinear spin fails closed
+    // before any setup (also re-checked when the symmetrizer is installed).
+    if prepared.is_some() && super::uspp::active(input.potentials)? && policy.channels() != 1 {
         return Err(ScfError::InvalidInput(
-            "USPP/PAW: crystal symmetry is not supported with ultrasoft or PAW pseudopotentials (no Wigner-D symmetrization of rho_ij); set symmetry.mode = \"off\"",
+            "USPP/PAW: crystal symmetry is supported on unpolarized runs only (collinear spin needs a verified spin path); set symmetry.mode = \"off\"",
         ));
     }
     if opts.embedding.is_some() && prepared.is_some() {
@@ -1107,6 +1104,16 @@ pub(super) async fn run_continuation<K: Collective>(
     if let Some(s) = &mut symmetry {
         s.check_start(&mut states[0].fields, comm, &n)?;
         states[0].potential_symmetry = s.take_potential_projector();
+    }
+    // USPP/PAW symmetry (spec section 9): Wigner-D becsum group average.
+    if let (Some(p), Some(uspp)) = (prepared, states[0].uspp.as_deref_mut()) {
+        super::uspp::install_symmetry(
+            uspp,
+            input.cell,
+            input.atoms,
+            input.potentials,
+            p.operations(opts.crystal_density_group),
+        )?;
     }
     let mut plan = DensityPlan::with_fft(
         comm,

@@ -1,0 +1,76 @@
+start 2026-12-11T17:50:23+09:00 host main1 cpus 88-91 rustc rustc 1.99.1 (58cf8f9c3 2026-10-13)
+lock-wait-begin 2026-12-11T17:50:23+09:00
+lock-acquired 2026-12-11T17:50:24+09:00
+warning: crates/dft-cli/Cargo.toml: file `/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-cli/src/main.rs` found to be present in multiple build targets:
+  * `bin` target `baandi`
+  * `bin` target `dft-cli`
+warning: `dft-cli` (manifest) generated 1 warning
+   Compiling dft-engine v0.1.0 (/home/work/test/baandi-claude-main/symscf-1211/src/crates/dft-engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 1m 11s
+     Running tests/paw_scf.rs (/home/work/test/baandi-claude-main/symscf-1211/target/debug/deps/paw_scf-4377c698812b9113)
+
+running 3 tests
+test diag_symmetry_baselines ... shift 0: irreducible: [KPoint { fractional: [0.0, 0.0, 0.0], weight: 0.125 }, KPoint { fractional: [0.0, 0.0, -0.5], weight: 0.5 }, KPoint { fractional: [0.0, -0.5, -0.5], weight: 0.375 }]
+shift 0 NC full mesh off : F -4.3797024119053 conv true aug None
+shift 0 NC irreducible off: F -4.3817043386119 conv true aug None
+shift 0 NC symmetry On    : F -4.3797024119054 conv true aug None
+shift 0 NC symmetry Skip  : F -4.3797024119054 conv true aug None
+shift 0 NC symmetry IdMap : F -4.3797024119054 conv true aug None
+shift 0 USPP full mesh off : F -5.0353061721885 conv true aug Some(0.23697726607178826)
+shift 0 USPP irreducible off: F -5.0349696680147 conv true aug Some(0.23738880584276392)
+shift 0 USPP symmetry On    : F -5.0238019432132 conv true aug Some(0.2519643394180312)
+shift 0 USPP symmetry Skip  : F -5.0238019432133 conv true aug Some(0.2519643394180357)
+shift 0 USPP symmetry IdMap : F -5.0238019432133 conv true aug Some(0.251964339418032)
+shift 0.5: irreducible: [KPoint { fractional: [0.25, 0.25, 0.25], weight: 0.25 }, KPoint { fractional: [0.25, 0.25, -0.25], weight: 0.75 }]
+shift 0.5 NC full mesh off : F -4.4807192637425 conv true aug None
+shift 0.5 NC irreducible off: F -4.4802265215387 conv true aug None
+shift 0.5 NC symmetry On    : F -4.4806998684362 conv true aug None
+shift 0.5 NC symmetry Skip  : F -4.4806998684362 conv true aug None
+shift 0.5 NC symmetry IdMap : F -4.4806998684362 conv true aug None
+shift 0.5 USPP full mesh off : F -5.1438403727380 conv true aug Some(0.24764941468739998)
+shift 0.5 USPP irreducible off: F -5.1415630494310 conv true aug Some(0.24703943319276334)
+shift 0.5 USPP symmetry On    : F -5.1439501113542 conv true aug Some(0.24727321266122598)
+shift 0.5 USPP symmetry Skip  : F -5.1439501113541 conv true aug Some(0.247273212661217)
+shift 0.5 USPP symmetry IdMap : F -5.1439501113541 conv true aug Some(0.24727321266120184)
+ok
+test paw_symmetry_reproduces_the_full_mesh ... PAW: FFT grid [12, 12, 12], 3 of 8 k, |G| mesh 48 crystal 48
+PAW FD mesh group: F -4.3166934136336 vs full mesh -4.3260977276427; |dF| 9.40e-3 Ha, |d aug| 1.47e-2, max over F/aug/rho_out 2.06e-2 (converged true)
+PAW FD crystal group: F -4.3166934136336 vs full mesh -4.3260977276427; |dF| 9.40e-3 Ha, |d aug| 1.47e-2, max over F/aug/rho_out 2.06e-2 (converged true)
+PAW FD control Skip: max deviation 5.09e-3 (converged true)
+PAW FD control IdentityAtomMap: max deviation 2.06e-2 (converged true)
+PAW FD control NoParity: max deviation 2.06e-2 (converged true)
+PAW k driver mesh group: E -4.2745365137278 vs full mesh -4.3056080972801; max deviation 3.11e-2 (converged true / true)
+PAW k driver crystal group: E -4.2745365137278 vs full mesh -4.3056080972801; max deviation 3.11e-2 (converged true / true)
+
+thread 'paw_symmetry_reproduces_the_full_mesh' (1925706) panicked at crates/dft-engine/tests/paw_scf.rs:1926:5:
+PAW: ["FD mesh: 2.0586735428066272e-2", "FD crystal: 2.0586735428066272e-2"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test uspp_symmetry_reproduces_the_full_mesh ... USPP: FFT grid [12, 12, 12], 3 of 8 k, |G| mesh 48 crystal 48
+USPP FD mesh group: F -5.0238019432131 vs full mesh -5.0353061721891; |dF| 1.15e-2 Ha, |d aug| 1.50e-2, max over F/aug/rho_out 1.50e-2 (converged true)
+USPP FD crystal group: F -5.0238019432131 vs full mesh -5.0353061721891; |dF| 1.15e-2 Ha, |d aug| 1.50e-2, max over F/aug/rho_out 1.50e-2 (converged true)
+USPP FD control Skip: max deviation 1.50e-2 (converged true)
+USPP FD control IdentityAtomMap: max deviation 1.50e-2 (converged true)
+USPP FD control NoParity: max deviation 1.50e-2 (converged true)
+USPP k driver mesh group: E -4.9806997448309 vs full mesh -5.0156595607528; max deviation 3.50e-2 (converged true / true)
+USPP k driver crystal group: E -4.9806997448309 vs full mesh -5.0156595607528; max deviation 3.50e-2 (converged true / true)
+
+thread 'uspp_symmetry_reproduces_the_full_mesh' (1925995) panicked at crates/dft-engine/tests/paw_scf.rs:1926:5:
+USPP: ["FD mesh: 1.4987198430025439e-2", "FD crystal: 1.4987198430025439e-2"]
+FAILED
+
+failures:
+
+failures:
+    paw_symmetry_reproduces_the_full_mesh
+    uspp_symmetry_reproduces_the_full_mesh
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 14 filtered out; finished in 23.29s
+
+error: test failed, to rerun pass `-p dft-engine --test paw_scf`
+paw_scf_rc=101
+skip-deriv
+timeout_rc=0
+lock-release 2026-12-11T17:51:59+09:00
+flock_rc=0
+end 2026-12-11T17:51:59+09:00

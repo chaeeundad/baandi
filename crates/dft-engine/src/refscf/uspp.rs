@@ -383,10 +383,14 @@ impl UsppState {
 
 /// Negative controls of the symmetry gate tests (process-global, default
 /// [`Control::On`]; read once when a symmetry run installs its
-/// symmetrizer). Never set outside tests; tests that set it serialize their
-/// symmetry runs.
+/// symmetrizer). Tests that set it serialize their symmetry runs. The
+/// switch (`with`) and its global state exist only with the
+/// `symmetry-test-controls` feature, which only this crate's own test
+/// builds enable (self dev-dependency); in every other build `current()` is
+/// the constant [`Control::On`], so production cannot read a test setting.
 #[doc(hidden)]
 pub mod becsum_symmetry_control {
+    #[cfg(feature = "symmetry-test-controls")]
     use std::sync::atomic::{AtomicU8, Ordering};
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Control {
@@ -403,7 +407,9 @@ pub mod becsum_symmetry_control {
         /// an involution or fixes the atoms it moves; see spec section 10).
         TransposeD,
     }
+    #[cfg(feature = "symmetry-test-controls")]
     static MODE: AtomicU8 = AtomicU8::new(0);
+    #[cfg(feature = "symmetry-test-controls")]
     fn code(c: Control) -> u8 {
         match c {
             Control::On => 0,
@@ -414,12 +420,19 @@ pub mod becsum_symmetry_control {
         }
     }
     /// Run `f` with `mode`, restoring the previous mode.
+    #[cfg(feature = "symmetry-test-controls")]
     pub fn with<R>(mode: Control, f: impl FnOnce() -> R) -> R {
         let old = MODE.swap(code(mode), Ordering::SeqCst);
         let out = f();
         MODE.store(old, Ordering::SeqCst);
         out
     }
+    /// Without the test feature: always the production average.
+    #[cfg(not(feature = "symmetry-test-controls"))]
+    pub(crate) fn current() -> Control {
+        Control::On
+    }
+    #[cfg(feature = "symmetry-test-controls")]
     pub(crate) fn current() -> Control {
         match MODE.load(Ordering::SeqCst) {
             1 => Control::Skip,

@@ -10595,9 +10595,15 @@ fn start_random_trace_g4e() {
         energy_tolerance: 1e-11,
         ..ScfOptions::strict_reference()
     };
+    let guard = std::env::var("TRACE_G4E_GUARD").unwrap_or_else(|_| "off".into());
+    println!("[trace g4e] SCF_ETHR_GUARD {guard}");
     let config = |start: &str| {
-        RunConfig::from_pairs(&[("xc_screen_negative", "on"), ("refscf_start_random", start)])
-            .unwrap()
+        RunConfig::from_pairs(&[
+            ("xc_screen_negative", "on"),
+            ("refscf_start_random", start),
+            ("scf_ethr_guard", guard.as_str()),
+        ])
+        .unwrap()
     };
     let oracle = {
         let _s = config("off").enter();
@@ -10662,6 +10668,20 @@ fn start_random_trace_g4e() {
                 eps[0],
                 eps.get(1).cloned().unwrap_or_default()
             );
+            if threshold == 1e-8 {
+                for h in &r.history {
+                    println!(
+                        "[trace g4e map] start {start} map {}: dr2 {:.3e} Ry, ethr {:.3e} Ry, E {:.15} Ha, |E - oracle| {:.3e} Ha, guard {:.3e} Ha, redo {}",
+                        h.iteration,
+                        h.dr2_ry,
+                        h.ethr_ry,
+                        h.energy_ha,
+                        (h.energy_ha - oracle).abs(),
+                        h.residual_guard_ha,
+                        h.first_iteration_redo
+                    );
+                }
+            }
         }
     }
 }

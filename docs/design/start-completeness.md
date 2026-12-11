@@ -198,10 +198,71 @@ Independent control with the switch off: changing only the band count (4 to 8) m
 | test | cause |
 |---|---|
 | uspp/paw several cells (slab Gamma) | main misses states (trace 1) |
-| `g4e_vacuum` | main misses empty states; the loose stop exceeds its threshold on the new start (open) |
-| `symmetric_start_filters_density_sphere` | main misses empty states (nosym); **switch side effect** on the symmetric path when the band boundary splits a degenerate multiplet (open, blocking) |
+| `g4e_vacuum` | main misses empty states; the stop accepts a map whose residual is below its ethr (trace 4; closed by `SCF_ETHR_GUARD` redo/both) |
+| `symmetric_start_filters_density_sphere` | main misses empty states (nosym); map eigen accuracy below the SCF residual makes the symmetric Broyden history singular (trace 4; closed by ethr 1e-13 in an isolated tree; the k and scalar drivers have no guard: blocking) |
 | `l3_8_crystal_symmetry_invariance` | forces not converged to 1e-8 at the test threshold (control: band count alone moves them 5e-8) |
 | `l3_7` band growth | gate at the noise floor of the two-run comparison (control: switch off already 5.6e-10 of 1e-9) |
+
+## Trace 4: root cause of the two open outcomes (EC2, base 667bb358 + diff sha 190cb939)
+
+**Diagnostics.** `start_random_trace_two_band_single_factor` (`src/refscf/api.rs`) and `start_random_trace_g4e` with `TRACE_G4E_GUARD` (`tests/refscf.rs`). Both are `#[ignore]`.
+
+**Isolated measurement tree on EC2 (not committed).** It adds one environment hook, `SC227_DIAG_TIGHT_ETHR`, that fixes the eigensolver tolerance at 1e-13 Ry on every map:
+- in `refscf/driver.rs`, `refscf/k_driver.rs` and `refscf/electronic.rs`;
+- patch scripts sha 9262985b (driver, electronic) and 931a010d (k driver), kept in the session scratchpad.
+
+Acceptance and test thresholds are unchanged.
+
+### Two-band symmetric start: one factor at a time
+
+Failing arm: 2 bands, symmetry on, switch on at 0.05. It goes through `k_driver.rs`.
+
+| factor changed | result |
+|---|---|
+| none (baseline) | singular history A at map 7; dr stalls at 7e-3 from map 3 |
+| boundary: 4 bands (whole triplet) | converges |
+| boundary: 5 bands (cuts the 1.2285 doublet) | converges, so splitting a multiplet alone is not the cause |
+| eigen: `ScfOptions` eigen tolerances 1e-11 | bit-identical to the baseline (these options are inert on this path) |
+| eigen: `SCF_ETHR_GUARD` redo / both | bit-identical (the guard is read only by `electronic.rs`) |
+| **eigen: ethr fixed at 1e-13 (isolated tree)** | **converges, and dr and E match the switch-off control at every map to the printed digits (5.23e-1, 1.55e-1, 9.90e-3, 1.74e-2, 3.08e-4, 1.68e-3, 5.57e-6; E -0.910259278448 Ha)** |
+| mixer: history 1 | converges (8 maps, E within 5e-11 Ha of control) |
+| mixer: history 3, or beta 0.3 | XC negative density |
+| control: switch off, ethr 1e-13 | unchanged; the occupied band was already solved to 1e-14 |
+
+The occupation is fixed: one doubly occupied band, and the perturbed column is the only empty band.
+
+**Cause.**
+- Under the standard ethr schedule, each map's eigen solve stops at the loose ethr.
+- With the perturbed start, the stopped occupied orbital still carries a start-dependent error at about the level of the SCF residual. The map F(x) is then inconsistent at that level.
+- The Broyden history on the small symmetric residual space becomes linearly dependent (singular). Simple mixing tolerates the noise.
+- With the switch off, the occupied band happened to be solved to 1e-14 at every map, so the defect stayed hidden.
+- This is a map-accuracy defect that the switch exposes. It is not caused by the boundary, the occupation or the mixer as such.
+
+### `g4e_vacuum`: first early-stop divergence
+
+Switch on, 1e-8 Ry, default guard:
+- Maps 1 to 5 follow the switch-off error curve to within a factor of 4.
+- Map 6 is the first divergence. dr2 drops to 7.8e-10 Ry while that map's ethr is 3.9e-8 Ry, so the residual is 50 times below the map's own diagonalization accuracy.
+- The stop rule accepts the map. True error 1.14e-8 Ha; guard estimate 7.3e-9 Ha.
+- The default `SCF_ETHR_GUARD = off` redoes such a map only at map 1.
+
+| `SCF_ETHR_GUARD` | switch on: \|E - oracle\| | switch off: \|E - oracle\| |
+|---|---|---|
+| off | 1.14e-8 Ha (6 maps) | 4.9e-10 Ha (14 maps) |
+| redo | 2.0e-10 Ha (6 maps) | 3.2e-10 Ha (7 maps) |
+| both | 9.9e-11 Ha (6 maps) | 3.0e-11 Ha (7 maps) |
+
+All are within the test's 5e-9 Ha gate.
+
+With ethr at 1e-13 in the isolated tree, the switch-off run itself finds the up 0.07291 Ha state that the default run misses. That confirms the missed empty state on main.
+
+### Shared root cause and consequence
+
+Both open outcomes come from one property of the standard path: a map's eigen solve is accepted at an ethr looser than the SCF residual.
+- The switch removes the accidental near-exactness of the symmetric start, which made this property visible.
+- An existing guard (`SCF_ETHR_GUARD`, GM1) closes it on the electronic path. The scalar and k drivers have no such guard.
+- Before any default-on change, a map-accuracy guard for the scalar and k drivers is needed: redo a map when dr2 < ethr * N, as the first-map rule already does.
+- That is an SCF stopping-rule change outside this ticket's owned files. It needs its own ticket, multi-system evidence and a user decision. Nothing is changed here.
 
 ## Open before any default change (generality rule)
 

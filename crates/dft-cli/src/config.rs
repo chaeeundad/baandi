@@ -2623,7 +2623,7 @@ impl Config {
         let cell = self.cell()?;
         if let Some(phonon) = &self.phonon {
             phonon
-                .to_engine_settings(&cell)
+                .validate_config(self, &cell)
                 .map_err(|err| ConfigError::Invalid(err.cause))?;
         }
         self.symmetry_map()?;

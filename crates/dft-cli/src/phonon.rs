@@ -1,17 +1,21 @@
-//! Standalone CLI driver for Phase 1B native central finite-difference phonons.
-//!
-//! Couples strictly to BAANDI's norm-conserving pure plane-wave reference SCF
-//! and analytic force path (`dft_engine::ionic::NcPurePwEvaluator`,
-//! `symmetry.mode = "off"`) via `dft_engine::phonon::run_fd_phonons`.
+//! Standalone CLI driver for native phonons:
+//! - Default (`method = "finite_difference"`, Phase 1B / #210): central
+//!   finite-difference phonons via `dft_engine::phonon::run_fd_phonons` on
+//!   BAANDI's NC pure-PW reference SCF and analytic force path.
+//! - Opt-in (`method = "dfpt"`, Phase 1 / #228): native DFPT linear-response
+//!   phonons via `dft_engine::dfpt::run_dfpt_phonons` directly on the primitive
+//!   cell for NC pure-PW LDA insulators (`symmetry = "off"`).
 //!
 //! Writes deterministic JSON and CSV outputs (`results.json`,
-//! `force_constants.json`, `phonon_gamma.csv`, `phonon_bands.csv`) while
-//! preserving all negative eigenvalues (`omega^2 < 0`) verbatim as imaginary
-//! modes (negative signed frequencies + `is_imaginary = true`). Opt-in timing
-//! runs (`execute_with_timings` / `baandi phonon --timings`) additionally emit
-//! an advisory `phonon_timings.json` via atomic exclusive creation strictly
-//! after all primary outputs succeed, refusing any pre-existing destination
-//! path without truncating or overwriting it.
+//! `force_constants.json` or `dynamical_matrices.json`, `phonon_gamma.csv`,
+//! `phonon_bands.csv`) while preserving all negative eigenvalues (`omega^2 < 0`)
+//! verbatim as imaginary modes (negative signed frequencies +
+//! `is_imaginary = true`) and always reporting raw diagnostics before any ASR
+//! projection. For `method = "finite_difference"`, opt-in timing runs
+//! (`execute_with_timings` / `baandi phonon --timings`) additionally emit an
+//! advisory `phonon_timings.json` via atomic exclusive creation strictly after
+//! all primary outputs succeed, refusing any pre-existing destination path
+//! without truncating or overwriting it.
 
 use crate::{
     config::{Config, SymmetryMode},
@@ -19,19 +23,27 @@ use crate::{
     run::{RunError, engine_error, options_for, reference_profile, sha256},
 };
 use dft_engine::{
-    SpeciesPotential,
+    Functional, Pw92Prefactor, SpeciesPotential, StandardProfile,
+    dfpt::{
+        DfptPhononResult, DfptSettings, QPointDfptResult, dynmat::mass_weight_dynamical_matrix,
+        is_time_reversal_symmetric, run_dfpt_phonons, validate_dfpt_scope,
+    },
     ionic::{EvaluationTimings, NcPurePwConfig, NcPurePwEvaluator},
     phonon::{
         AsrMode, DEFAULT_ASR_MAX_ITERATIONS, DEFAULT_ASR_TOLERANCE_HA_BOHR2,
         DEFAULT_DISPLACEMENT_BOHR, PhononModeSet, PhononResult, PhononSettings, PhononTimingReport,
-        build_dynamical_matrix, diagonalize_dynamical_matrix, is_gamma_modulo_reciprocal,
-        run_fd_phonons, run_fd_phonons_with_timings, symmetrize_force_constants,
+        apply_asr_detailed, build_dynamical_matrix, diagonalize_dynamical_matrix,
+        is_gamma_modulo_reciprocal, run_fd_phonons, run_fd_phonons_with_timings,
+        symmetrize_force_constants,
     },
+    refscf::profile::Profile,
 };
 use dft_geometry::{
     Atom, Cell,
     kpath::{PathLabel, Vertex, generate as generate_qpath},
 };
+use dft_numerics::linalg::ComplexMatrix;
+use dft_physics::data::Complex64;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -45,6 +57,17 @@ use std::{
 
 const TIMINGS_SIDECAR_NAME: &str = "phonon_timings.json";
 static NEXT_SIDECAR_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Phonon calculation method selector for `[phonon]`.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PhononMethod {
+    /// Central finite-displacement phonons on the supercell (default; #210).
+    #[default]
+    FiniteDifference,
+    /// Native DFPT linear-response phonons on the primitive cell (opt-in; #228).
+    Dfpt,
+}
 
 /// Acoustic sum rule selector for `[phonon]` TOML configuration.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -69,18 +92,23 @@ pub struct QPathVertexConfig {
     pub break_before: bool,
 }
 
-/// TOML `[phonon]` configuration table for native central FD phonons.
+/// TOML `[phonon]` configuration table for native phonons (`finite_difference`
+/// default, or opt-in `dfpt`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PhononConfig {
+    /// Phonon method (`finite_difference` default #210 FD, or opt-in `dfpt` #228).
+    pub method: PhononMethod,
     /// Cartesian finite-difference displacement amplitude in Bohr (default `0.01`).
     pub displacement_bohr: f64,
     /// Supercell replication factors `[N1, N2, N3]` along primitive lattice vectors (`>= 1`).
     ///
-    /// `[basis] kgrid` / `kpoints` are interpreted in the **supercell reciprocal
-    /// basis** (`supercell_reciprocal`, `B_sc = 2 pi A_sc^-T`) for every supercell
-    /// SCF evaluation; they are not automatically folded from the primitive cell.
-    /// `[1, 1, 1]` supports only Gamma modulo integer reciprocal vectors (`q in Z^3`).
+    /// For `method = "finite_difference"`, `[basis] kgrid` / `kpoints` are interpreted in
+    /// the **supercell reciprocal basis** (`supercell_reciprocal`, `B_sc = 2 pi A_sc^-T`)
+    /// for every supercell SCF evaluation; `[1, 1, 1]` supports only Gamma modulo integer
+    /// reciprocal vectors (`q in Z^3`).
+    /// For `method = "dfpt"`, `supercell` must be `[1, 1, 1]` because DFPT solves
+    /// arbitrary wavevectors directly on the primitive cell.
     pub supercell: [usize; 3],
     /// Acoustic sum rule enforcement mode (`none`, `simple`, or `iterative`).
     pub asr: AsrConfig,
@@ -92,8 +120,11 @@ pub struct PhononConfig {
     /// Raw asymmetry is always recorded before symmetrization.
     pub symmetrize_force_constants: bool,
     /// Explicit fractional wavevectors in the primitive reciprocal lattice.
-    /// Ignored when `q_path` is provided.
+    /// Ignored when `q_path` or `q_grid` is provided.
     pub q_points: Vec<[f64; 3]>,
+    /// Optional uniform Gamma-centered primitive fractional `q`-mesh `[nq1, nq2, nq3]`
+    /// (each `>= 1`; DFPT only, mutually exclusive with `q_path`).
+    pub q_grid: Option<[usize; 3]>,
     /// Optional piecewise high-symmetry reciprocal path in primitive fractional coordinates.
     pub q_path: Option<Vec<QPathVertexConfig>>,
     /// Number of subdivisions per connected segment when `q_path` is provided (default `20`).
@@ -107,11 +138,27 @@ pub struct PhononConfig {
     pub evaluate_equilibrium: bool,
     /// Explicit per-species atomic mass overrides in unified atomic mass units (`u` / amu).
     pub mass_overrides_amu: BTreeMap<String, f64>,
+    /// Optional DFPT Sternheimer preconditioned CG projected-residual tolerance in Hartree
+    /// (DFPT only; defaults to `DfptSettings::default().sternheimer_tolerance_ha`).
+    pub dfpt_sternheimer_tol: Option<f64>,
+    /// Optional DFPT self-consistent induced-potential tolerance in Hartree
+    /// (DFPT only; defaults to `DfptSettings::default().scf_tolerance`).
+    pub dfpt_scf_tol: Option<f64>,
+    /// Optional maximum self-consistent DFPT iterations per `(q, kappa, alpha)` mode
+    /// (DFPT only; defaults to `DfptSettings::default().max_iterations`).
+    pub dfpt_max_iterations: Option<usize>,
+    /// Optional DFPT Anderson/Broyden mixing damping parameter `beta in (0, 1]`
+    /// (DFPT only; defaults to `DfptSettings::default().mixing_beta`).
+    pub dfpt_mixing_beta: Option<f64>,
+    /// Optional maximum preconditioned CG iterations per DFPT Sternheimer solve
+    /// (DFPT only; defaults to `DfptSettings::default().sternheimer_max_iterations`).
+    pub dfpt_max_cg_iterations: Option<usize>,
 }
 
 impl Default for PhononConfig {
     fn default() -> Self {
         Self {
+            method: PhononMethod::FiniteDifference,
             displacement_bohr: DEFAULT_DISPLACEMENT_BOHR,
             supercell: [1, 1, 1],
             asr: AsrConfig::Simple,
@@ -119,31 +166,99 @@ impl Default for PhononConfig {
             asr_tolerance: DEFAULT_ASR_TOLERANCE_HA_BOHR2,
             symmetrize_force_constants: true,
             q_points: vec![[0.0; 3]],
+            q_grid: None,
             q_path: None,
             q_path_intervals: 20,
             q_path_spacing: None,
             warm_start: true,
             evaluate_equilibrium: true,
             mass_overrides_amu: BTreeMap::new(),
+            dfpt_sternheimer_tol: None,
+            dfpt_scf_tol: None,
+            dfpt_max_iterations: None,
+            dfpt_mixing_beta: None,
+            dfpt_max_cg_iterations: None,
         }
     }
 }
 
 impl PhononConfig {
-    /// Convert TOML settings to validated engine [`PhononSettings`], plus
-    /// cumulative reciprocal-space path distances (`Bohr^-1`) and optional labels.
-    pub fn to_engine_settings(
-        &self,
-        prim_cell: &Cell,
-    ) -> Result<(PhononSettings, Vec<f64>, Vec<PathLabel>), RunError> {
-        let asr = match self.asr {
+    fn asr_mode(&self) -> AsrMode {
+        match self.asr {
             AsrConfig::None => AsrMode::None,
             AsrConfig::Simple => AsrMode::Simple,
             AsrConfig::Iterative => AsrMode::Iterative {
                 max_iterations: self.asr_max_iterations,
                 tolerance: self.asr_tolerance,
             },
-        };
+        }
+    }
+
+    /// Reject DFPT-only keys fail-closed when `method = "finite_difference"`.
+    pub fn reject_dfpt_only_keys(&self) -> Result<(), RunError> {
+        let mut bad = Vec::new();
+        if self.q_grid.is_some() {
+            bad.push("phonon.q_grid");
+        }
+        if self.dfpt_sternheimer_tol.is_some() {
+            bad.push("phonon.dfpt_sternheimer_tol");
+        }
+        if self.dfpt_scf_tol.is_some() {
+            bad.push("phonon.dfpt_scf_tol");
+        }
+        if self.dfpt_max_iterations.is_some() {
+            bad.push("phonon.dfpt_max_iterations");
+        }
+        if self.dfpt_mixing_beta.is_some() {
+            bad.push("phonon.dfpt_mixing_beta");
+        }
+        if self.dfpt_max_cg_iterations.is_some() {
+            bad.push("phonon.dfpt_max_cg_iterations");
+        }
+        if !bad.is_empty() {
+            return Err(error(
+                1,
+                format!(
+                    "phonon (finite_difference): DFPT-only key(s) {} require [phonon] method = \"dfpt\"",
+                    bad.join(", ")
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate `[phonon]` against the parsed [`Config`] and primitive [`Cell`]
+    /// for both `baandi validate` and `baandi phonon` / `baandi -i`.
+    pub fn validate_config(&self, config: &Config, prim_cell: &Cell) -> Result<(), RunError> {
+        match self.method {
+            PhononMethod::FiniteDifference => {
+                self.reject_dfpt_only_keys()?;
+                self.to_engine_settings(prim_cell)?;
+                Ok(())
+            }
+            PhononMethod::Dfpt => {
+                validate_dfpt_config_scope(config, self)?;
+                let _ = self.to_dfpt_settings(prim_cell, DfptSettings::default().scf_profile)?;
+                let k_points = config.basis.unreduced_kpoints().map_err(|e| error(1, e))?;
+                if !is_time_reversal_symmetric(&k_points) {
+                    return Err(error(
+                        1,
+                        "phonon (DFPT): k-point mesh must be time-reversal symmetric (for every k, -k mod Z^3 must be present with equal weight)",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Convert TOML settings to validated FD engine [`PhononSettings`], plus
+    /// cumulative reciprocal-space path distances (`Bohr^-1`) and optional labels.
+    pub fn to_engine_settings(
+        &self,
+        prim_cell: &Cell,
+    ) -> Result<(PhononSettings, Vec<f64>, Vec<PathLabel>), RunError> {
+        self.reject_dfpt_only_keys()?;
+        let asr = self.asr_mode();
 
         let (q_points, q_distances, q_labels) = if let Some(vertices_cfg) = &self.q_path {
             let vertices: Vec<Vertex> = vertices_cfg
@@ -180,6 +295,180 @@ impl PhononConfig {
         settings.validate().map_err(|e| error(1, e))?;
         Ok((settings, q_distances, q_labels))
     }
+
+    /// Convert TOML settings to validated DFPT engine [`DfptSettings`], plus
+    /// cumulative reciprocal-space distances (`Bohr^-1`) and optional path labels.
+    pub fn to_dfpt_settings(
+        &self,
+        prim_cell: &Cell,
+        scf_profile: Profile,
+    ) -> Result<(DfptSettings, Vec<f64>, Vec<PathLabel>), RunError> {
+        if self.supercell != [1, 1, 1] {
+            return Err(error(
+                1,
+                format!(
+                    "phonon (DFPT): supercell = {:?} is not supported; DFPT computes arbitrary q-points directly on the primitive cell (require supercell = [1, 1, 1])",
+                    self.supercell
+                ),
+            ));
+        }
+        if self.q_grid.is_some() && self.q_path.is_some() {
+            return Err(error(
+                1,
+                "phonon (DFPT): phonon.q_grid and phonon.q_path are mutually exclusive; specify at most one",
+            ));
+        }
+
+        let (q_points, q_distances, q_labels) = if let Some(grid) = self.q_grid {
+            let pts = generate_q_grid(grid)?;
+            let distances = reciprocal_distances(prim_cell, &pts);
+            (pts, distances, Vec::new())
+        } else if let Some(vertices_cfg) = &self.q_path {
+            let vertices: Vec<Vertex> = vertices_cfg
+                .iter()
+                .map(|v| Vertex {
+                    label: v.label.clone(),
+                    fractional: v.fractional,
+                    break_before: v.break_before,
+                })
+                .collect();
+            let path = generate_qpath(
+                prim_cell,
+                &vertices,
+                self.q_path_intervals,
+                self.q_path_spacing,
+            )
+            .map_err(|e| error(1, format!("phonon.q_path: {e}")))?;
+            (path.fractional, path.distances, path.labels)
+        } else {
+            let distances = reciprocal_distances(prim_cell, &self.q_points);
+            (self.q_points.clone(), distances, Vec::new())
+        };
+
+        let defaults = DfptSettings::default();
+        let settings = DfptSettings {
+            q_points,
+            scf_profile,
+            scf_tolerance: self.dfpt_scf_tol.unwrap_or(defaults.scf_tolerance),
+            max_iterations: self.dfpt_max_iterations.unwrap_or(defaults.max_iterations),
+            sternheimer_tolerance_ha: self
+                .dfpt_sternheimer_tol
+                .unwrap_or(defaults.sternheimer_tolerance_ha),
+            sternheimer_max_iterations: self
+                .dfpt_max_cg_iterations
+                .unwrap_or(defaults.sternheimer_max_iterations),
+            mixing_beta: self.dfpt_mixing_beta.unwrap_or(defaults.mixing_beta),
+            asr: self.asr_mode(),
+            mass_overrides_amu: self.mass_overrides_amu.clone(),
+            ..defaults
+        };
+        settings.validate().map_err(engine_error)?;
+        Ok((settings, q_distances, q_labels))
+    }
+}
+
+fn generate_q_grid(grid: [usize; 3]) -> Result<Vec<[f64; 3]>, RunError> {
+    if grid.contains(&0) {
+        return Err(error(
+            1,
+            "phonon.q_grid: every mesh dimension [nq1, nq2, nq3] must be >= 1",
+        ));
+    }
+    let total = grid[0]
+        .checked_mul(grid[1])
+        .and_then(|n| n.checked_mul(grid[2]))
+        .ok_or_else(|| error(1, "phonon.q_grid: grid size overflow"))?;
+    let mut points = Vec::with_capacity(total);
+    for i0 in 0..grid[0] {
+        for i1 in 0..grid[1] {
+            for i2 in 0..grid[2] {
+                points.push([
+                    i0 as f64 / grid[0] as f64,
+                    i1 as f64 / grid[1] as f64,
+                    i2 as f64 / grid[2] as f64,
+                ]);
+            }
+        }
+    }
+    Ok(points)
+}
+
+fn validate_dfpt_config_scope(config: &Config, phonon_cfg: &PhononConfig) -> Result<(), RunError> {
+    if config.compat.reference() {
+        return Err(error(1, crate::config::REFERENCE_SCOPE));
+    }
+    if phonon_cfg.supercell != [1, 1, 1] {
+        return Err(error(
+            1,
+            format!(
+                "phonon (DFPT): supercell = {:?} is not supported; DFPT computes arbitrary q-points directly on the primitive cell (require supercell = [1, 1, 1])",
+                phonon_cfg.supercell
+            ),
+        ));
+    }
+    if config.symmetry.mode != SymmetryMode::Off {
+        return Err(error(
+            1,
+            "phonon (DFPT): symmetry.mode must be \"off\" in Phase 1 DFPT",
+        ));
+    }
+    if config
+        .finite_temperature()
+        .map_err(|e| error(1, e))?
+        .is_some()
+        || config.collinear()
+    {
+        return Err(error(
+            1,
+            "phonon (DFPT): finite-temperature smearing and collinear spin are out of Phase 1 DFPT scope; use unpolarized fixed insulating occupations",
+        ));
+    }
+    if !matches!(
+        config.xc.functional.engine(),
+        Functional::LdaPz | Functional::LdaPw
+    ) {
+        return Err(error(
+            1,
+            "phonon (DFPT): only LDA-PZ and LDA-PW exchange-correlation functionals are supported in Phase 1 DFPT (non-LDA functionals such as PBE are out of scope)",
+        ));
+    }
+    if config.xc.prefactor().map_err(|e| error(1, e))? != Pw92Prefactor::Modified {
+        return Err(error(
+            1,
+            "phonon (DFPT): original PW92 prefactor is unsupported in Phase 1 LDA DFPT",
+        ));
+    }
+    if config.dispersion.is_some()
+        || config.hubbard.is_some()
+        || config.solvation.is_some()
+        || config.embedding.is_some()
+        || config.mixed_basis.is_some()
+        || config.basis.dual_density_grid()
+    {
+        return Err(error(
+            1,
+            "phonon (DFPT): dispersion, DFT+U, solvation, embedding, mixed-basis, and dual density grids are out of Phase 1 DFPT scope; use NC pure-PW LDA DFT",
+        ));
+    }
+    if crate::run_config::effective_xc_negative(config, |n| std::env::var_os(n))
+        .map_err(|e| error(1, e))?
+        == "abs"
+    {
+        return Err(error(
+            1,
+            "phonon (DFPT): xc.negative_density = \"abs\" is incompatible with Phase 1 LDA DFPT; use default XC screening",
+        ));
+    }
+    if config.pseudo.local_mesh().map_err(|e| error(1, e))? != dft_engine::LocalMesh::Baandi
+        || config.pseudo.radial_even_rule().map_err(|e| error(1, e))?
+            != dft_engine::RadialEvenRule::Simpson3_8
+    {
+        return Err(error(
+            1,
+            "phonon (DFPT): research pseudopotential conventions (pseudo.local_mesh / pseudo.radial_even_rule) are out of Phase 1 DFPT scope; use default BAANDI NC conventions",
+        ));
+    }
+    Ok(())
 }
 
 fn error(code: u8, cause: impl std::fmt::Display) -> RunError {
@@ -276,6 +565,31 @@ fn execute_loaded(
     write_timings: bool,
 ) -> Result<(), RunError> {
     let config = Config::parse_at(text, input).map_err(|e| error(1, e))?;
+    match phonon_cfg.method {
+        PhononMethod::FiniteDifference => {
+            execute_fd(input, out, bytes, &config, phonon_cfg, write_timings)
+        }
+        PhononMethod::Dfpt => {
+            if write_timings {
+                return Err(error(
+                    1,
+                    "phonon (DFPT): --timings sidecar (phonon_timings.json) is supported only for method = \"finite_difference\" (#217); omit --timings for method = \"dfpt\"",
+                ));
+            }
+            execute_dfpt(input, out, bytes, &config, phonon_cfg)
+        }
+    }
+}
+
+fn execute_fd(
+    input: &Path,
+    out: &Path,
+    bytes: &[u8],
+    config: &Config,
+    phonon_cfg: &PhononConfig,
+    write_timings: bool,
+) -> Result<(), RunError> {
+    phonon_cfg.reject_dfpt_only_keys()?;
     if config.compat.reference() {
         return Err(error(1, crate::config::REFERENCE_SCOPE));
     }
@@ -308,7 +622,7 @@ fn execute_loaded(
             "phonon (Phase 1B): dispersion, DFT+U, solvation, embedding, mixed-basis, and dual density grids are out of Phase 1B scope; use NC pure-PW DFT",
         ));
     }
-    if crate::run_config::effective_xc_negative(&config, |n| std::env::var_os(n))
+    if crate::run_config::effective_xc_negative(config, |n| std::env::var_os(n))
         .map_err(|e| error(1, e))?
         == "abs"
     {
@@ -368,14 +682,14 @@ fn execute_loaded(
         reason: None,
         source: Source::Default,
     };
-    let options = options_for(&config, selection)?;
+    let options = options_for(config, selection)?;
     if options.verification != dft_engine::model::Verification::FixedPoint {
         return Err(error(
             1,
             "phonon (Phase 1B): fixed-point SCF verification is required for central finite-difference forces; remove scf.verify = \"off\"",
         ));
     }
-    let profile = reference_profile(&config)?;
+    let profile = reference_profile(config)?;
     let k_points = config.resolved_points().map_err(|e| error(1, e))?;
 
     let mut evaluator = NcPurePwEvaluator::new(
@@ -421,7 +735,7 @@ fn execute_loaded(
     let input_sha256 = sha256(bytes);
 
     let results_json = build_results_json(
-        &config,
+        config,
         &result,
         &gamma_modes,
         &q_distances,
@@ -607,6 +921,157 @@ fn write_bytes_create_new(dest: &Path, bytes: &[u8]) -> Result<(), ExclusiveWrit
         && let Ok(dir) = fs::File::open(parent)
     {
         let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+fn execute_dfpt(
+    input: &Path,
+    out: &Path,
+    bytes: &[u8],
+    config: &Config,
+    phonon_cfg: &PhononConfig,
+) -> Result<(), RunError> {
+    if crate::parallel::size() > 1 {
+        return Err(error(
+            1,
+            "phonon (DFPT): multi-rank MPI (ranks > 1) is out of Phase 1 DFPT scope; run serial single-rank CPU",
+        ));
+    }
+
+    let prim_cell = config.cell().map_err(|e| error(1, e))?;
+    phonon_cfg.validate_config(config, &prim_cell)?;
+
+    let prim_atoms: Vec<Atom> = config
+        .system
+        .atoms
+        .iter()
+        .map(|a| Atom::new(&a.species, a.fractional))
+        .collect();
+
+    let mut potentials = Vec::new();
+    let mut pp_hashes = serde_json::Map::new();
+    let mut inputs: Vec<PathBuf> = vec![fs::canonicalize(input)?];
+    for (label, rel_path) in &config.pseudopotentials {
+        let pp_path = input.parent().unwrap_or(Path::new(".")).join(rel_path);
+        let pp_bytes = fs::read(&pp_path)?;
+        let digest = sha256(&pp_bytes);
+        pp_hashes.insert(label.clone(), json!(digest));
+        inputs.push(fs::canonicalize(&pp_path)?);
+        let pp = crate::config::preflight::scf_upf(
+            std::str::from_utf8(&pp_bytes).map_err(|e| error(2, e))?,
+        )
+        .map_err(|e| error(2, e))?;
+        if pp.class() != dft_upf::PseudopotentialClass::NormConserving {
+            return Err(error(
+                1,
+                "phonon (DFPT): USPP/PAW pseudopotentials are out of Phase 1 DFPT scope; use norm-conserving pseudopotentials",
+            ));
+        }
+        if pp.core_density().is_some() {
+            return Err(error(
+                1,
+                "phonon (DFPT): nonlinear core correction (NLCC) is out of Phase 1 DFPT scope",
+            ));
+        }
+        potentials.push((label.clone(), pp));
+    }
+
+    let species: Vec<SpeciesPotential<'_>> = potentials
+        .iter()
+        .map(|(label, potential)| SpeciesPotential { label, potential })
+        .collect();
+
+    let selection = Selection {
+        driver: Driver::Reference,
+        reason: None,
+        source: Source::Default,
+    };
+    let mut options = options_for(config, selection)?;
+    if options.verification != dft_engine::model::Verification::FixedPoint {
+        return Err(error(
+            1,
+            "phonon (DFPT): fixed-point SCF verification is required for DFPT ground states; remove scf.verify = \"off\"",
+        ));
+    }
+    let mut scf_profile = reference_profile(config)?;
+    if config
+        .scf
+        .as_ref()
+        .and_then(|s| s.standard_threshold_ha)
+        .is_none()
+    {
+        let dfpt_default_ry = DfptSettings::default().scf_profile.threshold_ry;
+        if scf_profile.threshold_ry > dfpt_default_ry {
+            scf_profile.threshold_ry = dfpt_default_ry;
+            options.standard = Some(StandardProfile {
+                threshold_ha: 0.5 * scf_profile.threshold_ry,
+            });
+        }
+    }
+
+    // Use unreduced k-points so uniform Monkhorst-Pack `kgrid` inputs automatically
+    // supply the full time-reversal-symmetric mesh required by Phase 1 DFPT, while
+    // asymmetric explicit `kpoints` lists are rejected fail-closed below.
+    let k_points = config.basis.unreduced_kpoints().map_err(|e| error(1, e))?;
+    let (dfpt_settings, q_distances, q_labels) =
+        phonon_cfg.to_dfpt_settings(&prim_cell, scf_profile)?;
+
+    validate_dfpt_scope(
+        &prim_cell,
+        &prim_atoms,
+        &species,
+        &options,
+        &k_points,
+        &dfpt_settings.q_points,
+    )
+    .map_err(engine_error)?;
+
+    let result = run_dfpt_phonons(
+        &prim_cell,
+        &prim_atoms,
+        &species,
+        &options,
+        &k_points,
+        &dfpt_settings,
+    )
+    .map_err(engine_error)?;
+
+    let gamma_q = result.q_results.iter().find(|qr| qr.is_gamma);
+    let mut out_names = vec![
+        "results.json",
+        "dynamical_matrices.json",
+        "phonon_bands.csv",
+    ];
+    if gamma_q.is_some() {
+        out_names.push("phonon_gamma.csv");
+    }
+
+    fs::create_dir_all(out)?;
+    protect_outputs(out, &inputs, &out_names)?;
+
+    let input_sha256 = sha256(bytes);
+    let results_json = build_dfpt_results_json(
+        config,
+        phonon_cfg,
+        &prim_cell,
+        &result,
+        gamma_q,
+        &q_distances,
+        &q_labels,
+        k_points.len(),
+        &input_sha256,
+        pp_hashes,
+    );
+    let dynmat_json = build_dfpt_dynamical_matrices_json(&prim_cell, &result)?;
+    let bands_csv = format_dfpt_bands_csv(&result, &q_distances);
+
+    write_json(&out.join("results.json"), &results_json)?;
+    write_json(&out.join("dynamical_matrices.json"), &dynmat_json)?;
+    fs::write(out.join("phonon_bands.csv"), bands_csv)?;
+    if let Some(gq) = gamma_q {
+        let gamma_csv = format_gamma_csv(&gq.raw, &gq.asr);
+        fs::write(out.join("phonon_gamma.csv"), gamma_csv)?;
     }
     Ok(())
 }
@@ -1053,6 +1518,319 @@ fn format_bands_csv(result: &PhononResult, q_distances: &[f64]) -> String {
                 q[2],
                 dist,
                 qr.is_commensurate,
+                qr.raw.eigenvalues_au2[m],
+                qr.raw.frequencies_thz[m],
+                qr.raw.frequencies_cm_inv[m],
+                qr.raw.frequencies_mev[m],
+                qr.raw.is_imaginary[m],
+                qr.asr.eigenvalues_au2[m],
+                qr.asr.frequencies_thz[m],
+                qr.asr.frequencies_cm_inv[m],
+                qr.asr.frequencies_mev[m],
+                qr.asr.is_imaginary[m],
+            );
+        }
+    }
+    csv
+}
+
+fn asr_mode_json(asr: AsrMode) -> Value {
+    match asr {
+        AsrMode::None => json!({"mode": "none"}),
+        AsrMode::Simple => json!({"mode": "simple"}),
+        AsrMode::Iterative {
+            max_iterations,
+            tolerance,
+        } => json!({
+            "mode": "iterative",
+            "max_iterations": max_iterations,
+            "tolerance_ha_bohr2": tolerance,
+        }),
+    }
+}
+
+fn dfpt_asr_status(asr: AsrMode, gamma_q: Option<&QPointDfptResult>) -> &'static str {
+    let Some(gq) = gamma_q else {
+        return "not_applicable";
+    };
+    match asr {
+        AsrMode::None => "disabled",
+        AsrMode::Simple => "applied",
+        AsrMode::Iterative { .. } => {
+            if gq.asr_converged {
+                "converged"
+            } else {
+                "not_converged"
+            }
+        }
+    }
+}
+
+fn dfpt_asr_warning(asr: AsrMode, gamma_q: Option<&QPointDfptResult>) -> Option<String> {
+    let gq = gamma_q?;
+    match asr {
+        AsrMode::Iterative {
+            max_iterations,
+            tolerance,
+        } if !gq.asr_converged => Some(format!(
+            "iterative ASR at Gamma did not converge within {max_iterations} iterations (residual_after={:.3e} Ha/Bohr^2, tolerance={:.3e} Ha/Bohr^2)",
+            gq.asr_residual_after_ha_bohr2.unwrap_or(f64::NAN),
+            tolerance
+        )),
+        _ => None,
+    }
+}
+
+fn complex_rows_to_json(mat: &[Vec<Complex64>]) -> Vec<Vec<[f64; 2]>> {
+    mat.iter()
+        .map(|row| row.iter().map(|z| [z.re, z.im]).collect())
+        .collect()
+}
+
+fn complex_matrix_to_json(mat: &ComplexMatrix) -> Vec<Vec<[f64; 2]>> {
+    let rows = mat.rows();
+    let cols = mat.cols();
+    (0..rows)
+        .map(|r| {
+            (0..cols)
+                .map(|c| {
+                    let z = mat[(r, c)];
+                    [z.re, z.im]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_dfpt_results_json(
+    config: &Config,
+    phonon_cfg: &PhononConfig,
+    prim_cell: &Cell,
+    result: &DfptPhononResult,
+    gamma_q: Option<&QPointDfptResult>,
+    q_distances: &[f64],
+    q_labels: &[PathLabel],
+    scf_k_points_count: usize,
+    input_sha256: &str,
+    pp_hashes: serde_json::Map<String, Value>,
+) -> Value {
+    let raw_hermiticity_max = result
+        .q_results
+        .iter()
+        .map(|qr| qr.raw_hermiticity_max_ha_bohr2)
+        .fold(0.0_f64, f64::max);
+    let max_scf_residual_l2 = result
+        .q_results
+        .iter()
+        .map(|qr| qr.max_scf_residual_l2)
+        .fold(0.0_f64, f64::max);
+    let max_sternheimer_residual_ha = result
+        .q_results
+        .iter()
+        .map(|qr| qr.max_sternheimer_residual_ha)
+        .fold(0.0_f64, f64::max);
+    let max_occupied_leakage = result
+        .q_results
+        .iter()
+        .map(|qr| qr.max_occupied_leakage)
+        .fold(0.0_f64, f64::max);
+
+    let q_results_json: Vec<Value> = result
+        .q_results
+        .iter()
+        .enumerate()
+        .map(|(idx, qr)| {
+            json!({
+                "q_index": idx,
+                "q_fractional": qr.q_fractional,
+                "q_wrapped": qr.q_wrapped,
+                "q_distance_inv_bohr": q_distances.get(idx).copied().unwrap_or(0.0),
+                "is_gamma": qr.is_gamma,
+                "is_commensurate": true,
+                "q_kind": "dfpt_direct",
+                "reused_kq_count": qr.reused_kq_count,
+                "extra_kq_count": qr.extra_kq_count,
+                "combined_indirect_gap_ha": qr.combined_indirect_gap_ha,
+                "mode_iterations": qr.mode_iterations,
+                "max_scf_residual_l2": qr.max_scf_residual_l2,
+                "max_sternheimer_residual_ha": qr.max_sternheimer_residual_ha,
+                "max_occupied_leakage": qr.max_occupied_leakage,
+                "raw_hermiticity_max_ha_bohr2": qr.raw_hermiticity_max_ha_bohr2,
+                "raw_asr_residual_ha_bohr2": qr.raw_asr_residual_ha_bohr2,
+                "raw_gamma_imag_max_ha_bohr2": qr.raw_gamma_imag_max_ha_bohr2,
+                "asr_residual_after_ha_bohr2": qr.asr_residual_after_ha_bohr2,
+                "asr_iterations": qr.asr_iterations,
+                "asr_converged": qr.asr_converged,
+                "q_minus_q_max_diff_ha_bohr2": qr.q_minus_q_max_diff_ha_bohr2,
+                "q_minus_q_dynmat_max_diff_au2": qr.q_minus_q_dynmat_max_diff_au2,
+                "raw": mode_set_json(&qr.raw),
+                "asr": mode_set_json(&qr.asr),
+            })
+        })
+        .collect();
+    let labels_json: Vec<Value> = q_labels
+        .iter()
+        .map(|l| {
+            json!({
+                "label": l.label,
+                "q_index": l.index,
+                "distance_inv_bohr": l.distance,
+            })
+        })
+        .collect();
+    let gamma_json = gamma_q.map(|gq| {
+        json!({
+            "raw": mode_set_json(&gq.raw),
+            "asr": mode_set_json(&gq.asr),
+        })
+    });
+
+    json!({
+        "task": "phonon",
+        "method": "dfpt",
+        "system": {
+            "name": config.system.name,
+            "n_prim_atoms": result.prim_masses_amu.len(),
+            "prim_masses_amu": result.prim_masses_amu,
+            "prim_masses_me": result.prim_masses_me,
+            "prim_lattice_columns_bohr": prim_cell.lattice_columns_bohr(),
+            "grid_dims": result.grid_dims,
+        },
+        "conventions": {
+            "force_constant_units": "Ha/Bohr^2",
+            "eigenvalue_units": "(E_h / hbar)^2",
+            "dynamical_matrix_convention": "C-type: C_{ka,k'b}(q) = sum_R Phi_{ka,k'b}(0, R) exp(i * 2pi * q . R_prim)",
+            "imaginary_mode_policy": "negative eigenvalues preserved verbatim as negative signed frequencies with is_imaginary=true; never clamped",
+            "electronic_k_mesh_basis": "primitive_reciprocal_unreduced_tr_symmetric",
+            "nonpolar_scope": "Phase 1 harmonic nonpolar DFPT (no macroscopic LO-TO Born-charge/dielectric splitting at q -> 0)",
+        },
+        "settings": {
+            "method": "dfpt",
+            "asr": asr_mode_json(result.settings.asr),
+            "q_grid": phonon_cfg.q_grid,
+            "scf_k_points_count": scf_k_points_count,
+            "scf_threshold_ry": result.settings.scf_profile.threshold_ry,
+            "dfpt_sternheimer_tol_ha": result.settings.sternheimer_tolerance_ha,
+            "dfpt_scf_tol": result.settings.scf_tolerance,
+            "dfpt_max_iterations": result.settings.max_iterations,
+            "dfpt_mixing_beta": result.settings.mixing_beta,
+            "dfpt_mixing_history": result.settings.mixing_history,
+            "dfpt_max_cg_iterations": result.settings.sternheimer_max_iterations,
+        },
+        "summary": {
+            "scf_energy_ha": result.scf_energy_ha,
+            "scf_iterations": result.scf_iterations,
+            "band_gap_ha": result.indirect_gap_ha,
+            "q_point_count": result.q_results.len(),
+            "raw_hermiticity_max_ha_bohr2": raw_hermiticity_max,
+            "raw_asr_residual_ha_bohr2": gamma_q.and_then(|gq| gq.raw_asr_residual_ha_bohr2),
+            "raw_gamma_imag_max_ha_bohr2": gamma_q.and_then(|gq| gq.raw_gamma_imag_max_ha_bohr2),
+            "asr_residual_after_ha_bohr2": gamma_q.and_then(|gq| gq.asr_residual_after_ha_bohr2),
+            "asr_iterations": gamma_q.map(|gq| gq.asr_iterations),
+            "asr_converged": gamma_q.map(|gq| gq.asr_converged),
+            "asr_status": dfpt_asr_status(result.settings.asr, gamma_q),
+            "asr_warning": dfpt_asr_warning(result.settings.asr, gamma_q),
+            "q_minus_q_max_diff_ha_bohr2": result.q_minus_q_max_diff_ha_bohr2,
+            "q_minus_q_dynmat_max_diff_au2": result.q_minus_q_dynmat_max_diff_au2,
+            "max_scf_residual_l2": max_scf_residual_l2,
+            "max_sternheimer_residual_ha": max_sternheimer_residual_ha,
+            "max_occupied_leakage": max_occupied_leakage,
+        },
+        "gamma": gamma_json,
+        "q_path_labels": labels_json,
+        "q_results": q_results_json,
+        "provenance": {
+            "input_sha256": input_sha256,
+            "pseudopotentials_sha256": pp_hashes,
+        },
+    })
+}
+
+fn build_dfpt_dynamical_matrices_json(
+    prim_cell: &Cell,
+    result: &DfptPhononResult,
+) -> Result<Value, RunError> {
+    let mut q_entries = Vec::with_capacity(result.q_results.len());
+    for (idx, qr) in result.q_results.iter().enumerate() {
+        let (asr_fc_json, asr_dm_json) = if qr.is_gamma {
+            let phi_real: Vec<Vec<f64>> = qr
+                .raw_force_constants_ha_bohr2
+                .iter()
+                .map(|row| row.iter().map(|z| z.re).collect())
+                .collect();
+            let asr_app =
+                apply_asr_detailed(&phi_real, result.settings.asr, true).map_err(engine_error)?;
+            let asr_complex: Vec<Vec<Complex64>> = asr_app
+                .force_constants_ha_bohr2
+                .iter()
+                .map(|row| row.iter().map(|&v| Complex64::new(v, 0.0)).collect())
+                .collect();
+            let d_asr = mass_weight_dynamical_matrix(&asr_complex, &result.prim_masses_me)
+                .map_err(engine_error)?;
+            (
+                Some(complex_rows_to_json(&asr_complex)),
+                Some(complex_matrix_to_json(&d_asr)),
+            )
+        } else {
+            (None, None)
+        };
+
+        q_entries.push(json!({
+            "q_index": idx,
+            "q_fractional": qr.q_fractional,
+            "q_wrapped": qr.q_wrapped,
+            "is_gamma": qr.is_gamma,
+            "raw_hermiticity_max_ha_bohr2": qr.raw_hermiticity_max_ha_bohr2,
+            "raw_asr_residual_ha_bohr2": qr.raw_asr_residual_ha_bohr2,
+            "raw_gamma_imag_max_ha_bohr2": qr.raw_gamma_imag_max_ha_bohr2,
+            "asr_residual_after_ha_bohr2": qr.asr_residual_after_ha_bohr2,
+            "q_minus_q_max_diff_ha_bohr2": qr.q_minus_q_max_diff_ha_bohr2,
+            "q_minus_q_dynmat_max_diff_au2": qr.q_minus_q_dynmat_max_diff_au2,
+            "electronic_response_ha_bohr2": complex_rows_to_json(&qr.electronic_response_ha_bohr2),
+            "ewald_ha_bohr2": complex_rows_to_json(&qr.ewald_ha_bohr2),
+            "raw_force_constants_ha_bohr2": complex_rows_to_json(&qr.raw_force_constants_ha_bohr2),
+            "raw_dynamical_matrix_au2": complex_matrix_to_json(&qr.raw_dynamical_matrix_au2),
+            "asr_force_constants_ha_bohr2": asr_fc_json,
+            "asr_dynamical_matrix_au2": asr_dm_json,
+        }));
+    }
+
+    Ok(json!({
+        "method": "dfpt",
+        "units": {
+            "force_constants": "Ha/Bohr^2",
+            "dynamical_matrix": "(E_h / hbar)^2",
+            "complex_entry": "[re, im]",
+        },
+        "convention": "C-type: C_{ka,k'b}(q) = sum_R Phi_{ka,k'b}(0, R) exp(i * 2pi * q . R_prim)",
+        "n_prim_atoms": result.prim_masses_amu.len(),
+        "prim_masses_amu": result.prim_masses_amu,
+        "prim_masses_me": result.prim_masses_me,
+        "prim_lattice_columns_bohr": prim_cell.lattice_columns_bohr(),
+        "onsite_local_ha_bohr2": result.onsite_local_ha_bohr2,
+        "onsite_nonlocal_ha_bohr2": result.onsite_nonlocal_ha_bohr2,
+        "q_minus_q_max_diff_ha_bohr2": result.q_minus_q_max_diff_ha_bohr2,
+        "q_minus_q_dynmat_max_diff_au2": result.q_minus_q_dynmat_max_diff_au2,
+        "q_points": q_entries,
+    }))
+}
+
+fn format_dfpt_bands_csv(result: &DfptPhononResult, q_distances: &[f64]) -> String {
+    let mut csv = String::from(
+        "q_index,qx,qy,qz,q_distance_inv_bohr,is_commensurate,q_kind,mode,raw_eigenvalue_au2,raw_freq_thz,raw_freq_cm_inv,raw_freq_mev,raw_is_imaginary,asr_eigenvalue_au2,asr_freq_thz,asr_freq_cm_inv,asr_freq_mev,asr_is_imaginary\n",
+    );
+    for (qi, qr) in result.q_results.iter().enumerate() {
+        let dist = q_distances.get(qi).copied().unwrap_or(0.0);
+        let q = qr.q_fractional;
+        for m in 0..qr.raw.eigenvalues_au2.len() {
+            let _ = writeln!(
+                csv,
+                "{qi},{:.12},{:.12},{:.12},{:.12},true,dfpt_direct,{m},{:.16e},{:.12},{:.12},{:.12},{},{:.16e},{:.12},{:.12},{:.12},{}",
+                q[0],
+                q[1],
+                q[2],
+                dist,
                 qr.raw.eigenvalues_au2[m],
                 qr.raw.frequencies_thz[m],
                 qr.raw.frequencies_cm_inv[m],

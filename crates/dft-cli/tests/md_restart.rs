@@ -630,6 +630,25 @@ impl ChildKillGuard {
         child.wait().expect("failed to wait for child")
     }
 
+    #[cfg(unix)]
+    fn pause(&self) -> bool {
+        let pid = self.0.as_ref().expect("child already reaped").id();
+        Command::new("kill")
+            .args(["-STOP", &pid.to_string()])
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[cfg(unix)]
+    fn resume(&self) {
+        let pid = self.0.as_ref().expect("child already reaped").id();
+        let status = Command::new("kill")
+            .args(["-CONT", &pid.to_string()])
+            .status()
+            .expect("failed to send SIGCONT to primary writer");
+        assert!(status.success(), "kill -CONT {pid} failed");
+    }
+
     fn kill_and_reap(&mut self) -> std::process::ExitStatus {
         let mut child = self.0.take().expect("child already reaped");
         let _ = child.kill();
@@ -681,9 +700,9 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
         common::gaussian_with(1.0, 1.5, false, 401).replace("element=\"Xx\"", "element=\"H\"");
     fs::write(root.join("H.upf"), upf).unwrap();
 
-    let target_steps: u64 = 6;
-    // Higher cutoff (8.0 Ry) gives ~0.15-0.3s per SCF step so real two-process overlap
-    // and mid-run SIGKILL tests have generous deterministic margin while staying fast.
+    let target_steps: u64 = 8;
+    // Higher cutoff (8.0 Ry) and 8 steps give generous margin for observing an interior
+    // running checkpoint before pausing (SIGSTOP) or crashing (SIGKILL) on busy CI runners.
     let input_full = build_h2_input("1e-9", target_steps as usize, Some(false))
         .replace("ecutwfc_ry = 4.0", "ecutwfc_ry = 8.0");
     let input_step2 = build_h2_input("1e-9", 2, Some(false));
@@ -864,7 +883,49 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             continue;
         }
 
-        // Launch real competing `baandi md --no-progress` contenders concurrently while primary is active.
+        // On Unix, pause the active primary writer with SIGSTOP so the two-process overlap
+        // is strictly deterministic regardless of contender binary-hashing latency on CI.
+        #[cfg(unix)]
+        {
+            if !primary.pause() {
+                let status = primary.wait();
+                assert!(
+                    status.success(),
+                    "attempt {attempt}: primary writer failed before SIGSTOP:\n{}",
+                    fs::read_to_string(&stderr_log).unwrap_or_default()
+                );
+                overlap_notes.push(format!(
+                    "attempt {attempt}: primary exited before SIGSTOP landed"
+                ));
+                continue;
+            }
+            thread::sleep(Duration::from_millis(10));
+            if primary.try_wait().unwrap().is_some() {
+                let status = primary.wait();
+                assert!(
+                    status.success(),
+                    "attempt {attempt}: primary writer failed around SIGSTOP:\n{}",
+                    fs::read_to_string(&stderr_log).unwrap_or_default()
+                );
+                overlap_notes.push(format!(
+                    "attempt {attempt}: primary finished before SIGSTOP took effect"
+                ));
+                continue;
+            }
+        }
+
+        let mid_hashes_before: Vec<(&str, String)> =
+            ["restart.json", "md.csv", "trajectory.extxyz"]
+                .iter()
+                .map(|&name| {
+                    (
+                        name,
+                        dft_cli::run::sha256(&fs::read(live_dir.join(name)).unwrap()),
+                    )
+                })
+                .collect();
+
+        // Launch real competing `baandi md --no-progress` contenders concurrently while primary holds the lock.
         let contender_resume_child = Command::new(env!("CARGO_BIN_EXE_dft-cli"))
             .current_dir(&root)
             .args([
@@ -904,8 +965,23 @@ fn baandi_md_two_process_writer_lock_no_progress_overlap_and_crash_recovery() {
             .wait_with_output()
             .expect("failed to collect competing symlink fresh output");
 
-        // Confirm primary is STILL alive after contenders returned (deterministic overlap).
+        // Confirm primary is STILL alive after contenders returned (deterministic overlap)
+        // and that no mid-run checkpoint or stream bytes changed while paused.
         let primary_still_alive = primary.try_wait().unwrap().is_none();
+        #[cfg(unix)]
+        if primary_still_alive {
+            for (fname, expected_sha) in &mid_hashes_before {
+                let actual_sha = dft_cli::run::sha256(&fs::read(live_dir.join(fname)).unwrap());
+                assert_eq!(
+                    &actual_sha, expected_sha,
+                    "live mid-run {fname} was mutated while primary held the lock"
+                );
+            }
+            primary.resume();
+        }
+        #[cfg(not(unix))]
+        let _ = &mid_hashes_before;
+
         let primary_status = primary.wait();
         assert!(
             primary_status.success(),

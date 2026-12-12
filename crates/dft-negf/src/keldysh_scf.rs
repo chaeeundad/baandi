@@ -58,10 +58,15 @@ pub const DEFAULT_POISSON_RESIDUAL_TOL: f64 = 1e-13;
 pub const DEFAULT_SCF_TOL: f64 = 1e-11;
 /// Default maximum SCF iterations.
 pub const DEFAULT_SCF_MAX_ITER: usize = 100;
+/// Relative eigenvalue floor for the Chebyshev observability Gramian decoupled-subspace detector.
+const DECOUPLED_GRAMIAN_TOL: f64 = 1e-12;
 /// Default Anderson mixing damping `beta`.
 pub const DEFAULT_SCF_MIXING: f64 = 0.3;
 /// Default Anderson / Pulay history depth.
 pub const DEFAULT_ANDERSON_DEPTH: usize = 6;
+
+/// Default fail-closed dual-anchor discrepancy tolerance `||rho^(R) - rho^(L)||_F`.
+pub const DEFAULT_ANCHOR_TOL: f64 = 1e-9;
 
 /// Which equilibrium contour anchor is used for the Keldysh decomposition
 /// `rho = rho_eq(mu_anchor, kT_anchor) + delta_rho_neq`.
@@ -197,7 +202,7 @@ impl KeldyshConfig {
             quad_rel_tol: DEFAULT_QUAD_REL_TOL,
             max_quad_evals: DEFAULT_MAX_QUAD_EVALS,
             audit_dual_anchor: true,
-            anchor_tol: None,
+            anchor_tol: Some(DEFAULT_ANCHOR_TOL),
         }
     }
 
@@ -1130,6 +1135,179 @@ fn bias_window_breakpoints(
 // Stage 4C: Keldysh Equilibrium & Nonequilibrium Density Matrix
 // ============================================================================
 
+enum WideBandDecoupledSplit {
+    FullyCoupled,
+    FullyDecoupled,
+    Split { q_dec: Mat<C64>, q_cpl: Mat<C64> },
+}
+
+/// Partition a `WideBandSystem` into its exact decoupled subspace
+/// `V_dec = ker(W_cheb)` and coupled complement `V_cpl = V_dec^perp` using the
+/// shift/scale-invariant Hermitian PSD Chebyshev observability Gramian
+/// `W_cheb = sum_{k=0}^{n-1} T_k(H_hat) Gamma_tilde T_k(H_hat)` (`spec(H_hat) <= [-1, 1]`).
+///
+/// Fast-path skipped with zero perturbation whenever `Gamma_tot` is strictly
+/// positive-definite (`min_eig(Gamma_tot) > 1e-12 * ||Gamma_tot||_F`).
+fn decompose_wideband_decoupled_subspace(
+    wb: &WideBandSystem,
+) -> Result<WideBandDecoupledSplit, KeldyshScfError> {
+    let n = wb.device.nrows();
+    let gamma_tot = hermitian_part(&(&wb.gamma_left + &wb.gamma_right));
+    let gamma_norm = frobenius(&gamma_tot);
+    if gamma_norm == 0.0 {
+        return Ok(WideBandDecoupledSplit::FullyDecoupled);
+    }
+    let min_eig_g = min_hermitian_eigenvalue(&gamma_tot)?;
+    if min_eig_g > DECOUPLED_GRAMIAN_TOL * gamma_norm {
+        return Ok(WideBandDecoupledSplit::FullyCoupled);
+    }
+
+    let inv_gn = 1.0 / gamma_norm;
+    let gamma_tilde = Mat::from_fn(n, n, |i, j| gamma_tot[(i, j)] * inv_gn);
+    let h_d = hermitian_part(&wb.device);
+    let h_evals = greens::hermitian_eigenvalues(&h_d)?;
+    let lam_min = h_evals.iter().copied().fold(f64::INFINITY, f64::min);
+    let lam_max = h_evals.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let center = 0.5 * (lam_min + lam_max);
+    let radius = 0.5 * (lam_max - lam_min);
+
+    let w = if radius <= 1e-14 * center.abs().max(1.0) {
+        gamma_tilde
+    } else {
+        let inv_r = 1.0 / radius;
+        let h_hat = Mat::from_fn(n, n, |i, j| {
+            let diag = if i == j { center } else { 0.0 };
+            (h_d[(i, j)] - C64::new(diag, 0.0)) * inv_r
+        });
+        let mut t_prev = Mat::<C64>::identity(n, n);
+        let mut t_curr = h_hat.clone();
+        let mut acc = gamma_tilde.clone();
+        if n >= 2 {
+            let term1 = &t_curr * &gamma_tilde * &t_curr;
+            acc = &acc + &term1;
+        }
+        for _ in 2..n {
+            let prod = &h_hat * &t_curr;
+            let t_next = hermitian_part(&Mat::from_fn(n, n, |i, j| {
+                C64::new(2.0, 0.0) * prod[(i, j)] - t_prev[(i, j)]
+            }));
+            let term = &t_next * &gamma_tilde * &t_next;
+            acc = &acc + &term;
+            t_prev = t_curr;
+            t_curr = t_next;
+        }
+        hermitian_part(&acc)
+    };
+
+    let evd = w.self_adjoint_eigen(Side::Lower).map_err(|_| {
+        KeldyshScfError::Greens(GreensError::SolveFailed {
+            what: "wideband observability Gramian eigendecomposition",
+            residual: f64::NAN,
+            tolerance: 0.0,
+        })
+    })?;
+    let evals = evd.S().column_vector();
+    let vecs = evd.U();
+    let mut w_max = 0.0_f64;
+    for k in 0..n {
+        w_max = w_max.max(evals[k].re);
+    }
+    let tol = DECOUPLED_GRAMIAN_TOL * w_max.max(1.0);
+
+    let mut dec_idx = Vec::new();
+    let mut cpl_idx = Vec::new();
+    for k in 0..n {
+        if evals[k].re <= tol {
+            dec_idx.push(k);
+        } else {
+            cpl_idx.push(k);
+        }
+    }
+    if dec_idx.is_empty() {
+        Ok(WideBandDecoupledSplit::FullyCoupled)
+    } else if cpl_idx.is_empty() {
+        Ok(WideBandDecoupledSplit::FullyDecoupled)
+    } else {
+        let q_dec = Mat::from_fn(n, dec_idx.len(), |i, j| vecs[(i, dec_idx[j])]);
+        let q_cpl = Mat::from_fn(n, cpl_idx.len(), |i, j| vecs[(i, cpl_idx[j])]);
+        Ok(WideBandDecoupledSplit::Split { q_dec, q_cpl })
+    }
+}
+
+/// Evaluate the Hermitian matrix function `f(H; mu, kT)` via spectral decomposition.
+fn fermi_matrix_function(h: &Mat<C64>, mu: f64, kt: f64) -> Result<Mat<C64>, KeldyshScfError> {
+    let n = h.nrows();
+    let h_sym = hermitian_part(h);
+    let evd = h_sym.self_adjoint_eigen(Side::Lower).map_err(|_| {
+        KeldyshScfError::Greens(GreensError::SolveFailed {
+            what: "decoupled subspace Fermi matrix function",
+            residual: f64::NAN,
+            tolerance: 0.0,
+        })
+    })?;
+    let evals = evd.S().column_vector();
+    let u = evd.U();
+    let u_scaled = Mat::from_fn(n, n, |i, k| u[(i, k)] * fermi_dirac(evals[k].re, mu, kt));
+    Ok(hermitian_part(&(&u_scaled * adjoint(&u.to_owned()))))
+}
+
+fn project_wideband_system(wb: &WideBandSystem, u: &Mat<C64>) -> WideBandSystem {
+    let u_h = adjoint(u);
+    WideBandSystem {
+        device: hermitian_part(&(&u_h * &wb.device * u)),
+        gamma_left: hermitian_part(&(&u_h * &wb.gamma_left * u)),
+        gamma_right: hermitian_part(&(&u_h * &wb.gamma_right * u)),
+        energy_unit: wb.energy_unit.clone(),
+    }
+}
+
+fn equilibrium_wideband_coupled_integral(
+    wb: &WideBandSystem,
+    mu: f64,
+    kt: f64,
+    cfg: &KeldyshConfig,
+    solver_settings: &SolverSettings,
+) -> Result<Mat<C64>, KeldyshScfError> {
+    let n = wb.device.nrows();
+    let y0 = cfg.imag_axis_scale.max(kt);
+    let gamma_tot = &wb.gamma_left + &wb.gamma_right;
+    let inv_2pi = 1.0 / (2.0 * PI);
+    let bps = [
+        -0.5 * PI,
+        -0.45 * PI,
+        -0.25 * PI,
+        0.0,
+        0.25 * PI,
+        0.45 * PI,
+        0.5 * PI,
+    ];
+    let sys = KeldyshSystem::WideBand(wb);
+    let mut integrand = |theta: f64| -> Result<Mat<C64>, KeldyshScfError> {
+        let cos_t = theta.cos();
+        let e = mu + y0 * theta.tan();
+        let f_occ = fermi_dirac(e, mu, kt);
+        if f_occ == 0.0 {
+            return Ok(Mat::<C64>::zeros(n, n));
+        }
+        let jac = y0 / (cos_t * cos_t);
+        let (g, _, _) = real_axis_blocks(sys, e, solver_settings)?;
+        let prod = &g * &gamma_tot * adjoint(&g);
+        let hprod = hermitian_part(&prod);
+        let scale = C64::new(inv_2pi * f_occ * jac, 0.0);
+        Ok(Mat::from_fn(n, n, |i, j| scale * hprod[(i, j)]))
+    };
+    let (rho_eq, _err, _evals) = adaptive_mat_gk15(
+        "equilibrium_wideband_tangent",
+        n,
+        &bps,
+        cfg.quad_abs_tol,
+        cfg.quad_rel_tol,
+        cfg.max_quad_evals,
+        &mut integrand,
+    )?;
+    Ok(hermitian_part(&rho_eq))
+}
+
 /// Evaluate the equilibrium single-spin density matrix `rho_eq(mu, kT)`:
 /// - At `kT == 0`: exact cutoff-free imaginary-axis tangent quadrature (`y = y_0 tan theta`).
 /// - At `kT > 0` for compactly supported `TwoTerminalSystem`: cutoff-free, strictly
@@ -1137,7 +1315,10 @@ fn bias_window_breakpoints(
 /// - At `kT > 0` for `WideBandSystem`: exact cutoff-free, strictly shift-invariant
 ///   real-axis tangent mapping `E = mu + y_0 tan theta` (`theta in (-pi/2, pi/2)`) via
 ///   adaptive G7-K15, avoiding the algebraic `O(M^-4)` Lorentzian-tail decay of Ozaki
-///   poles when `Sigma = -(i/2) Gamma` is nonzero out to `|E| = inf` (`#193`).
+///   poles when `Sigma = -(i/2) Gamma` is nonzero out to `|E| = inf` (`#193`), plus
+///   exact Chebyshev observability-Gramian decoupled-subspace contribution
+///   `Q f(Q^H H_D Q; mu, kT) Q^H` so decoupled levels inside a bias window trigger
+///   `AnchorMismatch` fail-closed.
 pub fn equilibrium_density_matrix(
     sys: KeldyshSystem<'_>,
     mu: f64,
@@ -1174,42 +1355,27 @@ pub fn equilibrium_density_matrix(
         });
         Ok((hermitian_part(&rho_eq), 0, 0.0))
     } else if let KeldyshSystem::WideBand(wb) = sys {
-        let y0 = cfg.imag_axis_scale.max(kt);
-        let gamma_tot = &wb.gamma_left + &wb.gamma_right;
-        let inv_2pi = 1.0 / (2.0 * PI);
-        let bps = [
-            -0.5 * PI,
-            -0.45 * PI,
-            -0.25 * PI,
-            0.0,
-            0.25 * PI,
-            0.45 * PI,
-            0.5 * PI,
-        ];
-        let mut integrand = |theta: f64| -> Result<Mat<C64>, KeldyshScfError> {
-            let cos_t = theta.cos();
-            let e = mu + y0 * theta.tan();
-            let f_occ = fermi_dirac(e, mu, kt);
-            if f_occ == 0.0 {
-                return Ok(Mat::<C64>::zeros(n, n));
+        match decompose_wideband_decoupled_subspace(wb)? {
+            WideBandDecoupledSplit::FullyCoupled => {
+                let rho_eq =
+                    equilibrium_wideband_coupled_integral(wb, mu, kt, cfg, solver_settings)?;
+                Ok((rho_eq, 0, 0.0))
             }
-            let jac = y0 / (cos_t * cos_t);
-            let (g, _, _) = real_axis_blocks(sys, e, solver_settings)?;
-            let prod = &g * &gamma_tot * adjoint(&g);
-            let hprod = hermitian_part(&prod);
-            let scale = C64::new(inv_2pi * f_occ * jac, 0.0);
-            Ok(Mat::from_fn(n, n, |i, j| scale * hprod[(i, j)]))
-        };
-        let (rho_eq, _err, _evals) = adaptive_mat_gk15(
-            "equilibrium_wideband_tangent",
-            n,
-            &bps,
-            cfg.quad_abs_tol,
-            cfg.quad_rel_tol,
-            cfg.max_quad_evals,
-            &mut integrand,
-        )?;
-        Ok((hermitian_part(&rho_eq), 0, 0.0))
+            WideBandDecoupledSplit::FullyDecoupled => {
+                let rho_eq = fermi_matrix_function(&wb.device, mu, kt)?;
+                Ok((rho_eq, 0, 0.0))
+            }
+            WideBandDecoupledSplit::Split { q_dec, q_cpl } => {
+                let h_dec = hermitian_part(&(adjoint(&q_dec) * &wb.device * &q_dec));
+                let f_dec = fermi_matrix_function(&h_dec, mu, kt)?;
+                let rho_dec = &q_dec * &f_dec * adjoint(&q_dec);
+                let wb_cpl = project_wideband_system(wb, &q_cpl);
+                let rho_cpl_sub =
+                    equilibrium_wideband_coupled_integral(&wb_cpl, mu, kt, cfg, solver_settings)?;
+                let rho_cpl = &q_cpl * &rho_cpl_sub * adjoint(&q_cpl);
+                Ok((hermitian_part(&(&rho_dec + &rho_cpl)), 0, 0.0))
+            }
+        }
     } else {
         let e_span = system_spectral_span_bound(sys, mu);
         let x_max = e_span / kt;
@@ -1244,6 +1410,58 @@ struct SingleAnchorResult {
     neq_evaluations: usize,
 }
 
+fn delta_rho_neq_integral(
+    sys: KeldyshSystem<'_>,
+    anchor: ContourAnchor,
+    cfg: &KeldyshConfig,
+    solver_settings: &SolverSettings,
+) -> Result<(Mat<C64>, f64, usize), KeldyshScfError> {
+    let n = sys.device_dim();
+    let kt_max = cfg.kt_left.max(cfg.kt_right);
+    let e_lo = cfg.mu_left.min(cfg.mu_right) - cfg.tail_multiplier * kt_max;
+    let e_hi = cfg.mu_left.max(cfg.mu_right) + cfg.tail_multiplier * kt_max;
+    let bps = bias_window_breakpoints(
+        e_lo,
+        e_hi,
+        cfg.mu_left,
+        cfg.kt_left,
+        cfg.mu_right,
+        cfg.kt_right,
+    );
+    let inv_2pi = 1.0 / (2.0 * PI);
+    let mut integrand = |e: f64| -> Result<Mat<C64>, KeldyshScfError> {
+        let w = match anchor {
+            ContourAnchor::RightLead => {
+                fermi_diff(e, cfg.mu_left, cfg.kt_left, cfg.mu_right, cfg.kt_right)
+            }
+            ContourAnchor::LeftLead => {
+                fermi_diff(e, cfg.mu_right, cfg.kt_right, cfg.mu_left, cfg.kt_left)
+            }
+        };
+        if w == 0.0 {
+            return Ok(Mat::<C64>::zeros(n, n));
+        }
+        let (g, gamma_l, gamma_r) = real_axis_blocks(sys, e, solver_settings)?;
+        let gamma_neq = match anchor {
+            ContourAnchor::RightLead => &gamma_l,
+            ContourAnchor::LeftLead => &gamma_r,
+        };
+        let prod = &g * gamma_neq * adjoint(&g);
+        let hprod = hermitian_part(&prod);
+        let scale = C64::new(inv_2pi * w, 0.0);
+        Ok(Mat::from_fn(n, n, |i, j| scale * hprod[(i, j)]))
+    };
+    adaptive_mat_gk15(
+        "keldysh_delta_rho_neq",
+        n,
+        &bps,
+        cfg.quad_abs_tol,
+        cfg.quad_rel_tol,
+        cfg.max_quad_evals,
+        &mut integrand,
+    )
+}
+
 fn keldysh_density_single_anchor(
     sys: KeldyshSystem<'_>,
     anchor: ContourAnchor,
@@ -1262,50 +1480,26 @@ fn keldysh_density_single_anchor(
     let (delta_rho_neq, neq_err, neq_evals) =
         if cfg.mu_left == cfg.mu_right && cfg.kt_left == cfg.kt_right {
             (Mat::<C64>::zeros(n, n), 0.0, 0)
-        } else {
-            let kt_max = cfg.kt_left.max(cfg.kt_right);
-            let e_lo = cfg.mu_left.min(cfg.mu_right) - cfg.tail_multiplier * kt_max;
-            let e_hi = cfg.mu_left.max(cfg.mu_right) + cfg.tail_multiplier * kt_max;
-            let bps = bias_window_breakpoints(
-                e_lo,
-                e_hi,
-                cfg.mu_left,
-                cfg.kt_left,
-                cfg.mu_right,
-                cfg.kt_right,
-            );
-            let inv_2pi = 1.0 / (2.0 * PI);
-            let mut integrand = |e: f64| -> Result<Mat<C64>, KeldyshScfError> {
-                let w = match anchor {
-                    ContourAnchor::RightLead => {
-                        fermi_diff(e, cfg.mu_left, cfg.kt_left, cfg.mu_right, cfg.kt_right)
-                    }
-                    ContourAnchor::LeftLead => {
-                        fermi_diff(e, cfg.mu_right, cfg.kt_right, cfg.mu_left, cfg.kt_left)
-                    }
-                };
-                if w == 0.0 {
-                    return Ok(Mat::<C64>::zeros(n, n));
+        } else if let KeldyshSystem::WideBand(wb) = sys {
+            match decompose_wideband_decoupled_subspace(wb)? {
+                WideBandDecoupledSplit::FullyCoupled => {
+                    delta_rho_neq_integral(sys, anchor, cfg, solver_settings)?
                 }
-                let (g, gamma_l, gamma_r) = real_axis_blocks(sys, e, solver_settings)?;
-                let gamma_neq = match anchor {
-                    ContourAnchor::RightLead => &gamma_l,
-                    ContourAnchor::LeftLead => &gamma_r,
-                };
-                let prod = &g * gamma_neq * adjoint(&g);
-                let hprod = hermitian_part(&prod);
-                let scale = C64::new(inv_2pi * w, 0.0);
-                Ok(Mat::from_fn(n, n, |i, j| scale * hprod[(i, j)]))
-            };
-            adaptive_mat_gk15(
-                "keldysh_delta_rho_neq",
-                n,
-                &bps,
-                cfg.quad_abs_tol,
-                cfg.quad_rel_tol,
-                cfg.max_quad_evals,
-                &mut integrand,
-            )?
+                WideBandDecoupledSplit::FullyDecoupled => (Mat::<C64>::zeros(n, n), 0.0, 0),
+                WideBandDecoupledSplit::Split { q_dec: _, q_cpl } => {
+                    let wb_cpl = project_wideband_system(wb, &q_cpl);
+                    let (sub, err, evals) = delta_rho_neq_integral(
+                        KeldyshSystem::WideBand(&wb_cpl),
+                        anchor,
+                        cfg,
+                        solver_settings,
+                    )?;
+                    let lifted = &q_cpl * &sub * adjoint(&q_cpl);
+                    (lifted, err, evals)
+                }
+            }
+        } else {
+            delta_rho_neq_integral(sys, anchor, cfg, solver_settings)?
         };
 
     let delta_rho_neq = hermitian_part(&delta_rho_neq);

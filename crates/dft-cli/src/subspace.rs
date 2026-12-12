@@ -1356,13 +1356,26 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
 struct EphemeralSubspaceScratch(PathBuf);
 
 impl EphemeralSubspaceScratch {
+    fn resolve_base(override_base: Option<&std::ffi::OsStr>) -> Result<PathBuf, RunError> {
+        match override_base {
+            Some(raw) => {
+                let path = PathBuf::from(raw);
+                if !path.is_absolute() {
+                    return Err(err(1, "BAANDI_TEST_TMP must be a nonempty absolute path"));
+                }
+                Ok(path)
+            }
+            None => Ok(std::env::temp_dir()),
+        }
+    }
+
     fn new() -> Result<Self, RunError> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::var("BAANDI_TEST_TMP")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| std::env::temp_dir());
+        let base = Self::resolve_base(dft_numerics::switches::os(
+            dft_numerics::switches::Id::TEST_TMP,
+        ))?;
         let dir = base.join(format!("baandi-negf-sub-{}-{id}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         Ok(Self(dir))
@@ -1535,5 +1548,106 @@ impl dft_cli::negf_workflow::SubspaceProvider for InProcessNegfSubspaceProvider 
     > {
         run_in_process_for_negf(dft_toml_path)
             .map_err(|e| dft_cli::negf_workflow::WorkflowError::Provider(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dft_numerics::switches::RunConfig;
+    use std::ffi::OsString;
+
+    #[test]
+    fn ephemeral_subspace_scratch_uses_test_tmp_switch_and_cleans_up_on_drop() {
+        let root = std::env::temp_dir().join(format!(
+            "baandi-ephemeral-scratch-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let cfg = RunConfig::resolve_with(
+            |name| (name == "BAANDI_TEST_TMP").then(|| root.as_os_str().to_os_string()),
+            &[],
+        )
+        .unwrap();
+        let created = {
+            let _scope = cfg.enter();
+            let scratch = EphemeralSubspaceScratch::new().unwrap();
+            assert!(scratch.0.starts_with(&root));
+            assert!(scratch.0.is_dir());
+            scratch.0.clone()
+        };
+        assert!(!created.exists(), "scratch dir must be removed on drop");
+
+        // Unset falls back to platform temp dir and still cleans up.
+        let unset_cfg = RunConfig::resolve_with(|_| None, &[]).unwrap();
+        let default_created = {
+            let _scope = unset_cfg.enter();
+            let scratch = EphemeralSubspaceScratch::new().unwrap();
+            assert!(scratch.0.starts_with(std::env::temp_dir()));
+            assert!(scratch.0.is_dir());
+            scratch.0.clone()
+        };
+        assert!(
+            !default_created.exists(),
+            "default scratch dir must be removed on drop"
+        );
+
+        // Relative or empty BAANDI_TEST_TMP is rejected cleanly.
+        for bad in ["", "relative/scratch"] {
+            let bad_cfg = RunConfig::resolve_with(
+                |name| (name == "BAANDI_TEST_TMP").then(|| OsString::from(bad)),
+                &[],
+            )
+            .unwrap();
+            let _scope = bad_cfg.enter();
+            let err = EphemeralSubspaceScratch::new()
+                .err()
+                .expect("relative/empty BAANDI_TEST_TMP must fail");
+            assert!(
+                err.to_string()
+                    .contains("BAANDI_TEST_TMP must be a nonempty absolute path"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
+
+        // Preserve non-Unicode absolute OS paths on Unix without lossy UTF-8 conversion.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::{OsStrExt, OsStringExt};
+            let mut bytes = root.as_os_str().as_bytes().to_vec();
+            bytes.extend_from_slice(b"/non-utf8-\xff-root");
+            let non_utf8_root = PathBuf::from(OsString::from_vec(bytes));
+            let non_utf8_cfg = RunConfig::resolve_with(
+                |name| {
+                    (name == "BAANDI_TEST_TMP").then(|| non_utf8_root.as_os_str().to_os_string())
+                },
+                &[],
+            )
+            .unwrap();
+            let _scope = non_utf8_cfg.enter();
+            let resolved = EphemeralSubspaceScratch::resolve_base(dft_numerics::switches::os(
+                dft_numerics::switches::Id::TEST_TMP,
+            ))
+            .unwrap();
+            assert_eq!(resolved, non_utf8_root);
+
+            #[cfg(target_os = "linux")]
+            {
+                let non_utf8_created = {
+                    let scratch = EphemeralSubspaceScratch::new().unwrap();
+                    assert!(scratch.0.starts_with(&non_utf8_root));
+                    assert!(scratch.0.is_dir());
+                    scratch.0.clone()
+                };
+                assert!(
+                    !non_utf8_created.exists(),
+                    "non-UTF-8 scratch dir must be removed on drop"
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -7,7 +7,10 @@
 //! on every returned band (and on every band resumed from a [`BandStore`]).
 use crate::{
     model::{ScfError, SpeciesPotential},
-    refscf::nscf::{BandOptions, BandSolver, BandStats, BandStore, Bands, NscfResult},
+    refscf::{
+        frozen_hubbard::{FrozenHubbard, FrozenHubbardNscfResult, build_hubbard_geometry},
+        nscf::{BandOptions, BandSolver, BandStats, BandStore, Bands, NscfResult},
+    },
     refstart::StartInput,
 };
 use dft_basis::{FftGridSpec, PlaneWaveBasis};
@@ -19,10 +22,13 @@ use dft_numerics::{
     pool::WorkerPool,
 };
 use dft_physics::{
-    data::{Array3, Hartree},
+    data::{Array3, Complex64, Hartree},
     density,
     hamiltonian::{Hamiltonian, NonlocalOperator, Species, ionic_local},
     hartree,
+    hubbard::{
+        self as phys_hubbard, ProjectorKind, Site as HubbardSite, projectors as hubbard_projectors,
+    },
     mixed_basis::{MixedBasisError, MixedBasisHamiltonian, MixedBasisSpace, MixedBasisSpecies},
 };
 use std::collections::BTreeMap;
@@ -71,6 +77,7 @@ fn certify_mixed(
 }
 
 /// Fixed-density PW+AO mixed-basis band solve (`bands`, `dos`, `nscf`).
+/// Public/direct non-staged entry point: strictly rejects `[hubbard]`.
 pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
     input: StartInput<'_>,
     density: &[Array3<f64>],
@@ -79,6 +86,65 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
     comm: &K,
     store: &mut S,
 ) -> Result<NscfResult, ScfError> {
+    if input.options.hubbard.is_some() {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis NSCF cannot be combined with hubbard, solvation, embedding, or strain_reference",
+        ));
+    }
+    let (nscf, _, _, _) =
+        nscf_bands_inner(input, density, points, band_options, None, comm, store)?;
+    Ok(nscf)
+}
+
+/// Staged frozen-`V_U` PW+AO mixed-basis NSCF / bands / DOS solve.
+///
+/// Rebuilds `Atomic` or full-AO Loewdin `OrthoAtomic` projectors fresh on the
+/// `ecut_aug` sphere at every NSCF k-point `k'` and projects them into the
+/// orthonormal mixed basis via `P_mixed(k') = Q_{k'}^dag Phi_aug(k')`.
+/// Never updates `V_U` and never reuses SCF k-index projector caches.
+pub(crate) fn nscf_bands_frozen_hubbard_staged<K: Collective, S: BandStore<K>>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    points: &[KPoint],
+    band_options: BandOptions,
+    frozen: &FrozenHubbard,
+    comm: &K,
+    store: &mut S,
+) -> Result<FrozenHubbardNscfResult, ScfError> {
+    if !frozen.is_mixed_basis() || input.options.mixed_basis.is_none() {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis NSCF frozen-V_U: expected mixed_basis input",
+        ));
+    }
+    let (nscf, min_overlap_eigenvalue, orthonormality_defect, hubbard_projections) =
+        nscf_bands_inner(
+            input,
+            density,
+            points,
+            band_options,
+            Some(frozen),
+            comm,
+            store,
+        )?;
+    Ok(FrozenHubbardNscfResult::new(
+        nscf,
+        frozen,
+        min_overlap_eigenvalue,
+        orthonormality_defect,
+        hubbard_projections,
+    ))
+}
+
+#[allow(clippy::type_complexity)]
+fn nscf_bands_inner<K: Collective, S: BandStore<K>>(
+    input: StartInput<'_>,
+    density: &[Array3<f64>],
+    points: &[KPoint],
+    band_options: BandOptions,
+    frozen: Option<&FrozenHubbard>,
+    comm: &K,
+    store: &mut S,
+) -> Result<(NscfResult, Vec<f64>, f64, Vec<ComplexMatrix>), ScfError> {
     let BandOptions {
         bands,
         tolerance: eigen_tolerance,
@@ -112,7 +178,7 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             "mixed_basis NSCF supports norm-conserving pseudopotentials only",
         ));
     }
-    if options.hubbard.is_some()
+    if (frozen.is_none() && options.hubbard.is_some())
         || options.solvation.is_some()
         || options.embedding.is_some()
         || options.strain_reference.is_some()
@@ -264,6 +330,18 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
     let mut spectra = Vec::with_capacity(points.len());
     let mut channel_stats = Vec::with_capacity(points.len());
     let mut bases_aug = Vec::with_capacity(points.len());
+    let mut min_overlap_eigenvalue = Vec::with_capacity(points.len());
+    let mut orthonormality_defect = 0.0_f64;
+    let mut hubbard_projections = Vec::with_capacity(points.len());
+
+    let hub_geom = frozen
+        .map(|f| build_hubbard_geometry(f.model(), cell, atoms, potentials))
+        .transpose()?;
+    let hub_site_dims: Vec<usize> = hub_geom
+        .as_ref()
+        .map(|g| g.sites.iter().map(HubbardSite::dim).collect())
+        .unwrap_or_default();
+    let hub_err = |e: phys_hubbard::HubbardError| ScfError::Numerical(e.to_string());
 
     let max_iter = options.davidson_max_iterations.max(200);
 
@@ -336,6 +414,44 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
         )
         .map_err(mb_err)?;
         ham.set_local_potential(v_eff.clone()).map_err(mb_err)?;
+
+        // Fresh k'-point Hubbard projectors on the `ecut_aug` sphere, projected
+        // into the orthonormal mixed basis: P_mixed(k') = Q_{k'}^dag Phi_aug(k').
+        let proj_mixed_k = if let (Some(f), Some(geom)) = (frozen, hub_geom.as_ref()) {
+            let ao = hubbard_projectors::atomic_orbital_columns(
+                &basis_aug,
+                volume,
+                &geom.channels,
+                options.radial_even_rule,
+            )
+            .map_err(hub_err)?;
+            let cols = hubbard_projectors::hubbard_columns(
+                &ao,
+                &geom.hubbard_columns,
+                f.model().projector,
+                k_idx,
+            )
+            .map_err(hub_err)?;
+            if f.model().projector == ProjectorKind::OrthoAtomic
+                && cols.orthonormality_defect > 1e-12
+            {
+                return Err(ScfError::Numerical(format!(
+                    "hubbard: ortho-atomic orthonormality defect {:e} > 1e-12 at k index {k_idx}",
+                    cols.orthonormality_defect
+                )));
+            }
+            orthonormality_defect = orthonormality_defect.max(cols.orthonormality_defect);
+            min_overlap_eigenvalue.push(cols.min_overlap_eigenvalue);
+            let proj_mixed = ham.space().project_block(&cols.columns).map_err(mb_err)?;
+            if f.active() {
+                ham.set_hubbard_projectors(proj_mixed.clone(), &hub_site_dims)
+                    .map_err(mb_err)?;
+                ham.set_hubbard_coupling(f.v_frozen(), 0).map_err(mb_err)?;
+            }
+            Some(proj_mixed)
+        } else {
+            None
+        };
 
         let context =
             |e: ScfError| ScfError::Numerical(format!("mixed_basis NSCF k index {k_idx}: {e}"));
@@ -467,19 +583,55 @@ pub(crate) fn nscf_bands_with<K: Collective, S: BandStore<K>>(
             )
         };
 
+        if let Some(proj_mixed) = proj_mixed_k.as_ref() {
+            let n_hub = proj_mixed.cols();
+            let mut local_flat = vec![0.0_f64; 2 * n_hub * bands];
+            if comm.rank() == 0 {
+                for b in 0..bands {
+                    let u_col = bands_k.eigenvectors.column(b);
+                    for j in 0..n_hub {
+                        let mut sum = Complex64::default();
+                        for (a, u) in proj_mixed.column(j).iter().zip(u_col) {
+                            sum += a.conj() * u;
+                        }
+                        let idx = 2 * (b * n_hub + j);
+                        local_flat[idx] = sum.re;
+                        local_flat[idx + 1] = sum.im;
+                    }
+                }
+            }
+            let mut global_flat = vec![0.0_f64; local_flat.len()];
+            comm.tree_sum_f64(&local_flat, &mut global_flat)
+                .map_err(crate::refscf::numerical)?;
+            let mut p_mat = ComplexMatrix::zeros(n_hub, bands)
+                .map_err(|e| ScfError::Numerical(e.to_string()))?;
+            for b in 0..bands {
+                for j in 0..n_hub {
+                    let idx = 2 * (b * n_hub + j);
+                    p_mat[(j, b)] = Complex64::new(global_flat[idx], global_flat[idx + 1]);
+                }
+            }
+            hubbard_projections.push(p_mat);
+        }
+
         spectra.push(bands_k);
         channel_stats.push(stat_k);
         bases_aug.push(basis_aug);
     }
 
-    Ok(NscfResult {
-        points: points.to_vec(),
-        channels: vec![spectra],
-        electrons,
-        tolerance_hartree: eigen_tolerance,
-        solver,
-        stats: vec![channel_stats],
-        bases: bases_aug,
-        grid_dims: dims,
-    })
+    Ok((
+        NscfResult {
+            points: points.to_vec(),
+            channels: vec![spectra],
+            electrons,
+            tolerance_hartree: eigen_tolerance,
+            solver,
+            stats: vec![channel_stats],
+            bases: bases_aug,
+            grid_dims: dims,
+        },
+        min_overlap_eigenvalue,
+        orthonormality_defect,
+        hubbard_projections,
+    ))
 }

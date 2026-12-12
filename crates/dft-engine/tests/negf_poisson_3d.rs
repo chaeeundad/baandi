@@ -4,7 +4,9 @@
 
 use dft_engine::negf_poisson_3d::{
     BasisGridMap, BasisProjectionKind, MODEL_TAG, NegfPoisson3dConfig, NegfPoisson3dError,
-    ReferenceDensityMatrix, check_projected_potential_hermitian, solve_poisson_negf_3d,
+    ReferenceDensityMatrix, bond_current_matrix_au, bond_cut_current_au,
+    check_projected_potential_hermitian, integrate_signed_terminal_window,
+    meir_wingreen_signed_influx_at_energy, solve_poisson_negf_3d,
 };
 use dft_negf::greens::{frobenius, hermiticity_deviation};
 use dft_negf::keldysh_scf::{
@@ -214,8 +216,12 @@ fn zero_bias_invariance_on_nontrivial_3d_device() {
         assert!(max_abs_mat(&res.projected_delta_h_ha) <= 1.0e-13);
         assert!(frobenius(&(&res.rho - &res.reference_rho)) <= 1.0e-13);
         assert!(res.current_au.abs() <= 1.0e-13);
-        assert!(res.current_conservation_error_au <= 1.0e-13);
-        assert!(res.charge_conservation_error_e <= 1.0e-13);
+        assert!(res.transmission_reciprocity_error_au <= 1.0e-13);
+        // At eta = 1e-11 on this 8-site 2-channel ladder, the explicit O(eta) thermal-window
+        // Meir–Wingreen leakage is ~1.2e-10 Ha (consistent with 1e-9 = 100 * eta bound).
+        assert!(res.signed_terminal_window_continuity_error_au <= 1.0e-9);
+        assert!(res.max_interior_bond_divergence_au.unwrap() <= 1.0e-11);
+        assert!(res.charge_deposition_error_e <= 1.0e-13);
         assert!(res.poisson_diagnostics.gauss_flux_balance_error <= 1.0e-13);
         assert!(res.anchor_diff_frob <= 1.0e-10);
     }
@@ -289,8 +295,10 @@ fn planar_limit_matches_1d_poisson_negf_oracle() {
             "expected nontrivial Hartree charging, got {charging_norm:.3e}"
         );
         assert!(res_3d.poisson_diagnostics.gauss_flux_balance_error <= 1.0e-12);
-        assert!(res_3d.charge_conservation_error_e <= 1.0e-12);
-        assert!(res_3d.current_conservation_error_au <= 1.0e-12);
+        assert!(res_3d.charge_deposition_error_e <= 1.0e-12);
+        assert!(res_3d.transmission_reciprocity_error_au <= 1.0e-12);
+        assert!(res_3d.signed_terminal_window_continuity_error_au <= 1.0e-9);
+        assert!(res_3d.max_interior_bond_divergence_au.unwrap() <= 1.0e-9);
         println!(
             "planar_limit alpha={bias_split}: v_diff={max_v_diff:.3e}, n_diff={max_n_diff:.3e}, \
              I_diff={curr_diff:.3e}, charging={charging_norm:.3e}, iters={}",
@@ -398,8 +406,10 @@ fn single_level_3d_hartree_charging_matches_independent_bisection() {
             "alpha={alpha}: single-level i_err={i_err:.3e}"
         );
         assert!(res.poisson_diagnostics.gauss_flux_balance_error <= 1.0e-12);
-        assert!(res.charge_conservation_error_e <= 1.0e-12);
-        assert!(res.current_conservation_error_au <= 1.0e-12);
+        assert!(res.charge_deposition_error_e <= 1.0e-12);
+        assert!(res.transmission_reciprocity_error_au <= 1.0e-12);
+        assert!(res.signed_terminal_window_continuity_error_au <= 1.0e-12);
+        assert!(res.max_interior_bond_divergence_au.is_none());
         println!(
             "single_level_3d alpha={alpha}: U_eff={u_eff:.6}, n_err={n_err:.3e}, I_err={i_err:.3e}"
         );
@@ -591,8 +601,10 @@ fn transverse_asymmetric_external_source_screening_offdiagonal_and_conservation(
                 <= 1.0e-12
         );
         assert!(res_a.poisson_diagnostics.gauss_flux_balance_error <= 1.0e-12);
-        assert!(res_a.charge_conservation_error_e <= 1.0e-11);
-        assert!(res_a.current_conservation_error_au <= 1.0e-12);
+        assert!(res_a.charge_deposition_error_e <= 1.0e-11);
+        assert!(res_a.transmission_reciprocity_error_au <= 1.0e-12);
+        assert!(res_a.signed_terminal_window_continuity_error_au <= 1.0e-9);
+        assert!(res_a.max_interior_bond_divergence_au.unwrap() <= 1.0e-9);
         assert!(res_a.anchor_diff_frob <= 1.0e-9);
 
         // Gauge-shift invariance even in the presence of asymmetric 3D external charge!
@@ -608,11 +620,14 @@ fn transverse_asymmetric_external_source_screening_offdiagonal_and_conservation(
         );
         println!(
             "transverse_asym ({label}): leg0-leg1={:.5}, offdiag_dH={offdiag_frob:.3e}, \
-             gauss_err={:.3e}, q_err={:.3e}, I_cons_err={:.3e}, gauge_I_diff={i_diff:.3e}",
+             gauss_err={:.3e}, q_dep_err={:.3e}, t_recip_err={:.3e}, \
+             mw_cont_err={:.3e}, bond_div={:.3e}, gauge_I_diff={i_diff:.3e}",
             leg0_occ - leg1_occ,
             res_a.poisson_diagnostics.gauss_flux_balance_error,
-            res_a.charge_conservation_error_e,
-            res_a.current_conservation_error_au
+            res_a.charge_deposition_error_e,
+            res_a.transmission_reciprocity_error_au,
+            res_a.signed_terminal_window_continuity_error_au,
+            res_a.max_interior_bond_divergence_au.unwrap()
         );
     }
 }
@@ -728,8 +743,10 @@ fn independent_nontrivial_3d_bent_two_path_junction_convergence_and_conservation
                 <= 1.0e-12
         );
         assert!(res_a.poisson_diagnostics.gauss_flux_balance_error <= 1.0e-12);
-        assert!(res_a.charge_conservation_error_e <= 1.0e-11);
-        assert!(res_a.current_conservation_error_au <= 1.0e-12);
+        assert!(res_a.charge_deposition_error_e <= 1.0e-11);
+        assert!(res_a.transmission_reciprocity_error_au <= 1.0e-12);
+        assert!(res_a.signed_terminal_window_continuity_error_au <= 1.0e-9);
+        assert!(res_a.max_interior_bond_divergence_au.unwrap() <= 1.0e-9);
         assert!(res_a.anchor_diff_frob <= 1.0e-9);
         assert!(res_a.current_au > 0.0);
 
@@ -742,12 +759,15 @@ fn independent_nontrivial_3d_bent_two_path_junction_convergence_and_conservation
         );
         println!(
             "bent_3d_device V={bias}: iters={}, I_au={:.6}, screen={screening_norm:.3e}, \
-             gauss_err={:.3e}, q_err={:.3e}, I_cons={:.3e}, gauge_I={i_diff:.3e}",
+             gauss_err={:.3e}, q_dep_err={:.3e}, t_recip={:.3e}, mw_cont={:.3e}, \
+             bond_div={:.3e}, gauge_I={i_diff:.3e}",
             res_a.iterations,
             res_a.current_au,
             res_a.poisson_diagnostics.gauss_flux_balance_error,
-            res_a.charge_conservation_error_e,
-            res_a.current_conservation_error_au
+            res_a.charge_deposition_error_e,
+            res_a.transmission_reciprocity_error_au,
+            res_a.signed_terminal_window_continuity_error_au,
+            res_a.max_interior_bond_divergence_au.unwrap()
         );
     }
 }
@@ -954,5 +974,278 @@ fn adjoint_projection_identity_and_fail_closed_failure_modes() {
 
     println!(
         "adjoint_and_fail_closed: PASS (adjoint err <= 1e-13, all 15 negative controls rejected)"
+    );
+}
+
+#[test]
+fn signed_terminal_third_absorbing_reservoir_negative_control() {
+    // Analytic single-level negative control: adding a third absorbing reservoir
+    // Gamma_3 > 0 preserves T_LR == T_RL identically, while physical signed lead
+    // influxes fail to sum to zero (I_L^in + I_R^in = absorbed third-bath current > 0).
+    let e0 = 0.15;
+    let gamma_l = 0.25;
+    let gamma_r = 0.15;
+    let gamma_3 = 0.10;
+    let wb = WideBandSystem::single_level(e0, gamma_l, gamma_r, "Ha");
+    let mut g3_mat = Mat::<C64>::zeros(1, 1);
+    g3_mat[(0, 0)] = C64::new(gamma_3, 0.0);
+
+    let mu_l = 0.25;
+    let mu_r = -0.25;
+    let kt = 0.04;
+    let tail = 40.0;
+    let settings = tight_solver_settings();
+
+    // 1. Pointwise check: T_LR == T_RL even with Gamma_3 > 0, while j_L + j_R > 0.
+    let pt_lossy = meir_wingreen_signed_influx_at_energy(
+        KeldyshSystem::WideBand(&wb),
+        0.10,
+        mu_l,
+        kt,
+        mu_r,
+        kt,
+        Some(&g3_mat),
+        &settings,
+    )
+    .unwrap();
+    let gamma_tot = gamma_l + gamma_r + gamma_3;
+    let denom = (0.10 - e0).powi(2) + (0.5 * gamma_tot).powi(2);
+    let fl = fermi_dirac(0.10, mu_l, kt);
+    let fr = fermi_dirac(0.10, mu_r, kt);
+    let expected_leak = (fl * gamma_l + fr * gamma_r) * gamma_3 / denom;
+    assert!((pt_lossy.t_lr - pt_lossy.t_rl).abs() <= 1.0e-15);
+    assert!(((pt_lossy.j_left + pt_lossy.j_right) - expected_leak).abs() <= 1.0e-14);
+    assert!(expected_leak > 0.1);
+
+    // 2. Integrated bias-window check with Gamma_3 > 0 vs exact independent quadrature.
+    let (il_lossy, ir_lossy) = integrate_signed_terminal_window(
+        KeldyshSystem::WideBand(&wb),
+        mu_l,
+        kt,
+        mu_r,
+        kt,
+        1,
+        tail,
+        1.0e-12,
+        1.0e-10,
+        4096,
+        Some(&g3_mat),
+        &settings,
+    )
+    .unwrap();
+    let e_lo = mu_r - tail * kt;
+    let e_hi = mu_l + tail * kt;
+    let n_steps = 8000_usize; // even count for 4th-order composite Simpson's rule.
+    let de = (e_hi - e_lo) / n_steps as f64;
+    let integrand = |e: f64| -> f64 {
+        let d = (e - e0).powi(2) + (0.5 * gamma_tot).powi(2);
+        let fl_e = fermi_dirac(e, mu_l, kt);
+        let fr_e = fermi_dirac(e, mu_r, kt);
+        (fl_e * gamma_l + fr_e * gamma_r) * gamma_3 / d
+    };
+    let mut simpson_sum = integrand(e_lo) + integrand(e_hi);
+    for k in 1..n_steps {
+        let e = e_lo + (k as f64) * de;
+        let w = if k % 2 == 1 { 4.0 } else { 2.0 };
+        simpson_sum += w * integrand(e);
+    }
+    let analytic_leak = simpson_sum * (de / 3.0) / (2.0 * PI);
+    let measured_leak = il_lossy + ir_lossy;
+    assert!(measured_leak > 1.0e-2);
+    assert!(
+        (measured_leak - analytic_leak).abs() <= 1.0e-11,
+        "lossy leak={measured_leak:.12e} vs analytic={analytic_leak:.12e}"
+    );
+
+    // 3. Control with Gamma_3 = 0: signed terminal influxes sum to zero to <= 1e-13.
+    let (il_clean, ir_clean) = integrate_signed_terminal_window(
+        KeldyshSystem::WideBand(&wb),
+        mu_l,
+        kt,
+        mu_r,
+        kt,
+        1,
+        tail,
+        1.0e-12,
+        1.0e-10,
+        4096,
+        None,
+        &settings,
+    )
+    .unwrap();
+    assert!((il_clean + ir_clean).abs() <= 1.0e-13);
+    assert!(il_clean > 1.0e-2 && ir_clean < -1.0e-2);
+    println!(
+        "absorbing_reservoir_canary: |T_LR-T_RL|={:.3e}, lossy(I_L+I_R)={measured_leak:.6e} \
+         (analytic={analytic_leak:.6e}), clean|I_L+I_R|={:.3e}",
+        (pt_lossy.t_lr - pt_lossy.t_rl).abs(),
+        (il_clean + ir_clean).abs()
+    );
+}
+
+#[test]
+fn signed_terminal_and_bond_current_continuity_with_eta_sensitivity() {
+    // 6-orbital 3D non-coplanar bent two-path junction with strictly interior sites {2, 3}.
+    let mut device = Mat::<C64>::zeros(6, 6);
+    for (i, &e) in [0.15, -0.05, 0.42, -0.18, 0.28, 0.08].iter().enumerate() {
+        device[(i, i)] = C64::new(e, 0.0);
+    }
+    for &(i, j, t) in &[
+        (0, 1, -0.30),
+        (0, 2, -0.75),
+        (1, 3, -0.85),
+        (0, 3, -0.20),
+        (2, 3, -0.45),
+        (2, 4, -0.80),
+        (3, 5, -0.70),
+        (2, 5, -0.18),
+        (4, 5, -0.35),
+    ] {
+        device[(i, j)] = C64::new(t, 0.0);
+        device[(j, i)] = C64::new(t, 0.0);
+    }
+    let mut h00 = Mat::<C64>::zeros(2, 2);
+    h00[(0, 1)] = C64::new(-0.30, 0.0);
+    h00[(1, 0)] = C64::new(-0.30, 0.0);
+    let mut h01 = Mat::<C64>::zeros(2, 2);
+    h01[(0, 0)] = C64::new(-1.0, 0.0);
+    h01[(1, 1)] = C64::new(-1.0, 0.0);
+    let mut v_ld = Mat::<C64>::zeros(2, 6);
+    v_ld[(0, 0)] = C64::new(-0.85, 0.0);
+    v_ld[(1, 1)] = C64::new(-0.65, 0.0);
+    let mut v_dr = Mat::<C64>::zeros(6, 2);
+    v_dr[(4, 0)] = C64::new(-0.70, 0.0);
+    v_dr[(5, 1)] = C64::new(-0.90, 0.0);
+    let sys = TwoTerminalSystem {
+        device,
+        left: Lead {
+            h00: h00.clone(),
+            h01: h01.clone(),
+        },
+        v_left_device: v_ld,
+        right: Lead { h00, h01 },
+        v_device_right: v_dr,
+        energy_unit: "Ha".to_string(),
+    };
+
+    let grid = MixedPoissonGrid::new([Bohr(9.0), Bohr(9.0), Bohr(12.0)], [10, 10, 15]).unwrap();
+    let centers = [
+        [3.2, 3.0, 2.8],
+        [5.8, 6.0, 3.2],
+        [2.6, 5.5, 5.6],
+        [6.2, 3.5, 6.4],
+        [3.4, 2.8, 8.8],
+        [5.6, 6.2, 9.2],
+    ];
+    let map = BasisGridMap::lowdin_gaussian_orbitals(grid, &centers, &[1.25; 6]).unwrap();
+    let cfg = NegfPoisson3dConfig::symmetric(0.05, 0.40, 0.04, 2.2);
+
+    let mut mw_errs = Vec::new();
+    let mut bond_divs = Vec::new();
+    for &eta in &[1.0e-5_f64, 1.0e-8, 1.0e-11] {
+        let settings = SolverSettings {
+            eta,
+            ..SolverSettings::default()
+        };
+        let mut cfg_eta = cfg.clone();
+        // Dual-anchor discrepancy is also O(eta); allow relaxed audit at coarse eta = 1e-5.
+        cfg_eta.anchor_tol = Some((1.0e-9_f64).max(1.0e2 * eta));
+        let res =
+            solve_poisson_negf_3d(KeldyshSystem::TwoTerminal(&sys), &map, &cfg_eta, &settings)
+                .unwrap();
+
+        let h_star = &sys.device + &res.projected_delta_h_ha;
+        let bonds = bond_current_matrix_au(&h_star, &res.rho, res.spin_degeneracy);
+        let cut_left = bond_cut_current_au(&bonds, &[0, 1]);
+        let cut_right = bond_cut_current_au(&bonds, &[0, 1, 2, 3]);
+        let bond_div = res.max_interior_bond_divergence_au.unwrap();
+        let mw_err = res.signed_terminal_window_continuity_error_au;
+
+        mw_errs.push(mw_err);
+        bond_divs.push(bond_div);
+        println!(
+            "eta_sweep eta={eta:.0e}: I_L={:.6}, I_R={:.6}, mw_cont_err={mw_err:.3e}, \
+             bond_div={bond_div:.3e}, cut_L={cut_left:.6}, cut_R={cut_right:.6}, \
+             I_landauer={:.6}",
+            res.signed_terminal_window_left_au, res.signed_terminal_window_right_au, res.current_au
+        );
+
+        if eta <= 1.0e-10 {
+            assert!(mw_err <= 1.0e-9, "fine-eta mw_cont_err={mw_err:.3e}");
+            assert!(bond_div <= 1.0e-9, "fine-eta bond_div={bond_div:.3e}");
+            assert!((res.signed_terminal_window_left_au - res.current_au).abs() <= 1.0e-9);
+            assert!((res.signed_terminal_window_right_au + res.current_au).abs() <= 1.0e-9);
+            assert!((cut_left - cut_right).abs() <= 1.0e-9);
+            assert!((cut_left - res.current_au).abs() <= 1.0e-9);
+        }
+    }
+
+    // Explicit O(eta) convergence: each 1e-3 drop in eta must reduce both continuity
+    // residuals by at least 1e2x.
+    assert!(
+        mw_errs[1] < 1.0e-2 * mw_errs[0] && mw_errs[2] < 1.0e-2 * mw_errs[1],
+        "expected O(eta) scaling for signed-terminal residual, got {mw_errs:?}"
+    );
+    assert!(
+        bond_divs[1] < 1.0e-2 * bond_divs[0] && bond_divs[2] < 1.0e-2 * bond_divs[1],
+        "expected O(eta) scaling for interior bond divergence, got {bond_divs:?}"
+    );
+}
+
+#[test]
+fn separate_charge_deposition_and_discrete_gauss_law_audits() {
+    // Explicitly separates (A) basis-to-grid charge deposition conservation from
+    // (B) 3D Poisson solver discrete Gauss-law flux balance.
+    let grid = MixedPoissonGrid::new([Bohr(8.0), Bohr(8.0), Bohr(10.0)], [8, 8, 13]).unwrap();
+    let centers = [[3.0, 2.5, 3.0], [5.0, 5.5, 7.0]];
+    let map = BasisGridMap::lowdin_gaussian_orbitals(grid, &centers, &[1.2, 1.2]).unwrap();
+
+    // (A) Charge deposition test alone (no Poisson solve).
+    let mut drho = Mat::<C64>::zeros(2, 2);
+    drho[(0, 0)] = C64::new(0.21, 0.0);
+    drho[(1, 1)] = C64::new(-0.09, 0.0);
+    drho[(0, 1)] = C64::new(0.05, -0.03);
+    drho[(1, 0)] = C64::new(0.05, 0.03);
+    let delta_ne = map.map_excess_electron_density(&drho, 2).unwrap();
+    let [nx, ny, nz] = grid.dims();
+    let mut bc_max = 0.0_f64;
+    let mut int_sum = 0.0_f64;
+    for i in 0..nx {
+        for j in 0..ny {
+            bc_max = bc_max
+                .max(delta_ne[[i, j, 0]].abs())
+                .max(delta_ne[[i, j, nz - 1]].abs());
+            for k in 1..(nz - 1) {
+                int_sum += delta_ne[[i, j, k]];
+            }
+        }
+    }
+    let deposited_electrons = int_sum * grid.voxel_volume_bohr3();
+    let expected_electrons = 2.0 * (drho[(0, 0)].re + drho[(1, 1)].re);
+    assert_eq!(bc_max, 0.0, "charge deposition leaked onto Dirichlet plane");
+    assert!(
+        (deposited_electrons - expected_electrons).abs() <= 1.0e-12,
+        "charge deposition mismatch: {deposited_electrons:.15e} vs {expected_electrons:.15e}"
+    );
+
+    // (B) Separate discrete Gauss-law flux balance test on the deposited charge.
+    let eps_r = 2.5;
+    let charge = ChargeDensityGrid::from_electron_density_delta(&delta_ne).unwrap();
+    let bc = DirichletZBoundary::uniform_potentials(
+        ElectrostaticPotentialHaPerE(0.15),
+        ElectrostaticPotentialHaPerE(-0.25),
+    )
+    .unwrap();
+    let psol = solve_mixed_poisson(grid, eps_r, &charge, &bc).unwrap();
+    let diag = psol.diagnostics();
+    let expected_flux_diff = (4.0 * PI / eps_r) * (-deposited_electrons);
+    let actual_flux_diff =
+        diag.right_boundary_flux_ha_bohr_per_e - diag.left_boundary_flux_ha_bohr_per_e;
+    assert!((actual_flux_diff - expected_flux_diff).abs() <= 1.0e-12);
+    assert!(diag.gauss_flux_balance_error <= 1.0e-12);
+    println!(
+        "separate_charge_and_gauss: q_dep_err={:.3e}, gauss_err={:.3e}",
+        (deposited_electrons - expected_electrons).abs(),
+        diag.gauss_flux_balance_error
     );
 }

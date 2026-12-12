@@ -798,3 +798,195 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
         "unexpected error for starting_magnetization: {err_mag}"
     );
 }
+
+#[test]
+fn mixed_basis_direct_stress_rejects_active_u_and_allows_u0() {
+    use dft_engine::stress::{PulayAssessmentMode, frozen_stress, stress, stress_with};
+
+    let m_pp = metal_upf();
+    let o_pp = anion_upf();
+    let (cell, atoms) = skewed_metal_oxide();
+    let species = vec![
+        SpeciesPotential {
+            label: "M",
+            potential: &m_pp,
+        },
+        SpeciesPotential {
+            label: "O",
+            potential: &o_pp,
+        },
+    ];
+    let kpts = vec![KPoint {
+        fractional: [0.0, 0.0, 0.0],
+        weight: 1.0,
+    }];
+    let thresh = 1e-10;
+    let ecut_pw = 4.0;
+    let mb = MixedBasisConfig::new(7.0);
+
+    let make_opts = |hub: Option<HubbardModel>| ScfOptions {
+        functional: Functional::LdaPw,
+        start_density: dft_engine::StartDensity::Atomic,
+        cutoff_hartree: ecut_pw,
+        bands: Some(8),
+        max_iterations: 120,
+        energy_tolerance: thresh,
+        density_tolerance: (thresh * 100.0).min(1e-9),
+        eigen_tolerance: (thresh * 10.0).min(1e-10),
+        standard: Some(StandardProfile {
+            threshold_ha: thresh,
+        }),
+        verification: Verification::FixedPoint,
+        mixing: Mixing::Pulay {
+            beta: 0.35,
+            history: 10,
+        },
+        mixed_basis: Some(Box::new(mb.clone())),
+        hubbard: hub.map(Box::new),
+        ..ScfOptions::default()
+    };
+
+    let assert_hubbard_rejected = |res: Result<dft_engine::StressResult, dft_engine::ScfError>,
+                                   label: &str| {
+        let err = res.expect_err(&format!("{label}: active-U stress must fail closed"));
+        let msg = err.to_string();
+        assert!(
+            msg.contains("hubbard") && msg.contains("incomplete derivative coverage"),
+            "{label}: unexpected error message: {msg}"
+        );
+    };
+
+    // 1. Active U > 0 on ElectronicState::Reference (Fermi-Dirac) — both direct routes reject.
+    let hub_active = hubbard_model(0.15, 0.0, ProjectorKind::OrthoAtomic, HubbardMixing::Joint);
+    let opts_active = make_opts(Some(hub_active.clone()));
+    let conv_ref = run_fd_electronic(
+        &cell,
+        &atoms,
+        &m_pp,
+        &o_pp,
+        ecut_pw,
+        Some(mb.clone()),
+        Some(hub_active.clone()),
+        None,
+        kpts.clone(),
+        thresh,
+    );
+    let state_ref = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_active,
+        electronic: ElectronicState::Reference(&conv_ref),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert_hubbard_rejected(frozen_stress(&state_ref), "Reference frozen_stress");
+    assert_hubbard_rejected(stress(&state_ref), "Reference stress");
+    assert_hubbard_rejected(
+        stress_with(&state_ref, None, PulayAssessmentMode::Off),
+        "Reference stress_with(Off)",
+    );
+    assert_hubbard_rejected(
+        stress_with(&state_ref, None, PulayAssessmentMode::CutoffScan),
+        "Reference stress_with(CutoffScan)",
+    );
+
+    // 2. Active U > 0 on ElectronicState::Fixed (scalar fixed-occupation) — both direct routes reject.
+    let req_fixed = Request::new(scf_profile(thresh), kpts.clone());
+    let del_fixed = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_active,
+        },
+        req_fixed,
+    )
+    .expect("active-U scalar mixed_basis SCF without derivatives must succeed");
+    let mut scalar_run = del_fixed.run.into_scalar().unwrap();
+    scalar_run.outcome.result.materialize_orbitals().unwrap();
+    let state_fixed = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_active,
+        electronic: ElectronicState::Fixed(&scalar_run.outcome.result),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert_hubbard_rejected(frozen_stress(&state_fixed), "Fixed frozen_stress");
+    assert_hubbard_rejected(stress(&state_fixed), "Fixed stress");
+
+    // 3. Inactive U = 0 (HubbardModel::active() == false): both direct routes succeed
+    //    and match the non-Hubbard mixed-basis stress tensor.
+    let hub_u0 = hubbard_model(0.0, 0.0, ProjectorKind::OrthoAtomic, HubbardMixing::Joint);
+    assert!(!hub_u0.active());
+    let opts_u0 = make_opts(Some(hub_u0.clone()));
+    let opts_none = make_opts(None);
+
+    let conv_u0 = run_fd_electronic(
+        &cell,
+        &atoms,
+        &m_pp,
+        &o_pp,
+        ecut_pw,
+        Some(mb.clone()),
+        Some(hub_u0),
+        None,
+        kpts.clone(),
+        thresh,
+    );
+    let conv_none = run_fd_electronic(
+        &cell,
+        &atoms,
+        &m_pp,
+        &o_pp,
+        ecut_pw,
+        Some(mb),
+        None,
+        None,
+        kpts,
+        thresh,
+    );
+    let state_u0 = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_u0,
+        electronic: ElectronicState::Reference(&conv_u0),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let state_none = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_none,
+        electronic: ElectronicState::Reference(&conv_none),
+        density_floor: None,
+        symmetry: &[],
+    };
+
+    let s_frozen_u0 = frozen_stress(&state_u0).expect("U=0 direct frozen_stress must succeed");
+    let s_frozen_none =
+        frozen_stress(&state_none).expect("no-Hubbard direct frozen_stress must succeed");
+    let s_full_u0 = stress(&state_u0).expect("U=0 direct stress must succeed");
+    let s_full_none = stress(&state_none).expect("no-Hubbard direct stress must succeed");
+
+    for a in 0..3 {
+        for b in 0..3 {
+            assert!(s_frozen_u0.values[a][b].is_finite());
+            assert!(s_full_u0.values[a][b].is_finite());
+            let d_frozen = (s_frozen_u0.values[a][b] - s_frozen_none.values[a][b]).abs();
+            let d_full = (s_full_u0.values[a][b] - s_full_none.values[a][b]).abs();
+            assert!(
+                d_frozen <= 1e-12,
+                "U=0 vs no-Hubbard frozen_stress[{a}][{b}] mismatch: {d_frozen:e}"
+            );
+            assert!(
+                d_full <= 1e-12,
+                "U=0 vs no-Hubbard stress[{a}][{b}] mismatch: {d_full:e}"
+            );
+        }
+    }
+}

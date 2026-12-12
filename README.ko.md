@@ -93,8 +93,8 @@ target/release/baandi run "$input" --output-dir results/si
 실제 계산용 드라이버는 Reference이고, strict oracle은 명시적으로 쓰는 검증 도구입니다.
 
 `baandi`는 하나의 프로그램입니다([CLI](docs/cli.md#running-and-monitoring), ADR 0053). `input.toml`이 있는
-디렉터리에서 그냥 `baandi`를 실행하면 `[task]` 표가 고른 작업(`scf`, `relax`,
-`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`)을 실행합니다.
+디렉터리에서 그냥 `baandi`(또는 `baandi FILE.toml` / `baandi -i FILE.toml`)를 실행하면 `[task]` 표가 고른 작업(`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow`)을 실행합니다.
 위의 하위 명령은 별칭으로 계속 쓸 수 있습니다. 모든 작업은 `progress.jsonl`을 쓰고,
 `baandi watch [DIR]`는 실시간 또는 최종 상태를 보여 줍니다(`--plain`은 텍스트 보기).
 구조는 `[system]`으로, 간결한 `[structure]` 표로, 또는 실행 파일이 직접 읽는

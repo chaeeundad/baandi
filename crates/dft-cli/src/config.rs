@@ -116,6 +116,8 @@ pub struct Config {
     /// UX1 (ADR 0053): job selection of the single entry (`crate::task`);
     /// the drivers ignore it, the alias subcommands select their own job.
     pub task: Option<crate::task::TaskTable>,
+    /// Shared typed multi-stage TOML workflow (`[workflow]`, `baandi workflow`).
+    pub workflow: Option<crate::workflow::WorkflowConfig>,
 }
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]

@@ -6,9 +6,11 @@ syntax, not support for every combination or a proof of numerical convergence.
 
 ## CLI task types
 
-These are `[task] type` values used by `baandi -i INPUT`. Explicit one-shot
-commands such as `baandi md INPUT --output-dir DIR` also exist. Commands such
-as `ces`, `hi`, `mcp`, `inspect-upf` and `validate` are not task types.
+These are `[task] type` values used by `baandi`, `baandi FILE.toml` and
+`baandi -i INPUT`. Explicit one-shot commands such as
+`baandi md INPUT --output-dir DIR` and `baandi workflow INPUT --stages scf,bands,dos`
+also exist. Commands such as `ces`, `hi`, `mcp`, `inspect-upf` and `validate`
+are not task types.
 
 | Task type | Use |
 |---|---|
@@ -25,10 +27,35 @@ as `ces`, `hi`, `mcp`, `inspect-upf` and `validate` are not task types.
 | `subspace` | Localized-orbital populations and Hamiltonian. |
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
+| `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2
 QM/MM workflow; it is not native `md`.
+
+## Shared TOML workflows
+
+- **Implemented (v1 demonstrator):** `baandi FILE.toml` is a positional alias of
+  `baandi -i FILE.toml`. `[task] type = "workflow"` with `[workflow]` (and
+  `baandi workflow INPUT --stages scf,bands,dos`) runs a normalized plan sharing
+  one certified SCF artifact across `bands` and `dos` and explicit named
+  `[[workflow.samples]]` (no implicit Cartesian expansion). Corrupted, legacy
+  `v1`, unknown-provenance, or mismatched cache entries fail closed (exit 5);
+  builds linking optional dynamic `mkl`/`mpi` runtimes keep in-memory SCF
+  sharing within one invocation but disable cross-invocation persistent cache
+  reuse (failing closed on pre-existing entries, without claiming full OS
+  dynamic-dependency hashing). `baandi validate` and
+  `baandi workflow --plan-only` perform zero-compute preflight.
+- **Fail-closed v1 limits:** single-rank, fixed-occupation, nonmagnetic pure PW
+  reference path only. Multi-rank MPI, `[hubbard]`, collinear spin,
+  Fermi–Dirac, `[embedding]`, `[solvation]`, `[mixed_basis]` and `strict_oracle`
+  reject in preflight. Legacy `[task] type = "bands"` / `"dos"` inputs are
+  unchanged.
+- **Planned families:** `nscf`, `dielectric`, `rpa`, `subspace`,
+  `wannier-export`, `crpa`, outer-loop `relax`/`md`/`phonon`, and external
+  NEGF transport adapters (`WorkflowStageAdapter` contract) are not yet enabled
+  as `workflow.stages` kinds. See
+  [shared TOML workflows](../architecture/shared-toml-workflows.md).
 
 ## Phonons and MD
 

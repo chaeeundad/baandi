@@ -81,8 +81,8 @@ exit 3 means budget exhaustion. Existing ordinary run outputs are overwritten.
 The production driver is Reference; the strict oracle is an explicit validation tool.
 
 `baandi` is one program ([CLI](docs/cli.md#running-and-monitoring), ADR 0053). In a directory
-with `input.toml`, a bare `baandi` runs the job chosen by the `[task]` table (`scf`, `relax`,
-`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`);
+with `input.toml`, a bare `baandi` (or `baandi FILE.toml` / `baandi -i FILE.toml`) runs the job chosen by the `[task]` table (`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow`);
 the subcommands above stay as aliases. Every job writes `progress.jsonl`, and
 `baandi watch [DIR]` shows its live or final state (`--plain` for a text view).
 The structure can be given as `[system]`, as a compact `[structure]` table, or as a

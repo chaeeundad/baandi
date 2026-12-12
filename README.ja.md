@@ -71,7 +71,7 @@ target/release/baandi run "$input" --output-dir results/si
 
 最小の実行では `results.json`(エネルギー、固有値、収束、来歴)、`density.bin`、`density.json` が書き出されます。終了ステータスと検証結果を確認してください。終了コード 3 は予算の使い切りを意味します。既存の通常の実行出力は上書きされます。本番用ドライバーはReferenceで、厳密オラクルは明示的な検証ツールです。
 
-`baandi` は一つのプログラムです([CLI](docs/cli.md#running-and-monitoring)、ADR 0053)。`input.toml` のあるディレクトリで、引数なしの `baandi` は `[task]` テーブルで選ばれたジョブ(`scf`、`relax`、`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`)を実行します。上のサブコマンドは別名として残ります。すべてのジョブは `progress.jsonl` を書き出し、`baandi watch [DIR]` が実行中または最終の状態を表示します(テキスト表示は `--plain`)。構造は `[system]`、コンパクトな `[structure]` テーブル、または実行ファイルが読み込むPOSCARや拡張XYZファイル(`[structure] file = "POSCAR"`、例 15)として与えられます。
+`baandi` は一つのプログラムです([CLI](docs/cli.md#running-and-monitoring)、ADR 0053)。`input.toml` のあるディレクトリで、引数なしの `baandi`(または `baandi FILE.toml` / `baandi -i FILE.toml`)は `[task]` テーブルで選ばれたジョブ(`scf`、`relax`、`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`workflow`)を実行します。上のサブコマンドは別名として残ります。すべてのジョブは `progress.jsonl` を書き出し、`baandi watch [DIR]` が実行中または最終の状態を表示します(テキスト表示は `--plain`)。構造は `[system]`、コンパクトな `[structure]` テーブル、または実行ファイルが読み込むPOSCARや拡張XYZファイル(`[structure] file = "POSCAR"`、例 15)として与えられます。
 
 対応するNC UPF v2ファイルは[QEのライブラリ](https://www.quantum-espresso.org/pseudopotentials/)または[PseudoDojo](https://www.pseudo-dojo.org/)から用意してください。各チュートリアルに使用ファイルと制約が書かれています。擬ポテンシャルは配布していません。`PSEUDO_DIR` は準備用ヘルパーが使うもので、CLIは使いません。TOMLのパスは明示的で、環境変数は展開されません。[UPF対応](docs/upf-support.md)、[MPI](docs/wiki/mpi.md)、[MKLの設定](docs/howto-mkl.md)を参照してください。
 

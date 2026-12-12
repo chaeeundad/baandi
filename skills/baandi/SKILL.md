@@ -20,7 +20,8 @@ Workflow:
    address every warning.
 4. `baandi explain input.toml`: check the resolved values against the intent.
 5. Check host RAM, load and free disk first, pick safe `[scf] threads`, then run
-   the selected CLI task in a fresh output directory. Check its exit status.
+   `baandi FILE.toml` (or `-i FILE` / explicit subcommand / `baandi workflow` for
+   shared SCF->Bands/DOS) in a fresh output directory. Check its exit status.
 6. Check the task's verification fields and output files before reporting numbers
    with their units, settings and assumptions.
 7. Visualization (when asked): render a single-file interactive 3D WebGL viewer

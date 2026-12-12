@@ -638,13 +638,43 @@ Exactly one of: `lattice_vectors`, `lattice_vectors_with_units`.
 
 ## [task]
 
-Job run by a bare `baandi` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
+Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it). See [docs/decisions/0053-single-entry-and-progress-stream.md](../../docs/decisions/0053-single-entry-and-progress-stream.md).
 
 | Key | Type | Unit | Default | Allowed | Rules | Meaning |
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type | Job to run. |
+
+## [workflow]
+
+Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts). See [docs/architecture/shared-toml-workflows.md](../../docs/architecture/shared-toml-workflows.md).
+
+| Key | Type | Unit | Default | Allowed | Rules | Meaning |
+|---|---|---|---|---|---|---|
+| `workflow.cache` | string (choice) | - | `"reuse"` | `reuse`, `off` |  | Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only). |
+| `workflow.cache_dir` | string | path | absent: <output.directory>/.workflow-cache |  |  | Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories). |
+| `workflow.samples` | array | - | absent: single unparameterized workflow run |  |  | Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion). |
+| `workflow.samples[].bands_nbands` | integer >= 0 | count | absent: inherit [bands].nbands |  |  | Sample override of `bands.nbands` (preserves `scf_id`). |
+| `workflow.samples[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands].points_per_segment |  |  | Sample override of `bands.points_per_segment` (preserves `scf_id`). |
+| `workflow.samples[].dos_kgrid` | array[3] | count | absent: inherit [dos].dos_kgrid |  |  | Sample override of `dos.dos_kgrid` (preserves `scf_id`). |
+| `workflow.samples[].dos_nbands` | integer >= 0 | count | absent: inherit [dos].nbands |  |  | Sample override of `dos.nbands` (preserves `scf_id`). |
+| `workflow.samples[].dos_sigma_ev` | number | eV | absent: inherit [dos].sigma_ev |  |  | Sample override of `dos.sigma_ev` (preserves `scf_id`). |
+| `workflow.samples[].dos_spacing_ev` | number | eV | absent: inherit [dos].spacing_ev |  |  | Sample override of `dos.spacing_ev` (preserves `scf_id`). |
+| `workflow.samples[].ecutwfc_ry` | number | Ry | absent: inherit [basis].ecutwfc_ry |  |  | Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`). |
+| `workflow.samples[].id` | string | - | required |  |  | Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`. |
+| `workflow.samples[].kgrid` | array[3] | count | absent: inherit [basis] k-point specification |  |  | Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`). |
+| `workflow.stages` | array | - | required |  |  | Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles). |
+| `workflow.stages[].bands_nbands` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.nbands` (`kind = "bands"` only). |
+| `workflow.stages[].bands_points_per_segment` | integer >= 0 | count | absent: inherit [bands] or sample override |  |  | Per-stage override of `bands.points_per_segment` (`kind = "bands"` only). |
+| `workflow.stages[].depends_on` | string | - | absent: none (required for bands/dos, forbidden for scf) |  |  | Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`). |
+| `workflow.stages[].dos_kgrid` | array[3] | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = "dos"` only). |
+| `workflow.stages[].dos_nbands` | integer >= 0 | count | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.nbands` (`kind = "dos"` only). |
+| `workflow.stages[].dos_sigma_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.sigma_ev` (`kind = "dos"` only). |
+| `workflow.stages[].dos_spacing_ev` | number | eV | absent: inherit [dos] or sample override |  |  | Per-stage override of `dos.spacing_ev` (`kind = "dos"` only). |
+| `workflow.stages[].id` | string | - | required |  |  | Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`). |
+| `workflow.stages[].kind` | string (choice) | - | required | `scf`, `bands`, `dos` |  | Stage kind (`scf`, `bands`, `dos`). |
+| `workflow.stages[].output_subdir` | string | path | absent: stages/<id> |  |  | Optional relative output subdirectory under the run/sample output root. |
 
 ## [xc]
 

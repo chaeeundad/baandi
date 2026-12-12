@@ -1,29 +1,37 @@
 //! Weighted Gaussian DOS serialization in portable and familiar layouts.
-use crate::bands::{Context, agr_header, agr_world, edges, err, ev};
-use dft_cli::run::RunError;
-use dft_geometry::kpoints::{monkhorst_pack, reduce_time_reversal};
+use crate::bands::{Context, Scf, agr_header, agr_world, edges, err, ev};
+use crate::config::Config;
+use crate::run::RunError;
+use dft_geometry::kpoints::{KPoint, monkhorst_pack, reduce_time_reversal};
 use serde_json::json;
 use std::{fmt::Write as _, path::Path};
 
-pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
-    let ctx = Context::load_postscf(
-        input,
-        output,
-        dft_cli::driver_select::Command::Dos,
-        &[
-            "dos.csv",
-            "dos.dat",
-            "dos.agr",
-            "dos.json",
-            "results.json",
-            "DOSCAR",
-            "dos.svg",
-        ],
-    )?;
-    let default = dft_cli::config::Dos::default();
-    let d = ctx.config.dos.as_ref().unwrap_or(&default);
-    if d.dos_kgrid.is_none() && ctx.config.basis.kgrid.is_none() && !ctx.config.basis.legacy_gamma()
-    {
+/// Files written by the `dos` driver.
+pub const OUTPUT_FILES: &[&str] = &[
+    "dos.csv",
+    "dos.dat",
+    "dos.agr",
+    "dos.json",
+    "results.json",
+    "DOSCAR",
+    "dos.svg",
+];
+
+struct ResolvedDos {
+    grid: [usize; 3],
+    sigma: f64,
+    spacing: f64,
+    window: Option<[f64; 2]>,
+    points: Vec<KPoint>,
+    nbands: Option<usize>,
+    eigen_tolerance_ha: Option<f64>,
+    max_iterations: Option<usize>,
+}
+
+fn resolve_dos(config: &Config) -> Result<ResolvedDos, RunError> {
+    let default = crate::config::Dos::default();
+    let d = config.dos.as_ref().unwrap_or(&default);
+    if d.dos_kgrid.is_none() && config.basis.kgrid.is_none() && !config.basis.legacy_gamma() {
         return Err(err(
             1,
             "dos_kgrid is required when the SCF uses an explicit non-Gamma k list",
@@ -32,7 +40,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     let grid = if let Some(grid) = d.dos_kgrid {
         grid
     } else {
-        let source = ctx.config.basis.kgrid.unwrap_or([1; 3]);
+        let source = config.basis.kgrid.unwrap_or([1; 3]);
         let mut grid = [0; 3];
         for i in 0..3 {
             grid[i] = source[i]
@@ -54,18 +62,59 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     {
         return Err(err(1, "window_ev must be a finite increasing pair"));
     }
+    if let Some(w) = d.window_ev {
+        let intervals = ((w[1] - w[0]) / spacing).ceil();
+        if !intervals.is_finite() || intervals > 1_000_000.0 || intervals < 1.0 {
+            return Err(err(1, "DOS energy grid requires 1..1000000 intervals"));
+        }
+    }
     let points = reduce_time_reversal(
-        &monkhorst_pack(grid, ctx.config.basis.kshift.unwrap_or([0.0; 3]))
-            .map_err(|e| err(1, e))?,
+        &monkhorst_pack(grid, config.basis.kshift.unwrap_or([0.0; 3])).map_err(|e| err(1, e))?,
     )
     .map_err(|e| err(1, e))?;
+    Ok(ResolvedDos {
+        grid,
+        sigma,
+        spacing,
+        window: d.window_ev,
+        points,
+        nbands: d.nbands,
+        eigen_tolerance_ha: d.eigen_tolerance_ha,
+        max_iterations: d.max_iterations,
+    })
+}
+
+/// Validate `[dos]` k-grid, smearing, spacing, and window without running SCF/NSCF.
+pub fn validate_config(config: &Config) -> Result<([usize; 3], usize), RunError> {
+    let resolved = resolve_dos(config)?;
+    Ok((resolved.grid, resolved.points.len()))
+}
+
+pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
+    let ctx = Context::load_postscf(
+        input,
+        output,
+        crate::driver_select::Command::Dos,
+        OUTPUT_FILES,
+    )?;
+    let _ = resolve_dos(&ctx.config)?;
     let scf = ctx.scf()?;
+    execute_with_scf(&ctx, &scf)
+}
+
+/// Shared DOS execution over a precomputed certified SCF state.
+pub fn execute_with_scf(ctx: &Context, scf: &Scf) -> Result<(), RunError> {
+    let resolved = resolve_dos(&ctx.config)?;
+    let grid = resolved.grid;
+    let sigma = resolved.sigma;
+    let spacing = resolved.spacing;
+    let points = resolved.points;
     let result = ctx.spectrum(
-        &scf,
+        scf,
         &points,
-        d.nbands,
-        d.eigen_tolerance_ha,
-        d.max_iterations,
+        resolved.nbands,
+        resolved.eigen_tolerance_ha,
+        resolved.max_iterations,
     )?;
     let edge = edges(&result)?;
     let spectra = result.spectra_ev(edge.vbm);
@@ -79,8 +128,8 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         .flatten()
         .copied()
         .fold(f64::NEG_INFINITY, f64::max);
-    let window = d
-        .window_ev
+    let window = resolved
+        .window
         .unwrap_or([min - 8.0 * sigma, max + 8.0 * sigma]);
     let intervals = ((window[1] - window[0]) / spacing).ceil();
     if !intervals.is_finite() || intervals > 1_000_000.0 || intervals < 1.0 {
@@ -165,7 +214,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         writeln!(agr, "{:.16e} {:.16e}", r[0], r[1]).unwrap();
     }
     agr.push_str("&\n");
-    let mut meta = ctx.metadata(&result, &edge, &scf);
+    let mut meta = ctx.metadata(&result, &edge, scf);
     meta["gaussian"] = json!({"sigma_ev":sigma,"formula":"sum_kn 2*w_k/(sigma*sqrt(2*pi))*exp(-(E-e_kn)^2/(2*sigma^2))","integrated_dos":"analytic Gaussian CDF from minus infinity","spin_degeneracy":2,"window_ev":window,"spacing_ev":(window[1]-window[0])/intervals as f64,"total_states":2*spectra[0].len()});
     if result.polarized() {
         meta["gaussian"]["spin_degeneracy"] = json!(1);

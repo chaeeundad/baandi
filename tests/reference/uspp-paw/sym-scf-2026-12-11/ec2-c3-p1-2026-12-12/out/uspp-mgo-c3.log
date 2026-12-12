@@ -1,0 +1,16 @@
+
+running 1 test
+uspp-mgo-c3 precheck: p component 0, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 0, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 1, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 1, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 2, transposed D: max |production - control| 0.333333333333333
+uspp-mgo-c3 precheck: p component 2, identity atom map: max |production - control| 0.333333333333333
+uspp-mgo-c3: grid [40, 40, 40], |G| 3, k 4 of 8, bands 36, full mesh E -315.7369762963969 Ha (converged true, 24.6 s)
+uspp-mgo-c3 On: E -315.7369762963981 vs full mesh -315.7369762963969, |dE| 1.194e-12 Ha (converged true, 9.7 s)
+uspp-mgo-c3 TransposeD: E -315.7369668822348 vs full mesh -315.7369762963969, |dE| 9.414e-6 Ha (converged true, 10.3 s)
+uspp-mgo-c3 IdentityAtomMap: E -315.7369668822348 vs full mesh -315.7369762963969, |dE| 9.414e-6 Ha (converged true, 10.3 s)
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 54.88s
+
+rc=0

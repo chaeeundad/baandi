@@ -1567,13 +1567,13 @@ fn complex_non_gamma_lowdin_conjugation_negative_regression() {
         MatrixOp::Identity,
     )
     .unwrap();
-    let a_k = build_non_hermitian_a_matrix(&[(0, &c_full, &occ)], &v_pot, &hubbard_cols, n_ao)
-        .unwrap();
+    let a_k =
+        build_non_hermitian_a_matrix(&[(0, &c_full, &occ)], &v_pot, &hubbard_cols, n_ao).unwrap();
     let m_exact = lowdin_adjoint_matrix(&lowdin, &a_k).unwrap();
 
     // Exact Hermitian contraction vs non-conjugate (dropped `.conj()`) contraction on ligand displacement.
-    let dphi = atomic_orbital_position_derivative(&basis, 0..n_rows, &phi, &channels, 1, 0)
-        .unwrap();
+    let dphi =
+        atomic_orbital_position_derivative(&basis, 0..n_rows, &phi, &channels, 1, 0).unwrap();
     let (do_exact, defect) = overlap_derivative_checked(&phi, &dphi).unwrap();
     assert!(defect < 1e-13);
     let exact_direct = lowdin_energy_derivative_direct(1.0, &lowdin, &a_k, &do_exact).unwrap();

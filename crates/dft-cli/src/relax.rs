@@ -630,10 +630,8 @@ impl Context {
             crate::run::reference_profile(&self.config)?,
             points,
         );
-        request.policy = Some(dft_engine::refscf::electronic::Policy::FermiDirac {
-            theta_ha,
-            band_cap,
-        });
+        request.policy =
+            Some(dft_engine::refscf::electronic::Policy::FermiDirac { theta_ha, band_cap });
         request.derivatives.forces = true;
         request.derivatives.stress = settings.mode != cell::Mode::Ions;
         request.derivatives.deferred = true;
@@ -701,8 +699,7 @@ impl Context {
             .take()
             .expect("requested reference forces");
 
-        let dispersion =
-            crate::run::dispersion_term(&self.config, &self.cell, &atoms, &refs)?;
+        let dispersion = crate::run::dispersion_term(&self.config, &self.cell, &atoms, &refs)?;
         if let Some(d) = &dispersion {
             crate::run::add_dispersion_forces(&mut forces, d);
         }

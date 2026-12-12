@@ -2924,12 +2924,7 @@ impl Config {
                 .output
                 .as_ref()
                 .is_none_or(|o| !o.stress_pulay_assessment)
-            && self
-                .scf
-                .as_ref()
-                .and_then(|s| s.verify().ok())
-                .flatten()
-                != Some(false);
+            && self.scf.as_ref().and_then(|s| s.verify().ok()).flatten() != Some(false);
         let wants_forces = self.output.as_ref().is_some_and(|o| o.forces);
         let wants_stress = self.wants_stress();
         if self.mixed_basis.is_some()
@@ -2951,7 +2946,10 @@ impl Config {
             ));
         }
         for (present, key) in [
-            (self.relax.is_some() && !qualified_pwao_hubbard_deriv, "relax"),
+            (
+                self.relax.is_some() && !qualified_pwao_hubbard_deriv,
+                "relax",
+            ),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),
@@ -2970,7 +2968,10 @@ impl Config {
         }
         if (wants_forces || wants_stress) && !qualified_pwao_hubbard_deriv {
             if self.mixed_basis.is_some()
-                && self.output.as_ref().is_some_and(|o| o.stress_pulay_assessment)
+                && self
+                    .output
+                    .as_ref()
+                    .is_some_and(|o| o.stress_pulay_assessment)
             {
                 return invalid(
                     "output.stress_pulay_assessment: cutoff-scan Pulay stress assessment is unsupported with [mixed_basis] + [hubbard]; use frozen-Miller stress (stress_pulay_assessment = false)".into(),

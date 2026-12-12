@@ -994,6 +994,7 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
     // 2e. Negative control: pure-PW active-U MUST remain fail-closed pending #78/#208.
     let mut opts_pw = opts.clone();
     opts_pw.mixed_basis = None;
+    opts_pw.cutoff_hartree = 6.0;
     let err_pw_api = api::solve(
         StartInput {
             cell: &cell,
@@ -1014,7 +1015,7 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
         &atoms,
         &m_pp,
         &o_pp,
-        2.5,
+        6.0,
         None,
         Some(hub),
         None,

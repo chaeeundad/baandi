@@ -325,7 +325,10 @@ fn public_and_direct_active_u_force_guards_remain_fail_closed() {
         let f_staged = staged_hubbard_forces_for_qualification(&state).expect("staged forces");
         for (a, b) in f_direct.values.iter().zip(&f_staged.values) {
             for axis in 0..3 {
-                assert_eq!(a[axis], b[axis], "direct vs staged force parity ({projector:?})");
+                assert_eq!(
+                    a[axis], b[axis],
+                    "direct vs staged force parity ({projector:?})"
+                );
             }
         }
         for (a, b) in f_api.values.iter().zip(&f_direct.values) {

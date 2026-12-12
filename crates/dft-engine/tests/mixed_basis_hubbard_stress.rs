@@ -786,8 +786,7 @@ fn staged_hubbard_frozen_miller_stress_matches_central_fd_atomic_and_ortho_atomi
             .expect("staged frozen-Miller active-U stress must succeed");
         // Qualified nonmagnetic NC FD symmetry=off PW+AO active-U frozen_stress now succeeds
         // and matches the staged path bit-for-bit, while CutoffScan stress(&state) remains gated.
-        let pub_frozen = frozen_stress(&state)
-            .expect("qualified PW+AO frozen_stress must succeed");
+        let pub_frozen = frozen_stress(&state).expect("qualified PW+AO frozen_stress must succeed");
         assert_eq!(pub_frozen.values, staged.stress.values);
         assert!(
             stress(&state)

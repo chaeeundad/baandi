@@ -425,7 +425,10 @@ fn pwao_hubbard_cli_unsupported_matrix_fails_closed() {
         &["run", "spin_forces.toml", "--output-dir", "o_spin_f"],
         false,
     );
-    assert!(err.contains("hubbard") || err.contains("spin"), "spin_forces: {err}");
+    assert!(
+        err.contains("hubbard") || err.contains("spin"),
+        "spin_forces: {err}"
+    );
 
     let err = run_expect_fail(
         "spin_relax",
@@ -437,7 +440,10 @@ fn pwao_hubbard_cli_unsupported_matrix_fails_closed() {
         &["relax", "spin_relax.toml", "--output-dir", "o_spin_r"],
         false,
     );
-    assert!(err.contains("hubbard") || err.contains("spin"), "spin_relax: {err}");
+    assert!(
+        err.contains("hubbard") || err.contains("spin"),
+        "spin_relax: {err}"
+    );
 
     // 3. symmetry = auto + PW+AO + Hubbard + forces/stress/relax MUST fail closed.
     let err = run_expect_fail(
@@ -450,7 +456,10 @@ fn pwao_hubbard_cli_unsupported_matrix_fails_closed() {
         &["relax", "sym_relax.toml", "--output-dir", "o_sym_r"],
         false,
     );
-    assert!(err.contains("hubbard") || err.contains("symmetry"), "sym_relax: {err}");
+    assert!(
+        err.contains("hubbard") || err.contains("symmetry"),
+        "sym_relax: {err}"
+    );
 
     // 4. scf.verify = "off" + PW+AO + Hubbard + forces/relax MUST fail closed.
     let err = run_expect_fail(
@@ -502,7 +511,10 @@ fn pwao_hubbard_cli_unsupported_matrix_fails_closed() {
         &["run", "md_hubbard.toml", "--output-dir", "o_md"],
         false,
     );
-    assert!(err.contains("hubbard") || err.contains("md"), "md_hubbard: {err}");
+    assert!(
+        err.contains("hubbard") || err.contains("md"),
+        "md_hubbard: {err}"
+    );
 
     let err = run_expect_fail(
         "phonon_hubbard",

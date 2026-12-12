@@ -239,6 +239,35 @@ pub fn mixed_basis_check(config: &Config) -> Result<(), ConfigError> {
             ));
         }
     }
+    if config.hubbard.is_some()
+        && !matches!(
+            config.xc.functional.engine(),
+            dft_engine::Functional::LdaPw | dft_engine::Functional::Pbe
+        )
+        && (config.relax.is_some()
+            || config.output.as_ref().is_some_and(|o| o.forces)
+            || config.wants_stress())
+    {
+        let wants_forces = config.output.as_ref().is_some_and(|o| o.forces);
+        let wants_stress = config.wants_stress();
+        let kind = if config.relax.is_some() {
+            "relax"
+        } else if wants_forces && wants_stress {
+            "forces/stress"
+        } else if wants_stress {
+            "stress"
+        } else {
+            "forces"
+        };
+        return Err(fail(
+            "xc.functional",
+            format!(
+                "[mixed_basis] + [hubbard] {kind} supports lda-pw and pbe only ({} rejected)",
+                config.xc.functional.engine().name()
+            ),
+            "set xc.functional = \"lda-pw\" or \"pbe\"",
+        ));
+    }
     Ok(())
 }
 

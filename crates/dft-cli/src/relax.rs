@@ -1373,6 +1373,20 @@ pub(crate) fn execute_with_external_forces(
             "mixed_basis + hubbard relaxation requires symmetry.mode = \"off\"",
         ));
     }
+    if pwao_hubbard_fd
+        && !matches!(
+            config.xc.functional.engine(),
+            dft_engine::Functional::LdaPw | dft_engine::Functional::Pbe
+        )
+    {
+        return Err(error(
+            1,
+            format!(
+                "xc.functional: [mixed_basis] + [hubbard] relax supports lda-pw and pbe only ({} rejected)",
+                config.xc.functional.engine().name()
+            ),
+        ));
+    }
     let cell = config.cell().map_err(|e| error(1, e))?;
     // The Cartesian constraint projector must commute with every spatial
     // operation, including atom permutations. Otherwise auto symmetry cannot

@@ -5,20 +5,32 @@
 //!   Hellmann-Feynman identity on a d-shell metal + anion skewed cell.
 //! - Davidson vs dense, Joint vs Lagged mixing, and OrthoAtomic vs Atomic parity.
 //! - 2-rank simulated MPI parity (including distributed Davidson Hubbard operator).
-//! - Fail-closed rejection of active Hubbard forces/stress and starting_magnetization.
+//! - Qualified nonmagnetic NC FD `lda-pw` PW+AO active-`U` forces and frozen-Miller
+//!   stress parity against staged qualification, plus fail-closed rejection of
+//!   unsupported active-`U` derivatives (`lda-pz`, `CutoffScan`, `Verification::Off`,
+//!   `symmetry != off`, pure-PW `#78/#208`) and `starting_magnetization`.
 
 use dft_engine::{
     ElectronicState, ForceState, Functional, Mixing, ScfOptions, SpeciesPotential, StandardProfile,
     Verification,
+    mixed_basis::{
+        staged_hubbard_forces_for_qualification, staged_hubbard_stress_for_qualification,
+    },
     refscf::{
         api::{self, Derivatives, Request},
         electronic::{Policy, Run},
         hubbard::{HubbardMixing, HubbardModel, HubbardShell},
         profile::Profile,
+        symmetry::Prepared,
     },
     refstart::StartInput,
+    stress::{PulayAssessmentMode, frozen_stress, stress},
 };
-use dft_geometry::{Atom, Cell, kpoints::KPoint};
+use dft_geometry::{
+    Atom, Cell,
+    kpoints::KPoint,
+    symmetry::{SpinAction, SymmetryOperation},
+};
 use dft_physics::{
     data::erf,
     hubbard::{ProjectorKind, u_derivative},
@@ -706,60 +718,97 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
 
     let opts = ScfOptions {
         functional: Functional::LdaPw,
+        start_density: dft_engine::StartDensity::Atomic,
         cutoff_hartree: 2.5,
         bands: Some(8),
-        max_iterations: 80,
+        max_iterations: 120,
+        energy_tolerance: thresh,
+        density_tolerance: (thresh * 100.0).min(1e-9),
+        eigen_tolerance: (thresh * 10.0).min(1e-10),
         standard: Some(StandardProfile {
             threshold_ha: thresh,
         }),
         verification: Verification::FixedPoint,
-        mixed_basis: Some(Box::new(mb.clone())),
+        mixing: Mixing::Pulay {
+            beta: 0.35,
+            history: 10,
+        },
+        mixed_basis: Some(Box::new(mb)),
         hubbard: Some(Box::new(hub.clone())),
         ..ScfOptions::default()
     };
 
-    // 1. Requesting forces with active Hubbard must fail closed through derivative ledger.
-    let mut req_f = Request::new(scf_profile(thresh), kpts.clone());
-    req_f.policy = Some(Policy::FermiDirac {
-        theta_ha: 0.015,
-        band_cap: 10,
-    });
-    req_f.derivatives = Derivatives {
-        forces: true,
-        stress: false,
-        deferred: false,
-        pulay_assessment: dft_engine::stress::PulayAssessmentMode::Off,
+    let make_fd_req = |forces: bool, stress_flag: bool, pulay_assessment: PulayAssessmentMode| {
+        let mut req = Request::new(scf_profile(thresh), kpts.clone());
+        req.policy = Some(Policy::FermiDirac {
+            theta_ha: 0.015,
+            band_cap: 10,
+        });
+        req.derivatives = Derivatives {
+            forces,
+            stress: stress_flag,
+            deferred: false,
+            pulay_assessment,
+        };
+        req
     };
-    let err_f = api::solve(
+
+    // 1. Qualified positive control: nonmagnetic NC FD symmetry=off lda-pw PW+AO active-U
+    //    forces and frozen-Miller stress succeed via api::solve and direct calls, matching
+    //    staged qualification bit-for-bit.
+    let delivered = api::solve(
         StartInput {
             cell: &cell,
             atoms: &atoms,
             potentials: &species,
             options: &opts,
         },
-        req_f,
+        make_fd_req(true, true, PulayAssessmentMode::Off),
     )
-    .err()
-    .expect("active Hubbard forces request must fail closed");
+    .expect("qualified nonmagnetic NC FD lda-pw PW+AO active-U forces/stress must succeed");
+    let f_api = delivered
+        .derivatives
+        .forces
+        .expect("qualified api::solve must deliver forces");
+    let s_api = delivered
+        .derivatives
+        .stress
+        .expect("qualified api::solve must deliver frozen-Miller stress");
+    let converged = delivered
+        .run
+        .into_electronic()
+        .expect("expected electronic run");
+    assert!(converged.converged, "qualified SCF must converge");
     assert!(
-        err_f.to_string().contains("hubbard"),
-        "unexpected error for active Hubbard forces request: {err_f}"
+        converged.verification.as_ref().is_some_and(|v| v.passed()),
+        "qualified SCF fixed-point verification must pass"
+    );
+    assert!(
+        converged
+            .hubbard
+            .as_ref()
+            .is_some_and(|h| h.active && h.verification.as_ref().is_some_and(|v| v.passed())),
+        "qualified Hubbard fixed-point verification must pass"
+    );
+    assert!(f_api.hubbard.is_some() && f_api.pulay.is_some());
+    assert!(
+        f_api
+            .ledger
+            .iter()
+            .any(|e| e.term_id == "hubbard" && e.active && e.force_available),
+        "qualified force ledger must mark hubbard force_available"
+    );
+    assert!(s_api.terms.iter().any(|(k, _)| *k == "hubbard"));
+    assert!(s_api.terms.iter().any(|(k, _)| *k == "pulay"));
+    assert!(
+        s_api
+            .ledger
+            .iter()
+            .any(|e| e.term_id == "hubbard" && e.active && e.stress_available),
+        "qualified stress ledger must mark hubbard stress_available"
     );
 
-    // 2. Direct dft_engine::forces on a converged active Hubbard state must fail closed.
-    let converged = run_fd_electronic(
-        &cell,
-        &atoms,
-        &m_pp,
-        &o_pp,
-        2.5,
-        Some(mb),
-        Some(hub),
-        None,
-        kpts.clone(),
-        thresh,
-    );
-    let direct_err = dft_engine::forces(&ForceState {
+    let qualified_state = ForceState {
         cell: &cell,
         atoms: &atoms,
         potentials: &species,
@@ -767,21 +816,236 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
         electronic: ElectronicState::Reference(&converged),
         density_floor: None,
         symmetry: &[],
-    })
-    .expect_err("direct forces on active Hubbard mixed_basis must fail closed");
+    };
+    let f_direct =
+        dft_engine::forces(&qualified_state).expect("qualified direct forces must succeed");
+    let f_staged = staged_hubbard_forces_for_qualification(&qualified_state)
+        .expect("staged forces must succeed");
+    assert_eq!(f_direct.values, f_staged.values);
+    assert_eq!(f_api.values, f_staged.values);
+
+    let s_direct =
+        frozen_stress(&qualified_state).expect("qualified direct frozen_stress must succeed");
+    let s_staged = staged_hubbard_stress_for_qualification(&qualified_state)
+        .expect("staged stress must succeed");
+    assert_eq!(s_direct.values, s_staged.stress.values);
+    assert_eq!(s_api.values, s_staged.stress.values);
+
+    // 2a. Negative control: Functional::LdaPz active-U forces and stress MUST fail closed
+    //     on both api::solve and direct calls, naming hubbard and lda-pz.
+    let mut opts_ldapz = opts.clone();
+    opts_ldapz.functional = Functional::LdaPz;
+    for (forces_flag, stress_flag, label) in [
+        (true, false, "api::solve(lda-pz, forces=true)"),
+        (false, true, "api::solve(lda-pz, stress=true)"),
+    ] {
+        let err = api::solve(
+            StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &species,
+                options: &opts_ldapz,
+            },
+            make_fd_req(forces_flag, stress_flag, PulayAssessmentMode::Off),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("{label} must fail closed"));
+        let msg = err.to_string().to_lowercase();
+        assert!(
+            msg.contains("hubbard") && msg.contains("lda-pz"),
+            "{label}: expected hubbard + lda-pz rejection, got: {err}"
+        );
+    }
+    let state_ldapz = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_ldapz,
+        electronic: ElectronicState::Reference(&converged),
+        density_floor: None,
+        symmetry: &[],
+    };
+    let err_ldapz_f =
+        dft_engine::forces(&state_ldapz).expect_err("direct lda-pz active-U forces must fail");
     assert!(
-        direct_err.to_string().contains("hubbard"),
-        "unexpected error for direct forces: {direct_err}"
+        err_ldapz_f.to_string().contains("hubbard") && err_ldapz_f.to_string().contains("lda-pz"),
+        "unexpected direct lda-pz forces error: {err_ldapz_f}"
+    );
+    let err_ldapz_s =
+        frozen_stress(&state_ldapz).expect_err("direct lda-pz active-U frozen_stress must fail");
+    assert!(
+        err_ldapz_s.to_string().contains("hubbard") && err_ldapz_s.to_string().contains("lda-pz"),
+        "unexpected direct lda-pz frozen_stress error: {err_ldapz_s}"
     );
 
-    // 3. starting_magnetization without collinear spin must fail closed.
-    let mut opts_mag = opts.clone();
+    // 2b. Negative control: CutoffScan stress MUST fail closed on active-U PW+AO.
+    let err_scan_api = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts,
+        },
+        make_fd_req(false, true, PulayAssessmentMode::CutoffScan),
+    )
+    .err()
+    .expect("api::solve CutoffScan stress on active-U PW+AO must fail closed");
+    assert!(
+        err_scan_api.to_string().contains("hubbard"),
+        "unexpected CutoffScan api error: {err_scan_api}"
+    );
+    let err_scan_direct =
+        stress(&qualified_state).expect_err("direct CutoffScan stress on active-U PW+AO must fail");
+    assert!(
+        err_scan_direct.to_string().contains("hubbard"),
+        "unexpected CutoffScan direct error: {err_scan_direct}"
+    );
+
+    // 2c. Negative control: Verification::Off MUST fail closed on active-U PW+AO derivatives.
+    let mut opts_voff = opts.clone();
+    opts_voff.verification = Verification::Off;
+    let err_voff_api = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_voff,
+        },
+        make_fd_req(true, false, PulayAssessmentMode::Off),
+    )
+    .err()
+    .expect("api::solve with Verification::Off must fail closed for active-U forces");
+    assert!(
+        err_voff_api.to_string().contains("hubbard"),
+        "unexpected Verification::Off api error: {err_voff_api}"
+    );
+    let state_voff = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_voff,
+        electronic: ElectronicState::Reference(&converged),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces(&state_voff)
+            .expect_err("direct Verification::Off forces must fail closed")
+            .to_string()
+            .contains("hubbard")
+    );
+    assert!(
+        frozen_stress(&state_voff)
+            .expect_err("direct Verification::Off frozen_stress must fail closed")
+            .to_string()
+            .contains("hubbard")
+    );
+
+    // 2d. Negative control: symmetry != off MUST fail closed on active-U PW+AO derivatives.
+    let sym_prepared = Prepared::new(&cell, &atoms, &kpts, 1e-5, false).expect("symmetry");
+    let mut req_sym = make_fd_req(true, false, PulayAssessmentMode::Off);
+    req_sym.symmetry = Some(sym_prepared);
+    let err_sym_api = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts,
+        },
+        req_sym,
+    )
+    .err()
+    .expect("api::solve with symmetry != off must fail closed for active-U forces");
+    assert!(
+        err_sym_api.to_string().contains("hubbard"),
+        "unexpected symmetry api error: {err_sym_api}"
+    );
+    let identity_op = SymmetryOperation {
+        rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        translation: [0.0, 0.0, 0.0],
+        atom_permutation: vec![0, 1],
+        spin_action: SpinAction::Identity,
+        antiunitary: false,
+        model_invariance_proof: "identity",
+    };
+    let sym_slice = [identity_op];
+    let state_sym = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts,
+        electronic: ElectronicState::Reference(&converged),
+        density_floor: None,
+        symmetry: &sym_slice,
+    };
+    assert!(
+        dft_engine::forces(&state_sym)
+            .expect_err("direct symmetry != off forces must fail closed")
+            .to_string()
+            .contains("hubbard")
+    );
+    assert!(
+        frozen_stress(&state_sym)
+            .expect_err("direct symmetry != off frozen_stress must fail closed")
+            .to_string()
+            .contains("hubbard")
+    );
+
+    // 2e. Negative control: pure-PW active-U MUST remain fail-closed pending #78/#208.
+    let mut opts_pw = opts.clone();
+    opts_pw.mixed_basis = None;
+    let err_pw_api = api::solve(
+        StartInput {
+            cell: &cell,
+            atoms: &atoms,
+            potentials: &species,
+            options: &opts_pw,
+        },
+        make_fd_req(true, false, PulayAssessmentMode::Off),
+    )
+    .err()
+    .expect("pure-PW active-U api::solve forces must remain fail-closed");
+    assert!(
+        err_pw_api.to_string().contains("hubbard"),
+        "unexpected pure-PW api error: {err_pw_api}"
+    );
+    let converged_pw = run_fd_electronic(
+        &cell,
+        &atoms,
+        &m_pp,
+        &o_pp,
+        2.5,
+        None,
+        Some(hub),
+        None,
+        kpts.clone(),
+        thresh,
+    );
+    let state_pw = ForceState {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &species,
+        options: &opts_pw,
+        electronic: ElectronicState::Reference(&converged_pw),
+        density_floor: None,
+        symmetry: &[],
+    };
+    assert!(
+        dft_engine::forces(&state_pw)
+            .expect_err("pure-PW active-U direct forces must remain fail-closed")
+            .to_string()
+            .contains("hubbard")
+    );
+    assert!(
+        frozen_stress(&state_pw)
+            .expect_err("pure-PW active-U direct frozen_stress must remain fail-closed")
+            .to_string()
+            .contains("hubbard")
+    );
+
+    // 2f. Negative control: starting_magnetization without collinear spin must fail closed.
+    let mut opts_mag = opts;
     opts_mag.starting_magnetization = Some(Box::new(vec![("M".into(), 0.5)]));
-    let mut req_mag = Request::new(scf_profile(thresh), kpts);
-    req_mag.policy = Some(Policy::FermiDirac {
-        theta_ha: 0.015,
-        band_cap: 10,
-    });
     let err_mag = api::solve(
         StartInput {
             cell: &cell,
@@ -789,7 +1053,7 @@ fn mixed_basis_hubbard_fail_closed_forces_stress_and_starting_mag() {
             potentials: &species,
             options: &opts_mag,
         },
-        req_mag,
+        make_fd_req(false, false, PulayAssessmentMode::Off),
     )
     .err()
     .expect("starting_magnetization must fail closed on unpolarized mixed_basis");

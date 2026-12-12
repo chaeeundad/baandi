@@ -2896,9 +2896,14 @@ impl Config {
                 "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
             );
         }
+        let qualified_pwao_hubbard_functional = matches!(
+            self.xc.functional.engine(),
+            dft_engine::Functional::LdaPw | dft_engine::Functional::Pbe
+        );
         let qualified_pwao_hubbard_deriv = self.mixed_basis.is_some()
             && !self.collinear()
             && fd
+            && qualified_pwao_hubbard_functional
             && self.symmetry.mode == SymmetryMode::Off
             && self.solvation.is_none()
             && self.embedding.is_none()
@@ -2925,6 +2930,26 @@ impl Config {
                 .and_then(|s| s.verify().ok())
                 .flatten()
                 != Some(false);
+        let wants_forces = self.output.as_ref().is_some_and(|o| o.forces);
+        let wants_stress = self.wants_stress();
+        if self.mixed_basis.is_some()
+            && !qualified_pwao_hubbard_functional
+            && (self.relax.is_some() || wants_forces || wants_stress)
+        {
+            let kind = if self.relax.is_some() {
+                "relax"
+            } else if wants_forces && wants_stress {
+                "forces/stress"
+            } else if wants_stress {
+                "stress"
+            } else {
+                "forces"
+            };
+            return invalid(format!(
+                "xc.functional: [mixed_basis] + [hubbard] {kind} supports lda-pw and pbe only ({} rejected)",
+                self.xc.functional.engine().name()
+            ));
+        }
         for (present, key) in [
             (self.relax.is_some() && !qualified_pwao_hubbard_deriv, "relax"),
             (self.bands.is_some(), "bands"),
@@ -2939,13 +2964,11 @@ impl Config {
         ] {
             if present {
                 return invalid(format!(
-                    "{key}: [{key}] is unsupported with [hubbard] for this configuration (nonmagnetic NC FD PW+AO relaxation with symmetry.mode = \"off\" only)"
+                    "{key}: [{key}] is unsupported with [hubbard] for this configuration (nonmagnetic NC FD lda-pw/pbe PW+AO relaxation with symmetry.mode = \"off\" only)"
                 ));
             }
         }
-        if (self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress())
-            && !qualified_pwao_hubbard_deriv
-        {
+        if (wants_forces || wants_stress) && !qualified_pwao_hubbard_deriv {
             if self.mixed_basis.is_some()
                 && self.output.as_ref().is_some_and(|o| o.stress_pulay_assessment)
             {
@@ -2956,7 +2979,7 @@ impl Config {
             let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
             let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
             return invalid(format!(
-                "{message} (hubbard: forces and stress are qualified for nonmagnetic NC FD PW+AO with symmetry.mode = \"off\" only; pure-PW remains gated pending #78/#208)"
+                "{message} (hubbard: forces and stress are qualified for nonmagnetic NC FD lda-pw/pbe PW+AO with symmetry.mode = \"off\" only; pure-PW remains gated pending #78/#208)"
             ));
         }
         Ok(())

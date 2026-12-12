@@ -1,18 +1,20 @@
-//! Staged qualification PW+AO DFT+U analytic force wiring (#200 §§3.3, 4, 5).
+//! PW+AO DFT+U analytic force wiring and qualification diagnostics (#200 §§3.3, 4, 5).
 //!
-//! # Staged Gate Policy
+//! # Scope & Gate Policy
 //!
 //! This module implements the PW+AO active-`U` analytic force evaluator —
 //! combining Hellmann–Feynman KS terms, exact PW+AO Pulay residual injection
 //! with $\hat{V}_U|\psi\rangle$ (preserving $\chi^\dagger r^{\mathrm{comp}} = 0$
 //! and skew-Hermitian gauge invariance), and the atomic / Löwdin Hubbard
-//! projector derivative forces — strictly behind an explicit qualification API
+//! projector derivative forces — exposed both through the qualified public
+//! `dft_engine::forces` / `api::solve` gate (nonmagnetic norm-conserving
+//! Fermi-Dirac `symmetry=off` `lda-pw`/`pbe` `Verification::FixedPoint` PW+AO
+//! active-`U`) and through the diagnostic qualification API
 //! ([`staged_hubbard_forces_for_qualification`]).
 //!
-//! Production/public entry points (`refscf::api::solve(..., forces = true)`,
-//! CLI force/relax requests, and direct `dft_engine::forces(&ForceState)`)
-//! remain **fail-closed** pending independent `#78/#208` pure-PW DFT+U
-//! derivative qualification and Stage 4a verification.
+//! Every configuration outside that qualified slice — including `Functional::LdaPz`,
+//! pure-PW active-`U` derivatives (pending `#78/#208`), collinear spin, USPP/PAW,
+//! `symmetry != off`, and `Verification::Off` — remains **fail-closed**.
 
 use super::{
     DistFieldState, PreparedAtoms, agree_local_result, basis_at_cutoff,

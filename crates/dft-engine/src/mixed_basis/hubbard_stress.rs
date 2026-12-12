@@ -1,9 +1,12 @@
-//! Staged PW+AO DFT+U frozen-Miller analytic stress wiring (#200 §§2, 3.2, 3.3, 4).
+//! PW+AO DFT+U frozen-Miller analytic stress wiring and qualification gate (#200 §§2, 3.2, 3.3, 4).
 //!
-//! Public `api::solve(..., stress=true)`, `vc-relax`, `dft_engine::stress::frozen_stress`,
-//! and `dft_engine::stress::stress` MUST remain strictly fail-closed for active `U`
-//! pending `#78/#208` pure-PW DFT+U qualification, Stage 4a force qualification,
-//! and Stage 4b stress qualification.
+//! Public `api::solve(..., stress=true)`, `dft_engine::stress::frozen_stress`, and
+//! `baandi relax` admit ONLY the qualified nonmagnetic norm-conserving Fermi-Dirac
+//! `symmetry=off` `lda-pw`/`pbe` `Verification::FixedPoint` PW+AO active-`U`
+//! (`Atomic` / `OrthoAtomic`) scope (`PulayAssessmentMode::Off`). `Functional::LdaPz`,
+//! `PulayAssessmentMode::CutoffScan`, pure-PW active-`U` derivatives (pending `#78/#208`),
+//! collinear spin, USPP/PAW, `symmetry != off`, and `Verification::Off` remain strictly
+//! fail-closed.
 
 use crate::{
     ElectronicState, ForceState, ScfError,
@@ -93,6 +96,7 @@ pub(crate) fn reject_active_hubbard_public_stress(state: &ForceState<'_>) -> Res
 ///
 /// Admits ONLY the Lane-B-verified scope:
 /// - `mixed_basis.is_some()` (pure-PW remains gated pending `#78/#208`),
+/// - `options.functional` is `Functional::LdaPw` or `Functional::Pbe` (`Functional::LdaPz` rejected),
 /// - norm-conserving pseudopotentials only (USPP/PAW rejected),
 /// - nonmagnetic unpolarized `ElectronicState::Reference` with `Policy::FermiDirac`
 ///   (collinear spin, grand-canonical, charged FD, and legacy fixed states rejected),
@@ -119,6 +123,14 @@ pub(crate) fn validate_qualified_pwao_hubbard_derivatives(
         return reject_active_hubbard_public_stress(state);
     }
     hub.validate(state.potentials)?;
+    if !matches!(
+        state.options.functional,
+        crate::Functional::LdaPw | crate::Functional::Pbe
+    ) {
+        return Err(ScfError::InvalidInput(
+            "mixed_basis + hubbard derivatives support lda-pw and pbe only (lda-pz rejected)",
+        ));
+    }
     if !matches!(
         hub.projector,
         ProjectorKind::Atomic | ProjectorKind::OrthoAtomic

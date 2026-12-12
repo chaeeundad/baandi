@@ -325,6 +325,14 @@ pub(crate) fn validate_request(input: &StartInput<'_>, request: &Request) -> Res
     if let Some(hub) = input.options.hubbard.as_deref() {
         hub.validate(input.potentials)?;
         if hub.active() && (request.derivatives.forces || request.derivatives.stress) {
+            if !matches!(
+                input.options.functional,
+                Functional::LdaPw | Functional::Pbe
+            ) {
+                return Err(ScfError::InvalidInput(
+                    "mixed_basis + hubbard derivatives support lda-pw and pbe only (lda-pz rejected)",
+                ));
+            }
             let qualified = matches!(request.policy, Some(electronic::Policy::FermiDirac { .. }))
                 && request.symmetry.is_none()
                 && !input.options.crystal_density_group
@@ -4901,8 +4909,13 @@ pub(crate) fn forces(state: &ForceState<'_>) -> Result<ForceResult, ScfError> {
 /// XC, NLCC core, Ewald) plus exact analytic mixed-basis Pulay stress
 /// (including exact Daleckii-Krein truncation correction when enabled).
 ///
-/// Public stress and `frozen_stress` remain strictly fail-closed for active `U`
-/// pending `#78/#208` pure-PW DFT+U derivative qualification and Stage 4a/4b gates.
+/// Qualified nonmagnetic norm-conserving Fermi-Dirac `symmetry=off` `lda-pw`/`pbe`
+/// `Verification::FixedPoint` PW+AO active-`U` (`Atomic` / `OrthoAtomic`) states
+/// are admitted for frozen-Miller stress (`PulayAssessmentMode::Off`) via
+/// [`hubbard_stress::validate_qualified_pwao_hubbard_derivatives`]. `Functional::LdaPz`,
+/// `PulayAssessmentMode::CutoffScan`, pure-PW active-`U` (pending `#78/#208`),
+/// collinear spin, USPP/PAW, `symmetry != off`, and `Verification::Off` remain
+/// strictly fail-closed.
 pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResult, ScfError> {
     if hubbard_stress::is_active_hubbard_state(state) {
         hubbard_stress::validate_qualified_pwao_hubbard_derivatives(state)?;
@@ -4911,12 +4924,15 @@ pub(crate) fn stress(state: &ForceState<'_>) -> Result<crate::stress::StressResu
     stress_inner(state, false).map(|r| r.stress)
 }
 
-/// Staged Stage-4b qualification entry point for PW+AO DFT+U frozen-Miller analytic stress.
+/// Qualification entry point for PW+AO DFT+U frozen-Miller analytic stress returning
+/// both the full [`crate::stress::StressResult`] and diagnostic gauge/projector terms
+/// (`#200 §4`).
 ///
-/// **NOT FOR PRODUCTION USE**: public `api::solve(..., stress=true)`, `vc-relax`,
-/// `dft_engine::stress::frozen_stress`, and `dft_engine::stress::stress` remain strictly
-/// fail-closed for active `U` pending `#78/#208` pure-PW DFT+U qualification, Stage 4a
-/// forces qualification, and Stage 4b stress qualification (#200 §4).
+/// Public `api::solve(..., stress=true)` and `dft_engine::stress::frozen_stress`
+/// admit only the qualified nonmagnetic NC FD `symmetry=off` `lda-pw`/`pbe`
+/// `Verification::FixedPoint` PW+AO active-`U` scope; `Functional::LdaPz`,
+/// `PulayAssessmentMode::CutoffScan`, pure-PW active-`U` (`#78/#208`), collinear
+/// spin, USPP/PAW, symmetry, and unverified states remain strictly fail-closed.
 pub fn staged_hubbard_stress_for_qualification(
     state: &ForceState<'_>,
 ) -> Result<hubbard_stress::StagedHubbardStressResult, ScfError> {

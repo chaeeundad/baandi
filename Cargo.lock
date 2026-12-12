@@ -660,12 +660,17 @@ dependencies = [
  "dft-engine",
  "dft-geometry",
  "dft-mpi",
+ "dft-negf",
  "dft-numerics",
  "dft-physics",
  "dft-response",
  "dft-solvers",
  "dft-units",
  "dft-upf",
+ "faer",
+ "ndarray",
+ "num-complex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

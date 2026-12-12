@@ -578,15 +578,45 @@ fn workflow_cache_corruption_and_unsupported_combinations_fail_closed() {
     assert!(String::from_utf8_lossy(&bad_cert.stderr).contains("uncertified"));
 
     // 4c. Unsupported physics & invalid DAG/overrides fail closed in `baandi validate`
+    let scf_only_wf = "[system]\n\
+         name = 'scf only workflow guard'\n\
+         lattice_unit = 'bohr'\n\
+         lattice_vectors = [[7.0, 0.0, 0.0], [0.2, 7.0, 0.0], [0.0, 0.1, 7.0]]\n\
+         [[system.atoms]]\n\
+         species = 'Si'\n\
+         fractional = [0.0, 0.0, 0.0]\n\
+         [pseudopotentials]\n\
+         Si = 'ion.upf'\n\
+         [basis]\n\
+         ecutwfc_ry = 4.0\n\
+         kpoints = [[0.0, 0.0, 0.0]]\n\
+         [xc]\n\
+         functional = 'lda-pw'\n\
+         [scf]\n\
+         max_iterations = 150\n\
+         [task]\n\
+         type = 'workflow'\n\
+         [workflow]\n\
+         cache = 'reuse'\n\
+         [[workflow.stages]]\n\
+         id = 'scf'\n\
+         kind = 'scf'\n";
     let bad_cases = [
         (
-            "spin",
+            "spin_with_dos",
             format!("{wf_toml}[spin]\nmode = 'collinear'\nn_up = 1\nn_down = 1\n"),
+            "spin.outputs",
+        ),
+        (
+            "spin_scf_only",
+            format!("{scf_only_wf}[spin]\nmode = 'collinear'\nn_up = 1\nn_down = 1\n"),
             "collinear spin",
         ),
         (
-            "hubbard",
-            format!("{wf_toml}[hubbard]\n[[hubbard.site]]\nspecies = 'Si'\nl = 1\nu_ev = 2.0\n"),
+            "hubbard_scf_only",
+            format!(
+                "{scf_only_wf}[occupations]\nmode = 'fermi_dirac'\nsmearing_ev = 0.05\n[hubbard]\n[[hubbard.site]]\nspecies = 'Si'\nl = 1\nu_ev = 2.0\n"
+            ),
             "[hubbard]",
         ),
         (

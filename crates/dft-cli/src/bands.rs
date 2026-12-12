@@ -1,5 +1,5 @@
 //! Portable spectral output; all numerical work remains in the engine.
-use dft_cli::{
+use crate::{
     config::Config,
     run::{RunError, sha256},
 };
@@ -20,23 +20,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) fn err(code: u8, cause: impl std::fmt::Display) -> RunError {
+pub fn err(code: u8, cause: impl std::fmt::Display) -> RunError {
     RunError {
         code,
         cause: cause.to_string(),
     }
 }
-pub(crate) fn ev(ha: f64) -> f64 {
+pub fn ev(ha: f64) -> f64 {
     from_hartree(ha, EnergyUnit::ElectronVolt)
 }
 /// Output-only records: retain the density's spin axis, never reinterpret a
 /// collinear state as a scalar SCF state. Numerical work stays in the engine.
-pub(crate) struct Scf {
-    pub(crate) density: Vec<dft_physics::data::Array3<f64>>,
-    pub(crate) occupied: Vec<usize>,
-    pub(crate) energy: f64,
-    pub(crate) iterations: usize,
-    pub(crate) path: Value,
+#[derive(Clone)]
+pub struct Scf {
+    pub density: Vec<dft_physics::data::Array3<f64>>,
+    pub occupied: Vec<usize>,
+    pub energy: f64,
+    pub iterations: usize,
+    pub path: Value,
 }
 impl Scf {
     fn scalar(result: ScfResult, options: &ScfOptions) -> Self {
@@ -49,7 +50,7 @@ impl Scf {
         }
     }
 }
-pub(crate) struct Spectrum {
+pub struct Spectrum {
     pub points: Vec<KPoint>,
     /// Channel, k point, band; Hartree. No distributed orbitals are exported.
     pub eigenvalues: Vec<Vec<Vec<f64>>>,
@@ -76,13 +77,13 @@ impl Spectrum {
             .collect()
     }
 }
-pub(crate) struct Context {
+pub struct Context {
     pub config: Config,
     pub cell: Cell,
     pub atoms: Vec<Atom>,
     pub potentials: Vec<(String, dft_upf::Pseudopotential)>,
     pub options: ScfOptions,
-    pub selection: dft_cli::driver_select::Selection,
+    pub selection: crate::driver_select::Selection,
     pub out: PathBuf,
     pub input_hash: String,
     pub pp_metadata: Value,
@@ -97,7 +98,7 @@ impl Context {
     pub fn load(
         input: &Path,
         output: Option<&Path>,
-        command: dft_cli::driver_select::Command,
+        command: crate::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
         Self::load_with(input, output, command, names, false, false)
@@ -106,10 +107,25 @@ impl Context {
     pub fn load_postscf(
         input: &Path,
         output: Option<&Path>,
-        command: dft_cli::driver_select::Command,
+        command: crate::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
         Self::load_with(input, output, command, names, false, true)
+    }
+    /// Context constructed from an already-parsed `Config` (used by shared
+    /// multi-stage workflows so overrides and base inputs run through the
+    /// exact same post-SCF engine setup without duplicating code).
+    pub fn load_postscf_from_config(
+        config: Config,
+        input: &Path,
+        input_hash: String,
+        output: Option<&Path>,
+        command: crate::driver_select::Command,
+        names: &[&str],
+    ) -> Result<Self, RunError> {
+        Self::from_config_with(
+            config, input, input_hash, output, command, names, false, true,
+        )
     }
     /// Context that also admits Fermi-Dirac (finite-temperature) inputs,
     /// unpolarized and collinear (R4-SLICE1B: `subspace` and `crpa`, whose
@@ -120,7 +136,7 @@ impl Context {
     pub fn load_finite(
         input: &Path,
         output: Option<&Path>,
-        command: dft_cli::driver_select::Command,
+        command: crate::driver_select::Command,
         names: &[&str],
     ) -> Result<Self, RunError> {
         Self::load_with(input, output, command, names, true, false)
@@ -128,7 +144,7 @@ impl Context {
     fn load_with(
         input: &Path,
         output: Option<&Path>,
-        command: dft_cli::driver_select::Command,
+        command: crate::driver_select::Command,
         names: &[&str],
         allow_finite: bool,
         allow_mixed_basis: bool,
@@ -136,6 +152,28 @@ impl Context {
         let bytes = fs::read(input)?;
         let config = Config::parse_at(std::str::from_utf8(&bytes).map_err(|e| err(1, e))?, input)
             .map_err(|e| err(1, e))?;
+        Self::from_config_with(
+            config,
+            input,
+            sha256(&bytes),
+            output,
+            command,
+            names,
+            allow_finite,
+            allow_mixed_basis,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn from_config_with(
+        config: Config,
+        input: &Path,
+        input_hash: String,
+        output: Option<&Path>,
+        command: crate::driver_select::Command,
+        names: &[&str],
+        allow_finite: bool,
+        allow_mixed_basis: bool,
+    ) -> Result<Self, RunError> {
         if config.embedding.is_some() {
             return Err(err(
                 1,
@@ -181,14 +219,14 @@ impl Context {
             potentials.push((label.clone(), p));
         }
         let upfs: Vec<_> = potentials.iter().map(|(_, p)| p).collect();
-        let selection = dft_cli::driver_select::select(
+        let selection = crate::driver_select::select(
             &config,
-            dft_cli::driver_select::Mode::Classic,
+            crate::driver_select::Mode::Classic,
             command,
             &upfs,
         );
         selection.announce();
-        dft_cli::progress::emit_driver(
+        crate::progress::emit_driver(
             if selection.reference() {
                 "reference"
             } else {
@@ -196,7 +234,7 @@ impl Context {
             },
             selection.reference(),
         );
-        let options = dft_cli::run::options_for(&config, selection)?;
+        let options = crate::run::options_for(&config, selection)?;
         let out = output.map(Path::to_owned).unwrap_or_else(|| {
             PathBuf::from(
                 config
@@ -238,7 +276,7 @@ impl Context {
             options,
             selection,
             out,
-            input_hash: sha256(&bytes),
+            input_hash,
             pp_metadata: json!(pp),
             smearing_ha,
         })
@@ -331,7 +369,7 @@ impl Context {
             .sum();
         let sector = self.config.spin_sector(electrons).map_err(|e| err(1, e))?;
         let mut request =
-            refscf::api::Request::new(dft_cli::run::reference_profile(&self.config)?, points);
+            refscf::api::Request::new(crate::run::reference_profile(&self.config)?, points);
         match self.smearing_ha {
             // Fixed occupations: unchanged (scalar, or a fixed spin sector).
             None => request.policy = sector.map(refscf::electronic::Policy::FixedSpin),
@@ -372,7 +410,7 @@ impl Context {
                 .map_err(|e| err(4, e))
             })
             .transpose()?;
-        let delivered = dft_cli::progress::solve(
+        let delivered = crate::progress::solve(
             StartInput {
                 cell: &self.cell,
                 atoms: &self.atoms,
@@ -576,7 +614,7 @@ fn path_json(
         "switch": "BAANDI_REFERENCE_STRICT", "adr": "0043"
     })
 }
-pub(crate) struct Edges {
+pub struct Edges {
     pub vbm: f64,
     pub cbm: f64,
     pub vi: usize,
@@ -584,7 +622,7 @@ pub(crate) struct Edges {
     pub vs: usize,
     pub cs: usize,
 }
-pub(crate) fn edges(result: &Spectrum) -> Result<Edges, RunError> {
+pub fn edges(result: &Spectrum) -> Result<Edges, RunError> {
     let mut e = Edges {
         vbm: f64::NEG_INFINITY,
         cbm: f64::INFINITY,
@@ -616,7 +654,7 @@ pub(crate) fn edges(result: &Spectrum) -> Result<Edges, RunError> {
     }
     Ok(e)
 }
-pub(crate) fn agr_world(xmin: f64, xmax: f64, ymin: f64, ymax: f64) -> String {
+pub fn agr_world(xmin: f64, xmax: f64, ymin: f64, ymax: f64) -> String {
     format!(
         "@ world xmin {xmin:.16e}\n@ world xmax {xmax:.16e}\n@ world ymin {ymin:.16e}\n@ world ymax {ymax:.16e}\n@ xaxis tick major {:.16e}\n@ yaxis tick major {:.16e}\n",
         (xmax - xmin) / 5.0,
@@ -624,7 +662,7 @@ pub(crate) fn agr_world(xmin: f64, xmax: f64, ymin: f64, ymax: f64) -> String {
     )
 }
 
-pub(crate) fn agr_header(x: &str, y: &str) -> String {
+pub fn agr_header(x: &str, y: &str) -> String {
     format!(
         "# rust-dft portable Grace project\n@version 50122\n@with g0\n@ xaxis label \"{x}\"\n@ yaxis label \"{y}\"\n"
     )
@@ -667,23 +705,39 @@ fn csv_label(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
+/// Files written by the `bands` driver.
+pub const OUTPUT_FILES: &[&str] = &[
+    "bands.csv",
+    "bands_labels.csv",
+    "bands.json",
+    "results.json",
+    "bands.dat",
+    "bands.dat.gnu",
+    "bands.agr",
+    "EIGENVAL",
+    "bands.svg",
+];
+
+/// Validate `[bands]` geometry/path settings without running SCF/NSCF.
+pub fn validate_config(config: &Config, cell: &Cell) -> Result<usize, RunError> {
+    let p = path(config, cell)?;
+    Ok(p.fractional.len())
+}
+
 pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     let ctx = Context::load_postscf(
         input,
         output,
-        dft_cli::driver_select::Command::Bands,
-        &[
-            "bands.csv",
-            "bands_labels.csv",
-            "bands.json",
-            "results.json",
-            "bands.dat",
-            "bands.dat.gnu",
-            "bands.agr",
-            "EIGENVAL",
-            "bands.svg",
-        ],
+        crate::driver_select::Command::Bands,
+        OUTPUT_FILES,
     )?;
+    let _ = path(&ctx.config, &ctx.cell)?;
+    let scf = ctx.scf()?;
+    execute_with_scf(&ctx, &scf)
+}
+
+/// Shared band-structure execution over a precomputed certified SCF state.
+pub fn execute_with_scf(ctx: &Context, scf: &Scf) -> Result<(), RunError> {
     let path = path(&ctx.config, &ctx.cell)?;
     let b = ctx.config.bands.as_ref().unwrap();
     let points: Vec<_> = path
@@ -694,9 +748,8 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             weight: 1.0 / path.fractional.len() as f64,
         })
         .collect();
-    let scf = ctx.scf()?;
     let result = ctx.spectrum(
-        &scf,
+        scf,
         &points,
         b.nbands,
         b.eigen_tolerance_ha,
@@ -819,7 +872,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             agr.push_str("&\n");
         }
     }
-    let mut meta = ctx.metadata(&result, &edge, &scf);
+    let mut meta = ctx.metadata(&result, &edge, scf);
     meta["path_break_indices"] = json!(path.breaks);
     meta["path_labels"] = json!(
         path.labels

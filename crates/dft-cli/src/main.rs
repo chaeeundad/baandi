@@ -1,11 +1,7 @@
-#[path = "bands.rs"]
-mod bands;
 #[path = "crpa.rs"]
 mod crpa;
 #[path = "dielectric.rs"]
 mod dielectric;
-#[path = "dos.rs"]
-mod dos;
 #[path = "nscf.rs"]
 mod nscf;
 mod refscf_check;
@@ -16,7 +12,7 @@ mod rpa;
 mod subspace;
 #[path = "wannier.rs"]
 mod wannier;
-use dft_cli::checkpoint_io;
+pub(crate) use dft_cli::{bands, checkpoint_io, dos};
 #[path = "pseudo.rs"]
 mod pseudo;
 use clap::{Parser, Subcommand};
@@ -26,13 +22,14 @@ use std::{path::PathBuf, process::ExitCode};
 const ABOUT: &str = "BAANDI plane-wave Kohn-Sham DFT engine";
 const LONG_ABOUT: &str = "BAANDI plane-wave Kohn-Sham DFT engine.
 
-One program, VASP-style: run `baandi` in a directory that holds `input.toml`
-(or `baandi -i FILE`) and it runs the job selected by the input's [task] table:
+One program, VASP-style: run `baandi` in a directory that holds `input.toml`,
+`baandi FILE.toml`, or `baandi -i FILE` and it runs the job selected by the
+input's [task] table:
 
   [task]
-  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf
+  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow
   # resume = true        # relax / cell-relax / md: continue from restart.json
-  # checkpoint_dir = \"ck\" # nscf: per-k checkpoint units
+  # checkpoint_dir = \"ck\" # nscf / rpa: per-k or per-q checkpoint units
 
 Every job writes a live progress stream (progress.jsonl) and a lock
 (baandi.lock) in its output directory ([output] directory, default results).
@@ -41,15 +38,18 @@ its live state (SCF convergence, relaxation trajectory, timings, warnings) in
 a terminal UI; `--plain` or a non-terminal stdout gives a text view.
 
 The subcommands below remain as aliases of the same jobs (run = scf, relax,
-bands, dos, nscf) and as utilities (validate, grid, convert, explain, status,
-inspect-upf, pseudo, checkpoint, restart). See docs/cli.md, \"Running and
-monitoring\".";
+bands, dos, nscf, workflow) and as utilities (validate, grid, convert, explain,
+status, inspect-upf, pseudo, checkpoint, restart). See docs/cli.md, \"Running
+and monitoring\".";
 
 #[derive(Parser)]
 #[command(name = "baandi", version, about = ABOUT, long_about = LONG_ABOUT)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Positional input TOML file alias (`baandi FILE.toml`, identical to `baandi -i FILE.toml`).
+    #[arg(value_name = "INPUT_TOML")]
+    input_file: Option<PathBuf>,
     /// Input file of the single entry (default: input.toml in the working directory).
     #[arg(short = 'i', long = "input")]
     input: Option<PathBuf>,
@@ -222,6 +222,27 @@ enum Command {
         input: PathBuf,
         #[arg(long)]
         output_dir: Option<PathBuf>,
+    },
+    /// Run or plan a shared typed multi-stage TOML workflow (demonstrator v1: SCF -> Bands and DOS).
+    Workflow {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Comma-separated stage kinds (e.g. `scf,bands,dos`) when the input has no `[workflow]` table.
+        #[arg(long, value_delimiter = ',')]
+        stages: Option<Vec<String>>,
+        /// Override certified SCF cache policy: `reuse` (default) or `off`.
+        #[arg(long)]
+        cache: Option<String>,
+        /// Override immutable certified SCF artifact cache directory.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Validate and emit the normalized workflow plan without running SCF or NSCF.
+        #[arg(long)]
+        plan_only: bool,
+        /// Emit the normalized workflow plan or final workflow result as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Describe every input key (type, unit, default, allowed values, rules):
     /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
@@ -501,6 +522,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
+        | Command::Workflow { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -540,6 +562,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Crpa { .. }
         | Command::WannierExport { .. }
         | Command::Dos { .. }
+        | Command::Workflow { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -650,14 +673,14 @@ impl Resolved {
     }
 }
 
-/// UX1 (ADR 0053): resolve a bare `baandi` / `baandi -i FILE`.
+/// UX1 (ADR 0053): resolve a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE`.
 fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
     use dft_cli::{monitor, progress, task};
     let no_progress = cli.no_progress;
     if let Some(command) = cli.command {
-        if cli.input.is_some() || cli.plain {
+        if cli.input.is_some() || cli.input_file.is_some() || cli.plain {
             return Err(
-                "-i/--input and --plain belong to the bare `baandi` entry; a subcommand takes its own arguments"
+                "positional INPUT_TOML, -i/--input and --plain belong to the bare `baandi` entry; a subcommand takes its own arguments"
                     .into(),
             );
         }
@@ -666,9 +689,28 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             no_progress,
         });
     }
-    let explicit = cli.input.is_some();
+    if cli.input.is_some() && cli.input_file.is_some() {
+        return Err(
+            "cannot supply both a positional INPUT_TOML and -i/--input; pass only one input path"
+                .into(),
+        );
+    }
+    if let Some(ref positional) = cli.input_file {
+        let is_toml_ext = positional
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+        if !is_toml_ext && !positional.is_file() {
+            return Err(format!(
+                "unrecognized subcommand or non-TOML argument {:?}; pass a .toml input file (e.g. `baandi input.toml`), use `baandi -i FILE`, or see `baandi --help`",
+                positional.display()
+            ));
+        }
+    }
+    let explicit = cli.input.is_some() || cli.input_file.is_some();
     let input = cli
         .input
+        .or(cli.input_file)
         .unwrap_or_else(|| PathBuf::from(task::DEFAULT_INPUT));
     let watch = |dir: PathBuf| Resolved {
         command: Command::Watch {
@@ -684,7 +726,7 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             return Ok(watch(here.to_owned()));
         }
         return Err(format!(
-            "no {} in the working directory: run `baandi hi` to start a guided session, write an input, use `baandi -i FILE`, or see `baandi --help`",
+            "no {} in the working directory: run `baandi hi` to start a guided session, write an input, use `baandi FILE.toml` or `baandi -i FILE`, or see `baandi --help`",
             task::DEFAULT_INPUT
         ));
     }
@@ -757,6 +799,15 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             seedname: None,
             nnkp: None,
         },
+        task::TaskType::Workflow => Command::Workflow {
+            input,
+            output_dir: None,
+            stages: None,
+            cache: None,
+            cache_dir: None,
+            plan_only: false,
+            json: false,
+        },
     };
     Ok(Resolved {
         command,
@@ -798,6 +849,12 @@ fn progress_session(
         Command::WannierExport {
             input, output_dir, ..
         } => (input, output_dir.as_ref(), "wannier-export"),
+        Command::Workflow {
+            input,
+            output_dir,
+            plan_only: false,
+            ..
+        } => (input, output_dir.as_ref(), "workflow"),
         _ => return Ok(None),
     };
     if no_progress || dft_cli::parallel::rank() > 0 {
@@ -843,6 +900,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Crpa { input, .. }
         | Command::WannierExport { input, .. }
         | Command::Dos { input, .. }
+        | Command::Workflow { input, .. }
         | Command::Run { input, .. }
         | Command::Validate { input, .. }
         | Command::Grid { input }
@@ -938,6 +996,43 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
         }),
         Command::Bands { input, output_dir } => Some(bands::execute(input, output_dir.as_deref())),
         Command::Dos { input, output_dir } => Some(dos::execute(input, output_dir.as_deref())),
+        Command::Workflow {
+            input,
+            output_dir,
+            stages,
+            cache,
+            cache_dir,
+            plan_only,
+            json,
+        } => {
+            let parsed_stages = match stages {
+                Some(list) => match list
+                    .iter()
+                    .map(|s| dft_cli::workflow::WorkflowStageKind::parse(s))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let parsed_cache = match cache {
+                Some(c) => match dft_cli::workflow::WorkflowCacheMode::parse(c) {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let opts = dft_cli::workflow::CliWorkflowOptions {
+                output_dir: output_dir.clone(),
+                stages: parsed_stages,
+                cache: parsed_cache,
+                cache_dir: cache_dir.clone(),
+                plan_only: *plan_only,
+                json: *json,
+            };
+            Some(dft_cli::workflow::execute(input, &opts).map(|_| ()))
+        }
         Command::Dielectric { input, output_dir } => {
             Some(dielectric::execute(input, output_dir.as_deref()))
         }

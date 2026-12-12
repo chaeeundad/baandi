@@ -602,6 +602,11 @@ pub const TABLE_DOCS: &[(&str, &str, Option<&str>)] = &[
         None,
     ),
     (
+        "workflow",
+        "docs/architecture/shared-toml-workflows.md",
+        None,
+    ),
+    (
         "preflight",
         "docs/cli.md",
         Some("Full input preflight (P8G)"),
@@ -1198,12 +1203,56 @@ pub fn annotations() -> Vec<Key> {
             .d(dft_engine::dfpt::DEFAULT_STERNHEIMER_MAX_ITERATIONS)
             .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
-        k("task", "-", "Job run by a bare `baandi` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; none selects its task without task.type"),
+        k("task", "-", "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it)."),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
             .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),
         k("task.checkpoint_dir", "path", "nscf / rpa: per-k or per-q checkpoint directory.").rule("absent: no checkpoints"),
+        // [workflow]
+        k("workflow", "-", "Shared typed multi-stage TOML workflow (demonstrator v1: fixed-occupation nonmagnetic single-rank SCF -> Bands and DOS, sharing certified upstream SCF artifacts)."),
+        k("workflow.cache", "-", "Certified SCF artifact cache policy: reuse (content-addressed immutable cache) or off (in-run sharing only).")
+            .d("reuse"),
+        k("workflow.cache_dir", "path", "Directory for immutable content-addressed certified SCF artifacts (disjoint from stage output directories).")
+            .rule("absent: <output.directory>/.workflow-cache"),
+        k("workflow.stages", "-", "Explicit ordered stage declarations (`[[workflow.stages]]`, topological DAG, no cycles)."),
+        k("workflow.stages[].id", "-", "Unique ASCII stage identifier (`[A-Za-z0-9_-]{1,64}`)."),
+        k("workflow.stages[].kind", "-", "Stage kind (`scf`, `bands`, `dos`)."),
+        k("workflow.stages[].depends_on", "-", "Upstream `scf` stage id required by downstream `bands` / `dos` stages (forbidden on `scf`).")
+            .rule("absent: none (required for bands/dos, forbidden for scf)"),
+        k("workflow.stages[].output_subdir", "path", "Optional relative output subdirectory under the run/sample output root.")
+            .rule("absent: stages/<id>"),
+        k("workflow.stages[].bands_nbands", "count", "Per-stage override of `bands.nbands` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].bands_points_per_segment", "count", "Per-stage override of `bands.points_per_segment` (`kind = \"bands\"` only).")
+            .rule("absent: inherit [bands] or sample override"),
+        k("workflow.stages[].dos_kgrid", "count", "Per-stage override of `dos.dos_kgrid` `[nk1, nk2, nk3]` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_sigma_ev", "eV", "Per-stage override of `dos.sigma_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_spacing_ev", "eV", "Per-stage override of `dos.spacing_ev` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.stages[].dos_nbands", "count", "Per-stage override of `dos.nbands` (`kind = \"dos\"` only).")
+            .rule("absent: inherit [dos] or sample override"),
+        k("workflow.samples", "-", "Optional explicit named samples / parameter sweeps (`[[workflow.samples]]`; no implicit Cartesian expansion).")
+            .rule("absent: single unparameterized workflow run"),
+        k("workflow.samples[].id", "-", "Unique ASCII sample identifier (`[A-Za-z0-9_-]{1,64}`); writes to `samples/<id>/`."),
+        k("workflow.samples[].ecutwfc_ry", "Ry", "Sample override of `basis.ecutwfc_ry` (changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis].ecutwfc_ry"),
+        k("workflow.samples[].kgrid", "count", "Sample override of `basis.kgrid` `[nk1, nk2, nk3]` (clears `basis.kpoints`; changes SCF physics and `scf_id`).")
+            .rule("absent: inherit [basis] k-point specification"),
+        k("workflow.samples[].bands_nbands", "count", "Sample override of `bands.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].nbands"),
+        k("workflow.samples[].bands_points_per_segment", "count", "Sample override of `bands.points_per_segment` (preserves `scf_id`).")
+            .rule("absent: inherit [bands].points_per_segment"),
+        k("workflow.samples[].dos_kgrid", "count", "Sample override of `dos.dos_kgrid` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].dos_kgrid"),
+        k("workflow.samples[].dos_sigma_ev", "eV", "Sample override of `dos.sigma_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].sigma_ev"),
+        k("workflow.samples[].dos_spacing_ev", "eV", "Sample override of `dos.spacing_ev` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].spacing_ev"),
+        k("workflow.samples[].dos_nbands", "count", "Sample override of `dos.nbands` (preserves `scf_id`).")
+            .rule("absent: inherit [dos].nbands"),
         // [preflight]
         k("preflight", "-", "Optional advisory structure checks (findings, no change of the input)."),
         k("preflight.minimum_distance_bohr", "Bohr", "Warn when two atoms are closer.").rule("absent: no check"),

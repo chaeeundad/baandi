@@ -261,13 +261,33 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let floor_res = 100.0 * f64::EPSILON * (mmax / mmin);
     let on_circle = CHANNEL_ON_CIRCLE.max(floor_res);
     let off_circle = CHANNEL_OFF_CIRCLE.max(1e3 * on_circle);
-    let q_of = |l: C64| {
+    let tw0 = t * &w0;
+    let ew0 = &ediff * &w0;
+    let tdw0 = &td * &w0;
+    let qw_of = |l: C64| {
+        let l2 = l * l;
         Mat::from_fn(n, n, |r, c| {
-            t[(r, c)] * l * l - ediff[(r, c)] * l + td[(r, c)]
+            tw0[(r, c)] * l2 - ew0[(r, c)] * l + tdw0[(r, c)]
         })
     };
+    let sigma_min = |l: C64| -> Result<f64, GreensError> {
+        let qw = qw_of(l);
+        let sv = qw
+            .singular_values()
+            .map_err(|_| unresolved("mode null-space SVD", f64::NAN, 0.0))?;
+        let mut min_s = f64::INFINITY;
+        for s in sv {
+            if !s.is_finite() {
+                return Err(unresolved("mode null-space SVD", f64::NAN, 0.0));
+            }
+            if s < min_s {
+                min_s = s;
+            }
+        }
+        Ok(min_s)
+    };
     let scaled = |l: C64| -> Result<ScaledSvd, GreensError> {
-        let qw = &q_of(l) * &w0;
+        let qw = qw_of(l);
         let svd = qw
             .svd()
             .map_err(|_| unresolved("mode null-space SVD", f64::NAN, 0.0))?;
@@ -275,9 +295,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         Ok((s, svd.V().to_owned()))
     };
-    let fmin = |theta: f64| -> Result<f64, GreensError> {
-        Ok(scaled(C64::from_polar(1.0, theta))?.0[0].0)
-    };
+    let fmin = |theta: f64| -> Result<f64, GreensError> { sigma_min(C64::from_polar(1.0, theta)) };
     // 1. Pencil eigenvalues.
     let a = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
         (true, true) => zero,
@@ -331,7 +349,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         // own equation to a small scaled backward error.
         let r = l.norm();
         if (1e-2..=1e2).contains(&r) {
-            let be = scaled(l)?.0[0].0 / (1.0 + r * r);
+            let be = sigma_min(l)? / (1.0 + r * r);
             if be > CHANNEL_BACKWARD_ERROR {
                 return Err(unresolved(
                     "open-channel count unresolved (inaccurate pencil eigenvalue)",
@@ -363,7 +381,11 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         let g = 0.5 * (5f64.sqrt() - 1.0);
         let (mut x1, mut x2) = (hi - g * (hi - lo), lo + g * (hi - lo));
         let (mut f1, mut f2) = (fmin(x1)?, fmin(x2)?);
+        let angle_tol = 4.0 * f64::EPSILON * (1.0 + theta0.abs());
         for _ in 0..80 {
+            if hi - lo <= angle_tol {
+                break;
+            }
             if f1 <= f2 {
                 hi = x2;
                 x2 = x1;
@@ -566,11 +588,11 @@ fn real_trace(a: &Mat<C64>) -> C64 {
     trace(a)
 }
 
-/// Transmission and checks at one energy.
-pub fn transmission_at(
+fn transmission_at_core(
     sys: &TwoTerminalSystem,
     energy: f64,
     s: &SolverSettings,
+    compute_channels: bool,
 ) -> Result<TransmissionPoint, GreensError> {
     validate(sys, s)?;
     let ze = RetardedEnergy::new(energy, s.eta)?;
@@ -592,17 +614,26 @@ pub fn transmission_at(
     let lhs = real_trace(&(&gamma_l * &a)).re;
     let rhs = real_trace(&(&gamma_l * &g * &(&gamma_l + &gamma_r) * &ga)).re;
     let ward = (lhs - rhs).abs() / lhs.abs().max(1e-30);
-    let chl = open_channels(&sys.left, energy);
-    let chr = open_channels(&sys.right, energy);
+    let (chl, chr) = if compute_channels {
+        let chl = open_channels(&sys.left, energy);
+        let chr = if sys.left.h00 == sys.right.h00 && sys.left.h01 == sys.right.h01 {
+            chl.clone()
+        } else {
+            open_channels(&sys.right, energy)
+        };
+        (Some(chl), Some(chr))
+    } else {
+        (None, None)
+    };
     let out = TransmissionPoint {
         energy,
         transmission: t_lr.re,
         transmission_reverse: t_rl.re,
         transmission_imag: t_lr.im,
-        open_channels_left: chl.as_ref().ok().copied(),
-        open_channels_right: chr.as_ref().ok().copied(),
+        open_channels_left: chl.as_ref().and_then(|r| r.as_ref().ok().copied()),
+        open_channels_right: chr.as_ref().and_then(|r| r.as_ref().ok().copied()),
         channel_note: match (&chl, &chr) {
-            (Err(x), _) | (_, Err(x)) => Some(x.to_string()),
+            (Some(Err(x)), _) | (_, Some(Err(x))) => Some(x.to_string()),
             _ => None,
         },
         ward_relative_error: ward,
@@ -624,6 +655,15 @@ pub fn transmission_at(
     Ok(out)
 }
 
+/// Transmission and checks at one energy.
+pub fn transmission_at(
+    sys: &TwoTerminalSystem,
+    energy: f64,
+    s: &SolverSettings,
+) -> Result<TransmissionPoint, GreensError> {
+    transmission_at_core(sys, energy, s, true)
+}
+
 /// Transmission on an energy grid; the first failing energy aborts the run.
 pub fn transmission(
     sys: &TwoTerminalSystem,
@@ -640,7 +680,30 @@ pub fn transmission(
     }
     energies
         .iter()
-        .map(|&e| transmission_at(sys, e, s))
+        .map(|&e| transmission_at_core(sys, e, s, true))
+        .collect()
+}
+
+/// Caroli transmission on an energy grid without computing the generalized-QZ
+/// `open_channels` diagnostic (used by `principal_layer::bulk_transmission`,
+/// which populates open-channel diagnostics from the unfolded Hermitian Bloch
+/// dispersion `Folded1DChain::open_channels_bloch`).
+pub(crate) fn transmission_without_open_channels(
+    sys: &TwoTerminalSystem,
+    energies: &[f64],
+    s: &SolverSettings,
+) -> Result<Vec<TransmissionPoint>, GreensError> {
+    validate(sys, s)?;
+    if energies.is_empty() {
+        return Err(GreensError::Shape {
+            what: "energy grid",
+            expected: (1, 1),
+            found: (0, 0),
+        });
+    }
+    energies
+        .iter()
+        .map(|&e| transmission_at_core(sys, e, s, false))
         .collect()
 }
 

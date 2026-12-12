@@ -619,17 +619,81 @@ impl Folded1DChain {
         Ok(v)
     }
 
-    /// Independent propagating-mode channel counter from the unfolded 1D Bloch
-    /// dispersion `H_1d(k_t; k_perp)` using eigenvector-overlap branch tracking,
-    /// bisection root refinement, and exact analytic `dH/dk_t` group velocity.
-    ///
-    /// Counts every propagating root with positive velocity (with multiplicity),
-    /// NOT merely distinct band labels. Fails closed near band edges or when
-    /// right- and left-moving counts disagree.
-    pub fn open_channels_bloch(
+    fn eigh_1d(&self, k: f64) -> Result<(Vec<f64>, Mat<C64>), PrincipalLayerError> {
+        let n = self.num_wann;
+        let h = self.bloch_hamiltonian_1d(k)?;
+        let hh = Mat::from_fn(n, n, |i, j| (h[(i, j)] + h[(j, i)].conj()) * 0.5);
+        let evd = hh
+            .self_adjoint_eigen(Side::Lower)
+            .map_err(|_| GreensError::SolveFailed {
+                what: "Bloch Hermitian eigenproblem",
+                residual: f64::NAN,
+                tolerance: 0.0,
+            })?;
+        let evals: Vec<f64> = (0..n).map(|i| evd.S().column_vector()[i].re).collect();
+        Ok((evals, evd.U().to_owned()))
+    }
+
+    fn build_bloch_grid(
+        &self,
+        nk_samples: usize,
+    ) -> Result<BlochDispersionGrid, PrincipalLayerError> {
+        if nk_samples < 64 {
+            return Err(PrincipalLayerError::BlochChannelsUnresolved {
+                reason: "nk_samples must be >= 64",
+                detail: nk_samples as f64,
+            });
+        }
+        let hop_scale: f64 = self
+            .blocks
+            .iter()
+            .filter(|&(&rt, _)| rt != 0)
+            .map(|(_, m)| frobenius(m))
+            .fold(0.0_f64, f64::max);
+        if hop_scale == 0.0 {
+            return Ok(BlochDispersionGrid {
+                nk_samples,
+                hop_scale,
+                grid_k: Vec::new(),
+                grid_e: Vec::new(),
+                grid_u: Vec::new(),
+                perms: Vec::new(),
+            });
+        }
+        // Fixed irrational-like shift avoids landing on high-symmetry k = 0, 1/2
+        // where degeneracies or extrema commonly occur, while remaining deterministic.
+        const K_SHIFT: f64 = 0.371_928_374_65;
+        let mut grid_k = Vec::with_capacity(nk_samples + 1);
+        let mut grid_e = Vec::with_capacity(nk_samples + 1);
+        let mut grid_u = Vec::with_capacity(nk_samples + 1);
+        for j in 0..nk_samples {
+            let k = (j as f64 + K_SHIFT) / (nk_samples as f64);
+            let (ev, u) = self.eigh_1d(k)?;
+            grid_k.push(k);
+            grid_e.push(ev);
+            grid_u.push(u);
+        }
+        // Periodic wrap: k_{N} = k_0 + 1.0 has identical H(k) and eigenbasis.
+        grid_k.push(grid_k[0] + 1.0);
+        grid_e.push(grid_e[0].clone());
+        grid_u.push(grid_u[0].clone());
+        let perms = (0..nk_samples)
+            .map(|j| match_bands(&grid_u[j], &grid_u[j + 1]))
+            .collect();
+        Ok(BlochDispersionGrid {
+            nk_samples,
+            hop_scale,
+            grid_k,
+            grid_e,
+            grid_u,
+            perms,
+        })
+    }
+
+    fn open_channels_bloch_on_grid(
         &self,
         energy: f64,
-        nk_samples: usize,
+        grid: &BlochDispersionGrid,
     ) -> Result<BlochChannelCount, PrincipalLayerError> {
         if !energy.is_finite() {
             return Err(PrincipalLayerError::NonFinite {
@@ -637,19 +701,8 @@ impl Folded1DChain {
                 r: None,
             });
         }
-        if nk_samples < 64 {
-            return Err(PrincipalLayerError::BlochChannelsUnresolved {
-                reason: "nk_samples must be >= 64",
-                detail: nk_samples as f64,
-            });
-        }
         let n = self.num_wann;
-        let hop_scale: f64 = self
-            .blocks
-            .iter()
-            .filter(|&(&rt, _)| rt != 0)
-            .map(|(_, m)| frobenius(m))
-            .fold(0.0_f64, f64::max);
+        let hop_scale = grid.hop_scale;
         let h0_norm = self
             .blocks
             .get(&0)
@@ -690,49 +743,17 @@ impl Folded1DChain {
             });
         }
 
-        // Fixed irrational-like shift avoids landing on high-symmetry k = 0, 1/2
-        // where degeneracies or extrema commonly occur, while remaining deterministic.
-        const K_SHIFT: f64 = 0.371_928_374_65;
-        let eigh_at = |k: f64| -> Result<(Vec<f64>, Mat<C64>), PrincipalLayerError> {
-            let h = self.bloch_hamiltonian_1d(k)?;
-            let hh = Mat::from_fn(n, n, |i, j| (h[(i, j)] + h[(j, i)].conj()) * 0.5);
-            let evd = hh
-                .self_adjoint_eigen(Side::Lower)
-                .map_err(|_| GreensError::SolveFailed {
-                    what: "Bloch Hermitian eigenproblem",
-                    residual: f64::NAN,
-                    tolerance: 0.0,
-                })?;
-            let evals: Vec<f64> = (0..n).map(|i| evd.S().column_vector()[i].re).collect();
-            Ok((evals, evd.U().to_owned()))
-        };
-
-        let mut grid_k = Vec::with_capacity(nk_samples + 1);
-        let mut grid_e = Vec::with_capacity(nk_samples + 1);
-        let mut grid_u = Vec::with_capacity(nk_samples + 1);
-        for j in 0..nk_samples {
-            let k = (j as f64 + K_SHIFT) / (nk_samples as f64);
-            let (ev, u) = eigh_at(k)?;
-            grid_k.push(k);
-            grid_e.push(ev);
-            grid_u.push(u);
-        }
-        // Periodic wrap: k_{N} = k_0 + 1.0 has identical H(k) and eigenbasis.
-        grid_k.push(grid_k[0] + 1.0);
-        grid_e.push(grid_e[0].clone());
-        grid_u.push(grid_u[0].clone());
-
         let vel_floor = BLOCH_VELOCITY_FLOOR * TAU * hop_scale;
         let edge_energy_tol = 1e-6 * unit;
         let mut right_moving = 0usize;
         let mut left_moving = 0usize;
         let mut positive_velocity_roots = Vec::new();
 
-        for j in 0..nk_samples {
-            let perm = match_bands(&grid_u[j], &grid_u[j + 1]);
+        for j in 0..grid.nk_samples {
+            let perm = &grid.perms[j];
             for (a, &b) in perm.iter().enumerate() {
-                let f0 = grid_e[j][a] - energy;
-                let f1 = grid_e[j + 1][b] - energy;
+                let f0 = grid.grid_e[j][a] - energy;
+                let f1 = grid.grid_e[j + 1][b] - energy;
                 if f0.abs() <= 1e-14 * unit {
                     return Err(PrincipalLayerError::BlochChannelsUnresolved {
                         reason: "energy coincides with Bloch sample point",
@@ -742,14 +763,14 @@ impl Folded1DChain {
                 if (f0 < 0.0 && f1 > 0.0) || (f0 > 0.0 && f1 < 0.0) {
                     // Refine root on [k_lo, k_hi] by bisection, tracking the branch
                     // eigenvector continuously from the left endpoint.
-                    let mut k_lo = grid_k[j];
-                    let mut k_hi = grid_k[j + 1];
+                    let mut k_lo = grid.grid_k[j];
+                    let mut k_hi = grid.grid_k[j + 1];
                     let mut f_lo = f0;
-                    let mut ref_vec: Vec<C64> = (0..n).map(|r| grid_u[j][(r, a)]).collect();
+                    let mut ref_vec: Vec<C64> = (0..n).map(|r| grid.grid_u[j][(r, a)]).collect();
                     let mut last_vec = ref_vec.clone();
                     for _ in 0..64 {
                         let k_mid = 0.5 * (k_lo + k_hi);
-                        let (ev_m, u_m) = eigh_at(k_mid)?;
+                        let (ev_m, u_m) = self.eigh_1d(k_mid)?;
                         let idx = best_overlap_column(&ref_vec, &u_m);
                         let f_mid = ev_m[idx] - energy;
                         let col_vec: Vec<C64> = (0..n).map(|r| u_m[(r, idx)]).collect();
@@ -786,8 +807,8 @@ impl Folded1DChain {
                     }
                 } else if f0.abs() < edge_energy_tol {
                     // Check whether a band extremum is grazing the target energy without crossing.
-                    let vmat = self.bloch_velocity_1d(grid_k[j])?;
-                    let vec_a: Vec<C64> = (0..n).map(|r| grid_u[j][(r, a)]).collect();
+                    let vmat = self.bloch_velocity_1d(grid.grid_k[j])?;
+                    let vec_a: Vec<C64> = (0..n).map(|r| grid.grid_u[j][(r, a)]).collect();
                     let vel = rayleigh_real(&vec_a, &vmat);
                     if vel.abs() < 1e-3 * TAU * hop_scale {
                         return Err(PrincipalLayerError::BlochChannelsUnresolved {
@@ -812,6 +833,37 @@ impl Folded1DChain {
             positive_velocity_roots,
         })
     }
+
+    /// Independent propagating-mode channel counter from the unfolded 1D Bloch
+    /// dispersion `H_1d(k_t; k_perp)` using eigenvector-overlap branch tracking,
+    /// bisection root refinement, and exact analytic `dH/dk_t` group velocity.
+    ///
+    /// Counts every propagating root with positive velocity (with multiplicity),
+    /// NOT merely distinct band labels. Fails closed near band edges or when
+    /// right- and left-moving counts disagree.
+    pub fn open_channels_bloch(
+        &self,
+        energy: f64,
+        nk_samples: usize,
+    ) -> Result<BlochChannelCount, PrincipalLayerError> {
+        if !energy.is_finite() {
+            return Err(PrincipalLayerError::NonFinite {
+                what: "energy",
+                r: None,
+            });
+        }
+        let grid = self.build_bloch_grid(nk_samples)?;
+        self.open_channels_bloch_on_grid(energy, &grid)
+    }
+}
+
+struct BlochDispersionGrid {
+    nk_samples: usize,
+    hop_scale: f64,
+    grid_k: Vec<f64>,
+    grid_e: Vec<Vec<f64>>,
+    grid_u: Vec<Mat<C64>>,
+    perms: Vec<Vec<usize>>,
 }
 
 /// Match eigenbasis columns from `u0` to `u1` by greedy maximum squared overlap.
@@ -1359,7 +1411,7 @@ pub struct BulkTransmissionPoint {
     pub max_im_trace_surface: f64,
     /// Weighted average open channels when every `k_perp` resolved; `None` if any unresolved.
     pub mean_open_channels: Option<f64>,
-    /// Number of `k_perp` points where Phase 1 certified `open_channels` returned `None`.
+    /// Number of `k_perp` points where unfolded Bloch `open_channels_bloch` was unresolved.
     pub unresolved_k_count: usize,
     /// Per-`k_perp` detailed results.
     pub per_k: Vec<KPerpTransmission>,
@@ -1380,8 +1432,9 @@ pub struct BulkTransmissionResult {
 }
 
 /// Compute `k_perp`-averaged zero-bias bulk transmission `T(E) = sum_k w_k T(E, k_perp)`
-/// from a 3D `RealSpaceHamiltonian`, using the unchanged Phase 1 `dft-negf` solver
-/// at every transverse `k_perp`.
+/// from a 3D `RealSpaceHamiltonian`, using the Phase 1 Caroli solver on packed principal
+/// layers and populating open-channel diagnostics from the unfolded Hermitian Bloch
+/// dispersion (`Folded1DChain::open_channels_bloch`) at every transverse `k_perp`.
 pub fn bulk_transmission(
     hr: &RealSpaceHamiltonian,
     axis: TransportAxis,
@@ -1411,11 +1464,49 @@ pub fn bulk_transmission(
     let mut max_dropped_spectral_sum = 0.0_f64;
 
     for &(k_perp, _w) in &k_mesh.points {
-        let pl = build_principal_layer(hr, axis, k_perp, policy, solver_settings.hermiticity_tol)?;
+        let chain = fold_transverse(hr, axis, k_perp, solver_settings.hermiticity_tol)?;
+        let pl = pack_folded_chain(&chain, policy, solver_settings.hermiticity_tol)?;
         max_dropped_frobenius = max_dropped_frobenius.max(pl.truncation.dropped_frobenius);
         max_dropped_spectral_sum = max_dropped_spectral_sum.max(pl.truncation.dropped_spectral_sum);
         let sys = pl.pristine_bulk_system();
-        let pts = two_terminal::transmission(&sys, energies, solver_settings)?;
+        let mut pts =
+            two_terminal::transmission_without_open_channels(&sys, energies, solver_settings)?;
+        let truncated_chain;
+        let ch_chain = if pl.truncation.dropped_shells == 0 {
+            &chain
+        } else {
+            let max_rt = pl.n_pl as i32;
+            truncated_chain = Folded1DChain {
+                num_wann: chain.num_wann,
+                axis: chain.axis,
+                k_perp: chain.k_perp,
+                max_r_transport: pl.n_pl,
+                source_scale: chain.source_scale,
+                blocks: chain
+                    .blocks
+                    .iter()
+                    .filter(|&(&rt, _)| rt.abs() <= max_rt)
+                    .map(|(&rt, m)| (rt, m.clone()))
+                    .collect(),
+                energy_unit: chain.energy_unit.clone(),
+            };
+            &truncated_chain
+        };
+        let bloch_grid = ch_chain.build_bloch_grid(DEFAULT_BLOCH_NK_SAMPLES)?;
+        for pt in &mut pts {
+            match ch_chain.open_channels_bloch_on_grid(pt.energy, &bloch_grid) {
+                Ok(bch) => {
+                    pt.open_channels_left = Some(bch.right_moving);
+                    pt.open_channels_right = Some(bch.right_moving);
+                    pt.channel_note = None;
+                }
+                Err(err) => {
+                    pt.open_channels_left = None;
+                    pt.open_channels_right = None;
+                    pt.channel_note = Some(err.to_string());
+                }
+            }
+        }
         per_k_series.push((pl, pts));
     }
 
@@ -1491,4 +1582,126 @@ pub fn bulk_transmission(
         max_dropped_spectral_sum,
         points,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bulk_transmission_64x64_npl4_decaying_hr_fast_and_matches_bloch_channels() {
+        // 16-orbital, n_PL = 4 (64x64 principal-layer block) decaying 3D H(R)
+        // mimicking real DFT Wannier models (Si/Al) where 128x128 QZ stalls.
+        // Gershgorin bounds guarantee all 16 bands span at least [-0.34, +0.17] Ha
+        // across all transverse k_perp, so E in [-0.10, 0.00, +0.08] has exactly
+        // 16 open channels everywhere.
+        let nw = 16usize;
+        let hop = [-0.25_f64, -0.04, -0.005, -2e-4];
+        let mut blocks = Vec::new();
+
+        let h0 = Mat::from_fn(nw, nw, |i, j| {
+            let v = if i == j {
+                -0.12 + 0.015 * (i as f64)
+            } else if i.abs_diff(j) == 1 {
+                -0.03
+            } else {
+                0.0
+            };
+            C64::new(v, 0.0)
+        });
+        blocks.push(HoppingBlock {
+            r: [0, 0, 0],
+            degeneracy: 1,
+            matrix: h0,
+        });
+
+        for (idx, &t) in hop.iter().enumerate() {
+            let d = (idx + 1) as i32;
+            let m = Mat::from_fn(nw, nw, |i, j| {
+                let v = if i == j {
+                    t
+                } else if i.abs_diff(j) == 1 {
+                    0.15 * t
+                } else {
+                    0.0
+                };
+                C64::new(v, 0.0)
+            });
+            blocks.push(HoppingBlock {
+                r: [0, 0, d],
+                degeneracy: 1,
+                matrix: m.clone(),
+            });
+            blocks.push(HoppingBlock {
+                r: [0, 0, -d],
+                degeneracy: 1,
+                matrix: m,
+            });
+        }
+
+        let t_perp = Mat::from_fn(nw, nw, |i, j| {
+            C64::new(if i == j { -0.02 } else { 0.0 }, 0.0)
+        });
+        for r in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] {
+            blocks.push(HoppingBlock {
+                r,
+                degeneracy: 1,
+                matrix: t_perp.clone(),
+            });
+        }
+
+        let hr = RealSpaceHamiltonian {
+            num_wann: nw,
+            energy_unit: "Ha".to_string(),
+            blocks,
+        };
+        let mesh = TransverseMesh::uniform([2, 2], [0.0, 0.0]).unwrap();
+        let energies = [-0.10, 0.0, 0.08];
+        let settings = SolverSettings::default();
+
+        let t0 = std::time::Instant::now();
+        let res = bulk_transmission(
+            &hr,
+            TransportAxis::A2,
+            &mesh,
+            &energies,
+            PackingPolicy::default(),
+            &settings,
+        )
+        .unwrap();
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(15),
+            "64x64 bulk_transmission took unexpectedly long: {elapsed:?}"
+        );
+        assert_eq!(res.num_wann, nw);
+        assert_eq!(res.n_pl, 4);
+        assert_eq!(res.max_dropped_frobenius, 0.0);
+        for p in &res.points {
+            assert_eq!(
+                p.unresolved_k_count, 0,
+                "E={} had {} unresolved k_perp points",
+                p.energy, p.unresolved_k_count
+            );
+            let ch = p
+                .mean_open_channels
+                .expect("expected resolved Bloch channels");
+            assert!(
+                (ch - 16.0).abs() <= 1e-12,
+                "E={}: expected 16.0 open channels, got {ch}",
+                p.energy
+            );
+            assert!(
+                (p.transmission - ch).abs() <= 1e-4,
+                "E={}: T={} vs Bloch channels={ch}",
+                p.energy,
+                p.transmission
+            );
+            assert!(p.max_ward_relative_error <= 1e-6);
+            assert!(p.max_reverse_diff <= 1e-9);
+            assert!(p.max_transmission_imag <= 1e-12);
+            assert!(p.max_im_trace_surface <= 0.0);
+            assert!(p.min_eig_gamma >= -1e-10);
+        }
+    }
 }

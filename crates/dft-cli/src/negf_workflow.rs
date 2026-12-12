@@ -43,8 +43,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
-/// Immutable cache schema discriminator bound into every `cache_key` and `bundle.json`.
-pub const CACHE_SCHEMA_VERSION: &str = "baandi_negf_cache_v1";
+/// Immutable cache schema discriminator bound into every `cache_key`,
+/// `bundle.json`, and `active.json`.
+pub const CACHE_SCHEMA_VERSION: &str = "baandi_negf_cache_v2";
 
 /// Expected explicit `[task].type` discriminator for NEGF workflows.
 pub const NEGF_TASK_TYPE: &str = "negf";
@@ -552,10 +553,194 @@ struct BundleComponentRecord {
     hr_dat_sha256: String,
 }
 
+/// Git working-tree state recorded at compile time by `crates/dft-cli/build.rs`.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProducerGitState {
+    Clean,
+    Dirty,
+    Unknown,
+}
+
+impl ProducerGitState {
+    pub fn parse_env(raw: &str) -> Self {
+        match raw.trim() {
+            "clean" => Self::Clean,
+            "dirty" => Self::Dirty,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clean => "clean",
+            Self::Dirty => "dirty",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Strictly typed producer identity bound into every `baandi_negf_cache_v2`
+/// `cache_key`, `bundle.json`, and `active.json` pointer.
+///
+/// Clean git builds identify the compiled producer by version, commit,
+/// compiler, profile, target, and active producer-affecting feature set.
+/// Dirty or unknown-git builds **must** also bind the SHA-256 of the running
+/// executable (`binary_sha256`), failing closed whenever it is missing or invalid.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProducerIdentity {
+    pub engine_version: String,
+    pub git_commit: String,
+    pub git_state: ProducerGitState,
+    pub rustc_version: String,
+    pub build_profile: String,
+    pub target_os: String,
+    pub target_arch: String,
+    pub features: Vec<String>,
+    pub binary_sha256: Option<String>,
+}
+
+fn current_producer_features() -> Vec<String> {
+    let mut features = vec!["strict-oracle".to_string()];
+    #[cfg(feature = "dgemm-timers")]
+    features.push("dgemm-timers".to_string());
+    #[cfg(feature = "dftd3")]
+    features.push("dftd3".to_string());
+    #[cfg(feature = "mkl")]
+    features.push("mkl".to_string());
+    #[cfg(feature = "mpi")]
+    features.push("mpi".to_string());
+    features.sort();
+    features
+}
+
+impl ProducerIdentity {
+    /// Returns `true` when this producer cannot be uniquely identified by a
+    /// clean git commit and therefore requires a valid `binary_sha256`.
+    pub fn requires_binary_digest(&self) -> bool {
+        self.git_state != ProducerGitState::Clean
+            || self.git_commit == "unknown"
+            || self.git_commit.trim().is_empty()
+    }
+
+    /// Construct the [`ProducerIdentity`] of the currently executing binary.
+    pub fn current() -> Result<Self, WorkflowError> {
+        let git_commit = env!("DFT_GIT_COMMIT").to_string();
+        let git_state = ProducerGitState::parse_env(env!("DFT_GIT_STATE"));
+        let needs_bin = git_state != ProducerGitState::Clean
+            || git_commit == "unknown"
+            || git_commit.trim().is_empty();
+        let binary_sha256 = if needs_bin {
+            let exe_path = std::env::current_exe().map_err(|e| {
+                WorkflowError::Cache(format!(
+                    "cannot determine current executable path for dirty/unknown producer identity: {e}"
+                ))
+            })?;
+            let exe_bytes = fs::read(&exe_path).map_err(|e| {
+                WorkflowError::Cache(format!(
+                    "cannot read current executable {} for dirty/unknown producer binary_sha256: {e}",
+                    exe_path.display()
+                ))
+            })?;
+            Some(sha256(&exe_bytes))
+        } else {
+            None
+        };
+        let id = Self {
+            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            git_commit,
+            git_state,
+            rustc_version: env!("DFT_RUSTC_VERSION").to_string(),
+            build_profile: if cfg!(debug_assertions) {
+                "debug".to_string()
+            } else {
+                "release".to_string()
+            },
+            target_os: std::env::consts::OS.to_string(),
+            target_arch: std::env::consts::ARCH.to_string(),
+            features: current_producer_features(),
+            binary_sha256,
+        };
+        id.validate()?;
+        Ok(id)
+    }
+
+    /// Fail-closed validation of producer identity invariants.
+    pub fn validate(&self) -> Result<(), WorkflowError> {
+        if self.engine_version.trim().is_empty() {
+            return Err(WorkflowError::Cache(
+                "producer_identity.engine_version must be non-empty".to_string(),
+            ));
+        }
+        if self.git_commit.trim().is_empty() {
+            return Err(WorkflowError::Cache(
+                "producer_identity.git_commit must be non-empty".to_string(),
+            ));
+        }
+        if self.rustc_version.trim().is_empty() {
+            return Err(WorkflowError::Cache(
+                "producer_identity.rustc_version must be non-empty".to_string(),
+            ));
+        }
+        if self.build_profile.trim().is_empty() {
+            return Err(WorkflowError::Cache(
+                "producer_identity.build_profile must be non-empty".to_string(),
+            ));
+        }
+        if self.target_os.trim().is_empty() || self.target_arch.trim().is_empty() {
+            return Err(WorkflowError::Cache(
+                "producer_identity.target_os and target_arch must be non-empty".to_string(),
+            ));
+        }
+        if self.features.iter().any(|f| f.trim().is_empty()) {
+            return Err(WorkflowError::Cache(
+                "producer_identity.features entries must be non-empty".to_string(),
+            ));
+        }
+        if !self.features.windows(2).all(|w| w[0] < w[1]) {
+            return Err(WorkflowError::Cache(
+                "producer_identity.features must be strictly sorted and deduplicated".to_string(),
+            ));
+        }
+        if self.requires_binary_digest() {
+            let Some(hash) = self.binary_sha256.as_deref() else {
+                return Err(WorkflowError::Cache(format!(
+                    "dirty or unknown producer build (git_state={}, git_commit={:?}) requires a valid binary_sha256 digest",
+                    self.git_state.as_str(),
+                    self.git_commit
+                )));
+            };
+            validate_sha256_hex("producer_identity.binary_sha256", hash)
+                .map_err(|e| WorkflowError::Cache(e.to_string()))?;
+        } else if let Some(hash) = self.binary_sha256.as_deref() {
+            validate_sha256_hex("producer_identity.binary_sha256", hash)
+                .map_err(|e| WorkflowError::Cache(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn canonical_payload(&self) -> Value {
+        json!({
+            "engine_version": self.engine_version,
+            "git_commit": self.git_commit,
+            "git_state": self.git_state.as_str(),
+            "rustc_version": self.rustc_version,
+            "build_profile": self.build_profile,
+            "target_os": self.target_os,
+            "target_arch": self.target_arch,
+            "features": self.features,
+            "binary_sha256": self.binary_sha256,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CacheBundleRecord {
     cache_schema_version: String,
     engine_version: String,
+    producer_identity: ProducerIdentity,
     scope: String,
     cache_key: String,
     symmetric_leads: bool,
@@ -565,9 +750,11 @@ struct CacheBundleRecord {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ActiveCachePointer {
     cache_schema_version: String,
     engine_version: String,
+    producer_identity: ProducerIdentity,
     cache_key: String,
     bundle_sha256: String,
 }
@@ -682,15 +869,28 @@ pub fn validate_workflow_file(path: &Path) -> Result<ValidatedWorkflow, Workflow
 }
 
 /// Execute a validated `[task] type = "negf"` workflow TOML file using the given
-/// [`SubspaceProvider`].
+/// [`SubspaceProvider`] and the current binary's [`ProducerIdentity`].
 pub fn execute_from_toml(
     path: &Path,
     provider: &mut dyn SubspaceProvider,
 ) -> Result<WorkflowInvocationReport, WorkflowError> {
+    let producer = ProducerIdentity::current()?;
+    execute_from_toml_with_producer(path, provider, &producer)
+}
+
+/// Execute a validated `[task] type = "negf"` workflow TOML file under an
+/// explicit [`ProducerIdentity`] (used directly by cross-build cache isolation
+/// tests and by [`execute_from_toml`]).
+pub fn execute_from_toml_with_producer(
+    path: &Path,
+    provider: &mut dyn SubspaceProvider,
+    producer: &ProducerIdentity,
+) -> Result<WorkflowInvocationReport, WorkflowError> {
     let validated = validate_workflow_file(path)?;
+    producer.validate()?;
     match &validated.document.negf {
-        NegfSpec::Run(run_spec) => execute_run_mode(&validated, run_spec, provider),
-        NegfSpec::Reuse(reuse_spec) => execute_reuse_mode(&validated, reuse_spec),
+        NegfSpec::Run(run_spec) => execute_run_mode(&validated, run_spec, provider, producer),
+        NegfSpec::Reuse(reuse_spec) => execute_reuse_mode(&validated, reuse_spec, producer),
     }
 }
 
@@ -1457,7 +1657,7 @@ fn bundle_component_cache_payload(rec: &BundleComponentRecord) -> Value {
 fn recompute_bundle_cache_key(bundle: &CacheBundleRecord) -> String {
     let payload = json!({
         "cache_schema_version": bundle.cache_schema_version,
-        "engine_version": bundle.engine_version,
+        "producer_identity": bundle.producer_identity.canonical_payload(),
         "symmetric_leads": bundle.symmetric_leads,
         "left": bundle_component_cache_payload(&bundle.left),
         "right": bundle_component_cache_payload(&bundle.right),
@@ -1471,6 +1671,7 @@ fn recompute_bundle_cache_key(bundle: &CacheBundleRecord) -> String {
 }
 
 fn compute_cache_key(
+    producer: &ProducerIdentity,
     symmetric_leads: bool,
     left: &DftComponentProvenance,
     right: &DftComponentProvenance,
@@ -1478,7 +1679,7 @@ fn compute_cache_key(
 ) -> String {
     let payload = json!({
         "cache_schema_version": CACHE_SCHEMA_VERSION,
-        "engine_version": env!("CARGO_PKG_VERSION"),
+        "producer_identity": producer.canonical_payload(),
         "symmetric_leads": symmetric_leads,
         "left": component_cache_payload(left),
         "right": component_cache_payload(right),
@@ -1647,6 +1848,7 @@ fn build_component_files(
 struct PreparedCacheWrite<'a> {
     work_dir: &'a Path,
     cache_key: &'a str,
+    producer: &'a ProducerIdentity,
     symmetric_leads: bool,
     left_prov: &'a DftComponentProvenance,
     right_prov: &'a DftComponentProvenance,
@@ -1686,7 +1888,8 @@ fn commit_cache_bundle(req: PreparedCacheWrite<'_>) -> Result<String, WorkflowEr
 
         let bundle = CacheBundleRecord {
             cache_schema_version: CACHE_SCHEMA_VERSION.to_string(),
-            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            engine_version: req.producer.engine_version.clone(),
+            producer_identity: req.producer.clone(),
             scope: WORKFLOW_SCOPE_TAG.to_string(),
             cache_key: req.cache_key.to_string(),
             symmetric_leads: req.symmetric_leads,
@@ -1727,7 +1930,8 @@ fn commit_cache_bundle(req: PreparedCacheWrite<'_>) -> Result<String, WorkflowEr
 
     let active = ActiveCachePointer {
         cache_schema_version: CACHE_SCHEMA_VERSION.to_string(),
-        engine_version: env!("CARGO_PKG_VERSION").to_string(),
+        engine_version: req.producer.engine_version.clone(),
+        producer_identity: req.producer.clone(),
         cache_key: req.cache_key.to_string(),
         bundle_sha256: bundle_sha256.clone(),
     };
@@ -1829,11 +2033,38 @@ fn verify_component_on_disk(
     Ok((hr, hr_dat_path))
 }
 
+fn inspect_cache_json_header(what: &str, path: &Path, bytes: &[u8]) -> Result<(), WorkflowError> {
+    let raw: Value = serde_json::from_slice(bytes)
+        .map_err(|e| WorkflowError::Cache(format!("corrupt {what} at {}: {e}", path.display())))?;
+    let Some(obj) = raw.as_object() else {
+        return Err(WorkflowError::Cache(format!(
+            "corrupt {what} at {}: expected JSON object",
+            path.display()
+        )));
+    };
+    let schema = obj.get("cache_schema_version").and_then(Value::as_str);
+    if schema != Some(CACHE_SCHEMA_VERSION) {
+        return Err(WorkflowError::Cache(format!(
+            "legacy or incompatible {what} schema version {schema:?} at {} (expected {CACHE_SCHEMA_VERSION:?}); re-run mode = \"run\" to rebuild cache",
+            path.display()
+        )));
+    }
+    if !matches!(obj.get("producer_identity"), Some(Value::Object(_))) {
+        return Err(WorkflowError::Cache(format!(
+            "legacy or incomplete {what} at {}: missing required producer_identity object (expected {CACHE_SCHEMA_VERSION:?}); re-run mode = \"run\" to rebuild cache",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 fn load_and_verify_cache_bundle(
     work_dir: &Path,
     cache_key: &str,
     expected_bundle_sha256: Option<&str>,
+    expected_producer: &ProducerIdentity,
 ) -> Result<LoadedCacheBundle, WorkflowError> {
+    expected_producer.validate()?;
     validate_sha256_hex("cache_key", cache_key)?;
     let cache_dir = work_dir.join("cache").join(cache_key);
     let bundle_path = cache_dir.join("bundle.json");
@@ -1851,6 +2082,7 @@ fn load_and_verify_cache_bundle(
             "bundle.json SHA-256 mismatch against active.json (expected {expected}, found {actual_bundle_sha})"
         )));
     }
+    inspect_cache_json_header("bundle.json", &bundle_path, &bundle_bytes)?;
     let bundle: CacheBundleRecord = serde_json::from_slice(&bundle_bytes).map_err(|e| {
         WorkflowError::Cache(format!(
             "corrupt bundle.json at {}: {e}",
@@ -1863,11 +2095,19 @@ fn load_and_verify_cache_bundle(
             bundle.cache_schema_version
         )));
     }
-    if bundle.engine_version != env!("CARGO_PKG_VERSION") {
+    bundle.producer_identity.validate()?;
+    if bundle.engine_version != bundle.producer_identity.engine_version {
         return Err(WorkflowError::Cache(format!(
-            "engine_version mismatch: expected {:?}, found {:?}",
-            env!("CARGO_PKG_VERSION"),
-            bundle.engine_version
+            "bundle.json engine_version {:?} disagrees with producer_identity.engine_version {:?}",
+            bundle.engine_version, bundle.producer_identity.engine_version
+        )));
+    }
+    if bundle.producer_identity != *expected_producer {
+        return Err(WorkflowError::Cache(format!(
+            "incompatible producer_identity in bundle.json at {}: cached {:?} does not match current {:?}; refusing cross-build cache reuse",
+            bundle_path.display(),
+            bundle.producer_identity,
+            expected_producer
         )));
     }
     if bundle.cache_key != cache_key {
@@ -1902,7 +2142,11 @@ fn load_and_verify_cache_bundle(
     })
 }
 
-fn read_active_pointer(work_dir: &Path) -> Result<ActiveCachePointer, WorkflowError> {
+fn read_active_pointer(
+    work_dir: &Path,
+    expected_producer: &ProducerIdentity,
+) -> Result<ActiveCachePointer, WorkflowError> {
+    expected_producer.validate()?;
     let active_path = work_dir.join("cache").join("active.json");
     let bytes = fs::read(&active_path).map_err(|e| {
         WorkflowError::Cache(format!(
@@ -1910,6 +2154,7 @@ fn read_active_pointer(work_dir: &Path) -> Result<ActiveCachePointer, WorkflowEr
             active_path.display()
         ))
     })?;
+    inspect_cache_json_header("active.json", &active_path, &bytes)?;
     let ptr: ActiveCachePointer = serde_json::from_slice(&bytes).map_err(|e| {
         WorkflowError::Cache(format!(
             "corrupt active.json at {}: {e}",
@@ -1922,11 +2167,19 @@ fn read_active_pointer(work_dir: &Path) -> Result<ActiveCachePointer, WorkflowEr
             ptr.cache_schema_version
         )));
     }
-    if ptr.engine_version != env!("CARGO_PKG_VERSION") {
+    ptr.producer_identity.validate()?;
+    if ptr.engine_version != ptr.producer_identity.engine_version {
         return Err(WorkflowError::Cache(format!(
-            "active.json engine_version mismatch: expected {:?}, found {:?}",
-            env!("CARGO_PKG_VERSION"),
-            ptr.engine_version
+            "active.json engine_version {:?} disagrees with producer_identity.engine_version {:?}",
+            ptr.engine_version, ptr.producer_identity.engine_version
+        )));
+    }
+    if ptr.producer_identity != *expected_producer {
+        return Err(WorkflowError::Cache(format!(
+            "incompatible producer_identity in active.json at {}: cached {:?} does not match current {:?}; re-run mode = \"run\" for this build",
+            active_path.display(),
+            ptr.producer_identity,
+            expected_producer
         )));
     }
     validate_sha256_hex("active.json cache_key", &ptr.cache_key)?;
@@ -1942,6 +2195,7 @@ fn execute_run_mode(
     validated: &ValidatedWorkflow,
     spec: &NegfRunSpec,
     provider: &mut dyn SubspaceProvider,
+    producer: &ProducerIdentity,
 ) -> Result<WorkflowInvocationReport, WorkflowError> {
     let _lock = WorkDirLock::acquire(&validated.work_dir)?;
 
@@ -1978,6 +2232,7 @@ fn execute_run_mode(
     };
 
     let cache_key = compute_cache_key(
+        producer,
         spec.dft.symmetric_leads,
         &left_prov,
         &right_prov,
@@ -1986,11 +2241,12 @@ fn execute_run_mode(
     let cache_dir = validated.work_dir.join("cache").join(&cache_key);
 
     let (loaded, dft_invoked, cache_hit) = if cache_dir.exists() {
-        let loaded = load_and_verify_cache_bundle(&validated.work_dir, &cache_key, None)?;
+        let loaded = load_and_verify_cache_bundle(&validated.work_dir, &cache_key, None, producer)?;
         // Refresh active.json to point to this verified cache key.
         let active = ActiveCachePointer {
             cache_schema_version: CACHE_SCHEMA_VERSION.to_string(),
-            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            engine_version: producer.engine_version.clone(),
+            producer_identity: producer.clone(),
             cache_key: loaded.cache_key.clone(),
             bundle_sha256: loaded.bundle_sha256.clone(),
         };
@@ -2013,6 +2269,7 @@ fn execute_run_mode(
         let bundle_sha = commit_cache_bundle(PreparedCacheWrite {
             work_dir: &validated.work_dir,
             cache_key: &cache_key,
+            producer,
             symmetric_leads: spec.dft.symmetric_leads,
             left_prov: &left_prov,
             right_prov: &right_prov,
@@ -2021,8 +2278,12 @@ fn execute_run_mode(
             right_out: &right_out,
             device_out: &device_out,
         })?;
-        let loaded =
-            load_and_verify_cache_bundle(&validated.work_dir, &cache_key, Some(&bundle_sha))?;
+        let loaded = load_and_verify_cache_bundle(
+            &validated.work_dir,
+            &cache_key,
+            Some(&bundle_sha),
+            producer,
+        )?;
         (loaded, true, false)
     };
 
@@ -2040,6 +2301,7 @@ fn execute_run_mode(
 fn execute_reuse_mode(
     validated: &ValidatedWorkflow,
     spec: &NegfReuseSpec,
+    producer: &ProducerIdentity,
 ) -> Result<WorkflowInvocationReport, WorkflowError> {
     if !validated.work_dir.is_dir() {
         return Err(WorkflowError::Cache(format!(
@@ -2052,7 +2314,7 @@ fn execute_reuse_mode(
     let (cache_key, expected_bundle_sha) = match &spec.cache_key {
         Some(key) => (key.clone(), None),
         None => {
-            let ptr = read_active_pointer(&validated.work_dir)?;
+            let ptr = read_active_pointer(&validated.work_dir, producer)?;
             (ptr.cache_key, Some(ptr.bundle_sha256))
         }
     };
@@ -2060,6 +2322,7 @@ fn execute_reuse_mode(
         &validated.work_dir,
         &cache_key,
         expected_bundle_sha.as_deref(),
+        producer,
     )?;
 
     execute_named_runs(
@@ -2426,6 +2689,7 @@ fn execute_single_run(
         "dft_invoked": dft_invoked,
         "cache_key": loaded.cache_key,
         "bundle_sha256": loaded.bundle_sha256,
+        "producer_identity": &loaded.bundle.producer_identity,
         "symmetric_leads": loaded.bundle.symmetric_leads,
         "alignment": alignment_json,
         "outputs": file_names,

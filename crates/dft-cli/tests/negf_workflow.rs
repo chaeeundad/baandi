@@ -19,9 +19,11 @@ mod common;
 
 use dft_cli::negf::from_subspace_real_space;
 use dft_cli::negf_workflow::{
-    InvocationStatus, OrbitalMetadataRecord, RunOutcomeStatus, ScfSummaryRecord,
-    SubspaceComponentOutput, SubspaceProvider, WORKFLOW_SCOPE_TAG, WorkflowError,
-    execute_from_toml, negf_workflow_json_schema, parse_task_type, validate_workflow_file,
+    CACHE_SCHEMA_VERSION, InvocationStatus, OrbitalMetadataRecord, ProducerGitState,
+    ProducerIdentity, RunOutcomeStatus, ScfSummaryRecord, SubspaceComponentOutput,
+    SubspaceProvider, WORKFLOW_SCOPE_TAG, WorkflowError, execute_from_toml,
+    execute_from_toml_with_producer, negf_workflow_json_schema, parse_task_type,
+    validate_workflow_file,
 };
 use dft_cli::run::sha256;
 use dft_engine::response::subspace::{
@@ -1568,4 +1570,478 @@ fn cli_e2e_positional_flag_default_and_conflict_guards() {
 
     #[cfg(unix)]
     set_tree_writable(&work_dir.join("cache"), true).unwrap();
+}
+
+// ============================================================================
+// Test 6: Cross-Build Producer Identity Isolation, Dirty/Unknown Guards &
+//         Legacy v1 Cache Stamp Fail-Closed Rejection
+// ============================================================================
+
+fn make_test_producer(
+    git_commit: &str,
+    git_state: ProducerGitState,
+    features: &[&str],
+    binary_sha256: Option<&str>,
+) -> ProducerIdentity {
+    ProducerIdentity {
+        engine_version: env!("CARGO_PKG_VERSION").to_string(),
+        git_commit: git_commit.to_string(),
+        git_state,
+        rustc_version: "rustc 1.99.1 (test-build)".to_string(),
+        build_profile: "release".to_string(),
+        target_os: "linux".to_string(),
+        target_arch: "x86_64".to_string(),
+        features: features.iter().map(|s| (*s).to_string()).collect(),
+        binary_sha256: binary_sha256.map(ToOwned::to_owned),
+    }
+}
+
+fn write_producer_workflow_toml(
+    path: &Path,
+    mode: &str,
+    work_dir: &str,
+    cache_key: Option<&str>,
+    run_name: &str,
+    energy_ev: f64,
+) {
+    let dft_block = if mode == "run" {
+        "[negf.dft]\nleft = \"lead.toml\"\nsymmetric_leads = true\ndevice = \"device.toml\"\n\n"
+    } else {
+        ""
+    };
+    let key_line = match cache_key {
+        Some(k) => format!("cache_key = \"{k}\"\n"),
+        None => String::new(),
+    };
+    fs::write(
+        path,
+        format!(
+            r#"[task]
+type = "negf"
+
+[negf]
+mode = "{mode}"
+work_dir = "{work_dir}"
+{key_line}
+{dft_block}[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[negf.junction.tolerances]
+preset = "exact"
+
+[[negf.runs]]
+name = "{run_name}"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{energy_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn cross_build_producer_identity_isolation_and_reuse_guards() {
+    let case = TempCase::new("producer_id");
+    fs::write(case.0.join("ion.upf"), synthetic_atomic_upf(2.0)).unwrap();
+    let lead_toml = case.0.join("lead.toml");
+    let dev_toml = case.0.join("device.toml");
+    write_dft_toml(&lead_toml, "Lead", "ion.upf", 1);
+    write_dft_toml(&dev_toml, "Device 5PL", "ion.upf", 5);
+
+    let (lead_hr, dev_hr, gamma_e_ha) = build_real_subspace_lead_and_device();
+    let e_ev = from_hartree(gamma_e_ha, EnergyUnit::ElectronVolt);
+
+    let mut provider = CountingSubspaceProvider {
+        lead_path: lead_toml.clone(),
+        lead_hr,
+        device_hr: dev_hr,
+        certified: true,
+        calls: 0,
+        called_paths: Vec::new(),
+    };
+
+    let commit_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let commit_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let h1 = sha256(b"dirty-binary-1");
+    let h2 = sha256(b"dirty-binary-2");
+
+    let build_a = make_test_producer(commit_a, ProducerGitState::Clean, &["strict-oracle"], None);
+    let build_b_commit =
+        make_test_producer(commit_b, ProducerGitState::Clean, &["strict-oracle"], None);
+    let build_b_features = make_test_producer(
+        commit_a,
+        ProducerGitState::Clean,
+        &["mkl", "strict-oracle"],
+        None,
+    );
+    let dirty_missing_sha =
+        make_test_producer(commit_a, ProducerGitState::Dirty, &["strict-oracle"], None);
+    let unknown_missing_sha = make_test_producer(
+        "unknown",
+        ProducerGitState::Unknown,
+        &["strict-oracle"],
+        None,
+    );
+    let dirty_d1 = make_test_producer(
+        commit_a,
+        ProducerGitState::Dirty,
+        &["strict-oracle"],
+        Some(&h1),
+    );
+    let dirty_d2 = make_test_producer(
+        commit_a,
+        ProducerGitState::Dirty,
+        &["strict-oracle"],
+        Some(&h2),
+    );
+
+    // 1. Build A (clean, commit A) runs `mode = "run"` -> computes H(R) (provider.calls == 2).
+    let wf_a_run1 = case.0.join("a_run1.toml");
+    write_producer_workflow_toml(&wf_a_run1, "run", "w", None, "a_run1", e_ev);
+    let rep_a1 = execute_from_toml_with_producer(&wf_a_run1, &mut provider, &build_a).unwrap();
+    assert_eq!(rep_a1.status, InvocationStatus::Ok);
+    assert!(rep_a1.dft_invoked);
+    assert!(!rep_a1.cache_hit);
+    assert_eq!(provider.calls, 2);
+    let key_a = rep_a1.cache_key.clone();
+
+    // Verify v2 schema & producer_identity persisted in bundle.json and active.json.
+    let work_dir = case.0.join("w");
+    let bundle_a_val: Value = serde_json::from_slice(
+        &fs::read(work_dir.join("cache").join(&key_a).join("bundle.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bundle_a_val["cache_schema_version"], CACHE_SCHEMA_VERSION);
+    assert_eq!(
+        serde_json::from_value::<ProducerIdentity>(bundle_a_val["producer_identity"].clone())
+            .unwrap(),
+        build_a
+    );
+    let active_a_val: Value =
+        serde_json::from_slice(&fs::read(work_dir.join("cache/active.json")).unwrap()).unwrap();
+    assert_eq!(active_a_val["cache_schema_version"], CACHE_SCHEMA_VERSION);
+    assert_eq!(
+        serde_json::from_value::<ProducerIdentity>(active_a_val["producer_identity"].clone())
+            .unwrap(),
+        build_a
+    );
+
+    // 2. Build A (exact same ProducerIdentity) runs `mode = "reuse"` AND `mode = "run"`
+    //    -> reuses cleanly with zero new DFT (provider.calls == 2).
+    let wf_a_reuse = case.0.join("a_reuse.toml");
+    write_producer_workflow_toml(&wf_a_reuse, "reuse", "w", None, "a_reuse", e_ev);
+    let rep_a_reuse =
+        execute_from_toml_with_producer(&wf_a_reuse, &mut provider, &build_a).unwrap();
+    assert_eq!(rep_a_reuse.status, InvocationStatus::Ok);
+    assert!(!rep_a_reuse.dft_invoked);
+    assert!(rep_a_reuse.cache_hit);
+    assert_eq!(rep_a_reuse.cache_key, key_a);
+    assert_eq!(provider.calls, 2);
+
+    let wf_a_run2 = case.0.join("a_run2.toml");
+    write_producer_workflow_toml(&wf_a_run2, "run", "w", None, "a_run2", e_ev);
+    let rep_a2 = execute_from_toml_with_producer(&wf_a_run2, &mut provider, &build_a).unwrap();
+    assert_eq!(rep_a2.status, InvocationStatus::Ok);
+    assert!(!rep_a2.dft_invoked);
+    assert!(rep_a2.cache_hit);
+    assert_eq!(rep_a2.cache_key, key_a);
+    assert_eq!(provider.calls, 2);
+
+    // 3. Build B (different git_commit OR different features) runs `mode = "reuse"`
+    //    via BOTH active.json AND explicit cache_key = A -> FAILS CLOSED, zero DFT!
+    let wf_b_reuse_active = case.0.join("b_reuse_active.toml");
+    write_producer_workflow_toml(
+        &wf_b_reuse_active,
+        "reuse",
+        "w",
+        None,
+        "b_reuse_active",
+        e_ev,
+    );
+    let wf_b_reuse_explicit = case.0.join("b_reuse_explicit.toml");
+    write_producer_workflow_toml(
+        &wf_b_reuse_explicit,
+        "reuse",
+        "w",
+        Some(&key_a),
+        "b_reuse_explicit",
+        e_ev,
+    );
+
+    for (tag, other_build) in [
+        ("diff_commit", &build_b_commit),
+        ("diff_features", &build_b_features),
+    ] {
+        let err_act =
+            execute_from_toml_with_producer(&wf_b_reuse_active, &mut provider, other_build)
+                .expect_err("cross-build reuse via active.json must fail closed");
+        assert!(
+            matches!(
+                &err_act,
+                WorkflowError::Cache(m) if m.contains("incompatible producer_identity")
+            ),
+            "unexpected error for {tag} active reuse: {err_act:?}"
+        );
+        let err_exp =
+            execute_from_toml_with_producer(&wf_b_reuse_explicit, &mut provider, other_build)
+                .expect_err("cross-build reuse via explicit key A must fail closed");
+        assert!(
+            matches!(
+                &err_exp,
+                WorkflowError::Cache(m) if m.contains("incompatible producer_identity")
+            ),
+            "unexpected error for {tag} explicit reuse: {err_exp:?}"
+        );
+    }
+    assert_eq!(provider.calls, 2, "zero DFT calls on rejected reuse");
+
+    // 4. Build B runs `mode = "run"` in the same work_dir -> computes DIFFERENT cache_key != A,
+    //    does NOT hit Build A's H(R), runs fresh DFT (provider.calls == 4), AND keeps Build A intact!
+    let wf_b_run = case.0.join("b_run.toml");
+    write_producer_workflow_toml(&wf_b_run, "run", "w", None, "b_run", e_ev);
+    let rep_b = execute_from_toml_with_producer(&wf_b_run, &mut provider, &build_b_commit).unwrap();
+    assert_eq!(rep_b.status, InvocationStatus::Ok);
+    assert!(rep_b.dft_invoked);
+    assert!(!rep_b.cache_hit);
+    assert_ne!(
+        rep_b.cache_key, key_a,
+        "different commit must fork distinct cache_key"
+    );
+    assert_eq!(provider.calls, 4);
+
+    // Build A's cache dir must still be intact and explicitly reusable by Build A,
+    // while active.json now belongs to Build B and rejects Build A!
+    let wf_a_explicit = case.0.join("a_explicit_after_b.toml");
+    write_producer_workflow_toml(
+        &wf_a_explicit,
+        "reuse",
+        "w",
+        Some(&key_a),
+        "a_explicit_after_b",
+        e_ev,
+    );
+    let rep_a_exp =
+        execute_from_toml_with_producer(&wf_a_explicit, &mut provider, &build_a).unwrap();
+    assert!(!rep_a_exp.dft_invoked);
+    assert!(rep_a_exp.cache_hit);
+    assert_eq!(rep_a_exp.cache_key, key_a);
+    assert_eq!(provider.calls, 4);
+
+    let wf_a_act_after_b = case.0.join("a_active_after_b.toml");
+    write_producer_workflow_toml(
+        &wf_a_act_after_b,
+        "reuse",
+        "w",
+        None,
+        "a_active_after_b",
+        e_ev,
+    );
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_a_act_after_b, &mut provider, &build_a),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(provider.calls, 4);
+
+    // 5. Dirty & unknown builds: missing binary_sha256 fails closed; distinct binary_sha256
+    //    builds stay isolated from clean Build A and each other, while exact same dirty build
+    //    reuses itself cleanly!
+    let wf_dirty_run = case.0.join("dirty_run.toml");
+    write_producer_workflow_toml(&wf_dirty_run, "run", "w", None, "dirty_run_bad", e_ev);
+    let wf_dirty_reuse = case.0.join("dirty_reuse.toml");
+    write_producer_workflow_toml(
+        &wf_dirty_reuse,
+        "reuse",
+        "w",
+        Some(&key_a),
+        "dirty_reuse_bad",
+        e_ev,
+    );
+    for bad_prod in [&dirty_missing_sha, &unknown_missing_sha] {
+        assert!(matches!(
+            execute_from_toml_with_producer(&wf_dirty_run, &mut provider, bad_prod),
+            Err(WorkflowError::Cache(_))
+        ));
+        assert!(matches!(
+            execute_from_toml_with_producer(&wf_dirty_reuse, &mut provider, bad_prod),
+            Err(WorkflowError::Cache(_))
+        ));
+    }
+    assert_eq!(provider.calls, 4);
+
+    // Dirty D1 cannot reuse clean Build A's cache.
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_dirty_reuse, &mut provider, &dirty_d1),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(provider.calls, 4);
+
+    // Dirty D1 `mode = "run"` computes fresh cache_key distinct from Build A and Build B.
+    let wf_d1_run1 = case.0.join("d1_run1.toml");
+    write_producer_workflow_toml(&wf_d1_run1, "run", "w", None, "d1_run1", e_ev);
+    let rep_d1 = execute_from_toml_with_producer(&wf_d1_run1, &mut provider, &dirty_d1).unwrap();
+    assert!(rep_d1.dft_invoked);
+    assert_ne!(rep_d1.cache_key, key_a);
+    assert_ne!(rep_d1.cache_key, rep_b.cache_key);
+    assert_eq!(provider.calls, 6);
+    let key_d1 = rep_d1.cache_key.clone();
+
+    // Exact same dirty D1 reuses itself cleanly in both `reuse` and `run` modes!
+    let wf_d1_reuse = case.0.join("d1_reuse.toml");
+    write_producer_workflow_toml(&wf_d1_reuse, "reuse", "w", None, "d1_reuse", e_ev);
+    let rep_d1_reuse =
+        execute_from_toml_with_producer(&wf_d1_reuse, &mut provider, &dirty_d1).unwrap();
+    assert!(!rep_d1_reuse.dft_invoked);
+    assert!(rep_d1_reuse.cache_hit);
+    assert_eq!(rep_d1_reuse.cache_key, key_d1);
+    assert_eq!(provider.calls, 6);
+
+    let wf_d1_run2 = case.0.join("d1_run2.toml");
+    write_producer_workflow_toml(&wf_d1_run2, "run", "w", None, "d1_run2", e_ev);
+    let rep_d1_run2 =
+        execute_from_toml_with_producer(&wf_d1_run2, &mut provider, &dirty_d1).unwrap();
+    assert!(!rep_d1_run2.dft_invoked);
+    assert!(rep_d1_run2.cache_hit);
+    assert_eq!(rep_d1_run2.cache_key, key_d1);
+    assert_eq!(provider.calls, 6);
+
+    // Dirty D2 (different binary_sha256) cannot reuse D1 (via active.json or explicit key_d1).
+    let wf_d2_reuse_act = case.0.join("d2_reuse_act.toml");
+    write_producer_workflow_toml(&wf_d2_reuse_act, "reuse", "w", None, "d2_reuse_act", e_ev);
+    let wf_d2_reuse_exp = case.0.join("d2_reuse_exp.toml");
+    write_producer_workflow_toml(
+        &wf_d2_reuse_exp,
+        "reuse",
+        "w",
+        Some(&key_d1),
+        "d2_reuse_exp",
+        e_ev,
+    );
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_d2_reuse_act, &mut provider, &dirty_d2),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert!(matches!(
+        execute_from_toml_with_producer(&wf_d2_reuse_exp, &mut provider, &dirty_d2),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(provider.calls, 6);
+
+    let wf_d2_run = case.0.join("d2_run.toml");
+    write_producer_workflow_toml(&wf_d2_run, "run", "w", None, "d2_run", e_ev);
+    let rep_d2 = execute_from_toml_with_producer(&wf_d2_run, &mut provider, &dirty_d2).unwrap();
+    assert!(rep_d2.dft_invoked);
+    assert_ne!(rep_d2.cache_key, key_d1);
+    assert_ne!(rep_d2.cache_key, key_a);
+    assert_eq!(provider.calls, 8);
+
+    // 6. Legacy v1 stamps (and missing producer_identity in bundle.json / active.json)
+    //    MUST FAIL CLOSED in `mode = "reuse"` with zero new DFT!
+    let legacy_root = case.0.join("w_legacy");
+    let legacy_cache_dir = legacy_root.join("cache").join(&key_a);
+    fs::create_dir_all(&legacy_cache_dir).unwrap();
+    for entry in fs::read_dir(work_dir.join("cache").join(&key_a)).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), legacy_cache_dir.join(entry.file_name())).unwrap();
+    }
+
+    // (6a) Legacy `baandi_negf_cache_v1` bundle.json & active.json (no producer_identity).
+    let mut v1_bundle: Value =
+        serde_json::from_slice(&fs::read(legacy_cache_dir.join("bundle.json")).unwrap()).unwrap();
+    v1_bundle["cache_schema_version"] = json!("baandi_negf_cache_v1");
+    v1_bundle
+        .as_object_mut()
+        .unwrap()
+        .remove("producer_identity");
+    let v1_bundle_bytes = serde_json::to_vec_pretty(&v1_bundle).unwrap();
+    let v1_bundle_sha = sha256(&v1_bundle_bytes);
+    fs::write(legacy_cache_dir.join("bundle.json"), &v1_bundle_bytes).unwrap();
+    let v1_active = json!({
+        "cache_schema_version": "baandi_negf_cache_v1",
+        "engine_version": build_a.engine_version,
+        "cache_key": key_a,
+        "bundle_sha256": v1_bundle_sha,
+    });
+    fs::write(
+        legacy_root.join("cache/active.json"),
+        serde_json::to_vec_pretty(&v1_active).unwrap(),
+    )
+    .unwrap();
+
+    let wf_legacy_active = case.0.join("legacy_reuse_active.toml");
+    write_producer_workflow_toml(
+        &wf_legacy_active,
+        "reuse",
+        "w_legacy",
+        None,
+        "legacy_active",
+        e_ev,
+    );
+    let wf_legacy_explicit = case.0.join("legacy_reuse_explicit.toml");
+    write_producer_workflow_toml(
+        &wf_legacy_explicit,
+        "reuse",
+        "w_legacy",
+        Some(&key_a),
+        "legacy_explicit",
+        e_ev,
+    );
+    let err_v1_act = execute_from_toml_with_producer(&wf_legacy_active, &mut provider, &build_a)
+        .expect_err("legacy v1 active.json must fail closed");
+    assert!(
+        matches!(&err_v1_act, WorkflowError::Cache(m) if m.contains("legacy or incompatible")),
+        "unexpected v1 active.json error: {err_v1_act:?}"
+    );
+    let err_v1_exp = execute_from_toml_with_producer(&wf_legacy_explicit, &mut provider, &build_a)
+        .expect_err("legacy v1 bundle.json must fail closed");
+    assert!(
+        matches!(&err_v1_exp, WorkflowError::Cache(m) if m.contains("legacy or incompatible")),
+        "unexpected v1 bundle.json error: {err_v1_exp:?}"
+    );
+    assert_eq!(provider.calls, 8);
+
+    // (6b) v2 schema version with missing `producer_identity` in active.json / bundle.json.
+    v1_bundle["cache_schema_version"] = json!(CACHE_SCHEMA_VERSION);
+    let no_prod_bundle_bytes = serde_json::to_vec_pretty(&v1_bundle).unwrap();
+    let no_prod_bundle_sha = sha256(&no_prod_bundle_bytes);
+    fs::write(legacy_cache_dir.join("bundle.json"), &no_prod_bundle_bytes).unwrap();
+    let no_prod_active = json!({
+        "cache_schema_version": CACHE_SCHEMA_VERSION,
+        "engine_version": build_a.engine_version,
+        "cache_key": key_a,
+        "bundle_sha256": no_prod_bundle_sha,
+    });
+    fs::write(
+        legacy_root.join("cache/active.json"),
+        serde_json::to_vec_pretty(&no_prod_active).unwrap(),
+    )
+    .unwrap();
+
+    let err_missing_act =
+        execute_from_toml_with_producer(&wf_legacy_active, &mut provider, &build_a)
+            .expect_err("missing producer_identity in active.json must fail closed");
+    assert!(
+        matches!(
+            &err_missing_act,
+            WorkflowError::Cache(m) if m.contains("missing required producer_identity")
+        ),
+        "unexpected missing-producer active error: {err_missing_act:?}"
+    );
+    let err_missing_exp =
+        execute_from_toml_with_producer(&wf_legacy_explicit, &mut provider, &build_a)
+            .expect_err("missing producer_identity in bundle.json must fail closed");
+    assert!(
+        matches!(
+            &err_missing_exp,
+            WorkflowError::Cache(m) if m.contains("missing required producer_identity")
+        ),
+        "unexpected missing-producer bundle error: {err_missing_exp:?}"
+    );
+    assert_eq!(provider.calls, 8);
 }

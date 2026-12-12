@@ -150,9 +150,9 @@ Every entry in `[[negf.runs]]` is an explicit, self-contained transport case (no
 <work_dir>/
 ├── .negf.lock                          # Exclusive O_CREAT | O_EXCL RAII lock
 ├── cache/
-│   ├── active.json                     # Verified pointer { cache_schema_version, engine_version, cache_key, bundle_sha256 }
+│   ├── active.json                     # Verified pointer { cache_schema_version, producer_identity, cache_key, bundle_sha256 }
 │   └── <cache_key>/                    # Immutable content-addressed Hamiltonian bundle
-│       ├── bundle.json                 # Provenance, certified_scf, cell, orbitals, SHA-256 digests
+│       ├── bundle.json                 # Provenance, producer_identity, certified_scf, cell, orbitals, SHA-256 digests
 │       ├── left_hr.json                # Exact-precision 17-digit f64 RealSpaceHamiltonian (Ha)
 │       ├── left_hr.dat                 # Wannier90 eV interop file (for baandi negf-device / negf-iv)
 │       ├── right_hr.json
@@ -168,15 +168,23 @@ Every entry in `[[negf.runs]]` is an explicit, self-contained transport case (no
         └── negf_iv.csv
 ```
 
-### 3.2 Cache Key Provenance Binding (`SHA-256`)
+### 3.2 Cache Key Provenance Binding (`SHA-256`, `baandi_negf_cache_v2`)
 `cache_key` is the lowercase 64-hex SHA-256 of the canonical JSON object binding:
-- `cache_schema_version`: `"baandi_negf_cache_v1"`
-- `engine_version`: `env!("CARGO_PKG_VERSION")`
+- `cache_schema_version`: `"baandi_negf_cache_v2"` (legacy `v1` bundles/pointers lacking `producer_identity` are rejected fail-closed with zero stale reuse and zero DFT in `mode = "reuse"`).
+- `producer_identity` (`ProducerIdentity`, embedded in `compute_cache_key`, `bundle.json`, and `active.json`):
+  - `engine_version`: `env!("CARGO_PKG_VERSION")`
+  - `git_commit`: `env!("DFT_GIT_COMMIT")`
+  - `git_state`: `"clean" | "dirty" | "unknown"` (emitted by `crates/dft-cli/build.rs` via `DFT_GIT_STATE`)
+  - `rustc_version`: `env!("DFT_RUSTC_VERSION")`
+  - `build_profile`: `"debug" | "release"`
+  - `target_os`, `target_arch`: build target metadata
+  - `features`: sorted active producer-affecting features/backends (`"strict-oracle"`, plus conditional `"mkl"`, `"mpi"`, `"dftd3"`, `"dgemm-timers"`)
+  - `binary_sha256`: `Option<String>` — populated from `std::env::current_exe()` whenever `git_state != "clean" || git_commit == "unknown"`; **fails closed** if `git_state != "clean" || git_commit == "unknown"` and `binary_sha256` is absent or empty.
 - `symmetric_leads`: `bool`
 - For each component (`left`, `right`, `device`): raw DFT TOML SHA-256, canonical parsed DFT+`[subspace]` config SHA-256, and sorted `{ species, resolved_path, sha256 }` for **every referenced UPF pseudopotential file**.
 
 ### 3.3 `bundle.json` Per-Component Verification Record
-Records for each of `left`, `right`, `device`:
+Records top-level `cache_schema_version`, `cache_key`, `producer_identity`, `symmetric_leads`, and for each of `left`, `right`, `device`:
 - `certified_scf: bool` (**must be `true`** on write and on every read)
 - `scf_summary` (`converged`, `iterations`, `total_energy_ha`, `verification_status`)
 - `projector_fingerprint`, `gauge_kind`, `reference_kind`, `reference_energy_ha`
@@ -187,14 +195,15 @@ Records for each of `left`, `right`, `device`:
 - `hr_json_file`, `hr_json_sha256`, `hr_dat_file`, `hr_dat_sha256`
 
 ### 3.4 Strict Verification & Zero Stale-Cache Fallback
-On **both** `mode = "run"` cache hits AND `mode = "reuse"` loads:
-1. Verify `cache_schema_version == "baandi_negf_cache_v1"` and `engine_version == env!("CARGO_PKG_VERSION")`.
-2. Verify `bundle.json` SHA-256 against `active.json` (when using `active.json`) and internal `cache_key` consistency.
-3. Verify `certified_scf == true` on `left`, `right`, and `device`.
-4. Verify SHA-256 of every cached `*_hr.json` and `*_hr.dat` matches `bundle.json`.
-5. Verify every recorded source DFT TOML and every recorded UPF file still exists and matches its recorded SHA-256.
+On **both** `mode = "run"` cache hits AND `mode = "reuse"` loads (whether resolved via `active.json` or an explicit `cache_key`):
+1. Verify `cache_schema_version == "baandi_negf_cache_v2"` (rejecting legacy `v1` stamps fail-closed).
+2. Verify `bundle.producer_identity == expected_producer` (and `pointer.producer_identity == expected_producer` when using `active.json`), including the dirty/unknown `binary_sha256` requirement.
+3. Verify `bundle.json` SHA-256 against `active.json` (when using `active.json`), internal `bundle.cache_key == cache_key`, and recomputed `recompute_bundle_cache_key(&bundle) == cache_key`.
+4. Verify `certified_scf == true` on `left`, `right`, and `device`.
+5. Verify SHA-256 of every cached `*_hr.json` and `*_hr.dat` matches `bundle.json`.
+6. Verify every recorded source DFT TOML and every recorded UPF file still exists and matches its recorded SHA-256.
 
-Modifying any DFT TOML or UPF file causes `mode = "run"` to fork a **new** `cache_key` (fresh in-process DFT; never stale reuse) and causes `mode = "reuse"` to **fail closed** with zero new DFT. Any corrupted file, `certified_scf = false`, missing cache, or existing `<work_dir>/runs/<name>/` fails closed cleanly.
+Changing the producer build (different git commit, active feature/backend set, profile, or dirty binary hash) or modifying any DFT TOML or UPF file causes `mode = "run"` to fork a **new** `cache_key` (fresh in-process DFT; leaving prior cache entries intact) and causes `mode = "reuse"` to **fail closed** with zero new DFT. Any legacy `v1` stamp, corrupted file, `certified_scf = false`, missing cache, or existing `<work_dir>/runs/<name>/` fails closed cleanly.
 
 ### 3.5 Exclusive Lock & Atomic Staging
 - `<work_dir>/.negf.lock` opened via `create_new(true)` (`O_CREAT | O_EXCL`) with RAII `Drop`.

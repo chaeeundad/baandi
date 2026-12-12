@@ -559,8 +559,9 @@ fn decimation_checked(
 ) -> Result<greens::SurfaceGreen, GreensError> {
     let mut g = surface_green(z, h00, t_out, s.decimation)?;
     let mut res = greens::surface_dyson_residual(z, h00, t_out, &g.g);
+    let target_res = (s.dyson_tol * 1e-4).min(1e-12);
     if res.is_finite()
-        && res > s.dyson_tol
+        && res > target_res
         && res <= greens::DYSON_POLISH_TRIGGER_RES
         && let Some(polished) = greens::polish_surface_green_newton_stein(
             z,
@@ -682,6 +683,17 @@ pub fn transmission(
         .iter()
         .map(|&e| transmission_at_core(sys, e, s, true))
         .collect()
+}
+
+/// Caroli transmission at one energy without computing the generalized-QZ
+/// `open_channels` diagnostic (used by `landauer_iv` adaptive quadrature,
+/// which integrates `T(E)` and does not consume `open_channels_*`).
+pub(crate) fn transmission_at_without_open_channels(
+    sys: &TwoTerminalSystem,
+    energy: f64,
+    s: &SolverSettings,
+) -> Result<TransmissionPoint, GreensError> {
+    transmission_at_core(sys, energy, s, false)
 }
 
 /// Caroli transmission on an energy grid without computing the generalized-QZ

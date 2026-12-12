@@ -997,7 +997,11 @@ fn eval_aligned_device_transmission(
     };
     let mut t_sum = 0.0_f64;
     for ((_, w), dev_k) in k_mesh.points.iter().zip(aligned) {
-        let pt = two_terminal::transmission_at(&dev_k.system, e_eval, solver_settings)?;
+        let pt = two_terminal::transmission_at_without_open_channels(
+            &dev_k.system,
+            e_eval,
+            solver_settings,
+        )?;
         t_sum += w * pt.transmission;
     }
     Ok(t_sum)
@@ -1089,7 +1093,8 @@ pub fn bulk_landauer_iv(
     let mut cached = CachedTransmission::new(|energy: f64| -> Result<f64, GreensError> {
         let mut t_sum = 0.0_f64;
         for ((_, w), sys) in k_mesh.points.iter().zip(&systems) {
-            let pt = two_terminal::transmission_at(sys, energy, solver_settings)?;
+            let pt =
+                two_terminal::transmission_at_without_open_channels(sys, energy, solver_settings)?;
             t_sum += w * pt.transmission;
         }
         Ok(t_sum)

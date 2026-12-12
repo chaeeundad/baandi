@@ -629,6 +629,7 @@ dependencies = [
  "dft-geometry",
  "dft-lammps",
  "dft-mpi",
+ "dft-negf",
  "dft-numerics",
  "dft-physics",
  "dft-solvers",

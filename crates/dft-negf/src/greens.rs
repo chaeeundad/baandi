@@ -327,6 +327,171 @@ pub fn surface_dyson_residual(z: C64, h00: &Mat<C64>, t_out: &Mat<C64>, g: &Mat<
     frobenius(&r) / (n.max(1) as f64).sqrt()
 }
 
+/// Maximum Frobenius-scaled norm of the bottom companion blocks
+/// `(-t_out^-1 t_out^H, t_out^-1 (z - h00))` accepted by [`surface_green_modes`]
+/// before invoking the dense 2n x 2n eigensolver. Above this scale the unbalanced
+/// companion eigenproblem loses accuracy below `dyson_tol` and can stall QR
+/// iteration on ill-conditioned multi-layer hoppings.
+pub const MAX_MODES_COMPANION_SCALE: f64 = 1e6;
+
+/// Maximum initial surface Dyson residual eligible for local Newton-Stein
+/// polish. Larger residuals indicate catastrophic loss of accuracy (such as
+/// band-centre cancellation) and must fail closed rather than attempting local
+/// refinement.
+pub const DYSON_POLISH_TRIGGER_RES: f64 = 1e-4;
+
+const MAX_POLISH_NEWTON_STEPS: usize = 3;
+const MAX_POLISH_SMITH_STEPS: usize = 48;
+const POLISH_SMITH_TOL: f64 = 1e-13;
+const POLISH_SMITH_OVERFLOW: f64 = 1e12;
+const POLISH_MAX_STEP_RATIO: f64 = 1e-2;
+const POLISH_RETARDED_SPEC_TOL: f64 = 1e-10;
+
+/// Solve `X - A X B = rhs` by Smith doubling (`X <- X + A_k X B_k`,
+/// `A_k <- A_k^2`, `B_k <- B_k^2`), failing closed on overflow or
+/// non-convergence within [`MAX_POLISH_SMITH_STEPS`].
+fn smith_doubling_stein(a: &Mat<C64>, b: &Mat<C64>, rhs: &Mat<C64>) -> Option<Mat<C64>> {
+    let mut x = rhs.clone();
+    let mut ak = a.clone();
+    let mut bk = b.clone();
+    for _ in 0..MAX_POLISH_SMITH_STEPS {
+        x = &x + &ak * &x * &bk;
+        ak = &ak * &ak;
+        bk = &bk * &bk;
+        let prod = frobenius(&ak) * frobenius(&bk);
+        if !is_finite(&x) || !prod.is_finite() || prod > POLISH_SMITH_OVERFLOW {
+            return None;
+        }
+        if prod <= POLISH_SMITH_TOL {
+            return Some(x);
+        }
+    }
+    None
+}
+
+/// Bounded Newton-Stein polish for a near-converged retarded surface Green
+/// function `g_init` whose Dyson residual lies in
+/// `(dyson_tol, DYSON_POLISH_TRIGGER_RES]`.
+///
+/// Solves the linearized Dyson fixed-point equation `X - A X B = Phi(g) - g`
+/// (`Phi(g) = (z - h00 - t_out g t_out^H)^-1`, `A = Phi * t_out`,
+/// `B = t_out^H * Phi`) via Smith doubling. If unshifted Smith doubling cannot
+/// contract (e.g. a small error pushed a mode of `Phi * t_out` slightly outside
+/// the unit circle), retries the linear Jacobian with a small scale-invariant
+/// imaginary shift `+i * eta_jac` while keeping the right-hand side `Phi(z; g) - g`
+/// at the exact target energy `z`.
+///
+/// Returns `Some(g_polished)` only if every step stays finite and within the
+/// local basin (`||X||_F <= 1e-2 * ||g||_F.max(1.0)`), the polished matrix is
+/// strictly retarded (`Im Tr g <= 0` and
+/// `min_eig(i(g - g^H)) >= -1e-10 * ||g||_F`), and the final unshifted Dyson
+/// residual satisfies `<= dyson_tol`.
+pub fn polish_surface_green_newton_stein(
+    z: C64,
+    h00: &Mat<C64>,
+    t_out: &Mat<C64>,
+    g_init: &Mat<C64>,
+    solve_residual_tol: f64,
+    dyson_tol: f64,
+) -> Option<Mat<C64>> {
+    let n = h00.nrows();
+    if n == 0 || !z.re.is_finite() || !(z.im.is_finite() && z.im > 0.0) {
+        return None;
+    }
+    let mut res = surface_dyson_residual(z, h00, t_out, g_init);
+    if !res.is_finite() || res <= dyson_tol || res > DYSON_POLISH_TRIGGER_RES {
+        return None;
+    }
+    let zi = Mat::from_fn(n, n, |i, j| if i == j { z } else { C64::new(0.0, 0.0) });
+    let t_adj = adjoint(t_out);
+    let energy_scale = (frobenius(t_out) / (n as f64).sqrt()).max(f64::MIN_POSITIVE);
+
+    let mut g_cur = g_init.clone();
+    let target_res = (dyson_tol * 1e-4).min(1e-12);
+    for _ in 0..MAX_POLISH_NEWTON_STEPS {
+        let sigma = t_out * &g_cur * &t_adj;
+        let a_exact = &zi - h00 - &sigma;
+        let Ok(phi) = checked_inverse("surface polish Phi", &a_exact, solve_residual_tol) else {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        };
+        let delta = &phi - &g_cur;
+        if !is_finite(&delta) {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        }
+
+        let a0 = &phi * t_out;
+        let b0 = &t_adj * &phi;
+        let step_opt = smith_doubling_stein(&a0, &b0, &delta).or_else(|| {
+            let eta_jac = (100.0 * res * energy_scale).max(z.im);
+            let a_jac = Mat::from_fn(n, n, |i, j| {
+                let base = a_exact[(i, j)];
+                if i == j {
+                    base + C64::new(0.0, eta_jac)
+                } else {
+                    base
+                }
+            });
+            let phi_jac =
+                checked_inverse("surface polish Jacobian", &a_jac, solve_residual_tol).ok()?;
+            let a1 = &phi_jac * t_out;
+            let b1 = &t_adj * &phi_jac;
+            smith_doubling_stein(&a1, &b1, &delta)
+        });
+        let Some(x) = step_opt else {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        };
+
+        let g_norm = frobenius(&g_cur);
+        if !g_norm.is_finite() || frobenius(&x) > POLISH_MAX_STEP_RATIO * g_norm.max(1.0) {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        }
+        let g_next = &g_cur + &x;
+        if !is_finite(&g_next) {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        }
+        let next_res = surface_dyson_residual(z, h00, t_out, &g_next);
+        if !next_res.is_finite() || next_res >= res {
+            if res <= dyson_tol {
+                break;
+            }
+            return None;
+        }
+        g_cur = g_next;
+        res = next_res;
+        if res <= target_res {
+            break;
+        }
+    }
+
+    if !res.is_finite() || res > dyson_tol {
+        return None;
+    }
+    if trace(&g_cur).im > 0.0 {
+        return None;
+    }
+    let spec = spectral(&g_cur);
+    let min_ev = min_hermitian_eigenvalue(&spec).ok()?;
+    if !min_ev.is_finite() || min_ev < -POLISH_RETARDED_SPEC_TOL * frobenius(&g_cur) {
+        return None;
+    }
+    Some(g_cur)
+}
+
 /// Retarded surface Green function from the Bloch modes of the lead.
 ///
 /// Same chain and conventions as [`surface_green`]. Requires an invertible
@@ -335,7 +500,8 @@ pub fn surface_dyson_residual(z: C64, h00: &Mat<C64>, t_out: &Mat<C64>, g: &Mat<
 /// n modes with |l| < 1 decay away from the surface (retarded choice). With
 /// U = [u_1..u_n] and F = U diag(l) U^-1 (psi_{m+1} = F psi_m), the surface
 /// Green function is g = (z - h00 - t_out F)^-1. The result is accepted only if
-/// exactly n modes satisfy |l| < 1 and the surface Dyson residual is below
+/// the companion blocks are well-scaled (`<= MAX_MODES_COMPANION_SCALE`),
+/// exactly n modes satisfy |l| < 1, and the surface Dyson residual is below
 /// `dyson_tol`.
 pub fn surface_green_modes(
     z: C64,
@@ -351,6 +517,15 @@ pub fn surface_green_modes(
     let zi = Mat::from_fn(n, n, |i, j| if i == j { z } else { C64::new(0.0, 0.0) });
     let b_left = -(&tinv * adjoint(t_out));
     let b_right = &tinv * (&zi - h00);
+    let inv_sqrt_n = 1.0 / (n.max(1) as f64).sqrt();
+    let companion_scale = (frobenius(&b_left) * inv_sqrt_n).max(frobenius(&b_right) * inv_sqrt_n);
+    if !companion_scale.is_finite() || companion_scale > MAX_MODES_COMPANION_SCALE {
+        return Err(GreensError::SolveFailed {
+            what: "lead mode companion conditioning",
+            residual: companion_scale,
+            tolerance: MAX_MODES_COMPANION_SCALE,
+        });
+    }
     let m = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
         (true, true) => C64::new(0.0, 0.0),
         (true, false) => {

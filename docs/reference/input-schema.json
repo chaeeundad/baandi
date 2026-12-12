@@ -7463,6 +7463,49 @@
             "unit": "-"
           }
         },
+        "disentangle_max_iter": {
+          "description": "Maximum iterations of SMV frozen-window disentanglement.",
+          "minimum": 0,
+          "type": "integer",
+          "x-baandi": {
+            "default": 200,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Maximum iterations of SMV frozen-window disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_max_iter",
+            "required": false,
+            "type": "integer >= 0",
+            "unit": "count"
+          }
+        },
+        "disentangle_mix": {
+          "description": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 0.5,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Linear mixing factor in (0, 1] for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_mix",
+            "required": false,
+            "type": "number",
+            "unit": "dimensionless"
+          }
+        },
+        "disentangle_tol": {
+          "description": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+          "type": "number",
+          "x-baandi": {
+            "default": 1e-10,
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Convergence tolerance on Delta Omega_I for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.disentangle_tol",
+            "required": false,
+            "type": "number",
+            "unit": "Bohr^2"
+          }
+        },
         "eigen_tolerance_ha": {
           "description": "Residual certificate of the bands.",
           "type": "number",
@@ -7474,6 +7517,25 @@
             "path": "subspace.eigen_tolerance_ha",
             "required": false,
             "type": "number",
+            "unit": "Ha"
+          }
+        },
+        "frozen_window_ha": {
+          "description": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array",
+          "x-baandi": {
+            "default_rule": "absent: no frozen-window disentanglement",
+            "doc": "docs/decisions/0059-subspace-atomic-projection.md",
+            "meaning": "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.",
+            "origin": "serde",
+            "path": "subspace.frozen_window_ha",
+            "required": false,
+            "type": "array[2]",
             "unit": "Ha"
           }
         },

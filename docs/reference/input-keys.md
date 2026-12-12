@@ -585,7 +585,11 @@ Atomic-orbital subspace projection and Wannier90 interface (tasks subspace, wann
 | `subspace.band_solver` | string | - | `"dense"` | `dense`, `davidson`, `chebyshev` |  | Band solver. |
 | `subspace.bands` | integer >= 0 | count | max(occupied + 8, occupied + number of orbitals) |  |  | NSCF bands per k point. |
 | `subspace.channel` | string | - | selected by l |  |  | Single selector: UPF PSWFC channel label. |
+| `subspace.disentangle_max_iter` | integer >= 0 | count | `200` |  |  | Maximum iterations of SMV frozen-window disentanglement. |
+| `subspace.disentangle_mix` | number | dimensionless | `0.5` |  |  | Linear mixing factor in (0, 1] for SMV disentanglement. |
+| `subspace.disentangle_tol` | number | Bohr^2 | `1e-10` |  |  | Convergence tolerance on Delta Omega_I for SMV disentanglement. |
 | `subspace.eigen_tolerance_ha` | number | Ha | `1e-6` |  |  | Residual certificate of the bands. |
+| `subspace.frozen_window_ha` | array[2] | Ha | absent: no frozen-window disentanglement |  |  | Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement. |
 | `subspace.function_margin` | integer >= 0 | count | `1` |  |  | Cells on each side of the home cell in the function box. |
 | `subspace.gauge_tolerance` | number | dimensionless | `1e-8` |  |  | method = wannier90: accepted max \|U^H U - I\|. |
 | `subspace.k_mesh` | array[3] | count | [response].k_mesh when present |  |  | Gamma-centred uniform k mesh. |

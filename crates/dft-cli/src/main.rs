@@ -329,6 +329,8 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
+    /// Compute zero-bias bulk NEGF transmission from a Wannier90 `*_hr.dat` Hamiltonian (Issue #222, P2a).
+    NegfBulk(dft_cli::negf::NegfBulkArgs),
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -440,6 +442,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Setup { command } => return dft_cli::setup::execute(command),
+        Command::NegfBulk(args) => return dft_cli::negf::execute_bulk(args).map_err(Into::into),
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -510,6 +513,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -550,6 +554,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -914,6 +919,7 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
         | Command::Pseudo { .. }
         | Command::Hi(_)
         | Command::Mcp(_)

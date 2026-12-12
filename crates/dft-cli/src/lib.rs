@@ -85,6 +85,7 @@ mod test_fixtures;
 pub mod bands;
 pub mod dos;
 pub mod md;
+pub mod negf;
 pub mod phonon;
 pub mod relax;
 pub mod workflow;

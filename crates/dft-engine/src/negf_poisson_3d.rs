@@ -45,13 +45,15 @@
 //!     `(Delta H)_{ab} = delta_{ab} sum_{g in int} w_a(r_g) U_el(r_g) dV`.
 //!   - `OrthonormalOrbitals`: `Delta n_e(r) = g_s sum_{a,b} Re(d_rho_{ab}) psi_a(r) psi_b(r)`,
 //!     `(Delta H)_{ab} = sum_{g in int} psi_a(r_g) U_el(r_g) psi_b(r_g) dV`.
-//!   Both maps satisfy exact discrete charge conservation
-//!   `int delta_n_e dV = Tr(Delta rho_orb)`, exact variational adjointness
-//!   `Tr(Delta rho_orb Delta H) = int delta_n_e U_el dV`, and exact bias-gauge
-//!   covariance `U_el -> U_el + c  ==>  Delta H -> Delta H + c I`.
+//!
+//! Both maps satisfy exact discrete charge conservation
+//! `int delta_n_e dV = Tr(Delta rho_orb)`, exact variational adjointness
+//! `Tr(Delta rho_orb Delta H) = int delta_n_e U_el dV`, and exact bias-gauge
+//! covariance `U_el -> U_el + c  ==>  Delta H -> Delta H + c I`.
 
 use dft_negf::greens::{
-    self, GreensError, RetardedEnergy, adjoint, check_hermitian, hermiticity_deviation, resolvent,
+    self, GreensError, RetardedEnergy, adjoint, broadening, check_hermitian, hermiticity_deviation,
+    resolvent, spectral,
 };
 use dft_negf::keldysh_scf::{
     ContourAnchor, DEFAULT_ANCHOR_TOL, DEFAULT_ANDERSON_DEPTH, DEFAULT_CONTOUR_TOL,
@@ -60,7 +62,7 @@ use dft_negf::keldysh_scf::{
     DEFAULT_SCF_TOL, DEFAULT_TAIL_MULTIPLIER, KeldyshConfig, KeldyshScfError, KeldyshSystem,
     MIN_TAIL_MULTIPLIER, WideBandSystem, keldysh_density_matrix,
 };
-use dft_negf::landauer_iv::{LandauerIvConfig, LandauerIvError, landauer_iv_point};
+use dft_negf::landauer_iv::{LandauerIvConfig, LandauerIvError, fermi_dirac, landauer_iv_point};
 use dft_negf::two_terminal::{self, Lead, SolverSettings, TwoTerminalSystem};
 use dft_physics::mixed_poisson::{
     ChargeDensityGrid, DirichletZBoundary, MixedPoissonDiagnostics, MixedPoissonError,
@@ -71,6 +73,9 @@ use faer::linalg::solvers::Solve;
 use faer::{Mat, Side};
 use ndarray::Array3;
 use num_complex::Complex64 as C64;
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+use std::f64::consts::PI;
 use thiserror::Error;
 
 /// Immutable model provenance tag distinguishing this scoped orthonormal
@@ -164,6 +169,13 @@ pub enum NegfPoisson3dError {
         max_iterations: usize,
         last_residual: f64,
         tolerance: f64,
+    },
+    #[error(
+        "signed-terminal Meir–Wingreen bias-window quadrature did not converge in {evaluations} evaluations (err={error_estimate:.3e})"
+    )]
+    SignedTerminalQuadratureNotConverged {
+        evaluations: usize,
+        error_estimate: f64,
     },
     #[error(transparent)]
     Poisson(#[from] MixedPoissonError),
@@ -958,16 +970,38 @@ pub struct NegfPoisson3dResult {
     pub total_excess_electrons: f64,
     /// Total interior external charge `Q_ext,int = sum_{int} rho_ext dV` in `e`.
     pub interior_external_charge_e: f64,
-    /// Discrete charge-mapping conservation error `|Q_int - (Q_ext,int - Delta N_e)|` in `e`.
-    pub charge_conservation_error_e: f64,
-    /// Self-consistent forward current `I_L(V)` (`T_LR`) in `e / h * Ha` units (`g_s * integral`).
+    /// Basis-to-grid charge deposition conservation error
+    /// `|Q_int - (Q_ext,int - Delta N_e)|` in `e` (separate from the Poisson
+    /// solver's discrete Gauss-law flux balance in `poisson_diagnostics`).
+    pub charge_deposition_error_e: f64,
+    /// Self-consistent forward Landauer current (`T_LR` with `f_L - f_R`) in `e / h * Ha`.
     pub current_e_over_h: f64,
-    /// Self-consistent forward current `I_L(V)` in Hartree atomic units (`g_s / (2*pi) * integral`).
+    /// Self-consistent forward Landauer current (`T_LR` with `f_L - f_R`) in Hartree a.u.
     pub current_au: f64,
-    /// Self-consistent reverse current `I_R(V)` (`T_RL`) in Hartree atomic units.
+    /// Self-consistent reverse-transmission Landauer current (`T_RL` with the
+    /// same `f_L - f_R`) in Hartree a.u.
     pub current_reverse_au: f64,
-    /// Current conservation error `|I_L - I_R|` in Hartree atomic units.
-    pub current_conservation_error_au: f64,
+    /// Forward/reverse transmission reciprocity error `|I(T_LR) - I(T_RL)|` in
+    /// Hartree a.u. Note: both integrals share `f_L - f_R`, so this tests
+    /// `T_LR = T_RL` reciprocity only, NOT signed-terminal current conservation.
+    pub transmission_reciprocity_error_au: f64,
+    /// Independent Meir–Wingreen left-lead signed influx integrated over the
+    /// bias window `[E_lo, E_hi]`: `(g_s / 2*pi) int Tr[Gamma_L (f_L A + i G^<)] dE`
+    /// in Hartree a.u. (positive = flowing from left lead into device).
+    pub signed_terminal_window_left_au: f64,
+    /// Independent Meir–Wingreen right-lead signed influx integrated over the
+    /// bias window `[E_lo, E_hi]`: `(g_s / 2*pi) int Tr[Gamma_R (f_R A + i G^<)] dE`
+    /// in Hartree a.u. (negative when current flows left-to-right).
+    pub signed_terminal_window_right_au: f64,
+    /// Bias-window signed-terminal continuity residual `|I_L^{in,win} + I_R^{in,win}|`
+    /// in Hartree a.u. Includes explicit `O(eta)` leakage into numerical broadening `eta`
+    /// for `TwoTerminalSystem` (and vanishes as `eta -> 0`).
+    pub signed_terminal_window_continuity_error_au: f64,
+    /// Maximum internal bond-current divergence `max_{i in interior} |sum_j J_{i->j}|`
+    /// in Hartree a.u., computed directly from the converged Hermitian `H_D^*` and
+    /// Keldysh density matrix `rho^*` over device sites with zero direct lead coupling
+    /// (`None` when every site couples directly to a lead). Vanishes as `O(eta)`.
+    pub max_interior_bond_divergence_au: Option<f64>,
     /// Outer SCF iteration count (`0` when initial vacuum ramp is already an exact fixed point).
     pub iterations: usize,
     /// Final outer SCF fixed-point residual `||Delta H_out - Delta H_in||_inf` in `Ha`.
@@ -1117,7 +1151,8 @@ pub fn solve_poisson_negf_3d(
     // 4. Final verified evaluation at converged Delta H^*:
     //    - dual-anchor Keldysh audit,
     //    - full 3D Poisson residual + discrete Gauss-law balance,
-    //    - Hermiticity check, charge conservation, and forward/reverse current conservation.
+    //    - Hermiticity check, separate charge-deposition check, transmission reciprocity,
+    //      independent signed-terminal Meir–Wingreen influxes, and interior bond divergence.
     let dh_star = basis_map.unpack_delta_h(&x_star);
     let dh_herm_err = hermiticity_deviation(&dh_star);
     if !dh_herm_err.is_finite() || dh_herm_err > solver_settings.hermiticity_tol {
@@ -1156,9 +1191,9 @@ pub fn solve_poisson_negf_3d(
         .map_or(0.0, |ext| interior_sum(ext) * dv);
     let pdiag = final_psol.diagnostics();
     let expected_interior_charge_e = interior_external_charge_e - total_excess_electrons;
-    let charge_conservation_error_e = (pdiag.interior_charge_e - expected_interior_charge_e).abs();
+    let charge_deposition_error_e = (pdiag.interior_charge_e - expected_interior_charge_e).abs();
 
-    // Forward (L -> R) and reverse (R -> L) Landauer–Büttiker current conservation audit.
+    // Forward (T_LR) and reverse (T_RL) Landauer–Büttiker transmission reciprocity audit.
     let mut iv_cfg = LandauerIvConfig::symmetric(config.fermi_energy_ha, config.kt_left_ha);
     iv_cfg.kt_left = config.kt_left_ha;
     iv_cfg.kt_right = config.kt_right_ha;
@@ -1179,7 +1214,38 @@ pub fn solve_poisson_negf_3d(
         config.bias_ha,
         &iv_cfg,
     )?;
-    let current_conservation_error_au = (iv_fwd.current_au - iv_rev.current_au).abs();
+    let transmission_reciprocity_error_au = (iv_fwd.current_au - iv_rev.current_au).abs();
+
+    // Independent signed-terminal Meir–Wingreen bias-window influxes (no T_LR = T_RL assumption).
+    let (signed_terminal_window_left_au, signed_terminal_window_right_au) =
+        integrate_signed_terminal_window(
+            final_shifted.as_keldysh(),
+            mu_left,
+            config.kt_left_ha,
+            mu_right,
+            config.kt_right_ha,
+            config.spin_degeneracy,
+            config.tail_multiplier,
+            config.quad_abs_tol,
+            config.quad_rel_tol,
+            config.max_quad_evals,
+            None,
+            solver_settings,
+        )?;
+    let signed_terminal_window_continuity_error_au =
+        (signed_terminal_window_left_au + signed_terminal_window_right_au).abs();
+
+    // Independent internal bond-current divergence from converged (H_D^*, rho^*).
+    let final_h_device = match &final_shifted {
+        Shifted3dSystem::TwoTerminal(tt) => &tt.device,
+        Shifted3dSystem::WideBand(wb) => &wb.device,
+    };
+    let max_interior_bond_divergence_au = max_interior_bond_divergence_au(
+        final_shifted.as_keldysh(),
+        final_h_device,
+        &final_dens.rho,
+        config.spin_degeneracy,
+    );
 
     Ok(NegfPoisson3dResult {
         model: MODEL_TAG,
@@ -1206,11 +1272,15 @@ pub fn solve_poisson_negf_3d(
         excess_occupations,
         total_excess_electrons,
         interior_external_charge_e,
-        charge_conservation_error_e,
+        charge_deposition_error_e,
         current_e_over_h: iv_fwd.current_e_over_h,
         current_au: iv_fwd.current_au,
         current_reverse_au: iv_rev.current_au,
-        current_conservation_error_au,
+        transmission_reciprocity_error_au,
+        signed_terminal_window_left_au,
+        signed_terminal_window_right_au,
+        signed_terminal_window_continuity_error_au,
+        max_interior_bond_divergence_au,
         iterations,
         scf_delta_h_residual_ha,
         last_grid_potential_step_ha,
@@ -1552,6 +1622,463 @@ fn anderson_mix_step(history: &[(Vec<f64>, Vec<f64>)], beta: f64) -> Vec<f64> {
         v_next[i] = val;
     }
     v_next
+}
+
+/// Pointwise Meir–Wingreen signed terminal influx integrands and Caroli
+/// transmissions evaluated at energy `E`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SignedTerminalPoint {
+    /// `Tr[Gamma_L (f_L A + i G^<)]` (positive = influx from left lead).
+    pub j_left: f64,
+    /// `Tr[Gamma_R (f_R A + i G^<)]` (negative when net current flows L -> R).
+    pub j_right: f64,
+    /// `Tr[Gamma_L G^R Gamma_R G^A]`.
+    pub t_lr: f64,
+    /// `Tr[Gamma_R G^R Gamma_L G^A]`.
+    pub t_rl: f64,
+}
+
+/// Evaluate independent Meir–Wingreen signed terminal influx integrands
+/// `j_alpha(E) = Tr[Gamma_alpha (f_alpha A + i G^<)]` directly from the computed
+/// spectral function `A = i(G^R - G^A)` and `i G^< = -G^R (f_L Gamma_L + f_R Gamma_R) G^A`,
+/// without assuming `A = G^R (Gamma_L + Gamma_R) G^A`.
+///
+/// Optional `extra_absorbing_gamma` adds a third absorbing reservoir self-energy
+/// `-(i/2) Gamma_3` to the retarded resolvent (without adding it to `Sigma^<`)
+/// for independent negative-control testing of terminal current leakage.
+#[allow(clippy::too_many_arguments)]
+pub fn meir_wingreen_signed_influx_at_energy(
+    sys: KeldyshSystem<'_>,
+    energy: f64,
+    mu_left: f64,
+    kt_left: f64,
+    mu_right: f64,
+    kt_right: f64,
+    extra_absorbing_gamma: Option<&Mat<C64>>,
+    solver_settings: &SolverSettings,
+) -> Result<SignedTerminalPoint, GreensError> {
+    RetardedEnergy::new(energy, solver_settings.eta)?;
+    let n = match sys {
+        KeldyshSystem::WideBand(wb) => wb.device.nrows(),
+        KeldyshSystem::TwoTerminal(tt) => tt.device.nrows(),
+    };
+    if let Some(g3) = extra_absorbing_gamma {
+        greens::check_shape("extra_absorbing_gamma", g3, n, n)?;
+    }
+    let (g, gamma_l, gamma_r) =
+        real_axis_blocks_with_extra(sys, energy, extra_absorbing_gamma, solver_settings)?;
+    let ga = adjoint(&g);
+    let a_spec = spectral(&g);
+
+    let fl = fermi_dirac(energy, mu_left, kt_left);
+    let fr = fermi_dirac(energy, mu_right, kt_right);
+    let n = gamma_l.nrows();
+    let sigma_less_over_i = Mat::from_fn(n, n, |i, j| {
+        C64::new(fl, 0.0) * gamma_l[(i, j)] + C64::new(fr, 0.0) * gamma_r[(i, j)]
+    });
+    // G^< = i G^R (f_L Gamma_L + f_R Gamma_R) G^A  ==>  i G^< = -G^R (f_L Gamma_L + f_R Gamma_R) G^A.
+    let neg_i_g_less = &g * &sigma_less_over_i * &ga;
+    let diff_l = Mat::from_fn(n, n, |i, j| {
+        C64::new(fl, 0.0) * a_spec[(i, j)] - neg_i_g_less[(i, j)]
+    });
+    let diff_r = Mat::from_fn(n, n, |i, j| {
+        C64::new(fr, 0.0) * a_spec[(i, j)] - neg_i_g_less[(i, j)]
+    });
+
+    let j_left = greens::trace(&(&gamma_l * &diff_l)).re;
+    let j_right = greens::trace(&(&gamma_r * &diff_r)).re;
+    let t_lr = greens::trace(&(&gamma_l * &g * &gamma_r * &ga)).re;
+    let t_rl = greens::trace(&(&gamma_r * &g * &gamma_l * &ga)).re;
+    Ok(SignedTerminalPoint {
+        j_left,
+        j_right,
+        t_lr,
+        t_rl,
+    })
+}
+
+/// Integrate the independent Meir–Wingreen signed terminal influxes `(I_L^{in,win}, I_R^{in,win})`
+/// in Hartree atomic units over the bias window `[min(mu_L, mu_R) - W*kT, max(mu_L, mu_R) + W*kT]`
+/// using adaptive 15-point Gauss–Kronrod quadrature.
+#[allow(clippy::too_many_arguments)]
+pub fn integrate_signed_terminal_window(
+    sys: KeldyshSystem<'_>,
+    mu_left: f64,
+    kt_left: f64,
+    mu_right: f64,
+    kt_right: f64,
+    spin_degeneracy: u8,
+    tail_multiplier: f64,
+    abs_tol: f64,
+    rel_tol: f64,
+    max_evals: usize,
+    extra_absorbing_gamma: Option<&Mat<C64>>,
+    solver_settings: &SolverSettings,
+) -> Result<(f64, f64), NegfPoisson3dError> {
+    if !mu_left.is_finite()
+        || !mu_right.is_finite()
+        || !kt_left.is_finite()
+        || kt_left < 0.0
+        || !kt_right.is_finite()
+        || kt_right < 0.0
+        || !tail_multiplier.is_finite()
+        || tail_multiplier < MIN_TAIL_MULTIPLIER
+        || !abs_tol.is_finite()
+        || abs_tol <= 0.0
+        || !rel_tol.is_finite()
+        || rel_tol <= 0.0
+        || max_evals < 15
+        || (spin_degeneracy != 1 && spin_degeneracy != 2)
+    {
+        return Err(NegfPoisson3dError::InvalidParameter {
+            what: "signed-terminal window integration parameters",
+            value: tail_multiplier,
+        });
+    }
+    let kt_max = kt_left.max(kt_right);
+    let e_lo = mu_left.min(mu_right) - tail_multiplier * kt_max;
+    let e_hi = mu_left.max(mu_right) + tail_multiplier * kt_max;
+    if (e_hi - e_lo).abs() <= 1.0e-15 {
+        return Ok((0.0, 0.0));
+    }
+
+    let mut pts = vec![e_lo, e_hi];
+    for p in [mu_left, mu_right] {
+        if p > e_lo && p < e_hi {
+            pts.push(p);
+        }
+    }
+    if kt_max > 0.0 {
+        for p in [
+            mu_left.min(mu_right) - 10.0 * kt_max,
+            mu_left.max(mu_right) + 10.0 * kt_max,
+        ] {
+            if p > e_lo && p < e_hi {
+                pts.push(p);
+            }
+        }
+    }
+    pts.sort_by(f64::total_cmp);
+    let min_sep = 1.0e-13 * (e_hi - e_lo).max(1.0);
+    let mut knots: Vec<f64> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if let Some(&last) = knots.last()
+            && (p - last).abs() <= min_sep
+        {
+            continue;
+        }
+        knots.push(p);
+    }
+
+    let mut eval_fn = |e: f64| -> Result<(f64, f64), GreensError> {
+        let pt = meir_wingreen_signed_influx_at_energy(
+            sys,
+            e,
+            mu_left,
+            kt_left,
+            mu_right,
+            kt_right,
+            extra_absorbing_gamma,
+            solver_settings,
+        )?;
+        Ok((pt.j_left, pt.j_right))
+    };
+
+    let mut heap: BinaryHeap<PairPanel> = BinaryHeap::new();
+    let mut sum_l = 0.0_f64;
+    let mut sum_r = 0.0_f64;
+    let mut total_err = 0.0_f64;
+    let mut evals = 0_usize;
+
+    for w in knots.windows(2) {
+        if evals + 15 > max_evals {
+            return Err(NegfPoisson3dError::SignedTerminalQuadratureNotConverged {
+                evaluations: evals,
+                error_estimate: f64::INFINITY,
+            });
+        }
+        let panel = eval_gk15_pair(w[0], w[1], &mut eval_fn, &mut evals)?;
+        sum_l += panel.val_l;
+        sum_r += panel.val_r;
+        total_err += panel.err;
+        heap.push(panel);
+    }
+
+    let prefactor = f64::from(spin_degeneracy) / (2.0 * PI);
+    loop {
+        let scale = sum_l.abs().max(sum_r.abs());
+        let target = abs_tol.max(rel_tol * scale);
+        if total_err <= target {
+            return Ok((prefactor * sum_l, prefactor * sum_r));
+        }
+        if evals + 30 > max_evals {
+            return Err(NegfPoisson3dError::SignedTerminalQuadratureNotConverged {
+                evaluations: evals,
+                error_estimate: prefactor * total_err,
+            });
+        }
+        let Some(worst) = heap.pop() else {
+            return Err(NegfPoisson3dError::SignedTerminalQuadratureNotConverged {
+                evaluations: evals,
+                error_estimate: prefactor * total_err,
+            });
+        };
+        let mid = 0.5 * (worst.a + worst.b);
+        if mid <= worst.a || mid >= worst.b {
+            return Err(NegfPoisson3dError::SignedTerminalQuadratureNotConverged {
+                evaluations: evals,
+                error_estimate: prefactor * total_err,
+            });
+        }
+        let left = eval_gk15_pair(worst.a, mid, &mut eval_fn, &mut evals)?;
+        let right = eval_gk15_pair(mid, worst.b, &mut eval_fn, &mut evals)?;
+        sum_l += left.val_l + right.val_l - worst.val_l;
+        sum_r += left.val_r + right.val_r - worst.val_r;
+        total_err = (total_err + left.err + right.err - worst.err).max(0.0);
+        heap.push(left);
+        heap.push(right);
+    }
+}
+
+/// Compute the skew-symmetric steady-state device bond-current matrix
+/// `J_{i -> j} = 2 * g_s * Im(H_{j, i} * rho_{i, j})` in Hartree atomic units
+/// directly from the converged Hermitian `H_D^*` and Keldysh density matrix `rho^*`.
+pub fn bond_current_matrix_au(
+    h_device: &Mat<C64>,
+    rho: &Mat<C64>,
+    spin_degeneracy: u8,
+) -> Mat<f64> {
+    let n = h_device.nrows();
+    let factor = 2.0 * f64::from(spin_degeneracy);
+    Mat::from_fn(n, n, |i, j| {
+        if i == j {
+            0.0
+        } else {
+            factor * (h_device[(j, i)] * rho[(i, j)]).im
+        }
+    })
+}
+
+/// Total device bond current crossing a cut from `left_sites` into its
+/// complement (`sum_{i in left_sites, j not in left_sites} J_{i -> j}`) in Hartree a.u.
+pub fn bond_cut_current_au(bond_currents: &Mat<f64>, left_sites: &[usize]) -> f64 {
+    let n = bond_currents.nrows();
+    let mut in_left = vec![false; n];
+    for &i in left_sites {
+        if i < n {
+            in_left[i] = true;
+        }
+    }
+    let mut sum = 0.0_f64;
+    for i in 0..n {
+        if !in_left[i] {
+            continue;
+        }
+        for j in 0..n {
+            if !in_left[j] {
+                sum += bond_currents[(i, j)];
+            }
+        }
+    }
+    sum
+}
+
+/// Maximum internal bond-current divergence `max_{i in interior} |sum_j J_{i->j}|`
+/// over device sites that have zero direct coupling to either lead (`None` if no
+/// strictly interior site exists).
+pub fn max_interior_bond_divergence_au(
+    sys: KeldyshSystem<'_>,
+    h_device: &Mat<C64>,
+    rho: &Mat<C64>,
+    spin_degeneracy: u8,
+) -> Option<f64> {
+    let n = h_device.nrows();
+    let attached = match sys {
+        KeldyshSystem::TwoTerminal(tt) => {
+            let mut flags = vec![false; n];
+            for (site, flag) in flags.iter_mut().enumerate() {
+                let left_coupled =
+                    (0..tt.v_left_device.nrows()).any(|r| tt.v_left_device[(r, site)].norm() > 0.0);
+                let right_coupled = (0..tt.v_device_right.ncols())
+                    .any(|c| tt.v_device_right[(site, c)].norm() > 0.0);
+                *flag = left_coupled || right_coupled;
+            }
+            flags
+        }
+        KeldyshSystem::WideBand(wb) => {
+            let mut flags = vec![false; n];
+            for (site, flag) in flags.iter_mut().enumerate() {
+                let left_coupled = (0..n).any(|j| {
+                    wb.gamma_left[(site, j)].norm() > 0.0 || wb.gamma_left[(j, site)].norm() > 0.0
+                });
+                let right_coupled = (0..n).any(|j| {
+                    wb.gamma_right[(site, j)].norm() > 0.0 || wb.gamma_right[(j, site)].norm() > 0.0
+                });
+                *flag = left_coupled || right_coupled;
+            }
+            flags
+        }
+    };
+
+    let bonds = bond_current_matrix_au(h_device, rho, spin_degeneracy);
+    let mut max_div: Option<f64> = None;
+    for (i, &is_attached) in attached.iter().enumerate() {
+        if is_attached {
+            continue;
+        }
+        let div: f64 = (0..n).map(|j| bonds[(i, j)]).sum::<f64>().abs();
+        max_div = Some(max_div.map_or(div, |cur| cur.max(div)));
+    }
+    max_div
+}
+
+const XGK: [f64; 8] = [
+    0.991_455_371_120_812_6,
+    0.949_107_912_342_758_5,
+    0.864_864_423_359_769_1,
+    0.741_531_185_599_394_5,
+    0.586_087_235_467_691_1,
+    0.405_845_151_377_397_2,
+    0.207_784_955_007_898_5,
+    0.0,
+];
+
+const WGK: [f64; 8] = [
+    0.022_935_322_010_529_224,
+    0.063_092_092_629_978_56,
+    0.104_790_010_322_250_19,
+    0.140_653_259_715_525_92,
+    0.169_004_726_639_267_9,
+    0.190_350_578_064_785_42,
+    0.204_432_940_075_298_9,
+    0.209_482_141_084_727_82,
+];
+
+const WG: [f64; 4] = [
+    0.129_484_966_168_869_7,
+    0.279_705_391_489_276_64,
+    0.381_830_050_505_118_9,
+    0.417_959_183_673_469_4,
+];
+
+#[derive(Clone, Copy, Debug)]
+struct PairPanel {
+    a: f64,
+    b: f64,
+    val_l: f64,
+    val_r: f64,
+    err: f64,
+}
+
+impl PartialEq for PairPanel {
+    fn eq(&self, other: &Self) -> bool {
+        self.err.to_bits() == other.err.to_bits()
+    }
+}
+impl Eq for PairPanel {}
+
+impl PartialOrd for PairPanel {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PairPanel {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.err.total_cmp(&other.err)
+    }
+}
+
+fn eval_gk15_pair<F>(a: f64, b: f64, f: &mut F, evals: &mut usize) -> Result<PairPanel, GreensError>
+where
+    F: FnMut(f64) -> Result<(f64, f64), GreensError>,
+{
+    let mid = 0.5 * (a + b);
+    let half = 0.5 * (b - a);
+    let (fl_mid, fr_mid) = f(mid)?;
+    *evals += 1;
+    let mut gl = WG[3] * fl_mid;
+    let mut gr = WG[3] * fr_mid;
+    let mut kl = WGK[7] * fl_mid;
+    let mut kr = WGK[7] * fr_mid;
+    for j in 0..7 {
+        let dx = half * XGK[j];
+        let (fl_m, fr_m) = f(mid - dx)?;
+        let (fl_p, fr_p) = f(mid + dx)?;
+        *evals += 2;
+        let sl = fl_m + fl_p;
+        let sr = fr_m + fr_p;
+        kl += WGK[j] * sl;
+        kr += WGK[j] * sr;
+        if j % 2 == 1 {
+            gl += WG[j / 2] * sl;
+            gr += WG[j / 2] * sr;
+        }
+    }
+    let val_l = half * kl;
+    let val_r = half * kr;
+    let err_l = (half * (kl - gl)).abs();
+    let err_r = (half * (kr - gr)).abs();
+    Ok(PairPanel {
+        a,
+        b,
+        val_l,
+        val_r,
+        err: err_l.max(err_r),
+    })
+}
+
+type RealAxisBlocks = (Mat<C64>, Mat<C64>, Mat<C64>);
+
+fn real_axis_blocks_with_extra(
+    sys: KeldyshSystem<'_>,
+    energy: f64,
+    extra_absorbing_gamma: Option<&Mat<C64>>,
+    s: &SolverSettings,
+) -> Result<RealAxisBlocks, GreensError> {
+    let neg_half_i = C64::new(0.0, -0.5);
+    match sys {
+        KeldyshSystem::WideBand(wb) => {
+            let n = wb.device.nrows();
+            let sigma = Mat::from_fn(n, n, |i, j| {
+                let extra = extra_absorbing_gamma.map_or(C64::new(0.0, 0.0), |g3| g3[(i, j)]);
+                neg_half_i * (wb.gamma_left[(i, j)] + wb.gamma_right[(i, j)] + extra)
+            });
+            let g = match resolvent(
+                C64::new(energy, 0.0),
+                &wb.device,
+                &sigma,
+                s.decimation.solve_residual_tol,
+            ) {
+                Ok(g) => g,
+                Err(_) => resolvent(
+                    C64::new(energy, s.eta),
+                    &wb.device,
+                    &sigma,
+                    s.decimation.solve_residual_tol,
+                )?,
+            };
+            Ok((g, wb.gamma_left.clone(), wb.gamma_right.clone()))
+        }
+        KeldyshSystem::TwoTerminal(tt) => {
+            let z = C64::new(energy, s.eta);
+            let gl =
+                two_terminal::lead_surface_green(z, &tt.left.h00, &adjoint(&tt.left.h01), s)?.g;
+            let gr = two_terminal::lead_surface_green(z, &tt.right.h00, &tt.right.h01, s)?.g;
+            let sigma_l = &adjoint(&tt.v_left_device) * &gl * &tt.v_left_device;
+            let sigma_r = &tt.v_device_right * &gr * &adjoint(&tt.v_device_right);
+            let gamma_l = broadening(&sigma_l);
+            let gamma_r = broadening(&sigma_r);
+            let n = tt.device.nrows();
+            let sigma = Mat::from_fn(n, n, |i, j| {
+                let extra =
+                    extra_absorbing_gamma.map_or(C64::new(0.0, 0.0), |g3| neg_half_i * g3[(i, j)]);
+                sigma_l[(i, j)] + sigma_r[(i, j)] + extra
+            });
+            let g = resolvent(z, &tt.device, &sigma, s.decimation.solve_residual_tol)?;
+            Ok((g, gamma_l, gamma_r))
+        }
+    }
 }
 
 /// Check that the supplied `delta_h` is Hermitian within `tol`.

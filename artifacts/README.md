@@ -4,6 +4,7 @@ Human-facing status views. Source of truth for the status dashboard.
 
 - `index.html`: GitHub Pages verification notebook. Each study includes the question or hypothesis, conditions, method, result, limits, and evidence. When adding a public report, link it here or from an already linked collection. Keep the original reports and evidence files at their stable URLs.
 - `milestones.json`, `issues.json`, `tests.json`: dashboard datasets. Update these after every verified change.
+- `gnr-negf-iv-visualizer.html`: fixed-H NEGF teaching demo for the same edge-defect armchair graphene nanoribbon at 100 K; inspect calculated bias samples and the lead-band diagram. See the page for the methods and limits.
 - `dashboard.html`: page source of the dashboard (published as a Claude Artifact).
 - `extensible-dft-report.html`: standalone self-contained HTML report summarizing the Extensible-DFT program (Tracks B1, B2, C, A — ADRs `0061`, `0062`, `0064`, `0065`), L1–L5 verification results, and Lean 4 formal-audit coverage with inline SVG figures.
 - `dft-ces-surface-reaction-visualizer.html`: standalone self-contained HTML interactive 3D solid–liquid interface viewer, Vacuum vs DFT-CES vs DFT-CES2 reaction-energy dashboard, outer-loop convergence curves, and real 144-point planar-averaged `phi_QM(z)` / `rho_MM(z)` / `V_Pauli(z)` slice inspector for ADR `0068` (`baandi ces` coupled at runtime to real upstream `liblammps 2026-09-30` on `MgO(001)` water dissociation `*H2O -> *OH + *H` in 27 explicit TIP4P/2005 waters).

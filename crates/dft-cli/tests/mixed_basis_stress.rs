@@ -98,6 +98,102 @@ l_local="-1" mesh_size="{points}" number_of_wfc="2" number_of_proj="2" />
     path
 }
 
+/// Synthetic norm-conserving UPF with `PP_CHI` radial channels explicitly normalized
+/// under `dft_physics::hubbard::projectors::radial_norm_squared`.
+///
+/// Distinct from `write_synthetic_upf` above (an unnormalized `SLA PZ` helium fixture
+/// retained for non-Hubbard tests and `lda-pz` fail-closed preflight): qualified
+/// active-`U` PW+AO stress and relaxation runs require normalized `PP_CHI` projectors
+/// and a qualified functional header (`"SLA PW"` or `"PBE"`).
+#[allow(clippy::too_many_arguments)]
+fn write_normalized_hubbard_upf(
+    dir: &Path,
+    filename: &str,
+    functional_header: &str,
+    element: &str,
+    z: f64,
+    rc: f64,
+    betas: &[(usize, f64, f64)],
+    chis: &[(&str, usize, f64, f64)],
+) -> PathBuf {
+    let path = dir.join(filename);
+    let points = 301usize;
+    let (end, r0) = (12.0_f64, 0.02);
+    let dx = (1.0_f64 + end / r0).ln() / (points - 1) as f64;
+    let r: Vec<f64> = (0..points).map(|i| r0 * (i as f64 * dx).exp_m1()).collect();
+    let rab: Vec<f64> = r.iter().map(|rv| dx * (rv + r0)).collect();
+    let local: Vec<f64> = r
+        .iter()
+        .map(|&rv| {
+            if rv == 0.0 {
+                -4.0 * z / (rc * PI.sqrt())
+            } else {
+                -2.0 * z * erf(rv / rc) / rv
+            }
+        })
+        .collect();
+    let alpha = 1.0 / (rc * rc);
+    let rho: Vec<f64> = r
+        .iter()
+        .map(|&rv| z * 4.0 * PI * rv * rv * (alpha / PI).powf(1.5) * (-alpha * rv * rv).exp())
+        .collect();
+    let mut beta = String::new();
+    let mut dij = vec![0.0; betas.len() * betas.len()];
+    for (i, (l, w, d)) in betas.iter().enumerate() {
+        let v: Vec<f64> = r
+            .iter()
+            .map(|&rv| rv.powi(*l as i32 + 1) * (-rv * rv / (w * w)).exp())
+            .collect();
+        beta.push_str(&format!(
+            "<PP_BETA.{n} index=\"{n}\" angular_momentum=\"{l}\" cutoff_radius=\"12\" cutoff_radius_index=\"{points}\">{}</PP_BETA.{n}>",
+            fmt_arr(&v),
+            n = i + 1
+        ));
+        dij[i * betas.len() + i] = *d;
+    }
+    let render = |w: &[Vec<f64>]| {
+        let mut wfc = String::new();
+        for (i, ((label, l, occ, _), v)) in chis.iter().zip(w).enumerate() {
+            wfc.push_str(&format!(
+                "<PP_CHI.{n} l=\"{l}\" label=\"{label}\" occupation=\"{occ}\">{}</PP_CHI.{n}>",
+                fmt_arr(v),
+                n = i + 1
+            ));
+        }
+        format!(
+            r#"<UPF version="2.0.1"><PP_INFO>SYNTHETIC NORMALIZED PW+AO HUBBARD STRESS CLI TEST</PP_INFO>
+<PP_HEADER generated="synthetic" author="tests" date="2026" comment="synthetic" element="{element}" pseudo_type="NC" relativistic="scalar" is_ultrasoft="F" is_paw="F" is_coulomb="F" has_so="F" has_wfc="F" has_gipaw="F" core_correction="F" functional="{functional_header}" z_valence="{z}" total_psenergy="0" wfc_cutoff="0" rho_cutoff="0" l_max="2" l_max_rho="0" l_local="-1" mesh_size="{points}" number_of_wfc="{}" number_of_proj="{}" />
+<PP_MESH dx="{dx}" mesh="{points}" xmin="0" rmax="12" zmesh="1"><PP_R>{}</PP_R><PP_RAB>{}</PP_RAB></PP_MESH><PP_LOCAL>{}</PP_LOCAL><PP_NONLOCAL>{beta}<PP_DIJ>{}</PP_DIJ></PP_NONLOCAL><PP_RHOATOM>{}</PP_RHOATOM><PP_PSWFC>{wfc}</PP_PSWFC></UPF>"#,
+            chis.len(),
+            betas.len(),
+            fmt_arr(&r),
+            fmt_arr(&rab),
+            fmt_arr(&local),
+            fmt_arr(&dij),
+            fmt_arr(&rho),
+        )
+    };
+    let raw: Vec<Vec<f64>> = chis
+        .iter()
+        .map(|(_, l, _, a)| {
+            r.iter()
+                .map(|&rv| rv.powi(*l as i32 + 1) * (-a * rv * rv).exp())
+                .collect()
+        })
+        .collect();
+    let pp0 = dft_upf::parse_upf(&render(&raw)).unwrap();
+    let normalized: Vec<Vec<f64>> = raw
+        .iter()
+        .enumerate()
+        .map(|(c, v)| {
+            let norm_sq = dft_physics::hubbard::projectors::radial_norm_squared(&pp0, c).unwrap();
+            v.iter().map(|x| x / norm_sq.sqrt()).collect()
+        })
+        .collect();
+    fs::write(&path, render(&normalized)).unwrap();
+    path
+}
+
 fn run_baandi(subcommand: &str, input: &Path, out: Option<&Path>) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_dft-cli"));
     cmd.arg(subcommand)
@@ -616,7 +712,31 @@ u_ha = 0.05
         String::from_utf8_lossy(&val_base.stderr)
     );
 
-    // 1. Active Hubbard + [mixed_basis] + output.stress = true must be rejected specifically for hubbard/stress.
+    // 1. Active Hubbard + [mixed_basis] + lda-pz + forces/stress/vc-relax must fail closed,
+    //    explicitly naming both hubbard and lda-pz.
+    let forces_in = dir.join("u_forces.toml");
+    fs::write(
+        &forces_in,
+        format!("{hubbard_base}\n[output]\nforces = true\n"),
+    )
+    .unwrap();
+    let out_forces = run_baandi("run", &forces_in, Some(&dir.join("out_u_forces")));
+    assert!(
+        !out_forces.status.success(),
+        "lda-pz active Hubbard + mixed_basis + forces must fail closed"
+    );
+    let err_forces = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out_forces.stdout),
+        String::from_utf8_lossy(&out_forces.stderr)
+    );
+    assert!(
+        err_forces.contains("hubbard")
+            && err_forces.contains("lda-pz")
+            && err_forces.contains("forces"),
+        "expected explicit hubbard+lda-pz+forces rejection, got: {err_forces}"
+    );
+
     let stress_in = dir.join("u_stress.toml");
     fs::write(
         &stress_in,
@@ -626,7 +746,7 @@ u_ha = 0.05
     let out_stress = run_baandi("run", &stress_in, Some(&dir.join("out_u_stress")));
     assert!(
         !out_stress.status.success(),
-        "active Hubbard + mixed_basis + stress must fail closed"
+        "lda-pz active Hubbard + mixed_basis + stress must fail closed"
     );
     let err_stress = format!(
         "{}{}",
@@ -634,11 +754,12 @@ u_ha = 0.05
         String::from_utf8_lossy(&out_stress.stderr)
     );
     assert!(
-        err_stress.contains("hubbard") && err_stress.contains("stress"),
-        "expected explicit hubbard+stress rejection, got: {err_stress}"
+        err_stress.contains("hubbard")
+            && err_stress.contains("lda-pz")
+            && err_stress.contains("stress"),
+        "expected explicit hubbard+lda-pz+stress rejection, got: {err_stress}"
     );
 
-    // 2. Active Hubbard + [mixed_basis] + vc-relax (`mode = "cell"`) must be rejected specifically for hubbard/relax.
     let vcrelax_in = dir.join("u_vcrelax.toml");
     fs::write(
         &vcrelax_in,
@@ -648,7 +769,7 @@ u_ha = 0.05
     let out_vcrelax = run_baandi("relax", &vcrelax_in, Some(&dir.join("out_u_vcrelax")));
     assert!(
         !out_vcrelax.status.success(),
-        "active Hubbard + mixed_basis + vc-relax must fail closed"
+        "lda-pz active Hubbard + mixed_basis + vc-relax must fail closed"
     );
     let err_vcrelax = format!(
         "{}{}",
@@ -656,13 +777,278 @@ u_ha = 0.05
         String::from_utf8_lossy(&out_vcrelax.stderr)
     );
     assert!(
-        err_vcrelax.contains("hubbard") && err_vcrelax.contains("relax"),
-        "expected explicit hubbard+relax rejection, got: {err_vcrelax}"
+        err_vcrelax.contains("hubbard")
+            && err_vcrelax.contains("lda-pz")
+            && err_vcrelax.contains("relax"),
+        "expected explicit hubbard+lda-pz+relax rejection, got: {err_vcrelax}"
     );
 
+    // 2. Normalized NC fixtures (distinct from the unnormalized SLA PZ helium UPF above)
+    //    for both lda-pw ("SLA PW") and pbe ("PBE") to test unqualified negative controls
+    //    AND qualified positive stress + ions_cell relaxation controls.
+    write_normalized_hubbard_upf(
+        &dir,
+        "metal_pw.upf",
+        "SLA PW",
+        "H",
+        4.0,
+        1.08,
+        &[(0, 1.05, 1.8), (2, 1.25, -5.5)],
+        &[("4S", 0, 0.0, 0.55), ("3D", 2, 4.0, 1.05)],
+    );
+    write_normalized_hubbard_upf(
+        &dir,
+        "anion_pw.upf",
+        "SLA PW",
+        "H",
+        2.0,
+        0.98,
+        &[(0, 0.95, -9.0)],
+        &[("2S", 0, 2.0, 0.85), ("2P", 1, 0.0, 0.78)],
+    );
+    write_normalized_hubbard_upf(
+        &dir,
+        "metal_pbe.upf",
+        "PBE",
+        "H",
+        4.0,
+        1.08,
+        &[(0, 1.05, 1.8), (2, 1.25, -5.5)],
+        &[("4S", 0, 0.0, 0.55), ("3D", 2, 4.0, 1.05)],
+    );
+    write_normalized_hubbard_upf(
+        &dir,
+        "anion_pbe.upf",
+        "PBE",
+        "H",
+        2.0,
+        0.98,
+        &[(0, 0.95, -9.0)],
+        &[("2S", 0, 2.0, 0.85), ("2P", 1, 0.0, 0.78)],
+    );
+
+    let qualified_toml = |xc_func: &str, m_upf: &str, o_upf: &str, with_mb: bool, extra: &str| {
+        let mb = if with_mb {
+            "[mixed_basis]\necutaug_ry = 9.0\nenrichment = \"pswfc\"\n"
+        } else {
+            ""
+        };
+        format!(
+            "[system]\nname = \"hubbard_mb_stress_{xc_func}\"\nlattice_unit = \"bohr\"\n\
+lattice_vectors = [[6.3, 0.25, -0.10], [0.15, 6.1, 0.20], [-0.08, 0.12, 6.4]]\n\
+[[system.atoms]]\nspecies = \"M\"\nfractional = [0.08, 0.10, 0.06]\n\
+[[system.atoms]]\nspecies = \"O\"\nfractional = [0.56, 0.46, 0.52]\n\
+[pseudopotentials]\nM = {{ path = \"{m_upf}\", element = \"H\" }}\n\
+O = {{ path = \"{o_upf}\", element = \"H\" }}\n\
+[basis]\necutwfc_ry = 4.0\nkpoints = [[0.125, -0.175, 0.075, 1.0]]\n\
+[xc]\nfunctional = \"{xc_func}\"\n\
+[occupations]\nmode = \"fermi_dirac\"\nsmearing_ha = 0.015\nband_cap = 8\n\
+[scf]\nmax_iterations = 200\nstandard_threshold_ha = 1e-10\nmixing_beta = 0.35\n\
+[hubbard]\nprojector = \"ortho-atomic\"\n\
+[[hubbard.site]]\nspecies = \"M\"\nshell = \"3D\"\nu_ev = 4.0\n\
+{mb}{extra}\n"
+        )
+    };
+
+    // 2a. Unqualified active-U stress/relax combinations on lda-pw MUST still fail closed.
+    let neg_cases: [(&str, &str, String, &[&str]); 6] = [
+        (
+            "purepw_stress",
+            "run",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                false,
+                "[output]\nstress = true\n",
+            ),
+            &["hubbard"],
+        ),
+        (
+            "purepw_relax",
+            "relax",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                false,
+                "[relax]\nmode = \"ions_cell\"\nmax_steps = 1\n",
+            ),
+            &["hubbard"],
+        ),
+        (
+            "spin_stress",
+            "run",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                true,
+                "[spin]\nmode = \"collinear\"\ntotal_moment = 0.0\n[output]\nstress = true\n",
+            ),
+            &["hubbard", "spin"],
+        ),
+        (
+            "sym_auto_stress",
+            "run",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                true,
+                "[symmetry]\nmode = \"auto\"\n[output]\nstress = true\n",
+            ),
+            &["hubbard", "symmetry"],
+        ),
+        (
+            "verify_off_stress",
+            "run",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                true,
+                "[output]\nstress = true\n",
+            )
+            .replace("[scf]\n", "[scf]\nverify = \"off\"\n"),
+            &["hubbard", "verify"],
+        ),
+        (
+            "pulay_scan_stress",
+            "run",
+            qualified_toml(
+                "lda-pw",
+                "metal_pw.upf",
+                "anion_pw.upf",
+                true,
+                "[output]\nstress = true\nstress_pulay_assessment = true\n",
+            ),
+            &["hubbard", "stress_pulay_assessment"],
+        ),
+    ];
+    for (tag, subcmd, content, expected_any) in neg_cases {
+        let in_path = dir.join(format!("neg_{tag}.toml"));
+        fs::write(&in_path, content).unwrap();
+        let out = run_baandi(subcmd, &in_path, Some(&dir.join(format!("out_neg_{tag}"))));
+        assert!(
+            !out.status.success(),
+            "negative control {tag} must fail closed"
+        );
+        let msg = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .to_lowercase();
+        assert!(
+            expected_any.iter().any(|k| msg.contains(k)),
+            "negative control {tag} expected one of {expected_any:?}, got: {msg}"
+        );
+    }
+
+    // 3. Qualified positive controls: BOTH lda-pw and pbe nonmagnetic NC FD symmetry=off
+    //    PW+AO active-U `stress = true` run AND `mode = "ions_cell"` relax succeed with
+    //    verified Hubbard + Pulay derivatives.
+    for (tag, xc_func, m_upf, o_upf) in [
+        ("ldapw", "lda-pw", "metal_pw.upf", "anion_pw.upf"),
+        ("pbe", "pbe", "metal_pbe.upf", "anion_pbe.upf"),
+    ] {
+        let run_in = dir.join(format!("pos_run_{tag}.toml"));
+        fs::write(
+            &run_in,
+            qualified_toml(
+                xc_func,
+                m_upf,
+                o_upf,
+                true,
+                "[output]\nforces = true\nstress = true\n",
+            ),
+        )
+        .unwrap();
+        let run_out_dir = dir.join(format!("out_pos_run_{tag}"));
+        let run_out = run_baandi("run", &run_in, Some(&run_out_dir));
+        assert!(
+            run_out.status.success(),
+            "qualified {tag} active-U run failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&run_out.stdout),
+            String::from_utf8_lossy(&run_out.stderr)
+        );
+        let res: Value =
+            serde_json::from_slice(&fs::read(run_out_dir.join("results.json")).unwrap()).unwrap();
+        assert_eq!(res["forces"]["status"], "available", "{tag} forces");
+        assert!(res["forces"]["per_term"].get("pulay").is_some());
+        assert!(res["forces"]["per_term"].get("hubbard").is_some());
+        let stress = &res["stress"];
+        assert_eq!(stress["status"], "available", "{tag} stress");
+        assert_eq!(stress["basis_protocol"], "frozen_miller_set");
+        assert!(
+            stress["antisymmetric_norm_ha_bohr3"].as_f64().unwrap() < 1e-8,
+            "{tag} antisymmetric_norm too large: {}",
+            stress["antisymmetric_norm_ha_bohr3"]
+        );
+        assert!(stress["per_term"].get("pulay").is_some());
+        assert!(stress["per_term"].get("hubbard").is_some());
+        assert_eq!(res["hubbard"]["verification"]["per_site_passed"], true);
+        assert_eq!(res["hubbard"]["verification"]["budget_passed"], true);
+        let ledger = stress["derivative_ledger"]
+            .as_array()
+            .expect("derivative_ledger array");
+        assert!(
+            ledger.iter().any(|e| {
+                e["term_id"] == "hubbard"
+                    && e["active"] == true
+                    && e["stress_capability"] == "available"
+            }),
+            "{tag}: hubbard stress ledger entry missing or unavailable: {ledger:?}"
+        );
+
+        let relax_in = dir.join(format!("pos_relax_{tag}.toml"));
+        fs::write(
+            &relax_in,
+            qualified_toml(
+                xc_func,
+                m_upf,
+                o_upf,
+                true,
+                "[relax]\nmode = \"ions_cell\"\nmax_steps = 2\nforce_tol_ha_bohr = 1e-8\nstress_tol_ha_bohr3 = 1e-8\n",
+            ),
+        )
+        .unwrap();
+        let relax_out_dir = dir.join(format!("out_pos_relax_{tag}"));
+        let relax_out = run_baandi("relax", &relax_in, Some(&relax_out_dir));
+        assert!(
+            matches!(relax_out.status.code(), Some(0) | Some(3)),
+            "qualified {tag} ions_cell relax failed ({:?}): {}",
+            relax_out.status.code(),
+            String::from_utf8_lossy(&relax_out.stderr)
+        );
+        let relax_json_path = relax_out_dir.join("results.json");
+        let relax_res: Value =
+            serde_json::from_slice(&fs::read(&relax_json_path).unwrap()).unwrap();
+        let frames = relax_res["relaxation"]["frames"].as_array().unwrap();
+        assert!(frames.len() >= 2, "{tag}: expected >= 2 relaxation frames");
+        for (idx, frame) in frames.iter().enumerate() {
+            assert!(
+                frame["stress_ha_bohr3"].is_array(),
+                "{tag} step {idx} missing stress_ha_bohr3"
+            );
+            assert!(
+                frame["cell_columns_bohr"].is_array(),
+                "{tag} step {idx} missing cell_columns_bohr"
+            );
+            assert_eq!(frame["verification"]["passed"], true);
+            assert_eq!(frame["verification"]["hubbard_active"], true);
+            assert_eq!(frame["verification"]["hubbard_passed"], true);
+        }
+        let e0 = frames[0]["energy_ha"].as_f64().unwrap();
+        let e_last = frames.last().unwrap()["energy_ha"].as_f64().unwrap();
+        assert!(
+            e_last < e0,
+            "{tag} ions_cell relax: expected free-energy/enthalpy descent (e0={e0:.12e}, e_last={e_last:.12e})"
+        );
+    }
+
     eprintln!(
-        "PR175-HUBBARD-REJECT upf_sha256={upf_sha} base_validate=PASS stress_err={:?} vcrelax_err={:?} rejected=stress,vc-relax:PASS",
-        err_stress.trim(),
-        err_vcrelax.trim()
+        "PR175-HUBBARD-GATE upf_sha256={upf_sha} base_validate=PASS lda_pz_rejected=forces,stress,vc-relax:PASS qualified_pos=lda-pw,pbe:PASS"
     );
 }

@@ -2896,8 +2896,60 @@ impl Config {
                 "hubbard: compat.mode = \"reference\" is unsupported with [hubbard]".into(),
             );
         }
+        let qualified_pwao_hubbard_functional = matches!(
+            self.xc.functional.engine(),
+            dft_engine::Functional::LdaPw | dft_engine::Functional::Pbe
+        );
+        let qualified_pwao_hubbard_deriv = self.mixed_basis.is_some()
+            && !self.collinear()
+            && fd
+            && qualified_pwao_hubbard_functional
+            && self.symmetry.mode == SymmetryMode::Off
+            && self.solvation.is_none()
+            && self.embedding.is_none()
+            && self.bands.is_none()
+            && self.dos.is_none()
+            && self.nscf.is_none()
+            && self.response.is_none()
+            && self.rpa.is_none()
+            && self.subspace.is_none()
+            && self.crpa.is_none()
+            && !self.has_bomd()
+            && self.phonon.is_none()
+            && self
+                .fixed_chemical_potential_ha()
+                .map_err(ConfigError::Invalid)?
+                .is_none()
+            && self
+                .output
+                .as_ref()
+                .is_none_or(|o| !o.stress_pulay_assessment)
+            && self.scf.as_ref().and_then(|s| s.verify().ok()).flatten() != Some(false);
+        let wants_forces = self.output.as_ref().is_some_and(|o| o.forces);
+        let wants_stress = self.wants_stress();
+        if self.mixed_basis.is_some()
+            && !qualified_pwao_hubbard_functional
+            && (self.relax.is_some() || wants_forces || wants_stress)
+        {
+            let kind = if self.relax.is_some() {
+                "relax"
+            } else if wants_forces && wants_stress {
+                "forces/stress"
+            } else if wants_stress {
+                "stress"
+            } else {
+                "forces"
+            };
+            return invalid(format!(
+                "xc.functional: [mixed_basis] + [hubbard] {kind} supports lda-pw and pbe only ({} rejected)",
+                self.xc.functional.engine().name()
+            ));
+        }
         for (present, key) in [
-            (self.relax.is_some(), "relax"),
+            (
+                self.relax.is_some() && !qualified_pwao_hubbard_deriv,
+                "relax",
+            ),
             (self.bands.is_some(), "bands"),
             (self.dos.is_some(), "dos"),
             (self.nscf.is_some(), "nscf"),
@@ -2905,17 +2957,31 @@ impl Config {
             (self.rpa.is_some(), "rpa"),
             (self.subspace.is_some(), "subspace"),
             (self.crpa.is_some(), "crpa"),
+            (self.has_bomd(), "md.bomd"),
+            (self.phonon.is_some(), "phonon"),
         ] {
             if present {
                 return invalid(format!(
-                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                    "{key}: [{key}] is unsupported with [hubbard] for this configuration (nonmagnetic NC FD lda-pw/pbe PW+AO relaxation with symmetry.mode = \"off\" only)"
                 ));
             }
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
+        if (wants_forces || wants_stress) && !qualified_pwao_hubbard_deriv {
+            if self.mixed_basis.is_some()
+                && self
+                    .output
+                    .as_ref()
+                    .is_some_and(|o| o.stress_pulay_assessment)
+            {
+                return invalid(
+                    "output.stress_pulay_assessment: cutoff-scan Pulay stress assessment is unsupported with [mixed_basis] + [hubbard]; use frozen-Miller stress (stress_pulay_assessment = false)".into(),
+                );
+            }
             let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
             let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
-            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
+            return invalid(format!(
+                "{message} (hubbard: forces and stress are qualified for nonmagnetic NC FD lda-pw/pbe PW+AO with symmetry.mode = \"off\" only; pure-PW remains gated pending #78/#208)"
+            ));
         }
         Ok(())
     }

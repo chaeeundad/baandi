@@ -69,10 +69,24 @@ QM/MM workflow; it is not native `md`.
   `total_moment`; do not add free moment, non-Γ, symmetry auto, MPI,
   derivatives, DFT+U or post-SCF jobs to that spin slice.
 - **Dudarev DFT+U:** the PW+AO NC nonmagnetic Fermi–Dirac SCF slice (#174)
-  is public; the pure-PW reference spin/FD path has its own restrictions.
-  Neither opens active-U PW+AO derivatives, relaxation, bands/DOS/NSCF or
-  checkpoint/restart on this main snapshot. Obtain U from declared evidence;
-  cRPA output is not automatically injected into the Hubbard solver.
+  is public, and the qualified PW+AO active-U derivative slice (#200) opens
+  analytic forces, frozen-Miller stress (`stress_pulay_assessment = false`),
+  and `baandi relax` (`ions`, `cell`, `ions_cell`) strictly for nonmagnetic
+  norm-conserving Fermi–Dirac `symmetry.mode = "off"`, `xc.functional` in
+  `{"lda-pw", "pbe"}`, `scf.verify = "fixed_point"`, and `hubbard.projector`
+  in `{"atomic", "ortho-atomic"}`. Every combination outside that slice
+  remains fail-closed: `lda-pz` active-U forces/stress/relax, pure-PW
+  active-U derivatives/relax (pending `#78/#208`), collinear spin, USPP/PAW,
+  `symmetry.mode = "auto"`, fixed occupations, `scf.verify = "off"`,
+  `stress_pulay_assessment = true`, `bands`/`dos`/`nscf`, `response`/`rpa`/
+  `subspace`/`crpa`, `md.bomd`, `phonon`, and SCF checkpoint/restart. On
+  fixed coarse single-grid NLCC cells (e.g. wurtzite ZnO PBE+NLCC at
+  `32^3`/`64^3`), the discrete XC/NLCC FFT egg-box keeps raw net force above
+  the strict `1e-11 Ha/Bohr` E5 gate (`~7.3e-6` / `~2.6e-10 Ha/Bohr`, exact
+  variational `-dE_xc^disc/dR`); converged NLCC quadrature (`>= 96^3`,
+  `density_tolerance <= 1e-12`) passes (`4.6e-13..6.9e-13 Ha/Bohr`). Obtain
+  U from declared evidence; cRPA output is not automatically injected into
+  the Hubbard solver.
 
 ## MCP interfaces
 

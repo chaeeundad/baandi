@@ -583,28 +583,28 @@ lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
         err_restart.trim(),
     );
 
-    // 5. forces = true
-    let forces_toml = format!("{base}\n[output]\nforces=true\n");
-    let err_forces = run_verb(
-        "u_forces",
-        &forces_toml,
-        &["run", "u_forces.toml", "--output-dir", "o_forces"],
+    // 5. stress_pulay_assessment = true (CutoffScan unsupported with active-U PW+AO)
+    let scan_toml = format!("{base}\n[output]\nstress=true\nstress_pulay_assessment=true\n");
+    let err_scan = run_verb(
+        "u_stress_scan",
+        &scan_toml,
+        &["run", "u_stress_scan.toml", "--output-dir", "o_stress_scan"],
     );
     assert!(
-        err_forces.contains("hubbard"),
-        "unexpected forces rejection: {err_forces}"
+        err_scan.contains("hubbard") || err_scan.contains("stress"),
+        "unexpected stress_pulay_assessment rejection: {err_scan}"
     );
 
-    // 6. stress = true
-    let stress_toml = format!("{base}\n[output]\nstress=true\n");
-    let err_stress = run_verb(
-        "u_stress",
-        &stress_toml,
-        &["run", "u_stress.toml", "--output-dir", "o_stress"],
+    // 6. symmetry = auto + forces = true (still fail-closed with active-U PW+AO)
+    let sym_forces_toml = format!("{base}\n[symmetry]\nmode='auto'\n[output]\nforces=true\n");
+    let err_sym_forces = run_verb(
+        "u_sym_forces",
+        &sym_forces_toml,
+        &["run", "u_sym_forces.toml", "--output-dir", "o_sym_forces"],
     );
     assert!(
-        err_stress.contains("hubbard") || err_stress.contains("stress"),
-        "unexpected stress rejection: {err_stress}"
+        err_sym_forces.contains("symmetry") || err_sym_forces.contains("hubbard"),
+        "unexpected symmetry+forces rejection: {err_sym_forces}"
     );
 
     // 7. symmetry = auto
@@ -620,6 +620,6 @@ lattice_vectors=[[7.6,0.0,0.0],[0.0,7.6,0.0],[0.0,0.0,7.6]]\n\
     );
 
     eprintln!(
-        "PR174-REJECT-VERIFY upf_sha256={upf_sha} rejected=bands,dos,nscf,checkpoint_export(result+exact),checkpoint_restart(compat_v2),forces,stress,symmetry:PASS"
+        "PR174-REJECT-VERIFY upf_sha256={upf_sha} rejected=bands,dos,nscf,checkpoint_export(result+exact),checkpoint_restart(compat_v2),stress_pulay_assessment,symmetry+forces,symmetry:PASS"
     );
 }

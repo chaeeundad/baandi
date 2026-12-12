@@ -154,8 +154,9 @@ switches: never set them for a user calculation.
 - Dudarev DFT+U: use `[hubbard]` and `[[hubbard.site]]`. Never invent U.
   Check the [pure PW and PW+AO scopes](../reference/agent-capabilities.md#electronic-scf)
   before combining spin, derivatives or post-SCF jobs.
-- Spin or Fermi-Dirac runs cannot be relaxed, and Fermi-Dirac runs have no
-  bands/DOS job (section 10).
+- Spin runs cannot be relaxed; Fermi-Dirac relaxation is restricted to the
+  qualified nonmagnetic NC `lda-pw`/`pbe` `symmetry=off` PW+AO DFT+U slice
+  (section 10), and Fermi-Dirac runs have no bands/DOS job.
 
 ## 8. Validate and fix
 
@@ -202,16 +203,16 @@ potential) without saying so.
 
 ## 10. Not available: refuse and explain
 
-- Noncollinear magnetism, spin-orbit coupling; DFT+U forces, stress,
-  relaxation or bands/DOS; Liechtenstein U+J or +V; hybrid
-  functionals, meta-GGA, nonlocal vdW-DF; dispersion only Grimme D3
-  (`[dispersion]`, build feature `dftd3`).
+- Noncollinear magnetism, spin-orbit coupling; pure-PW DFT+U forces, stress
+  or relaxation, `lda-pz` DFT+U derivatives/relax, or DFT+U bands/DOS;
+  Liechtenstein U+J or +V; hybrid functionals, meta-GGA, nonlocal vdW-DF;
+  dispersion only Grimme D3 (`[dispersion]`, build feature `dftd3`).
 - Gaussian, Methfessel-Paxton or cold smearing (Fermi-Dirac only).
 - Net charge or background charge (except grand-canonical in electrolyte),
   external electric fields, dipole correction.
-- Relaxation of spin-polarized or Fermi-Dirac (metallic) systems; cell
-  relaxation with atom constraints; stress or cell relaxation with solvation or
-  a fixed potential; bands/DOS of Fermi-Dirac runs;
+- Relaxation of spin-polarized systems or non-PW+AO+U Fermi-Dirac (metallic)
+  systems; cell relaxation with atom constraints; stress or cell relaxation
+  with solvation or a fixed potential; bands/DOS of Fermi-Dirac runs;
   dielectric/RPA of metals; dielectric of spin-polarized systems; bands/DOS with
   `[embedding]`.
 - Native NVT/NPT MD, NEB, optical spectra beyond the RPA dielectric constant,

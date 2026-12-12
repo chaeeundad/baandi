@@ -4684,6 +4684,9 @@ fn force_json(f: &dft_engine::forces::ForceResult) -> Value {
     if let Some(pulay) = &f.pulay {
         per_term["pulay"] = json!(pulay);
     }
+    if let Some(hubbard) = &f.hubbard {
+        per_term["hubbard"] = json!(hubbard);
+    }
     // USPP-S4a: additive, present only with an ultrasoft or PAW species.
     if let Some(augmentation) = &f.augmentation {
         per_term["augmentation"] = json!(augmentation);
@@ -6865,6 +6868,7 @@ mod tests {
             embedding: None,
             mm_forces: None,
             pulay: None,
+            hubbard: None,
             augmentation: None,
             net_force: [0.1, -0.2, 0.3],
             maximum_absolute_component: 0.3,

@@ -1171,3 +1171,401 @@ energies = [{e_ev:.12}]
         );
     }
 }
+
+// ============================================================================
+// Test 5 (Commit 2): Real Compiled `baandi` Binary E2E CLI Tests
+//   - `baandi transport-gnr.toml` (positional alias, REAL in-process SCF+subspace)
+//   - `baandi -i transport-alt.toml` (`mode = "reuse"` + read-only cache)
+//   - `baandi` (default `input.toml` in cwd)
+//   - `baandi -i a.toml b.toml` (singular-source conflict rejection)
+//   - `baandi validate` on valid/invalid `[task] type = "negf"` files
+//   - non-zero exit code on `partial_failure` preserving succeeded run 1
+// ============================================================================
+
+#[test]
+fn cli_e2e_positional_flag_default_and_conflict_guards() {
+    let case = TempCase::new("cli_e2e");
+    fs::write(case.0.join("ion.upf"), synthetic_atomic_upf(2.0)).unwrap();
+
+    // Real plane-wave 1-atom primitive lead (`8x8x8 Bohr`, `ecutwfc_ry = 10.0`, `kgrid = [1, 1, 5]`,
+    // `subspace k_mesh = [1, 1, 5]`) and exactly commensurate 5-atom supercell (`8x8x40 Bohr`,
+    // `kgrid = [1, 1, 1]`, `subspace k_mesh = [1, 1, 1]` -> identical 5-cell BvK supercell,
+    // |H(±2)| = 2.66e-6 Ha << 1e-4 Ha so explicit `[negf.junction.packing] max_layer_cells = 1`
+    // gives exact n_PL = 1 with `left_outer=[0], left_inner=[1], central=[2], right_inner=[3],
+    // right_outer=[4]` and outer H00/H01 match to ~1e-6).
+    let lead_toml = case.0.join("lead.toml");
+    fs::write(
+        &lead_toml,
+        concat!(
+            "[system]\n",
+            "name = 'NEGF CLI E2E 1-atom lead (5-cell BvK)'\n",
+            "lattice_unit = 'bohr'\n",
+            "lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.0]\n",
+            "[pseudopotentials]\n",
+            "Xx = 'ion.upf'\n",
+            "[basis]\n",
+            "ecutwfc_ry = 8.0\n",
+            "kgrid = [1, 1, 12]\n",
+            "[xc]\n",
+            "functional = 'lda-pw'\n",
+            "[scf]\n",
+            "max_iterations = 150\n",
+            "[subspace]\n",
+            "k_mesh = [1, 1, 36]\n",
+            "bands = 6\n",
+            "band_range = [1, 1]\n",
+            "species = 'Xx'\n",
+            "l = 0\n",
+        ),
+    )
+    .unwrap();
+
+    let dev_toml = case.0.join("device.toml");
+    fs::write(
+        &dev_toml,
+        concat!(
+            "[system]\n",
+            "name = 'NEGF CLI E2E 4-PL (12-atom, n_PL=3) commensurate supercell'\n",
+            "lattice_unit = 'bohr'\n",
+            "lattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 72.0]]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.0]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.08333333333333333]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.16666666666666666]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.25]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.3333333333333333]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.4166666666666667]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.5]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.5833333333333334]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.6666666666666666]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.75]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.8333333333333334]\n",
+            "[[system.atoms]]\n",
+            "species = 'Xx'\n",
+            "fractional = [0.0, 0.0, 0.9166666666666666]\n",
+            "[pseudopotentials]\n",
+            "Xx = 'ion.upf'\n",
+            "[basis]\n",
+            "ecutwfc_ry = 8.0\n",
+            "kgrid = [1, 1, 1]\n",
+            "[xc]\n",
+            "functional = 'lda-pw'\n",
+            "[scf]\n",
+            "max_iterations = 150\n",
+            "[subspace]\n",
+            "k_mesh = [1, 1, 3]\n",
+            "bands = 16\n",
+            "band_range = [1, 12]\n",
+            "species = 'Xx'\n",
+            "l = 0\n",
+        ),
+    )
+    .unwrap();
+
+    let wf_run = case.0.join("transport-gnr.toml");
+    fs::write(
+        &wf_run,
+        concat!(
+            "[task]\n",
+            "type = \"negf\"\n\n",
+            "[negf]\n",
+            "mode = \"run\"\n",
+            "work_dir = \"cli_work\"\n\n",
+            "[negf.dft]\n",
+            "left = \"lead.toml\"\n",
+            "symmetric_leads = true\n",
+            "device = \"device.toml\"\n\n",
+            "[negf.junction]\n",
+            "axis = \"a2\"\n",
+            "wrap_around = \"cut_periodic_boundary\"\n",
+            "alignment = \"shift_device_to_leads\"\n",
+            "energy_frame = \"left_lead\"\n\n",
+            "[negf.junction.packing]\n",
+            "max_layer_cells = 3\n",
+            "max_dropped_norm_ha = 2e-3\n\n",
+            "[negf.junction.tolerances]\n",
+            "preset = \"dft\"\n",
+            "tol_h01 = 0.05\n",
+            "tol_range = 0.05\n",
+            "tol_wrap = 0.15\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_tx\"\n",
+            "kind = \"transmission\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [1, 1]\n",
+            "spin_degeneracy = 2\n",
+            "energies = [-10.18, -10.14, -10.10, -5.0]\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_iv\"\n",
+            "kind = \"iv\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [1, 1]\n",
+            "spin_degeneracy = 2\n",
+            "fermi_energy = -10.14\n",
+            "temperature_k = 300.0\n",
+            "bias_split = 0.5\n",
+            "biases = [-0.1, 0.0, 0.1]\n",
+        ),
+    )
+    .unwrap();
+
+    let wf_reuse = case.0.join("transport-alt.toml");
+    fs::write(
+        &wf_reuse,
+        concat!(
+            "[task]\n",
+            "type = \"negf\"\n\n",
+            "[negf]\n",
+            "mode = \"reuse\"\n",
+            "work_dir = \"cli_work\"\n\n",
+            "[negf.junction]\n",
+            "axis = \"a2\"\n",
+            "wrap_around = \"cut_periodic_boundary\"\n",
+            "alignment = \"shift_device_to_leads\"\n",
+            "energy_frame = \"left_lead\"\n\n",
+            "[negf.junction.packing]\n",
+            "max_layer_cells = 3\n",
+            "max_dropped_norm_ha = 2e-3\n\n",
+            "[negf.junction.tolerances]\n",
+            "preset = \"dft\"\n",
+            "tol_h01 = 0.05\n",
+            "tol_range = 0.05\n",
+            "tol_wrap = 0.15\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_reuse_tx\"\n",
+            "kind = \"transmission\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [2, 2]\n",
+            "spin_degeneracy = 2\n",
+            "energy_grid = { min = -10.18, max = -10.10, count = 4 }\n",
+        ),
+    )
+    .unwrap();
+
+    // 1. `baandi validate` accepts valid run & reuse TOMLs and rejects invalid ones.
+    let val_run = case
+        .baandi_cmd()
+        .args(["validate", "transport-gnr.toml", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        val_run.status.success(),
+        "validate run failed:\n{}\n{}",
+        String::from_utf8_lossy(&val_run.stdout),
+        String::from_utf8_lossy(&val_run.stderr)
+    );
+    let val_json: Value = serde_json::from_slice(&val_run.stdout).unwrap();
+    assert_eq!(val_json["valid"], true);
+    assert_eq!(val_json["task"], "negf");
+    assert_eq!(val_json["mode"], "run");
+
+    let val_reuse = case
+        .baandi_cmd()
+        .args(["validate", "transport-alt.toml"])
+        .output()
+        .unwrap();
+    assert!(val_reuse.status.success());
+
+    let bad_toml = case.0.join("bad_negf.toml");
+    fs::write(
+        &bad_toml,
+        "[task]\ntype = 'negf'\n[negf]\nmode = 'reuse'\nwork_dir = 'cli_work'\n[negf.dft]\nleft = 'lead.toml'\nsymmetric_leads = true\ndevice = 'device.toml'\n",
+    )
+    .unwrap();
+    let val_bad = case
+        .baandi_cmd()
+        .args(["validate", "bad_negf.toml"])
+        .output()
+        .unwrap();
+    assert!(
+        !val_bad.status.success(),
+        "bad NEGF TOML must fail validate"
+    );
+
+    // 2. Positional invocation: `baandi transport-gnr.toml` runs real in-process SCF + subspace!
+    let out1 = case
+        .baandi_cmd()
+        .arg("transport-gnr.toml")
+        .output()
+        .unwrap();
+    assert!(
+        out1.status.success(),
+        "baandi transport-gnr.toml failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out1.stdout),
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    assert!(
+        !case.0.join("results").exists(),
+        "must not create stray results/ dir in cwd"
+    );
+    let work_dir = case.0.join("cli_work");
+    assert!(work_dir.join("cache/active.json").is_file());
+    assert!(work_dir.join("runs/cli_tx/negf_device.json").is_file());
+    assert!(work_dir.join("runs/cli_iv/negf_iv.json").is_file());
+    let snap_tx = dir_sha256_snapshot(&work_dir.join("runs/cli_tx"));
+    let snap_iv = dir_sha256_snapshot(&work_dir.join("runs/cli_iv"));
+
+    // 3. Explicit `-i` flag: `baandi -i transport-alt.toml` under read-only cache!
+    #[cfg(unix)]
+    set_tree_writable(&work_dir.join("cache"), false).unwrap();
+
+    let out2 = case
+        .baandi_cmd()
+        .args(["-i", "transport-alt.toml"])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "baandi -i transport-alt.toml failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out2.stdout),
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    let reuse_sum: Value = serde_json::from_slice(
+        &fs::read(work_dir.join("runs/cli_reuse_tx/run_summary.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reuse_sum["dft_invoked"], false);
+    assert_eq!(dir_sha256_snapshot(&work_dir.join("runs/cli_tx")), snap_tx);
+    assert_eq!(dir_sha256_snapshot(&work_dir.join("runs/cli_iv")), snap_iv);
+
+    // 4. Bare `baandi` (default `input.toml` in cwd)!
+    fs::write(
+        case.0.join("input.toml"),
+        concat!(
+            "[task]\n",
+            "type = \"negf\"\n\n",
+            "[negf]\n",
+            "mode = \"reuse\"\n",
+            "work_dir = \"cli_work\"\n\n",
+            "[negf.junction]\n",
+            "axis = \"a2\"\n",
+            "wrap_around = \"cut_periodic_boundary\"\n",
+            "alignment = \"shift_device_to_leads\"\n",
+            "energy_frame = \"left_lead\"\n\n",
+            "[negf.junction.packing]\n",
+            "max_layer_cells = 3\n",
+            "max_dropped_norm_ha = 2e-3\n\n",
+            "[negf.junction.tolerances]\n",
+            "preset = \"dft\"\n",
+            "tol_h01 = 0.05\n",
+            "tol_range = 0.05\n",
+            "tol_wrap = 0.15\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_default_input\"\n",
+            "kind = \"transmission\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [1, 1]\n",
+            "spin_degeneracy = 2\n",
+            "energies = [0.0]\n",
+        ),
+    )
+    .unwrap();
+    let out_default = case.baandi_cmd().output().unwrap();
+    assert!(
+        out_default.status.success(),
+        "bare `baandi` with default input.toml failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out_default.stdout),
+        String::from_utf8_lossy(&out_default.stderr)
+    );
+    assert!(
+        work_dir
+            .join("runs/cli_default_input/run_summary.json")
+            .is_file()
+    );
+
+    // 5. Singular-source conflict rejection: `baandi -i transport-alt.toml transport-gnr.toml`!
+    let out_conflict = case
+        .baandi_cmd()
+        .args(["-i", "transport-alt.toml", "transport-gnr.toml"])
+        .output()
+        .unwrap();
+    assert!(
+        !out_conflict.status.success(),
+        "conflicting -i and positional file must fail closed"
+    );
+
+    // 6. Partial failure through compiled CLI exits non-zero while preserving succeeded Run 1!
+    let partial_cli = case.0.join("cli_partial.toml");
+    fs::write(
+        &partial_cli,
+        concat!(
+            "[task]\n",
+            "type = \"negf\"\n\n",
+            "[negf]\n",
+            "mode = \"reuse\"\n",
+            "work_dir = \"cli_work\"\n\n",
+            "[negf.junction]\n",
+            "axis = \"a2\"\n",
+            "wrap_around = \"cut_periodic_boundary\"\n",
+            "alignment = \"shift_device_to_leads\"\n",
+            "energy_frame = \"left_lead\"\n\n",
+            "[negf.junction.packing]\n",
+            "max_layer_cells = 3\n",
+            "max_dropped_norm_ha = 2e-3\n\n",
+            "[negf.junction.tolerances]\n",
+            "preset = \"dft\"\n",
+            "tol_h01 = 0.05\n",
+            "tol_range = 0.05\n",
+            "tol_wrap = 0.15\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_partial_ok\"\n",
+            "kind = \"transmission\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [1, 1]\n",
+            "spin_degeneracy = 2\n",
+            "energies = [0.0]\n\n",
+            "[[negf.runs]]\n",
+            "name = \"cli_tx\"\n",
+            "kind = \"transmission\"\n",
+            "energy_unit = \"ev\"\n",
+            "eta = 1e-6\n",
+            "k_perp = [1, 1]\n",
+            "spin_degeneracy = 2\n",
+            "energies = [0.0]\n",
+        ),
+    )
+    .unwrap();
+    let out_partial = case.baandi_cmd().arg("cli_partial.toml").output().unwrap();
+    assert!(
+        !out_partial.status.success(),
+        "partial_failure must exit non-zero"
+    );
+    assert!(
+        work_dir
+            .join("runs/cli_partial_ok/run_summary.json")
+            .is_file()
+    );
+    assert_eq!(dir_sha256_snapshot(&work_dir.join("runs/cli_tx")), snap_tx);
+
+    #[cfg(unix)]
+    set_tree_writable(&work_dir.join("cache"), true).unwrap();
+}

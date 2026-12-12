@@ -15,4 +15,5 @@
 - [Input schema](docs/reference/input-schema.json): JSON Schema of the input
 - [CLI](docs/cli.md): commands, `baandi FILE.toml`, `baandi workflow`, outputs, exit codes
 - [Shared workflows](docs/architecture/shared-toml-workflows.md): multi-stage task inventory, `SCF -> Bands/DOS` plan/cache, stage adapter contract
+- [Model-only 3D Poisson-NEGF](examples/21-negf-poisson-3d-model/README.md): strictly orthonormal Hartree tight-binding 3D Poisson-NEGF CLI (`negf-poisson-3d-model`, no KS-DFT; see [CLI](docs/cli.md#model-only-3d-poisson-negf-negf_poisson_3d_model))
 - [Examples](examples/README.md): runnable workflows

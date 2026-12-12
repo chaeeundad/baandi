@@ -1,0 +1,59 @@
+# Example 21: Model-only 3D self-consistent Poisson-NEGF (tight-binding)
+#
+# Strictly model-only orthonormal (S = I) tight-binding 3D Poisson-NEGF in
+# Hartree atomic units (Ha, Bohr). No plane-wave KS-DFT, pseudopotentials,
+# V_xc[n(r)], or non-orthogonal overlap are involved.
+
+[task]
+type = "negf-poisson-3d-model"
+
+[output]
+directory = "results"
+
+[negf_poisson_3d_model]
+model_tag = "tight_binding_poisson_negf_3d_model"
+units = "Ha"
+orthogonality = "orthonormal"
+model_file = "model.json"
+fermi_energy_ha = 0.0
+bias_ha = 0.25
+bias_split = 0.35
+kt_left_ha = 0.02
+spin_degeneracy = 2
+eta_ha = 1e-11
+cache = "off"
+
+[negf_poisson_3d_model.grid]
+dims = [4, 4, 6]
+lengths_bohr = [8.0, 8.0, 12.0]
+
+[negf_poisson_3d_model.poisson]
+relative_permittivity = 2.4
+
+[negf_poisson_3d_model.basis]
+kind = "orthonormal_orbitals"
+construction = "lowdin_gaussian_orbitals"
+centers_bohr = [
+  [3.2, 3.6, 3.0],
+  [4.8, 4.4, 5.2],
+  [3.5, 4.7, 7.2],
+  [4.5, 3.3, 9.2],
+]
+sigmas_bohr = [1.1, 1.1, 1.1, 1.1]
+
+[negf_poisson_3d_model.solver]
+reference_density = "equilibrium_zero_bias"
+tol_scf_ha = 1e-11
+max_iterations = 80
+mixing = 0.3
+anderson_depth = 6
+
+[[negf_poisson_3d_model.samples]]
+name = "bias_pos_0p25"
+bias_ha = 0.25
+bias_split = 0.35
+
+[[negf_poisson_3d_model.samples]]
+name = "bias_neg_0p25"
+bias_ha = -0.25
+bias_split = 0.35

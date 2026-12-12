@@ -154,9 +154,9 @@ Including `[negf.dft]` in a `mode = "reuse"` file or using flat `[transport]` is
 <work_dir>/
 ├── .negf.lock                          # Exclusive O_CREAT | O_EXCL RAII lock
 ├── cache/
-│   ├── active.json                     # Verified pointer { cache_schema_version, producer_identity, cache_key, bundle_sha256 }
+│   ├── active.json                     # Verified pointer { cache_schema_version, producer_identity, producer_fingerprint_sha256, cache_key, bundle_sha256 }
 │   └── <cache_key>/                    # Immutable content-addressed Hamiltonian bundle
-│       ├── bundle.json                 # Provenance, producer_identity, certified_scf, cell, orbitals, SHA-256 digests
+│       ├── bundle.json                 # Provenance, producer_identity, producer_fingerprint_sha256, certified_scf, cell, orbitals, SHA-256 digests
 │       ├── left_hr.json                # Exact 17-digit f64 RealSpaceHamiltonian (Hartree)
 │       ├── left_hr.dat                 # Wannier90 eV interop file (for baandi negf-device / negf-iv)
 │       ├── right_hr.json
@@ -165,7 +165,7 @@ Including `[negf.dft]` in a `mode = "reuse"` file or using flat `[transport]` is
 │       └── device_hr.dat
 └── runs/
     └── <name>/                         # One immutable output directory per [[negf.runs]] entry
-        ├── run_summary.json            # case_id, name, status, dft_invoked, cache_key, bundle_sha256, alignment, outputs
+        ├── run_summary.json            # case_id, name, status, dft_invoked, producer_identity, producer_fingerprint_sha256, cache_key, bundle_sha256, alignment, outputs
         ├── negf_device.json            # (kind = "transmission")
         ├── negf_device_transmission.csv
         ├── negf_iv.json                # (kind = "iv", model = "fixed_h_landauer_non_self_consistent")
@@ -176,10 +176,11 @@ Including `[negf.dft]` in a `mode = "reuse"` file or using flat `[transport]` is
 
 ## Fail-Closed Provenance, Isolation & Partial-Failure Guarantees
 
-- **Strict cache key & producer identity binding (`baandi_negf_cache_v2`):** `cache_key` hashes `cache_schema_version` (`"baandi_negf_cache_v2"`), full `producer_identity` (`engine_version`, `git_commit`, `git_state`, `rustc_version`, `build_profile`, `target_os`, `target_arch`, active sorted `features` such as `strict-oracle`/`mkl`/`mpi`/`dftd3`/`dgemm-timers`, plus `binary_sha256` required fail-closed whenever `git_state != "clean"` or `git_commit == "unknown"`), `symmetric_leads`, raw and canonical parsed DFT+`[subspace]` TOMLs for `left`/`right`/`device`, and the SHA-256 of **every referenced UPF pseudopotential file**.
+- **Strict exact-byte cache key & producer identity binding (`baandi_negf_cache_v2`, aligned with PR `#244` §4):** `cache_key` hashes `cache_schema_version` (`"baandi_negf_cache_v2"`), full `producer_identity` (`producer_schema_version = 1`, `package_name`, `package_version`, 40-hex `git_commit`, `source_tree_state` `"clean" | "dirty" | "unknown"`, sorted non-default `features`, `backend` `"mkl" | "faer"`, `target`, `profile`, `rustc_version`, and **unconditional** 64-hex `executable_sha256` of `std::env::current_exe()` for clean and dirty builds alike) + `producer_fingerprint_sha256`, `symmetric_leads`, raw and canonical parsed DFT+`[subspace]` TOMLs for `left`/`right`/`device`, and the SHA-256 of **every referenced UPF pseudopotential file**.
 - **Zero stale-cache or cross-build fallback:**
-  - Any producer mismatch (different commit, feature/backend set, profile, or dirty binary hash) or any modified DFT TOML / UPF file causes `mode = "run"` to compute a **new** `cache_key` (fresh in-process DFT, preserving prior cache entries) and causes `mode = "reuse"` to **fail closed** with zero new DFT.
-  - Legacy `baandi_negf_cache_v1` stamps (missing `producer_identity`), missing or tampered `bundle.json`/`*_hr.json`/`*_hr.dat`, any `certified_scf != true` record, or any missing cache in `mode = "reuse"` **fail closed** with zero new DFT.
+  - Any producer mismatch (different executable bytes, git commit, source-tree state, feature/backend set, target, profile, or `rustc` version) or any modified DFT TOML / UPF file causes `mode = "run"` to compute a **new** `cache_key` (fresh in-process DFT, preserving prior cache entries) and causes `mode = "reuse"` to **fail closed** with zero new DFT.
+  - `source_tree_state == "unknown"` (or invalid `git_commit` / `executable_sha256`) fails closed for persistent caching in **both** `mode = "run"` and `mode = "reuse"`.
+  - Legacy `baandi_negf_cache_v1` stamps, tampered `producer_fingerprint_sha256`, missing or tampered `bundle.json`/`*_hr.json`/`*_hr.dat`, any `certified_scf != true` record, or any missing cache in `mode = "reuse"` **fail closed** with zero new DFT.
 - **Per-run isolation & honest partial failure:**
   - Every `[[negf.runs]]` entry receives a deterministic `case_id = SHA-256(cache_key, canonical_junction, name, canonical_transport)` and its own atomic `<work_dir>/runs/<name>/` directory (existing directories are never overwritten).
   - If run 1 succeeds and run 2 fails, run 1's atomic output is preserved untouched, run 2 is reported as `"failed"` with its exact error, the overall invocation status is `"partial_failure"`, and `baandi` exits non-zero.

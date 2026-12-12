@@ -23,30 +23,49 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
    - Kinetic energy, potential energy, total energy, instantaneous temperature,
      COM drift, trajectory (`trajectory.extxyz`, `md.csv`, `results.json`), and
      identity-checked nuclear-only restart (`restart.json`).
-   - **Phase 1A nuclear-only restart contract:** `restart.json` / `MdRestart`
-     persists nuclear state (`r`, `v`, `F`, masses, conserved observables, and
-     frame history) only; the electronic `IonicSeed` is not persisted across
-     process restarts. With the default `warm_start = true`, resuming via
+   - **Nuclear-only restart contract:** `restart.json` (`v2`) / `MdRestart`
+     persists latest nuclear state (`r`, `v`, `F`, masses, conserved observables,
+     running summary statistics, and stream watermarks) only; the electronic
+     `IonicSeed` is not persisted across process restarts. With the default `warm_start = true`, resuming via
      `--resume` / `MdDriver::from_restart` executes a fresh (cold) SCF on the
      first resumed step and then re-acquires the electronic seed for subsequent
      steps (continuing within SCF-accuracy budgets). Bit-exact split-resume
      continuity across process restarts is reserved strictly for qualified
      `warm_start = false` fixtures (or in-memory
      `MdDriver::from_restart_with_seed`).
-   - **Phase 1A full-history `restart.json` scaling and bound (not qualified for
-     long MD runs):** Phase 1A rewrites the full frame history into
-     `restart.json` on each step, incurring `O(steps^2 * N_atoms)` cumulative
-     write I/O and ~21x `serde_json::Value` DOM RSS amplification on reopen.
-     Both writer and reader enforce a fail-closed `512 MiB`
-     (`MAX_RESTART_BYTES`) bound on the serialized envelope **before** atomic
-     replacement so an oversized step preserves the last readable checkpoint
-     and derived outputs intact. Consequently, long production MD runs are
-     **not** qualified under the Phase 1A full-history JSON restart format and
-     await the Phase 2+ bounded-checkpoint design below.
+   - **Stage A — Bounded `O(N_atoms)` Checkpoint (`v2`) & Append-Only Streamed Outputs
+     (branch `feat/md-bounded-checkpoint-v2`):**
+     Replaces Phase 1A's full-history JSON rewrite with constant-size `O(N_atoms)`
+     per-step persistence and `O(1)` memory overhead:
+     - `dft_engine::md::MdSummaryAccumulator` maintains exact running conservation
+       and thermal summary statistics incrementally without holding frame history in RAM.
+     - `restart.json` (`MD_CLI_RESTART_VERSION = 2`) stores only the latest accepted
+       nuclear state, `running_stats`, and `(bytes, sha256)` stream watermarks using
+       direct lossless binary64 serialization (zero `serde_json::Value` DOM explosion),
+       still bounded at `MAX_RESTART_BYTES` (`512 MiB`) before atomic replacement.
+     - **Explicit fail-closed rejection of legacy `v1` checkpoints:** `load_restart_with_limit`
+       rejects legacy `version 1` full-history `restart.json` files fail-closed with an
+       explicit `version 1` vs `version 2` migration error and never silently mutates
+       or rewrites legacy files.
+     - `md.csv` and `trajectory.extxyz` are written append-only with incremental
+       `sha2::Sha256` hashing (`O(N_atoms)` per step, `O(1)` RAM) using a strict
+       two-phase commit order (`stream append + flush/sync` -> bounded atomic
+       `restart.json` -> lightweight `results.json` `schema_version = 2` with
+       `summary`, `latest_frame`, and `streams` metadata, rolling back streams if
+       `restart.json` write fails).
+     - Fail-closed `--resume` recovery verifies both streams exist as regular
+       non-symlink, non-hardlinked files, checks `actual_len >= watermark_bytes`,
+       stream-hashes `[0..watermark_bytes]` in `64 KiB` chunks for both files before
+       mutating anything, and only after both prefix hashes pass truncates any torn
+       uncommitted trailing bytes strictly to the watermark.
+     - Optional binary electronic `IonicSeed` sidecar (for warm-start preservation
+       across process restarts) remains deferred to a follow-up stage.
    - VDD gates: analytic harmonic oscillator, time-reversibility, `dt` halving
      `O(dt^2)` error scaling, SCF-failure state immutability, separate cold-start
      bit-exact (`warm_start = false`) and default nuclear-only (`warm_start = true`)
-     split-resume checks, pre-write `512 MiB` bound preservation, and small
+     split-resume checks on `v2` checkpoints + streamed outputs, 10,000-step 32-atom
+     flat-size & flat-RSS streaming gate, forced-stop / torn-append / corruption /
+     oversize-rollback / legacy-`v1`-rejection fail-closed matrix, and small
      physical NC pure-PW BOMD conservation check.
 3. **Phase 1B — Central Finite-Difference Phonons (separate PR draft `feat/native-fd-phonons`):**
    - `symmetry = off` central finite-difference Cartesian displacements (`+-delta`)
@@ -64,15 +83,12 @@ and analytic Hellmann-Feynman force path (`dft_engine::ionic::NcPurePwEvaluator`
      pure-PW system checked against an independent energy-curvature / external
      diagonalization oracle.
 
-### Phase 2+ (Explicitly Deferred — Tracked Separately After Phase 1 Lands)
-- **Bounded-Checkpoint & Streamed-Output Design (MD scaling):** replace Phase 1A's
-  full-history JSON `restart.json` rewrite with a constant-size `O(N_atoms)`
-  latest-state checkpoint, an optional binary electronic `IonicSeed` sidecar
-  (enabling warm-start preservation across process restarts without JSON bloat),
-  and append-only / streamed `md.csv` and `trajectory.extxyz` writers to remove
-  `O(steps^2 * N_atoms)` cumulative I/O and DOM RSS amplification for long MD runs.
-- **Thermostats & Barostats:** `NVT` (Bussi-Donadio-Parrinello CSVR, Nosé-Hoover
-  chains, Langevin) and `NPT` variable-cell dynamics.
+### Phase 2+ (Explicitly Deferred — Tracked Separately After Stage A Lands)
+- **Electronic `IonicSeed` Binary Sidecar:** optional binary sidecar for warm-start
+  preservation across process restarts without JSON bloat (complementing Stage A's
+  `v2` bounded `O(N_atoms)` checkpoint and append-only streamed outputs).
+- **Stage B — Thermostats & Barostats:** `NVT` (Bussi-Donadio-Parrinello CSVR,
+  Nosé-Hoover chains, Langevin) and `NPT` variable-cell dynamics.
 - **DFPT (Density Functional Perturbation Theory):** linear-response Sternheimer
   equations for arbitrary `q` without supercells and LO-TO Born effective
   charges / dielectric coupling.

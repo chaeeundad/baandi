@@ -28,6 +28,7 @@ are not task types.
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
 | `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
+| `negf` | Orthonormal fixed-Hamiltonian NEGF quantum-transport workflow (`[negf]`; `baandi negf-*`). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2

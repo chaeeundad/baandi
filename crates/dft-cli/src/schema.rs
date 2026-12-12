@@ -1204,7 +1204,7 @@ pub fn annotations() -> Vec<Key> {
             .note("rejected fail-closed when phonon.method = \"finite_difference\""),
         // [task]
         k("task", "-", "Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcommands ignore it)."),
-        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type"),
+        k("task.type", "-", "Job to run.").d("scf").note("relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf needs [negf]; none selects its task without task.type"),
         k("task.resume", "-", "relax / cell-relax / md: continue from restart.json in the output directory.")
             .d(false)
             .note("for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement"),

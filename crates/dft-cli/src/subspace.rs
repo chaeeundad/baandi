@@ -1350,3 +1350,304 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     }
     Ok(())
 }
+
+/// Ephemeral scratch directory removed automatically on drop so in-process NEGF
+/// subspace runs never create a stray `results/` directory in CWD.
+struct EphemeralSubspaceScratch(PathBuf);
+
+impl EphemeralSubspaceScratch {
+    fn resolve_base(override_base: Option<&std::ffi::OsStr>) -> Result<PathBuf, RunError> {
+        match override_base {
+            Some(raw) => {
+                let path = PathBuf::from(raw);
+                if !path.is_absolute() {
+                    return Err(err(1, "BAANDI_TEST_TMP must be a nonempty absolute path"));
+                }
+                Ok(path)
+            }
+            None => Ok(std::env::temp_dir()),
+        }
+    }
+
+    fn new() -> Result<Self, RunError> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = Self::resolve_base(dft_numerics::switches::os(
+            dft_numerics::switches::Id::TEST_TMP,
+        ))?;
+        let dir = base.join(format!("baandi-negf-sub-{}-{id}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for EphemeralSubspaceScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Run BAANDI's native in-process SCF + atomic-orbital Löwdin `subspace` projection
+/// directly for `[task] type = "negf"` without spawning a child `baandi` process
+/// and without creating stray output files in the working directory.
+pub(crate) fn run_in_process_for_negf(
+    input: &Path,
+) -> Result<dft_cli::negf_workflow::SubspaceComponentOutput, RunError> {
+    let scratch = EphemeralSubspaceScratch::new()?;
+    let ctx = Context::load_finite(
+        input,
+        Some(&scratch.0),
+        dft_cli::driver_select::Command::Bands,
+        &[],
+    )?;
+    let section = ctx
+        .config
+        .subspace
+        .as_ref()
+        .ok_or_else(|| err(1, "subspace requires a [subspace] table"))?;
+    if !ctx.selection.reference() {
+        return Err(err(1, "subspace requires the reference driver"));
+    }
+    let method = section.method.as_deref().unwrap_or("atomic-projection");
+    if method != "atomic-projection" {
+        return Err(err(
+            1,
+            format!(
+                "NEGF in-process subspace supports method = 'atomic-projection' only (found '{method}')"
+            ),
+        ));
+    }
+    if ctx.config.collinear() {
+        return Err(err(
+            1,
+            "NEGF TOML workflow supports spin-unpolarized orthonormal Hamiltonians only; collinear DFT inputs are out of scope",
+        ));
+    }
+
+    let k_mesh = section
+        .k_mesh
+        .or_else(|| ctx.config.response.as_ref().map(|r| r.k_mesh))
+        .ok_or_else(|| err(1, "subspace requires k_mesh (or [response].k_mesh)"))?;
+    let solver = parse_solver(section.band_solver.as_deref())?;
+    let window = parse_window(section)?;
+    let projections = parse_projections(section)?;
+    let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
+    if !eigen_tolerance.is_finite() || eigen_tolerance <= 0.0 {
+        return Err(err(1, "subspace.eigen_tolerance_ha must be positive"));
+    }
+    let singular_tolerance = section
+        .singular_tolerance
+        .unwrap_or(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE);
+    let occupations = match ctx.smearing_ha {
+        Some(theta_ha) => SubspaceOccupations::FermiDirac { theta_ha },
+        None => SubspaceOccupations::Fixed,
+    };
+
+    let scf = ctx.scf()?;
+    let strict_certified = scf.path["certified"].as_bool() == Some(true);
+    let standard_verified = scf.path["verified"].as_bool() == Some(true);
+    if !strict_certified && !standard_verified {
+        return Err(err(
+            3,
+            "reference SCF is neither strict-certified nor fixed-point verified; refusing to feed unverified state into NEGF cache",
+        ));
+    }
+    let verification_status = if strict_certified {
+        "strict_certified".to_string()
+    } else {
+        "fixed_point_verified".to_string()
+    };
+
+    let potentials: Vec<_> = ctx
+        .potentials
+        .iter()
+        .map(|(label, potential)| dft_engine::SpeciesPotential { label, potential })
+        .collect();
+    let start = StartInput {
+        cell: &ctx.cell,
+        atoms: &ctx.atoms,
+        potentials: &potentials,
+        options: &ctx.options,
+    };
+    let mut opts = SubspaceOptions::new(k_mesh, projections);
+    opts.bands = section.bands;
+    opts.solver = solver;
+    opts.eigen_tolerance = eigen_tolerance;
+    opts.window = window;
+    opts.singular_tolerance = singular_tolerance;
+    opts.occupations = occupations;
+
+    let res = subspace(start, &scf.density, &opts).map_err(|e| err(4, e))?;
+    if res.channels.len() != 1 {
+        return Err(err(
+            1,
+            "NEGF TOML workflow requires a single spin-unpolarized subspace channel",
+        ));
+    }
+    let fingerprint = projector_fingerprint(&ctx, &res, window);
+    let handoff = res
+        .correlated_subspace(fingerprint.clone())
+        .map_err(|e| err(4, e))?;
+    let ch0 = &res.channels[0];
+    let hamiltonian =
+        dft_cli::negf::from_subspace_real_space(&ch0.real_space).map_err(|e| err(4, e))?;
+
+    let cols = ctx.cell.lattice_columns_bohr();
+    let lattice_vectors_bohr = [
+        [cols[0][0], cols[1][0], cols[2][0]],
+        [cols[0][1], cols[1][1], cols[2][1]],
+        [cols[0][2], cols[1][2], cols[2][2]],
+    ];
+    let orbitals = res
+        .orbitals
+        .iter()
+        .enumerate()
+        .map(|(i, o)| dft_cli::negf_workflow::OrbitalMetadataRecord {
+            index: i + 1,
+            atom_index: o.atom_index,
+            species: o.species.clone(),
+            position_fractional: o.position_fractional,
+            orbital_name: o.orbital_name.clone(),
+            l_values: o.l_values.clone(),
+            channel_labels: o.channel_labels.clone(),
+        })
+        .collect();
+
+    Ok(dft_cli::negf_workflow::SubspaceComponentOutput {
+        certified_scf: true,
+        scf_summary: dft_cli::negf_workflow::ScfSummaryRecord {
+            converged: true,
+            iterations: scf.iterations,
+            total_energy_ha: scf.energy,
+            verification_status,
+            scf_path: scf.path,
+        },
+        projector_fingerprint: fingerprint,
+        gauge_kind: handoff.gauge_kind().name().to_string(),
+        reference_kind: res.reference_kind.name().to_string(),
+        reference_energy_ha: res.reference_energy_ha,
+        lattice_vectors_bohr,
+        orbitals,
+        wigner_seitz_points: ch0.real_space.points.len(),
+        hr_hermiticity_defect_ha: ch0.hr_hermiticity_defect,
+        hamiltonian,
+    })
+}
+
+/// Native in-process [`dft_cli::negf_workflow::SubspaceProvider`] for `baandi`.
+pub(crate) struct InProcessNegfSubspaceProvider;
+
+impl dft_cli::negf_workflow::SubspaceProvider for InProcessNegfSubspaceProvider {
+    fn compute_component(
+        &mut self,
+        dft_toml_path: &Path,
+    ) -> Result<
+        dft_cli::negf_workflow::SubspaceComponentOutput,
+        dft_cli::negf_workflow::WorkflowError,
+    > {
+        run_in_process_for_negf(dft_toml_path)
+            .map_err(|e| dft_cli::negf_workflow::WorkflowError::Provider(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dft_numerics::switches::RunConfig;
+    use std::ffi::OsString;
+
+    #[test]
+    fn ephemeral_subspace_scratch_uses_test_tmp_switch_and_cleans_up_on_drop() {
+        let root = std::env::temp_dir().join(format!(
+            "baandi-ephemeral-scratch-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let cfg = RunConfig::resolve_with(
+            |name| (name == "BAANDI_TEST_TMP").then(|| root.as_os_str().to_os_string()),
+            &[],
+        )
+        .unwrap();
+        let created = {
+            let _scope = cfg.enter();
+            let scratch = EphemeralSubspaceScratch::new().unwrap();
+            assert!(scratch.0.starts_with(&root));
+            assert!(scratch.0.is_dir());
+            scratch.0.clone()
+        };
+        assert!(!created.exists(), "scratch dir must be removed on drop");
+
+        // Unset falls back to platform temp dir and still cleans up.
+        let unset_cfg = RunConfig::resolve_with(|_| None, &[]).unwrap();
+        let default_created = {
+            let _scope = unset_cfg.enter();
+            let scratch = EphemeralSubspaceScratch::new().unwrap();
+            assert!(scratch.0.starts_with(std::env::temp_dir()));
+            assert!(scratch.0.is_dir());
+            scratch.0.clone()
+        };
+        assert!(
+            !default_created.exists(),
+            "default scratch dir must be removed on drop"
+        );
+
+        // Relative or empty BAANDI_TEST_TMP is rejected cleanly.
+        for bad in ["", "relative/scratch"] {
+            let bad_cfg = RunConfig::resolve_with(
+                |name| (name == "BAANDI_TEST_TMP").then(|| OsString::from(bad)),
+                &[],
+            )
+            .unwrap();
+            let _scope = bad_cfg.enter();
+            let err = EphemeralSubspaceScratch::new()
+                .err()
+                .expect("relative/empty BAANDI_TEST_TMP must fail");
+            assert!(
+                err.to_string()
+                    .contains("BAANDI_TEST_TMP must be a nonempty absolute path"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
+
+        // Preserve non-Unicode absolute OS paths on Unix without lossy UTF-8 conversion.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::{OsStrExt, OsStringExt};
+            let mut bytes = root.as_os_str().as_bytes().to_vec();
+            bytes.extend_from_slice(b"/non-utf8-\xff-root");
+            let non_utf8_root = PathBuf::from(OsString::from_vec(bytes));
+            let non_utf8_cfg = RunConfig::resolve_with(
+                |name| {
+                    (name == "BAANDI_TEST_TMP").then(|| non_utf8_root.as_os_str().to_os_string())
+                },
+                &[],
+            )
+            .unwrap();
+            let _scope = non_utf8_cfg.enter();
+            let resolved = EphemeralSubspaceScratch::resolve_base(dft_numerics::switches::os(
+                dft_numerics::switches::Id::TEST_TMP,
+            ))
+            .unwrap();
+            assert_eq!(resolved, non_utf8_root);
+
+            #[cfg(target_os = "linux")]
+            {
+                let non_utf8_created = {
+                    let scratch = EphemeralSubspaceScratch::new().unwrap();
+                    assert!(scratch.0.starts_with(&non_utf8_root));
+                    assert!(scratch.0.is_dir());
+                    scratch.0.clone()
+                };
+                assert!(
+                    !non_utf8_created.exists(),
+                    "non-UTF-8 scratch dir must be removed on drop"
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

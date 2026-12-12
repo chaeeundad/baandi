@@ -274,6 +274,8 @@ table! {
         "baandi hi launcher, integration tests only: directory of the deterministic handoff barrier; unset = no barrier";
     TEST_SAFE_POINT_DIR: Kind::Path, "unset", "absolute path",
         "baandi hi steerable SCF, integration tests only: directory of the first-safe-point hold (the solver waits before its first map until a steering command is queued or <run>.first_safe_point.go exists); unset = no hold";
+    TEST_TMP: Kind::Path, "unset", "absolute path",
+        "integration tests only: root directory for ephemeral test scratch directories; unset = platform temp dir";
     BINARY_HASH_CACHE: Kind::Choice { allowed: ON_OFF, default: "on" }, "on", "on, off",
         "LANE-LAUNCHIO: cache executable SHA-256 in a metadata-keyed sibling sidecar on Unix; preserves provenance, falls back to fresh hashing; trusted build directories only";
     RELAX_EXTRAPOLATION: Kind::Override { valid: relax_extrapolation_valid }, "config",
@@ -445,7 +447,7 @@ pub fn table_of(id: Id) -> Table {
         // Overrides of input-file values (`scf.cutoff_ladder`, the relaxation
         // extrapolation) and the pseudopotential cache location.
         RELAX_EXTRAPOLATION | PSEUDO_DIR | CES_EXCHANGE | NO_NOTIFY | TEST_HANDOFF_DIR
-        | TEST_SAFE_POINT_DIR => Table::EnvOnly,
+        | TEST_SAFE_POINT_DIR | TEST_TMP => Table::EnvOnly,
         _ => Table::Performance,
     }
 }
@@ -463,7 +465,10 @@ pub fn input_key(id: Id) -> String {
 /// except locations and the exit-time dgemm report (a rank may differ there
 /// without changing what the ranks compute or which collectives they enter).
 pub fn in_agreement(id: Id) -> bool {
-    !matches!(id, Id::PSEUDO_DIR | Id::SNAPSHOT_DIR | Id::DGEMM_TIMERS)
+    !matches!(
+        id,
+        Id::PSEUDO_DIR | Id::SNAPSHOT_DIR | Id::DGEMM_TIMERS | Id::TEST_TMP
+    )
 }
 
 /// Parse an input-file value. Strict: a value the environment rule would
@@ -1852,6 +1857,45 @@ mod tests {
             p.agreement_hash(),
             "collective-gating profile switches are included"
         );
+    }
+
+    #[test]
+    fn test_tmp_is_env_only_excluded_from_agreement_and_preserves_os_path() {
+        use Source::*;
+        assert_eq!(table_of(Id::TEST_TMP), Table::EnvOnly);
+        assert!(!in_agreement(Id::TEST_TMP));
+        assert_eq!(eval(Id::TEST_TMP, None), (Value::Raw(None), Default));
+        assert_eq!(eval(Id::TEST_TMP, Some("")).1, InvalidToError);
+        assert_eq!(eval(Id::TEST_TMP, Some("relative/tmp")).1, InvalidToError);
+        assert_eq!(
+            eval(Id::TEST_TMP, Some("/tmp/baandi-tests")),
+            (Value::Raw(Some("/tmp/baandi-tests".into())), Env)
+        );
+        assert!(
+            RunConfig::from_input(&[perf("test_tmp", "/tmp")])
+                .unwrap_err()
+                .contains("environment only")
+        );
+
+        let unset = RunConfig::resolve_with(env_of(&[]), &[]).unwrap();
+        let set = RunConfig::resolve_with(env_of(&[("BAANDI_TEST_TMP", "/tmp/baandi-tests")]), &[])
+            .unwrap();
+        assert_eq!(unset.agreement_hash(), set.agreement_hash());
+        assert_eq!(set.os(Id::TEST_TMP), Some(OsStr::new("/tmp/baandi-tests")));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let raw = OsStr::from_bytes(b"/tmp/baandi-\xff-tmp");
+            let non_utf8 = RunConfig::resolve_with(
+                |name| (name == "BAANDI_TEST_TMP").then(|| raw.to_os_string()),
+                &[],
+            )
+            .unwrap();
+            assert_eq!(non_utf8.os(Id::TEST_TMP), Some(raw));
+            assert_eq!(non_utf8.source(Id::TEST_TMP), Source::Env);
+            assert_eq!(unset.agreement_hash(), non_utf8.agreement_hash());
+        }
     }
 
     #[test]

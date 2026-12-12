@@ -27,7 +27,7 @@ One program, VASP-style: run `baandi` in a directory that holds `input.toml`,
 input's [task] table:
 
   [task]
-  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow
+  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow | negf
   # resume = true        # relax / cell-relax / md: continue from restart.json
   # checkpoint_dir = \"ck\" # nscf / rpa: per-k or per-q checkpoint units
 
@@ -329,6 +329,15 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
+    /// Compute zero-bias bulk NEGF transmission from a Wannier90 `*_hr.dat` Hamiltonian (Issue #222, P2a).
+    NegfBulk(dft_cli::negf::NegfBulkArgs),
+    /// Compute two-terminal device-junction NEGF transmission from separate lead & supercell `*_hr.dat` files (Issue #222, P2b).
+    NegfDevice(Box<dft_cli::negf::NegfDeviceArgs>),
+    /// Compute fixed-H (non-self-consistent) Landauer–Büttiker finite-bias I–V & dI/dV from verified P2b `*_hr.dat` files (Issue #222, P3).
+    NegfIv(Box<dft_cli::negf::NegfIvArgs>),
+    /// Internal single-entry dispatch target for `[task] type = "negf"` TOML workflows.
+    #[command(hide = true)]
+    NegfWorkflow { input: PathBuf },
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -374,7 +383,41 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             input,
             json,
             explain,
-        } => return dft_cli::config::preflight::cli_check(input, *json, *explain),
+        } => {
+            if let Ok(text) = std::fs::read_to_string(input)
+                && matches!(
+                    dft_cli::negf_workflow::parse_task_type(&text),
+                    Ok(Some(ref t)) if t == dft_cli::negf_workflow::NEGF_TASK_TYPE
+                )
+            {
+                let validated = dft_cli::negf_workflow::validate_workflow_file(input)?;
+                if *json {
+                    let (mode, run_names): (&str, Vec<&str>) = match &validated.document.negf {
+                        dft_cli::negf_workflow::NegfSpec::Run(s) => {
+                            ("run", s.runs.iter().map(|r| r.name()).collect())
+                        }
+                        dft_cli::negf_workflow::NegfSpec::Reuse(s) => {
+                            ("reuse", s.runs.iter().map(|r| r.name()).collect())
+                        }
+                    };
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "valid": true,
+                            "task": dft_cli::negf_workflow::NEGF_TASK_TYPE,
+                            "mode": mode,
+                            "scope": dft_cli::negf_workflow::WORKFLOW_SCOPE_TAG,
+                            "work_dir": validated.work_dir,
+                            "runs": run_names,
+                        }))?
+                    );
+                } else {
+                    println!("NEGF workflow valid: {}", input.display());
+                }
+                return Ok(());
+            }
+            return dft_cli::config::preflight::cli_check(input, *json, *explain);
+        }
         Command::PreflightReview {
             input,
             proposal,
@@ -440,6 +483,13 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Setup { command } => return dft_cli::setup::execute(command),
+        Command::NegfBulk(args) => return dft_cli::negf::execute_bulk(args).map_err(Into::into),
+        Command::NegfDevice(args) => {
+            return dft_cli::negf::execute_device(args).map_err(Into::into);
+        }
+        Command::NegfIv(args) => {
+            return dft_cli::negf::execute_iv(args).map_err(Into::into);
+        }
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -510,6 +560,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
+        | Command::NegfWorkflow { .. }
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -550,6 +604,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
+        | Command::NegfWorkflow { .. }
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -731,7 +789,8 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
         ));
     }
     let resolved = task::resolve(&input)?;
-    if !mpi && monitor::live_job(&resolved.output_dir) {
+    let is_negf = resolved.task == task::TaskType::Negf;
+    if !is_negf && !mpi && monitor::live_job(&resolved.output_dir) {
         eprintln!(
             "A job is running in {}; showing its progress (q quits; the job continues).",
             resolved.output_dir.display()
@@ -808,10 +867,11 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             plan_only: false,
             json: false,
         },
+        task::TaskType::Negf => Command::NegfWorkflow { input },
     };
     Ok(Resolved {
         command,
-        no_progress,
+        no_progress: no_progress || is_negf,
     })
 }
 
@@ -914,6 +974,10 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
+        | Command::NegfWorkflow { .. }
         | Command::Pseudo { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
@@ -969,6 +1033,39 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
             return match dft_cli::hi::launcher::run_detached_worker(&args.workspace, &args.job_id) {
                 Ok(code) => (code, None),
                 Err(e) => fail(1, e),
+            };
+        }
+        Command::NegfWorkflow { input } => {
+            let mut provider = subspace::InProcessNegfSubspaceProvider;
+            return match dft_cli::negf_workflow::execute_from_toml(input, &mut provider) {
+                Ok(report) => {
+                    println!(
+                        "negf workflow ({}) status={:?} dft_invoked={} cache_hit={} cache_key={} runs={}",
+                        report.mode,
+                        report.status,
+                        report.dft_invoked,
+                        report.cache_hit,
+                        report.cache_key,
+                        report.runs.len()
+                    );
+                    for r in &report.runs {
+                        if let Some(err) = &r.error {
+                            eprintln!("error: run {} failed: {err}", r.name);
+                        }
+                    }
+                    if report.is_ok() {
+                        (0, None)
+                    } else {
+                        (
+                            report.exit_code(),
+                            Some(format!(
+                                "negf workflow finished with status {:?}",
+                                report.status
+                            )),
+                        )
+                    }
+                }
+                Err(e) => fail(1, e.to_string()),
             };
         }
         _ => {}

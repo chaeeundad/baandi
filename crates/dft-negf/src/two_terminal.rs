@@ -46,7 +46,9 @@ pub struct SolverSettings {
 /// Surface Green function method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceMethod {
-    /// Bloch modes if the outward hopping is invertible, else decimation.
+    /// Decimation (with local Newton-Stein Dyson polish) first; falls back to
+    /// Bloch modes on any numerical decimation failure (both must satisfy the
+    /// same `dyson_tol` gate).
     Auto,
     Modes,
     Decimation,
@@ -259,13 +261,33 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     let floor_res = 100.0 * f64::EPSILON * (mmax / mmin);
     let on_circle = CHANNEL_ON_CIRCLE.max(floor_res);
     let off_circle = CHANNEL_OFF_CIRCLE.max(1e3 * on_circle);
-    let q_of = |l: C64| {
+    let tw0 = t * &w0;
+    let ew0 = &ediff * &w0;
+    let tdw0 = &td * &w0;
+    let qw_of = |l: C64| {
+        let l2 = l * l;
         Mat::from_fn(n, n, |r, c| {
-            t[(r, c)] * l * l - ediff[(r, c)] * l + td[(r, c)]
+            tw0[(r, c)] * l2 - ew0[(r, c)] * l + tdw0[(r, c)]
         })
     };
+    let sigma_min = |l: C64| -> Result<f64, GreensError> {
+        let qw = qw_of(l);
+        let sv = qw
+            .singular_values()
+            .map_err(|_| unresolved("mode null-space SVD", f64::NAN, 0.0))?;
+        let mut min_s = f64::INFINITY;
+        for s in sv {
+            if !s.is_finite() {
+                return Err(unresolved("mode null-space SVD", f64::NAN, 0.0));
+            }
+            if s < min_s {
+                min_s = s;
+            }
+        }
+        Ok(min_s)
+    };
     let scaled = |l: C64| -> Result<ScaledSvd, GreensError> {
-        let qw = &q_of(l) * &w0;
+        let qw = qw_of(l);
         let svd = qw
             .svd()
             .map_err(|_| unresolved("mode null-space SVD", f64::NAN, 0.0))?;
@@ -273,9 +295,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         s.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         Ok((s, svd.V().to_owned()))
     };
-    let fmin = |theta: f64| -> Result<f64, GreensError> {
-        Ok(scaled(C64::from_polar(1.0, theta))?.0[0].0)
-    };
+    let fmin = |theta: f64| -> Result<f64, GreensError> { sigma_min(C64::from_polar(1.0, theta)) };
     // 1. Pencil eigenvalues.
     let a = Mat::from_fn(2 * n, 2 * n, |i, j| match (i < n, j < n) {
         (true, true) => zero,
@@ -329,7 +349,7 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         // own equation to a small scaled backward error.
         let r = l.norm();
         if (1e-2..=1e2).contains(&r) {
-            let be = scaled(l)?.0[0].0 / (1.0 + r * r);
+            let be = sigma_min(l)? / (1.0 + r * r);
             if be > CHANNEL_BACKWARD_ERROR {
                 return Err(unresolved(
                     "open-channel count unresolved (inaccurate pencil eigenvalue)",
@@ -361,7 +381,11 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
         let g = 0.5 * (5f64.sqrt() - 1.0);
         let (mut x1, mut x2) = (hi - g * (hi - lo), lo + g * (hi - lo));
         let (mut f1, mut f2) = (fmin(x1)?, fmin(x2)?);
+        let angle_tol = 4.0 * f64::EPSILON * (1.0 + theta0.abs());
         for _ in 0..80 {
+            if hi - lo <= angle_tol {
+                break;
+            }
             if f1 <= f2 {
                 hi = x2;
                 x2 = x1;
@@ -489,9 +513,13 @@ pub fn open_channels(lead: &Lead, e: f64) -> Result<usize, GreensError> {
     Ok(right)
 }
 
-/// Surface Green function used by the solver: Bloch modes when the outward
-/// hopping is invertible, otherwise decimation; both must pass the surface
-/// Dyson residual gate.
+/// Surface Green function used by the solver: under [`SurfaceMethod::Auto`],
+/// runs decimation (with bounded local Newton-Stein Dyson polish) first and
+/// falls back to Bloch modes only if decimation fails numerically
+/// (`SolveFailed` or `DecimationNotConverged`, e.g. band-centre cancellation on
+/// a well-conditioned lead); if both fail, the original decimation error is
+/// returned. Both paths enforce the exact same `dyson_tol` surface Dyson
+/// residual gate and fail closed on invalid inputs or failure.
 pub fn lead_surface_green(
     z: C64,
     h00: &Mat<C64>,
@@ -503,18 +531,21 @@ pub fn lead_surface_green(
         SurfaceMethod::Modes => {
             greens::surface_green_modes(z, h00, t_out, s.decimation.solve_residual_tol, s.dyson_tol)
         }
-        SurfaceMethod::Auto => match greens::surface_green_modes(
-            z,
-            h00,
-            t_out,
-            s.decimation.solve_residual_tol,
-            s.dyson_tol,
-        ) {
+        SurfaceMethod::Auto => match decimation_checked(z, h00, t_out, s) {
             Ok(g) => Ok(g),
-            Err(GreensError::SolveFailed {
-                what: "lead hopping inverse",
-                ..
-            }) => decimation_checked(z, h00, t_out, s),
+            Err(
+                dec_err @ (GreensError::SolveFailed { .. }
+                | GreensError::DecimationNotConverged { .. }),
+            ) => match greens::surface_green_modes(
+                z,
+                h00,
+                t_out,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            ) {
+                Ok(g) => Ok(g),
+                Err(_) => Err(dec_err),
+            },
             Err(e) => Err(e),
         },
     }
@@ -526,8 +557,23 @@ fn decimation_checked(
     t_out: &Mat<C64>,
     s: &SolverSettings,
 ) -> Result<greens::SurfaceGreen, GreensError> {
-    let g = surface_green(z, h00, t_out, s.decimation)?;
-    let res = greens::surface_dyson_residual(z, h00, t_out, &g.g);
+    let mut g = surface_green(z, h00, t_out, s.decimation)?;
+    let mut res = greens::surface_dyson_residual(z, h00, t_out, &g.g);
+    if res.is_finite()
+        && res > s.dyson_tol
+        && res <= greens::DYSON_POLISH_TRIGGER_RES
+        && let Some(polished) = greens::polish_surface_green_newton_stein(
+            z,
+            h00,
+            t_out,
+            &g.g,
+            s.decimation.solve_residual_tol,
+            s.dyson_tol,
+        )
+    {
+        g.g = polished;
+        res = greens::surface_dyson_residual(z, h00, t_out, &g.g);
+    }
     if res.is_nan() || res > s.dyson_tol {
         return Err(GreensError::SolveFailed {
             what: "surface Dyson residual (decimation)",
@@ -542,11 +588,11 @@ fn real_trace(a: &Mat<C64>) -> C64 {
     trace(a)
 }
 
-/// Transmission and checks at one energy.
-pub fn transmission_at(
+fn transmission_at_core(
     sys: &TwoTerminalSystem,
     energy: f64,
     s: &SolverSettings,
+    compute_channels: bool,
 ) -> Result<TransmissionPoint, GreensError> {
     validate(sys, s)?;
     let ze = RetardedEnergy::new(energy, s.eta)?;
@@ -568,17 +614,26 @@ pub fn transmission_at(
     let lhs = real_trace(&(&gamma_l * &a)).re;
     let rhs = real_trace(&(&gamma_l * &g * &(&gamma_l + &gamma_r) * &ga)).re;
     let ward = (lhs - rhs).abs() / lhs.abs().max(1e-30);
-    let chl = open_channels(&sys.left, energy);
-    let chr = open_channels(&sys.right, energy);
+    let (chl, chr) = if compute_channels {
+        let chl = open_channels(&sys.left, energy);
+        let chr = if sys.left.h00 == sys.right.h00 && sys.left.h01 == sys.right.h01 {
+            chl.clone()
+        } else {
+            open_channels(&sys.right, energy)
+        };
+        (Some(chl), Some(chr))
+    } else {
+        (None, None)
+    };
     let out = TransmissionPoint {
         energy,
         transmission: t_lr.re,
         transmission_reverse: t_rl.re,
         transmission_imag: t_lr.im,
-        open_channels_left: chl.as_ref().ok().copied(),
-        open_channels_right: chr.as_ref().ok().copied(),
+        open_channels_left: chl.as_ref().and_then(|r| r.as_ref().ok().copied()),
+        open_channels_right: chr.as_ref().and_then(|r| r.as_ref().ok().copied()),
         channel_note: match (&chl, &chr) {
-            (Err(x), _) | (_, Err(x)) => Some(x.to_string()),
+            (Some(Err(x)), _) | (_, Some(Err(x))) => Some(x.to_string()),
             _ => None,
         },
         ward_relative_error: ward,
@@ -600,6 +655,15 @@ pub fn transmission_at(
     Ok(out)
 }
 
+/// Transmission and checks at one energy.
+pub fn transmission_at(
+    sys: &TwoTerminalSystem,
+    energy: f64,
+    s: &SolverSettings,
+) -> Result<TransmissionPoint, GreensError> {
+    transmission_at_core(sys, energy, s, true)
+}
+
 /// Transmission on an energy grid; the first failing energy aborts the run.
 pub fn transmission(
     sys: &TwoTerminalSystem,
@@ -616,7 +680,30 @@ pub fn transmission(
     }
     energies
         .iter()
-        .map(|&e| transmission_at(sys, e, s))
+        .map(|&e| transmission_at_core(sys, e, s, true))
+        .collect()
+}
+
+/// Caroli transmission on an energy grid without computing the generalized-QZ
+/// `open_channels` diagnostic (used by `principal_layer::bulk_transmission`,
+/// which populates open-channel diagnostics from the unfolded Hermitian Bloch
+/// dispersion `Folded1DChain::open_channels_bloch`).
+pub(crate) fn transmission_without_open_channels(
+    sys: &TwoTerminalSystem,
+    energies: &[f64],
+    s: &SolverSettings,
+) -> Result<Vec<TransmissionPoint>, GreensError> {
+    validate(sys, s)?;
+    if energies.is_empty() {
+        return Err(GreensError::Shape {
+            what: "energy grid",
+            expected: (1, 1),
+            found: (0, 0),
+        });
+    }
+    energies
+        .iter()
+        .map(|&e| transmission_at_core(sys, e, s, false))
         .collect()
 }
 
@@ -665,3 +752,395 @@ pub mod fixtures {
 
 // Re-export for callers that only need the error type.
 pub use greens::GreensError as Error;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build an `n_PL = 4` principal-layer block-Toeplitz lead for a 1D chain
+    /// with 1st- through 4th-neighbor real hoppings `[t1, t2, t3, t4]`.
+    /// When `|t4| << |t1|`, the lower-triangular `H01` is severely ill-conditioned
+    /// (`cond(H01) ~ |t1 / t4^4|`), mimicking real-DFT Wannier tails.
+    fn toeplitz_npl4_lead(t: [f64; 4]) -> (Mat<C64>, Mat<C64>) {
+        let h00 = Mat::from_fn(4, 4, |i, j| {
+            let d = i.abs_diff(j);
+            if d == 0 {
+                C64::new(0.0, 0.0)
+            } else {
+                C64::new(t[d - 1], 0.0)
+            }
+        });
+        let h01 = Mat::from_fn(4, 4, |i, j| {
+            let dist = 4 + j - i;
+            if (1..=4).contains(&dist) {
+                C64::new(t[dist - 1], 0.0)
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        (h00, h01)
+    }
+
+    #[test]
+    fn auto_falls_back_to_decimation_for_ill_conditioned_npl4_h01_and_fails_closed() {
+        let s = SolverSettings::default();
+        assert_eq!(s.surface_method, SurfaceMethod::Auto);
+        assert_eq!(s.dyson_tol, 1e-8);
+        let z = RetardedEnergy::new(-1.1, s.eta).unwrap().z();
+
+        // 1. Ill-conditioned n_PL = 4 block-Toeplitz H01 (cond ~ 1e9 and ~ 1e11):
+        //    modes fail closed, while Auto falls back to decimation at the exact
+        //    same dyson_tol = 1e-8 and matches SurfaceMethod::Decimation.
+        for &t4 in &[-3e-4, -1e-4] {
+            let (h00, h01) = toeplitz_npl4_lead([-1.0, -0.15, -0.02, t4]);
+            let modes_err = greens::surface_green_modes(
+                z,
+                &h00,
+                &h01,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            )
+            .unwrap_err();
+            assert!(
+                matches!(modes_err, GreensError::SolveFailed { .. }),
+                "expected SolveFailed from modes for t4={t4}, got {modes_err:?}"
+            );
+
+            let auto_g = lead_surface_green(z, &h00, &h01, &s).unwrap();
+            let res = greens::surface_dyson_residual(z, &h00, &h01, &auto_g.g);
+            assert!(
+                res <= s.dyson_tol,
+                "Auto Dyson residual {res:.3e} > {:.3e} for t4={t4}",
+                s.dyson_tol
+            );
+            assert!(trace(&auto_g.g).im <= 0.0, "surface Green must be retarded");
+            assert!(
+                auto_g.steps > 0,
+                "Auto should have fallen back to decimation"
+            );
+
+            let dec_g = lead_surface_green(
+                z,
+                &h00,
+                &h01,
+                &SolverSettings {
+                    surface_method: SurfaceMethod::Decimation,
+                    ..s
+                },
+            )
+            .unwrap();
+            assert!(greens::frobenius(&(&auto_g.g - &dec_g.g)) <= 1e-12);
+        }
+
+        // 2. Diagonal ill-conditioned t_out: `checked_inverse("lead hopping inverse")`
+        //    has ~0 residual, so modes fail downstream (NOT on "lead hopping inverse");
+        //    Auto must still fall back to decimation and meet dyson_tol = 1e-8.
+        let h00_diag = Mat::from_fn(2, 2, |i, j| {
+            if i == j {
+                C64::new(0.0, 0.0)
+            } else {
+                C64::new(0.5, 0.0)
+            }
+        });
+        let t_out_diag = Mat::from_fn(2, 2, |i, j| match (i, j) {
+            (0, 0) => C64::new(-1.0, 0.0),
+            (1, 1) => C64::new(-1e-200, 0.0),
+            _ => C64::new(0.0, 0.0),
+        });
+        let modes_diag_err = greens::surface_green_modes(
+            z,
+            &h00_diag,
+            &t_out_diag,
+            s.decimation.solve_residual_tol,
+            s.dyson_tol,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                modes_diag_err,
+                GreensError::SolveFailed { what, .. } if what != "lead hopping inverse"
+            ),
+            "expected downstream mode failure, got {modes_diag_err:?}"
+        );
+        let auto_diag = lead_surface_green(z, &h00_diag, &t_out_diag, &s).unwrap();
+        assert!(
+            auto_diag.steps > 0,
+            "Auto should have fallen back to decimation"
+        );
+        assert!(
+            greens::surface_dyson_residual(z, &h00_diag, &t_out_diag, &auto_diag.g) <= s.dyson_tol
+        );
+
+        // 3. Fail-closed checks under Auto: invalid inputs and decimation failure
+        //    must never be silently accepted.
+        let (h00, h01) = toeplitz_npl4_lead([-1.0, -0.15, -0.02, -1e-4]);
+        let mut h00_nan = h00.clone();
+        h00_nan[(0, 0)] = C64::new(f64::NAN, 0.0);
+        assert!(matches!(
+            lead_surface_green(z, &h00_nan, &h01, &s),
+            Err(GreensError::NonFinite { .. })
+        ));
+        let bad_shape = Mat::<C64>::zeros(4, 3);
+        assert!(matches!(
+            lead_surface_green(z, &h00, &bad_shape, &s),
+            Err(GreensError::Shape { .. })
+        ));
+        let starved = SolverSettings {
+            decimation: DecimationSettings {
+                max_steps: 1,
+                ..s.decimation
+            },
+            ..s
+        };
+        assert!(matches!(
+            lead_surface_green(z, &h00, &h01, &starved),
+            Err(GreensError::DecimationNotConverged { .. })
+        ));
+        // Unsatisfiable Dyson gate at band center E = 0, eta = 1e-9 where modes
+        // fail (singular t_out) and decimation also fails dyson_tol = 1e-8.
+        let z0 = RetardedEnergy::new(0.0, s.eta).unwrap().z();
+        let h00_zero = Mat::<C64>::zeros(2, 2);
+        let t_out_singular = Mat::from_fn(2, 2, |i, j| {
+            if i == 0 && j == 0 {
+                C64::new(-1.0, 0.0)
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        assert!(matches!(
+            lead_surface_green(z0, &h00_zero, &t_out_singular, &s),
+            Err(GreensError::SolveFailed {
+                what: "surface Dyson residual (decimation)",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn modes_rejects_large_ill_conditioned_block_toeplitz_fast_and_auto_succeeds() {
+        // 64x64 (n_PL = 4, 16 orbitals/cell) decaying block-Toeplitz lead with
+        // invertible but severely ill-conditioned H01 (cond ~ 1e12), mimicking
+        // real DFT Wannier principal layers (Al/Si). Modes must reject via the
+        // companion-scale guard before entering faer::Mat::eigen(), and Auto
+        // must succeed quickly via decimation at the exact dyson_tol = 1e-8.
+        let n_pl = 4usize;
+        let n_orb = 16usize;
+        let n = n_pl * n_orb;
+        let hop = [-0.25_f64, -0.04, -0.005, -2e-4];
+        let cell_block = |d: usize, o1: usize, o2: usize| -> f64 {
+            if d == 0 {
+                if o1 == o2 {
+                    -0.30 + 0.04 * (o1 as f64)
+                } else if o1.abs_diff(o2) == 1 {
+                    -0.08
+                } else {
+                    0.0
+                }
+            } else if d <= n_pl {
+                let t = hop[d - 1];
+                if o1 == o2 {
+                    t
+                } else if o1.abs_diff(o2) == 1 {
+                    0.15 * t
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            }
+        };
+        let h00 = Mat::from_fn(n, n, |i, j| {
+            let (c1, o1) = (i / n_orb, i % n_orb);
+            let (c2, o2) = (j / n_orb, j % n_orb);
+            C64::new(cell_block(c1.abs_diff(c2), o1, o2), 0.0)
+        });
+        let h01 = Mat::from_fn(n, n, |i, j| {
+            let (c1, o1) = (i / n_orb, i % n_orb);
+            let (c2, o2) = (j / n_orb, j % n_orb);
+            let dist = n_pl + c2 - c1;
+            let val = if (1..=n_pl).contains(&dist) {
+                cell_block(dist, o1, o2)
+            } else {
+                0.0
+            };
+            C64::new(val, 0.0)
+        });
+
+        let s = SolverSettings::default();
+        let z = RetardedEnergy::new(-0.15, s.eta).unwrap().z();
+
+        let t0 = std::time::Instant::now();
+        let modes_err = greens::surface_green_modes(
+            z,
+            &h00,
+            &h01,
+            s.decimation.solve_residual_tol,
+            s.dyson_tol,
+        )
+        .unwrap_err();
+        let modes_elapsed = t0.elapsed();
+        assert!(
+            matches!(
+                modes_err,
+                GreensError::SolveFailed {
+                    what: "lead mode companion conditioning",
+                    residual,
+                    tolerance,
+                } if residual > tolerance
+            ),
+            "expected fast companion conditioning rejection, got {modes_err:?}"
+        );
+        assert!(
+            modes_elapsed < std::time::Duration::from_secs(10),
+            "modes guard took unexpectedly long: {modes_elapsed:?}"
+        );
+
+        let t1 = std::time::Instant::now();
+        let auto_g = lead_surface_green(z, &h00, &h01, &s).unwrap();
+        let auto_elapsed = t1.elapsed();
+        assert!(
+            auto_elapsed < std::time::Duration::from_secs(10),
+            "Auto decimation took unexpectedly long: {auto_elapsed:?}"
+        );
+        assert!(auto_g.steps > 0);
+        let res = greens::surface_dyson_residual(z, &h00, &h01, &auto_g.g);
+        assert!(
+            res <= s.dyson_tol,
+            "Auto Dyson residual {res:.3e} > {:.3e}",
+            s.dyson_tol
+        );
+        assert!(trace(&auto_g.g).im <= 0.0);
+        let min_spec = min_hermitian_eigenvalue(&spectral(&auto_g.g)).unwrap();
+        assert!(
+            min_spec >= -1e-10 * greens::frobenius(&auto_g.g),
+            "non-retarded spectral eigenvalue {min_spec:.3e}"
+        );
+    }
+
+    #[test]
+    fn decimation_polish_recovers_near_converged_and_keeps_band_center_fail_closed() {
+        let s = SolverSettings::default();
+        let dec = SolverSettings {
+            surface_method: SurfaceMethod::Decimation,
+            ..s
+        };
+        let h00_1 = fixtures::scalar(C64::new(0.0, 0.0));
+        let h01_1 = fixtures::scalar(C64::new(-1.0, 0.0));
+        let exact_chain_g = |z: C64| -> C64 {
+            let root = (z * z - C64::new(4.0, 0.0)).sqrt();
+            let g1 = (z - root) * 0.5;
+            if g1.im <= 0.0 { g1 } else { (z + root) * 0.5 }
+        };
+
+        // 1. Smooth mid-band energies where accidental near-zero intermediate
+        //    (z - eps_0) leaves raw Sancho-Rubio with 1e-8 < raw_res < 1e-4
+        //    (including E = 2e-5 where unstabilized Phi * t has |lambda| > 1):
+        //    Newton-Stein polish recovers <= dyson_tol = 1e-8 and matches exact g.
+        for &e in &[2.0e-6_f64, 5.0e-6, 2.0e-5] {
+            let z = RetardedEnergy::new(e, s.eta).unwrap().z();
+            let raw = surface_green(z, &h00_1, &h01_1, s.decimation).unwrap();
+            let raw_res = greens::surface_dyson_residual(z, &h00_1, &h01_1, &raw.g);
+            assert!(
+                raw_res > s.dyson_tol && raw_res <= greens::DYSON_POLISH_TRIGGER_RES,
+                "expected raw decimation residual in (1e-8, 1e-4] at E={e:.1e}, got {raw_res:.3e}"
+            );
+
+            let pol = lead_surface_green(z, &h00_1, &h01_1, &dec).unwrap();
+            let pol_res = greens::surface_dyson_residual(z, &h00_1, &h01_1, &pol.g);
+            assert!(
+                pol_res <= s.dyson_tol,
+                "polished residual {pol_res:.3e} > {:.3e} at E={e:.1e}",
+                s.dyson_tol
+            );
+            let g_ex = exact_chain_g(z);
+            assert!(
+                (pol.g[(0, 0)] - g_ex).norm() <= 1e-10,
+                "polished g error {:.3e} at E={e:.1e}",
+                (pol.g[(0, 0)] - g_ex).norm()
+            );
+            assert!(trace(&pol.g).im <= 0.0);
+            let min_spec = min_hermitian_eigenvalue(&spectral(&pol.g)).unwrap();
+            assert!(min_spec >= -1e-10 * greens::frobenius(&pol.g));
+        }
+
+        // 2. Coupled 5x5 block-diagonal lead combining the E = 5e-6 scalar mode
+        //    with an ill-conditioned 4x4 n_PL = 4 Toeplitz block: Modes fails
+        //    companion conditioning AND raw decimation exceeds dyson_tol = 1e-8,
+        //    so SurfaceMethod::Auto relies strictly on decimation + Newton-Stein.
+        let (h00_4, h01_4) = toeplitz_npl4_lead([-1.0, -0.15, -0.02, -1e-4]);
+        let h00_5 = Mat::from_fn(5, 5, |i, j| {
+            if i > 0 && j > 0 {
+                h00_4[(i - 1, j - 1)]
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        let h01_5 = Mat::from_fn(5, 5, |i, j| {
+            if i == 0 && j == 0 {
+                C64::new(-1.0, 0.0)
+            } else if i > 0 && j > 0 {
+                h01_4[(i - 1, j - 1)]
+            } else {
+                C64::new(0.0, 0.0)
+            }
+        });
+        let z5 = RetardedEnergy::new(5.0e-6, s.eta).unwrap().z();
+        assert!(matches!(
+            greens::surface_green_modes(
+                z5,
+                &h00_5,
+                &h01_5,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            ),
+            Err(GreensError::SolveFailed {
+                what: "lead mode companion conditioning",
+                ..
+            })
+        ));
+        let raw5 = surface_green(z5, &h00_5, &h01_5, s.decimation).unwrap();
+        let raw5_res = greens::surface_dyson_residual(z5, &h00_5, &h01_5, &raw5.g);
+        assert!(
+            raw5_res > s.dyson_tol && raw5_res <= greens::DYSON_POLISH_TRIGGER_RES,
+            "expected 5x5 raw residual in (1e-8, 1e-4], got {raw5_res:.3e}"
+        );
+        let auto5 = lead_surface_green(z5, &h00_5, &h01_5, &s).unwrap();
+        let auto5_res = greens::surface_dyson_residual(z5, &h00_5, &h01_5, &auto5.g);
+        assert!(
+            auto5_res <= s.dyson_tol,
+            "5x5 Auto polished residual {auto5_res:.3e} > {:.3e}",
+            s.dyson_tol
+        );
+        assert!(trace(&auto5.g).im <= 0.0);
+        let min_spec5 = min_hermitian_eigenvalue(&spectral(&auto5.g)).unwrap();
+        assert!(min_spec5 >= -1e-10 * greens::frobenius(&auto5.g));
+        assert!((auto5.g[(0, 0)] - exact_chain_g(z5)).norm() <= 1e-10);
+
+        // 3. Catastrophic band-centre cancellation (E = 0, raw_res ~ 0.994 > 1e-4)
+        //    must NOT be rescued by polish and must remain fail-closed.
+        let z0 = RetardedEnergy::new(0.0, s.eta).unwrap().z();
+        let raw0 = surface_green(z0, &h00_1, &h01_1, s.decimation).unwrap();
+        assert!(
+            greens::surface_dyson_residual(z0, &h00_1, &h01_1, &raw0.g)
+                > greens::DYSON_POLISH_TRIGGER_RES
+        );
+        assert!(
+            greens::polish_surface_green_newton_stein(
+                z0,
+                &h00_1,
+                &h01_1,
+                &raw0.g,
+                s.decimation.solve_residual_tol,
+                s.dyson_tol,
+            )
+            .is_none()
+        );
+        assert!(matches!(
+            lead_surface_green(z0, &h00_1, &h01_1, &dec),
+            Err(GreensError::SolveFailed {
+                what: "surface Dyson residual (decimation)",
+                ..
+            })
+        ));
+    }
+}

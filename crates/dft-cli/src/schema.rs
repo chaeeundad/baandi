@@ -937,6 +937,14 @@ pub fn annotations() -> Vec<Key> {
             .rule("absent: band_range or all solved bands"),
         k("subspace.band_range", "index", "One-based inclusive band range [first, last].").excl(&["subspace.window_ha"])
             .rule("absent: window_ha or all solved bands"),
+        k("subspace.frozen_window_ha", "Ha", "Inner frozen energy window [min, max] relative to the reference energy (VBM or Fermi level) for SMV disentanglement.")
+            .rule("absent: no frozen-window disentanglement"),
+        k("subspace.disentangle_max_iter", "count", "Maximum iterations of SMV frozen-window disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MAX_ITER),
+        k("subspace.disentangle_mix", "dimensionless", "Linear mixing factor in (0, 1] for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MIX),
+        k("subspace.disentangle_tol", "Bohr^2", "Convergence tolerance on Delta Omega_I for SMV disentanglement.")
+            .d(dft_engine::response::subspace::DEFAULT_DISENTANGLE_TOL),
         k("subspace.singular_tolerance", "dimensionless", "Smallest accepted eigenvalue of the overlap S = A^H A.")
             .d(dft_engine::response::subspace::DEFAULT_SINGULAR_TOLERANCE),
         k("subspace.species", "-", "Single selector: species label of the projected orbitals.").excl(&["subspace.projections"])

@@ -75,8 +75,8 @@ la salida 3 significa agotamiento del presupuesto. Las salidas existentes de eje
 El driver de producción es Reference; el oráculo estricto es una herramienta explícita de validación.
 
 `baandi` es un único programa ([CLI](docs/cli.md#running-and-monitoring), ADR 0053). En un directorio
-con `input.toml`, un `baandi` sin argumentos ejecuta el trabajo elegido por la tabla `[task]` (`scf`, `relax`,
-`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`);
+con `input.toml`, un `baandi` sin argumentos (o `baandi FILE.toml` / `baandi -i FILE.toml`) ejecuta el trabajo elegido por la tabla `[task]` (`scf`, `relax`,
+`cell-relax`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow`);
 los subcomandos anteriores se mantienen como alias. Cada trabajo escribe `progress.jsonl`, y
 `baandi watch [DIR]` muestra su estado en vivo o final (`--plain` para una vista de texto).
 La estructura puede darse como `[system]`, como una tabla compacta `[structure]`, o como un

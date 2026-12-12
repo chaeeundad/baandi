@@ -167,7 +167,9 @@ One program, VASP-style ([ADR 0053](decisions/0053-single-entry-and-progress-str
 In a directory with `input.toml`:
 
 ```sh
-baandi                 # runs the job of [task]; or: baandi -i other.toml
+baandi                 # runs the job of [task] in input.toml
+baandi other.toml      # positional alias of `baandi -i other.toml`
+baandi -i other.toml   # explicit single-entry input flag
 baandi                 # again, while it runs: shows its live state
 baandi watch [DIR]     # live or final state of a job (DIR: output dir or a dir with input.toml)
 baandi watch --plain   # text view (automatic when stdout is not a terminal); --once prints once
@@ -177,24 +179,68 @@ The `[task]` table selects the job; it is the only selector:
 
 | `type` | runs (alias) | requires |
 | --- | --- | --- |
-| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]` table |
+| `"scf"` (default without `[task]`) | `baandi run` | no `[relax]`, `[md.bomd]`, `[phonon]` or `[workflow]` table |
 | `"relax"` | `baandi relax` (fixed cell) | `[relax]`, `mode` absent or `"ions"` |
 | `"cell-relax"` | `baandi relax` (variable cell) | `[relax]` with `mode = "cell"` or `"ions_cell"` |
+| `"md"` | `baandi md` | `[md.bomd]` |
+| `"phonon"` | `baandi phonon` | `[phonon]` |
 | `"bands"` | `baandi bands` | `[bands]` |
 | `"dos"` | `baandi dos` | |
 | `"nscf"` | `baandi nscf` | `[nscf]` |
 | `"dielectric"` | `baandi dielectric` | `[response]` (R2, ADR 0054) |
 | `"rpa"` | `baandi rpa` | `[response]`, optional `[rpa]` (R3, ADR 0055) |
+| `"subspace"` | `baandi subspace` | `[subspace]` (R4a, ADR 0059) |
+| `"wannier-export"` | `baandi wannier-export` | `[subspace]` (R4b, ADR 0060) |
+| `"crpa"` | `baandi crpa` | `[subspace]` and `[crpa]` (R4B-CRPA, ADR 0063) |
+| `"workflow"` | `baandi workflow` | `[workflow]` ([shared TOML workflows](architecture/shared-toml-workflows.md)) |
 
-Optional keys: `resume = true` (relax, cell-relax; continue from
-`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]` table never
-selects relaxation by itself, and every inconsistent combination is an input
-error (exit 1). Output goes to `[output] directory` (default `results`,
-relative to the working directory). The subcommands stay as aliases with
-their own arguments (an explicit subcommand ignores `[task]`), and the
-utilities (`validate`, `grid`, `convert`, `eval`, `explain`, `status`,
-`inspect-upf`, `pseudo`, `checkpoint`, `restart`, `preflight-review`) are
-unchanged.
+Optional keys: `resume = true` (relax, cell-relax, md; continue from
+`restart.json`) and `checkpoint_dir = "DIR"` (nscf, rpa). A `[relax]`,
+`[md.bomd]`, `[phonon]` or `[workflow]` table never selects its task by itself,
+and every inconsistent combination is an input error (exit 1). Passing a
+positional `baandi FILE.toml` is an exact alias of `baandi -i FILE.toml`;
+combining `-i/--input` with a positional path, or passing an unrecognized
+non-`.toml` non-file token, fails closed (exit 1). Output goes to `[output]
+directory` (default `results`, relative to the working directory). The
+subcommands stay as aliases with their own arguments (an explicit subcommand
+ignores `[task]`), and the utilities (`validate`, `grid`, `convert`, `eval`,
+`explain`, `status`, `inspect-upf`, `pseudo`, `checkpoint`, `restart`,
+`preflight-review`) are unchanged.
+
+### Shared multi-stage TOML workflows (`baandi workflow`)
+
+Demonstrator v1 chains `scf -> bands` and `scf -> dos` in one normalized plan
+sharing a single certified ground-state SCF artifact across stages, explicit
+named samples (`[[workflow.samples]]`, no implicit Cartesian expansion), and
+subsequent runs. TOML and CLI produce the exact same `NormalizedWorkflowPlan`
+and call the identical underlying `bands` / `dos` engines (no duplicate
+numerical code):
+
+```sh
+baandi validate workflow.toml --json                  # zero-compute preflight + workflow_plan
+baandi workflow workflow.toml --plan-only --json      # zero-compute normalized plan
+baandi workflow.toml                                  # positional alias ([task] type = "workflow")
+baandi -i workflow.toml                               # equivalent flag form
+baandi workflow plain.toml --stages scf,bands,dos \
+  --output-dir results/wf --cache reuse               # explicit CLI form on a plain TOML input
+```
+
+Outputs are written distinctly under `<output_dir>/workflow_plan.json`,
+`<output_dir>/workflow_result.json` (`results.json`), and
+`stages/<stage_id>/` (or `samples/<sample_id>/stages/<stage_id>/`). Certified
+SCF artifacts live immutably under `<cache_dir>/<scf_id>/` (default
+`<output_dir>/.workflow-cache`) and are SHA-256 and fingerprint verified on
+every reuse; corrupted or tampered cache entries fail closed (exit 5).
+
+Workflow v1 scope (strict fail-closed): single-rank, fixed-occupation,
+nonmagnetic, pure plane-wave reference SCF → `bands` and `dos`. Multi-rank MPI,
+`[hubbard]`, collinear spin, Fermi–Dirac smearing, grand-canonical fixed
+chemical potential, `[embedding]`, `[solvation]`, `[mixed_basis]`, and
+`strict_oracle` fail closed in preflight. See
+[shared TOML workflows](architecture/shared-toml-workflows.md) for the full
+multi-stage task-family inventory (implemented vs planned) and the generic
+`WorkflowStageAdapter` contract, and [example 20](../examples/20-workflow-bands-dos/)
+for a runnable tutorial.
 
 Every job (bare entry or alias) writes, in its output directory:
 

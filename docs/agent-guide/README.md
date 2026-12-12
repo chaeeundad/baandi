@@ -224,7 +224,7 @@ potential) without saying so.
 ```sh
 baandi validate input.toml --json
 baandi explain input.toml
-baandi -i input.toml                 # job of [task]; output in [output] directory (default results/)
+baandi input.toml                    # positional alias of `baandi -i input.toml` (job of [task])
 baandi watch results --plain --once  # progress of a running job
 mpirun -np 4 baandi run input.toml   # SCF on MPI ranks; needs a build with --features mpi
 ```

@@ -1,0 +1,74 @@
+# Validate-only in debug tests; run numerical workflows with a release build.
+# Shared multi-stage TOML workflow: one certified SCF shared by Bands and DOS
+# across two explicit named DOS broadening samples (no implicit Cartesian product).
+[task]
+type = "workflow"
+
+[structure]
+name = "Si diamond shared workflow"
+lattice_unit = "angstrom"
+lattice = [[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]
+coordinates = "fractional"
+atoms = """
+Si  0.0   0.0   0.0
+Si  0.25  0.25  0.25
+"""
+
+[pseudopotentials]
+Si = "/absolute/path/to/pseudo/Si.pz-vbc.UPF"
+
+[basis]
+ecutwfc_ry = 30.0
+kgrid = [2, 2, 2]
+kshift = [0.5, 0.5, 0.5]
+ktime_reversal = true
+
+[xc]
+functional = "lda-pz"
+
+[symmetry]
+mode = "auto"
+
+[bands]
+points = [
+  { label = "Gamma", fractional = [0.0, 0.0, 0.0] },
+  { label = "X", fractional = [0.5, 0.0, 0.5] },
+  { label = "L", fractional = [0.5, 0.5, 0.5] },
+  { label = "Gamma", fractional = [0.0, 0.0, 0.0] },
+]
+points_per_segment = 10
+nbands = 12
+
+[dos]
+dos_kgrid = [4, 4, 4]
+sigma_ev = 0.10
+spacing_ev = 0.02
+nbands = 12
+
+[output]
+directory = "results/20-workflow-bands-dos"
+
+[workflow]
+cache = "reuse"
+
+[[workflow.stages]]
+id = "scf"
+kind = "scf"
+
+[[workflow.stages]]
+id = "bands"
+kind = "bands"
+depends_on = "scf"
+
+[[workflow.stages]]
+id = "dos"
+kind = "dos"
+depends_on = "scf"
+
+[[workflow.samples]]
+id = "sigma_010"
+dos_sigma_ev = 0.10
+
+[[workflow.samples]]
+id = "sigma_020"
+dos_sigma_ev = 0.20

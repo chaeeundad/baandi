@@ -9,7 +9,7 @@ Design reference: [Issue #146](https://github.com/chaeeundad/baandi/issues/146).
 
 ## Core properties
 
-- **100% compatible with classic `baandi`**: Every managed run writes a standalone, portable `input.toml` under `runs/NNN-<slug>/` and standard `progress.jsonl`, `baandi.lock`, and `results.json` under `runs/NNN-<slug>/results/`.
+- **100% compatible with classic `baandi`**: Every managed run writes a standalone, portable `input.toml` under `runs/NNN-<slug>/` and standard `progress.jsonl`, `baandi.lock`, and `results.json` under `runs/NNN-<slug>/results/`. Classic CLI runs also accept `baandi FILE.toml` as a positional alias of `baandi -i FILE.toml`, and single-rank nonmagnetic fixed-occupation `SCF -> Bands/DOS` pipelines can run directly via `[task] type = "workflow"` (`baandi workflow`); `baandi mcp` does not override CLI preflight or workflow v1 exclusions.
 - **Offline-first, zero LLM lock-in**: BAANDI makes no outbound network calls and stores no LLM API keys. It exposes a unified MCP server (`baandi mcp`) that connects to your existing LLM client.
 - **Non-blocking detached workers**: Calculations execute in independent background worker processes that survive closing or switching LLM sessions.
 - **Multi-job & legacy-run native**: Run multiple jobs concurrently (with CPU budget tracking), chain jobs with `depends_on`, fork from existing runs, and automatically discover and link pre-existing manual BAANDI runs in the same workspace.

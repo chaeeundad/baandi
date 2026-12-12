@@ -74,8 +74,8 @@ target/release/baandi run "$input" --output-dir results/si
 生产驱动是 Reference;strict oracle 是一个显式的验证工具。
 
 `baandi` 是一个单一程序([CLI](docs/cli.md#running-and-monitoring),ADR 0053)。在包含 `input.toml` 的目录中,
-直接运行 `baandi` 会执行由 `[task]` 表选定的作业(`scf`、`relax`、
-`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`);
+直接运行 `baandi`(或 `baandi FILE.toml` / `baandi -i FILE.toml`)会执行由 `[task]` 表选定的作业(`scf`、`relax`、
+`cell-relax`、`bands`、`dos`、`nscf`、`dielectric`、`rpa`、`subspace`、`wannier-export`、`crpa`、`workflow`);
 上面的子命令保留为别名。每个作业都会写出 `progress.jsonl`,
 `baandi watch [DIR]` 显示其实时或最终状态(`--plain` 为纯文本视图)。
 结构可以以 `[system]`、紧凑的 `[structure]` 表,或者由可执行程序读取的

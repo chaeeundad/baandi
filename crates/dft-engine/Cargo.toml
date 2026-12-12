@@ -19,6 +19,10 @@ strict-oracle = []
 symmetry-test-controls = []
 
 [dependencies]
+faer.workspace = true
+ndarray.workspace = true
+num-complex.workspace = true
+thiserror.workspace = true
 dft-physics = { path = "../dft-physics" }
 dft-solvers = { path = "../dft-solvers" }
 dft-basis = { path = "../dft-basis" }
@@ -26,6 +30,7 @@ dft-geometry = { path = "../dft-geometry" }
 dft-upf = { path = "../dft-upf" }
 dft-numerics = { path = "../dft-numerics" }
 dft-mpi = { path = "../dft-mpi" }
+dft-negf = { path = "../dft-negf" }
 dft-response = { path = "../dft-response" }
 dft-units = { path = "../dft-units" }
 

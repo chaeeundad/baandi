@@ -28,6 +28,7 @@ are not task types.
 | `wannier-export` | Wannier90 interchange files for the supported subspace. |
 | `crpa` | Experimental screened interaction; not automatic Hubbard input. |
 | `workflow` | Shared typed multi-stage workflow (v1: single-rank nonmagnetic fixed-occ SCF -> Bands and DOS). |
+| `negf-poisson-3d-model` | Model-only orthonormal Hartree 3D tight-binding Poisson–NEGF (`[negf_poisson_3d_model]`, no KS-DFT). |
 
 See [CLI details](../cli.md) and [input keys](input-keys.md) for syntax and
 output files. In particular, `baandi ces` is the separate DFT-CES/DFT-CES2
@@ -117,11 +118,20 @@ QM/MM workflow; it is not native `md`.
 
 ## Library only and removed interfaces
 
+- **Model-only 3D Poisson–NEGF vs full DFT-NEGF:** `[task] type = "negf-poisson-3d-model"`
+  ([CLI details](../cli.md#model-only-3d-poisson-negf-negf_poisson_3d_model)) is a
+  strictly **model-only** single-rank CLI solver (`tight_binding_poisson_negf_3d_model`)
+  for supplied orthonormal (`S = I`) Hartree tight-binding `two_terminal` or
+  `wide_band` JSON models on a constant-permittivity 3D mixed-boundary Poisson grid.
+  It is completely isolated from plane-wave DFT tables. Full 3D plane-wave
+  Kohn–Sham DFT-to-device transport (`V_xc[n(r)]`, UPFs, ionic cores),
+  non-orthogonal (`S != I`) transport, spin-polarized transport, spatially
+  varying `eps(r)` / interior gates, and multi-rank MPI transport are **not**
+  implemented and must not be implied.
 - [NEGF Phase 1](../research/negf-phase1-design.md) (#223) is a Rust library
   for coherent two-terminal transmission from supplied fixed tight-binding
-  Hamiltonian blocks. No end-to-end DFT-to-device CLI/MCP or self-consistent
-  finite-bias transport is implied. Do not advertise unmerged KKR-CPA or
-  experimental Davidson research as released commands.
+  Hamiltonian blocks. Do not advertise unmerged KKR-CPA or experimental
+  Davidson research as released commands.
 - Do not emit removed D4 keys or the old `scf.driver = "legacy"` setting, or
   rely on `REFERENCE_SCF`. See [current routing](../cli.md) and the installed
   schema. Migrate to a supported driver; do not silently strip a physics option.

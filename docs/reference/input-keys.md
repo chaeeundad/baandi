@@ -644,7 +644,7 @@ Job run by a bare `baandi` / `baandi FILE.toml` / `baandi -i FILE` (alias subcom
 |---|---|---|---|---|---|---|
 | `task.checkpoint_dir` | string | path | absent: no checkpoints |  |  | nscf / rpa: per-k or per-q checkpoint directory. |
 | `task.resume` | boolean | - | `false` |  | for md (Phase 1A), restart.json is nuclear-only (IonicSeed is not persisted across process restarts): default md.bomd.warm_start = true resumes with a fresh (cold) SCF on the first resumed step and then reuses the electronic seed on subsequent steps; bit-exact split-resume continuity is reserved strictly for qualified warm_start = false fixtures; serialized restart.json is bounded at 512 MiB before atomic replacement | relax / cell-relax / md: continue from restart.json in the output directory. |
-| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type | Job to run. |
+| `task.type` | string (choice) | - | `"scf"` | `scf`, `relax`, `cell-relax`, `md`, `phonon`, `bands`, `dos`, `nscf`, `dielectric`, `rpa`, `subspace`, `wannier-export`, `crpa`, `workflow`, `negf-poisson-3d-model` | relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type | Job to run. |
 
 ## [workflow]
 

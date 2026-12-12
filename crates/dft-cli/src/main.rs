@@ -27,7 +27,7 @@ One program, VASP-style: run `baandi` in a directory that holds `input.toml`,
 input's [task] table:
 
   [task]
-  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow
+  type = \"scf\"         # scf (default) | relax | cell-relax | md | phonon | bands | dos | nscf | workflow | negf-poisson-3d-model
   # resume = true        # relax / cell-relax / md: continue from restart.json
   # checkpoint_dir = \"ck\" # nscf / rpa: per-k or per-q checkpoint units
 
@@ -244,6 +244,25 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run or plan a strictly model-only 3D self-consistent open-boundary Poisson-NEGF calculation (`[negf_poisson_3d_model]`).
+    #[command(name = "negf-poisson-3d-model")]
+    NegfPoisson3dModel {
+        input: PathBuf,
+        #[arg(long)]
+        output_dir: Option<PathBuf>,
+        /// Override zero-bias reference density cache policy: `off` (default) or `reuse`.
+        #[arg(long)]
+        cache: Option<String>,
+        /// Override zero-bias reference density cache directory.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Validate and emit the normalized plan without running any solver.
+        #[arg(long)]
+        plan_only: bool,
+        /// Emit the normalized plan or final result as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Describe every input key (type, unit, default, allowed values, rules):
     /// a table, `--json` (JSON Schema draft 2020-12 with x-baandi annotations)
     /// or `--markdown` (docs/reference/input-keys.md).
@@ -329,6 +348,12 @@ enum Command {
         #[command(subcommand)]
         command: dft_cli::setup::Command,
     },
+    /// Compute zero-bias bulk NEGF transmission from a Wannier90 `*_hr.dat` Hamiltonian (Issue #222, P2a).
+    NegfBulk(dft_cli::negf::NegfBulkArgs),
+    /// Compute two-terminal device-junction NEGF transmission from separate lead & supercell `*_hr.dat` files (Issue #222, P2b).
+    NegfDevice(Box<dft_cli::negf::NegfDeviceArgs>),
+    /// Compute fixed-H (non-self-consistent) Landauer–Büttiker finite-bias I–V & dI/dV from verified P2b `*_hr.dat` files (Issue #222, P3).
+    NegfIv(Box<dft_cli::negf::NegfIvArgs>),
     /// [Experimental] Start a conversational BAANDI session or connect Claude/Gemini/Codex (CLI, Desktop, or Web).
     Hi(dft_cli::hi::HiArgs),
     /// [Experimental] Run the unified BAANDI MCP server (stdio or localhost Streamable HTTP).
@@ -374,7 +399,12 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             input,
             json,
             explain,
-        } => return dft_cli::config::preflight::cli_check(input, *json, *explain),
+        } => {
+            if dft_cli::negf_poisson_3d::is_negf_poisson_3d_input(input) {
+                return dft_cli::negf_poisson_3d::cli_validate(input, *json, *explain);
+            }
+            return dft_cli::config::preflight::cli_check(input, *json, *explain);
+        }
         Command::PreflightReview {
             input,
             proposal,
@@ -440,6 +470,13 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Setup { command } => return dft_cli::setup::execute(command),
+        Command::NegfBulk(args) => return dft_cli::negf::execute_bulk(args).map_err(Into::into),
+        Command::NegfDevice(args) => {
+            return dft_cli::negf::execute_device(args).map_err(Into::into);
+        }
+        Command::NegfIv(args) => {
+            return dft_cli::negf::execute_iv(args).map_err(Into::into);
+        }
         _ => {}
     }
     if let Command::Pseudo { command, registry } = &command {
@@ -510,6 +547,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -523,6 +563,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Workflow { .. }
+        | Command::NegfPoisson3dModel { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -550,6 +591,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::Restart { .. }
         | Command::Ces { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
         | Command::Eval { .. }
         | Command::Schema { .. }
         | Command::Pseudo { .. }
@@ -563,6 +607,7 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         | Command::WannierExport { .. }
         | Command::Dos { .. }
         | Command::Workflow { .. }
+        | Command::NegfPoisson3dModel { .. }
         | Command::Run { .. }
         | Command::Relax { .. }
         | Command::Md { .. }
@@ -731,7 +776,9 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
         ));
     }
     let resolved = task::resolve(&input)?;
-    if !mpi && monitor::live_job(&resolved.output_dir) {
+    let is_negf3d = resolved.task == task::TaskType::NegfPoisson3dModel;
+    let no_progress = no_progress || is_negf3d;
+    if !mpi && !is_negf3d && monitor::live_job(&resolved.output_dir) {
         eprintln!(
             "A job is running in {}; showing its progress (q quits; the job continues).",
             resolved.output_dir.display()
@@ -803,6 +850,14 @@ fn single_entry(cli: Cli, mpi: bool) -> Result<Resolved, String> {
             input,
             output_dir: None,
             stages: None,
+            cache: None,
+            cache_dir: None,
+            plan_only: false,
+            json: false,
+        },
+        task::TaskType::NegfPoisson3dModel => Command::NegfPoisson3dModel {
+            input,
+            output_dir: None,
             cache: None,
             cache_dir: None,
             plan_only: false,
@@ -887,6 +942,11 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
             stop_to_verified: true,
             ..
         } => None,
+        Command::Validate { input, .. }
+            if dft_cli::negf_poisson_3d::is_negf_poisson_3d_input(input) =>
+        {
+            None
+        }
         Command::Relax { input, .. }
         | Command::Md { input, .. }
         | Command::Phonon { input, .. }
@@ -914,6 +974,10 @@ fn input_of(command: &Command) -> Option<&std::path::Path> {
         | Command::Explain { .. }
         | Command::InspectUpf { .. }
         | Command::Setup { .. }
+        | Command::NegfBulk(_)
+        | Command::NegfDevice(_)
+        | Command::NegfIv(_)
+        | Command::NegfPoisson3dModel { .. }
         | Command::Pseudo { .. }
         | Command::Hi(_)
         | Command::Mcp(_)
@@ -1032,6 +1096,30 @@ fn dispatch(command: Command) -> (u8, Option<String>) {
                 json: *json,
             };
             Some(dft_cli::workflow::execute(input, &opts).map(|_| ()))
+        }
+        Command::NegfPoisson3dModel {
+            input,
+            output_dir,
+            cache,
+            cache_dir,
+            plan_only,
+            json,
+        } => {
+            let parsed_cache = match cache {
+                Some(c) => match dft_cli::workflow::WorkflowCacheMode::parse(c) {
+                    Ok(v) => Some(v),
+                    Err(e) => return fail(1, e),
+                },
+                None => None,
+            };
+            let opts = dft_cli::negf_poisson_3d::CliOptions {
+                output_dir: output_dir.clone(),
+                cache: parsed_cache,
+                cache_dir: cache_dir.clone(),
+                plan_only: *plan_only,
+                json: *json,
+            };
+            Some(dft_cli::negf_poisson_3d::execute(input, &opts).map(|_| ()))
         }
         Command::Dielectric { input, output_dir } => {
             Some(dielectric::execute(input, output_dir.as_deref()))

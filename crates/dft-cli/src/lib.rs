@@ -85,6 +85,8 @@ mod test_fixtures;
 pub mod bands;
 pub mod dos;
 pub mod md;
+pub mod negf;
+pub mod negf_poisson_3d;
 pub mod phonon;
 pub mod relax;
 pub mod workflow;

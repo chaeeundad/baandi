@@ -212,12 +212,18 @@ pub(crate) fn parse_projections(
 /// payload of a spin-unpolarized insulator is unchanged from ADR 0059 (same
 /// fingerprint for the same input); Fermi-Dirac and collinear runs add their
 /// occupation and channel keys.
-fn projector_fingerprint(ctx: &Context, res: &SubspaceResult, window: BandWindow) -> String {
+fn projector_fingerprint(
+    ctx: &Context,
+    res: &SubspaceResult,
+    window: BandWindow,
+    frozen_window: Option<BandWindow>,
+    disentangle_opts: Option<(usize, f64, f64)>,
+) -> String {
     let relative = match res.reference_kind {
         ReferenceKind::ValenceMaximum => "window_ha_relative_vbm",
         ReferenceKind::FermiLevel => "window_ha_relative_fermi",
     };
-    let window_json = match window {
+    let encode_window = |w: BandWindow| match w {
         BandWindow::All => json!({"kind": "all"}),
         BandWindow::BandRange { first, last } => {
             json!({"kind": "band_range_1based", "first": first + 1, "last": last + 1})
@@ -226,6 +232,7 @@ fn projector_fingerprint(ctx: &Context, res: &SubspaceResult, window: BandWindow
             json!({"kind": relative, "min_bits": min_ha.to_bits(), "max_bits": max_ha.to_bits()})
         }
     };
+    let window_json = encode_window(window);
     let mut payload = json!({
         "version": "baandi_subspace_projector_v1",
         "method": "atomic-projection",
@@ -249,6 +256,16 @@ fn projector_fingerprint(ctx: &Context, res: &SubspaceResult, window: BandWindow
     }
     if res.channels.len() == 2 {
         payload["spin_channels"] = json!(2);
+    }
+    if let Some(fw) = frozen_window {
+        payload["frozen_window"] = encode_window(fw);
+        if let Some((max_iter, mix, tol)) = disentangle_opts {
+            payload["disentangle"] = json!({
+                "max_iter": max_iter,
+                "mix_bits": mix.to_bits(),
+                "tol_bits": tol.to_bits(),
+            });
+        }
     }
     let canonical = serde_json::to_string(&payload).expect("serializable fingerprint payload");
     sha256(canonical.as_bytes())
@@ -595,6 +612,20 @@ fn spreads_json(s: &dft_engine::response::wannier::SpreadReport) -> Value {
     })
 }
 
+fn disentangle_json(r: &dft_engine::response::subspace::DisentangleReport) -> Value {
+    json!({
+        "initial_omega_i_bohr2": r.initial_omega_i_bohr2,
+        "final_omega_i_bohr2": r.final_omega_i_bohr2,
+        "initial_omega_i_ang2": ang2(r.initial_omega_i_bohr2),
+        "final_omega_i_ang2": ang2(r.final_omega_i_bohr2),
+        "iterations": r.iterations,
+        "converged": r.converged,
+        "max_frozen_eigenvalue_error_ha": r.max_frozen_eigenvalue_error_ha,
+        "max_frozen_eigenvalue_error_ev": ev(r.max_frozen_eigenvalue_error_ha),
+        "max_frozen_weight_defect": r.max_frozen_weight_defect,
+    })
+}
+
 /// Inputs of the Wannier90 gauge import, read and checked before any
 /// computation (`[subspace] method = "wannier90"`; shared by `baandi
 /// subspace` and `baandi crpa`).
@@ -838,6 +869,16 @@ fn execute_wannier_import(
             "subspace.write_functions is implemented for method = 'atomic-projection' only",
         ));
     }
+    if section.frozen_window_ha.is_some()
+        || section.disentangle_max_iter.is_some()
+        || section.disentangle_mix.is_some()
+        || section.disentangle_tol.is_some()
+    {
+        return Err(err(
+            1,
+            "subspace.frozen_window_ha and disentangle_* are implemented for method = 'atomic-projection' only",
+        ));
+    }
     let plan = WannierPlan::prepare(input, ctx, section)?;
     let seedname = plan.seedname.as_str();
     let (u_path, u_dis_path) = (&plan.u_path, &plan.u_dis_path);
@@ -1009,6 +1050,36 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
         .ok_or_else(|| err(1, "subspace requires k_mesh (or [response].k_mesh)"))?;
     let solver = parse_solver(section.band_solver.as_deref())?;
     let window = parse_window(section)?;
+    let frozen_window = match section.frozen_window_ha {
+        Some([min_ha, max_ha]) => {
+            if !min_ha.is_finite() || !max_ha.is_finite() || min_ha >= max_ha {
+                return Err(err(1, "subspace.frozen_window_ha must satisfy min < max"));
+            }
+            Some(BandWindow::EnergyRelative { min_ha, max_ha })
+        }
+        None => None,
+    };
+    let disentangle_max_iter = section
+        .disentangle_max_iter
+        .unwrap_or(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MAX_ITER);
+    if disentangle_max_iter == 0 {
+        return Err(err(1, "subspace.disentangle_max_iter must be positive"));
+    }
+    let disentangle_mix = section
+        .disentangle_mix
+        .unwrap_or(dft_engine::response::subspace::DEFAULT_DISENTANGLE_MIX);
+    if !disentangle_mix.is_finite() || disentangle_mix <= 0.0 || disentangle_mix > 1.0 {
+        return Err(err(
+            1,
+            "subspace.disentangle_mix must be finite and in (0, 1]",
+        ));
+    }
+    let disentangle_tol = section
+        .disentangle_tol
+        .unwrap_or(dft_engine::response::subspace::DEFAULT_DISENTANGLE_TOL);
+    if !disentangle_tol.is_finite() || disentangle_tol <= 0.0 {
+        return Err(err(1, "subspace.disentangle_tol must be positive"));
+    }
     let projections = parse_projections(section)?;
     let eigen_tolerance = section.eigen_tolerance_ha.unwrap_or(1e-6);
     if !eigen_tolerance.is_finite() || eigen_tolerance <= 0.0 {
@@ -1070,12 +1141,22 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
     opts.solver = solver;
     opts.eigen_tolerance = eigen_tolerance;
     opts.window = window;
+    opts.frozen_window = frozen_window;
+    opts.disentangle_max_iter = disentangle_max_iter;
+    opts.disentangle_mix = disentangle_mix;
+    opts.disentangle_tol = disentangle_tol;
     opts.singular_tolerance = singular_tolerance;
     opts.occupations = occupations;
     opts.function_margin = function_margin;
 
     let res = subspace(start, &scf.density, &opts).map_err(|e| err(4, e))?;
-    let fingerprint = projector_fingerprint(&ctx, &res, window);
+    let fingerprint = projector_fingerprint(
+        &ctx,
+        &res,
+        window,
+        frozen_window,
+        frozen_window.map(|_| (disentangle_max_iter, disentangle_mix, disentangle_tol)),
+    );
     let handoff = res
         .correlated_subspace(fingerprint.clone())
         .map_err(|e| err(4, e))?;
@@ -1181,6 +1262,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                     "raw_populations_window": ch.raw_populations_window,
                     "raw_populations_all_bands": ch.raw_populations_all,
                     "spreads": spreads_json(&ch.spreads),
+                    "disentangle": ch.disentangle.as_ref().map(disentangle_json),
                     "functions": functions,
                 })
             })
@@ -1225,6 +1307,10 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                         json!({"kind": "window_ha", "min_ha": min_ha, "max_ha": max_ha})
                     }
                 },
+                "frozen_window_ha": section.frozen_window_ha,
+                "disentangle_max_iter": frozen_window.map(|_| disentangle_max_iter),
+                "disentangle_mix": frozen_window.map(|_| disentangle_mix),
+                "disentangle_tol": frozen_window.map(|_| disentangle_tol),
                 "occupations": match res.smearing_ha {
                     Some(theta) => json!({"kind": "fermi_dirac", "smearing_ha": theta}),
                     None => json!({"kind": "fixed"}),
@@ -1256,6 +1342,7 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
                 "b1_shells": res.b1_shells,
                 "b1_completeness_residual": res.b1_completeness_residual,
                 "spreads": spreads_json(&ch0.spreads),
+                "disentangle": ch0.disentangle.as_ref().map(disentangle_json),
                 "lowdin_moments": moments,
             },
             "channels": channels_json,
@@ -1347,6 +1434,18 @@ pub fn execute(input: &Path, output: Option<&Path>) -> Result<(), RunError> {
             res.reference_kind.name(),
             res.reference_energy_ha
         );
+        if let Some(dis) = &ch0.disentangle {
+            println!(
+                "Subspace SMV frozen-window disentanglement: {} iters (converged={}), Omega_I {:.4} -> {:.4} Ang^2, max frozen eig err {:.3e} Ha ({:.3e} eV), max frozen weight defect {:.3e}",
+                dis.iterations,
+                dis.converged,
+                ang2(dis.initial_omega_i_bohr2),
+                ang2(dis.final_omega_i_bohr2),
+                dis.max_frozen_eigenvalue_error_ha,
+                ev(dis.max_frozen_eigenvalue_error_ha),
+                dis.max_frozen_weight_defect,
+            );
+        }
     }
     Ok(())
 }

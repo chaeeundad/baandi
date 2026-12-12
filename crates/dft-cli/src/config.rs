@@ -3629,6 +3629,15 @@ pub struct Subspace {
     pub window_ha: Option<[f64; 2]>,
     /// Explicit 1-based inclusive band index range [first, last].
     pub band_range: Option<[usize; 2]>,
+    /// Optional inner frozen energy window [min, max] in Ha relative to the
+    /// reference energy (VBM or Fermi level) for SMV disentanglement.
+    pub frozen_window_ha: Option<[f64; 2]>,
+    /// Maximum iterations for SMV frozen-window disentanglement (default 200).
+    pub disentangle_max_iter: Option<usize>,
+    /// Linear mixing factor in (0, 1] for SMV disentanglement (default 0.5).
+    pub disentangle_mix: Option<f64>,
+    /// Convergence tolerance on |Delta Omega_I| in Bohr^2 for SMV disentanglement (default 1e-10).
+    pub disentangle_tol: Option<f64>,
     /// Minimum acceptable overlap eigenvalue of S = A^H A (default 1e-10).
     pub singular_tolerance: Option<f64>,
     /// Single-selector shorthand (plan 3.6): species label.

@@ -5,6 +5,7 @@
 //!
 //! Pure numerical core: no I/O, serde or logging. Hartree atomic units
 //! throughout (energies in Ha, lengths in Bohr, fractional k in `[0, 1)`).
+use crate::wannier::{BVectorSet, KNeighbor};
 use crate::{ResponseError, input, numerical};
 use dft_numerics::linalg::{ComplexMatrix, MatrixOp, gemm, hermitian_eigh};
 use num_complex::Complex64;
@@ -15,6 +16,47 @@ use std::f64::consts::TAU;
 /// `S = A^H A`. Overlaps at or below this value indicate a rank-deficient trial
 /// orbital set in the chosen band window and are rejected.
 pub const DEFAULT_SINGULAR_TOLERANCE: f64 = 1e-10;
+
+/// Default maximum iterations for SMV frozen-window disentanglement.
+pub const DEFAULT_DISENTANGLE_MAX_ITER: usize = 200;
+
+/// Default linear mixing factor in `(0, 1]` for SMV disentanglement.
+pub const DEFAULT_DISENTANGLE_MIX: f64 = 0.5;
+
+/// Default convergence tolerance on `|Delta Omega_I|` (Bohr^2) for SMV disentanglement.
+pub const DEFAULT_DISENTANGLE_TOL: f64 = 1e-10;
+
+/// Settings for Souza-Marzari-Vanderbilt (PRB 65, 035109) inner frozen-window
+/// disentanglement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DisentangleOptions {
+    pub max_iter: usize,
+    pub mix: f64,
+    pub conv_tol: f64,
+    pub singular_tol: f64,
+}
+
+impl Default for DisentangleOptions {
+    fn default() -> Self {
+        Self {
+            max_iter: DEFAULT_DISENTANGLE_MAX_ITER,
+            mix: DEFAULT_DISENTANGLE_MIX,
+            conv_tol: DEFAULT_DISENTANGLE_TOL,
+            singular_tol: DEFAULT_SINGULAR_TOLERANCE,
+        }
+    }
+}
+
+/// Convergence and frozen-band preservation report of [`disentangle_frozen_window`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DisentangleReport {
+    pub initial_omega_i_bohr2: f64,
+    pub final_omega_i_bohr2: f64,
+    pub iterations: usize,
+    pub converged: bool,
+    pub max_frozen_eigenvalue_error_ha: f64,
+    pub max_frozen_weight_defect: f64,
+}
 
 /// Projection and Loewdin orthonormalization result at a single k-point.
 #[derive(Clone, Debug)]
@@ -971,5 +1013,810 @@ impl CorrelatedSubspace {
             }
         }
         Ok(out)
+    }
+}
+
+fn is_matrix_finite(m: &ComplexMatrix) -> bool {
+    for j in 0..m.cols() {
+        for z in m.column(j) {
+            if !z.re.is_finite() || !z.im.is_finite() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn build_subspace_q(
+    n_win: usize,
+    frozen_pos: &[usize],
+    free_pos: &[usize],
+    v_rem: Option<&ComplexMatrix>,
+) -> Result<ComplexMatrix, ResponseError> {
+    let n_froz = frozen_pos.len();
+    let n_rem = v_rem.map_or(0, ComplexMatrix::cols);
+    let mut q = ComplexMatrix::zeros(n_win, n_froz + n_rem).map_err(numerical)?;
+    for (col, &row) in frozen_pos.iter().enumerate() {
+        q[(row, col)] = Complex64::new(1.0, 0.0);
+    }
+    if let Some(v) = v_rem {
+        for col in 0..n_rem {
+            for (r_idx, &row) in free_pos.iter().enumerate() {
+                q[(row, n_froz + col)] = v[(r_idx, col)];
+            }
+        }
+    }
+    Ok(q)
+}
+
+fn top_eigenvectors(h: &ComplexMatrix, count: usize) -> Result<ComplexMatrix, ResponseError> {
+    let n = h.rows();
+    debug_assert_eq!(n, h.cols());
+    debug_assert!(count <= n);
+    let (_, evecs) = hermitian_eigh(h).map_err(numerical)?;
+    let mut out = ComplexMatrix::zeros(n, count).map_err(numerical)?;
+    let start = n - count;
+    for col in 0..count {
+        out.column_mut(col)
+            .copy_from_slice(evecs.column(start + col));
+    }
+    Ok(out)
+}
+
+fn compute_omega_i(
+    q: &[ComplexMatrix],
+    bset: &BVectorSet,
+    neighbors: &[Vec<KNeighbor>],
+    m_win: &[Vec<ComplexMatrix>],
+    n_orb: usize,
+) -> Result<f64, ResponseError> {
+    let inv_nk = 1.0 / (q.len() as f64);
+    let mut omega_i = 0.0_f64;
+    for k in 0..q.len() {
+        for (ib, bv) in bset.vectors.iter().enumerate() {
+            let kn = neighbors[k][ib].neighbor_k_index;
+            let mq = gemm(
+                &m_win[k][ib],
+                MatrixOp::Identity,
+                &q[kn],
+                MatrixOp::Identity,
+            )
+            .map_err(numerical)?;
+            let m_sub =
+                gemm(&q[k], MatrixOp::Adjoint, &mq, MatrixOp::Identity).map_err(numerical)?;
+            let mut frob2 = 0.0_f64;
+            for j in 0..n_orb {
+                for i in 0..n_orb {
+                    frob2 += m_sub[(i, j)].norm_sqr();
+                }
+            }
+            omega_i += inv_nk * bv.weight * ((n_orb as f64) - frob2);
+        }
+    }
+    if !omega_i.is_finite() {
+        return Err(numerical("disentangle: non-finite Omega_I"));
+    }
+    Ok(omega_i)
+}
+
+/// Souza-Marzari-Vanderbilt (PRB 65, 035109) inner frozen-window disentanglement
+/// followed by smooth Loewdin orthonormalization inside the converged subspace.
+///
+/// Every band in `frozen_bands[k]` is preserved identically in the subspace
+/// `Q_k` (`p_m = 1.0` and exact DFT eigenvalue recovery in `H^(W)(k)`). The
+/// remaining `N_orb - N_froz(k)` free-sector degrees of freedom are initialized
+/// from `A_free A_free^H` and iteratively rotated to minimize the gauge-invariant
+/// spread `Omega_I`.
+#[allow(clippy::too_many_arguments)]
+pub fn disentangle_frozen_window(
+    window_bands: &[Vec<usize>],
+    frozen_bands: &[Vec<usize>],
+    raw_overlaps: &[ComplexMatrix],
+    eigenvalues: &[Vec<f64>],
+    bset: &BVectorSet,
+    neighbors: &[Vec<KNeighbor>],
+    mmn: &[Vec<ComplexMatrix>],
+    options: DisentangleOptions,
+) -> Result<(Vec<KProjection>, DisentangleReport), ResponseError> {
+    if options.max_iter == 0 {
+        return Err(input("disentangle: max_iter must be positive"));
+    }
+    if !options.mix.is_finite() || options.mix <= 0.0 || options.mix > 1.0 {
+        return Err(input("disentangle: mix must be finite and in (0, 1]"));
+    }
+    if !options.conv_tol.is_finite() || options.conv_tol <= 0.0 {
+        return Err(input("disentangle: conv_tol must be finite and positive"));
+    }
+    if !options.singular_tol.is_finite() || options.singular_tol <= 0.0 {
+        return Err(input(
+            "disentangle: singular_tol must be finite and positive",
+        ));
+    }
+
+    let nk = window_bands.len();
+    if nk == 0
+        || frozen_bands.len() != nk
+        || raw_overlaps.len() != nk
+        || eigenvalues.len() != nk
+        || neighbors.len() != nk
+        || mmn.len() != nk
+    {
+        return Err(input(
+            "disentangle: mismatched or empty k-point slices across inputs",
+        ));
+    }
+    let nb = bset.vectors.len();
+    if nb == 0 {
+        return Err(input("disentangle: empty b-vector shell set"));
+    }
+    if bset.vectors.iter().any(|bv| !bv.weight.is_finite()) {
+        return Err(input("disentangle: non-finite b-vector weight"));
+    }
+    let n_orb = raw_overlaps[0].cols();
+    if n_orb == 0 {
+        return Err(input("disentangle: empty trial orbital set"));
+    }
+
+    // Fail-closed validation and partition of each k-point's outer window into
+    // frozen and free positions.
+    let mut frozen_pos_all: Vec<Vec<usize>> = Vec::with_capacity(nk);
+    let mut free_pos_all: Vec<Vec<usize>> = Vec::with_capacity(nk);
+    for k in 0..nk {
+        let evals = &eigenvalues[k];
+        let n_bands = evals.len();
+        if n_bands == 0 || evals.iter().any(|e| !e.is_finite()) {
+            return Err(input(format!(
+                "disentangle: k-point {k} has empty or non-finite eigenvalues"
+            )));
+        }
+        let win = &window_bands[k];
+        if win.len() < n_orb {
+            return Err(input(format!(
+                "disentangle: k-point {k} outer window has {} bands, fewer than {n_orb} trial orbitals",
+                win.len()
+            )));
+        }
+        for (idx, &b) in win.iter().enumerate() {
+            if b >= n_bands {
+                return Err(input(format!(
+                    "disentangle: k-point {k} window band {b} out of range (n_bands = {n_bands})"
+                )));
+            }
+            if idx > 0 && b <= win[idx - 1] {
+                return Err(input(format!(
+                    "disentangle: k-point {k} window bands must be strictly ascending"
+                )));
+            }
+        }
+        let ov = &raw_overlaps[k];
+        if ov.rows() != win.len() || ov.cols() != n_orb {
+            return Err(input(format!(
+                "disentangle: k-point {k} overlap shape ({}x{}) does not match ({}x{n_orb})",
+                ov.rows(),
+                ov.cols(),
+                win.len()
+            )));
+        }
+        if !is_matrix_finite(ov) {
+            return Err(input(format!(
+                "disentangle: k-point {k} raw overlap matrix contains non-finite entries"
+            )));
+        }
+
+        let froz = &frozen_bands[k];
+        if froz.len() > n_orb {
+            return Err(input(format!(
+                "disentangle: k-point {k} frozen window has {} bands > {n_orb} trial orbitals; narrow frozen_window_ha or enrich the orbital basis",
+                froz.len()
+            )));
+        }
+        let mut froz_pos = Vec::with_capacity(froz.len());
+        let mut is_frozen_row = vec![false; win.len()];
+        for (idx, &b) in froz.iter().enumerate() {
+            if idx > 0 && b <= froz[idx - 1] {
+                return Err(input(format!(
+                    "disentangle: k-point {k} frozen bands must be strictly ascending"
+                )));
+            }
+            let pos = win.binary_search(&b).map_err(|_| {
+                input(format!(
+                    "disentangle: k-point {k} frozen band {b} is not contained in outer window"
+                ))
+            })?;
+            is_frozen_row[pos] = true;
+            froz_pos.push(pos);
+        }
+        let free_pos: Vec<usize> = (0..win.len()).filter(|&r| !is_frozen_row[r]).collect();
+        frozen_pos_all.push(froz_pos);
+        free_pos_all.push(free_pos);
+
+        if neighbors[k].len() != nb || mmn[k].len() != nb {
+            return Err(input(format!(
+                "disentangle: k-point {k} neighbor/mmn count does not match {nb} b-vectors"
+            )));
+        }
+        for ib in 0..nb {
+            let kn = neighbors[k][ib].neighbor_k_index;
+            if kn >= nk {
+                return Err(input(format!(
+                    "disentangle: k-point {k} neighbor index {kn} out of range (nk = {nk})"
+                )));
+            }
+            let m = &mmn[k][ib];
+            if m.rows() != n_bands || m.cols() != eigenvalues[kn].len() {
+                return Err(input(format!(
+                    "disentangle: k-point {k} b-vector {ib} mmn shape ({}x{}) does not match ({}x{})",
+                    m.rows(),
+                    m.cols(),
+                    n_bands,
+                    eigenvalues[kn].len()
+                )));
+            }
+        }
+    }
+
+    // Pre-slice M(k, b) to outer windows and free sectors.
+    let mut m_win: Vec<Vec<ComplexMatrix>> = Vec::with_capacity(nk);
+    let mut m_free_win: Vec<Vec<ComplexMatrix>> = Vec::with_capacity(nk);
+    for k in 0..nk {
+        let win_k = &window_bands[k];
+        let free_pos_k = &free_pos_all[k];
+        let mut row_win = Vec::with_capacity(nb);
+        let mut row_free = Vec::with_capacity(nb);
+        for ib in 0..nb {
+            let kn = neighbors[k][ib].neighbor_k_index;
+            let win_kn = &window_bands[kn];
+            let m_full = &mmn[k][ib];
+            let mut mw = ComplexMatrix::zeros(win_k.len(), win_kn.len()).map_err(numerical)?;
+            for (c, &bn) in win_kn.iter().enumerate() {
+                for (r, &bm) in win_k.iter().enumerate() {
+                    let z = m_full[(bm, bn)];
+                    if !z.re.is_finite() || !z.im.is_finite() {
+                        return Err(input(format!(
+                            "disentangle: non-finite mmn entry at k={k}, b={ib}"
+                        )));
+                    }
+                    mw[(r, c)] = z;
+                }
+            }
+            let mut mf = ComplexMatrix::zeros(free_pos_k.len(), win_kn.len()).map_err(numerical)?;
+            for c in 0..win_kn.len() {
+                for (r_free, &r_win) in free_pos_k.iter().enumerate() {
+                    mf[(r_free, c)] = mw[(r_win, c)];
+                }
+            }
+            row_win.push(mw);
+            row_free.push(mf);
+        }
+        m_win.push(row_win);
+        m_free_win.push(row_free);
+    }
+
+    // Free-sector initialization: Q_k = [E_froz, E_free V_rem^(0)], where
+    // V_rem^(0) are the top N_rem eigenvectors of A_free A_free^H.
+    let mut q: Vec<ComplexMatrix> = Vec::with_capacity(nk);
+    let mut has_free_dof = false;
+    for k in 0..nk {
+        let n_win = window_bands[k].len();
+        let froz_pos = &frozen_pos_all[k];
+        let free_pos = &free_pos_all[k];
+        let n_rem = n_orb - froz_pos.len();
+        let n_free = free_pos.len();
+        let qk = if n_rem == 0 {
+            build_subspace_q(n_win, froz_pos, free_pos, None)?
+        } else if n_rem == n_free {
+            let mut eye = ComplexMatrix::zeros(n_free, n_free).map_err(numerical)?;
+            for i in 0..n_free {
+                eye[(i, i)] = Complex64::new(1.0, 0.0);
+            }
+            build_subspace_q(n_win, froz_pos, free_pos, Some(&eye))?
+        } else {
+            has_free_dof = true;
+            let ov = &raw_overlaps[k];
+            let mut a_free = ComplexMatrix::zeros(n_free, n_orb).map_err(numerical)?;
+            for col in 0..n_orb {
+                for (r_free, &r_win) in free_pos.iter().enumerate() {
+                    a_free[(r_free, col)] = ov[(r_win, col)];
+                }
+            }
+            let mut g_free =
+                gemm(&a_free, MatrixOp::Identity, &a_free, MatrixOp::Adjoint).map_err(numerical)?;
+            hermitize_in_place(&mut g_free);
+            let v_rem = top_eigenvectors(&g_free, n_rem)?;
+            build_subspace_q(n_win, froz_pos, free_pos, Some(&v_rem))?
+        };
+        q.push(qk);
+    }
+
+    let initial_omega_i_bohr2 = compute_omega_i(&q, bset, neighbors, &m_win, n_orb)?;
+    let mut best_omega_i = initial_omega_i_bohr2;
+    let mut best_q = q.clone();
+    let mut iterations = 0_usize;
+    let mut converged = !has_free_dof;
+
+    if has_free_dof {
+        let mut z_prev: Vec<Option<ComplexMatrix>> = vec![None; nk];
+        let mut prev_omega_i = initial_omega_i_bohr2;
+        for iter in 1..=options.max_iter {
+            let mut q_next = Vec::with_capacity(nk);
+            for k in 0..nk {
+                let froz_pos = &frozen_pos_all[k];
+                let free_pos = &free_pos_all[k];
+                let n_rem = n_orb - froz_pos.len();
+                let n_free = free_pos.len();
+                if n_rem == 0 || n_rem == n_free {
+                    q_next.push(q[k].clone());
+                    continue;
+                }
+                let mut z_k = ComplexMatrix::zeros(n_free, n_free).map_err(numerical)?;
+                for (ib, bv) in bset.vectors.iter().enumerate() {
+                    let kn = neighbors[k][ib].neighbor_k_index;
+                    let m_free_s = gemm(
+                        &m_free_win[k][ib],
+                        MatrixOp::Identity,
+                        &q[kn],
+                        MatrixOp::Identity,
+                    )
+                    .map_err(numerical)?;
+                    let term = gemm(&m_free_s, MatrixOp::Identity, &m_free_s, MatrixOp::Adjoint)
+                        .map_err(numerical)?;
+                    for j in 0..n_free {
+                        for i in 0..n_free {
+                            z_k[(i, j)] += term[(i, j)] * bv.weight;
+                        }
+                    }
+                }
+                hermitize_in_place(&mut z_k);
+
+                let z_eff = if let Some(prev) = &z_prev[k] {
+                    let mut mixed = ComplexMatrix::zeros(n_free, n_free).map_err(numerical)?;
+                    let one_minus_mix = 1.0 - options.mix;
+                    for j in 0..n_free {
+                        for i in 0..n_free {
+                            mixed[(i, j)] =
+                                z_k[(i, j)] * options.mix + prev[(i, j)] * one_minus_mix;
+                        }
+                    }
+                    hermitize_in_place(&mut mixed);
+                    mixed
+                } else {
+                    z_k
+                };
+                let v_rem = top_eigenvectors(&z_eff, n_rem)?;
+                z_prev[k] = Some(z_eff);
+                q_next.push(build_subspace_q(
+                    window_bands[k].len(),
+                    froz_pos,
+                    free_pos,
+                    Some(&v_rem),
+                )?);
+            }
+            q = q_next;
+            let omega_i = compute_omega_i(&q, bset, neighbors, &m_win, n_orb)?;
+            if omega_i < best_omega_i {
+                best_omega_i = omega_i;
+                best_q = q.clone();
+            }
+            iterations = iter;
+            if (omega_i - prev_omega_i).abs() <= options.conv_tol {
+                converged = true;
+                break;
+            }
+            prev_omega_i = omega_i;
+        }
+    }
+
+    // Smooth Loewdin gauge inside converged subspace Q_k and frozen-band diagnostics.
+    let mut projections = Vec::with_capacity(nk);
+    let mut max_frozen_eigenvalue_error_ha = 0.0_f64;
+    let mut max_frozen_weight_defect = 0.0_f64;
+
+    for k in 0..nk {
+        let win = &window_bands[k];
+        let evals = &eigenvalues[k];
+        let n_win = win.len();
+        let qk = &best_q[k];
+        let a_k = &raw_overlaps[k];
+
+        // A_tilde = Q_k^H A_k  (N_orb x N_orb)
+        let a_tilde = gemm(qk, MatrixOp::Adjoint, a_k, MatrixOp::Identity).map_err(numerical)?;
+        // S_tilde = A_tilde^H A_tilde  (N_orb x N_orb), explicitly Hermitized.
+        let mut s_tilde =
+            gemm(&a_tilde, MatrixOp::Adjoint, &a_tilde, MatrixOp::Identity).map_err(numerical)?;
+        hermitize_in_place(&mut s_tilde);
+
+        let trace_s: f64 = (0..n_orb).map(|i| s_tilde[(i, i)].re).sum();
+        let spilling = 1.0 - trace_s / (n_orb as f64);
+
+        let (overlap_eigenvalues, evecs) = hermitian_eigh(&s_tilde).map_err(numerical)?;
+        let min_ev = overlap_eigenvalues[0];
+        if !min_ev.is_finite() || min_ev <= options.singular_tol {
+            return Err(numerical(format!(
+                "disentangle at k-point {k}: projected overlap S_tilde = A_tilde^H A_tilde is rank-deficient (min eigenvalue {min_ev:.3e} <= {:.3e})",
+                options.singular_tol
+            )));
+        }
+
+        // S_tilde^{-1/2} = V diag(lambda^{-1/2}) V^H
+        let mut v_scaled = ComplexMatrix::zeros(n_orb, n_orb).map_err(numerical)?;
+        for j in 0..n_orb {
+            let factor = overlap_eigenvalues[j].powf(-0.5);
+            for i in 0..n_orb {
+                v_scaled[(i, j)] = evecs[(i, j)] * factor;
+            }
+        }
+        let inv_sqrt =
+            gemm(&v_scaled, MatrixOp::Identity, &evecs, MatrixOp::Adjoint).map_err(numerical)?;
+
+        // W_k = A_tilde S_tilde^{-1/2}, U_k = Q_k W_k  (N_win x N_orb)
+        let w_k =
+            gemm(&a_tilde, MatrixOp::Identity, &inv_sqrt, MatrixOp::Identity).map_err(numerical)?;
+        let gauge = gemm(qk, MatrixOp::Identity, &w_k, MatrixOp::Identity).map_err(numerical)?;
+
+        let orthonormality_defect = orthonormality_defect(&gauge)?;
+        let band_weights = subspace_weights(win, &gauge, evals.len())?;
+
+        // H^(W)(k) = U_k^H diag(eps_win) U_k
+        let mut eu = ComplexMatrix::zeros(n_win, n_orb).map_err(numerical)?;
+        for (row, &b) in win.iter().enumerate() {
+            let e = evals[b];
+            for j in 0..n_orb {
+                eu[(row, j)] = gauge[(row, j)] * e;
+            }
+        }
+        let mut hamiltonian_k =
+            gemm(&gauge, MatrixOp::Adjoint, &eu, MatrixOp::Identity).map_err(numerical)?;
+        let hermiticity_defect = hermitize_in_place(&mut hamiltonian_k);
+
+        if !frozen_bands[k].is_empty() {
+            let (h_evals, _) = hermitian_eigh(&hamiltonian_k).map_err(numerical)?;
+            for &b in &frozen_bands[k] {
+                let eps_dft = evals[b];
+                let dist = h_evals
+                    .iter()
+                    .map(|&e| (e - eps_dft).abs())
+                    .fold(f64::INFINITY, f64::min);
+                max_frozen_eigenvalue_error_ha = max_frozen_eigenvalue_error_ha.max(dist);
+                max_frozen_weight_defect =
+                    max_frozen_weight_defect.max((band_weights[b] - 1.0).abs());
+            }
+        }
+
+        projections.push(KProjection {
+            window_bands: win.clone(),
+            overlap_raw: a_k.clone(),
+            gauge,
+            overlap_eigenvalues,
+            orthonormality_defect,
+            spilling,
+            band_weights,
+            hamiltonian_k,
+            hermiticity_defect,
+        });
+    }
+
+    let report = DisentangleReport {
+        initial_omega_i_bohr2,
+        final_omega_i_bohr2: best_omega_i,
+        iterations,
+        converged,
+        max_frozen_eigenvalue_error_ha,
+        max_frozen_weight_defect,
+    };
+    Ok((projections, report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wannier::{find_bvector_shells, mesh_neighbors};
+
+    fn cubic_bset(
+        a_bohr: f64,
+        mesh: [usize; 3],
+    ) -> ([[f64; 3]; 3], BVectorSet, Vec<Vec<KNeighbor>>) {
+        let cell = [[a_bohr, 0.0, 0.0], [0.0, a_bohr, 0.0], [0.0, 0.0, a_bohr]];
+        let b = TAU / a_bohr;
+        let recip = [[b, 0.0, 0.0], [0.0, b, 0.0], [0.0, 0.0, b]];
+        let bset = find_bvector_shells(recip, mesh).unwrap();
+        let neighbors = mesh_neighbors(mesh, &bset);
+        (cell, bset, neighbors)
+    }
+
+    #[test]
+    fn al_like_rayleigh_mixing_counterexample_preserves_frozen_band() {
+        // Al-like counterexample: band b3 has 0.86 overlap with orbital 3 and
+        // band b7 at +10 eV has 0.14 overlap with orbital 3. One-shot Loewdin
+        // mixes them and shifts b3 upward by 0.14 * 10 eV = +1.4 eV; SMV frozen
+        // disentanglement preserves b3 to <= 1e-13 Ha with p_3 == 1.0.
+        const HA_TO_EV: f64 = 27.211_386_245_988;
+        let ten_ev_ha = 10.0 / HA_TO_EV;
+        let n_bands = 8;
+        let n_orb = 4;
+        let eigenvalues = vec![-0.30, -0.20, -0.10, 0.00, 0.15, 0.25, 0.30, ten_ev_ha];
+        let window: Vec<usize> = (0..n_bands).collect();
+        let frozen = vec![0, 1, 3]; // N_froz = 3 < N_orb = 4 => N_rem = 1
+
+        let mut bloch = ComplexMatrix::zeros(n_bands, n_bands).unwrap();
+        for i in 0..n_bands {
+            bloch[(i, i)] = Complex64::new(1.0, 0.0);
+        }
+        let mut trial = ComplexMatrix::zeros(n_bands, n_orb).unwrap();
+        trial[(0, 0)] = Complex64::new(1.0, 0.0);
+        trial[(1, 1)] = Complex64::new(1.0, 0.0);
+        trial[(2, 2)] = Complex64::new(0.90_f64.sqrt(), 0.0);
+        trial[(4, 2)] = Complex64::new(0.10_f64.sqrt(), 0.0);
+        trial[(3, 3)] = Complex64::new(0.86_f64.sqrt(), 0.0);
+        trial[(7, 3)] = Complex64::new(0.14_f64.sqrt(), 0.0);
+
+        // 1. One-shot Loewdin exhibits the exact +1.4 eV Rayleigh shift on b3.
+        let one_shot = project_k(
+            &bloch,
+            &eigenvalues,
+            &trial,
+            &window,
+            DEFAULT_SINGULAR_TOLERANCE,
+        )
+        .unwrap();
+        let (os_evals, _) = hermitian_eigh(&one_shot.hamiltonian_k).unwrap();
+        let os_shift_ev = (one_shot.hamiltonian_k[(3, 3)].re - eigenvalues[3]) * HA_TO_EV;
+        assert!(
+            (os_shift_ev - 1.4).abs() < 1e-12,
+            "expected +1.4 eV one-shot Rayleigh shift, got {os_shift_ev:.6} eV"
+        );
+        let os_nearest = os_evals
+            .iter()
+            .map(|&e| (e - eigenvalues[3]).abs())
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            os_nearest * HA_TO_EV > 1.39,
+            "one-shot eigenvalue closest to b3 should be shifted by ~1.4 eV, got {:.6} eV",
+            os_nearest * HA_TO_EV
+        );
+        assert!((one_shot.band_weights[3] - 0.86).abs() < 1e-13);
+
+        // 2. SMV frozen-window disentanglement eliminates the shift completely.
+        let (_, bset, neighbors) = cubic_bset(5.0, [1, 1, 1]);
+        let mmn = vec![vec![bloch.clone(); bset.vectors.len()]];
+        let (projs, report) = disentangle_frozen_window(
+            &[window],
+            &[frozen],
+            &[one_shot.overlap_raw],
+            std::slice::from_ref(&eigenvalues),
+            &bset,
+            &neighbors,
+            &mmn,
+            DisentangleOptions::default(),
+        )
+        .unwrap();
+        assert!(report.converged);
+        assert!(
+            report.max_frozen_eigenvalue_error_ha <= 1e-13,
+            "max_frozen_eigenvalue_error_ha = {:.3e}",
+            report.max_frozen_eigenvalue_error_ha
+        );
+        assert!(
+            report.max_frozen_weight_defect <= 1e-13,
+            "max_frozen_weight_defect = {:.3e}",
+            report.max_frozen_weight_defect
+        );
+        let proj = &projs[0];
+        assert!(proj.orthonormality_defect <= 1e-13);
+        assert!((proj.band_weights[3] - 1.0).abs() <= 1e-13);
+        assert!(proj.band_weights[7].abs() <= 1e-13);
+        let (dis_evals, _) = hermitian_eigh(&proj.hamiltonian_k).unwrap();
+        let dis_nearest = dis_evals
+            .iter()
+            .map(|&e| (e - eigenvalues[3]).abs())
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            dis_nearest <= 1e-13,
+            "frozen b3 eigenvalue error = {dis_nearest:.3e} Ha"
+        );
+    }
+
+    #[test]
+    fn multi_k_smv_decreases_omega_i_and_preserves_off_grid_interpolation() {
+        // 4x4x4 isotropic cubic mesh (all 6 nearest-neighbor b-vectors carry equal
+        // positive weight w_b), N_bands = 4, N_orb = 2, band 0 frozen (N_froz = 1, N_rem = 1).
+        // True smooth subspace is span{e_0, e_1} in C^6 (Omega_I = 0) with a band crossing
+        // where e_1 moves from band index 1 (k_x < 0.4) to band index 2 (k_x >= 0.4).
+        // Intruders rotate into e_4/e_5 along k_x so they have zero x-neighbor overlap.
+        let mesh = [4, 4, 4];
+        let (cell, bset, neighbors) = cubic_bset(5.0, mesh);
+        let nk = mesh[0] * mesh[1] * mesh[2];
+        let mut k_fracs = Vec::with_capacity(nk);
+        for i0 in 0..mesh[0] {
+            for i1 in 0..mesh[1] {
+                for i2 in 0..mesh[2] {
+                    k_fracs.push([
+                        i0 as f64 / mesh[0] as f64,
+                        i1 as f64 / mesh[1] as f64,
+                        i2 as f64 / mesh[2] as f64,
+                    ]);
+                }
+            }
+        }
+
+        let eps0_fn = |k: [f64; 3]| -0.50 - 0.12 * (TAU * k[0]).cos();
+        let eps1_fn = |k: [f64; 3]| 0.10 + 0.08 * (TAU * k[0]).cos();
+
+        // Trial orbitals in C^6: 45-degree hybrids of e_0, e_1 contaminated by intruders.
+        let mut g_trial = ComplexMatrix::zeros(6, 2).unwrap();
+        let s2 = 0.5_f64.sqrt();
+        g_trial[(0, 0)] = Complex64::new(s2, 0.0);
+        g_trial[(1, 0)] = Complex64::new(s2, 0.0);
+        g_trial[(2, 0)] = Complex64::new(0.5, 0.0);
+        g_trial[(4, 0)] = Complex64::new(0.5, 0.0);
+        g_trial[(0, 1)] = Complex64::new(s2, 0.0);
+        g_trial[(1, 1)] = Complex64::new(-s2, 0.0);
+        g_trial[(3, 1)] = Complex64::new(0.5, 0.0);
+        g_trial[(5, 1)] = Complex64::new(0.5, 0.0);
+        for col in 0..2 {
+            let nrm = g_trial
+                .column(col)
+                .iter()
+                .map(|z| z.norm_sqr())
+                .sum::<f64>()
+                .sqrt();
+            for z in g_trial.column_mut(col) {
+                *z /= nrm;
+            }
+        }
+
+        let mut bloch_all = Vec::with_capacity(nk);
+        let mut eigenvalues = Vec::with_capacity(nk);
+        let mut raw_overlaps = Vec::with_capacity(nk);
+        let mut window_bands = Vec::with_capacity(nk);
+        let mut frozen_bands = Vec::with_capacity(nk);
+
+        for &kf in &k_fracs {
+            let th = TAU * kf[0];
+            let (ct, st) = (th.cos(), th.sin());
+            let mut u = ComplexMatrix::zeros(6, 4).unwrap();
+            // Band 0 (frozen): e_0
+            u[(0, 0)] = Complex64::new(1.0, 0.0);
+            let e0 = eps0_fn(kf);
+            let e1 = eps1_fn(kf);
+            if kf[0] < 0.4 {
+                // Band 1: e_1 (smooth), Band 2: intr_a, Band 3: intr_b
+                u[(1, 1)] = Complex64::new(1.0, 0.0);
+                u[(2, 2)] = Complex64::new(ct, 0.0);
+                u[(4, 2)] = Complex64::new(st, 0.0);
+                u[(3, 3)] = Complex64::new(ct, 0.0);
+                u[(5, 3)] = Complex64::new(st, 0.0);
+                eigenvalues.push(vec![e0, e1, 0.40, 0.70]);
+            } else {
+                // Band crossing: Band 1: intr_a (at 0.00), Band 2: e_1 (smooth), Band 3: intr_b
+                u[(2, 1)] = Complex64::new(ct, 0.0);
+                u[(4, 1)] = Complex64::new(st, 0.0);
+                u[(1, 2)] = Complex64::new(1.0, 0.0);
+                u[(3, 3)] = Complex64::new(ct, 0.0);
+                u[(5, 3)] = Complex64::new(st, 0.0);
+                eigenvalues.push(vec![e0, 0.00, e1, 0.70]);
+            }
+            let a_k = gemm(&u, MatrixOp::Adjoint, &g_trial, MatrixOp::Identity).unwrap();
+            bloch_all.push(u);
+            raw_overlaps.push(a_k);
+            window_bands.push(vec![0, 1, 2, 3]);
+            frozen_bands.push(vec![0]);
+        }
+
+        let mut mmn = Vec::with_capacity(nk);
+        for k in 0..nk {
+            let mut row = Vec::with_capacity(bset.vectors.len());
+            for nb in &neighbors[k] {
+                let m = gemm(
+                    &bloch_all[k],
+                    MatrixOp::Adjoint,
+                    &bloch_all[nb.neighbor_k_index],
+                    MatrixOp::Identity,
+                )
+                .unwrap();
+                row.push(m);
+            }
+            mmn.push(row);
+        }
+
+        let (projs, report) = disentangle_frozen_window(
+            &window_bands,
+            &frozen_bands,
+            &raw_overlaps,
+            &eigenvalues,
+            &bset,
+            &neighbors,
+            &mmn,
+            DisentangleOptions::default(),
+        )
+        .unwrap();
+
+        assert!(report.converged, "SMV should converge: {report:?}");
+        assert!(report.iterations > 0);
+        assert!(
+            report.initial_omega_i_bohr2 > 0.5,
+            "expected contaminated initial Omega_I > 0.5, got {}",
+            report.initial_omega_i_bohr2
+        );
+        assert!(
+            report.final_omega_i_bohr2 < 1e-8,
+            "expected converged Omega_I < 1e-8, got {}",
+            report.final_omega_i_bohr2
+        );
+        assert!(report.final_omega_i_bohr2 < report.initial_omega_i_bohr2);
+        assert!(report.max_frozen_eigenvalue_error_ha <= 1e-13);
+        assert!(report.max_frozen_weight_defect <= 1e-13);
+
+        let hks: Vec<ComplexMatrix> = projs.iter().map(|p| p.hamiltonian_k.clone()).collect();
+        let hr = build_real_space_hamiltonian(cell, mesh, &k_fracs, &hks).unwrap();
+        assert!(hr.hermiticity_defect() < 1e-13);
+
+        // Off-grid Wannier interpolation must match exact [eps0(k'), eps1(k')]!
+        for &k_off in &[[0.13, 0.37, 0.21], [0.42, 0.19, 0.63], [0.61, 0.05, 0.88]] {
+            let got = hr.interpolate_eigenvalues(k_off).unwrap();
+            let mut want = vec![eps0_fn(k_off), eps1_fn(k_off)];
+            want.sort_by(f64::total_cmp);
+            for (g, w) in got.iter().zip(&want) {
+                assert!(
+                    (g - w).abs() < 1e-8,
+                    "off-grid k={k_off:?}: got {got:?}, want {want:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn disentangle_fail_closed_too_many_frozen_bands() {
+        let (_, bset, neighbors) = cubic_bset(5.0, [1, 1, 1]);
+        let mut eye = ComplexMatrix::zeros(4, 4).unwrap();
+        for i in 0..4 {
+            eye[(i, i)] = Complex64::new(1.0, 0.0);
+        }
+        let mut ov = ComplexMatrix::zeros(4, 2).unwrap();
+        ov[(0, 0)] = Complex64::new(1.0, 0.0);
+        ov[(1, 1)] = Complex64::new(1.0, 0.0);
+        let mmn = vec![vec![eye; bset.vectors.len()]];
+        let err = disentangle_frozen_window(
+            &[vec![0, 1, 2, 3]],
+            &[vec![0, 1, 2]], // N_froz = 3 > N_orb = 2
+            &[ov],
+            &[vec![-0.3, -0.2, -0.1, 0.0]],
+            &bset,
+            &neighbors,
+            &mmn,
+            DisentangleOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("trial orbitals"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn disentangle_fail_closed_frozen_band_outside_outer_window() {
+        let (_, bset, neighbors) = cubic_bset(5.0, [1, 1, 1]);
+        let mut eye = ComplexMatrix::zeros(4, 4).unwrap();
+        for i in 0..4 {
+            eye[(i, i)] = Complex64::new(1.0, 0.0);
+        }
+        let mut ov = ComplexMatrix::zeros(3, 2).unwrap();
+        ov[(0, 0)] = Complex64::new(1.0, 0.0);
+        ov[(1, 1)] = Complex64::new(1.0, 0.0);
+        let mmn = vec![vec![eye; bset.vectors.len()]];
+        let err = disentangle_frozen_window(
+            &[vec![1, 2, 3]],
+            &[vec![0, 1]], // band 0 is outside outer window [1, 2, 3]
+            &[ov],
+            &[vec![-0.3, -0.2, -0.1, 0.0]],
+            &bset,
+            &neighbors,
+            &mmn,
+            DisentangleOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("outer window"),
+            "unexpected error: {err}"
+        );
     }
 }

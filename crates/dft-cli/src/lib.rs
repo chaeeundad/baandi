@@ -84,5 +84,6 @@ mod test_fixtures;
 
 pub mod md;
 pub mod negf;
+pub mod negf_workflow;
 pub mod phonon;
 pub mod relax;

@@ -12,7 +12,8 @@ use dft_negf::keldysh_scf::{
     solve_poisson_negf_1d, vacuum_linear_ramp,
 };
 use dft_negf::landauer_iv::{LandauerIvConfig, fermi_dirac, landauer_iv_point};
-use dft_negf::two_terminal::{self, SolverSettings};
+use dft_negf::two_terminal::{self, Lead, SolverSettings, TwoTerminalSystem};
+use faer::Mat;
 use num_complex::Complex64 as C64;
 use std::f64::consts::PI;
 
@@ -504,6 +505,237 @@ fn dev4_single_level_hartree_charging_oracle_and_fail_closed_guards() {
 
     println!(
         "[P4-Dev-4] Hartree charging oracle: worst_nd={worst_nd:.3e}, worst_I={worst_i:.3e}, 5/5 fail-closed guards PASS"
+    );
+}
+
+#[test]
+fn dev5_decoupled_level_anchor_mismatch_and_finite_coupled_control() {
+    let settings = solver_settings_p4();
+    let mu_l = 0.4_f64;
+    let mu_r = -0.4_f64;
+    let kt_fin = 0.05_f64;
+    let kappa = 0.2_f64;
+
+    let build_three_site_tt = |t_mid: f64| -> TwoTerminalSystem {
+        let mut dev = Mat::<C64>::zeros(3, 3);
+        dev[(0, 1)] = C64::new(-t_mid, 0.0);
+        dev[(1, 0)] = C64::new(-t_mid, 0.0);
+        dev[(1, 2)] = C64::new(-t_mid, 0.0);
+        dev[(2, 1)] = C64::new(-t_mid, 0.0);
+        let mut v_ld = Mat::<C64>::zeros(1, 3);
+        v_ld[(0, 0)] = C64::new(-1.0, 0.0);
+        let mut v_dr = Mat::<C64>::zeros(3, 1);
+        v_dr[(2, 0)] = C64::new(-1.0, 0.0);
+        let lead = Lead {
+            h00: Mat::from_fn(1, 1, |_, _| C64::new(0.0, 0.0)),
+            h01: Mat::from_fn(1, 1, |_, _| C64::new(-1.0, 0.0)),
+        };
+        TwoTerminalSystem {
+            device: dev,
+            left: lead.clone(),
+            v_left_device: v_ld,
+            right: lead,
+            v_device_right: v_dr,
+            energy_unit: "tb".to_string(),
+        }
+    };
+
+    let build_three_site_wb = |t_mid: f64| -> WideBandSystem {
+        let mut dev = Mat::<C64>::zeros(3, 3);
+        dev[(0, 1)] = C64::new(-t_mid, 0.0);
+        dev[(1, 0)] = C64::new(-t_mid, 0.0);
+        dev[(1, 2)] = C64::new(-t_mid, 0.0);
+        dev[(2, 1)] = C64::new(-t_mid, 0.0);
+        let mut gl = Mat::<C64>::zeros(3, 3);
+        gl[(0, 0)] = C64::new(0.8, 0.0);
+        let mut gr = Mat::<C64>::zeros(3, 3);
+        gr[(2, 2)] = C64::new(0.8, 0.0);
+        WideBandSystem {
+            device: dev,
+            gamma_left: gl,
+            gamma_right: gr,
+            energy_unit: "tb".to_string(),
+        }
+    };
+
+    let kcfg_fin = KeldyshConfig::new(mu_l, mu_r, kt_fin, kt_fin);
+    let kcfg_t0 = KeldyshConfig::new(mu_l, mu_r, 0.0, 0.0);
+    let scf_cfg = PoissonNegfConfig::symmetric(0.0, mu_l - mu_r, kt_fin, kappa);
+
+    // 1. TwoTerminalSystem: decoupled middle site (t_mid = 0) vs finite-coupled control (t_mid = 0.25).
+    let tt_dec = build_three_site_tt(0.0);
+    let tt_cpl = build_three_site_tt(0.25);
+
+    let err_tt_fin =
+        keldysh_density_matrix(KeldyshSystem::TwoTerminal(&tt_dec), &kcfg_fin, &settings);
+    let tt_dec_fin_diff = match err_tt_fin {
+        Err(KeldyshScfError::AnchorMismatch {
+            anchor_diff_frob, ..
+        }) => {
+            assert!(
+                anchor_diff_frob > 0.9,
+                "expected ~1.0 anchor mismatch for decoupled TT kT>0, got {anchor_diff_frob:.3e}"
+            );
+            anchor_diff_frob
+        }
+        other => panic!("expected AnchorMismatch for decoupled TT kT>0, got {other:?}"),
+    };
+
+    let err_tt_t0 =
+        keldysh_density_matrix(KeldyshSystem::TwoTerminal(&tt_dec), &kcfg_t0, &settings);
+    let tt_dec_t0_diff = match err_tt_t0 {
+        Err(KeldyshScfError::AnchorMismatch {
+            anchor_diff_frob, ..
+        }) => {
+            assert!(
+                anchor_diff_frob > 0.9,
+                "expected ~1.0 anchor mismatch for decoupled TT kT=0, got {anchor_diff_frob:.3e}"
+            );
+            anchor_diff_frob
+        }
+        other => panic!("expected AnchorMismatch for decoupled TT kT=0, got {other:?}"),
+    };
+
+    let err_tt_scf =
+        solve_poisson_negf_1d(KeldyshSystem::TwoTerminal(&tt_dec), &scf_cfg, &settings);
+    assert!(
+        matches!(
+            err_tt_scf,
+            Err(KeldyshScfError::AnchorMismatch {
+                anchor_diff_frob, ..
+            }) if anchor_diff_frob > 0.5
+        ),
+        "expected AnchorMismatch in TT SCF for decoupled site, got {err_tt_scf:?}"
+    );
+
+    let tt_cpl_fin =
+        keldysh_density_matrix(KeldyshSystem::TwoTerminal(&tt_cpl), &kcfg_fin, &settings)
+            .expect("coupled TT kT>0 control");
+    let tt_cpl_t0 =
+        keldysh_density_matrix(KeldyshSystem::TwoTerminal(&tt_cpl), &kcfg_t0, &settings)
+            .expect("coupled TT kT=0 control");
+    let tt_cpl_scf =
+        solve_poisson_negf_1d(KeldyshSystem::TwoTerminal(&tt_cpl), &scf_cfg, &settings)
+            .expect("coupled TT SCF control");
+    assert!(tt_cpl_fin.anchor_diff_frob.unwrap() <= 1e-10);
+    assert!(tt_cpl_t0.anchor_diff_frob.unwrap() <= 1e-10);
+    assert!(tt_cpl_scf.anchor_diff_frob <= 1e-10);
+
+    // 2. WideBandSystem: decoupled middle site (t_mid = 0) vs finite-coupled control (t_mid = 0.25).
+    let wb_dec = build_three_site_wb(0.0);
+    let wb_cpl = build_three_site_wb(0.25);
+
+    let err_wb_fin = keldysh_density_matrix(KeldyshSystem::WideBand(&wb_dec), &kcfg_fin, &settings);
+    let wb_dec_fin_diff = match err_wb_fin {
+        Err(KeldyshScfError::AnchorMismatch {
+            anchor_diff_frob, ..
+        }) => {
+            assert!(
+                anchor_diff_frob > 0.9,
+                "expected ~1.0 anchor mismatch for decoupled WB kT>0, got {anchor_diff_frob:.3e}"
+            );
+            anchor_diff_frob
+        }
+        other => panic!("expected AnchorMismatch for decoupled WB kT>0, got {other:?}"),
+    };
+
+    let err_wb_t0 = keldysh_density_matrix(KeldyshSystem::WideBand(&wb_dec), &kcfg_t0, &settings);
+    let wb_dec_t0_diff = match err_wb_t0 {
+        Err(KeldyshScfError::AnchorMismatch {
+            anchor_diff_frob, ..
+        }) => {
+            assert!(
+                anchor_diff_frob > 0.9,
+                "expected ~1.0 anchor mismatch for decoupled WB kT=0, got {anchor_diff_frob:.3e}"
+            );
+            anchor_diff_frob
+        }
+        other => panic!("expected AnchorMismatch for decoupled WB kT=0, got {other:?}"),
+    };
+
+    let err_wb_scf = solve_poisson_negf_1d(KeldyshSystem::WideBand(&wb_dec), &scf_cfg, &settings);
+    assert!(
+        matches!(
+            err_wb_scf,
+            Err(KeldyshScfError::AnchorMismatch {
+                anchor_diff_frob, ..
+            }) if anchor_diff_frob > 0.5
+        ),
+        "expected AnchorMismatch in WB SCF for decoupled site, got {err_wb_scf:?}"
+    );
+
+    // 3. Rotated / degenerate dark state in WideBandSystem (H_D = 0*I_2 rotated by 45 deg,
+    //    bright state (|0>+|1>)/sqrt(2) coupled with Gamma=1.0, dark state (|0>-|1>)/sqrt(2) decoupled).
+    let inv_sqrt2 = std::f64::consts::FRAC_1_SQRT_2;
+    let u = Mat::from_fn(2, 2, |i, j| {
+        let v = match (i, j) {
+            (0, 0) | (1, 0) | (0, 1) => inv_sqrt2,
+            _ => -inv_sqrt2,
+        };
+        C64::new(v, 0.0)
+    });
+    let mut g_diag = Mat::<C64>::zeros(2, 2);
+    g_diag[(0, 0)] = C64::new(0.5, 0.0);
+    let g_rot = &u * &g_diag * greens::adjoint(&u);
+    let wb_dark = WideBandSystem {
+        device: Mat::<C64>::zeros(2, 2),
+        gamma_left: g_rot.clone(),
+        gamma_right: g_rot,
+        energy_unit: "tb".to_string(),
+    };
+    let err_dark = keldysh_density_matrix(KeldyshSystem::WideBand(&wb_dark), &kcfg_fin, &settings);
+    assert!(
+        matches!(
+            err_dark,
+            Err(KeldyshScfError::AnchorMismatch {
+                anchor_diff_frob, ..
+            }) if anchor_diff_frob > 0.9
+        ),
+        "expected AnchorMismatch for degenerate rotated dark state, got {err_dark:?}"
+    );
+
+    let wb_cpl_fin = keldysh_density_matrix(KeldyshSystem::WideBand(&wb_cpl), &kcfg_fin, &settings)
+        .expect("coupled WB kT>0 control");
+    let wb_cpl_t0 = keldysh_density_matrix(KeldyshSystem::WideBand(&wb_cpl), &kcfg_t0, &settings)
+        .expect("coupled WB kT=0 control");
+    let wb_cpl_scf = solve_poisson_negf_1d(KeldyshSystem::WideBand(&wb_cpl), &scf_cfg, &settings)
+        .expect("coupled WB SCF control");
+    assert!(wb_cpl_fin.anchor_diff_frob.unwrap() <= 1e-10);
+    assert!(wb_cpl_t0.anchor_diff_frob.unwrap() <= 1e-10);
+    assert!(wb_cpl_scf.anchor_diff_frob <= 1e-10);
+
+    // 4. Long coupled 18-site WideBandSystem chain (leads only on sites 0 & 17) verifying
+    //    the Chebyshev observability Gramian never falsely flags distant coupled sites.
+    let n_long = 18;
+    let mut h_long = Mat::<C64>::zeros(n_long, n_long);
+    for i in 0..(n_long - 1) {
+        h_long[(i, i + 1)] = C64::new(-1.0, 0.0);
+        h_long[(i + 1, i)] = C64::new(-1.0, 0.0);
+    }
+    let mut gl_long = Mat::<C64>::zeros(n_long, n_long);
+    gl_long[(0, 0)] = C64::new(0.8, 0.0);
+    let mut gr_long = Mat::<C64>::zeros(n_long, n_long);
+    gr_long[(n_long - 1, n_long - 1)] = C64::new(0.8, 0.0);
+    let wb_long = WideBandSystem {
+        device: h_long,
+        gamma_left: gl_long,
+        gamma_right: gr_long,
+        energy_unit: "tb".to_string(),
+    };
+    let wb_long_res =
+        keldysh_density_matrix(KeldyshSystem::WideBand(&wb_long), &kcfg_fin, &settings)
+            .expect("18-site coupled WB chain must not falsely decouple");
+    assert!(wb_long_res.anchor_diff_frob.unwrap() <= 1e-10);
+
+    println!(
+        "[P4-Dev-5] Decoupled AnchorMismatch (TT kT>0={tt_dec_fin_diff:.3}, TT kT=0={tt_dec_t0_diff:.3}, WB kT>0={wb_dec_fin_diff:.3}, WB kT=0={wb_dec_t0_diff:.3}, +SCF+dark) vs coupled controls (TT={:.2e}/{:.2e}/{:.2e}, WB={:.2e}/{:.2e}/{:.2e}, 18-site={:.2e}): PASS",
+        tt_cpl_fin.anchor_diff_frob.unwrap(),
+        tt_cpl_t0.anchor_diff_frob.unwrap(),
+        tt_cpl_scf.anchor_diff_frob,
+        wb_cpl_fin.anchor_diff_frob.unwrap(),
+        wb_cpl_t0.anchor_diff_frob.unwrap(),
+        wb_cpl_scf.anchor_diff_frob,
+        wb_long_res.anchor_diff_frob.unwrap()
     );
 }
 

@@ -4270,6 +4270,42 @@
             "unit": "-"
           }
         },
+        "refscf_start_random": {
+          "description": "START-COMPLETENESS-227 research: add a deterministic pseudo-random component (a pure function of the global basis index, the column and the k point) to every column of the complex k start before the orthonormalization, so the kept Ritz block has a component in every symmetry sector (issue #227); default off pending the multi-system measurement (environment BAANDI_REFSCF_START_RANDOM; allowed: on, off)",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "off",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "START-COMPLETENESS-227 research: add a deterministic pseudo-random component (a pure function of the global basis index, the column and the k point) to every column of the complex k start before the orthonormalization, so the kept Ritz block has a component in every symmetry sector (issue #227); default off pending the multi-system measurement (environment BAANDI_REFSCF_START_RANDOM; allowed: on, off)",
+            "origin": "switch",
+            "path": "performance.refscf_start_random",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
+        "refscf_start_random_amplitude": {
+          "description": "START-COMPLETENESS-227: amplitude of the start perturbation relative to each column's norm (only with REFSCF_START_RANDOM=on) (environment BAANDI_REFSCF_START_RANDOM_AMPLITUDE; allowed: number in (0, 1])",
+          "type": [
+            "string",
+            "boolean",
+            "number"
+          ],
+          "x-baandi": {
+            "default": "0.05",
+            "doc": "docs/performance/run-config.md",
+            "meaning": "START-COMPLETENESS-227: amplitude of the start perturbation relative to each column's norm (only with REFSCF_START_RANDOM=on) (environment BAANDI_REFSCF_START_RANDOM_AMPLITUDE; allowed: number in (0, 1])",
+            "origin": "switch",
+            "path": "performance.refscf_start_random_amplitude",
+            "required": false,
+            "type": "string, boolean or number",
+            "unit": "-"
+          }
+        },
         "response_dipole_dump": {
           "description": "R2-VEL-CHECK diagnostic: baandi dielectric also writes dipoles.csv, the gauge-invariant q -> 0 dipole sums per (occupied, empty) degenerate-group pair (groups: consecutive bands within 1e-5 Ha): sum |<v|dH/dk_a|c>|^2 and sum |<v|r_a|c>|^2, with and without the nonlocal commutator; gamma = mesh k index 0 (Gamma) and 1 (the first other k), all = every k; results unchanged; off writes nothing (environment BAANDI_RESPONSE_DIPOLE_DUMP; allowed: off, gamma, all)",
           "type": [

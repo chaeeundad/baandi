@@ -1,0 +1,1173 @@
+//! Commit 1 verification suite for the first-class NEGF TOML workflow
+//! (`[task] type = "negf"` + `[negf]`, Issue #222,
+//! `docs/research/negf-toml-workflow-design.md`).
+//!
+//! Covers:
+//! 1. Explicit `[task].type` parsing (`parse_task_type` never guesses from `[negf]`).
+//! 2. JSON Schema Draft 2020-12 validity (`negf_workflow_json_schema()`) via `jsonschema`.
+//! 3. End-to-end `mode = "run"` (real plane-wave SCF + atomic-orbital Löwdin `subspace`
+//!    in-process via `SubspaceProvider`) -> `mode = "reuse"` (read-only `cache/`,
+//!    `provider_calls == 0`, byte-for-byte preservation of prior runs) + exact parity
+//!    against compiled `baandi negf-device` and `baandi negf-iv` binaries.
+//! 4. Honest partial failure (`InvocationStatus::PartialFailure`, exit code 1, succeeded
+//!    run preserved atomically, zero leftover `.tmp-*` staging directories).
+//! 5. Exhaustive fail-closed invalidation, tamper, `certified_scf = false`, lock, and
+//!    strict disjoint TOML schema negative controls.
+
+#[allow(dead_code)]
+mod common;
+
+use dft_cli::negf::from_subspace_real_space;
+use dft_cli::negf_workflow::{
+    InvocationStatus, OrbitalMetadataRecord, RunOutcomeStatus, ScfSummaryRecord,
+    SubspaceComponentOutput, SubspaceProvider, WORKFLOW_SCOPE_TAG, WorkflowError,
+    execute_from_toml, negf_workflow_json_schema, parse_task_type, validate_workflow_file,
+};
+use dft_cli::run::sha256;
+use dft_engine::response::subspace::{
+    BandWindow, ProjectionSelector, SubspaceOptions, gamma_mesh, subspace,
+};
+use dft_engine::{Functional, OccupationPolicy, ScfOptions, ScfProblem, SpeciesPotential};
+use dft_geometry::{Atom, Cell};
+use dft_negf::device_junction::{WrapAroundPolicy, build_pristine_supercell};
+use dft_negf::principal_layer::{DEFAULT_HERMITICITY_TOL, RealSpaceHamiltonian, TransportAxis};
+use dft_units::{EnergyUnit, from_hartree};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn synthetic_atomic_upf(z: f64) -> String {
+    let mut pp = common::gaussian_with(z, 0.8, true, 401)
+        .replace("SLA PZ", "SLA PW")
+        .replace(
+            "<PP_DIJ>2 0.4 0 0.4 4 0 0 0 6</PP_DIJ>",
+            "<PP_DIJ>-1 0.1 0 0.1 -0.5 0 0 0 0.8</PP_DIJ>",
+        );
+    let p = dft_upf::parse_upf(&pp).unwrap();
+    let array = |f: &dyn Fn(f64) -> f64| {
+        p.mesh()
+            .r()
+            .iter()
+            .map(|&r| format!("{:.17e}", f(r)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let rho = array(&|r| {
+        4. * z
+            * std::f64::consts::PI
+            * r
+            * r
+            * (1. / (2.25 * std::f64::consts::PI)).powf(1.5)
+            * (-r * r / 2.25).exp()
+    });
+    let start = pp.find("<PP_RHOATOM>").unwrap() + "<PP_RHOATOM>".len();
+    let end = pp.find("</PP_RHOATOM>").unwrap();
+    pp.replace_range(start..end, &rho);
+    pp.replace("number_of_wfc=\"0\"", "number_of_wfc=\"2\"")
+        .replace(
+            "</UPF>",
+            &format!(
+                "<PP_PSWFC><PP_CHI.1 l=\"0\" label=\"s\" occupation=\"2\">{}</PP_CHI.1><PP_CHI.2 l=\"1\" label=\"p\" occupation=\"0\">{}</PP_CHI.2></PP_PSWFC></UPF>",
+                array(&|r| r * (-0.6 * r * r).exp()),
+                array(&|r| r * r * (-0.5 * r * r).exp())
+            ),
+        )
+}
+
+struct TempCase(PathBuf);
+impl Drop for TempCase {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            let _ = set_tree_writable(&self.0, true);
+        }
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+impl TempCase {
+    fn new(tag: &str) -> Self {
+        let root = std::env::var("BAANDI_TEST_TMP")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let dir = root.join(format!("negf-wf-{tag}-{}", std::process::id()));
+        #[cfg(unix)]
+        {
+            let _ = set_tree_writable(&dir, true);
+        }
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn baandi_cmd(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_baandi"));
+        for (key, _) in std::env::vars().filter(|(k, _)| k.starts_with("BAANDI_")) {
+            cmd.env_remove(key);
+        }
+        cmd.current_dir(&self.0);
+        cmd
+    }
+}
+
+#[cfg(unix)]
+fn set_tree_writable(path: &Path, writable: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if !path.exists() {
+        return Ok(());
+    }
+    if writable {
+        let meta = fs::metadata(path)?;
+        let mut perms = meta.permissions();
+        let mode = perms.mode();
+        perms.set_mode(mode | 0o200);
+        fs::set_permissions(path, perms)?;
+        if meta.is_dir() {
+            for entry in fs::read_dir(path)? {
+                let entry = entry?;
+                set_tree_writable(&entry.path(), true)?;
+            }
+        }
+    } else {
+        let meta = fs::metadata(path)?;
+        if meta.is_dir() {
+            for entry in fs::read_dir(path)? {
+                let entry = entry?;
+                set_tree_writable(&entry.path(), false)?;
+            }
+        }
+        let mut perms = meta.permissions();
+        let mode = perms.mode();
+        perms.set_mode(mode & !0o222);
+        fs::set_permissions(path, perms)?;
+    }
+    Ok(())
+}
+
+fn dir_sha256_snapshot(dir: &Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_file() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let bytes = fs::read(&path).unwrap();
+            out.insert(name, sha256(&bytes));
+        }
+    }
+    out
+}
+
+/// Real plane-wave SCF + atomic-orbital Löwdin `subspace` generator producing an
+/// authentic `RealSpaceHamiltonian` (Ha) with `g(R) > 1` WS degeneracies and an
+/// exact 5-PL pristine periodic supercell along `a2`.
+fn build_real_subspace_lead_and_device() -> (RealSpaceHamiltonian, RealSpaceHamiltonian, f64) {
+    let cell =
+        Cell::from_user_rows_bohr([[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]).unwrap();
+    let upf = dft_upf::parse_upf(&synthetic_atomic_upf(2.0)).unwrap();
+    let atoms = vec![Atom::new("Xx", [0.0, 0.0, 0.0])];
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &upf,
+    }];
+    let scf_opts = ScfOptions {
+        cutoff_hartree: 4.0,
+        bands: Some(6),
+        eigen_tolerance: 1e-8,
+        functional: Functional::LdaPw,
+        ..ScfOptions::strict_reference()
+    };
+    let points = gamma_mesh([2, 2, 2]).unwrap();
+    let problem = ScfProblem::with_kpoints(
+        &cell,
+        &atoms,
+        &potentials,
+        scf_opts.clone(),
+        &points,
+        OccupationPolicy::Insulator {
+            minimum_gap_hartree: 1e-7,
+        },
+    )
+    .unwrap();
+    let density = problem.starting_density();
+    let start = dft_engine::refstart::StartInput {
+        cell: &cell,
+        atoms: &atoms,
+        potentials: &potentials,
+        options: &scf_opts,
+    };
+    let mut sub_opts = SubspaceOptions::new(
+        [2, 2, 2],
+        vec![ProjectionSelector {
+            species: "Xx".into(),
+            atoms: None,
+            l: Some(0),
+            channel: None,
+            orbitals: vec![],
+        }],
+    );
+    sub_opts.bands = Some(6);
+    sub_opts.window = BandWindow::BandRange { first: 0, last: 0 };
+
+    let sub_res = subspace(start, std::slice::from_ref(&density), &sub_opts).unwrap();
+    let lead_hr = from_subspace_real_space(&sub_res.channels[0].real_space).unwrap();
+    // 5-PL periodic supercell with a +0.02 Ha scalar offset (tests AutoScalar alignment!).
+    let dev_hr = build_pristine_supercell(
+        &lead_hr,
+        TransportAxis::A2,
+        5,
+        WrapAroundPolicy::CutPeriodicBoundary,
+        0.02,
+        DEFAULT_HERMITICITY_TOL,
+    )
+    .unwrap();
+    let gamma_e_ha = lead_hr.bloch_eigenvalues([0.0, 0.0, 0.0], 1e-10).unwrap()[0];
+    (lead_hr, dev_hr, gamma_e_ha)
+}
+
+fn write_dft_toml(path: &Path, name: &str, upf_name: &str, n_atoms_z: usize) {
+    let mut atoms = String::new();
+    for i in 0..n_atoms_z {
+        let fz = (i as f64) / (n_atoms_z as f64);
+        atoms.push_str(&format!(
+            "[[system.atoms]]\nspecies = 'Xx'\nfractional = [0.0, 0.0, {fz:.6}]\n"
+        ));
+    }
+    let lz = 6.0 * (n_atoms_z as f64);
+    let content = format!(
+        "[system]\nname = '{name}'\nlattice_unit = 'bohr'\nlattice_vectors = [[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, {lz:.1}]]\n{atoms}[pseudopotentials]\nXx = '{upf_name}'\n[basis]\necutwfc_ry = 8.0\nkgrid = [2, 2, 2]\n[xc]\nfunctional = 'lda-pw'\n[scf]\nmax_iterations = 150\n[subspace]\nk_mesh = [2, 2, 2]\nbands = 8\nband_range = [1, {n_atoms_z}]\nspecies = 'Xx'\nl = 0\n"
+    );
+    fs::write(path, content).unwrap();
+}
+
+struct CountingSubspaceProvider {
+    lead_path: PathBuf,
+    lead_hr: RealSpaceHamiltonian,
+    device_hr: RealSpaceHamiltonian,
+    certified: bool,
+    calls: usize,
+    called_paths: Vec<PathBuf>,
+}
+
+impl CountingSubspaceProvider {
+    fn make_output(&self, is_lead: bool) -> SubspaceComponentOutput {
+        let hr = if is_lead {
+            self.lead_hr.clone()
+        } else {
+            self.device_hr.clone()
+        };
+        let n_orb = hr.num_wann;
+        let orbitals = (0..n_orb)
+            .map(|i| OrbitalMetadataRecord {
+                index: i + 1,
+                atom_index: i,
+                species: "Xx".to_string(),
+                position_fractional: [0.0, 0.0, (i as f64) / (n_orb as f64)],
+                orbital_name: "s".to_string(),
+                l_values: vec![0],
+                channel_labels: vec!["s".to_string()],
+            })
+            .collect();
+        SubspaceComponentOutput {
+            certified_scf: self.certified,
+            scf_summary: ScfSummaryRecord {
+                converged: true,
+                iterations: 12,
+                total_energy_ha: -1.234567 * (n_orb as f64),
+                verification_status: "verified".to_string(),
+                scf_path: json!({
+                    "effective_profile": "strict",
+                    "certified": self.certified,
+                    "verified": self.certified,
+                }),
+            },
+            projector_fingerprint: sha256(if is_lead { b"lead_fp" } else { b"device_fp" }),
+            gauge_kind: "lowdin_atomic_projection".to_string(),
+            reference_kind: "vbm".to_string(),
+            reference_energy_ha: 0.0,
+            lattice_vectors_bohr: [
+                [6.0, 0.0, 0.0],
+                [0.0, 6.0, 0.0],
+                [0.0, 0.0, 6.0 * (n_orb as f64)],
+            ],
+            orbitals,
+            wigner_seitz_points: hr.blocks.len(),
+            hr_hermiticity_defect_ha: 0.0,
+            hamiltonian: hr,
+        }
+    }
+}
+
+impl SubspaceProvider for CountingSubspaceProvider {
+    fn compute_component(
+        &mut self,
+        dft_toml_path: &Path,
+    ) -> Result<SubspaceComponentOutput, WorkflowError> {
+        self.calls += 1;
+        self.called_paths.push(dft_toml_path.to_path_buf());
+        let is_lead = fs::canonicalize(dft_toml_path).ok()
+            == fs::canonicalize(&self.lead_path).ok()
+            || dft_toml_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.contains("lead"));
+        Ok(self.make_output(is_lead))
+    }
+}
+
+// ============================================================================
+// Test 1: Explicit [task].type Parsing (Never Guesses from [negf])
+// ============================================================================
+
+#[test]
+fn parse_task_type_is_explicit_and_never_guesses() {
+    assert_eq!(
+        parse_task_type("[task]\ntype = \"negf\"\n[negf]\nmode = \"reuse\"\n").unwrap(),
+        Some("negf".to_string())
+    );
+    assert_eq!(
+        parse_task_type("[task]\ntype = \"scf\"\n").unwrap(),
+        Some("scf".to_string())
+    );
+    // Presence of [negf] without [task] MUST return None (never guess!).
+    assert_eq!(
+        parse_task_type("[negf]\nmode = \"reuse\"\nwork_dir = \"w\"\n").unwrap(),
+        None
+    );
+    assert!(parse_task_type("task = 42\n").is_err());
+    assert!(parse_task_type("[task]\ntype = 123\n").is_err());
+}
+
+// ============================================================================
+// Test 2: JSON Schema Draft 2020-12 Validation via `jsonschema`
+// ============================================================================
+
+#[test]
+fn negf_workflow_json_schema_validates_examples_and_rejects_invalid() {
+    let schema = negf_workflow_json_schema();
+    let validator = jsonschema::validator_for(&schema).expect("valid Draft 2020-12 schema");
+
+    let run_toml = r#"
+[task]
+type = "negf"
+
+[negf]
+mode = "run"
+work_dir = "negf_work"
+
+[negf.dft]
+left = "lead.toml"
+symmetric_leads = true
+device = "device.toml"
+
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[[negf.runs]]
+name = "baseline_tx"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energy_grid = { min = -1.0, max = 1.0, count = 5 }
+"#;
+    let run_val: Value =
+        serde_json::to_value(toml::from_str::<toml::Table>(run_toml).unwrap()).unwrap();
+    assert!(
+        validator.is_valid(&run_val),
+        "run example failed schema: {:?}",
+        validator.iter_errors(&run_val).collect::<Vec<_>>()
+    );
+
+    let reuse_toml = r#"
+[task]
+type = "negf"
+
+[negf]
+mode = "reuse"
+work_dir = "negf_work"
+
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[[negf.runs]]
+name = "iv_300k"
+kind = "iv"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [2, 2]
+spin_degeneracy = 2
+fermi_energy = 0.0
+temperature_k = 300.0
+bias_split = 0.5
+biases = [-0.2, 0.0, 0.2]
+"#;
+    let reuse_val: Value =
+        serde_json::to_value(toml::from_str::<toml::Table>(reuse_toml).unwrap()).unwrap();
+    assert!(
+        validator.is_valid(&reuse_val),
+        "reuse example failed schema: {:?}",
+        validator.iter_errors(&reuse_val).collect::<Vec<_>>()
+    );
+
+    // Invalid: reuse + [negf.dft] must be rejected by JSON Schema.
+    let bad_reuse = r#"
+[task]
+type = "negf"
+[negf]
+mode = "reuse"
+work_dir = "negf_work"
+[negf.dft]
+left = "lead.toml"
+symmetric_leads = true
+device = "device.toml"
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+[[negf.runs]]
+name = "r1"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [0.0]
+"#;
+    let bad_val: Value =
+        serde_json::to_value(toml::from_str::<toml::Table>(bad_reuse).unwrap()).unwrap();
+    assert!(!validator.is_valid(&bad_val));
+
+    // Invalid: flat [transport] must be rejected by JSON Schema.
+    let bad_flat = json!({
+        "task": { "type": "negf" },
+        "transport": { "eta": 1e-7 },
+        "negf": reuse_val["negf"]
+    });
+    assert!(!validator.is_valid(&bad_flat));
+}
+
+// ============================================================================
+// Test 3: End-to-End Run -> Reuse, Read-Only Cache, Byte-for-Byte Preservation,
+//         and Exact Old-CLI Parity (baandi negf-device & baandi negf-iv)
+// ============================================================================
+
+#[test]
+fn run_reuse_readonly_cache_and_old_cli_parity() {
+    let case = TempCase::new("parity");
+    fs::write(case.0.join("ion.upf"), synthetic_atomic_upf(2.0)).unwrap();
+    let lead_toml = case.0.join("lead.toml");
+    let dev_toml = case.0.join("device.toml");
+    write_dft_toml(&lead_toml, "Lead", "ion.upf", 1);
+    write_dft_toml(&dev_toml, "Device 5PL", "ion.upf", 5);
+
+    let (lead_hr, dev_hr, gamma_e_ha) = build_real_subspace_lead_and_device();
+    let e_mid_ev = from_hartree(gamma_e_ha, EnergyUnit::ElectronVolt);
+    let e1_ev = e_mid_ev - 0.15;
+    let e2_ev = e_mid_ev;
+    let e3_ev = e_mid_ev + 0.15;
+
+    let workflow_toml = case.0.join("workflow.toml");
+    fs::write(
+        &workflow_toml,
+        format!(
+            r#"[task]
+type = "negf"
+
+[negf]
+mode = "run"
+work_dir = "work_negf"
+
+[negf.dft]
+left = "lead.toml"
+symmetric_leads = true
+device = "device.toml"
+
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[negf.junction.tolerances]
+preset = "exact"
+
+[[negf.runs]]
+name = "baseline_tx"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [2, 2]
+spin_degeneracy = 2
+energies = [{e1_ev:.12}, {e2_ev:.12}, {e3_ev:.12}]
+
+[[negf.runs]]
+name = "baseline_iv"
+kind = "iv"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+fermi_energy = {e_mid_ev:.12}
+temperature_k = 300.0
+bias_split = 0.5
+biases = [-0.2, 0.0, 0.2]
+"#
+        ),
+    )
+    .unwrap();
+
+    let mut provider = CountingSubspaceProvider {
+        lead_path: lead_toml.clone(),
+        lead_hr,
+        device_hr: dev_hr,
+        certified: true,
+        calls: 0,
+        called_paths: Vec::new(),
+    };
+
+    let rep1 = execute_from_toml(&workflow_toml, &mut provider).expect("mode=run execute");
+    assert_eq!(rep1.scope, WORKFLOW_SCOPE_TAG);
+    assert_eq!(rep1.mode, "run");
+    assert_eq!(rep1.status, InvocationStatus::Ok);
+    assert_eq!(rep1.exit_code(), 0);
+    assert!(rep1.dft_invoked);
+    assert!(!rep1.cache_hit);
+    // symmetric_leads = true -> ONLY 2 upstream calls (left + device; zero duplicate lead SCF!).
+    assert_eq!(provider.calls, 2);
+    assert_eq!(rep1.runs.len(), 2);
+    assert_eq!(rep1.runs[0].status, RunOutcomeStatus::Ok);
+    assert_eq!(rep1.runs[1].status, RunOutcomeStatus::Ok);
+
+    let work_dir = case.0.join("work_negf");
+    let cache_dir = work_dir.join("cache").join(&rep1.cache_key);
+    assert!(cache_dir.join("bundle.json").is_file());
+    assert!(cache_dir.join("left_hr.json").is_file());
+    assert!(cache_dir.join("left_hr.dat").is_file());
+    assert!(cache_dir.join("right_hr.json").is_file());
+    assert!(cache_dir.join("right_hr.dat").is_file());
+    assert!(cache_dir.join("device_hr.json").is_file());
+    assert!(cache_dir.join("device_hr.dat").is_file());
+    assert!(
+        !work_dir.join(".negf.lock").exists(),
+        "lock must be released"
+    );
+
+    // Old CLI parity 1: `baandi negf-device` on the cached `*_hr.dat` files!
+    let eta_ha = dft_units::to_hartree(1e-7, EnergyUnit::ElectronVolt);
+    let e1_ha = dft_units::to_hartree(e1_ev, EnergyUnit::ElectronVolt);
+    let e2_ha = dft_units::to_hartree(e2_ev, EnergyUnit::ElectronVolt);
+    let e3_ha = dft_units::to_hartree(e3_ev, EnergyUnit::ElectronVolt);
+    let old_dev_dir = case.0.join("old_negf_device");
+    let old_dev = case
+        .baandi_cmd()
+        .args([
+            "negf-device",
+            cache_dir.join("left_hr.dat").to_str().unwrap(),
+            cache_dir.join("right_hr.dat").to_str().unwrap(),
+            cache_dir.join("device_hr.dat").to_str().unwrap(),
+        ])
+        .args(["--output-dir", old_dev_dir.to_str().unwrap()])
+        .args(["--axis", "2", "--k-perp", "2x2"])
+        .args(["--eta", &format!("{eta_ha:.16e}")])
+        .args([
+            "--wrap-policy",
+            "cut-periodic",
+            "--energy-frame",
+            "left-lead",
+            "--preset",
+            "exact",
+        ])
+        .args([
+            "--energies",
+            &format!("{e1_ha:.16e},{e2_ha:.16e},{e3_ha:.16e}"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        old_dev.status.success(),
+        "old negf-device failed:\n{}\n{}",
+        String::from_utf8_lossy(&old_dev.stdout),
+        String::from_utf8_lossy(&old_dev.stderr)
+    );
+    let wf_tx: Value = serde_json::from_slice(
+        &fs::read(work_dir.join("runs/baseline_tx/negf_device.json")).unwrap(),
+    )
+    .unwrap();
+    let old_tx: Value =
+        serde_json::from_slice(&fs::read(old_dev_dir.join("negf_device.json")).unwrap()).unwrap();
+    for i in 0..3 {
+        let t_wf = wf_tx["points"][i]["transmission"].as_f64().unwrap();
+        let t_old = old_tx["points"][i]["transmission"].as_f64().unwrap();
+        assert!(
+            (t_wf - t_old).abs() <= 1e-6,
+            "negf-device parity mismatch at point {i}: wf={t_wf} old={t_old} (diff={:.3e}; 8-decimal hr.dat quantization floor)",
+            (t_wf - t_old).abs()
+        );
+    }
+
+    // Old CLI parity 2: `baandi negf-iv` on the cached `*_hr.dat` files!
+    let old_iv_dir = case.0.join("old_negf_iv");
+    let old_iv = case
+        .baandi_cmd()
+        .args(["negf-iv"])
+        .args(["--left-hr", cache_dir.join("left_hr.dat").to_str().unwrap()])
+        .args([
+            "--right-hr",
+            cache_dir.join("right_hr.dat").to_str().unwrap(),
+        ])
+        .args([
+            "--device-hr",
+            cache_dir.join("device_hr.dat").to_str().unwrap(),
+        ])
+        .args(["--output-dir", old_iv_dir.to_str().unwrap()])
+        .args(["--axis", "2", "--k-perp", "1x1"])
+        .args(["--eta", &format!("{eta_ha:.16e}")])
+        .args([
+            "--wrap-policy",
+            "cut-periodic",
+            "--energy-frame",
+            "left-lead",
+            "--preset",
+            "exact",
+        ])
+        .args(["--ef-ev", &format!("{e_mid_ev:.12}")])
+        .args([
+            "--temp-k",
+            "300.0",
+            "--bias-split",
+            "0.5",
+            "--spin-degeneracy",
+            "2",
+        ])
+        .args(["--bias-ev", "-0.2,0.0,0.2"])
+        .output()
+        .unwrap();
+    assert!(
+        old_iv.status.success(),
+        "old negf-iv failed:\n{}\n{}",
+        String::from_utf8_lossy(&old_iv.stdout),
+        String::from_utf8_lossy(&old_iv.stderr)
+    );
+    let wf_iv: Value =
+        serde_json::from_slice(&fs::read(work_dir.join("runs/baseline_iv/negf_iv.json")).unwrap())
+            .unwrap();
+    let old_iv_json: Value =
+        serde_json::from_slice(&fs::read(old_iv_dir.join("negf_iv.json")).unwrap()).unwrap();
+    assert_eq!(wf_iv["model"], "fixed_h_landauer_non_self_consistent");
+    for i in 0..3 {
+        let i_wf = wf_iv["points"][i]["current_e_over_h_ha"].as_f64().unwrap();
+        let i_old = old_iv_json["points"][i]["current_e_over_h_ha"]
+            .as_f64()
+            .unwrap();
+        let i_au_wf = wf_iv["points"][i]["current_au"].as_f64().unwrap();
+        let i_au_old = old_iv_json["points"][i]["current_au"].as_f64().unwrap();
+        let g_wf = wf_iv["points"][i]["conductance_e2_over_h"]
+            .as_f64()
+            .unwrap();
+        let g_old = old_iv_json["points"][i]["conductance_e2_over_h"]
+            .as_f64()
+            .unwrap();
+        assert!(
+            (i_wf - i_old).abs() <= 1e-6,
+            "negf-iv I(Ha) parity mismatch at point {i}: wf={i_wf} old={i_old}"
+        );
+        assert!(
+            (i_au_wf - i_au_old).abs() <= 1e-6,
+            "negf-iv I(au) parity mismatch at point {i}: wf={i_au_wf} old={i_au_old}"
+        );
+        assert!(
+            (g_wf - g_old).abs() <= 1e-6,
+            "negf-iv dI/dV parity mismatch at point {i}: wf={g_wf} old={g_old}"
+        );
+    }
+
+    // Snapshot first-run outputs byte-for-byte before running `mode = "reuse"`!
+    let snap_tx = dir_sha256_snapshot(&work_dir.join("runs/baseline_tx"));
+    let snap_iv = dir_sha256_snapshot(&work_dir.join("runs/baseline_iv"));
+
+    // Make `<work_dir>/cache` read-only to prove `mode = "reuse"` never mutates cache!
+    #[cfg(unix)]
+    set_tree_writable(&work_dir.join("cache"), false).unwrap();
+
+    let alt_toml = case.0.join("transport-alt.toml");
+    fs::write(
+        &alt_toml,
+        format!(
+            r#"[task]
+type = "negf"
+
+[negf]
+mode = "reuse"
+work_dir = "work_negf"
+
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[negf.junction.tolerances]
+preset = "exact"
+
+[[negf.runs]]
+name = "alt_tx_1x1"
+kind = "transmission"
+energy_unit = "ha"
+eta = 1e-9
+k_perp = [1, 1]
+spin_degeneracy = 2
+energy_grid = {{ min = {e1_ha:.12}, max = {e3_ha:.12}, count = 3 }}
+
+[[negf.runs]]
+name = "alt_iv_100k"
+kind = "iv"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [2, 2]
+spin_degeneracy = 1
+fermi_energy = {e_mid_ev:.12}
+temperature_k = 100.0
+bias_split = 0.5
+bias_grid = {{ min = -0.1, max = 0.1, count = 3 }}
+"#
+        ),
+    )
+    .unwrap();
+
+    let calls_before_reuse = provider.calls;
+    let rep2 = execute_from_toml(&alt_toml, &mut provider).expect("mode=reuse on read-only cache");
+    assert_eq!(rep2.mode, "reuse");
+    assert_eq!(rep2.status, InvocationStatus::Ok);
+    assert!(!rep2.dft_invoked);
+    assert!(rep2.cache_hit);
+    assert_eq!(rep2.cache_key, rep1.cache_key);
+    assert_eq!(
+        provider.calls, calls_before_reuse,
+        "zero DFT calls in reuse"
+    );
+
+    // Verify first run outputs are 100% preserved byte-for-byte!
+    assert_eq!(
+        dir_sha256_snapshot(&work_dir.join("runs/baseline_tx")),
+        snap_tx
+    );
+    assert_eq!(
+        dir_sha256_snapshot(&work_dir.join("runs/baseline_iv")),
+        snap_iv
+    );
+
+    // Verify partial failure: Run 1 (`fresh_partial_ok`) succeeds while Run 2 (`baseline_tx`)
+    // collides with an existing directory -> status == PartialFailure, exit_code == 1,
+    // fresh_partial_ok committed atomically, baseline_tx preserved byte-for-byte!
+    let partial_toml = case.0.join("partial.toml");
+    fs::write(
+        &partial_toml,
+        format!(
+            r#"[task]
+type = "negf"
+
+[negf]
+mode = "reuse"
+work_dir = "work_negf"
+
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+
+[negf.junction.tolerances]
+preset = "exact"
+
+[[negf.runs]]
+name = "fresh_partial_ok"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e2_ev:.12}]
+
+[[negf.runs]]
+name = "baseline_tx"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e2_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+
+    let rep_partial = execute_from_toml(&partial_toml, &mut provider).expect("partial report");
+    assert_eq!(rep_partial.status, InvocationStatus::PartialFailure);
+    assert_eq!(rep_partial.exit_code(), 1);
+    assert_eq!(rep_partial.runs[0].status, RunOutcomeStatus::Ok);
+    assert_eq!(rep_partial.runs[1].status, RunOutcomeStatus::Failed);
+    assert!(
+        rep_partial.runs[1]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("already exists")
+    );
+    assert!(
+        work_dir
+            .join("runs/fresh_partial_ok/run_summary.json")
+            .is_file()
+    );
+    assert_eq!(
+        dir_sha256_snapshot(&work_dir.join("runs/baseline_tx")),
+        snap_tx
+    );
+    // Confirm zero leftover `.tmp-*` staging directories in runs/.
+    for entry in fs::read_dir(work_dir.join("runs")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().to_string();
+        assert!(!name.starts_with(".tmp-"), "leftover temp dir: {name}");
+    }
+
+    #[cfg(unix)]
+    set_tree_writable(&work_dir.join("cache"), true).unwrap();
+}
+
+// ============================================================================
+// Test 4: Invalidation, Tamper, Uncertified SCF, Lock & Schema Negative Controls
+// ============================================================================
+
+#[test]
+fn invalidation_tamper_uncertified_and_schema_fail_closed() {
+    let case = TempCase::new("failclosed");
+    let upf_path = case.0.join("ion.upf");
+    fs::write(&upf_path, synthetic_atomic_upf(2.0)).unwrap();
+    let lead_toml = case.0.join("lead.toml");
+    let right_diff_toml = case.0.join("right_diff.toml");
+    let dev_toml = case.0.join("device.toml");
+    write_dft_toml(&lead_toml, "Lead", "ion.upf", 1);
+    write_dft_toml(&right_diff_toml, "Different Lead", "ion.upf", 1);
+    write_dft_toml(&dev_toml, "Device 5PL", "ion.upf", 5);
+
+    let (lead_hr, dev_hr, gamma_e_ha) = build_real_subspace_lead_and_device();
+    let e_ev = from_hartree(gamma_e_ha, EnergyUnit::ElectronVolt);
+
+    let run_toml = case.0.join("run1.toml");
+    fs::write(
+        &run_toml,
+        format!(
+            r#"[task]
+type = "negf"
+[negf]
+mode = "run"
+work_dir = "w"
+[negf.dft]
+left = "lead.toml"
+symmetric_leads = true
+device = "device.toml"
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+[negf.junction.tolerances]
+preset = "exact"
+[[negf.runs]]
+name = "r1"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+
+    // (a) Missing cache in mode = "reuse" fails closed with zero provider calls.
+    let reuse_toml = case.0.join("reuse.toml");
+    fs::write(
+        &reuse_toml,
+        format!(
+            r#"[task]
+type = "negf"
+[negf]
+mode = "reuse"
+work_dir = "w"
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+[negf.junction.tolerances]
+preset = "exact"
+[[negf.runs]]
+name = "r_reuse"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+
+    let mut uncert_provider = CountingSubspaceProvider {
+        lead_path: lead_toml.clone(),
+        lead_hr: lead_hr.clone(),
+        device_hr: dev_hr.clone(),
+        certified: false,
+        calls: 0,
+        called_paths: Vec::new(),
+    };
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut uncert_provider),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(uncert_provider.calls, 0);
+
+    // (b) Provider returning certified_scf = false fails closed before committing cache!
+    assert!(matches!(
+        execute_from_toml(&run_toml, &mut uncert_provider),
+        Err(WorkflowError::Provider(_))
+    ));
+    assert!(!case.0.join("w/cache/active.json").exists());
+
+    // (c) Valid initial run creates verified cache.
+    let mut provider = CountingSubspaceProvider {
+        lead_path: lead_toml.clone(),
+        lead_hr: lead_hr.clone(),
+        device_hr: dev_hr.clone(),
+        certified: true,
+        calls: 0,
+        called_paths: Vec::new(),
+    };
+    let rep1 = execute_from_toml(&run_toml, &mut provider).unwrap();
+    assert_eq!(rep1.status, InvocationStatus::Ok);
+    let key1 = rep1.cache_key.clone();
+    let work_dir = case.0.join("w");
+    let cache_dir1 = work_dir.join("cache").join(&key1);
+
+    // (d) Exclusive `.negf.lock` already held -> LockBusy!
+    fs::write(work_dir.join(".negf.lock"), "busy").unwrap();
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::LockBusy(_))
+    ));
+    fs::remove_file(work_dir.join(".negf.lock")).unwrap();
+
+    // (e) Tamper cached `device_hr.json` -> reuse fails closed!
+    let dev_hr_path = cache_dir1.join("device_hr.json");
+    let orig_dev_hr = fs::read(&dev_hr_path).unwrap();
+    let mut tampered = orig_dev_hr.clone();
+    tampered.push(b' ');
+    fs::write(&dev_hr_path, &tampered).unwrap();
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+    fs::write(&dev_hr_path, &orig_dev_hr).unwrap();
+
+    // (f) Tamper `bundle.json` hash against `active.json` -> reuse fails closed!
+    let bundle_path = cache_dir1.join("bundle.json");
+    let orig_bundle = fs::read(&bundle_path).unwrap();
+    let mut tampered_bundle = orig_bundle.clone();
+    tampered_bundle.push(b'\n');
+    fs::write(&bundle_path, &tampered_bundle).unwrap();
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+
+    // (f2) Tamper provenance inside `bundle.json` under explicit `cache_key` (bypassing active.json)
+    //      -> recomputed content-addressed key check MUST fail closed!
+    let mut bval_prov: Value = serde_json::from_slice(&orig_bundle).unwrap();
+    bval_prov["symmetric_leads"] = json!(false);
+    fs::write(&bundle_path, serde_json::to_vec_pretty(&bval_prov).unwrap()).unwrap();
+    let explicit_reuse = case.0.join("explicit_reuse.toml");
+    fs::write(
+        &explicit_reuse,
+        format!(
+            r#"[task]
+type = "negf"
+[negf]
+mode = "reuse"
+work_dir = "w"
+cache_key = "{key1}"
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+[[negf.runs]]
+name = "r_exp"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+    assert!(matches!(
+        execute_from_toml(&explicit_reuse, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+
+    // (g) Set `certified_scf = false` inside `bundle.json` (and re-sign active.json) -> fails closed!
+    let active_path = work_dir.join("cache/active.json");
+    let orig_active = fs::read(&active_path).unwrap();
+    let mut bval: Value = serde_json::from_slice(&orig_bundle).unwrap();
+    bval["left"]["certified_scf"] = json!(false);
+    let uncert_bundle_bytes = serde_json::to_vec_pretty(&bval).unwrap();
+    let uncert_sha = sha256(&uncert_bundle_bytes);
+    fs::write(&bundle_path, &uncert_bundle_bytes).unwrap();
+    let mut aval: Value = serde_json::from_slice(&orig_active).unwrap();
+    aval["bundle_sha256"] = json!(uncert_sha);
+    fs::write(&active_path, serde_json::to_vec_pretty(&aval).unwrap()).unwrap();
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+    // Restore clean bundle + active.json.
+    fs::write(&bundle_path, &orig_bundle).unwrap();
+    fs::write(&active_path, &orig_active).unwrap();
+
+    // (h) Mutate DFT TOML -> reuse fails closed (zero DFT); run produces a NEW cache_key!
+    let orig_lead_toml = fs::read_to_string(&lead_toml).unwrap();
+    fs::write(&lead_toml, format!("{orig_lead_toml}\n# mutated\n")).unwrap();
+    let calls_before = provider.calls;
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(provider.calls, calls_before);
+
+    let run2_toml = case.0.join("run2.toml");
+    fs::write(
+        &run2_toml,
+        fs::read_to_string(&run_toml)
+            .unwrap()
+            .replace("name = \"r1\"", "name = \"r2\""),
+    )
+    .unwrap();
+    let rep2 = execute_from_toml(&run2_toml, &mut provider).unwrap();
+    assert_ne!(
+        rep2.cache_key, key1,
+        "mutated DFT TOML must fork new cache_key"
+    );
+    assert!(rep2.dft_invoked);
+
+    // (i) Mutate UPF content -> reuse fails closed (zero DFT); run produces a NEW cache_key!
+    let orig_upf = fs::read_to_string(&upf_path).unwrap();
+    fs::write(&upf_path, format!("{orig_upf}\n<!-- mutated -->\n")).unwrap();
+    let calls_before_upf = provider.calls;
+    assert!(matches!(
+        execute_from_toml(&reuse_toml, &mut provider),
+        Err(WorkflowError::Cache(_))
+    ));
+    assert_eq!(provider.calls, calls_before_upf);
+
+    let run3_toml = case.0.join("run3.toml");
+    fs::write(
+        &run3_toml,
+        fs::read_to_string(&run_toml)
+            .unwrap()
+            .replace("name = \"r1\"", "name = \"r3\""),
+    )
+    .unwrap();
+    let rep3 = execute_from_toml(&run3_toml, &mut provider).unwrap();
+    assert_ne!(
+        rep3.cache_key, rep2.cache_key,
+        "mutated UPF must fork new cache_key"
+    );
+    assert!(rep3.dft_invoked);
+
+    // (j) Symmetric leads = true with mismatched right -> fails closed!
+    let bad_sym = case.0.join("bad_sym.toml");
+    fs::write(
+        &bad_sym,
+        format!(
+            r#"[task]
+type = "negf"
+[negf]
+mode = "run"
+work_dir = "w"
+[negf.dft]
+left = "lead.toml"
+right = "right_diff.toml"
+symmetric_leads = true
+device = "device.toml"
+[negf.junction]
+axis = "a2"
+wrap_around = "cut_periodic_boundary"
+alignment = "shift_device_to_leads"
+energy_frame = "left_lead"
+[[negf.runs]]
+name = "r_sym"
+kind = "transmission"
+energy_unit = "ev"
+eta = 1e-7
+k_perp = [1, 1]
+spin_degeneracy = 2
+energies = [{e_ev:.12}]
+"#
+        ),
+    )
+    .unwrap();
+    assert!(matches!(
+        execute_from_toml(&bad_sym, &mut provider),
+        Err(WorkflowError::Validation(_))
+    ));
+
+    // (k) Schema negative controls: reuse+[negf.dft], flat [transport], unknown field,
+    //     missing eta/energy_unit/k_perp, symmetric_leads=false without right, duplicate run name.
+    let bad_cases = [
+        (
+            "reuse_with_dft",
+            "[task]\ntype = 'negf'\n[negf]\nmode = 'reuse'\nwork_dir = 'w'\n[negf.dft]\nleft = 'lead.toml'\nsymmetric_leads = true\ndevice = 'device.toml'\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'a'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n",
+        ),
+        (
+            "flat_transport",
+            "[task]\ntype = 'negf'\n[transport]\neta = 1e-7\n[negf]\nmode = 'reuse'\nwork_dir = 'w'\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'a'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n",
+        ),
+        (
+            "unknown_field",
+            "[task]\ntype = 'negf'\n[negf]\nmode = 'reuse'\nwork_dir = 'w'\nbogus = 1\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'a'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n",
+        ),
+        (
+            "missing_eta",
+            "[task]\ntype = 'negf'\n[negf]\nmode = 'reuse'\nwork_dir = 'w'\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'a'\nkind = 'transmission'\nenergy_unit = 'ev'\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n",
+        ),
+        (
+            "asym_without_right",
+            "[task]\ntype = 'negf'\n[negf]\nmode = 'run'\nwork_dir = 'w'\n[negf.dft]\nleft = 'lead.toml'\nsymmetric_leads = false\ndevice = 'device.toml'\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'a'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n",
+        ),
+        (
+            "duplicate_run_name",
+            "[task]\ntype = 'negf'\n[negf]\nmode = 'reuse'\nwork_dir = 'w'\n[negf.junction]\naxis = 'a2'\nwrap_around = 'cut_periodic_boundary'\nalignment = 'shift_device_to_leads'\nenergy_frame = 'left_lead'\n[[negf.runs]]\nname = 'dup'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.0]\n[[negf.runs]]\nname = 'dup'\nkind = 'transmission'\nenergy_unit = 'ev'\neta = 1e-7\nk_perp = [1, 1]\nspin_degeneracy = 2\nenergies = [0.1]\n",
+        ),
+    ];
+    for (tag, toml_str) in bad_cases {
+        let p = case.0.join(format!("bad_{tag}.toml"));
+        fs::write(&p, toml_str).unwrap();
+        assert!(
+            validate_workflow_file(&p).is_err(),
+            "expected validation error for {tag}"
+        );
+    }
+}

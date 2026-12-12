@@ -10547,3 +10547,141 @@ fn fd_buffer_absorbs_degenerate_cut() {
     assert!(df <= 1e-12, "{df:e}");
     assert!(eig <= 1e-9, "{eig:e}");
 }
+
+/// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): `g4e_vacuum`'s
+/// standard electronic run, serial, with the start switch off and on at the
+/// thresholds 1e-8, 1e-10 and 1e-12 Ry, against the same legacy oracle the
+/// test uses. Separates a later stop at a loose threshold from a different
+/// converged state.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+fn start_random_trace_g4e() {
+    use dft_engine::{
+        Functional, GammaReal, ScfOptions, SpeciesPotential, StartDensity,
+        collinear::{CollinearProblem, SpinSector},
+        refscf::electronic::{self, Policy},
+        refstart::StartInput,
+    };
+    use dft_geometry::{Atom, Cell, kpoints::KPoint};
+    use dft_numerics::switches::RunConfig;
+    let cell = Cell::from_user_rows_bohr([[10., 0., 0.], [0., 10., 0.], [0., 0., 10.]]).unwrap();
+    let atoms = [Atom::new("Xx", [0., 0., 0.])];
+    let points = [KPoint {
+        fractional: [0.; 3],
+        weight: 1.,
+    }];
+    let pp = g4c_potential(true);
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    let sector = SpinSector {
+        n_up: 1,
+        n_down: 0,
+        axis_cartesian: [0., 0., 1.],
+        initial_moment_seed: Some(1.),
+    };
+    let options = ScfOptions {
+        functional: Functional::Pbe,
+        cutoff_hartree: 2.5,
+        bands: Some(4),
+        gamma_real: GammaReal::Off,
+        start_density: StartDensity::Uniform,
+        max_iterations: 300,
+        residual_eigen_schedule: false,
+        initial_eigen_tolerance: 1e-11,
+        eigen_tolerance: 1e-11,
+        density_tolerance: 1e-10,
+        energy_tolerance: 1e-11,
+        ..ScfOptions::strict_reference()
+    };
+    let guard = std::env::var("TRACE_G4E_GUARD").unwrap_or_else(|_| "off".into());
+    println!("[trace g4e] SCF_ETHR_GUARD {guard}");
+    let config = |start: &str| {
+        RunConfig::from_pairs(&[
+            ("xc_screen_negative", "on"),
+            ("refscf_start_random", start),
+            ("scf_ethr_guard", guard.as_str()),
+        ])
+        .unwrap()
+    };
+    let oracle = {
+        let _s = config("off").enter();
+        CollinearProblem::new(
+            &cell,
+            &atoms,
+            &potentials,
+            options.clone(),
+            &points,
+            sector.clone(),
+        )
+        .unwrap()
+        .run()
+        .unwrap()
+        .energy
+        .total_hartree()
+    };
+    println!("[trace g4e] legacy oracle (start switch off): {oracle:.15} Ha");
+    let options = ScfOptions {
+        standard: Some(dft_engine::StandardProfile { threshold_ha: 5e-9 }),
+        verification: dft_engine::Verification::FixedPoint,
+        ..options
+    };
+    for threshold in [1e-8, 1e-10, 1e-12] {
+        for start in ["off", "on"] {
+            let _s = config(start).enter();
+            let r = electronic::run_with(
+                StartInput {
+                    cell: &cell,
+                    atoms: &atoms,
+                    potentials: &potentials,
+                    options: &options,
+                },
+                Profile {
+                    threshold_ry: threshold,
+                    ..Profile::default()
+                },
+                &points,
+                Policy::FixedSpin(sector.clone()),
+                &dft_engine::refscf::metric::Serial,
+            )
+            .unwrap();
+            let eps: Vec<String> = r
+                .blocks
+                .iter()
+                .map(|channel| {
+                    channel[0]
+                        .eigenvalues_ha
+                        .iter()
+                        .map(|e| format!("{e:.8}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect();
+            println!(
+                "[trace g4e] threshold {threshold:e} Ry, start {start}: converged {}, verification {}, maps {}, E {:.15} Ha, |E - oracle| {:.3e} Ha; eps up [{}] down [{}]",
+                r.converged,
+                r.verification.as_ref().is_some_and(|v| v.passed()),
+                r.history.len(),
+                r.energy.total_hartree(),
+                (r.energy.total_hartree() - oracle).abs(),
+                eps[0],
+                eps.get(1).cloned().unwrap_or_default()
+            );
+            if threshold == 1e-8 {
+                for h in &r.history {
+                    println!(
+                        "[trace g4e map] start {start} map {}: dr2 {:.3e} Ry, ethr {:.3e} Ry, E {:.15} Ha, |E - oracle| {:.3e} Ha, guard {:.3e} Ha, redo {}",
+                        h.iteration,
+                        h.dr2_ry,
+                        h.ethr_ry,
+                        h.energy_ha,
+                        (h.energy_ha - oracle).abs(),
+                        h.residual_guard_ha,
+                        h.first_iteration_redo
+                    );
+                }
+            }
+        }
+    }
+}

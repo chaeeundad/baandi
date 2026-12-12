@@ -853,3 +853,141 @@ fn qij_audit() {
         }
     }
 }
+
+/// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): the several-cell
+/// runs with the start switch off and on, at the test's 6 bands and at 12
+/// bands (reference for missed states). Prints the outcome, energy, maps and
+/// the lowest Gamma eigenvalues of every arm.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+fn start_random_trace_several_cells() {
+    use dft_numerics::switches::RunConfig;
+    let pp = uspp(4., 1.0);
+    let potentials = [SpeciesPotential {
+        label: "Xx",
+        potential: &pp,
+    }];
+    for (name, cell, atoms) in cells() {
+        for (kname, points) in [("gamma", gamma()), ("k", klist())] {
+            for bands in [6usize, 12] {
+                for switch in ["off", "on"] {
+                    let _g = RunConfig::from_pairs(&[("refscf_start_random", switch)])
+                        .unwrap()
+                        .enter();
+                    let o = if name == "slab" {
+                        ScfOptions {
+                            cutoff_hartree: 2.0,
+                            density_cutoff_hartree: Some(16.0),
+
+                            ..options(bands)
+                        }
+                    } else {
+                        options(bands)
+                    };
+                    match run_k(
+                        &cell,
+                        &atoms,
+                        &potentials,
+                        &o,
+                        &points,
+                        Profile::default(),
+                        &serial(),
+                    ) {
+                        Ok(run) => {
+                            let r = &run.outcome.result;
+                            let g = r
+                                .k_points
+                                .iter()
+                                .find(|k| k.point.fractional == [0.; 3])
+                                .map(|k| {
+                                    k.solution
+                                        .eigenvalues
+                                        .iter()
+                                        .take(6)
+                                        .map(|e| format!("{e:.6}"))
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                })
+                                .unwrap_or_default();
+                            println!(
+                                "[trace uspp] {name} {kname} bands {bands} switch {switch}: converged {}, E {:.12} Ha, maps {}, exit {}; Gamma eps {g}",
+                                run.outcome.converged,
+                                r.total_hartree(),
+                                run.records.len(),
+                                run.exit_reason
+                            );
+                        }
+                        Err(e) => println!(
+                            "[trace uspp] {name} {kname} bands {bands} switch {switch}: ERROR {e}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// START-COMPLETENESS-227 trace 2 (diagnostic, `#[ignore]`): the Q = 0 and
+/// NC runs of `q_zero_dataset_reproduces_the_norm_conserving_scf` (skewed and
+/// slab cells, k list, tight threshold) at 6 and 12 bands, switch off and on.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+fn start_random_trace_q_zero() {
+    use dft_numerics::switches::RunConfig;
+    let (u, n) = (uspp(4., 0.), nc(4.));
+    let tight = Profile {
+        threshold_ry: 1e-12,
+        ..Profile::default()
+    };
+    for (name, cell, atoms) in cells().into_iter().skip(1) {
+        for (label, pp) in [("Q=0", &u), ("NC", &n)] {
+            for bands in [6usize, 12] {
+                for switch in ["off", "on"] {
+                    let _g = RunConfig::from_pairs(&[("refscf_start_random", switch)])
+                        .unwrap()
+                        .enter();
+                    let o = ScfOptions {
+                        density_cutoff_hartree: None,
+                        cutoff_hartree: if name == "slab" { 2.0 } else { 1.5 },
+                        ..options(bands)
+                    };
+                    let run = run_k(
+                        &cell,
+                        &atoms,
+                        &[SpeciesPotential {
+                            label: "Xx",
+                            potential: pp,
+                        }],
+                        &o,
+                        &klist(),
+                        tight,
+                        &serial(),
+                    );
+                    match run {
+                        Ok(run) => {
+                            let r = &run.outcome.result;
+                            let g = r.k_points[0]
+                                .solution
+                                .eigenvalues
+                                .iter()
+                                .take(6)
+                                .map(|e| format!("{e:.6}"))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            println!(
+                                "[trace q0] {name} {label} bands {bands} switch {switch}: converged {}, E {:.12} Ha, maps {}; first k eps {g}",
+                                run.outcome.converged,
+                                r.total_hartree(),
+                                run.records.len()
+                            );
+                        }
+                        Err(e) => println!(
+                            "[trace q0] {name} {label} bands {bands} switch {switch}: ERROR {}",
+                            format!("{e}").chars().take(140).collect::<String>()
+                        ),
+                    }
+                }
+            }
+        }
+    }
+}

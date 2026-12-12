@@ -827,4 +827,234 @@ mod seeded_symmetry_tests {
             ))
         ));
     }
+
+    /// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): the cold solve
+    /// of `symmetric_start_filters_density_sphere` (one atom, Gamma, standard
+    /// profile) with the start switch off and on, at 2, 4 and 6 bands, with
+    /// the symmetry on and off. Prints the outcome, exit reason, maps, energy
+    /// and eigenvalues, and the last maps' energies of non-converged runs.
+    #[test]
+    #[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+    fn start_random_trace_two_band_symmetric_start() {
+        let cell = Cell::from_user_rows_bohr([[5., 0., 0.], [0., 5., 0.], [0., 0., 5.]]).unwrap();
+        let atoms = [Atom::new("Xx", [0.125; 3])];
+        let pp = crate::pool_fixture::potential_with_atomic_start(2., 1.0, true, 161, "SLA PZ");
+        let potentials = [SpeciesPotential {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let points = vec![KPoint {
+            fractional: [0.; 3],
+            weight: 1.,
+        }];
+        for bands in [2usize, 3, 4] {
+            for symmetric in [true, false] {
+                for (start, amplitude) in [
+                    ("off", "0.05"),
+                    ("on", "1e-6"),
+                    ("on", "0.05"),
+                    ("on", "0.1"),
+                ] {
+                    let _scope = dft_numerics::switches::RunConfig::from_pairs(&[
+                        ("refscf_start_random", start),
+                        ("refscf_start_random_amplitude", amplitude),
+                    ])
+                    .unwrap()
+                    .enter();
+                    let options = ScfOptions {
+                        cutoff_hartree: 2.,
+                        bands: Some(bands),
+                        max_iterations: 100,
+                        ..Default::default()
+                    };
+                    let mut request = Request::new(Profile::default(), points.clone());
+                    if symmetric {
+                        request.symmetry = Some(
+                            symmetry::Prepared::new(&cell, &atoms, &points, 1e-7, false).unwrap(),
+                        );
+                    }
+                    let input = StartInput {
+                        cell: &cell,
+                        atoms: &atoms,
+                        potentials: &potentials,
+                        options: &options,
+                    };
+                    match solve(input, request).and_then(|s| s.run.into_scalar()) {
+                        Ok(run) => {
+                            let r = &run.outcome.result;
+                            let eps = r.k_points[0]
+                                .solution
+                                .eigenvalues
+                                .iter()
+                                .map(|e| format!("{e:.6}"))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            let tail: Vec<String> = r
+                                .history
+                                .iter()
+                                .map(|h| {
+                                    format!(
+                                        "{}:dr {:.2e} eig {:.2e}",
+                                        h.iteration, h.density_residual, h.max_eigen_residual
+                                    )
+                                })
+                                .collect();
+                            println!(
+                                "[trace 2band] bands {bands} symmetry {symmetric} start {start} amplitude {amplitude}: converged {}, maps {}, E {:.12} Ha, exit {}; eps {eps}; history {tail:?}",
+                                run.outcome.converged,
+                                r.history.len(),
+                                r.total_hartree(),
+                                run.exit_reason
+                            );
+                        }
+                        Err(e) => println!(
+                            "[trace 2band] bands {bands} symmetry {symmetric} start {start} amplitude {amplitude}: ERROR {e}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    /// START-COMPLETENESS-227 single-factor trace (diagnostic, `#[ignore]`):
+    /// the failing arm (2 bands, symmetry on, switch on 0.05) with one factor
+    /// changed at a time: the band boundary, the eigensolver tolerance, and
+    /// the mixer (history length, beta). The switch-off arm is the control.
+    #[test]
+    #[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+    fn start_random_trace_two_band_single_factor() {
+        let cell = Cell::from_user_rows_bohr([[5., 0., 0.], [0., 5., 0.], [0., 0., 5.]]).unwrap();
+        let atoms = [Atom::new("Xx", [0.125; 3])];
+        let pp = crate::pool_fixture::potential_with_atomic_start(2., 1.0, true, 161, "SLA PZ");
+        let potentials = [SpeciesPotential {
+            label: "Xx",
+            potential: &pp,
+        }];
+        let points = vec![KPoint {
+            fractional: [0.; 3],
+            weight: 1.,
+        }];
+        // (label, switch, bands, tight eigen solves, history, beta, SCF_ETHR_GUARD)
+        let arms: [(&str, &str, usize, bool, usize, f64, &str); 12] = [
+            ("control: switch off", "off", 2, false, 8, 0.7, "off"),
+            ("baseline", "on", 2, false, 8, 0.7, "off"),
+            (
+                "boundary: 4 bands (whole triplet)",
+                "on",
+                4,
+                false,
+                8,
+                0.7,
+                "off",
+            ),
+            (
+                "boundary: 5 bands (splits the 1.2285 doublet)",
+                "on",
+                5,
+                false,
+                8,
+                0.7,
+                "off",
+            ),
+            (
+                "eigen: options 1e-11, fixed schedule",
+                "on",
+                2,
+                true,
+                8,
+                0.7,
+                "off",
+            ),
+            (
+                "control: switch off, options 1e-11",
+                "off",
+                2,
+                true,
+                8,
+                0.7,
+                "off",
+            ),
+            ("eigen: SCF_ETHR_GUARD redo", "on", 2, false, 8, 0.7, "redo"),
+            ("eigen: SCF_ETHR_GUARD both", "on", 2, false, 8, 0.7, "both"),
+            (
+                "control: switch off, SCF_ETHR_GUARD both",
+                "off",
+                2,
+                false,
+                8,
+                0.7,
+                "both",
+            ),
+            ("mixer: history 1", "on", 2, false, 1, 0.7, "off"),
+            ("mixer: history 8, beta 0.3", "on", 2, false, 8, 0.3, "off"),
+            ("mixer: history 3", "on", 2, false, 3, 0.7, "off"),
+        ];
+        for (label, start, bands, tight, history, beta, guard) in arms {
+            let _scope = dft_numerics::switches::RunConfig::from_pairs(&[
+                ("refscf_start_random", start),
+                ("refscf_start_random_amplitude", "0.05"),
+                ("scf_ethr_guard", guard),
+            ])
+            .unwrap()
+            .enter();
+            let mut options = ScfOptions {
+                cutoff_hartree: 2.,
+                bands: Some(bands),
+                max_iterations: 100,
+                ..Default::default()
+            };
+            if tight {
+                options.residual_eigen_schedule = false;
+                options.initial_eigen_tolerance = 1e-11;
+                options.eigen_tolerance = 1e-11;
+            }
+            let profile = Profile {
+                history,
+                beta,
+                ..Profile::default()
+            };
+            let mut request = Request::new(profile, points.clone());
+            request.symmetry =
+                Some(symmetry::Prepared::new(&cell, &atoms, &points, 1e-7, false).unwrap());
+            let input = StartInput {
+                cell: &cell,
+                atoms: &atoms,
+                potentials: &potentials,
+                options: &options,
+            };
+            match solve(input, request).and_then(|s| s.run.into_scalar()) {
+                Ok(run) => {
+                    let r = &run.outcome.result;
+                    let eps = r.k_points[0]
+                        .solution
+                        .eigenvalues
+                        .iter()
+                        .map(|e| format!("{e:.6}"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let tail: Vec<String> = r
+                        .history
+                        .iter()
+                        .map(|h| {
+                            format!(
+                                "{}:dr {:.2e} eig {:.2e} dav {}",
+                                h.iteration,
+                                h.density_residual,
+                                h.max_eigen_residual,
+                                h.davidson_iterations
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "[trace factor] {label}: converged {}, maps {}, E {:.12} Ha, exit {}; eps {eps}; history {tail:?}",
+                        run.outcome.converged,
+                        r.history.len(),
+                        r.total_hartree(),
+                        run.exit_reason
+                    );
+                }
+                Err(e) => println!("[trace factor] {label}: ERROR {e}"),
+            }
+        }
+    }
 }

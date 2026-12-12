@@ -1373,3 +1373,96 @@ fn l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity() {
         }
     }
 }
+
+/// START-COMPLETENESS-227 trace (diagnostic, `#[ignore]`): part (b) of
+/// `l3_7_collinear_spin_dynamic_band_growth_and_mpi_parity` (automatic band
+/// growth against fixed `band_cap` bands, threshold 5e-17 Ha) with the start
+/// switch off and on. Prints Omega, N_e and maps of every arm so the arm that
+/// moves is visible.
+#[test]
+#[ignore = "diagnostic: START-COMPLETENESS-227 trace, run in release with --ignored --nocapture"]
+fn start_random_trace_l3_7_band_growth() {
+    let fixture = PolarDimerFixture::cubic(10.5, "SLA PZ");
+    let species = fixture.species();
+    let threshold_ha = 5.0e-17;
+    let theta_ha = 0.025;
+    let band_cap = 32;
+    let solv = water_solvation(78.4, 0.25, 5.0e-6, 0.60, 1.0e-13, true);
+    let mu_red = {
+        let _scope = test_run_config().enter();
+        find_charged_mu(
+            &fixture,
+            5.0,
+            [32, 32, 32],
+            Functional::LdaPz,
+            solv,
+            theta_ha,
+            band_cap,
+            band_cap,
+            7.60,
+        )
+    };
+    let profile = gc_profile(threshold_ha, Preconditioning::Plain);
+    let mut rows = Vec::new();
+    for start in ["off", "on"] {
+        let _scope = RunConfig::from_pairs(&[
+            ("xc_screen_negative", "off"),
+            ("refscf_start_random", start),
+        ])
+        .unwrap()
+        .enter();
+        for auto in [true, false] {
+            let opts = gc_options(
+                5.0,
+                if auto { None } else { Some(band_cap) },
+                threshold_ha,
+                Functional::LdaPz,
+                Some(solv),
+                Some([32, 32, 32]),
+            );
+            let mut req = Request::new(profile, gamma_kpoints());
+            req.policy = Some(Policy::GrandCanonical {
+                mu_ha: mu_red,
+                theta_ha,
+                band_cap,
+            });
+            if auto {
+                req.band_growth = Some(BandGrowth::Automatic);
+            }
+            let run = solve(
+                StartInput {
+                    cell: &fixture.cell,
+                    atoms: &fixture.atoms,
+                    potentials: &species,
+                    options: &opts,
+                },
+                req,
+            )
+            .unwrap()
+            .run
+            .into_electronic()
+            .unwrap();
+            let omega = run.thermodynamics.grand_potential_ha.unwrap();
+            let n_e = run.thermodynamics.electron_count.unwrap();
+            println!(
+                "[trace l3_7] start {start} {}: converged {}, verification {}, maps {}, final bands {:?}, Omega {:.15} Ha, N_e {:.12}",
+                if auto { "auto growth" } else { "fixed cap" },
+                run.converged,
+                run.verification.as_ref().is_some_and(|v| v.passed()),
+                run.history.len(),
+                run.band_growth.as_ref().map(|g| g.final_bands),
+                omega,
+                n_e
+            );
+            rows.push((omega, n_e));
+        }
+    }
+    let (o0, n0) = rows[1];
+    for (i, (o, n)) in rows.iter().enumerate() {
+        println!(
+            "[trace l3_7] arm {i} against start-off fixed cap: |dOmega| {:.3e} Ha, |dN_e| {:.3e}",
+            (o - o0).abs(),
+            (n - n0).abs()
+        );
+    }
+}

@@ -1,0 +1,40 @@
+[system]
+name = "DFTU208 distorted zincblende ZnO force verification"
+lattice_unit = "bohr"
+lattice_vectors = [[0.0,4.3,4.3],[4.3,0.0,4.3],[4.3,4.3,0.0]]
+[[system.atoms]]
+species = "Zn"
+fractional = [0.0,0.0,0.0]
+[[system.atoms]]
+species = "O"
+fractional = [0.27, 0.25, 0.25]
+[pseudopotentials]
+Zn = "../pseudo/Zn.upf"
+O = "../pseudo/O.upf"
+[basis]
+ecutwfc_ry = 80.0
+fft_grid = [64,64,64]
+kpoints = [[0.125,0.25,0.125,1.0]]
+[xc]
+functional = "pbe"
+[spin]
+mode = "collinear"
+n_up = 13
+n_down = 13
+[scf]
+nbands = 16
+max_iterations = 120
+mixing_beta = 0.3
+mixing_history = 2
+standard_threshold_ha = 1e-17
+verify = "fixed_point"
+gamma_real = "off"
+threads = 1
+[hubbard]
+projector = "ortho-atomic"
+[[hubbard.site]]
+species = "Zn"
+shell = "3D"
+u_ha = 0.15
+[output]
+forces = true

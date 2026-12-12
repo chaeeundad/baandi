@@ -1,0 +1,72 @@
+{
+  "author": "Codex (OpenAI Codex, implementer)",
+  "issue": 78,
+  "branch": "codex/dftu2-nc-derivatives",
+  "base": "b3bccc86f0d4b74a4cb3c3765e0d235a8dd474fb",
+  "scope": "First fixed-orbital matrix derivative slice only; no engine capability release",
+  "derivative_test_exit": 0,
+  "derivative_tests_passed": 3,
+  "steps_bohr": [
+    0.02,
+    0.01,
+    0.005,
+    0.0025,
+    0.00125,
+    0.000625
+  ],
+  "raw_central_difference_h2_trend": true,
+  "worst_best_richardson_relative": 1.9964048280743413e-10,
+  "inverse_sqrt_derivative_best_richardson_relative": 3.0357604441418474e-12,
+  "inverse_sqrt_steps": [
+    0.004,
+    0.002,
+    0.001,
+    0.0005
+  ],
+  "initial_failed_attempts_preserved": true,
+  "gate_interpretation": "Raw FD and Richardson errors distinguished. Original per-component small-step tests failed; step sweep/extrapolation resolves truncation vs roundoff without changing caps. These are matrix-kernel checks, not full DFTU-2 gates.",
+  "lean": {
+    "exit": 127,
+    "reason": "lake_not_found",
+    "H1_H6_verified": false
+  },
+  "pending": [
+    "Actual radial AO derivative fixtures",
+    "Frozen-Miller strain derivatives including radial/harmonic/volume terms",
+    "SCF-stationary force/stress engine integration and ledger qualification",
+    "Net force and stress symmetry",
+    "Native MPI and matched QE7.6 gates",
+    "Full H1-H6 Lean proofs and axiom audit",
+    "Coordinated CLI/schema/relax release"
+  ],
+  "remote_jobs_submitted": false,
+  "u_zero_engine": {
+    "exit": 0,
+    "passed": 1,
+    "scf_maps": 18,
+    "comparison": "energy,density,eigenvalues,audit and map count bit-identical to no Hubbard model"
+  },
+  "existing_physics": {
+    "exit": 0,
+    "passed": 10
+  },
+  "cli": {
+    "exit": 0,
+    "passed": 5,
+    "scope": "Existing end-to-end Hubbard SCF/output and unsupported-combination guards; active-U derivatives remain rejected"
+  },
+  "baandi_help_exit": 0,
+  "baandi_schema_exit": 0,
+  "format_exit": 0,
+  "commands": [
+    "cargo test --offline --locked -p dft-physics --test hubbard_derivatives -- --nocapture",
+    "cargo test --offline --locked -p dft-physics --test hubbard",
+    "cargo test --offline --locked -p dft-engine --test hubbard_scf u_zero_is_bit_identical_to_no_model -- --nocapture",
+    "cargo test --offline --locked -p dft-cli --test hubbard -- --test-threads=2",
+    "target/debug/baandi --help",
+    "target/debug/baandi schema",
+    "bash scripts/check_lean.sh",
+    "cargo clippy --offline --locked -p dft-physics --test hubbard_derivatives -- -D warnings"
+  ],
+  "clippy_exit": 0
+}

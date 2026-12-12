@@ -396,6 +396,14 @@ async fn solve_continuation_inner(
     if input.options.mixed_basis.is_some() {
         crate::mixed_basis::validate_request(&input, &request)?;
     }
+    if input.options.hubbard.as_ref().is_some_and(|h| h.active())
+        && (request.derivatives.stress || request.save_ionic_seed)
+    {
+        return Err(ScfError::InvalidInput(
+            "active-U stress/relax remains unqualified (DFTU-2); request forces alone",
+        ));
+    }
+
     if input.options.embedding.is_some() && request.symmetry.is_some() {
         return Err(ScfError::InvalidInput(
             "embedding cannot currently be combined with crystal symmetry; set symmetry.mode = \"off\"",

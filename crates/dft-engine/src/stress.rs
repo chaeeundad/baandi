@@ -120,6 +120,11 @@ pub fn forces_and_frozen_stress(
 }
 
 fn preconditions(state: &StressState<'_>) -> Result<(), ScfError> {
+    if state.options.hubbard.as_ref().is_some_and(|h| h.active()) {
+        return Err(ScfError::InvalidInput(
+            "observables.stress: active-U stress/relax remains unqualified (DFTU-2)",
+        ));
+    }
     // USPP-S4b: ultrasoft / PAW stress (rows `uspp_overlap`,
     // `uspp_augmentation`, `paw_one_center`) is available on the states of the
     // reference drivers, also with a dual density grid (dense-sphere local,

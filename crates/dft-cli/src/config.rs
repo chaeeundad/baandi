@@ -2908,14 +2908,38 @@ impl Config {
         ] {
             if present {
                 return invalid(format!(
-                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in DFTU-1 (no frozen-V_U NSCF, no forces)"
+                    "{key}: [{key}] (non-SCF commands, relaxation) is unsupported with [hubbard] in this DFT+U slice (no frozen-V_U NSCF or relaxation)"
                 ));
             }
         }
-        if self.output.as_ref().is_some_and(|o| o.forces) || self.wants_stress() {
-            let ledger = dft_engine::forces::derivative_ledger_with_hubbard(true);
-            let message = dft_engine::forces::require_complete(&ledger).unwrap_err();
-            return invalid(format!("{message} (hubbard: forces and stress are DFTU-2)"));
+        if self.wants_stress() {
+            return invalid(
+                "hubbard: stress remains unqualified (DFTU-2); disable output.stress".into(),
+            );
+        }
+        if self.output.as_ref().is_some_and(|o| o.forces) {
+            if fd {
+                return invalid("hubbard forces: finite-temperature CLI route remains unqualified; use fixed collinear occupations".into());
+            }
+            if self
+                .scf
+                .as_ref()
+                .is_some_and(|s| s.verify.as_deref() == Some("off"))
+            {
+                return invalid("hubbard forces require scf.verify = \"fixed_point\"".into());
+            }
+            for (unsupported, route) in [
+                (self.mixed_basis.is_some(), "mixed_basis"),
+                (self.solvation.is_some(), "solvation"),
+                (self.embedding.is_some(), "embedding"),
+                (self.symmetry.mode != SymmetryMode::Off, "symmetry"),
+            ] {
+                if unsupported {
+                    return invalid(format!(
+                        "hubbard forces: {route} is unqualified; requires NC pure PW without symmetry, solvation or embedding"
+                    ));
+                }
+            }
         }
         Ok(())
     }

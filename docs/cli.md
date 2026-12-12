@@ -1911,19 +1911,36 @@ starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5, O = 0.0 }   # per label, in [-
   or Fermi-Dirac occupations). Unpolarized fixed occupations, the real-Gamma
   and the legacy/strict-oracle drivers, runtime control (`observe`/`agent`),
   k-point pools (Hubbard runs keep the distributed layout), checkpoints,
-  `u_source` (cRPA handoff), forces, stress, relaxation and the non-SCF
-  commands (`[bands]`, `[dos]`, `[nscf]`, `[response]`, `[rpa]`,
-  `[subspace]`, `[crpa]`, `[relax]`) reject with the key named. An
-  insulator's unpolarized state is the collinear run at `total_moment = 0`
-  (equal to the unpolarized FD result within 6.5e-13 Ha on the synthetic
-  gate).
+  `u_source` (cRPA handoff), and the non-SCF commands (`[bands]`, `[dos]`,
+  `[nscf]`, `[response]`, `[rpa]`, `[subspace]`, `[crpa]`, `[md.bomd]`,
+  `[phonon]`) reject with the key named. Pure-PW active-`U` forces, stress,
+  and relaxation remain fail-closed pending `#78/#208`. An insulator's
+  unpolarized state is the collinear run at `total_moment = 0` (equal to the
+  unpolarized FD result within 6.5e-13 Ha on the synthetic gate).
 - Every `U_eff = 0`: no operator, no mixer block, no energy change
   (bit-identical to the run without `[hubbard]`); the occupation matrices are
   still reported.
 - The earlier pure-PW-only slice rejected `[hubbard]` with `[mixed_basis]`.
-  The later #174 slice supports nonmagnetic NC Fermi–Dirac PW+AO SCF with
-  Dudarev U. This does not open Hubbard checkpoints, derivatives or
-  bands/DOS/NSCF. See [agent capability scope](reference/agent-capabilities.md#electronic-scf)
+  The `#174` slice supports nonmagnetic NC Fermi–Dirac PW+AO SCF with
+  Dudarev `U`, and the qualified `#200` PW+AO derivative slice supports
+  analytic forces (`output.forces = true`), frozen-Miller analytic stress
+  (`output.stress = true`, `output.stress_pulay_assessment = false`), and
+  `baandi relax` (`mode = "ions" | "cell" | "ions_cell"`, with verified
+  `--resume`) strictly for nonmagnetic norm-conserving Fermi–Dirac
+  `symmetry.mode = "off"`, `xc.functional` in `{"lda-pw", "pbe"}`,
+  `scf.verify = "fixed_point"`, and `hubbard.projector` in
+  `{"atomic", "ortho-atomic"}`. Every combination outside that qualified
+  slice remains fail-closed: `lda-pz` active-`U` forces/stress/relax,
+  pure-PW active-`U` derivatives/relax (`#78/#208`), collinear spin,
+  USPP/PAW, `symmetry.mode = "auto"`, fixed occupations, `scf.verify = "off"`,
+  `stress_pulay_assessment = true`, checkpoints, and `bands`/`dos`/`nscf`/
+  `response`/`rpa`/`subspace`/`crpa`/`md.bomd`/`phonon`. On fixed coarse
+  single-grid NLCC cells (such as wurtzite ZnO PBE+NLCC at `32^3`/`64^3`),
+  the exact variational discrete XC/NLCC FFT egg-box leaves raw net force
+  above the strict `1e-11 Ha/Bohr` E5 gate (`~7.3e-6` / `~2.6e-10 Ha/Bohr`);
+  converged NLCC quadrature (`>= 96^3`, `density_tolerance <= 1e-12`) passes
+  (`4.6e-13..6.9e-13 Ha/Bohr`). See
+  [agent capability scope](reference/agent-capabilities.md#electronic-scf)
   before composing it with other options.
 - `starting_magnetization` (collinear only, needs `PP_RHOATOM` in every
   dataset): channel start densities `max((rho +- m)/2, 0)` with

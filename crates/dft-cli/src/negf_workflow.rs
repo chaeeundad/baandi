@@ -18,6 +18,10 @@
 
 use crate::config::Config;
 use crate::run::sha256;
+pub use crate::workflow::{
+    PRODUCER_IDENTITY_SCHEMA_VERSION, ProducerIdentity, SourceTreeState, current_producer_identity,
+    validate_same_producer,
+};
 use dft_negf::device_junction::{
     AlignmentMode, DeviceAlignmentReport, DeviceJunctionSpec, DeviceMapping, EnergyFrame,
     InterfaceTolerances, LeadGauge, WrapAroundPolicy, device_transmission,
@@ -35,22 +39,17 @@ use dft_units::dynamics::{ELEMENTARY_CHARGE_C, PLANCK_H_J_S, kelvin_to_ha};
 use dft_units::{EnergyUnit, HARTREE_IN_EV, from_hartree, to_hartree};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
 /// Immutable cache schema discriminator bound into every `cache_key`,
 /// `bundle.json`, and `active.json`.
 pub const CACHE_SCHEMA_VERSION: &str = "baandi_negf_cache_v2";
-
-/// Schema version for [`ProducerIdentity`] (1:1 with PR #244 shared TOML workflows).
-pub const PRODUCER_IDENTITY_SCHEMA_VERSION: u32 = 1;
 
 /// Expected explicit `[task].type` discriminator for NEGF workflows.
 pub const NEGF_TASK_TYPE: &str = "negf";
@@ -558,379 +557,6 @@ struct BundleComponentRecord {
     hr_dat_sha256: String,
 }
 
-/// Build-time git working-tree state embedded into [`ProducerIdentity`]
-/// (1:1 with PR #244 shared TOML workflow provenance).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SourceTreeState {
-    /// Clean git commit checkout (no tracked modifications or untracked workspace sources).
-    Clean,
-    /// Git checkout with local modifications; cross-run cache is strictly isolated to
-    /// the exact compiled binary (`executable_sha256`) and never shareable with clean builds.
-    Dirty,
-    /// Built outside a git working tree or git metadata unavailable; persistent cross-run
-    /// cache (`mode = "run"` and `mode = "reuse"`) fails closed.
-    Unknown,
-}
-
-impl SourceTreeState {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Clean => "clean",
-            Self::Dirty => "dirty",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    pub fn parse_build_state(raw: &str) -> Self {
-        match raw.trim() {
-            "clean" => Self::Clean,
-            "dirty" => Self::Dirty,
-            _ => Self::Unknown,
-        }
-    }
-}
-
-/// Strictly typed exact-byte producer identity bound into every `baandi_negf_cache_v2`
-/// `cache_key`, `bundle.json`, `active.json`, and `run_summary.json` (1:1 schema
-/// compatibility with PR #244 shared TOML workflows).
-///
-/// Every build — clean or dirty — unconditionally binds the live streaming SHA-256 of
-/// the executing binary (`executable_sha256`). Builds with `source_tree_state == Unknown`
-/// or invalid `git_commit`/`executable_sha256` fail closed for persistent cache.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ProducerIdentity {
-    pub producer_schema_version: u32,
-    pub package_name: String,
-    pub package_version: String,
-    pub git_commit: String,
-    pub source_tree_state: SourceTreeState,
-    pub features: Vec<String>,
-    pub backend: String,
-    pub target: String,
-    pub profile: String,
-    pub rustc_version: String,
-    pub executable_sha256: String,
-}
-
-fn is_lowercase_hex(s: &str, expected_len: usize) -> bool {
-    s.len() == expected_len
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn is_valid_feature_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
-fn hash_executable_streaming(path: &Path) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let n = match file.read(&mut buffer) {
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            other => other?,
-        };
-        if n == 0 {
-            break;
-        }
-        digest.update(&buffer[..n]);
-    }
-    Ok(format!("{:x}", digest.finalize()))
-}
-
-fn current_executable_sha256() -> Result<String, String> {
-    static EXE_SHA: OnceLock<Result<String, String>> = OnceLock::new();
-    EXE_SHA
-        .get_or_init(|| {
-            let exe = std::env::current_exe().map_err(|e| {
-                format!("unable to locate running executable for producer identity: {e}")
-            })?;
-            let digest = hash_executable_streaming(&exe).map_err(|e| {
-                format!(
-                    "unable to hash running executable {} for producer identity: {e}",
-                    exe.display()
-                )
-            })?;
-            if !is_lowercase_hex(&digest, 64) {
-                return Err("internal error: invalid executable SHA-256 digest".into());
-            }
-            Ok(digest)
-        })
-        .clone()
-}
-
-impl ProducerIdentity {
-    /// Construct the [`ProducerIdentity`] of the currently executing binary
-    /// with unconditional streaming `executable_sha256`.
-    pub fn current() -> Result<Self, WorkflowError> {
-        let executable_sha256 = current_executable_sha256().map_err(WorkflowError::Cache)?;
-        let mut features: Vec<String> = env!("DFT_CARGO_FEATURES")
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .collect();
-        // Reflect transitive / workspace-unified optional dynamic runtimes too
-        // (e.g. `--features dft-mpi/mpi` or `--features dft-numerics/mkl`).
-        if dft_numerics::MKL_BACKEND {
-            features.push("mkl".to_owned());
-        }
-        if dft_mpi::MPI_ENABLED {
-            features.push("mpi".to_owned());
-        }
-        features.sort();
-        features.dedup();
-        Ok(Self {
-            producer_schema_version: PRODUCER_IDENTITY_SCHEMA_VERSION,
-            package_name: env!("CARGO_PKG_NAME").to_owned(),
-            package_version: env!("CARGO_PKG_VERSION").to_owned(),
-            git_commit: env!("DFT_GIT_COMMIT").to_ascii_lowercase(),
-            source_tree_state: SourceTreeState::parse_build_state(env!("DFT_GIT_STATE")),
-            features,
-            backend: if dft_numerics::MKL_BACKEND {
-                "mkl".to_owned()
-            } else {
-                "faer".to_owned()
-            },
-            target: env!("DFT_TARGET").to_owned(),
-            profile: env!("DFT_PROFILE").to_owned(),
-            rustc_version: env!("DFT_RUSTC_VERSION").to_owned(),
-            executable_sha256,
-        })
-    }
-
-    /// Deterministic SHA-256 fingerprint of this canonical producer identity record.
-    pub fn fingerprint_sha256(&self) -> Result<String, WorkflowError> {
-        let bytes = serde_json::to_vec(self)
-            .map_err(|e| WorkflowError::Cache(format!("serialize producer identity: {e}")))?;
-        Ok(sha256(&bytes))
-    }
-
-    /// Relevant external dynamic numerical/parallel runtimes linked into this build
-    /// whose loaded shared-library bytes are not verified by `executable_sha256`.
-    ///
-    /// - `"mkl"`: dynamic Intel MKL (`libmkl_*`, linked by features `mkl` or
-    ///   `dgemm-timers` via `dft-mkl/build.rs`).
-    /// - `"mpi"`: dynamic Open MPI (`libmpi`, linked by feature `mpi` via `dft-mpi/build.rs`).
-    ///
-    /// Minimal conservative gate matching merged PR `#244` (`8be2b3a9`); does not
-    /// claim to fingerprint the entire OS/libc/libm/dynamic-loader graph.
-    pub fn unverified_external_runtimes(&self) -> Vec<&'static str> {
-        let mut runtimes = Vec::new();
-        if self.backend == "mkl"
-            || self
-                .features
-                .iter()
-                .any(|f| f == "mkl" || f == "dgemm-timers")
-        {
-            runtimes.push("mkl");
-        }
-        if self.features.iter().any(|f| f == "mpi") {
-            runtimes.push("mpi");
-        }
-        runtimes
-    }
-
-    /// Explicit diagnostic explaining why cross-invocation persistent caching is
-    /// disabled for this producer, or `None` when using only the verified pure-Rust
-    /// `faer` numerical path (no dynamically linked `mkl` or `mpi` runtime).
-    pub fn persistent_cache_runtime_block_reason(&self) -> Option<String> {
-        let runtimes = self.unverified_external_runtimes();
-        if runtimes.is_empty() {
-            None
-        } else {
-            Some(format!(
-                "cross-invocation persistent NEGF cache is disabled because this build links unverified external dynamic numerical/parallel runtime(s) [{}]; persistent caching requires the verified pure-Rust faer runtime",
-                runtimes.join(", ")
-            ))
-        }
-    }
-
-    /// Validate static build-provenance fields (commit, tree state, features, backend,
-    /// target, profile, rustc, executable SHA-256) independently of the external-runtime gate.
-    pub fn validate_provenance_fields(&self) -> Result<(), WorkflowError> {
-        if self.producer_schema_version != PRODUCER_IDENTITY_SCHEMA_VERSION {
-            return Err(WorkflowError::Cache(format!(
-                "unsupported producer_schema_version {} (expected {})",
-                self.producer_schema_version, PRODUCER_IDENTITY_SCHEMA_VERSION
-            )));
-        }
-        if self.package_name.is_empty() || self.package_name == "unknown" {
-            return Err(WorkflowError::Cache(format!(
-                "invalid package_name {:?}",
-                self.package_name
-            )));
-        }
-        if self.package_version.is_empty() || self.package_version == "unknown" {
-            return Err(WorkflowError::Cache(format!(
-                "invalid package_version {:?}",
-                self.package_version
-            )));
-        }
-        if !is_lowercase_hex(&self.git_commit, 40) {
-            return Err(WorkflowError::Cache(format!(
-                "unknown or invalid git_commit {:?} (expected 40 lowercase hex characters)",
-                self.git_commit
-            )));
-        }
-        if self.source_tree_state == SourceTreeState::Unknown {
-            return Err(WorkflowError::Cache(
-                "unknown source_tree_state (persistent cache requires a known clean or dirty git checkout)"
-                    .to_string(),
-            ));
-        }
-        for feat in &self.features {
-            if !is_valid_feature_name(feat) {
-                return Err(WorkflowError::Cache(format!(
-                    "invalid cargo feature name {feat:?}"
-                )));
-            }
-        }
-        if self.features.windows(2).any(|w| w[0] >= w[1]) {
-            return Err(WorkflowError::Cache(
-                "non-canonical producer feature list (must be strictly sorted and deduplicated)"
-                    .to_string(),
-            ));
-        }
-        if !matches!(self.backend.as_str(), "mkl" | "faer") {
-            return Err(WorkflowError::Cache(format!(
-                "unknown numerical backend {:?} (expected \"mkl\" or \"faer\")",
-                self.backend
-            )));
-        }
-        if self.target.is_empty() || self.target == "unknown" {
-            return Err(WorkflowError::Cache(format!(
-                "unknown target triple {:?}",
-                self.target
-            )));
-        }
-        if self.profile.is_empty() || self.profile == "unknown" {
-            return Err(WorkflowError::Cache(format!(
-                "unknown build profile {:?}",
-                self.profile
-            )));
-        }
-        if self.rustc_version.is_empty() || self.rustc_version == "unknown" {
-            return Err(WorkflowError::Cache(format!(
-                "unknown rustc_version {:?}",
-                self.rustc_version
-            )));
-        }
-        if !is_lowercase_hex(&self.executable_sha256, 64) {
-            return Err(WorkflowError::Cache(format!(
-                "unknown or invalid executable_sha256 {:?} (expected 64 lowercase hex characters)",
-                self.executable_sha256
-            )));
-        }
-        Ok(())
-    }
-
-    /// Fail-closed validation that this producer identity carries complete, known,
-    /// non-tampered build provenance AND no unverified external dynamic numerical/parallel
-    /// runtime, making it eligible for persistent cross-run caching.
-    pub fn validate_for_persistent_cache(&self) -> Result<(), WorkflowError> {
-        self.validate_provenance_fields()?;
-        if let Some(reason) = self.persistent_cache_runtime_block_reason() {
-            return Err(WorkflowError::Cache(reason));
-        }
-        Ok(())
-    }
-}
-
-/// Fail-closed check that `candidate` carries qualified build provenance and matches
-/// `expected` on every field, reporting exact field-by-field differences on mismatch.
-pub fn validate_same_producer(
-    expected: &ProducerIdentity,
-    candidate: &ProducerIdentity,
-) -> Result<(), WorkflowError> {
-    expected.validate_for_persistent_cache().map_err(|e| {
-        WorkflowError::Cache(format!(
-            "running binary producer identity is not cache-qualified: {e}"
-        ))
-    })?;
-    candidate.validate_for_persistent_cache().map_err(|e| {
-        WorkflowError::Cache(format!(
-            "cached artifact producer identity is invalid/unknown: {e}"
-        ))
-    })?;
-
-    let mut diffs = Vec::new();
-    if expected.package_name != candidate.package_name {
-        diffs.push(format!(
-            "package_name ({:?} != {:?})",
-            candidate.package_name, expected.package_name
-        ));
-    }
-    if expected.package_version != candidate.package_version {
-        diffs.push(format!(
-            "package_version ({:?} != {:?})",
-            candidate.package_version, expected.package_version
-        ));
-    }
-    if expected.git_commit != candidate.git_commit {
-        diffs.push(format!(
-            "git_commit ({} != {})",
-            candidate.git_commit, expected.git_commit
-        ));
-    }
-    if expected.source_tree_state != candidate.source_tree_state {
-        diffs.push(format!(
-            "source_tree_state ({} != {})",
-            candidate.source_tree_state.name(),
-            expected.source_tree_state.name()
-        ));
-    }
-    if expected.features != candidate.features {
-        diffs.push(format!(
-            "features ({:?} != {:?})",
-            candidate.features, expected.features
-        ));
-    }
-    if expected.backend != candidate.backend {
-        diffs.push(format!(
-            "backend ({:?} != {:?})",
-            candidate.backend, expected.backend
-        ));
-    }
-    if expected.target != candidate.target {
-        diffs.push(format!(
-            "target ({:?} != {:?})",
-            candidate.target, expected.target
-        ));
-    }
-    if expected.profile != candidate.profile {
-        diffs.push(format!(
-            "profile ({:?} != {:?})",
-            candidate.profile, expected.profile
-        ));
-    }
-    if expected.rustc_version != candidate.rustc_version {
-        diffs.push(format!(
-            "rustc_version ({:?} != {:?})",
-            candidate.rustc_version, expected.rustc_version
-        ));
-    }
-    if expected.executable_sha256 != candidate.executable_sha256 {
-        diffs.push(format!(
-            "executable_sha256 ({} != {})",
-            candidate.executable_sha256, expected.executable_sha256
-        ));
-    }
-    if !diffs.is_empty() {
-        return Err(WorkflowError::Cache(format!(
-            "producer identity mismatch (same-build reuse required): {}",
-            diffs.join(", ")
-        )));
-    }
-    Ok(())
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CacheBundleRecord {
@@ -1072,7 +698,7 @@ pub fn execute_from_toml(
     path: &Path,
     provider: &mut dyn SubspaceProvider,
 ) -> Result<WorkflowInvocationReport, WorkflowError> {
-    let producer = ProducerIdentity::current()?;
+    let producer = current_producer_identity().map_err(WorkflowError::Cache)?;
     execute_from_toml_with_producer(path, provider, &producer)
 }
 
@@ -1085,7 +711,9 @@ pub fn execute_from_toml_with_producer(
     producer: &ProducerIdentity,
 ) -> Result<WorkflowInvocationReport, WorkflowError> {
     let validated = validate_workflow_file(path)?;
-    producer.validate_for_persistent_cache()?;
+    producer
+        .validate_for_persistent_cache()
+        .map_err(WorkflowError::Cache)?;
     match &validated.document.negf {
         NegfSpec::Run(run_spec) => execute_run_mode(&validated, run_spec, provider, producer),
         NegfSpec::Reuse(reuse_spec) => execute_reuse_mode(&validated, reuse_spec, producer),
@@ -2277,7 +1905,9 @@ fn load_and_verify_cache_bundle(
     expected_bundle_sha256: Option<&str>,
     expected_producer: &ProducerIdentity,
 ) -> Result<LoadedCacheBundle, WorkflowError> {
-    expected_producer.validate_for_persistent_cache()?;
+    expected_producer
+        .validate_for_persistent_cache()
+        .map_err(WorkflowError::Cache)?;
     validate_sha256_hex("cache_key", cache_key)?;
     let cache_dir = work_dir.join("cache").join(cache_key);
     let bundle_path = cache_dir.join("bundle.json");
@@ -2314,7 +1944,10 @@ fn load_and_verify_cache_bundle(
             bundle.engine_version, bundle.producer_identity.package_version
         )));
     }
-    let recomputed_fp = bundle.producer_identity.fingerprint_sha256()?;
+    let recomputed_fp = bundle
+        .producer_identity
+        .fingerprint_sha256()
+        .map_err(WorkflowError::Cache)?;
     if bundle.producer_fingerprint_sha256 != recomputed_fp {
         return Err(WorkflowError::Cache(format!(
             "tampered producer_fingerprint_sha256 in bundle.json at {}: recorded {:?} != recomputed {recomputed_fp:?}",
@@ -2322,7 +1955,8 @@ fn load_and_verify_cache_bundle(
             bundle.producer_fingerprint_sha256
         )));
     }
-    validate_same_producer(expected_producer, &bundle.producer_identity)?;
+    validate_same_producer(expected_producer, &bundle.producer_identity)
+        .map_err(WorkflowError::Cache)?;
     if bundle.cache_key != cache_key {
         return Err(WorkflowError::Cache(format!(
             "bundle.json cache_key {:?} does not match directory key {cache_key:?}",
@@ -2359,7 +1993,9 @@ fn read_active_pointer(
     work_dir: &Path,
     expected_producer: &ProducerIdentity,
 ) -> Result<ActiveCachePointer, WorkflowError> {
-    expected_producer.validate_for_persistent_cache()?;
+    expected_producer
+        .validate_for_persistent_cache()
+        .map_err(WorkflowError::Cache)?;
     let active_path = work_dir.join("cache").join("active.json");
     let bytes = fs::read(&active_path).map_err(|e| {
         WorkflowError::Cache(format!(
@@ -2386,7 +2022,10 @@ fn read_active_pointer(
             ptr.engine_version, ptr.producer_identity.package_version
         )));
     }
-    let recomputed_fp = ptr.producer_identity.fingerprint_sha256()?;
+    let recomputed_fp = ptr
+        .producer_identity
+        .fingerprint_sha256()
+        .map_err(WorkflowError::Cache)?;
     if ptr.producer_fingerprint_sha256 != recomputed_fp {
         return Err(WorkflowError::Cache(format!(
             "tampered producer_fingerprint_sha256 in active.json at {}: recorded {:?} != recomputed {recomputed_fp:?}",
@@ -2394,7 +2033,8 @@ fn read_active_pointer(
             ptr.producer_fingerprint_sha256
         )));
     }
-    validate_same_producer(expected_producer, &ptr.producer_identity)?;
+    validate_same_producer(expected_producer, &ptr.producer_identity)
+        .map_err(WorkflowError::Cache)?;
     validate_sha256_hex("active.json cache_key", &ptr.cache_key)?;
     validate_sha256_hex("active.json bundle_sha256", &ptr.bundle_sha256)?;
     Ok(ptr)
@@ -2444,7 +2084,9 @@ fn execute_run_mode(
         (rp, identical)
     };
 
-    let producer_fp = producer.fingerprint_sha256()?;
+    let producer_fp = producer
+        .fingerprint_sha256()
+        .map_err(WorkflowError::Cache)?;
     let cache_key = compute_cache_key(
         producer,
         &producer_fp,

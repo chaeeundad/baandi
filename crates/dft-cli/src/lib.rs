@@ -82,8 +82,11 @@ pub mod nscf_store;
 #[path = "../tests/common/mod.rs"]
 mod test_fixtures;
 
+pub mod bands;
+pub mod dos;
 pub mod md;
 pub mod negf;
 pub mod negf_workflow;
 pub mod phonon;
 pub mod relax;
+pub mod workflow;

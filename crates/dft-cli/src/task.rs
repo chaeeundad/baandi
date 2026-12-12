@@ -42,6 +42,10 @@ pub enum TaskType {
     WannierExport,
     /// SCF followed by the constrained RPA tensors (`baandi crpa`, R4B-CRPA).
     Crpa,
+    /// Shared typed multi-stage TOML workflow (`baandi workflow`, `[workflow]`).
+    Workflow,
+    /// First-class NEGF quantum-transport workflow (`[negf]`, Issue #222).
+    Negf,
 }
 impl TaskType {
     pub fn name(self) -> &'static str {
@@ -59,6 +63,8 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Workflow => "workflow",
+            Self::Negf => "negf",
         }
     }
     /// The alias subcommand that runs this task.
@@ -76,6 +82,8 @@ impl TaskType {
             Self::Subspace => "subspace",
             Self::WannierExport => "wannier-export",
             Self::Crpa => "crpa",
+            Self::Workflow => "workflow",
+            Self::Negf => "negf",
         }
     }
 }
@@ -131,6 +139,8 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
     let relax = value.get("relax");
     let bomd = value.get("md").and_then(|m| m.get("bomd"));
     let phonon = value.get("phonon");
+    let workflow = value.get("workflow");
+    let negf = value.get("negf");
     let mode = relax
         .and_then(|r| r.get("mode"))
         .and_then(|m| m.as_str())
@@ -179,6 +189,12 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
         TaskType::Crpa if value.get("subspace").is_none() || value.get("crpa").is_none() => {
             return Err("task.type = \"crpa\" requires [subspace] and [crpa] tables".into());
         }
+        TaskType::Workflow if workflow.is_none() => {
+            return Err("task.type = \"workflow\" requires a [workflow] table".into());
+        }
+        TaskType::Negf if negf.is_none() => {
+            return Err("task.type = \"negf\" requires a [negf] table".into());
+        }
         TaskType::Scf if relax.is_some() => {
             return Err(if explicit {
                 "task.type = \"scf\" with a [relax] table: remove [relax] or set task.type = \"relax\" / \"cell-relax\"".into()
@@ -200,6 +216,34 @@ pub fn resolve_text(input: &Path, text: &str) -> Result<Resolved, String> {
                 "a [phonon] table does not select phonons by itself: set [task] type = \"phonon\""
                     .into()
             });
+        }
+        TaskType::Scf if workflow.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [workflow] table: remove [workflow] or set task.type = \"workflow\"".into()
+            } else {
+                "a [workflow] table does not select a workflow by itself: set [task] type = \"workflow\""
+                    .into()
+            });
+        }
+        other if workflow.is_some() && other != TaskType::Workflow => {
+            return Err(format!(
+                "task.type = \"{}\" with a [workflow] table: remove [workflow] or set task.type = \"workflow\"",
+                other.name()
+            ));
+        }
+        TaskType::Scf if negf.is_some() => {
+            return Err(if explicit {
+                "task.type = \"scf\" with a [negf] table: remove [negf] or set task.type = \"negf\""
+                    .into()
+            } else {
+                "a [negf] table does not select NEGF by itself: set [task] type = \"negf\"".into()
+            });
+        }
+        other if negf.is_some() && other != TaskType::Negf => {
+            return Err(format!(
+                "task.type = \"{}\" with a [negf] table: remove [negf] or set task.type = \"negf\"",
+                other.name()
+            ));
         }
         _ => {}
     }
@@ -291,6 +335,16 @@ mod tests {
                 TaskType::Crpa,
                 "crpa",
             ),
+            (
+                "[task]\ntype='workflow'\n[workflow]\nstages=[]\n",
+                TaskType::Workflow,
+                "workflow",
+            ),
+            (
+                "[task]\ntype='negf'\n[negf]\nmode='reuse'\n",
+                TaskType::Negf,
+                "negf",
+            ),
         ];
         for (extra, task, alias) in cases {
             let r = resolve(extra).unwrap_or_else(|e| panic!("{extra}: {e}"));
@@ -332,6 +386,26 @@ mod tests {
             ("[task]\ntype='subspace'\n", "[subspace]"),
             ("[task]\ntype='wannier-export'\n", "[subspace]"),
             ("[task]\ntype='crpa'\n[subspace]\n", "[crpa]"),
+            ("[workflow]\nstages=[]\n", "does not select a workflow"),
+            (
+                "[task]\ntype='scf'\n[workflow]\nstages=[]\n",
+                "remove [workflow]",
+            ),
+            (
+                "[task]\ntype='bands'\n[bands]\n[workflow]\nstages=[]\n",
+                "remove [workflow]",
+            ),
+            ("[task]\ntype='workflow'\n", "requires a [workflow] table"),
+            ("[negf]\nmode='reuse'\n", "does not select NEGF"),
+            (
+                "[task]\ntype='scf'\n[negf]\nmode='reuse'\n",
+                "remove [negf]",
+            ),
+            (
+                "[task]\ntype='bands'\n[bands]\n[negf]\nmode='reuse'\n",
+                "remove [negf]",
+            ),
+            ("[task]\ntype='negf'\n", "requires a [negf] table"),
             ("[task]\ntype='unknown-job'\n", "unknown variant"),
             (
                 "[task]\ntype='scf'\nresume=true\n",

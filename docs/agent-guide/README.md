@@ -53,7 +53,8 @@ then check section 10, because some combinations are refused.
 | orbital populations, hoppings, Wannier90 files, cRPA U/J | `subspace` / `wannier-export` / `crpa` | [localized-orbitals](recipes/localized-orbitals.md) | `[subspace]` (+ `[crpa]`) |
 | many empty bands at fixed density | `nscf` | ([cli.md](../cli.md#many-band-fixed-density-solve-baandi-nscf-r1)) | `[nscf] bands` |
 | restart / continue | relax: `[task] resume = true`; nscf/rpa: `checkpoint_dir`; SCF checkpoints: [checkpoint-format.md](../checkpoint-format.md) | | identical input, UPFs, build, threads and ranks |
-| parallel run | any | section 11 | threads `[scf] threads = N`; MPI build `--features mpi`, `mpirun -np N baandi ...` |
+| phonons | `phonon` | [FD / DFPT](../reference/agent-capabilities.md#phonons-and-md) | `[phonon]`; finite difference default |
+| fixed-cell NVE dynamics | `md` | [native MD](../reference/agent-capabilities.md#phonons-and-md) | `[md.bomd]`; not a thermostat or barostat |
 
 ## 4. Structure
 
@@ -80,12 +81,10 @@ recipe). A label that is not an element symbol (`Ni1`) needs
 
 ## 5. Pseudopotentials
 
-SCF runs take norm-conserving UPF (v2 or v1, scalar-relativistic or
-non-relativistic, with or without nonlinear core correction). Ultrasoft and PAW
-files are read by `inspect-upf` but their SCF is not available yet (staged,
-issue #118); spin-orbit files are rejected. The UPF functional must match `[xc] functional`
-(`lda-pz`, `lda-pw` or `pbe`); never set `xc.allow_functional_override` to make a
-run pass. Default choice: PseudoDojo NC-SR v0.4 PBE standard (`<Element>.upf`).
+NC UPF v1/v2 is the default. Supported USPP and PAW UPF v2 files can run SCF
+and selected derivatives; see [scope](../reference/agent-capabilities.md#electronic-scf).
+Spin-orbit files are rejected. Match the UPF to `[xc] functional`
+(`lda-pz`, `lda-pw` or `pbe`); do not override a mismatch to make a run pass.
 No UPF is shipped: ask for the directory, then write absolute paths or
 `[pseudopotentials] dir = "/abs/dir"` (looks up `<label>.upf`, `<element>.upf`,
 `<element>.*.upf`). `baandi inspect-upf FILE --json` shows element, valence,
@@ -152,11 +151,9 @@ switches: never set them for a user calculation.
   `element = "Ni"`) and `[spin] starting_magnetization = { Ni1 = 0.5, Ni2 = -0.5 }`
   (start fractions in [-1, 1], not constraints), `total_moment = 0` for AFM.
   `magmom=` flags only set the summed start moment.
-- DFT+U (Dudarev): `[hubbard]` with `[[hubbard.site]] species, shell = "3D",
-  u_ev` (U_eff >= 0); collinear or Fermi-Dirac runs only; no forces, stress,
-  relaxation, bands/DOS or checkpoints yet. Never invent U: take it from the
-  user, the literature or `baandi crpa` and state it. Example:
-  `examples/nio_afm_dftu.toml`.
+- Dudarev DFT+U: use `[hubbard]` and `[[hubbard.site]]`. Never invent U.
+  Check the [pure PW and PW+AO scopes](../reference/agent-capabilities.md#electronic-scf)
+  before combining spin, derivatives or post-SCF jobs.
 - Spin or Fermi-Dirac runs cannot be relaxed, and Fermi-Dirac runs have no
   bands/DOS job (section 10).
 
@@ -205,7 +202,6 @@ potential) without saying so.
 
 ## 10. Not available: refuse and explain
 
-- SCF with ultrasoft or PAW files (reader only); spin-orbit pseudopotentials.
 - Noncollinear magnetism, spin-orbit coupling; DFT+U forces, stress,
   relaxation or bands/DOS; Liechtenstein U+J or +V; hybrid
   functionals, meta-GGA, nonlocal vdW-DF; dispersion only Grimme D3
@@ -218,8 +214,9 @@ potential) without saying so.
   a fixed potential; bands/DOS of Fermi-Dirac runs;
   dielectric/RPA of metals; dielectric of spin-polarized systems; bands/DOS with
   `[embedding]`.
-- Phonons, molecular dynamics, NEB, optical spectra beyond the RPA dielectric
-  constant, GW, GPU.
+- Native NVT/NPT MD, NEB, optical spectra beyond the RPA dielectric constant,
+  GW, GPU. See [CLI, MCP and library scope](../reference/agent-capabilities.md)
+  before offering newer or experimental workflows.
 - Reading CIF in the executable (convert first, section 4).
 
 ## 11. Run and read results
@@ -227,7 +224,7 @@ potential) without saying so.
 ```sh
 baandi validate input.toml --json
 baandi explain input.toml
-baandi -i input.toml                 # job of [task]; output in [output] directory (default results/)
+baandi input.toml                    # positional alias of `baandi -i input.toml` (job of [task])
 baandi watch results --plain --once  # progress of a running job
 mpirun -np 4 baandi run input.toml   # SCF on MPI ranks; needs a build with --features mpi
 ```
@@ -239,7 +236,7 @@ output directory per job (`[output] directory`, or `--output-dir DIR` with the
 subcommands `run`, `relax`, `bands`, `dos`, ...). Never
 report a nonzero run as a result.
 
-`results.json` (every job) holds the provenance and the numbers. For SCF check
+Use each task's documented outputs and provenance. For SCF check
 first `verified` (fixed-point verification passed) and `convergence.converged`.
 
 | Run | Fields (units in the name or in `units`) |

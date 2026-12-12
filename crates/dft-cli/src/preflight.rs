@@ -1281,17 +1281,36 @@ impl Finding {
 /// Success preserves the legacy report; failure explicitly stops dependent checks.
 pub fn inspect(input: &Path) -> serde_json::Value {
     let mut advisory = Vec::new();
+    let mut workflow_plan = None;
     let result = std::fs::read_to_string(input)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", input.display())))
         .and_then(|text| Config::parse_unvalidated_at(&text, input))
         .and_then(|config| {
             advisory = augmented_cutoff_findings(&config, input);
-            check(&config, input)
+            let is_workflow = config.workflow.is_some()
+                || config
+                    .task
+                    .as_ref()
+                    .is_some_and(|t| t.kind == crate::task::TaskType::Workflow);
+            let report = check(&config, input)?;
+            if is_workflow {
+                crate::task::resolve(input).map_err(ConfigError::Invalid)?;
+                let plan = crate::workflow::validate_workflow(
+                    input,
+                    &crate::workflow::CliWorkflowOptions::default(),
+                )
+                .map_err(ConfigError::Invalid)?;
+                workflow_plan = Some(plan);
+            }
+            Ok(report)
         });
     let mut value = match result {
         Ok(report) => serde_json::to_value(report).expect("finite preflight report"),
         Err(error) => failure(error),
     };
+    if let Some(plan) = workflow_plan {
+        value["workflow_plan"] = serde_json::to_value(plan).expect("finite workflow plan");
+    }
     // USPP-S2a: advisory findings are reported with and without a blocker.
     if !advisory.is_empty()
         && let Some(list) = value["findings"].as_array_mut()
@@ -1328,6 +1347,14 @@ pub fn cli_check(
             println!("{}: {:?} = {}", record.key_path, record.text, record.value);
         }
         check(&config, input)?.print();
+        if let Some(plan) = report.get("workflow_plan") {
+            let pid = plan["plan_id"].as_str().unwrap_or("?");
+            let n_stages = plan["stages"].as_array().map_or(0, Vec::len);
+            let n_scf = plan["unique_scf_ids"].as_array().map_or(0, Vec::len);
+            println!(
+                "Workflow plan: {pid} ({n_stages} stage instance(s), {n_scf} unique certified SCF state(s); no compute performed)"
+            );
+        }
         if explain {
             println!(
                 "Only deterministic rules decide validity. Findings are advisory unless severity is error; no edits are applied."

@@ -2316,7 +2316,11 @@ fn unverified_dynamic_runtime_and_corrupt_cache_fail_closed() {
     fs::write(&active_path, &orig_active).unwrap();
 
     // (3b) Truncated and corrupt `bundle.json` (both active.json and explicit cache_key).
-    fs::write(&bundle_path, &orig_bundle_bytes[..orig_bundle_bytes.len() / 2]).unwrap();
+    fs::write(
+        &bundle_path,
+        &orig_bundle_bytes[..orig_bundle_bytes.len() / 2],
+    )
+    .unwrap();
     assert!(matches!(
         execute_from_toml_with_producer(&wf_rt_reuse_act, &mut provider, &faer_prod),
         Err(WorkflowError::Cache(_))

@@ -8256,7 +8256,8 @@
             "subspace",
             "wannier-export",
             "crpa",
-            "workflow"
+            "workflow",
+            "negf-poisson-3d-model"
           ],
           "type": "string",
           "x-baandi": {
@@ -8274,12 +8275,13 @@
               "subspace",
               "wannier-export",
               "crpa",
-              "workflow"
+              "workflow",
+              "negf-poisson-3d-model"
             ],
             "default": "scf",
             "doc": "docs/decisions/0053-single-entry-and-progress-stream.md",
             "meaning": "Job to run.",
-            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; none selects its task without task.type",
+            "notes": "relax / cell-relax need [relax]; md needs [md.bomd]; phonon needs [phonon]; workflow needs [workflow]; negf-poisson-3d-model needs [negf_poisson_3d_model]; none selects its task without task.type",
             "origin": "serde",
             "path": "task.type",
             "required": false,

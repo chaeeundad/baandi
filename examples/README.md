@@ -66,6 +66,7 @@ establish numerical convergence or physical accuracy.
 | [18-qmmm-embedding](18-qmmm-embedding/) | H2O periodic electrostatic QM/MM with smeared and point MM charges (ADR 0064) |
 | [19-dft-ces-and-qmmlip](19-dft-ces-and-qmmlip/) | Native Rust DFT-CES2 (`baandi ces` + `liblammps`, compact `[structure]`) and optional Python subtractive QM/MLIP (ADRs 0064 & 0068) |
 | [20-workflow-bands-dos](20-workflow-bands-dos/) | Shared typed multi-stage TOML workflow (`SCF -> Bands` and `DOS`, certified SCF cache reuse, named samples) |
+| [21-negf-poisson-3d-model](21-negf-poisson-3d-model/) | Model-only 3D self-consistent Poisson–NEGF (`tight_binding_poisson_negf_3d_model`, orthonormal Hartree tight-binding, no UPFs) |
 
 Examples 01 to 14 write the structure in the compact `[structure]` form (one
 atom per line; [Structure input](../docs/cli.md#structure-input)). The explicit
